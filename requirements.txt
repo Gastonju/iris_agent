@@ -1,0 +1,39 @@
+# ─── Interface ────────────────────────────────────────────────────────────────
+pyqt6
+
+# ─── Capture écran & OCR ──────────────────────────────────────────────────────
+mss
+Pillow          # conversion mss → PIL pour resize + encode JPEG
+pytesseract
+
+# ─── Audio ────────────────────────────────────────────────────────────────────
+pvporcupine
+faster-whisper
+edge-tts
+
+# ─── IA ───────────────────────────────────────────────────────────────────────
+groq            # LLM + vision via API Groq (gratuit, llama-3.3-70b + llama-3.2-11b-vision)
+
+# ─── Intégrations Google ──────────────────────────────────────────────────────
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
+
+# ─── Windows ──────────────────────────────────────────────────────────────────
+pywin32
+pyautogui
+psutil          # détection process actif (context_engine)
+
+# ─── Sécurité & secrets ───────────────────────────────────────────────────────
+keyring
+cryptography
+
+# ─── Base de données ──────────────────────────────────────────────────────────
+# sqlcipher3  # décommenter quand dispo sur Python 3.11+
+
+# ─── Paiements & appels ───────────────────────────────────────────────────────
+stripe
+twilio
+
+# ─── Robustesse ───────────────────────────────────────────────────────────────
+tenacity

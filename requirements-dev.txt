@@ -1,0 +1,24 @@
+# Dépendances de développement uniquement — ne pas installer en production
+# Usage : pip install -r requirements.txt -r requirements-dev.txt
+
+# ─── Qualité de code ──────────────────────────────────────────────────────────
+ruff
+mypy
+
+# ─── Sécurité (SAST) ──────────────────────────────────────────────────────────
+bandit
+pip-audit
+# detect-secrets et semgrep ne sont PAS installés ici volontairement : tous deux
+# pinnent une version de `click` incompatible avec huggingface-hub/typer (voir
+# registry.md, "Conflits de dépendances connus"). Ils tournent isolés via leurs
+# hooks pre-commit officiels (repos Yelp/detect-secrets et semgrep/semgrep),
+# jamais dans ce venv. Pour les lancer à la main : `pre-commit run <id> --all-files`.
+
+# ─── Tests ────────────────────────────────────────────────────────────────────
+pytest
+pytest-cov
+pytest-mock
+hypothesis
+
+# ─── Git hooks ────────────────────────────────────────────────────────────────
+pre-commit

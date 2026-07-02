@@ -1,0 +1,42 @@
+repos:
+  # Hooks officiels isolés (chacun son propre venv géré par pre-commit) — évite
+  # les conflits de version `click` avec huggingface-hub/typer dans le venv projet.
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        name: detect-secrets — scan de secrets
+        args: ['--baseline', '.secrets.baseline']
+
+  - repo: https://github.com/semgrep/semgrep
+    rev: v1.166.0
+    hooks:
+      - id: semgrep
+        name: Semgrep — SAST avancé
+        args: ['--config', 'auto', '--error']
+
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: Ruff — format automatique
+        entry: ruff format .
+        language: system
+        pass_filenames: false
+
+      - id: ruff
+        name: Ruff — linter
+        entry: ruff check .
+        language: system
+        pass_filenames: false
+
+      - id: mypy
+        name: Mypy — typage statique
+        entry: mypy . --ignore-missing-imports --exclude venv --explicit-package-bases
+        language: system
+        pass_filenames: false
+
+      - id: bandit
+        name: Bandit — sécurité SAST
+        entry: bandit -r . -ll -x ./venv,./tests
+        language: system
+        pass_filenames: false

@@ -1,0 +1,1 @@
+"""Adapters : TheForkGateway, StripeGateway, TwilioGateway."""
