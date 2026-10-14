@@ -29,7 +29,10 @@ iris_agent/
 │   ├── iris_memory/            # Profil utilisateur, consentements
 │   ├── event_bus/              # Communication inter-modules
 │   ├── billing/                # Entitlements (Plan, CheckModuleAccess, Stripe)
-│   └── security/               # Secrets (keyring / DPAPI)
+│   ├── security/               # Secrets (keyring / DPAPI)
+│   ├── launcher/                # Écran d'accueil PyQt6 (home_window) + catalogue de modules
+│   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
+│   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── tests/
 └── main.py
 ```
@@ -91,7 +94,8 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 ## Roadmap
 
 - [x] Phase 0 — Reset : arborescence Clean Architecture posée
-- [ ] Phase 1 — MVP : premier module Free (Focus Guard ou Writing Coach)
+- [~] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; logique Focus Guard (détection, Pomodoro, bilan réel) encore à implémenter — tous les chiffres/réglages affichés sont des gabarits de présentation, aucun backend derrière
+- [ ] Phase 1 (suite) — premier module Free fonctionnel (Focus Guard ou Writing Coach)
 - [ ] Phase 2 — Plan Pro : Portfolio, Email Coach, Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [ ] Packaging PyInstaller + NSIS

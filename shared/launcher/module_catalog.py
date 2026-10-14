@@ -1,0 +1,190 @@
+"""Catalogue statique des modules d'Iris, groupés par plan (Free/Pro/Premium).
+
+Les données reflètent la grille des plans de `projet.md`. Elles servent à
+afficher l'écran d'accueil (`shared/launcher/home_window.py`) ; une fois les
+modules Pro/Premium implémentés, ce catalogue devra lire l'état réel des
+modules plutôt que ces valeurs figées.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+from shared.ui_theme import colors
+
+
+class ModuleState(str, Enum):
+    """État d'affichage d'un module sur l'écran d'accueil."""
+
+    ACTIVE = "active"
+    SOON = "soon"
+    LOCKED = "locked"
+
+
+class Plan(str, Enum):
+    """Plan d'abonnement d'Iris."""
+
+    FREE = "Free"
+    PRO = "Pro"
+    PREMIUM = "Premium"
+
+
+@dataclass(frozen=True)
+class ModuleInfo:
+    """Métadonnées d'affichage d'un module dans le catalogue."""
+
+    key: str
+    name: str
+    tagline: str
+    icon: str
+    state: ModuleState
+    plan: Plan
+
+    @property
+    def is_active(self) -> bool:
+        """Indique si le module est actuellement actif."""
+        return self.state is ModuleState.ACTIVE
+
+    @property
+    def is_soon(self) -> bool:
+        """Indique si le module est à venir (pas encore disponible)."""
+        return self.state is ModuleState.SOON
+
+    @property
+    def is_locked(self) -> bool:
+        """Indique si le module est verrouillé par le plan actuel."""
+        return self.state is ModuleState.LOCKED
+
+
+@dataclass(frozen=True)
+class PlanSection:
+    """Regroupement des modules d'un même plan, avec son badge.
+
+    `subtitle` et les taglines de `modules` sont des textes sources en
+    français : l'affichage passe par `shared.i18n.tr()` pour les traduire,
+    jamais ce module (une donnée pure n'a pas à connaître la langue active).
+    """
+
+    plan: Plan
+    badge_text_color: str
+    badge_bg_color: str
+    subtitle: str
+    modules: tuple[ModuleInfo, ...]
+
+
+def build_catalog() -> tuple[PlanSection, ...]:
+    """Construit le catalogue de modules groupé par plan.
+
+    Returns:
+        Les sections Free, Pro puis Premium, dans cet ordre.
+    """
+    free_modules = (
+        ModuleInfo(
+            key="focus_guard",
+            name="Focus Guard",
+            tagline="Repère les distractions et te ramène au travail.",
+            icon="focus",
+            state=ModuleState.ACTIVE,
+            plan=Plan.FREE,
+        ),
+        ModuleInfo(
+            key="writing_coach",
+            name="Writing Coach",
+            tagline="Reformule et corrige tes textes à la volée.",
+            icon="writing",
+            state=ModuleState.SOON,
+            plan=Plan.FREE,
+        ),
+        ModuleInfo(
+            key="article_reader",
+            name="Article Reader",
+            tagline="Résume et te lit tes articles à voix haute.",
+            icon="article",
+            state=ModuleState.SOON,
+            plan=Plan.FREE,
+        ),
+    )
+    pro_modules = (
+        ModuleInfo(
+            key="email_coach",
+            name="Email Coach",
+            tagline="Rédige, trie et répond à tes emails plus vite.",
+            icon="email",
+            state=ModuleState.LOCKED,
+            plan=Plan.PRO,
+        ),
+        ModuleInfo(
+            key="meeting_prep",
+            name="Meeting Prep",
+            tagline="Un brief complet avant chaque réunion.",
+            icon="meeting",
+            state=ModuleState.LOCKED,
+            plan=Plan.PRO,
+        ),
+        ModuleInfo(
+            key="tutor",
+            name="Tutor",
+            tagline="Un précepteur IA sur n'importe quel sujet.",
+            icon="tutor",
+            state=ModuleState.LOCKED,
+            plan=Plan.PRO,
+        ),
+        ModuleInfo(
+            key="call_assistant",
+            name="Call Assistant",
+            tagline="Prend des notes intelligentes pendant tes appels.",
+            icon="call",
+            state=ModuleState.LOCKED,
+            plan=Plan.PRO,
+        ),
+    )
+    premium_modules = (
+        ModuleInfo(
+            key="finance_tracker",
+            name="Finance Tracker",
+            tagline="Suit tes dépenses et tient ton budget.",
+            icon="finance",
+            state=ModuleState.LOCKED,
+            plan=Plan.PREMIUM,
+        ),
+        ModuleInfo(
+            key="portfolio",
+            name="Portfolio",
+            tagline="Surveille et analyse ton portefeuille.",
+            icon="portfolio",
+            state=ModuleState.LOCKED,
+            plan=Plan.PREMIUM,
+        ),
+        ModuleInfo(
+            key="autonomous_actions",
+            name="Autonomous Actions",
+            tagline="Iris agit pour toi, en toute autonomie.",
+            icon="autonomous",
+            state=ModuleState.LOCKED,
+            plan=Plan.PREMIUM,
+        ),
+    )
+    return (
+        PlanSection(
+            plan=Plan.FREE,
+            badge_text_color=colors.PLAN_FREE_TEXT,
+            badge_bg_color=colors.PLAN_FREE_BG,
+            subtitle="Inclus dans ton plan",
+            modules=free_modules,
+        ),
+        PlanSection(
+            plan=Plan.PRO,
+            badge_text_color=colors.PLAN_PRO_TEXT,
+            badge_bg_color=colors.PLAN_PRO_BG,
+            subtitle="Débloque avec Pro",
+            modules=pro_modules,
+        ),
+        PlanSection(
+            plan=Plan.PREMIUM,
+            badge_text_color=colors.PLAN_PREMIUM_TEXT,
+            badge_bg_color=colors.PLAN_PREMIUM_BG,
+            subtitle="Débloque avec Premium",
+            modules=premium_modules,
+        ),
+    )

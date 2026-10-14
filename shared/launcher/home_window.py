@@ -1,0 +1,2202 @@
+"""Écran d'accueil d'Iris — bilan Focus Guard + catalogue de modules en grille.
+
+Fenêtre principale affichée après le lancement d'Iris : bilan Focus Guard en
+grand (anneau, courbe horaire, applications/distractions) suivi du catalogue
+des modules, groupés par plan et présentés en tuiles qui se réorganisent
+selon la largeur de la fenêtre.
+
+Le thème (clair/sombre/océan/contraste élevé) et la langue (FR/EN) basculent
+à chaud : la fenêtre se reconstruit entièrement (`_rebuild`) à chaque
+changement plutôt que de propager la mise à jour widget par widget — plus
+simple et largement suffisant pour un écran unique (voir `AGENT.md`, YAGNI).
+
+Les chiffres du bilan du jour (temps concentré, distractions, courbe
+horaire...) sont des valeurs de présentation : Focus Guard ne calcule pas
+encore de bilan quotidien persistant. À remplacer par la lecture du vrai
+résumé une fois ce calcul implémenté.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
+    QFrame,
+    QHBoxLayout,
+    QMainWindow,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
+from shared.launcher.module_catalog import ModuleInfo, ModuleState, Plan, PlanSection, build_catalog
+from shared.launcher.widgets import (
+    Card,
+    FlowGrid,
+    FocusRing,
+    FramelessWindowBody,
+    HourlyBars,
+    LabeledProgress,
+    PulsingDot,
+    Sidebar,
+    TimelineBar,
+    TitleBar,
+    ToggleSwitch,
+    build_page_header,
+    build_settings_row,
+    build_settings_section,
+    make_button,
+    make_icon_badge,
+    make_label,
+    make_pill,
+    style_frame,
+)
+from shared.ui_theme import icons
+from shared.ui_theme.theme import THEMES, Theme, theme_manager
+
+WINDOW_MIN_WIDTH = 980
+WINDOW_MIN_HEIGHT = 680
+CURRENT_PLAN = Plan.FREE
+MODULE_TILE_MIN_WIDTH = 230
+SURVEILLANCE_START_HOUR = 9
+SURVEILLANCE_END_HOUR = 20
+SCREEN_HOME = "home"
+SCREEN_SETTINGS = "settings"
+SCREEN_MODULES = "modules"
+SCREEN_OVERVIEW = "overview"
+MODULE_FILTER_ALL = "all"
+MODULE_FILTER_ACTIVE = "active"
+MODULE_FILTER_SOON = "soon"
+MODULE_FILTER_LOCKED = "locked"
+FOCUS_GUARD_ALERT_THRESHOLD_MIN = 60
+OVERVIEW_PERIOD_TODAY = "today"
+OVERVIEW_PERIOD_WEEK = "week"
+OVERVIEW_PERIOD_MONTH = "month"
+OVERVIEW_DAY_START_HOUR = 9
+OVERVIEW_DAY_END_HOUR = 20
+SCREEN_CONSENTS = "consents"
+SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
+DANGER_TEXT = "#DC2626"
+POMODORO_WORK_MIN_DEFAULT = 25
+POMODORO_SHORT_BREAK_MIN_DEFAULT = 5
+POMODORO_LONG_BREAK_MIN_DEFAULT = 15
+POPUP_AUTO_CLOSE_SEC_DEFAULT = 20
+
+_FRENCH_WEEKDAYS = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
+_FRENCH_MONTHS = (
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
+_ENGLISH_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_ENGLISH_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
+# Hauteur relative (0..1) de chaque barre horaire + "nature" (clé de couleur
+# résolue via le thème actif dans `_build_hourly_card`, jamais une couleur figée).
+_HourlyBar = tuple[float, str]
+
+_PLACEHOLDER_HOURLY_BARS: tuple[_HourlyBar, ...] = (
+    (54 / 96, "low"),
+    (72 / 96, "mid"),
+    (84 / 96, "high"),
+    (30 / 96, "distracted"),
+    (62 / 96, "mid"),
+    (80 / 96, "high"),
+    (68 / 96, "mid"),
+    (12 / 96, "empty"),
+    (12 / 96, "empty"),
+    (12 / 96, "empty"),
+    (12 / 96, "empty"),
+)
+
+
+@dataclass(frozen=True)
+class _DailySummary:
+    """Bilan du jour affiché sur l'écran d'accueil (données de présentation)."""
+
+    focus_percent: int
+    focused_time_label: str
+    distracted_time_label: str
+    pomodoro_cycle: int
+    pomodoro_total: int
+    minutes_to_break: int
+    hourly_bars: tuple[_HourlyBar, ...]
+    productive_apps: tuple[tuple[str, str, float], ...]
+    distractions: tuple[tuple[str, str, float], ...]
+    distraction_count: int
+
+
+_PLACEHOLDER_SUMMARY = _DailySummary(
+    focus_percent=85,
+    focused_time_label="3 h 48",
+    distracted_time_label="41 min",
+    pomodoro_cycle=5,
+    pomodoro_total=8,
+    minutes_to_break=12,
+    hourly_bars=_PLACEHOLDER_HOURLY_BARS,
+    productive_apps=(
+        ("VS Code", "2 h 10", 1.0),
+        ("Chrome · docs", "48 min", 0.46),
+        ("Terminal", "26 min", 0.24),
+    ),
+    distractions=(
+        ("Instagram", "18 min", 1.0),
+        ("YouTube", "12 min", 0.58),
+        ("Reddit", "7 min", 0.34),
+    ),
+    distraction_count=6,
+)
+
+# Répartition du temps par catégorie d'activité (écran "Bilan") : valeur de
+# présentation, fraction relative à la catégorie la plus importante.
+_PLACEHOLDER_CATEGORIES: tuple[tuple[str, str, float], ...] = (
+    ("Développement", "2 h 36", 1.0),
+    ("Documentation", "48 min", 0.31),
+    ("Communication", "24 min", 0.15),
+    ("Réseaux sociaux", "25 min", 0.16),
+    ("Vidéo", "16 min", 0.10),
+)
+
+# Journal des distractions interceptées (écran "Bilan") : heure, application,
+# détail, nature du verdict ("alert"/"confirmed"/"legitimate" — voir
+# `_DISTRACTION_VERDICT_LABELS`). Valeurs de présentation.
+_PLACEHOLDER_DISTRACTION_LOG: tuple[tuple[str, str, str, str], ...] = (
+    ("10:40", "Instagram", "18 min · navigateur", "alert"),
+    ("11:32", "YouTube", "Stream gaming · 12 min", "confirmed"),
+    ("14:05", "YouTube", "Tutoriel Python · non compté", "legitimate"),
+    ("14:41", "Reddit", "7 min · r/france", "alert"),
+)
+
+# Consentements demandés par des modules pas encore codés (écran
+# "Consentements") : clé d'icône, nom du consentement, description, nom du
+# module demandeur, plan de ce module. Valeurs de présentation.
+_PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
+    ("email", "Boîte mail", "Lire et rédiger des brouillons d'emails.", "Email Coach", Plan.PRO),
+    ("microphone", "Microphone", "Transcrire tes appels en direct.", "Call Assistant", Plan.PRO),
+    ("meeting", "Calendrier", "Préparer les réunions à venir.", "Meeting Prep", Plan.PRO),
+    (
+        "finance",
+        "Comptes bancaires",
+        "Importer tes transactions.",
+        "Finance Tracker",
+        Plan.PREMIUM,
+    ),
+)
+
+
+def _state_accent(theme: Theme, state: ModuleState) -> str:
+    """Couleur de trait de l'icône d'un module selon son état.
+
+    "Bientôt" et "verrouillé" reçoivent le même traitement grisé : aucun
+    des deux n'est codé, peu importe le plan.
+    """
+    return theme.teal if state is ModuleState.ACTIVE else theme.inactive_accent
+
+
+def _state_tint(theme: Theme, state: ModuleState) -> str:
+    """Couleur de fond du badge d'icône d'un module selon son état."""
+    return theme.teal_tint_active if state is ModuleState.ACTIVE else theme.inactive_tint
+
+
+def _plan_badge_colors(theme: Theme, plan: Plan) -> tuple[str, str]:
+    """Couleurs (texte, fond) du badge de plan, selon le thème actif.
+
+    Args:
+        theme: Thème actif.
+        plan: Plan dont on veut le badge.
+
+    Returns:
+        Le couple `(couleur_texte, couleur_fond)`.
+    """
+    if plan is Plan.FREE:
+        return theme.plan_free_text, theme.plan_free_bg
+    if plan is Plan.PRO:
+        return theme.plan_pro_text, theme.plan_pro_bg
+    return theme.plan_premium_text, theme.plan_premium_bg
+
+
+def _format_hour_label(hour: int) -> str:
+    """Formate une heure selon la langue courante (`"9h"` / `"9am"`)."""
+    if translator.language == "en":
+        period = "am" if hour < 12 else "pm"
+        hour12 = hour % 12 or 12
+        return f"{hour12}{period}"
+    return f"{hour}h"
+
+
+def _format_datetime(moment: datetime) -> str:
+    """Formate une date/heure selon la langue courante.
+
+    Args:
+        moment: Date/heure à formater.
+
+    Returns:
+        La chaîne formatée, ex. "Mercredi 14 octobre · 12:18" ou
+        "Wednesday, October 14 · 12:18".
+    """
+    if translator.language == "en":
+        weekday = _ENGLISH_WEEKDAYS[moment.weekday()]
+        month = _ENGLISH_MONTHS[moment.month - 1]
+        return f"{weekday}, {month} {moment.day} · {moment.strftime('%H:%M')}"
+    weekday = _FRENCH_WEEKDAYS[moment.weekday()]
+    month = _FRENCH_MONTHS[moment.month - 1]
+    return f"{weekday} {moment.day} {month} · {moment.strftime('%H:%M')}"
+
+
+def _build_app_icon(theme: Theme) -> QIcon:
+    """Construit l'icône de la fenêtre (carré teal + glyphe Focus Guard).
+
+    Rendue à la résolution physique de l'écran (voir `icons.icon_pixmap`,
+    qui documente pourquoi : sinon l'icône ressort floue sur un écran mis
+    à l'échelle). `painter.scale(ratio, ratio)` laisse dessiner en
+    coordonnées logiques (0..28) sur le pixmap physique, pour composer
+    correctement avec le sous-pixmap de `icon_pixmap` (déjà tagué de son
+    propre `devicePixelRatio`) ; `setDevicePixelRatio` n'est posé qu'une
+    fois le dessin terminé (le poser avant peindrait deux fois à l'échelle).
+    """
+    size = 28
+    ratio = icons.primary_device_pixel_ratio()
+    physical_size = max(1, round(size * ratio))
+    pixmap = QPixmap(physical_size, physical_size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(ratio, ratio)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(theme.teal))
+    painter.drawRoundedRect(0, 0, size, size, 7, 7)
+    painter.drawPixmap(6, 6, icons.icon_pixmap("focus", theme.white, size - 12))
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    return QIcon(pixmap)
+
+
+def _scrollarea_stylesheet(theme: Theme) -> str:
+    """Construit le style de la zone défilante : ascenseur fin et arrondi.
+
+    Remplace le chrome natif de Windows (coins carrés, boutons fléchés) par
+    un ascenseur minimal façon overlay, cohérent avec le reste du design
+    (aucun widget à bord pointu).
+    """
+    return (
+        f"QScrollArea {{ background-color: {theme.bg_app}; border: none; }}"
+        "QScrollBar:vertical { background: transparent; width: 8px; margin: 4px 2px 4px 0px; }"
+        f"QScrollBar::handle:vertical {{ background-color: {theme.scrollbar_thumb};"
+        " border-radius: 4px; min-height: 24px; }"
+        f"QScrollBar::handle:vertical:hover {{ background-color: {theme.scrollbar_thumb_hover}; }}"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical"
+        " { height: 0px; background: none; border: none; }"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+    )
+
+
+class HomeWindow(QMainWindow):
+    """Fenêtre d'accueil d'Iris."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Construit la fenêtre et son contenu.
+
+        Args:
+            parent: Widget parent, le cas échéant.
+        """
+        super().__init__(parent)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+        self.setMinimumSize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
+        self.resize(1180, 800)
+        self._summary = _PLACEHOLDER_SUMMARY
+        self._catalog = build_catalog()
+        self._theme: Theme = theme_manager.current
+        self._active_screen = SCREEN_HOME
+        self._module_filter = MODULE_FILTER_ALL
+        self._overview_period = OVERVIEW_PERIOD_TODAY
+        theme_manager.theme_changed.connect(self._on_theme_changed)
+        translator.language_changed.connect(self._on_language_changed)
+        self._build_ui()
+
+    def _on_theme_changed(self, theme: Theme) -> None:
+        """Réagit à un changement de thème : mémorise puis reconstruit."""
+        self._theme = theme
+        self._rebuild()
+
+    def _on_language_changed(self, language: str) -> None:
+        """Réagit à un changement de langue en reconstruisant l'écran."""
+        self._rebuild()
+
+    def _navigate(self, screen: str) -> None:
+        """Change l'écran actif (déclenché par un clic dans la `Sidebar`)."""
+        if screen == self._active_screen:
+            return
+        self._active_screen = screen
+        self._rebuild()
+
+    def _set_module_filter(self, filter_key: str) -> None:
+        """Change le filtre actif de l'écran "Modules"."""
+        if filter_key == self._module_filter:
+            return
+        self._module_filter = filter_key
+        self._rebuild()
+
+    def _set_overview_period(self, period: str) -> None:
+        """Change la période affichée sur l'écran "Bilan"."""
+        if period == self._overview_period:
+            return
+        self._overview_period = period
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        """Reconstruit tout le contenu de la fenêtre (thème/langue/écran à chaud)."""
+        old_central = self.takeCentralWidget()
+        self._build_ui()
+        if old_central is not None:
+            old_central.deleteLater()
+
+    def _build_ui(self) -> None:
+        """Assemble la barre de titre, la sidebar et l'écran actif."""
+        theme = self._theme
+        self.setWindowTitle(tr("Iris — agent personnel"))
+        self.setWindowIcon(_build_app_icon(theme))
+
+        central = FramelessWindowBody(bg=theme.bg_app, border=theme.border_card)
+        root_layout = central.content_layout
+        root_layout.addWidget(TitleBar(theme, "Iris", tr("agent personnel")))
+
+        body_row = QHBoxLayout()
+        body_row.setContentsMargins(0, 0, 0, 0)
+        body_row.setSpacing(0)
+        body_row.addWidget(self._build_sidebar(theme))
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet(_scrollarea_stylesheet(theme))
+        scroll.setWidget(self._build_screen_content(theme))
+
+        body_row.addWidget(scroll, 1)
+        root_layout.addLayout(body_row, 1)
+        self.setCentralWidget(central)
+
+    def _build_screen_content(self, theme: Theme) -> QWidget:
+        """Construit le contenu de l'écran actif (`self._active_screen`)."""
+        if self._active_screen == SCREEN_SETTINGS:
+            return self._build_settings_screen(theme)
+        if self._active_screen == SCREEN_MODULES:
+            return self._build_modules_screen(theme)
+        if self._active_screen == SCREEN_OVERVIEW:
+            return self._build_overview_screen(theme)
+        if self._active_screen == SCREEN_CONSENTS:
+            return self._build_consents_screen(theme)
+        if self._active_screen == SCREEN_FOCUS_GUARD_DETAIL:
+            return self._build_focus_guard_detail_screen(theme)
+        return self._build_home_screen(theme)
+
+    def _build_home_screen(self, theme: Theme) -> QWidget:
+        """Construit l'écran "Accueil" (salutation + bilan + catalogue)."""
+        content = QWidget()
+        style_frame(content, "ui-home-screen", f"background-color: {theme.bg_app};")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_app_bar(theme))
+
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(26, 22, 26, 28)
+        body_layout.setSpacing(16)
+        body_layout.addLayout(self._build_hero_section(theme))
+        body_layout.addWidget(self._build_catalogue_section(theme))
+        layout.addWidget(body)
+        return content
+
+    def _build_sidebar(self, theme: Theme) -> Sidebar:
+        """Construit la barre latérale de navigation (direction "Cockpit")."""
+        nav_items: list[tuple[str, str, str | None]] = [
+            ("home", tr("Accueil"), SCREEN_HOME),
+            ("chart", tr("Bilan"), SCREEN_OVERVIEW),
+            ("grid", tr("Modules"), SCREEN_MODULES),
+            ("shield", tr("Consentements"), SCREEN_CONSENTS),
+            ("gear", tr("Réglages"), SCREEN_SETTINGS),
+        ]
+        hours_label = (
+            f"{_format_hour_label(SURVEILLANCE_START_HOUR)}"
+            f"–{_format_hour_label(SURVEILLANCE_END_HOUR)}"
+        )
+        sidebar = Sidebar(
+            theme,
+            nav_items=nav_items,
+            active_screen=self._active_screen,
+            deep_work_title=tr("Mode Deep Work"),
+            deep_work_description=tr("Coupe toutes les alertes et notifications."),
+            surveillance_label=tr("Surveillance active · {hours}").format(hours=hours_label),
+            plan_badge_label=tr("Plan actuel"),
+            plan_name=tr("Free"),
+            plan_description=self._upgrade_teaser(),
+            upgrade_label=tr("Passer à Pro"),
+        )
+        sidebar.nav_requested.connect(self._navigate)
+        return sidebar
+
+    def _upgrade_teaser(self) -> str:
+        """Texte d'accroche de mise à niveau, calculé depuis le catalogue réel.
+
+        Évite un texte figé qui pourrait diverger du nombre réel de modules
+        verrouillés (ex. après ajout d'un nouveau module au catalogue).
+        """
+        locked_modules = [
+            module
+            for section in self._catalog
+            for module in section.modules
+            if section.plan is not CURRENT_PLAN
+        ]
+        if len(locked_modules) < 2:
+            return ""
+        first, second, *rest = locked_modules
+        return tr("Débloque {a}, {b} et {n} autres modules.").format(
+            a=first.name, b=second.name, n=len(rest)
+        )
+
+    # ------------------------------------------------------------------ #
+    # Barre supérieure
+    # ------------------------------------------------------------------ #
+
+    def _build_app_bar(self, theme: Theme) -> QWidget:
+        """Construit la barre supérieure (salutation, statut, actions)."""
+        bar = QFrame()
+        style_frame(
+            bar,
+            "ui-appbar",
+            f"background-color: {theme.bg_card}; border-bottom: 1px solid {theme.border_card};",
+        )
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(26, 14, 26, 14)
+        layout.setSpacing(10)
+
+        greeting_block = QVBoxLayout()
+        greeting_block.setSpacing(1)
+        greeting_block.addWidget(
+            make_label(
+                tr("Bonjour, {name}").format(name="Gaston"),
+                color=theme.slate_900,
+                size=18,
+                bold=True,
+            )
+        )
+        greeting_block.addWidget(
+            make_label(_format_datetime(datetime.now()), color=theme.slate_400, size=11)
+        )
+        layout.addLayout(greeting_block)
+        layout.addStretch(1)
+
+        start_label = _format_hour_label(SURVEILLANCE_START_HOUR)
+        end_label = _format_hour_label(SURVEILLANCE_END_HOUR)
+        hours_label = f"{start_label}–{end_label}"
+        layout.addWidget(
+            make_pill(
+                hours_label,
+                fg=theme.slate_600,
+                bg=theme.slate_50,
+                border=theme.border_card,
+                dot_color=theme.green,
+            )
+        )
+        layout.addWidget(
+            make_pill(
+                tr("Plan Free"),
+                fg=theme.plan_free_text,
+                bg=theme.plan_free_bg,
+                border=theme.green_surface_border,
+                dot_color=theme.green,
+            )
+        )
+        layout.addWidget(make_button(tr("Passer à Pro"), bg=theme.slate_900, fg=theme.white))
+        return bar
+
+    # ------------------------------------------------------------------ #
+    # Écran "Réglages"
+    # ------------------------------------------------------------------ #
+
+    def _build_settings_screen(self, theme: Theme) -> QWidget:
+        """Construit l'écran "Réglages"."""
+        content = QWidget()
+        style_frame(content, "ui-settings-screen", f"background-color: {theme.bg_app};")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(32, 28, 32, 32)
+        layout.setSpacing(20)
+
+        layout.addWidget(
+            build_page_header(
+                theme,
+                tr("Réglages"),
+                tr("Réglages de l'application. Les changements sont enregistrés automatiquement."),
+            )
+        )
+        layout.addWidget(self._build_general_settings_section(theme))
+        layout.addWidget(self._build_module_settings_section(theme))
+        layout.addWidget(self._build_account_settings_section(theme))
+        layout.addStretch(1)
+        return content
+
+    def _build_general_settings_section(self, theme: Theme) -> QWidget:
+        """Construit la section "Général" (démarrage, thème, langue).
+
+        Les deux interrupteurs "démarrage Windows"/"réduction en arrière-
+        plan" sont des états visuels locaux uniquement : ni l'un ni l'autre
+        n'est câblé à un vrai comportement système (aucun code de registre
+        Windows ni de service associé n'existe encore).
+        """
+        autostart_toggle = ToggleSwitch(
+            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+        )
+        minimize_toggle = ToggleSwitch(
+            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+        )
+        rows = [
+            build_settings_row(
+                theme,
+                tr("Lancer Iris au démarrage de Windows"),
+                tr("Les modules cochés démarrent automatiquement."),
+                autostart_toggle,
+            ),
+            build_settings_row(
+                theme,
+                tr("Réduire dans la barre des tâches à la fermeture"),
+                tr("Iris continue de tourner en arrière-plan."),
+                minimize_toggle,
+            ),
+            build_settings_row(
+                theme,
+                tr("Thème"),
+                tr("Apparence de toutes les fenêtres et popups."),
+                self._build_theme_picker(theme),
+            ),
+            build_settings_row(
+                theme,
+                tr("Langue"),
+                tr("Langue de l'interface."),
+                self._build_language_picker(theme),
+            ),
+        ]
+        return build_settings_section(theme, tr("Général"), rows)
+
+    def _build_theme_picker(self, theme: Theme) -> QWidget:
+        """Construit le sélecteur de thème (une pastille par thème disponible)."""
+        wrapper = QWidget()
+        row = QHBoxLayout(wrapper)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        for candidate in THEMES.values():
+            row.addWidget(self._build_theme_swatch(theme, candidate))
+        return wrapper
+
+    def _build_theme_swatch(self, theme: Theme, candidate: Theme) -> QWidget:
+        """Construit une pastille de thème cliquable (aperçu + nom)."""
+        selected = candidate.name == theme.name
+        wrapper = QWidget()
+        outer = QVBoxLayout(wrapper)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
+
+        preview = QPushButton()
+        preview.setFixedSize(72, 52)
+        preview.setCursor(Qt.CursorShape.PointingHandCursor)
+        border_color = theme.teal if selected else theme.border_card
+        border_width = 2 if selected else 1
+        preview.setStyleSheet(
+            f"QPushButton {{ background-color: {candidate.bg_app};"
+            f" border: {border_width}px solid {border_color}; border-radius: 10px; }}"
+        )
+        inner = QVBoxLayout(preview)
+        inner.setContentsMargins(10, 10, 10, 10)
+        inner.setSpacing(4)
+        accent_bar = QFrame()
+        accent_bar.setFixedHeight(8)
+        accent_bar.setStyleSheet(f"background-color: {candidate.teal}; border-radius: 3px;")
+        neutral_bar = QFrame()
+        neutral_bar.setFixedHeight(6)
+        neutral_bar.setStyleSheet(f"background-color: {candidate.slate_300}; border-radius: 3px;")
+        inner.addWidget(accent_bar)
+        inner.addWidget(neutral_bar)
+        inner.addStretch(1)
+        preview.clicked.connect(
+            lambda checked=False, name=candidate.name: theme_manager.set_theme(name)
+        )
+
+        label = make_label(
+            tr(candidate.display_name),
+            color=theme.teal if selected else theme.slate_600,
+            size=11,
+            bold=selected,
+        )
+        label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+        outer.addWidget(preview, 0, Qt.AlignmentFlag.AlignHCenter)
+        outer.addWidget(label)
+        return wrapper
+
+    def _build_language_picker(self, theme: Theme) -> QWidget:
+        """Construit le sélecteur de langue (FR/EN)."""
+        wrapper = QWidget()
+        row = QHBoxLayout(wrapper)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        for code in SUPPORTED_LANGUAGES:
+            selected = code == translator.language
+            button = make_button(
+                LANGUAGE_DISPLAY_NAMES[code],
+                bg=theme.teal if selected else theme.bg_card,
+                fg=theme.white if selected else theme.slate_700,
+                border=None if selected else theme.slate_200,
+            )
+            button.clicked.connect(lambda checked=False, lang=code: translator.set_language(lang))
+            row.addWidget(button)
+        return wrapper
+
+    def _build_module_settings_section(self, theme: Theme) -> QWidget:
+        """Construit la section "Réglages des modules" (renvoie vers l'écran Modules)."""
+        open_modules_button = make_button(
+            tr("Ouvrir Modules →"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
+        )
+        open_modules_button.clicked.connect(lambda: self._navigate(SCREEN_MODULES))
+        row = build_settings_row(
+            theme,
+            tr("Chaque module a ses propres réglages"),
+            tr("Horaires, alertes, Pomodoro... se règlent depuis la page du module."),
+            open_modules_button,
+        )
+        return build_settings_section(theme, tr("Réglages des modules"), [row])
+
+    def _build_account_settings_section(self, theme: Theme) -> QWidget:
+        """Construit la section "Compte" (plan actuel).
+
+        Pas de clé API affichée ici : Iris fournit l'accès à l'IA (Groq)
+        elle-même, l'utilisateur n'a pas la main dessus et n'a donc rien à
+        configurer ni à remplacer.
+        """
+        included = next((len(s.modules) for s in self._catalog if s.plan is CURRENT_PLAN), 0)
+        plan_row = build_settings_row(
+            theme,
+            tr("Plan"),
+            tr("{plan} · {count} modules inclus").format(plan=tr("Free"), count=included),
+            make_button(tr("Passer à Pro"), bg=theme.teal, fg=theme.white),
+        )
+        return build_settings_section(theme, tr("Compte"), [plan_row])
+
+    # ------------------------------------------------------------------ #
+    # Écran "Modules"
+    # ------------------------------------------------------------------ #
+
+    def _build_modules_screen(self, theme: Theme) -> QWidget:
+        """Construit l'écran "Modules" (catalogue détaillé + comparatif des plans)."""
+        content = QWidget()
+        style_frame(content, "ui-modules-screen", f"background-color: {theme.bg_app};")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(32, 28, 32, 32)
+        layout.setSpacing(20)
+
+        layout.addWidget(
+            build_page_header(
+                theme,
+                tr("Modules"),
+                self._modules_summary_label(),
+                trailing=self._build_module_filter_tabs(theme),
+            )
+        )
+
+        all_entries = [(module, section) for section in self._catalog for module in section.modules]
+        visible_rows = QVBoxLayout()
+        visible_rows.setSpacing(10)
+        has_content = False
+        for module, section in all_entries:
+            if not self._module_matches_filter(module):
+                continue
+            has_content = True
+            if module.is_active:
+                visible_rows.addWidget(self._build_module_hero_row(theme, module, section))
+            else:
+                visible_rows.addWidget(self._build_module_list_row(theme, module, section))
+        if has_content:
+            layout.addLayout(visible_rows)
+
+        layout.addWidget(self._build_plan_comparison(theme))
+        layout.addStretch(1)
+        return content
+
+    def _module_matches_filter(self, module: ModuleInfo) -> bool:
+        """Indique si `module` doit être affiché selon `self._module_filter`."""
+        if self._module_filter == MODULE_FILTER_ACTIVE:
+            return module.is_active
+        if self._module_filter == MODULE_FILTER_SOON:
+            return module.is_soon
+        if self._module_filter == MODULE_FILTER_LOCKED:
+            return module.is_locked
+        return True
+
+    def _modules_summary_label(self) -> str:
+        """Résumé du nombre de modules par état, calculé depuis le catalogue réel."""
+        all_modules = [module for section in self._catalog for module in section.modules]
+        active = sum(1 for m in all_modules if m.is_active)
+        soon = sum(1 for m in all_modules if m.is_soon)
+        locked = sum(1 for m in all_modules if m.is_locked)
+        active_text = (tr("{n} actif") if active == 1 else tr("{n} actifs")).format(n=active)
+        soon_text = (
+            tr("{n} bientôt disponible") if soon == 1 else tr("{n} bientôt disponibles")
+        ).format(n=soon)
+        locked_text = tr("{n} à débloquer").format(n=locked)
+        return f"{active_text} · {soon_text} · {locked_text}"
+
+    def _build_module_filter_tabs(self, theme: Theme) -> QWidget:
+        """Construit les onglets de filtre (Tous/Actifs/Bientôt/Verrouillés)."""
+        total = sum(len(section.modules) for section in self._catalog)
+        tabs = [
+            (MODULE_FILTER_ALL, tr("Tous · {n}").format(n=total)),
+            (MODULE_FILTER_ACTIVE, tr("Actifs")),
+            (MODULE_FILTER_SOON, tr("Bientôt")),
+            (MODULE_FILTER_LOCKED, tr("Verrouillés")),
+        ]
+        wrapper = QWidget()
+        row = QHBoxLayout(wrapper)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        for key, label in tabs:
+            selected = key == self._module_filter
+            button = make_button(
+                label,
+                bg=theme.teal if selected else theme.bg_card,
+                fg=theme.white if selected else theme.slate_600,
+                border=None if selected else theme.slate_200,
+            )
+            button.clicked.connect(lambda checked=False, k=key: self._set_module_filter(k))
+            row.addWidget(button)
+        return wrapper
+
+    def _build_module_hero_row(
+        self, theme: Theme, module: ModuleInfo, section: PlanSection
+    ) -> QWidget:
+        """Construit la rangée détaillée du module actif (Focus Guard).
+
+        Les 4 réglages affichés (mode, horaires, seuil d'alerte,
+        classification IA) sont des valeurs de présentation : le module
+        Focus Guard n'a pas encore de configuration persistante réelle.
+        """
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
+
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        top.addWidget(
+            make_icon_badge(
+                module.icon,
+                accent=theme.teal,
+                tint=theme.teal_tint_active,
+                box_size=48,
+                icon_size=24,
+            )
+        )
+
+        text_block = QVBoxLayout()
+        text_block.setSpacing(3)
+        name_row = QHBoxLayout()
+        name_row.setSpacing(8)
+        name_row.addWidget(make_label(module.name, color=theme.slate_900, size=16, bold=True))
+        name_row.addWidget(
+            make_pill(
+                tr("Actif"),
+                fg=theme.green_dark,
+                bg=theme.green_surface,
+                border=theme.green_surface_border,
+                size=11,
+                bold=True,
+            )
+        )
+        name_row.addStretch(1)
+        text_block.addLayout(name_row)
+        text_block.addWidget(make_label(tr(module.tagline), color=theme.slate_500, size=12))
+        top.addLayout(text_block, 1)
+
+        overview_button = make_button(
+            tr("Voir le bilan"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+        )
+        overview_button.clicked.connect(lambda: self._navigate(SCREEN_OVERVIEW))
+        top.addWidget(overview_button)
+        configure_button = make_button(tr("Configurer"), bg=theme.teal, fg=theme.white)
+        configure_button.clicked.connect(lambda: self._navigate(SCREEN_FOCUS_GUARD_DETAIL))
+        top.addWidget(configure_button)
+        top.addWidget(
+            ToggleSwitch(
+                checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+            )
+        )
+        layout.addLayout(top)
+
+        divider = QFrame()
+        divider.setFixedHeight(1)
+        divider.setStyleSheet(f"background-color: {theme.divider};")
+        layout.addWidget(divider)
+
+        hours_start = _format_hour_label(SURVEILLANCE_START_HOUR)
+        hours_end = _format_hour_label(SURVEILLANCE_END_HOUR)
+        hours_value = f"{hours_start} – {hours_end}"
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(24)
+        stats = (
+            (tr("Mode"), tr("Libre")),
+            (tr("Horaires"), hours_value),
+            (tr("Seuil d'alerte"), tr("{n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN)),
+            (tr("Classification IA"), tr("Activée")),
+        )
+        for label, value in stats:
+            stats_row.addLayout(self._build_mini_stat(theme, label, value))
+        stats_row.addStretch(1)
+        layout.addLayout(stats_row)
+        return card
+
+    def _build_mini_stat(self, theme: Theme, label: str, value: str) -> QVBoxLayout:
+        """Construit une mini-statistique (libellé + valeur) pour la rangée héro."""
+        column = QVBoxLayout()
+        column.setSpacing(2)
+        column.addWidget(make_label(label.upper(), color=theme.slate_400, size=10, bold=True))
+        column.addWidget(make_label(value, color=theme.slate_900, size=13, bold=True))
+        return column
+
+    def _build_module_list_row(
+        self, theme: Theme, module: ModuleInfo, section: PlanSection
+    ) -> QWidget:
+        """Construit une ligne compacte pour un module non actif."""
+        row = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(14)
+        layout.addWidget(
+            make_icon_badge(
+                module.icon,
+                accent=theme.inactive_accent,
+                tint=theme.inactive_tint,
+                box_size=40,
+                icon_size=20,
+            )
+        )
+
+        text_block = QVBoxLayout()
+        text_block.setSpacing(2)
+        text_block.addWidget(make_label(module.name, color=theme.slate_900, size=13, bold=True))
+        text_block.addWidget(make_label(tr(module.tagline), color=theme.slate_500, size=12))
+        layout.addLayout(text_block, 1)
+
+        badge_text, badge_bg = _plan_badge_colors(theme, section.plan)
+        layout.addWidget(
+            make_pill(section.plan.value.upper(), fg=badge_text, bg=badge_bg, size=11, bold=True)
+        )
+
+        if module.is_soon:
+            layout.addWidget(
+                make_button(
+                    tr("M'avertir"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
+                )
+            )
+        else:
+            layout.addWidget(make_button(tr("Débloquer"), bg=theme.slate_900, fg=theme.white))
+        return row
+
+    def _build_plan_comparison(self, theme: Theme) -> QWidget:
+        """Construit le comparatif des 3 plans (Free/Pro/Premium)."""
+        wrapper = QWidget()
+        outer = QVBoxLayout(wrapper)
+        outer.setContentsMargins(0, 10, 0, 0)
+        outer.setSpacing(12)
+        outer.addWidget(
+            make_label(tr("Comparer les plans"), color=theme.slate_900, size=16, bold=True)
+        )
+
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        for section in self._catalog:
+            row.addWidget(self._build_plan_comparison_card(theme, section))
+        outer.addLayout(row)
+        return wrapper
+
+    def _plan_cumulative_count(self, plan: Plan) -> int:
+        """Nombre total de modules inclus dans `plan` et tous les plans inférieurs."""
+        order = (Plan.FREE, Plan.PRO, Plan.PREMIUM)
+        plan_rank = order.index(plan)
+        return sum(
+            len(section.modules)
+            for section in self._catalog
+            if order.index(section.plan) <= plan_rank
+        )
+
+    def _build_plan_comparison_card(self, theme: Theme, section: PlanSection) -> QWidget:
+        """Construit une carte du comparatif de plans."""
+        is_current = section.plan is CURRENT_PLAN
+        is_premium = section.plan is Plan.PREMIUM
+        bg = theme.slate_900 if is_premium else theme.bg_card
+        border = (
+            theme.slate_900 if is_premium else (theme.teal if is_current else theme.border_card)
+        )
+        text_color = theme.white if is_premium else theme.slate_900
+        muted_color = theme.slate_400 if is_premium else theme.slate_500
+
+        card = Card(bg=bg, border=border, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        header.addWidget(make_label(section.plan.value, color=text_color, size=16, bold=True))
+        header.addStretch(1)
+        if is_current:
+            header.addWidget(
+                make_pill(
+                    tr("Plan actuel"), fg=theme.teal, bg=theme.teal_tint_active, size=10, bold=True
+                )
+            )
+        layout.addLayout(header)
+
+        count = self._plan_cumulative_count(section.plan)
+        if section.plan is Plan.FREE:
+            summary = tr("{n} modules").format(n=count)
+        else:
+            previous = Plan.FREE if section.plan is Plan.PRO else Plan.PRO
+            summary = tr("{n} modules · tout {previous}, plus").format(
+                n=count, previous=previous.value
+            )
+        layout.addWidget(make_label(summary, color=muted_color, size=12))
+
+        for module in section.modules:
+            layout.addWidget(make_label(module.name, color=text_color, size=12))
+
+        layout.addStretch(1)
+        if not is_current:
+            label = tr("Passer à {plan}").format(plan=section.plan.value)
+            button_bg = theme.white if is_premium else theme.teal
+            button_fg = theme.slate_900 if is_premium else theme.white
+            button = make_button(label, bg=button_bg, fg=button_fg)
+            layout.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
+        return card
+
+    # ------------------------------------------------------------------ #
+    # Écran "Bilan"
+    # ------------------------------------------------------------------ #
+
+    def _build_overview_screen(self, theme: Theme) -> QWidget:
+        """Construit l'écran "Bilan" (statistiques détaillées de Focus Guard).
+
+        Les 3 périodes (jour/semaine/mois) affichent les mêmes valeurs de
+        présentation : Focus Guard n'agrège pas encore de données sur
+        plusieurs jours, seul le filtre visuel est réel.
+        """
+        content = QWidget()
+        style_frame(content, "ui-overview-screen", f"background-color: {theme.bg_app};")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(32, 28, 32, 32)
+        layout.setSpacing(20)
+
+        subtitle = tr("Focus Guard · {datetime}").format(datetime=_format_datetime(datetime.now()))
+        layout.addWidget(
+            build_page_header(
+                theme, tr("Bilan"), subtitle, trailing=self._build_overview_toolbar(theme)
+            )
+        )
+
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(14)
+        stats_row.addWidget(self._build_overview_stat_time(theme))
+        stats_row.addWidget(self._build_overview_stat_distracted(theme))
+        stats_row.addWidget(self._build_overview_stat_focus(theme))
+        stats_row.addWidget(self._build_overview_stat_pomodoro(theme))
+        layout.addLayout(stats_row)
+
+        layout.addWidget(self._build_overview_timeline(theme))
+
+        middle_row = QHBoxLayout()
+        middle_row.setSpacing(14)
+        middle_row.addWidget(self._build_overview_categories(theme), 1)
+        middle_row.addWidget(self._build_overview_distraction_log(theme), 1)
+        layout.addLayout(middle_row)
+
+        layout.addWidget(self._build_overview_end_of_day_section(theme))
+        layout.addStretch(1)
+        return content
+
+    def _build_overview_toolbar(self, theme: Theme) -> QWidget:
+        """Construit les onglets de période + le bouton d'export."""
+        periods = (
+            (OVERVIEW_PERIOD_TODAY, tr("Aujourd'hui")),
+            (OVERVIEW_PERIOD_WEEK, tr("Semaine")),
+            (OVERVIEW_PERIOD_MONTH, tr("Mois")),
+        )
+        wrapper = QWidget()
+        row = QHBoxLayout(wrapper)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        for key, label in periods:
+            selected = key == self._overview_period
+            button = make_button(
+                label,
+                bg=theme.teal if selected else theme.bg_card,
+                fg=theme.white if selected else theme.slate_600,
+                border=None if selected else theme.slate_200,
+            )
+            button.clicked.connect(lambda checked=False, k=key: self._set_overview_period(k))
+            row.addWidget(button)
+        # Présentation uniquement : aucune génération réelle de CSV/PDF.
+        row.addWidget(
+            make_button(
+                tr("Exporter"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+            )
+        )
+        return wrapper
+
+    def _build_overview_stat_card(
+        self, theme: Theme, label: str, value: str, *, value_color: str | None = None
+    ) -> tuple[Card, QVBoxLayout]:
+        """Construit une carte de statistique vide (titre + grande valeur), à compléter.
+
+        Returns:
+            Le couple `(carte, mise en page)` : le second élément permet
+            aux appelants d'ajouter leur propre contenu (delta, barre,
+            puces...) sans dépendre de `QWidget.layout()` (`QLayout | None`
+            pour mypy, alors qu'on sait ici qu'elle existe toujours).
+        """
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(6)
+        layout.addWidget(make_label(label, color=theme.slate_500, size=12, bold=True))
+        layout.addWidget(
+            make_label(value, color=value_color or theme.slate_900, size=22, bold=True)
+        )
+        return card, layout
+
+    def _build_overview_stat_time(self, theme: Theme) -> QWidget:
+        """Construit la carte "Temps concentré" (+ delta vs la veille)."""
+        card, layout = self._build_overview_stat_card(
+            theme, tr("Temps concentré"), self._summary.focused_time_label, value_color=theme.teal
+        )
+        delta = tr("+{minutes} min vs hier").format(minutes=22)
+        layout.addWidget(make_label(delta, color=theme.green_dark, size=11, bold=True))
+        return card
+
+    def _build_overview_stat_distracted(self, theme: Theme) -> QWidget:
+        """Construit la carte "Temps distrait" (+ nombre de distractions)."""
+        card, layout = self._build_overview_stat_card(
+            theme,
+            tr("Temps distrait"),
+            self._summary.distracted_time_label,
+            value_color=theme.amber_dark,
+        )
+        count_label = tr("{n} distractions").format(n=self._summary.distraction_count)
+        layout.addWidget(make_label(count_label, color=theme.slate_500, size=11))
+        return card
+
+    def _build_overview_stat_focus(self, theme: Theme) -> QWidget:
+        """Construit la carte "Concentration" (+ barre de progression)."""
+        card, layout = self._build_overview_stat_card(
+            theme, tr("Concentration"), f"{self._summary.focus_percent} %"
+        )
+        layout.addWidget(
+            LabeledProgress(
+                "",
+                "",
+                self._summary.focus_percent / 100,
+                bar_color=theme.teal,
+                track_color=theme.track_bg,
+            )
+        )
+        return card
+
+    def _build_overview_stat_pomodoro(self, theme: Theme) -> QWidget:
+        """Construit la carte "Pomodoro" (+ puces de cycle)."""
+        summary = self._summary
+        card, layout = self._build_overview_stat_card(
+            theme, tr("Pomodoro"), f"{summary.pomodoro_cycle}/{summary.pomodoro_total}"
+        )
+        dots_row = QHBoxLayout()
+        dots_row.setSpacing(4)
+        for index in range(summary.pomodoro_total):
+            dot = QFrame()
+            dot.setFixedSize(14, 6)
+            color = theme.teal if index < summary.pomodoro_cycle else theme.track_bg
+            dot.setStyleSheet(f"background-color: {color}; border-radius: 3px;")
+            dots_row.addWidget(dot)
+        dots_row.addStretch(1)
+        layout.addLayout(dots_row)
+        return card
+
+    def _build_overview_timeline(self, theme: Theme) -> QWidget:
+        """Construit la carte "Ta journée" (chronologie concentré/distrait/pause)."""
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        header.addWidget(make_label(tr("Ta journée"), color=theme.slate_600, size=13, bold=True))
+        header.addStretch(1)
+        header.addLayout(self._build_legend_item(theme, tr("concentré"), theme.teal))
+        header.addLayout(self._build_legend_item(theme, tr("distrait"), theme.amber))
+        header.addLayout(self._build_legend_item(theme, tr("pause"), theme.slate_200))
+        layout.addLayout(header)
+
+        # Journée type 9h-20h (11h) : ~3h48 concentré, 41min distrait, le
+        # reste en pause/hors suivi — valeurs de présentation (voir
+        # `_PLACEHOLDER_SUMMARY`).
+        day_minutes = (OVERVIEW_DAY_END_HOUR - OVERVIEW_DAY_START_HOUR) * 60
+        focused_minutes = 228
+        distracted_minutes = 41
+        pause_minutes = max(0, day_minutes - focused_minutes - distracted_minutes)
+        segments = [
+            (focused_minutes / day_minutes, theme.teal),
+            (distracted_minutes / day_minutes, theme.amber),
+            (pause_minutes / day_minutes, theme.slate_200),
+        ]
+        layout.addWidget(TimelineBar(segments))
+
+        axis = QHBoxLayout()
+        hours = range(OVERVIEW_DAY_START_HOUR, OVERVIEW_DAY_END_HOUR + 1, 2)
+        for index, hour in enumerate(hours):
+            if index > 0:
+                axis.addStretch(1)
+            axis.addWidget(make_label(_format_hour_label(hour), color=theme.slate_300, size=10))
+        layout.addLayout(axis)
+        return card
+
+    def _build_overview_categories(self, theme: Theme) -> QWidget:
+        """Construit la carte "Par catégorie" (répartition du temps actif)."""
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(11)
+        layout.addWidget(make_label(tr("Par catégorie"), color=theme.slate_600, size=13, bold=True))
+        for name, duration, fraction in _PLACEHOLDER_CATEGORIES:
+            layout.addWidget(
+                LabeledProgress(
+                    tr(name),
+                    duration,
+                    fraction,
+                    bar_color=theme.teal,
+                    label_color=theme.slate_700,
+                    value_color=theme.slate_500,
+                    track_color=theme.track_bg,
+                )
+            )
+        return card
+
+    def _build_overview_distraction_log(self, theme: Theme) -> QWidget:
+        """Construit la carte "Distractions interceptées" (journal horodaté)."""
+        verdict_styles = {
+            "alert": (tr("Alerte envoyée"), theme.amber_dark, theme.amber_badge_bg),
+            "confirmed": (tr("Confirmé par IA"), theme.amber_dark, theme.amber_badge_bg),
+            "legitimate": (tr("Jugé légitime"), theme.green_dark, theme.green_surface),
+        }
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+        header = QHBoxLayout()
+        header.addWidget(
+            make_label(tr("Distractions interceptées"), color=theme.slate_600, size=13, bold=True)
+        )
+        header.addStretch(1)
+        header.addWidget(
+            make_pill(
+                str(len(_PLACEHOLDER_DISTRACTION_LOG)),
+                fg=theme.amber_dark,
+                bg=theme.amber_badge_bg,
+                bold=True,
+                size=11,
+            )
+        )
+        layout.addLayout(header)
+
+        for time_label, app, detail, verdict_key in _PLACEHOLDER_DISTRACTION_LOG:
+            verdict_label, verdict_fg, verdict_bg = verdict_styles[verdict_key]
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            row.addWidget(make_label(time_label, color=theme.slate_400, size=11))
+            text_block = QVBoxLayout()
+            text_block.setSpacing(1)
+            text_block.addWidget(make_label(app, color=theme.slate_900, size=12, bold=True))
+            text_block.addWidget(make_label(detail, color=theme.slate_500, size=11))
+            row.addLayout(text_block, 1)
+            row.addWidget(
+                make_pill(verdict_label, fg=verdict_fg, bg=verdict_bg, size=10, bold=True)
+            )
+            layout.addLayout(row)
+        return card
+
+    def _build_overview_end_of_day_section(self, theme: Theme) -> QWidget:
+        """Construit la carte "Résumé de fin de journée" (écran "Bilan")."""
+        return build_settings_section(theme, None, [self._build_end_of_day_summary_row(theme)])
+
+    def _build_end_of_day_summary_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Résumé de fin de journée".
+
+        Réutilisée telle quelle par l'écran "Bilan" et par la page de
+        réglages de Focus Guard : les deux affichent le même réglage.
+        """
+        toggle = ToggleSwitch(
+            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+        )
+        end_label = _format_hour_label(OVERVIEW_DAY_END_HOUR)
+        return build_settings_row(
+            theme,
+            tr("Résumé de fin de journée"),
+            tr(
+                "Un popup récapitulatif s'affiche à {hour}, à la fin des horaires de bureau."
+            ).format(hour=end_label),
+            toggle,
+        )
+
+    # ------------------------------------------------------------------ #
+    # Écran "Consentements"
+    # ------------------------------------------------------------------ #
+
+    def _build_consents_screen(self, theme: Theme) -> QWidget:
+        """Construit l'écran "Consentements".
+
+        Les bascules, "Révoquer", "Exporter mes données" et "Tout effacer"
+        sont des contrôles de présentation uniquement : `shared/iris_memory`
+        (stockage réel des consentements) n'existe pas encore. CLAUDE.md
+        interdit toute suppression de données sans confirmation explicite
+        — quand ce stockage existera, "Tout effacer" devra ouvrir une
+        boîte de confirmation avant d'agir, jamais s'exécuter au clic.
+        """
+        content = QWidget()
+        style_frame(content, "ui-consents-screen", f"background-color: {theme.bg_app};")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(32, 28, 32, 32)
+        layout.setSpacing(20)
+
+        layout.addWidget(
+            build_page_header(
+                theme,
+                tr("Consentements"),
+                tr("Tu décides de ce qu'Iris peut voir. Chaque accès est révocable à tout moment."),
+            )
+        )
+        layout.addWidget(self._build_consent_info_banner(theme))
+        layout.addWidget(self._build_granted_consents_section(theme))
+        layout.addWidget(self._build_requested_consents_section(theme))
+        layout.addWidget(self._build_consent_data_section(theme))
+        layout.addStretch(1)
+        return content
+
+    def _build_consent_info_banner(self, theme: Theme) -> QWidget:
+        """Construit le bandeau d'information "Tes données restent sur ton PC"."""
+        banner = Card(bg=theme.green_surface, border=theme.green_surface_border, shadow=False)
+        layout = QHBoxLayout(banner)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(14)
+        layout.addWidget(
+            make_icon_badge(
+                "shield",
+                accent=theme.green_dark,
+                tint=theme.green_surface_border,
+                box_size=36,
+                icon_size=18,
+            )
+        )
+        text_block = QVBoxLayout()
+        text_block.setSpacing(3)
+        text_block.addWidget(
+            make_label(
+                tr("Tes données restent sur ton PC"), color=theme.green_dark, size=13, bold=True
+            )
+        )
+        description = make_label(
+            tr(
+                "Les captures d'écran vivent uniquement en mémoire et ne sont jamais écrites sur "
+                "disque. Tes clés API sont gardées dans le trousseau Windows."
+            ),
+            color=theme.slate_600,
+            size=12,
+        )
+        description.setWordWrap(True)
+        text_block.addWidget(description)
+        layout.addLayout(text_block, 1)
+        return banner
+
+    def _build_granted_consents_section(self, theme: Theme) -> QWidget:
+        """Construit la section "Accordés" (capture d'écran, fenêtre active)."""
+        granted_date = tr("Accordé le {date}").format(date="2 juil. 2026")
+        rows = [
+            self._build_granted_consent_row(
+                theme,
+                icon_key="screen",
+                title=tr("Capture d'écran"),
+                module_label="Focus Guard",
+                description=tr(
+                    "Une capture est prise seulement quand une distraction est suspectée, puis "
+                    "envoyée à l'IA (Groq) pour confirmer. Jamais conservée."
+                ),
+                meta=f"{granted_date} · "
+                + tr("Dernière utilisation : {when}").format(when=tr("aujourd'hui, 14:52"))
+                + " · "
+                + tr("{n} captures aujourd'hui").format(n=12),
+            ),
+            self._build_granted_consent_row(
+                theme,
+                icon_key="window",
+                title=tr("Suivi de la fenêtre active"),
+                module_label="Focus Guard",
+                description=tr(
+                    "Lit le titre et le nom de l'application au premier plan. Analysé "
+                    "localement, rien ne quitte ton PC."
+                ),
+                meta=f"{granted_date} · " + tr("Actif pendant les horaires de bureau"),
+            ),
+        ]
+        return build_settings_section(theme, tr("Accordés"), rows)
+
+    def _build_granted_consent_row(
+        self,
+        theme: Theme,
+        *,
+        icon_key: str,
+        title: str,
+        module_label: str,
+        description: str,
+        meta: str,
+    ) -> QWidget:
+        """Construit une ligne de consentement déjà accordé."""
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 14, 0, 14)
+        layout.setSpacing(14)
+        layout.addWidget(
+            make_icon_badge(
+                icon_key, accent=theme.slate_600, tint=theme.slate_100, box_size=40, icon_size=20
+            )
+        )
+
+        text_block = QVBoxLayout()
+        text_block.setSpacing(3)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        title_row.addWidget(make_label(title, color=theme.slate_900, size=13, bold=True))
+        title_row.addWidget(
+            make_pill(module_label, fg=theme.slate_600, bg=theme.slate_100, size=10, bold=True)
+        )
+        title_row.addStretch(1)
+        text_block.addLayout(title_row)
+        description_label = make_label(description, color=theme.slate_500, size=12)
+        description_label.setWordWrap(True)
+        text_block.addWidget(description_label)
+        text_block.addWidget(make_label(meta, color=theme.slate_400, size=11))
+        layout.addLayout(text_block, 1)
+
+        control_block = QVBoxLayout()
+        control_block.setSpacing(6)
+        toggle = ToggleSwitch(
+            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+        )
+        control_block.addWidget(toggle, 0, Qt.AlignmentFlag.AlignRight)
+        control_block.addWidget(self._build_text_link_button(tr("Révoquer"), DANGER_TEXT))
+        layout.addLayout(control_block)
+        return row
+
+    def _build_text_link_button(self, text: str, color: str) -> QPushButton:
+        """Construit un bouton à l'apparence d'un lien texte (sans fond ni bordure)."""
+        button = QPushButton(text)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setStyleSheet(
+            "QPushButton { border: none; background: transparent;"
+            f" color: {color}; font-size: 11px; font-weight: 600; }}"
+        )
+        return button
+
+    def _build_requested_consents_section(self, theme: Theme) -> QWidget:
+        """Construit la section "Demandés par d'autres modules" (pas encore accordés)."""
+        rows = [
+            self._build_requested_consent_row(theme, icon_key, name, description, module_name, plan)
+            for icon_key, name, description, module_name, plan in _PLACEHOLDER_REQUESTED_CONSENTS
+        ]
+        return build_settings_section(theme, tr("Demandés par d'autres modules"), rows)
+
+    def _build_requested_consent_row(
+        self, theme: Theme, icon_key: str, name: str, description: str, module_name: str, plan: Plan
+    ) -> QWidget:
+        """Construit une ligne de consentement pas encore demandé."""
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 14, 0, 14)
+        layout.setSpacing(14)
+        layout.addWidget(
+            make_icon_badge(
+                icon_key,
+                accent=theme.inactive_accent,
+                tint=theme.inactive_tint,
+                box_size=40,
+                icon_size=20,
+            )
+        )
+
+        text_block = QVBoxLayout()
+        text_block.setSpacing(2)
+        text_block.addWidget(make_label(name, color=theme.slate_700, size=13, bold=True))
+        text_block.addWidget(make_label(description, color=theme.slate_500, size=12))
+        layout.addLayout(text_block, 1)
+
+        layout.addWidget(
+            make_label(f"{module_name} · {plan.value}", color=theme.slate_400, size=11)
+        )
+        layout.addWidget(
+            make_pill(
+                tr("Pas encore demandé"), fg=theme.slate_500, bg=theme.slate_100, size=10, bold=True
+            )
+        )
+        return row
+
+    def _build_consent_data_section(self, theme: Theme) -> QWidget:
+        """Construit la section "Tes données" (export / effacement)."""
+        control = QWidget()
+        control_row = QHBoxLayout(control)
+        control_row.setContentsMargins(0, 0, 0, 0)
+        control_row.setSpacing(8)
+        control_row.addWidget(
+            make_button(
+                tr("Exporter mes données"),
+                bg=theme.bg_card,
+                fg=theme.slate_700,
+                border=theme.slate_200,
+            )
+        )
+        control_row.addWidget(
+            make_button(tr("Tout effacer"), bg=theme.bg_card, fg=DANGER_TEXT, border=DANGER_TEXT)
+        )
+        row = build_settings_row(
+            theme,
+            tr("Mémoire locale d'Iris"),
+            tr("Consentements, préférences et historique Focus Guard · {size}").format(
+                size="2,4 Mo"
+            ),
+            control,
+        )
+        return build_settings_section(theme, tr("Tes données"), [row])
+
+    # ------------------------------------------------------------------ #
+    # Écran "Focus Guard" (détail / réglages d'un module)
+    # ------------------------------------------------------------------ #
+
+    def _build_focus_guard_detail_screen(self, theme: Theme) -> QWidget:
+        """Construit la page de réglages du module Focus Guard.
+
+        Accessible depuis le bouton "Configurer" de l'écran "Modules".
+        Tous les contrôles (horaires, mode, durées Pomodoro, bascules) sont
+        des valeurs de présentation : Focus Guard n'a pas encore de
+        configuration persistante réelle, voir `_build_module_hero_row`.
+        "Effacer l'historique" reste inerte pour la même raison que "Tout
+        effacer" sur l'écran "Consentements" (CLAUDE.md interdit toute
+        suppression de données sans confirmation explicite, et ce stockage
+        n'existe pas encore).
+        """
+        content = QWidget()
+        style_frame(content, "ui-focus-guard-detail-screen", f"background-color: {theme.bg_app};")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(32, 28, 32, 32)
+        layout.setSpacing(16)
+
+        layout.addWidget(self._build_focus_guard_breadcrumb(theme))
+        layout.addWidget(self._build_focus_guard_header(theme))
+        layout.addWidget(
+            build_settings_section(
+                theme, tr("Surveillance"), self._build_focus_guard_surveillance_rows(theme)
+            )
+        )
+        layout.addWidget(
+            build_settings_section(
+                theme, tr("Bilan et rappels"), self._build_focus_guard_reports_rows(theme)
+            )
+        )
+        layout.addWidget(self._build_focus_guard_data_section(theme))
+        layout.addStretch(1)
+        return content
+
+    def _build_focus_guard_breadcrumb(self, theme: Theme) -> QWidget:
+        """Construit le fil d'Ariane "Modules / Focus Guard"."""
+        wrapper = QWidget()
+        row = QHBoxLayout(wrapper)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        modules_link = self._build_text_link_button(tr("Modules"), theme.slate_500)
+        modules_link.clicked.connect(lambda: self._navigate(SCREEN_MODULES))
+        row.addWidget(modules_link)
+        row.addWidget(make_label("/", color=theme.slate_300, size=11))
+        row.addWidget(make_label("Focus Guard", color=theme.slate_700, size=11, bold=True))
+        row.addStretch(1)
+        return wrapper
+
+    def _build_focus_guard_header(self, theme: Theme) -> QWidget:
+        """Construit l'en-tête de la page (icône, titre, badge, bascule module activé)."""
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
+        layout.addWidget(
+            make_icon_badge(
+                "focus", accent=theme.teal, tint=theme.teal_tint_active, box_size=48, icon_size=24
+            )
+        )
+
+        text_block = QVBoxLayout()
+        text_block.setSpacing(3)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(8)
+        title_row.addWidget(make_label("Focus Guard", color=theme.slate_900, size=18, bold=True))
+        title_row.addWidget(
+            make_pill(
+                tr("Actif"),
+                fg=theme.green_dark,
+                bg=theme.green_surface,
+                border=theme.green_surface_border,
+                size=11,
+                bold=True,
+            )
+        )
+        title_row.addStretch(1)
+        text_block.addLayout(title_row)
+        text_block.addWidget(
+            make_label(
+                tr("Réglages du module. Les changements sont enregistrés automatiquement."),
+                color=theme.slate_500,
+                size=12,
+            )
+        )
+        layout.addLayout(text_block, 1)
+
+        control_block = QVBoxLayout()
+        control_block.setSpacing(4)
+        control_block.addWidget(
+            make_label(tr("Module activé"), color=theme.slate_400, size=10, bold=True),
+            0,
+            Qt.AlignmentFlag.AlignRight,
+        )
+        toggle = ToggleSwitch(
+            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+        )
+        control_block.addWidget(toggle, 0, Qt.AlignmentFlag.AlignRight)
+        layout.addLayout(control_block)
+        return card
+
+    def _build_focus_guard_surveillance_rows(self, theme: Theme) -> list[QWidget]:
+        """Construit les lignes de réglage de la section "Surveillance"."""
+        return [
+            self._build_office_hours_row(theme),
+            self._build_default_mode_row(theme),
+            self._build_pomodoro_durations_row(theme),
+            self._build_popup_auto_close_row(theme),
+            build_settings_row(
+                theme,
+                tr("Classification IA par capture d'écran"),
+                tr("Confirme une distraction suspectée via l'IA (Groq) avant d'alerter."),
+                ToggleSwitch(
+                    checked=True,
+                    on_color=theme.teal,
+                    off_color=theme.slate_200,
+                    knob_color=theme.white,
+                ),
+            ),
+        ]
+
+    def _build_office_hours_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Horaires de bureau"."""
+        control = QWidget()
+        row = QHBoxLayout(control)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self._build_hour_spin_box(theme, SURVEILLANCE_START_HOUR))
+        row.addWidget(make_label("–", color=theme.slate_400, size=12))
+        row.addWidget(self._build_hour_spin_box(theme, SURVEILLANCE_END_HOUR))
+        return build_settings_row(
+            theme,
+            tr("Horaires de bureau"),
+            tr("Capture et alertes actives uniquement pendant cette plage."),
+            control,
+        )
+
+    def _build_default_mode_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Mode par défaut" (segmenté Libre/Pomodoro)."""
+        options = (
+            tr("Libre · {n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN),
+            tr("Pomodoro · {n} min").format(n=POMODORO_SHORT_BREAK_MIN_DEFAULT),
+        )
+        control = QWidget()
+        row = QHBoxLayout(control)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        for index, label in enumerate(options):
+            selected = index == 0
+            row.addWidget(
+                make_button(
+                    label,
+                    bg=theme.teal if selected else theme.bg_card,
+                    fg=theme.white if selected else theme.slate_600,
+                    border=None if selected else theme.slate_200,
+                )
+            )
+        return build_settings_row(
+            theme,
+            tr("Mode par défaut"),
+            tr("Rythme utilisé au lancement d'Iris."),
+            control,
+        )
+
+    def _build_pomodoro_durations_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Durées Pomodoro" (3 champs numériques)."""
+        fields = (
+            (tr("Travail"), POMODORO_WORK_MIN_DEFAULT),
+            (tr("Pause courte"), POMODORO_SHORT_BREAK_MIN_DEFAULT),
+            (tr("Pause longue"), POMODORO_LONG_BREAK_MIN_DEFAULT),
+        )
+        control = QWidget()
+        row = QHBoxLayout(control)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        for label, minutes in fields:
+            column = QVBoxLayout()
+            column.setSpacing(3)
+            column.addWidget(make_label(label, color=theme.slate_400, size=10))
+            column.addWidget(self._build_minutes_spin_box(theme, minutes))
+            row.addLayout(column)
+        return build_settings_row(
+            theme,
+            tr("Durées Pomodoro"),
+            tr("Travail, pause courte et pause longue, en minutes."),
+            control,
+        )
+
+    def _build_popup_auto_close_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Fermeture automatique du popup"."""
+        spin_box = QSpinBox()
+        spin_box.setRange(5, 120)
+        spin_box.setValue(POPUP_AUTO_CLOSE_SEC_DEFAULT)
+        spin_box.setSuffix(f" {tr('sec')}")
+        self._style_spin_box(spin_box, theme)
+        return build_settings_row(
+            theme,
+            tr("Fermeture automatique du popup"),
+            tr("Délai avant fermeture si aucune action n'est prise."),
+            spin_box,
+        )
+
+    def _build_hour_spin_box(self, theme: Theme, hour: int) -> QSpinBox:
+        """Construit un champ numérique d'heure (0-23h)."""
+        spin_box = QSpinBox()
+        spin_box.setRange(0, 23)
+        spin_box.setValue(hour)
+        spin_box.setSuffix("h")
+        self._style_spin_box(spin_box, theme)
+        return spin_box
+
+    def _build_minutes_spin_box(self, theme: Theme, minutes: int) -> QSpinBox:
+        """Construit un champ numérique de durée en minutes."""
+        spin_box = QSpinBox()
+        spin_box.setRange(1, 180)
+        spin_box.setValue(minutes)
+        spin_box.setSuffix(f" {tr('min')}")
+        self._style_spin_box(spin_box, theme)
+        return spin_box
+
+    def _style_spin_box(self, spin_box: QSpinBox, theme: Theme) -> None:
+        """Applique un style cohérent avec le design à un `QSpinBox`.
+
+        Masque les flèches natives (`NoButtons`) : tous les autres contrôles
+        de l'app sont peints à la main (`ToggleSwitch`, `make_button`...),
+        les flèches natives détonnent visuellement et, en plus, se
+        chevauchaient avec le texte dans ce champ étroit.
+        """
+        spin_box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        spin_box.setFixedWidth(72)
+        spin_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        spin_box.setStyleSheet(
+            "QSpinBox {"
+            f" background-color: {theme.bg_card}; color: {theme.slate_700};"
+            f" border: 1px solid {theme.slate_200}; border-radius: 8px;"
+            " padding: 4px 6px; font-size: 12px; font-weight: 600;"
+            "}"
+        )
+
+    def _build_focus_guard_reports_rows(self, theme: Theme) -> list[QWidget]:
+        """Construit les lignes de réglage de la section "Bilan et rappels"."""
+        reminder_control = QWidget()
+        reminder_row = QHBoxLayout(reminder_control)
+        reminder_row.setContentsMargins(0, 0, 0, 0)
+        reminder_row.setSpacing(8)
+        reminder_row.addWidget(
+            make_pill(tr("Bientôt"), fg=theme.slate_500, bg=theme.slate_100, size=10, bold=True)
+        )
+        reminder_row.addWidget(
+            ToggleSwitch(
+                checked=False,
+                on_color=theme.teal,
+                off_color=theme.slate_200,
+                knob_color=theme.white,
+            )
+        )
+        reminder_control.setEnabled(False)
+        return [
+            self._build_end_of_day_summary_row(theme),
+            build_settings_row(
+                theme,
+                tr("Rappel de pause"),
+                tr("Alerte après une période prolongée sans pause."),
+                reminder_control,
+            ),
+        ]
+
+    def _build_focus_guard_data_section(self, theme: Theme) -> QWidget:
+        """Construit la section "Données du module" (historique + effacement)."""
+        row = build_settings_row(
+            theme,
+            tr("Historique Focus Guard"),
+            tr("Sessions, distractions et classifications enregistrées localement."),
+            make_button(
+                tr("Effacer l'historique"), bg=theme.bg_card, fg=DANGER_TEXT, border=DANGER_TEXT
+            ),
+        )
+        return build_settings_section(theme, tr("Données du module"), [row])
+
+    # ------------------------------------------------------------------ #
+    # Section héro (bilan Focus Guard)
+    # ------------------------------------------------------------------ #
+
+    def _build_hero_section(self, theme: Theme) -> QHBoxLayout:
+        """Construit la rangée héro : anneau de focus + courbe + applis/distractions."""
+        layout = QHBoxLayout()
+        layout.setSpacing(20)
+        layout.addWidget(self._build_focus_card(theme))
+
+        right_column = QVBoxLayout()
+        right_column.setSpacing(16)
+        right_column.addWidget(self._build_hourly_card(theme))
+
+        side_row = QHBoxLayout()
+        side_row.setSpacing(16)
+        side_row.addWidget(self._build_apps_card(theme))
+        side_row.addWidget(self._build_distractions_card(theme))
+        right_column.addLayout(side_row)
+
+        layout.addLayout(right_column, 1)
+        return layout
+
+    def _build_focus_card(self, theme: Theme) -> QWidget:
+        """Construit la carte "Concentration aujourd'hui" (anneau + stats)."""
+        summary = self._summary
+        card = Card(bg=theme.bg_card, border=theme.border_card)
+        card.setFixedWidth(300)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 22, 20, 22)
+        layout.setSpacing(12)
+
+        layout.addWidget(
+            make_label(tr("Concentration aujourd'hui"), color=theme.slate_600, size=13, bold=True)
+        )
+
+        ring_row = QHBoxLayout()
+        ring_row.addStretch(1)
+        ring_row.addWidget(
+            FocusRing(
+                summary.focus_percent,
+                label=tr("concentré"),
+                track_color=theme.track_bg,
+                progress_color=theme.teal,
+                value_color=theme.slate_900,
+                label_color=theme.slate_400,
+            )
+        )
+        ring_row.addStretch(1)
+        layout.addLayout(ring_row)
+
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(10)
+        stats_row.addWidget(
+            self._build_stat_box(
+                theme,
+                summary.focused_time_label,
+                tr("concentré"),
+                theme.teal,
+                theme.teal_surface,
+                theme.teal_surface_border,
+            )
+        )
+        stats_row.addWidget(
+            self._build_stat_box(
+                theme,
+                summary.distracted_time_label,
+                tr("distrait"),
+                theme.amber_dark,
+                theme.amber_surface,
+                theme.amber_surface_border,
+            )
+        )
+        layout.addLayout(stats_row)
+
+        layout.addWidget(self._build_pomodoro_row(theme))
+        return card
+
+    def _build_stat_box(
+        self, theme: Theme, value: str, caption: str, fg: str, bg: str, border: str
+    ) -> QWidget:
+        """Construit une des deux pastilles de stat (concentré / distrait)."""
+        box = QFrame()
+        style_frame(
+            box,
+            "ui-statbox",
+            f"background-color: {bg}; border: 1px solid {border}; border-radius: 11px;",
+        )
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(6, 10, 6, 10)
+        layout.setSpacing(1)
+        layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        value_label = make_label(value, color=fg, size=16, bold=True)
+        value_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        caption_label = make_label(caption, color=theme.slate_500, size=10)
+        caption_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(value_label)
+        layout.addWidget(caption_label)
+        return box
+
+    def _build_pomodoro_row(self, theme: Theme) -> QWidget:
+        """Construit le bandeau d'info Pomodoro de la carte de focus."""
+        summary = self._summary
+        row = QFrame()
+        style_frame(
+            row, "ui-pomodoro-row", f"background-color: {theme.slate_50}; border-radius: 11px;"
+        )
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(13, 11, 13, 11)
+        layout.setSpacing(10)
+
+        icon_badge = make_icon_badge(
+            "pomodoro", accent=theme.teal, tint="transparent", box_size=19, icon_size=19
+        )
+        layout.addWidget(icon_badge)
+
+        text_block = QVBoxLayout()
+        text_block.setSpacing(1)
+        text_block.addWidget(
+            make_label(
+                tr("Pomodoro · cycle {cycle} sur {total}").format(
+                    cycle=summary.pomodoro_cycle, total=summary.pomodoro_total
+                ),
+                color=theme.slate_700,
+                size=12,
+                bold=True,
+            )
+        )
+        text_block.addWidget(
+            make_label(
+                tr("Pause dans {minutes} min").format(minutes=summary.minutes_to_break),
+                color=theme.slate_400,
+                size=11,
+            )
+        )
+        layout.addLayout(text_block)
+        layout.addStretch(1)
+        return row
+
+    def _build_hourly_card(self, theme: Theme) -> QWidget:
+        """Construit la carte "Concentration par heure" (barres + légende)."""
+        card = Card(bg=theme.bg_card, border=theme.border_card)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 18, 20, 14)
+        layout.setSpacing(16)
+
+        header = QHBoxLayout()
+        header.addWidget(
+            make_label(tr("Concentration par heure"), color=theme.slate_600, size=13, bold=True)
+        )
+        header.addStretch(1)
+        header.addLayout(self._build_legend_item(theme, tr("concentré"), theme.teal_light))
+        header.addLayout(self._build_legend_item(theme, tr("distrait"), theme.amber))
+        layout.addLayout(header)
+
+        bar_colors = {
+            "low": theme.teal_lighter,
+            "mid": theme.teal_light,
+            "high": theme.teal,
+            "distracted": theme.amber,
+            "empty": theme.track_bg,
+        }
+        bars = [(value, bar_colors[kind]) for value, kind in self._summary.hourly_bars]
+        layout.addWidget(HourlyBars(bars))
+
+        axis = QHBoxLayout()
+        for index, hour in enumerate((9, 11, 13, 15, 17, 19)):
+            if index > 0:
+                axis.addStretch(1)
+            axis.addWidget(make_label(_format_hour_label(hour), color=theme.slate_300, size=10))
+        layout.addLayout(axis)
+        return card
+
+    def _build_legend_item(self, theme: Theme, text: str, color: str) -> QHBoxLayout:
+        """Construit une entrée de légende (carré coloré + texte)."""
+        item = QHBoxLayout()
+        item.setSpacing(5)
+        swatch = QFrame()
+        swatch.setFixedSize(9, 9)
+        swatch.setStyleSheet(f"background-color: {color}; border-radius: 2px;")
+        item.addWidget(swatch)
+        item.addWidget(make_label(text, color=theme.slate_500, size=11))
+        return item
+
+    def _build_apps_card(self, theme: Theme) -> QWidget:
+        """Construit la carte "Applications productives"."""
+        card = Card(bg=theme.bg_card, border=theme.border_card)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(11)
+        layout.addWidget(
+            make_label(tr("Applications productives"), color=theme.slate_600, size=13, bold=True)
+        )
+        app_colors = (theme.teal, theme.teal_light, theme.teal_pale)
+        for (name, duration, fraction), bar_color in zip(
+            self._summary.productive_apps, app_colors, strict=True
+        ):
+            layout.addWidget(
+                LabeledProgress(
+                    name,
+                    duration,
+                    fraction,
+                    bar_color=bar_color,
+                    label_color=theme.slate_700,
+                    value_color=theme.slate_500,
+                    track_color=theme.track_bg,
+                )
+            )
+        return card
+
+    def _build_distractions_card(self, theme: Theme) -> QWidget:
+        """Construit la carte "Distractions interceptées"."""
+        card = Card(bg=theme.bg_card, border=theme.border_card)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(11)
+
+        header = QHBoxLayout()
+        header.addWidget(
+            make_label(tr("Distractions interceptées"), color=theme.slate_600, size=13, bold=True)
+        )
+        header.addStretch(1)
+        header.addWidget(
+            make_pill(
+                str(self._summary.distraction_count),
+                fg=theme.amber_dark,
+                bg=theme.amber_badge_bg,
+                bold=True,
+                size=11,
+            )
+        )
+        layout.addLayout(header)
+
+        distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
+        for (name, duration, fraction), bar_color in zip(
+            self._summary.distractions, distraction_colors, strict=True
+        ):
+            layout.addWidget(
+                LabeledProgress(
+                    name,
+                    duration,
+                    fraction,
+                    bar_color=bar_color,
+                    label_color=theme.slate_700,
+                    value_color=theme.slate_500,
+                    track_color=theme.track_bg,
+                )
+            )
+        return card
+
+    # ------------------------------------------------------------------ #
+    # Catalogue de modules (grille de tuiles)
+    # ------------------------------------------------------------------ #
+
+    def _build_catalogue_section(self, theme: Theme) -> QWidget:
+        """Construit le catalogue de modules, groupé par plan, en grille."""
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 14, 0, 0)
+        layout.setSpacing(6)
+
+        total_modules = sum(len(section.modules) for section in self._catalog)
+        included = next((len(s.modules) for s in self._catalog if s.plan is CURRENT_PLAN), 0)
+        header = QHBoxLayout()
+        header.addWidget(make_label(tr("Tes modules"), color=theme.slate_900, size=15, bold=True))
+        header.addStretch(1)
+        header.addWidget(
+            make_label(
+                tr("{total} modules · {included} inclus dans ton plan").format(
+                    total=total_modules, included=included
+                ),
+                color=theme.slate_400,
+                size=12,
+            )
+        )
+        layout.addLayout(header)
+
+        for section in self._catalog:
+            layout.addLayout(self._build_section_header(theme, section))
+            grid = FlowGrid(min_tile_width=MODULE_TILE_MIN_WIDTH, gap=14)
+            grid.set_tiles(
+                [self._build_module_tile(theme, module, section) for module in section.modules]
+            )
+            layout.addWidget(grid)
+
+        return container
+
+    def _build_section_header(self, theme: Theme, section: PlanSection) -> QHBoxLayout:
+        """Construit l'en-tête d'une section de plan (badge, sous-titre, compteur)."""
+        badge_text, badge_bg = _plan_badge_colors(theme, section.plan)
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 16, 0, 10)
+        header.setSpacing(10)
+        header.addWidget(
+            make_pill(section.plan.value.upper(), fg=badge_text, bg=badge_bg, size=11, bold=True)
+        )
+        header.addWidget(make_label(tr(section.subtitle), color=theme.slate_500, size=13))
+        divider = QFrame()
+        divider.setFixedHeight(1)
+        divider.setStyleSheet(f"background-color: {theme.divider};")
+        header.addWidget(divider, 1)
+        count = len(section.modules)
+        count_text = f"{count} {tr('module') if count == 1 else tr('modules')}"
+        header.addWidget(make_label(count_text, color=theme.slate_400, size=11))
+        return header
+
+    def _build_module_tile(self, theme: Theme, module: ModuleInfo, section: PlanSection) -> QWidget:
+        """Construit une tuile de module dans la grille du catalogue.
+
+        Args:
+            theme: Thème actif.
+            module: Module à afficher.
+            section: Section de plan à laquelle il appartient.
+
+        Returns:
+            La tuile assemblée, prête à être insérée dans une `FlowGrid`.
+        """
+        # `shadow=False` : dans une grille, l'ombre de deux tuiles voisines
+        # se chevauche dans le faible espacement et ressort comme un bord
+        # dur peu harmonieux plutôt qu'une ombre douce — un simple contour
+        # (flat design) reste lisible sans cet effet de bord.
+        tile = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        tile.setMinimumHeight(192)
+        layout = QVBoxLayout(tile)
+        layout.setContentsMargins(17, 16, 17, 15)
+        layout.setSpacing(4)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(10)
+        top_row.addWidget(
+            make_icon_badge(
+                module.icon,
+                accent=_state_accent(theme, module.state),
+                tint=_state_tint(theme, module.state),
+                box_size=48,
+                icon_size=24,
+            )
+        )
+        # Statut unique (actif / bientôt), en texte nu à côté de l'icône —
+        # jamais encadré (flat design), et jamais dupliqué ailleurs dans la
+        # tuile (plus de "Bientôt disponible" ET "En développement" en même
+        # temps : un seul indicateur de statut par module).
+        if module.is_active:
+            top_row.addWidget(PulsingDot(theme.green, diameter=6))
+            top_row.addWidget(
+                make_label(tr("En cours"), color=theme.green_dark, size=11, bold=True)
+            )
+        else:
+            top_row.addWidget(
+                make_label(tr("Bientôt disponible"), color=theme.slate_400, size=11, bold=True)
+            )
+        top_row.addStretch(1)
+        if module.is_locked:
+            # Verrouillé par le plan (Pro/Premium) : un cadenas, pas un
+            # interrupteur — rien à activer tant que le plan n'est pas pris.
+            top_row.addWidget(
+                make_icon_badge(
+                    "lock",
+                    accent=theme.inactive_icon,
+                    tint="transparent",
+                    box_size=20,
+                    icon_size=16,
+                )
+            )
+        else:
+            top_row.addWidget(
+                ToggleSwitch(
+                    checked=module.is_active,
+                    on_color=theme.teal,
+                    off_color=theme.slate_200,
+                    knob_color=theme.white,
+                )
+            )
+        layout.addLayout(top_row)
+        layout.addSpacing(8)
+
+        layout.addWidget(make_label(module.name, color=theme.slate_900, size=15, bold=True))
+
+        tagline_label = make_label(tr(module.tagline), color=theme.slate_500, size=12)
+        tagline_label.setWordWrap(True)
+        layout.addWidget(tagline_label)
+
+        layout.addStretch(1)
+
+        if module.is_active:
+            stat_row = QHBoxLayout()
+            stat_row.setSpacing(6)
+            stat_row.addWidget(
+                make_label(self._summary.focused_time_label, color=theme.teal, size=13, bold=True)
+            )
+            stat_row.addWidget(
+                make_label(tr("concentré aujourd'hui"), color=theme.slate_400, size=11)
+            )
+            stat_row.addStretch(1)
+            layout.addLayout(stat_row)
+
+        divider = QFrame()
+        divider.setFixedHeight(1)
+        divider.setStyleSheet(f"background-color: {theme.divider};")
+        layout.addWidget(divider)
+
+        bottom_row = QHBoxLayout()
+        bottom_row.addStretch(1)
+        if module.is_active:
+            bottom_row.addWidget(make_button(tr("Ouvrir"), bg=theme.teal, fg=theme.white))
+        else:
+            bottom_row.addWidget(
+                make_button(
+                    tr("M'avertir"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
+                )
+            )
+        layout.addLayout(bottom_row)
+
+        return tile
