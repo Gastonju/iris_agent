@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
@@ -372,6 +372,19 @@ class HomeWindow(QMainWindow):
         self._overview_period = period
         self._rebuild()
 
+    def changeEvent(self, event: QEvent | None) -> None:
+        """Resynchronise l'icône agrandir/restaurer sur tout changement d'état.
+
+        `window.showMaximized()` appelé juste après `show()` (voir
+        `scripts/dev_home_window.py`) ne redéclenche pas le `showEvent` de
+        `TitleBar` — celui-ci a déjà eu lieu pendant `show()`, avant que la
+        fenêtre soit réellement agrandie. Sans ce relais, l'icône reste
+        figée sur "agrandir" au tout premier lancement en plein écran.
+        """
+        super().changeEvent(event)
+        if event is not None and event.type() == QEvent.Type.WindowStateChange:
+            self._title_bar.sync_maximize_icon()
+
     def _rebuild(self) -> None:
         """Reconstruit tout le contenu de la fenêtre (thème/langue/écran à chaud)."""
         old_central = self.takeCentralWidget()
@@ -387,7 +400,8 @@ class HomeWindow(QMainWindow):
 
         central = FramelessWindowBody(bg=theme.bg_app, border=theme.border_card)
         root_layout = central.content_layout
-        root_layout.addWidget(TitleBar(theme, "Iris", tr("agent personnel")))
+        self._title_bar = TitleBar(theme, "Iris", tr("agent personnel"))
+        root_layout.addWidget(self._title_bar)
 
         body_row = QHBoxLayout()
         body_row.setContentsMargins(0, 0, 0, 0)

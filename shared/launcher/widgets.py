@@ -961,14 +961,18 @@ class TitleBar(QFrame):
             window.showNormal()
         else:
             window.showMaximized()
-        self._sync_maximize_icon()
+        self.sync_maximize_icon()
 
-    def _sync_maximize_icon(self) -> None:
+    def sync_maximize_icon(self) -> None:
         """Aligne l'icône du bouton central sur l'état réel de la fenêtre.
 
         Carré simple quand la fenêtre peut être agrandie, carrés superposés
         ("restaurer") quand elle est déjà agrandie — sinon l'icône reste
-        figée et ne reflète plus ce que fera un clic.
+        figée et ne reflète plus ce que fera un clic. Public : `HomeWindow`
+        doit pouvoir la rappeler depuis son propre `changeEvent`, car un
+        changement d'état déclenché hors de ce bouton (ex. `showMaximized()`
+        appelé juste après `show()` au lancement, Aero Snap, restauration
+        depuis la barre des tâches) ne passe jamais par `_toggle_maximize`.
         """
         window = self.window()
         maximized = window is not None and window.isMaximized()
@@ -980,7 +984,7 @@ class TitleBar(QFrame):
     def showEvent(self, event: QShowEvent | None) -> None:
         """Resynchronise l'icône à l'affichage (ex. fenêtre ouverte en plein écran)."""
         super().showEvent(event)
-        self._sync_maximize_icon()
+        self.sync_maximize_icon()
 
     def _close(self) -> None:
         """Ferme la fenêtre."""
