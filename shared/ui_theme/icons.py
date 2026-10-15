@@ -148,6 +148,13 @@ ICONS: dict[str, IconSpec] = {
     # 0 0 12 12, trait 1.2) pour tenir dans le repère standard 0 0 24 24.
     "window_minimize": [("path", {"d": "M3 12h18"})],
     "window_maximize": [("rect", {"x": "4", "y": "4", "width": "16", "height": "16", "rx": "1"})],
+    # Icône "restaurer" (fenêtre agrandie) : deux carrés superposés — seuls
+    # le haut et la droite du carré arrière sont visibles, le reste étant
+    # masqué par le carré avant (convention Windows du bouton de restauration).
+    "window_restore": [
+        ("rect", {"x": "4", "y": "7", "width": "13", "height": "13", "rx": "1"}),
+        ("path", {"d": "M7 4h13v13"}),
+    ],
     "window_close": [("path", {"d": "M4 4l16 16"}), ("path", {"d": "M20 4l-16 16"})],
 }
 

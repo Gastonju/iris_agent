@@ -26,7 +26,12 @@ def main() -> None:
     # interface dépend de QSS personnalisée (cartes, pilules, pastilles...).
     app.setStyle("Fusion")
     window = HomeWindow()
+    # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
+    # géométrie "normale" de la fenêtre : Qt restaurerait alors vers la
+    # taille plein écran elle-même, et le bouton central de `TitleBar` ne
+    # rétrécirait plus jamais la fenêtre après le premier agrandissement.
     window.show()
+    window.showMaximized()
     sys.exit(app.exec())
 
 

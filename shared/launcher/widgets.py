@@ -20,6 +20,7 @@ from PyQt6.QtGui import (
     QPaintEvent,
     QPen,
     QResizeEvent,
+    QShowEvent,
 )
 from PyQt6.QtWidgets import (
     QFrame,
@@ -913,8 +914,12 @@ class TitleBar(QFrame):
         layout.addWidget(make_label(subtitle, color=theme.slate_400, size=11))
         layout.addStretch(1)
 
+        self._theme = theme
+        self._maximize_button = self._make_chrome_button(
+            "window_maximize", theme, self._toggle_maximize
+        )
         layout.addWidget(self._make_chrome_button("window_minimize", theme, self._minimize))
-        layout.addWidget(self._make_chrome_button("window_maximize", theme, self._toggle_maximize))
+        layout.addWidget(self._maximize_button)
         layout.addWidget(
             self._make_chrome_button(
                 "window_close", theme, self._close, hover_bg=CLOSE_BUTTON_HOVER_BG
@@ -956,6 +961,26 @@ class TitleBar(QFrame):
             window.showNormal()
         else:
             window.showMaximized()
+        self._sync_maximize_icon()
+
+    def _sync_maximize_icon(self) -> None:
+        """Aligne l'icône du bouton central sur l'état réel de la fenêtre.
+
+        Carré simple quand la fenêtre peut être agrandie, carrés superposés
+        ("restaurer") quand elle est déjà agrandie — sinon l'icône reste
+        figée et ne reflète plus ce que fera un clic.
+        """
+        window = self.window()
+        maximized = window is not None and window.isMaximized()
+        icon_key = "window_restore" if maximized else "window_maximize"
+        self._maximize_button.setIcon(
+            QIcon(icons.icon_pixmap(icon_key, self._theme.slate_500, 11, 2.2))
+        )
+
+    def showEvent(self, event: QShowEvent | None) -> None:
+        """Resynchronise l'icône à l'affichage (ex. fenêtre ouverte en plein écran)."""
+        super().showEvent(event)
+        self._sync_maximize_icon()
 
     def _close(self) -> None:
         """Ferme la fenêtre."""
