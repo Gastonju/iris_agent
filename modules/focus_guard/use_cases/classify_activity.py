@@ -34,6 +34,34 @@ class ClassifyActivity:
         self._consent_manager = consent_manager
         self._classifier = classifier
 
+    def confirm_verdict(self, context: str) -> bool | None:
+        """Tranche une activité ambiguë, sans repli : `None` si aucun vrai verdict.
+
+        Contrairement à `confirm()`, ne masque jamais l'indisponibilité
+        derrière une valeur par défaut — nécessaire pour que l'appelant
+        sache s'il peut compter ce temps comme confirmé (distraction ou
+        productif) ou doit l'ignorer (`FocusGuard._flush_classified_window_time`) :
+        un repli "pas de preuve" ne doit jamais être compté comme un verdict réel.
+
+        Args:
+            context: Contexte textuel envoyé à l'IA si le consentement est accordé.
+
+        Returns:
+            `True`/`False` si l'IA (ou l'absence d'IA) a pu trancher, `None` si
+            indisponible (pas de classifieur, consentement refusé, ou erreur IA).
+        """
+        if self._classifier is None:
+            logger.info("Classification IA indisponible (aucune clé configurée) — repli.")
+            return None
+        if not self._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION):
+            logger.info("Classification IA non consentie — repli sans appel réseau.")
+            return None
+        verdict = self._classifier.is_distracting(context)
+        if verdict is None:
+            logger.warning("Classification IA indisponible (erreur/timeout) — repli.")
+            return None
+        return verdict
+
     def confirm(self, context: str, *, default_if_unavailable: bool) -> bool:
         """Confirme (ou infirme) qu'une activité ambiguë est une distraction.
 
@@ -46,17 +74,8 @@ class ClassifyActivity:
         Returns:
             `True` si l'IA confirme une distraction (ou en repli), `False` sinon.
         """
-        if self._classifier is None:
-            logger.info("Classification IA indisponible (aucune clé configurée) — repli.")
-            return default_if_unavailable
-        if not self._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION):
-            logger.info("Classification IA non consentie — repli sans appel réseau.")
-            return default_if_unavailable
-        verdict = self._classifier.is_distracting(context)
-        if verdict is None:
-            logger.warning("Classification IA indisponible (erreur/timeout) — repli.")
-            return default_if_unavailable
-        return verdict
+        verdict = self.confirm_verdict(context)
+        return default_if_unavailable if verdict is None else verdict
 
     def is_consent_granted(self) -> bool:
         """Indique si l'utilisateur autorise l'envoi de données à l'IA (niveau 2)."""

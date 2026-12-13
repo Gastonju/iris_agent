@@ -72,6 +72,41 @@ def test_confirm_falls_back_to_default_when_classifier_unavailable(tmp_path: Pat
     assert use_case.confirm("contexte", default_if_unavailable=True) is True
 
 
+def test_confirm_verdict_returns_none_when_no_classifier_configured(tmp_path: Path) -> None:
+    """Contrairement à `confirm()`, pas de repli masqué : `None` reste `None`."""
+    use_case = ClassifyActivity(_consent_manager(tmp_path, granted=True), classifier=None)
+    assert use_case.confirm_verdict("contexte") is None
+
+
+def test_confirm_verdict_returns_none_when_consent_not_granted(tmp_path: Path) -> None:
+    use_case = ClassifyActivity(
+        _consent_manager(tmp_path, granted=False), classifier=_FixedClassifier(True)
+    )
+    assert use_case.confirm_verdict("contexte") is None
+
+
+def test_confirm_verdict_returns_none_when_classifier_unavailable(tmp_path: Path) -> None:
+    """Erreur/timeout IA (`is_distracting` renvoie `None`) : `None` remonte tel quel, sans repli."""
+    use_case = ClassifyActivity(
+        _consent_manager(tmp_path, granted=True), classifier=_FixedClassifier(None)
+    )
+    assert use_case.confirm_verdict("contexte") is None
+
+
+def test_confirm_verdict_returns_real_positive_verdict(tmp_path: Path) -> None:
+    use_case = ClassifyActivity(
+        _consent_manager(tmp_path, granted=True), classifier=_FixedClassifier(True)
+    )
+    assert use_case.confirm_verdict("contexte") is True
+
+
+def test_confirm_verdict_returns_real_negative_verdict(tmp_path: Path) -> None:
+    use_case = ClassifyActivity(
+        _consent_manager(tmp_path, granted=True), classifier=_FixedClassifier(False)
+    )
+    assert use_case.confirm_verdict("contexte") is False
+
+
 def test_is_consent_granted_reflects_consent_manager(tmp_path: Path) -> None:
     use_case = ClassifyActivity(_consent_manager(tmp_path, granted=True), classifier=None)
     assert use_case.is_consent_granted() is True

@@ -118,6 +118,14 @@ class _FakeClassifier:
         return True
 
 
+class _FakeProductiveClassifier:
+    """Classifieur factice : tranche toujours que ce n'est PAS une distraction (niveau 2)."""
+
+    def is_distracting(self, context: str) -> bool | None:
+        del context
+        return False
+
+
 # ─── Modes / Pomodoro ───────────────────────────────────────────────────────
 
 
@@ -347,7 +355,7 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
     interceptées" affichait un compteur d'alertes non nul mais une liste
     vide (retour de Gaston, 2026-12-13). Voir
     `DistractionDetector.unflushed_distracted_s`/
-    `FocusGuard._flush_confirmed_distraction_time`.
+    `FocusGuard._flush_classified_window_time`.
     """
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_ambiguous_window())
@@ -372,6 +380,44 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
     summary = guard.daily_summary(clock.current.date())
     assert summary.distracting_seconds >= constants.DISTRACTION_THRESHOLD_FREE_S
     assert summary.top_distracting_apps != ()
+
+
+def test_ai_confirmed_unknown_window_is_counted_as_productive(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Symétrique du test précédent : l'IA tranche "pas une distraction" (ex. cours sur YouTube).
+
+    Même trou que la distraction (`TrackActivityTime` ignore `UNKNOWN` à
+    chaque poll), côté opposé : sans rattrapage, ce temps ne comptait nulle
+    part, ni en distraction ni en productif (retour de Gaston, 2026-12-13 :
+    "oui corrige aussi"). Pas d'alerte ici — l'IA a tranché "productif".
+    """
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_ambiguous_window())
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consent_manager.set_consent(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=True)
+    guard = FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        classify_activity=ClassifyActivity(consent_manager, classifier=_FakeProductiveClassifier()),
+        window_provider=window_box,
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+    )
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert alerts == []
+    summary = guard.daily_summary(clock.current.date())
+    assert summary.productive_seconds >= constants.DISTRACTION_THRESHOLD_FREE_S
+    assert summary.top_productive_apps != ()
 
 
 def test_ai_consent_status_starts_undecided(tmp_path: Path, qt_app: QApplication) -> None:

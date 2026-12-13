@@ -240,9 +240,16 @@ class FocusGuard(QObject):
         confirmed = True
         if self._detector.requires_ai_confirmation:
             context = _build_classification_context(window, label)
-            confirmed = self._classify_activity.confirm(context, default_if_unavailable=False)
-            if confirmed:
-                self._flush_confirmed_distraction_time(label, now)
+            verdict = self._classify_activity.confirm_verdict(context)
+            # Repli `False` (pas `default_if_unavailable` de `confirm()`) : un
+            # verdict indisponible ne doit jamais déclencher d'alerte, voir le
+            # commentaire juste en dessous.
+            confirmed = False if verdict is None else verdict
+            if verdict is not None:
+                verdict_category = (
+                    ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
+                )
+                self._flush_classified_window_time(label, now, verdict_category)
 
         # Toujours enregistré, même si l'IA n'a pas confirmé : sans ça, le
         # cooldown/plafond ne s'applique jamais à une fenêtre ambiguë non
@@ -270,25 +277,32 @@ class FocusGuard(QObject):
             return
         self._show_alert(now, alert_index)
 
-    def _flush_confirmed_distraction_time(self, label: str, now: datetime) -> None:
-        """Remonte au bilan le temps `UNKNOWN` accumulé, une fois l'IA confirme une distraction.
+    def _flush_classified_window_time(
+        self, label: str, now: datetime, category: ActivityCategory
+    ) -> None:
+        """Remonte au bilan le temps `UNKNOWN` accumulé, une fois l'IA tranche (niveau 2).
 
-        Sans ça, une distraction confirmée par l'IA (niveau 2) — ex.
+        Sans ça, une fenêtre `UNKNOWN` qu'IA finit par trancher — ex.
         Instagram via Chrome, jamais matché par mot-clé niveau 1 car le
         titre de fenêtre affiche "Instagram", pas "instagram.com" — n'est
-        jamais comptée dans `distracting_seconds`/"Distractions
-        interceptées", alors que son alerte l'est bien (`alerts_sent`/
-        `alert_count`, compteurs distincts) : "7 distractions" affiché en
-        haut, mais aucune ligne en dessous (retour de Gaston, 2026-12-13).
+        jamais comptée ni dans `distracting_seconds` ni dans
+        `productive_seconds`, alors que son alerte (si distraction) l'est
+        bien (`alerts_sent`/`alert_count`, compteurs distincts) : "7
+        distractions" affiché en haut, mais aucune ligne en dessous (retour
+        de Gaston, 2026-12-13). Appelée uniquement avec un verdict IA réel
+        (`confirm_verdict()` non-`None`) — jamais avec un repli
+        "indisponible", pour ne jamais fabriquer du temps "productif"
+        confirmé à partir d'une classification qui n'a en fait pas eu lieu.
         Voir `DistractionDetector.unflushed_distracted_s`.
 
         Args:
-            label: Libellé de l'application distrayante confirmée.
+            label: Libellé de l'application dont l'IA vient de trancher.
             now: Horodatage courant (détermine le jour/l'heure enregistrés).
+            category: `DISTRACTING` ou `PRODUCTIVE` selon le verdict IA.
         """
         unflushed_s = self._detector.unflushed_distracted_s()
         if unflushed_s > 0:
-            self._track_activity_time.record(ActivityCategory.DISTRACTING, label, unflushed_s, now)
+            self._track_activity_time.record(category, label, unflushed_s, now)
         self._detector.mark_distracted_seconds_flushed()
 
     def _show_alert(self, now: datetime, alert_index: int) -> None:
