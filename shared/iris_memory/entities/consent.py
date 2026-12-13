@@ -18,6 +18,20 @@ class ConsentFeature(str, Enum):
     CLOUD_ACTIVITY_CLASSIFICATION = "cloud_activity_classification"
 
 
+class ConsentStatus(str, Enum):
+    """État d'un consentement, distingue "jamais demandé" de "refusé".
+
+    Permet d'afficher une incitation une seule fois (`UNDECIDED`), sans
+    jamais re-solliciter un utilisateur ayant explicitement refusé
+    (`DECLINED`) — les deux retombent sur `False` côté `is_granted()`, mais
+    doivent être traités différemment côté UI.
+    """
+
+    GRANTED = "granted"
+    DECLINED = "declined"
+    UNDECIDED = "undecided"
+
+
 @dataclass(frozen=True)
 class ConsentRecord:
     """État d'un consentement à un instant donné."""

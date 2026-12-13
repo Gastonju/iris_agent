@@ -7,6 +7,9 @@ from PyQt6.QtWidgets import QApplication
 
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher.home_window import (
+    FOCUS_MODE_DEEP_WORK,
+    FOCUS_MODE_MONITORING,
+    FOCUS_MODE_POMODORO,
     MODULE_FILTER_LOCKED,
     SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
@@ -206,3 +209,126 @@ def test_home_window_toggling_ai_consent_calls_back_to_composition_root(
 
     assert received == [False]
     assert window._ai_consent_granted is False
+
+
+def test_home_window_ai_consent_undecided_defaults_to_false_without_provider(
+    qt_app: QApplication,
+) -> None:
+    """Sans `ai_consent_undecided_provider`, le bandeau d'incitation ne s'affiche jamais."""
+    window = HomeWindow()
+
+    assert window._ai_consent_undecided is False
+
+
+def test_home_window_ai_consent_undecided_reflects_injected_provider(
+    qt_app: QApplication,
+) -> None:
+    """Avec le provider, la fenêtre sait qu'aucune décision n'a encore été prise."""
+    window = HomeWindow(ai_consent_undecided_provider=lambda: True)
+
+    assert window._ai_consent_undecided is True
+
+
+def test_home_window_deciding_ai_consent_clears_the_undecided_flag(
+    qt_app: QApplication,
+) -> None:
+    """Accorder ou refuser depuis le bandeau ferme définitivement l'incitation."""
+    window = HomeWindow(ai_consent_undecided_provider=lambda: True)
+    assert window._ai_consent_undecided is True
+
+    window._on_ai_consent_toggled(True)
+
+    assert window._ai_consent_undecided is False
+
+
+def test_home_window_focus_guard_running_defaults_to_true_without_provider(
+    qt_app: QApplication,
+) -> None:
+    """Sans `focus_guard_running_provider`, Focus Guard est affiché comme actif."""
+    window = HomeWindow()
+
+    assert window._focus_guard_running is True
+
+
+def test_home_window_focus_guard_running_reflects_injected_provider(
+    qt_app: QApplication,
+) -> None:
+    """Avec le provider, la fenêtre reflète l'état réel (en pause ou non)."""
+    window = HomeWindow(focus_guard_running_provider=lambda: False)
+
+    assert window._focus_guard_running is False
+
+
+def test_home_window_toggling_focus_guard_running_calls_back_to_composition_root(
+    qt_app: QApplication,
+) -> None:
+    """Mettre Focus Guard en pause relaie le nouvel état au callback injecté."""
+    received: list[bool] = []
+    window = HomeWindow(
+        focus_guard_running_provider=lambda: True,
+        on_focus_guard_running_toggled=received.append,
+    )
+
+    window._on_focus_guard_running_toggled(False)
+
+    assert received == [False]
+    assert window._focus_guard_running is False
+
+
+def test_home_window_focus_mode_defaults_to_monitoring_without_provider(
+    qt_app: QApplication,
+) -> None:
+    """Sans `focus_mode_provider`, le mode affiché est "Libre" (monitoring)."""
+    window = HomeWindow()
+
+    assert window._focus_mode == FOCUS_MODE_MONITORING
+
+
+def test_home_window_focus_mode_reflects_injected_provider(qt_app: QApplication) -> None:
+    """Avec le provider, la fenêtre reflète le mode réel de Focus Guard."""
+    window = HomeWindow(focus_mode_provider=lambda: FOCUS_MODE_DEEP_WORK)
+
+    assert window._focus_mode == FOCUS_MODE_DEEP_WORK
+
+
+def test_home_window_changing_focus_mode_calls_back_to_composition_root(
+    qt_app: QApplication,
+) -> None:
+    """Changer de mode (sélecteur de l'écran détail) relaie le nouveau mode au callback."""
+    received: list[str] = []
+    window = HomeWindow(
+        focus_mode_provider=lambda: FOCUS_MODE_MONITORING,
+        on_focus_mode_changed=received.append,
+    )
+
+    window._on_focus_mode_changed(FOCUS_MODE_POMODORO)
+
+    assert received == [FOCUS_MODE_POMODORO]
+    assert window._focus_mode == FOCUS_MODE_POMODORO
+
+
+def test_home_window_deep_work_shortcut_toggle_enables_deep_work(qt_app: QApplication) -> None:
+    """La bascule rapide de la sidebar active `FOCUS_MODE_DEEP_WORK`."""
+    received: list[str] = []
+    window = HomeWindow(on_focus_mode_changed=received.append)
+
+    window._on_deep_work_shortcut_toggled(True)
+
+    assert received == [FOCUS_MODE_DEEP_WORK]
+    assert window._focus_mode == FOCUS_MODE_DEEP_WORK
+
+
+def test_home_window_deep_work_shortcut_toggle_off_returns_to_monitoring(
+    qt_app: QApplication,
+) -> None:
+    """Désactiver la bascule rapide ramène en mode Libre, pas au Pomodoro précédent."""
+    received: list[str] = []
+    window = HomeWindow(
+        focus_mode_provider=lambda: FOCUS_MODE_DEEP_WORK,
+        on_focus_mode_changed=received.append,
+    )
+
+    window._on_deep_work_shortcut_toggled(False)
+
+    assert received == [FOCUS_MODE_MONITORING]
+    assert window._focus_mode == FOCUS_MODE_MONITORING

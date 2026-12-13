@@ -2,7 +2,7 @@
 
 Assistant IA ambiant pour Windows 11 — investissements, veille d'information et apprentissage continu.
 
-> **Statut (2026-10-15) : Focus Guard (M7, Plan Free) fonctionnel.** Détection de distraction, Pomodoro, 3 modes (Libre/Pomodoro/Deep Work), bilan d'activité réel (jour/semaine) et classification IA niveau 2 (Groq texte, cas ambigus) — branché dans `main.py` et affiché dans l'écran d'accueil (`shared/launcher/home_window.py`). Les 9 autres modules restent à construire.
+> **Statut (2026-12-13) : Focus Guard (M7, Plan Free) fonctionnel, Deep Work différenciant.** Détection de distraction, Pomodoro (jamais gardé par les horaires de bureau, contrairement à la surveillance), 3 modes (Libre/Pomodoro/Deep Work — Deep Work coupe les notifications Windows natives, minimise automatiquement les distractions sans popup en plus, et alerte quasi immédiatement), surveillance à 3 états (automatique/forcée active/forcée inactive, pas encore de bouton dans l'UI), pause et reprise réelles depuis l'UI, mode réellement commutable depuis l'app (sidebar + écran détail Focus Guard, plus seulement depuis les scripts de dev), bilan d'activité réel (jour/semaine), classification IA niveau 2 (Groq texte, cas ambigus) avec bandeau d'incitation à l'activer — branché dans `main.py` et affiché dans l'écran d'accueil (`shared/launcher/home_window.py`). `python main.py --fast` raccourcit les délais pour tester sans attendre. Les 9 autres modules restent à construire.
 
 ## Vision
 
@@ -92,13 +92,14 @@ pytest                   # tests
 ## Lancement
 
 ```powershell
-python main.py                                  # démarre Iris (Focus Guard + écran d'accueil)
-python scripts/dev_focus_guard.py [--pomodoro]   # Focus Guard seul, sans l'écran d'accueil
+python main.py                                        # démarre Iris (Focus Guard + écran d'accueil)
+python main.py --fast [--fast-seconds 20]              # idem, mais seuils/Pomodoro raccourcis pour tester sans attendre
+python scripts/dev_focus_guard.py [--pomodoro|--deep-work] [--fast]   # Focus Guard seul, sans l'écran d'accueil
 python scripts/grant_consent.py cloud_activity_classification --grant   # autorise la classification IA niveau 2
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
 
-Sans clé Groq dans le trousseau et/ou sans ce consentement, Focus Guard continue de fonctionner normalement : seule la confirmation IA des fenêtres ambiguës (niveau 2) reste indisponible (repli automatique, voir `.claude/security.md`).
+Sans clé Groq dans le trousseau et/ou sans ce consentement, Focus Guard continue de fonctionner normalement : seule la confirmation IA des fenêtres ambiguës (niveau 2) reste indisponible (repli automatique, voir `.claude/security.md`). Tant qu'aucune décision n'a été prise (ni accordé, ni refusé), un bandeau sur l'écran d'accueil invite à l'activer — jamais réaffiché après un refus explicite.
 
 ## Sécurité
 

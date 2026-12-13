@@ -1,0 +1,37 @@
+"""Raccourcit les délais de Focus Guard pour les tests manuels — jamais pour la prod.
+
+Patch en mémoire du process courant uniquement (jamais écrit sur disque) :
+utilisé par `main.py --fast` et `scripts/dev_focus_guard.py --fast`, pour ne
+pas dupliquer cette logique entre les deux (DRY).
+"""
+
+from __future__ import annotations
+
+import logging
+
+from modules.focus_guard import constants, pomodoro
+
+logger = logging.getLogger(__name__)
+
+
+def apply_fast_test_overrides(seconds: int) -> None:
+    """Raccourcit Pomodoro/seuils d'alerte pour tester un cycle complet en quelques minutes.
+
+    Args:
+        seconds: Durée de base ("20" -> Pomodoro 20s/10s/15s, seuil d'alerte
+            Libre/Pomodoro et cooldown à `seconds`, reprise productive à
+            `seconds / 2`). Le seuil Deep Work (`DISTRACTION_THRESHOLD_DEEP_WORK_S`)
+            est déjà quasi nul en permanence — rien à raccourcir.
+    """
+    constants.DISTRACTION_THRESHOLD_POMODORO_S = seconds
+    constants.DISTRACTION_THRESHOLD_FREE_S = seconds
+    constants.ALERT_COOLDOWN_S = seconds
+    constants.DISTRACTION_RECOVERY_S = max(1, seconds // 2)
+    pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.WORK] = seconds
+    pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.SHORT_BREAK] = max(1, seconds // 2)
+    pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.LONG_BREAK] = seconds
+    logger.info(
+        "Mode test rapide activé : Pomodoro %ss travail, seuil/cooldown d'alerte %ss.",
+        seconds,
+        seconds,
+    )

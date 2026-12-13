@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 
 from modules.focus_guard.use_cases.activity_classifier import ActivityClassifier
-from shared.iris_memory.entities.consent import ConsentFeature
+from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,10 @@ class ClassifyActivity:
     def is_consent_granted(self) -> bool:
         """Indique si l'utilisateur autorise l'envoi de données à l'IA (niveau 2)."""
         return self._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+
+    def consent_status(self) -> ConsentStatus:
+        """État du consentement IA — accordé, refusé, ou jamais demandé."""
+        return self._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
 
     def set_consent(self, *, granted: bool) -> None:
         """Accorde ou révoque le consentement de classification IA.

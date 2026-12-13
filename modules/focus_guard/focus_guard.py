@@ -17,6 +17,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from modules.focus_guard import constants
 from modules.focus_guard.adapters.groq_activity_classifier import GroqActivityClassifier
 from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
+from modules.focus_guard.adapters.windows_notifications_gateway import WindowsNotificationsGateway
 from modules.focus_guard.detector import (
     ActivityCategory,
     DistractionDetector,
@@ -32,9 +33,14 @@ from modules.focus_guard.use_cases.activity_classifier import ActivityClassifier
 from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
 from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
 from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
+from modules.focus_guard.use_cases.system_notification_controller import (
+    SystemNotificationController,
+)
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
+from modules.focus_guard.window_actions import minimize_active_window
 from modules.focus_guard.window_watcher import ActiveWindow, get_active_window
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.security.keyring_manager import get_api_key
 
@@ -65,6 +71,8 @@ class FocusGuard(QObject):
         classify_activity: ClassifyActivity,
         window_provider: Callable[[], ActiveWindow | None] = get_active_window,
         now_provider: Callable[[], datetime] = datetime.now,
+        notification_controller: SystemNotificationController | None = None,
+        minimize_distraction: Callable[[], bool] = minimize_active_window,
         parent: QObject | None = None,
     ) -> None:
         """Assemble l'orchestrateur à partir de ses cas d'usage (Dependency Inversion).
@@ -77,6 +85,12 @@ class FocusGuard(QObject):
             window_provider: Source de la fenêtre active (remplaçable en test).
             now_provider: Source de l'horodatage courant (remplaçable en test,
                 même raison que `window_provider` — déterminisme sans Qt réel).
+            notification_controller: Coupe/restaure les notifications Windows
+                natives en Deep Work. `None` = `WindowsNotificationsGateway()`
+                réelle (défaut différé au corps de la fonction, pas à la
+                signature, pour ne jamais toucher le registre à l'import).
+            minimize_distraction: Action déclenchée sur une distraction
+                confirmée en Deep Work (remplaçable en test).
             parent: Parent Qt, le cas échéant.
         """
         super().__init__(parent)
@@ -86,11 +100,13 @@ class FocusGuard(QObject):
         self._classify_activity = classify_activity
         self._window_provider = window_provider
         self._now_provider = now_provider
+        self._notification_controller = notification_controller or WindowsNotificationsGateway()
+        self._minimize_distraction = minimize_distraction
 
         self._detector = DistractionDetector()
         self._pomodoro = PomodoroTimer()
         self._mode = FocusMode.MONITORING
-        self._manual_override_active = False
+        self._surveillance_override: bool | None = None
         self._last_poll_at: datetime | None = None
 
         self._timer = QTimer(self)
@@ -107,24 +123,40 @@ class FocusGuard(QObject):
         self._timer.stop()
 
     @property
+    def is_running(self) -> bool:
+        """Indique si la boucle de surveillance (`QTimer`) est active."""
+        return self._timer.isActive()
+
+    @property
     def mode(self) -> FocusMode:
         """Mode actif (`MONITORING`/`POMODORO`/`DEEP_WORK`)."""
         return self._mode
 
     @property
-    def manual_override_active(self) -> bool:
-        """Indique si la surveillance est autorisée hors horaires de bureau."""
-        return self._manual_override_active
+    def surveillance_override(self) -> bool | None:
+        """Forçage manuel de la surveillance.
 
-    def set_manual_override(self, *, enabled: bool) -> None:
-        """Autorise (ou non) la surveillance en dehors des horaires de bureau."""
-        self._manual_override_active = enabled
+        `None` = automatique (horaires de bureau), `True` = forcée active
+        même hors horaires, `False` = forcée inactive même pendant les
+        horaires de bureau.
+        """
+        return self._surveillance_override
+
+    def set_surveillance_override(self, override: bool | None) -> None:
+        """Force la surveillance active, inactive, ou revient à l'automatique.
+
+        Args:
+            override: `True`/`False` pour forcer, `None` pour revenir au
+                comportement par défaut (horaires de bureau).
+        """
+        self._surveillance_override = override
 
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
 
         Nettoie l'état du mode quitté avant d'appliquer le nouveau (ex. arrête
-        le Pomodoro en cours si on quitte `POMODORO`).
+        le Pomodoro en cours si on quitte `POMODORO`, restaure les
+        notifications Windows si on quitte `DEEP_WORK`).
 
         Args:
             mode: Nouveau mode à appliquer.
@@ -133,9 +165,13 @@ class FocusGuard(QObject):
             return
         if self._mode is FocusMode.POMODORO:
             self._pomodoro.stop()
+        if self._mode is FocusMode.DEEP_WORK:
+            self._notification_controller.restore()
         self._mode = mode
         if mode is FocusMode.POMODORO:
             self._pomodoro.start(self._now_provider())
+        if mode is FocusMode.DEEP_WORK:
+            self._notification_controller.suppress_all()
         self.mode_changed.emit(mode)
 
     @property
@@ -165,6 +201,11 @@ class FocusGuard(QObject):
         """Indique si la classification IA (niveau 2) est autorisée à contacter Groq."""
         return self._classify_activity.is_consent_granted()
 
+    @property
+    def ai_consent_status(self) -> ConsentStatus:
+        """État du consentement IA — accordé, refusé, ou jamais demandé."""
+        return self._classify_activity.consent_status()
+
     def set_ai_consent(self, *, granted: bool) -> None:
         """Accorde ou révoque le consentement de classification IA (niveau 2)."""
         self._classify_activity.set_consent(granted=granted)
@@ -175,10 +216,14 @@ class FocusGuard(QObject):
 
     def _poll(self) -> None:
         now = self._now_provider()
-        if not self._should_run(now):
-            return
+        # Le Pomodoro avance toujours, peu importe les horaires de bureau :
+        # c'est l'utilisateur qui décide de le lancer, pas la surveillance
+        # anti-distraction. Seule cette dernière (ci-dessous) respecte
+        # `_should_run` / `surveillance_override`.
         self._advance_pomodoro(now)
         if self._pomodoro_on_break():
+            return
+        if not self._should_run(now):
             return
 
         window = self._window_provider()
@@ -205,8 +250,23 @@ class FocusGuard(QObject):
         # deviendrait un spam de l'API Groq dès qu'une clé est configurée).
         alert_index = self._detector.session.alerts_sent
         self._detector.record_alert_sent(now)
-        if confirmed:
-            self._show_alert(now, alert_index)
+        if not confirmed:
+            return
+        if self._mode is FocusMode.DEEP_WORK:
+            # Pas de popup en plus de l'action automatique : la distraction
+            # est déjà traitée (fenêtre minimisée), une popup interromprait
+            # l'utilisateur pour une action déjà faite — contraire à l'objectif
+            # du mode (minimum d'interruptions). Reste comptée dans le bilan
+            # (`record_alert`) pour que le nombre de distractions du jour
+            # reste honnête.
+            self._minimize_distraction()
+            self._track_activity_time.record_alert(now)
+            logger.info(
+                "Deep Work : distraction minimisée automatiquement, popup supprimée (%s).",
+                self._detector.session.activity_label,
+            )
+            return
+        self._show_alert(now, alert_index)
 
     def _show_alert(self, now: datetime, alert_index: int) -> None:
         """Émet l'alerte visible par l'utilisateur (popup) et met à jour le bilan.
@@ -232,7 +292,9 @@ class FocusGuard(QObject):
         self.alert_triggered.emit(message)
 
     def _should_run(self, now: datetime) -> bool:
-        return self._manual_override_active or is_within_work_hours(now)
+        if self._surveillance_override is not None:
+            return self._surveillance_override
+        return is_within_work_hours(now)
 
     def _advance_pomodoro(self, now: datetime) -> None:
         if self._mode is not FocusMode.POMODORO:
@@ -244,6 +306,8 @@ class FocusGuard(QObject):
         return self._mode is FocusMode.POMODORO and self._pomodoro.phase in _BREAK_PHASES
 
     def _current_threshold_s(self) -> int:
+        if self._mode is FocusMode.DEEP_WORK:
+            return constants.DISTRACTION_THRESHOLD_DEEP_WORK_S
         if self._mode is FocusMode.POMODORO and self._pomodoro.phase is PomodoroPhase.WORK:
             return constants.DISTRACTION_THRESHOLD_POMODORO_S
         return constants.DISTRACTION_THRESHOLD_FREE_S
@@ -296,5 +360,6 @@ def build_focus_guard(*, parent: QObject | None = None) -> FocusGuard:
         compute_daily_summary=ComputeDailySummary(activity_repository),
         compute_weekly_summary=ComputeWeeklySummary(activity_repository),
         classify_activity=ClassifyActivity(consent_manager, classifier),
+        notification_controller=WindowsNotificationsGateway(),
         parent=parent,
     )

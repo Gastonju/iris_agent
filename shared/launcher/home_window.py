@@ -83,6 +83,15 @@ MODULE_FILTER_ACTIVE = "active"
 MODULE_FILTER_SOON = "soon"
 MODULE_FILTER_LOCKED = "locked"
 FOCUS_GUARD_ALERT_THRESHOLD_MIN = 60
+FOCUS_GUARD_ALERT_THRESHOLD_POMODORO_MIN = 5
+# Valeurs qui doivent rester synchronisées avec les membres de
+# `modules.focus_guard.mode.FocusMode` (`.value` de chacun) — ce fichier ne
+# l'importe jamais directement (Dependency Inversion, `shared/launcher`
+# ignore `modules/focus_guard`), `main.py` fait la conversion dans les deux
+# sens (voir `focus_mode_provider`/`on_focus_mode_changed` sur `HomeWindow`).
+FOCUS_MODE_MONITORING = "monitoring"
+FOCUS_MODE_POMODORO = "pomodoro"
+FOCUS_MODE_DEEP_WORK = "deep_work"
 OVERVIEW_PERIOD_TODAY = "today"
 OVERVIEW_PERIOD_WEEK = "week"
 OVERVIEW_PERIOD_MONTH = "month"
@@ -343,6 +352,11 @@ class HomeWindow(QMainWindow):
         summary_provider: Callable[[], DailySummaryView] | None = None,
         ai_consent_provider: Callable[[], bool] | None = None,
         on_ai_consent_toggled: Callable[[bool], None] | None = None,
+        ai_consent_undecided_provider: Callable[[], bool] | None = None,
+        focus_guard_running_provider: Callable[[], bool] | None = None,
+        on_focus_guard_running_toggled: Callable[[bool], None] | None = None,
+        focus_mode_provider: Callable[[], str] | None = None,
+        on_focus_mode_changed: Callable[[str], None] | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -361,7 +375,22 @@ class HomeWindow(QMainWindow):
                 accordée, sans bascule possible.
             on_ai_consent_toggled: Appelé avec le nouvel état quand
                 l'utilisateur bascule ce consentement depuis l'écran
-                "Consentements".
+                "Consentements" ou le bandeau d'incitation de l'Accueil.
+            ai_consent_undecided_provider: Indique si ce consentement n'a
+                jamais été statué (ni accordé, ni refusé). `True` affiche le
+                bandeau d'incitation sur l'Accueil ; un refus explicite ne le
+                réaffiche jamais. `None` masque le bandeau.
+            focus_guard_running_provider: Source de l'état réel de la boucle
+                de surveillance Focus Guard (en pause ou non). `None` affiche
+                toujours "actif", sans bascule possible.
+            on_focus_guard_running_toggled: Appelé avec le nouvel état quand
+                l'utilisateur met Focus Guard en pause ou le relance.
+            focus_mode_provider: Source du mode réel (`FOCUS_MODE_MONITORING`/
+                `_POMODORO`/`_DEEP_WORK`). `None` affiche toujours "Libre",
+                sans bascule possible.
+            on_focus_mode_changed: Appelé avec le nouveau mode quand
+                l'utilisateur le change (bascule Deep Work de la sidebar, ou
+                sélecteur de mode de l'écran détail Focus Guard).
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -370,9 +399,29 @@ class HomeWindow(QMainWindow):
         self._summary_provider = summary_provider
         self._ai_consent_provider = ai_consent_provider
         self._on_ai_consent_toggled_callback = on_ai_consent_toggled
+        self._ai_consent_undecided_provider = ai_consent_undecided_provider
+        self._focus_guard_running_provider = focus_guard_running_provider
+        self._on_focus_guard_running_toggled_callback = on_focus_guard_running_toggled
+        self._focus_mode_provider = focus_mode_provider
+        self._on_focus_mode_changed_callback = on_focus_mode_changed
         self._summary = self._fetch_summary()
         self._ai_consent_granted = (
             self._ai_consent_provider() if self._ai_consent_provider is not None else True
+        )
+        self._ai_consent_undecided = (
+            self._ai_consent_undecided_provider()
+            if self._ai_consent_undecided_provider is not None
+            else False
+        )
+        self._focus_guard_running = (
+            self._focus_guard_running_provider()
+            if self._focus_guard_running_provider is not None
+            else True
+        )
+        self._focus_mode = (
+            self._focus_mode_provider()
+            if self._focus_mode_provider is not None
+            else FOCUS_MODE_MONITORING
         )
         self._catalog = build_catalog()
         self._theme: Theme = theme_manager.current
@@ -403,14 +452,48 @@ class HomeWindow(QMainWindow):
         self._summary = self._fetch_summary()
         if self._ai_consent_provider is not None:
             self._ai_consent_granted = self._ai_consent_provider()
+        if self._ai_consent_undecided_provider is not None:
+            self._ai_consent_undecided = self._ai_consent_undecided_provider()
+        if self._focus_guard_running_provider is not None:
+            self._focus_guard_running = self._focus_guard_running_provider()
+        if self._focus_mode_provider is not None:
+            self._focus_mode = self._focus_mode_provider()
         self._rebuild()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
-        """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
+        """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran.
+
+        Accorder ou refuser depuis ici tranche la question : le bandeau
+        d'incitation de l'Accueil ne doit plus jamais s'afficher après ça.
+        """
         self._ai_consent_granted = granted
+        self._ai_consent_undecided = False
         if self._on_ai_consent_toggled_callback is not None:
             self._on_ai_consent_toggled_callback(granted)
         self._rebuild()
+
+    def _on_focus_guard_running_toggled(self, running: bool) -> None:
+        """Relaie la pause/reprise de Focus Guard vers `main.py`, puis rafraîchit l'écran."""
+        self._focus_guard_running = running
+        if self._on_focus_guard_running_toggled_callback is not None:
+            self._on_focus_guard_running_toggled_callback(running)
+        self._rebuild()
+
+    def _on_focus_mode_changed(self, mode: str) -> None:
+        """Relaie le changement de mode Focus Guard vers `main.py`, puis rafraîchit l'écran."""
+        self._focus_mode = mode
+        if self._on_focus_mode_changed_callback is not None:
+            self._on_focus_mode_changed_callback(mode)
+        self._rebuild()
+
+    def _on_deep_work_shortcut_toggled(self, enabled: bool) -> None:
+        """Bascule rapide Deep Work <-> Libre, depuis la carte de la sidebar.
+
+        Raccourci volontairement binaire (la carte n'a qu'un interrupteur) :
+        pour revenir en Pomodoro après un Deep Work, l'utilisateur passe par
+        le sélecteur 3 positions de l'écran détail Focus Guard.
+        """
+        self._on_focus_mode_changed(FOCUS_MODE_DEEP_WORK if enabled else FOCUS_MODE_MONITORING)
 
     def _on_theme_changed(self, theme: Theme) -> None:
         """Réagit à un changement de thème : mémorise puis reconstruit."""
@@ -515,6 +598,8 @@ class HomeWindow(QMainWindow):
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(26, 22, 26, 28)
         body_layout.setSpacing(16)
+        if self._ai_consent_undecided:
+            body_layout.addWidget(self._build_ai_consent_nudge_banner(theme))
         body_layout.addLayout(self._build_hero_section(theme))
         body_layout.addWidget(self._build_catalogue_section(theme))
         layout.addWidget(body)
@@ -539,6 +624,7 @@ class HomeWindow(QMainWindow):
             active_screen=self._active_screen,
             deep_work_title=tr("Mode Deep Work"),
             deep_work_description=tr("Coupe toutes les alertes et notifications."),
+            deep_work_active=self._focus_mode == FOCUS_MODE_DEEP_WORK,
             surveillance_label=tr("Surveillance active · {hours}").format(hours=hours_label),
             plan_badge_label=tr("Plan actuel"),
             plan_name=tr("Free"),
@@ -546,6 +632,7 @@ class HomeWindow(QMainWindow):
             upgrade_label=tr("Passer à Pro"),
         )
         sidebar.nav_requested.connect(self._navigate)
+        sidebar.deep_work_toggled.connect(self._on_deep_work_shortcut_toggled)
         return sidebar
 
     def _upgrade_teaser(self) -> str:
@@ -881,14 +968,44 @@ class HomeWindow(QMainWindow):
             row.addWidget(button)
         return wrapper
 
+    def _build_running_toggle(self, theme: Theme) -> ToggleSwitch:
+        """Construit le toggle pause/reprise de Focus Guard, réutilisé à 2 endroits (DRY).
+
+        Pas de confirmation avant bascule : mettre la surveillance en pause
+        n'est ni irréversible ni coûteux (`CLAUDE.md`), contrairement aux
+        actions qui en exigent une (paiement, suppression...).
+        """
+        toggle = ToggleSwitch(
+            checked=self._focus_guard_running,
+            on_color=theme.teal,
+            off_color=theme.slate_200,
+            knob_color=theme.white,
+        )
+        toggle.toggled.connect(self._on_focus_guard_running_toggled)
+        return toggle
+
+    def _build_status_pill(self, theme: Theme) -> QWidget:
+        """Construit le badge "Actif"/"En pause", reflétant l'état réel de Focus Guard."""
+        if self._focus_guard_running:
+            return make_pill(
+                tr("Actif"),
+                fg=theme.green_dark,
+                bg=theme.green_surface,
+                border=theme.green_surface_border,
+                size=11,
+                bold=True,
+            )
+        return make_pill(tr("En pause"), fg=theme.slate_500, bg=theme.slate_100, size=11, bold=True)
+
     def _build_module_hero_row(
         self, theme: Theme, module: ModuleInfo, section: PlanSection
     ) -> QWidget:
         """Construit la rangée détaillée du module actif (Focus Guard).
 
-        Les 4 réglages affichés (mode, horaires, seuil d'alerte,
-        classification IA) sont des valeurs de présentation : le module
-        Focus Guard n'a pas encore de configuration persistante réelle.
+        Mode, seuil d'alerte et classification IA reflètent l'état réel
+        (`self._focus_mode`/`self._ai_consent_granted`) ; seuls les horaires
+        restent une valeur de présentation (pas encore de configuration
+        persistante réelle pour cette plage, voir `SURVEILLANCE_START_HOUR`).
         """
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = QVBoxLayout(card)
@@ -912,16 +1029,7 @@ class HomeWindow(QMainWindow):
         name_row = QHBoxLayout()
         name_row.setSpacing(8)
         name_row.addWidget(make_label(module.name, color=theme.slate_900, size=16, bold=True))
-        name_row.addWidget(
-            make_pill(
-                tr("Actif"),
-                fg=theme.green_dark,
-                bg=theme.green_surface,
-                border=theme.green_surface_border,
-                size=11,
-                bold=True,
-            )
-        )
+        name_row.addWidget(self._build_status_pill(theme))
         name_row.addStretch(1)
         text_block.addLayout(name_row)
         text_block.addWidget(make_label(tr(module.tagline), color=theme.slate_500, size=12))
@@ -935,11 +1043,7 @@ class HomeWindow(QMainWindow):
         configure_button = make_button(tr("Configurer"), bg=theme.teal, fg=theme.white)
         configure_button.clicked.connect(lambda: self._navigate(SCREEN_FOCUS_GUARD_DETAIL))
         top.addWidget(configure_button)
-        top.addWidget(
-            ToggleSwitch(
-                checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
-            )
-        )
+        top.addWidget(self._build_running_toggle(theme))
         layout.addLayout(top)
 
         divider = QFrame()
@@ -953,16 +1057,35 @@ class HomeWindow(QMainWindow):
         stats_row = QHBoxLayout()
         stats_row.setSpacing(24)
         stats = (
-            (tr("Mode"), tr("Libre")),
+            (tr("Mode"), self._focus_mode_label()),
             (tr("Horaires"), hours_value),
-            (tr("Seuil d'alerte"), tr("{n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN)),
-            (tr("Classification IA"), tr("Activée")),
+            (tr("Seuil d'alerte"), self._alert_threshold_label()),
+            (
+                tr("Classification IA"),
+                tr("Activée") if self._ai_consent_granted else tr("Désactivée"),
+            ),
         )
         for label, value in stats:
             stats_row.addLayout(self._build_mini_stat(theme, label, value))
         stats_row.addStretch(1)
         layout.addLayout(stats_row)
         return card
+
+    def _focus_mode_label(self) -> str:
+        """Libellé traduit du mode Focus Guard réel (`self._focus_mode`)."""
+        if self._focus_mode == FOCUS_MODE_POMODORO:
+            return tr("Pomodoro")
+        if self._focus_mode == FOCUS_MODE_DEEP_WORK:
+            return tr("Deep Work")
+        return tr("Libre")
+
+    def _alert_threshold_label(self) -> str:
+        """Libellé du seuil d'alerte réel, dépendant du mode (`self._focus_mode`)."""
+        if self._focus_mode == FOCUS_MODE_POMODORO:
+            return tr("{n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_POMODORO_MIN)
+        if self._focus_mode == FOCUS_MODE_DEEP_WORK:
+            return tr("Quasi immédiat")
+        return tr("{n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN)
 
     def _build_mini_stat(self, theme: Theme, label: str, value: str) -> QVBoxLayout:
         """Construit une mini-statistique (libellé + valeur) pour la rangée héro."""
@@ -1676,16 +1799,7 @@ class HomeWindow(QMainWindow):
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         title_row.addWidget(make_label("Focus Guard", color=theme.slate_900, size=18, bold=True))
-        title_row.addWidget(
-            make_pill(
-                tr("Actif"),
-                fg=theme.green_dark,
-                bg=theme.green_surface,
-                border=theme.green_surface_border,
-                size=11,
-                bold=True,
-            )
-        )
+        title_row.addWidget(self._build_status_pill(theme))
         title_row.addStretch(1)
         text_block.addLayout(title_row)
         text_block.addWidget(
@@ -1704,10 +1818,7 @@ class HomeWindow(QMainWindow):
             0,
             Qt.AlignmentFlag.AlignRight,
         )
-        toggle = ToggleSwitch(
-            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
-        )
-        control_block.addWidget(toggle, 0, Qt.AlignmentFlag.AlignRight)
+        control_block.addWidget(self._build_running_toggle(theme), 0, Qt.AlignmentFlag.AlignRight)
         layout.addLayout(control_block)
         return card
 
@@ -1715,7 +1826,7 @@ class HomeWindow(QMainWindow):
         """Construit les lignes de réglage de la section "Surveillance"."""
         return [
             self._build_office_hours_row(theme),
-            self._build_default_mode_row(theme),
+            self._build_mode_switch_row(theme),
             self._build_pomodoro_durations_row(theme),
             self._build_popup_auto_close_row(theme),
             build_settings_row(
@@ -1747,30 +1858,42 @@ class HomeWindow(QMainWindow):
             control,
         )
 
-    def _build_default_mode_row(self, theme: Theme) -> QWidget:
-        """Construit la ligne de réglage "Mode par défaut" (segmenté Libre/Pomodoro)."""
+    def _build_mode_switch_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Mode actif" (segmenté Libre/Pomodoro/Deep Work).
+
+        Bascule réelle (pas un réglage de démarrage) : clique un mode et
+        `FocusGuard.set_mode()` est appelé immédiatement via
+        `HomeWindow._on_focus_mode_changed` (voir `main.py`).
+        """
         options = (
-            tr("Libre · {n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN),
-            tr("Pomodoro · {n} min").format(n=POMODORO_SHORT_BREAK_MIN_DEFAULT),
+            (
+                FOCUS_MODE_MONITORING,
+                tr("Libre · {n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN),
+            ),
+            (
+                FOCUS_MODE_POMODORO,
+                tr("Pomodoro · {n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_POMODORO_MIN),
+            ),
+            (FOCUS_MODE_DEEP_WORK, tr("Deep Work")),
         )
         control = QWidget()
         row = QHBoxLayout(control)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
-        for index, label in enumerate(options):
-            selected = index == 0
-            row.addWidget(
-                make_button(
-                    label,
-                    bg=theme.teal if selected else theme.bg_card,
-                    fg=theme.white if selected else theme.slate_600,
-                    border=None if selected else theme.slate_200,
-                )
+        for mode, label in options:
+            selected = mode == self._focus_mode
+            button = make_button(
+                label,
+                bg=theme.teal if selected else theme.bg_card,
+                fg=theme.white if selected else theme.slate_600,
+                border=None if selected else theme.slate_200,
             )
+            button.clicked.connect(lambda checked=False, m=mode: self._on_focus_mode_changed(m))
+            row.addWidget(button)
         return build_settings_row(
             theme,
-            tr("Mode par défaut"),
-            tr("Rythme utilisé au lancement d'Iris."),
+            tr("Mode actif"),
+            tr("Change le rythme de surveillance immédiatement."),
             control,
         )
 
@@ -1892,6 +2015,53 @@ class HomeWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # Section héro (bilan Focus Guard)
     # ------------------------------------------------------------------ #
+
+    def _build_ai_consent_nudge_banner(self, theme: Theme) -> QWidget:
+        """Bandeau d'incitation à activer la classification IA (Accueil uniquement).
+
+        Affiché une seule fois, tant qu'aucune décision n'a été prise
+        (`self._ai_consent_undecided`) — jamais réaffiché après un accord ou
+        un refus explicite, les deux ferment définitivement ce bandeau.
+        """
+        banner = Card(bg=theme.teal_tint_active, border=theme.teal_surface_border, shadow=False)
+        layout = QHBoxLayout(banner)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(14)
+        layout.addWidget(
+            make_icon_badge(
+                "shield", accent=theme.teal, tint=theme.teal_surface, box_size=36, icon_size=18
+            )
+        )
+
+        text_block = QVBoxLayout()
+        text_block.setSpacing(3)
+        text_block.addWidget(
+            make_label(
+                tr("Active la classification IA pour une protection complète"),
+                color=theme.slate_900,
+                size=13,
+                bold=True,
+            )
+        )
+        description = make_label(
+            tr(
+                "Sans elle, Focus Guard ne reconnaît qu'une liste fixe d'applications. Avec "
+                "elle, il couvre aussi le reste : YouTube, nouveaux jeux, sites non répertoriés."
+            ),
+            color=theme.slate_600,
+            size=12,
+        )
+        description.setWordWrap(True)
+        text_block.addWidget(description)
+        layout.addLayout(text_block, 1)
+
+        decline_button = self._build_text_link_button(tr("Non merci"), theme.slate_500)
+        decline_button.clicked.connect(lambda: self._on_ai_consent_toggled(False))
+        layout.addWidget(decline_button)
+        activate_button = make_button(tr("Activer"), bg=theme.teal, fg=theme.white)
+        activate_button.clicked.connect(lambda: self._on_ai_consent_toggled(True))
+        layout.addWidget(activate_button)
+        return banner
 
     def _build_hero_section(self, theme: Theme) -> QHBoxLayout:
         """Construit la rangée héro : anneau de focus + courbe + applis/distractions."""

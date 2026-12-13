@@ -1025,6 +1025,7 @@ class Sidebar(QFrame):
     """
 
     nav_requested = pyqtSignal(str)
+    deep_work_toggled = pyqtSignal(bool)
 
     def __init__(
         self,
@@ -1034,6 +1035,7 @@ class Sidebar(QFrame):
         active_screen: str,
         deep_work_title: str,
         deep_work_description: str,
+        deep_work_active: bool,
         surveillance_label: str,
         plan_badge_label: str,
         plan_name: str,
@@ -1051,6 +1053,9 @@ class Sidebar(QFrame):
             active_screen: Clé de l'écran actuellement affiché.
             deep_work_title: Titre de la carte Deep Work.
             deep_work_description: Description de la carte Deep Work.
+            deep_work_active: État réel du mode Deep Work — bascule la
+                carte et émet `deep_work_toggled` au clic (raccourci rapide
+                vers/depuis `FocusMode.DEEP_WORK`, voir `HomeWindow`).
             surveillance_label: Texte du statut de surveillance.
             plan_badge_label: Texte du petit badge ("Plan actuel").
             plan_name: Nom du plan courant (ex. "Free").
@@ -1083,7 +1088,11 @@ class Sidebar(QFrame):
                 )
 
         layout.addSpacing(16)
-        layout.addWidget(self._build_deep_work_card(theme, deep_work_title, deep_work_description))
+        layout.addWidget(
+            self._build_deep_work_card(
+                theme, deep_work_title, deep_work_description, deep_work_active
+            )
+        )
 
         layout.addSpacing(12)
         layout.addLayout(self._build_surveillance_row(theme, surveillance_label))
@@ -1132,7 +1141,9 @@ class Sidebar(QFrame):
         inner.addStretch(1)
         return button
 
-    def _build_deep_work_card(self, theme: Theme, title: str, description: str) -> QWidget:
+    def _build_deep_work_card(
+        self, theme: Theme, title: str, description: str, active: bool
+    ) -> QWidget:
         """Construit la carte "Mode Deep Work" (bascule + description)."""
         card = QFrame()
         style_frame(
@@ -1148,16 +1159,16 @@ class Sidebar(QFrame):
         header = QHBoxLayout()
         header.addWidget(make_label(title, color=theme.slate_900, size=13, bold=True))
         header.addStretch(1)
-        header.addWidget(
-            ToggleSwitch(
-                checked=False,
-                on_color=theme.teal,
-                off_color=theme.slate_200,
-                knob_color=theme.white,
-                width=38,
-                height=22,
-            )
+        toggle = ToggleSwitch(
+            checked=active,
+            on_color=theme.teal,
+            off_color=theme.slate_200,
+            knob_color=theme.white,
+            width=38,
+            height=22,
         )
+        toggle.toggled.connect(self.deep_work_toggled)
+        header.addWidget(toggle)
         layout.addLayout(header)
 
         description_label = make_label(description, color=theme.slate_400, size=11)

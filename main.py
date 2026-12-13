@@ -11,15 +11,19 @@ d'entitlements Stripe/JWT (voir `shared/billing`, TODO dans `module_catalog.py`)
 
 from __future__ import annotations
 
+import argparse
 import logging
 import sys
 
 from PyQt6.QtWidgets import QApplication
 
+from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.entities.activity_summary import AppTime, DailySummary
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
+from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.widgets import DistractionNotification
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
+from shared.iris_memory.entities.consent import ConsentStatus
 from shared.launcher.home_window import DailySummaryView, HomeWindow
 
 logger = logging.getLogger(__name__)
@@ -120,14 +124,44 @@ def _connect_alert_popups(guard: FocusGuard) -> None:
     guard.alert_triggered.connect(_on_alert)
 
 
+def _parse_args() -> argparse.Namespace:
+    """Lit les arguments de la ligne de commande (tests manuels rapides uniquement)."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help=(
+            "Raccourcit Pomodoro et seuils d'alerte Libre/Pomodoro pour tester sans attendre "
+            "(voir --fast-seconds). Jamais actif par défaut : ne raccourcit rien en usage normal."
+        ),
+    )
+    parser.add_argument(
+        "--fast-seconds",
+        type=int,
+        default=20,
+        help="Durée de base en mode --fast (défaut : 20s).",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
     """Démarre iris_agent : lance Focus Guard et affiche la fenêtre d'accueil."""
+    args = _parse_args()
+    if args.fast:
+        apply_fast_test_overrides(args.fast_seconds)
+
     app = QApplication(sys.argv)
     # Voir `scripts/dev_home_window.py` : le style natif Windows ignore
     # parfois le QSS (border-radius/border) dont dépend toute cette UI.
     app.setStyle("Fusion")
 
     guard = build_focus_guard()
+    if args.fast:
+        # Sans ça, tester en dehors de 9h-20h ne déclencherait jamais rien en
+        # mode Libre/Deep Work (seul le Pomodoro ignore cette plage, voir
+        # `FocusGuard._should_run`) — `--fast` est déjà un mode de test
+        # explicite, jamais actif par défaut.
+        guard.set_surveillance_override(True)
     _connect_alert_popups(guard)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
@@ -136,6 +170,11 @@ def main() -> None:
         summary_provider=lambda: _build_summary_view(guard),
         ai_consent_provider=lambda: guard.ai_consent_granted,
         on_ai_consent_toggled=lambda granted: guard.set_ai_consent(granted=granted),
+        ai_consent_undecided_provider=lambda: guard.ai_consent_status is ConsentStatus.UNDECIDED,
+        focus_guard_running_provider=lambda: guard.is_running,
+        on_focus_guard_running_toggled=lambda running: guard.start() if running else guard.stop(),
+        focus_mode_provider=lambda: guard.mode.value,
+        on_focus_mode_changed=lambda mode: guard.set_mode(FocusMode(mode)),
     )
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).

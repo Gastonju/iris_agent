@@ -12,7 +12,8 @@ ACTIVITY_DB_PATH = app_data_dir() / "focus_guard_activity.db"
 # ─── Horaires de bureau ────────────────────────────────────────────────────
 # Fenêtre pendant laquelle la surveillance tourne par défaut (borne de début
 # incluse, fin exclue). En dehors : seul un override manuel réactive Focus
-# Guard (voir `FocusGuard.set_manual_override`).
+# Guard (voir `FocusGuard.set_surveillance_override`) — le Pomodoro, lui,
+# n'est jamais soumis à cette plage (voir `FocusGuard._poll`).
 WORK_HOURS_START_H = 9
 WORK_HOURS_END_H = 20
 
@@ -24,6 +25,9 @@ POLL_INTERVAL_MS = 2_000
 # engagé) qu'en usage libre (60 min).
 DISTRACTION_THRESHOLD_POMODORO_S = 5 * 60
 DISTRACTION_THRESHOLD_FREE_S = 60 * 60
+# Deep Work : alerte quasi immédiate, aucun temps de grâce (mode le plus
+# strict, l'utilisateur l'active justement pour ça).
+DISTRACTION_THRESHOLD_DEEP_WORK_S = 0
 # En dessous, un bref retour sur une app productive/neutre ne remet pas le
 # cumul à zéro (résistant au zapping) ; au-delà, l'épisode est effacé.
 DISTRACTION_RECOVERY_S = 3 * 60

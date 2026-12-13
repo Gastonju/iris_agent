@@ -17,6 +17,7 @@ from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySu
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
 from modules.focus_guard.window_watcher import ActiveWindow
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from tests.test_focus_guard_activity import FakeActivityRepository
 
@@ -47,8 +48,40 @@ class _WindowBox:
         return self.window
 
 
+class _FakeNotificationController:
+    """Remplace `WindowsNotificationsGateway` en test — jamais de vrai registre touché."""
+
+    def __init__(self) -> None:
+        self.suppressed = False
+        self.restore_calls = 0
+
+    def suppress_all(self) -> None:
+        self.suppressed = True
+
+    def restore(self) -> None:
+        self.suppressed = False
+        self.restore_calls += 1
+
+
+class _FakeMinimizer:
+    """Remplace `minimize_active_window` en test — jamais de vraie fenêtre Win32 touchée."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self) -> bool:
+        self.calls += 1
+        return True
+
+
 def _build_focus_guard(
-    tmp_path: Path, *, clock: _Clock, window_box: _WindowBox, qt_app: QApplication
+    tmp_path: Path,
+    *,
+    clock: _Clock,
+    window_box: _WindowBox,
+    qt_app: QApplication,
+    notification_controller: _FakeNotificationController | None = None,
+    minimize_distraction: _FakeMinimizer | None = None,
 ) -> FocusGuard:
     del qt_app  # nécessaire pour que FocusGuard (QObject) existe, pas utilisé directement
     repository = FakeActivityRepository()
@@ -60,6 +93,8 @@ def _build_focus_guard(
         classify_activity=ClassifyActivity(consent_manager, classifier=None),
         window_provider=window_box,
         now_provider=clock,
+        notification_controller=notification_controller or _FakeNotificationController(),
+        minimize_distraction=minimize_distraction or _FakeMinimizer(),
     )
 
 
@@ -120,17 +155,75 @@ def test_poll_does_nothing_outside_work_hours_without_override(
     assert guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds == 0
 
 
-def test_poll_runs_outside_work_hours_with_manual_override(
+def test_poll_runs_outside_work_hours_with_override_true(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
     clock = _Clock(_OUT_OF_HOURS)
     window_box = _WindowBox(_productive_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    guard.set_manual_override(enabled=True)
+    guard.set_surveillance_override(True)
     guard.poll_now()
     clock.advance(10)
     guard.poll_now()
     assert guard.daily_summary(_OUT_OF_HOURS.date()).productive_seconds == 10
+
+
+def test_poll_does_nothing_during_work_hours_with_override_false(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_surveillance_override(False)
+    guard.poll_now()
+    clock.advance(10)
+    guard.poll_now()
+    assert guard.daily_summary(_WORK_HOUR.date()).productive_seconds == 0
+
+
+def test_surveillance_override_none_returns_to_automatic_schedule(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_surveillance_override(False)
+    guard.set_surveillance_override(None)
+    guard.poll_now()
+    clock.advance(10)
+    guard.poll_now()
+    assert guard.daily_summary(_WORK_HOUR.date()).productive_seconds == 10
+
+
+def test_pomodoro_advances_outside_work_hours_without_override(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Le Pomodoro n'est pas gardé par les horaires de bureau — seule la surveillance l'est."""
+    clock = _Clock(_OUT_OF_HOURS)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_mode(FocusMode.POMODORO)
+    clock.advance(constants.POMODORO_WORK_MIN * 60)
+    guard.poll_now()
+    assert guard.pomodoro_phase is PomodoroPhase.SHORT_BREAK
+
+
+def test_pomodoro_distraction_detection_still_gated_outside_work_hours(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Le minuteur avance hors horaires, mais la détection de distraction reste coupée."""
+    clock = _Clock(_OUT_OF_HOURS)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_mode(FocusMode.POMODORO)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    while clock.current < _OUT_OF_HOURS + timedelta(
+        seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S
+    ):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts == []
+    assert guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds == 0
 
 
 # ─── Détection / bilan ──────────────────────────────────────────────────────
@@ -233,3 +326,107 @@ def test_ambiguous_window_never_alerts_without_ai_confirmation(
         clock.advance(2)
         guard.poll_now()
     assert alerts == []
+
+
+def test_ai_consent_status_starts_undecided(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    assert guard.ai_consent_status is ConsentStatus.UNDECIDED
+
+
+def test_ai_consent_status_reflects_explicit_decline(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_ai_consent(granted=False)
+    assert guard.ai_consent_status is ConsentStatus.DECLINED
+
+
+# ─── Deep Work ──────────────────────────────────────────────────────────────
+
+
+def test_deep_work_suppresses_the_interruptive_popup(tmp_path: Path, qt_app: QApplication) -> None:
+    """Deep Work traite déjà la distraction (minimisation) : pas de popup en plus.
+
+    Le bilan du jour compte quand même l'épisode (`alert_count`), sinon le
+    nombre de distractions affiché sur l'écran "Bilan" sous-compterait tout
+    ce qui se passe en Deep Work.
+    """
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_mode(FocusMode.DEEP_WORK)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    clock.advance(2)
+    guard.poll_now()
+    assert alerts == []
+    assert guard.daily_summary(clock.current.date()).alert_count == 1
+
+
+def test_entering_deep_work_suppresses_notifications(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    notification_controller = _FakeNotificationController()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(None),
+        qt_app=qt_app,
+        notification_controller=notification_controller,
+    )
+    guard.set_mode(FocusMode.DEEP_WORK)
+    assert notification_controller.suppressed is True
+
+
+def test_leaving_deep_work_restores_notifications(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    notification_controller = _FakeNotificationController()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(None),
+        qt_app=qt_app,
+        notification_controller=notification_controller,
+    )
+    guard.set_mode(FocusMode.DEEP_WORK)
+    guard.set_mode(FocusMode.MONITORING)
+    assert notification_controller.suppressed is False
+    assert notification_controller.restore_calls == 1
+
+
+def test_deep_work_minimizes_distraction_automatically(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=window_box,
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.set_mode(FocusMode.DEEP_WORK)
+    guard.poll_now()
+    clock.advance(2)
+    guard.poll_now()
+    assert minimizer.calls == 1
+
+
+def test_monitoring_mode_never_auto_minimizes(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=window_box,
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+    assert minimizer.calls == 0

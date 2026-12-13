@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from shared.iris_memory.entities.consent import ConsentFeature
+from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
 from shared.iris_memory.use_cases.consent_repository import ConsentRepository
 
 
@@ -26,8 +26,22 @@ class ConsentManager:
         Returns:
             `False` si jamais statué (défaut sûr) ou explicitement refusé.
         """
+        return self.status(feature) is ConsentStatus.GRANTED
+
+    def status(self, feature: ConsentFeature) -> ConsentStatus:
+        """Indique si `feature` a été accordée, refusée, ou jamais demandée.
+
+        Args:
+            feature: Fonctionnalité concernée.
+
+        Returns:
+            `UNDECIDED` si jamais statué — distinct de `DECLINED`, pour ne
+            jamais re-solliciter un refus explicite.
+        """
         record = self._repository.get(feature)
-        return record is not None and record.granted
+        if record is None:
+            return ConsentStatus.UNDECIDED
+        return ConsentStatus.GRANTED if record.granted else ConsentStatus.DECLINED
 
     def set_consent(self, feature: ConsentFeature, *, granted: bool) -> None:
         """Accorde ou révoque un consentement.
