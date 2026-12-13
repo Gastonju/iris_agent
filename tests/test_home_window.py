@@ -377,28 +377,38 @@ def test_home_window_changing_focus_mode_calls_back_to_composition_root(
     assert window._focus_mode == FOCUS_MODE_POMODORO
 
 
-def test_home_window_deep_work_shortcut_toggle_enables_deep_work(qt_app: QApplication) -> None:
-    """La bascule rapide de la sidebar active `FOCUS_MODE_DEEP_WORK`."""
-    received: list[str] = []
-    window = HomeWindow(on_focus_mode_changed=received.append)
-
-    window._on_deep_work_shortcut_toggled(True)
-
-    assert received == [FOCUS_MODE_DEEP_WORK]
-    assert window._focus_mode == FOCUS_MODE_DEEP_WORK
-
-
-def test_home_window_deep_work_shortcut_toggle_off_returns_to_monitoring(
+def test_clicking_pomodoro_button_on_modules_screen_enables_pomodoro(
     qt_app: QApplication,
 ) -> None:
-    """Désactiver la bascule rapide ramène en mode Libre, pas au Pomodoro précédent."""
-    received: list[str] = []
-    window = HomeWindow(
-        focus_mode_provider=lambda: FOCUS_MODE_DEEP_WORK,
-        on_focus_mode_changed=received.append,
+    """Le bouton "Pomodoro" de la rangée Focus Guard (écran Modules) active `FOCUS_MODE_POMODORO`.
+
+    Pas de bascule rapide dans la sidebar (retirée, 2026-12-13, retour de
+    Gaston : "pas la peine de mettre le toggle deep work et pomodoro dans la
+    sidebar") : la rangée Focus Guard de l'écran Modules, et l'écran détail,
+    sont les 2 seuls endroits qui exposent ces bascules désormais, via
+    `_build_mode_toggle_buttons` partagée (DRY).
+    """
+    window = HomeWindow(focus_mode_provider=lambda: FOCUS_MODE_MONITORING)
+    window._navigate(SCREEN_MODULES)
+    pomodoro_button = next(
+        button for button in window.findChildren(QPushButton) if button.text() == "Pomodoro"
     )
 
-    window._on_deep_work_shortcut_toggled(False)
+    pomodoro_button.click()
 
-    assert received == [FOCUS_MODE_MONITORING]
+    assert window._focus_mode == FOCUS_MODE_POMODORO
+
+
+def test_clicking_the_active_mode_button_again_returns_to_monitoring(
+    qt_app: QApplication,
+) -> None:
+    """Recliquer le mode déjà actif y revient (pas de 3e bouton "Libre" séparé)."""
+    window = HomeWindow(focus_mode_provider=lambda: FOCUS_MODE_DEEP_WORK)
+    window._navigate(SCREEN_MODULES)
+    deep_work_button = next(
+        button for button in window.findChildren(QPushButton) if button.text() == "Deep Work"
+    )
+
+    deep_work_button.click()
+
     assert window._focus_mode == FOCUS_MODE_MONITORING

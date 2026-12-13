@@ -470,15 +470,6 @@ class HomeWindow(QMainWindow):
             self._on_focus_mode_changed_callback(mode)
         self._rebuild()
 
-    def _on_deep_work_shortcut_toggled(self, enabled: bool) -> None:
-        """Bascule rapide Deep Work <-> Libre, depuis la carte de la sidebar.
-
-        Raccourci volontairement binaire (la carte n'a qu'un interrupteur) :
-        pour revenir en Pomodoro après un Deep Work, l'utilisateur passe par
-        le sélecteur 3 positions de l'écran détail Focus Guard.
-        """
-        self._on_focus_mode_changed(FOCUS_MODE_DEEP_WORK if enabled else FOCUS_MODE_MONITORING)
-
     def _on_theme_changed(self, theme: Theme) -> None:
         """Réagit à un changement de thème : mémorise puis reconstruit."""
         self._theme = theme
@@ -606,9 +597,6 @@ class HomeWindow(QMainWindow):
             theme,
             nav_items=nav_items,
             active_screen=self._active_screen,
-            deep_work_title=tr("Mode Deep Work"),
-            deep_work_description=tr("Coupe toutes les alertes et notifications."),
-            deep_work_active=self._focus_mode == FOCUS_MODE_DEEP_WORK,
             surveillance_label=tr("Surveillance active · {hours}").format(hours=hours_label),
             plan_badge_label=tr("Plan actuel"),
             plan_name=tr("Free"),
@@ -616,7 +604,6 @@ class HomeWindow(QMainWindow):
             upgrade_label=tr("Passer à Pro"),
         )
         sidebar.nav_requested.connect(self._navigate)
-        sidebar.deep_work_toggled.connect(self._on_deep_work_shortcut_toggled)
         return sidebar
 
     def _upgrade_teaser(self) -> str:
@@ -1035,13 +1022,21 @@ class HomeWindow(QMainWindow):
         divider.setStyleSheet(f"background-color: {theme.divider};")
         layout.addWidget(divider)
 
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(14)
+        mode_row.addWidget(
+            make_label(tr("Mode").upper(), color=theme.slate_400, size=10, bold=True)
+        )
+        mode_row.addWidget(self._build_mode_toggle_buttons(theme))
+        mode_row.addStretch(1)
+        layout.addLayout(mode_row)
+
         hours_start = _format_hour_label(SURVEILLANCE_START_HOUR)
         hours_end = _format_hour_label(SURVEILLANCE_END_HOUR)
         hours_value = f"{hours_start} – {hours_end}"
         stats_row = QHBoxLayout()
         stats_row.setSpacing(24)
         stats = (
-            (tr("Mode"), self._focus_mode_label()),
             (tr("Horaires"), hours_value),
             (tr("Seuil d'alerte"), self._alert_threshold_label()),
             (
@@ -1055,13 +1050,39 @@ class HomeWindow(QMainWindow):
         layout.addLayout(stats_row)
         return card
 
-    def _focus_mode_label(self) -> str:
-        """Libellé traduit du mode Focus Guard réel (`self._focus_mode`)."""
-        if self._focus_mode == FOCUS_MODE_POMODORO:
-            return tr("Pomodoro")
-        if self._focus_mode == FOCUS_MODE_DEEP_WORK:
-            return tr("Deep Work")
-        return tr("Libre")
+    def _build_mode_toggle_buttons(self, theme: Theme) -> QWidget:
+        """Construit les 2 bascules de mode (Pomodoro, Deep Work), réutilisées à 2 endroits.
+
+        Pas de 3e bouton "Libre" : Focus Guard surveille par défaut (bascule
+        "Module activé", distincte) — Pomodoro/Deep Work s'activent depuis ce
+        socle, et cliquer celui déjà actif y revient (retour de Gaston,
+        2026-12-13 : "Libre" n'est pas un mode qu'on choisit parmi d'autres).
+        Réutilisée par `_build_module_hero_row` (écran Modules) et
+        `_build_mode_switch_row` (écran détail) — même logique, DRY.
+        """
+        options = (
+            (FOCUS_MODE_POMODORO, tr("Pomodoro")),
+            (FOCUS_MODE_DEEP_WORK, tr("Deep Work")),
+        )
+        control = QWidget()
+        row = QHBoxLayout(control)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        for mode, label in options:
+            active = mode == self._focus_mode
+            button = make_button(
+                label,
+                bg=theme.teal if active else theme.bg_card,
+                fg=theme.white if active else theme.slate_600,
+                border=None if active else theme.slate_200,
+            )
+            button.clicked.connect(
+                lambda checked=False, m=mode, a=active: self._on_focus_mode_changed(
+                    FOCUS_MODE_MONITORING if a else m
+                )
+            )
+            row.addWidget(button)
+        return control
 
     def _alert_threshold_label(self) -> str:
         """Libellé du seuil d'alerte réel, dépendant du mode (`self._focus_mode`)."""
@@ -1807,42 +1828,20 @@ class HomeWindow(QMainWindow):
         )
 
     def _build_mode_switch_row(self, theme: Theme) -> QWidget:
-        """Construit la ligne de réglage "Mode actif" (segmenté Libre/Pomodoro/Deep Work).
+        """Construit la ligne de réglage "Mode actif" (bascules Pomodoro/Deep Work).
 
         Bascule réelle (pas un réglage de démarrage) : clique un mode et
         `FocusGuard.set_mode()` est appelé immédiatement via
-        `HomeWindow._on_focus_mode_changed` (voir `main.py`).
+        `HomeWindow._on_focus_mode_changed` (voir `main.py`). Les 2 boutons
+        viennent de `_build_mode_toggle_buttons`, partagée avec la rangée
+        Focus Guard de l'écran "Modules" (DRY) — pas de 3e bouton "Libre" ici
+        non plus, voir sa docstring.
         """
-        options = (
-            (
-                FOCUS_MODE_MONITORING,
-                tr("Libre · {n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN),
-            ),
-            (
-                FOCUS_MODE_POMODORO,
-                tr("Pomodoro · {n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_POMODORO_MIN),
-            ),
-            (FOCUS_MODE_DEEP_WORK, tr("Deep Work")),
-        )
-        control = QWidget()
-        row = QHBoxLayout(control)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
-        for mode, label in options:
-            selected = mode == self._focus_mode
-            button = make_button(
-                label,
-                bg=theme.teal if selected else theme.bg_card,
-                fg=theme.white if selected else theme.slate_600,
-                border=None if selected else theme.slate_200,
-            )
-            button.clicked.connect(lambda checked=False, m=mode: self._on_focus_mode_changed(m))
-            row.addWidget(button)
         return build_settings_row(
             theme,
             tr("Mode actif"),
-            tr("Change le rythme de surveillance immédiatement."),
-            control,
+            tr("Focus Guard surveille par défaut — active Pomodoro ou Deep Work depuis ce socle."),
+            self._build_mode_toggle_buttons(theme),
         )
 
     def _build_pomodoro_durations_row(self, theme: Theme) -> QWidget:
@@ -2206,7 +2205,10 @@ class HomeWindow(QMainWindow):
         Réutilisée pour "Applications productives"/"Distractions interceptées",
         à la fois sur l'Accueil et sur l'écran "Bilan" : mêmes données réelles
         (`self._summary.productive_apps`/`distractions`), une seule boucle
-        d'affichage au lieu de la dupliquer 4 fois (DRY).
+        d'affichage au lieu de la dupliquer 4 fois (DRY). `apps` peut avoir
+        moins de 3 entrées (ex. une seule distraction aujourd'hui) : pas de
+        `strict=True` sur le zip, pour ne jamais exiger un emplacement vide
+        en face d'une couleur inutilisée.
         """
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=shadow)
         layout = QVBoxLayout(card)
@@ -2228,7 +2230,7 @@ class HomeWindow(QMainWindow):
             )
         layout.addLayout(header)
 
-        for (name, duration, fraction), bar_color in zip(apps, colors, strict=True):
+        for (name, duration, fraction), bar_color in zip(apps, colors, strict=False):
             layout.addWidget(
                 LabeledProgress(
                     name,

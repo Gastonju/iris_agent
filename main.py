@@ -30,8 +30,10 @@ from shared.launcher.home_window import DailySummaryView, HomeWindow
 logger = logging.getLogger(__name__)
 
 # `home_window._build_apps_card`/`_build_distractions_card` zippent la liste
-# d'apps contre une palette de 3 couleurs avec `strict=True` : toujours
-# exactement 3 emplacements, complétés vides si moins de 3 apps suivies.
+# d'apps contre une palette de 3 couleurs (jusqu'à 3 emplacements, jamais
+# complétés vides en dessous de 3 apps suivies — une ligne sans nom
+# ressemblait à une distraction réelle sans application identifiée, retour
+# de Gaston 2026-12-13).
 _APP_SLOTS = 3
 _SECONDS_PER_HOUR = 3600
 # Barres horaires alignées sur les graduations de l'axe (9h/11h/.../19h,
@@ -53,20 +55,24 @@ def _format_duration_label(seconds: int) -> str:
 
 
 def _app_slots(apps: tuple[AppTime, ...]) -> tuple[tuple[str, str, float], ...]:
-    """Adapte une liste d'apps (longueur variable) aux 3 emplacements fixes de l'écran Accueil."""
+    """Adapte jusqu'aux `_APP_SLOTS` apps les plus prenantes pour l'affichage.
+
+    Ne complète plus avec des emplacements vides en dessous de 3 apps
+    suivies (ex. une seule distraction aujourd'hui) : une ligne vide dans
+    "Distractions interceptées" ressemblait à une distraction réelle sans
+    nom, pas à l'absence d'une 2e/3e distraction. Longueur variable (0 à
+    `_APP_SLOTS`) — `_build_app_breakdown_card` zippe sans `strict=True`.
+    """
     top = apps[:_APP_SLOTS]
     reference_seconds = top[0].seconds if top else 0
-    slots = [
+    return tuple(
         (
             app.label,
             _format_duration_label(app.seconds),
             app.seconds / reference_seconds if reference_seconds else 0.0,
         )
         for app in top
-    ]
-    while len(slots) < _APP_SLOTS:
-        slots.append(("", "", 0.0))
-    return tuple(slots)
+    )
 
 
 def _hourly_bars(daily_summary: DailySummary) -> tuple[tuple[float, str], ...]:
