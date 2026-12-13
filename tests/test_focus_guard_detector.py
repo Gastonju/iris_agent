@@ -269,3 +269,44 @@ def test_should_alert_respects_max_alerts_per_session() -> None:
     now += timedelta(seconds=constants.ALERT_COOLDOWN_S + 1)
     detector.observe(window, ActivityCategory.DISTRACTING, now)
     assert detector.should_alert(now, threshold_s=1) is False
+
+
+# ─── unflushed_distracted_s / mark_distracted_seconds_flushed ──────────────
+
+
+def test_unflushed_distracted_s_is_zero_before_any_observation() -> None:
+    detector = DistractionDetector()
+    assert detector.unflushed_distracted_s() == 0
+
+
+def test_unflushed_distracted_s_tracks_accumulated_time_until_flushed() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram")
+    now = _T0
+    detector.observe(window, ActivityCategory.UNKNOWN, now)
+    now = _poll(detector, window, ActivityCategory.UNKNOWN, now, seconds=90)
+    assert detector.unflushed_distracted_s() == 90
+
+
+def test_mark_distracted_seconds_flushed_resets_unflushed_amount() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram")
+    now = _T0
+    detector.observe(window, ActivityCategory.UNKNOWN, now)
+    now = _poll(detector, window, ActivityCategory.UNKNOWN, now, seconds=90)
+    detector.mark_distracted_seconds_flushed()
+    assert detector.unflushed_distracted_s() == 0
+    now = _poll(detector, window, ActivityCategory.UNKNOWN, now, seconds=10)
+    assert detector.unflushed_distracted_s() == 10
+
+
+def test_switching_app_resets_unflushed_amount_even_if_not_flushed() -> None:
+    """Une 2e alerte sur une app différente ne doit pas hériter du temps non flush de la 1re."""
+    detector = DistractionDetector()
+    instagram = _window("chrome.exe", "Instagram")
+    xbox = _window("xbox.exe", "Xbox")
+    now = _T0
+    detector.observe(instagram, ActivityCategory.UNKNOWN, now)
+    now = _poll(detector, instagram, ActivityCategory.UNKNOWN, now, seconds=90)
+    now = _poll(detector, xbox, ActivityCategory.UNKNOWN, now, seconds=10)
+    assert detector.unflushed_distracted_s() == 10

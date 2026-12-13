@@ -17,7 +17,7 @@ from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySu
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
 from modules.focus_guard.window_watcher import ActiveWindow
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
-from shared.iris_memory.entities.consent import ConsentStatus
+from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from tests.test_focus_guard_activity import FakeActivityRepository
 
@@ -108,6 +108,14 @@ def _productive_window() -> ActiveWindow:
 
 def _ambiguous_window() -> ActiveWindow:
     return ActiveWindow(process_name="lejeu.exe", title="Un jeu quelconque")
+
+
+class _FakeClassifier:
+    """Classifieur factice : confirme toujours la distraction (niveau 2)."""
+
+    def is_distracting(self, context: str) -> bool | None:
+        del context
+        return True
 
 
 # ─── Modes / Pomodoro ───────────────────────────────────────────────────────
@@ -326,6 +334,44 @@ def test_ambiguous_window_never_alerts_without_ai_confirmation(
         clock.advance(2)
         guard.poll_now()
     assert alerts == []
+
+
+def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Régression : une distraction UNKNOWN confirmée par l'IA doit compter dans le bilan.
+
+    `TrackActivityTime` ignore volontairement `ActivityCategory.UNKNOWN` à
+    chaque poll (coût IA disproportionné) — mais sans rattrapage, ce temps
+    n'était jamais remonté, même une fois l'IA confirmée : "Distractions
+    interceptées" affichait un compteur d'alertes non nul mais une liste
+    vide (retour de Gaston, 2026-12-13). Voir
+    `DistractionDetector.unflushed_distracted_s`/
+    `FocusGuard._flush_confirmed_distraction_time`.
+    """
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_ambiguous_window())
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consent_manager.set_consent(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=True)
+    guard = FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        classify_activity=ClassifyActivity(consent_manager, classifier=_FakeClassifier()),
+        window_provider=window_box,
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+    )
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+
+    summary = guard.daily_summary(clock.current.date())
+    assert summary.distracting_seconds >= constants.DISTRACTION_THRESHOLD_FREE_S
+    assert summary.top_distracting_apps != ()
 
 
 def test_ai_consent_status_starts_undecided(tmp_path: Path, qt_app: QApplication) -> None:

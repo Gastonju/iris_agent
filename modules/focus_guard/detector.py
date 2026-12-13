@@ -148,6 +148,7 @@ class DistractionSession:
     requires_ai_confirmation: bool = False
     accumulated_s: float = 0.0
     current_app_accumulated_s: float = 0.0
+    recorded_distracted_s: float = 0.0
     alerts_sent: int = 0
     last_poll_at: datetime | None = None
     recovery_started_at: datetime | None = None
@@ -167,6 +168,7 @@ class DistractionSession:
         self.requires_ai_confirmation = False
         self.accumulated_s = 0.0
         self.current_app_accumulated_s = 0.0
+        self.recorded_distracted_s = 0.0
         self.alerts_sent = 0
         self.recovery_started_at = None
         self.last_alert_at = None
@@ -208,6 +210,7 @@ class DistractionDetector:
         label = activity_label(window) if window is not None else ""
         if label != session.activity_label:
             session.current_app_accumulated_s = 0.0
+            session.recorded_distracted_s = 0.0
         session.activity_label = label
         session.requires_ai_confirmation = category is ActivityCategory.UNKNOWN
         session.accumulated_s += elapsed
@@ -263,3 +266,32 @@ class DistractionDetector:
         session = self._session
         session.alerts_sent += 1
         session.last_alert_at = now
+
+    def unflushed_distracted_s(self) -> int:
+        """Secondes de l'app courante pas encore remontées au bilan.
+
+        Une fenêtre `UNKNOWN` accumule du temps dans `current_app_accumulated_s`
+        à chaque poll (`observe()`) mais `TrackActivityTime.record()` ignore
+        volontairement `UNKNOWN` (pas d'appel IA à chaque poll, voir sa
+        docstring) — ce temps n'était donc jamais compté dans le bilan
+        ("Distractions interceptées" vide alors que des alertes avaient bien
+        été envoyées, retour de Gaston 2026-12-13). Une fois l'IA confirme la
+        distraction (niveau 2), l'appelant (`FocusGuard._poll`) remonte ce
+        rattrapage en une fois, puis appelle `mark_distracted_seconds_flushed`.
+
+        Returns:
+            Le nombre de secondes accumulées depuis le dernier rattrapage
+            (0 si déjà entièrement remonté, ou si rien n'a encore été observé).
+        """
+        session = self._session
+        return int(session.current_app_accumulated_s - session.recorded_distracted_s)
+
+    def mark_distracted_seconds_flushed(self) -> None:
+        """Marque le temps de distraction courant comme remonté au bilan.
+
+        Évite de le recompter au prochain appel de `unflushed_distracted_s`
+        (ex. 2e alerte sur la même app, après le cooldown, dans le même
+        épisode).
+        """
+        session = self._session
+        session.recorded_distracted_s = session.current_app_accumulated_s

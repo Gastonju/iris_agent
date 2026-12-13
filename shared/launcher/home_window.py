@@ -1027,7 +1027,7 @@ class HomeWindow(QMainWindow):
         mode_row.addWidget(
             make_label(tr("Mode").upper(), color=theme.slate_400, size=10, bold=True)
         )
-        mode_row.addWidget(self._build_mode_toggle_buttons(theme))
+        mode_row.addWidget(self._build_mode_toggles(theme))
         mode_row.addStretch(1)
         layout.addLayout(mode_row)
 
@@ -1050,15 +1050,18 @@ class HomeWindow(QMainWindow):
         layout.addLayout(stats_row)
         return card
 
-    def _build_mode_toggle_buttons(self, theme: Theme) -> QWidget:
+    def _build_mode_toggles(self, theme: Theme) -> QWidget:
         """Construit les 2 bascules de mode (Pomodoro, Deep Work), réutilisées à 2 endroits.
 
         Pas de 3e bouton "Libre" : Focus Guard surveille par défaut (bascule
         "Module activé", distincte) — Pomodoro/Deep Work s'activent depuis ce
-        socle, et cliquer celui déjà actif y revient (retour de Gaston,
+        socle, et désactiver celle déjà active y revient (retour de Gaston,
         2026-12-13 : "Libre" n'est pas un mode qu'on choisit parmi d'autres).
         Réutilisée par `_build_module_hero_row` (écran Modules) et
         `_build_mode_switch_row` (écran détail) — même logique, DRY.
+        `_rebuild()` (déclenché par `_on_focus_mode_changed`) redessine les 2
+        bascules à partir de `self._focus_mode` : activer l'une désactive
+        visuellement l'autre sans synchronisation manuelle.
         """
         options = (
             (FOCUS_MODE_POMODORO, tr("Pomodoro")),
@@ -1067,21 +1070,25 @@ class HomeWindow(QMainWindow):
         control = QWidget()
         row = QHBoxLayout(control)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
+        row.setSpacing(16)
         for mode, label in options:
             active = mode == self._focus_mode
-            button = make_button(
-                label,
-                bg=theme.teal if active else theme.bg_card,
-                fg=theme.white if active else theme.slate_600,
-                border=None if active else theme.slate_200,
+            toggle = ToggleSwitch(
+                checked=active,
+                on_color=theme.teal,
+                off_color=theme.slate_200,
+                knob_color=theme.white,
             )
-            button.clicked.connect(
-                lambda checked=False, m=mode, a=active: self._on_focus_mode_changed(
-                    FOCUS_MODE_MONITORING if a else m
+            toggle.toggled.connect(
+                lambda checked, m=mode: self._on_focus_mode_changed(
+                    m if checked else FOCUS_MODE_MONITORING
                 )
             )
-            row.addWidget(button)
+            pair = QHBoxLayout()
+            pair.setSpacing(6)
+            pair.addWidget(make_label(label, color=theme.slate_700, size=12))
+            pair.addWidget(toggle)
+            row.addLayout(pair)
         return control
 
     def _alert_threshold_label(self) -> str:
@@ -1833,7 +1840,7 @@ class HomeWindow(QMainWindow):
         Bascule réelle (pas un réglage de démarrage) : clique un mode et
         `FocusGuard.set_mode()` est appelé immédiatement via
         `HomeWindow._on_focus_mode_changed` (voir `main.py`). Les 2 boutons
-        viennent de `_build_mode_toggle_buttons`, partagée avec la rangée
+        viennent de `_build_mode_toggles`, partagée avec la rangée
         Focus Guard de l'écran "Modules" (DRY) — pas de 3e bouton "Libre" ici
         non plus, voir sa docstring.
         """
@@ -1841,7 +1848,7 @@ class HomeWindow(QMainWindow):
             theme,
             tr("Mode actif"),
             tr("Focus Guard surveille par défaut — active Pomodoro ou Deep Work depuis ce socle."),
-            self._build_mode_toggle_buttons(theme),
+            self._build_mode_toggles(theme),
         )
 
     def _build_pomodoro_durations_row(self, theme: Theme) -> QWidget:

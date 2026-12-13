@@ -20,6 +20,7 @@ from shared.launcher.home_window import (
     DailySummaryView,
     HomeWindow,
 )
+from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 
 _NO_APPS = (("", "0 min", 0.0), ("", "0 min", 0.0), ("", "0 min", 0.0))
@@ -377,38 +378,56 @@ def test_home_window_changing_focus_mode_calls_back_to_composition_root(
     assert window._focus_mode == FOCUS_MODE_POMODORO
 
 
-def test_clicking_pomodoro_button_on_modules_screen_enables_pomodoro(
+def _toggle_after_label(window: HomeWindow, text: str) -> ToggleSwitch:
+    """Trouve la `ToggleSwitch` associée au libellé `text` (ex. "Pomodoro").
+
+    `_build_mode_toggles` place le libellé puis sa bascule côte à côte dans
+    le même conteneur (nested `QHBoxLayout`, pas de `QWidget` intermédiaire),
+    donc la bascule est le widget juste après son libellé parmi les enfants
+    directs du conteneur commun — ancrage stable, indépendant des autres
+    `ToggleSwitch` de l'écran (ex. pause/reprise de Focus Guard).
+    """
+    label = next(widget for widget in window.findChildren(QLabel) if widget.text() == text)
+    parent = label.parentWidget()
+    assert parent is not None
+    siblings = parent.children()
+    toggle = siblings[siblings.index(label) + 1]
+    assert isinstance(toggle, ToggleSwitch)
+    return toggle
+
+
+def test_clicking_pomodoro_toggle_on_modules_screen_enables_pomodoro(
     qt_app: QApplication,
 ) -> None:
-    """Le bouton "Pomodoro" de la rangée Focus Guard (écran Modules) active `FOCUS_MODE_POMODORO`.
+    """La bascule "Pomodoro" de la rangée Focus Guard (écran Modules) active `FOCUS_MODE_POMODORO`.
 
     Pas de bascule rapide dans la sidebar (retirée, 2026-12-13, retour de
     Gaston : "pas la peine de mettre le toggle deep work et pomodoro dans la
     sidebar") : la rangée Focus Guard de l'écran Modules, et l'écran détail,
     sont les 2 seuls endroits qui exposent ces bascules désormais, via
-    `_build_mode_toggle_buttons` partagée (DRY).
+    `_build_mode_toggles` partagée (DRY). Ce sont de vraies `ToggleSwitch`
+    (retour de Gaston, 2026-12-13 : "je veux des toggle"), pas des boutons
+    pilule.
     """
     window = HomeWindow(focus_mode_provider=lambda: FOCUS_MODE_MONITORING)
     window._navigate(SCREEN_MODULES)
-    pomodoro_button = next(
-        button for button in window.findChildren(QPushButton) if button.text() == "Pomodoro"
-    )
+    pomodoro_toggle = _toggle_after_label(window, "Pomodoro")
+    assert pomodoro_toggle.isChecked() is False
 
-    pomodoro_button.click()
+    pomodoro_toggle.toggled.emit(True)
 
     assert window._focus_mode == FOCUS_MODE_POMODORO
 
 
-def test_clicking_the_active_mode_button_again_returns_to_monitoring(
+def test_toggling_off_the_active_mode_returns_to_monitoring(
     qt_app: QApplication,
 ) -> None:
-    """Recliquer le mode déjà actif y revient (pas de 3e bouton "Libre" séparé)."""
+    """Désactiver la bascule du mode déjà actif y revient (pas de 3e bouton "Libre" séparé)."""
     window = HomeWindow(focus_mode_provider=lambda: FOCUS_MODE_DEEP_WORK)
     window._navigate(SCREEN_MODULES)
-    deep_work_button = next(
-        button for button in window.findChildren(QPushButton) if button.text() == "Deep Work"
-    )
+    deep_work_toggle = _toggle_after_label(window, "Deep Work")
+    assert deep_work_toggle.isChecked() is True
 
-    deep_work_button.click()
+    deep_work_toggle.toggled.emit(False)
 
     assert window._focus_mode == FOCUS_MODE_MONITORING

@@ -241,6 +241,8 @@ class FocusGuard(QObject):
         if self._detector.requires_ai_confirmation:
             context = _build_classification_context(window, label)
             confirmed = self._classify_activity.confirm(context, default_if_unavailable=False)
+            if confirmed:
+                self._flush_confirmed_distraction_time(label, now)
 
         # Toujours enregistré, même si l'IA n'a pas confirmé : sans ça, le
         # cooldown/plafond ne s'applique jamais à une fenêtre ambiguë non
@@ -267,6 +269,27 @@ class FocusGuard(QObject):
             )
             return
         self._show_alert(now, alert_index)
+
+    def _flush_confirmed_distraction_time(self, label: str, now: datetime) -> None:
+        """Remonte au bilan le temps `UNKNOWN` accumulé, une fois l'IA confirme une distraction.
+
+        Sans ça, une distraction confirmée par l'IA (niveau 2) — ex.
+        Instagram via Chrome, jamais matché par mot-clé niveau 1 car le
+        titre de fenêtre affiche "Instagram", pas "instagram.com" — n'est
+        jamais comptée dans `distracting_seconds`/"Distractions
+        interceptées", alors que son alerte l'est bien (`alerts_sent`/
+        `alert_count`, compteurs distincts) : "7 distractions" affiché en
+        haut, mais aucune ligne en dessous (retour de Gaston, 2026-12-13).
+        Voir `DistractionDetector.unflushed_distracted_s`.
+
+        Args:
+            label: Libellé de l'application distrayante confirmée.
+            now: Horodatage courant (détermine le jour/l'heure enregistrés).
+        """
+        unflushed_s = self._detector.unflushed_distracted_s()
+        if unflushed_s > 0:
+            self._track_activity_time.record(ActivityCategory.DISTRACTING, label, unflushed_s, now)
+        self._detector.mark_distracted_seconds_flushed()
 
     def _show_alert(self, now: datetime, alert_index: int) -> None:
         """Émet l'alerte visible par l'utilisateur (popup) et met à jour le bilan.
