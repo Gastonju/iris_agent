@@ -100,13 +100,14 @@ _ALERT_MESSAGE_TEMPLATES: tuple[str, ...] = (
 )
 
 
-def _format_duration(seconds: int) -> str:
+def format_duration(seconds: int) -> str:
     """Formate une durée en secondes/minutes/heures selon sa grandeur.
 
     Nécessaire pour rester lisible aussi bien en test rapide (secondes,
     voir `scripts/dev_focus_guard.py --fast`) qu'en usage réel (minutes à
     heures) — "0 min" serait trompeur pour une distraction de quelques
-    secondes.
+    secondes. Publique (pas de `_`) : réutilisée par `pomodoro.py` pour les
+    messages de changement de phase (DRY, un seul formateur de durée).
 
     Args:
         seconds: Durée en secondes.
@@ -135,7 +136,7 @@ def build_alert_message(app_label: str, seconds: int, alert_index: int) -> str:
         Le message, dont le ton s'intensifie jusqu'au dernier rappel.
     """
     index = min(alert_index, len(_ALERT_MESSAGE_TEMPLATES) - 1)
-    duration = _format_duration(seconds)
+    duration = format_duration(seconds)
     return _ALERT_MESSAGE_TEMPLATES[index].format(duration=duration, app=app_label)
 
 

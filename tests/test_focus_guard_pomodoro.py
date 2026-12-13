@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from modules.focus_guard import constants
-from modules.focus_guard.pomodoro import PomodoroPhase, PomodoroTimer
+from modules.focus_guard.pomodoro import PomodoroPhase, PomodoroTimer, build_phase_change_message
 
 _T0 = datetime(2026, 10, 15, 10, 0, 0)
 
@@ -71,3 +71,16 @@ def test_long_break_after_configured_number_of_work_cycles() -> None:
     timer.advance_if_elapsed(now)
     assert timer.phase is PomodoroPhase.LONG_BREAK
     assert timer.cycle == constants.POMODORO_CYCLES_BEFORE_LONG_BREAK
+
+
+def test_phase_change_messages_are_distinct_per_phase() -> None:
+    short_break = build_phase_change_message(PomodoroPhase.SHORT_BREAK, 5 * 60)
+    long_break = build_phase_change_message(PomodoroPhase.LONG_BREAK, 15 * 60)
+    back_to_work = build_phase_change_message(PomodoroPhase.WORK, 25 * 60)
+
+    assert len({short_break, long_break, back_to_work}) == 3
+
+
+def test_phase_change_message_mentions_the_phase_duration() -> None:
+    message = build_phase_change_message(PomodoroPhase.SHORT_BREAK, 5 * 60)
+    assert "5 min" in message

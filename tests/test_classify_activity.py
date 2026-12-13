@@ -97,6 +97,13 @@ def test_set_consent_updates_consent_manager(tmp_path: Path) -> None:
         ("Je ne sais pas", None),
         ("", None),
         (None, None),
+        # Enrobage (markdown, préambule) que la version stricte (préfixe exact)
+        # ratait — constaté en usage réel (Gaston, 2026-12-13) : une réponse
+        # Groq légèrement enrobée armait le cooldown d'alerte sans jamais
+        # afficher de popup.
+        ("**OUI**", True),
+        ("Réponse : NON", False),
+        ("Je pense que oui, c'est une distraction.", True),
     ],
 )
 def test_parse_verdict(content: str | None, expected: bool | None) -> None:

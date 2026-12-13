@@ -21,7 +21,8 @@ from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.entities.activity_summary import AppTime, DailySummary
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
-from modules.focus_guard.widgets import DistractionNotification
+from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message
+from modules.focus_guard.widgets import DistractionNotification, PomodoroPhaseNotification
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
 from shared.iris_memory.entities.consent import ConsentStatus
 from shared.launcher.home_window import DailySummaryView, HomeWindow
@@ -126,6 +127,24 @@ def _connect_alert_popups(guard: FocusGuard) -> None:
     guard.alert_triggered.connect(_on_alert)
 
 
+def _connect_pomodoro_popups(guard: FocusGuard) -> None:
+    """Affiche une popup flottante à chaque changement de phase Pomodoro.
+
+    Même raison de garder une référence vivante que `_connect_alert_popups`
+    (sinon PyQt6 détruirait la popup avant affichage).
+    """
+    popups: list[PomodoroPhaseNotification] = []
+
+    def _on_phase_changed(phase: PomodoroPhase) -> None:
+        message = build_phase_change_message(phase, guard.pomodoro_remaining_s())
+        popup = PomodoroPhaseNotification(message)
+        popup.acknowledged.connect(lambda: popups.remove(popup))
+        popup.show()
+        popups.append(popup)
+
+    guard.pomodoro_phase_changed.connect(_on_phase_changed)
+
+
 def _parse_args() -> argparse.Namespace:
     """Lit les arguments de la ligne de commande (tests manuels rapides uniquement)."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -165,6 +184,7 @@ def main() -> None:
         # explicite, jamais actif par défaut.
         guard.set_surveillance_override(True)
     _connect_alert_popups(guard)
+    _connect_pomodoro_popups(guard)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
 

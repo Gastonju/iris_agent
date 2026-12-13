@@ -15,6 +15,7 @@ from datetime import datetime
 from enum import Enum
 
 from modules.focus_guard import constants
+from modules.focus_guard.detector import format_duration
 
 
 class PomodoroPhase(str, Enum):
@@ -94,3 +95,33 @@ class PomodoroTimer:
         self.phase = phase
         self.phase_started_at = now
         self.phase_duration_s = _PHASE_DURATIONS_S[phase]
+
+
+_PHASE_CHANGE_MESSAGE_TEMPLATES: dict[PomodoroPhase, str] = {
+    PomodoroPhase.SHORT_BREAK: "Pause courte ! {duration} pour souffler avant de reprendre.",
+    PomodoroPhase.LONG_BREAK: "Pause longue ! {duration} de vraie coupure — bien mérité.",
+    PomodoroPhase.WORK: "Pause terminée — {duration} de travail, c'est reparti !",
+}
+
+
+def build_phase_change_message(phase: PomodoroPhase, duration_s: int) -> str:
+    """Construit le texte annoncé à chaque changement de phase Pomodoro.
+
+    Distingue pause courte, pause longue et fin de pause (retour au
+    travail) — 3 messages différents, pas un seul "pause"/"fin de pause"
+    générique (demande explicite : Gaston veut voir la différence entre les
+    deux types de pause).
+
+    Args:
+        phase: Nouvelle phase (celle qui vient de démarrer).
+        duration_s: Durée de cette nouvelle phase, en secondes
+            (`PomodoroTimer.phase_duration_s` — respecte déjà `--fast`).
+
+    Returns:
+        Le message à afficher. Générique si `phase` est `IDLE` (ne devrait
+        jamais arriver en pratique : `advance_if_elapsed()` ne transitionne
+        jamais vers `IDLE`), pour ne jamais lever d'exception sur ce
+        chemin d'affichage.
+    """
+    template = _PHASE_CHANGE_MESSAGE_TEMPLATES.get(phase, "Changement de phase Pomodoro.")
+    return template.format(duration=format_duration(duration_s))

@@ -22,7 +22,11 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides  # noqa: E402
 from modules.focus_guard.focus_guard import build_focus_guard  # noqa: E402
 from modules.focus_guard.mode import FocusMode  # noqa: E402
-from modules.focus_guard.widgets import DistractionNotification  # noqa: E402
+from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message  # noqa: E402
+from modules.focus_guard.widgets import (  # noqa: E402
+    DistractionNotification,
+    PomodoroPhaseNotification,
+)
 from modules.focus_guard.window_actions import (  # noqa: E402
     close_active_distraction,
     minimize_active_window,
@@ -73,6 +77,17 @@ def main() -> None:
         popups.append(popup)
 
     guard.alert_triggered.connect(_on_alert)
+
+    pomodoro_popups: list[PomodoroPhaseNotification] = []
+
+    def _on_phase_changed(phase: PomodoroPhase) -> None:
+        message = build_phase_change_message(phase, guard.pomodoro_remaining_s())
+        popup = PomodoroPhaseNotification(message)
+        popup.acknowledged.connect(lambda: pomodoro_popups.remove(popup))
+        popup.show()
+        pomodoro_popups.append(popup)
+
+    guard.pomodoro_phase_changed.connect(_on_phase_changed)
     guard.set_surveillance_override(True)
     if args.pomodoro:
         guard.set_mode(FocusMode.POMODORO)

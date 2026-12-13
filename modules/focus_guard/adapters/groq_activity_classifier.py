@@ -11,12 +11,21 @@ modèles Groq sont régulièrement décommissionnés (voir `constants.py`).
 from __future__ import annotations
 
 import logging
+import re
 
 from groq import Groq
 
 from modules.focus_guard import constants
 
 logger = logging.getLogger(__name__)
+
+# `\b` plutôt qu'un préfixe exact : un modèle qui enrobe sa réponse
+# ("**OUI**", "Réponse : NON") reste exploitable sans repli évitable sur
+# `default_if_unavailable` — un repli déclenché par un simple problème de
+# formatage arme quand même le cooldown d'alerte côté appelant (voir
+# `registry.md` → Apprentissages, 2026-12-13), donc chaque repli évité ici
+# compte.
+_VERDICT_RE = re.compile(r"\bOUI\b|\bNON\b")
 
 _SYSTEM_PROMPT = (
     "Tu juges si une activité sur ordinateur est une distraction ou un travail "
@@ -77,13 +86,25 @@ class GroqActivityClassifier:
 
 
 def _parse_verdict(content: str | None) -> bool | None:
-    """Interprète strictement la réponse attendue (OUI/NON), sinon `None`."""
+    """Cherche OUI/NON dans la réponse (n'importe où, pas seulement en préfixe).
+
+    Args:
+        content: Contenu brut renvoyé par Groq.
+
+    Returns:
+        `True`/`False` si OUI ou NON est trouvé comme mot entier, `None` si
+        ni l'un ni l'autre n'apparaît (l'appelant décide alors du repli).
+    """
     if content is None:
         return None
     normalized = content.strip().upper()
-    if normalized.startswith("OUI"):
-        return True
-    if normalized.startswith("NON"):
-        return False
-    logger.warning("Réponse Groq hors format strict attendu (OUI/NON) — repli.")
-    return None
+    match = _VERDICT_RE.search(normalized)
+    if match is None:
+        # Jamais le contenu lui-même dans le log : il peut réciter le titre de
+        # fenêtre envoyé en contexte, potentiellement personnel.
+        logger.warning(
+            "Réponse Groq hors format attendu (ni OUI ni NON trouvé, %d caractères) — repli.",
+            len(normalized),
+        )
+        return None
+    return match.group() == "OUI"
