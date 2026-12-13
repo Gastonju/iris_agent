@@ -1,0 +1,271 @@
+"""Tests de `modules/focus_guard/detector.py` — logique pure, sans PyQt6/Win32."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from modules.focus_guard import constants
+from modules.focus_guard.detector import (
+    ActivityCategory,
+    DistractionDetector,
+    activity_label,
+    build_alert_message,
+    categorize,
+    is_within_work_hours,
+)
+from modules.focus_guard.window_watcher import ActiveWindow
+
+_T0 = datetime(2026, 10, 15, 10, 0, 0)
+
+
+def _window(process: str, title: str = "") -> ActiveWindow:
+    return ActiveWindow(process_name=process, title=title)
+
+
+def _poll(
+    detector: DistractionDetector,
+    window: ActiveWindow,
+    category: ActivityCategory,
+    now: datetime,
+    *,
+    seconds: int,
+    step_s: int = 2,
+) -> datetime:
+    """Simule `seconds` d'observation continue toutes les `step_s` (poll réaliste).
+
+    Returns:
+        Le nouvel horodatage courant après ces observations.
+    """
+    elapsed = 0
+    while elapsed < seconds:
+        now += timedelta(seconds=step_s)
+        elapsed += step_s
+        detector.observe(window, category, now)
+    return now
+
+
+# ─── categorize / activity_label ───────────────────────────────────────────
+
+
+def test_categorize_productive_keyword() -> None:
+    window = _window("Code.exe", "detector.py - iris_agent - Visual Studio Code")
+    assert categorize(window) is ActivityCategory.PRODUCTIVE
+
+
+def test_categorize_distracting_keyword() -> None:
+    window = _window("chrome.exe", "Instagram.com - feed")
+    assert categorize(window) is ActivityCategory.DISTRACTING
+
+
+def test_categorize_unknown_when_no_keyword_matches() -> None:
+    window = _window("lejeu.exe", "Un jeu quelconque")
+    assert categorize(window) is ActivityCategory.UNKNOWN
+
+
+def test_categorize_youtube_is_unknown_not_hardcoded() -> None:
+    """YouTube/Vimeo n'ont aucune entrée dédiée : ils tombent naturellement en UNKNOWN."""
+    window = _window("chrome.exe", "Cours de Python complet - YouTube")
+    assert categorize(window) is ActivityCategory.UNKNOWN
+
+
+def test_activity_label_uses_display_name_for_distracting_keyword() -> None:
+    window = _window("chrome.exe", "Instagram.com - feed")
+    assert activity_label(window) == "Instagram"
+
+
+def test_activity_label_falls_back_to_window_title() -> None:
+    window = _window("lejeu.exe", "Un jeu quelconque")
+    assert activity_label(window) == "Un jeu quelconque"
+
+
+def test_activity_label_falls_back_to_process_name_when_title_empty() -> None:
+    window = _window("lejeu.exe", "")
+    assert activity_label(window) == "lejeu.exe"
+
+
+def test_activity_label_truncates_long_titles() -> None:
+    long_title = "x" * (constants.ACTIVITY_LABEL_MAX_LENGTH + 20)
+    window = _window("lejeu.exe", long_title)
+    label = activity_label(window)
+    assert len(label) == constants.ACTIVITY_LABEL_MAX_LENGTH
+    assert label.endswith("…")
+
+
+def test_activity_label_does_not_truncate_short_titles() -> None:
+    window = _window("lejeu.exe", "Court")
+    assert activity_label(window) == "Court"
+
+
+def test_activity_label_strips_leading_notification_badge_count() -> None:
+    """Chrome préfixe le titre par un compteur de notifications Gmail (ex. "(15631) ...")."""
+    window = _window("chrome.exe", "(15631) Titre de la vidéo - YouTube")
+    assert activity_label(window) == "Titre de la vidéo - YouTube"
+
+
+# ─── is_within_work_hours ──────────────────────────────────────────────────
+
+
+def test_is_within_work_hours_at_start_boundary_is_included() -> None:
+    assert is_within_work_hours(datetime(2026, 10, 15, constants.WORK_HOURS_START_H, 0)) is True
+
+
+def test_is_within_work_hours_at_end_boundary_is_excluded() -> None:
+    assert is_within_work_hours(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0)) is False
+
+
+def test_is_within_work_hours_before_start_is_excluded() -> None:
+    assert (
+        is_within_work_hours(datetime(2026, 10, 15, constants.WORK_HOURS_START_H - 1, 0)) is False
+    )
+
+
+# ─── build_alert_message ────────────────────────────────────────────────────
+
+
+def test_alert_messages_change_tone_across_reminders() -> None:
+    messages = {build_alert_message("Instagram", 600, index) for index in range(3)}
+    assert len(messages) == 3
+
+
+def test_alert_message_caps_at_last_template_beyond_range() -> None:
+    assert build_alert_message("Instagram", 600, 99) == build_alert_message("Instagram", 600, 2)
+
+
+def test_alert_message_shows_seconds_under_a_minute() -> None:
+    assert "45 s" in build_alert_message("Instagram", 45, 0)
+
+
+def test_alert_message_shows_minutes_under_an_hour() -> None:
+    assert "12 min" in build_alert_message("Instagram", 12 * 60, 0)
+
+
+def test_alert_message_shows_hours_and_minutes_beyond_an_hour() -> None:
+    assert "1 h 30" in build_alert_message("Instagram", 90 * 60, 0)
+
+
+# ─── DistractionDetector ────────────────────────────────────────────────────
+
+
+def test_observe_accumulates_time_on_distracting_window() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram.com")
+    detector.observe(window, ActivityCategory.DISTRACTING, _T0)
+    detector.observe(window, ActivityCategory.DISTRACTING, _T0 + timedelta(seconds=30))
+    assert detector.session.total_distracted_s() == 30
+
+
+def test_observe_sets_requires_ai_confirmation_for_unknown() -> None:
+    detector = DistractionDetector()
+    window = _window("lejeu.exe", "Un jeu")
+    detector.observe(window, ActivityCategory.UNKNOWN, _T0)
+    assert detector.requires_ai_confirmation is True
+
+
+def test_observe_keyword_distraction_does_not_require_ai_confirmation() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram.com")
+    detector.observe(window, ActivityCategory.DISTRACTING, _T0)
+    assert detector.requires_ai_confirmation is False
+
+
+def test_switching_distracting_apps_keeps_total_but_resets_current_app() -> None:
+    """Zapper entre deux apps distrayantes garde le cumul général, pas le cumul par app.
+
+    Polling continu (toutes les `step_s`) : condition réelle dont dépend ce
+    comportement, voir `DistractionDetector.observe`.
+    """
+    detector = DistractionDetector()
+    instagram = _window("chrome.exe", "Instagram.com")
+    xbox = _window("xbox.exe", "Xbox")
+    now = _T0
+    detector.observe(instagram, ActivityCategory.DISTRACTING, now)
+    now = _poll(detector, instagram, ActivityCategory.DISTRACTING, now, seconds=4 * 60)
+    assert detector.session.total_distracted_s() == 4 * 60
+    now = _poll(detector, xbox, ActivityCategory.DISTRACTING, now, seconds=2 * 60)
+    assert detector.session.current_app_distracted_s() == 2 * 60
+    assert detector.session.total_distracted_s() == 6 * 60
+
+
+def test_brief_productive_dip_does_not_reset_accumulated_time() -> None:
+    """Un aller-retour productif sous `DISTRACTION_RECOVERY_S` n'efface pas l'épisode."""
+    detector = DistractionDetector()
+    distracting = _window("chrome.exe", "Instagram.com")
+    productive = _window("Code.exe", "Visual Studio Code")
+    now = _T0
+    detector.observe(distracting, ActivityCategory.DISTRACTING, now)
+    now = _poll(detector, distracting, ActivityCategory.DISTRACTING, now, seconds=4 * 60)
+    accumulated_before_dip = detector.session.total_distracted_s()
+    assert accumulated_before_dip == 4 * 60
+    now = _poll(
+        detector,
+        productive,
+        ActivityCategory.PRODUCTIVE,
+        now,
+        seconds=constants.DISTRACTION_RECOVERY_S - 10,
+    )
+    now = _poll(detector, distracting, ActivityCategory.DISTRACTING, now, seconds=2)
+    assert detector.session.total_distracted_s() == accumulated_before_dip + 2
+
+
+def test_prolonged_productive_recovery_resets_the_episode() -> None:
+    """Une reprise productive qui dépasse `DISTRACTION_RECOVERY_S` efface l'épisode."""
+    detector = DistractionDetector()
+    distracting = _window("chrome.exe", "Instagram.com")
+    productive = _window("Code.exe", "Visual Studio Code")
+    now = _T0
+    detector.observe(distracting, ActivityCategory.DISTRACTING, now)
+    now = _poll(detector, distracting, ActivityCategory.DISTRACTING, now, seconds=4 * 60)
+    _poll(
+        detector,
+        productive,
+        ActivityCategory.PRODUCTIVE,
+        now,
+        seconds=constants.DISTRACTION_RECOVERY_S + 10,
+    )
+    assert detector.session.total_distracted_s() == 0
+
+
+def test_should_alert_false_below_threshold() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram.com")
+    detector.observe(window, ActivityCategory.DISTRACTING, _T0)
+    detector.observe(window, ActivityCategory.DISTRACTING, _T0 + timedelta(seconds=30))
+    assert detector.should_alert(_T0 + timedelta(seconds=30), threshold_s=60) is False
+
+
+def test_should_alert_true_at_threshold() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram.com")
+    detector.observe(window, ActivityCategory.DISTRACTING, _T0)
+    now = _T0 + timedelta(seconds=60)
+    detector.observe(window, ActivityCategory.DISTRACTING, now)
+    assert detector.should_alert(now, threshold_s=60) is True
+
+
+def test_should_alert_respects_cooldown_between_alerts() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram.com")
+    now = _T0
+    detector.observe(window, ActivityCategory.DISTRACTING, now)
+    now += timedelta(seconds=60)
+    detector.observe(window, ActivityCategory.DISTRACTING, now)
+    assert detector.should_alert(now, threshold_s=60) is True
+    detector.record_alert_sent(now)
+    now += timedelta(seconds=1)
+    detector.observe(window, ActivityCategory.DISTRACTING, now)
+    assert detector.should_alert(now, threshold_s=60) is False
+
+
+def test_should_alert_respects_max_alerts_per_session() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram.com")
+    now = _T0
+    detector.observe(window, ActivityCategory.DISTRACTING, now)
+    for _ in range(constants.MAX_ALERTS_PER_SESSION):
+        now += timedelta(seconds=constants.ALERT_COOLDOWN_S + 1)
+        detector.observe(window, ActivityCategory.DISTRACTING, now)
+        assert detector.should_alert(now, threshold_s=1) is True
+        detector.record_alert_sent(now)
+    now += timedelta(seconds=constants.ALERT_COOLDOWN_S + 1)
+    detector.observe(window, ActivityCategory.DISTRACTING, now)
+    assert detector.should_alert(now, threshold_s=1) is False

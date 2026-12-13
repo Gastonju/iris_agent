@@ -2,7 +2,7 @@
 
 Assistant IA ambiant pour Windows 11 — investissements, veille d'information et apprentissage continu.
 
-> **Statut : reset du 2026-07-02.** Aucun module n'est encore implémenté. Ce README décrit l'architecture cible et sera mis à jour à chaque étape (voir `.claude/claude.md`, règle de maintenance du README).
+> **Statut (2026-10-15) : Focus Guard (M7, Plan Free) fonctionnel.** Détection de distraction, Pomodoro, 3 modes (Libre/Pomodoro/Deep Work), bilan d'activité réel (jour/semaine) et classification IA niveau 2 (Groq texte, cas ambigus) — branché dans `main.py` et affiché dans l'écran d'accueil (`shared/launcher/home_window.py`). Les 9 autres modules restent à construire.
 
 ## Vision
 
@@ -23,18 +23,20 @@ iris_agent/
 │   ├── email_coach/            # Plan Pro
 │   ├── call_assistant/         # Plan Premium
 │   ├── writing_coach/          # Plan Free
-│   ├── focus_guard/            # Plan Free
+│   ├── focus_guard/            # Plan Free — fonctionnel (détection, Pomodoro, bilan, IA niveau 2)
 │   └── meeting_prep/           # Plan Premium
 ├── shared/
-│   ├── iris_memory/            # Profil utilisateur, consentements
+│   ├── iris_memory/            # Consentements (SQLite) — `ConsentManager`, `ConsentFeature`
 │   ├── event_bus/              # Communication inter-modules
 │   ├── billing/                # Entitlements (Plan, CheckModuleAccess, Stripe)
-│   ├── security/               # Secrets (keyring / DPAPI)
+│   ├── security/               # Secrets (`keyring_manager` — Windows Credential Manager / DPAPI)
+│   ├── app_paths.py             # Dossier de données persistantes (`%APPDATA%/iris_agent`)
 │   ├── launcher/                # Écran d'accueil PyQt6 (home_window) + catalogue de modules
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
+├── scripts/                    # dev_home_window, dev_focus_guard, grant_consent...
 ├── tests/
-└── main.py
+└── main.py                     # Racine de composition : démarre Focus Guard + l'écran d'accueil
 ```
 
 Détail complet : `.claude/projet.md`.
@@ -49,7 +51,7 @@ Détail complet : `.claude/projet.md`.
 
 ## Stack
 
-Python 3.11+ · PyQt6 · SQLite/SQLCipher · Groq (LLM + vision) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
+Python 3.11+ · PyQt6 · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
 
 ## Installation
 
@@ -86,6 +88,17 @@ bandit -r . -ll -x ./venv,./tests   # SAST
 pip-audit                # CVE dépendances
 pytest                   # tests
 ```
+
+## Lancement
+
+```powershell
+python main.py                                  # démarre Iris (Focus Guard + écran d'accueil)
+python scripts/dev_focus_guard.py [--pomodoro]   # Focus Guard seul, sans l'écran d'accueil
+python scripts/grant_consent.py cloud_activity_classification --grant   # autorise la classification IA niveau 2
+python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
+```
+
+Sans clé Groq dans le trousseau et/ou sans ce consentement, Focus Guard continue de fonctionner normalement : seule la confirmation IA des fenêtres ambiguës (niveau 2) reste indisponible (repli automatique, voir `.claude/security.md`).
 
 ## Sécurité
 

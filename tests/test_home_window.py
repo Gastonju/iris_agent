@@ -14,9 +14,37 @@ from shared.launcher.home_window import (
     SCREEN_MODULES,
     SCREEN_OVERVIEW,
     SCREEN_SETTINGS,
+    DailySummaryView,
     HomeWindow,
 )
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
+
+_NO_APPS = (("", "0 min", 0.0), ("", "0 min", 0.0), ("", "0 min", 0.0))
+
+_CUSTOM_SUMMARY = DailySummaryView(
+    focus_percent=42,
+    focused_time_label="1 h 05",
+    distracted_time_label="12 min",
+    pomodoro_cycle=2,
+    pomodoro_total=8,
+    minutes_to_break=5,
+    hourly_bars=(),
+    productive_apps=_NO_APPS,
+    distractions=_NO_APPS,
+    distraction_count=3,
+)
+_OTHER_CUSTOM_SUMMARY = DailySummaryView(
+    focus_percent=90,
+    focused_time_label="4 h 00",
+    distracted_time_label="5 min",
+    pomodoro_cycle=6,
+    pomodoro_total=8,
+    minutes_to_break=20,
+    hourly_bars=(),
+    productive_apps=_NO_APPS,
+    distractions=_NO_APPS,
+    distraction_count=1,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -124,3 +152,57 @@ def test_home_window_navigates_to_focus_guard_detail_screen(qt_app: QApplication
     window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
 
     assert window._active_screen == SCREEN_FOCUS_GUARD_DETAIL
+
+
+def test_home_window_uses_placeholder_summary_without_provider(qt_app: QApplication) -> None:
+    """Sans `summary_provider`, la fenêtre garde le gabarit de présentation."""
+    window = HomeWindow()
+
+    assert window._summary.distraction_count != _CUSTOM_SUMMARY.distraction_count
+
+
+def test_home_window_uses_injected_summary_provider(qt_app: QApplication) -> None:
+    """Avec `summary_provider`, la fenêtre affiche le vrai bilan dès la construction."""
+    window = HomeWindow(summary_provider=lambda: _CUSTOM_SUMMARY)
+
+    assert window._summary == _CUSTOM_SUMMARY
+
+
+def test_home_window_refresh_live_data_pulls_latest_summary(qt_app: QApplication) -> None:
+    """`_refresh_live_data` relit le provider (simule le tick du minuteur de rafraîchissement)."""
+    summaries = [_CUSTOM_SUMMARY, _OTHER_CUSTOM_SUMMARY]
+    window = HomeWindow(summary_provider=lambda: summaries.pop(0))
+    assert window._summary == _CUSTOM_SUMMARY
+
+    window._refresh_live_data()
+
+    assert window._summary == _OTHER_CUSTOM_SUMMARY
+
+
+def test_home_window_ai_consent_defaults_to_granted_without_provider(
+    qt_app: QApplication,
+) -> None:
+    """Sans `ai_consent_provider`, la ligne de consentement IA reste affichée comme accordée."""
+    window = HomeWindow()
+
+    assert window._ai_consent_granted is True
+
+
+def test_home_window_ai_consent_reflects_injected_provider(qt_app: QApplication) -> None:
+    """Avec `ai_consent_provider`, la fenêtre reflète l'état réel du consentement."""
+    window = HomeWindow(ai_consent_provider=lambda: False)
+
+    assert window._ai_consent_granted is False
+
+
+def test_home_window_toggling_ai_consent_calls_back_to_composition_root(
+    qt_app: QApplication,
+) -> None:
+    """Basculer le consentement IA relaie le nouvel état au callback injecté."""
+    received: list[bool] = []
+    window = HomeWindow(ai_consent_provider=lambda: True, on_ai_consent_toggled=received.append)
+
+    window._on_ai_consent_toggled(False)
+
+    assert received == [False]
+    assert window._ai_consent_granted is False

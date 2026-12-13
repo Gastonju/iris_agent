@@ -1,0 +1,264 @@
+"""Détection de distraction : logique pure, sans dépendance PyQt6/Win32.
+
+Deux étages : `categorize()` (niveau 1, mots-clés locaux, gratuit, à chaque
+poll) catégorise une fenêtre ; `DistractionDetector` cumule le temps passé en
+catégorie distrayante/inconnue, de façon résistante au zapping entre deux
+applications distrayantes (seule une reprise productive prolongée efface
+l'épisode). La confirmation par IA (niveau 2) des fenêtres `UNKNOWN` vit dans
+`use_cases/classify_activity.py`, pas ici.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+
+from modules.focus_guard import constants
+from modules.focus_guard.window_watcher import ActiveWindow
+
+# Chrome (et d'autres apps à badge, type Outlook/Slack) préfixe le titre de
+# fenêtre par un compteur de notifications non lues ("(15631) Titre de la
+# vidéo - YouTube") dès qu'un onglet épinglé Gmail en a — sans rapport avec
+# l'activité observée, à retirer avant d'afficher le libellé.
+_LEADING_BADGE_COUNT_RE = re.compile(r"^\(\d+\)\s*")
+
+
+class ActivityCategory(str, Enum):
+    """Verdict niveau 1 (mots-clés) pour une fenêtre observée."""
+
+    PRODUCTIVE = "productive"
+    DISTRACTING = "distracting"
+    UNKNOWN = "unknown"
+
+
+def categorize(window: ActiveWindow) -> ActivityCategory:
+    """Catégorise une fenêtre par mots-clés (niveau 1, local, gratuit).
+
+    Une fenêtre sans aucune correspondance tombe en `UNKNOWN` — candidate
+    naturelle à l'arbitrage IA (niveau 2), sans liste "ambiguë" séparée
+    (YouTube/Vimeo/Twitch n'ont par construction aucune correspondance ici).
+
+    Args:
+        window: Fenêtre active observée.
+
+    Returns:
+        La catégorie niveau 1.
+    """
+    haystack = f"{window.process_name} {window.title}".lower()
+    for keyword in constants.DISTRACTING_KEYWORDS:
+        if keyword in haystack:
+            return ActivityCategory.DISTRACTING
+    for keyword in constants.PRODUCTIVE_KEYWORDS:
+        if keyword in haystack:
+            return ActivityCategory.PRODUCTIVE
+    return ActivityCategory.UNKNOWN
+
+
+def _truncate_label(label: str) -> str:
+    """Tronque un libellé à `ACTIVITY_LABEL_MAX_LENGTH`, avec une ellipse."""
+    if len(label) <= constants.ACTIVITY_LABEL_MAX_LENGTH:
+        return label
+    return label[: constants.ACTIVITY_LABEL_MAX_LENGTH - 1].rstrip() + "…"
+
+
+def activity_label(window: ActiveWindow) -> str:
+    """Construit un libellé lisible pour une fenêtre (alertes, bilan).
+
+    Préfère le nom d'affichage du mot-clé matché (ex. "Instagram" plutôt que
+    "chrome"), sinon le titre de fenêtre nettoyé, sinon le process brut.
+
+    Args:
+        window: Fenêtre active observée.
+
+    Returns:
+        Un libellé court, jamais plus long que `ACTIVITY_LABEL_MAX_LENGTH`.
+    """
+    haystack = f"{window.process_name} {window.title}".lower()
+    for keyword, display_name in constants.DISTRACTING_KEYWORDS.items():
+        if keyword in haystack:
+            return display_name
+    for keyword, display_name in constants.PRODUCTIVE_KEYWORDS.items():
+        if keyword in haystack:
+            return display_name
+    if window.title.strip():
+        cleaned_title = _LEADING_BADGE_COUNT_RE.sub("", window.title.strip())
+        return _truncate_label(cleaned_title)
+    return _truncate_label(window.process_name)
+
+
+def is_within_work_hours(moment: datetime) -> bool:
+    """Indique si `moment` tombe dans la plage horaire de bureau par défaut."""
+    return constants.WORK_HOURS_START_H <= moment.hour < constants.WORK_HOURS_END_H
+
+
+_ALERT_MESSAGE_TEMPLATES: tuple[str, ...] = (
+    "Ça fait {duration} que tu es sur {app}. On se remet au travail ?",
+    "{duration} sur {app}, et ça continue. Ferme cet onglet et reprends.",
+    "Dernier rappel : {duration} sur {app}. Stop — retourne au travail maintenant.",
+)
+
+
+def _format_duration(seconds: int) -> str:
+    """Formate une durée en secondes/minutes/heures selon sa grandeur.
+
+    Nécessaire pour rester lisible aussi bien en test rapide (secondes,
+    voir `scripts/dev_focus_guard.py --fast`) qu'en usage réel (minutes à
+    heures) — "0 min" serait trompeur pour une distraction de quelques
+    secondes.
+
+    Args:
+        seconds: Durée en secondes.
+
+    Returns:
+        Un libellé court ("45 s", "12 min" ou "1 h 30").
+    """
+    if seconds < 60:
+        return f"{seconds} s"
+    minutes, _ = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, remaining_minutes = divmod(minutes, 60)
+    return f"{hours} h {remaining_minutes:02d}"
+
+
+def build_alert_message(app_label: str, seconds: int, alert_index: int) -> str:
+    """Construit le texte d'une alerte, plus direct à chaque rappel.
+
+    Args:
+        app_label: Libellé de l'application distrayante (`activity_label`).
+        seconds: Secondes de distraction cumulées sur l'app courante.
+        alert_index: Rang de cette alerte dans la session (0 = la première).
+
+    Returns:
+        Le message, dont le ton s'intensifie jusqu'au dernier rappel.
+    """
+    index = min(alert_index, len(_ALERT_MESSAGE_TEMPLATES) - 1)
+    duration = _format_duration(seconds)
+    return _ALERT_MESSAGE_TEMPLATES[index].format(duration=duration, app=app_label)
+
+
+@dataclass
+class DistractionSession:
+    """État cumulatif d'un épisode de distraction (résistant au zapping)."""
+
+    activity_label: str = ""
+    requires_ai_confirmation: bool = False
+    accumulated_s: float = 0.0
+    current_app_accumulated_s: float = 0.0
+    alerts_sent: int = 0
+    last_poll_at: datetime | None = None
+    recovery_started_at: datetime | None = None
+    last_alert_at: datetime | None = None
+
+    def total_distracted_s(self) -> int:
+        """Temps cumulé de l'épisode entier (toutes apps distrayantes confondues)."""
+        return int(self.accumulated_s)
+
+    def current_app_distracted_s(self) -> int:
+        """Temps cumulé sur l'application actuelle uniquement."""
+        return int(self.current_app_accumulated_s)
+
+    def reset(self) -> None:
+        """Efface l'épisode (reprise productive prolongée confirmée)."""
+        self.activity_label = ""
+        self.requires_ai_confirmation = False
+        self.accumulated_s = 0.0
+        self.current_app_accumulated_s = 0.0
+        self.alerts_sent = 0
+        self.recovery_started_at = None
+        self.last_alert_at = None
+
+
+class DistractionDetector:
+    """Détecteur à état : transforme des observations niveau 1 en alertes."""
+
+    def __init__(self) -> None:
+        """Initialise un détecteur sans épisode de distraction en cours."""
+        self._session = DistractionSession()
+
+    @property
+    def session(self) -> DistractionSession:
+        """Épisode de distraction en cours (lecture seule depuis l'extérieur)."""
+        return self._session
+
+    @property
+    def requires_ai_confirmation(self) -> bool:
+        """Indique si l'épisode courant nécessite une confirmation IA (fenêtre `UNKNOWN`)."""
+        return self._session.requires_ai_confirmation
+
+    def observe(
+        self, window: ActiveWindow | None, category: ActivityCategory, now: datetime
+    ) -> None:
+        """Met à jour le cumul à partir de l'observation courante (un poll).
+
+        Args:
+            window: Fenêtre observée (pour le libellé), ou `None` si illisible.
+            category: Catégorie niveau 1 de cette fenêtre.
+            now: Horodatage de cette observation.
+        """
+        session = self._session
+        elapsed = self._elapsed_since_last_poll(now)
+        if category not in (ActivityCategory.DISTRACTING, ActivityCategory.UNKNOWN):
+            self._handle_recovery(now)
+            return
+
+        label = activity_label(window) if window is not None else ""
+        if label != session.activity_label:
+            session.current_app_accumulated_s = 0.0
+        session.activity_label = label
+        session.requires_ai_confirmation = category is ActivityCategory.UNKNOWN
+        session.accumulated_s += elapsed
+        session.current_app_accumulated_s += elapsed
+        session.recovery_started_at = None
+
+    def _handle_recovery(self, now: datetime) -> None:
+        """Gère le temps passé hors catégorie distrayante/inconnue."""
+        session = self._session
+        if session.accumulated_s == 0.0:
+            return
+        if session.recovery_started_at is None:
+            session.recovery_started_at = now
+            return
+        recovered_s = (now - session.recovery_started_at).total_seconds()
+        if recovered_s >= constants.DISTRACTION_RECOVERY_S:
+            session.reset()
+
+    def _elapsed_since_last_poll(self, now: datetime) -> float:
+        session = self._session
+        if session.last_poll_at is None:
+            session.last_poll_at = now
+            return 0.0
+        elapsed = (now - session.last_poll_at).total_seconds()
+        session.last_poll_at = now
+        return max(0.0, elapsed)
+
+    def should_alert(self, now: datetime, threshold_s: int) -> bool:
+        """Indique si une alerte doit être déclenchée maintenant.
+
+        Args:
+            now: Horodatage courant.
+            threshold_s: Seuil de distraction cumulée (dépend du contexte
+                Pomodoro/libre, voir `FocusGuard._current_threshold_s`).
+
+        Returns:
+            `True` si le seuil est atteint, le plafond par session non atteint,
+            et le cooldown entre deux alertes est écoulé.
+        """
+        session = self._session
+        if session.accumulated_s < threshold_s:
+            return False
+        if session.alerts_sent >= constants.MAX_ALERTS_PER_SESSION:
+            return False
+        if session.last_alert_at is not None:
+            cooldown_elapsed_s = (now - session.last_alert_at).total_seconds()
+            if cooldown_elapsed_s < constants.ALERT_COOLDOWN_S:
+                return False
+        return True
+
+    def record_alert_sent(self, now: datetime) -> None:
+        """Enregistre qu'une alerte vient d'être envoyée (cooldown, plafond)."""
+        session = self._session
+        session.alerts_sent += 1
+        session.last_alert_at = now

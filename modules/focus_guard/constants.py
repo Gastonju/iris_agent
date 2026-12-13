@@ -1,0 +1,125 @@
+"""Constantes de Focus Guard — aucune valeur magique ailleurs dans le module."""
+
+from __future__ import annotations
+
+from shared.app_paths import app_data_dir
+
+# ─── Stockage ───────────────────────────────────────────────────────────────
+# Fichier distinct de `iris_memory.db` : ce n'est ni un consentement ni une
+# préférence de module, c'est une donnée du module lui-même.
+ACTIVITY_DB_PATH = app_data_dir() / "focus_guard_activity.db"
+
+# ─── Horaires de bureau ────────────────────────────────────────────────────
+# Fenêtre pendant laquelle la surveillance tourne par défaut (borne de début
+# incluse, fin exclue). En dehors : seul un override manuel réactive Focus
+# Guard (voir `FocusGuard.set_manual_override`).
+WORK_HOURS_START_H = 9
+WORK_HOURS_END_H = 20
+
+# ─── Boucle de surveillance ────────────────────────────────────────────────
+POLL_INTERVAL_MS = 2_000
+
+# ─── Seuils de distraction ─────────────────────────────────────────────────
+# 5 min de distraction pèse plus pendant un cycle Pomodoro (25 min de travail
+# engagé) qu'en usage libre (60 min).
+DISTRACTION_THRESHOLD_POMODORO_S = 5 * 60
+DISTRACTION_THRESHOLD_FREE_S = 60 * 60
+# En dessous, un bref retour sur une app productive/neutre ne remet pas le
+# cumul à zéro (résistant au zapping) ; au-delà, l'épisode est effacé.
+DISTRACTION_RECOVERY_S = 3 * 60
+ALERT_COOLDOWN_S = 5 * 60
+MAX_ALERTS_PER_SESSION = 3
+ACTIVITY_LABEL_MAX_LENGTH = 60
+POPUP_AUTO_DISMISS_MS = 10_000
+
+# ─── Pomodoro ───────────────────────────────────────────────────────────────
+POMODORO_WORK_MIN = 25
+POMODORO_SHORT_BREAK_MIN = 5
+POMODORO_LONG_BREAK_MIN = 15
+POMODORO_CYCLES_BEFORE_LONG_BREAK = 4
+
+# ─── Classification IA (niveau 2, Groq texte) ──────────────────────────────
+# `llama-3.3-70b-versatile` (modèle utilisé par un cycle précédent) a été
+# retiré par Groq le 16/08/2026 — revérifié le 15/10/2026 sur
+# console.groq.com/docs/deprecations. `openai/gpt-oss-120b` est le modèle de
+# remplacement recommandé encore en production (l'autre suggestion,
+# `qwen/qwen3.6-27b`, est elle-même dépréciée depuis le 14/09/2026).
+GROQ_TEXT_MODEL = "openai/gpt-oss-120b"
+GROQ_TIMEOUT_S = 10
+GROQ_MAX_RETRIES = 0
+# Les modèles GPT-OSS n'ont pas de `reasoning_effort="none"` (contrairement à
+# Qwen) : même au minimum ("low"), ils consomment un nombre variable de
+# tokens de raisonnement caché (observé entre 3 et 23 sur ce modèle) avant
+# d'écrire la réponse visible, qui comptent dans `max_completion_tokens` même
+# si `include_reasoning=False` les masque du texte retourné. Vérifié en
+# conditions réelles (2026-10-16) : 5 (valeur initiale) coupe systématiquement
+# la réponse avant OUI/NON (`finish_reason="length"`, contenu vide) ; 60
+# passe de façon fiable sur plusieurs cas réels, marge confortable au-delà
+# du raisonnement observé.
+GROQ_MAX_RESPONSE_TOKENS = 60
+
+# ─── Mots-clés de catégorisation (niveau 1, local, gratuit) ────────────────
+# Clé = sous-chaîne recherchée (insensible à la casse) dans le process ou le
+# titre de fenêtre ; valeur = nom affiché dans les alertes/le bilan.
+# Un titre/process sans correspondance tombe en `ActivityCategory.UNKNOWN` et
+# devient candidat à l'arbitrage IA (niveau 2) — volontairement pas de 3e
+# liste "ambiguë" séparée : YouTube/Vimeo/Twitch n'ayant par construction
+# aucune correspondance ici, ils y tombent déjà (YAGNI).
+PRODUCTIVE_KEYWORDS: dict[str, str] = {
+    "visual studio code": "VS Code",
+    "vscode": "VS Code",
+    "pycharm": "PyCharm",
+    "cmd.exe": "Terminal",
+    "powershell": "Terminal",
+    "windowsterminal": "Terminal",
+    "github.com": "GitHub",
+    "stackoverflow.com": "Stack Overflow",
+    "docs.python.org": "Documentation Python",
+    "jupyter": "Jupyter",
+    "excel": "Excel",
+    "winword": "Word",
+    "outlook": "Outlook",
+    "onenote": "OneNote",
+    "explorer.exe": "Explorateur de fichiers",
+    "calculator": "Calculatrice",
+    "acrobat": "Adobe Acrobat",
+    "foxit reader": "Foxit Reader",
+    "sumatrapdf": "SumatraPDF",
+    "overleaf": "Overleaf",
+    "leetcode.com": "LeetCode",
+    "notion.so": "Notion",
+}
+
+# ─── Fermeture depuis la popup d'alerte ────────────────────────────────────
+# Processus reconnus comme navigateur : reçoivent Ctrl+W (ferme l'onglet
+# courant) au lieu de WM_CLOSE (fermerait toute la fenêtre d'un coup, avec
+# tous les autres onglets ouverts dedans — voir `window_actions.py`).
+BROWSER_PROCESS_NAMES: frozenset[str] = frozenset(
+    {
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "opera.exe",
+        "brave.exe",
+        "vivaldi.exe",
+    }
+)
+
+DISTRACTING_KEYWORDS: dict[str, str] = {
+    "instagram.com": "Instagram",
+    "tiktok.com": "TikTok",
+    "facebook.com": "Facebook",
+    "x.com": "X",
+    "twitter.com": "X",
+    "reddit.com": "Reddit",
+    "netflix.com": "Netflix",
+    "netflix.exe": "Netflix",
+    "9gag.com": "9GAG",
+    "steam.exe": "Steam",
+    "epicgameslauncher": "Epic Games",
+    "leagueclient": "League of Legends",
+    "valorant": "Valorant",
+    "fortniteclient": "Fortnite",
+    "xboxapp.exe": "Xbox",
+    "xbox console companion": "Xbox",
+}

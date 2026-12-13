@@ -1,27 +1,148 @@
 """Point d'entrée d'iris_agent.
 
-Instancie les modules autorisés par le plan de l'utilisateur (Free / Pro / Premium)
-et les consentements enregistrés (`shared/iris_memory`), puis démarre les process
-Windows nécessaires (service léger hotword/screen, UI PyQt6, worker de calcul lourd).
+Instancie Focus Guard (seul module codé à ce jour, voir `projet.md`) et
+affiche la fenêtre d'accueil. Racine de composition (Dependency Inversion) :
+seul ce fichier relie `shared/launcher` (ignorant de `modules/*`) au module
+métier concret, via des providers et callbacks injectés dans `HomeWindow`.
 
-Statut : squelette — projet remis à zéro, aucun module n'est encore implémenté.
+Statut : plan actif codé en dur à `Plan.FREE` en attendant un vrai backend
+d'entitlements Stripe/JWT (voir `shared/billing`, TODO dans `module_catalog.py`).
 """
 
+from __future__ import annotations
+
 import logging
+import sys
+
+from PyQt6.QtWidgets import QApplication
+
+from modules.focus_guard.entities.activity_summary import AppTime, DailySummary
+from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
+from modules.focus_guard.widgets import DistractionNotification
+from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
+from shared.launcher.home_window import DailySummaryView, HomeWindow
 
 logger = logging.getLogger(__name__)
 
+# `home_window._build_apps_card`/`_build_distractions_card` zippent la liste
+# d'apps contre une palette de 3 couleurs avec `strict=True` : toujours
+# exactement 3 emplacements, complétés vides si moins de 3 apps suivies.
+_APP_SLOTS = 3
+_SECONDS_PER_HOUR = 3600
+# Barres horaires alignées sur les graduations de l'axe (9h/11h/.../19h,
+# voir `home_window._build_hourly_card`) : une par heure de bureau.
+_DISPLAYED_HOURS = range(9, 20)
+_MIN_BAR_HEIGHT = 0.12
+# Aucun objectif Pomodoro quotidien n'est configurable aujourd'hui (YAGNI) :
+# "8" est une cible de présentation raisonnable, pas une valeur mesurée.
+_DAILY_POMODORO_GOAL = 8
+
+
+def _format_duration_label(seconds: int) -> str:
+    """Formate une durée en libellé court français ("3 h 48" ou "41 min")."""
+    minutes = seconds // 60
+    hours, remaining_minutes = divmod(minutes, 60)
+    if hours > 0:
+        return f"{hours} h {remaining_minutes:02d}"
+    return f"{remaining_minutes} min"
+
+
+def _app_slots(apps: tuple[AppTime, ...]) -> tuple[tuple[str, str, float], ...]:
+    """Adapte une liste d'apps (longueur variable) aux 3 emplacements fixes de l'écran Accueil."""
+    top = apps[:_APP_SLOTS]
+    reference_seconds = top[0].seconds if top else 0
+    slots = [
+        (
+            app.label,
+            _format_duration_label(app.seconds),
+            app.seconds / reference_seconds if reference_seconds else 0.0,
+        )
+        for app in top
+    ]
+    while len(slots) < _APP_SLOTS:
+        slots.append(("", "", 0.0))
+    return tuple(slots)
+
+
+def _hourly_bars(daily_summary: DailySummary) -> tuple[tuple[float, str], ...]:
+    """Convertit les buckets horaires réels en barres de présentation (9h-19h)."""
+    buckets_by_hour = {bucket.hour: bucket for bucket in daily_summary.hourly_buckets}
+    bars: list[tuple[float, str]] = []
+    for hour in _DISPLAYED_HOURS:
+        bucket = buckets_by_hour.get(hour)
+        if bucket is None or (bucket.productive_seconds == 0 and bucket.distracting_seconds == 0):
+            bars.append((_MIN_BAR_HEIGHT, "empty"))
+            continue
+        if bucket.distracting_seconds > bucket.productive_seconds:
+            value = min(1.0, bucket.distracting_seconds / _SECONDS_PER_HOUR)
+            bars.append((max(value, _MIN_BAR_HEIGHT), "distracted"))
+            continue
+        value = min(1.0, bucket.productive_seconds / _SECONDS_PER_HOUR)
+        kind = "high" if value >= 0.66 else "mid" if value >= 0.33 else "low"
+        bars.append((max(value, _MIN_BAR_HEIGHT), kind))
+    return tuple(bars)
+
+
+def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
+    """Convertit le vrai bilan + l'état Pomodoro en vue de présentation pour `HomeWindow`."""
+    daily = guard.daily_summary()
+    return DailySummaryView(
+        focus_percent=daily.concentration_pct,
+        focused_time_label=_format_duration_label(daily.productive_seconds),
+        distracted_time_label=_format_duration_label(daily.distracting_seconds),
+        pomodoro_cycle=guard.pomodoro_cycle,
+        pomodoro_total=max(guard.pomodoro_cycle, _DAILY_POMODORO_GOAL),
+        minutes_to_break=guard.pomodoro_remaining_s() // 60,
+        hourly_bars=_hourly_bars(daily),
+        productive_apps=_app_slots(daily.top_productive_apps),
+        distractions=_app_slots(daily.top_distracting_apps),
+        distraction_count=daily.alert_count,
+    )
+
+
+def _connect_alert_popups(guard: FocusGuard) -> None:
+    """Affiche une popup flottante à chaque alerte de distraction.
+
+    Les popups affichées sont gardées en vie dans `popups` : sans référence
+    conservée, PyQt6 les détruirait dès la fin de `_on_alert`, avant que
+    l'utilisateur ne les voie.
+    """
+    popups: list[DistractionNotification] = []
+
+    def _on_alert(message: str) -> None:
+        popup = DistractionNotification(message)
+        popup.acknowledged.connect(lambda: popups.remove(popup))
+        popup.close_requested.connect(close_active_distraction)
+        popup.minimize_requested.connect(minimize_active_window)
+        popup.show()
+        popups.append(popup)
+
+    guard.alert_triggered.connect(_on_alert)
+
 
 def main() -> None:
-    """Démarre iris_agent.
+    """Démarre iris_agent : lance Focus Guard et affiche la fenêtre d'accueil."""
+    app = QApplication(sys.argv)
+    # Voir `scripts/dev_home_window.py` : le style natif Windows ignore
+    # parfois le QSS (border-radius/border) dont dépend toute cette UI.
+    app.setStyle("Fusion")
 
-    TODO :
-        - Charger le plan actif via shared.billing.CheckModuleAccess
-        - Charger les consentements via shared.iris_memory
-        - N'instancier que les modules autorisés (voir grille Free/Pro/Premium)
-        - Démarrer l'UI PyQt6 sur son propre process
-    """
-    logger.info("iris_agent — démarrage (squelette, aucun module actif)")
+    guard = build_focus_guard()
+    _connect_alert_popups(guard)
+    guard.start()
+    logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
+
+    window = HomeWindow(
+        summary_provider=lambda: _build_summary_view(guard),
+        ai_consent_provider=lambda: guard.ai_consent_granted,
+        on_ai_consent_toggled=lambda granted: guard.set_ai_consent(granted=granted),
+    )
+    # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
+    # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
+    window.show()
+    window.showMaximized()
+
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

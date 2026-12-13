@@ -21,7 +21,17 @@ strict = true
 exclude = ["venv", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["psutil", "win32gui", "win32process", "groq", "tenacity", "mss", "mss.tools", "pyautogui"]
+module = [
+    "psutil",
+    "win32con",
+    "win32gui",
+    "win32process",
+    "groq",
+    "tenacity",
+    "mss",
+    "mss.tools",
+    "pyautogui",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

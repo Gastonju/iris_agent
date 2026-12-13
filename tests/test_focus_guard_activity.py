@@ -1,0 +1,234 @@
+"""Tests du bilan d'activité Focus Guard (entités, cas d'usage, adapter SQLite)."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
+from modules.focus_guard.detector import ActivityCategory
+from modules.focus_guard.entities.activity_summary import DailySummary
+from modules.focus_guard.use_cases.activity_repository import ActivityRow
+from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
+from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
+from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
+
+_DAY = date(2026, 10, 15)
+
+
+class FakeActivityRepository:
+    """Implémentation en mémoire du port `ActivityRepository`, pour les tests."""
+
+    def __init__(self) -> None:
+        self.rows_by_day: dict[date, list[ActivityRow]] = defaultdict(list)
+        self.alert_counts: dict[date, int] = defaultdict(int)
+
+    def add_activity_seconds(
+        self, day: date, hour: int, category: ActivityCategory, label: str, seconds: int
+    ) -> None:
+        self.rows_by_day[day].append(
+            ActivityRow(hour=hour, category=category, label=label, seconds=seconds)
+        )
+
+    def add_alert(self, day: date) -> None:
+        self.alert_counts[day] += 1
+
+    def get_day_rows(self, day: date) -> list[ActivityRow]:
+        return list(self.rows_by_day.get(day, []))
+
+    def get_alert_count(self, day: date) -> int:
+        return self.alert_counts.get(day, 0)
+
+    def get_range_rows(self, start_day: date, end_day: date) -> dict[date, list[ActivityRow]]:
+        return {day: rows for day, rows in self.rows_by_day.items() if start_day <= day <= end_day}
+
+    def get_alert_counts_range(self, start_day: date, end_day: date) -> dict[date, int]:
+        return {
+            day: count for day, count in self.alert_counts.items() if start_day <= day <= end_day
+        }
+
+
+# ─── DailySummary (entité) ──────────────────────────────────────────────────
+
+
+def test_daily_summary_concentration_pct_zero_when_nothing_tracked() -> None:
+    summary = DailySummary(
+        day=_DAY,
+        productive_seconds=0,
+        distracting_seconds=0,
+        alert_count=0,
+        hourly_buckets=(),
+        top_productive_apps=(),
+        top_distracting_apps=(),
+    )
+    assert summary.concentration_pct == 0
+
+
+def test_daily_summary_concentration_pct_computed() -> None:
+    summary = DailySummary(
+        day=_DAY,
+        productive_seconds=75,
+        distracting_seconds=25,
+        alert_count=0,
+        hourly_buckets=(),
+        top_productive_apps=(),
+        top_distracting_apps=(),
+    )
+    assert summary.concentration_pct == 75
+
+
+# ─── TrackActivityTime ──────────────────────────────────────────────────────
+
+
+def test_track_activity_time_records_productive_and_distracting() -> None:
+    repository = FakeActivityRepository()
+    use_case = TrackActivityTime(repository)
+    now = datetime(2026, 10, 15, 10, 30)
+    use_case.record(ActivityCategory.PRODUCTIVE, "VS Code", 120, now)
+    use_case.record(ActivityCategory.DISTRACTING, "Instagram", 60, now)
+    assert len(repository.get_day_rows(_DAY)) == 2
+
+
+def test_track_activity_time_ignores_unknown_category() -> None:
+    repository = FakeActivityRepository()
+    use_case = TrackActivityTime(repository)
+    use_case.record(ActivityCategory.UNKNOWN, "Jeu", 120, datetime(2026, 10, 15, 10, 30))
+    assert repository.get_day_rows(_DAY) == []
+
+
+def test_track_activity_time_ignores_zero_or_negative_seconds() -> None:
+    repository = FakeActivityRepository()
+    use_case = TrackActivityTime(repository)
+    use_case.record(ActivityCategory.PRODUCTIVE, "VS Code", 0, datetime(2026, 10, 15, 10, 30))
+    assert repository.get_day_rows(_DAY) == []
+
+
+def test_track_activity_time_record_alert_increments_counter() -> None:
+    repository = FakeActivityRepository()
+    use_case = TrackActivityTime(repository)
+    now = datetime(2026, 10, 15, 10, 30)
+    use_case.record_alert(now)
+    use_case.record_alert(now)
+    assert repository.get_alert_count(_DAY) == 2
+
+
+# ─── ComputeDailySummary ────────────────────────────────────────────────────
+
+
+def test_compute_daily_summary_empty_day_is_all_zero() -> None:
+    summary = ComputeDailySummary(FakeActivityRepository()).execute(_DAY)
+    assert summary.productive_seconds == 0
+    assert summary.distracting_seconds == 0
+    assert summary.concentration_pct == 0
+    assert summary.top_productive_apps == ()
+
+
+def test_compute_daily_summary_aggregates_rows() -> None:
+    repository = FakeActivityRepository()
+    tracker = TrackActivityTime(repository)
+    tracker.record(ActivityCategory.PRODUCTIVE, "VS Code", 600, datetime(2026, 10, 15, 10, 0))
+    tracker.record(ActivityCategory.DISTRACTING, "Instagram", 120, datetime(2026, 10, 15, 11, 0))
+    tracker.record_alert(datetime(2026, 10, 15, 11, 1))
+
+    summary = ComputeDailySummary(repository).execute(_DAY)
+
+    assert summary.productive_seconds == 600
+    assert summary.distracting_seconds == 120
+    assert summary.alert_count == 1
+    assert summary.top_productive_apps == (summary.top_productive_apps[0],)
+    assert summary.top_productive_apps[0].label == "VS Code"
+    assert summary.hourly_buckets[10].productive_seconds == 600
+    assert summary.hourly_buckets[11].distracting_seconds == 120
+
+
+def test_compute_daily_summary_top_apps_ranked_by_time_descending() -> None:
+    repository = FakeActivityRepository()
+    tracker = TrackActivityTime(repository)
+    now = datetime(2026, 10, 15, 10, 0)
+    tracker.record(ActivityCategory.DISTRACTING, "Instagram", 60, now)
+    tracker.record(ActivityCategory.DISTRACTING, "Reddit", 300, now)
+
+    summary = ComputeDailySummary(repository).execute(_DAY)
+
+    assert [app.label for app in summary.top_distracting_apps] == ["Reddit", "Instagram"]
+
+
+# ─── ComputeWeeklySummary ───────────────────────────────────────────────────
+
+
+def test_compute_weekly_summary_sums_across_seven_days() -> None:
+    repository = FakeActivityRepository()
+    tracker = TrackActivityTime(repository)
+    end_day = _DAY
+    for offset in range(7):
+        day = end_day - timedelta(days=offset)
+        tracker.record(
+            ActivityCategory.PRODUCTIVE, "VS Code", 60, datetime.combine(day, datetime.min.time())
+        )
+
+    summary = ComputeWeeklySummary(repository).execute(end_day)
+
+    assert summary.productive_seconds == 7 * 60
+    assert len(summary.daily_totals) == 7
+    assert summary.daily_totals[-1].day == end_day
+
+
+def test_compute_weekly_summary_excludes_rows_outside_the_window() -> None:
+    repository = FakeActivityRepository()
+    tracker = TrackActivityTime(repository)
+    end_day = _DAY
+    too_old = datetime.combine(end_day, datetime.min.time()) - timedelta(days=10)
+    tracker.record(ActivityCategory.PRODUCTIVE, "VS Code", 600, too_old)
+
+    summary = ComputeWeeklySummary(repository).execute(end_day)
+
+    assert summary.productive_seconds == 0
+
+
+def test_compute_weekly_summary_empty_window_is_all_zero() -> None:
+    summary = ComputeWeeklySummary(FakeActivityRepository()).execute(_DAY)
+    assert summary.productive_seconds == 0
+    assert summary.concentration_pct == 0
+    assert len(summary.daily_totals) == 7
+
+
+# ─── SqliteActivityRepository (bout en bout) ───────────────────────────────
+
+
+def test_sqlite_repository_round_trips_activity_and_alerts(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    repository.add_activity_seconds(_DAY, 10, ActivityCategory.PRODUCTIVE, "VS Code", 120)
+    repository.add_activity_seconds(_DAY, 10, ActivityCategory.PRODUCTIVE, "VS Code", 30)
+    repository.add_alert(_DAY)
+    repository.add_alert(_DAY)
+
+    rows = repository.get_day_rows(_DAY)
+    assert len(rows) == 1
+    assert rows[0].seconds == 150
+    assert repository.get_alert_count(_DAY) == 2
+
+
+def test_sqlite_repository_range_queries(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    repository.add_activity_seconds(_DAY, 10, ActivityCategory.PRODUCTIVE, "VS Code", 60)
+    earlier = date(2026, 10, 10)
+    repository.add_activity_seconds(earlier, 9, ActivityCategory.DISTRACTING, "Instagram", 30)
+    repository.add_alert(_DAY)
+
+    rows_by_day = repository.get_range_rows(earlier, _DAY)
+    alert_counts = repository.get_alert_counts_range(earlier, _DAY)
+
+    assert set(rows_by_day.keys()) == {earlier, _DAY}
+    assert alert_counts == {_DAY: 1}
+
+
+def test_sqlite_repository_works_end_to_end_with_real_use_cases(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    tracker = TrackActivityTime(repository)
+    tracker.record(ActivityCategory.PRODUCTIVE, "VS Code", 600, datetime(2026, 10, 15, 10, 0))
+    tracker.record(ActivityCategory.DISTRACTING, "Instagram", 120, datetime(2026, 10, 15, 11, 0))
+
+    summary = ComputeDailySummary(repository).execute(_DAY)
+
+    assert summary.concentration_pct == 83

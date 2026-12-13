@@ -1,0 +1,235 @@
+"""Tests de `modules/focus_guard/focus_guard.py` — l'orchestrateur `FocusGuard`."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from PyQt6.QtWidgets import QApplication
+
+from modules.focus_guard import constants
+from modules.focus_guard.focus_guard import FocusGuard
+from modules.focus_guard.mode import FocusMode
+from modules.focus_guard.pomodoro import PomodoroPhase
+from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
+from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
+from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
+from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
+from modules.focus_guard.window_watcher import ActiveWindow
+from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from tests.test_focus_guard_activity import FakeActivityRepository
+
+_WORK_HOUR = datetime(2026, 10, 15, 10, 0, 0)
+_OUT_OF_HOURS = datetime(2026, 10, 15, 22, 0, 0)
+
+
+class _Clock:
+    """Horloge contrôlable injectée comme `now_provider` dans les tests."""
+
+    def __init__(self, start: datetime) -> None:
+        self.current = start
+
+    def __call__(self) -> datetime:
+        return self.current
+
+    def advance(self, seconds: int) -> None:
+        self.current += timedelta(seconds=seconds)
+
+
+class _WindowBox:
+    """Fenêtre active contrôlable, injectée comme `window_provider` dans les tests."""
+
+    def __init__(self, window: ActiveWindow | None) -> None:
+        self.window = window
+
+    def __call__(self) -> ActiveWindow | None:
+        return self.window
+
+
+def _build_focus_guard(
+    tmp_path: Path, *, clock: _Clock, window_box: _WindowBox, qt_app: QApplication
+) -> FocusGuard:
+    del qt_app  # nécessaire pour que FocusGuard (QObject) existe, pas utilisé directement
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    return FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        classify_activity=ClassifyActivity(consent_manager, classifier=None),
+        window_provider=window_box,
+        now_provider=clock,
+    )
+
+
+def _distracting_window() -> ActiveWindow:
+    return ActiveWindow(process_name="chrome.exe", title="Instagram.com")
+
+
+def _productive_window() -> ActiveWindow:
+    return ActiveWindow(process_name="Code.exe", title="Visual Studio Code")
+
+
+def _ambiguous_window() -> ActiveWindow:
+    return ActiveWindow(process_name="lejeu.exe", title="Un jeu quelconque")
+
+
+# ─── Modes / Pomodoro ───────────────────────────────────────────────────────
+
+
+def test_set_mode_to_pomodoro_starts_the_timer(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_mode(FocusMode.POMODORO)
+    assert guard.pomodoro_phase is PomodoroPhase.WORK
+
+
+def test_leaving_pomodoro_mode_stops_the_timer(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_mode(FocusMode.POMODORO)
+    guard.set_mode(FocusMode.MONITORING)
+    assert guard.pomodoro_phase is PomodoroPhase.IDLE
+
+
+def test_set_mode_to_same_mode_is_a_noop(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_mode(FocusMode.POMODORO)
+    cycle_before = guard.pomodoro_cycle
+    guard.set_mode(FocusMode.POMODORO)
+    assert guard.pomodoro_cycle == cycle_before
+    assert guard.pomodoro_phase is PomodoroPhase.WORK
+
+
+# ─── Horaires de bureau ─────────────────────────────────────────────────────
+
+
+def test_poll_does_nothing_outside_work_hours_without_override(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_OUT_OF_HOURS)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    for _ in range(5):
+        clock.advance(2)
+        guard.poll_now()
+    assert guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds == 0
+
+
+def test_poll_runs_outside_work_hours_with_manual_override(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_OUT_OF_HOURS)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_manual_override(enabled=True)
+    guard.poll_now()
+    clock.advance(10)
+    guard.poll_now()
+    assert guard.daily_summary(_OUT_OF_HOURS.date()).productive_seconds == 10
+
+
+# ─── Détection / bilan ──────────────────────────────────────────────────────
+
+
+def test_poll_tracks_productive_time(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.poll_now()
+    clock.advance(30)
+    guard.poll_now()
+    assert guard.daily_summary(_WORK_HOUR.date()).productive_seconds == 30
+
+
+def test_poll_suspends_detection_during_pomodoro_break(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_mode(FocusMode.POMODORO)
+    clock.advance(constants.POMODORO_WORK_MIN * 60)
+    guard.poll_now()
+    assert guard.pomodoro_phase is PomodoroPhase.SHORT_BREAK
+    clock.advance(30)
+    guard.poll_now()
+    assert guard.daily_summary(_WORK_HOUR.date()).distracting_seconds == 0
+
+
+def test_poll_emits_alert_once_threshold_reached(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+    assert len(alerts) == 1
+
+
+def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Zapper d'Instagram vers Netflix ne doit pas "réinitialiser" le compteur affiché.
+
+    Seule une vraie pause productive de `DISTRACTION_RECOVERY_S` efface
+    l'épisode (voir `DistractionDetector`) — changer d'app distrayante ne
+    doit pas donner l'impression que le temps cumulé repart à zéro.
+    """
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_mode(FocusMode.POMODORO)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+
+    guard.poll_now()
+    switch_at = _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S - 60)
+    while clock.current < switch_at:
+        clock.advance(2)
+        guard.poll_now()
+    window_box.window = ActiveWindow(process_name="netflix.exe", title="Stranger Things")
+    threshold_at = _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S)
+    while clock.current < threshold_at:
+        clock.advance(2)
+        guard.poll_now()
+
+    assert len(alerts) == 1
+    assert "5 min" in alerts[0]
+
+
+def test_ai_consent_defaults_to_not_granted(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    assert guard.ai_consent_granted is False
+
+
+def test_set_ai_consent_updates_state(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_ai_consent(granted=True)
+    assert guard.ai_consent_granted is True
+
+
+def test_ambiguous_window_never_alerts_without_ai_confirmation(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_ambiguous_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(
+        seconds=constants.DISTRACTION_THRESHOLD_FREE_S * 2
+    ):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts == []

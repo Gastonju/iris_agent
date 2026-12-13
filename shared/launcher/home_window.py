@@ -18,10 +18,11 @@ résumé une fois ce calcul implémenté.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtCore import QEvent, Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
@@ -64,6 +65,12 @@ from shared.ui_theme.theme import THEMES, Theme, theme_manager
 WINDOW_MIN_WIDTH = 980
 WINDOW_MIN_HEIGHT = 680
 CURRENT_PLAN = Plan.FREE
+# Fréquence de rafraîchissement du bilan réel (sans effet si `summary_provider`
+# n'est pas fourni, voir `HomeWindow.__init__`) — assez réactif pour un bilan
+# qui évolue en continu, sans reconstruire l'écran trop souvent (`_rebuild()`
+# recrée tout l'arbre de widgets, pas une mise à jour incrémentale, choix
+# KISS/YAGNI déjà acté pour ce fichier).
+SUMMARY_REFRESH_INTERVAL_MS = 15_000
 MODULE_TILE_MIN_WIDTH = 230
 SURVEILLANCE_START_HOUR = 9
 SURVEILLANCE_END_HOUR = 20
@@ -140,8 +147,15 @@ _PLACEHOLDER_HOURLY_BARS: tuple[_HourlyBar, ...] = (
 
 
 @dataclass(frozen=True)
-class _DailySummary:
-    """Bilan du jour affiché sur l'écran d'accueil (données de présentation)."""
+class DailySummaryView:
+    """Bilan du jour affiché sur l'écran d'accueil.
+
+    Contrat de présentation (Dependency Inversion) : `shared/launcher` ne
+    dépend jamais de `modules/focus_guard` directement. `main.py`
+    (composition root) construit ce type à partir du vrai `DailySummary`
+    (`modules/focus_guard/entities/activity_summary.py`) et de l'état
+    Pomodoro courant, puis l'injecte via `HomeWindow(summary_provider=...)`.
+    """
 
     focus_percent: int
     focused_time_label: str
@@ -155,7 +169,7 @@ class _DailySummary:
     distraction_count: int
 
 
-_PLACEHOLDER_SUMMARY = _DailySummary(
+_PLACEHOLDER_SUMMARY = DailySummaryView(
     focus_percent=85,
     focused_time_label="3 h 48",
     distracted_time_label="41 min",
@@ -322,17 +336,44 @@ def _scrollarea_stylesheet(theme: Theme) -> str:
 class HomeWindow(QMainWindow):
     """Fenêtre d'accueil d'Iris."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        summary_provider: Callable[[], DailySummaryView] | None = None,
+        ai_consent_provider: Callable[[], bool] | None = None,
+        on_ai_consent_toggled: Callable[[bool], None] | None = None,
+    ) -> None:
         """Construit la fenêtre et son contenu.
+
+        `shared/launcher` ne dépend jamais de `modules/focus_guard`
+        directement (Dependency Inversion) : les providers/callbacks sont la
+        seule façon dont de vraies données ou actions entrent dans cette
+        fenêtre — `main.py` (composition root) les fournit. Sans eux (ex.
+        `scripts/dev_home_window.py`), l'écran reste un gabarit de présentation.
 
         Args:
             parent: Widget parent, le cas échéant.
+            summary_provider: Source du bilan du jour réel. `None` garde les
+                valeurs de présentation.
+            ai_consent_provider: Source de l'état réel du consentement de
+                classification IA (niveau 2). `None` affiche la ligne comme
+                accordée, sans bascule possible.
+            on_ai_consent_toggled: Appelé avec le nouvel état quand
+                l'utilisateur bascule ce consentement depuis l'écran
+                "Consentements".
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setMinimumSize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         self.resize(1180, 800)
-        self._summary = _PLACEHOLDER_SUMMARY
+        self._summary_provider = summary_provider
+        self._ai_consent_provider = ai_consent_provider
+        self._on_ai_consent_toggled_callback = on_ai_consent_toggled
+        self._summary = self._fetch_summary()
+        self._ai_consent_granted = (
+            self._ai_consent_provider() if self._ai_consent_provider is not None else True
+        )
         self._catalog = build_catalog()
         self._theme: Theme = theme_manager.current
         self._active_screen = SCREEN_HOME
@@ -341,6 +382,35 @@ class HomeWindow(QMainWindow):
         theme_manager.theme_changed.connect(self._on_theme_changed)
         translator.language_changed.connect(self._on_language_changed)
         self._build_ui()
+        if self._summary_provider is not None:
+            self._refresh_timer = QTimer(self)
+            self._refresh_timer.setInterval(SUMMARY_REFRESH_INTERVAL_MS)
+            self._refresh_timer.timeout.connect(self._refresh_live_data)
+            self._refresh_timer.start()
+
+    def _fetch_summary(self) -> DailySummaryView:
+        """Lit le bilan courant (réel si `summary_provider` est fourni, sinon le gabarit)."""
+        if self._summary_provider is not None:
+            return self._summary_provider()
+        return _PLACEHOLDER_SUMMARY
+
+    def _refresh_live_data(self) -> None:
+        """Rafraîchit le bilan et l'état de consentement affichés, puis reconstruit l'écran.
+
+        Ne tourne que si une source réelle a été injectée (voir `__init__`)
+        — inutile de reconstruire périodiquement un simple gabarit statique.
+        """
+        self._summary = self._fetch_summary()
+        if self._ai_consent_provider is not None:
+            self._ai_consent_granted = self._ai_consent_provider()
+        self._rebuild()
+
+    def _on_ai_consent_toggled(self, granted: bool) -> None:
+        """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
+        self._ai_consent_granted = granted
+        if self._on_ai_consent_toggled_callback is not None:
+            self._on_ai_consent_toggled_callback(granted)
+        self._rebuild()
 
     def _on_theme_changed(self, theme: Theme) -> None:
         """Réagit à un changement de thème : mémorise puis reconstruit."""
@@ -1361,22 +1431,30 @@ class HomeWindow(QMainWindow):
         return banner
 
     def _build_granted_consents_section(self, theme: Theme) -> QWidget:
-        """Construit la section "Accordés" (capture d'écran, fenêtre active)."""
-        granted_date = tr("Accordé le {date}").format(date="2 juil. 2026")
+        """Construit la section "Accordés" (classification IA, fenêtre active).
+
+        La ligne "Suivi de la fenêtre active" reste informative, non
+        révocable isolément : c'est la détection locale niveau 1
+        (`modules/focus_guard/detector.categorize`), inhérente au
+        fonctionnement de Focus Guard, rien ne quitte le PC. Seule la
+        classification IA (niveau 2, titre de fenêtre envoyé à Groq) est un
+        vrai consentement — révocable ici, reflète l'état réel de
+        `shared/iris_memory` via `self._ai_consent_granted`.
+        """
         rows = [
             self._build_granted_consent_row(
                 theme,
                 icon_key="screen",
-                title=tr("Capture d'écran"),
+                title=tr("Classification IA (cas ambigus)"),
                 module_label="Focus Guard",
                 description=tr(
-                    "Une capture est prise seulement quand une distraction est suspectée, puis "
-                    "envoyée à l'IA (Groq) pour confirmer. Jamais conservée."
+                    "Quand une activité n'est pas reconnue par les règles locales, le titre de "
+                    "la fenêtre est envoyé à l'IA (Groq) pour trancher si c'est une distraction. "
+                    "Jamais de capture d'écran, jamais conservé."
                 ),
-                meta=f"{granted_date} · "
-                + tr("Dernière utilisation : {when}").format(when=tr("aujourd'hui, 14:52"))
-                + " · "
-                + tr("{n} captures aujourd'hui").format(n=12),
+                meta=tr("Actif") if self._ai_consent_granted else tr("Désactivé"),
+                checked=self._ai_consent_granted,
+                on_toggled=self._on_ai_consent_toggled,
             ),
             self._build_granted_consent_row(
                 theme,
@@ -1387,7 +1465,9 @@ class HomeWindow(QMainWindow):
                     "Lit le titre et le nom de l'application au premier plan. Analysé "
                     "localement, rien ne quitte ton PC."
                 ),
-                meta=f"{granted_date} · " + tr("Actif pendant les horaires de bureau"),
+                meta=tr("Actif pendant les horaires de bureau"),
+                checked=True,
+                on_toggled=None,
             ),
         ]
         return build_settings_section(theme, tr("Accordés"), rows)
@@ -1401,8 +1481,16 @@ class HomeWindow(QMainWindow):
         module_label: str,
         description: str,
         meta: str,
+        checked: bool,
+        on_toggled: Callable[[bool], None] | None,
     ) -> QWidget:
-        """Construit une ligne de consentement déjà accordé."""
+        """Construit une ligne de consentement déjà accordé.
+
+        Args:
+            on_toggled: Appelé avec le nouvel état si l'utilisateur bascule
+                l'interrupteur. `None` rend la ligne purement informative
+                (pas de bascule possible — ex. traitement local inhérent).
+        """
         row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 14, 0, 14)
@@ -1432,10 +1520,11 @@ class HomeWindow(QMainWindow):
         control_block = QVBoxLayout()
         control_block.setSpacing(6)
         toggle = ToggleSwitch(
-            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+            checked=checked, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
         )
+        if on_toggled is not None:
+            toggle.toggled.connect(on_toggled)
         control_block.addWidget(toggle, 0, Qt.AlignmentFlag.AlignRight)
-        control_block.addWidget(self._build_text_link_button(tr("Révoquer"), DANGER_TEXT))
         layout.addLayout(control_block)
         return row
 
