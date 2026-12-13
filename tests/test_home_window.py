@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
 
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher.home_window import (
@@ -28,6 +28,8 @@ _CUSTOM_SUMMARY = DailySummaryView(
     focus_percent=42,
     focused_time_label="1 h 05",
     distracted_time_label="12 min",
+    focused_seconds=65 * 60,
+    distracted_seconds=12 * 60,
     pomodoro_cycle=2,
     pomodoro_total=8,
     minutes_to_break=5,
@@ -40,6 +42,8 @@ _OTHER_CUSTOM_SUMMARY = DailySummaryView(
     focus_percent=90,
     focused_time_label="4 h 00",
     distracted_time_label="5 min",
+    focused_seconds=4 * 3600,
+    distracted_seconds=5 * 60,
     pomodoro_cycle=6,
     pomodoro_total=8,
     minutes_to_break=20,
@@ -72,6 +76,22 @@ def test_home_window_lists_all_catalog_modules(qt_app: QApplication) -> None:
     total_modules = sum(len(section.modules) for section in window._catalog)
 
     assert total_modules == 10
+
+
+def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -> None:
+    """Le bouton "Ouvrir" d'une tuile de module actif (catalogue Accueil) navigue vers "Bilan".
+
+    Régression : ce bouton n'était câblé à rien (question de Gaston : "le
+    bouton ouvrir est censé faire quoi ?").
+    """
+    window = HomeWindow()
+    open_button = next(
+        button for button in window.findChildren(QPushButton) if button.text() == "Ouvrir"
+    )
+
+    open_button.click()
+
+    assert window._active_screen == SCREEN_OVERVIEW
 
 
 def test_home_window_rebuilds_on_theme_change(qt_app: QApplication) -> None:
@@ -139,6 +159,41 @@ def test_home_window_navigates_to_overview_screen(qt_app: QApplication) -> None:
     assert window._active_screen == SCREEN_OVERVIEW
 
 
+def test_overview_screen_reflects_real_data_not_fabricated_categories(
+    qt_app: QApplication,
+) -> None:
+    """L'écran "Bilan" reflète les vraies données du jour, pas des catégories fabriquées.
+
+    Régression : "Par catégorie"/"Distractions interceptées" lisaient des
+    constantes de présentation fixes (ex. "Développement", "Stream gaming")
+    qui contredisaient les cartes du haut de l'écran (réelles, `self._summary`)
+    — incohérence remontée par Gaston sur une vraie session (0 distraction
+    affiché en haut, un journal de 4 distractions fabriquées en dessous).
+    """
+    summary = DailySummaryView(
+        focus_percent=100,
+        focused_time_label="17 min",
+        distracted_time_label="0 min",
+        focused_seconds=17 * 60,
+        distracted_seconds=0,
+        pomodoro_cycle=0,
+        pomodoro_total=8,
+        minutes_to_break=0,
+        hourly_bars=(),
+        productive_apps=(("VS Code", "17 min", 1.0), ("", "0 min", 0.0), ("", "0 min", 0.0)),
+        distractions=_NO_APPS,
+        distraction_count=0,
+    )
+    window = HomeWindow(summary_provider=lambda: summary)
+
+    window._navigate(SCREEN_OVERVIEW)
+
+    labels = [label.text() for label in window.findChildren(QLabel)]
+    assert "VS Code" in labels
+    assert "Développement" not in labels
+    assert "Stream gaming · 12 min" not in labels
+
+
 def test_home_window_navigates_to_consents_screen(qt_app: QApplication) -> None:
     """Naviguer vers "Consentements" change l'écran actif sans lever d'exception."""
     window = HomeWindow()
@@ -146,6 +201,21 @@ def test_home_window_navigates_to_consents_screen(qt_app: QApplication) -> None:
     window._navigate(SCREEN_CONSENTS)
 
     assert window._active_screen == SCREEN_CONSENTS
+
+
+def test_consents_screen_does_not_list_purely_local_processing(qt_app: QApplication) -> None:
+    """Le suivi local de la fenêtre active n'apparaît plus parmi les consentements.
+
+    Régression : Gaston a demandé de ne pas afficher ce traitement comme un
+    consentement puisque rien ne quitte le PC — seule la classification IA
+    (Groq) en est un vrai.
+    """
+    window = HomeWindow()
+
+    window._navigate(SCREEN_CONSENTS)
+
+    labels = [label.text() for label in window.findChildren(QLabel)]
+    assert "Suivi de la fenêtre active" not in labels
 
 
 def test_home_window_navigates_to_focus_guard_detail_screen(qt_app: QApplication) -> None:

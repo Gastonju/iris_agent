@@ -165,7 +165,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Dernière utilisation : {when}": "Last used: {when}",
     "aujourd'hui, 14:52": "today, 2:52 PM",
     "{n} captures aujourd'hui": "{n} screenshots today",
-    "Actif pendant les horaires de bureau": "Active during office hours",
     "Capture d'écran": "Screenshot",
     (
         "Une capture est prise seulement quand une distraction est suspectée, puis "

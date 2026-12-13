@@ -94,6 +94,8 @@ def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
         focus_percent=daily.concentration_pct,
         focused_time_label=_format_duration_label(daily.productive_seconds),
         distracted_time_label=_format_duration_label(daily.distracting_seconds),
+        focused_seconds=daily.productive_seconds,
+        distracted_seconds=daily.distracting_seconds,
         pomodoro_cycle=guard.pomodoro_cycle,
         pomodoro_total=max(guard.pomodoro_cycle, _DAILY_POMODORO_GOAL),
         minutes_to_break=guard.pomodoro_remaining_s() // 60,

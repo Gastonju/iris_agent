@@ -169,6 +169,8 @@ class DailySummaryView:
     focus_percent: int
     focused_time_label: str
     distracted_time_label: str
+    focused_seconds: int
+    distracted_seconds: int
     pomodoro_cycle: int
     pomodoro_total: int
     minutes_to_break: int
@@ -182,6 +184,8 @@ _PLACEHOLDER_SUMMARY = DailySummaryView(
     focus_percent=85,
     focused_time_label="3 h 48",
     distracted_time_label="41 min",
+    focused_seconds=3 * 3600 + 48 * 60,
+    distracted_seconds=41 * 60,
     pomodoro_cycle=5,
     pomodoro_total=8,
     minutes_to_break=12,
@@ -197,26 +201,6 @@ _PLACEHOLDER_SUMMARY = DailySummaryView(
         ("Reddit", "7 min", 0.34),
     ),
     distraction_count=6,
-)
-
-# Répartition du temps par catégorie d'activité (écran "Bilan") : valeur de
-# présentation, fraction relative à la catégorie la plus importante.
-_PLACEHOLDER_CATEGORIES: tuple[tuple[str, str, float], ...] = (
-    ("Développement", "2 h 36", 1.0),
-    ("Documentation", "48 min", 0.31),
-    ("Communication", "24 min", 0.15),
-    ("Réseaux sociaux", "25 min", 0.16),
-    ("Vidéo", "16 min", 0.10),
-)
-
-# Journal des distractions interceptées (écran "Bilan") : heure, application,
-# détail, nature du verdict ("alert"/"confirmed"/"legitimate" — voir
-# `_DISTRACTION_VERDICT_LABELS`). Valeurs de présentation.
-_PLACEHOLDER_DISTRACTION_LOG: tuple[tuple[str, str, str, str], ...] = (
-    ("10:40", "Instagram", "18 min · navigateur", "alert"),
-    ("11:32", "YouTube", "Stream gaming · 12 min", "confirmed"),
-    ("14:05", "YouTube", "Tutoriel Python · non compté", "legitimate"),
-    ("14:41", "Reddit", "7 min · r/france", "alert"),
 )
 
 # Consentements demandés par des modules pas encore codés (écran
@@ -1246,7 +1230,7 @@ class HomeWindow(QMainWindow):
 
         middle_row = QHBoxLayout()
         middle_row.setSpacing(14)
-        middle_row.addWidget(self._build_overview_categories(theme), 1)
+        middle_row.addWidget(self._build_overview_productive_apps(theme), 1)
         middle_row.addWidget(self._build_overview_distraction_log(theme), 1)
         layout.addLayout(middle_row)
 
@@ -1374,17 +1358,21 @@ class HomeWindow(QMainWindow):
         header.addLayout(self._build_legend_item(theme, tr("pause"), theme.slate_200))
         layout.addLayout(header)
 
-        # Journée type 9h-20h (11h) : ~3h48 concentré, 41min distrait, le
-        # reste en pause/hors suivi — valeurs de présentation (voir
-        # `_PLACEHOLDER_SUMMARY`).
+        # Fenêtre nominale 9h-20h, élargie si le temps suivi la dépasse déjà
+        # (ex. Pomodoro lancé hors horaires, voir `FocusGuard._advance_pomodoro`)
+        # — sinon les segments concentré+distrait dépasseraient la largeur de
+        # la barre. Dans le cas nominal, "pause" comble simplement le reste
+        # de la plage de bureau (ni suivi ni distraction, pas une vraie pause
+        # mesurée).
         day_minutes = (OVERVIEW_DAY_END_HOUR - OVERVIEW_DAY_START_HOUR) * 60
-        focused_minutes = 228
-        distracted_minutes = 41
-        pause_minutes = max(0, day_minutes - focused_minutes - distracted_minutes)
+        focused_minutes = self._summary.focused_seconds // 60
+        distracted_minutes = self._summary.distracted_seconds // 60
+        window_minutes = max(day_minutes, focused_minutes + distracted_minutes)
+        pause_minutes = window_minutes - focused_minutes - distracted_minutes
         segments = [
-            (focused_minutes / day_minutes, theme.teal),
-            (distracted_minutes / day_minutes, theme.amber),
-            (pause_minutes / day_minutes, theme.slate_200),
+            (focused_minutes / window_minutes, theme.teal),
+            (distracted_minutes / window_minutes, theme.amber),
+            (pause_minutes / window_minutes, theme.slate_200),
         ]
         layout.addWidget(TimelineBar(segments))
 
@@ -1397,69 +1385,43 @@ class HomeWindow(QMainWindow):
         layout.addLayout(axis)
         return card
 
-    def _build_overview_categories(self, theme: Theme) -> QWidget:
-        """Construit la carte "Par catégorie" (répartition du temps actif)."""
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(11)
-        layout.addWidget(make_label(tr("Par catégorie"), color=theme.slate_600, size=13, bold=True))
-        for name, duration, fraction in _PLACEHOLDER_CATEGORIES:
-            layout.addWidget(
-                LabeledProgress(
-                    tr(name),
-                    duration,
-                    fraction,
-                    bar_color=theme.teal,
-                    label_color=theme.slate_700,
-                    value_color=theme.slate_500,
-                    track_color=theme.track_bg,
-                )
-            )
-        return card
+    def _build_overview_productive_apps(self, theme: Theme) -> QWidget:
+        """Construit la carte "Applications productives" (écran "Bilan").
+
+        Mêmes données réelles que la carte du même nom sur l'Accueil
+        (`self._summary.productive_apps`, via `_build_app_breakdown_card`,
+        DRY). Pas de répartition thématique ("Développement"/"Documentation"
+        ...) : aucun mapping application -> thème n'existe dans Focus Guard
+        aujourd'hui — un classement par application réel est plus honnête
+        qu'une fausse répartition par thème.
+        """
+        app_colors = (theme.teal, theme.teal_light, theme.teal_pale)
+        return self._build_app_breakdown_card(
+            theme,
+            tr("Applications productives"),
+            self._summary.productive_apps,
+            app_colors,
+            shadow=False,
+        )
 
     def _build_overview_distraction_log(self, theme: Theme) -> QWidget:
-        """Construit la carte "Distractions interceptées" (journal horodaté)."""
-        verdict_styles = {
-            "alert": (tr("Alerte envoyée"), theme.amber_dark, theme.amber_badge_bg),
-            "confirmed": (tr("Confirmé par IA"), theme.amber_dark, theme.amber_badge_bg),
-            "legitimate": (tr("Jugé légitime"), theme.green_dark, theme.green_surface),
-        }
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
-        header = QHBoxLayout()
-        header.addWidget(
-            make_label(tr("Distractions interceptées"), color=theme.slate_600, size=13, bold=True)
-        )
-        header.addStretch(1)
-        header.addWidget(
-            make_pill(
-                str(len(_PLACEHOLDER_DISTRACTION_LOG)),
-                fg=theme.amber_dark,
-                bg=theme.amber_badge_bg,
-                bold=True,
-                size=11,
-            )
-        )
-        layout.addLayout(header)
+        """Construit la carte "Distractions interceptées" (écran "Bilan").
 
-        for time_label, app, detail, verdict_key in _PLACEHOLDER_DISTRACTION_LOG:
-            verdict_label, verdict_fg, verdict_bg = verdict_styles[verdict_key]
-            row = QHBoxLayout()
-            row.setSpacing(10)
-            row.addWidget(make_label(time_label, color=theme.slate_400, size=11))
-            text_block = QVBoxLayout()
-            text_block.setSpacing(1)
-            text_block.addWidget(make_label(app, color=theme.slate_900, size=12, bold=True))
-            text_block.addWidget(make_label(detail, color=theme.slate_500, size=11))
-            row.addLayout(text_block, 1)
-            row.addWidget(
-                make_pill(verdict_label, fg=verdict_fg, bg=verdict_bg, size=10, bold=True)
-            )
-            layout.addLayout(row)
-        return card
+        Mêmes données réelles que la carte du même nom sur l'Accueil — pas
+        de journal horodaté avec verdict par événement (heure, alerte
+        envoyée/confirmée par IA/jugée légitime) : cette granularité n'est
+        pas persistée aujourd'hui (table dédiée nécessaire, YAGNI tant que
+        non demandé, voir `.claude/registry.md`).
+        """
+        distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
+        return self._build_app_breakdown_card(
+            theme,
+            tr("Distractions interceptées"),
+            self._summary.distractions,
+            distraction_colors,
+            count_badge=self._summary.distraction_count,
+            shadow=False,
+        )
 
     def _build_overview_end_of_day_section(self, theme: Theme) -> QWidget:
         """Construit la carte "Résumé de fin de journée" (écran "Bilan")."""
@@ -1554,15 +1516,16 @@ class HomeWindow(QMainWindow):
         return banner
 
     def _build_granted_consents_section(self, theme: Theme) -> QWidget:
-        """Construit la section "Accordés" (classification IA, fenêtre active).
+        """Construit la section "Accordés" (classification IA).
 
-        La ligne "Suivi de la fenêtre active" reste informative, non
-        révocable isolément : c'est la détection locale niveau 1
-        (`modules/focus_guard/detector.categorize`), inhérente au
-        fonctionnement de Focus Guard, rien ne quitte le PC. Seule la
-        classification IA (niveau 2, titre de fenêtre envoyé à Groq) est un
-        vrai consentement — révocable ici, reflète l'état réel de
-        `shared/iris_memory` via `self._ai_consent_granted`.
+        La détection locale niveau 1 (`modules/focus_guard/detector.categorize`,
+        titre/process de la fenêtre active) n'apparaît pas ici : rien ne
+        quitte le PC, ce n'est pas un choix de confidentialité à afficher
+        parmi les consentements — seule la classification IA (niveau 2,
+        titre de fenêtre envoyé à Groq) en est un vrai, révocable ici,
+        reflète l'état réel de `shared/iris_memory` via
+        `self._ai_consent_granted`. Gaston : "pas besoin d'afficher ça si
+        c'est local, il y a aucune info qui quitte le PC."
         """
         rows = [
             self._build_granted_consent_row(
@@ -1579,19 +1542,6 @@ class HomeWindow(QMainWindow):
                 checked=self._ai_consent_granted,
                 on_toggled=self._on_ai_consent_toggled,
             ),
-            self._build_granted_consent_row(
-                theme,
-                icon_key="window",
-                title=tr("Suivi de la fenêtre active"),
-                module_label="Focus Guard",
-                description=tr(
-                    "Lit le titre et le nom de l'application au premier plan. Analysé "
-                    "localement, rien ne quitte ton PC."
-                ),
-                meta=tr("Actif pendant les horaires de bureau"),
-                checked=True,
-                on_toggled=None,
-            ),
         ]
         return build_settings_section(theme, tr("Accordés"), rows)
 
@@ -1605,14 +1555,13 @@ class HomeWindow(QMainWindow):
         description: str,
         meta: str,
         checked: bool,
-        on_toggled: Callable[[bool], None] | None,
+        on_toggled: Callable[[bool], None],
     ) -> QWidget:
-        """Construit une ligne de consentement déjà accordé.
+        """Construit une ligne de consentement déjà accordé, révocable.
 
         Args:
-            on_toggled: Appelé avec le nouvel état si l'utilisateur bascule
-                l'interrupteur. `None` rend la ligne purement informative
-                (pas de bascule possible — ex. traitement local inhérent).
+            on_toggled: Appelé avec le nouvel état quand l'utilisateur
+                bascule l'interrupteur.
         """
         row = QWidget()
         layout = QHBoxLayout(row)
@@ -1645,8 +1594,7 @@ class HomeWindow(QMainWindow):
         toggle = ToggleSwitch(
             checked=checked, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
         )
-        if on_toggled is not None:
-            toggle.toggled.connect(on_toggled)
+        toggle.toggled.connect(on_toggled)
         control_block.addWidget(toggle, 0, Qt.AlignmentFlag.AlignRight)
         layout.addLayout(control_block)
         return row
@@ -2243,59 +2191,44 @@ class HomeWindow(QMainWindow):
         item.addWidget(make_label(text, color=theme.slate_500, size=11))
         return item
 
-    def _build_apps_card(self, theme: Theme) -> QWidget:
-        """Construit la carte "Applications productives"."""
-        card = Card(bg=theme.bg_card, border=theme.border_card)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(11)
-        layout.addWidget(
-            make_label(tr("Applications productives"), color=theme.slate_600, size=13, bold=True)
-        )
-        app_colors = (theme.teal, theme.teal_light, theme.teal_pale)
-        for (name, duration, fraction), bar_color in zip(
-            self._summary.productive_apps, app_colors, strict=True
-        ):
-            layout.addWidget(
-                LabeledProgress(
-                    name,
-                    duration,
-                    fraction,
-                    bar_color=bar_color,
-                    label_color=theme.slate_700,
-                    value_color=theme.slate_500,
-                    track_color=theme.track_bg,
-                )
-            )
-        return card
+    def _build_app_breakdown_card(
+        self,
+        theme: Theme,
+        title: str,
+        apps: tuple[tuple[str, str, float], ...],
+        colors: tuple[str, str, str],
+        *,
+        count_badge: int | None = None,
+        shadow: bool = True,
+    ) -> QWidget:
+        """Construit une carte de répartition par application (jusqu'à 3 lignes).
 
-    def _build_distractions_card(self, theme: Theme) -> QWidget:
-        """Construit la carte "Distractions interceptées"."""
-        card = Card(bg=theme.bg_card, border=theme.border_card)
+        Réutilisée pour "Applications productives"/"Distractions interceptées",
+        à la fois sur l'Accueil et sur l'écran "Bilan" : mêmes données réelles
+        (`self._summary.productive_apps`/`distractions`), une seule boucle
+        d'affichage au lieu de la dupliquer 4 fois (DRY).
+        """
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=shadow)
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(11)
 
         header = QHBoxLayout()
-        header.addWidget(
-            make_label(tr("Distractions interceptées"), color=theme.slate_600, size=13, bold=True)
-        )
-        header.addStretch(1)
-        header.addWidget(
-            make_pill(
-                str(self._summary.distraction_count),
-                fg=theme.amber_dark,
-                bg=theme.amber_badge_bg,
-                bold=True,
-                size=11,
+        header.addWidget(make_label(title, color=theme.slate_600, size=13, bold=True))
+        if count_badge is not None:
+            header.addStretch(1)
+            header.addWidget(
+                make_pill(
+                    str(count_badge),
+                    fg=theme.amber_dark,
+                    bg=theme.amber_badge_bg,
+                    bold=True,
+                    size=11,
+                )
             )
-        )
         layout.addLayout(header)
 
-        distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
-        for (name, duration, fraction), bar_color in zip(
-            self._summary.distractions, distraction_colors, strict=True
-        ):
+        for (name, duration, fraction), bar_color in zip(apps, colors, strict=True):
             layout.addWidget(
                 LabeledProgress(
                     name,
@@ -2308,6 +2241,24 @@ class HomeWindow(QMainWindow):
                 )
             )
         return card
+
+    def _build_apps_card(self, theme: Theme) -> QWidget:
+        """Construit la carte "Applications productives"."""
+        app_colors = (theme.teal, theme.teal_light, theme.teal_pale)
+        return self._build_app_breakdown_card(
+            theme, tr("Applications productives"), self._summary.productive_apps, app_colors
+        )
+
+    def _build_distractions_card(self, theme: Theme) -> QWidget:
+        """Construit la carte "Distractions interceptées"."""
+        distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
+        return self._build_app_breakdown_card(
+            theme,
+            tr("Distractions interceptées"),
+            self._summary.distractions,
+            distraction_colors,
+            count_badge=self._summary.distraction_count,
+        )
 
     # ------------------------------------------------------------------ #
     # Catalogue de modules (grille de tuiles)
@@ -2463,7 +2414,9 @@ class HomeWindow(QMainWindow):
         bottom_row = QHBoxLayout()
         bottom_row.addStretch(1)
         if module.is_active:
-            bottom_row.addWidget(make_button(tr("Ouvrir"), bg=theme.teal, fg=theme.white))
+            open_button = make_button(tr("Ouvrir"), bg=theme.teal, fg=theme.white)
+            open_button.clicked.connect(lambda: self._navigate(SCREEN_OVERVIEW))
+            bottom_row.addWidget(open_button)
         else:
             bottom_row.addWidget(
                 make_button(
