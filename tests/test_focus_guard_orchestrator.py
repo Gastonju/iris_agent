@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import pytest
 from PyQt6.QtWidgets import QApplication
 
 from modules.focus_guard import constants
@@ -522,3 +523,118 @@ def test_monitoring_mode_never_auto_minimizes(tmp_path: Path, qt_app: QApplicati
         clock.advance(2)
         guard.poll_now()
     assert minimizer.calls == 0
+
+
+# ─── Réglages (horaires de bureau, durées Pomodoro, fermeture auto popup) ──
+
+
+def test_office_hours_defaults_to_constants(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    assert guard.office_hours == (constants.WORK_HOURS_START_H, constants.WORK_HOURS_END_H)
+
+
+def test_set_office_hours_updates_the_property(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_office_hours(7, 15)
+    assert guard.office_hours == (7, 15)
+
+
+def test_set_office_hours_rejects_start_at_or_after_end(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    with pytest.raises(ValueError, match="start_h"):
+        guard.set_office_hours(15, 7)
+    with pytest.raises(ValueError, match="start_h"):
+        guard.set_office_hours(9, 9)
+
+
+def test_set_office_hours_rejects_hours_outside_0_23(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    with pytest.raises(ValueError, match="0-23"):
+        guard.set_office_hours(9, 24)
+    with pytest.raises(ValueError, match="0-23"):
+        guard.set_office_hours(-1, 20)
+
+
+def test_custom_office_hours_extend_surveillance_outside_default_range(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Un horaire personnalisé qui couvre 22h (hors 9h-20h par défaut) active bien la détection.
+
+    Démarre 30 min avant `_OUT_OF_HOURS` pour laisser de la marge avant la
+    borne de fin (23h, exclusive) : le seuil d'alerte (1h) doit être atteint
+    bien avant, pas pile sur la borne.
+    """
+    start = _OUT_OF_HOURS - timedelta(minutes=30)
+    clock = _Clock(start)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_office_hours(21, 23)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    while clock.current < start + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts != []
+
+
+def test_pomodoro_durations_min_defaults_to_constants(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    assert guard.pomodoro_durations_min == (
+        constants.POMODORO_WORK_MIN,
+        constants.POMODORO_SHORT_BREAK_MIN,
+        constants.POMODORO_LONG_BREAK_MIN,
+    )
+
+
+def test_set_pomodoro_durations_updates_the_property_and_next_cycle(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_pomodoro_durations(work_min=10, short_break_min=2, long_break_min=20)
+    assert guard.pomodoro_durations_min == (10, 2, 20)
+    guard.set_mode(FocusMode.POMODORO)
+    assert guard.pomodoro_remaining_s(clock.current) == 10 * 60
+
+
+def test_set_pomodoro_durations_rejects_a_duration_below_one_minute(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    with pytest.raises(ValueError, match="minute"):
+        guard.set_pomodoro_durations(work_min=0, short_break_min=5, long_break_min=15)
+
+
+def test_popup_auto_close_ms_defaults_to_constant(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    assert guard.popup_auto_close_ms == constants.POPUP_AUTO_DISMISS_MS
+
+
+def test_set_popup_auto_close_s_updates_the_property_in_milliseconds(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_popup_auto_close_s(30)
+    assert guard.popup_auto_close_ms == 30_000
+
+
+def test_set_popup_auto_close_s_rejects_values_outside_1_3600(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    with pytest.raises(ValueError, match="1-3600"):
+        guard.set_popup_auto_close_s(0)
+    with pytest.raises(ValueError, match="1-3600"):
+        guard.set_popup_auto_close_s(3601)

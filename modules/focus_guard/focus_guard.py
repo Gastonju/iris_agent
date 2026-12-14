@@ -108,6 +108,9 @@ class FocusGuard(QObject):
         self._mode = FocusMode.MONITORING
         self._surveillance_override: bool | None = None
         self._last_poll_at: datetime | None = None
+        self._office_hours_start_h = constants.WORK_HOURS_START_H
+        self._office_hours_end_h = constants.WORK_HOURS_END_H
+        self._popup_auto_close_ms = constants.POPUP_AUTO_DISMISS_MS
 
         self._timer = QTimer(self)
         self._timer.setInterval(constants.POLL_INTERVAL_MS)
@@ -150,6 +153,73 @@ class FocusGuard(QObject):
                 comportement par défaut (horaires de bureau).
         """
         self._surveillance_override = override
+
+    @property
+    def office_hours(self) -> tuple[int, int]:
+        """Plage horaire de surveillance par défaut : `(heure_début, heure_fin)`.
+
+        Ignorée tant que `surveillance_override` force un état (voir
+        `_should_run`) ; n'affecte jamais l'avancement du Pomodoro lui-même
+        (seule la détection de distraction la respecte, voir `_poll`).
+        """
+        return (self._office_hours_start_h, self._office_hours_end_h)
+
+    def set_office_hours(self, start_h: int, end_h: int) -> None:
+        """Change la plage horaire de surveillance par défaut.
+
+        Args:
+            start_h: Heure de début, incluse (0-23).
+            end_h: Heure de fin, exclue (0-23).
+
+        Raises:
+            ValueError: Si une heure est hors 0-23, ou si `start_h >= end_h`.
+        """
+        if not (0 <= start_h <= 23 and 0 <= end_h <= 23):
+            raise ValueError(f"Heures hors plage 0-23 : start_h={start_h}, end_h={end_h}.")
+        if start_h >= end_h:
+            raise ValueError(f"start_h doit être < end_h (reçu {start_h}h-{end_h}h).")
+        self._office_hours_start_h = start_h
+        self._office_hours_end_h = end_h
+
+    @property
+    def pomodoro_durations_min(self) -> tuple[int, int, int]:
+        """Durées courantes (minutes) : (travail, pause courte, pause longue)."""
+        durations = self._pomodoro.phase_durations_s
+        return (
+            durations[PomodoroPhase.WORK] // 60,
+            durations[PomodoroPhase.SHORT_BREAK] // 60,
+            durations[PomodoroPhase.LONG_BREAK] // 60,
+        )
+
+    def set_pomodoro_durations(
+        self, *, work_min: int, short_break_min: int, long_break_min: int
+    ) -> None:
+        """Change les durées des 3 phases Pomodoro (voir `PomodoroTimer.set_durations`).
+
+        Raises:
+            ValueError: Si une des 3 durées est inférieure à 1 minute.
+        """
+        self._pomodoro.set_durations(
+            work_min=work_min, short_break_min=short_break_min, long_break_min=long_break_min
+        )
+
+    @property
+    def popup_auto_close_ms(self) -> int:
+        """Délai avant fermeture automatique d'une popup d'alerte/de phase, en millisecondes."""
+        return self._popup_auto_close_ms
+
+    def set_popup_auto_close_s(self, seconds: int) -> None:
+        """Change le délai de fermeture automatique des popups (en secondes, borné 1-3600).
+
+        Args:
+            seconds: Nouveau délai, en secondes.
+
+        Raises:
+            ValueError: Si `seconds` est hors de la plage 1-3600 (1 h).
+        """
+        if not (1 <= seconds <= 3600):
+            raise ValueError(f"Délai de fermeture hors plage 1-3600 s (reçu {seconds}).")
+        self._popup_auto_close_ms = seconds * 1000
 
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
@@ -331,7 +401,7 @@ class FocusGuard(QObject):
     def _should_run(self, now: datetime) -> bool:
         if self._surveillance_override is not None:
             return self._surveillance_override
-        return is_within_work_hours(now)
+        return is_within_work_hours(now, self._office_hours_start_h, self._office_hours_end_h)
 
     def _advance_pomodoro(self, now: datetime) -> None:
         if self._mode is not FocusMode.POMODORO:

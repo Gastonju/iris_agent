@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
-from PyQt6.QtWidgets import QApplication, QLabel, QPushButton
+from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher.home_window import (
@@ -431,3 +431,100 @@ def test_toggling_off_the_active_mode_returns_to_monitoring(
     deep_work_toggle.toggled.emit(False)
 
     assert window._focus_mode == FOCUS_MODE_MONITORING
+
+
+# ─── Réglages (horaires de bureau, durées Pomodoro, fermeture auto popup) ──
+
+
+def _settings_row_titled(window: HomeWindow, title: str) -> QWidget:
+    """Trouve la ligne de réglage (titre + contrôle) dont le titre est `title`.
+
+    Même raisonnement que `_toggle_after_label` : `build_settings_row` place
+    le titre dans un `QVBoxLayout` imbriqué sans `QWidget` propre, donc son
+    `parentWidget()` est directement la ligne entière (titre + description +
+    contrôle), ce qui permet d'y chercher le(s) `QSpinBox` de CETTE ligne
+    sans capter ceux des lignes voisines.
+    """
+    label = next(widget for widget in window.findChildren(QLabel) if widget.text() == title)
+    row = label.parentWidget()
+    assert row is not None
+    return row
+
+
+def test_editing_office_hours_calls_back_with_both_current_values(
+    qt_app: QApplication,
+) -> None:
+    received: list[tuple[int, int]] = []
+    window = HomeWindow(
+        office_hours_provider=lambda: (9, 20),
+        on_office_hours_changed=lambda start_h, end_h: received.append((start_h, end_h)),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Horaires de bureau")
+    start_spin, end_spin = row.findChildren(QSpinBox)
+
+    start_spin.setValue(7)
+    start_spin.editingFinished.emit()
+
+    assert received == [(7, 20)]
+    assert window._office_hours == (7, 20)
+
+
+def test_editing_office_hours_to_an_invalid_combination_is_ignored(
+    qt_app: QApplication,
+) -> None:
+    """start_h >= end_h (ex. pendant l'édition) ne relaie rien et ne change pas l'état."""
+    received: list[tuple[int, int]] = []
+    window = HomeWindow(
+        office_hours_provider=lambda: (9, 20),
+        on_office_hours_changed=lambda start_h, end_h: received.append((start_h, end_h)),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Horaires de bureau")
+    start_spin, _end_spin = row.findChildren(QSpinBox)
+
+    start_spin.setValue(23)
+    start_spin.editingFinished.emit()
+
+    assert received == []
+    assert window._office_hours == (9, 20)
+
+
+def test_editing_pomodoro_durations_calls_back_with_all_three_current_values(
+    qt_app: QApplication,
+) -> None:
+    received: list[tuple[int, int, int]] = []
+    window = HomeWindow(
+        pomodoro_durations_provider=lambda: (25, 5, 15),
+        on_pomodoro_durations_changed=lambda work, short_break, long_break: received.append(
+            (work, short_break, long_break)
+        ),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro")
+    work_spin, short_break_spin, long_break_spin = row.findChildren(QSpinBox)
+
+    work_spin.setValue(10)
+    work_spin.editingFinished.emit()
+
+    assert received == [(10, 5, 15)]
+    assert window._pomodoro_durations == (10, 5, 15)
+
+
+def test_editing_popup_auto_close_calls_back_with_the_new_value(
+    qt_app: QApplication,
+) -> None:
+    received: list[int] = []
+    window = HomeWindow(
+        popup_auto_close_provider=lambda: 20,
+        on_popup_auto_close_changed=received.append,
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Fermeture automatique du popup")
+    (spin_box,) = row.findChildren(QSpinBox)
+
+    spin_box.setValue(45)
+    spin_box.editingFinished.emit()
+
+    assert received == [45]
+    assert window._popup_auto_close_s == 45

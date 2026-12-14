@@ -37,13 +37,20 @@ class DistractionNotification(QWidget):
     minimize_requested = pyqtSignal()
 
     def __init__(
-        self, message: str, *, theme: Theme | None = None, parent: QWidget | None = None
+        self,
+        message: str,
+        *,
+        theme: Theme | None = None,
+        auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
+        parent: QWidget | None = None,
     ) -> None:
         """Construit la popup et la positionne en bas à droite de l'écran principal.
 
         Args:
             message: Texte d'alerte déjà formaté (`detector.build_alert_message`).
             theme: Thème à appliquer (thème courant par défaut).
+            auto_dismiss_ms: Délai avant fermeture automatique (réglage
+                utilisateur, voir `FocusGuard.popup_auto_close_ms`).
             parent: Widget parent, le cas échéant.
         """
         # `WindowStaysOnTopHint` est indispensable : l'alerte doit interrompre
@@ -112,7 +119,7 @@ class DistractionNotification(QWidget):
         self._dismiss_timer = QTimer(self)
         self._dismiss_timer.setSingleShot(True)
         self._dismiss_timer.timeout.connect(self._on_auto_dismiss)
-        self._dismiss_timer.start(constants.POPUP_AUTO_DISMISS_MS)
+        self._dismiss_timer.start(auto_dismiss_ms)
 
         self.adjustSize()
         self._move_to_bottom_right()
@@ -154,13 +161,20 @@ class PomodoroPhaseNotification(QWidget):
     acknowledged = pyqtSignal()
 
     def __init__(
-        self, message: str, *, theme: Theme | None = None, parent: QWidget | None = None
+        self,
+        message: str,
+        *,
+        theme: Theme | None = None,
+        auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
+        parent: QWidget | None = None,
     ) -> None:
         """Construit la popup et la positionne en bas à droite de l'écran principal.
 
         Args:
             message: Texte déjà formaté (`pomodoro.build_phase_change_message`).
             theme: Thème à appliquer (thème courant par défaut).
+            auto_dismiss_ms: Délai avant fermeture automatique (réglage
+                utilisateur, voir `FocusGuard.popup_auto_close_ms`).
             parent: Widget parent, le cas échéant.
         """
         super().__init__(
@@ -208,7 +222,7 @@ class PomodoroPhaseNotification(QWidget):
         self._dismiss_timer = QTimer(self)
         self._dismiss_timer.setSingleShot(True)
         self._dismiss_timer.timeout.connect(self._on_acknowledge)
-        self._dismiss_timer.start(constants.POPUP_AUTO_DISMISS_MS)
+        self._dismiss_timer.start(auto_dismiss_ms)
 
         self.adjustSize()
         self._move_to_bottom_right()

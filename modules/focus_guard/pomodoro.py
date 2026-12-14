@@ -10,7 +10,7 @@ compteur décrémenté à chaque tick.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
@@ -42,6 +42,41 @@ class PomodoroTimer:
     cycle: int = 0
     phase_started_at: datetime | None = None
     phase_duration_s: int = 0
+    # Copie par instance (pas une référence directe à `_PHASE_DURATIONS_S`) :
+    # `set_durations()` doit pouvoir changer les durées d'UN minuteur sans
+    # affecter les autres (ex. plusieurs `FocusGuard` en test). Lue au moment
+    # de la construction, pas à la définition de la classe, pour que
+    # `dev_fast_mode.apply_fast_test_overrides()` (qui mute le dict module,
+    # appelé avant la construction dans `main.py`) reste pris en compte.
+    phase_durations_s: dict[PomodoroPhase, int] = field(
+        default_factory=lambda: dict(_PHASE_DURATIONS_S)
+    )
+
+    def set_durations(self, *, work_min: int, short_break_min: int, long_break_min: int) -> None:
+        """Change les durées des 3 phases (réglage utilisateur, écran détail Focus Guard).
+
+        N'affecte pas la phase en cours (`phase_duration_s` déjà figée) : la
+        nouvelle durée ne s'applique qu'à partir de la prochaine entrée dans
+        cette phase — pas de retour en arrière ni d'avance surprise sur un
+        minuteur déjà en train de tourner.
+
+        Args:
+            work_min: Durée de la phase de travail, en minutes (>= 1).
+            short_break_min: Durée de la pause courte, en minutes (>= 1).
+            long_break_min: Durée de la pause longue, en minutes (>= 1).
+
+        Raises:
+            ValueError: Si une des 3 durées est inférieure à 1 minute.
+        """
+        if work_min < 1 or short_break_min < 1 or long_break_min < 1:
+            raise ValueError(
+                "Les durées Pomodoro doivent être >= 1 minute "
+                f"(reçu travail={work_min}, pause courte={short_break_min}, "
+                f"pause longue={long_break_min})."
+            )
+        self.phase_durations_s[PomodoroPhase.WORK] = work_min * 60
+        self.phase_durations_s[PomodoroPhase.SHORT_BREAK] = short_break_min * 60
+        self.phase_durations_s[PomodoroPhase.LONG_BREAK] = long_break_min * 60
 
     def start(self, now: datetime) -> None:
         """Démarre (ou redémarre) un cycle Pomodoro en phase de travail."""
@@ -94,7 +129,7 @@ class PomodoroTimer:
     def _enter_phase(self, phase: PomodoroPhase, now: datetime) -> None:
         self.phase = phase
         self.phase_started_at = now
-        self.phase_duration_s = _PHASE_DURATIONS_S[phase]
+        self.phase_duration_s = self.phase_durations_s[phase]
 
 
 _PHASE_CHANGE_MESSAGE_TEMPLATES: dict[PomodoroPhase, str] = {

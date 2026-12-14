@@ -88,9 +88,22 @@ def activity_label(window: ActiveWindow) -> str:
     return _truncate_label(window.process_name)
 
 
-def is_within_work_hours(moment: datetime) -> bool:
-    """Indique si `moment` tombe dans la plage horaire de bureau par défaut."""
-    return constants.WORK_HOURS_START_H <= moment.hour < constants.WORK_HOURS_END_H
+def is_within_work_hours(
+    moment: datetime,
+    start_h: int = constants.WORK_HOURS_START_H,
+    end_h: int = constants.WORK_HOURS_END_H,
+) -> bool:
+    """Indique si `moment` tombe dans une plage horaire de bureau.
+
+    Args:
+        moment: Horodatage à vérifier.
+        start_h: Heure de début, incluse (défaut : `constants.WORK_HOURS_START_H`).
+        end_h: Heure de fin, exclue (défaut : `constants.WORK_HOURS_END_H`).
+
+    Returns:
+        `True` si `moment` tombe dans `[start_h, end_h)`.
+    """
+    return start_h <= moment.hour < end_h
 
 
 _ALERT_MESSAGE_TEMPLATES: tuple[str, ...] = (

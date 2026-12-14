@@ -341,6 +341,12 @@ class HomeWindow(QMainWindow):
         on_focus_guard_running_toggled: Callable[[bool], None] | None = None,
         focus_mode_provider: Callable[[], str] | None = None,
         on_focus_mode_changed: Callable[[str], None] | None = None,
+        office_hours_provider: Callable[[], tuple[int, int]] | None = None,
+        on_office_hours_changed: Callable[[int, int], None] | None = None,
+        pomodoro_durations_provider: Callable[[], tuple[int, int, int]] | None = None,
+        on_pomodoro_durations_changed: Callable[[int, int, int], None] | None = None,
+        popup_auto_close_provider: Callable[[], int] | None = None,
+        on_popup_auto_close_changed: Callable[[int], None] | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -375,6 +381,22 @@ class HomeWindow(QMainWindow):
             on_focus_mode_changed: Appelé avec le nouveau mode quand
                 l'utilisateur le change (bascule Deep Work de la sidebar, ou
                 sélecteur de mode de l'écran détail Focus Guard).
+            office_hours_provider: Source de la plage horaire réelle
+                `(heure_début, heure_fin)`. `None` garde les valeurs de
+                présentation (`SURVEILLANCE_START_HOUR`/`_END_HOUR`).
+            on_office_hours_changed: Appelé avec `(heure_début, heure_fin)`
+                quand l'utilisateur change l'un des deux champs de l'écran
+                détail Focus Guard.
+            pomodoro_durations_provider: Source des durées réelles (minutes)
+                `(travail, pause courte, pause longue)`. `None` garde les
+                valeurs de présentation.
+            on_pomodoro_durations_changed: Appelé avec les 3 durées (minutes)
+                quand l'utilisateur en change une.
+            popup_auto_close_provider: Source du délai réel (secondes) de
+                fermeture automatique des popups. `None` garde la valeur de
+                présentation.
+            on_popup_auto_close_changed: Appelé avec le nouveau délai
+                (secondes) quand l'utilisateur le change.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -388,6 +410,12 @@ class HomeWindow(QMainWindow):
         self._on_focus_guard_running_toggled_callback = on_focus_guard_running_toggled
         self._focus_mode_provider = focus_mode_provider
         self._on_focus_mode_changed_callback = on_focus_mode_changed
+        self._office_hours_provider = office_hours_provider
+        self._on_office_hours_changed_callback = on_office_hours_changed
+        self._pomodoro_durations_provider = pomodoro_durations_provider
+        self._on_pomodoro_durations_changed_callback = on_pomodoro_durations_changed
+        self._popup_auto_close_provider = popup_auto_close_provider
+        self._on_popup_auto_close_changed_callback = on_popup_auto_close_changed
         self._summary = self._fetch_summary()
         self._ai_consent_granted = (
             self._ai_consent_provider() if self._ai_consent_provider is not None else True
@@ -406,6 +434,25 @@ class HomeWindow(QMainWindow):
             self._focus_mode_provider()
             if self._focus_mode_provider is not None
             else FOCUS_MODE_MONITORING
+        )
+        self._office_hours = (
+            self._office_hours_provider()
+            if self._office_hours_provider is not None
+            else (SURVEILLANCE_START_HOUR, SURVEILLANCE_END_HOUR)
+        )
+        self._pomodoro_durations = (
+            self._pomodoro_durations_provider()
+            if self._pomodoro_durations_provider is not None
+            else (
+                POMODORO_WORK_MIN_DEFAULT,
+                POMODORO_SHORT_BREAK_MIN_DEFAULT,
+                POMODORO_LONG_BREAK_MIN_DEFAULT,
+            )
+        )
+        self._popup_auto_close_s = (
+            self._popup_auto_close_provider()
+            if self._popup_auto_close_provider is not None
+            else POPUP_AUTO_CLOSE_SEC_DEFAULT
         )
         self._catalog = build_catalog()
         self._theme: Theme = theme_manager.current
@@ -442,6 +489,12 @@ class HomeWindow(QMainWindow):
             self._focus_guard_running = self._focus_guard_running_provider()
         if self._focus_mode_provider is not None:
             self._focus_mode = self._focus_mode_provider()
+        if self._office_hours_provider is not None:
+            self._office_hours = self._office_hours_provider()
+        if self._pomodoro_durations_provider is not None:
+            self._pomodoro_durations = self._pomodoro_durations_provider()
+        if self._popup_auto_close_provider is not None:
+            self._popup_auto_close_s = self._popup_auto_close_provider()
         self._rebuild()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
@@ -468,6 +521,38 @@ class HomeWindow(QMainWindow):
         self._focus_mode = mode
         if self._on_focus_mode_changed_callback is not None:
             self._on_focus_mode_changed_callback(mode)
+        self._rebuild()
+
+    def _on_office_hours_changed(self, start_h: int, end_h: int) -> None:
+        """Relaie le changement d'horaires de bureau vers `main.py`, puis rafraîchit l'écran.
+
+        Ignore silencieusement une combinaison invalide (`start_h >= end_h`,
+        ex. pendant l'édition du 2e champ) plutôt que de la relayer : évite un
+        aller-retour avec `main.py`/`FocusGuard.set_office_hours` pour un état
+        transitoire qui ne sera de toute façon jamais appliqué (entrée venant
+        de l'utilisateur, jamais fiable, voir `CLAUDE.md`).
+        """
+        if start_h >= end_h:
+            return
+        self._office_hours = (start_h, end_h)
+        if self._on_office_hours_changed_callback is not None:
+            self._on_office_hours_changed_callback(start_h, end_h)
+        self._rebuild()
+
+    def _on_pomodoro_durations_changed(
+        self, work_min: int, short_break_min: int, long_break_min: int
+    ) -> None:
+        """Relaie le changement de durées Pomodoro vers `main.py`, puis rafraîchit l'écran."""
+        self._pomodoro_durations = (work_min, short_break_min, long_break_min)
+        if self._on_pomodoro_durations_changed_callback is not None:
+            self._on_pomodoro_durations_changed_callback(work_min, short_break_min, long_break_min)
+        self._rebuild()
+
+    def _on_popup_auto_close_changed(self, seconds: int) -> None:
+        """Relaie le changement de délai de fermeture de popup vers `main.py`, puis rafraîchit."""
+        self._popup_auto_close_s = seconds
+        if self._on_popup_auto_close_changed_callback is not None:
+            self._on_popup_auto_close_changed_callback(seconds)
         self._rebuild()
 
     def _on_theme_changed(self, theme: Theme) -> None:
@@ -1819,14 +1904,36 @@ class HomeWindow(QMainWindow):
         ]
 
     def _build_office_hours_row(self, theme: Theme) -> QWidget:
-        """Construit la ligne de réglage "Horaires de bureau"."""
+        """Construit la ligne de réglage "Horaires de bureau".
+
+        Réglage réel (pas de présentation) : chaque champ relaie son
+        changement vers `main.py`/`FocusGuard.set_office_hours` via
+        `_on_office_hours_changed`, sur `editingFinished` plutôt que
+        `valueChanged` — ces champs n'ont pas de flèches (`_style_spin_box`
+        les masque, seule la saisie clavier reste possible) : `valueChanged`
+        se déclencherait à CHAQUE caractère tapé, et `_rebuild()` (déclenché
+        à chaque changement, même choix qu'ailleurs dans ce fichier)
+        détruirait le champ en cours de frappe avant que l'utilisateur ait
+        fini — `editingFinished` ne se déclenche qu'une fois, à la touche
+        Entrée ou à la perte de focus.
+        """
+        start_h, end_h = self._office_hours
+        start_spin = self._build_hour_spin_box(theme, start_h)
+        end_spin = self._build_hour_spin_box(theme, end_h)
+
+        def _on_either_finished() -> None:
+            self._on_office_hours_changed(start_spin.value(), end_spin.value())
+
+        start_spin.editingFinished.connect(_on_either_finished)
+        end_spin.editingFinished.connect(_on_either_finished)
+
         control = QWidget()
         row = QHBoxLayout(control)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
-        row.addWidget(self._build_hour_spin_box(theme, SURVEILLANCE_START_HOUR))
+        row.addWidget(start_spin)
         row.addWidget(make_label("–", color=theme.slate_400, size=12))
-        row.addWidget(self._build_hour_spin_box(theme, SURVEILLANCE_END_HOUR))
+        row.addWidget(end_spin)
         return build_settings_row(
             theme,
             tr("Horaires de bureau"),
@@ -1852,21 +1959,35 @@ class HomeWindow(QMainWindow):
         )
 
     def _build_pomodoro_durations_row(self, theme: Theme) -> QWidget:
-        """Construit la ligne de réglage "Durées Pomodoro" (3 champs numériques)."""
+        """Construit la ligne de réglage "Durées Pomodoro" (3 champs numériques).
+
+        Réglage réel — même raison que `_build_office_hours_row` d'utiliser
+        `editingFinished` plutôt que `valueChanged` sur chacun des 3 champs.
+        """
+        work_min, short_break_min, long_break_min = self._pomodoro_durations
         fields = (
-            (tr("Travail"), POMODORO_WORK_MIN_DEFAULT),
-            (tr("Pause courte"), POMODORO_SHORT_BREAK_MIN_DEFAULT),
-            (tr("Pause longue"), POMODORO_LONG_BREAK_MIN_DEFAULT),
+            (tr("Travail"), work_min),
+            (tr("Pause courte"), short_break_min),
+            (tr("Pause longue"), long_break_min),
         )
         control = QWidget()
         row = QHBoxLayout(control)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
+        spin_boxes: list[QSpinBox] = []
+
+        def _on_any_finished() -> None:
+            work, short_break, long_break = (box.value() for box in spin_boxes)
+            self._on_pomodoro_durations_changed(work, short_break, long_break)
+
         for label, minutes in fields:
+            spin_box = self._build_minutes_spin_box(theme, minutes)
+            spin_box.editingFinished.connect(_on_any_finished)
+            spin_boxes.append(spin_box)
             column = QVBoxLayout()
             column.setSpacing(3)
             column.addWidget(make_label(label, color=theme.slate_400, size=10))
-            column.addWidget(self._build_minutes_spin_box(theme, minutes))
+            column.addWidget(spin_box)
             row.addLayout(column)
         return build_settings_row(
             theme,
@@ -1876,12 +1997,19 @@ class HomeWindow(QMainWindow):
         )
 
     def _build_popup_auto_close_row(self, theme: Theme) -> QWidget:
-        """Construit la ligne de réglage "Fermeture automatique du popup"."""
+        """Construit la ligne de réglage "Fermeture automatique du popup".
+
+        Réglage réel — même raison que `_build_office_hours_row` d'utiliser
+        `editingFinished` plutôt que `valueChanged`.
+        """
         spin_box = QSpinBox()
         spin_box.setRange(5, 120)
-        spin_box.setValue(POPUP_AUTO_CLOSE_SEC_DEFAULT)
+        spin_box.setValue(self._popup_auto_close_s)
         spin_box.setSuffix(f" {tr('sec')}")
         self._style_spin_box(spin_box, theme)
+        spin_box.editingFinished.connect(
+            lambda: self._on_popup_auto_close_changed(spin_box.value())
+        )
         return build_settings_row(
             theme,
             tr("Fermeture automatique du popup"),

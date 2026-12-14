@@ -123,7 +123,7 @@ def _connect_alert_popups(guard: FocusGuard) -> None:
     popups: list[DistractionNotification] = []
 
     def _on_alert(message: str) -> None:
-        popup = DistractionNotification(message)
+        popup = DistractionNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms)
         popup.acknowledged.connect(lambda: popups.remove(popup))
         popup.close_requested.connect(close_active_distraction)
         popup.minimize_requested.connect(minimize_active_window)
@@ -143,12 +143,53 @@ def _connect_pomodoro_popups(guard: FocusGuard) -> None:
 
     def _on_phase_changed(phase: PomodoroPhase) -> None:
         message = build_phase_change_message(phase, guard.pomodoro_remaining_s())
-        popup = PomodoroPhaseNotification(message)
+        popup = PomodoroPhaseNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms)
         popup.acknowledged.connect(lambda: popups.remove(popup))
         popup.show()
         popups.append(popup)
 
     guard.pomodoro_phase_changed.connect(_on_phase_changed)
+
+
+def _set_office_hours_safely(guard: FocusGuard, start_h: int, end_h: int) -> None:
+    """Relaie un changement d'horaires de bureau vers `guard`, sans jamais planter l'UI.
+
+    `HomeWindow` valide déjà `start_h < end_h` avant d'appeler ce callback
+    (voir `HomeWindow._on_office_hours_changed`), mais `FocusGuard.
+    set_office_hours` reste la source de vérité de la règle métier (toute
+    donnée venant de l'UI reste non fiable, `CLAUDE.md`) — un rejet ici est
+    donc inattendu, mais ne doit jamais remonter comme une exception non
+    gérée jusqu'à la boucle Qt.
+    """
+    try:
+        guard.set_office_hours(start_h, end_h)
+    except ValueError:
+        logger.warning("Horaires de bureau invalides ignorés : %sh-%sh.", start_h, end_h)
+
+
+def _set_pomodoro_durations_safely(
+    guard: FocusGuard, work_min: int, short_break_min: int, long_break_min: int
+) -> None:
+    """Relaie un changement de durées Pomodoro vers `guard`, sans jamais planter l'UI."""
+    try:
+        guard.set_pomodoro_durations(
+            work_min=work_min, short_break_min=short_break_min, long_break_min=long_break_min
+        )
+    except ValueError:
+        logger.warning(
+            "Durées Pomodoro invalides ignorées : travail=%s, pause courte=%s, pause longue=%s.",
+            work_min,
+            short_break_min,
+            long_break_min,
+        )
+
+
+def _set_popup_auto_close_safely(guard: FocusGuard, seconds: int) -> None:
+    """Relaie un changement de délai de fermeture de popup vers `guard`, sans planter l'UI."""
+    try:
+        guard.set_popup_auto_close_s(seconds)
+    except ValueError:
+        logger.warning("Délai de fermeture de popup invalide ignoré : %ss.", seconds)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -203,6 +244,18 @@ def main() -> None:
         on_focus_guard_running_toggled=lambda running: guard.start() if running else guard.stop(),
         focus_mode_provider=lambda: guard.mode.value,
         on_focus_mode_changed=lambda mode: guard.set_mode(FocusMode(mode)),
+        office_hours_provider=lambda: guard.office_hours,
+        on_office_hours_changed=lambda start_h, end_h: _set_office_hours_safely(
+            guard, start_h, end_h
+        ),
+        pomodoro_durations_provider=lambda: guard.pomodoro_durations_min,
+        on_pomodoro_durations_changed=(
+            lambda work_min, short_break_min, long_break_min: _set_pomodoro_durations_safely(
+                guard, work_min, short_break_min, long_break_min
+            )
+        ),
+        popup_auto_close_provider=lambda: guard.popup_auto_close_ms // 1000,
+        on_popup_auto_close_changed=lambda seconds: _set_popup_auto_close_safely(guard, seconds),
     )
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).

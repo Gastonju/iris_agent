@@ -119,6 +119,14 @@ def test_is_within_work_hours_before_start_is_excluded() -> None:
     )
 
 
+def test_is_within_work_hours_respects_custom_bounds() -> None:
+    """Horaires personnalisés (réglage utilisateur) : 7h-15h au lieu des 9h-20h par défaut."""
+    assert is_within_work_hours(datetime(2026, 10, 15, 7, 0), start_h=7, end_h=15) is True
+    assert is_within_work_hours(datetime(2026, 10, 15, 15, 0), start_h=7, end_h=15) is False
+    assert is_within_work_hours(datetime(2026, 10, 15, 10, 0), start_h=7, end_h=15) is True
+    assert is_within_work_hours(datetime(2026, 10, 15, 16, 0), start_h=7, end_h=15) is False
+
+
 # ─── build_alert_message ────────────────────────────────────────────────────
 
 
