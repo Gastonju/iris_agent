@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from datetime import date
 
 import pytest
+from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 from shared.i18n import DEFAULT_LANGUAGE, translator
@@ -148,6 +149,58 @@ def test_home_window_navigates_to_settings_screen(qt_app: QApplication) -> None:
     window._navigate(SCREEN_SETTINGS)
 
     assert window._active_screen == SCREEN_SETTINGS
+
+
+def _settings_toggles(window: HomeWindow) -> list[ToggleSwitch]:
+    window._navigate(SCREEN_SETTINGS)
+    return window.findChildren(ToggleSwitch)
+
+
+def test_closing_the_window_hides_it_instead_of_quitting_by_default(
+    qt_app: QApplication,
+) -> None:
+    """Fermer la fenêtre la masque (Iris continue en arrière-plan), sans callback injecté."""
+    window = HomeWindow()
+    event = QCloseEvent()
+
+    window.closeEvent(event)
+
+    assert event.isAccepted() is False
+    assert window.isHidden()
+
+
+def test_closing_the_window_quits_for_real_once_minimize_to_tray_is_disabled(
+    qt_app: QApplication,
+) -> None:
+    window = HomeWindow()
+    toggles = _settings_toggles(window)
+    toggles[1].setChecked(False)
+    toggles[1].toggled.emit(False)
+    event = QCloseEvent()
+
+    window.closeEvent(event)
+
+    assert event.isAccepted() is True
+
+
+def test_autostart_toggle_reflects_the_provider(qt_app: QApplication) -> None:
+    window = HomeWindow(autostart_enabled_provider=lambda: False)
+    toggles = _settings_toggles(window)
+    assert toggles[0].isChecked() is False
+
+
+def test_toggling_autostart_calls_the_callback(qt_app: QApplication) -> None:
+    calls: list[bool] = []
+    window = HomeWindow(
+        autostart_enabled_provider=lambda: False,
+        on_autostart_toggled=calls.append,
+    )
+    toggles = _settings_toggles(window)
+
+    toggles[0].setChecked(True)
+    toggles[0].toggled.emit(True)
+
+    assert calls == [True]
 
 
 def test_home_window_navigate_to_same_screen_is_noop(qt_app: QApplication) -> None:

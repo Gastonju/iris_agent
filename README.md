@@ -2,7 +2,7 @@
 
 Assistant IA ambiant pour Windows 11 — investissements, veille d'information et apprentissage continu.
 
-> **Statut (2026-12-15) : Focus Guard (M7, Plan Free) fonctionnel, Deep Work différenciant, écran "Bilan" détaillé réel.** Détection de distraction, Pomodoro (jamais gardé par les horaires de bureau, contrairement à la surveillance), 3 modes (Libre/Pomodoro/Deep Work — Deep Work coupe les notifications Windows natives, minimise automatiquement les distractions sans popup en plus, et alerte quasi immédiatement), surveillance à 3 états (automatique/forcée active/forcée inactive, pas encore de bouton dans l'UI), pause et reprise réelles depuis l'UI, mode réellement commutable depuis l'app (sidebar + écran détail Focus Guard, plus seulement depuis les scripts de dev), horaires de bureau/durées Pomodoro/délai de fermeture auto des popups réglables depuis l'app, bilan d'activité réel (jour/semaine/mois, journal d'événements horodaté par jour), classification IA niveau 2 (Groq texte, cas ambigus — reconnaît désormais la musique de concentration comme légitime) avec bandeau d'incitation à l'activer, reconnaissance niveau 1 étendue à toute la suite bureautique (Office, Google Workspace, Teams/Slack/Zoom, Gmail, LinkedIn), et une option "Ignorer" dans la popup d'alerte (30 min, pour l'app précise ou tout un site comme YouTube) — branché dans `main.py` et affiché dans l'écran d'accueil (`shared/launcher/home_window.py`). `python main.py --fast` raccourcit les délais pour tester sans attendre. Les 9 autres modules restent à construire.
+> **Statut (2026-12-15) : Focus Guard (M7, Plan Free) fonctionnel, Deep Work différenciant, écran "Bilan" détaillé réel.** Détection de distraction, Pomodoro (jamais gardé par les horaires de bureau, contrairement à la surveillance), 3 modes (Libre/Pomodoro/Deep Work — Deep Work coupe les notifications Windows natives, minimise automatiquement les distractions sans popup en plus, et alerte quasi immédiatement), surveillance à 3 états (automatique/forcée active/forcée inactive, pas encore de bouton dans l'UI), pause et reprise réelles depuis l'UI, mode réellement commutable depuis l'app (sidebar + écran détail Focus Guard, plus seulement depuis les scripts de dev), horaires de bureau/durées Pomodoro/délai de fermeture auto des popups réglables depuis l'app, bilan d'activité réel (jour/semaine/mois, journal d'événements horodaté par jour), classification IA niveau 2 (Groq texte, cas ambigus — reconnaît désormais la musique de concentration comme légitime) avec bandeau d'incitation à l'activer, reconnaissance niveau 1 étendue à toute la suite bureautique (Office, Google Workspace, Teams/Slack/Zoom, Gmail, LinkedIn), et une option "Ignorer" dans la popup d'alerte (30 min, pour l'app précise ou tout un site comme YouTube), cache de verdict IA persistant (ne redemande jamais à Groq pour une fenêtre déjà tranchée), app qui continue de tourner en arrière-plan avec icône système et lancement au démarrage de Windows — branché dans `main.py` et affiché dans l'écran d'accueil (`shared/launcher/home_window.py`). `python main.py --fast` raccourcit les délais pour tester sans attendre. Les 9 autres modules restent à construire.
 
 ## Vision
 
@@ -31,7 +31,8 @@ iris_agent/
 │   ├── billing/                # Entitlements (Plan, CheckModuleAccess, Stripe)
 │   ├── security/               # Secrets (`keyring_manager` — Windows Credential Manager / DPAPI)
 │   ├── app_paths.py             # Dossier de données persistantes (`%APPDATA%/iris_agent`)
-│   ├── launcher/                # Écran d'accueil PyQt6 (home_window) + catalogue de modules
+│   ├── app_autostart.py         # Lancement au démarrage de Windows (registre `HKCU...\Run`)
+│   ├── launcher/                # Écran d'accueil PyQt6 (home_window, icône système tray_icon) + catalogue de modules
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── scripts/                    # dev_home_window, dev_focus_guard, grant_consent...
@@ -100,6 +101,8 @@ python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY 
 ```
 
 Sans clé Groq dans le trousseau et/ou sans ce consentement, Focus Guard continue de fonctionner normalement : seule la confirmation IA des fenêtres ambiguës (niveau 2) reste indisponible (repli automatique, voir `.claude/security.md`). Tant qu'aucune décision n'a été prise (ni accordé, ni refusé), un bandeau sur l'écran d'accueil invite à l'activer — jamais réaffiché après un refus explicite.
+
+Fermer la fenêtre principale ne quitte pas Iris : elle se masque, Focus Guard continue de tourner en arrière-plan, et une icône apparaît dans la barre d'état système (clic pour rouvrir, menu pour activer le lancement au démarrage de Windows ou quitter réellement). Les deux réglages correspondants ("Lancer Iris au démarrage de Windows", "Réduire dans la barre des tâches à la fermeture") sont dans l'écran Réglages. Relancer `main.py` pendant qu'une instance tourne déjà ramène simplement la fenêtre existante au premier plan, sans démarrer un second Focus Guard.
 
 ## Sécurité
 

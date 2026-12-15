@@ -14,8 +14,10 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from collections.abc import Callable
 from datetime import date
 
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication
 
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
@@ -32,8 +34,10 @@ from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message
 from modules.focus_guard.widgets import DistractionNotification, PomodoroPhaseNotification
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
+from shared.app_autostart import is_autostart_enabled, set_autostart_enabled
 from shared.iris_memory.entities.consent import ConsentStatus
 from shared.launcher.home_window import DailySummaryView, HomeWindow, RangeSummaryView
+from shared.launcher.tray_icon import AppTrayIcon
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +60,14 @@ _DAILY_POMODORO_GOAL = 8
 # (YAGNI, même raison que `_DAILY_POMODORO_GOAL`) — 8h est une journée de
 # travail pleine raisonnable, pas une valeur mesurée.
 _FULL_DAY_SCALE_S = 8 * _SECONDS_PER_HOUR
+# Nom du canal IPC local (`QLocalServer`/`QLocalSocket`) utilisé pour détecter
+# qu'une instance d'Iris tourne déjà (voir `_bring_existing_instance_to_front`/
+# `_listen_for_other_instances`) — sans ça, relancer l'app (ex. raccourci,
+# lancement au démarrage de Windows en plus d'un lancement manuel) ferait
+# tourner 2 Focus Guard en parallèle : double détection, doubles popups,
+# écritures concurrentes dans `focus_guard_activity.db`.
+_SINGLE_INSTANCE_CHANNEL = "iris-agent-single-instance"
+_IPC_TIMEOUT_MS = 200
 
 
 def _format_duration_label(seconds: int) -> str:
@@ -284,6 +296,56 @@ def _set_popup_auto_close_safely(guard: FocusGuard, seconds: int) -> None:
         logger.warning("Délai de fermeture de popup invalide ignoré : %ss.", seconds)
 
 
+def _bring_existing_instance_to_front() -> bool:
+    """Signale à une instance d'Iris déjà lancée de ramener sa fenêtre au premier plan.
+
+    Returns:
+        `True` si une instance répondait déjà (ce process ne doit rien
+        démarrer de plus et s'arrêter), `False` sinon (ce process est la
+        première instance, à lui de démarrer normalement et d'écouter les
+        suivantes, voir `_listen_for_other_instances`).
+    """
+    socket = QLocalSocket()
+    socket.connectToServer(_SINGLE_INSTANCE_CHANNEL)
+    if socket.waitForConnected(_IPC_TIMEOUT_MS):
+        socket.write(b"show")
+        socket.waitForBytesWritten(_IPC_TIMEOUT_MS)
+        socket.disconnectFromServer()
+        return True
+    return False
+
+
+def _listen_for_other_instances(on_relaunch: Callable[[], None]) -> QLocalServer:
+    """Écoute les lancements ultérieurs d'Iris pour ramener la fenêtre existante au premier plan.
+
+    `removeServer` d'abord : un arrêt précédent non propre (crash, process
+    tué depuis le gestionnaire des tâches) peut laisser le canal nommé
+    orphelin sur Windows, ce qui ferait échouer `listen()` silencieusement
+    sans ça.
+
+    Args:
+        on_relaunch: Appelé à chaque nouvelle tentative de lancement détectée.
+
+    Returns:
+        Le serveur, à garder en vie (variable référencée) pour toute la
+        durée de l'app — sinon il serait détruit et cesserait d'écouter.
+    """
+    QLocalServer.removeServer(_SINGLE_INSTANCE_CHANNEL)
+    server = QLocalServer()
+    server.listen(_SINGLE_INSTANCE_CHANNEL)
+
+    def _on_new_connection() -> None:
+        connection = server.nextPendingConnection()
+        if connection is None:
+            return
+        connection.waitForReadyRead(_IPC_TIMEOUT_MS)
+        on_relaunch()
+        connection.disconnectFromServer()
+
+    server.newConnection.connect(_on_new_connection)
+    return server
+
+
 def _parse_args() -> argparse.Namespace:
     """Lit les arguments de la ligne de commande (tests manuels rapides uniquement)."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -314,6 +376,18 @@ def main() -> None:
     # Voir `scripts/dev_home_window.py` : le style natif Windows ignore
     # parfois le QSS (border-radius/border) dont dépend toute cette UI.
     app.setStyle("Fusion")
+    # Fermer la fenêtre principale (masquée, pas détruite, voir
+    # `HomeWindow.closeEvent`) ne doit jamais arrêter la boucle Qt tant que
+    # l'icône système n'a pas déclenché "Quitter" (retour de Gaston,
+    # 2026-12-15 : "je veux que l'app continue en arrière-plan").
+    app.setQuitOnLastWindowClosed(False)
+
+    # Avant tout effet de bord (Focus Guard, DB, Groq) : si une instance
+    # tourne déjà, on la ramène au premier plan et on s'arrête là, voir
+    # `_SINGLE_INSTANCE_CHANNEL`.
+    if _bring_existing_instance_to_front():
+        logger.info("Iris tourne déjà en arrière-plan — fenêtre existante ramenée au premier plan.")
+        return
 
     guard = build_focus_guard()
     if args.fast:
@@ -350,11 +424,32 @@ def main() -> None:
         ),
         popup_auto_close_provider=lambda: guard.popup_auto_close_ms // 1000,
         on_popup_auto_close_changed=lambda seconds: _set_popup_auto_close_safely(guard, seconds),
+        autostart_enabled_provider=is_autostart_enabled,
+        on_autostart_toggled=set_autostart_enabled,
     )
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()
     window.showMaximized()
+
+    def _restore_window() -> None:
+        window.show()
+        window.showNormal() if window.isMinimized() else None
+        window.raise_()
+        window.activateWindow()
+
+    # Gardées en vie tout le long de `app.exec()` : une icône ou un serveur
+    # local qui sort de portée est détruit par le garbage collector Python
+    # (Qt ne prend pas possession de ces deux-là).
+    _single_instance_server = _listen_for_other_instances(_restore_window)
+    tray_icon = AppTrayIcon(
+        window.windowIcon(),
+        on_open=_restore_window,
+        on_quit=app.quit,
+        autostart_enabled_provider=is_autostart_enabled,
+        on_autostart_toggled=set_autostart_enabled,
+    )
+    tray_icon.show()
 
     sys.exit(app.exec())
 

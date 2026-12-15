@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtGui import QCloseEvent, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QFrame,
@@ -460,6 +460,8 @@ class HomeWindow(QMainWindow):
         on_pomodoro_durations_changed: Callable[[int, int, int], None] | None = None,
         popup_auto_close_provider: Callable[[], int] | None = None,
         on_popup_auto_close_changed: Callable[[int], None] | None = None,
+        autostart_enabled_provider: Callable[[], bool] | None = None,
+        on_autostart_toggled: Callable[[bool], None] | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -516,6 +518,11 @@ class HomeWindow(QMainWindow):
                 présentation.
             on_popup_auto_close_changed: Appelé avec le nouveau délai
                 (secondes) quand l'utilisateur le change.
+            autostart_enabled_provider: Source de l'état réel du lancement
+                d'Iris au démarrage de Windows (`shared.app_autostart`).
+                `None` affiche la ligne comme activée, sans bascule réelle.
+            on_autostart_toggled: Appelé avec le nouvel état quand
+                l'utilisateur bascule ce réglage depuis l'écran "Réglages".
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -537,6 +544,14 @@ class HomeWindow(QMainWindow):
         self._on_pomodoro_durations_changed_callback = on_pomodoro_durations_changed
         self._popup_auto_close_provider = popup_auto_close_provider
         self._on_popup_auto_close_changed_callback = on_popup_auto_close_changed
+        self._autostart_enabled_provider = autostart_enabled_provider
+        self._on_autostart_toggled_callback = on_autostart_toggled
+        # Purement local, jamais persisté (même limite que les réglages
+        # ci-dessus tant qu'aucune couche de persistance d'app générique
+        # n'existe) : décide si `closeEvent` masque la fenêtre (Iris continue
+        # en arrière-plan, voir `shared.launcher.tray_icon.AppTrayIcon`) ou
+        # ferme réellement l'app.
+        self._minimize_to_tray_on_close = True
         self._summary = self._fetch_summary()
         self._weekly_summary = self._fetch_weekly_summary()
         self._monthly_summary = self._fetch_monthly_summary()
@@ -576,6 +591,11 @@ class HomeWindow(QMainWindow):
             self._popup_auto_close_provider()
             if self._popup_auto_close_provider is not None
             else POPUP_AUTO_CLOSE_SEC_DEFAULT
+        )
+        self._autostart_enabled = (
+            self._autostart_enabled_provider()
+            if self._autostart_enabled_provider is not None
+            else True
         )
         self._catalog = build_catalog()
         self._theme: Theme = theme_manager.current
@@ -707,6 +727,23 @@ class HomeWindow(QMainWindow):
             self._on_popup_auto_close_changed_callback(seconds)
         self._rebuild()
 
+    def _on_autostart_toggled(self, enabled: bool) -> None:
+        """Relaie la bascule du lancement au démarrage vers `main.py`, puis rafraîchit l'écran."""
+        self._autostart_enabled = enabled
+        if self._on_autostart_toggled_callback is not None:
+            self._on_autostart_toggled_callback(enabled)
+        self._rebuild()
+
+    def _on_minimize_to_tray_toggled(self, enabled: bool) -> None:
+        """Mémorise si fermer la fenêtre doit la masquer (Iris continue en arrière-plan).
+
+        Purement local (voir `self._minimize_to_tray_on_close`) : pas de
+        callback vers `main.py`, rien d'autre n'a besoin de connaître cet
+        état.
+        """
+        self._minimize_to_tray_on_close = enabled
+        self._rebuild()
+
     def _on_theme_changed(self, theme: Theme) -> None:
         """Réagit à un changement de thème : mémorise puis reconstruit."""
         self._theme = theme
@@ -749,6 +786,26 @@ class HomeWindow(QMainWindow):
         super().changeEvent(event)
         if event is not None and event.type() == QEvent.Type.WindowStateChange:
             self._title_bar.sync_maximize_icon()
+
+    def closeEvent(self, event: QCloseEvent | None) -> None:
+        """Masque la fenêtre au lieu de la fermer, si "Réduire dans la barre des tâches" est actif.
+
+        Voir "Réduire dans la barre des tâches à la fermeture" dans les
+        Réglages (`_build_general_settings_section`).
+
+        Focus Guard continue de tourner en arrière-plan (`main.py` ne quitte
+        pas l'app à la fermeture de la dernière fenêtre, voir
+        `QApplication.setQuitOnLastWindowClosed(False)`) — seule l'action
+        "Quitter" de l'icône système (`shared.launcher.tray_icon.AppTrayIcon`)
+        ferme réellement Iris. Retour de Gaston, 2026-12-15 : "je veux que
+        l'app continue en arrière-plan" quand on ferme la fenêtre.
+        """
+        if self._minimize_to_tray_on_close:
+            if event is not None:
+                event.ignore()
+            self.hide()
+            return
+        super().closeEvent(event)
 
     def _rebuild(self) -> None:
         """Reconstruit tout le contenu de la fenêtre (thème/langue/écran à chaud)."""
@@ -946,17 +1003,27 @@ class HomeWindow(QMainWindow):
     def _build_general_settings_section(self, theme: Theme) -> QWidget:
         """Construit la section "Général" (démarrage, thème, langue).
 
-        Les deux interrupteurs "démarrage Windows"/"réduction en arrière-
-        plan" sont des états visuels locaux uniquement : ni l'un ni l'autre
-        n'est câblé à un vrai comportement système (aucun code de registre
-        Windows ni de service associé n'existe encore).
+        "Lancer au démarrage de Windows" est câblé à un vrai réglage système
+        (clé de registre `HKCU\\...\\Run`, voir `shared.app_autostart`) via
+        `autostart_enabled_provider`/`on_autostart_toggled`. "Réduire dans la
+        barre des tâches à la fermeture" reste un réglage purement local à
+        cette fenêtre (`self._minimize_to_tray_on_close`), pas de backend à
+        synchroniser (voir `closeEvent`).
         """
         autostart_toggle = ToggleSwitch(
-            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+            checked=self._autostart_enabled,
+            on_color=theme.teal,
+            off_color=theme.slate_200,
+            knob_color=theme.white,
         )
+        autostart_toggle.toggled.connect(self._on_autostart_toggled)
         minimize_toggle = ToggleSwitch(
-            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+            checked=self._minimize_to_tray_on_close,
+            on_color=theme.teal,
+            off_color=theme.slate_200,
+            knob_color=theme.white,
         )
+        minimize_toggle.toggled.connect(self._on_minimize_to_tray_toggled)
         rows = [
             build_settings_row(
                 theme,
