@@ -12,13 +12,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from modules.focus_guard import constants
 from modules.focus_guard.detector import format_duration
 
 
-class PomodoroPhase(str, Enum):
+class PomodoroPhase(StrEnum):
     """Phase courante d'un cycle Pomodoro."""
 
     IDLE = "idle"

@@ -9,16 +9,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 
-class ConsentFeature(str, Enum):
+class ConsentFeature(StrEnum):
     """Fonctionnalité nécessitant un consentement explicite de l'utilisateur."""
 
     CLOUD_ACTIVITY_CLASSIFICATION = "cloud_activity_classification"
 
 
-class ConsentStatus(str, Enum):
+class ConsentStatus(StrEnum):
     """État d'un consentement, distingue "jamais demandé" de "refusé".
 
     Permet d'afficher une incitation une seule fois (`UNDECIDED`), sans

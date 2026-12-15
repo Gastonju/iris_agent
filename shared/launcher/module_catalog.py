@@ -9,12 +9,12 @@ modules plutôt que ces valeurs figées.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 from shared.ui_theme import colors
 
 
-class ModuleState(str, Enum):
+class ModuleState(StrEnum):
     """État d'affichage d'un module sur l'écran d'accueil."""
 
     ACTIVE = "active"
@@ -22,7 +22,7 @@ class ModuleState(str, Enum):
     LOCKED = "locked"
 
 
-class Plan(str, Enum):
+class Plan(StrEnum):
     """Plan d'abonnement d'Iris."""
 
     FREE = "Free"

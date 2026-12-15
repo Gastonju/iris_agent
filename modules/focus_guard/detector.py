@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 
 from modules.focus_guard import constants
 from modules.focus_guard.window_watcher import ActiveWindow
@@ -25,7 +25,7 @@ from modules.focus_guard.window_watcher import ActiveWindow
 _LEADING_BADGE_COUNT_RE = re.compile(r"^\(\d+\)\s*")
 
 
-class ActivityCategory(str, Enum):
+class ActivityCategory(StrEnum):
     """Verdict niveau 1 (mots-clés) pour une fenêtre observée."""
 
     PRODUCTIVE = "productive"

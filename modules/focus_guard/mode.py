@@ -8,10 +8,10 @@ tirer tout l'orchestrateur — évite un cycle d'import, même raison que
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class FocusMode(str, Enum):
+class FocusMode(StrEnum):
     """Mode actif de Focus Guard — mutuellement exclusifs, un seul à la fois."""
 
     MONITORING = "monitoring"

@@ -2,8 +2,14 @@
 # Usage : pip install -r requirements.txt -r requirements-dev.txt
 
 # ─── Qualité de code ──────────────────────────────────────────────────────────
-ruff
-mypy
+# Épinglés (==) : une version non épinglée a cassé la CI dès son 1er run
+# (2026-12-15) — `ruff`/`mypy` non épinglés installaient une version plus
+# récente que le poste de dev local, avec de nouvelles règles jamais vues
+# avant (ex. UP042 "préférer StrEnum", ajoutée dans ruff 0.16+). Mettre à
+# jour explicitement (`pip install --upgrade ruff mypy`, revérifier tout le
+# projet, puis remonter le numéro ici) plutôt que de laisser dériver.
+ruff==0.17.7
+mypy==2.4.1
 
 # ─── Sécurité (SAST) ──────────────────────────────────────────────────────────
 bandit
