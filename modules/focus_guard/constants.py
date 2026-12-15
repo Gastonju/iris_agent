@@ -62,6 +62,21 @@ SITE_SCOPE_KEYWORDS: dict[str, str] = {
     "vimeo": "Vimeo",
 }
 
+# ─── Fenêtres utilitaires sans contenu observable ──────────────────────────
+# Chrome/Edge (Chromium) ouvrent une fenêtre flottante "Picture-in-picture"
+# quand on quitte un onglet qui joue une vidéo pour un autre (ex. deux
+# onglets YouTube) — cette fenêtre devient alors la fenêtre Windows au
+# premier plan (`GetForegroundWindow`), masquant l'onglet réellement
+# regardé. Son titre ne porte aucune information de contenu : la classer
+# créerait un angle mort permanent (jugée "légitime" par défaut, voir le
+# prompt Groq, puis mise en cache — plus aucune alerte tant qu'elle reste
+# au premier plan). `is_ignorable_window()` (detector.py) fait ignorer
+# entièrement le poll plutôt que de la classer (retour de Gaston,
+# 2026-12-15 : vidéo clairement distrayante jamais détectée après bascule
+# entre deux onglets YouTube). Match exact (pas une sous-chaîne) : un titre
+# de page légitime pourrait contenir ces mots sans être cette fenêtre.
+IGNORED_WINDOW_TITLES: frozenset[str] = frozenset({"picture-in-picture", "picture in picture"})
+
 # ─── Pomodoro ───────────────────────────────────────────────────────────────
 POMODORO_WORK_MIN = 25
 POMODORO_SHORT_BREAK_MIN = 5

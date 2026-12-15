@@ -11,6 +11,7 @@ from modules.focus_guard.detector import (
     activity_label,
     build_alert_message,
     categorize,
+    is_ignorable_window,
     is_within_work_hours,
     site_scope_label,
 )
@@ -421,3 +422,24 @@ def test_site_scope_label_is_none_for_a_fixed_keyword_app() -> None:
 def test_site_scope_label_is_none_for_an_unrecognized_window() -> None:
     window = _window("lejeu.exe", "Un jeu quelconque")
     assert site_scope_label(window) is None
+
+
+# ─── is_ignorable_window (vues utilitaires sans contenu, ex. PiP Chrome) ───
+
+
+def test_is_ignorable_window_recognizes_chrome_picture_in_picture() -> None:
+    """Retour de Gaston (2026-12-15) : bascule entre 2 onglets YouTube ->
+    la popup flottante "Picture-in-picture" de Chrome devient la fenêtre au
+    premier plan, masquant l'onglet réellement regardé."""
+    window = _window("chrome.exe", "Picture-in-picture")
+    assert is_ignorable_window(window) is True
+
+
+def test_is_ignorable_window_is_case_insensitive() -> None:
+    window = _window("chrome.exe", "PICTURE-IN-PICTURE")
+    assert is_ignorable_window(window) is True
+
+
+def test_is_ignorable_window_is_false_for_a_real_video_title() -> None:
+    window = _window("chrome.exe", "FUNNIEST Rabbits - YouTube")
+    assert is_ignorable_window(window) is False

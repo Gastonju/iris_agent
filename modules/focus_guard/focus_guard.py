@@ -24,6 +24,7 @@ from modules.focus_guard.detector import (
     activity_label,
     build_alert_message,
     categorize,
+    is_ignorable_window,
     is_within_work_hours,
     site_scope_label,
 )
@@ -388,6 +389,15 @@ class FocusGuard(QObject):
             return
 
         window = self._window_provider()
+        if window is not None and is_ignorable_window(window):
+            # Vue utilitaire sans contenu observable (ex. popup "Picture-in-
+            # picture" de Chrome/Edge quand on quitte un onglet vidéo pour un
+            # autre) : on ignore le poll entièrement plutôt que de la
+            # catégoriser, voir `constants.IGNORED_WINDOW_TITLES`.
+            logger.info(
+                "Poll ignoré (fenêtre utilitaire sans contenu observable) : %s.", window.title
+            )
+            return
         category = categorize(window) if window is not None else ActivityCategory.UNKNOWN
         label = activity_label(window) if window is not None else ""
         site_scope = site_scope_label(window) if window is not None else None

@@ -78,6 +78,24 @@ def site_scope_label(window: ActiveWindow) -> str | None:
     return None
 
 
+def is_ignorable_window(window: ActiveWindow) -> bool:
+    """Indique si `window` est une vue utilitaire sans contenu observable.
+
+    Voir `constants.IGNORED_WINDOW_TITLES` (ex. "Picture-in-picture" de
+    Chrome/Edge) : `FocusGuard._poll` ignore entièrement le poll dans ce cas,
+    plutôt que de catégoriser/classer une fenêtre qui ne reflète pas ce que
+    l'utilisateur regarde réellement.
+
+    Args:
+        window: Fenêtre active observée.
+
+    Returns:
+        `True` si le titre (exact, insensible à la casse) correspond à une
+        fenêtre utilitaire connue.
+    """
+    return window.title.strip().lower() in constants.IGNORED_WINDOW_TITLES
+
+
 def _truncate_label(label: str) -> str:
     """Tronque un libellé à `ACTIVITY_LABEL_MAX_LENGTH`, avec une ellipse."""
     if len(label) <= constants.ACTIVITY_LABEL_MAX_LENGTH:

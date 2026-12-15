@@ -1057,3 +1057,76 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
     assert len(alerts) == 1
     assert f"{threshold // 60} min" in alerts[0]
     assert f"{2 * threshold // 60} min" not in alerts[0]
+
+
+# ─── Fenêtres utilitaires ignorées (ex. popup Picture-in-Picture Chrome) ───
+
+
+def test_picture_in_picture_window_does_not_block_the_next_alert(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Régression : bascule entre 2 onglets YouTube (jazz légitime -> popup
+    flottante "Picture-in-picture" -> vidéo distrayante) ne doit ni consulter
+    l'IA pour la popup PiP, ni empêcher/retarder l'alerte sur la vidéo
+    suivante (retour de Gaston, 2026-12-15 : vidéo clairement distrayante
+    jamais détectée après bascule d'onglet -- "Picture-in-picture" tranchée
+    légitime par erreur et mise en cache, créant un angle mort permanent).
+    """
+    clock = _Clock(_WORK_HOUR)
+    jazz_window = _youtube_window("quiet house jazz for deep concentration")
+    pip_window = ActiveWindow(process_name="chrome.exe", title="Picture-in-picture")
+    rabbits_window = _youtube_window("FUNNIEST Rabbits compilation")
+    window_box = _WindowBox(jazz_window)
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consent_manager.set_consent(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=True)
+    guard = FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
+        # 1er appel (jazz) : légitime. 2e (lapin) : distraction. Si la popup
+        # PiP consultait l'IA par erreur, elle consommerait le verdict
+        # "distraction" à la place du lapin (ou provoquerait un 3e appel
+        # jamais fourni ici, `IndexError`).
+        classify_activity=ClassifyActivity(
+            consent_manager, classifier=_SequentialClassifier([False, True])
+        ),
+        window_provider=window_box,
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+    )
+    guard.set_mode(FocusMode.POMODORO)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
+
+    # 1. Musique de concentration, confirmée légitime -- pas d'alerte.
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts == []
+
+    # 2. Bascule vers l'onglet du lapin -- Chrome affiche d'abord sa popup
+    # flottante "Picture-in-picture" pendant quelques polls : rien ne doit
+    # être compté ni classé pendant ce temps.
+    window_box.window = pip_window
+    for _ in range(5):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts == []
+
+    # 3. Le vrai onglet (vidéo du lapin) redevient au premier plan -- il
+    # faut un plein seuil sur SA propre durée pour alerter, pas gonflée par
+    # le temps passé sur la popup PiP.
+    window_box.window = rabbits_window
+    switch_at = clock.current
+    while clock.current < switch_at + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert len(alerts) == 1
+    assert f"{threshold // 60} min" in alerts[0]
+    assert f"{2 * threshold // 60} min" not in alerts[0]
