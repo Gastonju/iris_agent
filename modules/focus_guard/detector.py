@@ -330,3 +330,24 @@ class DistractionDetector:
         """
         session = self._session
         session.recorded_distracted_s = session.current_app_accumulated_s
+
+    def discount_confirmed_productive_s(self, seconds: int) -> None:
+        """Retire `seconds` du cumul total de l'épisode (`accumulated_s`).
+
+        `observe()` compte provisoirement toute fenêtre `UNKNOWN` comme
+        distraction potentielle, avant même la confirmation IA — pour ne
+        pas retarder l'alerte en attendant Groq. Si l'IA tranche ensuite
+        que c'était légitime, ce temps ne doit plus peser sur le seuil
+        d'alerte de l'épisode en cours : sans ce retrait, il restait "en
+        banque" et s'additionnait avec la distraction suivante (ex. 20 s
+        de musique de concentration légitime + 20 s sur Instagram
+        affichait "40 secondes" alors que l'utilisateur venait d'arriver
+        sur Instagram — retour de Gaston, 2026-12-15). N'affecte jamais le
+        bilan (déjà enregistré via `TrackActivityTime.record()` avant cet
+        appel) — seulement le chrono qui déclenche l'alerte suivante.
+
+        Args:
+            seconds: Secondes confirmées productives à retirer du cumul.
+        """
+        session = self._session
+        session.accumulated_s = max(0.0, session.accumulated_s - seconds)

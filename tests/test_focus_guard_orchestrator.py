@@ -130,6 +130,17 @@ class _FakeProductiveClassifier:
         return False
 
 
+class _SequentialClassifier:
+    """Classifieur factice : renvoie les verdicts donnés dans l'ordre, un par appel."""
+
+    def __init__(self, verdicts: list[bool]) -> None:
+        self._verdicts = list(verdicts)
+
+    def is_distracting(self, context: str) -> bool | None:
+        del context
+        return self._verdicts.pop(0)
+
+
 # ─── Modes / Pomodoro ───────────────────────────────────────────────────────
 
 
@@ -807,3 +818,60 @@ def test_snoozing_a_site_scope_suppresses_alerts_across_different_video_titles(
     guard.poll_now()
 
     assert len(alerts) == 1
+
+
+def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Régression : du temps confirmé légitime par l'IA ne doit pas s'additionner avec
+    la distraction suivante dans le chrono d'alerte.
+
+    Cas réel de Gaston (2026-12-15) : ~20 s de musique de concentration
+    jugée légitime par l'IA, puis bascule sur Instagram — l'alerte
+    affichait "40 secondes" alors qu'il venait d'arriver sur Instagram,
+    parce que le temps "légitime" restait compté dans le chrono
+    d'épisode (`DistractionDetector.accumulated_s`).
+    """
+    clock = _Clock(_WORK_HOUR)
+    first_window = _youtube_window("Focus music")
+    second_window = _ambiguous_window()
+    window_box = _WindowBox(first_window)
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consent_manager.set_consent(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=True)
+    guard = FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
+        classify_activity=ClassifyActivity(
+            consent_manager, classifier=_SequentialClassifier([False, True])
+        ),
+        window_provider=window_box,
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+    )
+    guard.set_mode(FocusMode.POMODORO)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+
+    # 1. Musique de concentration, confirmée légitime par l'IA -- pas d'alerte.
+    guard.poll_now()
+    threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
+    while clock.current < _WORK_HOUR + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts == []
+
+    # 2. Bascule immédiate vers une distraction confirmée -- un seul épisode
+    # frais attendu, pas la somme avec le temps légitime précédent.
+    window_box.window = second_window
+    switch_at = clock.current
+    while clock.current < switch_at + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert len(alerts) == 1
+    assert f"{threshold // 60} min" in alerts[0]
+    assert f"{2 * threshold // 60} min" not in alerts[0]

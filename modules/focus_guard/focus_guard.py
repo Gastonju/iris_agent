@@ -434,7 +434,11 @@ class FocusGuard(QObject):
         confirmé à partir d'une classification qui n'a en fait pas eu lieu.
         Voir `DistractionDetector.unflushed_distracted_s`. Journalise aussi
         le verdict dans le journal d'événements (écran "Bilan"), que du
-        temps ait été rattrapé ou non.
+        temps ait été rattrapé ou non. Si le verdict est `PRODUCTIVE`,
+        retire aussi ce temps du chrono d'alerte de l'épisode en cours
+        (`discount_confirmed_productive_s`) — sinon il reste compté comme
+        distraction potentielle et s'additionne avec la distraction
+        suivante (voir son docstring).
 
         Args:
             label: Libellé de l'application dont l'IA vient de trancher.
@@ -444,6 +448,8 @@ class FocusGuard(QObject):
         unflushed_s = self._detector.unflushed_distracted_s()
         if unflushed_s > 0:
             self._track_activity_time.record(category, label, unflushed_s, now)
+            if category is ActivityCategory.PRODUCTIVE:
+                self._detector.discount_confirmed_productive_s(unflushed_s)
         self._detector.mark_distracted_seconds_flushed()
         event_kind = (
             EventKind.AI_CONFIRMED_DISTRACTING

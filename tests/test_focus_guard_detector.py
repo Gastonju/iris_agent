@@ -321,6 +321,34 @@ def test_switching_app_resets_unflushed_amount_even_if_not_flushed() -> None:
     assert detector.unflushed_distracted_s() == 10
 
 
+# ─── discount_confirmed_productive_s (verdict IA "légitime" après coup) ───
+
+
+def test_discount_confirmed_productive_s_reduces_the_episode_total() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Focus music - YouTube")
+    now = _T0
+    detector.observe(window, ActivityCategory.UNKNOWN, now)
+    now = _poll(detector, window, ActivityCategory.UNKNOWN, now, seconds=90)
+    assert detector.session.total_distracted_s() == 90
+
+    detector.discount_confirmed_productive_s(90)
+
+    assert detector.session.total_distracted_s() == 0
+
+
+def test_discount_confirmed_productive_s_never_goes_below_zero() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Focus music - YouTube")
+    now = _T0
+    detector.observe(window, ActivityCategory.UNKNOWN, now)
+    _poll(detector, window, ActivityCategory.UNKNOWN, now, seconds=10)
+
+    detector.discount_confirmed_productive_s(999)
+
+    assert detector.session.total_distracted_s() == 0
+
+
 # ─── site_scope_label (scope "site" pour l'option "Ignorer" de la popup) ───
 
 
