@@ -141,6 +141,19 @@ class _SequentialClassifier:
         return self._verdicts.pop(0)
 
 
+class _CountingClassifier:
+    """Classifieur factice : compte ses appels, renvoie toujours le même verdict."""
+
+    def __init__(self, verdict: bool) -> None:
+        self._verdict = verdict
+        self.calls = 0
+
+    def is_distracting(self, context: str) -> bool | None:
+        del context
+        self.calls += 1
+        return self._verdict
+
+
 # ─── Modes / Pomodoro ───────────────────────────────────────────────────────
 
 
@@ -875,3 +888,105 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
     assert len(alerts) == 1
     assert f"{threshold // 60} min" in alerts[0]
     assert f"{2 * threshold // 60} min" not in alerts[0]
+
+
+# ─── Cache du verdict IA (voir FocusGuard._cached_verdict) ─────────────────
+
+
+def _build_focus_guard_with_counting_classifier(
+    tmp_path: Path, *, window_box: _WindowBox, clock: _Clock, verdict: bool
+) -> tuple[FocusGuard, _CountingClassifier]:
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consent_manager.set_consent(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=True)
+    classifier = _CountingClassifier(verdict)
+    guard = FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
+        classify_activity=ClassifyActivity(consent_manager, classifier=classifier),
+        window_provider=window_box,
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+    )
+    return guard, classifier
+
+
+def test_staying_on_the_same_video_reuses_the_cached_ai_verdict(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Régression : 3 appels Groq identiques observés pour la même vidéo YouTube
+    en une seule session (retour de Gaston, 2026-12-15) -- un seul appel réel
+    doit suffire tant que le libellé (titre de la vidéo) ne change pas."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_youtube_window("Quiet jazz for deep concentration"))
+    guard, classifier = _build_focus_guard_with_counting_classifier(
+        tmp_path, window_box=window_box, clock=clock, verdict=False
+    )
+    guard.set_mode(FocusMode.POMODORO)
+    threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=3 * threshold):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert classifier.calls == 1
+
+
+def test_switching_to_a_different_video_asks_the_ai_again(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Changer de vidéo change le libellé -- le cache ne doit pas réutiliser un
+    verdict qui concernait un autre contenu (rabbit video vs. musique de concentration)."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_youtube_window("Quiet jazz for deep concentration"))
+    guard, classifier = _build_focus_guard_with_counting_classifier(
+        tmp_path, window_box=window_box, clock=clock, verdict=False
+    )
+    guard.set_mode(FocusMode.POMODORO)
+    threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+    assert classifier.calls == 1
+
+    window_box.window = _youtube_window("FUNNIEST rabbits compilation")
+    switch_at = clock.current
+    while clock.current < switch_at + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert classifier.calls == 2
+
+
+def test_cached_verdict_expires_after_ai_verdict_cache_minutes(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Un retour sur la même fenêtre bien après l'expiration du cache redemande un verdict.
+
+    Mode par défaut (`MONITORING`), pas Pomodoro : une pause Pomodoro
+    suspendrait la détection avant que le cache n'expire (`ALERT_SNOOZE_MINUTES`/
+    `AI_VERDICT_CACHE_MINUTES` dépassent la durée d'une phase de travail).
+    """
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_youtube_window("Quiet jazz for deep concentration"))
+    guard, classifier = _build_focus_guard_with_counting_classifier(
+        tmp_path, window_box=window_box, clock=clock, verdict=False
+    )
+    threshold = constants.DISTRACTION_THRESHOLD_FREE_S
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+    assert classifier.calls == 1
+
+    clock.advance(constants.AI_VERDICT_CACHE_MINUTES * 60 + 2)
+    switch_at = clock.current
+    while clock.current < switch_at + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert classifier.calls == 2

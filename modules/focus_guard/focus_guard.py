@@ -125,6 +125,9 @@ class FocusGuard(QObject):
         # instant d'expiration du mute (voir `snooze_alerts_for`).
         self._muted_until: dict[str, datetime] = {}
         self._last_alert_site_scope: str | None = None
+        # Libellé exact -> (dernier verdict IA, instant d'expiration), voir
+        # `_cached_verdict`.
+        self._verdict_cache: dict[str, tuple[bool, datetime]] = {}
 
         self._timer = QTimer(self)
         self._timer.setInterval(constants.POLL_INTERVAL_MS)
@@ -272,6 +275,39 @@ class FocusGuard(QObject):
         expires_at = self._muted_until.get(scope)
         return expires_at is not None and now < expires_at
 
+    def _cached_verdict(self, label: str, now: datetime) -> bool | None:
+        """Dernier verdict IA (niveau 2) connu pour `label`, s'il est encore valide.
+
+        Sans ce cache, rester sur LA MÊME fenêtre (ex. une vidéo YouTube
+        regardée en entier) redemande un verdict à Groq à chaque fois que le
+        seuil d'alerte est de nouveau franchi — observé : 3 appels Groq
+        identiques pour le même titre de vidéo en une seule session (retour
+        de Gaston, 2026-12-15). Changer de vidéo/page change `label`, donc
+        redemande naturellement un verdict frais — volontairement pas de
+        cache "par site" (le site scope sert uniquement au mute, voir
+        `site_scope_label`, pas à la classification : le contenu diffère
+        d'une vidéo à l'autre sur un même site).
+
+        Args:
+            label: Libellé exact de la fenêtre (`activity_label`).
+            now: Horodatage courant.
+
+        Returns:
+            Le verdict mis en cache, ou `None` s'il n'y en a pas ou qu'il a expiré.
+        """
+        cached = self._verdict_cache.get(label)
+        if cached is None:
+            return None
+        verdict, expires_at = cached
+        return verdict if now < expires_at else None
+
+    def _cache_verdict(self, label: str, verdict: bool, now: datetime) -> None:
+        """Mémorise un verdict IA frais pour `label`, valide `AI_VERDICT_CACHE_MINUTES`."""
+        self._verdict_cache[label] = (
+            verdict,
+            now + timedelta(minutes=constants.AI_VERDICT_CACHE_MINUTES),
+        )
+
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
 
@@ -365,8 +401,17 @@ class FocusGuard(QObject):
 
         confirmed = True
         if self._detector.requires_ai_confirmation:
-            context = _build_classification_context(window, label)
-            verdict = self._classify_activity.confirm_verdict(context)
+            verdict = self._cached_verdict(label, now)
+            if verdict is not None:
+                logger.info(
+                    "Verdict IA (niveau 2, depuis le cache) : %s.",
+                    "distraction" if verdict else "légitime",
+                )
+            else:
+                context = _build_classification_context(window, label)
+                verdict = self._classify_activity.confirm_verdict(context)
+                if verdict is not None:
+                    self._cache_verdict(label, verdict, now)
             # Repli `False` (pas `default_if_unavailable` de `confirm()`) : un
             # verdict indisponible ne doit jamais déclencher d'alerte, voir le
             # commentaire juste en dessous.

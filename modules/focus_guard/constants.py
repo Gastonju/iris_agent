@@ -43,6 +43,12 @@ POPUP_AUTO_DISMISS_MS = 10_000
 # popup d'alerte ("Ignorer") n'en redéclenche aucune (voir
 # `FocusGuard.snooze_alerts_for`).
 ALERT_SNOOZE_MINUTES = 30
+# Durée pendant laquelle le verdict IA (niveau 2) d'un libellé exact (ex. un
+# titre de vidéo YouTube précis) reste valide sans rappeler Groq (voir
+# `FocusGuard._cached_verdict`). Changer de vidéo/page change le libellé,
+# donc redemande naturellement un verdict frais — ce cache ne sert qu'à
+# éviter de reposer la même question tant qu'on reste sur la même fenêtre.
+AI_VERDICT_CACHE_MINUTES = 30
 
 # ─── Scope "site" pour l'option "Ignorer" de la popup d'alerte ────────────
 # Sites dont le libellé niveau 1 (`activity_label`) est le titre de la page
@@ -157,7 +163,13 @@ BROWSER_PROCESS_NAMES: frozenset[str] = frozenset(
 )
 
 DISTRACTING_KEYWORDS: dict[str, str] = {
-    "instagram.com": "Instagram",
+    # Sous-chaîne nue, pas "instagram.com" : le titre réel de l'onglet Chrome
+    # est juste "Instagram - Google Chrome", sans le domaine (constaté sur
+    # les logs de Gaston, 2026-12-15) — "instagram.com" ne matchait donc
+    # jamais en pratique, et chaque fenêtre tombait en `UNKNOWN` (arbitrage
+    # IA à chaque fois, même mot-clé niveau 1 déjà résolu pour le reste de
+    # la session, cf. gmail.com/linkedin plus bas).
+    "instagram": "Instagram",
     "tiktok.com": "TikTok",
     "facebook.com": "Facebook",
     "x.com": "X",

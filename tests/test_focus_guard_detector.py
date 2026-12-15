@@ -58,6 +58,14 @@ def test_categorize_distracting_keyword() -> None:
     assert categorize(window) is ActivityCategory.DISTRACTING
 
 
+def test_categorize_recognizes_instagrams_real_chrome_tab_title() -> None:
+    """Le titre réel observé ("Instagram - Google Chrome") ne contient pas
+    "instagram.com" — sans le mot-clé nu, cette fenêtre tombait toujours en
+    `UNKNOWN` (retour de Gaston, 2026-12-15)."""
+    window = _window("chrome.exe", "Instagram - Google Chrome")
+    assert categorize(window) is ActivityCategory.DISTRACTING
+
+
 def test_categorize_unknown_when_no_keyword_matches() -> None:
     window = _window("lejeu.exe", "Un jeu quelconque")
     assert categorize(window) is ActivityCategory.UNKNOWN
