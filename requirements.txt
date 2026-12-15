@@ -1,5 +1,11 @@
 # ─── Interface ────────────────────────────────────────────────────────────────
-pyqt6
+# Épinglé (==) : une installation propre de PyQt6 6.12.1 (vs 6.11.0 en dev
+# local) a cassé `mypy --strict` en CI (2026-12-15) — stubs `pyqtSignal`/
+# `QWidget.__init__` plus stricts entre ces deux versions, 23 erreurs sans
+# rapport avec la correction du code. Mettre à jour explicitement (tester en
+# local d'abord) plutôt que de laisser dériver, même leçon que `ruff`/`mypy`
+# (voir requirements-dev.txt).
+pyqt6==6.11.0
 
 # ─── Capture écran & OCR ──────────────────────────────────────────────────────
 mss
