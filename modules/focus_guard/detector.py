@@ -56,6 +56,28 @@ def categorize(window: ActiveWindow) -> ActivityCategory:
     return ActivityCategory.UNKNOWN
 
 
+def site_scope_label(window: ActiveWindow) -> str | None:
+    """Nom du site pour une fenêtre dont `activity_label` est un titre de page variable.
+
+    YouTube/Twitch/Vimeo tombent toujours en `UNKNOWN` (voir `categorize()`)
+    donc leur libellé est le titre de la vidéo/page, différent à chaque
+    fois — inutilisable comme scope "ignorer tout ce site" dans la popup
+    d'alerte. `None` si la fenêtre n'appartient à aucun de ces sites : son
+    libellé niveau 1 est déjà stable, pas besoin d'un second scope distinct.
+
+    Args:
+        window: Fenêtre active observée.
+
+    Returns:
+        Le nom d'affichage du site, ou `None`.
+    """
+    haystack = f"{window.process_name} {window.title}".lower()
+    for keyword, display_name in constants.SITE_SCOPE_KEYWORDS.items():
+        if keyword in haystack:
+            return display_name
+    return None
+
+
 def _truncate_label(label: str) -> str:
     """Tronque un libellé à `ACTIVITY_LABEL_MAX_LENGTH`, avec une ellipse."""
     if len(label) <= constants.ACTIVITY_LABEL_MAX_LENGTH:

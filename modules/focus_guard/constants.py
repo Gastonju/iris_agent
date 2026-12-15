@@ -39,6 +39,22 @@ ALERT_COOLDOWN_S = 5 * 60
 MAX_ALERTS_PER_SESSION = 3
 ACTIVITY_LABEL_MAX_LENGTH = 60
 POPUP_AUTO_DISMISS_MS = 10_000
+# Durée pendant laquelle une app/un site/une fenêtre mis en pause depuis la
+# popup d'alerte ("Ignorer") n'en redéclenche aucune (voir
+# `FocusGuard.snooze_alerts_for`).
+ALERT_SNOOZE_MINUTES = 30
+
+# ─── Scope "site" pour l'option "Ignorer" de la popup d'alerte ────────────
+# Sites dont le libellé niveau 1 (`activity_label`) est le titre de la page
+# — jamais un nom d'app fixe, voir `categorize()` — donc change à chaque
+# vidéo/page. Sans ça, "ignorer cette fenêtre" ne mettrait en pause qu'une
+# vidéo précise ; `site_scope_label()` (detector.py) permet à la popup de
+# proposer en plus "ignorer tout {site}".
+SITE_SCOPE_KEYWORDS: dict[str, str] = {
+    "youtube": "YouTube",
+    "twitch": "Twitch",
+    "vimeo": "Vimeo",
+}
 
 # ─── Pomodoro ───────────────────────────────────────────────────────────────
 POMODORO_WORK_MIN = 25

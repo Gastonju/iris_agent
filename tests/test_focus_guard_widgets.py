@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QPushButton
 
 from modules.focus_guard.widgets import DistractionNotification, PomodoroPhaseNotification
 
@@ -53,6 +53,83 @@ def test_notification_never_accepts_focus(qt_app: QApplication) -> None:
     del qt_app
     popup = DistractionNotification("Ça fait 10 min sur Instagram. On y retourne ?")
     assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+
+
+def _snooze_buttons(popup: DistractionNotification) -> list[QPushButton]:
+    return [b for b in popup.findChildren(QPushButton) if b.text().startswith("Ignorer")]
+
+
+def test_notification_default_construction_shows_a_single_snooze_button(
+    qt_app: QApplication,
+) -> None:
+    """Compat ascendante : sans `activity_label`/`site_scope`, un seul bouton générique."""
+    del qt_app
+    popup = DistractionNotification("Ça fait 10 min sur Instagram. On y retourne ?")
+    assert len(_snooze_buttons(popup)) == 1
+
+
+def test_notification_shows_a_single_snooze_button_without_a_distinct_site_scope(
+    qt_app: QApplication,
+) -> None:
+    """Instagram : le libellé niveau 1 est déjà stable, pas besoin d'un 2e bouton "site"."""
+    del qt_app
+    popup = DistractionNotification(
+        "Ça fait 10 min sur Instagram. On y retourne ?", activity_label="Instagram"
+    )
+    assert len(_snooze_buttons(popup)) == 1
+
+
+def test_notification_shows_two_snooze_buttons_for_a_distinct_site_scope(
+    qt_app: QApplication,
+) -> None:
+    """YouTube : le libellé (titre vidéo) diffère du scope "site" -> ignorer vidéo OU site."""
+    del qt_app
+    popup = DistractionNotification(
+        "Ça fait 10 min sur Funny cats - YouTube. On y retourne ?",
+        activity_label="Funny cats - YouTube",
+        site_scope="YouTube",
+    )
+    buttons = _snooze_buttons(popup)
+    assert len(buttons) == 2
+    assert any("YouTube" in button.text() for button in buttons)
+
+
+def test_notification_emits_snooze_requested_with_the_exact_label_scope(
+    qt_app: QApplication,
+) -> None:
+    del qt_app
+    popup = DistractionNotification(
+        "Ça fait 10 min sur Funny cats - YouTube. On y retourne ?",
+        activity_label="Funny cats - YouTube",
+        site_scope="YouTube",
+    )
+    snoozed: list[str] = []
+    acknowledged: list[bool] = []
+    popup.snooze_requested.connect(snoozed.append)
+    popup.acknowledged.connect(lambda: acknowledged.append(True))
+    generic_button = next(b for b in _snooze_buttons(popup) if "YouTube" not in b.text())
+
+    generic_button.click()
+
+    assert snoozed == ["Funny cats - YouTube"]
+    assert acknowledged == [True]
+    assert popup.isVisible() is False
+
+
+def test_notification_emits_snooze_requested_with_the_site_scope(qt_app: QApplication) -> None:
+    del qt_app
+    popup = DistractionNotification(
+        "Ça fait 10 min sur Funny cats - YouTube. On y retourne ?",
+        activity_label="Funny cats - YouTube",
+        site_scope="YouTube",
+    )
+    snoozed: list[str] = []
+    popup.snooze_requested.connect(snoozed.append)
+    site_button = next(b for b in _snooze_buttons(popup) if "YouTube" in b.text())
+
+    site_button.click()
+
+    assert snoozed == ["YouTube"]
 
 
 def test_pomodoro_phase_notification_emits_acknowledged_on_button_click(

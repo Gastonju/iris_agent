@@ -677,3 +677,133 @@ def test_set_popup_auto_close_s_rejects_values_outside_1_3600(
         guard.set_popup_auto_close_s(0)
     with pytest.raises(ValueError, match="1-3600"):
         guard.set_popup_auto_close_s(3601)
+
+
+# ─── Ignorer les alertes (snooze, voir snooze_alerts_for) ──────────────────
+
+
+def _youtube_window(video_title: str) -> ActiveWindow:
+    return ActiveWindow(process_name="chrome.exe", title=f"{video_title} - YouTube")
+
+
+def _build_focus_guard_with_ai(
+    tmp_path: Path, *, window_box: _WindowBox, clock: _Clock
+) -> FocusGuard:
+    """Comme `_build_focus_guard`, mais avec l'IA (toujours "distraction") et le consentement
+    accordé — nécessaire pour les fenêtres `UNKNOWN` (ex. YouTube, jamais matchée niveau 1)."""
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consent_manager.set_consent(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=True)
+    return FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
+        classify_activity=ClassifyActivity(consent_manager, classifier=_FakeClassifier()),
+        window_provider=window_box,
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+    )
+
+
+def test_snooze_alerts_for_suppresses_the_next_alert_for_the_same_label(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+    assert len(alerts) == 1
+
+    guard.snooze_alerts_for("Instagram", clock.current)
+    clock.advance(constants.ALERT_COOLDOWN_S + 2)
+    guard.poll_now()
+
+    assert len(alerts) == 1
+    assert guard.daily_summary(clock.current.date()).alert_count == 1
+
+
+def test_snooze_does_not_affect_tracked_time_in_the_bilan(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """ "Ignorer" coupe seulement l'alerte visible — le temps réel reste compté."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+    guard.snooze_alerts_for("Instagram", clock.current)
+    before = guard.daily_summary(clock.current.date()).distracting_seconds
+
+    clock.advance(60)
+    guard.poll_now()
+
+    assert guard.daily_summary(clock.current.date()).distracting_seconds > before
+
+
+def test_snooze_expires_after_alert_snooze_minutes(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+    guard.snooze_alerts_for("Instagram", clock.current)
+
+    clock.advance(constants.ALERT_SNOOZE_MINUTES * 60 + constants.ALERT_COOLDOWN_S + 2)
+    guard.poll_now()
+
+    assert len(alerts) == 2
+
+
+def test_current_alert_label_and_site_scope_reflect_the_last_alert(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """YouTube : le libellé (titre vidéo) et le scope "site" doivent être distincts."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_youtube_window("Funny cats"))
+    guard = _build_focus_guard_with_ai(tmp_path, window_box=window_box, clock=clock)
+    seen: list[tuple[str, str | None]] = []
+    guard.alert_triggered.connect(
+        lambda _message: seen.append((guard.current_alert_label, guard.current_alert_site_scope))
+    )
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert seen == [("Funny cats - YouTube", "YouTube")]
+
+
+def test_snoozing_a_site_scope_suppresses_alerts_across_different_video_titles(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Ignorer "YouTube" doit couper l'alerte même si la vidéo suivante a un titre différent."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_youtube_window("Funny cats"))
+    guard = _build_focus_guard_with_ai(tmp_path, window_box=window_box, clock=clock)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+    assert len(alerts) == 1
+
+    guard.snooze_alerts_for("YouTube", clock.current)
+    window_box.window = _youtube_window("A completely different video")
+    clock.advance(constants.ALERT_COOLDOWN_S + 2)
+    guard.poll_now()
+
+    assert len(alerts) == 1

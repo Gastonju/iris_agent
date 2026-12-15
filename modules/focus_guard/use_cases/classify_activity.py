@@ -60,6 +60,12 @@ class ClassifyActivity:
         if verdict is None:
             logger.warning("Classification IA indisponible (erreur/timeout) — repli.")
             return None
+        # Sans ce log, un verdict NON (légitime) est indiscernable d'un mute
+        # (`FocusGuard.snooze_alerts_for`) ou d'un autre repli silencieux —
+        # aucune trace ne permettait de savoir pourquoi une alerte attendue
+        # n'arrivait pas (retour de Gaston, 2026-12-15 : vidéo clairement
+        # distrayante sans popup, cause indiscernable du log existant).
+        logger.info("Verdict IA (niveau 2) : %s.", "distraction" if verdict else "légitime")
         return verdict
 
     def confirm(self, context: str, *, default_if_unavailable: bool) -> bool:

@@ -34,11 +34,14 @@ _SYSTEM_PROMPT = (
     "conférence, actualité tech/finance, vulgarisation scientifique — est "
     "LÉGITIME même regardé sur YouTube ou un service de streaming : le "
     "support (navigateur, app) ne détermine rien, seul le contenu compte. "
-    "Seul le contenu de pur divertissement (jeu, vlog, musique, réseau "
-    "social, humour, série/film de loisir, sport) est une distraction. "
-    "Dans le doute entre les deux, réponds NON (légitime). Réponds "
-    "strictement par un seul mot : OUI si c'est une distraction, NON si "
-    "c'est légitime. Aucun autre mot."
+    "De la musique d'ambiance/instrumentale pensée pour travailler ou se "
+    'concentrer (ex. titre contenant "focus", "concentration", "study", '
+    '"lofi", "deep work") est aussi LÉGITIME, même si "musique" est '
+    "généralement une distraction. Seul le contenu de pur divertissement "
+    "(jeu, vlog, musique de loisir/playlist perso, réseau social, humour, "
+    "série/film de loisir, sport) est une distraction. Dans le doute entre "
+    "les deux, réponds NON (légitime). Réponds strictement par un seul mot : "
+    "OUI si c'est une distraction, NON si c'est légitime. Aucun autre mot."
 )
 
 

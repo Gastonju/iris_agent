@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
@@ -25,6 +25,7 @@ from modules.focus_guard.detector import (
     build_alert_message,
     categorize,
     is_within_work_hours,
+    site_scope_label,
 )
 from modules.focus_guard.entities.activity_summary import (
     DailySummary,
@@ -120,6 +121,10 @@ class FocusGuard(QObject):
         self._office_hours_start_h = constants.WORK_HOURS_START_H
         self._office_hours_end_h = constants.WORK_HOURS_END_H
         self._popup_auto_close_ms = constants.POPUP_AUTO_DISMISS_MS
+        # Scope (libellé exact OU nom de site, voir `site_scope_label`) ->
+        # instant d'expiration du mute (voir `snooze_alerts_for`).
+        self._muted_until: dict[str, datetime] = {}
+        self._last_alert_site_scope: str | None = None
 
         self._timer = QTimer(self)
         self._timer.setInterval(constants.POLL_INTERVAL_MS)
@@ -230,6 +235,43 @@ class FocusGuard(QObject):
             raise ValueError(f"Délai de fermeture hors plage 1-3600 s (reçu {seconds}).")
         self._popup_auto_close_ms = seconds * 1000
 
+    @property
+    def current_alert_label(self) -> str:
+        """Libellé exact de l'alerte en cours (valide depuis un handler de `alert_triggered`)."""
+        return self._detector.session.activity_label
+
+    @property
+    def current_alert_site_scope(self) -> str | None:
+        """Scope "site" (ex. YouTube) de l'alerte en cours, ou `None` si non applicable.
+
+        Même restriction d'usage que `current_alert_label` : à lire depuis
+        un handler de `alert_triggered`, pas après coup (reflète la
+        dernière alerte émise, pas l'état courant de la fenêtre active).
+        """
+        return self._last_alert_site_scope
+
+    def snooze_alerts_for(self, scope: str, now: datetime | None = None) -> None:
+        """Met en pause les alertes pour `scope` pendant `ALERT_SNOOZE_MINUTES`.
+
+        `scope` est soit `current_alert_label` (ignorer cette app/fenêtre
+        précise), soit `current_alert_site_scope` (ignorer tout le site) —
+        les deux vivent dans le même dict, une seule mécanique de mute pour
+        les deux granularités (DRY). N'affecte que le déclenchement visible
+        de l'alerte (popup / minimisation Deep Work) : le temps continue
+        d'être compté normalement dans le bilan (voir `_poll`).
+
+        Args:
+            scope: Le libellé ou le nom de site à mettre en pause.
+            now: Horodatage de départ du mute (`now_provider()` par défaut).
+        """
+        self._muted_until[scope] = (now or self._now_provider()) + timedelta(
+            minutes=constants.ALERT_SNOOZE_MINUTES
+        )
+
+    def _is_muted(self, scope: str, now: datetime) -> bool:
+        expires_at = self._muted_until.get(scope)
+        return expires_at is not None and now < expires_at
+
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
 
@@ -312,6 +354,7 @@ class FocusGuard(QObject):
         window = self._window_provider()
         category = categorize(window) if window is not None else ActivityCategory.UNKNOWN
         label = activity_label(window) if window is not None else ""
+        site_scope = site_scope_label(window) if window is not None else None
         elapsed_s = self._poll_elapsed_s(now)
 
         self._detector.observe(window, category, now)
@@ -344,6 +387,16 @@ class FocusGuard(QObject):
         self._detector.record_alert_sent(now)
         if not confirmed:
             return
+        # "Ignorer" côté popup (voir `snooze_alerts_for`) : ni popup/
+        # minimisation, ni compteur d'alerte, ni entrée de journal — comme
+        # si l'alerte n'avait jamais atteint ce stade. Le temps reste compté
+        # normalement dans le bilan (déjà fait via `record()` plus haut).
+        if self._is_muted(label, now) or (
+            site_scope is not None and self._is_muted(site_scope, now)
+        ):
+            logger.info("Alerte ignorée (mise en pause par l'utilisateur) : %s.", label)
+            return
+        self._last_alert_site_scope = site_scope
         self._track_activity_time.record_event(
             EventKind.ALERT_SENT, self._detector.session.activity_label, now
         )

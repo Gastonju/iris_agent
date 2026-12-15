@@ -17,6 +17,7 @@ from modules.focus_guard import constants
 from shared.ui_theme.theme import Theme, theme_manager
 
 _WIDGET_WIDTH_PX = 360
+_DISTRACTION_WIDGET_WIDTH_PX = 420
 _SCREEN_MARGIN_PX = 24
 
 
@@ -30,16 +31,25 @@ class DistractionNotification(QWidget):
     détection en cours n'est pas réinitialisée ici — la surveillance
     continue normalement, une nouvelle alerte peut arriver via le cooldown
     si l'utilisateur reste distrait malgré tout.
+
+    Une 2e rangée propose de mettre l'alerte en pause (`snooze_requested`,
+    voir `FocusGuard.snooze_alerts_for`) : un bouton "Ignorer" générique
+    (scope = `activity_label`, l'alerte exacte affichée) et, seulement si
+    `site_scope` est fourni et distinct du libellé (ex. YouTube, où le
+    libellé change à chaque vidéo), un 2e bouton "Ignorer tout {site}".
     """
 
     acknowledged = pyqtSignal()
     close_requested = pyqtSignal()
     minimize_requested = pyqtSignal()
+    snooze_requested = pyqtSignal(str)
 
     def __init__(
         self,
         message: str,
         *,
+        activity_label: str = "",
+        site_scope: str | None = None,
         theme: Theme | None = None,
         auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
         parent: QWidget | None = None,
@@ -48,6 +58,12 @@ class DistractionNotification(QWidget):
 
         Args:
             message: Texte d'alerte déjà formaté (`detector.build_alert_message`).
+            activity_label: Scope exact à ignorer si l'utilisateur clique
+                "Ignorer" (`FocusGuard.current_alert_label`). Par défaut ""
+                (pas de bouton utile tant que l'appelant ne le fournit pas).
+            site_scope: Scope "site" (ex. "YouTube") à ignorer si
+                l'utilisateur clique le 2e bouton, ou `None` pour ne pas
+                l'afficher (`FocusGuard.current_alert_site_scope`).
             theme: Thème à appliquer (thème courant par défaut).
             auto_dismiss_ms: Délai avant fermeture automatique (réglage
                 utilisateur, voir `FocusGuard.popup_auto_close_ms`).
@@ -72,7 +88,7 @@ class DistractionNotification(QWidget):
             | Qt.WindowType.WindowDoesNotAcceptFocus,
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedWidth(_WIDGET_WIDTH_PX)
+        self.setFixedWidth(_DISTRACTION_WIDGET_WIDTH_PX)
         active_theme = theme or theme_manager.current
 
         card = QWidget(self)
@@ -112,6 +128,20 @@ class DistractionNotification(QWidget):
         button_row.addWidget(button)
         card_layout.addLayout(button_row)
 
+        snooze_minutes = constants.ALERT_SNOOZE_MINUTES
+        snooze_row = QHBoxLayout()
+        snooze_row.addStretch(1)
+        snooze_row.addWidget(
+            self._build_snooze_button(f"Ignorer {snooze_minutes} min", activity_label, active_theme)
+        )
+        if site_scope is not None and site_scope != activity_label:
+            snooze_row.addWidget(
+                self._build_snooze_button(
+                    f"Ignorer {site_scope} {snooze_minutes} min", site_scope, active_theme
+                )
+            )
+        card_layout.addLayout(snooze_row)
+
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(card)
@@ -123,6 +153,18 @@ class DistractionNotification(QWidget):
 
         self.adjustSize()
         self._move_to_bottom_right()
+
+    def _build_snooze_button(self, text: str, scope: str, active_theme: Theme) -> QPushButton:
+        """Construit un bouton "Ignorer" secondaire (style neutre, pas amber/teal)."""
+        button = QPushButton(text)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setStyleSheet(
+            f"QPushButton {{ background-color: {active_theme.bg_card};"
+            f" color: {active_theme.slate_600}; border: 1px solid {active_theme.slate_200};"
+            " border-radius: 8px; padding: 6px 14px; }"
+        )
+        button.clicked.connect(lambda: self._on_snooze(scope))
+        return button
 
     def _move_to_bottom_right(self) -> None:
         screen = QGuiApplication.primaryScreen()
@@ -136,6 +178,12 @@ class DistractionNotification(QWidget):
     def _on_acknowledge(self) -> None:
         self._dismiss_timer.stop()
         self.minimize_requested.emit()
+        self.acknowledged.emit()
+        self.close()
+
+    def _on_snooze(self, scope: str) -> None:
+        self._dismiss_timer.stop()
+        self.snooze_requested.emit(scope)
         self.acknowledged.emit()
         self.close()
 

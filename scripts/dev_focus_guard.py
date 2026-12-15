@@ -69,10 +69,15 @@ def main() -> None:
     popups: list[DistractionNotification] = []
 
     def _on_alert(message: str) -> None:
-        popup = DistractionNotification(message)
+        popup = DistractionNotification(
+            message,
+            activity_label=guard.current_alert_label,
+            site_scope=guard.current_alert_site_scope,
+        )
         popup.acknowledged.connect(lambda: popups.remove(popup))
         popup.close_requested.connect(close_active_distraction)
         popup.minimize_requested.connect(minimize_active_window)
+        popup.snooze_requested.connect(guard.snooze_alerts_for)
         popup.show()
         popups.append(popup)
 

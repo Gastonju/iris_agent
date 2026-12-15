@@ -12,6 +12,7 @@ from modules.focus_guard.detector import (
     build_alert_message,
     categorize,
     is_within_work_hours,
+    site_scope_label,
 )
 from modules.focus_guard.window_watcher import ActiveWindow
 
@@ -318,3 +319,27 @@ def test_switching_app_resets_unflushed_amount_even_if_not_flushed() -> None:
     now = _poll(detector, instagram, ActivityCategory.UNKNOWN, now, seconds=90)
     now = _poll(detector, xbox, ActivityCategory.UNKNOWN, now, seconds=10)
     assert detector.unflushed_distracted_s() == 10
+
+
+# ─── site_scope_label (scope "site" pour l'option "Ignorer" de la popup) ───
+
+
+def test_site_scope_label_recognizes_youtube() -> None:
+    window = _window("chrome.exe", "Funny cats compilation - YouTube")
+    assert site_scope_label(window) == "YouTube"
+
+
+def test_site_scope_label_recognizes_twitch_and_vimeo() -> None:
+    assert site_scope_label(_window("chrome.exe", "Streamer live - Twitch")) == "Twitch"
+    assert site_scope_label(_window("chrome.exe", "Short film - Vimeo")) == "Vimeo"
+
+
+def test_site_scope_label_is_none_for_a_fixed_keyword_app() -> None:
+    """Instagram a déjà un libellé niveau 1 stable — pas besoin d'un second scope."""
+    window = _window("chrome.exe", "Instagram.com")
+    assert site_scope_label(window) is None
+
+
+def test_site_scope_label_is_none_for_an_unrecognized_window() -> None:
+    window = _window("lejeu.exe", "Un jeu quelconque")
+    assert site_scope_label(window) is None
