@@ -1,12 +1,21 @@
-"""Tests de `shared/app_autostart.py` (registre simulé, jamais le vrai registre Windows)."""
+"""Tests de `shared/app_autostart.py` (registre simulé, jamais le vrai registre Windows).
+
+Ce fichier entier est ignoré hors Windows : `winreg` (module standard
+Windows-only) n'existe pas sur macOS/Linux, la fixture `_fake_registry`
+plante donc dès l'import — voir `tests/test_app_autostart_platform_guard.py`
+pour le comportement réel (no-op) attendu sur les autres OS.
+"""
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pytest
 
 from shared import app_autostart
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="winreg n'existe que sur Windows")
 
 
 class _FakeKey:

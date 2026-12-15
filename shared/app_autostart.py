@@ -29,7 +29,18 @@ def _launch_command() -> str:
 
 
 def is_autostart_enabled() -> bool:
-    """Indique si Iris est actuellement configuré pour se lancer au démarrage de Windows."""
+    """Indique si Iris est actuellement configuré pour se lancer au démarrage de Windows.
+
+    Toujours `False` hors Windows : pas encore d'implémentation macOS
+    (`launchd`)/Linux (autostart XDG) — roadmap multi-plateforme, voir
+    `projet.md`. La condition `sys.platform` (reconnue par mypy comme
+    spéciale, voir sa doc sur les vérifications de plateforme) rend le
+    reste de la fonction inatteignable hors Windows, pour ne jamais
+    type-checker un appel `winreg` sur un OS où ce module n'existe pas.
+    """
+    if sys.platform != "win32":
+        return False
+
     import winreg
 
     try:
@@ -49,6 +60,9 @@ def set_autostart_enabled(enabled: bool) -> None:
     Args:
         enabled: `True` pour activer, `False` pour désactiver.
     """
+    if sys.platform != "win32":
+        return
+
     import winreg
 
     try:

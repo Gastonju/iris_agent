@@ -16,6 +16,7 @@ et bloquerait Deep Work.
 from __future__ import annotations
 
 import logging
+import sys
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,16 @@ class WindowsNotificationsGateway:
         self._previous_value: int | None = None
 
     def suppress_all(self) -> None:
-        """Désactive tous les toasts Windows, en mémorisant la valeur précédente."""
+        """Désactive tous les toasts Windows, en mémorisant la valeur précédente.
+
+        No-op hors Windows : pas encore d'implémentation macOS/Linux
+        (roadmap multi-plateforme, voir `projet.md`) — `if sys.platform`
+        rend le reste de la méthode inatteignable pour mypy sur un OS où
+        `winreg` n'existe pas.
+        """
+        if sys.platform != "win32":
+            return
+
         import winreg
 
         try:
@@ -51,7 +61,11 @@ class WindowsNotificationsGateway:
             logger.warning("Échec de la coupure des notifications Windows — ignoré.", exc_info=True)
 
     def restore(self) -> None:
-        """Restaure la valeur de `ToastEnabled` précédant `suppress_all()`."""
+        """Restaure la valeur de `ToastEnabled` précédant `suppress_all()`. No-op hors Windows."""
+        if sys.platform != "win32":
+            self._previous_value = None
+            return
+
         import winreg
 
         value = _ENABLED if self._previous_value is None else self._previous_value
