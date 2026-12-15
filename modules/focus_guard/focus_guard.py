@@ -45,6 +45,7 @@ from modules.focus_guard.use_cases.system_notification_controller import (
     SystemNotificationController,
 )
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
+from modules.focus_guard.use_cases.verdict_cache_repository import VerdictCacheRepository
 from modules.focus_guard.window_actions import (
     minimize_active_window,
     minimize_all_distracting_windows,
@@ -86,6 +87,7 @@ class FocusGuard(QObject):
         notification_controller: SystemNotificationController | None = None,
         minimize_distraction: Callable[[], bool] = minimize_active_window,
         minimize_all_distracting: Callable[[], int] = minimize_all_distracting_windows,
+        verdict_cache: VerdictCacheRepository | None = None,
         parent: QObject | None = None,
     ) -> None:
         """Assemble l'orchestrateur à partir de ses cas d'usage (Dependency Inversion).
@@ -108,6 +110,11 @@ class FocusGuard(QObject):
             minimize_all_distracting: Balayage de toutes les fenêtres
                 distrayantes déjà ouvertes, déclenché une fois à l'entrée en
                 Deep Work (remplaçable en test).
+            verdict_cache: Persistance des verdicts IA (niveau 2) déjà rendus,
+                par libellé de fenêtre — survit aux redémarrages (remplaçable
+                en test). `None` = `SqliteActivityRepository()` réelle (défaut
+                différé au corps de la fonction, même raison que
+                `notification_controller`).
             parent: Parent Qt, le cas échéant.
         """
         super().__init__(parent)
@@ -121,6 +128,7 @@ class FocusGuard(QObject):
         self._notification_controller = notification_controller or WindowsNotificationsGateway()
         self._minimize_distraction = minimize_distraction
         self._minimize_all_distracting = minimize_all_distracting
+        self._verdict_cache_repo = verdict_cache or SqliteActivityRepository()
 
         self._detector = DistractionDetector()
         self._pomodoro = PomodoroTimer()
@@ -134,9 +142,6 @@ class FocusGuard(QObject):
         # instant d'expiration du mute (voir `snooze_alerts_for`).
         self._muted_until: dict[str, datetime] = {}
         self._last_alert_site_scope: str | None = None
-        # Libellé exact -> (dernier verdict IA, instant d'expiration), voir
-        # `_cached_verdict`.
-        self._verdict_cache: dict[str, tuple[bool, datetime]] = {}
 
         self._timer = QTimer(self)
         self._timer.setInterval(constants.POLL_INTERVAL_MS)
@@ -284,38 +289,33 @@ class FocusGuard(QObject):
         expires_at = self._muted_until.get(scope)
         return expires_at is not None and now < expires_at
 
-    def _cached_verdict(self, label: str, now: datetime) -> bool | None:
-        """Dernier verdict IA (niveau 2) connu pour `label`, s'il est encore valide.
+    def _cached_verdict(self, label: str) -> bool | None:
+        """Dernier verdict IA (niveau 2) connu pour `label`, persisté (`VerdictCacheRepository`).
 
         Sans ce cache, rester sur LA MÊME fenêtre (ex. une vidéo YouTube
         regardée en entier) redemande un verdict à Groq à chaque fois que le
         seuil d'alerte est de nouveau franchi — observé : 3 appels Groq
         identiques pour le même titre de vidéo en une seule session (retour
-        de Gaston, 2026-12-15). Changer de vidéo/page change `label`, donc
-        redemande naturellement un verdict frais — volontairement pas de
-        cache "par site" (le site scope sert uniquement au mute, voir
-        `site_scope_label`, pas à la classification : le contenu diffère
-        d'une vidéo à l'autre sur un même site).
+        de Gaston, 2026-12-15). Persisté (pas seulement en mémoire) et sans
+        expiration : une fenêtre déjà tranchée, même un autre jour ou après
+        un redémarrage, ne redemande plus jamais de verdict (retour de
+        Gaston, 2026-12-15 : "pas besoin de refaire un appel API"). Changer
+        de vidéo/page change `label`, donc redemande naturellement un verdict
+        frais — volontairement pas de cache "par site" (le site scope sert
+        uniquement au mute, voir `site_scope_label`, pas à la classification :
+        le contenu diffère d'une vidéo à l'autre sur un même site).
 
         Args:
             label: Libellé exact de la fenêtre (`activity_label`).
-            now: Horodatage courant.
 
         Returns:
-            Le verdict mis en cache, ou `None` s'il n'y en a pas ou qu'il a expiré.
+            Le verdict mis en cache, ou `None` s'il n'y en a pas.
         """
-        cached = self._verdict_cache.get(label)
-        if cached is None:
-            return None
-        verdict, expires_at = cached
-        return verdict if now < expires_at else None
+        return self._verdict_cache_repo.get_cached_verdict(label)
 
-    def _cache_verdict(self, label: str, verdict: bool, now: datetime) -> None:
-        """Mémorise un verdict IA frais pour `label`, valide `AI_VERDICT_CACHE_MINUTES`."""
-        self._verdict_cache[label] = (
-            verdict,
-            now + timedelta(minutes=constants.AI_VERDICT_CACHE_MINUTES),
-        )
+    def _cache_verdict(self, label: str, verdict: bool) -> None:
+        """Mémorise durablement un verdict IA frais pour `label`."""
+        self._verdict_cache_repo.cache_verdict(label, verdict)
 
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
@@ -423,14 +423,14 @@ class FocusGuard(QObject):
 
         confirmed = True
         if self._detector.requires_ai_confirmation:
-            verdict = self._cached_verdict(label, now)
+            verdict = self._cached_verdict(label)
             verdict_source = "depuis le cache"
             if verdict is None:
                 context = _build_classification_context(window, label)
                 verdict = self._classify_activity.confirm_verdict(context)
                 verdict_source = "Groq"
                 if verdict is not None:
-                    self._cache_verdict(label, verdict, now)
+                    self._cache_verdict(label, verdict)
             if verdict is not None:
                 # Libellé inclus (contrairement au log générique de
                 # `ClassifyActivity.confirm_verdict`) : sans lui, impossible
@@ -635,5 +635,6 @@ def build_focus_guard(*, parent: QObject | None = None) -> FocusGuard:
         compute_monthly_summary=ComputeMonthlySummary(activity_repository),
         classify_activity=ClassifyActivity(consent_manager, classifier),
         notification_controller=WindowsNotificationsGateway(),
+        verdict_cache=activity_repository,
         parent=parent,
     )

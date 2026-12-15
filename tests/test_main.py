@@ -56,7 +56,7 @@ def test_day_bars_marks_empty_days_with_the_empty_kind() -> None:
 
     bars = _day_bars(totals)
 
-    assert bars == ((date(2026, 12, 1), 0.12, "empty"),)
+    assert bars == ((date(2026, 12, 1), 0.12, "empty", "0 min"),)
 
 
 def test_day_bars_marks_distracted_days_when_distraction_dominates() -> None:

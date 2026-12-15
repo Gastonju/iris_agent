@@ -144,21 +144,22 @@ _ENGLISH_MONTHS = (
 )
 
 # Hauteur relative (0..1) de chaque barre horaire + "nature" (clé de couleur
-# résolue via le thème actif dans `_build_hourly_card`, jamais une couleur figée).
-_HourlyBar = tuple[float, str]
+# résolue via le thème actif dans `_build_hourly_card`, jamais une couleur
+# figée) + durée formatée (ex. "41 min", alimente l'info-bulle au survol).
+_HourlyBar = tuple[float, str, str]
 
 _PLACEHOLDER_HOURLY_BARS: tuple[_HourlyBar, ...] = (
-    (54 / 96, "low"),
-    (72 / 96, "mid"),
-    (84 / 96, "high"),
-    (30 / 96, "distracted"),
-    (62 / 96, "mid"),
-    (80 / 96, "high"),
-    (68 / 96, "mid"),
-    (12 / 96, "empty"),
-    (12 / 96, "empty"),
-    (12 / 96, "empty"),
-    (12 / 96, "empty"),
+    (54 / 96, "low", "34 min"),
+    (72 / 96, "mid", "45 min"),
+    (84 / 96, "high", "52 min"),
+    (30 / 96, "distracted", "19 min"),
+    (62 / 96, "mid", "39 min"),
+    (80 / 96, "high", "50 min"),
+    (68 / 96, "mid", "42 min"),
+    (12 / 96, "empty", "0 min"),
+    (12 / 96, "empty", "0 min"),
+    (12 / 96, "empty", "0 min"),
+    (12 / 96, "empty", "0 min"),
 )
 
 
@@ -235,25 +236,25 @@ class RangeSummaryView:
     focused_time_label: str
     distracted_time_label: str
     distraction_count: int
-    # `(jour, valeur relative 0..1, "kind")`, un par jour de la fenêtre,
-    # dans l'ordre chronologique — même vocabulaire de "kind" que
+    # `(jour, valeur relative 0..1, "kind", durée formatée)`, un par jour de
+    # la fenêtre, dans l'ordre chronologique — même vocabulaire de "kind" que
     # `DailySummaryView.hourly_bars` (voir `_build_overview_days_chart`).
-    day_bars: tuple[tuple[date, float, str], ...]
+    day_bars: tuple[tuple[date, float, str, str], ...]
     productive_apps: tuple[tuple[str, str, float], ...]
     distractions: tuple[tuple[str, str, float], ...]
 
 
-_PLACEHOLDER_DAY_BARS: tuple[tuple[date, float, str], ...] = tuple(
-    (date(2026, 12, 8) + timedelta(days=offset), value, kind)
-    for offset, (value, kind) in enumerate(
+_PLACEHOLDER_DAY_BARS: tuple[tuple[date, float, str, str], ...] = tuple(
+    (date(2026, 12, 8) + timedelta(days=offset), value, kind, duration)
+    for offset, (value, kind, duration) in enumerate(
         (
-            (0.62, "mid"),
-            (0.78, "high"),
-            (0.45, "low"),
-            (0.81, "high"),
-            (0.35, "distracted"),
-            (0.1, "empty"),
-            (0.58, "mid"),
+            (0.62, "mid", "2 h 58"),
+            (0.78, "high", "3 h 44"),
+            (0.45, "low", "2 h 09"),
+            (0.81, "high", "3 h 53"),
+            (0.35, "distracted", "1 h 40"),
+            (0.1, "empty", "0 min"),
+            (0.58, "mid", "2 h 47"),
         )
     )
 )
@@ -348,6 +349,26 @@ def _format_weekday_short(day: date) -> str:
     """Initiale du jour de la semaine, selon la langue (axe du graphique "Jour par jour")."""
     names = _ENGLISH_WEEKDAYS if translator.language == "en" else _FRENCH_WEEKDAYS
     return names[day.weekday()][0]
+
+
+def _format_weekday_full(day: date) -> str:
+    """Nom complet du jour de la semaine, selon la langue (info-bulle du graphique)."""
+    names = _ENGLISH_WEEKDAYS if translator.language == "en" else _FRENCH_WEEKDAYS
+    return names[day.weekday()]
+
+
+def _bar_tooltip(label: str, kind: str, duration: str) -> str:
+    """Texte d'info-bulle d'une barre de `HourlyBars` (ex. "Dimanche : 31 min concentré").
+
+    Args:
+        label: Repère affiché avant les deux-points (jour complet ou heure).
+        kind: Même vocabulaire que `DailySummaryView.hourly_bars`/`RangeSummaryView.day_bars`.
+        duration: Durée déjà formatée (ex. "41 min", "2 h 58").
+    """
+    if kind == "empty":
+        return f"{label} : {tr('Aucune activité')}"
+    suffix = tr("distrait") if kind == "distracted" else tr("concentré")
+    return f"{label} : {duration} {suffix}"
 
 
 def _event_kind_presentation(theme: Theme, kind: str) -> tuple[str, str]:
@@ -1666,8 +1687,12 @@ class HomeWindow(QMainWindow):
             "distracted": theme.amber,
             "empty": theme.track_bg,
         }
-        bars = [(value, bar_colors[kind]) for _day, value, kind in data.day_bars]
-        layout.addWidget(HourlyBars(bars))
+        bars = [(value, bar_colors[kind]) for _day, value, kind, _duration in data.day_bars]
+        tooltips = [
+            _bar_tooltip(_format_weekday_full(day), kind, duration)
+            for day, _value, kind, duration in data.day_bars
+        ]
+        layout.addWidget(HourlyBars(bars, tooltips=tooltips))
 
         # Jamais plus de ~6 étiquettes, même sur 30 jours (mois) : au-delà,
         # illisible. Une semaine (7 barres) affiche l'initiale de chaque jour,
@@ -1675,7 +1700,7 @@ class HomeWindow(QMainWindow):
         is_week = len(data.day_bars) <= 7
         step = max(1, len(data.day_bars) // 6)
         axis = QHBoxLayout()
-        for index, (day, _value, _kind) in enumerate(data.day_bars):
+        for index, (day, _value, _kind, _duration) in enumerate(data.day_bars):
             if index % step != 0 and index != len(data.day_bars) - 1:
                 continue
             label_text = _format_weekday_short(day) if is_week else str(day.day)
@@ -2533,8 +2558,12 @@ class HomeWindow(QMainWindow):
             "distracted": theme.amber,
             "empty": theme.track_bg,
         }
-        bars = [(value, bar_colors[kind]) for value, kind in self._summary.hourly_bars]
-        layout.addWidget(HourlyBars(bars))
+        bars = [(value, bar_colors[kind]) for value, kind, _duration in self._summary.hourly_bars]
+        tooltips = [
+            _bar_tooltip(_format_hour_label(SURVEILLANCE_START_HOUR + index), kind, duration)
+            for index, (_value, kind, duration) in enumerate(self._summary.hourly_bars)
+        ]
+        layout.addWidget(HourlyBars(bars, tooltips=tooltips))
 
         axis = QHBoxLayout()
         for index, hour in enumerate((9, 11, 13, 15, 17, 19)):

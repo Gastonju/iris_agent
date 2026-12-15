@@ -76,7 +76,7 @@ _CUSTOM_RANGE_SUMMARY = RangeSummaryView(
     focused_time_label="10 h 00",
     distracted_time_label="2 h 00",
     distraction_count=8,
-    day_bars=((date(2026, 12, 1), 0.5, "mid"),),
+    day_bars=((date(2026, 12, 1), 0.5, "mid", "2 h 00"),),
     productive_apps=_NO_APPS,
     distractions=_NO_APPS,
 )

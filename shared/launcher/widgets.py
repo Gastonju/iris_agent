@@ -9,10 +9,11 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
+    QHelpEvent,
     QIcon,
     QMouseEvent,
     QPainter,
@@ -30,6 +31,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QSizePolicy,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -539,18 +541,28 @@ class FocusRing(QWidget):
 class HourlyBars(QWidget):
     """Graphique en barres verticales (ex. concentration par heure)."""
 
+    _BAR_GAP_PX = 8.0
+
     def __init__(
-        self, values: list[tuple[float, str]], *, height: int = 96, parent: QWidget | None = None
+        self,
+        values: list[tuple[float, str]],
+        *,
+        tooltips: list[str] | None = None,
+        height: int = 96,
+        parent: QWidget | None = None,
     ) -> None:
         """Crée le graphique.
 
         Args:
             values: Liste de `(valeur relative 0..1, couleur hex)`, une par barre.
+            tooltips: Texte affiché au survol de chaque barre (même ordre/
+                longueur que `values`), ou `None` pour aucune info-bulle.
             height: Hauteur du widget en pixels.
             parent: Widget parent, le cas échéant.
         """
         super().__init__(parent)
         self._values = values
+        self._tooltips = tooltips
         self.setMinimumHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
@@ -565,18 +577,44 @@ class HourlyBars(QWidget):
             painter.end()
             return
 
-        gap = 8.0
-        total_gap = gap * (bar_count - 1)
-        bar_width = (self.width() - total_gap) / bar_count
+        bar_width = self._bar_width(bar_count)
         radius = min(4.0, bar_width / 2)
 
         for index, (value, color) in enumerate(self._values):
             bar_height = max(2.0, self.height() * max(0.0, min(1.0, value)))
-            x = index * (bar_width + gap)
+            x = index * (bar_width + self._BAR_GAP_PX)
             y = self.height() - bar_height
             painter.setBrush(QColor(color))
             painter.drawRoundedRect(QRectF(x, y, bar_width, bar_height), radius, radius)
         painter.end()
+
+    def _bar_width(self, bar_count: int) -> float:
+        total_gap = self._BAR_GAP_PX * (bar_count - 1)
+        return (self.width() - total_gap) / bar_count
+
+    def _bar_index_at(self, x: float) -> int | None:
+        """Index de la barre sous `x` (coordonnées widget), ou `None` si dans un interstice."""
+        bar_count = len(self._values)
+        if bar_count == 0:
+            return None
+        bar_width = self._bar_width(bar_count)
+        index, x_in_bar = divmod(x, bar_width + self._BAR_GAP_PX)
+        if not (0 <= x_in_bar <= bar_width):
+            return None
+        if not (0 <= index < bar_count):
+            return None
+        return int(index)
+
+    def event(self, event: QEvent | None) -> bool:
+        """Affiche l'info-bulle de la barre survolée (durée exacte, voir `_tooltips`)."""
+        if isinstance(event, QHelpEvent) and event.type() == QEvent.Type.ToolTip:
+            index = self._bar_index_at(event.pos().x())
+            if self._tooltips is not None and index is not None and index < len(self._tooltips):
+                QToolTip.showText(event.globalPos(), self._tooltips[index], self)
+            else:
+                QToolTip.hideText()
+            return True
+        return super().event(event)
 
 
 class TimelineBar(QWidget):

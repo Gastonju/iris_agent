@@ -88,6 +88,24 @@ class _FakeAllDistractingMinimizer:
         return 0
 
 
+class _FakeVerdictCacheRepository:
+    """Remplace le port `VerdictCacheRepository` en test — jamais de vrai SQLite.
+
+    Dict en mémoire : passer la MÊME instance à 2 `FocusGuard` simule la
+    persistance entre deux démarrages (voir
+    `test_verdict_cache_survives_a_focus_guard_restart`).
+    """
+
+    def __init__(self) -> None:
+        self._verdicts: dict[str, bool] = {}
+
+    def get_cached_verdict(self, label: str) -> bool | None:
+        return self._verdicts.get(label)
+
+    def cache_verdict(self, label: str, verdict: bool) -> None:
+        self._verdicts[label] = verdict
+
+
 def _build_focus_guard(
     tmp_path: Path,
     *,
@@ -97,6 +115,7 @@ def _build_focus_guard(
     notification_controller: _FakeNotificationController | None = None,
     minimize_distraction: _FakeMinimizer | None = None,
     minimize_all_distracting: _FakeAllDistractingMinimizer | None = None,
+    verdict_cache: _FakeVerdictCacheRepository | None = None,
 ) -> FocusGuard:
     del qt_app  # nécessaire pour que FocusGuard (QObject) existe, pas utilisé directement
     repository = FakeActivityRepository()
@@ -112,6 +131,7 @@ def _build_focus_guard(
         notification_controller=notification_controller or _FakeNotificationController(),
         minimize_distraction=minimize_distraction or _FakeMinimizer(),
         minimize_all_distracting=minimize_all_distracting or _FakeAllDistractingMinimizer(),
+        verdict_cache=verdict_cache or _FakeVerdictCacheRepository(),
     )
 
 
@@ -449,6 +469,7 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
         now_provider=clock,
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
+        verdict_cache=_FakeVerdictCacheRepository(),
     )
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -486,6 +507,7 @@ def test_ai_confirmed_unknown_window_is_counted_as_productive(
         now_provider=clock,
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
+        verdict_cache=_FakeVerdictCacheRepository(),
     )
     alerts: list[str] = []
     guard.alert_triggered.connect(alerts.append)
@@ -765,6 +787,7 @@ def _build_focus_guard_with_ai(
         now_provider=clock,
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
+        verdict_cache=_FakeVerdictCacheRepository(),
     )
 
 
@@ -901,6 +924,7 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         now_provider=clock,
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
+        verdict_cache=_FakeVerdictCacheRepository(),
     )
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[str] = []
@@ -931,7 +955,12 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
 
 
 def _build_focus_guard_with_counting_classifier(
-    tmp_path: Path, *, window_box: _WindowBox, clock: _Clock, verdict: bool
+    tmp_path: Path,
+    *,
+    window_box: _WindowBox,
+    clock: _Clock,
+    verdict: bool,
+    verdict_cache: _FakeVerdictCacheRepository | None = None,
 ) -> tuple[FocusGuard, _CountingClassifier]:
     repository = FakeActivityRepository()
     consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
@@ -947,6 +976,7 @@ def _build_focus_guard_with_counting_classifier(
         now_provider=clock,
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
+        verdict_cache=verdict_cache or _FakeVerdictCacheRepository(),
     )
     return guard, classifier
 
@@ -999,14 +1029,15 @@ def test_switching_to_a_different_video_asks_the_ai_again(
     assert classifier.calls == 2
 
 
-def test_cached_verdict_expires_after_ai_verdict_cache_minutes(
+def test_cached_verdict_never_expires_even_long_after_the_first_call(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
-    """Un retour sur la même fenêtre bien après l'expiration du cache redemande un verdict.
+    """Un retour sur la même fenêtre, même bien plus tard, ne redemande jamais de verdict.
 
-    Mode par défaut (`MONITORING`), pas Pomodoro : une pause Pomodoro
-    suspendrait la détection avant que le cache n'expire (`ALERT_SNOOZE_MINUTES`/
-    `AI_VERDICT_CACHE_MINUTES` dépassent la durée d'une phase de travail).
+    Pas d'expiration par durée (contrairement à l'ancien cache en mémoire) --
+    retour de Gaston, 2026-12-15 : "si on a déjà été dans une app, fenêtre...
+    pas besoin de refaire un appel API". Mode par défaut (`MONITORING`), pas
+    Pomodoro : une pause Pomodoro suspendrait la détection.
     """
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_youtube_window("Quiet jazz for deep concentration"))
@@ -1020,13 +1051,46 @@ def test_cached_verdict_expires_after_ai_verdict_cache_minutes(
         guard.poll_now()
     assert classifier.calls == 1
 
-    clock.advance(constants.AI_VERDICT_CACHE_MINUTES * 60 + 2)
+    clock.advance(10 * 24 * 60 * 60)  # 10 jours plus tard
     switch_at = clock.current
     while clock.current < switch_at + timedelta(seconds=threshold):
         clock.advance(2)
         guard.poll_now()
 
-    assert classifier.calls == 2
+    assert classifier.calls == 1
+
+
+def test_verdict_cache_survives_a_focus_guard_restart(tmp_path: Path, qt_app: QApplication) -> None:
+    """Un verdict appris par une instance `FocusGuard` doit profiter à la suivante.
+
+    Simule un redémarrage de l'app : même dépôt de cache (ici en mémoire,
+    côté réel `SqliteActivityRepository` -- un seul fichier partagé), mais 2
+    instances de `FocusGuard` distinctes. La 2e ne doit plus jamais appeler
+    l'IA pour une fenêtre déjà tranchée par la 1re.
+    """
+    shared_cache = _FakeVerdictCacheRepository()
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_youtube_window("Quiet jazz for deep concentration"))
+    threshold = constants.DISTRACTION_THRESHOLD_FREE_S
+
+    first_guard, first_classifier = _build_focus_guard_with_counting_classifier(
+        tmp_path, window_box=window_box, clock=clock, verdict=False, verdict_cache=shared_cache
+    )
+    first_guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=threshold):
+        clock.advance(2)
+        first_guard.poll_now()
+    assert first_classifier.calls == 1
+
+    second_guard, second_classifier = _build_focus_guard_with_counting_classifier(
+        tmp_path, window_box=window_box, clock=clock, verdict=False, verdict_cache=shared_cache
+    )
+    switch_at = clock.current
+    while clock.current < switch_at + timedelta(seconds=threshold):
+        clock.advance(2)
+        second_guard.poll_now()
+
+    assert second_classifier.calls == 0
 
 
 def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
@@ -1058,6 +1122,7 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         now_provider=clock,
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
+        verdict_cache=_FakeVerdictCacheRepository(),
     )
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[str] = []
@@ -1129,6 +1194,7 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         now_provider=clock,
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
+        verdict_cache=_FakeVerdictCacheRepository(),
     )
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[str] = []

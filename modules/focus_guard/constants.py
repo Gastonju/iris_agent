@@ -43,12 +43,6 @@ POPUP_AUTO_DISMISS_MS = 10_000
 # popup d'alerte ("Ignorer") n'en redéclenche aucune (voir
 # `FocusGuard.snooze_alerts_for`).
 ALERT_SNOOZE_MINUTES = 30
-# Durée pendant laquelle le verdict IA (niveau 2) d'un libellé exact (ex. un
-# titre de vidéo YouTube précis) reste valide sans rappeler Groq (voir
-# `FocusGuard._cached_verdict`). Changer de vidéo/page change le libellé,
-# donc redemande naturellement un verdict frais — ce cache ne sert qu'à
-# éviter de reposer la même question tant qu'on reste sur la même fenêtre.
-AI_VERDICT_CACHE_MINUTES = 30
 
 # ─── Scope "site" pour l'option "Ignorer" de la popup d'alerte ────────────
 # Sites dont le libellé niveau 1 (`activity_label`) est le titre de la page

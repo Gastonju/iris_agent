@@ -88,22 +88,37 @@ def _app_slots(apps: tuple[AppTime, ...]) -> tuple[tuple[str, str, float], ...]:
     )
 
 
-def _hourly_bars(daily_summary: DailySummary) -> tuple[tuple[float, str], ...]:
-    """Convertit les buckets horaires réels en barres de présentation (9h-19h)."""
+def _hourly_bars(daily_summary: DailySummary) -> tuple[tuple[float, str, str], ...]:
+    """Convertit les buckets horaires réels en barres de présentation (9h-19h).
+
+    Le 3e élément (durée formatée, ex. "41 min") alimente l'info-bulle
+    affichée au survol d'une barre (`HourlyBars.tooltips`, voir
+    `home_window._build_hourly_card`) — sans lui, impossible de savoir à
+    quoi correspond la hauteur d'une barre sans deviner (retour de Gaston,
+    2026-12-15 : "on comprend pas à quoi ça sert").
+    """
     buckets_by_hour = {bucket.hour: bucket for bucket in daily_summary.hourly_buckets}
-    bars: list[tuple[float, str]] = []
+    bars: list[tuple[float, str, str]] = []
     for hour in _DISPLAYED_HOURS:
         bucket = buckets_by_hour.get(hour)
         if bucket is None or (bucket.productive_seconds == 0 and bucket.distracting_seconds == 0):
-            bars.append((_MIN_BAR_HEIGHT, "empty"))
+            bars.append((_MIN_BAR_HEIGHT, "empty", _format_duration_label(0)))
             continue
         if bucket.distracting_seconds > bucket.productive_seconds:
             value = min(1.0, bucket.distracting_seconds / _SECONDS_PER_HOUR)
-            bars.append((max(value, _MIN_BAR_HEIGHT), "distracted"))
+            bars.append(
+                (
+                    max(value, _MIN_BAR_HEIGHT),
+                    "distracted",
+                    _format_duration_label(bucket.distracting_seconds),
+                )
+            )
             continue
         value = min(1.0, bucket.productive_seconds / _SECONDS_PER_HOUR)
         kind = "high" if value >= 0.66 else "mid" if value >= 0.33 else "low"
-        bars.append((max(value, _MIN_BAR_HEIGHT), kind))
+        bars.append(
+            (max(value, _MIN_BAR_HEIGHT), kind, _format_duration_label(bucket.productive_seconds))
+        )
     return tuple(bars)
 
 
@@ -134,25 +149,40 @@ def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
     )
 
 
-def _day_bars(daily_totals: tuple[DailyTotal, ...]) -> tuple[tuple[date, float, str], ...]:
+def _day_bars(daily_totals: tuple[DailyTotal, ...]) -> tuple[tuple[date, float, str, str], ...]:
     """Convertit des totaux quotidiens réels en barres de présentation (écran "Bilan").
 
     Même logique de coloration que `_hourly_bars` (low/mid/high/distracted/
     empty), à l'échelle d'un jour entier plutôt que d'une heure — voir
-    `_FULL_DAY_SCALE_S`.
+    `_FULL_DAY_SCALE_S`. Le 4e élément (durée formatée) alimente l'info-bulle
+    au survol d'une barre, même raison que `_hourly_bars`.
     """
-    bars: list[tuple[date, float, str]] = []
+    bars: list[tuple[date, float, str, str]] = []
     for day_total in daily_totals:
         if day_total.productive_seconds == 0 and day_total.distracting_seconds == 0:
-            bars.append((day_total.day, _MIN_BAR_HEIGHT, "empty"))
+            bars.append((day_total.day, _MIN_BAR_HEIGHT, "empty", _format_duration_label(0)))
             continue
         if day_total.distracting_seconds > day_total.productive_seconds:
             value = min(1.0, day_total.distracting_seconds / _FULL_DAY_SCALE_S)
-            bars.append((day_total.day, max(value, _MIN_BAR_HEIGHT), "distracted"))
+            bars.append(
+                (
+                    day_total.day,
+                    max(value, _MIN_BAR_HEIGHT),
+                    "distracted",
+                    _format_duration_label(day_total.distracting_seconds),
+                )
+            )
             continue
         value = min(1.0, day_total.productive_seconds / _FULL_DAY_SCALE_S)
         kind = "high" if value >= 0.66 else "mid" if value >= 0.33 else "low"
-        bars.append((day_total.day, max(value, _MIN_BAR_HEIGHT), kind))
+        bars.append(
+            (
+                day_total.day,
+                max(value, _MIN_BAR_HEIGHT),
+                kind,
+                _format_duration_label(day_total.productive_seconds),
+            )
+        )
     return tuple(bars)
 
 

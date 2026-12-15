@@ -45,6 +45,12 @@ _CREATE_TABLES_SQL = (
         label TEXT NOT NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS verdict_cache (
+        label TEXT PRIMARY KEY,
+        verdict INTEGER NOT NULL
+    )
+    """,
 )
 
 
@@ -155,6 +161,23 @@ class SqliteActivityRepository:
                 )
                 for moment_text, kind_text, label in cursor.fetchall()
             ]
+
+    def get_cached_verdict(self, label: str) -> bool | None:
+        """Dernier verdict IA connu pour `label`, ou `None` si jamais classé."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT verdict FROM verdict_cache WHERE label = ?", (label,)
+            ).fetchone()
+        return bool(row[0]) if row is not None else None
+
+    def cache_verdict(self, label: str, verdict: bool) -> None:
+        """Mémorise durablement un verdict IA frais pour `label`."""
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO verdict_cache (label, verdict) VALUES (?, ?)"
+                " ON CONFLICT(label) DO UPDATE SET verdict = excluded.verdict",
+                (label, int(verdict)),
+            )
 
 
 def _row_from_sql(row: tuple[int, str, str, int]) -> ActivityRow:

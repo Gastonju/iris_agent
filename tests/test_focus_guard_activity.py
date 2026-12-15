@@ -313,6 +313,38 @@ def test_sqlite_repository_round_trips_events_newest_first(tmp_path: Path) -> No
     assert events[0].kind is EventKind.ALERT_SENT
 
 
+def test_sqlite_repository_verdict_cache_is_unset_by_default(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    assert repository.get_cached_verdict("FUNNIEST Rabbits compilation - YouTube") is None
+
+
+def test_sqlite_repository_verdict_cache_round_trips(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    repository.cache_verdict("FUNNIEST Rabbits compilation - YouTube", True)
+    repository.cache_verdict("Quiet jazz for deep concentration - YouTube", False)
+
+    assert repository.get_cached_verdict("FUNNIEST Rabbits compilation - YouTube") is True
+    assert repository.get_cached_verdict("Quiet jazz for deep concentration - YouTube") is False
+
+
+def test_sqlite_repository_verdict_cache_survives_a_new_instance(tmp_path: Path) -> None:
+    """Simule un redémarrage de l'app : même fichier, nouvelle instance du dépôt."""
+    db_path = tmp_path / "activity.db"
+    SqliteActivityRepository(db_path).cache_verdict("Instagram.com - Chrome", True)
+
+    reopened = SqliteActivityRepository(db_path)
+
+    assert reopened.get_cached_verdict("Instagram.com - Chrome") is True
+
+
+def test_sqlite_repository_cache_verdict_overwrites_a_previous_one(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    repository.cache_verdict("Gmail - Chrome", True)
+    repository.cache_verdict("Gmail - Chrome", False)
+
+    assert repository.get_cached_verdict("Gmail - Chrome") is False
+
+
 def test_sqlite_repository_works_end_to_end_with_real_use_cases(tmp_path: Path) -> None:
     repository = SqliteActivityRepository(tmp_path / "activity.db")
     tracker = TrackActivityTime(repository)
