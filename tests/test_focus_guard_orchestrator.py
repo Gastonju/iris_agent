@@ -105,6 +105,9 @@ class _FakeVerdictCacheRepository:
     def cache_verdict(self, label: str, verdict: bool) -> None:
         self._verdicts[label] = verdict
 
+    def clear_all_verdicts(self) -> None:
+        self._verdicts.clear()
+
 
 def _build_focus_guard(
     tmp_path: Path,
@@ -1091,6 +1094,36 @@ def test_verdict_cache_survives_a_focus_guard_restart(tmp_path: Path, qt_app: QA
         second_guard.poll_now()
 
     assert second_classifier.calls == 0
+
+
+def test_clear_verdict_cache_forces_a_fresh_ai_call_on_the_next_poll(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Réglage "Vider le cache" (écran Réglages) : une fenêtre déjà connue redemande un verdict.
+
+    Retour de Gaston, 2026-12-15 : "vider le cache" doit être une action
+    explicite de l'utilisateur, pas une expiration automatique.
+    """
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_youtube_window("Quiet jazz for deep concentration"))
+    guard, classifier = _build_focus_guard_with_counting_classifier(
+        tmp_path, window_box=window_box, clock=clock, verdict=False
+    )
+    threshold = constants.DISTRACTION_THRESHOLD_FREE_S
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+    assert classifier.calls == 1
+
+    guard.clear_verdict_cache()
+
+    switch_at = clock.current
+    while clock.current < switch_at + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert classifier.calls == 2
 
 
 def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(

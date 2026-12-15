@@ -30,3 +30,12 @@ class VerdictCacheRepository(Protocol):
     def cache_verdict(self, label: str, verdict: bool) -> None:
         """Mémorise durablement un verdict IA frais pour `label`."""
         ...
+
+    def clear_all_verdicts(self) -> None:
+        """Vide le cache entièrement (réglage "Vider le cache", écran Réglages).
+
+        Jamais appelé automatiquement : action explicite de l'utilisateur
+        (confirmation demandée côté UI, voir `HomeWindow`), pas d'expiration
+        implicite -- cohérent avec l'absence de TTL documentée ci-dessus.
+        """
+        ...

@@ -23,12 +23,14 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtGui import QCloseEvent, QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtGui import QCloseEvent, QColor, QFontMetrics, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QFrame,
     QHBoxLayout,
+    QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -104,6 +106,10 @@ OVERVIEW_DAY_END_HOUR = 20
 EVENT_KIND_ALERT_SENT = "alert_sent"
 EVENT_KIND_AI_CONFIRMED_DISTRACTING = "ai_confirmed_distracting"
 EVENT_KIND_AI_CONFIRMED_PRODUCTIVE = "ai_confirmed_productive"
+# Un intitulé de fenêtre réel (titre d'onglet/vidéo) est de longueur non
+# bornée — tronqué au-delà pour qu'une seule ligne du "Journal du jour" ne
+# force jamais toute la fenêtre à s'élargir (voir `_build_overview_event_row`).
+_EVENT_LABEL_MAX_WIDTH_PX = 340
 SCREEN_CONSENTS = "consents"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 DANGER_TEXT = "#DC2626"
@@ -390,6 +396,21 @@ def _event_kind_presentation(theme: Theme, kind: str) -> tuple[str, str]:
     return kind, theme.slate_400
 
 
+def _elide_text(label: QLabel, text: str, max_width_px: int) -> str:
+    """Tronque `text` avec "…" pour qu'il ne dépasse jamais `max_width_px` à l'affichage.
+
+    Args:
+        label: Label dont la police sert de référence pour mesurer le texte.
+        text: Texte complet (longueur non bornée, ex. titre de fenêtre réel).
+        max_width_px: Largeur maximale, en pixels, une fois rendu.
+
+    Returns:
+        `text` tel quel s'il tient déjà, sinon tronqué avec une ellipse finale.
+    """
+    metrics = QFontMetrics(label.font())
+    return metrics.elidedText(text, Qt.TextElideMode.ElideRight, max_width_px)
+
+
 def _build_app_icon(theme: Theme) -> QIcon:
     """Construit l'icône de la fenêtre (carré teal + glyphe Focus Guard).
 
@@ -462,6 +483,7 @@ class HomeWindow(QMainWindow):
         on_popup_auto_close_changed: Callable[[int], None] | None = None,
         autostart_enabled_provider: Callable[[], bool] | None = None,
         on_autostart_toggled: Callable[[bool], None] | None = None,
+        on_clear_cache: Callable[[], None] | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -523,6 +545,11 @@ class HomeWindow(QMainWindow):
                 `None` affiche la ligne comme activée, sans bascule réelle.
             on_autostart_toggled: Appelé avec le nouvel état quand
                 l'utilisateur bascule ce réglage depuis l'écran "Réglages".
+            on_clear_cache: Appelé après confirmation explicite de
+                l'utilisateur (réglage "Vider le cache", écran "Réglages").
+                Vide le cache de verdicts IA de tous les modules qui en ont
+                un (Focus Guard aujourd'hui, voir `main.py`). `None` masque
+                le réglage.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -546,6 +573,7 @@ class HomeWindow(QMainWindow):
         self._on_popup_auto_close_changed_callback = on_popup_auto_close_changed
         self._autostart_enabled_provider = autostart_enabled_provider
         self._on_autostart_toggled_callback = on_autostart_toggled
+        self._on_clear_cache_callback = on_clear_cache
         # Purement local, jamais persisté (même limite que les réglages
         # ci-dessus tant qu'aucune couche de persistance d'app générique
         # n'existe) : décide si `closeEvent` masque la fenêtre (Iris continue
@@ -744,6 +772,30 @@ class HomeWindow(QMainWindow):
         self._minimize_to_tray_on_close = enabled
         self._rebuild()
 
+    def _on_clear_cache_clicked(self) -> None:
+        """Vide le cache de verdicts IA, après confirmation explicite.
+
+        Jamais d'exécution silencieuse (CLAUDE.md). Retour de Gaston,
+        2026-12-15 : réglage "Vider le cache" dans "Réglages", pour tous
+        les modules qui en ont un (Focus Guard aujourd'hui, voir
+        `on_clear_cache`/`main.py`).
+        """
+        if self._on_clear_cache_callback is None:
+            return
+        confirmed = (
+            QMessageBox.question(
+                self,
+                tr("Vider le cache"),
+                tr(
+                    "Iris redemandera à l'IA pour chaque application ou fenêtre déjà connue. "
+                    "Continuer ?"
+                ),
+            )
+            == QMessageBox.StandardButton.Yes
+        )
+        if confirmed:
+            self._on_clear_cache_callback()
+
     def _on_theme_changed(self, theme: Theme) -> None:
         """Réagit à un changement de thème : mémorise puis reconstruit."""
         self._theme = theme
@@ -833,6 +885,13 @@ class HomeWindow(QMainWindow):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        # Jamais de défilement horizontal : la fenêtre a déjà un plancher de
+        # largeur (`WINDOW_MIN_WIDTH`) et les libellés de longueur non bornée
+        # (ex. titres de fenêtre) sont tronqués à la source (`_elide_text`) —
+        # l'ascenseur horizontal natif ne répond pas au tactile et restait
+        # coincé à l'écran en dessous de ce plancher (retour de Gaston,
+        # 2026-12-15).
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet(_scrollarea_stylesheet(theme))
         scroll.setWidget(self._build_screen_content(theme))
 
@@ -1050,6 +1109,22 @@ class HomeWindow(QMainWindow):
                 self._build_language_picker(theme),
             ),
         ]
+        if self._on_clear_cache_callback is not None:
+            clear_cache_button = make_button(
+                tr("Vider"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+            )
+            clear_cache_button.clicked.connect(self._on_clear_cache_clicked)
+            rows.append(
+                build_settings_row(
+                    theme,
+                    tr("Vider le cache"),
+                    tr(
+                        "Pour tous les modules concernés. Iris redemandera à l'IA pour chaque "
+                        "application ou fenêtre déjà connue."
+                    ),
+                    clear_cache_button,
+                )
+            )
         return build_settings_section(theme, tr("Général"), rows)
 
     def _build_theme_picker(self, theme: Theme) -> QWidget:
@@ -1584,7 +1659,7 @@ class HomeWindow(QMainWindow):
         return content
 
     def _build_overview_toolbar(self, theme: Theme) -> QWidget:
-        """Construit les onglets de période + le bouton d'export."""
+        """Construit les onglets de période ("Aujourd'hui"/"Semaine"/"Mois")."""
         periods = (
             (OVERVIEW_PERIOD_TODAY, tr("Aujourd'hui")),
             (OVERVIEW_PERIOD_WEEK, tr("Semaine")),
@@ -1604,12 +1679,6 @@ class HomeWindow(QMainWindow):
             )
             button.clicked.connect(lambda checked=False, k=key: self._set_overview_period(k))
             row.addWidget(button)
-        # Présentation uniquement : aucune génération réelle de CSV/PDF.
-        row.addWidget(
-            make_button(
-                tr("Exporter"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
-            )
-        )
         return wrapper
 
     def _build_overview_stat_card(
@@ -1806,7 +1875,14 @@ class HomeWindow(QMainWindow):
     def _build_overview_event_row(
         self, theme: Theme, moment: str, kind: str, label: str
     ) -> QHBoxLayout:
-        """Construit une ligne du journal du jour (heure + nature + application)."""
+        """Construit une ligne du journal du jour (heure + nature + application).
+
+        `label` est un intitulé de fenêtre réel (titre d'onglet/vidéo), donc
+        de longueur non bornée — tronqué (`_elide_text`) pour qu'une seule
+        ligne longue ne force jamais toute la fenêtre à s'élargir au-delà de
+        `WINDOW_MIN_WIDTH` (retour de Gaston, 2026-12-15 : barre de
+        défilement horizontale inutilisable à l'écran tactile).
+        """
         row = QHBoxLayout()
         row.setSpacing(10)
         time_label = make_label(moment, color=theme.slate_400, size=11)
@@ -1816,7 +1892,10 @@ class HomeWindow(QMainWindow):
         row.addWidget(
             make_pill(text, fg=theme.slate_600, bg=theme.bg_app, dot_color=dot_color, size=11)
         )
-        row.addWidget(make_label(label, color=theme.slate_700, size=12, bold=True))
+        app_label = make_label(label, color=theme.slate_700, size=12, bold=True)
+        app_label.setText(_elide_text(app_label, label, _EVENT_LABEL_MAX_WIDTH_PX))
+        app_label.setToolTip(label)
+        row.addWidget(app_label)
         row.addStretch(1)
         return row
 

@@ -4,8 +4,17 @@ from collections.abc import Iterator
 from datetime import date
 
 import pytest
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QCloseEvent
-from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
+from PyQt6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QWidget,
+)
 
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher.home_window import (
@@ -203,6 +212,58 @@ def test_toggling_autostart_calls_the_callback(qt_app: QApplication) -> None:
     assert calls == [True]
 
 
+def _clear_cache_button(window: HomeWindow) -> QPushButton | None:
+    window._navigate(SCREEN_SETTINGS)
+    return next(
+        (button for button in window.findChildren(QPushButton) if button.text() == "Vider"), None
+    )
+
+
+def test_clear_cache_row_is_hidden_without_a_callback(qt_app: QApplication) -> None:
+    """Pas de bouton "Vider" sans `on_clear_cache` : rien à faire, pas de contrôle inutile."""
+    window = HomeWindow()
+
+    assert _clear_cache_button(window) is None
+
+
+def test_clearing_the_cache_calls_the_callback_once_confirmed(
+    qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    calls = 0
+
+    def _on_clear_cache() -> None:
+        nonlocal calls
+        calls += 1
+
+    window = HomeWindow(on_clear_cache=_on_clear_cache)
+    button = _clear_cache_button(window)
+    assert button is not None
+
+    button.click()
+
+    assert calls == 1
+
+
+def test_clearing_the_cache_does_nothing_if_not_confirmed(
+    qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    calls = 0
+
+    def _on_clear_cache() -> None:
+        nonlocal calls
+        calls += 1
+
+    window = HomeWindow(on_clear_cache=_on_clear_cache)
+    button = _clear_cache_button(window)
+    assert button is not None
+
+    button.click()
+
+    assert calls == 0
+
+
 def test_home_window_navigate_to_same_screen_is_noop(qt_app: QApplication) -> None:
     """Naviguer vers l'écran déjà actif ne fait rien (pas de reconstruction inutile)."""
     window = HomeWindow()
@@ -273,6 +334,62 @@ def test_overview_screen_reflects_real_data_not_fabricated_categories(
     assert "VS Code" in labels
     assert "Développement" not in labels
     assert "Stream gaming · 12 min" not in labels
+
+
+def test_content_scroll_area_never_shows_a_horizontal_scrollbar(qt_app: QApplication) -> None:
+    """Pas d'ascenseur horizontal : inutilisable au tactile (retour de Gaston, 2026-12-15)."""
+    window = HomeWindow()
+
+    scroll = window.findChild(QScrollArea)
+
+    assert scroll is not None
+    assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+
+
+def test_overview_screen_has_no_export_button(qt_app: QApplication) -> None:
+    """Le bouton "Exporter" était purement décoratif (aucune génération réelle) — retiré."""
+    window = HomeWindow()
+
+    window._navigate(SCREEN_OVERVIEW)
+
+    buttons = [button.text() for button in window.findChildren(QPushButton)]
+    assert "Exporter" not in buttons
+
+
+def test_event_journal_elides_a_long_window_title(qt_app: QApplication) -> None:
+    """Un titre de fenêtre long ne force jamais la ligne au-delà de la largeur max prévue.
+
+    Régression : une fenêtre très étroite affichait une barre de défilement
+    horizontale inutilisable au tactile (retour de Gaston, 2026-12-15).
+    """
+    long_title = "A" * 200
+    summary = DailySummaryView(
+        focus_percent=42,
+        focused_time_label="1 h 05",
+        distracted_time_label="12 min",
+        focused_seconds=65 * 60,
+        distracted_seconds=12 * 60,
+        pomodoro_cycle=2,
+        pomodoro_total=8,
+        minutes_to_break=5,
+        hourly_bars=(),
+        productive_apps=_NO_APPS,
+        distractions=_NO_APPS,
+        distraction_count=1,
+        events=(("14:32", "alert_sent", long_title),),
+    )
+    window = HomeWindow(summary_provider=lambda: summary)
+
+    window._navigate(SCREEN_OVERVIEW)
+
+    # "AAAA" (pas juste "A") pour ne pas confondre avec le texte de la
+    # pastille "Alerte envoyée", qui commence aussi par "A".
+    event_label = next(
+        label for label in window.findChildren(QLabel) if label.text().startswith("AAAA")
+    )
+    assert event_label.text() != long_title
+    assert len(event_label.text()) < len(long_title)
+    assert event_label.toolTip() == long_title
 
 
 def test_event_journal_shows_the_real_events_of_the_day(qt_app: QApplication) -> None:

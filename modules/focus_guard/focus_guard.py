@@ -317,6 +317,15 @@ class FocusGuard(QObject):
         """Mémorise durablement un verdict IA frais pour `label`."""
         self._verdict_cache_repo.cache_verdict(label, verdict)
 
+    def clear_verdict_cache(self) -> None:
+        """Vide le cache de verdicts IA (réglage "Vider le cache", écran Réglages).
+
+        Chaque fenêtre `UNKNOWN` redemandera un verdict frais à Groq à son
+        prochain passage — n'affecte jamais les apps déjà tranchées au
+        niveau 1 (`categorize()`), qui n'ont jamais touché ce cache.
+        """
+        self._verdict_cache_repo.clear_all_verdicts()
+
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
 

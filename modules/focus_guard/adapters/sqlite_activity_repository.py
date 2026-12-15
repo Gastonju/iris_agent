@@ -179,6 +179,11 @@ class SqliteActivityRepository:
                 (label, int(verdict)),
             )
 
+    def clear_all_verdicts(self) -> None:
+        """Vide le cache de verdicts IA entièrement (réglage "Vider le cache")."""
+        with self._connect() as connection:
+            connection.execute("DELETE FROM verdict_cache")
+
 
 def _row_from_sql(row: tuple[int, str, str, int]) -> ActivityRow:
     hour, category, label, seconds = row

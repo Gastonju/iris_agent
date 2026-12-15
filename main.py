@@ -426,6 +426,7 @@ def main() -> None:
         on_popup_auto_close_changed=lambda seconds: _set_popup_auto_close_safely(guard, seconds),
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
+        on_clear_cache=guard.clear_verdict_cache,
     )
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).

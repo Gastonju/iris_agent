@@ -345,6 +345,17 @@ def test_sqlite_repository_cache_verdict_overwrites_a_previous_one(tmp_path: Pat
     assert repository.get_cached_verdict("Gmail - Chrome") is False
 
 
+def test_sqlite_repository_clear_all_verdicts_empties_the_cache(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    repository.cache_verdict("FUNNIEST Rabbits compilation - YouTube", True)
+    repository.cache_verdict("Quiet jazz for deep concentration - YouTube", False)
+
+    repository.clear_all_verdicts()
+
+    assert repository.get_cached_verdict("FUNNIEST Rabbits compilation - YouTube") is None
+    assert repository.get_cached_verdict("Quiet jazz for deep concentration - YouTube") is None
+
+
 def test_sqlite_repository_works_end_to_end_with_real_use_cases(tmp_path: Path) -> None:
     repository = SqliteActivityRepository(tmp_path / "activity.db")
     tracker = TrackActivityTime(repository)
