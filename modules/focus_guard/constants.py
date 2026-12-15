@@ -84,10 +84,6 @@ PRODUCTIVE_KEYWORDS: dict[str, str] = {
     "stackoverflow.com": "Stack Overflow",
     "docs.python.org": "Documentation Python",
     "jupyter": "Jupyter",
-    "excel": "Excel",
-    "winword": "Word",
-    "outlook": "Outlook",
-    "onenote": "OneNote",
     "explorer.exe": "Explorateur de fichiers",
     "calculator": "Calculatrice",
     "acrobat": "Adobe Acrobat",
@@ -96,6 +92,37 @@ PRODUCTIVE_KEYWORDS: dict[str, str] = {
     "overleaf": "Overleaf",
     "leetcode.com": "LeetCode",
     "notion.so": "Notion",
+    # Suite Microsoft Office (desktop).
+    "excel": "Excel",
+    "winword": "Word",
+    "powerpnt": "PowerPoint",
+    "msaccess": "Access",
+    "mspub": "Publisher",
+    "outlook": "Outlook",
+    "onenote": "OneNote",
+    "onedrive": "OneDrive",
+    "sharepoint.com": "SharePoint",
+    # Google Workspace (web, mots-clés = domaine car toujours présent dans le
+    # titre d'onglet, même convention que gmail.com ci-dessous).
+    "docs.google.com": "Google Docs",
+    "sheets.google.com": "Google Sheets",
+    "slides.google.com": "Google Slides",
+    "drive.google.com": "Google Drive",
+    "calendar.google.com": "Google Calendar",
+    "meet.google.com": "Google Meet",
+    # Outils de communication professionnelle (visio/chat d'équipe) : clés
+    # précises (process ou domaine), pas de sous-chaîne nue ("teams",
+    # "slack") qui matcherait aussi un titre hors contexte pro.
+    "teams.exe": "Teams",
+    "teams.microsoft.com": "Teams",
+    "app.slack.com": "Slack",
+    "zoom.exe": "Zoom",
+    "zoom.us": "Zoom",
+    # Gaston : consultation de mail et réseau professionnel jugés productifs
+    # pour lui, pas candidats à l'arbitrage IA (qui classait "Fil d'actualité
+    # LinkedIn" en distraction — trop strict pour son usage réel).
+    "gmail.com": "Gmail",
+    "linkedin": "LinkedIn",
 }
 
 # ─── Fermeture depuis la popup d'alerte ────────────────────────────────────
