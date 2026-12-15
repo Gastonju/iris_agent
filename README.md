@@ -116,4 +116,4 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 - [ ] Phase 2 — Plan Pro : Portfolio, Email Coach, Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [ ] Packaging PyInstaller + NSIS
-- [ ] Support multi-plateforme (Windows/macOS/Linux) — demandé par Gaston (2026-12-15) pour plus tard, pas commencé ; contredit la convention actuelle "Compatible Windows 11 uniquement", détail dans `.claude/projet.md`
+- [~] Support multi-plateforme (Windows/macOS/Linux) — démarré le 2026-12-15 (demande de Gaston) : CI GitHub Actions sur les 3 OS (`.github/workflows/ci.yml`) en place ; abstraction du code encore Windows-only (autostart, détection de fenêtre Focus Guard, notifications) à venir, détail dans `.claude/projet.md`

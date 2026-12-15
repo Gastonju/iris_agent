@@ -20,7 +20,11 @@ google-auth-oauthlib
 google-auth-httplib2
 
 # ─── Windows ──────────────────────────────────────────────────────────────────
-pywin32
+# `sys_platform == "win32"` : `pywin32` n'existe que pour Windows, `pip install`
+# échouerait sur macOS/Linux sans ce marqueur (voir CI multi-OS, roadmap
+# multi-plateforme dans `.claude/projet.md`). `pyautogui`/`psutil` sont déjà
+# cross-plateforme, installés partout.
+pywin32; sys_platform == "win32"
 pyautogui
 psutil          # détection process actif (context_engine)
 
