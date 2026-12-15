@@ -8,6 +8,7 @@ Même approche que `test_window_watcher.py` : `win32gui`/`win32process`/
 from __future__ import annotations
 
 import platform
+import sys
 import types
 
 import psutil
@@ -39,6 +40,9 @@ def _patch_process_names(monkeypatch: pytest.MonkeyPatch, pid_to_name: dict[int,
 
 @pytest.fixture
 def fake_win32(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
+    if sys.platform != "win32":
+        pytest.skip("pywin32 n'existe que sur Windows")
+
     import win32con
     import win32gui
     import win32process
