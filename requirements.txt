@@ -34,6 +34,12 @@ pywin32; sys_platform == "win32"
 pyautogui
 psutil          # détection process actif (context_engine)
 
+# ─── Linux ────────────────────────────────────────────────────────────────────
+# Détection/actions sur la fenêtre active de Focus Guard (EWMH/ICCCM, voir
+# `modules/focus_guard/window_watcher.py`/`window_actions.py`) — pur Python,
+# pas de dépendance système (pas de `libX11-dev` requis).
+python-xlib; sys_platform == "linux"
+
 # ─── Sécurité & secrets ───────────────────────────────────────────────────────
 keyring
 cryptography

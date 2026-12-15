@@ -158,8 +158,12 @@ PRODUCTIVE_KEYWORDS: dict[str, str] = {
 
 # ─── Fermeture depuis la popup d'alerte ────────────────────────────────────
 # Processus reconnus comme navigateur : reçoivent Ctrl+W (ferme l'onglet
-# courant) au lieu de WM_CLOSE (fermerait toute la fenêtre d'un coup, avec
-# tous les autres onglets ouverts dedans — voir `window_actions.py`).
+# courant) au lieu d'une fermeture de fenêtre complète (fermerait tous les
+# autres onglets ouverts dedans — voir `window_actions.py`). Noms Windows
+# (suffixe `.exe`, `psutil.Process.name()`) ET Linux (`psutil` rapporte le
+# nom sans suffixe sur cet OS) côte à côte dans le même ensemble : la
+# comparaison dans `window_actions.py` est partagée entre les deux
+# implémentations, pas dupliquée par OS.
 BROWSER_PROCESS_NAMES: frozenset[str] = frozenset(
     {
         "chrome.exe",
@@ -168,6 +172,18 @@ BROWSER_PROCESS_NAMES: frozenset[str] = frozenset(
         "opera.exe",
         "brave.exe",
         "vivaldi.exe",
+        "chrome",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+        "firefox",
+        "firefox-esr",
+        "microsoft-edge",
+        "microsoft-edge-stable",
+        "opera-browser",
+        "brave-browser",
+        "vivaldi-bin",
     }
 )
 

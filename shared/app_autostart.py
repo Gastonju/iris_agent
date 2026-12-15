@@ -65,6 +65,15 @@ class _WindowsAutostartGateway:
         return f'"{pythonw}" "{_main_script_path()}"'
 
     def is_enabled(self) -> bool:
+        # `_gateway()` n'instancie cette classe que sur Windows, mais la
+        # garde explicite reste nécessaire : `winreg` n'a de stubs typeshed
+        # (contrairement à `win32gui`/`win32process`, déjà `Any` partout via
+        # `ignore_missing_imports`) que sous `sys.platform == "win32"` — sans
+        # elle, `mypy --platform linux/darwin` échoue (cette classe est
+        # statiquement atteignable, mypy ignore le dispatch à l'exécution).
+        if sys.platform != "win32":
+            return False
+
         import winreg
 
         try:
@@ -77,6 +86,9 @@ class _WindowsAutostartGateway:
             return False
 
     def set_enabled(self, enabled: bool) -> None:
+        if sys.platform != "win32":
+            return
+
         import winreg
 
         try:
