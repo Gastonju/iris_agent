@@ -74,6 +74,71 @@ def minimize_active_window() -> bool:
     return True
 
 
+def minimize_all_distracting_windows() -> int:
+    """Minimise toutes les fenêtres ouvertes reconnues distrayantes (niveau 1 seulement).
+
+    Contrairement à `minimize_active_window`, balaie TOUTES les fenêtres
+    top-level visibles (`EnumWindows`), pas seulement celle au premier
+    plan — appelé une fois à l'entrée en Deep Work pour ranger d'un coup ce
+    qui traîne déjà en arrière-plan (ex. Steam, Xbox Game Bar, voir retour
+    de Gaston, 2026-12-15 : "il fallait tout minimiser", pas seulement
+    l'app regardée au moment de l'alerte). Niveau 1 (mots-clés locaux)
+    uniquement, jamais d'arbitrage IA : une fenêtre `UNKNOWN` en arrière-
+    plan, que l'utilisateur ne regarde pas, n'a pas besoin d'être tranchée
+    pour être laissée tranquille — et interroger Groq pour chaque fenêtre
+    ouverte au lancement de Deep Work serait disproportionné.
+
+    Returns:
+        Le nombre de fenêtres minimisées.
+    """
+    import win32con
+    import win32gui
+
+    from modules.focus_guard.detector import ActivityCategory, categorize
+    from modules.focus_guard.window_watcher import ActiveWindow
+
+    minimized = 0
+
+    def _minimize_if_distracting(hwnd: int, _extra: None) -> bool:
+        nonlocal minimized
+        if not win32gui.IsWindowVisible(hwnd):
+            return True
+        title = win32gui.GetWindowText(hwnd)
+        if not title:
+            return True
+        process_name = _process_name(hwnd)
+        if process_name is None:
+            return True
+        window = ActiveWindow(process_name=process_name, title=title)
+        if categorize(window) is ActivityCategory.DISTRACTING:
+            win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
+            minimized += 1
+        return True
+
+    win32gui.EnumWindows(_minimize_if_distracting, None)
+    if minimized:
+        logger.info("%d fenêtre(s) distrayante(s) minimisée(s) à l'entrée en Deep Work.", minimized)
+    return minimized
+
+
+def _process_name(hwnd: int) -> str | None:
+    """Résout le nom de process propriétaire de `hwnd`.
+
+    Returns:
+        Le nom du process, ou `None` s'il est inaccessible (process déjà
+        terminé, droits insuffisants).
+    """
+    import psutil
+    import win32process
+
+    try:
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        name: str = psutil.Process(pid).name()
+        return name
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        return None
+
+
 def _foreground_window() -> tuple[int, str] | None:
     """Résout le hwnd et le nom de process de la fenêtre au premier plan.
 
@@ -81,17 +146,13 @@ def _foreground_window() -> tuple[int, str] | None:
         `(hwnd, process_name)`, ou `None` si aucune fenêtre active n'a pu
         être lue (aucune fenêtre au premier plan, process inaccessible).
     """
-    import psutil
     import win32gui
-    import win32process
 
     hwnd = win32gui.GetForegroundWindow()
     if not hwnd:
         return None
-    try:
-        _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        process_name = psutil.Process(pid).name()
-    except (psutil.NoSuchProcess, psutil.AccessDenied):
+    process_name = _process_name(hwnd)
+    if process_name is None:
         return None
     return hwnd, process_name
 

@@ -134,8 +134,8 @@ class PomodoroTimer:
 
 _PHASE_CHANGE_MESSAGE_TEMPLATES: dict[PomodoroPhase, str] = {
     PomodoroPhase.SHORT_BREAK: "Pause courte ! {duration} pour souffler avant de reprendre.",
-    PomodoroPhase.LONG_BREAK: "Pause longue ! {duration} de vraie coupure — bien mérité.",
-    PomodoroPhase.WORK: "Pause terminée — {duration} de travail, c'est reparti !",
+    PomodoroPhase.LONG_BREAK: "Pause longue ! {duration} de vraie coupure, bien mérité.",
+    PomodoroPhase.WORK: "Pause terminée, {duration} de travail, c'est reparti !",
 }
 
 

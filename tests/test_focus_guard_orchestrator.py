@@ -77,6 +77,17 @@ class _FakeMinimizer:
         return True
 
 
+class _FakeAllDistractingMinimizer:
+    """Remplace `minimize_all_distracting_windows` en test — jamais de vrai `EnumWindows`."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self) -> int:
+        self.calls += 1
+        return 0
+
+
 def _build_focus_guard(
     tmp_path: Path,
     *,
@@ -85,6 +96,7 @@ def _build_focus_guard(
     qt_app: QApplication,
     notification_controller: _FakeNotificationController | None = None,
     minimize_distraction: _FakeMinimizer | None = None,
+    minimize_all_distracting: _FakeAllDistractingMinimizer | None = None,
 ) -> FocusGuard:
     del qt_app  # nécessaire pour que FocusGuard (QObject) existe, pas utilisé directement
     repository = FakeActivityRepository()
@@ -99,6 +111,7 @@ def _build_focus_guard(
         now_provider=clock,
         notification_controller=notification_controller or _FakeNotificationController(),
         minimize_distraction=minimize_distraction or _FakeMinimizer(),
+        minimize_all_distracting=minimize_all_distracting or _FakeAllDistractingMinimizer(),
     )
 
 
@@ -572,6 +585,26 @@ def test_deep_work_minimizes_distraction_automatically(
     clock.advance(2)
     guard.poll_now()
     assert minimizer.calls == 1
+
+
+def test_entering_deep_work_minimizes_already_open_distracting_windows(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(None)
+    all_distracting_minimizer = _FakeAllDistractingMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=window_box,
+        qt_app=qt_app,
+        minimize_all_distracting=all_distracting_minimizer,
+    )
+    guard.set_mode(FocusMode.DEEP_WORK)
+    assert all_distracting_minimizer.calls == 1
+    guard.set_mode(FocusMode.MONITORING)
+    guard.set_mode(FocusMode.DEEP_WORK)
+    assert all_distracting_minimizer.calls == 2
 
 
 def test_monitoring_mode_never_auto_minimizes(tmp_path: Path, qt_app: QApplication) -> None:

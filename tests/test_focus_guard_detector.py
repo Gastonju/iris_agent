@@ -260,6 +260,24 @@ def test_should_alert_true_at_threshold() -> None:
     assert detector.should_alert(now, threshold_s=60) is True
 
 
+def test_should_alert_false_with_zero_threshold_and_no_accumulated_time() -> None:
+    """Deep Work (`threshold_s=0`) juste après un `reset()` : pas d'alerte sans
+    la moindre seconde accumulée (régression, retour de Gaston 2026-12-15 :
+    fenêtre légitime minimisée alors que `accumulated_s` valait 0)."""
+    detector = DistractionDetector()
+    now = _T0
+    assert detector.should_alert(now, threshold_s=0) is False
+
+
+def test_should_alert_true_with_zero_threshold_once_time_accumulates() -> None:
+    detector = DistractionDetector()
+    window = _window("chrome.exe", "Instagram.com")
+    detector.observe(window, ActivityCategory.DISTRACTING, _T0)
+    now = _T0 + timedelta(seconds=1)
+    detector.observe(window, ActivityCategory.DISTRACTING, now)
+    assert detector.should_alert(now, threshold_s=0) is True
+
+
 def test_should_alert_respects_cooldown_between_alerts() -> None:
     detector = DistractionDetector()
     window = _window("chrome.exe", "Instagram.com")

@@ -149,7 +149,7 @@ def is_within_work_hours(
 _ALERT_MESSAGE_TEMPLATES: tuple[str, ...] = (
     "Ça fait {duration} que tu es sur {app}. On se remet au travail ?",
     "{duration} sur {app}, et ça continue. Ferme cet onglet et reprends.",
-    "Dernier rappel : {duration} sur {app}. Stop — retourne au travail maintenant.",
+    "Dernier rappel : {duration} sur {app}. Stop, retourne au travail maintenant.",
 )
 
 
@@ -323,7 +323,17 @@ class DistractionDetector:
             et le cooldown entre deux alertes est écoulé.
         """
         session = self._session
-        if session.accumulated_s < threshold_s:
+        # `accumulated_s <= 0` en plus de `< threshold_s` : en Deep Work
+        # (`threshold_s == 0`, "alerte quasi immédiate"), `accumulated_s <
+        # 0` n'est jamais vrai (toujours >= 0), donc ce 1er garde-fou ne
+        # bloquait jamais rien — même sans la moindre seconde de distraction
+        # accumulée (juste après un `reset()`, ex. reprise productive
+        # prolongée). `_poll()` retombait alors sur `confirmed = True` par
+        # défaut (IA jamais consultée, `requires_ai_confirmation` à `False`)
+        # et minimisait la fenêtre courante, légitime ou non (retour de
+        # Gaston, 2026-12-15 : fenêtre "légitime" confirmée par l'IA quand
+        # même minimisée juste après).
+        if session.accumulated_s <= 0 or session.accumulated_s < threshold_s:
             return False
         if session.alerts_sent >= constants.MAX_ALERTS_PER_SESSION:
             return False

@@ -45,7 +45,10 @@ from modules.focus_guard.use_cases.system_notification_controller import (
     SystemNotificationController,
 )
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
-from modules.focus_guard.window_actions import minimize_active_window
+from modules.focus_guard.window_actions import (
+    minimize_active_window,
+    minimize_all_distracting_windows,
+)
 from modules.focus_guard.window_watcher import ActiveWindow, get_active_window
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentStatus
@@ -82,6 +85,7 @@ class FocusGuard(QObject):
         now_provider: Callable[[], datetime] = datetime.now,
         notification_controller: SystemNotificationController | None = None,
         minimize_distraction: Callable[[], bool] = minimize_active_window,
+        minimize_all_distracting: Callable[[], int] = minimize_all_distracting_windows,
         parent: QObject | None = None,
     ) -> None:
         """Assemble l'orchestrateur à partir de ses cas d'usage (Dependency Inversion).
@@ -101,6 +105,9 @@ class FocusGuard(QObject):
                 signature, pour ne jamais toucher le registre à l'import).
             minimize_distraction: Action déclenchée sur une distraction
                 confirmée en Deep Work (remplaçable en test).
+            minimize_all_distracting: Balayage de toutes les fenêtres
+                distrayantes déjà ouvertes, déclenché une fois à l'entrée en
+                Deep Work (remplaçable en test).
             parent: Parent Qt, le cas échéant.
         """
         super().__init__(parent)
@@ -113,6 +120,7 @@ class FocusGuard(QObject):
         self._now_provider = now_provider
         self._notification_controller = notification_controller or WindowsNotificationsGateway()
         self._minimize_distraction = minimize_distraction
+        self._minimize_all_distracting = minimize_all_distracting
 
         self._detector = DistractionDetector()
         self._pomodoro = PomodoroTimer()
@@ -330,6 +338,10 @@ class FocusGuard(QObject):
             self._pomodoro.start(self._now_provider())
         if mode is FocusMode.DEEP_WORK:
             self._notification_controller.suppress_all()
+            # Rangement immédiat de ce qui traîne déjà en arrière-plan (ex.
+            # Steam, Xbox Game Bar) — pas seulement la fenêtre regardée au
+            # moment d'une future alerte (retour de Gaston, 2026-12-15).
+            self._minimize_all_distracting()
         self.mode_changed.emit(mode)
 
     @property
