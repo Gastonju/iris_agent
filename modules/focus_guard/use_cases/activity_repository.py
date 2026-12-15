@@ -7,10 +7,11 @@ ce `Protocol`, jamais d'un moteur de stockage concret (Dependency Inversion).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Protocol
 
 from modules.focus_guard.detector import ActivityCategory
+from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
 
 
 @dataclass(frozen=True)
@@ -50,4 +51,12 @@ class ActivityRepository(Protocol):
 
     def get_alert_counts_range(self, start_day: date, end_day: date) -> dict[date, int]:
         """Lit le nombre d'alertes de chaque jour d'une plage (bornes incluses)."""
+        ...
+
+    def add_event(self, moment: datetime, kind: EventKind, label: str) -> None:
+        """Journalise un événement ponctuel (alerte envoyée, verdict IA rendu)."""
+        ...
+
+    def get_day_events(self, day: date) -> list[EventLogEntry]:
+        """Lit le journal d'un jour, du plus récent au plus ancien."""
         ...

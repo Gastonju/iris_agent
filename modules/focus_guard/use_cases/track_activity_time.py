@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from modules.focus_guard.detector import ActivityCategory
+from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.use_cases.activity_repository import ActivityRepository
 
 _TRACKED_CATEGORIES = (ActivityCategory.PRODUCTIVE, ActivityCategory.DISTRACTING)
@@ -41,3 +42,13 @@ class TrackActivityTime:
     def record_alert(self, now: datetime) -> None:
         """Enregistre qu'une alerte de distraction vient d'être envoyée."""
         self._repository.add_alert(now.date())
+
+    def record_event(self, kind: EventKind, label: str, now: datetime) -> None:
+        """Journalise un événement ponctuel pour le journal du jour (écran "Bilan").
+
+        Args:
+            kind: Nature de l'événement (alerte envoyée, verdict IA rendu).
+            label: Libellé de l'application concernée (`detector.activity_label`).
+            now: Horodatage de l'événement.
+        """
+        self._repository.add_event(now, kind, label)

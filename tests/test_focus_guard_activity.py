@@ -9,8 +9,10 @@ from pathlib import Path
 from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
 from modules.focus_guard.detector import ActivityCategory
 from modules.focus_guard.entities.activity_summary import DailySummary
+from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
 from modules.focus_guard.use_cases.activity_repository import ActivityRow
 from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
+from modules.focus_guard.use_cases.compute_monthly_summary import ComputeMonthlySummary
 from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
 
@@ -23,6 +25,7 @@ class FakeActivityRepository:
     def __init__(self) -> None:
         self.rows_by_day: dict[date, list[ActivityRow]] = defaultdict(list)
         self.alert_counts: dict[date, int] = defaultdict(int)
+        self.events_by_day: dict[date, list[EventLogEntry]] = defaultdict(list)
 
     def add_activity_seconds(
         self, day: date, hour: int, category: ActivityCategory, label: str, seconds: int
@@ -47,6 +50,14 @@ class FakeActivityRepository:
         return {
             day: count for day, count in self.alert_counts.items() if start_day <= day <= end_day
         }
+
+    def add_event(self, moment: datetime, kind: EventKind, label: str) -> None:
+        self.events_by_day[moment.date()].insert(
+            0, EventLogEntry(moment=moment, kind=kind, label=label)
+        )
+
+    def get_day_events(self, day: date) -> list[EventLogEntry]:
+        return list(self.events_by_day.get(day, []))
 
 
 # ─── DailySummary (entité) ──────────────────────────────────────────────────
@@ -193,6 +204,72 @@ def test_compute_weekly_summary_empty_window_is_all_zero() -> None:
     assert len(summary.daily_totals) == 7
 
 
+# ─── ComputeMonthlySummary ──────────────────────────────────────────────────
+
+
+def test_compute_monthly_summary_sums_across_thirty_days() -> None:
+    repository = FakeActivityRepository()
+    tracker = TrackActivityTime(repository)
+    end_day = _DAY
+    for offset in range(30):
+        day = end_day - timedelta(days=offset)
+        tracker.record(
+            ActivityCategory.PRODUCTIVE, "VS Code", 60, datetime.combine(day, datetime.min.time())
+        )
+
+    summary = ComputeMonthlySummary(repository).execute(end_day)
+
+    assert summary.productive_seconds == 30 * 60
+    assert len(summary.daily_totals) == 30
+    assert summary.daily_totals[-1].day == end_day
+
+
+def test_compute_monthly_summary_excludes_rows_outside_the_window() -> None:
+    repository = FakeActivityRepository()
+    tracker = TrackActivityTime(repository)
+    end_day = _DAY
+    too_old = datetime.combine(end_day, datetime.min.time()) - timedelta(days=40)
+    tracker.record(ActivityCategory.PRODUCTIVE, "VS Code", 600, too_old)
+
+    summary = ComputeMonthlySummary(repository).execute(end_day)
+
+    assert summary.productive_seconds == 0
+
+
+def test_compute_monthly_summary_empty_window_is_all_zero() -> None:
+    summary = ComputeMonthlySummary(FakeActivityRepository()).execute(_DAY)
+    assert summary.productive_seconds == 0
+    assert summary.concentration_pct == 0
+    assert len(summary.daily_totals) == 30
+
+
+# ─── TrackActivityTime.record_event / journal d'événements ────────────────
+
+
+def test_track_activity_time_record_event_stores_it_on_the_right_day() -> None:
+    repository = FakeActivityRepository()
+    use_case = TrackActivityTime(repository)
+    now = datetime(2026, 10, 15, 14, 32)
+
+    use_case.record_event(EventKind.ALERT_SENT, "Instagram", now)
+
+    events = repository.get_day_events(_DAY)
+    assert len(events) == 1
+    assert events[0] == EventLogEntry(moment=now, kind=EventKind.ALERT_SENT, label="Instagram")
+
+
+def test_compute_daily_summary_includes_the_day_events() -> None:
+    repository = FakeActivityRepository()
+    tracker = TrackActivityTime(repository)
+    tracker.record_event(EventKind.AI_CONFIRMED_PRODUCTIVE, "VS Code", datetime(2026, 10, 15, 9, 0))
+    tracker.record_event(EventKind.ALERT_SENT, "Instagram", datetime(2026, 10, 15, 10, 0))
+
+    summary = ComputeDailySummary(repository).execute(_DAY)
+
+    assert len(summary.events) == 2
+    assert summary.events[0].label == "Instagram"  # le plus récent d'abord
+
+
 # ─── SqliteActivityRepository (bout en bout) ───────────────────────────────
 
 
@@ -221,6 +298,19 @@ def test_sqlite_repository_range_queries(tmp_path: Path) -> None:
 
     assert set(rows_by_day.keys()) == {earlier, _DAY}
     assert alert_counts == {_DAY: 1}
+
+
+def test_sqlite_repository_round_trips_events_newest_first(tmp_path: Path) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    first = datetime(2026, 10, 15, 9, 0)
+    second = datetime(2026, 10, 15, 14, 32)
+    repository.add_event(first, EventKind.AI_CONFIRMED_PRODUCTIVE, "VS Code")
+    repository.add_event(second, EventKind.ALERT_SENT, "Instagram")
+
+    events = repository.get_day_events(_DAY)
+
+    assert [event.label for event in events] == ["Instagram", "VS Code"]
+    assert events[0].kind is EventKind.ALERT_SENT
 
 
 def test_sqlite_repository_works_end_to_end_with_real_use_cases(tmp_path: Path) -> None:

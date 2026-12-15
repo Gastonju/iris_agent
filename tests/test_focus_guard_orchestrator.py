@@ -9,11 +9,13 @@ import pytest
 from PyQt6.QtWidgets import QApplication
 
 from modules.focus_guard import constants
+from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.focus_guard import FocusGuard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
 from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
+from modules.focus_guard.use_cases.compute_monthly_summary import ComputeMonthlySummary
 from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
 from modules.focus_guard.window_watcher import ActiveWindow
@@ -91,6 +93,7 @@ def _build_focus_guard(
         track_activity_time=TrackActivityTime(repository),
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
         classify_activity=ClassifyActivity(consent_manager, classifier=None),
         window_provider=window_box,
         now_provider=clock,
@@ -284,6 +287,38 @@ def test_poll_emits_alert_once_threshold_reached(tmp_path: Path, qt_app: QApplic
     assert len(alerts) == 1
 
 
+def test_poll_emits_alert_once_threshold_reached_logs_an_event(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Chaque alerte envoyée doit aussi apparaître dans le journal du jour (écran "Bilan")."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.poll_now()
+    while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
+        clock.advance(2)
+        guard.poll_now()
+
+    events = guard.daily_summary(clock.current.date()).events
+    assert len(events) == 1
+    assert events[0].kind is EventKind.ALERT_SENT
+    assert events[0].label == "Instagram"
+
+
+def test_monthly_summary_is_wired_to_real_activity(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.poll_now()
+    clock.advance(600)
+    guard.poll_now()
+
+    summary = guard.monthly_summary(clock.current.date())
+
+    assert summary.productive_seconds == 600
+    assert len(summary.daily_totals) == 30
+
+
 def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
@@ -367,6 +402,7 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
         track_activity_time=TrackActivityTime(repository),
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
         classify_activity=ClassifyActivity(consent_manager, classifier=_FakeClassifier()),
         window_provider=window_box,
         now_provider=clock,
@@ -381,6 +417,7 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
     summary = guard.daily_summary(clock.current.date())
     assert summary.distracting_seconds >= constants.DISTRACTION_THRESHOLD_FREE_S
     assert summary.top_distracting_apps != ()
+    assert any(event.kind is EventKind.AI_CONFIRMED_DISTRACTING for event in summary.events)
 
 
 def test_ai_confirmed_unknown_window_is_counted_as_productive(
@@ -402,6 +439,7 @@ def test_ai_confirmed_unknown_window_is_counted_as_productive(
         track_activity_time=TrackActivityTime(repository),
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
         classify_activity=ClassifyActivity(consent_manager, classifier=_FakeProductiveClassifier()),
         window_provider=window_box,
         now_provider=clock,
@@ -419,6 +457,7 @@ def test_ai_confirmed_unknown_window_is_counted_as_productive(
     summary = guard.daily_summary(clock.current.date())
     assert summary.productive_seconds >= constants.DISTRACTION_THRESHOLD_FREE_S
     assert summary.top_productive_apps != ()
+    assert any(event.kind is EventKind.AI_CONFIRMED_PRODUCTIVE for event in summary.events)
 
 
 def test_ai_consent_status_starts_undecided(tmp_path: Path, qt_app: QApplication) -> None:

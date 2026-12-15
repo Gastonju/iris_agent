@@ -42,6 +42,7 @@ class ComputeDailySummary:
             hourly_buckets=_hourly_buckets(rows),
             top_productive_apps=top_apps(rows, ActivityCategory.PRODUCTIVE),
             top_distracting_apps=top_apps(rows, ActivityCategory.DISTRACTING),
+            events=tuple(self._repository.get_day_events(target_day)),
         )
 
 

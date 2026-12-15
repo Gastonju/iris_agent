@@ -8,6 +8,10 @@ from shared.app_paths import app_data_dir
 # Fichier distinct de `iris_memory.db` : ce n'est ni un consentement ni une
 # préférence de module, c'est une donnée du module lui-même.
 ACTIVITY_DB_PATH = app_data_dir() / "focus_guard_activity.db"
+# Nombre maximal d'événements lus pour le journal d'une journée (écran
+# "Bilan") — au-delà, les plus anciens de la journée ne sont plus affichés,
+# jamais perdus en base.
+EVENT_LOG_DISPLAY_LIMIT = 50
 
 # ─── Horaires de bureau ────────────────────────────────────────────────────
 # Fenêtre pendant laquelle la surveillance tourne par défaut (borne de début

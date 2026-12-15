@@ -19,8 +19,8 @@ résumé une fois ce calcul implémenté.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 
 from PyQt6.QtCore import QEvent, Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
@@ -97,6 +97,13 @@ OVERVIEW_PERIOD_WEEK = "week"
 OVERVIEW_PERIOD_MONTH = "month"
 OVERVIEW_DAY_START_HOUR = 9
 OVERVIEW_DAY_END_HOUR = 20
+# Valeurs qui doivent rester synchronisées avec les membres de
+# `modules.focus_guard.entities.event_log.EventKind` (`.value` de chacun) —
+# même raison que `FOCUS_MODE_*` ci-dessus (Dependency Inversion) :
+# `main.py` convertit dans le sens `EventKind -> str` pour `DailySummaryView.events`.
+EVENT_KIND_ALERT_SENT = "alert_sent"
+EVENT_KIND_AI_CONFIRMED_DISTRACTING = "ai_confirmed_distracting"
+EVENT_KIND_AI_CONFIRMED_PRODUCTIVE = "ai_confirmed_productive"
 SCREEN_CONSENTS = "consents"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 DANGER_TEXT = "#DC2626"
@@ -178,6 +185,11 @@ class DailySummaryView:
     productive_apps: tuple[tuple[str, str, float], ...]
     distractions: tuple[tuple[str, str, float], ...]
     distraction_count: int
+    # `(heure "14:32", nature de l'événement, libellé d'application)`. La
+    # nature est l'une des constantes `EVENT_KIND_*` ci-dessous — jamais
+    # `modules.focus_guard.entities.event_log.EventKind` importé ici
+    # (Dependency Inversion, comme `FOCUS_MODE_*`/`modules.focus_guard.mode`).
+    events: tuple[tuple[str, str, str], ...] = field(default_factory=tuple)
 
 
 _PLACEHOLDER_SUMMARY = DailySummaryView(
@@ -201,6 +213,59 @@ _PLACEHOLDER_SUMMARY = DailySummaryView(
         ("Reddit", "7 min", 0.34),
     ),
     distraction_count=6,
+    events=(
+        ("16:42", "alert_sent", "Instagram"),
+        ("14:05", "ai_confirmed_productive", "Documentation Python"),
+        ("11:20", "ai_confirmed_distracting", "YouTube"),
+    ),
+)
+
+
+@dataclass(frozen=True)
+class RangeSummaryView:
+    """Bilan sur une période de plusieurs jours (Semaine/Mois) affiché sur l'écran "Bilan".
+
+    Sous-ensemble volontairement réduit de `DailySummaryView` : le Pomodoro
+    (cycle en cours) et la chronologie horaire n'ont pas de sens agrégés sur
+    plusieurs jours — ces deux cartes restent câblées sur `DailySummaryView`
+    quelle que soit la période affichée (voir `HomeWindow._build_overview_screen`).
+    """
+
+    focus_percent: int
+    focused_time_label: str
+    distracted_time_label: str
+    distraction_count: int
+    # `(jour, valeur relative 0..1, "kind")`, un par jour de la fenêtre,
+    # dans l'ordre chronologique — même vocabulaire de "kind" que
+    # `DailySummaryView.hourly_bars` (voir `_build_overview_days_chart`).
+    day_bars: tuple[tuple[date, float, str], ...]
+    productive_apps: tuple[tuple[str, str, float], ...]
+    distractions: tuple[tuple[str, str, float], ...]
+
+
+_PLACEHOLDER_DAY_BARS: tuple[tuple[date, float, str], ...] = tuple(
+    (date(2026, 12, 8) + timedelta(days=offset), value, kind)
+    for offset, (value, kind) in enumerate(
+        (
+            (0.62, "mid"),
+            (0.78, "high"),
+            (0.45, "low"),
+            (0.81, "high"),
+            (0.35, "distracted"),
+            (0.1, "empty"),
+            (0.58, "mid"),
+        )
+    )
+)
+
+_PLACEHOLDER_RANGE_SUMMARY = RangeSummaryView(
+    focus_percent=72,
+    focused_time_label="18 h 40",
+    distracted_time_label="4 h 05",
+    distraction_count=23,
+    day_bars=_PLACEHOLDER_DAY_BARS,
+    productive_apps=_PLACEHOLDER_SUMMARY.productive_apps,
+    distractions=_PLACEHOLDER_SUMMARY.distractions,
 )
 
 # Consentements demandés par des modules pas encore codés (écran
@@ -279,6 +344,31 @@ def _format_datetime(moment: datetime) -> str:
     return f"{weekday} {moment.day} {month} · {moment.strftime('%H:%M')}"
 
 
+def _format_weekday_short(day: date) -> str:
+    """Initiale du jour de la semaine, selon la langue (axe du graphique "Jour par jour")."""
+    names = _ENGLISH_WEEKDAYS if translator.language == "en" else _FRENCH_WEEKDAYS
+    return names[day.weekday()][0]
+
+
+def _event_kind_presentation(theme: Theme, kind: str) -> tuple[str, str]:
+    """Texte affiché + couleur de puce pour une nature d'événement du journal.
+
+    Args:
+        theme: Thème actif.
+        kind: Une des constantes `EVENT_KIND_*`.
+
+    Returns:
+        Le couple `(texte, couleur de puce)`.
+    """
+    if kind == EVENT_KIND_ALERT_SENT:
+        return tr("Alerte envoyée"), theme.amber
+    if kind == EVENT_KIND_AI_CONFIRMED_DISTRACTING:
+        return tr("Distraction confirmée (IA)"), theme.amber_dark
+    if kind == EVENT_KIND_AI_CONFIRMED_PRODUCTIVE:
+        return tr("Jugée légitime (IA)"), theme.teal
+    return kind, theme.slate_400
+
+
 def _build_app_icon(theme: Theme) -> QIcon:
     """Construit l'icône de la fenêtre (carré teal + glyphe Focus Guard).
 
@@ -334,6 +424,8 @@ class HomeWindow(QMainWindow):
         parent: QWidget | None = None,
         *,
         summary_provider: Callable[[], DailySummaryView] | None = None,
+        weekly_summary_provider: Callable[[], RangeSummaryView] | None = None,
+        monthly_summary_provider: Callable[[], RangeSummaryView] | None = None,
         ai_consent_provider: Callable[[], bool] | None = None,
         on_ai_consent_toggled: Callable[[bool], None] | None = None,
         ai_consent_undecided_provider: Callable[[], bool] | None = None,
@@ -359,6 +451,12 @@ class HomeWindow(QMainWindow):
         Args:
             parent: Widget parent, le cas échéant.
             summary_provider: Source du bilan du jour réel. `None` garde les
+                valeurs de présentation.
+            weekly_summary_provider: Source du bilan réel des 7 derniers
+                jours (onglet "Semaine" de l'écran "Bilan"). `None` garde les
+                valeurs de présentation.
+            monthly_summary_provider: Source du bilan réel des 30 derniers
+                jours (onglet "Mois" de l'écran "Bilan"). `None` garde les
                 valeurs de présentation.
             ai_consent_provider: Source de l'état réel du consentement de
                 classification IA (niveau 2). `None` affiche la ligne comme
@@ -403,6 +501,8 @@ class HomeWindow(QMainWindow):
         self.setMinimumSize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
         self.resize(1180, 800)
         self._summary_provider = summary_provider
+        self._weekly_summary_provider = weekly_summary_provider
+        self._monthly_summary_provider = monthly_summary_provider
         self._ai_consent_provider = ai_consent_provider
         self._on_ai_consent_toggled_callback = on_ai_consent_toggled
         self._ai_consent_undecided_provider = ai_consent_undecided_provider
@@ -417,6 +517,8 @@ class HomeWindow(QMainWindow):
         self._popup_auto_close_provider = popup_auto_close_provider
         self._on_popup_auto_close_changed_callback = on_popup_auto_close_changed
         self._summary = self._fetch_summary()
+        self._weekly_summary = self._fetch_weekly_summary()
+        self._monthly_summary = self._fetch_monthly_summary()
         self._ai_consent_granted = (
             self._ai_consent_provider() if self._ai_consent_provider is not None else True
         )
@@ -474,6 +576,33 @@ class HomeWindow(QMainWindow):
             return self._summary_provider()
         return _PLACEHOLDER_SUMMARY
 
+    def _fetch_weekly_summary(self) -> RangeSummaryView:
+        """Lit le bilan des 7 derniers jours (réel si fourni, sinon le gabarit)."""
+        if self._weekly_summary_provider is not None:
+            return self._weekly_summary_provider()
+        return _PLACEHOLDER_RANGE_SUMMARY
+
+    def _fetch_monthly_summary(self) -> RangeSummaryView:
+        """Lit le bilan des 30 derniers jours (réel si fourni, sinon le gabarit)."""
+        if self._monthly_summary_provider is not None:
+            return self._monthly_summary_provider()
+        return _PLACEHOLDER_RANGE_SUMMARY
+
+    def _overview_summary(self) -> DailySummaryView | RangeSummaryView:
+        """Bilan affiché sur l'écran "Bilan", selon l'onglet de période actif.
+
+        Réservé aux lectures communes aux deux types (`focus_percent`,
+        `focused_time_label`, `distracted_time_label`, `distraction_count`,
+        `productive_apps`, `distractions`) — le Pomodoro et la chronologie
+        horaire restent lus directement sur `self._summary` (voir
+        `RangeSummaryView`).
+        """
+        if self._overview_period == OVERVIEW_PERIOD_WEEK:
+            return self._weekly_summary
+        if self._overview_period == OVERVIEW_PERIOD_MONTH:
+            return self._monthly_summary
+        return self._summary
+
     def _refresh_live_data(self) -> None:
         """Rafraîchit le bilan et l'état de consentement affichés, puis reconstruit l'écran.
 
@@ -481,6 +610,8 @@ class HomeWindow(QMainWindow):
         — inutile de reconstruire périodiquement un simple gabarit statique.
         """
         self._summary = self._fetch_summary()
+        self._weekly_summary = self._fetch_weekly_summary()
+        self._monthly_summary = self._fetch_monthly_summary()
         if self._ai_consent_provider is not None:
             self._ai_consent_granted = self._ai_consent_provider()
         if self._ai_consent_undecided_provider is not None:
@@ -1314,9 +1445,10 @@ class HomeWindow(QMainWindow):
     def _build_overview_screen(self, theme: Theme) -> QWidget:
         """Construit l'écran "Bilan" (statistiques détaillées de Focus Guard).
 
-        Les 3 périodes (jour/semaine/mois) affichent les mêmes valeurs de
-        présentation : Focus Guard n'agrège pas encore de données sur
-        plusieurs jours, seul le filtre visuel est réel.
+        Les 3 périodes (jour/semaine/mois) lisent chacune de vraies données
+        (`_overview_summary()`) : seuls le Pomodoro (cycle en cours) et le
+        journal du jour restent propres à "Aujourd'hui" (voir
+        `RangeSummaryView` pour la raison).
         """
         content = QWidget()
         style_frame(content, "ui-overview-screen", f"background-color: {theme.bg_app};")
@@ -1339,13 +1471,25 @@ class HomeWindow(QMainWindow):
         stats_row.addWidget(self._build_overview_stat_pomodoro(theme))
         layout.addLayout(stats_row)
 
-        layout.addWidget(self._build_overview_timeline(theme))
+        is_today = self._overview_period == OVERVIEW_PERIOD_TODAY
+        if is_today:
+            layout.addWidget(self._build_overview_timeline(theme))
+        else:
+            range_summary = (
+                self._weekly_summary
+                if self._overview_period == OVERVIEW_PERIOD_WEEK
+                else self._monthly_summary
+            )
+            layout.addWidget(self._build_overview_days_chart(theme, range_summary))
 
         middle_row = QHBoxLayout()
         middle_row.setSpacing(14)
         middle_row.addWidget(self._build_overview_productive_apps(theme), 1)
         middle_row.addWidget(self._build_overview_distraction_log(theme), 1)
         layout.addLayout(middle_row)
+
+        if is_today:
+            layout.addWidget(self._build_overview_event_journal(theme))
 
         layout.addWidget(self._build_overview_end_of_day_section(theme))
         layout.addStretch(1)
@@ -1402,38 +1546,35 @@ class HomeWindow(QMainWindow):
         return card, layout
 
     def _build_overview_stat_time(self, theme: Theme) -> QWidget:
-        """Construit la carte "Temps concentré" (+ delta vs la veille)."""
+        """Construit la carte "Temps concentré" (+ delta vs la veille, "Aujourd'hui" seulement)."""
+        data = self._overview_summary()
         card, layout = self._build_overview_stat_card(
-            theme, tr("Temps concentré"), self._summary.focused_time_label, value_color=theme.teal
+            theme, tr("Temps concentré"), data.focused_time_label, value_color=theme.teal
         )
-        delta = tr("+{minutes} min vs hier").format(minutes=22)
-        layout.addWidget(make_label(delta, color=theme.green_dark, size=11, bold=True))
+        if self._overview_period == OVERVIEW_PERIOD_TODAY:
+            delta = tr("+{minutes} min vs hier").format(minutes=22)
+            layout.addWidget(make_label(delta, color=theme.green_dark, size=11, bold=True))
         return card
 
     def _build_overview_stat_distracted(self, theme: Theme) -> QWidget:
         """Construit la carte "Temps distrait" (+ nombre de distractions)."""
+        data = self._overview_summary()
         card, layout = self._build_overview_stat_card(
-            theme,
-            tr("Temps distrait"),
-            self._summary.distracted_time_label,
-            value_color=theme.amber_dark,
+            theme, tr("Temps distrait"), data.distracted_time_label, value_color=theme.amber_dark
         )
-        count_label = tr("{n} distractions").format(n=self._summary.distraction_count)
+        count_label = tr("{n} distractions").format(n=data.distraction_count)
         layout.addWidget(make_label(count_label, color=theme.slate_500, size=11))
         return card
 
     def _build_overview_stat_focus(self, theme: Theme) -> QWidget:
         """Construit la carte "Concentration" (+ barre de progression)."""
+        data = self._overview_summary()
         card, layout = self._build_overview_stat_card(
-            theme, tr("Concentration"), f"{self._summary.focus_percent} %"
+            theme, tr("Concentration"), f"{data.focus_percent} %"
         )
         layout.addWidget(
             LabeledProgress(
-                "",
-                "",
-                self._summary.focus_percent / 100,
-                bar_color=theme.teal,
-                track_color=theme.track_bg,
+                "", "", data.focus_percent / 100, bar_color=theme.teal, track_color=theme.track_bg
             )
         )
         return card
@@ -1498,21 +1639,110 @@ class HomeWindow(QMainWindow):
         layout.addLayout(axis)
         return card
 
+    def _build_overview_days_chart(self, theme: Theme, data: RangeSummaryView) -> QWidget:
+        """Construit le graphique "Jour par jour" (écran "Bilan", périodes Semaine/Mois).
+
+        Remplace "Ta journée" pour ces deux périodes : plusieurs jours n'ont
+        pas d'heure unique à représenter, mais un total productif/distrayant
+        par jour — même widget que "Concentration par heure" sur l'Accueil
+        (`HourlyBars`, DRY), un jour = une barre au lieu d'une heure.
+        """
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        header.addWidget(make_label(tr("Jour par jour"), color=theme.slate_600, size=13, bold=True))
+        header.addStretch(1)
+        header.addLayout(self._build_legend_item(theme, tr("concentré"), theme.teal))
+        header.addLayout(self._build_legend_item(theme, tr("distrait"), theme.amber))
+        layout.addLayout(header)
+
+        bar_colors = {
+            "low": theme.teal_lighter,
+            "mid": theme.teal_light,
+            "high": theme.teal,
+            "distracted": theme.amber,
+            "empty": theme.track_bg,
+        }
+        bars = [(value, bar_colors[kind]) for _day, value, kind in data.day_bars]
+        layout.addWidget(HourlyBars(bars))
+
+        # Jamais plus de ~6 étiquettes, même sur 30 jours (mois) : au-delà,
+        # illisible. Une semaine (7 barres) affiche l'initiale de chaque jour,
+        # un mois (30 barres) le quantième tous les `step` jours.
+        is_week = len(data.day_bars) <= 7
+        step = max(1, len(data.day_bars) // 6)
+        axis = QHBoxLayout()
+        for index, (day, _value, _kind) in enumerate(data.day_bars):
+            if index % step != 0 and index != len(data.day_bars) - 1:
+                continue
+            label_text = _format_weekday_short(day) if is_week else str(day.day)
+            if index > 0:
+                axis.addStretch(1)
+            axis.addWidget(make_label(label_text, color=theme.slate_300, size=10))
+        layout.addLayout(axis)
+        return card
+
+    def _build_overview_event_journal(self, theme: Theme) -> QWidget:
+        """Construit la carte "Journal du jour" (écran "Bilan", "Aujourd'hui" seulement).
+
+        Un événement par alerte envoyée ou verdict IA rendu (`DailySummaryView.
+        events`, du plus récent au plus ancien) — pas agrégé sur plusieurs
+        jours (une liste d'événements de 30 jours serait illisible, les
+        cartes "Applications productives"/"Distractions interceptées"
+        couvrent déjà la vue agrégée pour "Semaine"/"Mois").
+        """
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+        title = make_label(tr("Journal du jour"), color=theme.slate_600, size=13, bold=True)
+        layout.addWidget(title)
+
+        events = self._summary.events
+        if not events:
+            layout.addWidget(
+                make_label(tr("Aucun événement aujourd'hui."), color=theme.slate_400, size=12)
+            )
+            return card
+        for moment, kind, label in events:
+            layout.addLayout(self._build_overview_event_row(theme, moment, kind, label))
+        return card
+
+    def _build_overview_event_row(
+        self, theme: Theme, moment: str, kind: str, label: str
+    ) -> QHBoxLayout:
+        """Construit une ligne du journal du jour (heure + nature + application)."""
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        time_label = make_label(moment, color=theme.slate_400, size=11)
+        time_label.setFixedWidth(40)
+        row.addWidget(time_label)
+        text, dot_color = _event_kind_presentation(theme, kind)
+        row.addWidget(
+            make_pill(text, fg=theme.slate_600, bg=theme.bg_app, dot_color=dot_color, size=11)
+        )
+        row.addWidget(make_label(label, color=theme.slate_700, size=12, bold=True))
+        row.addStretch(1)
+        return row
+
     def _build_overview_productive_apps(self, theme: Theme) -> QWidget:
         """Construit la carte "Applications productives" (écran "Bilan").
 
         Mêmes données réelles que la carte du même nom sur l'Accueil
-        (`self._summary.productive_apps`, via `_build_app_breakdown_card`,
-        DRY). Pas de répartition thématique ("Développement"/"Documentation"
-        ...) : aucun mapping application -> thème n'existe dans Focus Guard
-        aujourd'hui — un classement par application réel est plus honnête
-        qu'une fausse répartition par thème.
+        (via `_build_app_breakdown_card`, DRY), période active comprise
+        (`_overview_summary()`). Pas de répartition thématique
+        ("Développement"/"Documentation"...) : aucun mapping application ->
+        thème n'existe dans Focus Guard aujourd'hui — un classement par
+        application réel est plus honnête qu'une fausse répartition par thème.
         """
         app_colors = (theme.teal, theme.teal_light, theme.teal_pale)
         return self._build_app_breakdown_card(
             theme,
             tr("Applications productives"),
-            self._summary.productive_apps,
+            self._overview_summary().productive_apps,
             app_colors,
             shadow=False,
         )
@@ -1520,19 +1750,19 @@ class HomeWindow(QMainWindow):
     def _build_overview_distraction_log(self, theme: Theme) -> QWidget:
         """Construit la carte "Distractions interceptées" (écran "Bilan").
 
-        Mêmes données réelles que la carte du même nom sur l'Accueil — pas
-        de journal horodaté avec verdict par événement (heure, alerte
-        envoyée/confirmée par IA/jugée légitime) : cette granularité n'est
-        pas persistée aujourd'hui (table dédiée nécessaire, YAGNI tant que
-        non demandé, voir `.claude/registry.md`).
+        Mêmes données réelles que la carte du même nom sur l'Accueil, période
+        active comprise (`_overview_summary()`) — le détail événement par
+        événement vit dans la carte "Journal du jour" (`Aujourd'hui` seulement,
+        voir `_build_overview_event_journal`), pas ici.
         """
+        data = self._overview_summary()
         distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
         return self._build_app_breakdown_card(
             theme,
             tr("Distractions interceptées"),
-            self._summary.distractions,
+            data.distractions,
             distraction_colors,
-            count_badge=self._summary.distraction_count,
+            count_badge=data.distraction_count,
             shadow=False,
         )
 

@@ -26,12 +26,18 @@ from modules.focus_guard.detector import (
     categorize,
     is_within_work_hours,
 )
-from modules.focus_guard.entities.activity_summary import DailySummary, WeeklySummary
+from modules.focus_guard.entities.activity_summary import (
+    DailySummary,
+    MonthlySummary,
+    WeeklySummary,
+)
+from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase, PomodoroTimer
 from modules.focus_guard.use_cases.activity_classifier import ActivityClassifier
 from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
 from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
+from modules.focus_guard.use_cases.compute_monthly_summary import ComputeMonthlySummary
 from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
 from modules.focus_guard.use_cases.system_notification_controller import (
     SystemNotificationController,
@@ -68,6 +74,7 @@ class FocusGuard(QObject):
         track_activity_time: TrackActivityTime,
         compute_daily_summary: ComputeDailySummary,
         compute_weekly_summary: ComputeWeeklySummary,
+        compute_monthly_summary: ComputeMonthlySummary,
         classify_activity: ClassifyActivity,
         window_provider: Callable[[], ActiveWindow | None] = get_active_window,
         now_provider: Callable[[], datetime] = datetime.now,
@@ -81,6 +88,7 @@ class FocusGuard(QObject):
             track_activity_time: Cas d'usage d'alimentation du bilan.
             compute_daily_summary: Cas d'usage de calcul du bilan du jour.
             compute_weekly_summary: Cas d'usage de calcul du bilan hebdomadaire.
+            compute_monthly_summary: Cas d'usage de calcul du bilan mensuel.
             classify_activity: Cas d'usage d'arbitrage IA (niveau 2).
             window_provider: Source de la fenêtre active (remplaçable en test).
             now_provider: Source de l'horodatage courant (remplaçable en test,
@@ -97,6 +105,7 @@ class FocusGuard(QObject):
         self._track_activity_time = track_activity_time
         self._compute_daily_summary = compute_daily_summary
         self._compute_weekly_summary = compute_weekly_summary
+        self._compute_monthly_summary = compute_monthly_summary
         self._classify_activity = classify_activity
         self._window_provider = window_provider
         self._now_provider = now_provider
@@ -266,6 +275,10 @@ class FocusGuard(QObject):
         """Bilan d'activité agrégé des 7 jours glissants se terminant à `end_day`."""
         return self._compute_weekly_summary.execute(end_day)
 
+    def monthly_summary(self, end_day: date | None = None) -> MonthlySummary:
+        """Bilan d'activité agrégé des 30 jours glissants se terminant à `end_day`."""
+        return self._compute_monthly_summary.execute(end_day)
+
     @property
     def ai_consent_granted(self) -> bool:
         """Indique si la classification IA (niveau 2) est autorisée à contacter Groq."""
@@ -331,6 +344,9 @@ class FocusGuard(QObject):
         self._detector.record_alert_sent(now)
         if not confirmed:
             return
+        self._track_activity_time.record_event(
+            EventKind.ALERT_SENT, self._detector.session.activity_label, now
+        )
         if self._mode is FocusMode.DEEP_WORK:
             # Pas de popup en plus de l'action automatique : la distraction
             # est déjà traitée (fenêtre minimisée), une popup interromprait
@@ -363,7 +379,9 @@ class FocusGuard(QObject):
         (`confirm_verdict()` non-`None`) — jamais avec un repli
         "indisponible", pour ne jamais fabriquer du temps "productif"
         confirmé à partir d'une classification qui n'a en fait pas eu lieu.
-        Voir `DistractionDetector.unflushed_distracted_s`.
+        Voir `DistractionDetector.unflushed_distracted_s`. Journalise aussi
+        le verdict dans le journal d'événements (écran "Bilan"), que du
+        temps ait été rattrapé ou non.
 
         Args:
             label: Libellé de l'application dont l'IA vient de trancher.
@@ -374,6 +392,12 @@ class FocusGuard(QObject):
         if unflushed_s > 0:
             self._track_activity_time.record(category, label, unflushed_s, now)
         self._detector.mark_distracted_seconds_flushed()
+        event_kind = (
+            EventKind.AI_CONFIRMED_DISTRACTING
+            if category is ActivityCategory.DISTRACTING
+            else EventKind.AI_CONFIRMED_PRODUCTIVE
+        )
+        self._track_activity_time.record_event(event_kind, label, now)
 
     def _show_alert(self, now: datetime, alert_index: int) -> None:
         """Émet l'alerte visible par l'utilisateur (popup) et met à jour le bilan.
@@ -466,6 +490,7 @@ def build_focus_guard(*, parent: QObject | None = None) -> FocusGuard:
         track_activity_time=TrackActivityTime(activity_repository),
         compute_daily_summary=ComputeDailySummary(activity_repository),
         compute_weekly_summary=ComputeWeeklySummary(activity_repository),
+        compute_monthly_summary=ComputeMonthlySummary(activity_repository),
         classify_activity=ClassifyActivity(consent_manager, classifier),
         notification_controller=WindowsNotificationsGateway(),
         parent=parent,

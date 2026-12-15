@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date
 
-from modules.focus_guard.detector import ActivityCategory
-from modules.focus_guard.entities.activity_summary import DailyTotal, WeeklySummary
-from modules.focus_guard.use_cases._activity_aggregation import top_apps
-from modules.focus_guard.use_cases.activity_repository import ActivityRepository, ActivityRow
+from modules.focus_guard.entities.activity_summary import WeeklySummary
+from modules.focus_guard.use_cases._activity_aggregation import range_summary_parts
+from modules.focus_guard.use_cases.activity_repository import ActivityRepository
 
 _WINDOW_DAYS = 7
 
@@ -35,32 +34,13 @@ class ComputeWeeklySummary:
         Returns:
             Le bilan hebdomadaire agrégé.
         """
-        target_end_day = end_day or datetime.now().date()
-        start_day = target_end_day - timedelta(days=_WINDOW_DAYS - 1)
-        rows_by_day = self._repository.get_range_rows(start_day, target_end_day)
-        alert_counts = self._repository.get_alert_counts_range(start_day, target_end_day)
-
-        daily_totals = tuple(
-            _daily_total(day, rows_by_day.get(day, []))
-            for day in (start_day + timedelta(days=offset) for offset in range(_WINDOW_DAYS))
+        daily_totals, alert_count, top_productive, top_distracting = range_summary_parts(
+            self._repository, end_day, _WINDOW_DAYS
         )
-        all_rows = [row for rows in rows_by_day.values() for row in rows]
         return WeeklySummary(
-            end_day=target_end_day,
+            end_day=end_day or daily_totals[-1].day,
             daily_totals=daily_totals,
-            alert_count=sum(alert_counts.values()),
-            top_productive_apps=top_apps(all_rows, ActivityCategory.PRODUCTIVE),
-            top_distracting_apps=top_apps(all_rows, ActivityCategory.DISTRACTING),
+            alert_count=alert_count,
+            top_productive_apps=top_productive,
+            top_distracting_apps=top_distracting,
         )
-
-
-def _daily_total(day: date, rows: list[ActivityRow]) -> DailyTotal:
-    productive_seconds = sum(
-        row.seconds for row in rows if row.category is ActivityCategory.PRODUCTIVE
-    )
-    distracting_seconds = sum(
-        row.seconds for row in rows if row.category is ActivityCategory.DISTRACTING
-    )
-    return DailyTotal(
-        day=day, productive_seconds=productive_seconds, distracting_seconds=distracting_seconds
-    )

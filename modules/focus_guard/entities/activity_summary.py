@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
+
+from modules.focus_guard.entities.event_log import EventLogEntry
 
 
 def _concentration_pct(productive_seconds: int, tracked_seconds: int) -> int:
@@ -51,6 +53,7 @@ class DailySummary:
     hourly_buckets: tuple[HourBucket, ...]
     top_productive_apps: tuple[AppTime, ...]
     top_distracting_apps: tuple[AppTime, ...]
+    events: tuple[EventLogEntry, ...] = field(default_factory=tuple)
 
     @property
     def tracked_seconds(self) -> int:
@@ -94,6 +97,44 @@ class WeeklySummary:
     @property
     def distracting_seconds(self) -> int:
         """Temps distrayant cumulé sur la fenêtre de 7 jours."""
+        return sum(day.distracting_seconds for day in self.daily_totals)
+
+    @property
+    def tracked_seconds(self) -> int:
+        """Temps total suivi (productif + distrayant) sur la fenêtre."""
+        return self.productive_seconds + self.distracting_seconds
+
+    @property
+    def concentration_pct(self) -> int:
+        """Pourcentage de temps suivi passé en activité productive."""
+        return _concentration_pct(self.productive_seconds, self.tracked_seconds)
+
+
+@dataclass(frozen=True)
+class MonthlySummary:
+    """Bilan sur une fenêtre glissante de 30 jours se terminant à `end_day`.
+
+    Même choix que `WeeklySummary` (fenêtre glissante, pas calendaire) pour
+    rester cohérent quel que soit le jour de consultation — type distinct
+    plutôt qu'un paramètre de fenêtre sur `WeeklySummary` : un "bilan
+    hebdomadaire" de 30 jours serait un nom trompeur pour quiconque relit ce
+    code (KISS : un peu de répétition plutôt qu'une abstraction confuse).
+    """
+
+    end_day: date
+    daily_totals: tuple[DailyTotal, ...]
+    alert_count: int
+    top_productive_apps: tuple[AppTime, ...]
+    top_distracting_apps: tuple[AppTime, ...]
+
+    @property
+    def productive_seconds(self) -> int:
+        """Temps productif cumulé sur la fenêtre de 30 jours."""
+        return sum(day.productive_seconds for day in self.daily_totals)
+
+    @property
+    def distracting_seconds(self) -> int:
+        """Temps distrayant cumulé sur la fenêtre de 30 jours."""
         return sum(day.distracting_seconds for day in self.daily_totals)
 
     @property

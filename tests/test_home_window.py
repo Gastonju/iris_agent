@@ -1,6 +1,7 @@
 """Tests de construction de l'écran d'accueil (pas de vérification visuelle)."""
 
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
@@ -11,6 +12,7 @@ from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
     FOCUS_MODE_POMODORO,
     MODULE_FILTER_LOCKED,
+    OVERVIEW_PERIOD_WEEK,
     SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_HOME,
@@ -19,6 +21,7 @@ from shared.launcher.home_window import (
     SCREEN_SETTINGS,
     DailySummaryView,
     HomeWindow,
+    RangeSummaryView,
 )
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
@@ -52,6 +55,30 @@ _OTHER_CUSTOM_SUMMARY = DailySummaryView(
     productive_apps=_NO_APPS,
     distractions=_NO_APPS,
     distraction_count=1,
+)
+_SUMMARY_WITH_EVENTS = DailySummaryView(
+    focus_percent=42,
+    focused_time_label="1 h 05",
+    distracted_time_label="12 min",
+    focused_seconds=65 * 60,
+    distracted_seconds=12 * 60,
+    pomodoro_cycle=2,
+    pomodoro_total=8,
+    minutes_to_break=5,
+    hourly_bars=(),
+    productive_apps=_NO_APPS,
+    distractions=_NO_APPS,
+    distraction_count=1,
+    events=(("14:32", "alert_sent", "Instagram"),),
+)
+_CUSTOM_RANGE_SUMMARY = RangeSummaryView(
+    focus_percent=55,
+    focused_time_label="10 h 00",
+    distracted_time_label="2 h 00",
+    distraction_count=8,
+    day_bars=((date(2026, 12, 1), 0.5, "mid"),),
+    productive_apps=_NO_APPS,
+    distractions=_NO_APPS,
 )
 
 
@@ -193,6 +220,58 @@ def test_overview_screen_reflects_real_data_not_fabricated_categories(
     assert "VS Code" in labels
     assert "Développement" not in labels
     assert "Stream gaming · 12 min" not in labels
+
+
+def test_event_journal_shows_the_real_events_of_the_day(qt_app: QApplication) -> None:
+    window = HomeWindow(summary_provider=lambda: _SUMMARY_WITH_EVENTS)
+
+    window._navigate(SCREEN_OVERVIEW)
+
+    labels = [label.text() for label in window.findChildren(QLabel)]
+    assert "14:32" in labels
+    assert "Instagram" in labels
+
+
+def test_event_journal_shows_a_placeholder_when_there_is_nothing_to_show(
+    qt_app: QApplication,
+) -> None:
+    window = HomeWindow(summary_provider=lambda: _CUSTOM_SUMMARY)  # events=() par défaut
+
+    window._navigate(SCREEN_OVERVIEW)
+
+    labels = [label.text() for label in window.findChildren(QLabel)]
+    assert "Aucun événement aujourd'hui." in labels
+
+
+def test_overview_week_tab_shows_the_real_weekly_data_not_the_daily_one(
+    qt_app: QApplication,
+) -> None:
+    """Changer d'onglet doit remplacer les chiffres affichés, pas juste le filtre visuel."""
+    window = HomeWindow(
+        summary_provider=lambda: _CUSTOM_SUMMARY,
+        weekly_summary_provider=lambda: _CUSTOM_RANGE_SUMMARY,
+    )
+    window._navigate(SCREEN_OVERVIEW)
+
+    window._set_overview_period(OVERVIEW_PERIOD_WEEK)
+
+    labels = [label.text() for label in window.findChildren(QLabel)]
+    assert "10 h 00" in labels
+    assert "1 h 05" not in labels
+
+
+def test_event_journal_is_not_shown_outside_the_today_tab(qt_app: QApplication) -> None:
+    window = HomeWindow(
+        summary_provider=lambda: _SUMMARY_WITH_EVENTS,
+        weekly_summary_provider=lambda: _CUSTOM_RANGE_SUMMARY,
+    )
+    window._navigate(SCREEN_OVERVIEW)
+
+    window._set_overview_period(OVERVIEW_PERIOD_WEEK)
+
+    labels = [label.text() for label in window.findChildren(QLabel)]
+    assert "Journal du jour" not in labels
+    assert "Instagram" not in labels
 
 
 def test_home_window_navigates_to_consents_screen(qt_app: QApplication) -> None:

@@ -14,18 +14,26 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import date
 
 from PyQt6.QtWidgets import QApplication
 
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
-from modules.focus_guard.entities.activity_summary import AppTime, DailySummary
+from modules.focus_guard.entities.activity_summary import (
+    AppTime,
+    DailySummary,
+    DailyTotal,
+    MonthlySummary,
+    WeeklySummary,
+)
+from modules.focus_guard.entities.event_log import EventLogEntry
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message
 from modules.focus_guard.widgets import DistractionNotification, PomodoroPhaseNotification
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
 from shared.iris_memory.entities.consent import ConsentStatus
-from shared.launcher.home_window import DailySummaryView, HomeWindow
+from shared.launcher.home_window import DailySummaryView, HomeWindow, RangeSummaryView
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +51,11 @@ _MIN_BAR_HEIGHT = 0.12
 # Aucun objectif Pomodoro quotidien n'est configurable aujourd'hui (YAGNI) :
 # "8" est une cible de présentation raisonnable, pas une valeur mesurée.
 _DAILY_POMODORO_GOAL = 8
+# Référence "barre pleine" du graphique "Jour par jour" (écran "Bilan",
+# Semaine/Mois) : aucun objectif quotidien n'est configurable aujourd'hui
+# (YAGNI, même raison que `_DAILY_POMODORO_GOAL`) — 8h est une journée de
+# travail pleine raisonnable, pas une valeur mesurée.
+_FULL_DAY_SCALE_S = 8 * _SECONDS_PER_HOUR
 
 
 def _format_duration_label(seconds: int) -> str:
@@ -94,6 +107,13 @@ def _hourly_bars(daily_summary: DailySummary) -> tuple[tuple[float, str], ...]:
     return tuple(bars)
 
 
+def _event_rows(events: tuple[EventLogEntry, ...]) -> tuple[tuple[str, str, str], ...]:
+    """Convertit le journal réel en lignes de présentation (heure, nature, application)."""
+    return tuple(
+        (event.moment.strftime("%H:%M"), event.kind.value, event.label) for event in events
+    )
+
+
 def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
     """Convertit le vrai bilan + l'état Pomodoro en vue de présentation pour `HomeWindow`."""
     daily = guard.daily_summary()
@@ -110,6 +130,42 @@ def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
         productive_apps=_app_slots(daily.top_productive_apps),
         distractions=_app_slots(daily.top_distracting_apps),
         distraction_count=daily.alert_count,
+        events=_event_rows(daily.events),
+    )
+
+
+def _day_bars(daily_totals: tuple[DailyTotal, ...]) -> tuple[tuple[date, float, str], ...]:
+    """Convertit des totaux quotidiens réels en barres de présentation (écran "Bilan").
+
+    Même logique de coloration que `_hourly_bars` (low/mid/high/distracted/
+    empty), à l'échelle d'un jour entier plutôt que d'une heure — voir
+    `_FULL_DAY_SCALE_S`.
+    """
+    bars: list[tuple[date, float, str]] = []
+    for day_total in daily_totals:
+        if day_total.productive_seconds == 0 and day_total.distracting_seconds == 0:
+            bars.append((day_total.day, _MIN_BAR_HEIGHT, "empty"))
+            continue
+        if day_total.distracting_seconds > day_total.productive_seconds:
+            value = min(1.0, day_total.distracting_seconds / _FULL_DAY_SCALE_S)
+            bars.append((day_total.day, max(value, _MIN_BAR_HEIGHT), "distracted"))
+            continue
+        value = min(1.0, day_total.productive_seconds / _FULL_DAY_SCALE_S)
+        kind = "high" if value >= 0.66 else "mid" if value >= 0.33 else "low"
+        bars.append((day_total.day, max(value, _MIN_BAR_HEIGHT), kind))
+    return tuple(bars)
+
+
+def _build_range_summary_view(summary: WeeklySummary | MonthlySummary) -> RangeSummaryView:
+    """Convertit un bilan réel (semaine ou mois) en vue de présentation pour `HomeWindow`."""
+    return RangeSummaryView(
+        focus_percent=summary.concentration_pct,
+        focused_time_label=_format_duration_label(summary.productive_seconds),
+        distracted_time_label=_format_duration_label(summary.distracting_seconds),
+        distraction_count=summary.alert_count,
+        day_bars=_day_bars(summary.daily_totals),
+        productive_apps=_app_slots(summary.top_productive_apps),
+        distractions=_app_slots(summary.top_distracting_apps),
     )
 
 
@@ -237,6 +293,8 @@ def main() -> None:
 
     window = HomeWindow(
         summary_provider=lambda: _build_summary_view(guard),
+        weekly_summary_provider=lambda: _build_range_summary_view(guard.weekly_summary()),
+        monthly_summary_provider=lambda: _build_range_summary_view(guard.monthly_summary()),
         ai_consent_provider=lambda: guard.ai_consent_granted,
         on_ai_consent_toggled=lambda granted: guard.set_ai_consent(granted=granted),
         ai_consent_undecided_provider=lambda: guard.ai_consent_status is ConsentStatus.UNDECIDED,

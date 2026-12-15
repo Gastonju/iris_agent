@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
-from modules.focus_guard.constants import ACTIVITY_DB_PATH
+from modules.focus_guard.constants import ACTIVITY_DB_PATH, EVENT_LOG_DISPLAY_LIMIT
 from modules.focus_guard.detector import ActivityCategory
+from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
 from modules.focus_guard.use_cases.activity_repository import ActivityRow
 
 _CREATE_TABLES_SQL = (
@@ -33,6 +34,15 @@ _CREATE_TABLES_SQL = (
     CREATE TABLE IF NOT EXISTS alert_log (
         day TEXT PRIMARY KEY,
         count INTEGER NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS event_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        day TEXT NOT NULL,
+        moment TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        label TEXT NOT NULL
     )
     """,
 )
@@ -121,6 +131,30 @@ class SqliteActivityRepository:
             return {
                 date.fromisoformat(day_text): int(count) for day_text, count in cursor.fetchall()
             }
+
+    def add_event(self, moment: datetime, kind: EventKind, label: str) -> None:
+        """Journalise un événement ponctuel (alerte envoyée, verdict IA rendu)."""
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO event_log (day, moment, kind, label) VALUES (?, ?, ?, ?)",
+                (moment.date().isoformat(), moment.isoformat(), kind.value, label),
+            )
+
+    def get_day_events(self, day: date) -> list[EventLogEntry]:
+        """Lit le journal d'un jour, du plus récent au plus ancien."""
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "SELECT moment, kind, label FROM event_log WHERE day = ? ORDER BY id DESC LIMIT ?",
+                (day.isoformat(), EVENT_LOG_DISPLAY_LIMIT),
+            )
+            return [
+                EventLogEntry(
+                    moment=datetime.fromisoformat(moment_text),
+                    kind=EventKind(kind_text),
+                    label=label,
+                )
+                for moment_text, kind_text, label in cursor.fetchall()
+            ]
 
 
 def _row_from_sql(row: tuple[int, str, str, int]) -> ActivityRow:
