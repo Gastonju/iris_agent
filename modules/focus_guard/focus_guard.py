@@ -402,16 +402,26 @@ class FocusGuard(QObject):
         confirmed = True
         if self._detector.requires_ai_confirmation:
             verdict = self._cached_verdict(label, now)
-            if verdict is not None:
-                logger.info(
-                    "Verdict IA (niveau 2, depuis le cache) : %s.",
-                    "distraction" if verdict else "légitime",
-                )
-            else:
+            verdict_source = "depuis le cache"
+            if verdict is None:
                 context = _build_classification_context(window, label)
                 verdict = self._classify_activity.confirm_verdict(context)
+                verdict_source = "Groq"
                 if verdict is not None:
                     self._cache_verdict(label, verdict, now)
+            if verdict is not None:
+                # Libellé inclus (contrairement au log générique de
+                # `ClassifyActivity.confirm_verdict`) : sans lui, impossible
+                # de savoir après coup SUR QUELLE fenêtre portait chaque
+                # verdict (retour de Gaston, 2026-12-15 : alerte inexpliquée
+                # après <10 s sur une nouvelle fenêtre, séquence des
+                # verdicts précédents impossible à reconstituer).
+                logger.info(
+                    "Verdict IA (niveau 2, %s) : %s — %s.",
+                    verdict_source,
+                    "distraction" if verdict else "légitime",
+                    label,
+                )
             # Repli `False` (pas `default_if_unavailable` de `confirm()`) : un
             # verdict indisponible ne doit jamais déclencher d'alerte, voir le
             # commentaire juste en dessous.
@@ -483,7 +493,11 @@ class FocusGuard(QObject):
         retire aussi ce temps du chrono d'alerte de l'épisode en cours
         (`discount_confirmed_productive_s`) — sinon il reste compté comme
         distraction potentielle et s'additionne avec la distraction
-        suivante (voir son docstring).
+        suivante (voir son docstring). Si le verdict est `DISTRACTING`,
+        marque l'app comme confirmée (`mark_current_app_confirmed_distracting`)
+        pour que son temps survive à un futur changement de fenêtre, comme
+        une distraction niveau 1 (voir le retrait "fenêtre abandonnée" dans
+        `DistractionDetector.observe`).
 
         Args:
             label: Libellé de l'application dont l'IA vient de trancher.
@@ -495,6 +509,8 @@ class FocusGuard(QObject):
             self._track_activity_time.record(category, label, unflushed_s, now)
             if category is ActivityCategory.PRODUCTIVE:
                 self._detector.discount_confirmed_productive_s(unflushed_s)
+        if category is ActivityCategory.DISTRACTING:
+            self._detector.mark_current_app_confirmed_distracting()
         self._detector.mark_distracted_seconds_flushed()
         event_kind = (
             EventKind.AI_CONFIRMED_DISTRACTING

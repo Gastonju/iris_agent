@@ -131,9 +131,13 @@ class _FakeProductiveClassifier:
 
 
 class _SequentialClassifier:
-    """Classifieur factice : renvoie les verdicts donnés dans l'ordre, un par appel."""
+    """Classifieur factice : renvoie les verdicts donnés dans l'ordre, un par appel.
 
-    def __init__(self, verdicts: list[bool]) -> None:
+    Accepte `None` (classification indisponible/ratée) dans la séquence, pas
+    seulement `True`/`False`.
+    """
+
+    def __init__(self, verdicts: list[bool | None]) -> None:
         self._verdicts = list(verdicts)
 
     def is_distracting(self, context: str) -> bool | None:
@@ -990,3 +994,66 @@ def test_cached_verdict_expires_after_ai_verdict_cache_minutes(
         guard.poll_now()
 
     assert classifier.calls == 2
+
+
+def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Régression : alerte inexpliquée après <10 s sur une nouvelle fenêtre
+    (retour de Gaston, 2026-12-15) -- causée par du temps `UNKNOWN` jamais
+    tranché (ex. classification Groq indisponible) qui restait "en banque"
+    une fois la fenêtre abandonnée pour une autre.
+    """
+    clock = _Clock(_WORK_HOUR)
+    first_window = _youtube_window("Sign up or sign in")
+    second_window = _youtube_window("FUNNIEST Rabbits compilation")
+    window_box = _WindowBox(first_window)
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consent_manager.set_consent(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=True)
+    guard = FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
+        # `None` : classification indisponible/ratée (timeout, réponse Groq
+        # malformée) sur la 1re fenêtre -- reproduit exactement le cas réel.
+        classify_activity=ClassifyActivity(
+            consent_manager, classifier=_SequentialClassifier([None, True])
+        ),
+        window_provider=window_box,
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+    )
+    guard.set_mode(FocusMode.POMODORO)
+    alerts: list[str] = []
+    guard.alert_triggered.connect(alerts.append)
+
+    # 1. Fenêtre jamais tranchée (classification indisponible) -- pas d'alerte.
+    guard.poll_now()
+    threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
+    while clock.current < _WORK_HOUR + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts == []
+
+    # 2. Bascule vers une autre fenêtre -- quelques secondes seulement ne
+    # doivent PAS suffire à alerter : le temps abandonné de la 1re fenêtre
+    # ne doit plus compter.
+    window_box.window = second_window
+    switch_at = clock.current
+    for _ in range(5):
+        clock.advance(2)
+        guard.poll_now()
+    assert alerts == []
+
+    # 3. Il faut un plein nouveau seuil sur la 2e fenêtre pour alerter, et la
+    # durée annoncée doit refléter seulement son propre temps.
+    while clock.current < switch_at + timedelta(seconds=threshold):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert len(alerts) == 1
+    assert f"{threshold // 60} min" in alerts[0]
+    assert f"{2 * threshold // 60} min" not in alerts[0]

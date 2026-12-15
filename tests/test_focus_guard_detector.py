@@ -357,6 +357,48 @@ def test_discount_confirmed_productive_s_never_goes_below_zero() -> None:
     assert detector.session.total_distracted_s() == 0
 
 
+# ─── Fenêtre `UNKNOWN` abandonnée sans verdict (voir observe()) ────────────
+
+
+def test_switching_away_from_an_unconfirmed_unknown_window_drops_its_time() -> None:
+    """Une fenêtre `UNKNOWN` jamais tranchée (classification ratée/jamais tentée)
+    ne doit pas gonfler la distraction suivante une fois abandonnée (retour de
+    Gaston, 2026-12-15 : alerte inexpliquée après <10 s sur une nouvelle fenêtre)."""
+    detector = DistractionDetector()
+    gmail = _window("chrome.exe", "Sign up or sign in - Google Chrome")
+    rabbits = _window("chrome.exe", "FUNNIEST Rabbits - YouTube")
+    now = _T0
+    detector.observe(gmail, ActivityCategory.UNKNOWN, now)
+    now += timedelta(seconds=15)
+    detector.observe(gmail, ActivityCategory.UNKNOWN, now)
+    # Jamais de `mark_current_app_confirmed_distracting()` ici : la
+    # classification n'a jamais abouti pour `gmail`, exactement comme un
+    # échec/timeout Groq ou un seuil jamais atteint.
+
+    now += timedelta(seconds=5)
+    detector.observe(rabbits, ActivityCategory.UNKNOWN, now)
+
+    assert detector.session.total_distracted_s() == 5
+
+
+def test_switching_away_from_a_confirmed_distracting_window_keeps_its_time() -> None:
+    """Symétrique : une fois confirmée distraction, le zapping reste résistant,
+    comme pour une distraction niveau 1 (mot-clé)."""
+    detector = DistractionDetector()
+    rabbits = _window("chrome.exe", "FUNNIEST Rabbits - YouTube")
+    jazz = _window("chrome.exe", "Quiet jazz for deep concentration - YouTube")
+    now = _T0
+    detector.observe(rabbits, ActivityCategory.UNKNOWN, now)
+    now += timedelta(seconds=15)
+    detector.observe(rabbits, ActivityCategory.UNKNOWN, now)
+    detector.mark_current_app_confirmed_distracting()
+
+    now += timedelta(seconds=5)
+    detector.observe(jazz, ActivityCategory.UNKNOWN, now)
+
+    assert detector.session.total_distracted_s() == 20
+
+
 # ─── site_scope_label (scope "site" pour l'option "Ignorer" de la popup) ───
 
 

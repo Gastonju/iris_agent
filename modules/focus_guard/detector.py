@@ -184,6 +184,7 @@ class DistractionSession:
     accumulated_s: float = 0.0
     current_app_accumulated_s: float = 0.0
     recorded_distracted_s: float = 0.0
+    current_app_confirmed_distracting: bool = False
     alerts_sent: int = 0
     last_poll_at: datetime | None = None
     recovery_started_at: datetime | None = None
@@ -204,6 +205,7 @@ class DistractionSession:
         self.accumulated_s = 0.0
         self.current_app_accumulated_s = 0.0
         self.recorded_distracted_s = 0.0
+        self.current_app_confirmed_distracting = False
         self.alerts_sent = 0
         self.recovery_started_at = None
         self.last_alert_at = None
@@ -244,8 +246,25 @@ class DistractionDetector:
 
         label = activity_label(window) if window is not None else ""
         if label != session.activity_label:
+            # Fenêtre `UNKNOWN` jamais confirmée distraction (pas encore
+            # classée, ou classification ratée/indisponible, voir
+            # `ClassifyActivity.confirm_verdict`) qu'on abandonne pour une
+            # autre fenêtre : son temps ne sera plus jamais résolu, il ne doit
+            # pas rester "en banque" dans `accumulated_s` et gonfler la
+            # prochaine distraction (même bug que `discount_confirmed_
+            # productive_s`, mais côté "jamais confirmé" plutôt que "confirmé
+            # légitime" — retour de Gaston, 2026-12-15 : alerte après moins de
+            # 10 s sur une nouvelle fenêtre, gonflée par du temps Gmail/page
+            # de connexion jamais tranché). Les fenêtres `DISTRACTING`
+            # niveau 1 ne passent jamais ici (`requires_ai_confirmation`
+            # toujours `False` pour elles) : le zapping entre deux vraies
+            # distractions reste intact.
+            if session.requires_ai_confirmation and not session.current_app_confirmed_distracting:
+                leftover = session.current_app_accumulated_s - session.recorded_distracted_s
+                session.accumulated_s = max(0.0, session.accumulated_s - leftover)
             session.current_app_accumulated_s = 0.0
             session.recorded_distracted_s = 0.0
+            session.current_app_confirmed_distracting = False
         session.activity_label = label
         session.requires_ai_confirmation = category is ActivityCategory.UNKNOWN
         session.accumulated_s += elapsed
@@ -351,3 +370,14 @@ class DistractionDetector:
         """
         session = self._session
         session.accumulated_s = max(0.0, session.accumulated_s - seconds)
+
+    def mark_current_app_confirmed_distracting(self) -> None:
+        """Marque l'app courante comme confirmée distraction par l'IA (niveau 2).
+
+        Empêche `observe()` de retirer son temps non résolu si l'utilisateur
+        change ensuite de fenêtre (voir le retrait "fenêtre abandonnée" dans
+        `observe()`) : une distraction confirmée doit rester comptée dans
+        l'épisode même après avoir zappé vers une autre app, comme une
+        distraction niveau 1 (mot-clé) l'est déjà.
+        """
+        self._session.current_app_confirmed_distracting = True

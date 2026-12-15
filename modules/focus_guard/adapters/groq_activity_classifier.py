@@ -37,11 +37,15 @@ _SYSTEM_PROMPT = (
     "De la musique d'ambiance/instrumentale pensée pour travailler ou se "
     'concentrer (ex. titre contenant "focus", "concentration", "study", '
     '"lofi", "deep work") est aussi LÉGITIME, même si "musique" est '
-    "généralement une distraction. Seul le contenu de pur divertissement "
-    "(jeu, vlog, musique de loisir/playlist perso, réseau social, humour, "
-    "série/film de loisir, sport) est une distraction. Dans le doute entre "
-    "les deux, réponds NON (légitime). Réponds strictement par un seul mot : "
-    "OUI si c'est une distraction, NON si c'est légitime. Aucun autre mot."
+    "généralement une distraction. Un titre générique qui ne décrit aucun "
+    "contenu de loisir précis — page de connexion/inscription, formulaire, "
+    "chargement, erreur, paramètres — est aussi LÉGITIME par défaut : rien "
+    "n'indique que c'est une distraction, et se connecter à un service fait "
+    "partie du travail. Seul le contenu de pur divertissement (jeu, vlog, "
+    "musique de loisir/playlist perso, réseau social, humour, série/film de "
+    "loisir, sport) est une distraction. Dans le doute entre les deux, "
+    "réponds NON (légitime). Réponds strictement par un seul mot : OUI si "
+    "c'est une distraction, NON si c'est légitime. Aucun autre mot."
 )
 
 
