@@ -1,0 +1,12 @@
+Package: iris-agent
+Version: __VERSION__
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: libegl1, libxkbcommon0, libxkbcommon-x11-0, libfontconfig1, libdbus-1-3, libgl1, libglib2.0-0, libx11-6, libxext6, libxrender1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0
+Maintainer: Gaston <noreply@iris-agent.local>
+Description: Assistant IA ambiant pour Windows/Linux
+ Iris est un assistant IA ambiant : détection de distraction (Focus Guard),
+ Pomodoro, bilan d'activité. Les dépendances système listées ci-dessus sont
+ celles requises par le plugin Qt6 "xcb" pour l'affichage réel sous X11
+ (vérifiées empiriquement, pas une liste générique — voir .claude/registry.md).
