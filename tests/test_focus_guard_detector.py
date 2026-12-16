@@ -10,14 +10,31 @@ from modules.focus_guard.detector import (
     DistractionDetector,
     activity_label,
     build_alert_message,
+    build_end_of_day_summary_message,
     categorize,
     is_ignorable_window,
     is_within_work_hours,
     site_scope_label,
 )
+from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.window_watcher import ActiveWindow
 
 _T0 = datetime(2026, 10, 15, 10, 0, 0)
+_DAY = _T0.date()
+
+
+def _daily_summary(
+    *, productive_seconds: int, distracting_seconds: int, alert_count: int
+) -> DailySummary:
+    return DailySummary(
+        day=_DAY,
+        productive_seconds=productive_seconds,
+        distracting_seconds=distracting_seconds,
+        alert_count=alert_count,
+        hourly_buckets=(),
+        top_productive_apps=(),
+        top_distracting_apps=(),
+    )
 
 
 def _window(process: str, title: str = "") -> ActiveWindow:
@@ -185,6 +202,27 @@ def test_alert_message_shows_minutes_under_an_hour() -> None:
 
 def test_alert_message_shows_hours_and_minutes_beyond_an_hour() -> None:
     assert "1 h 30" in build_alert_message("Instagram", 90 * 60, 0)
+
+
+# ─── build_end_of_day_summary_message ──────────────────────────────────────
+
+
+def test_end_of_day_summary_message_reports_nothing_tracked_when_day_is_empty() -> None:
+    summary = _daily_summary(productive_seconds=0, distracting_seconds=0, alert_count=0)
+    assert "aucune activité" in build_end_of_day_summary_message(summary)
+
+
+def test_end_of_day_summary_message_includes_productive_and_distracting_durations() -> None:
+    summary = _daily_summary(productive_seconds=90 * 60, distracting_seconds=12 * 60, alert_count=3)
+    message = build_end_of_day_summary_message(summary)
+    assert "1 h 30" in message
+    assert "12 min" in message
+    assert "3 alerte" in message
+
+
+def test_end_of_day_summary_message_includes_concentration_percentage() -> None:
+    summary = _daily_summary(productive_seconds=75, distracting_seconds=25, alert_count=0)
+    assert "75 %" in build_end_of_day_summary_message(summary)
 
 
 # ─── DistractionDetector ────────────────────────────────────────────────────

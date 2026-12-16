@@ -9,6 +9,7 @@ import pytest
 from PyQt6.QtWidgets import QApplication
 
 from modules.focus_guard import constants
+from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.focus_guard import FocusGuard
 from modules.focus_guard.mode import FocusMode
@@ -763,6 +764,130 @@ def test_set_popup_auto_close_s_rejects_values_outside_1_3600(
         guard.set_popup_auto_close_s(0)
     with pytest.raises(ValueError, match="1-3600"):
         guard.set_popup_auto_close_s(3601)
+
+
+# ─── Résumé de fin de journée (end_of_day_summary_triggered) ──────────────
+
+
+def test_end_of_day_summary_enabled_defaults_to_true(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    assert guard.end_of_day_summary_enabled is True
+
+
+def test_set_end_of_day_summary_enabled_updates_the_property(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_end_of_day_summary_enabled(False)
+    assert guard.end_of_day_summary_enabled is False
+
+
+def test_poll_emits_end_of_day_summary_once_office_hours_end(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    assert len(summaries) == 1
+
+
+def test_poll_does_not_emit_end_of_day_summary_before_office_hours_end(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)  # 10h, avant la fin par défaut (20h)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    assert summaries == []
+
+
+def test_poll_does_not_emit_end_of_day_summary_twice_the_same_day(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    clock.advance(60 * 60)  # 1h plus tard, toujours après l'heure de fin
+    guard.poll_now()
+    assert len(summaries) == 1
+
+
+def test_poll_emits_end_of_day_summary_again_the_next_day(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    clock.current = datetime(2026, 10, 16, constants.WORK_HOURS_END_H, 0, 0)
+    guard.poll_now()
+    assert len(summaries) == 2
+
+
+def test_poll_does_not_emit_end_of_day_summary_when_disabled(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_end_of_day_summary_enabled(False)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    assert summaries == []
+
+
+def test_end_of_day_summary_fires_even_when_surveillance_is_overridden_off(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Le récapitulatif de fin de journée ne dépend pas de `surveillance_override`.
+
+    `surveillance_override=False` ne concerne que la détection de
+    distraction (`_should_run`), pas ce popup, qui ne suit que l'heure de
+    fin des horaires de bureau.
+    """
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_surveillance_override(False)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    assert len(summaries) == 1
+
+
+def test_end_of_day_summary_fires_even_during_a_pomodoro_break(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Évalué avant les retours anticipés de `_poll` (ex. pause Pomodoro en cours)."""
+    start = datetime(2026, 10, 15, constants.WORK_HOURS_END_H - 1, 59, 0)
+    clock = _Clock(start)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.set_mode(FocusMode.POMODORO)
+    clock.advance(constants.POMODORO_WORK_MIN * 60)
+    guard.poll_now()
+    assert guard.pomodoro_phase is PomodoroPhase.SHORT_BREAK
+    assert len(summaries) == 1
+
+
+def test_end_of_day_summary_uses_the_configured_office_hours_end_hour(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(datetime(2026, 10, 15, 15, 0, 0))
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_office_hours(7, 15)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    assert len(summaries) == 1
 
 
 # ─── Ignorer les alertes (snooze, voir snooze_alerts_for) ──────────────────

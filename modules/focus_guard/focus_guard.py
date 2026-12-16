@@ -75,6 +75,7 @@ class FocusGuard(QObject):
     alert_triggered = pyqtSignal(str)
     pomodoro_phase_changed = pyqtSignal(object)  # PomodoroPhase
     mode_changed = pyqtSignal(object)  # FocusMode
+    end_of_day_summary_triggered = pyqtSignal(object)  # DailySummary
 
     def __init__(
         self,
@@ -141,6 +142,8 @@ class FocusGuard(QObject):
         self._office_hours_start_h = constants.WORK_HOURS_START_H
         self._office_hours_end_h = constants.WORK_HOURS_END_H
         self._popup_auto_close_ms = constants.POPUP_AUTO_DISMISS_MS
+        self._end_of_day_summary_enabled = True
+        self._last_end_of_day_summary_date: date | None = None
         # Scope (libellé exact OU nom de site, voir `site_scope_label`) ->
         # instant d'expiration du mute (voir `snooze_alerts_for`).
         self._muted_until: dict[str, datetime] = {}
@@ -254,6 +257,15 @@ class FocusGuard(QObject):
         if not (1 <= seconds <= 3600):
             raise ValueError(f"Délai de fermeture hors plage 1-3600 s (reçu {seconds}).")
         self._popup_auto_close_ms = seconds * 1000
+
+    @property
+    def end_of_day_summary_enabled(self) -> bool:
+        """Indique si le popup récapitulatif de fin de journée est activé."""
+        return self._end_of_day_summary_enabled
+
+    def set_end_of_day_summary_enabled(self, enabled: bool) -> None:
+        """Active ou désactive le popup récapitulatif de fin de journée."""
+        self._end_of_day_summary_enabled = enabled
 
     @property
     def current_alert_label(self) -> str:
@@ -402,6 +414,7 @@ class FocusGuard(QObject):
 
     def _poll(self) -> None:
         now = self._now_provider()
+        self._maybe_trigger_end_of_day_summary(now)
         # Le Pomodoro avance toujours, peu importe les horaires de bureau :
         # c'est l'utilisateur qui décide de le lancer, pas la surveillance
         # anti-distraction. Seule cette dernière (ci-dessous) respecte
@@ -580,6 +593,27 @@ class FocusGuard(QObject):
         if self._surveillance_override is not None:
             return self._surveillance_override
         return is_within_work_hours(now, self._office_hours_start_h, self._office_hours_end_h)
+
+    def _maybe_trigger_end_of_day_summary(self, now: datetime) -> None:
+        """Émet `end_of_day_summary_triggered` une fois par jour, à la fin des horaires de bureau.
+
+        Évalué avant tout retour anticipé de `_poll` (pause Pomodoro, hors
+        horaires de bureau) : c'est justement le passage de l'heure de fin
+        qui doit déclencher ce popup, pas un état où la surveillance
+        tournerait encore. `self._last_end_of_day_summary_date` throttle à
+        une fois par jour (même mécanique d'intention que le cooldown
+        d'alerte, voir `DistractionDetector`) — indépendant de
+        `surveillance_override`, qui ne concerne que la détection de
+        distraction, pas ce récapitulatif.
+        """
+        if not self._end_of_day_summary_enabled:
+            return
+        if now.hour < self._office_hours_end_h:
+            return
+        if self._last_end_of_day_summary_date == now.date():
+            return
+        self._last_end_of_day_summary_date = now.date()
+        self.end_of_day_summary_triggered.emit(self.daily_summary(now.date()))
 
     def _advance_pomodoro(self, now: datetime) -> None:
         if self._mode is not FocusMode.POMODORO:

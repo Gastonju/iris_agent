@@ -16,6 +16,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from modules.focus_guard import constants
+from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.window_watcher import ActiveWindow
 
 # Chrome (et d'autres apps à badge, type Outlook/Slack) préfixe le titre de
@@ -191,6 +192,25 @@ def build_alert_message(app_label: str, seconds: int, alert_index: int) -> str:
     index = min(alert_index, len(_ALERT_MESSAGE_TEMPLATES) - 1)
     duration = format_duration(seconds)
     return _ALERT_MESSAGE_TEMPLATES[index].format(duration=duration, app=app_label)
+
+
+def build_end_of_day_summary_message(summary: DailySummary) -> str:
+    """Construit le texte du popup récapitulatif de fin de journée.
+
+    Args:
+        summary: Bilan du jour (voir `FocusGuard.daily_summary`).
+
+    Returns:
+        Un message résumant le temps productif/distrayant et les alertes du jour.
+    """
+    if summary.tracked_seconds == 0:
+        return "Journée terminée : aucune activité suivie aujourd'hui."
+    productive = format_duration(summary.productive_seconds)
+    distracting = format_duration(summary.distracting_seconds)
+    return (
+        f"Journée terminée : {productive} de concentration, {distracting} de distraction "
+        f"({summary.concentration_pct} % de concentration, {summary.alert_count} alerte(s))."
+    )
 
 
 @dataclass
