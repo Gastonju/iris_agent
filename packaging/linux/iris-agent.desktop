@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Iris Agent
+Comment=Assistant IA ambiant
+Exec=iris-agent
+Icon=iris-agent
+Terminal=false
+Categories=Utility;
