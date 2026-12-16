@@ -62,3 +62,9 @@ ce fichier à jour à la main.
 Réponds en français, en commentaire de revue de PR concis. Pour chaque
 problème réel trouvé : fichier, ligne si possible, règle enfreinte, et une
 correction concrète suggérée. Si rien de notable, dis-le en une phrase.
+
+Termine TOUJOURS ta réponse par une dernière ligne, seule, au format exact
+`ISSUES: OUI` s'il y a au moins un vrai problème ci-dessus, ou `ISSUES: NON`
+si rien de notable. Cette ligne est retirée avant d'être montrée à Gaston —
+elle sert uniquement à décider automatiquement si une correction doit être
+tentée.
