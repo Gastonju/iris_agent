@@ -1,4 +1,4 @@
-"""Widgets PyQt6 réutilisables pour l'écran d'accueil d'Iris.
+"""Widgets PySide6 réutilisables pour l'écran d'accueil d'Iris.
 
 Blocs de construction génériques (carte, badge, anneau de progression,
 graphique en barres, interrupteur) utilisés par `home_window.py`.
@@ -9,8 +9,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
     QColor,
     QFont,
     QHelpEvent,
@@ -23,7 +23,7 @@ from PyQt6.QtGui import (
     QResizeEvent,
     QShowEvent,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
     QGridLayout,
@@ -344,7 +344,7 @@ def build_settings_section(theme: Theme, label: str | None, rows: list[QWidget])
 class ToggleSwitch(QWidget):
     """Interrupteur à bascule (pilule + poignée), cliquable."""
 
-    toggled = pyqtSignal(bool)
+    toggled = Signal(bool)
 
     def __init__(
         self,
@@ -391,7 +391,7 @@ class ToggleSwitch(QWidget):
         self._checked = checked
         self.update()
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Bascule l'état au clic et émet `toggled`."""
         self._checked = not self._checked
         self.update()
@@ -605,7 +605,7 @@ class HourlyBars(QWidget):
             return None
         return int(index)
 
-    def event(self, event: QEvent | None) -> bool:
+    def event(self, event: QEvent) -> bool:
         """Affiche l'info-bulle de la barre survolée (durée exacte, voir `_tooltips`)."""
         if isinstance(event, QHelpEvent) and event.type() == QEvent.Type.ToolTip:
             index = self._bar_index_at(event.pos().x())
@@ -761,7 +761,7 @@ class FlowGrid(QWidget):
         self._columns = 0  # force un relayout même si la largeur n'a pas changé
         self._relayout()
 
-    def resizeEvent(self, event: QResizeEvent | None) -> None:
+    def resizeEvent(self, event: QResizeEvent) -> None:
         """Relance la mise en page quand la largeur disponible change."""
         super().resizeEvent(event)
         self._relayout()
@@ -878,10 +878,10 @@ class FramelessWindowBody(QWidget):
         self.content_layout.setSpacing(0)
         outer.addWidget(inner)
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Démarre un redimensionnement système si le clic est sur un bord."""
         window = self.window()
-        if event is not None and event.button() == Qt.MouseButton.LeftButton and window is not None:
+        if event.button() == Qt.MouseButton.LeftButton and window is not None:
             if not window.isMaximized():
                 edges = _resize_edges_at(
                     event.position(), self.width(), self.height(), RESIZE_MARGIN_PX
@@ -892,9 +892,9 @@ class FramelessWindowBody(QWidget):
                     return
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent | None) -> None:
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Met à jour le curseur selon la proximité d'un bord."""
-        if event is not None and event.buttons() == Qt.MouseButton.NoButton:
+        if event.buttons() == Qt.MouseButton.NoButton:
             edges = _resize_edges_at(
                 event.position(), self.width(), self.height(), RESIZE_MARGIN_PX
             )
@@ -1019,7 +1019,7 @@ class TitleBar(QFrame):
             QIcon(icons.icon_pixmap(icon_key, self._theme.slate_500, 11, 2.2))
         )
 
-    def showEvent(self, event: QShowEvent | None) -> None:
+    def showEvent(self, event: QShowEvent) -> None:
         """Resynchronise l'icône à l'affichage (ex. fenêtre ouverte en plein écran)."""
         super().showEvent(event)
         self.sync_maximize_icon()
@@ -1030,19 +1030,19 @@ class TitleBar(QFrame):
         if window is not None:
             window.close()
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Démarre un déplacement système (glissé-déplacer la fenêtre)."""
         window = self.window()
-        if event is not None and event.button() == Qt.MouseButton.LeftButton and window is not None:
+        if event.button() == Qt.MouseButton.LeftButton and window is not None:
             handle = window.windowHandle()
             if handle is not None:
                 handle.startSystemMove()
                 return
         super().mousePressEvent(event)
 
-    def mouseDoubleClickEvent(self, event: QMouseEvent | None) -> None:
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         """Agrandit ou restaure la fenêtre au double-clic."""
-        if event is not None and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self._toggle_maximize()
             return
         super().mouseDoubleClickEvent(event)
@@ -1062,7 +1062,7 @@ class Sidebar(QFrame):
     langue/thème actifs.
     """
 
-    nav_requested = pyqtSignal(str)
+    nav_requested = Signal(str)
 
     def __init__(
         self,

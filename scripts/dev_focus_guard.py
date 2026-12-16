@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides  # noqa: E402
 from modules.focus_guard.focus_guard import build_focus_guard  # noqa: E402
@@ -64,7 +64,7 @@ def main() -> None:
     app = QApplication(sys.argv)
     guard = build_focus_guard()
 
-    # Référence gardée en vie tant que la popup est affichée (sinon PyQt6 la
+    # Référence gardée en vie tant que la popup est affichée (sinon PySide6 la
     # détruit dès la fin de ce callback, avant que l'utilisateur ne la voie).
     popups: list[DistractionNotification] = []
 

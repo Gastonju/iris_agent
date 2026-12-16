@@ -1,4 +1,4 @@
-"""Palette de couleurs partagée par les fenêtres PyQt6 d'Iris.
+"""Palette de couleurs partagée par les fenêtres PySide6 d'Iris.
 
 Reprend telles quelles les couleurs du design "Accueil Iris" (direction
 1b — Focus d'abord) pour garantir la cohérence visuelle entre écrans.

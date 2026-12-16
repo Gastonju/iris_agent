@@ -14,9 +14,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QAbstractAnimation, QPropertyAnimation, Qt, pyqtSignal
-from PyQt6.QtGui import QCloseEvent
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QAbstractAnimation, QPropertyAnimation, Qt, Signal
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
     QHBoxLayout,
@@ -216,7 +216,7 @@ def _build_dots(theme: Theme, count: int, current: int) -> QWidget:
 class OnboardingWizard(QMainWindow):
     """Fenêtre de présentation, affichée une seule fois avant l'écran d'accueil."""
 
-    completed = pyqtSignal()
+    completed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Construit la présentation (thème actif, voir `theme_manager`)."""
@@ -277,27 +277,31 @@ class OnboardingWizard(QMainWindow):
         row.addWidget(self._previous_button)
 
         self._next_button = make_button(tr("Suivant"), bg=theme.teal, fg=theme.white)
+        self._next_button.clicked.connect(self._on_next_clicked)
         row.addWidget(self._next_button)
 
         self._sync_nav_buttons()
         return row
 
-    def _sync_nav_buttons(self) -> None:
-        """Ajuste visibilité, libellé et action du bouton "Suivant" à la page courante.
+    def _on_next_clicked(self) -> None:
+        """Avance, ou ferme la présentation si "Suivant" est déjà devenu "Commencer".
 
-        Toujours déconnecté puis reconnecté (jamais seulement à l'aller) :
-        sans ça, revenir en arrière depuis la dernière page laissait le
-        bouton connecté à `close` au lieu de `_go_next`.
+        Connecté une seule fois dans `_build_nav_row` : la bascule se fait ici
+        selon l'état courant, plutôt que de déconnecter/reconnecter le signal
+        à chaque page (ce dernier `.disconnect()` d'un signal pas encore
+        connecté se comportait différemment entre PyQt6 et PySide6).
         """
+        if self._stack.currentIndex() == len(self._pages) - 1:
+            self.close()
+        else:
+            self._go_next()
+
+    def _sync_nav_buttons(self) -> None:
+        """Ajuste visibilité et libellé des boutons de navigation à la page courante."""
         is_last = self._stack.currentIndex() == len(self._pages) - 1
         self._previous_button.setVisible(self._stack.currentIndex() > 0)
         self._skip_button.setVisible(not is_last)
         self._next_button.setText(tr("Commencer") if is_last else tr("Suivant"))
-        try:
-            self._next_button.clicked.disconnect()
-        except TypeError:
-            pass  # Pas encore connecté (tout 1er appel, depuis `_build_nav_row`).
-        self._next_button.clicked.connect(self.close if is_last else self._go_next)
 
     def _go_next(self) -> None:
         """Avance d'une page (le dernier "Suivant" est déjà devenu "Commencer")."""
@@ -333,7 +337,7 @@ class OnboardingWizard(QMainWindow):
         self._animation = animation
         animation.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
 
-    def closeEvent(self, event: QCloseEvent | None) -> None:
+    def closeEvent(self, event: QCloseEvent) -> None:
         """Marque la présentation comme vue, quelle que soit la façon dont elle se ferme."""
         if not self._closing:
             self._closing = True

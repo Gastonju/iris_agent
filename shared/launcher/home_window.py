@@ -22,9 +22,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtGui import QCloseEvent, QFontMetrics
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QCloseEvent, QFontMetrics
+from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QFrame,
     QHBoxLayout,
@@ -881,7 +881,7 @@ class HomeWindow(QMainWindow):
         self._overview_period = period
         self._rebuild()
 
-    def changeEvent(self, event: QEvent | None) -> None:
+    def changeEvent(self, event: QEvent) -> None:
         """Resynchronise l'icône agrandir/restaurer sur tout changement d'état.
 
         `window.showMaximized()` appelé juste après `show()` (voir
@@ -891,10 +891,10 @@ class HomeWindow(QMainWindow):
         figée sur "agrandir" au tout premier lancement en plein écran.
         """
         super().changeEvent(event)
-        if event is not None and event.type() == QEvent.Type.WindowStateChange:
+        if event.type() == QEvent.Type.WindowStateChange:
             self._title_bar.sync_maximize_icon()
 
-    def closeEvent(self, event: QCloseEvent | None) -> None:
+    def closeEvent(self, event: QCloseEvent) -> None:
         """Masque la fenêtre au lieu de la fermer, si "Réduire dans la barre des tâches" est actif.
 
         Voir "Réduire dans la barre des tâches à la fermeture" dans les
@@ -908,8 +908,7 @@ class HomeWindow(QMainWindow):
         l'app continue en arrière-plan" quand on ferme la fenêtre.
         """
         if self._minimize_to_tray_on_close:
-            if event is not None:
-                event.ignore()
+            event.ignore()
             self.hide()
             return
         super().closeEvent(event)

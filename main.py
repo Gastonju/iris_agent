@@ -18,8 +18,8 @@ import sys
 from collections.abc import Callable
 from datetime import date
 
-from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtWidgets import QApplication
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard.detector import (
     build_break_reminder_message,
@@ -237,7 +237,7 @@ def _connect_alert_popups(guard: FocusGuard) -> None:
     """Affiche une popup flottante à chaque alerte de distraction.
 
     Les popups affichées sont gardées en vie dans `popups` : sans référence
-    conservée, PyQt6 les détruirait dès la fin de `_on_alert`, avant que
+    conservée, PySide6 les détruirait dès la fin de `_on_alert`, avant que
     l'utilisateur ne les voie.
     """
     popups: list[DistractionNotification] = []
@@ -263,7 +263,7 @@ def _connect_pomodoro_popups(guard: FocusGuard) -> None:
     """Affiche une popup flottante à chaque changement de phase Pomodoro.
 
     Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
+    (sinon PySide6 détruirait la popup avant affichage).
     """
     popups: list[PomodoroPhaseNotification] = []
 
@@ -281,7 +281,7 @@ def _connect_end_of_day_summary_popup(guard: FocusGuard) -> None:
     """Affiche une popup récapitulative une fois par jour, à la fin des horaires de bureau.
 
     Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
+    (sinon PySide6 détruirait la popup avant affichage).
     """
     popups: list[EndOfDaySummaryNotification] = []
 
@@ -299,7 +299,7 @@ def _connect_break_reminder_popup(guard: FocusGuard) -> None:
     """Affiche une popup à chaque rappel de pause (période prolongée sans pause).
 
     Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
+    (sinon PySide6 détruirait la popup avant affichage).
     """
     popups: list[BreakReminderNotification] = []
 

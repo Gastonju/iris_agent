@@ -1,4 +1,4 @@
-"""Tests de `modules/focus_guard/detector.py` — logique pure, sans PyQt6/Win32."""
+"""Tests de `modules/focus_guard/detector.py` — logique pure, sans PySide6/Win32."""
 
 from __future__ import annotations
 

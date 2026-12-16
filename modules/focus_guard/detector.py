@@ -1,4 +1,4 @@
-"""Détection de distraction : logique pure, sans dépendance PyQt6/Win32.
+"""Détection de distraction : logique pure, sans dépendance PySide6/Win32.
 
 Deux étages : `categorize()` (niveau 1, mots-clés locaux, gratuit, à chaque
 poll) catégorise une fenêtre ; `DistractionDetector` cumule le temps passé en

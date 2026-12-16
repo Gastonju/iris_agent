@@ -14,7 +14,7 @@ et les noms propres (VS Code, Instagram...) ne sont jamais traduits.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
@@ -247,7 +247,7 @@ _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}
 class Translator(QObject):
     """Langue d'interface courante, avec signal Qt pour la bascule à chaud."""
 
-    language_changed = pyqtSignal(str)
+    language_changed = Signal(str)
 
     def __init__(self) -> None:
         """Initialise le traducteur sur la langue source (français)."""

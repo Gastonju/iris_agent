@@ -2,7 +2,7 @@
 
 Pilote tout via un unique `QTimer` sur le thread Qt principal — décision du
 projet : pas de thread séparé pour le polling. Reste la seule dépendance
-PyQt6 du module ; le reste (`detector.py`, `pomodoro.py`, les cas d'usage...)
+PySide6 du module ; le reste (`detector.py`, `pomodoro.py`, les cas d'usage...)
 est de la logique pure, testable sans Qt.
 """
 
@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.focus_guard import constants
 from modules.focus_guard.adapters.groq_activity_classifier import GroqActivityClassifier
@@ -72,11 +72,11 @@ class FocusGuard(QObject):
     pendant la pause est un comportement légitime.
     """
 
-    alert_triggered = pyqtSignal(str)
-    pomodoro_phase_changed = pyqtSignal(object)  # PomodoroPhase
-    mode_changed = pyqtSignal(object)  # FocusMode
-    end_of_day_summary_triggered = pyqtSignal(object)  # DailySummary
-    break_reminder_triggered = pyqtSignal(int)  # secondes de travail continu
+    alert_triggered = Signal(str)
+    pomodoro_phase_changed = Signal(object)  # PomodoroPhase
+    mode_changed = Signal(object)  # FocusMode
+    end_of_day_summary_triggered = Signal(object)  # DailySummary
+    break_reminder_triggered = Signal(int)  # secondes de travail continu
 
     def __init__(
         self,

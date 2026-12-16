@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 from shared.ui_theme import colors as _light
 
 
 @dataclass(frozen=True)
 class Theme:
-    """Palette de couleurs complète pour l'interface PyQt6 d'Iris."""
+    """Palette de couleurs complète pour l'interface PySide6 d'Iris."""
 
     name: str
     display_name: str
@@ -285,7 +285,7 @@ DEFAULT_THEME_NAME = LIGHT.name
 class ThemeManager(QObject):
     """Registre du thème courant, avec signal Qt pour la bascule à chaud."""
 
-    theme_changed = pyqtSignal(object)  # émet le nouveau `Theme`
+    theme_changed = Signal(object)  # émet le nouveau `Theme`
 
     def __init__(self) -> None:
         """Initialise le gestionnaire sur le thème par défaut (Clair)."""

@@ -9,9 +9,9 @@ déjà appliquée au reste du projet.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QGuiApplication
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from modules.focus_guard import constants
 from shared.ui_theme.theme import Theme, theme_manager
@@ -39,10 +39,10 @@ class DistractionNotification(QWidget):
     libellé change à chaque vidéo), un 2e bouton "Ignorer tout {site}".
     """
 
-    acknowledged = pyqtSignal()
-    close_requested = pyqtSignal()
-    minimize_requested = pyqtSignal()
-    snooze_requested = pyqtSignal(str)
+    acknowledged = Signal()
+    close_requested = Signal()
+    minimize_requested = Signal()
+    snooze_requested = Signal(str)
 
     def __init__(
         self,
@@ -206,7 +206,7 @@ class PomodoroPhaseNotification(QWidget):
     ni minimiser) — un simple message, teal (pas ambre, pas une alerte).
     """
 
-    acknowledged = pyqtSignal()
+    acknowledged = Signal()
 
     def __init__(
         self,
@@ -298,7 +298,7 @@ class BreakReminderNotification(QWidget):
     distincte plutôt que partagée, même raison que les deux autres.
     """
 
-    acknowledged = pyqtSignal()
+    acknowledged = Signal()
 
     def __init__(
         self,
@@ -392,7 +392,7 @@ class EndOfDaySummaryNotification(QWidget):
     sépare déjà `PomodoroPhaseNotification` de `DistractionNotification`.
     """
 
-    acknowledged = pyqtSignal()
+    acknowledged = Signal()
 
     def __init__(
         self,

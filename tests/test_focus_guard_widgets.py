@@ -1,9 +1,9 @@
-"""Tests de `modules/focus_guard/widgets.py` (construction PyQt6, sans rendu visuel)."""
+"""Tests de `modules/focus_guard/widgets.py` (construction PySide6, sans rendu visuel)."""
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QPushButton
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from modules.focus_guard.widgets import (
     BreakReminderNotification,
