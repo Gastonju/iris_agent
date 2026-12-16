@@ -11,12 +11,12 @@ def test_build_catalog_returns_free_pro_premium_in_order() -> None:
 
 
 def test_build_catalog_matches_plan_grid_module_count() -> None:
-    """Le nombre de modules par plan correspond à la grille de `projet.md` (3/4/3)."""
+    """Le nombre de modules par plan correspond à la grille de `projet.md` (2/4/4)."""
     sections = build_catalog()
 
     counts = {section.plan: len(section.modules) for section in sections}
 
-    assert counts == {Plan.FREE: 3, Plan.PRO: 4, Plan.PREMIUM: 3}
+    assert counts == {Plan.FREE: 2, Plan.PRO: 4, Plan.PREMIUM: 4}
 
 
 def test_only_focus_guard_is_active() -> None:
