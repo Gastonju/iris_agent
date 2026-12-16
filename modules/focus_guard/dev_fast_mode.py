@@ -20,13 +20,18 @@ def apply_fast_test_overrides(seconds: int) -> None:
     Args:
         seconds: Durée de base ("20" -> Pomodoro 20s/10s/15s, seuil d'alerte
             Libre/Pomodoro et cooldown à `seconds`, reprise productive à
-            `seconds / 2`). Le seuil Deep Work (`DISTRACTION_THRESHOLD_DEEP_WORK_S`)
-            est déjà quasi nul en permanence — rien à raccourcir.
+            `seconds / 2`, rappel de pause à `seconds` de travail continu —
+            mais rappel désactivé pendant le Pomodoro, voir
+            `FocusGuard._maybe_trigger_break_reminder`, donc tester en mode
+            Libre ou Deep Work). Le seuil Deep Work
+            (`DISTRACTION_THRESHOLD_DEEP_WORK_S`) est déjà quasi nul en
+            permanence — rien à raccourcir.
     """
     constants.DISTRACTION_THRESHOLD_POMODORO_S = seconds
     constants.DISTRACTION_THRESHOLD_FREE_S = seconds
     constants.ALERT_COOLDOWN_S = seconds
     constants.DISTRACTION_RECOVERY_S = max(1, seconds // 2)
+    constants.BREAK_REMINDER_INTERVAL_S = seconds
     pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.WORK] = seconds
     pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.SHORT_BREAK] = max(1, seconds // 2)
     pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.LONG_BREAK] = seconds

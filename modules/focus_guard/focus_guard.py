@@ -434,7 +434,9 @@ class FocusGuard(QObject):
         self._advance_pomodoro(now)
         on_break = self._pomodoro_on_break()
         should_run = self._should_run(now)
-        self._maybe_trigger_break_reminder(now, on_break=on_break, should_run=should_run)
+        self._maybe_trigger_break_reminder(
+            now, pomodoro_active=self._mode is FocusMode.POMODORO, should_run=should_run
+        )
         if on_break:
             return
         if not should_run:
@@ -631,21 +633,23 @@ class FocusGuard(QObject):
         self.end_of_day_summary_triggered.emit(self.daily_summary(now.date()))
 
     def _maybe_trigger_break_reminder(
-        self, now: datetime, *, on_break: bool, should_run: bool
+        self, now: datetime, *, pomodoro_active: bool, should_run: bool
     ) -> None:
         """Émet `break_reminder_triggered` après une période prolongée sans pause.
 
         Récurrent (pas un popup unique) : se redéclenche toutes les
-        `constants.BREAK_REMINDER_INTERVAL_MIN` tant qu'aucune pause n'est
+        `constants.BREAK_REMINDER_INTERVAL_S` tant qu'aucune pause n'est
         prise. `self._work_streak_started_at` (chrono de travail continu) est
-        remis à zéro par une pause Pomodoro (`on_break`) ou par l'absence de
-        surveillance (`should_run` à `False`, ex. hors horaires de bureau,
-        surveillance forcée inactive) : repartir d'un travail continu dans
-        ces deux cas n'aurait pas de sens. Ne se déclenche quasiment jamais
-        en Pomodoro : ses propres pauses réinitialisent déjà le chrono
-        toutes les ~25 min, bien en dessous de l'intervalle du rappel.
+        remis à zéro par l'absence de surveillance (`should_run` à `False`,
+        ex. hors horaires de bureau, surveillance forcée inactive) — repartir
+        d'un travail continu dans ce cas n'aurait pas de sens. Entièrement
+        désactivé en mode Pomodoro (`pomodoro_active`), même pendant une
+        longue phase de travail (durée personnalisée > 1 h) : le Pomodoro a
+        déjà sa propre pacing (ses pauses), et l'utilisateur qui configure
+        une session volontairement longue ne doit pas être interrompu par ce
+        rappel séparé (retour de Gaston, 2026-12-16).
         """
-        if on_break or not should_run:
+        if pomodoro_active or not should_run:
             self._work_streak_started_at = None
             return
         if not self._break_reminder_enabled:
@@ -654,7 +658,7 @@ class FocusGuard(QObject):
             self._work_streak_started_at = now
             return
         streak_s = int((now - self._work_streak_started_at).total_seconds())
-        if streak_s < constants.BREAK_REMINDER_INTERVAL_MIN * 60:
+        if streak_s < constants.BREAK_REMINDER_INTERVAL_S:
             return
         self._work_streak_started_at = now
         self.break_reminder_triggered.emit(streak_s)

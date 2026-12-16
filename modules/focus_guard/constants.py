@@ -79,10 +79,13 @@ POMODORO_CYCLES_BEFORE_LONG_BREAK = 4
 
 # ─── Rappel de pause ────────────────────────────────────────────────────────
 # Rappel récurrent (pas un popup unique) tant qu'aucune pause n'est prise,
-# voir `FocusGuard._maybe_trigger_break_reminder`. Ne se déclenche quasiment
-# jamais en Pomodoro : ses propres pauses réinitialisent déjà le chrono
-# toutes les ~25 min, bien en dessous de cet intervalle.
+# voir `FocusGuard._maybe_trigger_break_reminder`. Entièrement désactivé en
+# mode Pomodoro (sa propre pacing suffit, et une session volontairement
+# longue ne doit pas être interrompue). `_S` (secondes), pas seulement
+# `_MIN`, pour que `dev_fast_mode.py` puisse le raccourcir comme les autres
+# délais de test rapide (`DISTRACTION_THRESHOLD_POMODORO_S`...).
 BREAK_REMINDER_INTERVAL_MIN = 60
+BREAK_REMINDER_INTERVAL_S = BREAK_REMINDER_INTERVAL_MIN * 60
 
 # ─── Classification IA (niveau 2, Groq texte) ──────────────────────────────
 # `llama-3.3-70b-versatile` (modèle utilisé par un cycle précédent) a été

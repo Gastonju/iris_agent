@@ -989,6 +989,31 @@ def test_break_reminder_streak_resets_during_a_pomodoro_break(
     assert reminders == []
 
 
+def test_break_reminder_never_fires_during_a_long_pomodoro_work_phase(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Une session Pomodoro volontairement longue (> l'intervalle du rappel) n'est pas interrompue.
+
+    Le rappel est désactivé pendant TOUT le mode Pomodoro (pas seulement
+    pendant les pauses) : sans ça, un utilisateur qui configure une phase de
+    travail de 90 min (> `BREAK_REMINDER_INTERVAL_MIN`, 60 min) recevrait
+    quand même le rappel en plein milieu de sa phase de travail volontaire
+    (retour de Gaston, 2026-12-16).
+    """
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_pomodoro_durations(work_min=90, short_break_min=5, long_break_min=15)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.set_mode(FocusMode.POMODORO)
+    clock.advance(
+        80 * 60
+    )  # 80 min de travail : toujours dans la phase (90 min), déjà > l'intervalle
+    guard.poll_now()
+    assert guard.pomodoro_phase is PomodoroPhase.WORK
+    assert reminders == []
+
+
 def test_break_reminder_streak_resets_outside_work_hours(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
