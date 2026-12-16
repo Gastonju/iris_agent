@@ -35,6 +35,23 @@ def _patch_process_names(monkeypatch: pytest.MonkeyPatch, pid_to_name: dict[int,
     monkeypatch.setattr(psutil, "Process", fake_process)
 
 
+def _patch_pyautogui_hotkey(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    """Injecte un faux module `pyautogui` dans `sys.modules` (même technique que `fake_xlib`).
+
+    `monkeypatch.setattr("pyautogui.hotkey", ...)` forcerait un vrai `import
+    pyautogui` : sur Linux sans serveur X (CI headless, pas de `DISPLAY`),
+    cet import échoue — `mouseinfo`, importé par `pyautogui`, appelle
+    `Display(os.environ["DISPLAY"])` au chargement du module. Non
+    reproductible sur un vrai bureau Linux (`DISPLAY` y est toujours défini),
+    mais bloquant en CI — voir le run `ubuntu-latest` qui a motivé ce correctif.
+    """
+    hotkeys: list[tuple[str, ...]] = []
+    fake_module = types.ModuleType("pyautogui")
+    fake_module.hotkey = lambda *keys: hotkeys.append(keys)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "pyautogui", fake_module)
+    return hotkeys
+
+
 # ─── Windows ────────────────────────────────────────────────────────────────
 
 
@@ -106,8 +123,7 @@ def test_windows_close_active_distraction_sends_wm_close_for_a_non_browser(
 def test_windows_close_active_distraction_sends_ctrl_w_for_a_browser(
     monkeypatch: pytest.MonkeyPatch, fake_win32: types.SimpleNamespace
 ) -> None:
-    hotkeys = []
-    monkeypatch.setattr("pyautogui.hotkey", lambda *keys: hotkeys.append(keys))
+    hotkeys = _patch_pyautogui_hotkey(monkeypatch)
     fake_win32.hwnd = 123
     fake_win32.pid = 42
     _patch_process_names(monkeypatch, {42: "chrome.exe"})
@@ -196,8 +212,7 @@ def test_linux_close_active_distraction_sends_ctrl_w_for_a_browser(
     monkeypatch: pytest.MonkeyPatch, fake_xlib: FakeXlibState
 ) -> None:
     monkeypatch.setattr(platform, "system", lambda: "Linux")
-    hotkeys = []
-    monkeypatch.setattr("pyautogui.hotkey", lambda *keys: hotkeys.append(keys))
+    hotkeys = _patch_pyautogui_hotkey(monkeypatch)
     _patch_process_names(monkeypatch, {42: "firefox"})
     window = FakeWindow(1, properties={"_NET_WM_PID": [42]})
     root = FakeWindow(0, properties={"_NET_ACTIVE_WINDOW": [1]})
