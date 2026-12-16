@@ -107,6 +107,14 @@ def _call_gemini(prompt: str, api_key: str) -> str | None:
     try:
         with urllib.request.urlopen(request, timeout=GEMINI_TIMEOUT_S) as response:  # noqa: S310
             payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Lu à part (avant le cas générique ci-dessous, `HTTPError` hérite
+        # de `URLError`) : le corps de l'erreur Gemini (ex. requête
+        # malformée) est la seule façon de savoir CE QUI cloche, pas
+        # seulement QUE ça cloche.
+        error_body = exc.read().decode("utf-8", errors="replace")
+        logger.warning("Appel Gemini en échec (HTTP %s) — revue sautée. %s", exc.code, error_body)
+        return None
     except (urllib.error.URLError, TimeoutError):
         logger.warning(
             "Appel Gemini en échec (réseau/timeout/quota) — revue sautée.", exc_info=True
