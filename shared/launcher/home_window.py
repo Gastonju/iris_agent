@@ -469,6 +469,7 @@ class HomeWindow(QMainWindow):
         autostart_enabled_provider: Callable[[], bool] | None = None,
         on_autostart_toggled: Callable[[bool], None] | None = None,
         on_clear_cache: Callable[[], None] | None = None,
+        on_replay_onboarding: Callable[[], None] | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -554,6 +555,9 @@ class HomeWindow(QMainWindow):
                 Vide le cache de verdicts IA de tous les modules qui en ont
                 un (Focus Guard aujourd'hui, voir `main.py`). `None` masque
                 le réglage.
+            on_replay_onboarding: Appelé quand l'utilisateur demande à revoir
+                la présentation de premier lancement (réglage "Revoir la
+                présentation", écran "Réglages"). `None` masque le réglage.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -584,6 +588,7 @@ class HomeWindow(QMainWindow):
         self._autostart_enabled_provider = autostart_enabled_provider
         self._on_autostart_toggled_callback = on_autostart_toggled
         self._on_clear_cache_callback = on_clear_cache
+        self._on_replay_onboarding_callback = on_replay_onboarding
         # Purement local, jamais persisté (même limite que les réglages
         # ci-dessus tant qu'aucune couche de persistance d'app générique
         # n'existe) : décide si `closeEvent` masque la fenêtre (Iris continue
@@ -1205,6 +1210,19 @@ class HomeWindow(QMainWindow):
                         "application ou fenêtre déjà connue."
                     ),
                     clear_cache_button,
+                )
+            )
+        if self._on_replay_onboarding_callback is not None:
+            replay_button = make_button(
+                tr("Revoir"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+            )
+            replay_button.clicked.connect(self._on_replay_onboarding_callback)
+            rows.append(
+                build_settings_row(
+                    theme,
+                    tr("Revoir la présentation"),
+                    tr("Les pages de découverte affichées au tout premier lancement."),
+                    replay_button,
                 )
             )
         return build_settings_section(theme, tr("Général"), rows)

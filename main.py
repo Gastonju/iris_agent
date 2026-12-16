@@ -472,6 +472,18 @@ def _start_app(
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
 
+    # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
+    # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
+    # jamais connaissance d'`OnboardingWizard` (Dependency Inversion, simple
+    # callback comme les autres providers ci-dessous).
+    replay_wizards: list[OnboardingWizard] = []
+
+    def _replay_onboarding() -> None:
+        wizard = OnboardingWizard()
+        replay_wizards.append(wizard)
+        wizard.completed.connect(lambda: replay_wizards.remove(wizard))
+        wizard.show()
+
     window = HomeWindow(
         summary_provider=lambda: _build_summary_view(guard),
         weekly_summary_provider=lambda: _build_range_summary_view(guard.weekly_summary()),
@@ -508,6 +520,7 @@ def _start_app(
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
         on_clear_cache=guard.clear_verdict_cache,
+        on_replay_onboarding=_replay_onboarding,
     )
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).

@@ -267,6 +267,36 @@ def test_clearing_the_cache_does_nothing_if_not_confirmed(
     assert calls == 0
 
 
+def _replay_onboarding_button(window: HomeWindow) -> QPushButton | None:
+    window._navigate(SCREEN_SETTINGS)
+    return next(
+        (button for button in window.findChildren(QPushButton) if button.text() == "Revoir"), None
+    )
+
+
+def test_replay_onboarding_row_is_hidden_without_a_callback(qt_app: QApplication) -> None:
+    """Pas de bouton "Revoir" sans `on_replay_onboarding` : rien à faire."""
+    window = HomeWindow()
+
+    assert _replay_onboarding_button(window) is None
+
+
+def test_clicking_replay_onboarding_calls_the_callback(qt_app: QApplication) -> None:
+    calls = 0
+
+    def _on_replay_onboarding() -> None:
+        nonlocal calls
+        calls += 1
+
+    window = HomeWindow(on_replay_onboarding=_on_replay_onboarding)
+    button = _replay_onboarding_button(window)
+    assert button is not None
+
+    button.click()
+
+    assert calls == 1
+
+
 def test_home_window_navigate_to_same_screen_is_noop(qt_app: QApplication) -> None:
     """Naviguer vers l'écran déjà actif ne fait rien (pas de reconstruction inutile)."""
     window = HomeWindow()
