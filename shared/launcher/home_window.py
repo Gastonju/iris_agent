@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QScroller,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -682,6 +683,15 @@ class HomeWindow(QMainWindow):
         self._active_screen = SCREEN_HOME
         self._module_filter = MODULE_FILTER_ALL
         self._overview_period = OVERVIEW_PERIOD_TODAY
+        # Posée par `_build_ui()` à chaque (re)construction — permet à
+        # `_rebuild()` de conserver la position de défilement (voir son
+        # docstring) : sans ça, `_build_ui()` recrée un `QScrollArea` tout
+        # neuf (position 0) à chaque bascule de réglage, y compris le
+        # rafraîchissement silencieux toutes les 15 s (`_refresh_timer`) —
+        # l'utilisateur se retrouvait ramené en haut de page en lisant plus
+        # bas, ou un sursaut visible en bout de page pendant un défilement
+        # actif (retour de Gaston, 2026-12-16).
+        self._scroll_area: QScrollArea | None = None
         theme_manager.theme_changed.connect(self._on_theme_changed)
         translator.language_changed.connect(self._on_language_changed)
         self._build_ui()
@@ -933,9 +943,30 @@ class HomeWindow(QMainWindow):
         super().closeEvent(event)
 
     def _rebuild(self) -> None:
-        """Reconstruit tout le contenu de la fenêtre (thème/langue/écran à chaud)."""
+        """Reconstruit tout le contenu de la fenêtre (thème/langue/écran à chaud).
+
+        Conserve la position de défilement verticale d'avant la
+        reconstruction (voir le commentaire sur `self._scroll_area` dans
+        `__init__`) : `_build_ui()` recrée un nouveau `QScrollArea`, qui
+        démarrerait sinon toujours en haut de page. La restauration est
+        différée (`QTimer.singleShot(0, ...)`) : juste après `_build_ui()`,
+        la nouvelle barre de défilement n'a pas encore sa vraie hauteur
+        maximale (mise en page Qt pas encore passée) — y écrire la position
+        tout de suite la ferait retomber à 0, clampée à un maximum encore
+        nul.
+        """
         old_central = self.takeCentralWidget()
+        old_scrollbar = (
+            self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
+        )
+        previous_scroll_value = old_scrollbar.value() if old_scrollbar is not None else None
         self._build_ui()
+        new_scrollbar = (
+            self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
+        )
+        if previous_scroll_value is not None and new_scrollbar is not None:
+            captured_scrollbar = new_scrollbar
+            QTimer.singleShot(0, lambda: captured_scrollbar.setValue(previous_scroll_value))
         if old_central is not None:
             old_central.deleteLater()
 
@@ -967,6 +998,13 @@ class HomeWindow(QMainWindow):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet(_scrollarea_stylesheet(theme))
         scroll.setWidget(self._build_screen_content(theme))
+        # Un `QScrollArea` ne répond pas au glisser tactile par défaut (seule
+        # la molette ou la barre elle-même font défiler) : `QScroller`
+        # traduit un geste de glissement tactile en défilement, sans toucher
+        # au comportement de la souris/molette (retour de Gaston,
+        # 2026-12-16 : "le tactile ne marche pas").
+        QScroller.grabGesture(scroll.viewport(), QScroller.ScrollerGestureType.TouchGesture)
+        self._scroll_area = scroll
 
         body_row.addWidget(scroll, 1)
         root_layout.addLayout(body_row, 1)
