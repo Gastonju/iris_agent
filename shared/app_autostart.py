@@ -9,10 +9,11 @@ vérifier un vrai comportement `launchd` (voir `projet.md`, roadmap
 multi-plateforme) ; `_MacAutostartGateway` reste un no-op volontaire en
 attendant.
 
-Pas encore de build PyInstaller (voir `projet.md`, roadmap « Packaging ») :
-la commande enregistrée pointe directement vers l'interpréteur Python du venv
-courant et le chemin absolu de `main.py` — à remplacer par le chemin du futur
-exécutable une fois le packaging fait, sur chaque OS.
+Build PyInstaller (Linux, voir `packaging/linux/`) : `_launch_command()` détecte
+`sys.frozen` (attribut posé par PyInstaller à l'exécution d'un exécutable
+gelé) et pointe alors directement vers `sys.executable` — l'exécutable
+autonome lui-même, pas l'interpréteur Python. En développement (venv), elle
+relance l'interpréteur sur le chemin de `main.py`, comme avant.
 """
 
 from __future__ import annotations
@@ -53,16 +54,35 @@ def _main_script_path() -> Path:
     return Path(__file__).resolve().parent.parent / "main.py"
 
 
+def _launch_command(*, windows_no_console: bool) -> str:
+    """Commande pour relancer Iris, adaptée à un process packagé (PyInstaller) ou non.
+
+    Args:
+        windows_no_console: `True` pour relancer via `pythonw.exe` plutôt que
+            `python.exe` en développement sur Windows (évite une fenêtre de
+            console parasite au démarrage) — sans effet une fois packagé ou
+            hors Windows.
+
+    Returns:
+        La commande complète, déjà entre guillemets si besoin.
+    """
+    if getattr(sys, "frozen", False):
+        # PyInstaller pose cet attribut à l'exécution : `sys.executable`
+        # pointe alors déjà vers l'exécutable autonome, pas l'interpréteur
+        # Python — pas besoin de repasser par `main.py`.
+        return f'"{sys.executable}"'
+    if windows_no_console and sys.platform == "win32":
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        return f'"{pythonw}" "{_main_script_path()}"'
+    return f'"{sys.executable}" "{_main_script_path()}"'
+
+
 class _WindowsAutostartGateway:
     """Registre `HKEY_CURRENT_USER\\...\\Run`.
 
     Best-effort et fail-open (`security.md`) : toute erreur reste un
     `warning` loggé, jamais une exception qui remonterait jusqu'à l'UI.
     """
-
-    def _launch_command(self) -> str:
-        pythonw = Path(sys.executable).with_name("pythonw.exe")
-        return f'"{pythonw}" "{_main_script_path()}"'
 
     def is_enabled(self) -> bool:
         # `_gateway()` n'instancie cette classe que sur Windows, mais la
@@ -100,7 +120,11 @@ class _WindowsAutostartGateway:
             ) as key:
                 if enabled:
                     winreg.SetValueEx(
-                        key, _WINDOWS_VALUE_NAME, 0, winreg.REG_SZ, self._launch_command()
+                        key,
+                        _WINDOWS_VALUE_NAME,
+                        0,
+                        winreg.REG_SZ,
+                        _launch_command(windows_no_console=True),
                     )
                     logger.info("Lancement au démarrage de Windows activé.")
                 else:
@@ -128,7 +152,7 @@ class _LinuxAutostartGateway:
         return _LINUX_AUTOSTART_DIR / _LINUX_DESKTOP_FILE_NAME
 
     def _desktop_entry_content(self) -> str:
-        command = f'"{sys.executable}" "{_main_script_path()}"'
+        command = _launch_command(windows_no_console=False)
         return (
             "[Desktop Entry]\n"
             "Type=Application\n"

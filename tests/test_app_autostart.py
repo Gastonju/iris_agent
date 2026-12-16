@@ -90,3 +90,15 @@ def test_set_autostart_enabled_true_stores_a_launch_command_with_the_main_script
     app_autostart.set_autostart_enabled(True)
     assert "main.py" in _fake_registry["IrisAgent"]
     assert "pythonw.exe" in _fake_registry["IrisAgent"]
+
+
+def test_set_autostart_enabled_true_points_to_the_frozen_executable_when_packaged(
+    monkeypatch: pytest.MonkeyPatch, _fake_registry: dict[str, Any]
+) -> None:
+    """Une fois gelé par PyInstaller (`sys.frozen`), pointe sur l'exécutable, pas `main.py`."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", r"C:\Program Files\Iris\iris-agent.exe")
+
+    app_autostart.set_autostart_enabled(True)
+
+    assert _fake_registry["IrisAgent"] == '"C:\\Program Files\\Iris\\iris-agent.exe"'

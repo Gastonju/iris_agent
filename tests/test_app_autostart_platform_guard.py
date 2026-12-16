@@ -16,6 +16,7 @@ lors de l'implémentation (voir `registry.md`).
 from __future__ import annotations
 
 import platform
+import sys
 from pathlib import Path
 
 import pytest
@@ -96,3 +97,19 @@ def test_linux_set_autostart_enabled_true_writes_a_desktop_entry_with_the_main_s
     content = desktop_file.read_text(encoding="utf-8")
     assert "[Desktop Entry]" in content
     assert "main.py" in content
+
+
+def test_linux_set_autostart_enabled_true_points_to_the_frozen_executable_when_packaged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Une fois gelé par PyInstaller (`sys.frozen`), pointe sur l'exécutable, pas `main.py`."""
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/iris-agent/iris-agent")
+
+    app_autostart.set_autostart_enabled(True)
+
+    desktop_file = app_autostart._LINUX_AUTOSTART_DIR / app_autostart._LINUX_DESKTOP_FILE_NAME
+    content = desktop_file.read_text(encoding="utf-8")
+    assert 'Exec="/opt/iris-agent/iris-agent"\n' in content
+    assert "main.py" not in content
