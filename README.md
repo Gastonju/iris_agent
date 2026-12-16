@@ -104,6 +104,17 @@ Sans clé Groq dans le trousseau et/ou sans ce consentement, Focus Guard continu
 
 Fermer la fenêtre principale ne quitte pas Iris : elle se masque, Focus Guard continue de tourner en arrière-plan, et une icône apparaît dans la barre d'état système (clic pour rouvrir, menu pour activer le lancement au démarrage de Windows ou quitter réellement). Les deux réglages correspondants ("Lancer Iris au démarrage de Windows", "Réduire dans la barre des tâches à la fermeture") sont dans l'écran Réglages. Relancer `main.py` pendant qu'une instance tourne déjà ramène simplement la fenêtre existante au premier plan, sans démarrer un second Focus Guard.
 
+## Packaging
+
+Linux (AppImage + .deb) seul pour l'instant — Windows (PyInstaller + NSIS) et macOS restent à faire, voir Roadmap. Doit tourner sur un vrai Linux (PyInstaller ne fait pas de cross-compilation) :
+
+```bash
+pip install -r requirements.txt pyinstaller pillow
+bash packaging/linux/build_all.sh   # gèle avec PyInstaller, puis construit les 2 formats dans dist/
+```
+
+Produit `dist/Iris-Agent-<version>-x86_64.AppImage` et `dist/iris-agent_<version>_amd64.deb`. Les deux ont été vérifiés pour de vrai (pas seulement « ça build ») : AppImage lancée sous un vrai serveur X (Xvfb) ; `.deb` installé via `apt-get install ./iris-agent_*.deb` sur un conteneur Ubuntu 24.04 neuf, sans aucune des libs Qt6/XCB préinstallées — `apt` les a toutes résolues depuis `Depends:` (`packaging/linux/deb/control.template`) et l'app démarre sans erreur de plugin manquant. Détail de la vérification : `.claude/registry.md`.
+
 ## Sécurité
 
 Règles non négociables : secrets uniquement via `keyring`, jamais de carte bancaire brute (tokenisation Stripe), audio 100% local, screenshots en RAM uniquement, confirmation explicite avant tout paiement, entitlements vérifiés côté serveur. Détail : `.claude/security.md`.
@@ -115,5 +126,5 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 - [ ] Phase 1 (suite) — premier module Free fonctionnel (Focus Guard ou Writing Coach)
 - [ ] Phase 2 — Plan Pro : Portfolio, Email Coach, Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
-- [ ] Packaging PyInstaller + NSIS
+- [~] Packaging — **Linux (AppImage + .deb) fait et vérifié pour de vrai** (voir section Packaging ci-dessus) ; Windows (PyInstaller + NSIS) et macOS restent à faire
 - [~] Support multi-plateforme (Windows/macOS/Linux) — démarré le 2026-12-15 (demande de Gaston) : CI GitHub Actions sur les 3 OS (`.github/workflows/ci.yml`) en place, vraiment verte sur les 3 ; `shared/app_autostart.py`, `modules/focus_guard/window_watcher.py`/`window_actions.py` et `modules/focus_guard/adapters/*_notifications_gateway.py` abstraits en Strategy (`Protocol` + implémentation réelle Windows/Linux — X11/EWMH pour la détection/action sur les fenêtres via `python-xlib`, `gsettings`/GNOME pour couper les notifications — macOS en no-op volontaire tant qu'aucun Mac n'est disponible pour le tester) : **Focus Guard est désormais fonctionnel de bout en bout sur Linux** (détection, actions, notifications, popups d'alerte — rendu visuel vérifié par capture d'écran réelle sous X11/Xvfb, pas seulement en mode offscreen), mots-clés de catégorisation niveau 1 complétés côté Linux (Steam, Zoom, terminaux, gestionnaires de fichiers) ; reste à faire : implémentation macOS réelle (dès qu'un Mac est disponible pour tester) — détail dans `.claude/projet.md`
