@@ -28,6 +28,12 @@ from PIL import Image, ImageDraw  # noqa: E402
 from shared.ui_theme import colors  # noqa: E402
 
 _OUTPUT_PATH = Path(__file__).resolve().parent.parent / "assets" / "icon" / "icon.png"
+# `.ico` multi-résolution, nécessaire à l'installeur NSIS (`Icon`/`UninstallIcon`
+# exigent ce format sur Windows, contrairement à PyInstaller/AppImage qui
+# acceptent directement le `.png` ci-dessus) — même dessin, juste un second
+# format d'export (DRY : pas de 2e script qui redessinerait l'icône).
+_ICO_OUTPUT_PATH = Path(__file__).resolve().parent.parent / "assets" / "icon" / "icon.ico"
+_ICO_SIZES = ((16, 16), (32, 32), (48, 48), (256, 256))
 _MASTER_SIZE_PX = 1024
 _SUPERSAMPLE_FACTOR = 4
 _BG = colors.SLATE_900
@@ -76,7 +82,9 @@ def main() -> None:
     final = supersampled.resize((_MASTER_SIZE_PX, _MASTER_SIZE_PX), Image.Resampling.LANCZOS)
     _OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     final.save(_OUTPUT_PATH)
+    final.save(_ICO_OUTPUT_PATH, sizes=_ICO_SIZES)
     print(f"Icône écrite : {_OUTPUT_PATH}")
+    print(f"Icône écrite : {_ICO_OUTPUT_PATH}")
 
 
 if __name__ == "__main__":
