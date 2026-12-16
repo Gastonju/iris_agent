@@ -81,7 +81,23 @@ def _call_gemini(prompt: str, api_key: str) -> str | None:
         réponse inattendue) — jamais d'exception qui ferait échouer le job.
     """
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
-    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
+    body = json.dumps(
+        {
+            "contents": [{"parts": [{"text": prompt}]}],
+            # Sans ça, une partie du budget de tokens part dans le
+            # "thinking" interne du modèle (jamais visible dans la réponse)
+            # avant même de générer le texte — constaté en dry-run (2026-
+            # 12-16) : réponse coupée net après "**Fichier :" alors que le
+            # modèle avait clairement encore des choses à écrire.
+            # `thinkingBudget: 0` désactive ce raisonnement caché pour un
+            # modèle "lite" qui n'en a pas besoin ; `maxOutputTokens` généreux
+            # en filet de sécurité pour un gros diff.
+            "generationConfig": {
+                "maxOutputTokens": 4096,
+                "thinkingConfig": {"thinkingBudget": 0},
+            },
+        }
+    ).encode("utf-8")
     request = urllib.request.Request(
         url,
         data=body,
@@ -96,11 +112,23 @@ def _call_gemini(prompt: str, api_key: str) -> str | None:
             "Appel Gemini en échec (réseau/timeout/quota) — revue sautée.", exc_info=True
         )
         return None
+
     try:
-        return str(payload["candidates"][0]["content"]["parts"][0]["text"])
+        candidate = payload["candidates"][0]
+        text = str(candidate["content"]["parts"][0]["text"])
     except (KeyError, IndexError, TypeError):
-        logger.warning("Réponse Gemini de forme inattendue — revue sautée.")
+        logger.warning("Réponse Gemini de forme inattendue — revue sautée. %s", payload)
         return None
+
+    finish_reason = candidate.get("finish_reason") or candidate.get("finishReason")
+    usage = payload.get("usageMetadata", {})
+    logger.info("Gemini finish_reason=%s usage=%s", finish_reason, usage)
+    if finish_reason == "MAX_TOKENS":
+        logger.warning(
+            "Réponse Gemini tronquée (MAX_TOKENS) — revue sautée plutôt que postée coupée."
+        )
+        return None
+    return text
 
 
 def _post_comment(repo: str, pr_number: int, body: str, github_token: str) -> None:
