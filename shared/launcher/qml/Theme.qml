@@ -7,42 +7,57 @@ import QtQuick
 // valeur recopiée ici : `shared/ui_theme/theme.py` reste l'unique palette,
 // pour les écrans Qt Widgets comme pour le QML.
 QtObject {
-    readonly property color bg: ThemeBridge.map.bgApp
-    readonly property color card: ThemeBridge.map.bgCard
-    readonly property color line: ThemeBridge.map.borderCard
-    readonly property color divider: ThemeBridge.map.divider
-    readonly property color ink: ThemeBridge.map.slate900
-    readonly property color sub: ThemeBridge.map.slate600
-    readonly property color sub500: ThemeBridge.map.slate500
-    readonly property color mute: ThemeBridge.map.slate400
-    readonly property color mute200: ThemeBridge.map.slate200
-    readonly property color soft: ThemeBridge.map.slate50
-    readonly property color accent: ThemeBridge.map.teal
-    readonly property color accentText: ThemeBridge.map.white
-    readonly property color tint: ThemeBridge.map.tealSurface
-    readonly property color tintActive: ThemeBridge.map.tealTintActive
-    readonly property color amberText: ThemeBridge.map.amberDark
-    readonly property color amberBg: ThemeBridge.map.amberSurface
-    readonly property color amber: ThemeBridge.map.amber
-    readonly property color green: ThemeBridge.map.green
-    readonly property color greenDark: ThemeBridge.map.greenDark
-    readonly property color tealLight: ThemeBridge.map.tealLight
-    readonly property color tealLighter: ThemeBridge.map.tealLighter
-    readonly property color trackBg: ThemeBridge.map.trackBg
+    // Lit une couleur de `ThemeBridge.map`, sans planter si `ThemeBridge` est
+    // momentanément `null` — constaté par Gaston en usage réel (rendu accéléré,
+    // thread de rendu séparé) alors qu'invisible en mode `offscreen`/stress-test
+    // (voir `.claude/registry.md`, apprentissage sur `QWidget.grab()` déjà
+    // trompeur pour une raison proche) : la fenêtre `AccueilQmlWidget` qui
+    // héberge ce moteur QML peut être en cours de destruction (`HomeWindow._rebuild()`
+    // recrée tout à chaque rafraîchissement) pile au moment où une de ces
+    // liaisons est réévaluée. Sans garde, ça lève `TypeError` et casse tout
+    // l'affichage du thème ; avec, la carte en cours de destruction affiche
+    // une couleur neutre pendant une frame, sans conséquence puisqu'elle
+    // disparaît de toute façon.
+    function c(key) {
+        return ThemeBridge ? ThemeBridge.map[key] : "transparent"
+    }
+
+    readonly property color bg: c("bgApp")
+    readonly property color card: c("bgCard")
+    readonly property color line: c("borderCard")
+    readonly property color divider: c("divider")
+    readonly property color ink: c("slate900")
+    readonly property color sub: c("slate600")
+    readonly property color sub500: c("slate500")
+    readonly property color mute: c("slate400")
+    readonly property color mute200: c("slate200")
+    readonly property color soft: c("slate50")
+    readonly property color accent: c("teal")
+    readonly property color accentText: c("white")
+    readonly property color tint: c("tealSurface")
+    readonly property color tintActive: c("tealTintActive")
+    readonly property color amberText: c("amberDark")
+    readonly property color amberBg: c("amberSurface")
+    readonly property color amber: c("amber")
+    readonly property color green: c("green")
+    readonly property color greenDark: c("greenDark")
+    readonly property color tealLight: c("tealLight")
+    readonly property color tealLighter: c("tealLighter")
+    readonly property color trackBg: c("trackBg")
     // Modules non codés (bientôt / verrouillé) : même traitement visuel
     // grisé, peu importe le plan — voir `_state_accent`/`_state_tint` côté
     // Python (`home_window.py`), dont ces couleurs sont la contrepartie QML.
-    readonly property color inactiveAccent: ThemeBridge.map.inactiveAccent
-    readonly property color inactiveTint: ThemeBridge.map.inactiveTint
-    readonly property color inactiveIcon: ThemeBridge.map.inactiveIcon
+    readonly property color inactiveAccent: c("inactiveAccent")
+    readonly property color inactiveTint: c("inactiveTint")
+    readonly property color inactiveIcon: c("inactiveIcon")
     // Badges de plan (Free/Pro/Premium) — contrepartie QML de
     // `_plan_badge_colors()` côté Python.
-    readonly property color planFreeText: ThemeBridge.map.planFreeText
-    readonly property color planFreeBg: ThemeBridge.map.planFreeBg
-    readonly property color planProText: ThemeBridge.map.planProText
-    readonly property color planProBg: ThemeBridge.map.planProBg
-    readonly property color planPremiumText: ThemeBridge.map.planPremiumText
-    readonly property color planPremiumBg: ThemeBridge.map.planPremiumBg
+    readonly property color planFreeText: c("planFreeText")
+    readonly property color planFreeBg: c("planFreeBg")
+    readonly property color planProText: c("planProText")
+    readonly property color planProBg: c("planProBg")
+    readonly property color planPremiumText: c("planPremiumText")
+    readonly property color planPremiumBg: c("planPremiumBg")
     // Pas de champ dédié côté `Theme` Python (juste une teinte d'ombre) :
     // dérivées des couleurs ci-dessus plutôt que d'ajouter deux couleurs
     // pour un seul usage visuel (YAGNI).
