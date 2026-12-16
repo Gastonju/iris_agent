@@ -182,9 +182,20 @@ def _parse_issue_marker(review_text: str) -> tuple[bool, str]:
 
 
 def _build_prompt(diff: str) -> str:
-    """Assemble les règles condensées du projet et le diff en un seul prompt."""
+    """Assemble les règles condensées du projet et le diff en un seul prompt.
+
+    Le rappel du marqueur `ISSUES:` est répété ici, APRÈS le diff (déjà
+    demandé dans `pr-review-rules.md`, mais noyé avant le diff) : constaté en
+    dry-run (2026-12-16) que `gemini-3.5-flash-lite` peut sinon l'omettre —
+    la dernière instruction lue avant de répondre compte plus que celle
+    enterrée au milieu du prompt.
+    """
     rules = RULES_PATH.read_text(encoding="utf-8")
-    return f"{rules}\n\n## Diff de la pull request à relire\n\n```diff\n{diff}\n```\n"
+    return (
+        f"{rules}\n\n## Diff de la pull request à relire\n\n```diff\n{diff}\n```\n\n"
+        "Rappel impératif : la toute dernière ligne de ta réponse doit être "
+        "exactement `ISSUES: OUI` ou `ISSUES: NON`, rien d'autre après."
+    )
 
 
 def _build_fix_prompt(rules: str, diff: str, review_text: str, changed_files: list[str]) -> str:
