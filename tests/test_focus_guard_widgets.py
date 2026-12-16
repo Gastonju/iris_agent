@@ -5,7 +5,11 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QPushButton
 
-from modules.focus_guard.widgets import DistractionNotification, PomodoroPhaseNotification
+from modules.focus_guard.widgets import (
+    DistractionNotification,
+    EndOfDaySummaryNotification,
+    PomodoroPhaseNotification,
+)
 
 
 def test_notification_emits_minimize_requested_and_acknowledged_on_button_click(
@@ -155,4 +159,30 @@ def test_pomodoro_phase_notification_auto_dismiss_timer_is_armed(qt_app: QApplic
 def test_pomodoro_phase_notification_never_accepts_focus(qt_app: QApplication) -> None:
     del qt_app
     popup = PomodoroPhaseNotification("Pause longue ! 15 min de vraie coupure — bien mérité.")
+    assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+
+
+def test_end_of_day_summary_notification_emits_acknowledged_on_button_click(
+    qt_app: QApplication,
+) -> None:
+    del qt_app
+    popup = EndOfDaySummaryNotification("Journée terminée : 1 h 30 de concentration.")
+    acknowledged: list[bool] = []
+    popup.acknowledged.connect(lambda: acknowledged.append(True))
+
+    popup._on_acknowledge()
+
+    assert acknowledged == [True]
+    assert popup.isVisible() is False
+
+
+def test_end_of_day_summary_notification_auto_dismiss_timer_is_armed(qt_app: QApplication) -> None:
+    del qt_app
+    popup = EndOfDaySummaryNotification("Journée terminée : 1 h 30 de concentration.")
+    assert popup._dismiss_timer.isActive() is True
+
+
+def test_end_of_day_summary_notification_never_accepts_focus(qt_app: QApplication) -> None:
+    del qt_app
+    popup = EndOfDaySummaryNotification("Journée terminée : 1 h 30 de concentration.")
     assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
