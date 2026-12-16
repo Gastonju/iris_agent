@@ -1,0 +1,9 @@
+module IrisAccueil
+singleton Theme 1.0 Theme.qml
+AppButton 1.0 AppButton.qml
+AppText 1.0 AppText.qml
+AppsCard 1.0 AppsCard.qml
+Card 1.0 Card.qml
+FocusCard 1.0 FocusCard.qml
+HourlyCard 1.0 HourlyCard.qml
+IrisRing 1.0 IrisRing.qml
