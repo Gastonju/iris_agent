@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from shared.ui_theme.theme import Theme, theme_manager
 from shared.ui_theme.theme_bridge import ThemeBridge
 
 QML_DIR = Path(__file__).parent / "qml"
@@ -56,14 +58,19 @@ class AccueilQmlWidget(QQuickWidget):
         self._theme_bridge = ThemeBridge(parent=self)
         self.engine().rootContext().setContextProperty("ThemeBridge", self._theme_bridge)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        # Fond transparent : par défaut, `QQuickWidget` remplit la scène en
-        # blanc opaque derrière le QML, visible dans les marges et entre les
-        # cartes (rectangle blanc qui casse les coins arrondis — très visible
-        # en thème sombre). Les cartes de `AccueilContent.qml` n'ont pas de
-        # fond propre ailleurs que `Card.qml` : rendre la scène transparente
-        # laisse voir le fond déjà correct du widget Qt parent, qui suit le
-        # thème actif sans dupliquer sa couleur ici.
-        self.setClearColor(Qt.GlobalColor.transparent)
+        # Par défaut, `QQuickWidget` remplit la scène en blanc opaque
+        # derrière le QML, visible dans les marges et entre les cartes
+        # (rectangle blanc qui casse les coins arrondis — très visible en
+        # thème sombre). Un fond *transparent* (`Qt.GlobalColor.transparent`)
+        # semble corriger ça en capture logicielle (`QWidget.grab()`), mais
+        # pas à l'écran réel : le rendu accéléré (RHI/Direct3D sous Windows)
+        # ne compose pas correctement l'alpha avec le widget Qt parent et
+        # affiche du noir à la place (constaté par Gaston, pas seulement en
+        # thème sombre). On égalise donc la couleur d'effacement sur celle
+        # du fond réel, mise à jour en direct au changement de thème — pas
+        # de transparence, juste la même couleur des deux côtés.
+        self._apply_clear_color(theme_manager.current)
+        theme_manager.theme_changed.connect(self._apply_clear_color)
         # Largeur : toujours celle que `QVBoxLayout`/`QScrollArea` donnent
         # (`Ignored` plutôt que la largeur naturelle du contenu QML, sans
         # quoi la carte horaire — large par nature, 11 barres — pousserait
@@ -80,6 +87,10 @@ class AccueilQmlWidget(QQuickWidget):
         if root is not None:
             self._sync_height_to_content(root)
             root.implicitHeightChanged.connect(lambda: self._sync_height_to_content(root))
+
+    def _apply_clear_color(self, theme: Theme) -> None:
+        """Aligne le fond de la scène QtQuick sur celui du thème actif."""
+        self.setClearColor(QColor(theme.bg_app))
 
     def _sync_height_to_content(self, root: QQuickItem) -> None:
         """Ajuste la hauteur minimale du widget sur celle du contenu QML.
