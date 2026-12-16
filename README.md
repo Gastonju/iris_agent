@@ -90,6 +90,11 @@ pip-audit                # CVE dépendances
 pytest                   # tests
 ```
 
+## CI
+
+- **`.github/workflows/ci.yml`** : `ruff format --check` / `ruff check` / `mypy --strict` / `pytest` sur Windows/macOS/Linux à chaque push et PR (roadmap multi-plateforme).
+- **`.github/workflows/pr-review.yml`** : revue de PR automatique — étape 1 d'un agent de revue gratuit (retour de Gaston, 2026-12-16). Un seul modèle (`gemini-3.5-flash-lite`, quota gratuit) relit le diff de la PR à la lumière de `.github/pr-review-rules.md` (résumé condensé de `.claude/CLAUDE.md`, gitignored donc invisible en CI) et poste un commentaire — pas encore d'auto-correction ni d'orchestrateur multi-modèle, voir `.claude/registry.md`. Nécessite le secret de dépôt `GEMINI_API_KEY` (Settings > Secrets and variables > Actions) ; sans lui, le job échoue immédiatement avec un message clair. Un échec de l'appel Gemini lui-même (réseau/quota) ne fait jamais échouer le job — la revue est juste sautée pour ce passage.
+
 ## Lancement
 
 ```powershell
@@ -138,3 +143,4 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [~] Packaging — **Linux (AppImage + .deb) et Windows (NSIS) faits et vérifiés pour de vrai** (voir section Packaging ci-dessus) ; macOS reste à faire
 - [~] Support multi-plateforme (Windows/macOS/Linux) — démarré le 2026-12-15 (demande de Gaston) : CI GitHub Actions sur les 3 OS (`.github/workflows/ci.yml`) en place, vraiment verte sur les 3 ; `shared/app_autostart.py`, `modules/focus_guard/window_watcher.py`/`window_actions.py` et `modules/focus_guard/adapters/*_notifications_gateway.py` abstraits en Strategy (`Protocol` + implémentation réelle Windows/Linux — X11/EWMH pour la détection/action sur les fenêtres via `python-xlib`, `gsettings`/GNOME pour couper les notifications — macOS en no-op volontaire tant qu'aucun Mac n'est disponible pour le tester) : **Focus Guard est désormais fonctionnel de bout en bout sur Linux** (détection, actions, notifications, popups d'alerte — rendu visuel vérifié par capture d'écran réelle sous X11/Xvfb, pas seulement en mode offscreen), mots-clés de catégorisation niveau 1 complétés côté Linux (Steam, Zoom, terminaux, gestionnaires de fichiers) ; reste à faire : implémentation macOS réelle (dès qu'un Mac est disponible pour tester) — détail dans `.claude/projet.md`
+- [~] Agent IA de revue de PR en CI — démarré le 2026-12-16 (demande de Gaston, gratuit) : **étape 1 faite** (`.github/workflows/pr-review.yml`, un seul modèle Gemini gratuit, commentaire seul sur la PR, voir section CI ci-dessus) ; reste à faire : orchestrateur (petites modifs corrigées et repoussées par Gemini, grosses modifs par Claude via l'abonnement Pro de Gaston) — détail dans `.claude/registry.md`

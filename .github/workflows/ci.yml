@@ -49,7 +49,9 @@ jobs:
         run: ruff format --check .
 
       - name: mypy --strict
-        run: mypy .
+        # `mypy .` ignore les dossiers en point (`.github/`) par défaut lors
+        # de la découverte de fichiers — passer le script explicitement.
+        run: mypy . .github/scripts/review_pr.py
 
       - name: pytest
         run: pytest -q

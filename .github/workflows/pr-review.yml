@@ -1,0 +1,34 @@
+name: PR review (Gemini)
+
+# Étape 1 d'un agent de revue de PR gratuit (retour de Gaston, 2026-12-16) :
+# un seul modèle (gemini-3.5-flash-lite, quota gratuit), commentaire seul,
+# pas encore d'auto-fix ni d'orchestrateur multi-modèle (voir
+# .claude/registry.md pour la suite prévue). `pull_request` (pas
+# `pull_request_target`) : GitHub ne transmet alors les secrets qu'aux PR
+# du dépôt lui-même, jamais à une PR venant d'un fork.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Review the PR diff with Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python .github/scripts/review_pr.py
