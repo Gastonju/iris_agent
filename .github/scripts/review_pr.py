@@ -84,18 +84,13 @@ def _call_gemini(prompt: str, api_key: str) -> str | None:
     body = json.dumps(
         {
             "contents": [{"parts": [{"text": prompt}]}],
-            # Sans ça, une partie du budget de tokens part dans le
-            # "thinking" interne du modèle (jamais visible dans la réponse)
-            # avant même de générer le texte — constaté en dry-run (2026-
-            # 12-16) : réponse coupée net après "**Fichier :" alors que le
-            # modèle avait clairement encore des choses à écrire.
-            # `thinkingBudget: 0` désactive ce raisonnement caché pour un
-            # modèle "lite" qui n'en a pas besoin ; `maxOutputTokens` généreux
-            # en filet de sécurité pour un gros diff.
-            "generationConfig": {
-                "maxOutputTokens": 4096,
-                "thinkingConfig": {"thinkingBudget": 0},
-            },
+            # Réponse coupée net après "**Fichier :" en dry-run (2026-12-16)
+            # avec le défaut (pas de `maxOutputTokens` du tout) — un modèle
+            # "lite" n'a normalement pas de "thinking" caché qui consomme ce
+            # budget (`thinkingConfig.thinkingBudget: 0` essayé en premier,
+            # rejeté en HTTP 400 "invalid argument" par ce modèle — retiré).
+            # Juste une limite généreuse en filet de sécurité pour un diff.
+            "generationConfig": {"maxOutputTokens": 8192},
         }
     ).encode("utf-8")
     request = urllib.request.Request(
