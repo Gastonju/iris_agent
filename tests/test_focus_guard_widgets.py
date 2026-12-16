@@ -6,6 +6,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QPushButton
 
 from modules.focus_guard.widgets import (
+    BreakReminderNotification,
     DistractionNotification,
     EndOfDaySummaryNotification,
     PomodoroPhaseNotification,
@@ -185,4 +186,30 @@ def test_end_of_day_summary_notification_auto_dismiss_timer_is_armed(qt_app: QAp
 def test_end_of_day_summary_notification_never_accepts_focus(qt_app: QApplication) -> None:
     del qt_app
     popup = EndOfDaySummaryNotification("Journée terminée : 1 h 30 de concentration.")
+    assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+
+
+def test_break_reminder_notification_emits_acknowledged_on_button_click(
+    qt_app: QApplication,
+) -> None:
+    del qt_app
+    popup = BreakReminderNotification("Ça fait 1 h sans pause.")
+    acknowledged: list[bool] = []
+    popup.acknowledged.connect(lambda: acknowledged.append(True))
+
+    popup._on_acknowledge()
+
+    assert acknowledged == [True]
+    assert popup.isVisible() is False
+
+
+def test_break_reminder_notification_auto_dismiss_timer_is_armed(qt_app: QApplication) -> None:
+    del qt_app
+    popup = BreakReminderNotification("Ça fait 1 h sans pause.")
+    assert popup._dismiss_timer.isActive() is True
+
+
+def test_break_reminder_notification_never_accepts_focus(qt_app: QApplication) -> None:
+    del qt_app
+    popup = BreakReminderNotification("Ça fait 1 h sans pause.")
     assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
