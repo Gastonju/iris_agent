@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from shared.i18n import tr
+from shared.launcher.module_catalog import Plan, PlanSection
 from shared.launcher.time_format import SURVEILLANCE_START_HOUR, bar_tooltip, format_hour_label
 from shared.ui_theme.theme import Theme
 
@@ -56,6 +58,53 @@ def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, obj
         "productiveApps": _app_rows(summary.productive_apps, productive_colors),
         "distractions": _app_rows(summary.distractions, distraction_colors),
         "distractionCount": summary.distraction_count,
+    }
+
+
+def build_catalog_payload(
+    catalog: tuple[PlanSection, ...], current_plan: Plan, focused_time_label: str
+) -> dict[str, object]:
+    """Construit le dictionnaire `catalog` lu par `CatalogueSection.qml`.
+
+    Args:
+        catalog: Sections de plan (Free/Pro/Premium), voir `module_catalog.build_catalog()`.
+        current_plan: Plan actuellement souscrit, pour le compteur "inclus dans ton plan".
+        focused_time_label: Temps concentré du jour déjà formaté (ex. "3 h 48"),
+            affiché sur la tuile du module actif — même source que
+            `build_home_payload`, jamais recalculé ici (DRY).
+
+    Returns:
+        Un dictionnaire JSON-compatible, prêt pour la clé `catalog` du payload
+        `home` passé à `AccueilContent.qml`.
+    """
+    total_modules = sum(len(section.modules) for section in catalog)
+    included = next((len(s.modules) for s in catalog if s.plan is current_plan), 0)
+    return {
+        "totalLabel": tr("{total} modules · {included} inclus dans ton plan").format(
+            total=total_modules, included=included
+        ),
+        "focusedTimeLabel": focused_time_label,
+        "focusedSuffix": tr("concentré aujourd'hui"),
+        "sections": [
+            {
+                "plan": section.plan.value.lower(),
+                "subtitle": tr(section.subtitle),
+                "countLabel": (
+                    f"{len(section.modules)} "
+                    f"{tr('module') if len(section.modules) == 1 else tr('modules')}"
+                ),
+                "modules": [
+                    {
+                        "name": module.name,
+                        "tagline": tr(module.tagline),
+                        "icon": module.icon,
+                        "state": module.state.value,
+                    }
+                    for module in section.modules
+                ],
+            }
+            for section in catalog
+        ],
     }
 
 

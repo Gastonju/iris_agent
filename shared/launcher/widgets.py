@@ -6,10 +6,9 @@ graphique en barres, interrupteur) utilisés par `home_window.py`.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -20,13 +19,11 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
-    QResizeEvent,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -42,8 +39,6 @@ from shared.ui_theme.theme import Theme
 CARD_RADIUS_PX = 14
 SHADOW_BLUR_RADIUS_PX = 18
 SHADOW_OFFSET_Y_PX = 3
-PULSE_PERIOD_MS = 2000
-PULSE_TICK_MS = 50
 RESIZE_MARGIN_PX = 6
 TITLE_BAR_HEIGHT_PX = 42
 CHROME_BUTTON_WIDTH_PX = 44
@@ -414,58 +409,6 @@ class ToggleSwitch(QWidget):
         painter.end()
 
 
-class PulsingDot(QWidget):
-    """Puce ronde animée (opacité + échelle), signalant un état "en cours"."""
-
-    def __init__(
-        self, color: str = colors.GREEN, *, diameter: int = 7, parent: QWidget | None = None
-    ) -> None:
-        """Crée la puce animée.
-
-        Args:
-            color: Couleur de la puce.
-            diameter: Diamètre de base en pixels.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self._color = color
-        self._diameter = diameter
-        self._phase = 0.0
-        halo = diameter + 6
-        self.setFixedSize(halo, halo)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._advance)
-        self._timer.start(PULSE_TICK_MS)
-
-    def _advance(self) -> None:
-        """Avance la phase d'animation et déclenche un redessin."""
-        step = (2 * math.pi) * (PULSE_TICK_MS / PULSE_PERIOD_MS)
-        self._phase = (self._phase + step) % (2 * math.pi)
-        self.update()
-
-    def paintEvent(self, event: QPaintEvent | None) -> None:
-        """Dessine le halo fixe puis la puce à l'opacité/échelle courantes."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-
-        center = QPointF(self.rect().center())
-        halo_color = QColor(self._color)
-        halo_color.setAlpha(40)
-        painter.setBrush(halo_color)
-        painter.drawEllipse(center, self._diameter / 2 + 3, self._diameter / 2 + 3)
-
-        factor = (math.cos(self._phase) + 1) / 2
-        opacity = 0.4 + 0.6 * factor
-        scale = 0.78 + 0.22 * factor
-        dot_color = QColor(self._color)
-        dot_color.setAlphaF(opacity)
-        painter.setBrush(dot_color)
-        radius = (self._diameter / 2) * scale
-        painter.drawEllipse(center, radius, radius)
-        painter.end()
-
-
 class FocusRing(QWidget):
     """Anneau de progression circulaire (type "donut") avec pourcentage au centre."""
 
@@ -719,80 +662,6 @@ class LabeledProgress(QWidget):
             track_layout.addWidget(remainder, max(1, round((1 - fraction) * 1000)))
 
         layout.addWidget(track)
-
-
-class FlowGrid(QWidget):
-    """Grille de tuiles dont le nombre de colonnes s'adapte à la largeur disponible.
-
-    Remplace une `QGridLayout` à colonnes fixes : le nombre de colonnes est
-    recalculé à chaque redimensionnement à partir d'une largeur minimale de
-    tuile, pour que les grilles de modules restent lisibles aussi bien dans
-    une petite fenêtre qu'en plein écran, sans ascenseur horizontal.
-    """
-
-    def __init__(
-        self, *, min_tile_width: int = 230, gap: int = 14, parent: QWidget | None = None
-    ) -> None:
-        """Crée une grille vide.
-
-        Args:
-            min_tile_width: Largeur minimale d'une tuile, en pixels.
-            gap: Espacement horizontal et vertical entre tuiles, en pixels.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self._min_tile_width = min_tile_width
-        self._gap = gap
-        self._tiles: list[QWidget] = []
-        self._columns = 0
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setSpacing(gap)
-
-    def set_tiles(self, tiles: list[QWidget]) -> None:
-        """Remplace les tuiles affichées et relance la mise en page.
-
-        Args:
-            tiles: Nouvelles tuiles, dans l'ordre d'affichage.
-        """
-        for tile in self._tiles:
-            self._grid.removeWidget(tile)
-        self._tiles = tiles
-        self._columns = 0  # force un relayout même si la largeur n'a pas changé
-        self._relayout()
-
-    def resizeEvent(self, event: QResizeEvent) -> None:
-        """Relance la mise en page quand la largeur disponible change."""
-        super().resizeEvent(event)
-        self._relayout()
-
-    def _relayout(self) -> None:
-        """Recalcule le nombre de colonnes et replace les tuiles dans la grille.
-
-        Le nombre de colonnes dépend uniquement de la largeur disponible —
-        jamais du nombre de tuiles de cette grille précise. Plusieurs
-        `FlowGrid` côte à côte (une par section de plan) affichent ainsi
-        toujours le même nombre de colonnes à une largeur de fenêtre
-        donnée ; une section avec moins de modules laisse juste des
-        cellules vides en fin de ligne plutôt que d'avoir ses propres
-        colonnes, plus larges ou moins nombreuses que les autres sections.
-        """
-        if not self._tiles:
-            return
-        tile_span = self._min_tile_width + self._gap
-        columns = max(1, (self.width() + self._gap) // tile_span)
-        if columns == self._columns:
-            return
-        self._columns = columns
-
-        while self._grid.count():
-            self._grid.takeAt(0)
-        for column in range(columns):
-            self._grid.setColumnStretch(column, 1)
-
-        for index, tile in enumerate(self._tiles):
-            row, column = divmod(index, columns)
-            self._grid.addWidget(tile, row, column)
 
 
 def _resize_edges_at(pos: QPointF, width: int, height: int, margin: int) -> Qt.Edge:

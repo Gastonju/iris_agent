@@ -6,4 +6,7 @@ AppsCard 1.0 AppsCard.qml
 Card 1.0 Card.qml
 FocusCard 1.0 FocusCard.qml
 HourlyCard 1.0 HourlyCard.qml
+Icon 1.0 Icon.qml
 IrisRing 1.0 IrisRing.qml
+ModuleTile 1.0 ModuleTile.qml
+ToggleSwitch 1.0 ToggleSwitch.qml

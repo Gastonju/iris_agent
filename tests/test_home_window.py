@@ -36,6 +36,7 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
+from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 
@@ -120,17 +121,22 @@ def test_home_window_lists_all_catalog_modules(qt_app: QApplication) -> None:
 
 
 def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -> None:
-    """Le bouton "Ouvrir" d'une tuile de module actif (catalogue Accueil) navigue vers "Bilan".
+    """Ouvrir une tuile de module actif (catalogue Accueil, en QML) navigue vers "Bilan".
 
     Régression : ce bouton n'était câblé à rien (question de Gaston : "le
-    bouton ouvrir est censé faire quoi ?").
+    bouton ouvrir est censé faire quoi ?"). Le bouton "Ouvrir" vit maintenant
+    dans `AccueilContent.qml` : ce test déclenche directement son signal
+    `moduleOpenRequested`, comme le ferait un vrai clic QML, pour vérifier
+    que `HomeWindow` le relie toujours à la navigation (voir
+    `qml_accueil_widget.AccueilQmlWidget.__init__`, paramètre `on_open_module`).
     """
     window = HomeWindow()
-    open_button = next(
-        button for button in window.findChildren(QPushButton) if button.text() == "Ouvrir"
-    )
+    qml_widget = window.findChild(AccueilQmlWidget)
+    assert qml_widget is not None
+    root = qml_widget.rootObject()
+    assert root is not None
 
-    open_button.click()
+    getattr(root, "moduleOpenRequested").emit()
 
     assert window._active_screen == SCREEN_OVERVIEW
 

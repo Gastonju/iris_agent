@@ -40,9 +40,9 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
-from shared.launcher.module_catalog import ModuleInfo, ModuleState, Plan, PlanSection, build_catalog
+from shared.launcher.module_catalog import ModuleInfo, Plan, PlanSection, build_catalog
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
-from shared.launcher.qml_data_adapter import build_home_payload
+from shared.launcher.qml_data_adapter import build_catalog_payload, build_home_payload
 from shared.launcher.time_format import (
     SURVEILLANCE_END_HOUR,
     SURVEILLANCE_START_HOUR,
@@ -51,11 +51,9 @@ from shared.launcher.time_format import (
 )
 from shared.launcher.widgets import (
     Card,
-    FlowGrid,
     FramelessWindowBody,
     HourlyBars,
     LabeledProgress,
-    PulsingDot,
     Sidebar,
     TimelineBar,
     TitleBar,
@@ -81,7 +79,6 @@ CURRENT_PLAN = Plan.FREE
 # recrée tout l'arbre de widgets, pas une mise à jour incrémentale, choix
 # KISS/YAGNI déjà acté pour ce fichier).
 SUMMARY_REFRESH_INTERVAL_MS = 15_000
-MODULE_TILE_MIN_WIDTH = 230
 SCREEN_HOME = "home"
 SCREEN_SETTINGS = "settings"
 SCREEN_MODULES = "modules"
@@ -302,20 +299,6 @@ _PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
         Plan.PREMIUM,
     ),
 )
-
-
-def _state_accent(theme: Theme, state: ModuleState) -> str:
-    """Couleur de trait de l'icône d'un module selon son état.
-
-    "Bientôt" et "verrouillé" reçoivent le même traitement grisé : aucun
-    des deux n'est codé, peu importe le plan.
-    """
-    return theme.teal if state is ModuleState.ACTIVE else theme.inactive_accent
-
-
-def _state_tint(theme: Theme, state: ModuleState) -> str:
-    """Couleur de fond du badge d'icône d'un module selon son état."""
-    return theme.teal_tint_active if state is ModuleState.ACTIVE else theme.inactive_tint
 
 
 def _plan_badge_colors(theme: Theme, plan: Plan) -> tuple[str, str]:
@@ -1003,7 +986,6 @@ class HomeWindow(QMainWindow):
         if self._ai_consent_undecided:
             body_layout.addWidget(self._build_ai_consent_nudge_banner(theme))
         body_layout.addWidget(self._build_hero_qml(theme))
-        body_layout.addWidget(self._build_catalogue_section(theme))
         layout.addWidget(body)
         return content
 
@@ -2695,17 +2677,25 @@ class HomeWindow(QMainWindow):
         return banner
 
     def _build_hero_qml(self, theme: Theme) -> QWidget:
-        """Construit la rangée héro (anneau, courbe, applis/distractions) en QML.
+        """Construit la rangée héro et le catalogue de modules en QML.
 
         Remplace l'ancienne rangée en widgets Qt (anneau `FocusRing`, barres
-        `HourlyBars`...) par `shared/launcher/qml/AccueilContent.qml` — même
-        données (`self._summary`), rendu plus proche de la maquette validée
-        avec Gaston (animations d'entrée, ombres douces). Voir
+        `HourlyBars`...) ainsi que la grille de tuiles du catalogue par
+        `shared/launcher/qml/AccueilContent.qml` — mêmes données
+        (`self._summary`, `self._catalog`), rendu plus proche de la maquette
+        validée avec Gaston (animations d'entrée, ombres douces). Voir
         `.claude/registry.md` pour la décision et `qml_data_adapter.py` pour
         la mise en forme des données.
         """
         payload = build_home_payload(self._summary, theme)
-        widget = AccueilQmlWidget(payload, skip_intro=self._qml_intro_played)
+        payload["catalog"] = build_catalog_payload(
+            self._catalog, CURRENT_PLAN, self._summary.focused_time_label
+        )
+        widget = AccueilQmlWidget(
+            payload,
+            skip_intro=self._qml_intro_played,
+            on_open_module=lambda: self._navigate(SCREEN_OVERVIEW),
+        )
         self._qml_intro_played = True
         return widget
 
@@ -2773,170 +2763,3 @@ class HomeWindow(QMainWindow):
                 )
             )
         return card
-
-    # ------------------------------------------------------------------ #
-    # Catalogue de modules (grille de tuiles)
-    # ------------------------------------------------------------------ #
-
-    def _build_catalogue_section(self, theme: Theme) -> QWidget:
-        """Construit le catalogue de modules, groupé par plan, en grille."""
-        container = QWidget()
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(0, 14, 0, 0)
-        layout.setSpacing(6)
-
-        total_modules = sum(len(section.modules) for section in self._catalog)
-        included = next((len(s.modules) for s in self._catalog if s.plan is CURRENT_PLAN), 0)
-        header = QHBoxLayout()
-        header.addWidget(make_label(tr("Tes modules"), color=theme.slate_900, size=15, bold=True))
-        header.addStretch(1)
-        header.addWidget(
-            make_label(
-                tr("{total} modules · {included} inclus dans ton plan").format(
-                    total=total_modules, included=included
-                ),
-                color=theme.slate_400,
-                size=12,
-            )
-        )
-        layout.addLayout(header)
-
-        for section in self._catalog:
-            layout.addLayout(self._build_section_header(theme, section))
-            grid = FlowGrid(min_tile_width=MODULE_TILE_MIN_WIDTH, gap=14)
-            grid.set_tiles(
-                [self._build_module_tile(theme, module, section) for module in section.modules]
-            )
-            layout.addWidget(grid)
-
-        return container
-
-    def _build_section_header(self, theme: Theme, section: PlanSection) -> QHBoxLayout:
-        """Construit l'en-tête d'une section de plan (badge, sous-titre, compteur)."""
-        badge_text, badge_bg = _plan_badge_colors(theme, section.plan)
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 16, 0, 10)
-        header.setSpacing(10)
-        header.addWidget(
-            make_pill(section.plan.value.upper(), fg=badge_text, bg=badge_bg, size=11, bold=True)
-        )
-        header.addWidget(make_label(tr(section.subtitle), color=theme.slate_500, size=13))
-        divider = QFrame()
-        divider.setFixedHeight(1)
-        divider.setStyleSheet(f"background-color: {theme.divider};")
-        header.addWidget(divider, 1)
-        count = len(section.modules)
-        count_text = f"{count} {tr('module') if count == 1 else tr('modules')}"
-        header.addWidget(make_label(count_text, color=theme.slate_400, size=11))
-        return header
-
-    def _build_module_tile(self, theme: Theme, module: ModuleInfo, section: PlanSection) -> QWidget:
-        """Construit une tuile de module dans la grille du catalogue.
-
-        Args:
-            theme: Thème actif.
-            module: Module à afficher.
-            section: Section de plan à laquelle il appartient.
-
-        Returns:
-            La tuile assemblée, prête à être insérée dans une `FlowGrid`.
-        """
-        # `shadow=False` : dans une grille, l'ombre de deux tuiles voisines
-        # se chevauche dans le faible espacement et ressort comme un bord
-        # dur peu harmonieux plutôt qu'une ombre douce — un simple contour
-        # (flat design) reste lisible sans cet effet de bord.
-        tile = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        tile.setMinimumHeight(192)
-        layout = QVBoxLayout(tile)
-        layout.setContentsMargins(17, 16, 17, 15)
-        layout.setSpacing(4)
-
-        top_row = QHBoxLayout()
-        top_row.setSpacing(10)
-        top_row.addWidget(
-            make_icon_badge(
-                module.icon,
-                accent=_state_accent(theme, module.state),
-                tint=_state_tint(theme, module.state),
-                box_size=48,
-                icon_size=24,
-            )
-        )
-        # Statut unique (actif / bientôt), en texte nu à côté de l'icône —
-        # jamais encadré (flat design), et jamais dupliqué ailleurs dans la
-        # tuile (plus de "Bientôt disponible" ET "En développement" en même
-        # temps : un seul indicateur de statut par module).
-        if module.is_active:
-            top_row.addWidget(PulsingDot(theme.green, diameter=6))
-            top_row.addWidget(
-                make_label(tr("En cours"), color=theme.green_dark, size=11, bold=True)
-            )
-        else:
-            top_row.addWidget(
-                make_label(tr("Bientôt disponible"), color=theme.slate_400, size=11, bold=True)
-            )
-        top_row.addStretch(1)
-        if module.is_locked:
-            # Verrouillé par le plan (Pro/Premium) : un cadenas, pas un
-            # interrupteur — rien à activer tant que le plan n'est pas pris.
-            top_row.addWidget(
-                make_icon_badge(
-                    "lock",
-                    accent=theme.inactive_icon,
-                    tint="transparent",
-                    box_size=20,
-                    icon_size=16,
-                )
-            )
-        else:
-            top_row.addWidget(
-                ToggleSwitch(
-                    checked=module.is_active,
-                    on_color=theme.teal,
-                    off_color=theme.slate_200,
-                    knob_color=theme.white,
-                )
-            )
-        layout.addLayout(top_row)
-        layout.addSpacing(8)
-
-        layout.addWidget(make_label(module.name, color=theme.slate_900, size=15, bold=True))
-
-        tagline_label = make_label(tr(module.tagline), color=theme.slate_500, size=12)
-        tagline_label.setWordWrap(True)
-        layout.addWidget(tagline_label)
-
-        layout.addStretch(1)
-
-        if module.is_active:
-            stat_row = QHBoxLayout()
-            stat_row.setSpacing(6)
-            stat_row.addWidget(
-                make_label(self._summary.focused_time_label, color=theme.teal, size=13, bold=True)
-            )
-            stat_row.addWidget(
-                make_label(tr("concentré aujourd'hui"), color=theme.slate_400, size=11)
-            )
-            stat_row.addStretch(1)
-            layout.addLayout(stat_row)
-
-        divider = QFrame()
-        divider.setFixedHeight(1)
-        divider.setStyleSheet(f"background-color: {theme.divider};")
-        layout.addWidget(divider)
-
-        bottom_row = QHBoxLayout()
-        bottom_row.addStretch(1)
-        if module.is_active:
-            open_button = make_button(tr("Ouvrir"), bg=theme.teal, fg=theme.white)
-            open_button.clicked.connect(lambda: self._navigate(SCREEN_OVERVIEW))
-            bottom_row.addWidget(open_button)
-        else:
-            bottom_row.addWidget(
-                make_button(
-                    tr("M'avertir"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
-                )
-            )
-        layout.addLayout(bottom_row)
-
-        return tile

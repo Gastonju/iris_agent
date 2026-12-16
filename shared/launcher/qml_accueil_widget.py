@@ -8,6 +8,7 @@ l'insérer au milieu des autres widgets Qt de `HomeWindow` sans rien changer
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QUrl
@@ -16,6 +17,7 @@ from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from shared.launcher.qml_icon_bridge import IconBridge
 from shared.ui_theme.theme import Theme, theme_manager
 from shared.ui_theme.theme_bridge import ThemeBridge
 
@@ -41,22 +43,28 @@ class AccueilQmlWidget(QQuickWidget):
         home_payload: dict[str, object],
         *,
         skip_intro: bool = False,
+        on_open_module: Callable[[], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         """Charge le tableau de bord QML avec les données du jour fournies.
 
         Args:
             home_payload: Données du bilan du jour, au format attendu par
-                `AccueilContent.qml` (voir `qml_data_adapter.build_home_payload`).
+                `AccueilContent.qml` (voir `qml_data_adapter.build_home_payload`,
+                qui inclut la clé `catalog` — voir `build_catalog_payload`).
             skip_intro: Si `True`, démarre sans rejouer l'animation d'entrée
                 (voir `AccueilContent.qml::skipIntro`) — utilisé pour les
                 reconstructions périodiques de l'écran (`HomeWindow._rebuild`),
                 pour que l'animation ne rejoue pas toutes les 15 secondes.
+            on_open_module: Appelé quand une tuile de module active est
+                ouverte (signal `moduleOpenRequested` d'`AccueilContent.qml`).
             parent: Parent Qt optionnel.
         """
         super().__init__(parent)
         self._theme_bridge = ThemeBridge(parent=self)
+        self._icon_bridge = IconBridge(parent=self)
         self.engine().rootContext().setContextProperty("ThemeBridge", self._theme_bridge)
+        self.engine().rootContext().setContextProperty("IconBridge", self._icon_bridge)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         # Par défaut, `QQuickWidget` remplit la scène en blanc opaque
         # derrière le QML, visible dans les marges et entre les cartes
@@ -87,6 +95,11 @@ class AccueilQmlWidget(QQuickWidget):
         if root is not None:
             self._sync_height_to_content(root)
             root.implicitHeightChanged.connect(lambda: self._sync_height_to_content(root))
+            if on_open_module is not None:
+                # Signal défini dans `AccueilContent.qml`, pas dans les stubs
+                # statiques de `QQuickItem` : accès dynamique, via `getattr`,
+                # pour que `mypy --strict` ne le rejette pas comme inexistant.
+                getattr(root, "moduleOpenRequested").connect(on_open_module)
 
     def _apply_clear_color(self, theme: Theme) -> None:
         """Aligne le fond de la scène QtQuick sur celui du thème actif."""
