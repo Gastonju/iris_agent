@@ -29,6 +29,9 @@ from shared.launcher.home_window import (
     SCREEN_MODULES,
     SCREEN_OVERVIEW,
     SCREEN_SETTINGS,
+    SURVEILLANCE_OVERRIDE_AUTO,
+    SURVEILLANCE_OVERRIDE_FORCED_ACTIVE,
+    SURVEILLANCE_OVERRIDE_FORCED_INACTIVE,
     DailySummaryView,
     HomeWindow,
     RangeSummaryView,
@@ -814,3 +817,70 @@ def test_end_of_day_summary_row_shows_the_configured_office_hours_end_hour(
         widget.text() for widget in row.findChildren(QLabel) if "18h" in widget.text()
     )
     assert "18h" in description
+
+
+def test_break_reminder_toggle_reflects_the_provider(qt_app: QApplication) -> None:
+    window = HomeWindow(break_reminder_enabled_provider=lambda: False)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Rappel de pause")
+    (toggle,) = row.findChildren(ToggleSwitch)
+    assert toggle.isChecked() is False
+
+
+def test_toggling_break_reminder_calls_the_callback(qt_app: QApplication) -> None:
+    received: list[bool] = []
+    window = HomeWindow(
+        break_reminder_enabled_provider=lambda: True,
+        on_break_reminder_toggled=received.append,
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Rappel de pause")
+    (toggle,) = row.findChildren(ToggleSwitch)
+
+    toggle.toggled.emit(False)
+
+    assert received == [False]
+    assert window._break_reminder_enabled is False
+
+
+# ─── Forçage manuel de la surveillance ──────────────────────────────────────
+
+
+def test_surveillance_override_toggles_reflect_the_provider(qt_app: QApplication) -> None:
+    window = HomeWindow(surveillance_override_provider=lambda: SURVEILLANCE_OVERRIDE_FORCED_ACTIVE)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    active_toggle = _toggle_after_label(window, "Forcer active")
+    inactive_toggle = _toggle_after_label(window, "Forcer inactive")
+    assert active_toggle.isChecked() is True
+    assert inactive_toggle.isChecked() is False
+
+
+def test_enabling_forced_active_calls_the_callback(qt_app: QApplication) -> None:
+    received: list[str] = []
+    window = HomeWindow(
+        surveillance_override_provider=lambda: SURVEILLANCE_OVERRIDE_AUTO,
+        on_surveillance_override_changed=received.append,
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    active_toggle = _toggle_after_label(window, "Forcer active")
+
+    active_toggle.toggled.emit(True)
+
+    assert received == [SURVEILLANCE_OVERRIDE_FORCED_ACTIVE]
+    assert window._surveillance_override == SURVEILLANCE_OVERRIDE_FORCED_ACTIVE
+
+
+def test_disabling_the_active_override_returns_to_automatic(qt_app: QApplication) -> None:
+    """Désactiver la bascule du forçage déjà actif y revient (pas de 3e bouton "Auto" séparé)."""
+    received: list[str] = []
+    window = HomeWindow(
+        surveillance_override_provider=lambda: SURVEILLANCE_OVERRIDE_FORCED_INACTIVE,
+        on_surveillance_override_changed=received.append,
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    inactive_toggle = _toggle_after_label(window, "Forcer inactive")
+
+    inactive_toggle.toggled.emit(False)
+
+    assert received == [SURVEILLANCE_OVERRIDE_AUTO]
+    assert window._surveillance_override == SURVEILLANCE_OVERRIDE_AUTO

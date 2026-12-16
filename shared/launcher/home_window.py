@@ -94,6 +94,12 @@ FOCUS_GUARD_ALERT_THRESHOLD_POMODORO_MIN = 5
 FOCUS_MODE_MONITORING = "monitoring"
 FOCUS_MODE_POMODORO = "pomodoro"
 FOCUS_MODE_DEEP_WORK = "deep_work"
+# Idem pour `FocusGuard.surveillance_override` (`bool | None`, sans énumération
+# côté métier) — converti vers/depuis ces 3 chaînes par `main.py` (voir
+# `surveillance_override_provider`/`on_surveillance_override_changed`).
+SURVEILLANCE_OVERRIDE_AUTO = "auto"
+SURVEILLANCE_OVERRIDE_FORCED_ACTIVE = "forced_active"
+SURVEILLANCE_OVERRIDE_FORCED_INACTIVE = "forced_inactive"
 OVERVIEW_PERIOD_TODAY = "today"
 OVERVIEW_PERIOD_WEEK = "week"
 OVERVIEW_PERIOD_MONTH = "month"
@@ -477,12 +483,16 @@ class HomeWindow(QMainWindow):
         on_focus_mode_changed: Callable[[str], None] | None = None,
         office_hours_provider: Callable[[], tuple[int, int]] | None = None,
         on_office_hours_changed: Callable[[int, int], None] | None = None,
+        surveillance_override_provider: Callable[[], str] | None = None,
+        on_surveillance_override_changed: Callable[[str], None] | None = None,
         pomodoro_durations_provider: Callable[[], tuple[int, int, int]] | None = None,
         on_pomodoro_durations_changed: Callable[[int, int, int], None] | None = None,
         popup_auto_close_provider: Callable[[], int] | None = None,
         on_popup_auto_close_changed: Callable[[int], None] | None = None,
         end_of_day_summary_enabled_provider: Callable[[], bool] | None = None,
         on_end_of_day_summary_toggled: Callable[[bool], None] | None = None,
+        break_reminder_enabled_provider: Callable[[], bool] | None = None,
+        on_break_reminder_toggled: Callable[[bool], None] | None = None,
         autostart_enabled_provider: Callable[[], bool] | None = None,
         on_autostart_toggled: Callable[[bool], None] | None = None,
         on_clear_cache: Callable[[], None] | None = None,
@@ -532,6 +542,13 @@ class HomeWindow(QMainWindow):
             on_office_hours_changed: Appelé avec `(heure_début, heure_fin)`
                 quand l'utilisateur change l'un des deux champs de l'écran
                 détail Focus Guard.
+            surveillance_override_provider: Source du forçage manuel réel
+                (`SURVEILLANCE_OVERRIDE_AUTO`/`_FORCED_ACTIVE`/
+                `_FORCED_INACTIVE`). `None` garde `_AUTO`, sans bascule
+                possible.
+            on_surveillance_override_changed: Appelé avec la nouvelle valeur
+                quand l'utilisateur bascule l'une des 2 cases "Forcer..." de
+                l'écran détail Focus Guard.
             pomodoro_durations_provider: Source des durées réelles (minutes)
                 `(travail, pause courte, pause longue)`. `None` garde les
                 valeurs de présentation.
@@ -548,6 +565,12 @@ class HomeWindow(QMainWindow):
             on_end_of_day_summary_toggled: Appelé avec le nouvel état quand
                 l'utilisateur bascule ce réglage (écran "Bilan" ou page de
                 réglages de Focus Guard — même ligne réutilisée aux 2 endroits).
+            break_reminder_enabled_provider: Source de l'état réel du rappel
+                de pause. `None` affiche la ligne comme activée, sans
+                bascule réelle.
+            on_break_reminder_toggled: Appelé avec le nouvel état quand
+                l'utilisateur bascule ce réglage (page de réglages de
+                Focus Guard).
             autostart_enabled_provider: Source de l'état réel du lancement
                 d'Iris au démarrage de Windows (`shared.app_autostart`).
                 `None` affiche la ligne comme activée, sans bascule réelle.
@@ -575,12 +598,16 @@ class HomeWindow(QMainWindow):
         self._on_focus_mode_changed_callback = on_focus_mode_changed
         self._office_hours_provider = office_hours_provider
         self._on_office_hours_changed_callback = on_office_hours_changed
+        self._surveillance_override_provider = surveillance_override_provider
+        self._on_surveillance_override_changed_callback = on_surveillance_override_changed
         self._pomodoro_durations_provider = pomodoro_durations_provider
         self._on_pomodoro_durations_changed_callback = on_pomodoro_durations_changed
         self._popup_auto_close_provider = popup_auto_close_provider
         self._on_popup_auto_close_changed_callback = on_popup_auto_close_changed
         self._end_of_day_summary_enabled_provider = end_of_day_summary_enabled_provider
         self._on_end_of_day_summary_toggled_callback = on_end_of_day_summary_toggled
+        self._break_reminder_enabled_provider = break_reminder_enabled_provider
+        self._on_break_reminder_toggled_callback = on_break_reminder_toggled
         self._autostart_enabled_provider = autostart_enabled_provider
         self._on_autostart_toggled_callback = on_autostart_toggled
         self._on_clear_cache_callback = on_clear_cache
@@ -616,6 +643,11 @@ class HomeWindow(QMainWindow):
             if self._office_hours_provider is not None
             else (SURVEILLANCE_START_HOUR, SURVEILLANCE_END_HOUR)
         )
+        self._surveillance_override = (
+            self._surveillance_override_provider()
+            if self._surveillance_override_provider is not None
+            else SURVEILLANCE_OVERRIDE_AUTO
+        )
         self._pomodoro_durations = (
             self._pomodoro_durations_provider()
             if self._pomodoro_durations_provider is not None
@@ -633,6 +665,11 @@ class HomeWindow(QMainWindow):
         self._end_of_day_summary_enabled = (
             self._end_of_day_summary_enabled_provider()
             if self._end_of_day_summary_enabled_provider is not None
+            else True
+        )
+        self._break_reminder_enabled = (
+            self._break_reminder_enabled_provider()
+            if self._break_reminder_enabled_provider is not None
             else True
         )
         self._autostart_enabled = (
@@ -754,6 +791,13 @@ class HomeWindow(QMainWindow):
             self._on_office_hours_changed_callback(start_h, end_h)
         self._rebuild()
 
+    def _on_surveillance_override_changed(self, override: str) -> None:
+        """Relaie le changement de forçage de surveillance vers `main.py`, puis rafraîchit."""
+        self._surveillance_override = override
+        if self._on_surveillance_override_changed_callback is not None:
+            self._on_surveillance_override_changed_callback(override)
+        self._rebuild()
+
     def _on_pomodoro_durations_changed(
         self, work_min: int, short_break_min: int, long_break_min: int
     ) -> None:
@@ -775,6 +819,13 @@ class HomeWindow(QMainWindow):
         self._end_of_day_summary_enabled = enabled
         if self._on_end_of_day_summary_toggled_callback is not None:
             self._on_end_of_day_summary_toggled_callback(enabled)
+        self._rebuild()
+
+    def _on_break_reminder_toggled(self, enabled: bool) -> None:
+        """Relaie la bascule du rappel de pause vers `main.py`, puis rafraîchit l'écran."""
+        self._break_reminder_enabled = enabled
+        if self._on_break_reminder_toggled_callback is not None:
+            self._on_break_reminder_toggled_callback(enabled)
         self._rebuild()
 
     def _on_autostart_toggled(self, enabled: bool) -> None:
@@ -2317,6 +2368,7 @@ class HomeWindow(QMainWindow):
         """Construit les lignes de réglage de la section "Surveillance"."""
         return [
             self._build_office_hours_row(theme),
+            self._build_surveillance_override_row(theme),
             self._build_mode_switch_row(theme),
             self._build_pomodoro_durations_row(theme),
             self._build_popup_auto_close_row(theme),
@@ -2369,6 +2421,57 @@ class HomeWindow(QMainWindow):
             tr("Horaires de bureau"),
             tr("Capture et alertes actives uniquement pendant cette plage."),
             control,
+        )
+
+    def _build_surveillance_override_toggles(self, theme: Theme) -> QWidget:
+        """Construit les 2 bascules de forçage manuel de la surveillance.
+
+        Même motif que `_build_mode_toggles` (Pomodoro/Deep Work) : pas de
+        3e bouton "Auto" séparé — désactiver celle déjà active y revient
+        (`SURVEILLANCE_OVERRIDE_AUTO`). `_rebuild()` (déclenché par
+        `_on_surveillance_override_changed`) redessine les 2 bascules à
+        partir de `self._surveillance_override`, désactiver l'une active
+        implicitement l'autre à l'affichage suivant sans synchronisation
+        manuelle.
+        """
+        options = (
+            (SURVEILLANCE_OVERRIDE_FORCED_ACTIVE, tr("Forcer active")),
+            (SURVEILLANCE_OVERRIDE_FORCED_INACTIVE, tr("Forcer inactive")),
+        )
+        control = QWidget()
+        row = QHBoxLayout(control)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        for value, label in options:
+            active = value == self._surveillance_override
+            toggle = ToggleSwitch(
+                checked=active,
+                on_color=theme.teal,
+                off_color=theme.slate_200,
+                knob_color=theme.white,
+            )
+            toggle.toggled.connect(
+                lambda checked, v=value: self._on_surveillance_override_changed(
+                    v if checked else SURVEILLANCE_OVERRIDE_AUTO
+                )
+            )
+            pair = QHBoxLayout()
+            pair.setSpacing(6)
+            pair.addWidget(make_label(label, color=theme.slate_700, size=12))
+            pair.addWidget(toggle)
+            row.addLayout(pair)
+        return control
+
+    def _build_surveillance_override_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Forçage manuel" (hors/pendant les horaires de bureau)."""
+        return build_settings_row(
+            theme,
+            tr("Forçage manuel"),
+            tr(
+                "Force la surveillance active ou inactive, même hors ou pendant les horaires de"
+                " bureau."
+            ),
+            self._build_surveillance_override_toggles(theme),
         )
 
     def _build_mode_switch_row(self, theme: Theme) -> QWidget:
@@ -2486,31 +2589,31 @@ class HomeWindow(QMainWindow):
 
     def _build_focus_guard_reports_rows(self, theme: Theme) -> list[QWidget]:
         """Construit les lignes de réglage de la section "Bilan et rappels"."""
-        reminder_control = QWidget()
-        reminder_row = QHBoxLayout(reminder_control)
-        reminder_row.setContentsMargins(0, 0, 0, 0)
-        reminder_row.setSpacing(8)
-        reminder_row.addWidget(
-            make_pill(tr("Bientôt"), fg=theme.slate_500, bg=theme.slate_100, size=10, bold=True)
-        )
-        reminder_row.addWidget(
-            ToggleSwitch(
-                checked=False,
-                on_color=theme.teal,
-                off_color=theme.slate_200,
-                knob_color=theme.white,
-            )
-        )
-        reminder_control.setEnabled(False)
         return [
             self._build_end_of_day_summary_row(theme),
-            build_settings_row(
-                theme,
-                tr("Rappel de pause"),
-                tr("Alerte après une période prolongée sans pause."),
-                reminder_control,
-            ),
+            self._build_break_reminder_row(theme),
         ]
+
+    def _build_break_reminder_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Rappel de pause".
+
+        Même motif que `_build_end_of_day_summary_row` : réglage réel câblé
+        à `FocusGuard.break_reminder_enabled`/`set_break_reminder_enabled`
+        via `break_reminder_enabled_provider`/`on_break_reminder_toggled`.
+        """
+        toggle = ToggleSwitch(
+            checked=self._break_reminder_enabled,
+            on_color=theme.teal,
+            off_color=theme.slate_200,
+            knob_color=theme.white,
+        )
+        toggle.toggled.connect(self._on_break_reminder_toggled)
+        return build_settings_row(
+            theme,
+            tr("Rappel de pause"),
+            tr("Alerte après une période prolongée sans pause."),
+            toggle,
+        )
 
     def _build_focus_guard_data_section(self, theme: Theme) -> QWidget:
         """Construit la section "Données du module" (historique + effacement)."""

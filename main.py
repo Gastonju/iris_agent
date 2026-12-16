@@ -20,7 +20,10 @@ from datetime import date
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication
 
-from modules.focus_guard.detector import build_end_of_day_summary_message
+from modules.focus_guard.detector import (
+    build_break_reminder_message,
+    build_end_of_day_summary_message,
+)
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.entities.activity_summary import (
     AppTime,
@@ -34,6 +37,7 @@ from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message
 from modules.focus_guard.widgets import (
+    BreakReminderNotification,
     DistractionNotification,
     EndOfDaySummaryNotification,
     PomodoroPhaseNotification,
@@ -41,7 +45,14 @@ from modules.focus_guard.widgets import (
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
 from shared.app_autostart import is_autostart_enabled, set_autostart_enabled
 from shared.iris_memory.entities.consent import ConsentStatus
-from shared.launcher.home_window import DailySummaryView, HomeWindow, RangeSummaryView
+from shared.launcher.home_window import (
+    SURVEILLANCE_OVERRIDE_AUTO,
+    SURVEILLANCE_OVERRIDE_FORCED_ACTIVE,
+    SURVEILLANCE_OVERRIDE_FORCED_INACTIVE,
+    DailySummaryView,
+    HomeWindow,
+    RangeSummaryView,
+)
 from shared.launcher.tray_icon import AppTrayIcon
 
 logger = logging.getLogger(__name__)
@@ -278,6 +289,48 @@ def _connect_end_of_day_summary_popup(guard: FocusGuard) -> None:
     guard.end_of_day_summary_triggered.connect(_on_summary)
 
 
+def _connect_break_reminder_popup(guard: FocusGuard) -> None:
+    """Affiche une popup à chaque rappel de pause (période prolongée sans pause).
+
+    Même raison de garder une référence vivante que `_connect_alert_popups`
+    (sinon PyQt6 détruirait la popup avant affichage).
+    """
+    popups: list[BreakReminderNotification] = []
+
+    def _on_reminder(streak_seconds: int) -> None:
+        message = build_break_reminder_message(streak_seconds)
+        popup = BreakReminderNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms)
+        popup.acknowledged.connect(lambda: popups.remove(popup))
+        popup.show()
+        popups.append(popup)
+
+    guard.break_reminder_triggered.connect(_on_reminder)
+
+
+_SURVEILLANCE_OVERRIDE_LABEL_BY_VALUE: dict[bool | None, str] = {
+    None: SURVEILLANCE_OVERRIDE_AUTO,
+    True: SURVEILLANCE_OVERRIDE_FORCED_ACTIVE,
+    False: SURVEILLANCE_OVERRIDE_FORCED_INACTIVE,
+}
+_SURVEILLANCE_OVERRIDE_VALUE_BY_LABEL = {
+    label: value for value, label in _SURVEILLANCE_OVERRIDE_LABEL_BY_VALUE.items()
+}
+
+
+def _surveillance_override_label(override: bool | None) -> str:
+    """Convertit `FocusGuard.surveillance_override` (`bool | None`) vers les 3 chaînes de
+    `shared.launcher.home_window` (`SURVEILLANCE_OVERRIDE_AUTO`/`_FORCED_ACTIVE`/
+    `_FORCED_INACTIVE`) — `shared/launcher` ignore le type domaine
+    `bool | None`, voir `HomeWindow.__init__`.
+    """
+    return _SURVEILLANCE_OVERRIDE_LABEL_BY_VALUE[override]
+
+
+def _surveillance_override_from_label(label: str) -> bool | None:
+    """Conversion inverse de `_surveillance_override_label` (voir sa docstring)."""
+    return _SURVEILLANCE_OVERRIDE_VALUE_BY_LABEL[label]
+
+
 def _set_office_hours_safely(guard: FocusGuard, start_h: int, end_h: int) -> None:
     """Relaie un changement d'horaires de bureau vers `guard`, sans jamais planter l'UI.
 
@@ -422,6 +475,7 @@ def main() -> None:
     _connect_alert_popups(guard)
     _connect_pomodoro_popups(guard)
     _connect_end_of_day_summary_popup(guard)
+    _connect_break_reminder_popup(guard)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
 
@@ -440,6 +494,12 @@ def main() -> None:
         on_office_hours_changed=lambda start_h, end_h: _set_office_hours_safely(
             guard, start_h, end_h
         ),
+        surveillance_override_provider=lambda: _surveillance_override_label(
+            guard.surveillance_override
+        ),
+        on_surveillance_override_changed=lambda label: guard.set_surveillance_override(
+            _surveillance_override_from_label(label)
+        ),
         pomodoro_durations_provider=lambda: guard.pomodoro_durations_min,
         on_pomodoro_durations_changed=(
             lambda work_min, short_break_min, long_break_min: _set_pomodoro_durations_safely(
@@ -450,6 +510,8 @@ def main() -> None:
         on_popup_auto_close_changed=lambda seconds: _set_popup_auto_close_safely(guard, seconds),
         end_of_day_summary_enabled_provider=lambda: guard.end_of_day_summary_enabled,
         on_end_of_day_summary_toggled=guard.set_end_of_day_summary_enabled,
+        break_reminder_enabled_provider=lambda: guard.break_reminder_enabled,
+        on_break_reminder_toggled=guard.set_break_reminder_enabled,
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
         on_clear_cache=guard.clear_verdict_cache,
