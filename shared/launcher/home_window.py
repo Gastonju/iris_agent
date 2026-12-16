@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtGui import QCloseEvent, QColor, QFontMetrics, QIcon, QPainter, QPixmap
+from PyQt6.QtGui import QCloseEvent, QFontMetrics
 from PyQt6.QtWidgets import (
     QAbstractSpinBox,
     QFrame,
@@ -416,34 +416,6 @@ def _elide_text(label: QLabel, text: str, max_width_px: int) -> str:
     """
     metrics = QFontMetrics(label.font())
     return metrics.elidedText(text, Qt.TextElideMode.ElideRight, max_width_px)
-
-
-def _build_app_icon(theme: Theme) -> QIcon:
-    """Construit l'icône de la fenêtre (carré teal + glyphe Focus Guard).
-
-    Rendue à la résolution physique de l'écran (voir `icons.icon_pixmap`,
-    qui documente pourquoi : sinon l'icône ressort floue sur un écran mis
-    à l'échelle). `painter.scale(ratio, ratio)` laisse dessiner en
-    coordonnées logiques (0..28) sur le pixmap physique, pour composer
-    correctement avec le sous-pixmap de `icon_pixmap` (déjà tagué de son
-    propre `devicePixelRatio`) ; `setDevicePixelRatio` n'est posé qu'une
-    fois le dessin terminé (le poser avant peindrait deux fois à l'échelle).
-    """
-    size = 28
-    ratio = icons.primary_device_pixel_ratio()
-    physical_size = max(1, round(size * ratio))
-    pixmap = QPixmap(physical_size, physical_size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.scale(ratio, ratio)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(theme.teal))
-    painter.drawRoundedRect(0, 0, size, size, 7, 7)
-    painter.drawPixmap(6, 6, icons.icon_pixmap("focus", theme.white, size - 12))
-    painter.end()
-    pixmap.setDevicePixelRatio(ratio)
-    return QIcon(pixmap)
 
 
 def _scrollarea_stylesheet(theme: Theme) -> str:
@@ -974,7 +946,7 @@ class HomeWindow(QMainWindow):
         """Assemble la barre de titre, la sidebar et l'écran actif."""
         theme = self._theme
         self.setWindowTitle(tr("Iris — agent personnel"))
-        self.setWindowIcon(_build_app_icon(theme))
+        self.setWindowIcon(icons.build_app_icon(theme))
 
         central = FramelessWindowBody(bg=theme.bg_app, border=theme.border_card)
         root_layout = central.content_layout

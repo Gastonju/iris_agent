@@ -8,8 +8,10 @@ la demande avec la couleur voulue, puis mises en cache sous forme de
 from __future__ import annotations
 
 from PyQt6.QtCore import QByteArray, QRectF, Qt
-from PyQt6.QtGui import QGuiApplication, QPainter, QPixmap
+from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
+
+from shared.ui_theme.theme import Theme
 
 IconShape = tuple[str, dict[str, str]]
 IconSpec = list[IconShape]
@@ -255,3 +257,33 @@ def icon_pixmap(
 
     _pixmap_cache[cache_key] = pixmap
     return pixmap
+
+
+def build_app_icon(theme: Theme) -> QIcon:
+    """Construit l'icône de l'app (carré teal + glyphe Focus Guard).
+
+    Partagée par toute fenêtre de haut niveau (`HomeWindow`, `OnboardingWizard`
+    — DRY, déplacée ici depuis `home_window.py` quand ce 2e appelant est
+    apparu). Rendue à la résolution physique de l'écran (voir `icon_pixmap`,
+    qui documente pourquoi : sinon l'icône ressort floue sur un écran mis à
+    l'échelle). `painter.scale(ratio, ratio)` laisse dessiner en coordonnées
+    logiques (0..28) sur le pixmap physique, pour composer correctement avec
+    le sous-pixmap de `icon_pixmap` (déjà tagué de son propre
+    `devicePixelRatio`) ; `setDevicePixelRatio` n'est posé qu'une fois le
+    dessin terminé (le poser avant peindrait deux fois à l'échelle).
+    """
+    size = 28
+    ratio = primary_device_pixel_ratio()
+    physical_size = max(1, round(size * ratio))
+    pixmap = QPixmap(physical_size, physical_size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(ratio, ratio)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(theme.teal))
+    painter.drawRoundedRect(0, 0, size, size, 7, 7)
+    painter.drawPixmap(6, 6, icon_pixmap("focus", theme.white, size - 12))
+    painter.end()
+    pixmap.setDevicePixelRatio(ratio)
+    return QIcon(pixmap)
