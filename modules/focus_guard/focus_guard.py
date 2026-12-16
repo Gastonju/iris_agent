@@ -17,7 +17,9 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from modules.focus_guard import constants
 from modules.focus_guard.adapters.groq_activity_classifier import GroqActivityClassifier
 from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
-from modules.focus_guard.adapters.windows_notifications_gateway import WindowsNotificationsGateway
+from modules.focus_guard.adapters.system_notifications_gateway import (
+    system_notifications_gateway,
+)
 from modules.focus_guard.detector import (
     ActivityCategory,
     DistractionDetector,
@@ -101,10 +103,11 @@ class FocusGuard(QObject):
             window_provider: Source de la fenêtre active (remplaçable en test).
             now_provider: Source de l'horodatage courant (remplaçable en test,
                 même raison que `window_provider` — déterminisme sans Qt réel).
-            notification_controller: Coupe/restaure les notifications Windows
-                natives en Deep Work. `None` = `WindowsNotificationsGateway()`
-                réelle (défaut différé au corps de la fonction, pas à la
-                signature, pour ne jamais toucher le registre à l'import).
+            notification_controller: Coupe/restaure les notifications
+                système natives en Deep Work. `None` = l'implémentation
+                réelle adaptée à l'OS courant (`system_notifications_gateway()`,
+                défaut différé au corps de la fonction, pas à la signature,
+                pour ne jamais toucher le registre/`gsettings` à l'import).
             minimize_distraction: Action déclenchée sur une distraction
                 confirmée en Deep Work (remplaçable en test).
             minimize_all_distracting: Balayage de toutes les fenêtres
@@ -125,7 +128,7 @@ class FocusGuard(QObject):
         self._classify_activity = classify_activity
         self._window_provider = window_provider
         self._now_provider = now_provider
-        self._notification_controller = notification_controller or WindowsNotificationsGateway()
+        self._notification_controller = notification_controller or system_notifications_gateway()
         self._minimize_distraction = minimize_distraction
         self._minimize_all_distracting = minimize_all_distracting
         self._verdict_cache_repo = verdict_cache or SqliteActivityRepository()
@@ -643,7 +646,6 @@ def build_focus_guard(*, parent: QObject | None = None) -> FocusGuard:
         compute_weekly_summary=ComputeWeeklySummary(activity_repository),
         compute_monthly_summary=ComputeMonthlySummary(activity_repository),
         classify_activity=ClassifyActivity(consent_manager, classifier),
-        notification_controller=WindowsNotificationsGateway(),
         verdict_cache=activity_repository,
         parent=parent,
     )
