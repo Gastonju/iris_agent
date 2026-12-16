@@ -1,6 +1,7 @@
 """Point d'entrée d'iris_agent.
 
-Instancie Focus Guard (seul module codé à ce jour, voir `projet.md`) et
+Affiche la présentation au tout premier lancement (`OnboardingWizard`), puis
+instancie Focus Guard (seul module codé à ce jour, voir `projet.md`) et
 affiche la fenêtre d'accueil. Racine de composition (Dependency Inversion) :
 seul ce fichier relie `shared/launcher` (ignorant de `modules/*`) au module
 métier concret, via des providers et callbacks injectés dans `HomeWindow`.
@@ -57,6 +58,7 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
+from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
 from shared.launcher.tray_icon import AppTrayIcon
 
 logger = logging.getLogger(__name__)
@@ -446,29 +448,15 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
-    """Démarre iris_agent : lance Focus Guard et affiche la fenêtre d'accueil."""
-    args = _parse_args()
-    if args.fast:
-        apply_fast_test_overrides(args.fast_seconds)
+def _start_app(
+    app: QApplication, args: argparse.Namespace
+) -> tuple[HomeWindow, AppTrayIcon, QLocalServer]:
+    """Démarre Focus Guard et affiche la fenêtre d'accueil (après la présentation, voir `main`).
 
-    app = QApplication(sys.argv)
-    # Voir `scripts/dev_home_window.py` : le style natif Windows ignore
-    # parfois le QSS (border-radius/border) dont dépend toute cette UI.
-    app.setStyle("Fusion")
-    # Fermer la fenêtre principale (masquée, pas détruite, voir
-    # `HomeWindow.closeEvent`) ne doit jamais arrêter la boucle Qt tant que
-    # l'icône système n'a pas déclenché "Quitter" (retour de Gaston,
-    # 2026-12-15 : "je veux que l'app continue en arrière-plan").
-    app.setQuitOnLastWindowClosed(False)
-
-    # Avant tout effet de bord (Focus Guard, DB, Groq) : si une instance
-    # tourne déjà, on la ramène au premier plan et on s'arrête là, voir
-    # `_SINGLE_INSTANCE_CHANNEL`.
-    if _bring_existing_instance_to_front():
-        logger.info("Iris tourne déjà en arrière-plan — fenêtre existante ramenée au premier plan.")
-        return
-
+    Returns:
+        `(fenêtre, icône système, serveur d'instance unique)`, à garder en
+        vie par l'appelant jusqu'à `app.exec()` (voir `main`).
+    """
     ensure_autostart_default_on_first_run()
     guard = build_focus_guard()
     if args.fast:
@@ -544,6 +532,50 @@ def main() -> None:
         on_autostart_toggled=set_autostart_enabled,
     )
     tray_icon.show()
+
+    return window, tray_icon, _single_instance_server
+
+
+def main() -> None:
+    """Démarre iris_agent : présentation au tout 1er lancement, puis Focus Guard + accueil."""
+    args = _parse_args()
+    if args.fast:
+        apply_fast_test_overrides(args.fast_seconds)
+
+    app = QApplication(sys.argv)
+    # Voir `scripts/dev_home_window.py` : le style natif Windows ignore
+    # parfois le QSS (border-radius/border) dont dépend toute cette UI.
+    app.setStyle("Fusion")
+    # Fermer la fenêtre principale (masquée, pas détruite, voir
+    # `HomeWindow.closeEvent`) ne doit jamais arrêter la boucle Qt tant que
+    # l'icône système n'a pas déclenché "Quitter" (retour de Gaston,
+    # 2026-12-15 : "je veux que l'app continue en arrière-plan").
+    app.setQuitOnLastWindowClosed(False)
+
+    # Avant tout effet de bord (Focus Guard, DB, Groq) : si une instance
+    # tourne déjà, on la ramène au premier plan et on s'arrête là, voir
+    # `_SINGLE_INSTANCE_CHANNEL`.
+    if _bring_existing_instance_to_front():
+        logger.info("Iris tourne déjà en arrière-plan — fenêtre existante ramenée au premier plan.")
+        return
+
+    # Références gardées dans cette liste (pas des variables locales
+    # classiques) : qu'Iris démarre tout de suite ou après la présentation,
+    # tout doit rester vivant jusqu'à `app.exec()` ci-dessous — un objet Qt
+    # sans référence Python restante est détruit par le ramasse-miettes
+    # (même raison que `_single_instance_server`/`tray_icon` dans `_start_app`).
+    kept_alive: list[object] = []
+
+    def _launch_real_app() -> None:
+        kept_alive.extend(_start_app(app, args))
+
+    if has_seen_onboarding():
+        _launch_real_app()
+    else:
+        wizard = OnboardingWizard()
+        kept_alive.append(wizard)
+        wizard.completed.connect(_launch_real_app)
+        wizard.show()
 
     sys.exit(app.exec())
 
