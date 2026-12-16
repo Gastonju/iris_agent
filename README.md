@@ -32,7 +32,7 @@ iris_agent/
 │   ├── security/               # Secrets (`keyring_manager` — Windows Credential Manager / DPAPI)
 │   ├── app_paths.py             # Dossier de données persistantes (`%APPDATA%/iris_agent`)
 │   ├── app_autostart.py         # Lancement au démarrage de Windows (registre `HKCU...\Run`)
-│   ├── launcher/                # Écran d'accueil PyQt6 (home_window, icône système tray_icon) + catalogue de modules + présentation de premier lancement (onboarding_wizard)
+│   ├── launcher/                # Écran d'accueil PySide6 (home_window, icône système tray_icon) + catalogue de modules + présentation de premier lancement (onboarding_wizard) ; rangée héro de l'Accueil en Qt Quick/QML (launcher/qml/), le reste encore en widgets
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
@@ -52,7 +52,7 @@ Détail complet : `.claude/projet.md`.
 
 ## Stack
 
-Python 3.11+ · PyQt6 · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
+Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
 
 ## Installation
 
@@ -140,7 +140,7 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 ## Roadmap
 
 - [x] Phase 0 — Reset : arborescence Clean Architecture posée
-- [~] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; présentation de premier lancement faite (`shared/launcher/onboarding_wizard.py`, demande de Gaston, 2026-12-16) ; logique Focus Guard (détection, Pomodoro, bilan réel) encore à implémenter — tous les chiffres/réglages affichés sont des gabarits de présentation, aucun backend derrière
+- [~] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; présentation de premier lancement faite (`shared/launcher/onboarding_wizard.py`, demande de Gaston, 2026-12-16) ; logique Focus Guard (détection, Pomodoro, bilan réel) encore à implémenter — tous les chiffres/réglages affichés sont des gabarits de présentation, aucun backend derrière. Migration PyQt6 → PySide6 faite (décision avec Gaston, 2026-12-16, voir `.claude/registry.md`) ; portage en Qt Quick/QML démarré pour un rendu plus soigné : la rangée héro de l'Accueil (anneau de concentration, courbe horaire, applis/distractions) est en QML (`shared/launcher/qml/`), le reste de l'interface encore en widgets Qt — à poursuivre (icônes, catalogue de modules, sidebar, présentation de premier lancement)
 - [ ] Phase 1 (suite) — premier module Free fonctionnel (Focus Guard ou Writing Coach)
 - [ ] Phase 2 — Plan Pro : Portfolio, Email Coach, Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
