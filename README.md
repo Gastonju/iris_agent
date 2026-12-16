@@ -32,10 +32,10 @@ iris_agent/
 │   ├── security/               # Secrets (`keyring_manager` — Windows Credential Manager / DPAPI)
 │   ├── app_paths.py             # Dossier de données persistantes (`%APPDATA%/iris_agent`)
 │   ├── app_autostart.py         # Lancement au démarrage de Windows (registre `HKCU...\Run`)
-│   ├── launcher/                # Écran d'accueil PyQt6 (home_window, icône système tray_icon) + catalogue de modules
+│   ├── launcher/                # Écran d'accueil PyQt6 (home_window, icône système tray_icon) + catalogue de modules + présentation de premier lancement (onboarding_wizard)
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
-├── scripts/                    # dev_home_window, dev_focus_guard, grant_consent...
+├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
 ├── tests/
 └── main.py                     # Racine de composition : démarre Focus Guard + l'écran d'accueil
 ```
@@ -98,14 +98,17 @@ pytest                   # tests
 ## Lancement
 
 ```powershell
-python main.py                                        # démarre Iris (Focus Guard + écran d'accueil)
+python main.py                                        # démarre Iris (présentation au tout 1er lancement, puis Focus Guard + écran d'accueil)
 python main.py --fast [--fast-seconds 20]              # idem, mais seuils/Pomodoro raccourcis pour tester sans attendre
+python scripts/dev_onboarding_wizard.py                # présentation de premier lancement seule, hors du reste de l'app
 python scripts/dev_focus_guard.py [--pomodoro|--deep-work] [--fast]   # Focus Guard seul, sans l'écran d'accueil
 python scripts/grant_consent.py cloud_activity_classification --grant   # autorise la classification IA niveau 2
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
 
 Sans clé Groq dans le trousseau et/ou sans ce consentement, Focus Guard continue de fonctionner normalement : seule la confirmation IA des fenêtres ambiguës (niveau 2) reste indisponible (repli automatique, voir `.claude/security.md`). Tant qu'aucune décision n'a été prise (ni accordé, ni refusé), un bandeau sur l'écran d'accueil invite à l'activer — jamais réaffiché après un refus explicite.
+
+Au tout premier lancement (avant la toute première ouverture de l'écran d'accueil), une présentation plein écran (`shared/launcher/onboarding_wizard.py`) s'affiche : page d'accueil, une page par plan (contenu réel issu de `module_catalog.build_catalog()`, jamais de copie inventée en double), page de clôture — navigation "Suivant"/"Précédent"/"Passer", mêmes widgets et même thème que le reste de l'app. Elle se ferme (quel que soit le bouton utilisé) en posant un marqueur dans `app_data_dir()` et ne réapparaît plus ensuite.
 
 Fermer la fenêtre principale ne quitte pas Iris : elle se masque, Focus Guard continue de tourner en arrière-plan, et une icône apparaît dans la barre d'état système (clic pour rouvrir, menu pour activer le lancement au démarrage de Windows ou quitter réellement). Les deux réglages correspondants ("Lancer Iris au démarrage de Windows", "Réduire dans la barre des tâches à la fermeture") sont dans l'écran Réglages. "Lancer au démarrage" est activé automatiquement à la toute première exécution (`shared/app_autostart.py::ensure_autostart_default_on_first_run`, marqueur dans `app_data_dir()`) — le désactiver depuis les Réglages est définitif, jamais réactivé tout seul ensuite. Relancer `main.py` pendant qu'une instance tourne déjà ramène simplement la fenêtre existante au premier plan, sans démarrer un second Focus Guard.
 
@@ -137,10 +140,10 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 ## Roadmap
 
 - [x] Phase 0 — Reset : arborescence Clean Architecture posée
-- [~] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; logique Focus Guard (détection, Pomodoro, bilan réel) encore à implémenter — tous les chiffres/réglages affichés sont des gabarits de présentation, aucun backend derrière
+- [~] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; présentation de premier lancement faite (`shared/launcher/onboarding_wizard.py`, demande de Gaston, 2026-12-16) ; logique Focus Guard (détection, Pomodoro, bilan réel) encore à implémenter — tous les chiffres/réglages affichés sont des gabarits de présentation, aucun backend derrière
 - [ ] Phase 1 (suite) — premier module Free fonctionnel (Focus Guard ou Writing Coach)
 - [ ] Phase 2 — Plan Pro : Portfolio, Email Coach, Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [~] Packaging — **Linux (AppImage + .deb) et Windows (NSIS) faits et vérifiés pour de vrai** (voir section Packaging ci-dessus) ; macOS reste à faire
 - [~] Support multi-plateforme (Windows/macOS/Linux) — démarré le 2026-12-15 (demande de Gaston) : CI GitHub Actions sur les 3 OS (`.github/workflows/ci.yml`) en place, vraiment verte sur les 3 ; `shared/app_autostart.py`, `modules/focus_guard/window_watcher.py`/`window_actions.py` et `modules/focus_guard/adapters/*_notifications_gateway.py` abstraits en Strategy (`Protocol` + implémentation réelle Windows/Linux — X11/EWMH pour la détection/action sur les fenêtres via `python-xlib`, `gsettings`/GNOME pour couper les notifications — macOS en no-op volontaire tant qu'aucun Mac n'est disponible pour le tester) : **Focus Guard est désormais fonctionnel de bout en bout sur Linux** (détection, actions, notifications, popups d'alerte — rendu visuel vérifié par capture d'écran réelle sous X11/Xvfb, pas seulement en mode offscreen), mots-clés de catégorisation niveau 1 complétés côté Linux (Steam, Zoom, terminaux, gestionnaires de fichiers) ; reste à faire : implémentation macOS réelle (dès qu'un Mac est disponible pour tester) — détail dans `.claude/projet.md`
-- [~] Agent IA de revue de PR en CI — démarré le 2026-12-16 (demande de Gaston, gratuit) : **revue + orchestrateur faits** (`.github/workflows/pr-review.yml`, voir section CI ci-dessus) ; reste à faire : Gaston doit générer `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) et l'ajouter en secret du dépôt pour activer la route Claude, puis un dry-run réel de chaque route (Gemini auto-fix, puis Claude) — détail dans `.claude/registry.md`
+- [~] Agent IA de revue de PR en CI — démarré le 2026-12-16 (demande de Gaston, gratuit) : **revue + orchestrateur faits** (`.github/workflows/pr-review.yml`, voir section CI ci-dessus) ; **dry-run réel de la route Gemini fait** (PR jetable avec une vraie violation) — a révélé un bug réel (le marqueur `ISSUES:` n'était pas toujours émis par le modèle, corrigé en le répétant juste après le diff dans le prompt), re-vérifié après correction : routage et auto-fix corrects, correctif poussé par `iris-agent-pr-bot` après passage du vrai lint `ruff` ; reste à faire : Gaston doit générer `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) et l'ajouter en secret du dépôt pour activer la route Claude, puis un dry-run réel de cette route — détail dans `.claude/registry.md`
