@@ -937,9 +937,9 @@ class HomeWindow(QMainWindow):
         """Assemble la barre de titre, la sidebar et l'écran actif."""
         theme = self._theme
         self.setWindowTitle(tr("Iris — agent personnel"))
-        self.setWindowIcon(icons.build_app_icon(theme))
+        self.setWindowIcon(icons.build_app_icon())
 
-        central = FramelessWindowBody(bg=theme.bg_app, border=theme.border_card)
+        central = FramelessWindowBody(bg=theme.bg_app, border=theme.bg_app)
         root_layout = central.content_layout
         self._title_bar = TitleBar(theme, "Iris", tr("agent personnel"))
         root_layout.addWidget(self._title_bar)

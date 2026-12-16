@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QSizePolicy, QWidget
@@ -26,6 +26,12 @@ class AccueilQmlWidget(QQuickWidget):
 
     Garde une référence Python sur `ThemeBridge` : sans elle, le ramasse-miettes
     Python la détruirait alors que le moteur QML (côté C++) la référence encore.
+    `ThemeBridge` est aussi créé avec `self` comme parent Qt, pour que sa
+    destruction C++ suive exactement celle du widget (et donc du moteur QML
+    qui la référence) — sans ce lien, `HomeWindow._rebuild()` (qui recrée ce
+    widget à chaque rafraîchissement) pouvait laisser le ramasse-miettes
+    Python détruire l'ancien `ThemeBridge` avant son moteur QML, provoquant
+    des `TypeError: Cannot read property 'map' of null` dans `Theme.qml`.
     """
 
     def __init__(
@@ -47,9 +53,17 @@ class AccueilQmlWidget(QQuickWidget):
             parent: Parent Qt optionnel.
         """
         super().__init__(parent)
-        self._theme_bridge = ThemeBridge()
+        self._theme_bridge = ThemeBridge(parent=self)
         self.engine().rootContext().setContextProperty("ThemeBridge", self._theme_bridge)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        # Fond transparent : par défaut, `QQuickWidget` remplit la scène en
+        # blanc opaque derrière le QML, visible dans les marges et entre les
+        # cartes (rectangle blanc qui casse les coins arrondis — très visible
+        # en thème sombre). Les cartes de `AccueilContent.qml` n'ont pas de
+        # fond propre ailleurs que `Card.qml` : rendre la scène transparente
+        # laisse voir le fond déjà correct du widget Qt parent, qui suit le
+        # thème actif sans dupliquer sa couleur ici.
+        self.setClearColor(Qt.GlobalColor.transparent)
         # Largeur : toujours celle que `QVBoxLayout`/`QScrollArea` donnent
         # (`Ignored` plutôt que la largeur naturelle du contenu QML, sans
         # quoi la carte horaire — large par nature, 11 barres — pousserait

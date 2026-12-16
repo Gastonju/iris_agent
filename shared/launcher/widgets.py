@@ -841,8 +841,9 @@ def _cursor_for_edges(edges: Qt.Edge) -> Qt.CursorShape:
 class FramelessWindowBody(QWidget):
     """Widget central d'une fenêtre sans bordure native (`FramelessWindowHint`).
 
-    Réserve une fine marge tout autour (`RESIZE_MARGIN_PX`) qui sert à la
-    fois de liseré visuel (couleur de bordure du thème) et de zone de
+    Réserve une fine marge tout autour (`RESIZE_MARGIN_PX`), invisible
+    (même couleur que le contenu — retour de Gaston, 2026-12-16 : une
+    bordure visible y faisait tache), qui sert de zone de
     redimensionnement : `QWindow.startSystemResize()` délègue le
     redimensionnement à l'OS, sans code Win32 spécifique ni calcul manuel
     de delta. Le vrai contenu se place dans `content_layout`.
@@ -853,7 +854,8 @@ class FramelessWindowBody(QWidget):
 
         Args:
             bg: Couleur de fond du contenu.
-            border: Couleur du liseré (= zone de redimensionnement).
+            border: Couleur de la marge de redimensionnement (généralement
+                la même que `bg`, pour qu'elle reste invisible).
             parent: Widget parent, le cas échéant.
         """
         super().__init__(parent)
@@ -941,11 +943,15 @@ class TitleBar(QFrame):
         layout.setContentsMargins(14, 0, 4, 0)
         layout.setSpacing(9)
 
+        # Couleurs de marque fixes (`colors.TEAL`/`colors.WHITE`), jamais
+        # `theme.teal`/`theme.white` : le logo Iris est une identité visuelle,
+        # pas un élément d'interface — il ne doit pas changer avec le thème
+        # (retour de Gaston, 2026-12-16).
         icon_badge = QLabel()
         icon_badge.setFixedSize(22, 22)
         icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_badge.setStyleSheet(f"background-color: {theme.teal}; border-radius: 6px;")
-        icon_badge.setPixmap(icons.icon_pixmap("focus", theme.white, 13))
+        icon_badge.setStyleSheet(f"background-color: {colors.TEAL}; border-radius: 6px;")
+        icon_badge.setPixmap(icons.icon_pixmap("focus", colors.WHITE, 13))
         layout.addWidget(icon_badge)
 
         layout.addWidget(make_label(title, color=theme.slate_900, size=12, bold=True))

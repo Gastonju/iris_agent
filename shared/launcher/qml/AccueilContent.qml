@@ -20,11 +20,6 @@ Item {
 
     implicitHeight: layout.implicitHeight
 
-    function replay() {
-        root.clock = 0
-        intro.restart()
-    }
-
     Component.onCompleted: {
         if (!skipIntro) {
             intro.start()
@@ -47,19 +42,6 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-
-            Item {
-                Layout.fillWidth: true
-            }
-
-            AppButton {
-                text: "Rejouer l'animation"
-                onClicked: root.replay()
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
             spacing: 20
 
             FocusCard {
@@ -67,7 +49,6 @@ Item {
                 Layout.minimumWidth: 312
                 Layout.maximumWidth: 312
                 Layout.fillHeight: true
-                hoverLift: true
                 summary: root.home.summary
                 clock: root.clock
             }
@@ -79,7 +60,6 @@ Item {
 
                 HourlyCard {
                     Layout.fillWidth: true
-                    hoverLift: true
                     hours: root.home.hours
                     clock: root.clock
                 }
@@ -93,7 +73,6 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
-                        hoverLift: true
                         title: "Applications productives"
                         rows: root.home.productiveApps
                         clock: root.clock
@@ -103,7 +82,6 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
-                        hoverLift: true
                         title: root.home.distractionCount + " distractions interceptées"
                         rows: root.home.distractions
                         clock: root.clock

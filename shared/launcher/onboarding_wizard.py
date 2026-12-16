@@ -228,14 +228,14 @@ class OnboardingWizard(QMainWindow):
 
         theme = theme_manager.current
         self.setWindowTitle(tr("Iris — bienvenue"))
-        self.setWindowIcon(icons.build_app_icon(theme))
+        self.setWindowIcon(icons.build_app_icon())
 
         self._pages = _build_pages(theme)
         self._stack = QStackedWidget()
         for page in self._pages:
             self._stack.addWidget(page)
 
-        central = FramelessWindowBody(bg=theme.bg_app, border=theme.border_card)
+        central = FramelessWindowBody(bg=theme.bg_app, border=theme.bg_app)
         root_layout = central.content_layout
         root_layout.addWidget(TitleBar(theme, "Iris", tr("bienvenue")))
         root_layout.addWidget(self._stack, 1)
