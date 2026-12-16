@@ -481,6 +481,8 @@ class HomeWindow(QMainWindow):
         on_pomodoro_durations_changed: Callable[[int, int, int], None] | None = None,
         popup_auto_close_provider: Callable[[], int] | None = None,
         on_popup_auto_close_changed: Callable[[int], None] | None = None,
+        end_of_day_summary_enabled_provider: Callable[[], bool] | None = None,
+        on_end_of_day_summary_toggled: Callable[[bool], None] | None = None,
         autostart_enabled_provider: Callable[[], bool] | None = None,
         on_autostart_toggled: Callable[[bool], None] | None = None,
         on_clear_cache: Callable[[], None] | None = None,
@@ -540,6 +542,12 @@ class HomeWindow(QMainWindow):
                 présentation.
             on_popup_auto_close_changed: Appelé avec le nouveau délai
                 (secondes) quand l'utilisateur le change.
+            end_of_day_summary_enabled_provider: Source de l'état réel du
+                popup récapitulatif de fin de journée. `None` affiche la
+                ligne comme activée, sans bascule réelle.
+            on_end_of_day_summary_toggled: Appelé avec le nouvel état quand
+                l'utilisateur bascule ce réglage (écran "Bilan" ou page de
+                réglages de Focus Guard — même ligne réutilisée aux 2 endroits).
             autostart_enabled_provider: Source de l'état réel du lancement
                 d'Iris au démarrage de Windows (`shared.app_autostart`).
                 `None` affiche la ligne comme activée, sans bascule réelle.
@@ -571,6 +579,8 @@ class HomeWindow(QMainWindow):
         self._on_pomodoro_durations_changed_callback = on_pomodoro_durations_changed
         self._popup_auto_close_provider = popup_auto_close_provider
         self._on_popup_auto_close_changed_callback = on_popup_auto_close_changed
+        self._end_of_day_summary_enabled_provider = end_of_day_summary_enabled_provider
+        self._on_end_of_day_summary_toggled_callback = on_end_of_day_summary_toggled
         self._autostart_enabled_provider = autostart_enabled_provider
         self._on_autostart_toggled_callback = on_autostart_toggled
         self._on_clear_cache_callback = on_clear_cache
@@ -619,6 +629,11 @@ class HomeWindow(QMainWindow):
             self._popup_auto_close_provider()
             if self._popup_auto_close_provider is not None
             else POPUP_AUTO_CLOSE_SEC_DEFAULT
+        )
+        self._end_of_day_summary_enabled = (
+            self._end_of_day_summary_enabled_provider()
+            if self._end_of_day_summary_enabled_provider is not None
+            else True
         )
         self._autostart_enabled = (
             self._autostart_enabled_provider()
@@ -753,6 +768,13 @@ class HomeWindow(QMainWindow):
         self._popup_auto_close_s = seconds
         if self._on_popup_auto_close_changed_callback is not None:
             self._on_popup_auto_close_changed_callback(seconds)
+        self._rebuild()
+
+    def _on_end_of_day_summary_toggled(self, enabled: bool) -> None:
+        """Relaie la bascule du résumé de fin de journée vers `main.py`, puis rafraîchit l'écran."""
+        self._end_of_day_summary_enabled = enabled
+        if self._on_end_of_day_summary_toggled_callback is not None:
+            self._on_end_of_day_summary_toggled_callback(enabled)
         self._rebuild()
 
     def _on_autostart_toggled(self, enabled: bool) -> None:
@@ -1945,12 +1967,19 @@ class HomeWindow(QMainWindow):
         """Construit la ligne de réglage "Résumé de fin de journée".
 
         Réutilisée telle quelle par l'écran "Bilan" et par la page de
-        réglages de Focus Guard : les deux affichent le même réglage.
+        réglages de Focus Guard : les deux affichent le même réglage — câblé
+        à `FocusGuard.end_of_day_summary_enabled`/`set_end_of_day_summary_enabled`
+        via `end_of_day_summary_enabled_provider`/`on_end_of_day_summary_toggled`,
+        même motif que la bascule "Lancer au démarrage de Windows".
         """
         toggle = ToggleSwitch(
-            checked=True, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
+            checked=self._end_of_day_summary_enabled,
+            on_color=theme.teal,
+            off_color=theme.slate_200,
+            knob_color=theme.white,
         )
-        end_label = _format_hour_label(OVERVIEW_DAY_END_HOUR)
+        toggle.toggled.connect(self._on_end_of_day_summary_toggled)
+        end_label = _format_hour_label(self._office_hours[1])
         return build_settings_row(
             theme,
             tr("Résumé de fin de journée"),

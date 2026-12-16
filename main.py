@@ -20,6 +20,7 @@ from datetime import date
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import QApplication
 
+from modules.focus_guard.detector import build_end_of_day_summary_message
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.entities.activity_summary import (
     AppTime,
@@ -32,7 +33,11 @@ from modules.focus_guard.entities.event_log import EventLogEntry
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message
-from modules.focus_guard.widgets import DistractionNotification, PomodoroPhaseNotification
+from modules.focus_guard.widgets import (
+    DistractionNotification,
+    EndOfDaySummaryNotification,
+    PomodoroPhaseNotification,
+)
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
 from shared.app_autostart import is_autostart_enabled, set_autostart_enabled
 from shared.iris_memory.entities.consent import ConsentStatus
@@ -255,6 +260,24 @@ def _connect_pomodoro_popups(guard: FocusGuard) -> None:
     guard.pomodoro_phase_changed.connect(_on_phase_changed)
 
 
+def _connect_end_of_day_summary_popup(guard: FocusGuard) -> None:
+    """Affiche une popup récapitulative une fois par jour, à la fin des horaires de bureau.
+
+    Même raison de garder une référence vivante que `_connect_alert_popups`
+    (sinon PyQt6 détruirait la popup avant affichage).
+    """
+    popups: list[EndOfDaySummaryNotification] = []
+
+    def _on_summary(summary: DailySummary) -> None:
+        message = build_end_of_day_summary_message(summary)
+        popup = EndOfDaySummaryNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms)
+        popup.acknowledged.connect(lambda: popups.remove(popup))
+        popup.show()
+        popups.append(popup)
+
+    guard.end_of_day_summary_triggered.connect(_on_summary)
+
+
 def _set_office_hours_safely(guard: FocusGuard, start_h: int, end_h: int) -> None:
     """Relaie un changement d'horaires de bureau vers `guard`, sans jamais planter l'UI.
 
@@ -398,6 +421,7 @@ def main() -> None:
         guard.set_surveillance_override(True)
     _connect_alert_popups(guard)
     _connect_pomodoro_popups(guard)
+    _connect_end_of_day_summary_popup(guard)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
 
@@ -424,6 +448,8 @@ def main() -> None:
         ),
         popup_auto_close_provider=lambda: guard.popup_auto_close_ms // 1000,
         on_popup_auto_close_changed=lambda seconds: _set_popup_auto_close_safely(guard, seconds),
+        end_of_day_summary_enabled_provider=lambda: guard.end_of_day_summary_enabled,
+        on_end_of_day_summary_toggled=guard.set_end_of_day_summary_enabled,
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
         on_clear_cache=guard.clear_verdict_cache,

@@ -777,3 +777,40 @@ def test_editing_popup_auto_close_calls_back_with_the_new_value(
 
     assert received == [45]
     assert window._popup_auto_close_s == 45
+
+
+def test_end_of_day_summary_toggle_reflects_the_provider(qt_app: QApplication) -> None:
+    window = HomeWindow(end_of_day_summary_enabled_provider=lambda: False)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Résumé de fin de journée")
+    (toggle,) = row.findChildren(ToggleSwitch)
+    assert toggle.isChecked() is False
+
+
+def test_toggling_end_of_day_summary_calls_the_callback(qt_app: QApplication) -> None:
+    received: list[bool] = []
+    window = HomeWindow(
+        end_of_day_summary_enabled_provider=lambda: True,
+        on_end_of_day_summary_toggled=received.append,
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Résumé de fin de journée")
+    (toggle,) = row.findChildren(ToggleSwitch)
+
+    toggle.toggled.emit(False)
+
+    assert received == [False]
+    assert window._end_of_day_summary_enabled is False
+
+
+def test_end_of_day_summary_row_shows_the_configured_office_hours_end_hour(
+    qt_app: QApplication,
+) -> None:
+    """Reflète le vrai réglage d'horaires de bureau, pas une heure de fin figée."""
+    window = HomeWindow(office_hours_provider=lambda: (9, 18))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Résumé de fin de journée")
+    description = next(
+        widget.text() for widget in row.findChildren(QLabel) if "18h" in widget.text()
+    )
+    assert "18h" in description
