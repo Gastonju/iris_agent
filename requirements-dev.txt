@@ -28,3 +28,7 @@ hypothesis
 
 # ─── Git hooks ────────────────────────────────────────────────────────────────
 pre-commit
+
+# ─── Packaging (icône + exécutable autonome) ───────────────────────────────────
+pillow
+pyinstaller
