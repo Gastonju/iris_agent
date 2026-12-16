@@ -9,6 +9,7 @@ pour le comportement réel (no-op) attendu sur les autres OS.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -102,3 +103,45 @@ def test_set_autostart_enabled_true_points_to_the_frozen_executable_when_package
     app_autostart.set_autostart_enabled(True)
 
     assert _fake_registry["IrisAgent"] == '"C:\\Program Files\\Iris\\iris-agent.exe"'
+
+
+def test_ensure_autostart_default_on_first_run_enables_it_when_marker_is_absent(
+    tmp_path: Path, _fake_registry: dict[str, Any]
+) -> None:
+    app_autostart.ensure_autostart_default_on_first_run(marker_path=tmp_path / "marker")
+
+    assert app_autostart.is_autostart_enabled() is True
+
+
+def test_ensure_autostart_default_on_first_run_creates_the_marker_file(tmp_path: Path) -> None:
+    marker_path = tmp_path / "marker"
+
+    app_autostart.ensure_autostart_default_on_first_run(marker_path=marker_path)
+
+    assert marker_path.exists()
+
+
+def test_ensure_autostart_default_on_first_run_does_nothing_when_marker_already_exists(
+    tmp_path: Path, _fake_registry: dict[str, Any]
+) -> None:
+    """Un marqueur déjà présent = un choix déjà fait (même "désactivé") — on n'y retouche jamais."""
+    marker_path = tmp_path / "marker"
+    marker_path.touch()
+    app_autostart.set_autostart_enabled(False)
+
+    app_autostart.ensure_autostart_default_on_first_run(marker_path=marker_path)
+
+    assert app_autostart.is_autostart_enabled() is False
+
+
+def test_ensure_autostart_default_on_first_run_does_not_reenable_after_an_explicit_opt_out(
+    tmp_path: Path, _fake_registry: dict[str, Any]
+) -> None:
+    """Le marqueur est posé une seule fois : un refus explicite après coup doit rester respecté."""
+    marker_path = tmp_path / "marker"
+    app_autostart.ensure_autostart_default_on_first_run(marker_path=marker_path)
+    app_autostart.set_autostart_enabled(False)
+
+    app_autostart.ensure_autostart_default_on_first_run(marker_path=marker_path)
+
+    assert app_autostart.is_autostart_enabled() is False

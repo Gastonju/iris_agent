@@ -43,7 +43,11 @@ from modules.focus_guard.widgets import (
     PomodoroPhaseNotification,
 )
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
-from shared.app_autostart import is_autostart_enabled, set_autostart_enabled
+from shared.app_autostart import (
+    ensure_autostart_default_on_first_run,
+    is_autostart_enabled,
+    set_autostart_enabled,
+)
 from shared.iris_memory.entities.consent import ConsentStatus
 from shared.launcher.home_window import (
     SURVEILLANCE_OVERRIDE_AUTO,
@@ -465,6 +469,7 @@ def main() -> None:
         logger.info("Iris tourne déjà en arrière-plan — fenêtre existante ramenée au premier plan.")
         return
 
+    ensure_autostart_default_on_first_run()
     guard = build_focus_guard()
     if args.fast:
         # Sans ça, tester en dehors de 9h-20h ne déclencherait jamais rien en

@@ -24,6 +24,8 @@ import sys
 from pathlib import Path
 from typing import Protocol
 
+from shared.app_paths import app_data_dir
+
 logger = logging.getLogger(__name__)
 
 _WINDOWS_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -31,6 +33,12 @@ _WINDOWS_VALUE_NAME = "IrisAgent"
 
 _LINUX_AUTOSTART_DIR = Path.home() / ".config" / "autostart"
 _LINUX_DESKTOP_FILE_NAME = "iris-agent.desktop"
+
+# Marqueur du 1er lancement (voir `ensure_autostart_default_on_first_run`) :
+# distingue "jamais configuré" (active par défaut) de "l'utilisateur l'a
+# explicitement désactivé depuis les réglages" (ne jamais le réactiver tout
+# seul).
+_AUTOSTART_DEFAULT_MARKER_NAME = ".autostart_default_applied"
 
 
 class AutostartGateway(Protocol):
@@ -219,3 +227,26 @@ def set_autostart_enabled(enabled: bool) -> None:
         enabled: `True` pour activer, `False` pour désactiver.
     """
     _gateway().set_enabled(enabled)
+
+
+def ensure_autostart_default_on_first_run(*, marker_path: Path | None = None) -> None:
+    """Active le lancement au démarrage par défaut, une seule fois, à la toute première exécution.
+
+    À appeler au lancement de l'app (`main()`). Le marqueur distingue "jamais
+    configuré" de "l'utilisateur l'a explicitement désactivé depuis les
+    réglages" : sans lui, chaque lancement réactiverait l'autostart même
+    après un refus explicite, en ignorant ce choix (retour de Gaston,
+    2026-12-16 : "par defaut mettre lancer l'app au demarrage").
+
+    Args:
+        marker_path: Fichier marqueur à utiliser (remplaçable en test, pour
+            ne jamais toucher le vrai dossier de données). `None` (défaut en
+            usage réel) utilise le marqueur sous `app_data_dir()`.
+    """
+    path = (
+        marker_path if marker_path is not None else app_data_dir() / _AUTOSTART_DEFAULT_MARKER_NAME
+    )
+    if path.exists():
+        return
+    set_autostart_enabled(True)
+    path.touch()
