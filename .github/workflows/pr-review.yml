@@ -1,19 +1,26 @@
-name: PR review (Gemini)
+name: PR review (Gemini + orchestrateur)
 
-# Étape 1 d'un agent de revue de PR gratuit (retour de Gaston, 2026-12-16) :
-# un seul modèle (gemini-3.5-flash-lite, quota gratuit), commentaire seul,
-# pas encore d'auto-fix ni d'orchestrateur multi-modèle (voir
-# .claude/registry.md pour la suite prévue). `pull_request` (pas
-# `pull_request_target`) : GitHub ne transmet alors les secrets qu'aux PR
-# du dépôt lui-même, jamais à une PR venant d'un fork.
+# Revue par Gemini (gratuit) sur chaque PR, puis correction automatique
+# (retour de Gaston, 2026-12-16) : `review_pr.py` décide lui-même, de façon
+# déterministe (voir `_route`), qui corrige un vrai problème signalé —
+# Gemini pousse directement un petit correctif non sensible (après l'avoir
+# fait repasser `ruff` en local), sinon la décision `route=claude` déclenche
+# l'étape Claude Code ci-dessous (abonnement Pro de Gaston, via
+# CLAUDE_CODE_OAUTH_TOKEN, à créer avec `claude setup-token`).
+# `pull_request` (pas `pull_request_target`) : GitHub ne transmet les
+# secrets, et le jeton en écriture, qu'aux PR du dépôt lui-même, jamais à
+# une PR venant d'un fork — une PR externe ne peut donc jamais consommer le
+# quota Gemini ni l'abonnement Claude de Gaston.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
+  issues: write
+  id-token: write
 
 jobs:
   review:
@@ -27,8 +34,29 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install ruff (filet de sécurité avant un push automatique)
+        run: pip install ruff==0.17.7
+
       - name: Review the PR diff with Gemini
+        id: review
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python .github/scripts/review_pr.py
+
+      - name: Fix with Claude Code (diff large ou chemin sensible)
+        if: steps.review.outputs.route == 'claude'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Une revue automatique a signalé un vrai problème sur cette pull
+            request, trop gros ou trop sensible (Portfolio, Finance Tracker,
+            Autonomous Actions, Billing, sécurité) pour laisser un modèle
+            gratuit corriger seul. Lis le commentaire de revue déjà posté
+            sur cette PR, corrige les problèmes réels qu'il liste en
+            respectant les règles du projet (YAGNI > KISS > DRY, type hints
+            partout, docstrings Google, logging jamais print(), SQL
+            paramétré, pas d'abstraction inutile), vérifie `ruff format`,
+            `ruff check` et `mypy` en local, puis committe le correctif
+            directement sur la branche de cette PR.
