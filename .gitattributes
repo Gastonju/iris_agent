@@ -1,0 +1,3 @@
+# Les scripts shell doivent garder des fins de ligne LF (shebang `#!/usr/bin/env bash`
+# cassé par un CRLF) même quand ils sont modifiés depuis un checkout Windows.
+*.sh text eol=lf

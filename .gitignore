@@ -23,3 +23,8 @@ htmlcov/
 # OS
 .DS_Store
 Thumbs.db
+
+# Packaging (artefacts générés, jamais versionnés)
+build/
+dist/
+packaging/linux/.cache/
