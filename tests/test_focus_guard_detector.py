@@ -78,6 +78,32 @@ def test_categorize_youtube_is_unknown_not_hardcoded() -> None:
     assert categorize(window) is ActivityCategory.UNKNOWN
 
 
+# ─── Équivalents Linux (noms de process sans suffixe `.exe`) ──────────────
+
+
+def test_categorize_recognizes_linux_steam_process_name() -> None:
+    """ "steam.exe" ne matche jamais le process Linux réel ("steam", sans suffixe)."""
+    window = _window("steam", "Steam")
+    assert categorize(window) is ActivityCategory.DISTRACTING
+
+
+def test_categorize_recognizes_linux_zoom_process_name() -> None:
+    window = _window("zoom", "Zoom Meeting")
+    assert categorize(window) is ActivityCategory.PRODUCTIVE
+
+
+def test_categorize_recognizes_linux_terminal_emulators() -> None:
+    for process in ("gnome-terminal", "konsole", "xterm"):
+        window = _window(process, "")
+        assert categorize(window) is ActivityCategory.PRODUCTIVE
+
+
+def test_categorize_recognizes_linux_file_managers() -> None:
+    for process in ("nautilus", "thunar", "nemo", "pcmanfm"):
+        window = _window(process, "")
+        assert categorize(window) is ActivityCategory.PRODUCTIVE
+
+
 def test_activity_label_uses_display_name_for_distracting_keyword() -> None:
     window = _window("chrome.exe", "Instagram.com - feed")
     assert activity_label(window) == "Instagram"

@@ -104,6 +104,12 @@ GROQ_MAX_RESPONSE_TOKENS = 60
 # devient candidat à l'arbitrage IA (niveau 2) — volontairement pas de 3e
 # liste "ambiguë" séparée : YouTube/Vimeo/Twitch n'ayant par construction
 # aucune correspondance ici, ils y tombent déjà (YAGNI).
+# Processus Windows (suffixe `.exe`) et Linux (nom nu, `psutil` ne rapporte
+# jamais le suffixe sur cet OS) cohabitent dans les mêmes dict — même
+# convention que `BROWSER_PROCESS_NAMES` ci-dessous, pas de liste par OS.
+# Pas de couverture pour les applis sans équivalent Linux réel (suite
+# Microsoft Office, Xbox Console Companion...) : ajouter un mot-clé mort
+# serait un YAGNI inversé.
 PRODUCTIVE_KEYWORDS: dict[str, str] = {
     "visual studio code": "VS Code",
     "vscode": "VS Code",
@@ -111,11 +117,21 @@ PRODUCTIVE_KEYWORDS: dict[str, str] = {
     "cmd.exe": "Terminal",
     "powershell": "Terminal",
     "windowsterminal": "Terminal",
+    "gnome-terminal": "Terminal",
+    "konsole": "Terminal",
+    "xterm": "Terminal",
     "github.com": "GitHub",
     "stackoverflow.com": "Stack Overflow",
     "docs.python.org": "Documentation Python",
     "jupyter": "Jupyter",
     "explorer.exe": "Explorateur de fichiers",
+    # "dolphin" volontairement absent : nom de process partagé avec
+    # l'émulateur GameCube/Wii du même nom sur Linux — l'ajouter créerait un
+    # faux-positif "productif" pour une appli en réalité distrayante.
+    "nautilus": "Explorateur de fichiers",
+    "thunar": "Explorateur de fichiers",
+    "nemo": "Explorateur de fichiers",
+    "pcmanfm": "Explorateur de fichiers",
     "calculator": "Calculatrice",
     "acrobat": "Adobe Acrobat",
     "foxit reader": "Foxit Reader",
@@ -149,6 +165,7 @@ PRODUCTIVE_KEYWORDS: dict[str, str] = {
     "app.slack.com": "Slack",
     "zoom.exe": "Zoom",
     "zoom.us": "Zoom",
+    "zoom": "Zoom",  # client Linux officiel : nom de process sans suffixe
     # Gaston : consultation de mail et réseau professionnel jugés productifs
     # pour lui, pas candidats à l'arbitrage IA (qui classait "Fil d'actualité
     # LinkedIn" en distraction — trop strict pour son usage réel).
@@ -204,6 +221,7 @@ DISTRACTING_KEYWORDS: dict[str, str] = {
     "netflix.exe": "Netflix",
     "9gag.com": "9GAG",
     "steam.exe": "Steam",
+    "steam": "Steam",  # client Linux officiel : nom de process sans suffixe
     "epicgameslauncher": "Epic Games",
     "leagueclient": "League of Legends",
     "valorant": "Valorant",

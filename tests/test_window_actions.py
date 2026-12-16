@@ -271,28 +271,20 @@ def test_linux_minimize_all_distracting_windows_only_minimizes_distracting_ones(
     monkeypatch: pytest.MonkeyPatch, fake_xlib: FakeXlibState
 ) -> None:
     monkeypatch.setattr(platform, "system", lambda: "Linux")
-    # "steam.exe" (`constants.DISTRACTING_KEYWORDS`) ne matche pas le nom de
-    # process Linux réel ("steam", sans suffixe) — lacune connue et déjà
-    # notée dans `registry.md`/`projet.md` (mots-clés encore Windows-only),
-    # hors scope de cette tâche (détection de fenêtre). On catégorise ici
-    # via un onglet de navigateur distrayant (titre, pas process), qui lui
-    # fonctionne déjà pareil sur tous les OS.
-    _patch_process_names(monkeypatch, {1: "firefox", 2: "code"})
-    reddit_tab = FakeWindow(
-        1, properties={"_NET_WM_PID": [1]}, wm_name="reddit.com - Mozilla Firefox"
-    )
+    _patch_process_names(monkeypatch, {1: "steam", 2: "code"})
+    steam = FakeWindow(1, properties={"_NET_WM_PID": [1]}, wm_name="Steam")
     vscode = FakeWindow(2, properties={"_NET_WM_PID": [2]}, wm_name="VS Code")
     root = FakeWindow(0, properties={"_NET_CLIENT_LIST": [1, 2]})
-    fake_xlib.set_display(FakeDisplay(root=root, windows_by_id={1: reddit_tab, 2: vscode}))
+    fake_xlib.set_display(FakeDisplay(root=root, windows_by_id={1: steam, 2: vscode}))
 
     result = window_actions.minimize_all_distracting_windows()
 
     assert result == 1
-    assert reddit_tab.sent_events == []
+    assert steam.sent_events == []
     assert vscode.sent_events == []
     assert len(root.sent_events) == 1
     assert root.sent_events[0].client_type == "WM_CHANGE_STATE"
-    assert root.sent_events[0].window is reddit_tab
+    assert root.sent_events[0].window is steam
 
 
 def test_linux_minimize_all_distracting_windows_returns_zero_without_a_client_list(
