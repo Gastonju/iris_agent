@@ -67,7 +67,7 @@ Card {
                 }
 
                 AppText {
-                    text: root.active ? "En cours" : "Bientôt disponible"
+                    text: root.active ? Tr.translate("En cours") : Tr.translate("Bientôt disponible")
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                     color: root.active ? Theme.greenDark : Theme.mute
@@ -89,7 +89,7 @@ Card {
         ToggleSwitch {
             visible: !root.locked
             checked: root.active
-            label: "Activer " + root.info.name
+            label: Tr.translate("Activer") + " " + root.info.name
         }
     }
 
@@ -153,7 +153,7 @@ Card {
 
         AppButton {
             variant: root.active ? "primary" : "outline"
-            text: root.active ? "Ouvrir" : "M'avertir"
+            text: root.active ? Tr.translate("Ouvrir") : Tr.translate("M'avertir")
             onClicked: if (root.active) root.openRequested()
         }
     }

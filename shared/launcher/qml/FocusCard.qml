@@ -42,7 +42,7 @@ Card {
     spacing: 18
 
     AppText {
-        text: "Concentration aujourd'hui"
+        text: Tr.translate("Concentration aujourd'hui")
         font.pixelSize: 16
         font.weight: Font.DemiBold
     }
@@ -59,14 +59,14 @@ Card {
 
         StatBox {
             value: root.summary.focusedTime
-            caption: "concentré"
+            caption: Tr.translate("concentré")
             valueColor: Theme.accent
             color: Theme.tint
         }
 
         StatBox {
             value: root.summary.distractedTime
-            caption: "distrait"
+            caption: Tr.translate("distrait")
             valueColor: Theme.amberText
             color: Theme.amberBg
         }
@@ -92,15 +92,19 @@ Card {
                 AppText {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: "Pomodoro, cycle " + root.summary.pomodoroCycle
-                          + " sur " + root.summary.pomodoroTotal
+                    text: Tr.translateFormat(
+                        "Pomodoro · cycle {cycle} sur {total}",
+                        {"cycle": root.summary.pomodoroCycle, "total": root.summary.pomodoroTotal}
+                    )
                     font.weight: Font.DemiBold
                 }
 
                 AppText {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: "Pause dans " + root.summary.minutesToBreak + " min"
+                    text: Tr.translateFormat(
+                        "Pause dans {minutes} min", {"minutes": root.summary.minutesToBreak}
+                    )
                     font.pixelSize: 13
                     color: Theme.sub
                 }

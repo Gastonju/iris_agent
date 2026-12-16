@@ -51,13 +51,13 @@ Card {
 
         AppText {
             Layout.fillWidth: true
-            text: "Concentration par heure"
+            text: Tr.translate("Concentration par heure")
             font.pixelSize: 16
             font.weight: Font.DemiBold
         }
 
-        Legend { swatch: Theme.tealLight; caption: "concentré" }
-        Legend { swatch: Theme.amber; caption: "distrait" }
+        Legend { swatch: Theme.tealLight; caption: Tr.translate("concentré") }
+        Legend { swatch: Theme.amber; caption: Tr.translate("distrait") }
     }
 
     RowLayout {

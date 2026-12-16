@@ -101,7 +101,7 @@ Item {
 
             AppText {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "concentré"
+                text: Tr.translate("concentré")
                 color: Theme.mute
             }
         }

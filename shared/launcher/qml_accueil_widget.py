@@ -18,6 +18,7 @@ from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from shared.launcher.qml_icon_bridge import IconBridge
+from shared.launcher.qml_translator_bridge import TranslatorBridge
 from shared.ui_theme.theme import Theme, theme_manager
 from shared.ui_theme.theme_bridge import ThemeBridge
 
@@ -63,8 +64,10 @@ class AccueilQmlWidget(QQuickWidget):
         super().__init__(parent)
         self._theme_bridge = ThemeBridge(parent=self)
         self._icon_bridge = IconBridge(parent=self)
+        self._translator_bridge = TranslatorBridge(parent=self)
         self.engine().rootContext().setContextProperty("ThemeBridge", self._theme_bridge)
         self.engine().rootContext().setContextProperty("IconBridge", self._icon_bridge)
+        self.engine().rootContext().setContextProperty("Tr", self._translator_bridge)
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         # Par défaut, `QQuickWidget` remplit la scène en blanc opaque
         # derrière le QML, visible dans les marges et entre les cartes

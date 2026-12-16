@@ -25,6 +25,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Bonjour, {name}": "Hello, {name}",
     "Plan Free": "Free plan",
     "Passer à Pro": "Upgrade to Pro",
+    "Activer": "Enable",
     # Carte de concentration
     "Concentration aujourd'hui": "Focus today",
     "concentré": "focused",
@@ -37,6 +38,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Applications / distractions
     "Applications productives": "Productive apps",
     "Distractions interceptées": "Intercepted distractions",
+    "{n} distractions interceptées": "{n} intercepted distractions",
     # Catalogue de modules
     "Tes modules": "Your modules",
     "{total} modules · {included} inclus dans ton plan": (

@@ -77,7 +77,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
-                        title: "Applications productives"
+                        title: Tr.translate("Applications productives")
                         rows: root.home.productiveApps
                         clock: root.clock
                     }
@@ -86,7 +86,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
-                        title: root.home.distractionCount + " distractions interceptées"
+                        title: Tr.translateFormat("{n} distractions interceptées", {"n": root.home.distractionCount})
                         rows: root.home.distractions
                         clock: root.clock
                     }
@@ -100,7 +100,7 @@ Item {
             spacing: 2
 
             AppText {
-                text: "Tes modules"
+                text: Tr.translate("Tes modules")
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
             }
