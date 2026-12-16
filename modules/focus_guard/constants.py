@@ -77,6 +77,13 @@ POMODORO_SHORT_BREAK_MIN = 5
 POMODORO_LONG_BREAK_MIN = 15
 POMODORO_CYCLES_BEFORE_LONG_BREAK = 4
 
+# ─── Rappel de pause ────────────────────────────────────────────────────────
+# Rappel récurrent (pas un popup unique) tant qu'aucune pause n'est prise,
+# voir `FocusGuard._maybe_trigger_break_reminder`. Ne se déclenche quasiment
+# jamais en Pomodoro : ses propres pauses réinitialisent déjà le chrono
+# toutes les ~25 min, bien en dessous de cet intervalle.
+BREAK_REMINDER_INTERVAL_MIN = 60
+
 # ─── Classification IA (niveau 2, Groq texte) ──────────────────────────────
 # `llama-3.3-70b-versatile` (modèle utilisé par un cycle précédent) a été
 # retiré par Groq le 16/08/2026 — revérifié le 15/10/2026 sur

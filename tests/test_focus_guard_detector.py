@@ -10,6 +10,7 @@ from modules.focus_guard.detector import (
     DistractionDetector,
     activity_label,
     build_alert_message,
+    build_break_reminder_message,
     build_end_of_day_summary_message,
     categorize,
     is_ignorable_window,
@@ -223,6 +224,17 @@ def test_end_of_day_summary_message_includes_productive_and_distracting_duration
 def test_end_of_day_summary_message_includes_concentration_percentage() -> None:
     summary = _daily_summary(productive_seconds=75, distracting_seconds=25, alert_count=0)
     assert "75 %" in build_end_of_day_summary_message(summary)
+
+
+# ─── build_break_reminder_message ──────────────────────────────────────────
+
+
+def test_break_reminder_message_includes_the_streak_duration() -> None:
+    assert "1 h 30" in build_break_reminder_message(90 * 60)
+
+
+def test_break_reminder_message_mentions_pausing() -> None:
+    assert "pause" in build_break_reminder_message(60 * 60)
 
 
 # ─── DistractionDetector ────────────────────────────────────────────────────

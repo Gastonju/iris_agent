@@ -76,6 +76,7 @@ class FocusGuard(QObject):
     pomodoro_phase_changed = pyqtSignal(object)  # PomodoroPhase
     mode_changed = pyqtSignal(object)  # FocusMode
     end_of_day_summary_triggered = pyqtSignal(object)  # DailySummary
+    break_reminder_triggered = pyqtSignal(int)  # secondes de travail continu
 
     def __init__(
         self,
@@ -144,6 +145,8 @@ class FocusGuard(QObject):
         self._popup_auto_close_ms = constants.POPUP_AUTO_DISMISS_MS
         self._end_of_day_summary_enabled = True
         self._last_end_of_day_summary_date: date | None = None
+        self._break_reminder_enabled = True
+        self._work_streak_started_at: datetime | None = None
         # Scope (libellé exact OU nom de site, voir `site_scope_label`) ->
         # instant d'expiration du mute (voir `snooze_alerts_for`).
         self._muted_until: dict[str, datetime] = {}
@@ -266,6 +269,15 @@ class FocusGuard(QObject):
     def set_end_of_day_summary_enabled(self, enabled: bool) -> None:
         """Active ou désactive le popup récapitulatif de fin de journée."""
         self._end_of_day_summary_enabled = enabled
+
+    @property
+    def break_reminder_enabled(self) -> bool:
+        """Indique si le rappel de pause est activé."""
+        return self._break_reminder_enabled
+
+    def set_break_reminder_enabled(self, enabled: bool) -> None:
+        """Active ou désactive le rappel de pause."""
+        self._break_reminder_enabled = enabled
 
     @property
     def current_alert_label(self) -> str:
@@ -420,9 +432,12 @@ class FocusGuard(QObject):
         # anti-distraction. Seule cette dernière (ci-dessous) respecte
         # `_should_run` / `surveillance_override`.
         self._advance_pomodoro(now)
-        if self._pomodoro_on_break():
+        on_break = self._pomodoro_on_break()
+        should_run = self._should_run(now)
+        self._maybe_trigger_break_reminder(now, on_break=on_break, should_run=should_run)
+        if on_break:
             return
-        if not self._should_run(now):
+        if not should_run:
             return
 
         window = self._window_provider()
@@ -614,6 +629,35 @@ class FocusGuard(QObject):
             return
         self._last_end_of_day_summary_date = now.date()
         self.end_of_day_summary_triggered.emit(self.daily_summary(now.date()))
+
+    def _maybe_trigger_break_reminder(
+        self, now: datetime, *, on_break: bool, should_run: bool
+    ) -> None:
+        """Émet `break_reminder_triggered` après une période prolongée sans pause.
+
+        Récurrent (pas un popup unique) : se redéclenche toutes les
+        `constants.BREAK_REMINDER_INTERVAL_MIN` tant qu'aucune pause n'est
+        prise. `self._work_streak_started_at` (chrono de travail continu) est
+        remis à zéro par une pause Pomodoro (`on_break`) ou par l'absence de
+        surveillance (`should_run` à `False`, ex. hors horaires de bureau,
+        surveillance forcée inactive) : repartir d'un travail continu dans
+        ces deux cas n'aurait pas de sens. Ne se déclenche quasiment jamais
+        en Pomodoro : ses propres pauses réinitialisent déjà le chrono
+        toutes les ~25 min, bien en dessous de l'intervalle du rappel.
+        """
+        if on_break or not should_run:
+            self._work_streak_started_at = None
+            return
+        if not self._break_reminder_enabled:
+            return
+        if self._work_streak_started_at is None:
+            self._work_streak_started_at = now
+            return
+        streak_s = int((now - self._work_streak_started_at).total_seconds())
+        if streak_s < constants.BREAK_REMINDER_INTERVAL_MIN * 60:
+            return
+        self._work_streak_started_at = now
+        self.break_reminder_triggered.emit(streak_s)
 
     def _advance_pomodoro(self, now: datetime) -> None:
         if self._mode is not FocusMode.POMODORO:

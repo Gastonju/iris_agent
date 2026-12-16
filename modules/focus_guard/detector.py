@@ -213,6 +213,19 @@ def build_end_of_day_summary_message(summary: DailySummary) -> str:
     )
 
 
+def build_break_reminder_message(streak_seconds: int) -> str:
+    """Construit le texte du popup de rappel de pause.
+
+    Args:
+        streak_seconds: Durée de travail continu sans pause.
+
+    Returns:
+        Un message invitant à faire une pause, mentionnant la durée écoulée.
+    """
+    duration = format_duration(streak_seconds)
+    return f"Ça fait {duration} sans pause — pense à t'étirer ou à décrocher un instant."
+
+
 @dataclass
 class DistractionSession:
     """État cumulatif d'un épisode de distraction (résistant au zapping)."""

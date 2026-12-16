@@ -890,6 +890,122 @@ def test_end_of_day_summary_uses_the_configured_office_hours_end_hour(
     assert len(summaries) == 1
 
 
+# ─── Rappel de pause (break_reminder_triggered) ────────────────────────────
+
+
+def test_break_reminder_enabled_defaults_to_true(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    assert guard.break_reminder_enabled is True
+
+
+def test_set_break_reminder_enabled_updates_the_property(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_break_reminder_enabled(False)
+    assert guard.break_reminder_enabled is False
+
+
+def test_poll_does_not_emit_break_reminder_before_the_interval_elapses(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.poll_now()
+    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60 - 1)
+    guard.poll_now()
+    assert reminders == []
+
+
+def test_poll_emits_break_reminder_once_the_interval_elapses(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.poll_now()
+    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60)
+    guard.poll_now()
+    assert reminders == [constants.BREAK_REMINDER_INTERVAL_MIN * 60]
+
+
+def test_poll_emits_break_reminder_again_after_another_interval(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.poll_now()
+    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60)
+    guard.poll_now()
+    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60)
+    guard.poll_now()
+    assert len(reminders) == 2
+
+
+def test_poll_does_not_emit_break_reminder_when_disabled(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.set_break_reminder_enabled(False)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.poll_now()
+    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60)
+    guard.poll_now()
+    assert reminders == []
+
+
+def test_break_reminder_streak_resets_during_a_pomodoro_break(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Une pause Pomodoro remet le chrono de travail continu à zéro.
+
+    Sans ce reset, enchaîner des phases de travail Pomodoro séparées par
+    des pauses finirait quand même par déclencher le rappel (la durée
+    cumulée des phases de travail, pas la durée depuis la dernière pause,
+    franchirait l'intervalle) — ce n'est pas le comportement voulu : le
+    rappel sert à détecter l'ABSENCE de pause, pas le temps de travail total.
+    """
+    start = datetime(2026, 10, 15, 10, 0, 0)
+    clock = _Clock(start)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.set_mode(FocusMode.POMODORO)
+    for _ in range(3):
+        clock.advance(constants.POMODORO_WORK_MIN * 60)
+        guard.poll_now()
+        assert guard.pomodoro_phase in (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK)
+        clock.advance(constants.POMODORO_SHORT_BREAK_MIN * 60)
+        guard.poll_now()
+    assert reminders == []
+
+
+def test_break_reminder_streak_resets_outside_work_hours(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.poll_now()
+    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60 - 60)
+    guard.set_surveillance_override(False)
+    guard.poll_now()
+    guard.set_surveillance_override(None)
+    clock.advance(60)
+    guard.poll_now()
+    assert reminders == []
+
+
 # ─── Ignorer les alertes (snooze, voir snooze_alerts_for) ──────────────────
 
 
