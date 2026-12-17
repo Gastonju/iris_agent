@@ -78,6 +78,9 @@ _DISTRACTION_SNOOZE_FONT_PX = _scaled(13)
 _DISTRACTION_PUPIL_DIAMETERS_PX = tuple(_scaled(d) for d in (74, 82, 90))  # par niveau (0, 1, 2)
 _DISTRACTION_PUPIL_VALUE_FONT_PX = _scaled(32)
 _DISTRACTION_PUPIL_UNIT_FONT_PX = _scaled(13)
+# Cadence du compte à rebours visible (traits allumés) — pas liée à
+# `auto_dismiss_ms` lui-même, juste à quelle fréquence on le recalcule.
+_DISTRACTION_TICK_INTERVAL_MS = 100
 # Niveau 2 ("dernier rappel") : le fond plein `amber`/`amber_dark` n'a pas de
 # nuance "éteinte"/"contour" dédiée dans `Theme` (ces champs n'ont jusqu'ici
 # jamais servi de fond plein, seulement d'accent) — on atténue `theme.white`
@@ -200,9 +203,9 @@ class _IrisGauge(QWidget):
         self._pupil_text_color = QColor(look.pupil_text)
         self.update()
 
-    def set_duration_text(self, total_s: int) -> None:
-        """Affiche `total_s` dans la pupille, séparé en valeur/unité (voir `format_duration`)."""
-        value, _, unit = format_duration(total_s).partition(" ")
+    def set_duration_text(self, remaining_s: int) -> None:
+        """Affiche `remaining_s` dans la pupille, en valeur/unité (voir `format_duration`)."""
+        value, _, unit = format_duration(remaining_s).partition(" ")
         self._value_text = value
         self._unit_text = unit
         self.update()
@@ -360,7 +363,6 @@ class DistractionNotification(QWidget):
             _DISTRACTION_SHADOW_MARGIN_PX + _DISTRACTION_IRIS_Y_PX,
         )
         self._iris.set_look(self._look)
-        self._iris.set_duration_text(alert.total_s)
         self._iris.set_remaining_fraction(1.0)
 
         content = QWidget(self)
@@ -446,10 +448,13 @@ class DistractionNotification(QWidget):
         snooze_row.addStretch(1)
         content_layout.addLayout(snooze_row)
 
-        self._dismiss_timer = QTimer(self)
-        self._dismiss_timer.setSingleShot(True)
-        self._dismiss_timer.timeout.connect(self.dismiss)
-        self._dismiss_timer.start(auto_dismiss_ms)
+        self._total_dismiss_ms = auto_dismiss_ms
+        self._remaining_dismiss_ms = auto_dismiss_ms
+        self._displayed_remaining_s = math.ceil(auto_dismiss_ms / 1000)
+        self._iris.set_duration_text(self._displayed_remaining_s)
+        self._countdown_timer = QTimer(self)
+        self._countdown_timer.timeout.connect(self._on_tick)
+        self._countdown_timer.start(_DISTRACTION_TICK_INTERVAL_MS)
 
         self._move_to_top_center()
 
@@ -512,19 +517,19 @@ class DistractionNotification(QWidget):
         self.move(x, y)
 
     def _on_acknowledge(self) -> None:
-        self._dismiss_timer.stop()
+        self._countdown_timer.stop()
         self.minimize_requested.emit()
         self.acknowledged.emit()
         self.close()
 
     def _on_snooze(self, scope: str) -> None:
-        self._dismiss_timer.stop()
+        self._countdown_timer.stop()
         self.snooze_requested.emit(scope)
         self.acknowledged.emit()
         self.close()
 
     def _on_close(self) -> None:
-        self._dismiss_timer.stop()
+        self._countdown_timer.stop()
         self.close_requested.emit()
         self.acknowledged.emit()
         self.close()
@@ -533,9 +538,21 @@ class DistractionNotification(QWidget):
         """Ferme la capsule sans action de l'utilisateur (minuteur, ou remplacée par une alerte
         plus récente, voir `main.py`, pour qu'une seule capsule reste affichée à la fois).
         """
-        self._dismiss_timer.stop()
+        self._countdown_timer.stop()
         self.acknowledged.emit()
         self.close()
+
+    def _on_tick(self) -> None:
+        """Fait avancer le compte à rebours d'un cran : anneau en continu, chiffre à la seconde."""
+        self._remaining_dismiss_ms -= _DISTRACTION_TICK_INTERVAL_MS
+        if self._remaining_dismiss_ms <= 0:
+            self.dismiss()
+            return
+        self._iris.set_remaining_fraction(self._remaining_dismiss_ms / self._total_dismiss_ms)
+        remaining_s = math.ceil(self._remaining_dismiss_ms / 1000)
+        if remaining_s != self._displayed_remaining_s:
+            self._displayed_remaining_s = remaining_s
+            self._iris.set_duration_text(remaining_s)
 
 
 class PomodoroPhaseNotification(QWidget):

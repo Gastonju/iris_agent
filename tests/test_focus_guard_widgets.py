@@ -42,7 +42,51 @@ def test_notification_emits_minimize_requested_and_acknowledged_on_button_click(
 def test_notification_auto_dismiss_timer_is_armed(qt_app: QApplication) -> None:
     del qt_app
     popup = DistractionNotification(_alert(level=2))
-    assert popup._dismiss_timer.isActive() is True
+    assert popup._countdown_timer.isActive() is True
+
+
+def test_notification_tick_updates_the_remaining_time_and_the_iris(
+    qt_app: QApplication,
+) -> None:
+    del qt_app
+    popup = DistractionNotification(_alert(), auto_dismiss_ms=1000)
+
+    popup._on_tick()
+
+    assert popup._remaining_dismiss_ms == 900
+    assert popup._iris._lit_count < 48
+
+
+def test_notification_tick_dismisses_once_the_countdown_reaches_zero(
+    qt_app: QApplication,
+) -> None:
+    del qt_app
+    popup = DistractionNotification(_alert(), auto_dismiss_ms=100)
+    acknowledged: list[bool] = []
+    popup.acknowledged.connect(lambda: acknowledged.append(True))
+
+    popup._on_tick()
+
+    assert acknowledged == [True]
+    assert popup.isVisible() is False
+
+
+def test_notification_pupil_text_only_updates_once_the_displayed_second_changes(
+    qt_app: QApplication,
+) -> None:
+    """Le chiffre affiché change à la seconde, même si l'anneau derrière bouge plus souvent."""
+    del qt_app
+    popup = DistractionNotification(_alert(), auto_dismiss_ms=2000)
+    assert popup._displayed_remaining_s == 2
+
+    popup._on_tick()  # 1900 ms restantes : toujours "2 s" affiché
+
+    assert popup._displayed_remaining_s == 2
+
+    for _ in range(9):  # jusqu'à 1000 ms restantes : passe à "1 s"
+        popup._on_tick()
+
+    assert popup._displayed_remaining_s == 1
 
 
 def test_notification_auto_dismiss_releases_the_reference(qt_app: QApplication) -> None:
