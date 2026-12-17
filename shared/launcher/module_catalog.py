@@ -32,11 +32,19 @@ class Plan(StrEnum):
 
 @dataclass(frozen=True)
 class ModuleInfo:
-    """Métadonnées d'affichage d'un module dans le catalogue."""
+    """Métadonnées d'affichage d'un module dans le catalogue.
+
+    `tagline` est la phrase courte affichée sur l'écran d'accueil et les
+    tuiles ; `long_description` est le texte plus complet utilisé par la
+    présentation de première ouverture (voir `onboarding_wizard.py`) — les
+    deux viennent d'ici pour que la présentation ne recopie jamais un texte
+    qui pourrait diverger du catalogue réel.
+    """
 
     key: str
     name: str
     tagline: str
+    long_description: str
     icon: str
     state: ModuleState
     plan: Plan
@@ -84,6 +92,11 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="focus_guard",
             name="Focus Guard",
             tagline="Repère les distractions et te ramène au travail.",
+            long_description=(
+                "Repère les distractions et te ramène au travail. Il a aussi un "
+                "Pomodoro, un mode Deep Work qui réduit les fenêtres qui "
+                "distraient, des rappels de pause et un bilan le soir."
+            ),
             icon="focus",
             state=ModuleState.ACTIVE,
             plan=Plan.FREE,
@@ -92,6 +105,10 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="writing_coach",
             name="Writing Coach",
             tagline="Reformule et corrige tes textes à la volée.",
+            long_description=(
+                "Corrige et reformule tes textes pendant que tu écris, et "
+                "t'explique la règle pour ne plus refaire la faute."
+            ),
             icon="writing",
             state=ModuleState.SOON,
             plan=Plan.FREE,
@@ -102,6 +119,11 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="email_coach",
             name="Email Coach",
             tagline="Rédige, trie et répond à tes emails plus vite.",
+            long_description=(
+                "Relit ton mail avant l'envoi : fautes, ton, pièce jointe "
+                "oubliée, « répondre à tous » de trop. Il peut aussi proposer "
+                "une réponse."
+            ),
             icon="email",
             state=ModuleState.LOCKED,
             plan=Plan.PRO,
@@ -110,6 +132,10 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="tutor",
             name="Tutor",
             tagline="Un précepteur IA sur n'importe quel sujet.",
+            long_description=(
+                "Explique ce que tu étudies, t'interroge et crée des fiches de "
+                "révision à partir de ce que tu lis."
+            ),
             icon="tutor",
             state=ModuleState.LOCKED,
             plan=Plan.PRO,
@@ -118,6 +144,10 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="article_reader",
             name="Article Reader",
             tagline="Résume et te lit tes articles à voix haute.",
+            long_description=(
+                "Résume un article : la thèse, les chiffres, la conclusion. Il "
+                "peut aussi te le lire à voix haute."
+            ),
             icon="article",
             state=ModuleState.LOCKED,
             plan=Plan.PRO,
@@ -126,6 +156,11 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="portfolio",
             name="Portfolio",
             tagline="Surveille et analyse ton portefeuille.",
+            long_description=(
+                "Suit tes positions, trie les actualités qui les touchent et "
+                "signale les fortes variations. Ce n'est pas un conseil "
+                "d'investissement."
+            ),
             icon="portfolio",
             state=ModuleState.LOCKED,
             plan=Plan.PRO,
@@ -136,6 +171,10 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="finance_tracker",
             name="Finance Tracker",
             tagline="Suit tes dépenses et tient ton budget.",
+            long_description=(
+                "Classe tes dépenses, suit ton budget et te rappelle les "
+                "échéances, comme les impôts."
+            ),
             icon="finance",
             state=ModuleState.LOCKED,
             plan=Plan.PREMIUM,
@@ -143,7 +182,11 @@ def build_catalog() -> tuple[PlanSection, ...]:
         ModuleInfo(
             key="autonomous_actions",
             name="Autonomous Actions",
-            tagline="Iris agit pour toi, en toute autonomie.",
+            tagline="Réserve ou envoie pour toi, avec ta confirmation.",
+            long_description=(
+                "Réserve ou envoie pour toi. Il demande ce qui manque et "
+                "attend ta confirmation avant d'agir."
+            ),
             icon="autonomous",
             state=ModuleState.LOCKED,
             plan=Plan.PREMIUM,
@@ -152,6 +195,10 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="meeting_prep",
             name="Meeting Prep",
             tagline="Un brief complet avant chaque réunion.",
+            long_description=(
+                "15 minutes avant une réunion : avec qui tu as rendez-vous, "
+                "vos derniers échanges et quoi demander."
+            ),
             icon="meeting",
             state=ModuleState.LOCKED,
             plan=Plan.PREMIUM,
@@ -160,6 +207,10 @@ def build_catalog() -> tuple[PlanSection, ...]:
             key="call_assistant",
             name="Call Assistant",
             tagline="Prend des notes intelligentes pendant tes appels.",
+            long_description=(
+                "Pendant un appel : transcription et idées de réponse. Après : "
+                "un résumé avec les choses à faire."
+            ),
             icon="call",
             state=ModuleState.LOCKED,
             plan=Plan.PREMIUM,
