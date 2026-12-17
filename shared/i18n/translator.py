@@ -76,7 +76,116 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
     "Suit tes dépenses et tient ton budget.": "Tracks your spending and keeps your budget.",
     "Surveille et analyse ton portefeuille.": "Monitors and analyzes your portfolio.",
-    "Iris agit pour toi, en toute autonomie.": "Iris takes action for you, fully autonomously.",
+    "Réserve ou envoie pour toi, avec ta confirmation.": (
+        "Books or sends for you, with your confirmation."
+    ),
+    # Présentation de première ouverture — coquille (Onboarding.qml)
+    "Iris — bienvenue": "Iris — welcome",
+    "Découvrir": "Discover",
+    "Les modules": "The modules",
+    "Un réglage": "One setting",
+    "C'est prêt": "You're all set",
+    "Voir les modules": "See the modules",
+    "Continuer": "Continue",
+    "Commencer": "Get started",
+    "Passer la visite": "Skip the tour",
+    "Précédent": "Back",
+    "Plus tard": "Later",
+    # Présentation de première ouverture — écran "Découvrir"
+    # (shared/launcher/qml/OnboardingDiscoverScreen.qml)
+    "Bienvenue sur Iris": "Welcome to Iris",
+    (
+        "Un assistant qui reste en arrière-plan sur ton ordinateur. Quand tu "
+        "décroches, il te le dit et t'aide à reprendre."
+    ): (
+        "An assistant that stays in the background on your computer. When "
+        "you drift off, it tells you and helps you get back to it."
+    ),
+    "Il regarde la fenêtre active": "It watches the active window",
+    "Son titre et le nom de l'application. Pas d'image de ton écran.": (
+        "Its title and the app's name. Never a picture of your screen."
+    ),
+    "Il reconnaît les distractions": "It recognizes distractions",
+    "Avec des règles sur ton PC, et l'IA seulement si tu l'acceptes.": (
+        "With rules on your PC, and the AI only if you agree to it."
+    ),
+    "Il te prévient": "It lets you know",
+    "Une petite alerte en haut de l'écran, et tu choisis quoi faire.": (
+        "A small alert at the top of the screen, and you choose what to do."
+    ),
+    # Présentation de première ouverture — écran "Les modules"
+    # (shared/launcher/qml/OnboardingModulesScreen.qml)
+    "Plan": "Plan",
+    "Disponible": "Available",
+    "En préparation": "Coming soon",
+    "Le module disponible aujourd'hui.": "The module available today.",
+    "Pas encore disponible : l'animation montre ce qu'il fera.": (
+        "Not available yet: the animation shows what it will do."
+    ),
+    # Descriptions longues des modules (présentation de première ouverture,
+    # voir `onboarding_wizard.py` et `module_catalog.build_catalog`)
+    (
+        "Repère les distractions et te ramène au travail. Il a aussi un "
+        "Pomodoro, un mode Deep Work qui réduit les fenêtres qui distraient, "
+        "des rappels de pause et un bilan le soir."
+    ): (
+        "Detects distractions and brings you back to work. It also has a "
+        "Pomodoro, a Deep Work mode that shrinks distracting windows, break "
+        "reminders, and an evening summary."
+    ),
+    (
+        "Corrige et reformule tes textes pendant que tu écris, et t'explique "
+        "la règle pour ne plus refaire la faute."
+    ): (
+        "Corrects and rewrites your text as you write, and explains the rule "
+        "so you don't make the mistake again."
+    ),
+    (
+        "Relit ton mail avant l'envoi : fautes, ton, pièce jointe oubliée, "
+        "« répondre à tous » de trop. Il peut aussi proposer une réponse."
+    ): (
+        "Reviews your email before sending: typos, tone, a forgotten "
+        "attachment, an unnecessary “reply all”. It can also suggest "
+        "a reply."
+    ),
+    (
+        "Explique ce que tu étudies, t'interroge et crée des fiches de "
+        "révision à partir de ce que tu lis."
+    ): (
+        "Explains what you're studying, quizzes you, and builds revision "
+        "flashcards from what you read."
+    ),
+    (
+        "Résume un article : la thèse, les chiffres, la conclusion. Il peut "
+        "aussi te le lire à voix haute."
+    ): (
+        "Summarizes an article: the thesis, the figures, the conclusion. It can also read it aloud."
+    ),
+    (
+        "Suit tes positions, trie les actualités qui les touchent et signale "
+        "les fortes variations. Ce n'est pas un conseil d'investissement."
+    ): (
+        "Tracks your positions, filters the news that affects them, and "
+        "flags sharp moves. Not investment advice."
+    ),
+    "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
+        "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
+    ),
+    (
+        "Réserve ou envoie pour toi. Il demande ce qui manque et attend ta "
+        "confirmation avant d'agir."
+    ): (
+        "Books or sends things for you. It asks for whatever is missing and "
+        "waits for your confirmation before acting."
+    ),
+    (
+        "15 minutes avant une réunion : avec qui tu as rendez-vous, vos "
+        "derniers échanges et quoi demander."
+    ): ("15 minutes before a meeting: who you're meeting, your latest exchanges, and what to ask."),
+    (
+        "Pendant un appel : transcription et idées de réponse. Après : un "
+        "résumé avec les choses à faire."
+    ): ("During a call: transcript and reply ideas. Afterwards: a summary with the things to do."),
     # Barre latérale (navigation "Cockpit")
     "Accueil": "Home",
     "Bilan": "Overview",

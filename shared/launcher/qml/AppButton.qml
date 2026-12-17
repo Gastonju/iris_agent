@@ -5,13 +5,16 @@ Rectangle {
     id: root
 
     property alias text: label.text
-    property string variant: "outline" // "primary", "outline" ou "dark"
+    property string variant: "outline" // "primary", "outline", "dark" ou "ghost"
     signal clicked
 
     implicitWidth: label.implicitWidth + 32
     implicitHeight: 44
     radius: 12
-    color: variant === "primary" ? Theme.accent : variant === "dark" ? Theme.ink : Theme.card
+    color: variant === "primary" ? Theme.accent
+         : variant === "dark" ? Theme.ink
+         : variant === "ghost" ? "transparent"
+         : Theme.card
     border.width: variant === "outline" ? 1 : 0
     border.color: Theme.line
     activeFocusOnTab: true
@@ -46,7 +49,9 @@ Rectangle {
         anchors.centerIn: parent
         font.weight: Font.DemiBold
         color: root.variant === "primary" ? Theme.accentText
-             : root.variant === "dark" ? Theme.card : Theme.ink
+             : root.variant === "dark" ? Theme.card
+             : root.variant === "ghost" ? Theme.sub
+             : Theme.ink
     }
 
     HoverHandler {
