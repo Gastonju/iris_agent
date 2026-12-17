@@ -29,6 +29,9 @@ GREEN_DARK = "#15803D"
 GREEN_SURFACE = "#F0FDF4"
 GREEN_SURFACE_BORDER = "#DCFCE7"
 
+# Rouge — erreurs de validation
+RED = "#DC2626"
+
 # Ardoise — textes et fonds neutres
 SLATE_900 = "#0F172A"
 SLATE_700 = "#334155"

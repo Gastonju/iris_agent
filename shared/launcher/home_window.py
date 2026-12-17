@@ -126,6 +126,8 @@ DANGER_TEXT = "#DC2626"
 POMODORO_WORK_MIN_DEFAULT = 25
 POMODORO_SHORT_BREAK_MIN_DEFAULT = 5
 POMODORO_LONG_BREAK_MIN_DEFAULT = 15
+POMODORO_WORK_DURATION_MIN_MINUTES = 5
+POMODORO_WORK_DURATION_MAX_MINUTES = 60
 POPUP_AUTO_CLOSE_SEC_DEFAULT = 20
 
 _FRENCH_WEEKDAYS = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
@@ -2552,11 +2554,38 @@ class HomeWindow(QMainWindow):
             self._build_mode_toggles(theme),
         )
 
+    def _validate_pomodoro_durations(
+        self, work_min: int, short_break_min: int, long_break_min: int
+    ) -> str | None:
+        """Valide les 3 durées Pomodoro.
+
+        Args:
+            work_min: Durée de travail proposée (minutes).
+            short_break_min: Durée de pause courte proposée (minutes).
+            long_break_min: Durée de pause longue proposée (minutes).
+
+        Returns:
+            Le message d'erreur traduit si une règle est violée, sinon `None`.
+        """
+        if not (
+            POMODORO_WORK_DURATION_MIN_MINUTES <= work_min <= POMODORO_WORK_DURATION_MAX_MINUTES
+        ):
+            return tr("Le temps de travail doit être entre {min} et {max} min.").format(
+                min=POMODORO_WORK_DURATION_MIN_MINUTES, max=POMODORO_WORK_DURATION_MAX_MINUTES
+            )
+        if short_break_min > work_min or long_break_min > work_min:
+            return tr("Une pause ne peut pas dépasser le temps de travail.")
+        return None
+
     def _build_pomodoro_durations_row(self, theme: Theme) -> QWidget:
-        """Construit la ligne de réglage "Durées Pomodoro" (3 champs numériques).
+        """Construit la ligne de réglage "Durées Pomodoro" (3 champs numériques + erreur).
 
         Réglage réel — même raison que `_build_office_hours_row` d'utiliser
         `editingFinished` plutôt que `valueChanged` sur chacun des 3 champs.
+        Travail borné à [5, 60] min, et aucune pause ne peut dépasser le
+        temps de travail (retour de Gaston, 2026-12-17) : une valeur qui
+        viole une de ces règles est refusée (champs remis à la dernière
+        valeur valide) et signalée par un message d'erreur sous les champs.
         """
         work_min, short_break_min, long_break_min = self._pomodoro_durations
         fields = (
@@ -2570,8 +2599,22 @@ class HomeWindow(QMainWindow):
         row.setSpacing(12)
         spin_boxes: list[QSpinBox] = []
 
+        error_label = make_label("", color=theme.red, size=11)
+        error_label.setWordWrap(True)
+        error_label.hide()
+
         def _on_any_finished() -> None:
             work, short_break, long_break = (box.value() for box in spin_boxes)
+            error = self._validate_pomodoro_durations(work, short_break, long_break)
+            if error is not None:
+                error_label.setText(error)
+                error_label.show()
+                for box, minutes in zip(spin_boxes, self._pomodoro_durations, strict=True):
+                    box.blockSignals(True)
+                    box.setValue(minutes)
+                    box.blockSignals(False)
+                return
+            error_label.hide()
             self._on_pomodoro_durations_changed(work, short_break, long_break)
 
         for label, minutes in fields:
@@ -2583,12 +2626,21 @@ class HomeWindow(QMainWindow):
             column.addWidget(make_label(label, color=theme.slate_400, size=10))
             column.addWidget(spin_box)
             row.addLayout(column)
-        return build_settings_row(
-            theme,
-            tr("Durées Pomodoro"),
-            tr("Travail, pause courte et pause longue, en minutes."),
-            control,
+
+        wrapper = QWidget()
+        wrapper_layout = QVBoxLayout(wrapper)
+        wrapper_layout.setContentsMargins(0, 0, 0, 0)
+        wrapper_layout.setSpacing(4)
+        wrapper_layout.addWidget(
+            build_settings_row(
+                theme,
+                tr("Durées Pomodoro"),
+                tr("Travail, pause courte et pause longue, en minutes."),
+                control,
+            )
         )
+        wrapper_layout.addWidget(error_label)
+        return wrapper
 
     def _build_popup_auto_close_row(self, theme: Theme) -> QWidget:
         """Construit la ligne de réglage "Fermeture automatique du popup".

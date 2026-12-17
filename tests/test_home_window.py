@@ -841,11 +841,70 @@ def test_editing_pomodoro_durations_calls_back_with_all_three_current_values(
     row = _settings_row_titled(window, "Durées Pomodoro")
     work_spin, short_break_spin, long_break_spin = row.findChildren(QSpinBox)
 
-    work_spin.setValue(10)
+    work_spin.setValue(20)
     work_spin.editingFinished.emit()
 
-    assert received == [(10, 5, 15)]
-    assert window._pomodoro_durations == (10, 5, 15)
+    assert received == [(20, 5, 15)]
+    assert window._pomodoro_durations == (20, 5, 15)
+
+
+def test_editing_pomodoro_work_duration_below_5_minutes_is_rejected(
+    qt_app: QApplication,
+) -> None:
+    """Retour de Gaston (2026-12-17) : le travail doit rester entre 5 et 60 min."""
+    received: list[tuple[int, int, int]] = []
+    window = HomeWindow(
+        pomodoro_durations_provider=lambda: (25, 5, 15),
+        on_pomodoro_durations_changed=lambda work, short_break, long_break: received.append(
+            (work, short_break, long_break)
+        ),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro").parentWidget()
+    assert row is not None
+    work_spin, _short_break_spin, _long_break_spin = row.findChildren(QSpinBox)
+
+    work_spin.setValue(3)
+    work_spin.editingFinished.emit()
+
+    assert received == []
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert work_spin.value() == 25
+    error_label = next(
+        label
+        for label in row.findChildren(QLabel)
+        if "entre 5 et 60" in label.text() and not label.isHidden()
+    )
+    assert error_label.text() != ""
+
+
+def test_editing_pomodoro_work_duration_above_60_minutes_is_rejected(
+    qt_app: QApplication,
+) -> None:
+    window = HomeWindow(pomodoro_durations_provider=lambda: (25, 5, 15))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro")
+    work_spin, _short_break_spin, _long_break_spin = row.findChildren(QSpinBox)
+
+    work_spin.setValue(75)
+    work_spin.editingFinished.emit()
+
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert work_spin.value() == 25
+
+
+def test_editing_pomodoro_break_longer_than_work_is_rejected(qt_app: QApplication) -> None:
+    """Retour de Gaston (2026-12-17) : une pause ne peut pas dépasser le temps de travail."""
+    window = HomeWindow(pomodoro_durations_provider=lambda: (25, 5, 15))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro")
+    _work_spin, _short_break_spin, long_break_spin = row.findChildren(QSpinBox)
+
+    long_break_spin.setValue(30)
+    long_break_spin.editingFinished.emit()
+
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert long_break_spin.value() == 15
 
 
 def test_editing_popup_auto_close_calls_back_with_the_new_value(

@@ -273,6 +273,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Travail, pause courte et pause longue, en minutes.": (
         "Work, short break, and long break, in minutes."
     ),
+    "Le temps de travail doit être entre {min} et {max} min.": (
+        "Work time must be between {min} and {max} min."
+    ),
+    "Une pause ne peut pas dépasser le temps de travail.": (
+        "A break cannot be longer than the work time."
+    ),
     "Fermeture automatique du popup": "Automatic popup close",
     "Délai avant fermeture si aucune action n'est prise.": (
         "Delay before closing if no action is taken."
