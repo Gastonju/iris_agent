@@ -41,6 +41,7 @@ QtObject {
     readonly property color amber: c("amber")
     readonly property color green: c("green")
     readonly property color greenDark: c("greenDark")
+    readonly property color red: c("red")
     readonly property color tealLight: c("tealLight")
     readonly property color tealLighter: c("tealLighter")
     readonly property color trackBg: c("trackBg")

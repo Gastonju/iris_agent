@@ -19,9 +19,16 @@ Item {
     // catalogue a sa scène") ; `placeholderScene` reste le repli pour les
     // modules dont la scène n'est pas encore construite.
     readonly property var scenesByKey: ({
+        "focus_guard": focusGuardScene,
+        "writing_coach": writingCoachScene,
+        "email_coach": emailCoachScene,
+        "tutor": tutorScene,
+        "article_reader": articleReaderScene,
+        "portfolio": portfolioScene,
         "finance_tracker": financeTrackerScene,
         "autonomous_actions": autonomousActionsScene,
         "meeting_prep": meetingPrepScene,
+        "call_assistant": callAssistantScene,
     })
 
     readonly property var flatModules: modulesData.modules ? modulesData.modules : []
@@ -187,6 +194,41 @@ Item {
             size: 48
             color: Theme.mute
         }
+    }
+
+    Component {
+        id: focusGuardScene
+        FocusGuardScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: writingCoachScene
+        WritingCoachScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: emailCoachScene
+        EmailCoachScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: tutorScene
+        TutorScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: articleReaderScene
+        ArticleReaderScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: portfolioScene
+        PortfolioScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: callAssistantScene
+        CallAssistantScene { animationsEnabled: root.animationsEnabled }
     }
 
     Component {

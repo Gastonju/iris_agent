@@ -46,6 +46,7 @@ def _build_color_map(theme: Theme) -> dict[str, str]:
         "amberSurface": theme.amber_surface,
         "green": theme.green,
         "greenDark": theme.green_dark,
+        "red": theme.red,
         "inactiveAccent": theme.inactive_accent,
         "inactiveTint": theme.inactive_tint,
         "inactiveIcon": theme.inactive_icon,
