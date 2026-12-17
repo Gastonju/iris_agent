@@ -33,16 +33,102 @@ def test_notification_emits_minimize_requested_and_acknowledged_on_button_click(
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
     popup._on_acknowledge()
+    popup._finish_close()  # simule la fin de l'animation de sortie ("clignement")
 
     assert minimize_requested == [True]
     assert acknowledged == [True]
     assert popup.isVisible() is False
 
 
-def test_notification_auto_dismiss_timer_is_armed(qt_app: QApplication) -> None:
+def test_notification_on_acknowledge_defers_acknowledged_until_the_exit_animation_finishes(
+    qt_app: QApplication,
+) -> None:
+    """La capsule reste visible et référencée tant que l'animation de sortie n'est pas finie.
+
+    Sinon `main.py` retirerait la référence de `popups` avant la fin du
+    clignement, laissant la capsule ramassée par le GC en plein milieu.
+    """
     del qt_app
-    popup = DistractionNotification(_alert(level=2))
+    popup = DistractionNotification(_alert())
+    popup._enter_opened_state()
+    acknowledged: list[bool] = []
+    popup.acknowledged.connect(lambda: acknowledged.append(True))
+
+    popup._on_acknowledge()
+
+    assert acknowledged == []  # pas encore : l'animation de sortie tourne toujours
+
+    popup._finish_close()
+
+    assert acknowledged == [True]
+
+
+def test_notification_starts_hidden_as_a_small_preview(qt_app: QApplication) -> None:
+    """Avant l'ouverture, seule la pastille d'aperçu (icône + texte) est visible.
+
+    `isHidden()`, pas `isVisible()` : la fenêtre n'est jamais `.show()`-ée
+    dans ces tests (pas de fenêtre réelle), donc `isVisible()` serait
+    toujours `False` quel que soit l'état réel du widget (même lesson que
+    pour le message d'erreur Pomodoro, voir `tests/test_home_window.py`).
+    """
+    del qt_app
+    popup = DistractionNotification(_alert())
+
+    assert popup._content.isHidden() is True
+    assert popup._iris.isHidden() is True
+    assert popup._preview_iris.isHidden() is False
+    assert popup._preview_label.isHidden() is False
+    assert popup.height() < popup._full_rect.height()
+
+
+def test_notification_entrance_rects_share_the_same_top_and_horizontal_center(
+    qt_app: QApplication,
+) -> None:
+    """La capsule s'ouvre vers le bas, sans recalcul de centrage à chaque image."""
+    del qt_app
+    popup = DistractionNotification(_alert())
+
+    rects = popup._compute_entrance_rects()
+
+    assert rects is not None
+    start, rest, full = rects
+    assert rest.top() == full.top()
+    # Écart d'1 px toléré : `QRect.center()` arrondit différemment pour une
+    # largeur paire/impaire, pas un vrai défaut de centrage.
+    assert abs(start.center().x() - rest.center().x()) <= 1
+    assert abs(rest.center().x() - full.center().x()) <= 1
+    assert full.width() > rest.width()
+
+
+def test_notification_open_reveals_content_and_starts_the_countdown(
+    qt_app: QApplication,
+) -> None:
+    del qt_app
+    popup = DistractionNotification(_alert())
+
+    popup._start_open()
+
+    assert popup._content.isHidden() is False
+    assert popup._iris.isHidden() is False
+    assert popup._preview_iris.isHidden() is True
+    assert popup._preview_label.isHidden() is True
+
+    popup._enter_opened_state()
+
     assert popup._countdown_timer.isActive() is True
+
+
+def test_notification_dismiss_during_entrance_prevents_the_open_from_running_late(
+    qt_app: QApplication,
+) -> None:
+    """Un `QTimer.singleShot` d'entrée en retard ne doit pas rouvrir une capsule déjà fermée."""
+    del qt_app
+    popup = DistractionNotification(_alert())
+
+    popup.dismiss()
+    popup._start_open()  # simule le singleShot programmé avant le `dismiss()`
+
+    assert popup._content.isHidden() is True
 
 
 def test_notification_tick_updates_the_remaining_time_and_the_iris(
@@ -66,6 +152,7 @@ def test_notification_tick_dismisses_once_the_countdown_reaches_zero(
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
     popup._on_tick()
+    popup._finish_close()  # simule la fin de l'animation de sortie ("clignement")
 
     assert acknowledged == [True]
     assert popup.isVisible() is False
@@ -97,6 +184,7 @@ def test_notification_auto_dismiss_releases_the_reference(qt_app: QApplication) 
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
     popup.dismiss()
+    popup._finish_close()  # simule la fin de l'animation de sortie ("clignement")
 
     assert acknowledged == [True]
     assert popup.isVisible() is False
@@ -113,6 +201,7 @@ def test_notification_emits_close_requested_and_acknowledged_on_close_click(
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
     popup._on_close()
+    popup._finish_close()  # simule la fin de l'animation de sortie ("clignement")
 
     assert close_requested == [True]
     assert acknowledged == [True]
@@ -180,6 +269,7 @@ def test_notification_emits_snooze_requested_with_the_exact_label_scope(
     generic_button = next(b for b in _snooze_buttons(popup) if "YouTube" not in b.text())
 
     generic_button.click()
+    popup._finish_close()  # simule la fin de l'animation de sortie ("clignement")
 
     assert snoozed == ["Funny cats - YouTube"]
     assert acknowledged == [True]

@@ -10,9 +10,20 @@ déjà appliquée au reste du projet.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QParallelAnimationGroup,
+    QPointF,
+    QPropertyAnimation,
+    QRect,
+    QRectF,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -81,6 +92,24 @@ _DISTRACTION_PUPIL_UNIT_FONT_PX = _scaled(13)
 # Cadence du compte à rebours visible (traits allumés) — pas liée à
 # `auto_dismiss_ms` lui-même, juste à quelle fréquence on le recalcule.
 _DISTRACTION_TICK_INTERVAL_MS = 100
+
+# ─── Pastille d'aperçu + animations d'entrée/sortie (voir la note de passation) ─
+_DISTRACTION_PREVIEW_SCALE = 0.47  # échelle de l'iris d'aperçu par rapport à l'iris normal
+_DISTRACTION_PREVIEW_CARD_WIDTH_PX = _scaled(300)
+_DISTRACTION_PREVIEW_CARD_HEIGHT_PX = _scaled(76)
+_DISTRACTION_PREVIEW_IRIS_X_PX = _scaled(8)
+_DISTRACTION_PREVIEW_IRIS_Y_PX = _scaled(8)
+_DISTRACTION_PREVIEW_TEXT_X_PX = _scaled(84)
+_DISTRACTION_PREVIEW_TEXT_FONT_PX = _scaled(17)
+_DISTRACTION_DROP_IN_DELAY_MS = 150
+_DISTRACTION_DROP_IN_DURATION_MS = 450
+_DISTRACTION_OPEN_START_MS = 1300  # horodatage absolu (depuis la création) où la capsule s'ouvre
+_DISTRACTION_OPEN_DELAY_AFTER_DROP_IN_MS = (
+    _DISTRACTION_OPEN_START_MS - _DISTRACTION_DROP_IN_DELAY_MS - _DISTRACTION_DROP_IN_DURATION_MS
+)
+_DISTRACTION_OPEN_DURATION_MS = 550
+_DISTRACTION_EXIT_DURATION_MS = 380
+_DISTRACTION_EXIT_HEIGHT_FRACTION = 0.05  # "clignement" : hauteur à 5 % avant de fermer
 # Niveau 2 ("dernier rappel") : le fond plein `amber`/`amber_dark` n'a pas de
 # nuance "éteinte"/"contour" dédiée dans `Theme` (ces champs n'ont jusqu'ici
 # jamais servi de fond plein, seulement d'accent) — on atténue `theme.white`
@@ -181,14 +210,26 @@ class _IrisGauge(QWidget):
     `set_remaining_fraction`).
     """
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        """Construit l'anneau, vide tant que `set_look`/`set_duration_text` ne sont pas appelés."""
+    def __init__(self, parent: QWidget | None = None, *, scale: float = 1.0) -> None:
+        """Construit l'anneau, vide tant que `set_look`/`set_duration_text` ne sont pas appelés.
+
+        Args:
+            parent: Widget parent, le cas échéant.
+            scale: Échelle appliquée à toutes les tailles (traits, pupille,
+                polices) en plus de `_DISTRACTION_SCALE` — sert à réutiliser
+                cette même classe pour la pastille d'aperçu, en plus petit
+                (`_DISTRACTION_PREVIEW_SCALE`), sans dupliquer le dessin.
+        """
         super().__init__(parent)
-        self.setFixedSize(_DISTRACTION_IRIS_SIZE_PX, _DISTRACTION_IRIS_SIZE_PX)
+        self._scale = scale
+        diameter = round(_DISTRACTION_IRIS_SIZE_PX * scale)
+        self.setFixedSize(diameter, diameter)
+        self._lash_width_px = max(1, round(_DISTRACTION_LASH_WIDTH_PX * scale))
+        self._lash_height_px = max(1, round(_DISTRACTION_LASH_HEIGHT_PX * scale))
         self._lit_count = _DISTRACTION_LASH_COUNT
         self._lash_on = QColor(Qt.GlobalColor.black)
         self._lash_off = QColor(Qt.GlobalColor.gray)
-        self._pupil_diameter = _DISTRACTION_PUPIL_DIAMETERS_PX[0]
+        self._pupil_diameter = round(_DISTRACTION_PUPIL_DIAMETERS_PX[0] * scale)
         self._pupil_bg = QColor(Qt.GlobalColor.white)
         self._pupil_text_color = QColor(Qt.GlobalColor.black)
         self._value_text = ""
@@ -198,7 +239,7 @@ class _IrisGauge(QWidget):
         """Applique les couleurs/tailles résolues pour le niveau d'alerte courant."""
         self._lash_on = look.lash_on
         self._lash_off = look.lash_off
-        self._pupil_diameter = look.pupil_diameter
+        self._pupil_diameter = round(look.pupil_diameter * self._scale)
         self._pupil_bg = QColor(look.pupil_bg)
         self._pupil_text_color = QColor(look.pupil_text)
         self.update()
@@ -227,7 +268,7 @@ class _IrisGauge(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         center = QPointF(self.width() / 2, self.height() / 2)
-        radius = self.width() / 2 - _DISTRACTION_LASH_HEIGHT_PX / 2
+        radius = self.width() / 2 - self._lash_height_px / 2
         painter.setPen(Qt.PenStyle.NoPen)
         for index in range(_DISTRACTION_LASH_COUNT):
             painter.save()
@@ -237,10 +278,10 @@ class _IrisGauge(QWidget):
             painter.setBrush(self._lash_on if index < self._lit_count else self._lash_off)
             painter.drawRect(
                 QRectF(
-                    -_DISTRACTION_LASH_WIDTH_PX / 2,
-                    -_DISTRACTION_LASH_HEIGHT_PX / 2,
-                    _DISTRACTION_LASH_WIDTH_PX,
-                    _DISTRACTION_LASH_HEIGHT_PX,
+                    -self._lash_width_px / 2,
+                    -self._lash_height_px / 2,
+                    self._lash_width_px,
+                    self._lash_height_px,
                 )
             )
             painter.restore()
@@ -251,17 +292,16 @@ class _IrisGauge(QWidget):
         painter.drawEllipse(pupil_rect)
 
         painter.setPen(self._pupil_text_color)
+        value_font_px = max(1, round(_DISTRACTION_PUPIL_VALUE_FONT_PX * self._scale))
+        unit_font_px = max(1, round(_DISTRACTION_PUPIL_UNIT_FONT_PX * self._scale))
         value_font = QFont(self.font())
-        value_font.setPixelSize(_DISTRACTION_PUPIL_VALUE_FONT_PX)
+        value_font.setPixelSize(value_font_px)
         value_font.setBold(True)
         unit_font = QFont(self.font())
-        unit_font.setPixelSize(_DISTRACTION_PUPIL_UNIT_FONT_PX)
+        unit_font.setPixelSize(unit_font_px)
         painter.setFont(value_font)
         value_rect = QRectF(
-            pupil_rect.left(),
-            center.y() - _DISTRACTION_PUPIL_VALUE_FONT_PX,
-            pupil_rect.width(),
-            _DISTRACTION_PUPIL_VALUE_FONT_PX,
+            pupil_rect.left(), center.y() - value_font_px, pupil_rect.width(), value_font_px
         )
         painter.drawText(
             value_rect,
@@ -269,9 +309,7 @@ class _IrisGauge(QWidget):
             self._value_text,
         )
         painter.setFont(unit_font)
-        unit_rect = QRectF(
-            pupil_rect.left(), center.y(), pupil_rect.width(), _DISTRACTION_PUPIL_UNIT_FONT_PX + 4
-        )
+        unit_rect = QRectF(pupil_rect.left(), center.y(), pupil_rect.width(), unit_font_px + 4)
         painter.drawText(
             unit_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, self._unit_text
         )
@@ -341,21 +379,16 @@ class DistractionNotification(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         active_theme = theme or theme_manager.current
         self._look = _resolve_look(alert.level, active_theme)
-
-        total_width = _DISTRACTION_CARD_WIDTH_PX + 2 * _DISTRACTION_SHADOW_MARGIN_PX
-        total_height = (
-            _DISTRACTION_CARD_HEIGHT_PX
-            + 2 * _DISTRACTION_SHADOW_MARGIN_PX
-            + _DISTRACTION_SHADOW_OFFSET_Y_PX
-        )
-        self.setFixedSize(total_width, total_height)
+        self._closing = False
         # Pas de `setMask()` ici : un masque de fenêtre est binaire pixel par
         # pixel (jamais anti-crénelé), donc un masque suivant exactement le
         # rectangle arrondi rendrait ses bords visiblement en escalier —
         # constaté à l'écran (retour de Gaston, 2026-12-17). Les coins
         # arrondis restent donc dans le rectangle cliquable de la fenêtre
         # (petite zone morte aux 4 coins, l'ombre déborde peu au-delà), au
-        # profit d'un rendu lisse.
+        # profit d'un rendu lisse. La taille de la fenêtre n'est plus fixe
+        # (`setFixedSize`) : elle anime de la pastille d'aperçu à la taille
+        # ouverte (voir `_compute_entrance_rects`/`_start_drop_in`).
 
         self._iris = _IrisGauge(self)
         self._iris.move(
@@ -447,6 +480,44 @@ class DistractionNotification(QWidget):
             )
         snooze_row.addStretch(1)
         content_layout.addLayout(snooze_row)
+        self._content = content
+        self._content.hide()
+        self._iris.hide()
+
+        # Pastille d'aperçu (visible pendant l'entrée, avant l'ouverture) :
+        # même anneau que la capsule ouverte, à l'échelle réduite (DRY, voir
+        # `_IrisGauge.scale`), plus une ligne de texte — pas tout le bloc de
+        # texte/boutons, pas assez de place à cette taille.
+        self._preview_iris = _IrisGauge(self, scale=_DISTRACTION_PREVIEW_SCALE)
+        self._preview_iris.move(
+            _DISTRACTION_SHADOW_MARGIN_PX + _DISTRACTION_PREVIEW_IRIS_X_PX,
+            _DISTRACTION_SHADOW_MARGIN_PX + _DISTRACTION_PREVIEW_IRIS_Y_PX,
+        )
+        self._preview_iris.set_look(self._look)
+        self._preview_iris.set_remaining_fraction(1.0)
+
+        preview_text_width = (
+            _DISTRACTION_PREVIEW_CARD_WIDTH_PX
+            - _DISTRACTION_PREVIEW_TEXT_X_PX
+            - _DISTRACTION_SHADOW_MARGIN_PX
+        )
+        preview_font = QFont(active_theme.font_family)
+        preview_font.setPixelSize(_DISTRACTION_PREVIEW_TEXT_FONT_PX)
+        preview_font.setWeight(QFont.Weight.DemiBold)
+        preview_text = f"{format_duration(alert.total_s)} sur {resolved_x}"
+        elided_preview_text = QFontMetrics(preview_font).elidedText(
+            preview_text, Qt.TextElideMode.ElideRight, preview_text_width
+        )
+        self._preview_label = QLabel(elided_preview_text, self)
+        self._preview_label.setFont(preview_font)
+        self._preview_label.setStyleSheet(f"color: {self._look.text};")
+        self._preview_label.setGeometry(
+            _DISTRACTION_SHADOW_MARGIN_PX + _DISTRACTION_PREVIEW_TEXT_X_PX,
+            _DISTRACTION_SHADOW_MARGIN_PX,
+            preview_text_width,
+            _DISTRACTION_PREVIEW_CARD_HEIGHT_PX,
+        )
+        self._preview_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
         self._total_dismiss_ms = auto_dismiss_ms
         self._remaining_dismiss_ms = auto_dismiss_ms
@@ -454,9 +525,105 @@ class DistractionNotification(QWidget):
         self._iris.set_duration_text(self._displayed_remaining_s)
         self._countdown_timer = QTimer(self)
         self._countdown_timer.timeout.connect(self._on_tick)
-        self._countdown_timer.start(_DISTRACTION_TICK_INTERVAL_MS)
 
-        self._move_to_top_center()
+        rects = self._compute_entrance_rects()
+        if rects is None:
+            # Pas d'écran disponible (voir la note de passation : "sous
+            # Wayland, la position n'est pas garantie") : pas d'animation
+            # possible, la capsule s'affiche directement grande ouverte.
+            total_width = _DISTRACTION_CARD_WIDTH_PX + 2 * _DISTRACTION_SHADOW_MARGIN_PX
+            total_height = (
+                _DISTRACTION_CARD_HEIGHT_PX
+                + 2 * _DISTRACTION_SHADOW_MARGIN_PX
+                + _DISTRACTION_SHADOW_OFFSET_Y_PX
+            )
+            self.setGeometry(0, 0, total_width, total_height)
+            self._show_opened_content()
+            self._enter_opened_state()
+            return
+        start_rect, self._preview_rest_rect, self._full_rect = rects
+        self.setGeometry(start_rect)
+        QTimer.singleShot(_DISTRACTION_DROP_IN_DELAY_MS, self._start_drop_in)
+
+    def _compute_entrance_rects(self) -> tuple[QRect, QRect, QRect] | None:
+        """Calcule les rectangles de l'animation d'entrée (aperçu hors écran, au repos, ouverte).
+
+        Returns:
+            `(aperçu hors écran, aperçu au repos, capsule ouverte)`, centrés
+            horizontalement et alignés sur le même bord haut (la capsule
+            s'ouvre donc vers le bas, sans recalcul de centrage à chaque
+            image : `QPropertyAnimation` interpole `x`/`largeur` ensemble).
+            `None` si aucun écran n'est disponible.
+        """
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return None
+        available = screen.availableGeometry()
+        center_x = available.center().x()
+        top_y = available.top() + _DISTRACTION_TOP_MARGIN_PX - _DISTRACTION_SHADOW_MARGIN_PX
+        full_width = _DISTRACTION_CARD_WIDTH_PX + 2 * _DISTRACTION_SHADOW_MARGIN_PX
+        full_height = (
+            _DISTRACTION_CARD_HEIGHT_PX
+            + 2 * _DISTRACTION_SHADOW_MARGIN_PX
+            + _DISTRACTION_SHADOW_OFFSET_Y_PX
+        )
+        preview_width = _DISTRACTION_PREVIEW_CARD_WIDTH_PX + 2 * _DISTRACTION_SHADOW_MARGIN_PX
+        preview_height = (
+            _DISTRACTION_PREVIEW_CARD_HEIGHT_PX
+            + 2 * _DISTRACTION_SHADOW_MARGIN_PX
+            + _DISTRACTION_SHADOW_OFFSET_Y_PX
+        )
+        full_rect = QRect(center_x - full_width // 2, top_y, full_width, full_height)
+        rest_rect = QRect(center_x - preview_width // 2, top_y, preview_width, preview_height)
+        start_rect = QRect(
+            rest_rect.x(), available.top() - preview_height, preview_width, preview_height
+        )
+        return start_rect, rest_rect, full_rect
+
+    def _start_drop_in(self) -> None:
+        """Fait descendre la pastille d'aperçu depuis le haut de l'écran (léger dépassement)."""
+        if self._closing:
+            return
+        easing = QEasingCurve(QEasingCurve.Type.OutBack)
+        easing.setOvershoot(1.0)  # dépassement "léger" : moins marqué que l'ouverture
+        self._entrance_animation = QPropertyAnimation(self, b"geometry", self)
+        self._entrance_animation.setDuration(_DISTRACTION_DROP_IN_DURATION_MS)
+        self._entrance_animation.setStartValue(self.geometry())
+        self._entrance_animation.setEndValue(self._preview_rest_rect)
+        self._entrance_animation.setEasingCurve(easing)
+        self._entrance_animation.finished.connect(self._schedule_open)
+        self._entrance_animation.start()
+
+    def _schedule_open(self) -> None:
+        if self._closing:
+            return
+        QTimer.singleShot(_DISTRACTION_OPEN_DELAY_AFTER_DROP_IN_MS, self._start_open)
+
+    def _start_open(self) -> None:
+        """Ouvre la capsule (aperçu → taille complète, `QEasingCurve.OutBack`)."""
+        if self._closing:
+            return
+        self._show_opened_content()
+        self._entrance_animation = QPropertyAnimation(self, b"geometry", self)
+        self._entrance_animation.setDuration(_DISTRACTION_OPEN_DURATION_MS)
+        self._entrance_animation.setStartValue(self.geometry())
+        self._entrance_animation.setEndValue(self._full_rect)
+        self._entrance_animation.setEasingCurve(QEasingCurve.Type.OutBack)
+        self._entrance_animation.finished.connect(self._enter_opened_state)
+        self._entrance_animation.start()
+
+    def _show_opened_content(self) -> None:
+        """Bascule de la pastille d'aperçu au contenu complet (titre, boutons, anneau plein)."""
+        self._preview_iris.hide()
+        self._preview_label.hide()
+        self._iris.show()
+        self._content.show()
+
+    def _enter_opened_state(self) -> None:
+        """Démarre le vrai compte à rebours, une fois la capsule pleinement ouverte."""
+        if self._closing:
+            return
+        self._countdown_timer.start(_DISTRACTION_TICK_INTERVAL_MS)
 
     def _build_snooze_button(self, text: str, scope: str) -> QPushButton:
         """Construit un bouton "Ignorer" secondaire (contour, pas de fond plein)."""
@@ -473,15 +640,21 @@ class DistractionNotification(QWidget):
         return button
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Peint l'ombre portée (à la main, voir le docstring du module) puis la carte."""
+        """Peint l'ombre portée (à la main, voir le docstring du module) puis la carte.
+
+        La carte remplit `self.width()`/`self.height()` (moins les marges
+        d'ombre fixes), pas des constantes figées : pendant les animations
+        d'entrée/sortie, la fenêtre elle-même change de taille d'une image à
+        l'autre (voir `_start_drop_in`/`_start_open`/`_start_exit_animation`).
+        """
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         card_rect = QRectF(
             _DISTRACTION_SHADOW_MARGIN_PX,
             _DISTRACTION_SHADOW_MARGIN_PX,
-            _DISTRACTION_CARD_WIDTH_PX,
-            _DISTRACTION_CARD_HEIGHT_PX,
+            self.width() - 2 * _DISTRACTION_SHADOW_MARGIN_PX,
+            self.height() - 2 * _DISTRACTION_SHADOW_MARGIN_PX - _DISTRACTION_SHADOW_OFFSET_Y_PX,
         )
         self._paint_shadow(painter, card_rect)
         painter.setPen(QColor(self._look.border))
@@ -507,38 +680,69 @@ class DistractionNotification(QWidget):
                 shadow_rect, _DISTRACTION_CARD_RADIUS_PX, _DISTRACTION_CARD_RADIUS_PX
             )
 
-    def _move_to_top_center(self) -> None:
-        screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return
-        available = screen.availableGeometry()
-        x = available.center().x() - self.width() // 2
-        y = available.top() + _DISTRACTION_TOP_MARGIN_PX - _DISTRACTION_SHADOW_MARGIN_PX
-        self.move(x, y)
-
     def _on_acknowledge(self) -> None:
         self._countdown_timer.stop()
         self.minimize_requested.emit()
-        self.acknowledged.emit()
-        self.close()
+        self._start_exit_animation(self._finish_close)
 
     def _on_snooze(self, scope: str) -> None:
         self._countdown_timer.stop()
         self.snooze_requested.emit(scope)
-        self.acknowledged.emit()
-        self.close()
+        self._start_exit_animation(self._finish_close)
 
     def _on_close(self) -> None:
         self._countdown_timer.stop()
         self.close_requested.emit()
-        self.acknowledged.emit()
-        self.close()
+        self._start_exit_animation(self._finish_close)
 
     def dismiss(self) -> None:
         """Ferme la capsule sans action de l'utilisateur (minuteur, ou remplacée par une alerte
         plus récente, voir `main.py`, pour qu'une seule capsule reste affichée à la fois).
         """
         self._countdown_timer.stop()
+        self._start_exit_animation(self._finish_close)
+
+    def _start_exit_animation(self, on_finished: Callable[[], None]) -> None:
+        """Joue la fermeture "en clignement" (hauteur à 5 %, fondu, ~380 ms), puis `on_finished`.
+
+        Args:
+            on_finished: Appelé une fois l'animation terminée (`_finish_close`
+                dans tous les cas actuels).
+        """
+        self._closing = True
+        entrance_animation = getattr(self, "_entrance_animation", None)
+        if entrance_animation is not None:
+            entrance_animation.stop()
+        current = self.geometry()
+        shrunk = QRect(
+            current.x(),
+            current.y(),
+            current.width(),
+            max(1, round(current.height() * _DISTRACTION_EXIT_HEIGHT_FRACTION)),
+        )
+        geometry_animation = QPropertyAnimation(self, b"geometry", self)
+        geometry_animation.setDuration(_DISTRACTION_EXIT_DURATION_MS)
+        geometry_animation.setStartValue(current)
+        geometry_animation.setEndValue(shrunk)
+        opacity_animation = QPropertyAnimation(self, b"windowOpacity", self)
+        opacity_animation.setDuration(_DISTRACTION_EXIT_DURATION_MS)
+        opacity_animation.setStartValue(1.0)
+        opacity_animation.setEndValue(0.0)
+        self._exit_animation = QParallelAnimationGroup(self)
+        self._exit_animation.addAnimation(geometry_animation)
+        self._exit_animation.addAnimation(opacity_animation)
+        self._exit_animation.finished.connect(on_finished)
+        self._exit_animation.start()
+
+    def _finish_close(self) -> None:
+        """Émet `acknowledged` et ferme pour de bon, une fois le clignement terminé.
+
+        Différé jusqu'ici (pas tout de suite dans `_on_acknowledge` etc.) :
+        `main.py` retire la capsule de sa liste `popups` dès `acknowledged`,
+        seule référence Python qui la maintient en vie — la lâcher avant la
+        fin de l'animation la laisserait ramassée par le ramasse-miettes en
+        plein clignement.
+        """
         self.acknowledged.emit()
         self.close()
 
