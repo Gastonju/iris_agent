@@ -240,6 +240,46 @@ class TestModulesScreen:
         assert current["ready"] is True
 
 
+class TestModuleScenes:
+    """Une scène par module prêt ; les autres gardent le repli en icône."""
+
+    def test_finance_tracker_loads_its_own_scene(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "selectModule")(6)  # finance_tracker
+
+        assert screen.findChild(QObject, "financeTrackerScene") is not None
+
+    def test_autonomous_actions_loads_its_own_scene(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "selectModule")(7)  # autonomous_actions
+
+        assert screen.findChild(QObject, "autonomousActionsScene") is not None
+
+    def test_meeting_prep_loads_its_own_scene(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "selectModule")(8)  # meeting_prep
+
+        assert screen.findChild(QObject, "meetingPrepScene") is not None
+
+    def test_a_module_without_a_scene_yet_falls_back_to_the_icon_placeholder(
+        self, root: QQuickItem
+    ) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "selectModule")(0)  # focus_guard : pas encore de scène
+
+        assert screen.findChild(QObject, "financeTrackerScene") is None
+        assert screen.findChild(QObject, "autonomousActionsScene") is None
+        assert screen.findChild(QObject, "meetingPrepScene") is None
+
+
 class TestClosing:
     def test_closing_marks_onboarding_seen(self, wizard: OnboardingWizard, tmp_path: Path) -> None:
         wizard.close()

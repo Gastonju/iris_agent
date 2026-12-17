@@ -12,7 +12,17 @@ Item {
     // Poussé depuis Python, voir `onboarding_wizard._build_modules_payload()` —
     // `module_catalog.build_catalog()` reste la seule source de vérité.
     required property var modulesData
+    property bool animationsEnabled: true
     property int selectedIndex: 0
+
+    // Une scène par module prêt (voir la passation : "chaque module du
+    // catalogue a sa scène") ; `placeholderScene` reste le repli pour les
+    // modules dont la scène n'est pas encore construite.
+    readonly property var scenesByKey: ({
+        "finance_tracker": financeTrackerScene,
+        "autonomous_actions": autonomousActionsScene,
+        "meeting_prep": meetingPrepScene,
+    })
 
     readonly property var flatModules: modulesData.modules ? modulesData.modules : []
     readonly property var current: root.flatModules.length > root.selectedIndex
@@ -146,9 +156,8 @@ Item {
         }
     }
 
-    // Scène du module courant : un simple aperçu pour l'instant — remplacé
-    // par la vraie scène animée par module à la prochaine sous-étape
-    // (`Loader`, une scène à la fois).
+    // Scène du module courant : une seule scène chargée à la fois
+    // (`Loader`), remplacée entièrement au changement de sélection.
     Rectangle {
         id: sceneBox
         x: 280
@@ -159,6 +168,18 @@ Item {
         color: Theme.bg
         border.width: 1
         border.color: Theme.line
+        clip: true
+
+        Loader {
+            anchors.fill: parent
+            sourceComponent: root.current && root.scenesByKey[root.current.key]
+                ? root.scenesByKey[root.current.key]
+                : placeholderScene
+        }
+    }
+
+    Component {
+        id: placeholderScene
 
         Icon {
             anchors.centerIn: parent
@@ -166,6 +187,21 @@ Item {
             size: 48
             color: Theme.mute
         }
+    }
+
+    Component {
+        id: financeTrackerScene
+        FinanceTrackerScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: autonomousActionsScene
+        AutonomousActionsScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: meetingPrepScene
+        MeetingPrepScene { animationsEnabled: root.animationsEnabled }
     }
 
     Column {

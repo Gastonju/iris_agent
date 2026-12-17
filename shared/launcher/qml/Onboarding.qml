@@ -227,6 +227,7 @@ Item {
 
         OnboardingModulesScreen {
             modulesData: root.modulesData
+            animationsEnabled: root.animationsEnabled
         }
     }
 

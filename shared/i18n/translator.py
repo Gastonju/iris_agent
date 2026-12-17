@@ -122,6 +122,31 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Pas encore disponible : l'animation montre ce qu'il fera.": (
         "Not available yet: the animation shows what it will do."
     ),
+    # Scènes par module, écran "Les modules" (FinanceTrackerScene.qml,
+    # AutonomousActionsScene.qml, MeetingPrepScene.qml)
+    "Exemple fictif": "Fictional example",
+    "Budget de décembre": "December budget",
+    "Courses": "Groceries",
+    "Transport": "Transport",
+    "Sorties": "Going out",
+    "162 € sur 250 €": "€162 of €250",
+    "38 € sur 90 €": "€38 of €90",
+    "118 € sur 100 €": "€118 of €100",
+    "Sorties : tu as dépassé ton budget de 18 €.": "Going out: you're €18 over budget.",
+    "Réserve une table vendredi.": "Book a table on Friday.",
+    "À quelle heure, et pour combien ?": "What time, and for how many?",
+    "20 h, on est deux.": "8pm, we're two.",
+    "Table pour 2, vendredi à 20 h": "Table for 2, Friday at 8pm",
+    "Confirmer": "Confirm",
+    "Annuler": "Cancel",
+    "Rien ne part sans ta confirmation.": "Nothing goes out without your confirmation.",
+    "Point projet dans 15 min": "Project check-in in 15 min",
+    "Avec qui": "With whom",
+    "Camille, cheffe de projet": "Camille, project lead",
+    "Dernier échange": "Last exchange",
+    "Le planning de janvier, lundi": "January's schedule, Monday",
+    "À demander": "To ask about",
+    "La date de livraison": "The delivery date",
     # Descriptions longues des modules (présentation de première ouverture,
     # voir `onboarding_wizard.py` et `module_catalog.build_catalog`)
     (
