@@ -125,5 +125,15 @@ Item {
                 onModuleOpenRequested: root.moduleOpenRequested()
             }
         }
+
+        // Marge de respiration : `root.implicitHeight` fixe exactement la
+        // hauteur du `QQuickWidget` qui héberge cette scène (voir
+        // `qml_accueil_widget.py::_sync_height_to_content`), donc sans elle
+        // l'ombre portée (`RectangularShadow`, `Card.qml`) des tuiles de la
+        // dernière rangée du catalogue n'a nulle part où déborder et se
+        // retrouve rognée net par le bord inférieur de la fenêtre QtQuick.
+        Item {
+            Layout.preferredHeight: 32
+        }
     }
 }

@@ -26,6 +26,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Plan Free": "Free plan",
     "Passer à Pro": "Upgrade to Pro",
     "Activer": "Enable",
+    "Non merci": "No thanks",
+    "Active la classification IA pour une protection complète": (
+        "Turn on AI classification for full protection"
+    ),
+    (
+        "Sans elle, Focus Guard ne reconnaît qu'une liste fixe d'applications. Avec "
+        "elle, il couvre aussi le reste : YouTube, nouveaux jeux, sites non répertoriés."
+    ): (
+        "Without it, Focus Guard only recognizes a fixed list of apps. With it, it "
+        "also covers the rest: YouTube, new games, unlisted sites."
+    ),
     # Carte de concentration
     "Concentration aujourd'hui": "Focus today",
     "concentré": "focused",
@@ -87,6 +98,23 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris continue de tourner en arrière-plan.": "Iris keeps running in the background.",
     "Apparence de toutes les fenêtres et popups.": "Appearance of all windows and popups.",
     "Langue de l'interface.": "Interface language.",
+    "Vider": "Clear",
+    "Vider le cache": "Clear the cache",
+    (
+        "Pour tous les modules concernés. Iris redemandera à l'IA pour chaque "
+        "application ou fenêtre déjà connue."
+    ): (
+        "For every module concerned. Iris will ask the AI again for each app or "
+        "window it already knows."
+    ),
+    "Iris redemandera à l'IA pour chaque application ou fenêtre déjà connue. Continuer ?": (
+        "Iris will ask the AI again for each app or window it already knows. Continue?"
+    ),
+    "Revoir": "Replay",
+    "Revoir la présentation": "Replay the walkthrough",
+    "Les pages de découverte affichées au tout premier lancement.": (
+        "The discovery pages shown on the very first launch."
+    ),
     "Réglages des modules": "Module settings",
     "Chaque module a ses propres réglages": "Each module has its own settings",
     "Horaires, alertes, Pomodoro... se règlent depuis la page du module.": (
@@ -106,13 +134,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Bientôt": "Soon",
     "Verrouillés": "Locked",
     "Actif": "Active",
+    "Désactivé": "Disabled",
+    "En pause": "Paused",
     "Voir le bilan": "View overview",
     "Configurer": "Configure",
     "Libre": "Flexible",
+    "Mode": "Mode",
     "Horaires": "Hours",
     "Seuil d'alerte": "Alert threshold",
+    "Quasi immédiat": "Nearly instant",
     "Classification IA": "AI classification",
     "Activée": "Enabled",
+    "Désactivée": "Disabled",
     "Débloquer": "Unlock",
     "Comparer les plans": "Compare plans",
     "{n} modules · tout {previous}, plus": "{n} modules · everything in {previous}, plus",
@@ -135,8 +168,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Réseaux sociaux": "Social media",
     "Vidéo": "Video",
     "Alerte envoyée": "Alert sent",
-    "Confirmé par IA": "Confirmed by AI",
-    "Jugé légitime": "Deemed legitimate",
+    "Distraction confirmée (IA)": "Distraction confirmed (AI)",
+    "Jugée légitime (IA)": "Deemed legitimate (AI)",
+    "Journal du jour": "Today's log",
+    "Aucun événement aujourd'hui.": "No events today.",
+    "Jour par jour": "Day by day",
     "Résumé de fin de journée": "End-of-day summary",
     "Un popup récapitulatif s'affiche à {hour}, à la fin des horaires de bureau.": (
         "A recap popup appears at {hour}, at the end of office hours."
@@ -162,19 +198,22 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Screenshots live in memory only and are never written to disk. Your API keys are "
         "kept in Windows Credential Manager."
     ),
+    (
+        "Quand une activité n'est pas reconnue par les règles locales, le titre de "
+        "la fenêtre et le nom de l'application sont envoyés à l'IA (Groq) pour "
+        "trancher si c'est une distraction. Jamais de capture d'écran. Le titre et "
+        "la réponse restent enregistrés sur ton PC, pour ne pas redemander."
+    ): (
+        "When an activity isn't recognized by the local rules, the window title and "
+        "app name are sent to the AI (Groq) to decide whether it's a distraction. "
+        "Never a screenshot. The title and the answer stay stored on your PC, so it "
+        "doesn't have to ask again."
+    ),
+    "Classification IA (cas ambigus)": "AI classification (edge cases)",
     "Accordés": "Granted",
     "Accordé le {date}": "Granted on {date}",
     "Dernière utilisation : {when}": "Last used: {when}",
     "aujourd'hui, 14:52": "today, 2:52 PM",
-    "{n} captures aujourd'hui": "{n} screenshots today",
-    "Capture d'écran": "Screenshot",
-    (
-        "Une capture est prise seulement quand une distraction est suspectée, puis "
-        "envoyée à l'IA (Groq) pour confirmer. Jamais conservée."
-    ): (
-        "A screenshot is taken only when a distraction is suspected, then sent to the "
-        "AI (Groq) to confirm. Never kept."
-    ),
     "Suivi de la fenêtre active": "Active window tracking",
     (
         "Lit le titre et le nom de l'application au premier plan. Analysé "
@@ -199,6 +238,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Consentements, préférences et historique Focus Guard · {size}": (
         "Consents, preferences, and Focus Guard history · {size}"
     ),
+    "2,4 Mo": "2.4 MB",
     "Exporter mes données": "Export my data",
     "Tout effacer": "Erase everything",
     # Écran "Focus Guard" (détail / réglages du module)
@@ -216,6 +256,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Pomodoro · {n} min": "Pomodoro · {n} min",
     "Mode par défaut": "Default mode",
     "Rythme utilisé au lancement d'Iris.": "Pace used when Iris starts.",
+    "Forçage manuel": "Manual override",
+    "Force la surveillance active ou inactive, même hors ou pendant les horaires de bureau.": (
+        "Forces monitoring on or off, even outside or during office hours."
+    ),
+    "Forcer active": "Force on",
+    "Forcer inactive": "Force off",
+    "Mode actif": "Active mode",
+    "Focus Guard surveille par défaut — active Pomodoro ou Deep Work depuis ce socle.": (
+        "Focus Guard monitors by default — turn on Pomodoro or Deep Work from here."
+    ),
     "Travail": "Work",
     "Pause courte": "Short break",
     "Pause longue": "Long break",
@@ -226,10 +276,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Fermeture automatique du popup": "Automatic popup close",
     "Délai avant fermeture si aucune action n'est prise.": (
         "Delay before closing if no action is taken."
-    ),
-    "Classification IA par capture d'écran": "AI classification by screenshot",
-    "Confirme une distraction suspectée via l'IA (Groq) avant d'alerter.": (
-        "Confirms a suspected distraction via AI (Groq) before alerting."
     ),
     "Rappel de pause": "Break reminder",
     "Alerte après une période prolongée sans pause.": (

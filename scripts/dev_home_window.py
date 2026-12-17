@@ -25,7 +25,12 @@ def main() -> None:
     # fidèlement la feuille de style — indispensable vu à quel point cette
     # interface dépend de QSS personnalisée (cartes, pilules, pastilles...).
     app.setStyle("Fusion")
-    window = HomeWindow()
+    # Sans icône système ici (contrairement à `main.py`), "Réduire dans la
+    # barre des tâches à la fermeture" n'a aucun moyen de rouvrir ou quitter
+    # la fenêtre une fois masquée — fermer la croix la cache indéfiniment,
+    # et le processus ne rend jamais la main (retour de Gaston, 2026-12-17 :
+    # "le terminal bug" en quittant).
+    window = HomeWindow(minimize_to_tray_on_close=False)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre : Qt restaurerait alors vers la
     # taille plein écran elle-même, et le bouton central de `TitleBar` ne

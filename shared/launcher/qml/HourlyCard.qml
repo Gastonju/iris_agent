@@ -76,6 +76,10 @@ Card {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 implicitHeight: 190
+                // Au survol, la bulle déborde souvent à droite de sa barre —
+                // sans ça, la barre suivante (dessinée après dans le
+                // Repeater) la recouvrirait partiellement.
+                z: barHover.hovered ? 1 : 0
 
                 Rectangle {
                     id: bar

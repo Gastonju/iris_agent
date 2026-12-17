@@ -4,8 +4,8 @@ from collections.abc import Iterator
 from datetime import date
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QCloseEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
     QLabel,
@@ -383,6 +383,55 @@ def test_content_scroll_area_never_shows_a_horizontal_scrollbar(qt_app: QApplica
 
     assert scroll is not None
     assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+
+
+def _wheel_event(angle_delta_y: int) -> QWheelEvent:
+    """Construit un `QWheelEvent` vertical minimal, pour piloter `eventFilter`."""
+    return QWheelEvent(
+        QPointF(0, 0),
+        QPointF(0, 0),
+        QPoint(0, 0),
+        QPoint(0, angle_delta_y),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+
+
+def test_wheel_swallows_a_lone_reversed_tick_once_scrolled_to_the_bottom(
+    qt_app: QApplication,
+) -> None:
+    """Le 1er delta inversé isolé en bordure est ignoré (retour de Gaston, 2026-12-17).
+
+    Son trackpad envoie un seul `angleDelta` de signe opposé juste après
+    avoir atteint le bas du contenu en poursuivant le geste — un artefact du
+    pilote, pas un vrai changement de sens (voir `eventFilter`).
+    """
+    window = HomeWindow()
+    scroll = window.findChild(QScrollArea)
+    assert scroll is not None
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+
+    consumed = window.eventFilter(scroll.viewport(), _wheel_event(120))
+
+    assert consumed is True
+    assert bar.value() == bar.maximum()
+
+
+def test_wheel_lets_a_confirmed_direction_change_through(qt_app: QApplication) -> None:
+    """Un 2e delta du même sens confirme un vrai changement de direction."""
+    window = HomeWindow()
+    scroll = window.findChild(QScrollArea)
+    assert scroll is not None
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+
+    window.eventFilter(scroll.viewport(), _wheel_event(120))
+    consumed = window.eventFilter(scroll.viewport(), _wheel_event(120))
+
+    assert consumed is False
 
 
 def test_overview_screen_has_no_export_button(qt_app: QApplication) -> None:

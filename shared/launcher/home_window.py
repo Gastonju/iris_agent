@@ -22,8 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from PySide6.QtCore import QEvent, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QFontMetrics
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QCloseEvent, QFontMetrics, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QFrame,
@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QScroller,
+    QScrollerProperties,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -435,6 +436,7 @@ class HomeWindow(QMainWindow):
         on_autostart_toggled: Callable[[bool], None] | None = None,
         on_clear_cache: Callable[[], None] | None = None,
         on_replay_onboarding: Callable[[], None] | None = None,
+        minimize_to_tray_on_close: bool = True,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -523,6 +525,12 @@ class HomeWindow(QMainWindow):
             on_replay_onboarding: Appelé quand l'utilisateur demande à revoir
                 la présentation de premier lancement (réglage "Revoir la
                 présentation", écran "Réglages"). `None` masque le réglage.
+            minimize_to_tray_on_close: Valeur initiale de "Réduire dans la
+                barre des tâches à la fermeture" (voir `closeEvent`).
+                `True` par défaut (comportement réel, piloté ensuite par le
+                réglage). À mettre à `False` pour un usage sans icône
+                système (ex. `scripts/dev_home_window.py`), sans quoi fermer
+                la fenêtre la masque indéfiniment au lieu de quitter.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -559,7 +567,7 @@ class HomeWindow(QMainWindow):
         # n'existe) : décide si `closeEvent` masque la fenêtre (Iris continue
         # en arrière-plan, voir `shared.launcher.tray_icon.AppTrayIcon`) ou
         # ferme réellement l'app.
-        self._minimize_to_tray_on_close = True
+        self._minimize_to_tray_on_close = minimize_to_tray_on_close
         self._summary = self._fetch_summary()
         self._weekly_summary = self._fetch_weekly_summary()
         self._monthly_summary = self._fetch_monthly_summary()
@@ -639,6 +647,11 @@ class HomeWindow(QMainWindow):
         # bas, ou un sursaut visible en bout de page pendant un défilement
         # actif (retour de Gaston, 2026-12-16).
         self._scroll_area: QScrollArea | None = None
+        # État du filtre anti-sursaut de `eventFilter` (voir sa docstring) :
+        # signe du dernier delta de molette appliqué, et signe d'un delta
+        # inversé déjà ignoré une fois (en attente de confirmation).
+        self._last_wheel_sign: int | None = None
+        self._pending_reversal_sign: int | None = None
         theme_manager.theme_changed.connect(self._on_theme_changed)
         translator.language_changed.connect(self._on_language_changed)
         self._build_ui()
@@ -888,6 +901,49 @@ class HomeWindow(QMainWindow):
             return
         super().closeEvent(event)
 
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Absorbe le sursaut d'un delta de molette isolé et inversé en bordure.
+
+        Diagnostiqué avec Gaston le 2026-12-17 (voir `.claude/registry.md`) :
+        son geste de défilement au trackpad arrive en simples `QWheelEvent`
+        classiques (pas un geste `QScroller` — `phase()` vaut toujours
+        `NoScrollPhase`, `pixelDelta()` toujours nul). Juste après avoir
+        atteint le haut/bas du contenu en poursuivant le geste, le pilote du
+        trackpad envoie un unique `angleDelta` de signe opposé (ex. un
+        `-473` suivi d'un `+1027` isolé alors que la barre était déjà à sa
+        valeur max), qui fait sauter la vue loin de cette bordure — un
+        artefact matériel, pas une animation Qt.
+
+        Tant que la barre est déjà en butée, le premier delta de signe
+        opposé est ignoré ; un vrai changement de sens se confirme par un
+        2e delta cohérent, qui passe normalement (retard d'un seul "cran",
+        imperceptible).
+        """
+        if (
+            isinstance(event, QWheelEvent)
+            and self._scroll_area is not None
+            and watched is self._scroll_area.viewport()
+        ):
+            delta_y = event.angleDelta().y()
+            if delta_y != 0:
+                sign = 1 if delta_y > 0 else -1
+                if sign == self._last_wheel_sign:
+                    self._pending_reversal_sign = None
+                else:
+                    if self._pending_reversal_sign == sign:
+                        self._pending_reversal_sign = None
+                    else:
+                        bar = self._scroll_area.verticalScrollBar()
+                        away_from_boundary = (sign > 0 and bar.value() >= bar.maximum()) or (
+                            sign < 0 and bar.value() <= bar.minimum()
+                        )
+                        if away_from_boundary:
+                            self._pending_reversal_sign = sign
+                            self._last_wheel_sign = sign
+                            return True
+                self._last_wheel_sign = sign
+        return super().eventFilter(watched, event)
+
     def _rebuild(self) -> None:
         """Reconstruit tout le contenu de la fenêtre (thème/langue/écran à chaud).
 
@@ -949,7 +1005,24 @@ class HomeWindow(QMainWindow):
         # traduit un geste de glissement tactile en défilement, sans toucher
         # au comportement de la souris/molette (retour de Gaston,
         # 2026-12-16 : "le tactile ne marche pas").
+        scroller = QScroller.scroller(scroll.viewport())
         QScroller.grabGesture(scroll.viewport(), QScroller.ScrollerGestureType.TouchGesture)
+        # Par défaut, `QScroller` autorise un léger rebond élastique au-delà
+        # du haut/bas du contenu (pensé pour le tactile mobile) — surprenant
+        # sur une appli de bureau, qui n'a jamais ce rebond au clic sur la
+        # barre de défilement elle-même. Garde-fou pour un vrai geste tactile
+        # (écran tactile) : le trackpad de Gaston, lui, n'en déclenche pas —
+        # voir le vrai correctif dans `eventFilter`.
+        scroller_properties = scroller.scrollerProperties()
+        scroller_properties.setScrollMetric(
+            QScrollerProperties.ScrollMetric.VerticalOvershootPolicy,
+            QScrollerProperties.OvershootPolicy.OvershootAlwaysOff,
+        )
+        scroller.setScrollerProperties(scroller_properties)
+        # Absorbe le sursaut d'un delta de molette isolé et inversé en
+        # bordure (retour de Gaston, 2026-12-17, diagnostiqué en direct —
+        # voir `eventFilter`).
+        scroll.viewport().installEventFilter(self)
         self._scroll_area = scroll
 
         body_row.addWidget(scroll, 1)
@@ -2127,8 +2200,9 @@ class HomeWindow(QMainWindow):
                 module_label="Focus Guard",
                 description=tr(
                     "Quand une activité n'est pas reconnue par les règles locales, le titre de "
-                    "la fenêtre est envoyé à l'IA (Groq) pour trancher si c'est une distraction. "
-                    "Jamais de capture d'écran, jamais conservé."
+                    "la fenêtre et le nom de l'application sont envoyés à l'IA (Groq) pour "
+                    "trancher si c'est une distraction. Jamais de capture d'écran. Le titre et "
+                    "la réponse restent enregistrés sur ton PC, pour ne pas redemander."
                 ),
                 meta=tr("Actif") if self._ai_consent_granted else tr("Désactivé"),
                 checked=self._ai_consent_granted,
@@ -2229,8 +2303,8 @@ class HomeWindow(QMainWindow):
 
         text_block = QVBoxLayout()
         text_block.setSpacing(2)
-        text_block.addWidget(make_label(name, color=theme.slate_700, size=13, bold=True))
-        text_block.addWidget(make_label(description, color=theme.slate_500, size=12))
+        text_block.addWidget(make_label(tr(name), color=theme.slate_700, size=13, bold=True))
+        text_block.addWidget(make_label(tr(description), color=theme.slate_500, size=12))
         layout.addLayout(text_block, 1)
 
         layout.addWidget(
@@ -2264,7 +2338,7 @@ class HomeWindow(QMainWindow):
             theme,
             tr("Mémoire locale d'Iris"),
             tr("Consentements, préférences et historique Focus Guard · {size}").format(
-                size="2,4 Mo"
+                size=tr("2,4 Mo")
             ),
             control,
         )
@@ -2370,17 +2444,6 @@ class HomeWindow(QMainWindow):
             self._build_mode_switch_row(theme),
             self._build_pomodoro_durations_row(theme),
             self._build_popup_auto_close_row(theme),
-            build_settings_row(
-                theme,
-                tr("Classification IA par capture d'écran"),
-                tr("Confirme une distraction suspectée via l'IA (Groq) avant d'alerter."),
-                ToggleSwitch(
-                    checked=True,
-                    on_color=theme.teal,
-                    off_color=theme.slate_200,
-                    knob_color=theme.white,
-                ),
-            ),
         ]
 
     def _build_office_hours_row(self, theme: Theme) -> QWidget:

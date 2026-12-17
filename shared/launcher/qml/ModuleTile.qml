@@ -138,23 +138,10 @@ Card {
         }
     }
 
-    Rectangle {
+    AppButton {
         Layout.fillWidth: true
-        implicitHeight: 1
-        color: Theme.divider
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-
-        Item {
-            Layout.fillWidth: true
-        }
-
-        AppButton {
-            variant: root.active ? "primary" : "outline"
-            text: root.active ? Tr.translate("Ouvrir") : Tr.translate("M'avertir")
-            onClicked: if (root.active) root.openRequested()
-        }
+        variant: root.active ? "primary" : "outline"
+        text: root.active ? Tr.translate("Ouvrir") : Tr.translate("M'avertir")
+        onClicked: if (root.active) root.openRequested()
     }
 }
