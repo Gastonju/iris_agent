@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from modules.focus_guard.detector import DistractionAlert, build_alert_message  # noqa: E402
+from modules.focus_guard.detector import DistractionAlert  # noqa: E402
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides  # noqa: E402
 from modules.focus_guard.focus_guard import build_focus_guard  # noqa: E402
 from modules.focus_guard.mode import FocusMode  # noqa: E402
@@ -70,12 +70,9 @@ def main() -> None:
     popups: list[DistractionNotification] = []
 
     def _on_alert(alert: DistractionAlert) -> None:
-        title, phrase = build_alert_message(alert.app_label, alert.site_scope, alert.level)
-        popup = DistractionNotification(
-            f"{title}\n{phrase}",
-            activity_label=alert.app_label,
-            site_scope=alert.site_scope,
-        )
+        for existing_popup in list(popups):
+            existing_popup.dismiss()
+        popup = DistractionNotification(alert)
         popup.acknowledged.connect(lambda: popups.remove(popup))
         popup.close_requested.connect(close_active_distraction)
         popup.minimize_requested.connect(minimize_active_window)

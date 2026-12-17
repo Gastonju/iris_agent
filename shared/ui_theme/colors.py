@@ -67,14 +67,4 @@ PLAN_PRO_BG = "#FEF0CC"
 PLAN_PREMIUM_TEXT = LOCKED_BADGE_TEXT
 PLAN_PREMIUM_BG = LOCKED_BADGE_BG
 
-# Alerte Focus Guard, niveau 3 ("dernier rappel") — couleurs fixes, choisies
-# indépendamment du thème actif : ce niveau doit rester aussi sombre/urgent
-# en thème Sombre qu'en thème Clair (contrairement aux niveaux 1-2, qui
-# réutilisent les champs `Theme` existants et suivent donc le thème actif).
-AMBER_ALERT_TEXT = "#1A1203"
-AMBER_ALERT_TEXT_SECONDARY = "#3D2A05"
-AMBER_ALERT_PUPIL_TEXT = "#FFD27A"
-AMBER_ALERT_LASHES_OFF_OPACITY = 0.20
-AMBER_ALERT_BUTTON_OUTLINE_OPACITY = 0.55
-
 FONT_FAMILY = "Segoe UI"

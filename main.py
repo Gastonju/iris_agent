@@ -23,7 +23,6 @@ from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard.detector import (
     DistractionAlert,
-    build_alert_message,
     build_break_reminder_message,
     build_end_of_day_summary_message,
 )
@@ -245,13 +244,11 @@ def _connect_alert_popups(guard: FocusGuard) -> None:
     popups: list[DistractionNotification] = []
 
     def _on_alert(alert: DistractionAlert) -> None:
-        title, phrase = build_alert_message(alert.app_label, alert.site_scope, alert.level)
-        popup = DistractionNotification(
-            f"{title}\n{phrase}",
-            activity_label=alert.app_label,
-            site_scope=alert.site_scope,
-            auto_dismiss_ms=guard.popup_auto_close_ms,
-        )
+        # Une seule capsule à la fois, pas d'empilement (retour de Gaston,
+        # 2026-12-17) : une alerte plus récente ferme celle déjà affichée.
+        for existing_popup in list(popups):
+            existing_popup.dismiss()
+        popup = DistractionNotification(alert, auto_dismiss_ms=guard.popup_auto_close_ms)
         popup.acknowledged.connect(lambda: popups.remove(popup))
         popup.close_requested.connect(close_active_distraction)
         popup.minimize_requested.connect(minimize_active_window)
