@@ -9,6 +9,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard import constants
+from modules.focus_guard.detector import DistractionAlert
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.focus_guard import FocusGuard
@@ -232,7 +233,7 @@ def test_poll_does_nothing_outside_work_hours_without_override(
     clock = _Clock(_OUT_OF_HOURS)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     for _ in range(5):
         clock.advance(2)
@@ -300,7 +301,7 @@ def test_pomodoro_distraction_detection_still_gated_outside_work_hours(
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     while clock.current < _OUT_OF_HOURS + timedelta(
         seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S
@@ -343,7 +344,7 @@ def test_poll_emits_alert_once_threshold_reached(tmp_path: Path, qt_app: QApplic
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -397,7 +398,7 @@ def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
 
     guard.poll_now()
@@ -412,7 +413,7 @@ def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert "5 min" in alerts[0]
+    assert alerts[0].total_s == constants.DISTRACTION_THRESHOLD_POMODORO_S
 
 
 def test_ai_consent_defaults_to_not_granted(tmp_path: Path, qt_app: QApplication) -> None:
@@ -434,7 +435,7 @@ def test_ambiguous_window_never_alerts_without_ai_confirmation(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_ambiguous_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(
@@ -513,7 +514,7 @@ def test_ai_confirmed_unknown_window_is_counted_as_productive(
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=_FakeVerdictCacheRepository(),
     )
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -554,7 +555,7 @@ def test_deep_work_suppresses_the_interruptive_popup(tmp_path: Path, qt_app: QAp
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_mode(FocusMode.DEEP_WORK)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     clock.advance(2)
@@ -701,7 +702,7 @@ def test_custom_office_hours_extend_surveillance_outside_default_range(
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_office_hours(21, 23)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < start + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -1066,7 +1067,7 @@ def test_snooze_alerts_for_suppresses_the_next_alert_for_the_same_label(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -1106,7 +1107,7 @@ def test_snooze_expires_after_alert_snooze_minutes(tmp_path: Path, qt_app: QAppl
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -1146,7 +1147,7 @@ def test_snoozing_a_site_scope_suppresses_alerts_across_different_video_titles(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_youtube_window("Funny cats"))
     guard = _build_focus_guard_with_ai(tmp_path, window_box=window_box, clock=clock)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -1196,7 +1197,7 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         verdict_cache=_FakeVerdictCacheRepository(),
     )
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
 
     # 1. Musique de concentration, confirmée légitime par l'IA -- pas d'alerte.
@@ -1216,8 +1217,7 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert f"{threshold // 60} min" in alerts[0]
-    assert f"{2 * threshold // 60} min" not in alerts[0]
+    assert alerts[0].total_s == threshold
 
 
 # ─── Cache du verdict IA (voir FocusGuard._cached_verdict) ─────────────────
@@ -1424,7 +1424,7 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         verdict_cache=_FakeVerdictCacheRepository(),
     )
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
 
     # 1. Fenêtre jamais tranchée (classification indisponible) -- pas d'alerte.
@@ -1452,8 +1452,7 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert f"{threshold // 60} min" in alerts[0]
-    assert f"{2 * threshold // 60} min" not in alerts[0]
+    assert alerts[0].total_s == threshold
 
 
 # ─── Fenêtres utilitaires ignorées (ex. popup Picture-in-Picture Chrome) ───
@@ -1496,7 +1495,7 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         verdict_cache=_FakeVerdictCacheRepository(),
     )
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
 
@@ -1526,5 +1525,4 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert f"{threshold // 60} min" in alerts[0]
-    assert f"{2 * threshold // 60} min" not in alerts[0]
+    assert alerts[0].total_s == threshold

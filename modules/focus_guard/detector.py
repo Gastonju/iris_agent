@@ -147,11 +147,30 @@ def is_within_work_hours(
     return start_h <= moment.hour < end_h
 
 
-_ALERT_MESSAGE_TEMPLATES: tuple[str, ...] = (
-    "Ça fait {duration} que tu es sur {app}. On se remet au travail ?",
-    "{duration} sur {app}, et ça continue. Ferme cet onglet et reprends.",
-    "Dernier rappel : {duration} sur {app}. Stop, retourne au travail maintenant.",
+_ALERT_TITLES: tuple[str, ...] = ("Sur {x}", "Toujours sur {x}", "Dernier rappel")
+_ALERT_PHRASES: tuple[str, ...] = (
+    "On se remet au travail ?",
+    "Ça continue. Ferme cet onglet et reprends.",
+    "Stop, retourne au travail maintenant.",
 )
+
+
+@dataclass(frozen=True)
+class DistractionAlert:
+    """Alerte de distraction brute, sans texte déjà mis en forme (voir `build_alert_message`).
+
+    Attributes:
+        app_label: Libellé de l'application distrayante (`activity_label`).
+        site_scope: Site navigateur si disponible (ex. "YouTube"), sinon
+            `None` — affiché à la place de `app_label` quand présent.
+        total_s: Secondes de distraction cumulées sur l'app/le site courant.
+        level: Palier d'intensité du rappel, déjà capé au dernier palier (0-2).
+    """
+
+    app_label: str
+    site_scope: str | None
+    total_s: int
+    level: int
 
 
 def format_duration(seconds: int) -> str:
@@ -178,20 +197,22 @@ def format_duration(seconds: int) -> str:
     return f"{hours} h {remaining_minutes:02d}"
 
 
-def build_alert_message(app_label: str, seconds: int, alert_index: int) -> str:
-    """Construit le texte d'une alerte, plus direct à chaque rappel.
+def build_alert_message(label: str, site_scope: str | None, level: int) -> tuple[str, str]:
+    """Construit le titre et la phrase d'une alerte, plus directs à chaque rappel.
 
     Args:
-        app_label: Libellé de l'application distrayante (`activity_label`).
-        seconds: Secondes de distraction cumulées sur l'app courante.
-        alert_index: Rang de cette alerte dans la session (0 = la première).
+        label: Libellé de l'application distrayante (`activity_label`).
+        site_scope: Site navigateur si disponible (ex. "YouTube"), sinon
+            `None` — affiché à la place de `label` quand présent (plus
+            précis que le titre d'onglet, qui change à chaque vidéo).
+        level: Palier d'intensité du rappel (0 = le premier).
 
     Returns:
-        Le message, dont le ton s'intensifie jusqu'au dernier rappel.
+        Le couple (titre, phrase), dont le ton s'intensifie jusqu'au dernier palier.
     """
-    index = min(alert_index, len(_ALERT_MESSAGE_TEMPLATES) - 1)
-    duration = format_duration(seconds)
-    return _ALERT_MESSAGE_TEMPLATES[index].format(duration=duration, app=app_label)
+    index = min(level, len(_ALERT_TITLES) - 1)
+    x = site_scope if site_scope is not None else label
+    return _ALERT_TITLES[index].format(x=x), _ALERT_PHRASES[index]
 
 
 def build_end_of_day_summary_message(summary: DailySummary) -> str:

@@ -22,9 +22,9 @@ from modules.focus_guard.adapters.system_notifications_gateway import (
 )
 from modules.focus_guard.detector import (
     ActivityCategory,
+    DistractionAlert,
     DistractionDetector,
     activity_label,
-    build_alert_message,
     categorize,
     is_ignorable_window,
     is_within_work_hours,
@@ -72,7 +72,7 @@ class FocusGuard(QObject):
     pendant la pause est un comportement légitime.
     """
 
-    alert_triggered = Signal(str)
+    alert_triggered = Signal(object)  # DistractionAlert
     pomodoro_phase_changed = Signal(object)  # PomodoroPhase
     mode_changed = Signal(object)  # FocusMode
     end_of_day_summary_triggered = Signal(object)  # DailySummary
@@ -599,12 +599,15 @@ class FocusGuard(QObject):
         # l'impression que le compteur repart à zéro, seule une vraie pause
         # productive de `DISTRACTION_RECOVERY_S` efface l'épisode (résistant
         # au zapping, voir `DistractionDetector.observe`).
-        message = build_alert_message(
-            session.activity_label, session.total_distracted_s(), alert_index
+        alert = DistractionAlert(
+            app_label=session.activity_label,
+            site_scope=self._last_alert_site_scope,
+            total_s=session.total_distracted_s(),
+            level=min(alert_index, 2),
         )
         self._track_activity_time.record_alert(now)
         logger.info("Alerte Focus Guard déclenchée : %s", session.activity_label)
-        self.alert_triggered.emit(message)
+        self.alert_triggered.emit(alert)
 
     def _should_run(self, now: datetime) -> bool:
         if self._surveillance_override is not None:

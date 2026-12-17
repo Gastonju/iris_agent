@@ -22,6 +22,8 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard.detector import (
+    DistractionAlert,
+    build_alert_message,
     build_break_reminder_message,
     build_end_of_day_summary_message,
 )
@@ -242,11 +244,12 @@ def _connect_alert_popups(guard: FocusGuard) -> None:
     """
     popups: list[DistractionNotification] = []
 
-    def _on_alert(message: str) -> None:
+    def _on_alert(alert: DistractionAlert) -> None:
+        title, phrase = build_alert_message(alert.app_label, alert.site_scope, alert.level)
         popup = DistractionNotification(
-            message,
-            activity_label=guard.current_alert_label,
-            site_scope=guard.current_alert_site_scope,
+            f"{title}\n{phrase}",
+            activity_label=alert.app_label,
+            site_scope=alert.site_scope,
             auto_dismiss_ms=guard.popup_auto_close_ms,
         )
         popup.acknowledged.connect(lambda: popups.remove(popup))
