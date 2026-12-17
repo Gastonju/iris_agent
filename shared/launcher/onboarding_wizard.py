@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QMainWindow, QWidget
 
 from shared.animation_preference import animations_enabled
 from shared.app_paths import app_data_dir
-from shared.i18n import tr
+from shared.i18n import SUPPORTED_LANGUAGES, tr, translator
 from shared.launcher.module_catalog import ModuleInfo, build_catalog
 from shared.launcher.qml_icon_bridge import IconBridge
 from shared.launcher.qml_translator_bridge import TranslatorBridge
@@ -108,7 +108,7 @@ def _build_modules_payload() -> dict[str, object]:
 
 
 class _OnboardingWindowBridge(QObject):
-    """Pont QML → Python pour les actions au niveau fenêtre (glissé-déplacer).
+    """Pont QML → Python pour les actions au niveau fenêtre (glissé-déplacer, langue).
 
     La fenêtre n'a pas de chrome natif (`FramelessWindowHint`) : la barre du
     haut dessinée en QML a besoin de déclencher un déplacement système, que
@@ -116,7 +116,7 @@ class _OnboardingWindowBridge(QObject):
     que `TitleBar.mousePressEvent` côté widgets (`shared/launcher/widgets.py`).
     """
 
-    def __init__(self, window: QWidget, parent: QObject | None = None) -> None:
+    def __init__(self, window: OnboardingWizard, parent: QObject | None = None) -> None:
         """Garde une référence vers la fenêtre hôte à déplacer.
 
         Args:
@@ -133,6 +133,20 @@ class _OnboardingWindowBridge(QObject):
         if handle is not None:
             handle.startSystemMove()
 
+    @Slot(str)
+    def requestLanguage(self, language: str) -> None:  # noqa: N802 - nom lu par QML
+        """Change la langue affichée, après la fin de cet appel QML.
+
+        Différé (`QTimer.singleShot`) : `OnboardingWizard.apply_language`
+        reconstruit tout le QML, ce qui détruirait ce pont — donc le widget
+        QML qui vient d'appeler ce slot — alors qu'il est encore sur la pile
+        d'appels.
+
+        Args:
+            language: Code de langue demandé (voir `shared.i18n.SUPPORTED_LANGUAGES`).
+        """
+        QTimer.singleShot(0, lambda: self._window.apply_language(language))
+
 
 class OnboardingWizard(QMainWindow):
     """Fenêtre de présentation, affichée une seule fois avant l'écran d'accueil."""
@@ -146,7 +160,7 @@ class OnboardingWizard(QMainWindow):
         # Fenêtre réellement transparente (pas un simple masque, qui ne
         # donnerait que des coins en escalier, jamais lissés) : le QML
         # dessine lui-même un rectangle arrondi (`Theme.card`, coins à 30 px)
-        # sur un fond entièrement transparent — voir `_apply_clear_color`.
+        # sur un fond entièrement transparent — voir `_apply_transparent_clear_color`.
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedSize(WIZARD_WIDTH, WIZARD_HEIGHT)
         self._closing = False
@@ -154,9 +168,25 @@ class OnboardingWizard(QMainWindow):
         self.setWindowTitle(tr("Iris — bienvenue"))
         self.setWindowIcon(icons.build_app_icon())
 
+        self._build_quick_widget()
+
+    def _build_quick_widget(self, *, initial_step: int = 0) -> None:
+        """Construit (ou reconstruit) le `QQuickWidget` et ses ponts QML.
+
+        Appelée une première fois dans `__init__`, puis à nouveau par
+        `apply_language` : `setCentralWidget` détruit l'ancien widget central
+        et tout ce qui lui est rattaché (ponts compris, voir leur `parent=`),
+        donc tout est reconstruit à neuf plutôt que mis à jour en place —
+        seul moyen de forcer QML à relire les traductions dans la nouvelle
+        langue (`Tr.translate(...)` n'est pas une liaison réactive).
+
+        Args:
+            initial_step: Étape à afficher dès la construction (préserve la
+                progression de la visite lors d'un changement de langue).
+        """
         self._quick_widget = QQuickWidget(self)
         # Références Python gardées sur `self` (jamais des variables locales) :
-        # le moteur QML (côté C++) les référence encore après `__init__`, un
+        # le moteur QML (côté C++) les référence encore après cette méthode, un
         # ramasse-miettes qui les détruirait avant casserait le QML (même
         # raison que `AccueilQmlWidget`, voir `qml_accueil_widget.py`).
         self._theme_bridge = ThemeBridge(parent=self._quick_widget)
@@ -174,6 +204,7 @@ class OnboardingWizard(QMainWindow):
             {
                 "animationsEnabled": animations_enabled(),
                 "modulesData": _build_modules_payload(),
+                "currentStep": initial_step,
             }
         )
         self._quick_widget.setSource(QUrl.fromLocalFile(str(_ONBOARDING_QML)))
@@ -182,6 +213,24 @@ class OnboardingWizard(QMainWindow):
         root = self._quick_widget.rootObject()
         if root is not None:
             getattr(root, "finished").connect(self.close)
+
+    def apply_language(self, language: str) -> None:
+        """Change la langue affichée, en reconstruisant tout le QML.
+
+        Appelée depuis QML via `_OnboardingWindowBridge.requestLanguage`. Une
+        reconstruction est le seul moyen de forcer QML à relire les textes
+        traduits (voir `_build_quick_widget`) ; la progression de la visite
+        (`currentStep`) est préservée.
+
+        Args:
+            language: Code de langue (voir `shared.i18n.SUPPORTED_LANGUAGES`).
+        """
+        if language not in SUPPORTED_LANGUAGES:
+            return
+        translator.set_language(language)
+        root = self._quick_widget.rootObject()
+        current_step = int(root.property("currentStep")) if root is not None else 0
+        self._build_quick_widget(initial_step=current_step)
 
     def _apply_transparent_clear_color(self) -> None:
         """Fond de la scène QtQuick entièrement transparent.

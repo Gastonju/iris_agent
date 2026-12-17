@@ -155,6 +155,47 @@ Item {
             }
         }
 
+        // Choix FR/EN, toujours visible (demande de Gaston, 2026-12-17 : une
+        // vraie option de langue dès le premier écran — 2 pills fixes, pas
+        // de liste générique pour deux langues, voir SUPPORTED_LANGUAGES).
+        Row {
+            id: languagePicker
+            anchors.right: skipButton.left
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+
+            Repeater {
+                model: ["fr", "en"]
+
+                delegate: Rectangle {
+                    id: languagePill
+                    required property string modelData
+                    readonly property bool active: languagePill.modelData === Tr.currentLanguage()
+
+                    width: 30
+                    height: 26
+                    radius: 13
+                    color: languagePill.active ? Theme.accent : "transparent"
+                    border.width: languagePill.active ? 0 : 1
+                    border.color: Theme.line
+
+                    AppText {
+                        anchors.centerIn: parent
+                        text: languagePill.modelData.toUpperCase()
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        color: languagePill.active ? Theme.accentText : Theme.sub
+                    }
+
+                    TapHandler {
+                        enabled: !languagePill.active
+                        onTapped: WindowBridge.requestLanguage(languagePill.modelData)
+                    }
+                }
+            }
+        }
+
         AppButton {
             id: skipButton
             anchors.right: closeButton.left

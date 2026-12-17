@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtWidgets import QApplication
 
+from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher import onboarding_wizard
 from shared.launcher.onboarding_wizard import (
     OnboardingWizard,
@@ -137,6 +139,45 @@ class TestNavigation:
 
         assert len(calls) == 1
         assert root.property("currentStep") == 3
+
+
+class TestLanguage:
+    """`apply_language` reconstruit tout le QML, seul moyen de relire les traductions."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_language(self) -> Iterator[None]:
+        yield
+        translator.set_language(DEFAULT_LANGUAGE)
+
+    def test_switching_language_updates_the_translator(self, wizard: OnboardingWizard) -> None:
+        wizard.apply_language("en")
+
+        assert translator.language == "en"
+
+    def test_switching_to_an_unsupported_language_is_ignored(
+        self, wizard: OnboardingWizard
+    ) -> None:
+        wizard.apply_language("xx")
+
+        assert translator.language == DEFAULT_LANGUAGE
+
+    def test_switching_language_rebuilds_the_qml_root(self, wizard: OnboardingWizard) -> None:
+        original_root = wizard._quick_widget.rootObject()
+
+        wizard.apply_language("en")
+
+        assert wizard._quick_widget.rootObject() is not original_root
+
+    def test_switching_language_preserves_the_current_step(self, wizard: OnboardingWizard) -> None:
+        original_root = wizard._quick_widget.rootObject()
+        assert original_root is not None
+        original_root.setProperty("currentStep", 2)
+
+        wizard.apply_language("en")
+
+        new_root = wizard._quick_widget.rootObject()
+        assert new_root is not None
+        assert new_root.property("currentStep") == 2
 
 
 def _find_discover_screen(root: QQuickItem) -> QObject:

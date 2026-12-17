@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, Slot
 
-from shared.i18n import tr
+from shared.i18n import tr, translator
 
 
 class TranslatorBridge(QObject):
@@ -45,3 +45,16 @@ class TranslatorBridge(QObject):
             Le texte traduit et complété.
         """
         return tr(text).format(**values)
+
+    @Slot(result=str)
+    def currentLanguage(self) -> str:  # noqa: N802 - nom lu par QML
+        """Langue actuellement affichée (lue une fois, à la construction du QML).
+
+        Pas de signal de changement : un changement de langue reconstruit tout
+        le QML (voir `OnboardingWizard.apply_language`), donc cette valeur est
+        toujours à jour au moment où QML la lit.
+
+        Returns:
+            Le code de langue courant (voir `shared.i18n.SUPPORTED_LANGUAGES`).
+        """
+        return translator.language
