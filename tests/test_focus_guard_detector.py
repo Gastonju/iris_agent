@@ -1,4 +1,4 @@
-"""Tests de `modules/focus_guard/detector.py` — logique pure, sans PyQt6/Win32."""
+"""Tests de `modules/focus_guard/detector.py` — logique pure, sans PySide6/Win32."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from modules.focus_guard.detector import (
     build_break_reminder_message,
     build_end_of_day_summary_message,
     categorize,
+    format_duration,
     is_ignorable_window,
     is_within_work_hours,
     site_scope_label,
@@ -181,28 +182,42 @@ def test_is_within_work_hours_respects_custom_bounds() -> None:
     assert is_within_work_hours(datetime(2026, 10, 15, 16, 0), start_h=7, end_h=15) is False
 
 
+# ─── format_duration ────────────────────────────────────────────────────────
+
+
+def test_format_duration_shows_seconds_under_a_minute() -> None:
+    assert format_duration(45) == "45 s"
+
+
+def test_format_duration_shows_minutes_under_an_hour() -> None:
+    assert format_duration(12 * 60) == "12 min"
+
+
+def test_format_duration_shows_hours_and_minutes_beyond_an_hour() -> None:
+    assert format_duration(90 * 60) == "1 h 30"
+
+
 # ─── build_alert_message ────────────────────────────────────────────────────
 
 
-def test_alert_messages_change_tone_across_reminders() -> None:
-    messages = {build_alert_message("Instagram", 600, index) for index in range(3)}
+def test_alert_messages_change_tone_across_levels() -> None:
+    messages = {build_alert_message("Instagram", None, level) for level in range(3)}
     assert len(messages) == 3
 
 
 def test_alert_message_caps_at_last_template_beyond_range() -> None:
-    assert build_alert_message("Instagram", 600, 99) == build_alert_message("Instagram", 600, 2)
+    assert build_alert_message("Instagram", None, 99) == build_alert_message("Instagram", None, 2)
 
 
-def test_alert_message_shows_seconds_under_a_minute() -> None:
-    assert "45 s" in build_alert_message("Instagram", 45, 0)
+def test_alert_message_shows_site_scope_instead_of_label_when_present() -> None:
+    title, _phrase = build_alert_message("Funny cats - YouTube", "YouTube", 0)
+    assert "YouTube" in title
+    assert "Funny cats" not in title
 
 
-def test_alert_message_shows_minutes_under_an_hour() -> None:
-    assert "12 min" in build_alert_message("Instagram", 12 * 60, 0)
-
-
-def test_alert_message_shows_hours_and_minutes_beyond_an_hour() -> None:
-    assert "1 h 30" in build_alert_message("Instagram", 90 * 60, 0)
+def test_alert_message_shows_label_when_no_site_scope() -> None:
+    title, _phrase = build_alert_message("Instagram", None, 0)
+    assert "Instagram" in title
 
 
 # ─── build_end_of_day_summary_message ──────────────────────────────────────

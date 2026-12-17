@@ -18,7 +18,7 @@ from __future__ import annotations
 import sys
 
 import pytest
-from PyQt6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication
 
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 

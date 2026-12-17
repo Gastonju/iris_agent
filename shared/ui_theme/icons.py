@@ -7,11 +7,11 @@ la demande avec la couleur voulue, puis mises en cache sous forme de
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QByteArray, QRectF, Qt
-from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
-from PyQt6.QtSvg import QSvgRenderer
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 
-from shared.ui_theme.theme import Theme
+from shared.ui_theme import colors
 
 IconShape = tuple[str, dict[str, str]]
 IconSpec = list[IconShape]
@@ -259,18 +259,21 @@ def icon_pixmap(
     return pixmap
 
 
-def build_app_icon(theme: Theme) -> QIcon:
+def build_app_icon() -> QIcon:
     """Construit l'icône de l'app (carré teal + glyphe Focus Guard).
 
     Partagée par toute fenêtre de haut niveau (`HomeWindow`, `OnboardingWizard`
     — DRY, déplacée ici depuis `home_window.py` quand ce 2e appelant est
-    apparu). Rendue à la résolution physique de l'écran (voir `icon_pixmap`,
-    qui documente pourquoi : sinon l'icône ressort floue sur un écran mis à
-    l'échelle). `painter.scale(ratio, ratio)` laisse dessiner en coordonnées
-    logiques (0..28) sur le pixmap physique, pour composer correctement avec
-    le sous-pixmap de `icon_pixmap` (déjà tagué de son propre
-    `devicePixelRatio`) ; `setDevicePixelRatio` n'est posé qu'une fois le
-    dessin terminé (le poser avant peindrait deux fois à l'échelle).
+    apparu). Couleurs de marque fixes (`colors.TEAL`/`colors.WHITE`), jamais
+    celles du `Theme` actif : le logo est une identité visuelle, pas un
+    élément d'interface — il ne doit pas changer avec le thème (retour de
+    Gaston, 2026-12-16). Rendue à la résolution physique de l'écran (voir
+    `icon_pixmap`, qui documente pourquoi : sinon l'icône ressort floue sur un
+    écran mis à l'échelle). `painter.scale(ratio, ratio)` laisse dessiner en
+    coordonnées logiques (0..28) sur le pixmap physique, pour composer
+    correctement avec le sous-pixmap de `icon_pixmap` (déjà tagué de son
+    propre `devicePixelRatio`) ; `setDevicePixelRatio` n'est posé qu'une fois
+    le dessin terminé (le poser avant peindrait deux fois à l'échelle).
     """
     size = 28
     ratio = primary_device_pixel_ratio()
@@ -281,9 +284,9 @@ def build_app_icon(theme: Theme) -> QIcon:
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.scale(ratio, ratio)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(theme.teal))
+    painter.setBrush(QColor(colors.TEAL))
     painter.drawRoundedRect(0, 0, size, size, 7, 7)
-    painter.drawPixmap(6, 6, icon_pixmap("focus", theme.white, size - 12))
+    painter.drawPixmap(6, 6, icon_pixmap("focus", colors.WHITE, size - 12))
     painter.end()
     pixmap.setDevicePixelRatio(ratio)
     return QIcon(pixmap)

@@ -14,7 +14,7 @@ et les noms propres (VS Code, Instagram...) ne sont jamais traduits.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
@@ -25,6 +25,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Bonjour, {name}": "Hello, {name}",
     "Plan Free": "Free plan",
     "Passer à Pro": "Upgrade to Pro",
+    "Activer": "Enable",
+    "Non merci": "No thanks",
+    "Active la classification IA pour une protection complète": (
+        "Turn on AI classification for full protection"
+    ),
+    (
+        "Sans elle, Focus Guard ne reconnaît qu'une liste fixe d'applications. Avec "
+        "elle, il couvre aussi le reste : YouTube, nouveaux jeux, sites non répertoriés."
+    ): (
+        "Without it, Focus Guard only recognizes a fixed list of apps. With it, it "
+        "also covers the rest: YouTube, new games, unlisted sites."
+    ),
     # Carte de concentration
     "Concentration aujourd'hui": "Focus today",
     "concentré": "focused",
@@ -37,6 +49,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Applications / distractions
     "Applications productives": "Productive apps",
     "Distractions interceptées": "Intercepted distractions",
+    "{n} distractions interceptées": "{n} intercepted distractions",
     # Catalogue de modules
     "Tes modules": "Your modules",
     "{total} modules · {included} inclus dans ton plan": (
@@ -63,7 +76,181 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
     "Suit tes dépenses et tient ton budget.": "Tracks your spending and keeps your budget.",
     "Surveille et analyse ton portefeuille.": "Monitors and analyzes your portfolio.",
-    "Iris agit pour toi, en toute autonomie.": "Iris takes action for you, fully autonomously.",
+    "Réserve ou envoie pour toi, avec ta confirmation.": (
+        "Books or sends for you, with your confirmation."
+    ),
+    # Présentation de première ouverture — coquille (Onboarding.qml)
+    "Iris — bienvenue": "Iris — welcome",
+    "Découvrir": "Discover",
+    "Les modules": "The modules",
+    "Un réglage": "One setting",
+    "C'est prêt": "You're all set",
+    "Voir les modules": "See the modules",
+    "Continuer": "Continue",
+    "Commencer": "Get started",
+    "Passer la visite": "Skip the tour",
+    "Précédent": "Back",
+    "Plus tard": "Later",
+    # Présentation de première ouverture — écran "Découvrir"
+    # (shared/launcher/qml/OnboardingDiscoverScreen.qml)
+    "Bienvenue sur Iris": "Welcome to Iris",
+    (
+        "Un assistant qui reste en arrière-plan sur ton ordinateur. Quand tu "
+        "décroches, il te le dit et t'aide à reprendre."
+    ): (
+        "An assistant that stays in the background on your computer. When "
+        "you drift off, it tells you and helps you get back to it."
+    ),
+    "Il regarde la fenêtre active": "It watches the active window",
+    "Son titre et le nom de l'application. Pas d'image de ton écran.": (
+        "Its title and the app's name. Never a picture of your screen."
+    ),
+    "Il reconnaît les distractions": "It recognizes distractions",
+    "Avec des règles sur ton PC, et l'IA seulement si tu l'acceptes.": (
+        "With rules on your PC, and the AI only if you agree to it."
+    ),
+    "Il te prévient": "It lets you know",
+    "Une petite alerte en haut de l'écran, et tu choisis quoi faire.": (
+        "A small alert at the top of the screen, and you choose what to do."
+    ),
+    # Présentation de première ouverture — écran "Les modules"
+    # (shared/launcher/qml/OnboardingModulesScreen.qml)
+    "Plan": "Plan",
+    "Disponible": "Available",
+    "En préparation": "Coming soon",
+    "Le module disponible aujourd'hui.": "The module available today.",
+    "Pas encore disponible : l'animation montre ce qu'il fera.": (
+        "Not available yet: the animation shows what it will do."
+    ),
+    # Scènes par module, écran "Les modules" (FinanceTrackerScene.qml,
+    # AutonomousActionsScene.qml, MeetingPrepScene.qml)
+    "Exemple fictif": "Fictional example",
+    "Budget de décembre": "December budget",
+    "Courses": "Groceries",
+    "Transport": "Transport",
+    "Sorties": "Going out",
+    "162 € sur 250 €": "€162 of €250",
+    "38 € sur 90 €": "€38 of €90",
+    "118 € sur 100 €": "€118 of €100",
+    "Sorties : tu as dépassé ton budget de 18 €.": "Going out: you're €18 over budget.",
+    "Réserve une table vendredi.": "Book a table on Friday.",
+    "À quelle heure, et pour combien ?": "What time, and for how many?",
+    "20 h, on est deux.": "8pm, we're two.",
+    "Table pour 2, vendredi à 20 h": "Table for 2, Friday at 8pm",
+    "Confirmer": "Confirm",
+    "Annuler": "Cancel",
+    "Rien ne part sans ta confirmation.": "Nothing goes out without your confirmation.",
+    "Point projet dans 15 min": "Project check-in in 15 min",
+    "Avec qui": "With whom",
+    "Camille, cheffe de projet": "Camille, project lead",
+    "Dernier échange": "Last exchange",
+    "Le planning de janvier, lundi": "January's schedule, Monday",
+    "À demander": "To ask about",
+    "La date de livraison": "The delivery date",
+    "Compilation de chats, 40 min - YouTube": "Cat compilation, 40 min - YouTube",
+    "12 min sur YouTube. On reprend ?": "12 min on YouTube. Back to work?",
+    "Ignorer": "Dismiss",
+    "Je reprends": "Back to work",
+    "Compte rendu": "Report",
+    "Les ": "The ",
+    "résultats": "results",
+    " sont très bons.": " are very good.",
+    "Après « Les », le nom prend un s.": "Plural nouns take an s.",
+    "Corriger": "Fix",
+    "Corrigé": "Fixed",
+    "À : camille@exemple.fr": "To: camille@example.com",
+    "Objet : Rapport du mois": "Subject: Monthly report",
+    "Salut Camille, voici le rapport en ": "Hi Camille, here's the report, ",
+    "pièce jointe": "attached",
+    "Aucun fichier n'est joint à ce mail.": "No file is attached to this email.",
+    "Joindre": "Attach",
+    "Question": "Question",
+    "À quoi sert une dérivée ?": "What's a derivative for?",
+    "À mesurer à quelle vitesse une quantité change.": "To measure how fast a quantity changes.",
+    "La dérivée de la position, c'est la vitesse.": "The derivative of position is speed.",
+    "À revoir": "Review again",
+    "Je savais": "I knew it",
+    "Thèse": "Thesis",
+    "Les taux vont rester hauts.": "Rates will stay high.",
+    "Chiffre clé": "Key figure",
+    "Inflation à 3,1 % (exemple).": "Inflation at 3.1% (example).",
+    "Conclusion": "Conclusion",
+    "Pas de baisse attendue bientôt.": "No cut expected soon.",
+    "Lecture à voix haute": "Read aloud",
+    "ACME perd 4,2 % aujourd'hui": "ACME is down 4.2% today",
+    "Résultats publiés ce matin, sous les attentes.": (
+        "Results published this morning, below expectations."
+    ),
+    "Micro actif, avec ton accord": "Mic active, with your consent",
+    "« Vous pouvez livrer avant la fin du mois ? »": (
+        '"Can you deliver before the end of the month?"'
+    ),
+    "Idée de réponse": "Reply idea",
+    "Oui, si le contenu est validé vendredi.": "Yes, if the content is approved on Friday.",
+    # Descriptions longues des modules (présentation de première ouverture,
+    # voir `onboarding_wizard.py` et `module_catalog.build_catalog`)
+    (
+        "Repère les distractions et te ramène au travail. Il a aussi un "
+        "Pomodoro, un mode Deep Work qui réduit les fenêtres qui distraient, "
+        "des rappels de pause et un bilan le soir."
+    ): (
+        "Detects distractions and brings you back to work. It also has a "
+        "Pomodoro, a Deep Work mode that shrinks distracting windows, break "
+        "reminders, and an evening summary."
+    ),
+    (
+        "Corrige et reformule tes textes pendant que tu écris, et t'explique "
+        "la règle pour ne plus refaire la faute."
+    ): (
+        "Corrects and rewrites your text as you write, and explains the rule "
+        "so you don't make the mistake again."
+    ),
+    (
+        "Relit ton mail avant l'envoi : fautes, ton, pièce jointe oubliée, "
+        "« répondre à tous » de trop. Il peut aussi proposer une réponse."
+    ): (
+        "Reviews your email before sending: typos, tone, a forgotten "
+        "attachment, an unnecessary “reply all”. It can also suggest "
+        "a reply."
+    ),
+    (
+        "Explique ce que tu étudies, t'interroge et crée des fiches de "
+        "révision à partir de ce que tu lis."
+    ): (
+        "Explains what you're studying, quizzes you, and builds revision "
+        "flashcards from what you read."
+    ),
+    (
+        "Résume un article : la thèse, les chiffres, la conclusion. Il peut "
+        "aussi te le lire à voix haute."
+    ): (
+        "Summarizes an article: the thesis, the figures, the conclusion. It can also read it aloud."
+    ),
+    (
+        "Suit tes positions, trie les actualités qui les touchent et signale "
+        "les fortes variations. Ce n'est pas un conseil d'investissement."
+    ): (
+        "Tracks your positions, filters the news that affects them, and "
+        "flags sharp moves. Not investment advice."
+    ),
+    "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
+        "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
+    ),
+    (
+        "Réserve ou envoie pour toi. Il demande ce qui manque et attend ta "
+        "confirmation avant d'agir."
+    ): (
+        "Books or sends things for you. It asks for whatever is missing and "
+        "waits for your confirmation before acting."
+    ),
+    (
+        "15 minutes avant une réunion : avec qui tu as rendez-vous, vos "
+        "derniers échanges et quoi demander."
+    ): ("15 minutes before a meeting: who you're meeting, your latest exchanges, and what to ask."),
+    (
+        "Pendant un appel : transcription et idées de réponse. Après : un "
+        "résumé avec les choses à faire."
+    ): ("During a call: transcript and reply ideas. Afterwards: a summary with the things to do."),
     # Barre latérale (navigation "Cockpit")
     "Accueil": "Home",
     "Bilan": "Overview",
@@ -85,6 +272,23 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris continue de tourner en arrière-plan.": "Iris keeps running in the background.",
     "Apparence de toutes les fenêtres et popups.": "Appearance of all windows and popups.",
     "Langue de l'interface.": "Interface language.",
+    "Vider": "Clear",
+    "Vider le cache": "Clear the cache",
+    (
+        "Pour tous les modules concernés. Iris redemandera à l'IA pour chaque "
+        "application ou fenêtre déjà connue."
+    ): (
+        "For every module concerned. Iris will ask the AI again for each app or "
+        "window it already knows."
+    ),
+    "Iris redemandera à l'IA pour chaque application ou fenêtre déjà connue. Continuer ?": (
+        "Iris will ask the AI again for each app or window it already knows. Continue?"
+    ),
+    "Revoir": "Replay",
+    "Revoir la présentation": "Replay the walkthrough",
+    "Les pages de découverte affichées au tout premier lancement.": (
+        "The discovery pages shown on the very first launch."
+    ),
     "Réglages des modules": "Module settings",
     "Chaque module a ses propres réglages": "Each module has its own settings",
     "Horaires, alertes, Pomodoro... se règlent depuis la page du module.": (
@@ -104,13 +308,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Bientôt": "Soon",
     "Verrouillés": "Locked",
     "Actif": "Active",
+    "Désactivé": "Disabled",
+    "En pause": "Paused",
     "Voir le bilan": "View overview",
     "Configurer": "Configure",
     "Libre": "Flexible",
+    "Mode": "Mode",
     "Horaires": "Hours",
     "Seuil d'alerte": "Alert threshold",
+    "Quasi immédiat": "Nearly instant",
     "Classification IA": "AI classification",
     "Activée": "Enabled",
+    "Désactivée": "Disabled",
     "Débloquer": "Unlock",
     "Comparer les plans": "Compare plans",
     "{n} modules · tout {previous}, plus": "{n} modules · everything in {previous}, plus",
@@ -133,8 +342,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Réseaux sociaux": "Social media",
     "Vidéo": "Video",
     "Alerte envoyée": "Alert sent",
-    "Confirmé par IA": "Confirmed by AI",
-    "Jugé légitime": "Deemed legitimate",
+    "Distraction confirmée (IA)": "Distraction confirmed (AI)",
+    "Jugée légitime (IA)": "Deemed legitimate (AI)",
+    "Journal du jour": "Today's log",
+    "Aucun événement aujourd'hui.": "No events today.",
+    "Jour par jour": "Day by day",
     "Résumé de fin de journée": "End-of-day summary",
     "Un popup récapitulatif s'affiche à {hour}, à la fin des horaires de bureau.": (
         "A recap popup appears at {hour}, at the end of office hours."
@@ -160,19 +372,22 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Screenshots live in memory only and are never written to disk. Your API keys are "
         "kept in Windows Credential Manager."
     ),
+    (
+        "Quand une activité n'est pas reconnue par les règles locales, le titre de "
+        "la fenêtre et le nom de l'application sont envoyés à l'IA (Groq) pour "
+        "trancher si c'est une distraction. Jamais de capture d'écran. Le titre et "
+        "la réponse restent enregistrés sur ton PC, pour ne pas redemander."
+    ): (
+        "When an activity isn't recognized by the local rules, the window title and "
+        "app name are sent to the AI (Groq) to decide whether it's a distraction. "
+        "Never a screenshot. The title and the answer stay stored on your PC, so it "
+        "doesn't have to ask again."
+    ),
+    "Classification IA (cas ambigus)": "AI classification (edge cases)",
     "Accordés": "Granted",
     "Accordé le {date}": "Granted on {date}",
     "Dernière utilisation : {when}": "Last used: {when}",
     "aujourd'hui, 14:52": "today, 2:52 PM",
-    "{n} captures aujourd'hui": "{n} screenshots today",
-    "Capture d'écran": "Screenshot",
-    (
-        "Une capture est prise seulement quand une distraction est suspectée, puis "
-        "envoyée à l'IA (Groq) pour confirmer. Jamais conservée."
-    ): (
-        "A screenshot is taken only when a distraction is suspected, then sent to the "
-        "AI (Groq) to confirm. Never kept."
-    ),
     "Suivi de la fenêtre active": "Active window tracking",
     (
         "Lit le titre et le nom de l'application au premier plan. Analysé "
@@ -197,6 +412,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Consentements, préférences et historique Focus Guard · {size}": (
         "Consents, preferences, and Focus Guard history · {size}"
     ),
+    "2,4 Mo": "2.4 MB",
     "Exporter mes données": "Export my data",
     "Tout effacer": "Erase everything",
     # Écran "Focus Guard" (détail / réglages du module)
@@ -214,6 +430,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Pomodoro · {n} min": "Pomodoro · {n} min",
     "Mode par défaut": "Default mode",
     "Rythme utilisé au lancement d'Iris.": "Pace used when Iris starts.",
+    "Forçage manuel": "Manual override",
+    "Force la surveillance active ou inactive, même hors ou pendant les horaires de bureau.": (
+        "Forces monitoring on or off, even outside or during office hours."
+    ),
+    "Forcer active": "Force on",
+    "Forcer inactive": "Force off",
+    "Mode actif": "Active mode",
+    "Focus Guard surveille par défaut — active Pomodoro ou Deep Work depuis ce socle.": (
+        "Focus Guard monitors by default — turn on Pomodoro or Deep Work from here."
+    ),
     "Travail": "Work",
     "Pause courte": "Short break",
     "Pause longue": "Long break",
@@ -221,13 +447,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Travail, pause courte et pause longue, en minutes.": (
         "Work, short break, and long break, in minutes."
     ),
+    "Le temps de travail doit être entre {min} et {max} min.": (
+        "Work time must be between {min} and {max} min."
+    ),
+    "Une pause ne peut pas dépasser le temps de travail.": (
+        "A break cannot be longer than the work time."
+    ),
     "Fermeture automatique du popup": "Automatic popup close",
     "Délai avant fermeture si aucune action n'est prise.": (
         "Delay before closing if no action is taken."
-    ),
-    "Classification IA par capture d'écran": "AI classification by screenshot",
-    "Confirme une distraction suspectée via l'IA (Groq) avant d'alerter.": (
-        "Confirms a suspected distraction via AI (Groq) before alerting."
     ),
     "Rappel de pause": "Break reminder",
     "Alerte après une période prolongée sans pause.": (
@@ -247,7 +475,7 @@ _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}
 class Translator(QObject):
     """Langue d'interface courante, avec signal Qt pour la bascule à chaud."""
 
-    language_changed = pyqtSignal(str)
+    language_changed = Signal(str)
 
     def __init__(self) -> None:
         """Initialise le traducteur sur la langue source (français)."""

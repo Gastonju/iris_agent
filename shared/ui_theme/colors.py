@@ -1,4 +1,4 @@
-"""Palette de couleurs partagée par les fenêtres PyQt6 d'Iris.
+"""Palette de couleurs partagée par les fenêtres PySide6 d'Iris.
 
 Reprend telles quelles les couleurs du design "Accueil Iris" (direction
 1b — Focus d'abord) pour garantir la cohérence visuelle entre écrans.
@@ -28,6 +28,9 @@ GREEN = "#16A34A"
 GREEN_DARK = "#15803D"
 GREEN_SURFACE = "#F0FDF4"
 GREEN_SURFACE_BORDER = "#DCFCE7"
+
+# Rouge — erreurs de validation
+RED = "#DC2626"
 
 # Ardoise — textes et fonds neutres
 SLATE_900 = "#0F172A"

@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PyQt6.QtGui import QAction, QIcon
-from PyQt6.QtWidgets import QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtGui import QAction, QIcon
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon, QWidget
 
 from shared.i18n import tr
 
@@ -21,7 +21,7 @@ from shared.i18n import tr
 def _require_action(action: QAction | None) -> QAction:
     """Lève si `None` : `QMenu.addAction(str)` ne le renvoie jamais en pratique.
 
-    Sert uniquement à satisfaire `mypy --strict` (les stubs PyQt6 déclarent
+    Sert uniquement à satisfaire `mypy --strict` (les stubs PySide6 déclarent
     `QAction | None` pour couvrir d'autres surcharges de `addAction`).
 
     Args:

@@ -3,7 +3,7 @@ name: CI
 # Valide iris_agent sur les 3 OS cibles (roadmap multi-plateforme, voir
 # .claude/projet.md) sans que Gaston ait besoin de posséder un Mac ou une
 # machine Linux : GitHub exécute de vraies machines Windows/macOS/Linux.
-# `QT_QPA_PLATFORM=offscreen` construit toute l'UI PyQt6 sans écran réel
+# `QT_QPA_PLATFORM=offscreen` construit toute l'UI PySide6 sans écran réel
 # (nécessaire sur le runner Linux, sans effet néfaste sur Windows/macOS).
 
 on:
@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      # Bibliothèques système requises par PyQt6 en mode headless (plugin Qt
+      # Bibliothèques système requises par PySide6 en mode headless (plugin Qt
       # "offscreen") — absentes par défaut du runner Ubuntu, déjà présentes
       # sur Windows/macOS.
       - name: Install Qt system libraries (Linux)

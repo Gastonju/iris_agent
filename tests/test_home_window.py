@@ -4,9 +4,9 @@ from collections.abc import Iterator
 from datetime import date
 
 import pytest
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QCloseEvent
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QCloseEvent, QWheelEvent
+from PySide6.QtWidgets import (
     QApplication,
     QLabel,
     QMessageBox,
@@ -36,6 +36,7 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
+from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 
@@ -120,17 +121,22 @@ def test_home_window_lists_all_catalog_modules(qt_app: QApplication) -> None:
 
 
 def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -> None:
-    """Le bouton "Ouvrir" d'une tuile de module actif (catalogue Accueil) navigue vers "Bilan".
+    """Ouvrir une tuile de module actif (catalogue Accueil, en QML) navigue vers "Bilan".
 
     Régression : ce bouton n'était câblé à rien (question de Gaston : "le
-    bouton ouvrir est censé faire quoi ?").
+    bouton ouvrir est censé faire quoi ?"). Le bouton "Ouvrir" vit maintenant
+    dans `AccueilContent.qml` : ce test déclenche directement son signal
+    `moduleOpenRequested`, comme le ferait un vrai clic QML, pour vérifier
+    que `HomeWindow` le relie toujours à la navigation (voir
+    `qml_accueil_widget.AccueilQmlWidget.__init__`, paramètre `on_open_module`).
     """
     window = HomeWindow()
-    open_button = next(
-        button for button in window.findChildren(QPushButton) if button.text() == "Ouvrir"
-    )
+    qml_widget = window.findChild(AccueilQmlWidget)
+    assert qml_widget is not None
+    root = qml_widget.rootObject()
+    assert root is not None
 
-    open_button.click()
+    getattr(root, "moduleOpenRequested").emit()
 
     assert window._active_screen == SCREEN_OVERVIEW
 
@@ -267,6 +273,36 @@ def test_clearing_the_cache_does_nothing_if_not_confirmed(
     assert calls == 0
 
 
+def _replay_onboarding_button(window: HomeWindow) -> QPushButton | None:
+    window._navigate(SCREEN_SETTINGS)
+    return next(
+        (button for button in window.findChildren(QPushButton) if button.text() == "Revoir"), None
+    )
+
+
+def test_replay_onboarding_row_is_hidden_without_a_callback(qt_app: QApplication) -> None:
+    """Pas de bouton "Revoir" sans `on_replay_onboarding` : rien à faire."""
+    window = HomeWindow()
+
+    assert _replay_onboarding_button(window) is None
+
+
+def test_clicking_replay_onboarding_calls_the_callback(qt_app: QApplication) -> None:
+    calls = 0
+
+    def _on_replay_onboarding() -> None:
+        nonlocal calls
+        calls += 1
+
+    window = HomeWindow(on_replay_onboarding=_on_replay_onboarding)
+    button = _replay_onboarding_button(window)
+    assert button is not None
+
+    button.click()
+
+    assert calls == 1
+
+
 def test_home_window_navigate_to_same_screen_is_noop(qt_app: QApplication) -> None:
     """Naviguer vers l'écran déjà actif ne fait rien (pas de reconstruction inutile)."""
     window = HomeWindow()
@@ -347,6 +383,55 @@ def test_content_scroll_area_never_shows_a_horizontal_scrollbar(qt_app: QApplica
 
     assert scroll is not None
     assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+
+
+def _wheel_event(angle_delta_y: int) -> QWheelEvent:
+    """Construit un `QWheelEvent` vertical minimal, pour piloter `eventFilter`."""
+    return QWheelEvent(
+        QPointF(0, 0),
+        QPointF(0, 0),
+        QPoint(0, 0),
+        QPoint(0, angle_delta_y),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+
+
+def test_wheel_swallows_a_lone_reversed_tick_once_scrolled_to_the_bottom(
+    qt_app: QApplication,
+) -> None:
+    """Le 1er delta inversé isolé en bordure est ignoré (retour de Gaston, 2026-12-17).
+
+    Son trackpad envoie un seul `angleDelta` de signe opposé juste après
+    avoir atteint le bas du contenu en poursuivant le geste — un artefact du
+    pilote, pas un vrai changement de sens (voir `eventFilter`).
+    """
+    window = HomeWindow()
+    scroll = window.findChild(QScrollArea)
+    assert scroll is not None
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+
+    consumed = window.eventFilter(scroll.viewport(), _wheel_event(120))
+
+    assert consumed is True
+    assert bar.value() == bar.maximum()
+
+
+def test_wheel_lets_a_confirmed_direction_change_through(qt_app: QApplication) -> None:
+    """Un 2e delta du même sens confirme un vrai changement de direction."""
+    window = HomeWindow()
+    scroll = window.findChild(QScrollArea)
+    assert scroll is not None
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+
+    window.eventFilter(scroll.viewport(), _wheel_event(120))
+    consumed = window.eventFilter(scroll.viewport(), _wheel_event(120))
+
+    assert consumed is False
 
 
 def test_overview_screen_has_no_export_button(qt_app: QApplication) -> None:
@@ -756,11 +841,70 @@ def test_editing_pomodoro_durations_calls_back_with_all_three_current_values(
     row = _settings_row_titled(window, "Durées Pomodoro")
     work_spin, short_break_spin, long_break_spin = row.findChildren(QSpinBox)
 
-    work_spin.setValue(10)
+    work_spin.setValue(20)
     work_spin.editingFinished.emit()
 
-    assert received == [(10, 5, 15)]
-    assert window._pomodoro_durations == (10, 5, 15)
+    assert received == [(20, 5, 15)]
+    assert window._pomodoro_durations == (20, 5, 15)
+
+
+def test_editing_pomodoro_work_duration_below_5_minutes_is_rejected(
+    qt_app: QApplication,
+) -> None:
+    """Retour de Gaston (2026-12-17) : le travail doit rester entre 5 et 60 min."""
+    received: list[tuple[int, int, int]] = []
+    window = HomeWindow(
+        pomodoro_durations_provider=lambda: (25, 5, 15),
+        on_pomodoro_durations_changed=lambda work, short_break, long_break: received.append(
+            (work, short_break, long_break)
+        ),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro").parentWidget()
+    assert row is not None
+    work_spin, _short_break_spin, _long_break_spin = row.findChildren(QSpinBox)
+
+    work_spin.setValue(3)
+    work_spin.editingFinished.emit()
+
+    assert received == []
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert work_spin.value() == 25
+    error_label = next(
+        label
+        for label in row.findChildren(QLabel)
+        if "entre 5 et 60" in label.text() and not label.isHidden()
+    )
+    assert error_label.text() != ""
+
+
+def test_editing_pomodoro_work_duration_above_60_minutes_is_rejected(
+    qt_app: QApplication,
+) -> None:
+    window = HomeWindow(pomodoro_durations_provider=lambda: (25, 5, 15))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro")
+    work_spin, _short_break_spin, _long_break_spin = row.findChildren(QSpinBox)
+
+    work_spin.setValue(75)
+    work_spin.editingFinished.emit()
+
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert work_spin.value() == 25
+
+
+def test_editing_pomodoro_break_longer_than_work_is_rejected(qt_app: QApplication) -> None:
+    """Retour de Gaston (2026-12-17) : une pause ne peut pas dépasser le temps de travail."""
+    window = HomeWindow(pomodoro_durations_provider=lambda: (25, 5, 15))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro")
+    _work_spin, _short_break_spin, long_break_spin = row.findChildren(QSpinBox)
+
+    long_break_spin.setValue(30)
+    long_break_spin.editingFinished.emit()
+
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert long_break_spin.value() == 15
 
 
 def test_editing_popup_auto_close_calls_back_with_the_new_value(

@@ -1,4 +1,4 @@
-"""Widgets PyQt6 réutilisables pour l'écran d'accueil d'Iris.
+"""Widgets PySide6 réutilisables pour l'écran d'accueil d'Iris.
 
 Blocs de construction génériques (carte, badge, anneau de progression,
 graphique en barres, interrupteur) utilisés par `home_window.py`.
@@ -6,11 +6,10 @@ graphique en barres, interrupteur) utilisés par `home_window.py`.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (
     QColor,
     QFont,
     QHelpEvent,
@@ -20,13 +19,11 @@ from PyQt6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
-    QResizeEvent,
     QShowEvent,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -42,8 +39,6 @@ from shared.ui_theme.theme import Theme
 CARD_RADIUS_PX = 14
 SHADOW_BLUR_RADIUS_PX = 18
 SHADOW_OFFSET_Y_PX = 3
-PULSE_PERIOD_MS = 2000
-PULSE_TICK_MS = 50
 RESIZE_MARGIN_PX = 6
 TITLE_BAR_HEIGHT_PX = 42
 CHROME_BUTTON_WIDTH_PX = 44
@@ -344,7 +339,7 @@ def build_settings_section(theme: Theme, label: str | None, rows: list[QWidget])
 class ToggleSwitch(QWidget):
     """Interrupteur à bascule (pilule + poignée), cliquable."""
 
-    toggled = pyqtSignal(bool)
+    toggled = Signal(bool)
 
     def __init__(
         self,
@@ -391,7 +386,7 @@ class ToggleSwitch(QWidget):
         self._checked = checked
         self.update()
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Bascule l'état au clic et émet `toggled`."""
         self._checked = not self._checked
         self.update()
@@ -411,58 +406,6 @@ class ToggleSwitch(QWidget):
         knob_x = self.width() - knob_diameter - 2.5 if self._checked else 2.5
         painter.setBrush(QColor(self._knob_color))
         painter.drawEllipse(QRectF(knob_x, 2.5, knob_diameter, knob_diameter))
-        painter.end()
-
-
-class PulsingDot(QWidget):
-    """Puce ronde animée (opacité + échelle), signalant un état "en cours"."""
-
-    def __init__(
-        self, color: str = colors.GREEN, *, diameter: int = 7, parent: QWidget | None = None
-    ) -> None:
-        """Crée la puce animée.
-
-        Args:
-            color: Couleur de la puce.
-            diameter: Diamètre de base en pixels.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self._color = color
-        self._diameter = diameter
-        self._phase = 0.0
-        halo = diameter + 6
-        self.setFixedSize(halo, halo)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._advance)
-        self._timer.start(PULSE_TICK_MS)
-
-    def _advance(self) -> None:
-        """Avance la phase d'animation et déclenche un redessin."""
-        step = (2 * math.pi) * (PULSE_TICK_MS / PULSE_PERIOD_MS)
-        self._phase = (self._phase + step) % (2 * math.pi)
-        self.update()
-
-    def paintEvent(self, event: QPaintEvent | None) -> None:
-        """Dessine le halo fixe puis la puce à l'opacité/échelle courantes."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-
-        center = QPointF(self.rect().center())
-        halo_color = QColor(self._color)
-        halo_color.setAlpha(40)
-        painter.setBrush(halo_color)
-        painter.drawEllipse(center, self._diameter / 2 + 3, self._diameter / 2 + 3)
-
-        factor = (math.cos(self._phase) + 1) / 2
-        opacity = 0.4 + 0.6 * factor
-        scale = 0.78 + 0.22 * factor
-        dot_color = QColor(self._color)
-        dot_color.setAlphaF(opacity)
-        painter.setBrush(dot_color)
-        radius = (self._diameter / 2) * scale
-        painter.drawEllipse(center, radius, radius)
         painter.end()
 
 
@@ -605,7 +548,7 @@ class HourlyBars(QWidget):
             return None
         return int(index)
 
-    def event(self, event: QEvent | None) -> bool:
+    def event(self, event: QEvent) -> bool:
         """Affiche l'info-bulle de la barre survolée (durée exacte, voir `_tooltips`)."""
         if isinstance(event, QHelpEvent) and event.type() == QEvent.Type.ToolTip:
             index = self._bar_index_at(event.pos().x())
@@ -721,80 +664,6 @@ class LabeledProgress(QWidget):
         layout.addWidget(track)
 
 
-class FlowGrid(QWidget):
-    """Grille de tuiles dont le nombre de colonnes s'adapte à la largeur disponible.
-
-    Remplace une `QGridLayout` à colonnes fixes : le nombre de colonnes est
-    recalculé à chaque redimensionnement à partir d'une largeur minimale de
-    tuile, pour que les grilles de modules restent lisibles aussi bien dans
-    une petite fenêtre qu'en plein écran, sans ascenseur horizontal.
-    """
-
-    def __init__(
-        self, *, min_tile_width: int = 230, gap: int = 14, parent: QWidget | None = None
-    ) -> None:
-        """Crée une grille vide.
-
-        Args:
-            min_tile_width: Largeur minimale d'une tuile, en pixels.
-            gap: Espacement horizontal et vertical entre tuiles, en pixels.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self._min_tile_width = min_tile_width
-        self._gap = gap
-        self._tiles: list[QWidget] = []
-        self._columns = 0
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setSpacing(gap)
-
-    def set_tiles(self, tiles: list[QWidget]) -> None:
-        """Remplace les tuiles affichées et relance la mise en page.
-
-        Args:
-            tiles: Nouvelles tuiles, dans l'ordre d'affichage.
-        """
-        for tile in self._tiles:
-            self._grid.removeWidget(tile)
-        self._tiles = tiles
-        self._columns = 0  # force un relayout même si la largeur n'a pas changé
-        self._relayout()
-
-    def resizeEvent(self, event: QResizeEvent | None) -> None:
-        """Relance la mise en page quand la largeur disponible change."""
-        super().resizeEvent(event)
-        self._relayout()
-
-    def _relayout(self) -> None:
-        """Recalcule le nombre de colonnes et replace les tuiles dans la grille.
-
-        Le nombre de colonnes dépend uniquement de la largeur disponible —
-        jamais du nombre de tuiles de cette grille précise. Plusieurs
-        `FlowGrid` côte à côte (une par section de plan) affichent ainsi
-        toujours le même nombre de colonnes à une largeur de fenêtre
-        donnée ; une section avec moins de modules laisse juste des
-        cellules vides en fin de ligne plutôt que d'avoir ses propres
-        colonnes, plus larges ou moins nombreuses que les autres sections.
-        """
-        if not self._tiles:
-            return
-        tile_span = self._min_tile_width + self._gap
-        columns = max(1, (self.width() + self._gap) // tile_span)
-        if columns == self._columns:
-            return
-        self._columns = columns
-
-        while self._grid.count():
-            self._grid.takeAt(0)
-        for column in range(columns):
-            self._grid.setColumnStretch(column, 1)
-
-        for index, tile in enumerate(self._tiles):
-            row, column = divmod(index, columns)
-            self._grid.addWidget(tile, row, column)
-
-
 def _resize_edges_at(pos: QPointF, width: int, height: int, margin: int) -> Qt.Edge:
     """Détermine les bords de redimensionnement concernés par une position.
 
@@ -841,8 +710,9 @@ def _cursor_for_edges(edges: Qt.Edge) -> Qt.CursorShape:
 class FramelessWindowBody(QWidget):
     """Widget central d'une fenêtre sans bordure native (`FramelessWindowHint`).
 
-    Réserve une fine marge tout autour (`RESIZE_MARGIN_PX`) qui sert à la
-    fois de liseré visuel (couleur de bordure du thème) et de zone de
+    Réserve une fine marge tout autour (`RESIZE_MARGIN_PX`), invisible
+    (même couleur que le contenu — retour de Gaston, 2026-12-16 : une
+    bordure visible y faisait tache), qui sert de zone de
     redimensionnement : `QWindow.startSystemResize()` délègue le
     redimensionnement à l'OS, sans code Win32 spécifique ni calcul manuel
     de delta. Le vrai contenu se place dans `content_layout`.
@@ -853,7 +723,8 @@ class FramelessWindowBody(QWidget):
 
         Args:
             bg: Couleur de fond du contenu.
-            border: Couleur du liseré (= zone de redimensionnement).
+            border: Couleur de la marge de redimensionnement (généralement
+                la même que `bg`, pour qu'elle reste invisible).
             parent: Widget parent, le cas échéant.
         """
         super().__init__(parent)
@@ -878,10 +749,10 @@ class FramelessWindowBody(QWidget):
         self.content_layout.setSpacing(0)
         outer.addWidget(inner)
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Démarre un redimensionnement système si le clic est sur un bord."""
         window = self.window()
-        if event is not None and event.button() == Qt.MouseButton.LeftButton and window is not None:
+        if event.button() == Qt.MouseButton.LeftButton and window is not None:
             if not window.isMaximized():
                 edges = _resize_edges_at(
                     event.position(), self.width(), self.height(), RESIZE_MARGIN_PX
@@ -892,9 +763,9 @@ class FramelessWindowBody(QWidget):
                     return
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent | None) -> None:
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Met à jour le curseur selon la proximité d'un bord."""
-        if event is not None and event.buttons() == Qt.MouseButton.NoButton:
+        if event.buttons() == Qt.MouseButton.NoButton:
             edges = _resize_edges_at(
                 event.position(), self.width(), self.height(), RESIZE_MARGIN_PX
             )
@@ -941,11 +812,15 @@ class TitleBar(QFrame):
         layout.setContentsMargins(14, 0, 4, 0)
         layout.setSpacing(9)
 
+        # Couleurs de marque fixes (`colors.TEAL`/`colors.WHITE`), jamais
+        # `theme.teal`/`theme.white` : le logo Iris est une identité visuelle,
+        # pas un élément d'interface — il ne doit pas changer avec le thème
+        # (retour de Gaston, 2026-12-16).
         icon_badge = QLabel()
         icon_badge.setFixedSize(22, 22)
         icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_badge.setStyleSheet(f"background-color: {theme.teal}; border-radius: 6px;")
-        icon_badge.setPixmap(icons.icon_pixmap("focus", theme.white, 13))
+        icon_badge.setStyleSheet(f"background-color: {colors.TEAL}; border-radius: 6px;")
+        icon_badge.setPixmap(icons.icon_pixmap("focus", colors.WHITE, 13))
         layout.addWidget(icon_badge)
 
         layout.addWidget(make_label(title, color=theme.slate_900, size=12, bold=True))
@@ -1019,7 +894,7 @@ class TitleBar(QFrame):
             QIcon(icons.icon_pixmap(icon_key, self._theme.slate_500, 11, 2.2))
         )
 
-    def showEvent(self, event: QShowEvent | None) -> None:
+    def showEvent(self, event: QShowEvent) -> None:
         """Resynchronise l'icône à l'affichage (ex. fenêtre ouverte en plein écran)."""
         super().showEvent(event)
         self.sync_maximize_icon()
@@ -1030,19 +905,19 @@ class TitleBar(QFrame):
         if window is not None:
             window.close()
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Démarre un déplacement système (glissé-déplacer la fenêtre)."""
         window = self.window()
-        if event is not None and event.button() == Qt.MouseButton.LeftButton and window is not None:
+        if event.button() == Qt.MouseButton.LeftButton and window is not None:
             handle = window.windowHandle()
             if handle is not None:
                 handle.startSystemMove()
                 return
         super().mousePressEvent(event)
 
-    def mouseDoubleClickEvent(self, event: QMouseEvent | None) -> None:
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         """Agrandit ou restaure la fenêtre au double-clic."""
-        if event is not None and event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self._toggle_maximize()
             return
         super().mouseDoubleClickEvent(event)
@@ -1062,7 +937,7 @@ class Sidebar(QFrame):
     langue/thème actifs.
     """
 
-    nav_requested = pyqtSignal(str)
+    nav_requested = Signal(str)
 
     def __init__(
         self,

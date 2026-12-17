@@ -1,21 +1,23 @@
-"""Tests de `shared/launcher/onboarding_wizard.py` (marqueur, pages, navigation, fermeture)."""
+"""Tests de `shared/launcher/onboarding_wizard.py` (marqueur, navigation QML, fermeture)."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from PyQt6.QtWidgets import QApplication
+from PySide6.QtCore import QObject
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtWidgets import QApplication
 
+from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher import onboarding_wizard
-from shared.launcher.module_catalog import build_catalog
 from shared.launcher.onboarding_wizard import (
     OnboardingWizard,
+    _build_modules_payload,
     has_seen_onboarding,
     mark_onboarding_seen,
 )
-
-_EXPECTED_PAGE_COUNT = len(build_catalog()) + 2  # accueil + 1 par plan + clôture
 
 
 class TestOnboardingMarker:
@@ -31,6 +33,34 @@ class TestOnboardingMarker:
         assert has_seen_onboarding(marker_path=marker_path) is True
 
 
+class TestModulesPayload:
+    """`_build_modules_payload()` reste la seule source pour l'écran "Les modules"."""
+
+    def test_flat_list_has_every_catalog_module_indexed_in_order(self) -> None:
+        payload = _build_modules_payload()
+
+        flat_modules = payload["modules"]
+        assert isinstance(flat_modules, list)
+        assert len(flat_modules) == 10
+        assert [module["index"] for module in flat_modules] == list(range(10))
+
+    def test_only_focus_guard_is_ready(self) -> None:
+        flat_modules = _build_modules_payload()["modules"]
+
+        ready_keys = [module["key"] for module in flat_modules if module["ready"]]
+
+        assert ready_keys == ["focus_guard"]
+
+    def test_groups_reference_the_same_module_dicts_as_the_flat_list(self) -> None:
+        payload = _build_modules_payload()
+
+        flat_modules = payload["modules"]
+        grouped_modules = [module for group in payload["groups"] for module in group["modules"]]
+
+        assert grouped_modules == flat_modules
+        assert all(a is b for a, b in zip(grouped_modules, flat_modules, strict=True))
+
+
 @pytest.fixture
 def wizard(
     qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -41,57 +71,254 @@ def wizard(
     return OnboardingWizard()
 
 
-class TestPages:
-    def test_builds_one_page_per_plan_plus_welcome_and_closing(
-        self, wizard: OnboardingWizard
-    ) -> None:
-        assert wizard._stack.count() == _EXPECTED_PAGE_COUNT
+@pytest.fixture
+def root(wizard: OnboardingWizard) -> QQuickItem:
+    """Racine QML de la présentation (`shared/launcher/qml/Onboarding.qml`)."""
+    item = wizard._quick_widget.rootObject()
+    assert item is not None
+    return item
 
-    def test_starts_on_the_first_page_with_next_as_the_label(
-        self, wizard: OnboardingWizard
-    ) -> None:
-        assert wizard._stack.currentIndex() == 0
-        assert wizard._next_button.text() == "Suivant"
-        assert wizard._previous_button.isHidden() is True
-        assert wizard._skip_button.isHidden() is False
+
+class TestShell:
+    def test_window_has_the_expected_fixed_size(self, wizard: OnboardingWizard) -> None:
+        assert wizard.size().width() == onboarding_wizard.WIZARD_WIDTH
+        assert wizard.size().height() == onboarding_wizard.WIZARD_HEIGHT
+
+    def test_starts_on_the_first_of_four_steps(self, root: QQuickItem) -> None:
+        assert root.property("currentStep") == 0
+        assert root.property("stepCount") == 4
 
 
 class TestNavigation:
-    def test_next_advances_the_stack(self, wizard: OnboardingWizard) -> None:
-        wizard._go_next()
-        assert wizard._stack.currentIndex() == 1
+    def test_primary_action_advances_a_step(self, root: QQuickItem) -> None:
+        getattr(root, "primaryAction")()
 
-    def test_next_never_goes_past_the_last_page(self, wizard: OnboardingWizard) -> None:
-        for _ in range(_EXPECTED_PAGE_COUNT + 3):
-            wizard._go_next()
-        assert wizard._stack.currentIndex() == _EXPECTED_PAGE_COUNT - 1
+        assert root.property("currentStep") == 1
 
-    def test_previous_never_goes_before_the_first_page(self, wizard: OnboardingWizard) -> None:
-        wizard._go_previous()
-        assert wizard._stack.currentIndex() == 0
+    def test_go_previous_never_goes_before_the_first_step(self, root: QQuickItem) -> None:
+        getattr(root, "goPrevious")()
 
-    def test_last_page_shows_commencer_instead_of_suivant(self, wizard: OnboardingWizard) -> None:
-        for _ in range(_EXPECTED_PAGE_COUNT - 1):
-            wizard._go_next()
-        assert wizard._next_button.text() == "Commencer"
-        assert wizard._previous_button.isHidden() is False
-        assert wizard._skip_button.isHidden() is True
+        assert root.property("currentStep") == 0
 
-    def test_going_back_from_the_last_page_restores_suivant_and_its_action(
-        self, wizard: OnboardingWizard
+    def test_go_to_step_never_goes_past_the_last_step(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(99)
+
+        assert root.property("currentStep") == 3
+
+    def test_go_to_step_never_goes_before_the_first_step(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(-5)
+
+        assert root.property("currentStep") == 0
+
+    def test_going_back_then_forward_restores_the_previous_step(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(2)
+        getattr(root, "goPrevious")()
+
+        assert root.property("currentStep") == 1
+
+    def test_primary_action_on_an_intermediate_step_does_not_emit_finished(
+        self, root: QQuickItem
     ) -> None:
-        """Régression : le bouton restait connecté à `close` après un retour en arrière."""
-        for _ in range(_EXPECTED_PAGE_COUNT - 1):
-            wizard._go_next()
-        wizard._go_previous()
-        calls = []
-        wizard.completed.connect(lambda: calls.append(1))
+        calls: list[int] = []
+        getattr(root, "finished").connect(lambda: calls.append(1))
+        getattr(root, "goToStep")(1)
 
-        assert wizard._next_button.text() == "Suivant"
-        wizard._next_button.clicked.emit()
+        getattr(root, "primaryAction")()
 
         assert calls == []
-        assert wizard._stack.currentIndex() == _EXPECTED_PAGE_COUNT - 1
+        assert root.property("currentStep") == 2
+
+    def test_primary_action_on_the_last_step_emits_finished_without_advancing(
+        self, root: QQuickItem
+    ) -> None:
+        calls: list[int] = []
+        getattr(root, "goToStep")(3)
+        getattr(root, "finished").connect(lambda: calls.append(1))
+
+        getattr(root, "primaryAction")()
+
+        assert len(calls) == 1
+        assert root.property("currentStep") == 3
+
+
+class TestLanguage:
+    """`apply_language` reconstruit tout le QML, seul moyen de relire les traductions."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_language(self) -> Iterator[None]:
+        yield
+        translator.set_language(DEFAULT_LANGUAGE)
+
+    def test_switching_language_updates_the_translator(self, wizard: OnboardingWizard) -> None:
+        wizard.apply_language("en")
+
+        assert translator.language == "en"
+
+    def test_switching_to_an_unsupported_language_is_ignored(
+        self, wizard: OnboardingWizard
+    ) -> None:
+        wizard.apply_language("xx")
+
+        assert translator.language == DEFAULT_LANGUAGE
+
+    def test_switching_language_rebuilds_the_qml_root(self, wizard: OnboardingWizard) -> None:
+        original_root = wizard._quick_widget.rootObject()
+
+        wizard.apply_language("en")
+
+        assert wizard._quick_widget.rootObject() is not original_root
+
+    def test_switching_language_preserves_the_current_step(self, wizard: OnboardingWizard) -> None:
+        original_root = wizard._quick_widget.rootObject()
+        assert original_root is not None
+        original_root.setProperty("currentStep", 2)
+
+        wizard.apply_language("en")
+
+        new_root = wizard._quick_widget.rootObject()
+        assert new_root is not None
+        assert new_root.property("currentStep") == 2
+
+
+def _find_discover_screen(root: QQuickItem) -> QObject:
+    """Instance chargée par le `Loader` de l'écran "Découvrir" (étape 0)."""
+    item = root.findChild(QObject, "onboardingDiscoverScreen")
+    assert item is not None
+    return item
+
+
+class TestDiscoverScreen:
+    def test_loads_on_the_first_step_with_animations_enabled_by_default(
+        self, root: QQuickItem
+    ) -> None:
+        screen = _find_discover_screen(root)
+
+        assert screen.property("animationsEnabled") is True
+
+    def test_is_not_loaded_once_navigated_away_from_the_first_step(self, root: QQuickItem) -> None:
+        """Le `Loader` ne garde qu'une scène à la fois (passation, section "Technique").
+
+        `screen.parentItem()` plutôt que `findChild(...) is None` juste
+        après : le `Loader` détache l'ancien élément tout de suite, mais ne
+        le détruit (`deleteLater`) qu'au prochain passage de la boucle
+        d'évènements — l'objet Python reste donc momentanément vivant et
+        retrouvable, sans être affiché pour autant.
+        """
+        screen = _find_discover_screen(root)
+
+        getattr(root, "goToStep")(1)
+
+        assert screen.parentItem() is None
+
+    def test_skips_the_entrance_animation_when_the_system_disables_it(
+        self, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        del qt_app
+        monkeypatch.setattr(onboarding_wizard, "app_data_dir", lambda: tmp_path)
+        monkeypatch.setattr(onboarding_wizard, "animations_enabled", lambda: False)
+
+        wizard = OnboardingWizard()
+        wizard_root = wizard._quick_widget.rootObject()
+        assert wizard_root is not None
+        screen = _find_discover_screen(wizard_root)
+
+        assert screen.property("animationsEnabled") is False
+        assert screen.property("clock") == screen.property("endClock")
+
+
+def _find_modules_screen(root: QQuickItem) -> QObject:
+    """Instance chargée par le `Loader` de l'écran "Les modules" (étape 1)."""
+    item = root.findChild(QObject, "onboardingModulesScreen")
+    assert item is not None
+    return item
+
+
+class TestModulesScreen:
+    def test_is_not_loaded_on_the_first_step(self, root: QQuickItem) -> None:
+        assert root.findChild(QObject, "onboardingModulesScreen") is None
+
+    def test_loads_on_the_second_step_with_the_first_module_selected(
+        self, root: QQuickItem
+    ) -> None:
+        getattr(root, "goToStep")(1)
+
+        screen = _find_modules_screen(root)
+        assert screen.property("selectedIndex") == 0
+
+    def test_select_module_updates_the_selected_index(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "selectModule")(3)
+
+        assert screen.property("selectedIndex") == 3
+
+    def test_advance_selection_moves_to_the_next_module(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "advanceSelection")()
+
+        assert screen.property("selectedIndex") == 1
+
+    def test_advance_selection_wraps_around_after_the_last_module(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+        getattr(screen, "selectModule")(9)
+
+        getattr(screen, "advanceSelection")()
+
+        assert screen.property("selectedIndex") == 0
+
+    def test_current_reflects_the_selected_module(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "selectModule")(0)
+
+        current = screen.property("current")
+        assert current["key"] == "focus_guard"
+        assert current["ready"] is True
+
+
+_SCENE_OBJECT_NAME_BY_INDEX = {
+    0: "focusGuardScene",
+    1: "writingCoachScene",
+    2: "emailCoachScene",
+    3: "tutorScene",
+    4: "articleReaderScene",
+    5: "portfolioScene",
+    6: "financeTrackerScene",
+    7: "autonomousActionsScene",
+    8: "meetingPrepScene",
+    9: "callAssistantScene",
+}
+
+
+class TestModuleScenes:
+    """Chaque module du catalogue a sa propre scène (passation, "Terminé quand")."""
+
+    @pytest.mark.parametrize(("index", "object_name"), sorted(_SCENE_OBJECT_NAME_BY_INDEX.items()))
+    def test_module_loads_its_own_scene(
+        self, root: QQuickItem, index: int, object_name: str
+    ) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+
+        getattr(screen, "selectModule")(index)
+
+        assert screen.findChild(QObject, object_name) is not None
+
+    def test_selecting_a_module_unloads_the_previous_scene(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+        getattr(screen, "selectModule")(0)
+        previous_scene = screen.findChild(QObject, "focusGuardScene")
+        assert previous_scene is not None
+
+        getattr(screen, "selectModule")(1)
+
+        assert previous_scene.parentItem() is None
 
 
 class TestClosing:
@@ -101,7 +328,7 @@ class TestClosing:
         assert has_seen_onboarding(marker_path=tmp_path / onboarding_wizard._ONBOARDING_MARKER_NAME)
 
     def test_closing_emits_completed_exactly_once(self, wizard: OnboardingWizard) -> None:
-        calls = []
+        calls: list[int] = []
         wizard.completed.connect(lambda: calls.append(1))
 
         wizard.close()
@@ -109,20 +336,13 @@ class TestClosing:
 
         assert len(calls) == 1
 
-    def test_skip_button_closes_the_wizard(self, wizard: OnboardingWizard) -> None:
-        calls = []
+    def test_qml_finished_signal_closes_the_window(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        """Le bouton fermer et "Commencer" sur le dernier écran passent tous deux par là."""
+        calls: list[int] = []
         wizard.completed.connect(lambda: calls.append(1))
 
-        wizard._skip_button.clicked.emit()
-
-        assert len(calls) == 1
-
-    def test_commencer_on_the_last_page_closes_the_wizard(self, wizard: OnboardingWizard) -> None:
-        for _ in range(_EXPECTED_PAGE_COUNT - 1):
-            wizard._go_next()
-        calls = []
-        wizard.completed.connect(lambda: calls.append(1))
-
-        wizard._next_button.clicked.emit()
+        getattr(root, "finished").emit()
 
         assert len(calls) == 1

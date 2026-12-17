@@ -22,9 +22,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from PyQt6.QtCore import QEvent, Qt, QTimer
-from PyQt6.QtGui import QCloseEvent, QFontMetrics
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QCloseEvent, QFontMetrics, QWheelEvent
+from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QFrame,
     QHBoxLayout,
@@ -34,21 +34,27 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QScroller,
+    QScrollerProperties,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
-from shared.launcher.module_catalog import ModuleInfo, ModuleState, Plan, PlanSection, build_catalog
+from shared.launcher.module_catalog import ModuleInfo, Plan, PlanSection, build_catalog
+from shared.launcher.qml_accueil_widget import AccueilQmlWidget
+from shared.launcher.qml_data_adapter import build_catalog_payload, build_home_payload
+from shared.launcher.time_format import (
+    SURVEILLANCE_END_HOUR,
+    SURVEILLANCE_START_HOUR,
+    bar_tooltip,
+    format_hour_label,
+)
 from shared.launcher.widgets import (
     Card,
-    FlowGrid,
-    FocusRing,
     FramelessWindowBody,
     HourlyBars,
     LabeledProgress,
-    PulsingDot,
     Sidebar,
     TimelineBar,
     TitleBar,
@@ -74,9 +80,6 @@ CURRENT_PLAN = Plan.FREE
 # recrée tout l'arbre de widgets, pas une mise à jour incrémentale, choix
 # KISS/YAGNI déjà acté pour ce fichier).
 SUMMARY_REFRESH_INTERVAL_MS = 15_000
-MODULE_TILE_MIN_WIDTH = 230
-SURVEILLANCE_START_HOUR = 9
-SURVEILLANCE_END_HOUR = 20
 SCREEN_HOME = "home"
 SCREEN_SETTINGS = "settings"
 SCREEN_MODULES = "modules"
@@ -123,6 +126,8 @@ DANGER_TEXT = "#DC2626"
 POMODORO_WORK_MIN_DEFAULT = 25
 POMODORO_SHORT_BREAK_MIN_DEFAULT = 5
 POMODORO_LONG_BREAK_MIN_DEFAULT = 15
+POMODORO_WORK_DURATION_MIN_MINUTES = 5
+POMODORO_WORK_DURATION_MAX_MINUTES = 60
 POPUP_AUTO_CLOSE_SEC_DEFAULT = 20
 
 _FRENCH_WEEKDAYS = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
@@ -299,20 +304,6 @@ _PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
 )
 
 
-def _state_accent(theme: Theme, state: ModuleState) -> str:
-    """Couleur de trait de l'icône d'un module selon son état.
-
-    "Bientôt" et "verrouillé" reçoivent le même traitement grisé : aucun
-    des deux n'est codé, peu importe le plan.
-    """
-    return theme.teal if state is ModuleState.ACTIVE else theme.inactive_accent
-
-
-def _state_tint(theme: Theme, state: ModuleState) -> str:
-    """Couleur de fond du badge d'icône d'un module selon son état."""
-    return theme.teal_tint_active if state is ModuleState.ACTIVE else theme.inactive_tint
-
-
 def _plan_badge_colors(theme: Theme, plan: Plan) -> tuple[str, str]:
     """Couleurs (texte, fond) du badge de plan, selon le thème actif.
 
@@ -328,15 +319,6 @@ def _plan_badge_colors(theme: Theme, plan: Plan) -> tuple[str, str]:
     if plan is Plan.PRO:
         return theme.plan_pro_text, theme.plan_pro_bg
     return theme.plan_premium_text, theme.plan_premium_bg
-
-
-def _format_hour_label(hour: int) -> str:
-    """Formate une heure selon la langue courante (`"9h"` / `"9am"`)."""
-    if translator.language == "en":
-        period = "am" if hour < 12 else "pm"
-        hour12 = hour % 12 or 12
-        return f"{hour12}{period}"
-    return f"{hour}h"
 
 
 def _format_datetime(moment: datetime) -> str:
@@ -368,20 +350,6 @@ def _format_weekday_full(day: date) -> str:
     """Nom complet du jour de la semaine, selon la langue (info-bulle du graphique)."""
     names = _ENGLISH_WEEKDAYS if translator.language == "en" else _FRENCH_WEEKDAYS
     return names[day.weekday()]
-
-
-def _bar_tooltip(label: str, kind: str, duration: str) -> str:
-    """Texte d'info-bulle d'une barre de `HourlyBars` (ex. "Dimanche : 31 min concentré").
-
-    Args:
-        label: Repère affiché avant les deux-points (jour complet ou heure).
-        kind: Même vocabulaire que `DailySummaryView.hourly_bars`/`RangeSummaryView.day_bars`.
-        duration: Durée déjà formatée (ex. "41 min", "2 h 58").
-    """
-    if kind == "empty":
-        return f"{label} : {tr('Aucune activité')}"
-    suffix = tr("distrait") if kind == "distracted" else tr("concentré")
-    return f"{label} : {duration} {suffix}"
 
 
 def _event_kind_presentation(theme: Theme, kind: str) -> tuple[str, str]:
@@ -469,6 +437,8 @@ class HomeWindow(QMainWindow):
         autostart_enabled_provider: Callable[[], bool] | None = None,
         on_autostart_toggled: Callable[[bool], None] | None = None,
         on_clear_cache: Callable[[], None] | None = None,
+        on_replay_onboarding: Callable[[], None] | None = None,
+        minimize_to_tray_on_close: bool = True,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -554,6 +524,15 @@ class HomeWindow(QMainWindow):
                 Vide le cache de verdicts IA de tous les modules qui en ont
                 un (Focus Guard aujourd'hui, voir `main.py`). `None` masque
                 le réglage.
+            on_replay_onboarding: Appelé quand l'utilisateur demande à revoir
+                la présentation de premier lancement (réglage "Revoir la
+                présentation", écran "Réglages"). `None` masque le réglage.
+            minimize_to_tray_on_close: Valeur initiale de "Réduire dans la
+                barre des tâches à la fermeture" (voir `closeEvent`).
+                `True` par défaut (comportement réel, piloté ensuite par le
+                réglage). À mettre à `False` pour un usage sans icône
+                système (ex. `scripts/dev_home_window.py`), sans quoi fermer
+                la fenêtre la masque indéfiniment au lieu de quitter.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -584,12 +563,13 @@ class HomeWindow(QMainWindow):
         self._autostart_enabled_provider = autostart_enabled_provider
         self._on_autostart_toggled_callback = on_autostart_toggled
         self._on_clear_cache_callback = on_clear_cache
+        self._on_replay_onboarding_callback = on_replay_onboarding
         # Purement local, jamais persisté (même limite que les réglages
         # ci-dessus tant qu'aucune couche de persistance d'app générique
         # n'existe) : décide si `closeEvent` masque la fenêtre (Iris continue
         # en arrière-plan, voir `shared.launcher.tray_icon.AppTrayIcon`) ou
         # ferme réellement l'app.
-        self._minimize_to_tray_on_close = True
+        self._minimize_to_tray_on_close = minimize_to_tray_on_close
         self._summary = self._fetch_summary()
         self._weekly_summary = self._fetch_weekly_summary()
         self._monthly_summary = self._fetch_monthly_summary()
@@ -655,6 +635,11 @@ class HomeWindow(QMainWindow):
         self._active_screen = SCREEN_HOME
         self._module_filter = MODULE_FILTER_ALL
         self._overview_period = OVERVIEW_PERIOD_TODAY
+        # `True` dès que l'anneau/les barres QML de l'Accueil ont joué leur
+        # animation d'entrée une première fois — sans ça, `_rebuild()` (voir
+        # sa docstring) la relancerait à chaque rafraîchissement silencieux
+        # des données, toutes les 15 s (voir `_build_hero_qml`).
+        self._qml_intro_played = False
         # Posée par `_build_ui()` à chaque (re)construction — permet à
         # `_rebuild()` de conserver la position de défilement (voir son
         # docstring) : sans ça, `_build_ui()` recrée un `QScrollArea` tout
@@ -664,6 +649,11 @@ class HomeWindow(QMainWindow):
         # bas, ou un sursaut visible en bout de page pendant un défilement
         # actif (retour de Gaston, 2026-12-16).
         self._scroll_area: QScrollArea | None = None
+        # État du filtre anti-sursaut de `eventFilter` (voir sa docstring) :
+        # signe du dernier delta de molette appliqué, et signe d'un delta
+        # inversé déjà ignoré une fois (en attente de confirmation).
+        self._last_wheel_sign: int | None = None
+        self._pending_reversal_sign: int | None = None
         theme_manager.theme_changed.connect(self._on_theme_changed)
         translator.language_changed.connect(self._on_language_changed)
         self._build_ui()
@@ -881,7 +871,7 @@ class HomeWindow(QMainWindow):
         self._overview_period = period
         self._rebuild()
 
-    def changeEvent(self, event: QEvent | None) -> None:
+    def changeEvent(self, event: QEvent) -> None:
         """Resynchronise l'icône agrandir/restaurer sur tout changement d'état.
 
         `window.showMaximized()` appelé juste après `show()` (voir
@@ -891,10 +881,10 @@ class HomeWindow(QMainWindow):
         figée sur "agrandir" au tout premier lancement en plein écran.
         """
         super().changeEvent(event)
-        if event is not None and event.type() == QEvent.Type.WindowStateChange:
+        if event.type() == QEvent.Type.WindowStateChange:
             self._title_bar.sync_maximize_icon()
 
-    def closeEvent(self, event: QCloseEvent | None) -> None:
+    def closeEvent(self, event: QCloseEvent) -> None:
         """Masque la fenêtre au lieu de la fermer, si "Réduire dans la barre des tâches" est actif.
 
         Voir "Réduire dans la barre des tâches à la fermeture" dans les
@@ -908,11 +898,53 @@ class HomeWindow(QMainWindow):
         l'app continue en arrière-plan" quand on ferme la fenêtre.
         """
         if self._minimize_to_tray_on_close:
-            if event is not None:
-                event.ignore()
+            event.ignore()
             self.hide()
             return
         super().closeEvent(event)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Absorbe le sursaut d'un delta de molette isolé et inversé en bordure.
+
+        Diagnostiqué avec Gaston le 2026-12-17 (voir `.claude/registry.md`) :
+        son geste de défilement au trackpad arrive en simples `QWheelEvent`
+        classiques (pas un geste `QScroller` — `phase()` vaut toujours
+        `NoScrollPhase`, `pixelDelta()` toujours nul). Juste après avoir
+        atteint le haut/bas du contenu en poursuivant le geste, le pilote du
+        trackpad envoie un unique `angleDelta` de signe opposé (ex. un
+        `-473` suivi d'un `+1027` isolé alors que la barre était déjà à sa
+        valeur max), qui fait sauter la vue loin de cette bordure — un
+        artefact matériel, pas une animation Qt.
+
+        Tant que la barre est déjà en butée, le premier delta de signe
+        opposé est ignoré ; un vrai changement de sens se confirme par un
+        2e delta cohérent, qui passe normalement (retard d'un seul "cran",
+        imperceptible).
+        """
+        if (
+            isinstance(event, QWheelEvent)
+            and self._scroll_area is not None
+            and watched is self._scroll_area.viewport()
+        ):
+            delta_y = event.angleDelta().y()
+            if delta_y != 0:
+                sign = 1 if delta_y > 0 else -1
+                if sign == self._last_wheel_sign:
+                    self._pending_reversal_sign = None
+                else:
+                    if self._pending_reversal_sign == sign:
+                        self._pending_reversal_sign = None
+                    else:
+                        bar = self._scroll_area.verticalScrollBar()
+                        away_from_boundary = (sign > 0 and bar.value() >= bar.maximum()) or (
+                            sign < 0 and bar.value() <= bar.minimum()
+                        )
+                        if away_from_boundary:
+                            self._pending_reversal_sign = sign
+                            self._last_wheel_sign = sign
+                            return True
+                self._last_wheel_sign = sign
+        return super().eventFilter(watched, event)
 
     def _rebuild(self) -> None:
         """Reconstruit tout le contenu de la fenêtre (thème/langue/écran à chaud).
@@ -946,9 +978,9 @@ class HomeWindow(QMainWindow):
         """Assemble la barre de titre, la sidebar et l'écran actif."""
         theme = self._theme
         self.setWindowTitle(tr("Iris — agent personnel"))
-        self.setWindowIcon(icons.build_app_icon(theme))
+        self.setWindowIcon(icons.build_app_icon())
 
-        central = FramelessWindowBody(bg=theme.bg_app, border=theme.border_card)
+        central = FramelessWindowBody(bg=theme.bg_app, border=theme.bg_app)
         root_layout = central.content_layout
         self._title_bar = TitleBar(theme, "Iris", tr("agent personnel"))
         root_layout.addWidget(self._title_bar)
@@ -975,7 +1007,24 @@ class HomeWindow(QMainWindow):
         # traduit un geste de glissement tactile en défilement, sans toucher
         # au comportement de la souris/molette (retour de Gaston,
         # 2026-12-16 : "le tactile ne marche pas").
+        scroller = QScroller.scroller(scroll.viewport())
         QScroller.grabGesture(scroll.viewport(), QScroller.ScrollerGestureType.TouchGesture)
+        # Par défaut, `QScroller` autorise un léger rebond élastique au-delà
+        # du haut/bas du contenu (pensé pour le tactile mobile) — surprenant
+        # sur une appli de bureau, qui n'a jamais ce rebond au clic sur la
+        # barre de défilement elle-même. Garde-fou pour un vrai geste tactile
+        # (écran tactile) : le trackpad de Gaston, lui, n'en déclenche pas —
+        # voir le vrai correctif dans `eventFilter`.
+        scroller_properties = scroller.scrollerProperties()
+        scroller_properties.setScrollMetric(
+            QScrollerProperties.ScrollMetric.VerticalOvershootPolicy,
+            QScrollerProperties.OvershootPolicy.OvershootAlwaysOff,
+        )
+        scroller.setScrollerProperties(scroller_properties)
+        # Absorbe le sursaut d'un delta de molette isolé et inversé en
+        # bordure (retour de Gaston, 2026-12-17, diagnostiqué en direct —
+        # voir `eventFilter`).
+        scroll.viewport().installEventFilter(self)
         self._scroll_area = scroll
 
         body_row.addWidget(scroll, 1)
@@ -1011,8 +1060,7 @@ class HomeWindow(QMainWindow):
         body_layout.setSpacing(16)
         if self._ai_consent_undecided:
             body_layout.addWidget(self._build_ai_consent_nudge_banner(theme))
-        body_layout.addLayout(self._build_hero_section(theme))
-        body_layout.addWidget(self._build_catalogue_section(theme))
+        body_layout.addWidget(self._build_hero_qml(theme))
         layout.addWidget(body)
         return content
 
@@ -1026,8 +1074,8 @@ class HomeWindow(QMainWindow):
             ("gear", tr("Réglages"), SCREEN_SETTINGS),
         ]
         hours_label = (
-            f"{_format_hour_label(SURVEILLANCE_START_HOUR)}"
-            f"–{_format_hour_label(SURVEILLANCE_END_HOUR)}"
+            f"{format_hour_label(SURVEILLANCE_START_HOUR)}"
+            f"–{format_hour_label(SURVEILLANCE_END_HOUR)}"
         )
         sidebar = Sidebar(
             theme,
@@ -1093,8 +1141,8 @@ class HomeWindow(QMainWindow):
         layout.addLayout(greeting_block)
         layout.addStretch(1)
 
-        start_label = _format_hour_label(SURVEILLANCE_START_HOUR)
-        end_label = _format_hour_label(SURVEILLANCE_END_HOUR)
+        start_label = format_hour_label(SURVEILLANCE_START_HOUR)
+        end_label = format_hour_label(SURVEILLANCE_END_HOUR)
         hours_label = f"{start_label}–{end_label}"
         layout.addWidget(
             make_pill(
@@ -1206,6 +1254,19 @@ class HomeWindow(QMainWindow):
                         "application ou fenêtre déjà connue."
                     ),
                     clear_cache_button,
+                )
+            )
+        if self._on_replay_onboarding_callback is not None:
+            replay_button = make_button(
+                tr("Revoir"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+            )
+            replay_button.clicked.connect(self._on_replay_onboarding_callback)
+            rows.append(
+                build_settings_row(
+                    theme,
+                    tr("Revoir la présentation"),
+                    tr("Les pages de découverte affichées au tout premier lancement."),
+                    replay_button,
                 )
             )
         return build_settings_section(theme, tr("Général"), rows)
@@ -1493,8 +1554,8 @@ class HomeWindow(QMainWindow):
         mode_row.addStretch(1)
         layout.addLayout(mode_row)
 
-        hours_start = _format_hour_label(SURVEILLANCE_START_HOUR)
-        hours_end = _format_hour_label(SURVEILLANCE_END_HOUR)
+        hours_start = format_hour_label(SURVEILLANCE_START_HOUR)
+        hours_end = format_hour_label(SURVEILLANCE_END_HOUR)
         hours_value = f"{hours_start} – {hours_end}"
         stats_row = QHBoxLayout()
         stats_row.setSpacing(24)
@@ -1875,7 +1936,7 @@ class HomeWindow(QMainWindow):
         for index, hour in enumerate(hours):
             if index > 0:
                 axis.addStretch(1)
-            axis.addWidget(make_label(_format_hour_label(hour), color=theme.slate_300, size=10))
+            axis.addWidget(make_label(format_hour_label(hour), color=theme.slate_300, size=10))
         layout.addLayout(axis)
         return card
 
@@ -1884,8 +1945,10 @@ class HomeWindow(QMainWindow):
 
         Remplace "Ta journée" pour ces deux périodes : plusieurs jours n'ont
         pas d'heure unique à représenter, mais un total productif/distrayant
-        par jour — même widget que "Concentration par heure" sur l'Accueil
-        (`HourlyBars`, DRY), un jour = une barre au lieu d'une heure.
+        par jour — même widget `HourlyBars` que l'ancien rendu Python de
+        "Concentration par heure" sur l'Accueil (remplacé depuis par
+        `qml/HourlyCard.qml`, voir `_build_hero_qml`), un jour = une barre
+        au lieu d'une heure.
         """
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = QVBoxLayout(card)
@@ -1908,7 +1971,7 @@ class HomeWindow(QMainWindow):
         }
         bars = [(value, bar_colors[kind]) for _day, value, kind, _duration in data.day_bars]
         tooltips = [
-            _bar_tooltip(_format_weekday_full(day), kind, duration)
+            bar_tooltip(_format_weekday_full(day), kind, duration)
             for day, _value, kind, duration in data.day_bars
         ]
         layout.addWidget(HourlyBars(bars, tooltips=tooltips))
@@ -2040,7 +2103,7 @@ class HomeWindow(QMainWindow):
             knob_color=theme.white,
         )
         toggle.toggled.connect(self._on_end_of_day_summary_toggled)
-        end_label = _format_hour_label(self._office_hours[1])
+        end_label = format_hour_label(self._office_hours[1])
         return build_settings_row(
             theme,
             tr("Résumé de fin de journée"),
@@ -2139,8 +2202,9 @@ class HomeWindow(QMainWindow):
                 module_label="Focus Guard",
                 description=tr(
                     "Quand une activité n'est pas reconnue par les règles locales, le titre de "
-                    "la fenêtre est envoyé à l'IA (Groq) pour trancher si c'est une distraction. "
-                    "Jamais de capture d'écran, jamais conservé."
+                    "la fenêtre et le nom de l'application sont envoyés à l'IA (Groq) pour "
+                    "trancher si c'est une distraction. Jamais de capture d'écran. Le titre et "
+                    "la réponse restent enregistrés sur ton PC, pour ne pas redemander."
                 ),
                 meta=tr("Actif") if self._ai_consent_granted else tr("Désactivé"),
                 checked=self._ai_consent_granted,
@@ -2241,8 +2305,8 @@ class HomeWindow(QMainWindow):
 
         text_block = QVBoxLayout()
         text_block.setSpacing(2)
-        text_block.addWidget(make_label(name, color=theme.slate_700, size=13, bold=True))
-        text_block.addWidget(make_label(description, color=theme.slate_500, size=12))
+        text_block.addWidget(make_label(tr(name), color=theme.slate_700, size=13, bold=True))
+        text_block.addWidget(make_label(tr(description), color=theme.slate_500, size=12))
         layout.addLayout(text_block, 1)
 
         layout.addWidget(
@@ -2276,7 +2340,7 @@ class HomeWindow(QMainWindow):
             theme,
             tr("Mémoire locale d'Iris"),
             tr("Consentements, préférences et historique Focus Guard · {size}").format(
-                size="2,4 Mo"
+                size=tr("2,4 Mo")
             ),
             control,
         )
@@ -2382,17 +2446,6 @@ class HomeWindow(QMainWindow):
             self._build_mode_switch_row(theme),
             self._build_pomodoro_durations_row(theme),
             self._build_popup_auto_close_row(theme),
-            build_settings_row(
-                theme,
-                tr("Classification IA par capture d'écran"),
-                tr("Confirme une distraction suspectée via l'IA (Groq) avant d'alerter."),
-                ToggleSwitch(
-                    checked=True,
-                    on_color=theme.teal,
-                    off_color=theme.slate_200,
-                    knob_color=theme.white,
-                ),
-            ),
         ]
 
     def _build_office_hours_row(self, theme: Theme) -> QWidget:
@@ -2501,11 +2554,38 @@ class HomeWindow(QMainWindow):
             self._build_mode_toggles(theme),
         )
 
+    def _validate_pomodoro_durations(
+        self, work_min: int, short_break_min: int, long_break_min: int
+    ) -> str | None:
+        """Valide les 3 durées Pomodoro.
+
+        Args:
+            work_min: Durée de travail proposée (minutes).
+            short_break_min: Durée de pause courte proposée (minutes).
+            long_break_min: Durée de pause longue proposée (minutes).
+
+        Returns:
+            Le message d'erreur traduit si une règle est violée, sinon `None`.
+        """
+        if not (
+            POMODORO_WORK_DURATION_MIN_MINUTES <= work_min <= POMODORO_WORK_DURATION_MAX_MINUTES
+        ):
+            return tr("Le temps de travail doit être entre {min} et {max} min.").format(
+                min=POMODORO_WORK_DURATION_MIN_MINUTES, max=POMODORO_WORK_DURATION_MAX_MINUTES
+            )
+        if short_break_min > work_min or long_break_min > work_min:
+            return tr("Une pause ne peut pas dépasser le temps de travail.")
+        return None
+
     def _build_pomodoro_durations_row(self, theme: Theme) -> QWidget:
-        """Construit la ligne de réglage "Durées Pomodoro" (3 champs numériques).
+        """Construit la ligne de réglage "Durées Pomodoro" (3 champs numériques + erreur).
 
         Réglage réel — même raison que `_build_office_hours_row` d'utiliser
         `editingFinished` plutôt que `valueChanged` sur chacun des 3 champs.
+        Travail borné à [5, 60] min, et aucune pause ne peut dépasser le
+        temps de travail (retour de Gaston, 2026-12-17) : une valeur qui
+        viole une de ces règles est refusée (champs remis à la dernière
+        valeur valide) et signalée par un message d'erreur sous les champs.
         """
         work_min, short_break_min, long_break_min = self._pomodoro_durations
         fields = (
@@ -2519,8 +2599,22 @@ class HomeWindow(QMainWindow):
         row.setSpacing(12)
         spin_boxes: list[QSpinBox] = []
 
+        error_label = make_label("", color=theme.red, size=11)
+        error_label.setWordWrap(True)
+        error_label.hide()
+
         def _on_any_finished() -> None:
             work, short_break, long_break = (box.value() for box in spin_boxes)
+            error = self._validate_pomodoro_durations(work, short_break, long_break)
+            if error is not None:
+                error_label.setText(error)
+                error_label.show()
+                for box, minutes in zip(spin_boxes, self._pomodoro_durations, strict=True):
+                    box.blockSignals(True)
+                    box.setValue(minutes)
+                    box.blockSignals(False)
+                return
+            error_label.hide()
             self._on_pomodoro_durations_changed(work, short_break, long_break)
 
         for label, minutes in fields:
@@ -2532,12 +2626,21 @@ class HomeWindow(QMainWindow):
             column.addWidget(make_label(label, color=theme.slate_400, size=10))
             column.addWidget(spin_box)
             row.addLayout(column)
-        return build_settings_row(
-            theme,
-            tr("Durées Pomodoro"),
-            tr("Travail, pause courte et pause longue, en minutes."),
-            control,
+
+        wrapper = QWidget()
+        wrapper_layout = QVBoxLayout(wrapper)
+        wrapper_layout.setContentsMargins(0, 0, 0, 0)
+        wrapper_layout.setSpacing(4)
+        wrapper_layout.addWidget(
+            build_settings_row(
+                theme,
+                tr("Durées Pomodoro"),
+                tr("Travail, pause courte et pause longue, en minutes."),
+                control,
+            )
         )
+        wrapper_layout.addWidget(error_label)
+        return wrapper
 
     def _build_popup_auto_close_row(self, theme: Theme) -> QWidget:
         """Construit la ligne de réglage "Fermeture automatique du popup".
@@ -2688,178 +2791,28 @@ class HomeWindow(QMainWindow):
         layout.addWidget(activate_button)
         return banner
 
-    def _build_hero_section(self, theme: Theme) -> QHBoxLayout:
-        """Construit la rangée héro : anneau de focus + courbe + applis/distractions."""
-        layout = QHBoxLayout()
-        layout.setSpacing(20)
-        layout.addWidget(self._build_focus_card(theme))
+    def _build_hero_qml(self, theme: Theme) -> QWidget:
+        """Construit la rangée héro et le catalogue de modules en QML.
 
-        right_column = QVBoxLayout()
-        right_column.setSpacing(16)
-        right_column.addWidget(self._build_hourly_card(theme))
-
-        side_row = QHBoxLayout()
-        side_row.setSpacing(16)
-        side_row.addWidget(self._build_apps_card(theme))
-        side_row.addWidget(self._build_distractions_card(theme))
-        right_column.addLayout(side_row)
-
-        layout.addLayout(right_column, 1)
-        return layout
-
-    def _build_focus_card(self, theme: Theme) -> QWidget:
-        """Construit la carte "Concentration aujourd'hui" (anneau + stats)."""
-        summary = self._summary
-        card = Card(bg=theme.bg_card, border=theme.border_card)
-        card.setFixedWidth(300)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(20, 22, 20, 22)
-        layout.setSpacing(12)
-
-        layout.addWidget(
-            make_label(tr("Concentration aujourd'hui"), color=theme.slate_600, size=13, bold=True)
+        Remplace l'ancienne rangée en widgets Qt (anneau `FocusRing`, barres
+        `HourlyBars`...) ainsi que la grille de tuiles du catalogue par
+        `shared/launcher/qml/AccueilContent.qml` — mêmes données
+        (`self._summary`, `self._catalog`), rendu plus proche de la maquette
+        validée avec Gaston (animations d'entrée, ombres douces). Voir
+        `.claude/registry.md` pour la décision et `qml_data_adapter.py` pour
+        la mise en forme des données.
+        """
+        payload = build_home_payload(self._summary, theme)
+        payload["catalog"] = build_catalog_payload(
+            self._catalog, CURRENT_PLAN, self._summary.focused_time_label
         )
-
-        ring_row = QHBoxLayout()
-        ring_row.addStretch(1)
-        ring_row.addWidget(
-            FocusRing(
-                summary.focus_percent,
-                label=tr("concentré"),
-                track_color=theme.track_bg,
-                progress_color=theme.teal,
-                value_color=theme.slate_900,
-                label_color=theme.slate_400,
-            )
+        widget = AccueilQmlWidget(
+            payload,
+            skip_intro=self._qml_intro_played,
+            on_open_module=lambda: self._navigate(SCREEN_OVERVIEW),
         )
-        ring_row.addStretch(1)
-        layout.addLayout(ring_row)
-
-        stats_row = QHBoxLayout()
-        stats_row.setSpacing(10)
-        stats_row.addWidget(
-            self._build_stat_box(
-                theme,
-                summary.focused_time_label,
-                tr("concentré"),
-                theme.teal,
-                theme.teal_surface,
-                theme.teal_surface_border,
-            )
-        )
-        stats_row.addWidget(
-            self._build_stat_box(
-                theme,
-                summary.distracted_time_label,
-                tr("distrait"),
-                theme.amber_dark,
-                theme.amber_surface,
-                theme.amber_surface_border,
-            )
-        )
-        layout.addLayout(stats_row)
-
-        layout.addWidget(self._build_pomodoro_row(theme))
-        return card
-
-    def _build_stat_box(
-        self, theme: Theme, value: str, caption: str, fg: str, bg: str, border: str
-    ) -> QWidget:
-        """Construit une des deux pastilles de stat (concentré / distrait)."""
-        box = QFrame()
-        style_frame(
-            box,
-            "ui-statbox",
-            f"background-color: {bg}; border: 1px solid {border}; border-radius: 11px;",
-        )
-        layout = QVBoxLayout(box)
-        layout.setContentsMargins(6, 10, 6, 10)
-        layout.setSpacing(1)
-        layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        value_label = make_label(value, color=fg, size=16, bold=True)
-        value_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        caption_label = make_label(caption, color=theme.slate_500, size=10)
-        caption_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        layout.addWidget(value_label)
-        layout.addWidget(caption_label)
-        return box
-
-    def _build_pomodoro_row(self, theme: Theme) -> QWidget:
-        """Construit le bandeau d'info Pomodoro de la carte de focus."""
-        summary = self._summary
-        row = QFrame()
-        style_frame(
-            row, "ui-pomodoro-row", f"background-color: {theme.slate_50}; border-radius: 11px;"
-        )
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(13, 11, 13, 11)
-        layout.setSpacing(10)
-
-        icon_badge = make_icon_badge(
-            "pomodoro", accent=theme.teal, tint="transparent", box_size=19, icon_size=19
-        )
-        layout.addWidget(icon_badge)
-
-        text_block = QVBoxLayout()
-        text_block.setSpacing(1)
-        text_block.addWidget(
-            make_label(
-                tr("Pomodoro · cycle {cycle} sur {total}").format(
-                    cycle=summary.pomodoro_cycle, total=summary.pomodoro_total
-                ),
-                color=theme.slate_700,
-                size=12,
-                bold=True,
-            )
-        )
-        text_block.addWidget(
-            make_label(
-                tr("Pause dans {minutes} min").format(minutes=summary.minutes_to_break),
-                color=theme.slate_400,
-                size=11,
-            )
-        )
-        layout.addLayout(text_block)
-        layout.addStretch(1)
-        return row
-
-    def _build_hourly_card(self, theme: Theme) -> QWidget:
-        """Construit la carte "Concentration par heure" (barres + légende)."""
-        card = Card(bg=theme.bg_card, border=theme.border_card)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(20, 18, 20, 14)
-        layout.setSpacing(16)
-
-        header = QHBoxLayout()
-        header.addWidget(
-            make_label(tr("Concentration par heure"), color=theme.slate_600, size=13, bold=True)
-        )
-        header.addStretch(1)
-        header.addLayout(self._build_legend_item(theme, tr("concentré"), theme.teal_light))
-        header.addLayout(self._build_legend_item(theme, tr("distrait"), theme.amber))
-        layout.addLayout(header)
-
-        bar_colors = {
-            "low": theme.teal_lighter,
-            "mid": theme.teal_light,
-            "high": theme.teal,
-            "distracted": theme.amber,
-            "empty": theme.track_bg,
-        }
-        bars = [(value, bar_colors[kind]) for value, kind, _duration in self._summary.hourly_bars]
-        tooltips = [
-            _bar_tooltip(_format_hour_label(SURVEILLANCE_START_HOUR + index), kind, duration)
-            for index, (_value, kind, duration) in enumerate(self._summary.hourly_bars)
-        ]
-        layout.addWidget(HourlyBars(bars, tooltips=tooltips))
-
-        axis = QHBoxLayout()
-        for index, hour in enumerate((9, 11, 13, 15, 17, 19)):
-            if index > 0:
-                axis.addStretch(1)
-            axis.addWidget(make_label(_format_hour_label(hour), color=theme.slate_300, size=10))
-        layout.addLayout(axis)
-        return card
+        self._qml_intro_played = True
+        return widget
 
     def _build_legend_item(self, theme: Theme, text: str, color: str) -> QHBoxLayout:
         """Construit une entrée de légende (carré coloré + texte)."""
@@ -2884,11 +2837,11 @@ class HomeWindow(QMainWindow):
     ) -> QWidget:
         """Construit une carte de répartition par application (jusqu'à 3 lignes).
 
-        Réutilisée pour "Applications productives"/"Distractions interceptées",
-        à la fois sur l'Accueil et sur l'écran "Bilan" : mêmes données réelles
-        (`self._summary.productive_apps`/`distractions`), une seule boucle
-        d'affichage au lieu de la dupliquer 4 fois (DRY). `apps` peut avoir
-        moins de 3 entrées (ex. une seule distraction aujourd'hui) : pas de
+        Réutilisée par les deux cartes "Applications productives"/"Distractions
+        interceptées" de l'écran "Bilan" (l'Accueil a son équivalent QML
+        depuis `qml/AppsCard.qml`, voir `_build_hero_qml`) : une seule boucle
+        d'affichage au lieu de la dupliquer (DRY). `apps` peut avoir moins de
+        3 entrées (ex. une seule distraction aujourd'hui) : pas de
         `strict=True` sur le zip, pour ne jamais exiger un emplacement vide
         en face d'une couleur inutilisée.
         """
@@ -2925,188 +2878,3 @@ class HomeWindow(QMainWindow):
                 )
             )
         return card
-
-    def _build_apps_card(self, theme: Theme) -> QWidget:
-        """Construit la carte "Applications productives"."""
-        app_colors = (theme.teal, theme.teal_light, theme.teal_pale)
-        return self._build_app_breakdown_card(
-            theme, tr("Applications productives"), self._summary.productive_apps, app_colors
-        )
-
-    def _build_distractions_card(self, theme: Theme) -> QWidget:
-        """Construit la carte "Distractions interceptées"."""
-        distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
-        return self._build_app_breakdown_card(
-            theme,
-            tr("Distractions interceptées"),
-            self._summary.distractions,
-            distraction_colors,
-            count_badge=self._summary.distraction_count,
-        )
-
-    # ------------------------------------------------------------------ #
-    # Catalogue de modules (grille de tuiles)
-    # ------------------------------------------------------------------ #
-
-    def _build_catalogue_section(self, theme: Theme) -> QWidget:
-        """Construit le catalogue de modules, groupé par plan, en grille."""
-        container = QWidget()
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(0, 14, 0, 0)
-        layout.setSpacing(6)
-
-        total_modules = sum(len(section.modules) for section in self._catalog)
-        included = next((len(s.modules) for s in self._catalog if s.plan is CURRENT_PLAN), 0)
-        header = QHBoxLayout()
-        header.addWidget(make_label(tr("Tes modules"), color=theme.slate_900, size=15, bold=True))
-        header.addStretch(1)
-        header.addWidget(
-            make_label(
-                tr("{total} modules · {included} inclus dans ton plan").format(
-                    total=total_modules, included=included
-                ),
-                color=theme.slate_400,
-                size=12,
-            )
-        )
-        layout.addLayout(header)
-
-        for section in self._catalog:
-            layout.addLayout(self._build_section_header(theme, section))
-            grid = FlowGrid(min_tile_width=MODULE_TILE_MIN_WIDTH, gap=14)
-            grid.set_tiles(
-                [self._build_module_tile(theme, module, section) for module in section.modules]
-            )
-            layout.addWidget(grid)
-
-        return container
-
-    def _build_section_header(self, theme: Theme, section: PlanSection) -> QHBoxLayout:
-        """Construit l'en-tête d'une section de plan (badge, sous-titre, compteur)."""
-        badge_text, badge_bg = _plan_badge_colors(theme, section.plan)
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 16, 0, 10)
-        header.setSpacing(10)
-        header.addWidget(
-            make_pill(section.plan.value.upper(), fg=badge_text, bg=badge_bg, size=11, bold=True)
-        )
-        header.addWidget(make_label(tr(section.subtitle), color=theme.slate_500, size=13))
-        divider = QFrame()
-        divider.setFixedHeight(1)
-        divider.setStyleSheet(f"background-color: {theme.divider};")
-        header.addWidget(divider, 1)
-        count = len(section.modules)
-        count_text = f"{count} {tr('module') if count == 1 else tr('modules')}"
-        header.addWidget(make_label(count_text, color=theme.slate_400, size=11))
-        return header
-
-    def _build_module_tile(self, theme: Theme, module: ModuleInfo, section: PlanSection) -> QWidget:
-        """Construit une tuile de module dans la grille du catalogue.
-
-        Args:
-            theme: Thème actif.
-            module: Module à afficher.
-            section: Section de plan à laquelle il appartient.
-
-        Returns:
-            La tuile assemblée, prête à être insérée dans une `FlowGrid`.
-        """
-        # `shadow=False` : dans une grille, l'ombre de deux tuiles voisines
-        # se chevauche dans le faible espacement et ressort comme un bord
-        # dur peu harmonieux plutôt qu'une ombre douce — un simple contour
-        # (flat design) reste lisible sans cet effet de bord.
-        tile = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        tile.setMinimumHeight(192)
-        layout = QVBoxLayout(tile)
-        layout.setContentsMargins(17, 16, 17, 15)
-        layout.setSpacing(4)
-
-        top_row = QHBoxLayout()
-        top_row.setSpacing(10)
-        top_row.addWidget(
-            make_icon_badge(
-                module.icon,
-                accent=_state_accent(theme, module.state),
-                tint=_state_tint(theme, module.state),
-                box_size=48,
-                icon_size=24,
-            )
-        )
-        # Statut unique (actif / bientôt), en texte nu à côté de l'icône —
-        # jamais encadré (flat design), et jamais dupliqué ailleurs dans la
-        # tuile (plus de "Bientôt disponible" ET "En développement" en même
-        # temps : un seul indicateur de statut par module).
-        if module.is_active:
-            top_row.addWidget(PulsingDot(theme.green, diameter=6))
-            top_row.addWidget(
-                make_label(tr("En cours"), color=theme.green_dark, size=11, bold=True)
-            )
-        else:
-            top_row.addWidget(
-                make_label(tr("Bientôt disponible"), color=theme.slate_400, size=11, bold=True)
-            )
-        top_row.addStretch(1)
-        if module.is_locked:
-            # Verrouillé par le plan (Pro/Premium) : un cadenas, pas un
-            # interrupteur — rien à activer tant que le plan n'est pas pris.
-            top_row.addWidget(
-                make_icon_badge(
-                    "lock",
-                    accent=theme.inactive_icon,
-                    tint="transparent",
-                    box_size=20,
-                    icon_size=16,
-                )
-            )
-        else:
-            top_row.addWidget(
-                ToggleSwitch(
-                    checked=module.is_active,
-                    on_color=theme.teal,
-                    off_color=theme.slate_200,
-                    knob_color=theme.white,
-                )
-            )
-        layout.addLayout(top_row)
-        layout.addSpacing(8)
-
-        layout.addWidget(make_label(module.name, color=theme.slate_900, size=15, bold=True))
-
-        tagline_label = make_label(tr(module.tagline), color=theme.slate_500, size=12)
-        tagline_label.setWordWrap(True)
-        layout.addWidget(tagline_label)
-
-        layout.addStretch(1)
-
-        if module.is_active:
-            stat_row = QHBoxLayout()
-            stat_row.setSpacing(6)
-            stat_row.addWidget(
-                make_label(self._summary.focused_time_label, color=theme.teal, size=13, bold=True)
-            )
-            stat_row.addWidget(
-                make_label(tr("concentré aujourd'hui"), color=theme.slate_400, size=11)
-            )
-            stat_row.addStretch(1)
-            layout.addLayout(stat_row)
-
-        divider = QFrame()
-        divider.setFixedHeight(1)
-        divider.setStyleSheet(f"background-color: {theme.divider};")
-        layout.addWidget(divider)
-
-        bottom_row = QHBoxLayout()
-        bottom_row.addStretch(1)
-        if module.is_active:
-            open_button = make_button(tr("Ouvrir"), bg=theme.teal, fg=theme.white)
-            open_button.clicked.connect(lambda: self._navigate(SCREEN_OVERVIEW))
-            bottom_row.addWidget(open_button)
-        else:
-            bottom_row.addWidget(
-                make_button(
-                    tr("M'avertir"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
-                )
-            )
-        layout.addLayout(bottom_row)
-
-        return tile

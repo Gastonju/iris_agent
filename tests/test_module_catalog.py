@@ -41,3 +41,28 @@ def test_locked_modules_belong_to_pro_or_premium() -> None:
         for module in section.modules:
             if module.is_locked:
                 assert section.plan in (Plan.PRO, Plan.PREMIUM)
+
+
+def test_every_module_has_a_long_description() -> None:
+    """La présentation de première ouverture a un texte complet pour chaque module."""
+    sections = build_catalog()
+
+    for section in sections:
+        for module in section.modules:
+            assert module.long_description.strip() != ""
+
+
+def test_autonomous_actions_description_requires_confirmation() -> None:
+    """Le texte ne doit plus prétendre agir "en toute autonomie" (règle de confirmation)."""
+    sections = build_catalog()
+
+    autonomous = next(
+        module
+        for section in sections
+        for module in section.modules
+        if module.key == "autonomous_actions"
+    )
+
+    assert "autonomie" not in autonomous.tagline.lower()
+    assert "autonomie" not in autonomous.long_description.lower()
+    assert "confirmation" in autonomous.long_description.lower()

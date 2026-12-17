@@ -18,10 +18,11 @@ import sys
 from collections.abc import Callable
 from datetime import date
 
-from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtWidgets import QApplication
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard.detector import (
+    DistractionAlert,
     build_break_reminder_message,
     build_end_of_day_summary_message,
 )
@@ -237,18 +238,17 @@ def _connect_alert_popups(guard: FocusGuard) -> None:
     """Affiche une popup flottante à chaque alerte de distraction.
 
     Les popups affichées sont gardées en vie dans `popups` : sans référence
-    conservée, PyQt6 les détruirait dès la fin de `_on_alert`, avant que
+    conservée, PySide6 les détruirait dès la fin de `_on_alert`, avant que
     l'utilisateur ne les voie.
     """
     popups: list[DistractionNotification] = []
 
-    def _on_alert(message: str) -> None:
-        popup = DistractionNotification(
-            message,
-            activity_label=guard.current_alert_label,
-            site_scope=guard.current_alert_site_scope,
-            auto_dismiss_ms=guard.popup_auto_close_ms,
-        )
+    def _on_alert(alert: DistractionAlert) -> None:
+        # Une seule capsule à la fois, pas d'empilement (retour de Gaston,
+        # 2026-12-17) : une alerte plus récente ferme celle déjà affichée.
+        for existing_popup in list(popups):
+            existing_popup.dismiss()
+        popup = DistractionNotification(alert, auto_dismiss_ms=guard.popup_auto_close_ms)
         popup.acknowledged.connect(lambda: popups.remove(popup))
         popup.close_requested.connect(close_active_distraction)
         popup.minimize_requested.connect(minimize_active_window)
@@ -263,7 +263,7 @@ def _connect_pomodoro_popups(guard: FocusGuard) -> None:
     """Affiche une popup flottante à chaque changement de phase Pomodoro.
 
     Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
+    (sinon PySide6 détruirait la popup avant affichage).
     """
     popups: list[PomodoroPhaseNotification] = []
 
@@ -281,7 +281,7 @@ def _connect_end_of_day_summary_popup(guard: FocusGuard) -> None:
     """Affiche une popup récapitulative une fois par jour, à la fin des horaires de bureau.
 
     Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
+    (sinon PySide6 détruirait la popup avant affichage).
     """
     popups: list[EndOfDaySummaryNotification] = []
 
@@ -299,7 +299,7 @@ def _connect_break_reminder_popup(guard: FocusGuard) -> None:
     """Affiche une popup à chaque rappel de pause (période prolongée sans pause).
 
     Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
+    (sinon PySide6 détruirait la popup avant affichage).
     """
     popups: list[BreakReminderNotification] = []
 
@@ -472,6 +472,18 @@ def _start_app(
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
 
+    # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
+    # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
+    # jamais connaissance d'`OnboardingWizard` (Dependency Inversion, simple
+    # callback comme les autres providers ci-dessous).
+    replay_wizards: list[OnboardingWizard] = []
+
+    def _replay_onboarding() -> None:
+        wizard = OnboardingWizard()
+        replay_wizards.append(wizard)
+        wizard.completed.connect(lambda: replay_wizards.remove(wizard))
+        wizard.show()
+
     window = HomeWindow(
         summary_provider=lambda: _build_summary_view(guard),
         weekly_summary_provider=lambda: _build_range_summary_view(guard.weekly_summary()),
@@ -508,6 +520,7 @@ def _start_app(
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
         on_clear_cache=guard.clear_verdict_cache,
+        on_replay_onboarding=_replay_onboarding,
     )
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).

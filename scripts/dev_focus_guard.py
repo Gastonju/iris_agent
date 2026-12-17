@@ -17,8 +17,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from modules.focus_guard.detector import DistractionAlert  # noqa: E402
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides  # noqa: E402
 from modules.focus_guard.focus_guard import build_focus_guard  # noqa: E402
 from modules.focus_guard.mode import FocusMode  # noqa: E402
@@ -64,16 +65,14 @@ def main() -> None:
     app = QApplication(sys.argv)
     guard = build_focus_guard()
 
-    # Référence gardée en vie tant que la popup est affichée (sinon PyQt6 la
+    # Référence gardée en vie tant que la popup est affichée (sinon PySide6 la
     # détruit dès la fin de ce callback, avant que l'utilisateur ne la voie).
     popups: list[DistractionNotification] = []
 
-    def _on_alert(message: str) -> None:
-        popup = DistractionNotification(
-            message,
-            activity_label=guard.current_alert_label,
-            site_scope=guard.current_alert_site_scope,
-        )
+    def _on_alert(alert: DistractionAlert) -> None:
+        for existing_popup in list(popups):
+            existing_popup.dismiss()
+        popup = DistractionNotification(alert)
         popup.acknowledged.connect(lambda: popups.remove(popup))
         popup.close_requested.connect(close_active_distraction)
         popup.minimize_requested.connect(minimize_active_window)
