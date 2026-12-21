@@ -21,6 +21,7 @@ from datetime import date
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
+from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from modules.focus_guard.detector import (
     DistractionAlert,
     build_break_reminder_message,
@@ -479,7 +480,7 @@ def _start_app(
     replay_wizards: list[OnboardingWizard] = []
 
     def _replay_onboarding() -> None:
-        wizard = OnboardingWizard()
+        wizard = OnboardingWizard(office_hours=guard.office_hours)
         replay_wizards.append(wizard)
         wizard.completed.connect(lambda: replay_wizards.remove(wizard))
         wizard.show()
@@ -585,7 +586,10 @@ def main() -> None:
     if has_seen_onboarding():
         _launch_real_app()
     else:
-        wizard = OnboardingWizard()
+        # Avant `build_focus_guard()` : pas encore de `FocusGuard` dont lire
+        # `office_hours` au tout premier lancement (voir `_replay_onboarding`,
+        # qui lit la valeur réelle une fois Focus Guard démarré).
+        wizard = OnboardingWizard(office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H))
         kept_alive.append(wizard)
         wizard.completed.connect(_launch_real_app)
         wizard.show()

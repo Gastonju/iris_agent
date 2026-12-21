@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H  # noqa: E402
 from shared.i18n import translator  # noqa: E402
 from shared.launcher.onboarding_wizard import OnboardingWizard  # noqa: E402
 
@@ -35,7 +36,7 @@ def main() -> None:
     # parfois le QSS (border-radius/border) dont dépend toute cette UI.
     app.setStyle("Fusion")
     translator.set_language(args.lang)
-    wizard = OnboardingWizard()
+    wizard = OnboardingWizard(office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H))
     wizard.completed.connect(lambda: logger.info("completed émis — la présentation s'est fermée."))
     wizard.show()
     sys.exit(app.exec())

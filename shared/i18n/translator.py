@@ -467,6 +467,40 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Effacer l'historique": "Clear history",
     "Données du module": "Module data",
+    "Demander à l'IA quand Iris hésite ?": "Ask the AI when Iris is unsure?",
+    (
+        "Si les règles locales ne reconnaissent pas une activité, le titre de la fenêtre et "
+        "le nom de l'application sont envoyés à l'IA (Groq) pour dire si c'est une distraction. "
+        "Jamais de capture d'écran. Le titre et la réponse restent enregistrés sur ton PC pour "
+        "ne pas redemander."
+    ): (
+        "If the local rules don't recognize an activity, the window title and app name are "
+        "sent to the AI (Groq) to say whether it's a distraction. Never a screenshot. The "
+        "title and the answer stay stored on your PC so it's never asked again."
+    ),
+    "Ton PC": "Your PC",
+    "IA (Groq)": "AI (Groq)",
+    "Comprendre les dérivées - YouTube": "Understanding derivatives - YouTube",
+    "Réponse de l'IA : ce n'est pas une distraction.": "AI's answer: this isn't a distraction.",
+    "Rien ne quitte ton PC.": "Nothing leaves your PC.",
+    "Exemple de ce qui serait envoyé.": "Example of what would be sent.",
+    "Oui, avec l'IA": "Yes, with AI",
+    "Iris tranche les cas ambigus.": "Iris settles the unclear cases.",
+    "Non, tout reste ici": "No, keep it all here",
+    "Seules les règles locales décident.": "Only the local rules decide.",
+    "Tu peux changer d'avis à tout moment dans Consentements.": (
+        "You can change your mind anytime in Consent settings."
+    ),
+    "L'IA t'aide sur les cas ambigus.": "The AI helps you on the unclear cases.",
+    "Tout reste sur ton PC, sans IA.": "Everything stays on your PC, no AI.",
+    "IA désactivée tant que tu n'as pas choisi.": "AI disabled until you choose.",
+    "Focus Guard surveille de {start} h à {end} h par défaut.": (
+        "Focus Guard watches from {start}:00 to {end}:00 by default."
+    ),
+    "Lancer Iris au démarrage de l'ordinateur": "Launch Iris when the computer starts",
+    "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (
+        "Iris stays next to the clock. One click opens it, a right-click lets you quit."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}

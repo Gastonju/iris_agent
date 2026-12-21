@@ -10,7 +10,10 @@ from PySide6.QtCore import QObject
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtWidgets import QApplication
 
+from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
+from shared import app_autostart
 from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
 from shared.launcher import onboarding_wizard
 from shared.launcher.onboarding_wizard import (
     OnboardingWizard,
@@ -63,12 +66,22 @@ class TestModulesPayload:
 
 @pytest.fixture
 def wizard(
-    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_autostart: dict[str, object],
 ) -> OnboardingWizard:
-    """Une présentation réelle, dont le marqueur de fermeture reste isolé dans `tmp_path`."""
-    del qt_app
+    """Présentation réelle, isolée dans `tmp_path` (marqueur, consentements, autostart)."""
+    del qt_app, isolated_autostart
     monkeypatch.setattr(onboarding_wizard, "app_data_dir", lambda: tmp_path)
-    return OnboardingWizard()
+    # `ensure_autostart_default_on_first_run` (appelé par `OnboardingWizard.__init__`)
+    # lit `app_autostart.app_data_dir` séparément du sien (voir `onboarding_wizard.app_data_dir`
+    # ci-dessus) : jamais le vrai dossier de données, même marqueur dédié.
+    monkeypatch.setattr(app_autostart, "app_data_dir", lambda: tmp_path)
+    return OnboardingWizard(
+        db_path=tmp_path / "iris_memory.db",
+        office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H),
+    )
 
 
 @pytest.fixture
@@ -211,13 +224,21 @@ class TestDiscoverScreen:
         assert screen.parentItem() is None
 
     def test_skips_the_entrance_animation_when_the_system_disables_it(
-        self, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self,
+        qt_app: QApplication,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        isolated_autostart: dict[str, object],
     ) -> None:
-        del qt_app
+        del qt_app, isolated_autostart
         monkeypatch.setattr(onboarding_wizard, "app_data_dir", lambda: tmp_path)
+        monkeypatch.setattr(app_autostart, "app_data_dir", lambda: tmp_path)
         monkeypatch.setattr(onboarding_wizard, "animations_enabled", lambda: False)
 
-        wizard = OnboardingWizard()
+        wizard = OnboardingWizard(
+            db_path=tmp_path / "iris_memory.db",
+            office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H),
+        )
         wizard_root = wizard._quick_widget.rootObject()
         assert wizard_root is not None
         screen = _find_discover_screen(wizard_root)
@@ -319,6 +340,111 @@ class TestModuleScenes:
         getattr(screen, "selectModule")(1)
 
         assert previous_scene.parentItem() is None
+
+
+def _find_consent_screen(root: QQuickItem) -> QObject:
+    """Instance chargée par le `Loader` de l'écran "Un réglage" (étape 2)."""
+    item = root.findChild(QObject, "onboardingConsentScreen")
+    assert item is not None
+    return item
+
+
+class TestConsentScreen:
+    """Écran 3 : consentement explicite avant tout envoi à l'IA (Groq, passation)."""
+
+    def test_no_choice_is_preselected(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(2)
+        screen = _find_consent_screen(root)
+
+        assert screen.property("choice") == ""
+
+    def test_choosing_yes_grants_the_consent(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        getattr(root, "goToStep")(2)
+        screen = _find_consent_screen(root)
+
+        getattr(screen, "pick")("yes")
+
+        assert wizard._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+
+    def test_choosing_no_declines_the_consent(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        getattr(root, "goToStep")(2)
+        screen = _find_consent_screen(root)
+
+        getattr(screen, "pick")("no")
+
+        status = wizard._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+        assert status == ConsentStatus.DECLINED
+
+    def test_skipping_with_later_leaves_the_consent_undecided(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        getattr(root, "goToStep")(2)
+
+        getattr(root, "goToStep")(root.property("stepCount") - 1)
+
+        status = wizard._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+        assert status == ConsentStatus.UNDECIDED
+
+
+def _find_ready_screen(root: QQuickItem) -> QObject:
+    """Instance chargée par le `Loader` de l'écran "C'est prêt" (étape 3)."""
+    item = root.findChild(QObject, "onboardingReadyScreen")
+    assert item is not None
+    return item
+
+
+class TestReadyScreen:
+    """Écran 4 : horaires, état de l'IA et interrupteur de démarrage (passation)."""
+
+    def test_office_hours_come_from_the_constructor(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(3)
+        screen = _find_ready_screen(root)
+
+        assert screen.property("officeHoursStartH") == WORK_HOURS_START_H
+        assert screen.property("officeHoursEndH") == WORK_HOURS_END_H
+
+    def test_ai_consent_status_is_undecided_by_default(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(3)
+        screen = _find_ready_screen(root)
+
+        assert screen.property("aiConsentStatus") == "undecided"
+
+    def test_ai_consent_status_reflects_an_earlier_choice(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(2)
+        consent_screen = _find_consent_screen(root)
+        getattr(consent_screen, "pick")("yes")
+
+        getattr(root, "goToStep")(3)
+        screen = _find_ready_screen(root)
+
+        assert screen.property("aiConsentStatus") == "granted"
+
+    def test_autostart_toggle_starts_checked_after_the_first_run_default(
+        self, root: QQuickItem
+    ) -> None:
+        getattr(root, "goToStep")(3)
+        screen = _find_ready_screen(root)
+        toggle = screen.findChild(QObject, "autostartToggle")
+        assert toggle is not None
+
+        assert toggle.property("checked") is True
+
+    def test_toggling_autostart_writes_the_real_setting(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        del wizard
+        getattr(root, "goToStep")(3)
+        screen = _find_ready_screen(root)
+        toggle = screen.findChild(QObject, "autostartToggle")
+        assert toggle is not None
+
+        getattr(toggle, "flip")()
+
+        assert app_autostart.is_autostart_enabled() is False
 
 
 class TestClosing:

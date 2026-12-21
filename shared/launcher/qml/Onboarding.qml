@@ -22,6 +22,13 @@ Item {
     property bool animationsEnabled: true
     // Poussé depuis Python, voir `onboarding_wizard._build_modules_payload()`.
     property var modulesData: ({ "groups": [], "modules": [] })
+    // Poussés depuis Python (constantes `modules.focus_guard.constants`,
+    // jamais importées ici — voir `OnboardingWizard.__init__`) : statiques
+    // pour toute la durée de vie de la fenêtre, contrairement à l'état du
+    // consentement ou de l'autostart, relus à chaque visite de l'écran 4
+    // (voir `OnboardingReadyScreen.qml`).
+    property int officeHoursStartH: 9
+    property int officeHoursEndH: 20
     readonly property bool isFirstStep: currentStep === 0
     readonly property bool isLastStep: currentStep === stepCount - 1
     readonly property string primaryLabel: isFirstStep
@@ -250,7 +257,8 @@ Item {
             sourceComponent: {
                 if (root.currentStep === 0) return discoverScreen
                 if (root.currentStep === 1) return modulesScreen
-                return placeholderScreen
+                if (root.currentStep === 2) return consentScreen
+                return readyScreen
             }
         }
     }
@@ -272,19 +280,21 @@ Item {
         }
     }
 
-    // Écrans 3 et 4 : pas encore construits (sous-étapes suivantes de la
-    // passation) — affiche juste le nom de l'étape en attendant.
     Component {
-        id: placeholderScreen
+        id: consentScreen
 
-        Item {
-            AppText {
-                anchors.centerIn: parent
-                text: root.stepLabels[root.currentStep]
-                font.pixelSize: 22
-                font.weight: Font.Bold
-                color: Theme.mute
-            }
+        OnboardingConsentScreen {
+            animationsEnabled: root.animationsEnabled
+        }
+    }
+
+    Component {
+        id: readyScreen
+
+        OnboardingReadyScreen {
+            animationsEnabled: root.animationsEnabled
+            officeHoursStartH: root.officeHoursStartH
+            officeHoursEndH: root.officeHoursEndH
         }
     }
 
