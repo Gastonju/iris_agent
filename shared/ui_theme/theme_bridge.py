@@ -30,6 +30,7 @@ def _build_color_map(theme: Theme) -> dict[str, str]:
         "divider": theme.divider,
         "trackBg": theme.track_bg,
         "slate900": theme.slate_900,
+        "slate700": theme.slate_700,
         "slate600": theme.slate_600,
         "slate500": theme.slate_500,
         "slate400": theme.slate_400,

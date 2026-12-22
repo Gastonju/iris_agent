@@ -37,6 +37,7 @@ from shared.launcher.home_window import (
     RangeSummaryView,
 )
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
+from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
@@ -463,11 +464,13 @@ def test_overview_screen_has_no_export_button(qt_app: QApplication) -> None:
     assert "Exporter" not in buttons
 
 
-def test_event_journal_elides_a_long_window_title(qt_app: QApplication) -> None:
-    """Un titre de fenêtre long ne force jamais la ligne au-delà de la largeur max prévue.
+def test_event_journal_sends_the_full_untruncated_title_to_qml(qt_app: QApplication) -> None:
+    """Le titre complet atteint le QML sans troncature côté Python.
 
     Régression : une fenêtre très étroite affichait une barre de défilement
-    horizontale inutilisable au tactile (retour de Gaston, 2026-12-15).
+    horizontale inutilisable au tactile (retour de Gaston, 2026-12-15) — la
+    troncature visuelle (`elide: Text.ElideRight`) est maintenant la
+    responsabilité d'`EventJournal.qml`, jamais celle de Python.
     """
     long_title = "A" * 200
     summary = DailySummaryView(
@@ -489,14 +492,11 @@ def test_event_journal_elides_a_long_window_title(qt_app: QApplication) -> None:
 
     window._navigate(SCREEN_OVERVIEW)
 
-    # "AAAA" (pas juste "A") pour ne pas confondre avec le texte de la
-    # pastille "Alerte envoyée", qui commence aussi par "A".
-    event_label = next(
-        label for label in window.findChildren(QLabel) if label.text().startswith("AAAA")
-    )
-    assert event_label.text() != long_title
-    assert len(event_label.text()) < len(long_title)
-    assert event_label.toolTip() == long_title
+    journal_widget = window.findChild(EventJournalQmlWidget)
+    assert journal_widget is not None
+    root = journal_widget.rootObject()
+    assert root is not None
+    assert root.property("events")[0]["appLabel"] == long_title
 
 
 def test_event_journal_shows_the_real_events_of_the_day(qt_app: QApplication) -> None:
@@ -504,9 +504,13 @@ def test_event_journal_shows_the_real_events_of_the_day(qt_app: QApplication) ->
 
     window._navigate(SCREEN_OVERVIEW)
 
-    labels = [label.text() for label in window.findChildren(QLabel)]
-    assert "14:32" in labels
-    assert "Instagram" in labels
+    journal_widget = window.findChild(EventJournalQmlWidget)
+    assert journal_widget is not None
+    root = journal_widget.rootObject()
+    assert root is not None
+    events = root.property("events")
+    assert events[0]["time"] == "14:32"
+    assert events[0]["appLabel"] == "Instagram"
 
 
 def test_event_journal_shows_a_placeholder_when_there_is_nothing_to_show(
@@ -516,8 +520,12 @@ def test_event_journal_shows_a_placeholder_when_there_is_nothing_to_show(
 
     window._navigate(SCREEN_OVERVIEW)
 
-    labels = [label.text() for label in window.findChildren(QLabel)]
-    assert "Aucun événement aujourd'hui." in labels
+    journal_widget = window.findChild(EventJournalQmlWidget)
+    assert journal_widget is not None
+    root = journal_widget.rootObject()
+    assert root is not None
+    assert root.property("events") == []
+    assert root.property("emptyLabel") == "Aucun événement aujourd'hui."
 
 
 def test_overview_week_tab_shows_the_real_weekly_data_not_the_daily_one(
@@ -546,9 +554,7 @@ def test_event_journal_is_not_shown_outside_the_today_tab(qt_app: QApplication) 
 
     window._set_overview_period(OVERVIEW_PERIOD_WEEK)
 
-    labels = [label.text() for label in window.findChildren(QLabel)]
-    assert "Journal du jour" not in labels
-    assert "Instagram" not in labels
+    assert window.findChild(EventJournalQmlWidget) is None
 
 
 def test_home_window_navigates_to_consents_screen(qt_app: QApplication) -> None:

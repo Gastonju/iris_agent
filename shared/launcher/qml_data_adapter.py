@@ -21,6 +21,14 @@ if TYPE_CHECKING:
     # une dépendance circulaire à l'exécution.
     from shared.launcher.home_window import DailySummaryView
 
+# Valeurs qui doivent rester synchronisées avec les membres de
+# `modules.focus_guard.entities.event_log.EventKind` (`.value` de chacun) —
+# `shared/launcher` ne dépend jamais de `modules/focus_guard` directement
+# (Dependency Inversion) : `main.py` convertit dans le sens `EventKind -> str`.
+EVENT_KIND_ALERT_SENT = "alert_sent"
+EVENT_KIND_AI_CONFIRMED_DISTRACTING = "ai_confirmed_distracting"
+EVENT_KIND_AI_CONFIRMED_PRODUCTIVE = "ai_confirmed_productive"
+
 
 def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, object]:
     """Construit le dictionnaire `home` lu par `AccueilContent.qml`.
@@ -106,6 +114,64 @@ def build_catalog_payload(
             for section in catalog
         ],
     }
+
+
+def build_event_journal_payload(summary: DailySummaryView, theme: Theme) -> dict[str, object]:
+    """Construit le dictionnaire lu par `EventJournal.qml` (carte "Journal du jour").
+
+    Args:
+        summary: Bilan du jour courant (réel ou gabarit) — seule
+            "Aujourd'hui" affiche cette carte, voir `HomeWindow._build_overview_screen`.
+        theme: Thème actif, pour résoudre la couleur de puce par nature d'événement.
+
+    Returns:
+        Un dictionnaire JSON-compatible, prêt pour
+        `QQuickWidget.setInitialProperties`.
+    """
+    return {
+        "titleText": tr("Journal du jour"),
+        "emptyLabel": tr("Aucun événement aujourd'hui."),
+        "events": [
+            _event_row(theme, moment, kind, label) for moment, kind, label in summary.events
+        ],
+    }
+
+
+def _event_row(theme: Theme, moment: str, kind: str, label: str) -> dict[str, object]:
+    """Associe une ligne du journal à son texte et à la couleur de sa puce.
+
+    Args:
+        theme: Thème actif.
+        moment: Heure affichée (ex. "14:32").
+        kind: Une des constantes `EVENT_KIND_*`.
+        label: Intitulé de fenêtre réel (titre d'onglet/vidéo) — longueur non
+            bornée, tronquée à l'affichage par `EventJournal.qml` (`elide`),
+            jamais ici.
+
+    Returns:
+        Les champs attendus par le délégué de `EventJournal.qml`.
+    """
+    kind_label, dot_color = _event_kind_presentation(theme, kind)
+    return {"time": moment, "kindLabel": kind_label, "dotColor": dot_color, "appLabel": label}
+
+
+def _event_kind_presentation(theme: Theme, kind: str) -> tuple[str, str]:
+    """Texte affiché + couleur de puce pour une nature d'événement du journal.
+
+    Args:
+        theme: Thème actif.
+        kind: Une des constantes `EVENT_KIND_*`.
+
+    Returns:
+        Le couple `(texte, couleur de puce)`.
+    """
+    if kind == EVENT_KIND_ALERT_SENT:
+        return tr("Alerte envoyée"), theme.amber
+    if kind == EVENT_KIND_AI_CONFIRMED_DISTRACTING:
+        return tr("Distraction confirmée (IA)"), theme.amber_dark
+    if kind == EVENT_KIND_AI_CONFIRMED_PRODUCTIVE:
+        return tr("Jugée légitime (IA)"), theme.teal
+    return kind, theme.slate_400
 
 
 def _app_rows(

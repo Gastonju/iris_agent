@@ -27,6 +27,7 @@ QtObject {
     readonly property color line: c("borderCard")
     readonly property color divider: c("divider")
     readonly property color ink: c("slate900")
+    readonly property color ink700: c("slate700")
     readonly property color sub: c("slate600")
     readonly property color sub500: c("slate500")
     readonly property color mute: c("slate400")

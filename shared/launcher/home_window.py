@@ -23,12 +23,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QFontMetrics, QWheelEvent
+from PySide6.QtGui import QCloseEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QFrame,
     QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -43,7 +42,12 @@ from PySide6.QtWidgets import (
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
 from shared.launcher.module_catalog import ModuleInfo, Plan, PlanSection, build_catalog
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
-from shared.launcher.qml_data_adapter import build_catalog_payload, build_home_payload
+from shared.launcher.qml_data_adapter import (
+    build_catalog_payload,
+    build_event_journal_payload,
+    build_home_payload,
+)
+from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.time_format import (
     SURVEILLANCE_END_HOUR,
@@ -109,17 +113,6 @@ OVERVIEW_PERIOD_WEEK = "week"
 OVERVIEW_PERIOD_MONTH = "month"
 OVERVIEW_DAY_START_HOUR = 9
 OVERVIEW_DAY_END_HOUR = 20
-# Valeurs qui doivent rester synchronisées avec les membres de
-# `modules.focus_guard.entities.event_log.EventKind` (`.value` de chacun) —
-# même raison que `FOCUS_MODE_*` ci-dessus (Dependency Inversion) :
-# `main.py` convertit dans le sens `EventKind -> str` pour `DailySummaryView.events`.
-EVENT_KIND_ALERT_SENT = "alert_sent"
-EVENT_KIND_AI_CONFIRMED_DISTRACTING = "ai_confirmed_distracting"
-EVENT_KIND_AI_CONFIRMED_PRODUCTIVE = "ai_confirmed_productive"
-# Un intitulé de fenêtre réel (titre d'onglet/vidéo) est de longueur non
-# bornée — tronqué au-delà pour qu'une seule ligne du "Journal du jour" ne
-# force jamais toute la fenêtre à s'élargir (voir `_build_overview_event_row`).
-_EVENT_LABEL_MAX_WIDTH_PX = 340
 SCREEN_CONSENTS = "consents"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 DANGER_TEXT = "#DC2626"
@@ -350,40 +343,6 @@ def _format_weekday_full(day: date) -> str:
     """Nom complet du jour de la semaine, selon la langue (info-bulle du graphique)."""
     names = _ENGLISH_WEEKDAYS if translator.language == "en" else _FRENCH_WEEKDAYS
     return names[day.weekday()]
-
-
-def _event_kind_presentation(theme: Theme, kind: str) -> tuple[str, str]:
-    """Texte affiché + couleur de puce pour une nature d'événement du journal.
-
-    Args:
-        theme: Thème actif.
-        kind: Une des constantes `EVENT_KIND_*`.
-
-    Returns:
-        Le couple `(texte, couleur de puce)`.
-    """
-    if kind == EVENT_KIND_ALERT_SENT:
-        return tr("Alerte envoyée"), theme.amber
-    if kind == EVENT_KIND_AI_CONFIRMED_DISTRACTING:
-        return tr("Distraction confirmée (IA)"), theme.amber_dark
-    if kind == EVENT_KIND_AI_CONFIRMED_PRODUCTIVE:
-        return tr("Jugée légitime (IA)"), theme.teal
-    return kind, theme.slate_400
-
-
-def _elide_text(label: QLabel, text: str, max_width_px: int) -> str:
-    """Tronque `text` avec "…" pour qu'il ne dépasse jamais `max_width_px` à l'affichage.
-
-    Args:
-        label: Label dont la police sert de référence pour mesurer le texte.
-        text: Texte complet (longueur non bornée, ex. titre de fenêtre réel).
-        max_width_px: Largeur maximale, en pixels, une fois rendu.
-
-    Returns:
-        `text` tel quel s'il tient déjà, sinon tronqué avec une ellipse finale.
-    """
-    metrics = QFontMetrics(label.font())
-    return metrics.elidedText(text, Qt.TextElideMode.ElideRight, max_width_px)
 
 
 def _scrollarea_stylesheet(theme: Theme) -> str:
@@ -1802,7 +1761,7 @@ class HomeWindow(QMainWindow):
         layout.addLayout(middle_row)
 
         if is_today:
-            layout.addWidget(self._build_overview_event_journal(theme))
+            layout.addWidget(self._build_event_journal_widget(theme))
 
         layout.addWidget(self._build_overview_end_of_day_section(theme))
         layout.addStretch(1)
@@ -1998,8 +1957,8 @@ class HomeWindow(QMainWindow):
         layout.addLayout(axis)
         return card
 
-    def _build_overview_event_journal(self, theme: Theme) -> QWidget:
-        """Construit la carte "Journal du jour" (écran "Bilan", "Aujourd'hui" seulement).
+    def _build_event_journal_widget(self, theme: Theme) -> EventJournalQmlWidget:
+        """Construit la carte QML "Journal du jour" (écran "Bilan", "Aujourd'hui" seulement).
 
         Un événement par alerte envoyée ou verdict IA rendu (`DailySummaryView.
         events`, du plus récent au plus ancien) — pas agrégé sur plusieurs
@@ -2007,49 +1966,8 @@ class HomeWindow(QMainWindow):
         cartes "Applications productives"/"Distractions interceptées"
         couvrent déjà la vue agrégée pour "Semaine"/"Mois").
         """
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
-        title = make_label(tr("Journal du jour"), color=theme.slate_600, size=13, bold=True)
-        layout.addWidget(title)
-
-        events = self._summary.events
-        if not events:
-            layout.addWidget(
-                make_label(tr("Aucun événement aujourd'hui."), color=theme.slate_400, size=12)
-            )
-            return card
-        for moment, kind, label in events:
-            layout.addLayout(self._build_overview_event_row(theme, moment, kind, label))
-        return card
-
-    def _build_overview_event_row(
-        self, theme: Theme, moment: str, kind: str, label: str
-    ) -> QHBoxLayout:
-        """Construit une ligne du journal du jour (heure + nature + application).
-
-        `label` est un intitulé de fenêtre réel (titre d'onglet/vidéo), donc
-        de longueur non bornée — tronqué (`_elide_text`) pour qu'une seule
-        ligne longue ne force jamais toute la fenêtre à s'élargir au-delà de
-        `WINDOW_MIN_WIDTH` (retour de Gaston, 2026-12-15 : barre de
-        défilement horizontale inutilisable à l'écran tactile).
-        """
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        time_label = make_label(moment, color=theme.slate_400, size=11)
-        time_label.setFixedWidth(40)
-        row.addWidget(time_label)
-        text, dot_color = _event_kind_presentation(theme, kind)
-        row.addWidget(
-            make_pill(text, fg=theme.slate_600, bg=theme.bg_app, dot_color=dot_color, size=11)
-        )
-        app_label = make_label(label, color=theme.slate_700, size=12, bold=True)
-        app_label.setText(_elide_text(app_label, label, _EVENT_LABEL_MAX_WIDTH_PX))
-        app_label.setToolTip(label)
-        row.addWidget(app_label)
-        row.addStretch(1)
-        return row
+        payload = build_event_journal_payload(self._summary, theme)
+        return EventJournalQmlWidget(payload, parent=self)
 
     def _build_overview_productive_apps(self, theme: Theme) -> QWidget:
         """Construit la carte "Applications productives" (écran "Bilan").
