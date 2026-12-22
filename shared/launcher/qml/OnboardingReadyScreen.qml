@@ -20,12 +20,10 @@ Item {
     // `Loader` à chaque visite de l'étape 4) : voir `ReadyBridge`, pont vers
     // le même `ConsentManager`/`shared.app_autostart` que le reste de l'app.
     property bool autostartEnabled: ReadyBridge.isAutostartEnabled()
-    readonly property string aiConsentStatus: ReadyBridge.cloudConsentStatus()
-    readonly property string aiLine: root.aiConsentStatus === "granted"
+    readonly property bool aiEnabled: ConsentBridge.isCloudClassificationEnabled()
+    readonly property string aiLine: root.aiEnabled
         ? Tr.translate("L'IA t'aide sur les cas ambigus.")
-        : root.aiConsentStatus === "declined"
-            ? Tr.translate("Tout reste sur ton PC, sans IA.")
-            : Tr.translate("IA désactivée tant que tu n'as pas choisi.")
+        : Tr.translate("Tout reste sur ton PC, sans IA.")
 
     Component.onCompleted: {
         if (animationsEnabled) {

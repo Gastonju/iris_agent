@@ -357,13 +357,22 @@ def _find_consent_screen(root: QQuickItem) -> QObject:
 
 
 class TestConsentScreen:
-    """Écran 3 : consentement explicite avant tout envoi à l'IA (Groq, passation)."""
+    """Écran 3 : envoi à l'IA (Groq) expliqué, activé par défaut, refusable."""
 
-    def test_no_choice_is_preselected(self, root: QQuickItem) -> None:
+    def test_yes_is_preselected_by_default(self, root: QQuickItem) -> None:
         getattr(root, "goToStep")(2)
         screen = _find_consent_screen(root)
 
-        assert screen.property("choice") == ""
+        assert screen.property("choice") == "yes"
+
+    def test_an_earlier_refusal_is_shown_when_coming_back(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(2)
+        getattr(_find_consent_screen(root), "pick")("no")
+        getattr(root, "goToStep")(3)
+
+        getattr(root, "goToStep")(2)
+
+        assert _find_consent_screen(root).property("choice") == "no"
 
     def test_choosing_yes_grants_the_consent(
         self, wizard: OnboardingWizard, root: QQuickItem
@@ -386,7 +395,7 @@ class TestConsentScreen:
         status = wizard._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
         assert status == ConsentStatus.DECLINED
 
-    def test_skipping_with_later_leaves_the_consent_undecided(
+    def test_continuing_without_touching_keeps_the_default(
         self, wizard: OnboardingWizard, root: QQuickItem
     ) -> None:
         getattr(root, "goToStep")(2)
@@ -395,6 +404,7 @@ class TestConsentScreen:
 
         status = wizard._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
         assert status == ConsentStatus.UNDECIDED
+        assert wizard._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
 
 
 def _find_ready_screen(root: QQuickItem) -> QObject:
@@ -414,21 +424,21 @@ class TestReadyScreen:
         assert screen.property("officeHoursStartH") == WORK_HOURS_START_H
         assert screen.property("officeHoursEndH") == WORK_HOURS_END_H
 
-    def test_ai_consent_status_is_undecided_by_default(self, root: QQuickItem) -> None:
+    def test_ai_is_announced_as_active_by_default(self, root: QQuickItem) -> None:
         getattr(root, "goToStep")(3)
         screen = _find_ready_screen(root)
 
-        assert screen.property("aiConsentStatus") == "undecided"
+        assert screen.property("aiEnabled") is True
 
-    def test_ai_consent_status_reflects_an_earlier_choice(self, root: QQuickItem) -> None:
+    def test_ai_line_reflects_a_refusal(self, root: QQuickItem) -> None:
         getattr(root, "goToStep")(2)
         consent_screen = _find_consent_screen(root)
-        getattr(consent_screen, "pick")("yes")
+        getattr(consent_screen, "pick")("no")
 
         getattr(root, "goToStep")(3)
         screen = _find_ready_screen(root)
 
-        assert screen.property("aiConsentStatus") == "granted"
+        assert screen.property("aiEnabled") is False
 
     @pytest.mark.skipif(
         sys.platform == "darwin",

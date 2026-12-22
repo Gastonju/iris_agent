@@ -26,17 +26,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Plan Free": "Free plan",
     "Passer à Pro": "Upgrade to Pro",
     "Activer": "Enable",
-    "Non merci": "No thanks",
-    "Active la classification IA pour une protection complète": (
-        "Turn on AI classification for full protection"
-    ),
-    (
-        "Sans elle, Focus Guard ne reconnaît qu'une liste fixe d'applications. Avec "
-        "elle, il couvre aussi le reste : YouTube, nouveaux jeux, sites non répertoriés."
-    ): (
-        "Without it, Focus Guard only recognizes a fixed list of apps. With it, it "
-        "also covers the rest: YouTube, new games, unlisted sites."
-    ),
     # Carte de concentration
     "Concentration aujourd'hui": "Focus today",
     "concentré": "focused",
@@ -90,7 +79,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Commencer": "Get started",
     "Passer la visite": "Skip the tour",
     "Précédent": "Back",
-    "Plus tard": "Later",
     # Présentation de première ouverture — écran "Découvrir"
     # (shared/launcher/qml/OnboardingDiscoverScreen.qml)
     "Bienvenue sur Iris": "Welcome to Iris",
@@ -259,6 +247,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Mode Deep Work": "Deep Work mode",
     "Coupe toutes les alertes et notifications.": "Turns off all alerts and notifications.",
     "Surveillance active · {hours}": "Active monitoring · {hours}",
+    "Surveillance en pause · {hours}": "Monitoring paused · {hours}",
+    "Pomodoro inactif": "Pomodoro off",
+    "Choisis le mode Pomodoro pour lancer un cycle": "Pick Pomodoro mode to start a cycle",
+    "Reprise dans {minutes} min": "Back to work in {minutes} min",
+    "1 distraction interceptée": "1 intercepted distraction",
+    "1 distraction": "1 distraction",
     "Plan actuel": "Current plan",
     "Débloque {a}, {b} et {n} autres modules.": "Unlock {a}, {b}, and {n} other modules.",
     # Écran "Réglages"
@@ -483,17 +477,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Comprendre les dérivées - YouTube": "Understanding derivatives - YouTube",
     "Réponse de l'IA : ce n'est pas une distraction.": "AI's answer: this isn't a distraction.",
     "Rien ne quitte ton PC.": "Nothing leaves your PC.",
-    "Exemple de ce qui serait envoyé.": "Example of what would be sent.",
     "Oui, avec l'IA": "Yes, with AI",
     "Iris tranche les cas ambigus.": "Iris settles the unclear cases.",
     "Non, tout reste ici": "No, keep it all here",
     "Seules les règles locales décident.": "Only the local rules decide.",
-    "Tu peux changer d'avis à tout moment dans Consentements.": (
-        "You can change your mind anytime in Consent settings."
+    "Activée par défaut. Tu peux changer d'avis à tout moment dans Consentements.": (
+        "On by default. You can change your mind anytime in Consent settings."
     ),
     "L'IA t'aide sur les cas ambigus.": "The AI helps you on the unclear cases.",
     "Tout reste sur ton PC, sans IA.": "Everything stays on your PC, no AI.",
-    "IA désactivée tant que tu n'as pas choisi.": "AI disabled until you choose.",
     "Focus Guard surveille de {start} h à {end} h par défaut.": (
         "Focus Guard watches from {start}:00 to {end}:00 by default."
     ),

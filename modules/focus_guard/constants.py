@@ -23,6 +23,9 @@ WORK_HOURS_END_H = 20
 
 # ─── Boucle de surveillance ────────────────────────────────────────────────
 POLL_INTERVAL_MS = 2_000
+# Écart entre deux polls au-delà duquel l'intervalle n'a pas été observé
+# (ordinateur en veille, process gelé) : il n'est ni compté ni cumulé.
+MAX_POLL_GAP_S = 60
 
 # ─── Seuils de distraction ─────────────────────────────────────────────────
 # 5 min de distraction pèse plus pendant un cycle Pomodoro (25 min de travail
@@ -88,6 +91,10 @@ BREAK_REMINDER_INTERVAL_MIN = 60
 BREAK_REMINDER_INTERVAL_S = BREAK_REMINDER_INTERVAL_MIN * 60
 
 # ─── Classification IA (niveau 2, Groq texte) ──────────────────────────────
+# Temps passé sur une fenêtre inconnue avant de demander son verdict : assez
+# court pour que le bilan suive en direct, assez long pour ignorer les fenêtres
+# seulement traversées.
+AI_CLASSIFICATION_DELAY_S = 4
 # `llama-3.3-70b-versatile` (modèle utilisé par un cycle précédent) a été
 # retiré par Groq le 16/08/2026 — revérifié le 15/10/2026 sur
 # console.groq.com/docs/deprecations. `openai/gpt-oss-120b` est le modèle de
@@ -214,22 +221,30 @@ BROWSER_PROCESS_NAMES: frozenset[str] = frozenset(
     }
 )
 
+# Sites reconnus à leur nom, pas à leur adresse : le titre réel de l'onglet est
+# "Instagram - Google Chrome" ou "Netflix", sans domaine (constaté sur les logs
+# de Gaston, 2026-12-15 puis 2026-12-22). L'ordre compte : le premier mot-clé
+# trouvé donne le nom affiché.
 DISTRACTING_KEYWORDS: dict[str, str] = {
-    # Sous-chaîne nue, pas "instagram.com" : le titre réel de l'onglet Chrome
-    # est juste "Instagram - Google Chrome", sans le domaine (constaté sur
-    # les logs de Gaston, 2026-12-15) — "instagram.com" ne matchait donc
-    # jamais en pratique, et chaque fenêtre tombait en `UNKNOWN` (arbitrage
-    # IA à chaque fois, même mot-clé niveau 1 déjà résolu pour le reste de
-    # la session, cf. gmail.com/linkedin plus bas).
     "instagram": "Instagram",
-    "tiktok.com": "TikTok",
-    "facebook.com": "Facebook",
-    "x.com": "X",
+    "tiktok": "TikTok",
+    "facebook": "Facebook",
     "twitter.com": "X",
-    "reddit.com": "Reddit",
-    "netflix.com": "Netflix",
-    "netflix.exe": "Netflix",
-    "9gag.com": "9GAG",
+    " / x - ": "X",
+    "reddit": "Reddit",
+    "9gag": "9GAG",
+    # Streaming vidéo.
+    "netflix": "Netflix",
+    "prime video": "Prime Video",
+    "primevideo": "Prime Video",
+    "disney+": "Disney+",
+    "crunchyroll": "Crunchyroll",
+    "hbo max": "HBO Max",
+    "movix": "Movix",
+    "cinehub": "Cinehub",
+    "en streaming": "Streaming",
+    "vostfr": "Streaming",
+    # Jeux.
     "steam.exe": "Steam",
     "steam": "Steam",  # client Linux officiel : nom de process sans suffixe
     "epicgameslauncher": "Epic Games",
@@ -239,3 +254,9 @@ DISTRACTING_KEYWORDS: dict[str, str] = {
     "xboxapp.exe": "Xbox",
     "xbox console companion": "Xbox",
 }
+
+# Applications dont le contenu est toujours du travail, même si le nom d'un
+# site distrayant apparaît dans le titre (nom de fichier, de dossier...).
+WORK_APP_PROCESSES: frozenset[str] = frozenset(
+    {"code.exe", "code", "pycharm64.exe", "pycharm", "excel.exe", "winword.exe", "powerpnt.exe"}
+)

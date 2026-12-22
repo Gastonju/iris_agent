@@ -2,7 +2,8 @@
 
 Chaque fonctionnalité qui envoie une donnée hors de la machine (ex. titre de
 fenêtre envoyé à Groq pour classification) doit être couverte par un
-`ConsentFeature` dédié, refusé par défaut (opt-in strict, voir `security.md`).
+`ConsentFeature` dédié, refusé par défaut (voir `security.md`) sauf s'il figure
+dans `ENABLED_BY_DEFAULT`. Un refus explicite l'emporte toujours.
 """
 
 from __future__ import annotations
@@ -18,14 +19,15 @@ class ConsentFeature(StrEnum):
     CLOUD_ACTIVITY_CLASSIFICATION = "cloud_activity_classification"
 
 
-class ConsentStatus(StrEnum):
-    """État d'un consentement, distingue "jamais demandé" de "refusé".
+# Actifs tant que l'utilisateur n'a rien décidé (demande de Gaston, 2026-12-22 :
+# la classification IA doit fonctionner dès l'installation).
+ENABLED_BY_DEFAULT: frozenset[ConsentFeature] = frozenset(
+    {ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION}
+)
 
-    Permet d'afficher une incitation une seule fois (`UNDECIDED`), sans
-    jamais re-solliciter un utilisateur ayant explicitement refusé
-    (`DECLINED`) — les deux retombent sur `False` côté `is_granted()`, mais
-    doivent être traités différemment côté UI.
-    """
+
+class ConsentStatus(StrEnum):
+    """Choix exprimé par l'utilisateur, distingue "rien décidé" de "refusé"."""
 
     GRANTED = "granted"
     DECLINED = "declined"

@@ -74,7 +74,7 @@ Card {
 
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 60
+        implicitHeight: pomodoroText.implicitHeight + 22
         radius: 14
         color: Theme.soft
 
@@ -85,6 +85,7 @@ Card {
             spacing: 12
 
             ColumnLayout {
+                id: pomodoroText
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 spacing: 1
@@ -92,19 +93,14 @@ Card {
                 AppText {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: Tr.translateFormat(
-                        "Pomodoro · cycle {cycle} sur {total}",
-                        {"cycle": root.summary.pomodoroCycle, "total": root.summary.pomodoroTotal}
-                    )
+                    text: root.summary.pomodoroTitle
                     font.weight: Font.DemiBold
                 }
 
                 AppText {
                     Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: Tr.translateFormat(
-                        "Pause dans {minutes} min", {"minutes": root.summary.minutesToBreak}
-                    )
+                    wrapMode: Text.WordWrap
+                    text: root.summary.pomodoroHint
                     font.pixelSize: 13
                     color: Theme.sub
                 }

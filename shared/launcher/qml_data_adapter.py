@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from shared.i18n import tr
 from shared.launcher.module_catalog import Plan, PlanSection
-from shared.launcher.time_format import SURVEILLANCE_START_HOUR, bar_tooltip, format_hour_label
+from shared.launcher.time_format import bar_tooltip, format_hour_label
 from shared.ui_theme.theme import Theme
 
 if TYPE_CHECKING:
@@ -28,6 +28,9 @@ if TYPE_CHECKING:
 EVENT_KIND_ALERT_SENT = "alert_sent"
 EVENT_KIND_AI_CONFIRMED_DISTRACTING = "ai_confirmed_distracting"
 EVENT_KIND_AI_CONFIRMED_PRODUCTIVE = "ai_confirmed_productive"
+# Mêmes valeurs que `modules.focus_guard.pomodoro.PomodoroPhase`, même raison.
+POMODORO_PHASE_IDLE = "idle"
+POMODORO_PHASE_WORK = "work"
 
 
 def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, object]:
@@ -43,23 +46,21 @@ def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, obj
     """
     productive_colors = (theme.teal, theme.teal_light, theme.teal_pale)
     distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
+    pomodoro_title, pomodoro_hint = _pomodoro_texts(summary)
     return {
         "summary": {
             "focusPercent": summary.focus_percent,
             "focusedTime": summary.focused_time_label,
             "distractedTime": summary.distracted_time_label,
-            "pomodoroCycle": summary.pomodoro_cycle,
-            "pomodoroTotal": summary.pomodoro_total,
-            "minutesToBreak": summary.minutes_to_break,
+            "pomodoroTitle": pomodoro_title,
+            "pomodoroHint": pomodoro_hint,
         },
         "hours": [
             {
-                "label": format_hour_label(SURVEILLANCE_START_HOUR + index),
+                "label": format_hour_label(summary.first_hour + index),
                 "value": value,
                 "tone": tone,
-                "tip": bar_tooltip(
-                    format_hour_label(SURVEILLANCE_START_HOUR + index), tone, duration
-                ),
+                "tip": bar_tooltip(format_hour_label(summary.first_hour + index), tone, duration),
             }
             for index, (value, tone, duration) in enumerate(summary.hourly_bars)
         ],
@@ -69,8 +70,27 @@ def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, obj
     }
 
 
+def _pomodoro_texts(summary: DailySummaryView) -> tuple[str, str]:
+    """Titre et sous-titre du bloc Pomodoro, selon la phase en cours."""
+    if summary.pomodoro_phase == POMODORO_PHASE_IDLE:
+        return tr("Pomodoro inactif"), tr("Choisis le mode Pomodoro pour lancer un cycle")
+    title = tr("Pomodoro · cycle {cycle} sur {total}").format(
+        cycle=summary.pomodoro_cycle, total=summary.pomodoro_total
+    )
+    hint = (
+        tr("Pause dans {minutes} min")
+        if summary.pomodoro_phase == POMODORO_PHASE_WORK
+        else tr("Reprise dans {minutes} min")
+    )
+    return title, hint.format(minutes=summary.minutes_to_break)
+
+
 def build_catalog_payload(
-    catalog: tuple[PlanSection, ...], current_plan: Plan, focused_time_label: str
+    catalog: tuple[PlanSection, ...],
+    current_plan: Plan,
+    focused_time_label: str,
+    *,
+    running: bool = True,
 ) -> dict[str, object]:
     """Construit le dictionnaire `catalog` lu par `CatalogueSection.qml`.
 
@@ -80,6 +100,7 @@ def build_catalog_payload(
         focused_time_label: Temps concentré du jour déjà formaté (ex. "3 h 48"),
             affiché sur la tuile du module actif — même source que
             `build_home_payload`, jamais recalculé ici (DRY).
+        running: Focus Guard est-il en marche (interrupteur de sa tuile).
 
     Returns:
         Un dictionnaire JSON-compatible, prêt pour la clé `catalog` du payload
@@ -93,6 +114,7 @@ def build_catalog_payload(
         ),
         "focusedTimeLabel": focused_time_label,
         "focusedSuffix": tr("concentré aujourd'hui"),
+        "running": running,
         "sections": [
             {
                 "plan": section.plan.value.lower(),

@@ -364,3 +364,16 @@ def test_break_reminder_notification_never_accepts_focus(qt_app: QApplication) -
     del qt_app
     popup = BreakReminderNotification("Ça fait 1 h sans pause.")
     assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+
+
+def test_double_clicking_a_capsule_button_only_acts_once(qt_app: QApplication) -> None:
+    """Le 2e clic pendant le clignement de sortie minimisait une 2e fenêtre."""
+    del qt_app
+    popup = DistractionNotification(_alert())
+    minimize_requested: list[bool] = []
+    popup.minimize_requested.connect(lambda: minimize_requested.append(True))
+
+    popup._on_acknowledge()
+    popup._on_acknowledge()
+
+    assert minimize_requested == [True]

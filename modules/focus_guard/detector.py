@@ -34,6 +34,23 @@ class ActivityCategory(StrEnum):
     UNKNOWN = "unknown"
 
 
+def _match_keyword(window: ActiveWindow) -> tuple[ActivityCategory, str] | None:
+    """Premier mot-clé niveau 1 reconnu : `(catégorie, nom affiché)`, ou `None`.
+
+    Les mots-clés de distraction ne s'appliquent pas aux applications de travail
+    (`WORK_APP_PROCESSES`) : un classeur "Netflix - valorisation" reste du travail.
+    """
+    haystack = f"{window.process_name} {window.title}".lower()
+    if window.process_name.lower() not in constants.WORK_APP_PROCESSES:
+        for keyword, display_name in constants.DISTRACTING_KEYWORDS.items():
+            if keyword in haystack:
+                return ActivityCategory.DISTRACTING, display_name
+    for keyword, display_name in constants.PRODUCTIVE_KEYWORDS.items():
+        if keyword in haystack:
+            return ActivityCategory.PRODUCTIVE, display_name
+    return None
+
+
 def categorize(window: ActiveWindow) -> ActivityCategory:
     """Catégorise une fenêtre par mots-clés (niveau 1, local, gratuit).
 
@@ -47,14 +64,8 @@ def categorize(window: ActiveWindow) -> ActivityCategory:
     Returns:
         La catégorie niveau 1.
     """
-    haystack = f"{window.process_name} {window.title}".lower()
-    for keyword in constants.DISTRACTING_KEYWORDS:
-        if keyword in haystack:
-            return ActivityCategory.DISTRACTING
-    for keyword in constants.PRODUCTIVE_KEYWORDS:
-        if keyword in haystack:
-            return ActivityCategory.PRODUCTIVE
-    return ActivityCategory.UNKNOWN
+    match = _match_keyword(window)
+    return ActivityCategory.UNKNOWN if match is None else match[0]
 
 
 def site_scope_label(window: ActiveWindow) -> str | None:
@@ -116,13 +127,9 @@ def activity_label(window: ActiveWindow) -> str:
     Returns:
         Un libellé court, jamais plus long que `ACTIVITY_LABEL_MAX_LENGTH`.
     """
-    haystack = f"{window.process_name} {window.title}".lower()
-    for keyword, display_name in constants.DISTRACTING_KEYWORDS.items():
-        if keyword in haystack:
-            return display_name
-    for keyword, display_name in constants.PRODUCTIVE_KEYWORDS.items():
-        if keyword in haystack:
-            return display_name
+    match = _match_keyword(window)
+    if match is not None:
+        return match[1]
     if window.title.strip():
         cleaned_title = _LEADING_BADGE_COUNT_RE.sub("", window.title.strip())
         return _truncate_label(cleaned_title)
@@ -261,6 +268,9 @@ class DistractionSession:
     last_poll_at: datetime | None = None
     recovery_started_at: datetime | None = None
     last_alert_at: datetime | None = None
+    on_distraction: bool = False
+    silent_check_at: datetime | None = None
+    silent_check_label: str = ""
 
     def total_distracted_s(self) -> int:
         """Temps cumulé de l'épisode entier (toutes apps distrayantes confondues)."""
@@ -281,6 +291,9 @@ class DistractionSession:
         self.alerts_sent = 0
         self.recovery_started_at = None
         self.last_alert_at = None
+        self.on_distraction = False
+        self.silent_check_at = None
+        self.silent_check_label = ""
 
 
 class DistractionDetector:
@@ -300,6 +313,18 @@ class DistractionDetector:
         """Indique si l'épisode courant nécessite une confirmation IA (fenêtre `UNKNOWN`)."""
         return self._session.requires_ai_confirmation
 
+    @property
+    def is_distracted_now(self) -> bool:
+        """Indique si la dernière fenêtre observée est une distraction avérée (mot-clé ou IA).
+
+        Une fenêtre `UNKNOWN` pas encore tranchée compte comme du travail :
+        beaucoup d'applis légitimes ne sont dans aucune liste de mots-clés.
+        """
+        session = self._session
+        return session.on_distraction and (
+            not session.requires_ai_confirmation or session.current_app_confirmed_distracting
+        )
+
     def observe(
         self, window: ActiveWindow | None, category: ActivityCategory, now: datetime
     ) -> None:
@@ -312,6 +337,7 @@ class DistractionDetector:
         """
         session = self._session
         elapsed = self._elapsed_since_last_poll(now)
+        session.on_distraction = False
         if category not in (ActivityCategory.DISTRACTING, ActivityCategory.UNKNOWN):
             self._handle_recovery(now)
             return
@@ -339,6 +365,7 @@ class DistractionDetector:
             session.current_app_confirmed_distracting = False
         session.activity_label = label
         session.requires_ai_confirmation = category is ActivityCategory.UNKNOWN
+        session.on_distraction = True
         session.accumulated_s += elapsed
         session.current_app_accumulated_s += elapsed
         session.recovery_started_at = None
@@ -391,11 +418,28 @@ class DistractionDetector:
             return False
         if session.alerts_sent >= constants.MAX_ALERTS_PER_SESSION:
             return False
-        if session.last_alert_at is not None:
-            cooldown_elapsed_s = (now - session.last_alert_at).total_seconds()
-            if cooldown_elapsed_s < constants.ALERT_COOLDOWN_S:
-                return False
+        if session.last_alert_at is not None and self._in_cooldown(session.last_alert_at, now):
+            return False
+        # Alerte passée sous silence : on patiente avant de revérifier cette
+        # fenêtre, sans jamais retarder une distraction sur une autre.
+        if (
+            session.silent_check_at is not None
+            and session.silent_check_label == session.activity_label
+        ):
+            return not self._in_cooldown(session.silent_check_at, now)
         return True
+
+    def _in_cooldown(self, since: datetime, now: datetime) -> bool:
+        return (now - since).total_seconds() < constants.ALERT_COOLDOWN_S
+
+    def record_silent_check(self, now: datetime) -> None:
+        """Enregistre une alerte passée sous silence (mise en pause par l'utilisateur).
+
+        Ne consomme ni le plafond d'alertes ni le palier d'intensité.
+        """
+        session = self._session
+        session.silent_check_at = now
+        session.silent_check_label = session.activity_label
 
     def record_alert_sent(self, now: datetime) -> None:
         """Enregistre qu'une alerte vient d'être envoyée (cooldown, plafond)."""
@@ -404,20 +448,14 @@ class DistractionDetector:
         session.last_alert_at = now
 
     def unflushed_distracted_s(self) -> int:
-        """Secondes de l'app courante pas encore remontées au bilan.
+        """Secondes de l'app courante qui attendent encore un verdict IA.
 
-        Une fenêtre `UNKNOWN` accumule du temps dans `current_app_accumulated_s`
-        à chaque poll (`observe()`) mais `TrackActivityTime.record()` ignore
-        volontairement `UNKNOWN` (pas d'appel IA à chaque poll, voir sa
-        docstring) — ce temps n'était donc jamais compté dans le bilan
-        ("Distractions interceptées" vide alors que des alertes avaient bien
-        été envoyées, retour de Gaston 2026-12-13). Une fois l'IA confirme la
-        distraction (niveau 2), l'appelant (`FocusGuard._poll`) remonte ce
-        rattrapage en une fois, puis appelle `mark_distracted_seconds_flushed`.
+        `FocusGuard._apply_verdict` s'en sert pour retirer du chrono d'alerte le
+        temps jugé légitime, puis appelle `mark_distracted_seconds_flushed`.
 
         Returns:
-            Le nombre de secondes accumulées depuis le dernier rattrapage
-            (0 si déjà entièrement remonté, ou si rien n'a encore été observé).
+            Le nombre de secondes accumulées depuis le dernier verdict
+            (0 si déjà tranché, ou si rien n'a encore été observé).
         """
         session = self._session
         return int(session.current_app_accumulated_s - session.recorded_distracted_s)

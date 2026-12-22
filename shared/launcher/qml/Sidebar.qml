@@ -15,6 +15,7 @@ Item {
     // (écran pas encore construit), comme dans l'ancien widget.
     property var navItems: []
     property string surveillanceLabel: ""
+    property bool surveillanceActive: true
     property string planBadgeLabel: ""
     property string planName: ""
     property string planDescription: ""
@@ -110,7 +111,7 @@ Item {
                 width: 7
                 height: 7
                 radius: 3
-                color: Theme.green
+                color: root.surveillanceActive ? Theme.green : Theme.mute
                 anchors.verticalCenter: parent.verticalCenter
             }
 

@@ -132,6 +132,9 @@ def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -
     `moduleOpenRequested`, comme le ferait un vrai clic QML, pour vérifier
     que `HomeWindow` le relie toujours à la navigation (voir
     `qml_accueil_widget.AccueilQmlWidget.__init__`, paramètre `on_open_module`).
+    `HomeWindow._navigate_from_qml` reporte la navigation d'un cran de boucle
+    d'évènements (voir sa docstring) : `processEvents()` la laisse s'exécuter
+    avant de vérifier l'écran actif.
     """
     window = HomeWindow()
     qml_widget = window.findChild(AccueilQmlWidget)
@@ -140,6 +143,7 @@ def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -
     assert root is not None
 
     getattr(root, "moduleOpenRequested").emit()
+    qt_app.processEvents()
 
     assert window._active_screen == SCREEN_OVERVIEW
 
@@ -149,7 +153,10 @@ def test_clicking_a_sidebar_nav_item_navigates_to_its_screen(qt_app: QApplicatio
 
     La sidebar vit dans `Sidebar.qml` (`shared/launcher/qml_sidebar_widget.
     SidebarQmlWidget`) : ce test déclenche directement son signal
-    `navRequested`, comme le ferait un vrai clic QML.
+    `navRequested`, comme le ferait un vrai clic QML. `HomeWindow.
+    _navigate_from_qml` reporte la navigation d'un cran de boucle
+    d'évènements (voir sa docstring) : `processEvents()` la laisse
+    s'exécuter avant de vérifier l'écran actif.
     """
     window = HomeWindow()
     sidebar_widget = window.findChild(SidebarQmlWidget)
@@ -158,6 +165,7 @@ def test_clicking_a_sidebar_nav_item_navigates_to_its_screen(qt_app: QApplicatio
     assert root is not None
 
     getattr(root, "navRequested").emit(SCREEN_MODULES)
+    qt_app.processEvents()
 
     assert window._active_screen == SCREEN_MODULES
 
@@ -290,6 +298,15 @@ def test_closing_the_window_quits_for_real_once_minimize_to_tray_is_disabled(
     window.closeEvent(event)
 
     assert event.isAccepted() is True
+
+
+def test_minimize_to_tray_change_is_reported_to_be_saved(qt_app: QApplication) -> None:
+    seen: list[bool] = []
+    window = HomeWindow(on_minimize_to_tray_toggled=seen.append)
+
+    _settings_toggles(window)[1].toggled.emit(False)
+
+    assert seen == [False]
 
 
 def test_autostart_toggle_reflects_the_provider(qt_app: QApplication) -> None:
@@ -715,36 +732,6 @@ def test_home_window_toggling_ai_consent_calls_back_to_composition_root(
     assert window._ai_consent_granted is False
 
 
-def test_home_window_ai_consent_undecided_defaults_to_false_without_provider(
-    qt_app: QApplication,
-) -> None:
-    """Sans `ai_consent_undecided_provider`, le bandeau d'incitation ne s'affiche jamais."""
-    window = HomeWindow()
-
-    assert window._ai_consent_undecided is False
-
-
-def test_home_window_ai_consent_undecided_reflects_injected_provider(
-    qt_app: QApplication,
-) -> None:
-    """Avec le provider, la fenêtre sait qu'aucune décision n'a encore été prise."""
-    window = HomeWindow(ai_consent_undecided_provider=lambda: True)
-
-    assert window._ai_consent_undecided is True
-
-
-def test_home_window_deciding_ai_consent_clears_the_undecided_flag(
-    qt_app: QApplication,
-) -> None:
-    """Accorder ou refuser depuis le bandeau ferme définitivement l'incitation."""
-    window = HomeWindow(ai_consent_undecided_provider=lambda: True)
-    assert window._ai_consent_undecided is True
-
-    window._on_ai_consent_toggled(True)
-
-    assert window._ai_consent_undecided is False
-
-
 def test_home_window_focus_guard_running_defaults_to_true_without_provider(
     qt_app: QApplication,
 ) -> None:
@@ -1124,3 +1111,31 @@ def test_disabling_the_active_override_returns_to_automatic(qt_app: QApplication
 
     assert received == [SURVEILLANCE_OVERRIDE_AUTO]
     assert window._surveillance_override == SURVEILLANCE_OVERRIDE_AUTO
+
+
+def test_the_focus_guard_tile_toggle_pauses_focus_guard(qt_app: QApplication) -> None:
+    """L'interrupteur de la tuile basculait à l'écran sans rien arrêter."""
+    toggled: list[bool] = []
+    window = HomeWindow(on_focus_guard_running_toggled=toggled.append)
+    qml_widget = window.findChild(AccueilQmlWidget)
+    assert qml_widget is not None
+    root = qml_widget.rootObject()
+    assert root is not None
+
+    getattr(root, "focusGuardToggled").emit(False)
+    qt_app.processEvents()
+
+    assert toggled == [False]
+
+
+def test_paused_surveillance_is_not_announced_as_active(qt_app: QApplication) -> None:
+    del qt_app
+    window = HomeWindow(
+        surveillance_active_provider=lambda: False, office_hours_provider=lambda: (8, 18)
+    )
+    sidebar = window.findChild(SidebarQmlWidget)
+    assert sidebar is not None
+    root = sidebar.rootObject()
+    assert root is not None
+
+    assert root.property("surveillanceLabel") == "Surveillance en pause · 8h–18h"

@@ -1,17 +1,16 @@
 import QtQuick
 
-// Interrupteur animé (affichage uniquement, voir `ModuleTile.qml` : même
-// comportement que le `ToggleSwitch` Qt Widgets de la grille catalogue
-// aujourd'hui — visuellement cliquable, mais rien n'y est encore branché
-// côté activation réelle d'un module).
+// Interrupteur animé : `toggled` n'est émis que sur une action de l'utilisateur.
 Rectangle {
     id: root
 
     property bool checked: false
     property string label
+    signal toggled(bool checked)
 
     function flip() {
         checked = !checked
+        toggled(checked)
     }
 
     implicitWidth: 44

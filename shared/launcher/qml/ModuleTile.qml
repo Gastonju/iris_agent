@@ -12,6 +12,9 @@ Card {
     required property var info
     property string focusedTime
     property string focusedSuffix
+    // État réel de Focus Guard (seul module actif) et demande de bascule.
+    property bool running: true
+    signal runningToggled(bool running)
     // Émis quand "Ouvrir" (module actif) est cliqué — jamais pour
     // "M'avertir", qui n'est encore câblé à rien côté réel non plus.
     signal openRequested()
@@ -56,21 +59,22 @@ Card {
                     implicitWidth: 7
                     implicitHeight: 7
                     radius: 3.5
-                    color: Theme.green
+                    color: root.running ? Theme.green : Theme.mute
 
                     SequentialAnimation on opacity {
                         loops: Animation.Infinite
-                        running: root.active
+                        running: root.active && root.running
                         NumberAnimation { to: 0.3; duration: 600 }
                         NumberAnimation { to: 1; duration: 600 }
                     }
                 }
 
                 AppText {
-                    text: root.active ? Tr.translate("En cours") : Tr.translate("Bientôt disponible")
+                    text: !root.active ? Tr.translate("Bientôt disponible")
+                        : root.running ? Tr.translate("En cours") : Tr.translate("En pause")
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
-                    color: root.active ? Theme.greenDark : Theme.mute
+                    color: root.active && root.running ? Theme.greenDark : Theme.mute
                 }
             }
         }
@@ -88,7 +92,10 @@ Card {
 
         ToggleSwitch {
             visible: !root.locked
-            checked: root.active
+            objectName: "moduleToggle"
+            checked: root.active && root.running
+            enabled: root.active
+            onToggled: (checked) => root.runningToggled(checked)
             label: Tr.translate("Activer") + " " + root.info.name
         }
     }

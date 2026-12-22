@@ -11,9 +11,11 @@ changement plutôt que de propager la mise à jour widget par widget — plus
 simple et largement suffisant pour un écran unique (voir `AGENT.md`, YAGNI).
 
 Les chiffres du bilan du jour (temps concentré, distractions, courbe
-horaire...) sont des valeurs de présentation : Focus Guard ne calcule pas
-encore de bilan quotidien persistant. À remplacer par la lecture du vrai
-résumé une fois ce calcul implémenté.
+horaire...) sont réels dès que `main.py` (racine de composition) injecte les
+providers Focus Guard — `HomeWindow` reste ignorant du module concret
+(Dependency Inversion) et retombe sur un gabarit de présentation fixe
+uniquement si aucun provider n'est fourni (ex. `scripts/dev_home_window.py`,
+les tests).
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
+    QApplication,
     QFrame,
     QHBoxLayout,
     QMainWindow,
@@ -43,6 +46,7 @@ from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, transla
 from shared.launcher.module_catalog import ModuleInfo, Plan, PlanSection, build_catalog
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import (
+    POMODORO_PHASE_WORK,
     build_catalog_payload,
     build_event_journal_payload,
     build_home_payload,
@@ -202,6 +206,10 @@ class DailySummaryView:
     # `modules.focus_guard.entities.event_log.EventKind` importé ici
     # (Dependency Inversion, comme `FOCUS_MODE_*`/`modules.focus_guard.mode`).
     events: tuple[tuple[str, str, str], ...] = field(default_factory=tuple)
+    # Heure de la 1re barre de `hourly_bars`, et phase Pomodoro (voir
+    # `qml_data_adapter.POMODORO_PHASE_*`).
+    first_hour: int = SURVEILLANCE_START_HOUR
+    pomodoro_phase: str = POMODORO_PHASE_WORK
 
 
 _PLACEHOLDER_SUMMARY = DailySummaryView(
@@ -376,8 +384,8 @@ class HomeWindow(QMainWindow):
         monthly_summary_provider: Callable[[], RangeSummaryView] | None = None,
         ai_consent_provider: Callable[[], bool] | None = None,
         on_ai_consent_toggled: Callable[[bool], None] | None = None,
-        ai_consent_undecided_provider: Callable[[], bool] | None = None,
         focus_guard_running_provider: Callable[[], bool] | None = None,
+        surveillance_active_provider: Callable[[], bool] | None = None,
         on_focus_guard_running_toggled: Callable[[bool], None] | None = None,
         focus_mode_provider: Callable[[], str] | None = None,
         on_focus_mode_changed: Callable[[str], None] | None = None,
@@ -398,6 +406,7 @@ class HomeWindow(QMainWindow):
         on_clear_cache: Callable[[], None] | None = None,
         on_replay_onboarding: Callable[[], None] | None = None,
         minimize_to_tray_on_close: bool = True,
+        on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -423,13 +432,11 @@ class HomeWindow(QMainWindow):
             on_ai_consent_toggled: Appelé avec le nouvel état quand
                 l'utilisateur bascule ce consentement depuis l'écran
                 "Consentements" ou le bandeau d'incitation de l'Accueil.
-            ai_consent_undecided_provider: Indique si ce consentement n'a
-                jamais été statué (ni accordé, ni refusé). `True` affiche le
-                bandeau d'incitation sur l'Accueil ; un refus explicite ne le
-                réaffiche jamais. `None` masque le bandeau.
             focus_guard_running_provider: Source de l'état réel de la boucle
                 de surveillance Focus Guard (en pause ou non). `None` affiche
                 toujours "actif", sans bascule possible.
+            surveillance_active_provider: Lit si les distractions sont
+                surveillées en ce moment (libellés "active"/"en pause").
             on_focus_guard_running_toggled: Appelé avec le nouvel état quand
                 l'utilisateur met Focus Guard en pause ou le relance.
             focus_mode_provider: Source du mode réel (`FOCUS_MODE_MONITORING`/
@@ -492,6 +499,8 @@ class HomeWindow(QMainWindow):
                 réglage). À mettre à `False` pour un usage sans icône
                 système (ex. `scripts/dev_home_window.py`), sans quoi fermer
                 la fenêtre la masque indéfiniment au lieu de quitter.
+            on_minimize_to_tray_toggled: Appelé avec le nouvel état quand
+                l'utilisateur bascule ce réglage.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -502,8 +511,8 @@ class HomeWindow(QMainWindow):
         self._monthly_summary_provider = monthly_summary_provider
         self._ai_consent_provider = ai_consent_provider
         self._on_ai_consent_toggled_callback = on_ai_consent_toggled
-        self._ai_consent_undecided_provider = ai_consent_undecided_provider
         self._focus_guard_running_provider = focus_guard_running_provider
+        self._surveillance_active_provider = surveillance_active_provider
         self._on_focus_guard_running_toggled_callback = on_focus_guard_running_toggled
         self._focus_mode_provider = focus_mode_provider
         self._on_focus_mode_changed_callback = on_focus_mode_changed
@@ -523,22 +532,16 @@ class HomeWindow(QMainWindow):
         self._on_autostart_toggled_callback = on_autostart_toggled
         self._on_clear_cache_callback = on_clear_cache
         self._on_replay_onboarding_callback = on_replay_onboarding
-        # Purement local, jamais persisté (même limite que les réglages
-        # ci-dessus tant qu'aucune couche de persistance d'app générique
-        # n'existe) : décide si `closeEvent` masque la fenêtre (Iris continue
-        # en arrière-plan, voir `shared.launcher.tray_icon.AppTrayIcon`) ou
-        # ferme réellement l'app.
+        # Décide si `closeEvent` masque la fenêtre (Iris continue en
+        # arrière-plan, voir `shared.launcher.tray_icon.AppTrayIcon`) ou ferme
+        # réellement l'app.
         self._minimize_to_tray_on_close = minimize_to_tray_on_close
+        self._on_minimize_to_tray_toggled_callback = on_minimize_to_tray_toggled
         self._summary = self._fetch_summary()
         self._weekly_summary = self._fetch_weekly_summary()
         self._monthly_summary = self._fetch_monthly_summary()
         self._ai_consent_granted = (
             self._ai_consent_provider() if self._ai_consent_provider is not None else True
-        )
-        self._ai_consent_undecided = (
-            self._ai_consent_undecided_provider()
-            if self._ai_consent_undecided_provider is not None
-            else False
         )
         self._focus_guard_running = (
             self._focus_guard_running_provider()
@@ -661,13 +664,14 @@ class HomeWindow(QMainWindow):
         Ne tourne que si une source réelle a été injectée (voir `__init__`)
         — inutile de reconstruire périodiquement un simple gabarit statique.
         """
+        # Reconstruire pendant une saisie ferait perdre le champ en cours.
+        if isinstance(QApplication.focusWidget(), QAbstractSpinBox):
+            return
         self._summary = self._fetch_summary()
         self._weekly_summary = self._fetch_weekly_summary()
         self._monthly_summary = self._fetch_monthly_summary()
         if self._ai_consent_provider is not None:
             self._ai_consent_granted = self._ai_consent_provider()
-        if self._ai_consent_undecided_provider is not None:
-            self._ai_consent_undecided = self._ai_consent_undecided_provider()
         if self._focus_guard_running_provider is not None:
             self._focus_guard_running = self._focus_guard_running_provider()
         if self._focus_mode_provider is not None:
@@ -687,7 +691,6 @@ class HomeWindow(QMainWindow):
         d'incitation de l'Accueil ne doit plus jamais s'afficher après ça.
         """
         self._ai_consent_granted = granted
-        self._ai_consent_undecided = False
         if self._on_ai_consent_toggled_callback is not None:
             self._on_ai_consent_toggled_callback(granted)
         self._rebuild()
@@ -698,6 +701,19 @@ class HomeWindow(QMainWindow):
         if self._on_focus_guard_running_toggled_callback is not None:
             self._on_focus_guard_running_toggled_callback(running)
         self._rebuild()
+
+    def _on_focus_guard_toggled_from_qml(self, running: bool) -> None:
+        """Comme `_on_focus_guard_running_toggled`, différé (voir `_navigate_from_qml`)."""
+        QTimer.singleShot(0, lambda: self._on_focus_guard_running_toggled(running))
+
+    def _is_surveillance_active(self) -> bool:
+        if self._surveillance_active_provider is None:
+            return True
+        return self._surveillance_active_provider()
+
+    def _office_hours_label(self, separator: str = "–") -> str:
+        start_h, end_h = self._office_hours
+        return f"{format_hour_label(start_h)}{separator}{format_hour_label(end_h)}"
 
     def _on_focus_mode_changed(self, mode: str) -> None:
         """Relaie le changement de mode Focus Guard vers `main.py`, puis rafraîchit l'écran."""
@@ -767,13 +783,10 @@ class HomeWindow(QMainWindow):
         self._rebuild()
 
     def _on_minimize_to_tray_toggled(self, enabled: bool) -> None:
-        """Mémorise si fermer la fenêtre doit la masquer (Iris continue en arrière-plan).
-
-        Purement local (voir `self._minimize_to_tray_on_close`) : pas de
-        callback vers `main.py`, rien d'autre n'a besoin de connaître cet
-        état.
-        """
+        """Mémorise si fermer la fenêtre doit la masquer (Iris continue en arrière-plan)."""
         self._minimize_to_tray_on_close = enabled
+        if self._on_minimize_to_tray_toggled_callback is not None:
+            self._on_minimize_to_tray_toggled_callback(enabled)
         self._rebuild()
 
     def _on_clear_cache_clicked(self) -> None:
@@ -815,6 +828,20 @@ class HomeWindow(QMainWindow):
             return
         self._active_screen = screen
         self._rebuild()
+
+    def _navigate_from_qml(self, screen: str) -> None:
+        """Enrobe `_navigate` pour un callback branché directement sur un signal QML.
+
+        Reporte l'appel à la prochaine itération de la boucle d'évènements
+        (`QTimer.singleShot(0, ...)`) : voir la docstring de `_rebuild` — un
+        clic QML réel (sidebar, tuile de module) qui appelle `_navigate`
+        *synchroniquement* fait planter l'app, car `_rebuild()` détruirait
+        alors le `QQuickWidget` en train de distribuer ce même clic. À
+        utiliser pour tout nouveau callback de ce type (`on_nav_requested`,
+        `on_open_module`...), jamais pour un bouton Qt Widgets classique
+        (`QPushButton.clicked`), qui n'a pas ce risque.
+        """
+        QTimer.singleShot(0, lambda: self._navigate(screen))
 
     def _set_module_filter(self, filter_key: str) -> None:
         """Change le filtre actif de l'écran "Modules"."""
@@ -917,6 +944,19 @@ class HomeWindow(QMainWindow):
         maximale (mise en page Qt pas encore passée) — y écrire la position
         tout de suite la ferait retomber à 0, clampée à un maximum encore
         nul.
+
+        Appeler cette méthode *synchroniquement* depuis l'intérieur de la
+        pile d'appel native d'un `QQuickWidget` en train de distribuer
+        l'évènement qui a demandé cette reconstruction (ex. un clic QML)
+        plante de façon reproductible (`Segmentation fault`) : `_build_ui()`
+        détruit et recrée ce `QQuickWidget`, qui se retrouve alors détaché de
+        son arbre de widgets avant même que QtQuick ait fini de traiter cet
+        évènement sur ce même objet. Voir `_navigate_from_qml`, à utiliser
+        pour tout callback branché directement sur un signal QML (retour de
+        Gaston, 2026-12-22) — jamais rencontré en émettant le signal QML
+        directement en test, seulement avec un vrai clic (`QTest.mouseClick`
+        ou la souris réelle), car rien ne rejoue alors la distribution
+        d'évènement native dans laquelle ce rappel est imbriqué.
         """
         old_central = self.takeCentralWidget()
         old_scrollbar = (
@@ -954,10 +994,10 @@ class HomeWindow(QMainWindow):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         # Jamais de défilement horizontal : la fenêtre a déjà un plancher de
         # largeur (`WINDOW_MIN_WIDTH`) et les libellés de longueur non bornée
-        # (ex. titres de fenêtre) sont tronqués à la source (`_elide_text`) —
-        # l'ascenseur horizontal natif ne répond pas au tactile et restait
-        # coincé à l'écran en dessous de ce plancher (retour de Gaston,
-        # 2026-12-15).
+        # (ex. titres de fenêtre) sont tronqués à la source (`elide:
+        # Text.ElideRight` côté QML, ex. `EventJournal.qml`) — l'ascenseur
+        # horizontal natif ne répond pas au tactile et restait coincé à
+        # l'écran en dessous de ce plancher (retour de Gaston, 2026-12-15).
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet(_scrollarea_stylesheet(theme))
         scroll.setWidget(self._build_screen_content(theme))
@@ -1017,8 +1057,6 @@ class HomeWindow(QMainWindow):
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(26, 22, 26, 28)
         body_layout.setSpacing(16)
-        if self._ai_consent_undecided:
-            body_layout.addWidget(self._build_ai_consent_nudge_banner(theme))
         body_layout.addWidget(self._build_hero_qml(theme))
         layout.addWidget(body)
         return content
@@ -1041,19 +1079,20 @@ class HomeWindow(QMainWindow):
             }
             for icon_key, label, screen_key in nav_entries
         ]
-        hours_label = (
-            f"{format_hour_label(SURVEILLANCE_START_HOUR)}"
-            f"–{format_hour_label(SURVEILLANCE_END_HOUR)}"
+        active = self._is_surveillance_active()
+        status = (
+            tr("Surveillance active · {hours}") if active else tr("Surveillance en pause · {hours}")
         )
         payload: dict[str, object] = {
             "navItems": nav_items,
-            "surveillanceLabel": tr("Surveillance active · {hours}").format(hours=hours_label),
+            "surveillanceLabel": status.format(hours=self._office_hours_label()),
+            "surveillanceActive": active,
             "planBadgeLabel": tr("Plan actuel"),
             "planName": tr("Free"),
             "planDescription": self._upgrade_teaser(),
             "upgradeLabel": tr("Passer à Pro"),
         }
-        return SidebarQmlWidget(payload, on_nav_requested=self._navigate, parent=self)
+        return SidebarQmlWidget(payload, on_nav_requested=self._navigate_from_qml, parent=self)
 
     def _upgrade_teaser(self) -> str:
         """Texte d'accroche de mise à niveau, calculé depuis le catalogue réel.
@@ -1106,16 +1145,13 @@ class HomeWindow(QMainWindow):
         layout.addLayout(greeting_block)
         layout.addStretch(1)
 
-        start_label = format_hour_label(SURVEILLANCE_START_HOUR)
-        end_label = format_hour_label(SURVEILLANCE_END_HOUR)
-        hours_label = f"{start_label}–{end_label}"
         layout.addWidget(
             make_pill(
-                hours_label,
+                self._office_hours_label(),
                 fg=theme.slate_600,
                 bg=theme.slate_50,
                 border=theme.border_card,
-                dot_color=theme.green,
+                dot_color=theme.green if self._is_surveillance_active() else theme.slate_400,
             )
         )
         layout.addWidget(
@@ -1161,9 +1197,7 @@ class HomeWindow(QMainWindow):
         "Lancer au démarrage de Windows" est câblé à un vrai réglage système
         (clé de registre `HKCU\\...\\Run`, voir `shared.app_autostart`) via
         `autostart_enabled_provider`/`on_autostart_toggled`. "Réduire dans la
-        barre des tâches à la fermeture" reste un réglage purement local à
-        cette fenêtre (`self._minimize_to_tray_on_close`), pas de backend à
-        synchroniser (voir `closeEvent`).
+        barre des tâches à la fermeture" agit sur `closeEvent`.
         """
         autostart_toggle = ToggleSwitch(
             checked=self._autostart_enabled,
@@ -1519,9 +1553,7 @@ class HomeWindow(QMainWindow):
         mode_row.addStretch(1)
         layout.addLayout(mode_row)
 
-        hours_start = format_hour_label(SURVEILLANCE_START_HOUR)
-        hours_end = format_hour_label(SURVEILLANCE_END_HOUR)
-        hours_value = f"{hours_start} – {hours_end}"
+        hours_value = self._office_hours_label(" – ")
         stats_row = QHBoxLayout()
         stats_row.setSpacing(24)
         stats = (
@@ -1828,7 +1860,11 @@ class HomeWindow(QMainWindow):
         card, layout = self._build_overview_stat_card(
             theme, tr("Temps distrait"), data.distracted_time_label, value_color=theme.amber_dark
         )
-        count_label = tr("{n} distractions").format(n=data.distraction_count)
+        count_label = (
+            tr("1 distraction")
+            if data.distraction_count == 1
+            else tr("{n} distractions").format(n=data.distraction_count)
+        )
         layout.addWidget(make_label(count_label, color=theme.slate_500, size=11))
         return card
 
@@ -2668,53 +2704,6 @@ class HomeWindow(QMainWindow):
     # Section héro (bilan Focus Guard)
     # ------------------------------------------------------------------ #
 
-    def _build_ai_consent_nudge_banner(self, theme: Theme) -> QWidget:
-        """Bandeau d'incitation à activer la classification IA (Accueil uniquement).
-
-        Affiché une seule fois, tant qu'aucune décision n'a été prise
-        (`self._ai_consent_undecided`) — jamais réaffiché après un accord ou
-        un refus explicite, les deux ferment définitivement ce bandeau.
-        """
-        banner = Card(bg=theme.teal_tint_active, border=theme.teal_surface_border, shadow=False)
-        layout = QHBoxLayout(banner)
-        layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(14)
-        layout.addWidget(
-            make_icon_badge(
-                "shield", accent=theme.teal, tint=theme.teal_surface, box_size=36, icon_size=18
-            )
-        )
-
-        text_block = QVBoxLayout()
-        text_block.setSpacing(3)
-        text_block.addWidget(
-            make_label(
-                tr("Active la classification IA pour une protection complète"),
-                color=theme.slate_900,
-                size=13,
-                bold=True,
-            )
-        )
-        description = make_label(
-            tr(
-                "Sans elle, Focus Guard ne reconnaît qu'une liste fixe d'applications. Avec "
-                "elle, il couvre aussi le reste : YouTube, nouveaux jeux, sites non répertoriés."
-            ),
-            color=theme.slate_600,
-            size=12,
-        )
-        description.setWordWrap(True)
-        text_block.addWidget(description)
-        layout.addLayout(text_block, 1)
-
-        decline_button = self._build_text_link_button(tr("Non merci"), theme.slate_500)
-        decline_button.clicked.connect(lambda: self._on_ai_consent_toggled(False))
-        layout.addWidget(decline_button)
-        activate_button = make_button(tr("Activer"), bg=theme.teal, fg=theme.white)
-        activate_button.clicked.connect(lambda: self._on_ai_consent_toggled(True))
-        layout.addWidget(activate_button)
-        return banner
-
     def _build_hero_qml(self, theme: Theme) -> QWidget:
         """Construit la rangée héro et le catalogue de modules en QML.
 
@@ -2728,12 +2717,16 @@ class HomeWindow(QMainWindow):
         """
         payload = build_home_payload(self._summary, theme)
         payload["catalog"] = build_catalog_payload(
-            self._catalog, CURRENT_PLAN, self._summary.focused_time_label
+            self._catalog,
+            CURRENT_PLAN,
+            self._summary.focused_time_label,
+            running=self._focus_guard_running,
         )
         widget = AccueilQmlWidget(
             payload,
             skip_intro=self._qml_intro_played,
-            on_open_module=lambda: self._navigate(SCREEN_OVERVIEW),
+            on_open_module=lambda: self._navigate_from_qml(SCREEN_OVERVIEW),
+            on_focus_guard_toggled=self._on_focus_guard_toggled_from_qml,
         )
         self._qml_intro_played = True
         return widget

@@ -681,16 +681,22 @@ class DistractionNotification(QWidget):
             )
 
     def _on_acknowledge(self) -> None:
+        if self._closing:
+            return
         self._countdown_timer.stop()
         self.minimize_requested.emit()
         self._start_exit_animation(self._finish_close)
 
     def _on_snooze(self, scope: str) -> None:
+        if self._closing:
+            return
         self._countdown_timer.stop()
         self.snooze_requested.emit(scope)
         self._start_exit_animation(self._finish_close)
 
     def _on_close(self) -> None:
+        if self._closing:
+            return
         self._countdown_timer.stop()
         self.close_requested.emit()
         self._start_exit_animation(self._finish_close)
@@ -699,6 +705,8 @@ class DistractionNotification(QWidget):
         """Ferme la capsule sans action de l'utilisateur (minuteur, ou remplacée par une alerte
         plus récente, voir `main.py`, pour qu'une seule capsule reste affichée à la fois).
         """
+        if self._closing:
+            return
         self._countdown_timer.stop()
         self._start_exit_animation(self._finish_close)
 
@@ -846,6 +854,10 @@ class PomodoroPhaseNotification(QWidget):
         y = available.bottom() - self.height() - _SCREEN_MARGIN_PX
         self.move(x, y)
 
+    def dismiss(self) -> None:
+        """Ferme la popup sans action de l'utilisateur (remplacée par une autre)."""
+        self._on_acknowledge()
+
     def _on_acknowledge(self) -> None:
         self._dismiss_timer.stop()
         self.acknowledged.emit()
@@ -937,6 +949,10 @@ class BreakReminderNotification(QWidget):
         x = available.right() - self.width() - _SCREEN_MARGIN_PX
         y = available.bottom() - self.height() - _SCREEN_MARGIN_PX
         self.move(x, y)
+
+    def dismiss(self) -> None:
+        """Ferme la popup sans action de l'utilisateur (remplacée par une autre)."""
+        self._on_acknowledge()
 
     def _on_acknowledge(self) -> None:
         self._dismiss_timer.stop()
@@ -1031,6 +1047,10 @@ class EndOfDaySummaryNotification(QWidget):
         x = available.right() - self.width() - _SCREEN_MARGIN_PX
         y = available.bottom() - self.height() - _SCREEN_MARGIN_PX
         self.move(x, y)
+
+    def dismiss(self) -> None:
+        """Ferme la popup sans action de l'utilisateur (remplacée par une autre)."""
+        self._on_acknowledge()
 
     def _on_acknowledge(self) -> None:
         self._dismiss_timer.stop()

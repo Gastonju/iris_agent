@@ -16,6 +16,7 @@ Item {
     // `HomeWindow` s'en sert pour naviguer vers l'écran "Bilan", comme le
     // faisait le bouton "Ouvrir" en widgets Qt.
     signal moduleOpenRequested()
+    signal focusGuardToggled(bool running)
     // `true` quand l'animation d'entrée a déjà joué une fois dans cette
     // fenêtre (évite de la relancer à chaque rafraîchissement silencieux
     // des données, toutes les 15 s — voir `HomeWindow._refresh_live_data`).
@@ -86,7 +87,9 @@ Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
-                        title: Tr.translateFormat("{n} distractions interceptées", {"n": root.home.distractionCount})
+                        title: root.home.distractionCount === 1
+                            ? Tr.translate("1 distraction interceptée")
+                            : Tr.translateFormat("{n} distractions interceptées", {"n": root.home.distractionCount})
                         rows: root.home.distractions
                         clock: root.clock
                     }
@@ -123,6 +126,8 @@ Item {
                 focusedTime: root.home.catalog.focusedTimeLabel
                 focusedSuffix: root.home.catalog.focusedSuffix
                 onModuleOpenRequested: root.moduleOpenRequested()
+                running: root.home.catalog.running
+                onRunningToggled: (value) => root.focusGuardToggled(value)
             }
         }
 

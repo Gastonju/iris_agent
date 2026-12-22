@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from modules.focus_guard import constants
 from modules.focus_guard.detector import (
     ActivityCategory,
@@ -552,3 +554,27 @@ def test_is_ignorable_window_is_case_insensitive() -> None:
 def test_is_ignorable_window_is_false_for_a_real_video_title() -> None:
     window = _window("chrome.exe", "FUNNIEST Rabbits - YouTube")
     assert is_ignorable_window(window) is False
+
+
+@pytest.mark.parametrize(
+    ("title", "label"),
+    [
+        ("Murder (2014) - Movix - Google Chrome", "Movix"),
+        ("Netflix - Google Chrome", "Netflix"),
+        ("TikTok - Make Your Day - Google Chrome", "TikTok"),
+        ("(3) Home / X - Google Chrome", "X"),
+        ("One Piece VOSTFR - Google Chrome", "Streaming"),
+    ],
+)
+def test_sites_are_recognised_from_a_real_tab_title(title: str, label: str) -> None:
+    window = ActiveWindow(process_name="chrome.exe", title=title)
+
+    assert categorize(window) is ActivityCategory.DISTRACTING
+    assert activity_label(window) == label
+
+
+def test_a_work_file_named_after_a_site_is_not_a_distraction() -> None:
+    window = ActiveWindow(process_name="EXCEL.EXE", title="Netflix valorisation.xlsx - Excel")
+
+    assert categorize(window) is ActivityCategory.PRODUCTIVE
+    assert activity_label(window) == "Excel"

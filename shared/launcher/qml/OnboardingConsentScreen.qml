@@ -1,11 +1,11 @@
 import QtQuick
 
-// Écran 3 ("Un réglage", passation étape 3) : consentement explicite avant
-// tout envoi du titre de fenêtre à l'IA (Groq) pour la classification
-// d'activité (`ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION`, voir
-// `shared/iris_memory`). Rien n'est présélectionné : `choice` démarre à ""
-// et n'est jamais relu depuis le stockage réel. Le choix est écrit dès le
-// clic (pas besoin d'attendre "Continuer") via
+// Écran 3 ("Un réglage", passation étape 3) : explique l'envoi du titre de
+// fenêtre à l'IA (Groq) pour la classification d'activité
+// (`ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION`, voir `shared/iris_memory`)
+// et permet de le refuser. Activé par défaut : `choice` démarre sur l'état
+// réel ("yes" tant que rien n'a été refusé). Le choix est écrit dès le clic
+// (pas besoin d'attendre "Continuer") via
 // `ConsentBridge.setCloudClassificationConsent`.
 Item {
     id: root
@@ -14,7 +14,7 @@ Item {
     property bool animationsEnabled: true
     readonly property real endClock: 1.2
     property real clock: animationsEnabled ? 0 : endClock
-    property string choice: ""
+    property string choice: ConsentBridge.isCloudClassificationEnabled() ? "yes" : "no"
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -179,9 +179,7 @@ Item {
             anchors.bottomMargin: 12
             text: root.choice === "yes"
                 ? Tr.translate("Réponse de l'IA : ce n'est pas une distraction.")
-                : root.choice === "no"
-                    ? Tr.translate("Rien ne quitte ton PC.")
-                    : Tr.translate("Exemple de ce qui serait envoyé.")
+                : Tr.translate("Rien ne quitte ton PC.")
             font.pixelSize: 12
             color: Theme.sub
         }
@@ -268,7 +266,7 @@ Item {
         anchors.left: title.left
         anchors.top: choices.bottom
         anchors.topMargin: 14
-        text: Tr.translate("Tu peux changer d'avis à tout moment dans Consentements.")
+        text: Tr.translate("Activée par défaut. Tu peux changer d'avis à tout moment dans Consentements.")
         font.pixelSize: 13
         color: Theme.sub
         opacity: Theme.easeOut(Theme.progress(root.clock, 0.4, 0.3))

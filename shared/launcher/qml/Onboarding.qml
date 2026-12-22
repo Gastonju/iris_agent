@@ -361,14 +361,5 @@ Item {
             onClicked: root.primaryAction()
         }
 
-        AppButton {
-            anchors.right: primaryButton.left
-            anchors.rightMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            variant: "ghost"
-            text: Tr.translate("Plus tard")
-            visible: root.currentStep === 2
-            onClicked: root.goToStep(root.stepCount - 1)
-        }
     }
 }

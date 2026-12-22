@@ -4,15 +4,33 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
+from shared.iris_memory.use_cases import manage_consent
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 
 _FEATURE = ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION
 
 
-def test_is_granted_defaults_to_false_when_never_statued(tmp_path: Path) -> None:
+def test_ai_classification_is_enabled_until_the_user_decides(tmp_path: Path) -> None:
     manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    assert manager.is_granted(_FEATURE) is True
+    assert manager.status(_FEATURE) is ConsentStatus.UNDECIDED
+
+
+def test_a_feature_not_enabled_by_default_stays_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(manage_consent, "ENABLED_BY_DEFAULT", frozenset())
+    manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    assert manager.is_granted(_FEATURE) is False
+
+
+def test_an_explicit_refusal_overrides_the_default(tmp_path: Path) -> None:
+    manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    manager.set_consent(_FEATURE, granted=False)
     assert manager.is_granted(_FEATURE) is False
 
 

@@ -163,7 +163,7 @@ class _OnboardingConsentBridge(QObject):
     Écrit dès le clic sur un choix — pas besoin d'attendre "Continuer" (voir
     `OnboardingConsentScreen.qml`) — via le même `ConsentManager` que
     `classify_activity.py`, pour que Focus Guard respecte immédiatement le
-    choix fait ici (opt-in strict, voir `security.md`).
+    choix fait ici (activée par défaut, un refus l'emporte toujours).
     """
 
     def __init__(self, consent_manager: ConsentManager, parent: QObject | None = None) -> None:
@@ -175,6 +175,11 @@ class _OnboardingConsentBridge(QObject):
         """
         super().__init__(parent)
         self._consent_manager = consent_manager
+
+    @Slot(result=bool)
+    def isCloudClassificationEnabled(self) -> bool:  # noqa: N802 - nom lu par QML
+        """Indique si la classification IA est active (choix fait, ou réglage par défaut)."""
+        return self._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
 
     @Slot(bool)
     def setCloudClassificationConsent(self, granted: bool) -> None:  # noqa: N802 - nom lu par QML
@@ -189,34 +194,13 @@ class _OnboardingConsentBridge(QObject):
 
 
 class _OnboardingReadyBridge(QObject):
-    """Pont QML → Python pour l'écran 4 ("C'est prêt") : état de l'IA, lancement au démarrage.
+    """Pont QML → Python pour l'écran 4 ("C'est prêt") : lancement au démarrage.
 
-    Les deux méthodes de lecture sont relues à chaque construction de
-    `OnboardingReadyScreen.qml` par le `Loader` (voir `Onboarding.qml`), donc
-    toujours à jour si l'utilisateur a changé le consentement ou l'autostart
-    pendant cette même visite de la présentation — contrairement aux
-    propriétés initiales (`animationsEnabled`, `modulesData`...), figées pour
-    toute la durée de vie de la fenêtre.
+    L'état est relu à chaque construction de `OnboardingReadyScreen.qml` par le
+    `Loader` (voir `Onboarding.qml`), contrairement aux propriétés initiales
+    (`animationsEnabled`, `modulesData`...), figées pour toute la durée de vie
+    de la fenêtre.
     """
-
-    def __init__(self, consent_manager: ConsentManager, parent: QObject | None = None) -> None:
-        """Garde une référence vers le gestionnaire de consentements.
-
-        Args:
-            consent_manager: Cas d'usage partagé avec `_OnboardingConsentBridge`.
-            parent: Parent Qt optionnel.
-        """
-        super().__init__(parent)
-        self._consent_manager = consent_manager
-
-    @Slot(result=str)
-    def cloudConsentStatus(self) -> str:  # noqa: N802 - nom lu par QML
-        """Statut actuel du consentement IA cloud (écran 3), pour la ligne d'état.
-
-        Returns:
-            `"granted"`, `"declined"` ou `"undecided"` (voir `ConsentStatus`).
-        """
-        return self._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION).value
 
     @Slot(result=bool)
     def isAutostartEnabled(self) -> bool:  # noqa: N802 - nom lu par QML
@@ -317,9 +301,7 @@ class OnboardingWizard(QMainWindow):
         self._consent_bridge = _OnboardingConsentBridge(
             self._consent_manager, parent=self._quick_widget
         )
-        self._ready_bridge = _OnboardingReadyBridge(
-            self._consent_manager, parent=self._quick_widget
-        )
+        self._ready_bridge = _OnboardingReadyBridge(parent=self._quick_widget)
         context = self._quick_widget.engine().rootContext()
         context.setContextProperty("ThemeBridge", self._theme_bridge)
         context.setContextProperty("IconBridge", self._icon_bridge)

@@ -14,6 +14,8 @@ ColumnLayout {
     required property string focusedSuffix
     // Remonté jusqu'à `AccueilContent.qml` quand une tuile active est ouverte.
     signal moduleOpenRequested()
+    required property bool running
+    signal runningToggled(bool running)
 
     readonly property color badgeTextColor: {
         if (section.plan === "free") return Theme.planFreeText
@@ -93,6 +95,8 @@ ColumnLayout {
                 focusedTime: root.focusedTime
                 focusedSuffix: root.focusedSuffix
                 onOpenRequested: root.moduleOpenRequested()
+                running: root.running
+                onRunningToggled: (value) => root.runningToggled(value)
             }
         }
     }
