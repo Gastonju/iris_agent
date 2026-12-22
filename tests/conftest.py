@@ -16,17 +16,32 @@ de test ferait croire à `ruff` (F811) que chaque paramètre `fake_xlib`
 `test_app_autostart.py` (registre Windows simulé, assertions sur son
 contenu) et `test_onboarding_wizard.py` (écran "C'est prêt", qui appelle les
 mêmes fonctions de module) — jamais dupliquée entre les deux (DRY).
+
+`_close_zombie_home_windows` (autouse) existe à cause d'un crash rare
+(`access violation`) observé pendant la suite complète : `HomeWindow`
+se connecte à `theme_manager.theme_changed`/`translator.language_changed`
+(globaux, durée de vie = tout le process) sans jamais se déconnecter. Qt
+garde donc en vie indéfiniment toute `HomeWindow` créée dans un test, même
+après la fin de ce test — elle reçoit encore les changements de thème/langue
+des tests suivants et reconstruit son arbre de widgets (dont ses
+`QQuickWidget` QML) en pleine suite, ce qui a fait planter PySide une fois.
+Voir `.claude/registry.md` (Blocages, "Crash rare").
 """
 
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
+from shared.i18n import translator
+from shared.launcher.home_window import HomeWindow
+from shared.ui_theme.theme import theme_manager
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 
 
@@ -37,6 +52,39 @@ def qt_app() -> QApplication:
     if isinstance(existing, QApplication):
         return existing
     return QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _close_zombie_home_windows() -> Iterator[None]:
+    """Détruit après chaque test toute `HomeWindow` encore ouverte.
+
+    Sans ceci, une `HomeWindow` créée dans un test reste indéfiniment en vie
+    (voir le docstring du module) et peut se reconstruire en pleine suite au
+    passage d'un test sans rapport, ce qui a provoqué un crash PySide rare.
+    """
+    yield
+    app = QApplication.instance()
+    if not isinstance(app, QApplication):
+        return
+    for widget in app.topLevelWidgets():
+        if not isinstance(widget, HomeWindow):
+            continue
+        try:
+            theme_manager.theme_changed.disconnect(widget._on_theme_changed)
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            translator.language_changed.disconnect(widget._on_language_changed)
+        except (RuntimeError, TypeError):
+            pass
+        widget.hide()
+        widget.deleteLater()
+    app.processEvents()
+    # `processEvents()` seul ne suffit pas : les événements `DeferredDelete`
+    # (posés par `deleteLater()`) ne sont livrés qu'au niveau de récursion 0
+    # de la boucle d'événements, qu'aucun `app.exec()` ne tourne ici — sans
+    # cet appel explicite, la `HomeWindow` reste vivante malgré `deleteLater()`.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture

@@ -37,6 +37,7 @@ from shared.launcher.home_window import (
     RangeSummaryView,
 )
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
+from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 
@@ -139,6 +140,24 @@ def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -
     getattr(root, "moduleOpenRequested").emit()
 
     assert window._active_screen == SCREEN_OVERVIEW
+
+
+def test_clicking_a_sidebar_nav_item_navigates_to_its_screen(qt_app: QApplication) -> None:
+    """Cliquer une entrée de la sidebar (QML) navigue vers l'écran correspondant.
+
+    La sidebar vit dans `Sidebar.qml` (`shared/launcher/qml_sidebar_widget.
+    SidebarQmlWidget`) : ce test déclenche directement son signal
+    `navRequested`, comme le ferait un vrai clic QML.
+    """
+    window = HomeWindow()
+    sidebar_widget = window.findChild(SidebarQmlWidget)
+    assert sidebar_widget is not None
+    root = sidebar_widget.rootObject()
+    assert root is not None
+
+    getattr(root, "navRequested").emit(SCREEN_MODULES)
+
+    assert window._active_screen == SCREEN_MODULES
 
 
 def test_home_window_rebuilds_on_theme_change(qt_app: QApplication) -> None:

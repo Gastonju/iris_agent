@@ -44,6 +44,7 @@ from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, transla
 from shared.launcher.module_catalog import ModuleInfo, Plan, PlanSection, build_catalog
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import build_catalog_payload, build_home_payload
+from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.time_format import (
     SURVEILLANCE_END_HOUR,
     SURVEILLANCE_START_HOUR,
@@ -55,7 +56,6 @@ from shared.launcher.widgets import (
     FramelessWindowBody,
     HourlyBars,
     LabeledProgress,
-    Sidebar,
     TimelineBar,
     TitleBar,
     ToggleSwitch,
@@ -988,7 +988,7 @@ class HomeWindow(QMainWindow):
         body_row = QHBoxLayout()
         body_row.setContentsMargins(0, 0, 0, 0)
         body_row.setSpacing(0)
-        body_row.addWidget(self._build_sidebar(theme))
+        body_row.addWidget(self._build_sidebar())
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -1064,31 +1064,37 @@ class HomeWindow(QMainWindow):
         layout.addWidget(body)
         return content
 
-    def _build_sidebar(self, theme: Theme) -> Sidebar:
+    def _build_sidebar(self) -> SidebarQmlWidget:
         """Construit la barre latérale de navigation (direction "Cockpit")."""
-        nav_items: list[tuple[str, str, str | None]] = [
+        nav_entries: list[tuple[str, str, str]] = [
             ("home", tr("Accueil"), SCREEN_HOME),
             ("chart", tr("Bilan"), SCREEN_OVERVIEW),
             ("grid", tr("Modules"), SCREEN_MODULES),
             ("shield", tr("Consentements"), SCREEN_CONSENTS),
             ("gear", tr("Réglages"), SCREEN_SETTINGS),
         ]
+        nav_items = [
+            {
+                "iconKey": icon_key,
+                "label": label,
+                "screenKey": screen_key,
+                "active": screen_key == self._active_screen,
+            }
+            for icon_key, label, screen_key in nav_entries
+        ]
         hours_label = (
             f"{format_hour_label(SURVEILLANCE_START_HOUR)}"
             f"–{format_hour_label(SURVEILLANCE_END_HOUR)}"
         )
-        sidebar = Sidebar(
-            theme,
-            nav_items=nav_items,
-            active_screen=self._active_screen,
-            surveillance_label=tr("Surveillance active · {hours}").format(hours=hours_label),
-            plan_badge_label=tr("Plan actuel"),
-            plan_name=tr("Free"),
-            plan_description=self._upgrade_teaser(),
-            upgrade_label=tr("Passer à Pro"),
-        )
-        sidebar.nav_requested.connect(self._navigate)
-        return sidebar
+        payload: dict[str, object] = {
+            "navItems": nav_items,
+            "surveillanceLabel": tr("Surveillance active · {hours}").format(hours=hours_label),
+            "planBadgeLabel": tr("Plan actuel"),
+            "planName": tr("Free"),
+            "planDescription": self._upgrade_teaser(),
+            "upgradeLabel": tr("Passer à Pro"),
+        }
+        return SidebarQmlWidget(payload, on_nav_requested=self._navigate, parent=self)
 
     def _upgrade_teaser(self) -> str:
         """Texte d'accroche de mise à niveau, calculé depuis le catalogue réel.
