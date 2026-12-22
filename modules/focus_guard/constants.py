@@ -114,79 +114,144 @@ GROQ_MAX_RETRIES = 0
 # du raisonnement observé.
 GROQ_MAX_RESPONSE_TOKENS = 60
 
-# ─── Mots-clés de catégorisation (niveau 1, local, gratuit) ────────────────
-# Clé = sous-chaîne recherchée (insensible à la casse) dans le process ou le
-# titre de fenêtre ; valeur = nom affiché dans les alertes/le bilan.
-# Un titre/process sans correspondance tombe en `ActivityCategory.UNKNOWN` et
-# devient candidat à l'arbitrage IA (niveau 2) — volontairement pas de 3e
-# liste "ambiguë" séparée : YouTube/Vimeo/Twitch n'ayant par construction
-# aucune correspondance ici, ils y tombent déjà (YAGNI).
-# Processus Windows (suffixe `.exe`) et Linux (nom nu, `psutil` ne rapporte
-# jamais le suffixe sur cet OS) cohabitent dans les mêmes dict — même
-# convention que `BROWSER_PROCESS_NAMES` ci-dessous, pas de liste par OS.
-# Pas de couverture pour les applis sans équivalent Linux réel (suite
-# Microsoft Office, Xbox Console Companion...) : ajouter un mot-clé mort
-# serait un YAGNI inversé.
-PRODUCTIVE_KEYWORDS: dict[str, str] = {
-    "visual studio code": "VS Code",
-    "vscode": "VS Code",
+# ─── Catégorisation niveau 1 (local, gratuit) ──────────────────────────────
+# Une fenêtre sans correspondance tombe en `ActivityCategory.UNKNOWN` et devient
+# candidate à l'arbitrage IA (niveau 2) — volontairement pas de 3e liste
+# "ambiguë" : YouTube, Vimeo, Twitch, Discord, WhatsApp... servent aussi bien à
+# travailler qu'à se distraire, l'IA tranche d'après le titre.
+
+# Applications de bureau de travail, reconnues au nom exact du processus (aucun
+# faux positif par sous-chaîne). Jamais distrayantes, même si leur titre cite un
+# site distrayant (classeur "Netflix - valorisation", message Slack...).
+# Les noms Linux (sans suffixe `.exe`) cohabitent avec les noms Windows, même
+# convention que `BROWSER_PROCESS_NAMES` ci-dessous.
+WORK_APPS: dict[str, str] = {
+    # Développement.
+    "code.exe": "VS Code",
+    "code": "VS Code",
+    "cursor.exe": "Cursor",
+    "devenv.exe": "Visual Studio",
+    "pycharm64.exe": "PyCharm",
     "pycharm": "PyCharm",
+    "idea64.exe": "IntelliJ IDEA",
+    "rstudio.exe": "RStudio",
+    "notepad++.exe": "Notepad++",
+    "windowsterminal.exe": "Terminal",
+    "powershell.exe": "Terminal",
+    "pwsh.exe": "Terminal",
     "cmd.exe": "Terminal",
-    "powershell": "Terminal",
-    "windowsterminal": "Terminal",
-    "gnome-terminal": "Terminal",
-    "konsole": "Terminal",
-    "xterm": "Terminal",
-    "github.com": "GitHub",
-    "stackoverflow.com": "Stack Overflow",
-    "docs.python.org": "Documentation Python",
-    "jupyter": "Jupyter",
+    # Bureautique et lecture.
+    "excel.exe": "Excel",
+    "winword.exe": "Word",
+    "powerpnt.exe": "PowerPoint",
+    "msaccess.exe": "Access",
+    "mspub.exe": "Publisher",
+    "onenote.exe": "OneNote",
+    "outlook.exe": "Outlook",
+    "olk.exe": "Outlook",
+    "soffice.bin": "LibreOffice",
+    "notepad.exe": "Bloc-notes",
+    "notion.exe": "Notion",
+    "obsidian.exe": "Obsidian",
+    "acrobat.exe": "Adobe Acrobat",
+    "acrord32.exe": "Adobe Acrobat",
+    "sumatrapdf.exe": "SumatraPDF",
     "explorer.exe": "Explorateur de fichiers",
     # "dolphin" volontairement absent : nom de process partagé avec
-    # l'émulateur GameCube/Wii du même nom sur Linux — l'ajouter créerait un
-    # faux-positif "productif" pour une appli en réalité distrayante.
+    # l'émulateur GameCube/Wii du même nom sur Linux.
     "nautilus": "Explorateur de fichiers",
     "thunar": "Explorateur de fichiers",
     "nemo": "Explorateur de fichiers",
     "pcmanfm": "Explorateur de fichiers",
+    "konsole": "Terminal",
+    "xterm": "Terminal",
+    # Données et finance.
+    "pbidesktop.exe": "Power BI",
+    "tableau.exe": "Tableau",
+    "matlab.exe": "MATLAB",
+    "tws.exe": "Trader Workstation",
+    # Communication et assistants.
+    "teams.exe": "Teams",
+    "ms-teams.exe": "Teams",
+    "slack.exe": "Slack",
+    "zoom.exe": "Zoom",
+    "zoom": "Zoom",
+    "claude.exe": "Claude",
+}
+
+# Sites et outils, recherchés comme sous-chaîne (insensible à la casse) dans le
+# processus ou le titre ; valeur = nom affiché dans les alertes et le bilan.
+# Reconnus à leur nom, pas à leur adresse : un onglet s'intitule "… · GitHub",
+# "Netflix" ou "Instagram - Google Chrome", sans domaine (constaté sur les logs
+# de Gaston, 2026-12-15 puis 2026-12-22). Si plusieurs mots-clés apparaissent,
+# le plus à droite l'emporte : le nom du site termine le titre ("Netflix (NFLX) -
+# Yahoo Finance" est une recherche, pas une soirée série).
+PRODUCTIVE_KEYWORDS: dict[str, str] = {
+    "visual studio code": "VS Code",
+    "vscode": "VS Code",
+    "pycharm": "PyCharm",
+    "jupyter": "Jupyter",
+    "gnome-terminal": "Terminal",
     "calculator": "Calculatrice",
     "acrobat": "Adobe Acrobat",
     "foxit reader": "Foxit Reader",
     "sumatrapdf": "SumatraPDF",
+    # Développement et études.
+    "github": "GitHub",
+    "gitlab": "GitLab",
+    "stack overflow": "Stack Overflow",
+    "stackoverflow.com": "Stack Overflow",
+    "— python 3": "Documentation Python",
+    "docs.python.org": "Documentation Python",
+    "leetcode": "LeetCode",
+    "kaggle": "Kaggle",
     "overleaf": "Overleaf",
-    "leetcode.com": "LeetCode",
-    "notion.so": "Notion",
-    # Suite Microsoft Office (desktop).
-    "excel": "Excel",
-    "winword": "Word",
-    "powerpnt": "PowerPoint",
-    "msaccess": "Access",
-    "mspub": "Publisher",
-    "outlook": "Outlook",
+    "coursera": "Coursera",
+    "openclassrooms": "OpenClassrooms",
+    "khan academy": "Khan Academy",
+    "moodle": "Moodle",
+    # Finance.
+    "tradingview": "TradingView",
+    "yahoo finance": "Yahoo Finance",
+    "investing.com": "Investing.com",
+    "bloomberg": "Bloomberg",
+    "boursorama": "Boursorama",
+    "quantconnect": "QuantConnect",
+    "interactive brokers": "Interactive Brokers",
+    # Assistants.
+    "chatgpt": "ChatGPT",
+    " - claude": "Claude",
+    "google gemini": "Gemini",
+    "perplexity": "Perplexity",
+    "deepl": "DeepL",
+    # Bureautique en ligne.
+    "google docs": "Google Docs",
+    "google sheets": "Google Sheets",
+    "google slides": "Google Slides",
+    "google drive": "Google Drive",
+    "google agenda": "Google Agenda",
+    "google calendar": "Google Agenda",
+    "google meet": "Google Meet",
+    "microsoft word": "Word",
+    "microsoft excel": "Excel",
+    "microsoft powerpoint": "PowerPoint",
+    "- outlook": "Outlook",
     "onenote": "OneNote",
     "onedrive": "OneDrive",
-    "sharepoint.com": "SharePoint",
-    # Google Workspace (web, mots-clés = domaine car toujours présent dans le
-    # titre d'onglet, même convention que gmail.com ci-dessous).
-    "docs.google.com": "Google Docs",
-    "sheets.google.com": "Google Sheets",
-    "slides.google.com": "Google Slides",
-    "drive.google.com": "Google Drive",
-    "calendar.google.com": "Google Calendar",
-    "meet.google.com": "Google Meet",
-    # Outils de communication professionnelle (visio/chat d'équipe) : clés
-    # précises (process ou domaine), pas de sous-chaîne nue ("teams",
-    # "slack") qui matcherait aussi un titre hors contexte pro.
-    "teams.exe": "Teams",
-    "teams.microsoft.com": "Teams",
-    "app.slack.com": "Slack",
-    "zoom.exe": "Zoom",
+    "sharepoint": "SharePoint",
+    "| notion": "Notion",
+    "- canva": "Canva",
+    "figma": "Figma",
+    "trello": "Trello",
+    # Communication professionnelle : noms précis, jamais "teams" ou "slack"
+    # seuls, qui matcheraient aussi un titre hors contexte.
+    "microsoft teams": "Teams",
+    "- slack": "Slack",
     "zoom.us": "Zoom",
-    "zoom": "Zoom",  # client Linux officiel : nom de process sans suffixe
     # Gaston : consultation de mail et réseau professionnel jugés productifs
     # pour lui, pas candidats à l'arbitrage IA (qui classait "Fil d'actualité
     # LinkedIn" en distraction — trop strict pour son usage réel).
-    "gmail.com": "Gmail",
+    "gmail": "Gmail",
     "linkedin": "LinkedIn",
 }
 
@@ -221,18 +286,21 @@ BROWSER_PROCESS_NAMES: frozenset[str] = frozenset(
     }
 )
 
-# Sites reconnus à leur nom, pas à leur adresse : le titre réel de l'onglet est
-# "Instagram - Google Chrome" ou "Netflix", sans domaine (constaté sur les logs
-# de Gaston, 2026-12-15 puis 2026-12-22). L'ordre compte : le premier mot-clé
-# trouvé donne le nom affiché.
 DISTRACTING_KEYWORDS: dict[str, str] = {
+    # Réseaux sociaux.
     "instagram": "Instagram",
     "tiktok": "TikTok",
     "facebook": "Facebook",
     "twitter.com": "X",
     " / x - ": "X",
+    "• threads": "Threads",
+    "snapchat": "Snapchat",
+    "bereal": "BeReal",
+    "pinterest": "Pinterest",
+    "tumblr": "Tumblr",
     "reddit": "Reddit",
     "9gag": "9GAG",
+    "imgur": "Imgur",
     # Streaming vidéo.
     "netflix": "Netflix",
     "prime video": "Prime Video",
@@ -240,23 +308,48 @@ DISTRACTING_KEYWORDS: dict[str, str] = {
     "disney+": "Disney+",
     "crunchyroll": "Crunchyroll",
     "hbo max": "HBO Max",
+    "paramount+": "Paramount+",
+    "apple tv+": "Apple TV+",
+    "tf1+": "TF1+",
+    "6play": "6play",
     "movix": "Movix",
     "cinehub": "Cinehub",
+    "anime-sama": "Anime-Sama",
+    "voiranime": "VoirAnime",
+    "french stream": "French Stream",
+    "french-stream": "French Stream",
+    "wiflix": "Wiflix",
+    "coflix": "Coflix",
+    "papadustream": "Papadustream",
     "en streaming": "Streaming",
     "vostfr": "Streaming",
-    # Jeux.
+    # Jeux et lanceurs.
     "steam.exe": "Steam",
     "steam": "Steam",  # client Linux officiel : nom de process sans suffixe
     "epicgameslauncher": "Epic Games",
+    "battle.net": "Battle.net",
+    "riotclient": "Riot Games",
+    "eadesktop": "EA",
+    "ubisoftconnect": "Ubisoft Connect",
+    "goggalaxy": "GOG Galaxy",
     "leagueclient": "League of Legends",
     "valorant": "Valorant",
     "fortniteclient": "Fortnite",
+    "minecraft": "Minecraft",
+    "roblox": "Roblox",
+    "rocketleague": "Rocket League",
+    "cs2.exe": "Counter-Strike 2",
+    "dota2.exe": "Dota 2",
+    "overwatch.exe": "Overwatch",
+    "r5apex": "Apex Legends",
+    "gta5.exe": "GTA V",
     "xboxapp.exe": "Xbox",
     "xbox console companion": "Xbox",
+    "chess.com": "Chess.com",
+    "lichess": "Lichess",
+    "crazygames": "CrazyGames",
+    # Achats.
+    "vinted": "Vinted",
+    "leboncoin": "Leboncoin",
+    "aliexpress": "AliExpress",
 }
-
-# Applications dont le contenu est toujours du travail, même si le nom d'un
-# site distrayant apparaît dans le titre (nom de fichier, de dossier...).
-WORK_APP_PROCESSES: frozenset[str] = frozenset(
-    {"code.exe", "code", "pycharm64.exe", "pycharm", "excel.exe", "winword.exe", "powerpnt.exe"}
-)

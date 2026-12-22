@@ -35,20 +35,29 @@ class ActivityCategory(StrEnum):
 
 
 def _match_keyword(window: ActiveWindow) -> tuple[ActivityCategory, str] | None:
-    """Premier mot-clé niveau 1 reconnu : `(catégorie, nom affiché)`, ou `None`.
+    """Reconnaissance niveau 1 d'une fenêtre : `(catégorie, nom affiché)`, ou `None`.
 
-    Les mots-clés de distraction ne s'appliquent pas aux applications de travail
-    (`WORK_APP_PROCESSES`) : un classeur "Netflix - valorisation" reste du travail.
+    Une application de travail (`WORK_APPS`) l'est quel que soit son titre.
+    Sinon, parmi les mots-clés présents, le plus à droite l'emporte : le nom du
+    site termine le titre d'un onglet.
     """
-    haystack = f"{window.process_name} {window.title}".lower()
-    if window.process_name.lower() not in constants.WORK_APP_PROCESSES:
-        for keyword, display_name in constants.DISTRACTING_KEYWORDS.items():
-            if keyword in haystack:
-                return ActivityCategory.DISTRACTING, display_name
-    for keyword, display_name in constants.PRODUCTIVE_KEYWORDS.items():
-        if keyword in haystack:
-            return ActivityCategory.PRODUCTIVE, display_name
-    return None
+    process = window.process_name.lower()
+    if process in constants.WORK_APPS:
+        return ActivityCategory.PRODUCTIVE, constants.WORK_APPS[process]
+    haystack = f"{process} {window.title}".lower()
+    matches = [
+        (haystack.rfind(keyword), category, display_name)
+        for category, keywords in (
+            (ActivityCategory.DISTRACTING, constants.DISTRACTING_KEYWORDS),
+            (ActivityCategory.PRODUCTIVE, constants.PRODUCTIVE_KEYWORDS),
+        )
+        for keyword, display_name in keywords.items()
+        if keyword in haystack
+    ]
+    if not matches:
+        return None
+    _, category, display_name = max(matches, key=lambda match: match[0])
+    return category, display_name
 
 
 def categorize(window: ActiveWindow) -> ActivityCategory:

@@ -159,6 +159,54 @@ def test_activity_label_strips_leading_notification_badge_count() -> None:
     assert activity_label(window) == "Titre de la vidéo - YouTube"
 
 
+@pytest.mark.parametrize(
+    ("process", "title", "name"),
+    [
+        ("chrome.exe", "Vinted | Vêtements d'occasion - Google Chrome", "Vinted"),
+        ("chrome.exe", "Play Chess Online - Chess.com - Google Chrome", "Chess.com"),
+        ("chrome.exe", "Accueil / Pinterest - Google Chrome", "Pinterest"),
+        ("RiotClientUx.exe", "Riot Client", "Riot Games"),
+        ("cs2.exe", "Counter-Strike 2", "Counter-Strike 2"),
+        ("chrome.exe", "GitHub (@github) • Instagram - Google Chrome", "Instagram"),
+    ],
+)
+def test_known_distractions_are_recognised(process: str, title: str, name: str) -> None:
+    window = _window(process, title)
+    assert categorize(window) is ActivityCategory.DISTRACTING
+    assert activity_label(window) == name
+
+
+@pytest.mark.parametrize(
+    ("process", "title", "name"),
+    [
+        ("chrome.exe", "gaston/iris_agent: assistant · GitHub - Google Chrome", "GitHub"),
+        ("chrome.exe", "Cours de finance - Google Docs - Google Chrome", "Google Docs"),
+        ("olk.exe", "Courrier - Gaston - Outlook", "Outlook"),
+        ("ms-teams.exe", "Projet netflix | Microsoft Teams", "Teams"),
+        ("Cursor.exe", "reddit_scraper.py - Cursor", "Cursor"),
+        ("chrome.exe", "Netflix, Inc. (NFLX) - Yahoo Finance - Google Chrome", "Yahoo Finance"),
+        ("chrome.exe", "How to scrape Instagram - Stack Overflow", "Stack Overflow"),
+    ],
+)
+def test_known_work_tools_are_recognised(process: str, title: str, name: str) -> None:
+    window = _window(process, title)
+    assert categorize(window) is ActivityCategory.PRODUCTIVE
+    assert activity_label(window) == name
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Excellent but de dernière minute - YouTube",
+        "Economic outlook 2027 - YouTube",
+        "Zoom sur l'économie - YouTube",
+        "Finding Nemo - YouTube",
+    ],
+)
+def test_a_word_containing_an_app_name_is_left_to_the_ai(title: str) -> None:
+    assert categorize(_window("chrome.exe", title)) is ActivityCategory.UNKNOWN
+
+
 # ─── is_within_work_hours ──────────────────────────────────────────────────
 
 
