@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -71,13 +72,19 @@ def wizard(
     monkeypatch: pytest.MonkeyPatch,
     isolated_autostart: dict[str, object],
 ) -> OnboardingWizard:
-    """Présentation réelle, isolée dans `tmp_path` (marqueur, consentements, autostart)."""
+    """Présentation réelle, isolée (marqueur, consentements, autostart, animations)."""
     del qt_app, isolated_autostart
     monkeypatch.setattr(onboarding_wizard, "app_data_dir", lambda: tmp_path)
     # `ensure_autostart_default_on_first_run` (appelé par `OnboardingWizard.__init__`)
     # lit `app_autostart.app_data_dir` séparément du sien (voir `onboarding_wizard.app_data_dir`
     # ci-dessus) : jamais le vrai dossier de données, même marqueur dédié.
     monkeypatch.setattr(app_autostart, "app_data_dir", lambda: tmp_path)
+    # Jamais le vrai réglage système "Effets d'animation" (`SystemParametersInfoW` sous
+    # Windows) : les runners CI `windows-latest` l'ont désactivé par défaut, ce qui fait
+    # échouer à coup sûr tout test qui suppose les animations activées par défaut — voir
+    # `test_skips_the_entrance_animation_when_the_system_disables_it` pour le cas `False`,
+    # testé séparément avec son propre `OnboardingWizard`.
+    monkeypatch.setattr(onboarding_wizard, "animations_enabled", lambda: True)
     return OnboardingWizard(
         db_path=tmp_path / "iris_memory.db",
         office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H),
@@ -423,6 +430,14 @@ class TestReadyScreen:
 
         assert screen.property("aiConsentStatus") == "granted"
 
+    @pytest.mark.skipif(
+        sys.platform == "darwin",
+        reason=(
+            "macOS n'a pas encore de vraie implémentation d'autostart "
+            "(_MacAutostartGateway est un no-op volontaire, toujours "
+            "désactivé — voir test_app_autostart_platform_guard.py)."
+        ),
+    )
     def test_autostart_toggle_starts_checked_after_the_first_run_default(
         self, root: QQuickItem
     ) -> None:
