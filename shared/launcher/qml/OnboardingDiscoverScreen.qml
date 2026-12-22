@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 
 // Écran 1 ("Découvrir") : l'iris s'ouvre (60 traits, 16 ms d'écart), puis
 // trois lignes arrivent — voir la passation, étape 3. Timing piloté par
@@ -107,46 +108,127 @@ Item {
                 height: 144
                 radius: 72
                 color: Theme.tint
+            }
+        }
 
-                Rectangle {
-                    id: glanceDot
-                    readonly property real restX: (parent.width - width) / 2
-                    width: 56
-                    height: 56
-                    radius: 28
-                    color: Theme.accent
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: glanceDot.restX
+        // Logo Iris animé : le cœur apparaît, puis les 3 pétales s'ouvrent
+        // en éventail avec un léger rebond, puis la fleur respire doucement
+        // quelques fois (voir `Claude outputs/Iris fleur animation.html`,
+        // fonction `eclore()` — mêmes étapes, rejouées avec les aides
+        // `Theme.progress`/`Theme.easeOutBack` déjà utilisées sur cet écran).
+        // Couleurs de marque fixes, jamais `Theme.accent` : le logo est une
+        // identité visuelle, pas un élément d'interface — il ne doit pas
+        // changer avec le thème (retour de Gaston, 2026-12-16).
+        Item {
+            id: flower
+            anchors.centerIn: parent
+            width: 100
+            height: 100
 
-                    // Clin d'œil décoratif une fois l'iris ouvert, en boucle
-                    // finie (jamais infinie, voir `IrisRing.qml` : une
-                    // animation sans fin redessinerait la fenêtre en continu
-                    // pour rien).
-                    SequentialAnimation {
-                        running: root.clock >= 1.1 && root.animationsEnabled
-                        loops: 2
-                        NumberAnimation {
-                            target: glanceDot
-                            property: "x"
-                            to: glanceDot.restX + 14
-                            duration: 500
-                            easing.type: Easing.InOutSine
+            property real breathBase: 1
+            scale: flower.breathBase
+
+            Repeater {
+                model: [
+                    { angle: 0, color: "#2DD4BF" },
+                    { angle: 120, color: "#14B8A6" },
+                    { angle: 240, color: "#0F766E" },
+                ]
+
+                delegate: Shape {
+                    id: petalShape
+                    required property var modelData
+                    required property int index
+                    width: 100
+                    height: 100
+                    readonly property real openK: Theme.easeOutBack(
+                        Theme.progress(root.clock, 0.4 + petalShape.index * 0.08, 0.5))
+                    transform: [
+                        Scale {
+                            origin.x: 50
+                            origin.y: 57
+                            xScale: petalShape.openK
+                            yScale: petalShape.openK
+                        },
+                        Rotation {
+                            origin.x: 50
+                            origin.y: 57
+                            angle: petalShape.modelData.angle
                         }
-                        NumberAnimation {
-                            target: glanceDot
-                            property: "x"
-                            to: glanceDot.restX - 10
-                            duration: 500
-                            easing.type: Easing.InOutSine
-                        }
-                        NumberAnimation {
-                            target: glanceDot
-                            property: "x"
-                            to: glanceDot.restX
-                            duration: 400
-                            easing.type: Easing.InOutSine
-                        }
+                    ]
+
+                    ShapePath {
+                        fillColor: petalShape.modelData.color
+                        strokeColor: "transparent"
+
+                        PathSvg { path: "M50 57 C28 47 24 17 50 5 C76 17 72 47 50 57 Z" }
                     }
+                }
+            }
+
+            Repeater {
+                model: [0, 120, 240]
+
+                delegate: Shape {
+                    id: throatShape
+                    required property int modelData
+                    required property int index
+                    width: 100
+                    height: 100
+                    readonly property real openK: Theme.easeOutBack(
+                        Theme.progress(root.clock, 0.85 + throatShape.index * 0.08, 0.35))
+                    transform: [
+                        Scale {
+                            origin.x: 50
+                            origin.y: 57
+                            xScale: throatShape.openK
+                            yScale: throatShape.openK
+                        },
+                        Rotation {
+                            origin.x: 50
+                            origin.y: 57
+                            angle: throatShape.modelData
+                        }
+                    ]
+
+                    ShapePath {
+                        fillColor: "#F59E0B"
+                        strokeColor: "transparent"
+
+                        PathSvg { path: "M50 57 C43 49 43 39 50 29 C57 39 57 49 50 57 Z" }
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 50 - 6
+                y: 57 - 6
+                width: 12
+                height: 12
+                radius: 6
+                color: "#F59E0B"
+                scale: Theme.easeOutBack(Theme.progress(root.clock, 0.25, 0.35))
+            }
+
+            // Respiration finale, en boucle finie (comme l'ancien clin d'œil
+            // qu'elle remplace : jamais infinie, une animation sans fin
+            // redessinerait la fenêtre en continu pour rien).
+            SequentialAnimation {
+                running: root.clock >= 1.5 && root.animationsEnabled
+                loops: 3
+                NumberAnimation {
+                    target: flower
+                    property: "breathBase"
+                    to: 1.035
+                    duration: 900
+                    easing.type: Easing.InOutSine
+                }
+                NumberAnimation {
+                    target: flower
+                    property: "breathBase"
+                    to: 1
+                    duration: 900
+                    easing.type: Easing.InOutSine
                 }
             }
         }

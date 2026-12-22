@@ -8,10 +8,10 @@ la demande avec la couleur voulue, puis mises en cache sous forme de
 from __future__ import annotations
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-from shared.ui_theme import colors
+from shared.ui_theme import flower_geometry
 
 IconShape = tuple[str, dict[str, str]]
 IconSpec = list[IconShape]
@@ -212,22 +212,44 @@ def primary_device_pixel_ratio() -> float:
     return screen.devicePixelRatio() if screen is not None else 1.0
 
 
+def _render_svg_pixmap(svg: str, size: int, device_pixel_ratio: float) -> QPixmap:
+    """Rastérise un document SVG en `QPixmap` carré, à la résolution physique de l'écran.
+
+    Rendue à la résolution physique (`devicePixelRatio`) plutôt qu'en
+    pixels logiques : sans ça, Qt ré-échantillonne le pixmap à l'affichage
+    sur un écran mis à l'échelle (125 %, 150 %...), ce qui rend les icônes
+    floues. Le dessin se fait en pixels physiques bruts, avec un rectangle
+    cible explicite passé à `render()` et `setDevicePixelRatio` posé
+    seulement une fois le dessin terminé — le poser avant peindrait le
+    rendu une seconde fois (en plus de l'étirement du SVG vers la taille
+    du pixmap), ce qui zoomerait et recadrerait l'icône au lieu de
+    simplement l'affiner.
+
+    Args:
+        svg: Document SVG complet.
+        size: Taille (largeur = hauteur) du pixmap en pixels logiques.
+        device_pixel_ratio: Facteur d'échelle de l'écran (voir
+            `primary_device_pixel_ratio`).
+
+    Returns:
+        Le pixmap rendu, avec fond transparent.
+    """
+    renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+    physical_size = max(1, round(size * device_pixel_ratio))
+    pixmap = QPixmap(physical_size, physical_size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter, QRectF(0, 0, physical_size, physical_size))
+    painter.end()
+    pixmap.setDevicePixelRatio(device_pixel_ratio)
+    return pixmap
+
+
 def icon_pixmap(
     icon_key: str, color: str, size: int, stroke_width: float = DEFAULT_STROKE_WIDTH
 ) -> QPixmap:
     """Rend une icône en `QPixmap` carrée, avec mise en cache.
-
-    Rendue à la résolution physique de l'écran (`devicePixelRatio`) plutôt
-    qu'en pixels logiques : sans ça, Qt ré-échantillonne le pixmap à
-    l'affichage sur un écran mis à l'échelle (125 %, 150 %...), ce qui
-    rend les icônes floues.
-
-    Le dessin se fait en pixels physiques bruts, avec un rectangle cible
-    explicite passé à `render()` et `setDevicePixelRatio` posé seulement
-    une fois le dessin terminé. Poser `setDevicePixelRatio` avant de
-    peindre ferait que `QPainter` mette à l'échelle le rendu une seconde
-    fois (en plus de l'étirement du SVG vers la taille du pixmap), ce qui
-    zoome et recadre l'icône au lieu de simplement l'affiner.
 
     Args:
         icon_key: Clé de l'icône dans `ICONS`.
@@ -244,49 +266,85 @@ def icon_pixmap(
     if cached is not None:
         return cached
 
-    svg = build_icon_svg(icon_key, color, stroke_width)
-    renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
-    physical_size = max(1, round(size * device_pixel_ratio))
-    pixmap = QPixmap(physical_size, physical_size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    renderer.render(painter, QRectF(0, 0, physical_size, physical_size))
-    painter.end()
-    pixmap.setDevicePixelRatio(device_pixel_ratio)
-
+    pixmap = _render_svg_pixmap(
+        build_icon_svg(icon_key, color, stroke_width), size, device_pixel_ratio
+    )
     _pixmap_cache[cache_key] = pixmap
     return pixmap
 
 
+_flower_pixmap_cache: dict[tuple[bool, int, float], QPixmap] = {}
+
+
+def build_flower_svg(*, with_throat: bool = True) -> str:
+    """Construit le SVG du logo Iris (3 pétales + cœur ambre).
+
+    Args:
+        with_throat: Ajoute la gorge ambre au centre de chaque pétale (voir
+            `flower_geometry.THROAT_CURVES`) — réservé aux rendus assez
+            grands pour que le détail reste lisible ; `flower_pixmap`
+            l'omet par défaut aux petites tailles (icône de fenêtre, barre
+            de titre), comme le prototype d'origine.
+
+    Returns:
+        Le SVG complet (viewBox carrée, voir `flower_geometry.VIEWBOX_SIZE`).
+    """
+    cx, cy = flower_geometry.CENTER
+    petal_path = flower_geometry.curves_to_svg_path(flower_geometry.PETAL_CURVES)
+    throat_path = (
+        flower_geometry.curves_to_svg_path(flower_geometry.THROAT_CURVES) if with_throat else None
+    )
+    shapes: list[str] = []
+    for angle, color in zip(
+        flower_geometry.PETAL_ANGLES_DEG, flower_geometry.PETAL_COLORS, strict=True
+    ):
+        shapes.append(
+            f'<path d="{petal_path}" fill="{color}" transform="rotate({angle} {cx} {cy})" />'
+        )
+        if throat_path is not None:
+            shapes.append(
+                f'<path d="{throat_path}" fill="{flower_geometry.CORE_COLOR}" '
+                f'transform="rotate({angle} {cx} {cy})" />'
+            )
+    shapes.append(
+        f'<circle cx="{cx}" cy="{cy}" r="{flower_geometry.CENTER_RADIUS}" '
+        f'fill="{flower_geometry.CORE_COLOR}" />'
+    )
+    size = flower_geometry.VIEWBOX_SIZE
+    body = "".join(shapes)
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}">{body}</svg>'
+
+
+def flower_pixmap(size: int, *, with_throat: bool = False) -> QPixmap:
+    """Rend le logo Iris en `QPixmap` carré, avec mise en cache.
+
+    Args:
+        size: Taille (largeur = hauteur) du pixmap en pixels logiques.
+        with_throat: Voir `build_flower_svg`.
+
+    Returns:
+        Le pixmap rendu, avec fond transparent.
+    """
+    device_pixel_ratio = primary_device_pixel_ratio()
+    cache_key = (with_throat, size, device_pixel_ratio)
+    cached = _flower_pixmap_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    pixmap = _render_svg_pixmap(build_flower_svg(with_throat=with_throat), size, device_pixel_ratio)
+    _flower_pixmap_cache[cache_key] = pixmap
+    return pixmap
+
+
 def build_app_icon() -> QIcon:
-    """Construit l'icône de l'app (carré teal + glyphe Focus Guard).
+    """Construit l'icône de l'app (le logo Iris : 3 pétales + cœur ambre).
 
     Partagée par toute fenêtre de haut niveau (`HomeWindow`, `OnboardingWizard`
     — DRY, déplacée ici depuis `home_window.py` quand ce 2e appelant est
-    apparu). Couleurs de marque fixes (`colors.TEAL`/`colors.WHITE`), jamais
-    celles du `Theme` actif : le logo est une identité visuelle, pas un
-    élément d'interface — il ne doit pas changer avec le thème (retour de
-    Gaston, 2026-12-16). Rendue à la résolution physique de l'écran (voir
-    `icon_pixmap`, qui documente pourquoi : sinon l'icône ressort floue sur un
-    écran mis à l'échelle). `painter.scale(ratio, ratio)` laisse dessiner en
-    coordonnées logiques (0..28) sur le pixmap physique, pour composer
-    correctement avec le sous-pixmap de `icon_pixmap` (déjà tagué de son
-    propre `devicePixelRatio`) ; `setDevicePixelRatio` n'est posé qu'une fois
-    le dessin terminé (le poser avant peindrait deux fois à l'échelle).
+    apparu) ainsi que par `AppTrayIcon` (via `window.windowIcon()`, voir
+    `main.py`). Couleurs de marque fixes (`flower_geometry.PETAL_COLORS`/
+    `CORE_COLOR`), jamais celles du `Theme` actif : le logo est une identité
+    visuelle, pas un élément d'interface — il ne doit pas changer avec le
+    thème (retour de Gaston, 2026-12-16).
     """
-    size = 28
-    ratio = primary_device_pixel_ratio()
-    physical_size = max(1, round(size * ratio))
-    pixmap = QPixmap(physical_size, physical_size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.scale(ratio, ratio)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(colors.TEAL))
-    painter.drawRoundedRect(0, 0, size, size, 7, 7)
-    painter.drawPixmap(6, 6, icon_pixmap("focus", colors.WHITE, size - 12))
-    painter.end()
-    pixmap.setDevicePixelRatio(ratio)
-    return QIcon(pixmap)
+    return QIcon(flower_pixmap(28))

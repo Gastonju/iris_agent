@@ -812,15 +812,12 @@ class TitleBar(QFrame):
         layout.setContentsMargins(14, 0, 4, 0)
         layout.setSpacing(9)
 
-        # Couleurs de marque fixes (`colors.TEAL`/`colors.WHITE`), jamais
-        # `theme.teal`/`theme.white` : le logo Iris est une identité visuelle,
-        # pas un élément d'interface — il ne doit pas changer avec le thème
-        # (retour de Gaston, 2026-12-16).
+        # Logo Iris (couleurs de marque fixes, voir `icons.flower_pixmap`) :
+        # il ne doit pas changer avec le thème (retour de Gaston, 2026-12-16).
         icon_badge = QLabel()
         icon_badge.setFixedSize(22, 22)
         icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_badge.setStyleSheet(f"background-color: {colors.TEAL}; border-radius: 6px;")
-        icon_badge.setPixmap(icons.icon_pixmap("focus", colors.WHITE, 13))
+        icon_badge.setPixmap(icons.flower_pixmap(22))
         layout.addWidget(icon_badge)
 
         layout.addWidget(make_label(title, color=theme.slate_900, size=12, bold=True))

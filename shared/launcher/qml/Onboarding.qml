@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 
 // Coquille de la présentation de première ouverture (étape 3 de la
 // passation) : barre du haut (marque + étapes + "Passer la visite" +
@@ -89,21 +90,56 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
 
-            Rectangle {
+            // Logo Iris (3 pétales + cœur ambre, voir
+            // `shared.ui_theme.flower_geometry` — même tracé, recopié ici
+            // car QML ne peut pas importer de module Python). Couleurs de
+            // marque fixes, jamais `Theme.accent` : le logo est une
+            // identité visuelle, pas un élément d'interface — il ne doit
+            // pas changer avec le thème (retour de Gaston, 2026-12-16).
+            Item {
+                id: logoBadge
                 width: 22
                 height: 22
-                radius: 11
-                color: "transparent"
-                border.width: 3
-                border.color: Theme.accent
                 anchors.verticalCenter: parent.verticalCenter
 
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 6
-                    height: 6
-                    radius: 3
-                    color: Theme.accent
+                readonly property var petalColors: ["#2DD4BF", "#14B8A6", "#0F766E"]
+                readonly property string petalPath: "M50 57 C28 47 24 17 50 5 C76 17 72 47 50 57 Z"
+
+                Item {
+                    width: 100
+                    height: 100
+                    scale: logoBadge.width / width
+                    transformOrigin: Item.TopLeft
+
+                    Repeater {
+                        model: 3
+
+                        Shape {
+                            width: 100
+                            height: 100
+                            transform: Rotation {
+                                origin.x: 50
+                                origin.y: 57
+                                angle: index * 120
+                            }
+
+                            ShapePath {
+                                fillColor: logoBadge.petalColors[index]
+                                strokeColor: "transparent"
+
+                                PathSvg { path: logoBadge.petalPath }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: 50 - 13
+                        y: 57 - 13
+                        width: 26
+                        height: 26
+                        radius: 13
+                        color: "#F59E0B"
+                    }
                 }
             }
 
