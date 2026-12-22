@@ -49,6 +49,7 @@ from shared.launcher.qml_data_adapter import (
 )
 from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
+from shared.launcher.qml_title_bar_widget import TitleBarQmlWidget
 from shared.launcher.time_format import (
     SURVEILLANCE_END_HOUR,
     SURVEILLANCE_START_HOUR,
@@ -61,7 +62,6 @@ from shared.launcher.widgets import (
     HourlyBars,
     LabeledProgress,
     TimelineBar,
-    TitleBar,
     ToggleSwitch,
     build_page_header,
     build_settings_row,
@@ -835,8 +835,8 @@ class HomeWindow(QMainWindow):
 
         `window.showMaximized()` appelé juste après `show()` (voir
         `scripts/dev_home_window.py`) ne redéclenche pas le `showEvent` de
-        `TitleBar` — celui-ci a déjà eu lieu pendant `show()`, avant que la
-        fenêtre soit réellement agrandie. Sans ce relais, l'icône reste
+        `TitleBarQmlWidget` — celui-ci a déjà eu lieu pendant `show()`, avant
+        que la fenêtre soit réellement agrandie. Sans ce relais, l'icône reste
         figée sur "agrandir" au tout premier lancement en plein écran.
         """
         super().changeEvent(event)
@@ -941,7 +941,7 @@ class HomeWindow(QMainWindow):
 
         central = FramelessWindowBody(bg=theme.bg_app, border=theme.bg_app)
         root_layout = central.content_layout
-        self._title_bar = TitleBar(theme, "Iris", tr("agent personnel"))
+        self._title_bar = TitleBarQmlWidget("Iris", tr("agent personnel"), parent=self)
         root_layout.addWidget(self._title_bar)
 
         body_row = QHBoxLayout()

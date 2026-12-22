@@ -33,8 +33,8 @@ def main() -> None:
     window = HomeWindow(minimize_to_tray_on_close=False)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre : Qt restaurerait alors vers la
-    # taille plein écran elle-même, et le bouton central de `TitleBar` ne
-    # rétrécirait plus jamais la fenêtre après le premier agrandissement.
+    # taille plein écran elle-même, et le bouton central de la barre de
+    # titre ne rétrécirait plus jamais la fenêtre après le premier agrandissement.
     window.show()
     window.showMaximized()
     sys.exit(app.exec())

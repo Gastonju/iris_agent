@@ -6,20 +6,16 @@ graphique en barres, interrupteur) utilisés par `home_window.py`.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
     QHelpEvent,
-    QIcon,
     QMouseEvent,
     QPainter,
     QPainterPath,
     QPaintEvent,
     QPen,
-    QShowEvent,
 )
 from PySide6.QtWidgets import (
     QFrame,
@@ -40,10 +36,6 @@ CARD_RADIUS_PX = 14
 SHADOW_BLUR_RADIUS_PX = 18
 SHADOW_OFFSET_Y_PX = 3
 RESIZE_MARGIN_PX = 6
-TITLE_BAR_HEIGHT_PX = 42
-CHROME_BUTTON_WIDTH_PX = 44
-CHROME_BUTTON_HEIGHT_PX = 30
-CLOSE_BUTTON_HOVER_BG = "#E81123"
 
 
 def style_frame(widget: QWidget, object_name: str, declarations: str) -> None:
@@ -769,150 +761,3 @@ class FramelessWindowBody(QWidget):
             )
             self.setCursor(_cursor_for_edges(edges))
         super().mouseMoveEvent(event)
-
-
-class TitleBar(QFrame):
-    """Barre de titre personnalisée (icône, nom, sous-titre, boutons système).
-
-    Remplace le chrome natif Windows : `HomeWindow` passe en
-    `FramelessWindowHint` pour afficher ce bandeau à la place. Le
-    glissé-déplacer et le double-clic (agrandir/restaurer) s'appuient sur
-    `QWindow.startSystemMove()` — c'est l'OS qui gère le déplacement, pas un
-    calcul manuel de delta, ce qui conserve l'ancrage Windows (Aero Snap)
-    gratuitement.
-    """
-
-    def __init__(
-        self,
-        theme: Theme,
-        title: str,
-        subtitle: str,
-        *,
-        parent: QWidget | None = None,
-    ) -> None:
-        """Crée la barre de titre.
-
-        Args:
-            theme: Thème actif (couleurs).
-            title: Nom affiché en gras.
-            subtitle: Sous-titre affiché en gris, à côté du nom.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self.setFixedHeight(TITLE_BAR_HEIGHT_PX)
-        style_frame(
-            self,
-            "ui-titlebar",
-            f"background-color: {theme.bg_card}; border-bottom: 1px solid {theme.border_card};",
-        )
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 0, 4, 0)
-        layout.setSpacing(9)
-
-        # Logo Iris (couleurs de marque fixes, voir `icons.flower_pixmap`) :
-        # il ne doit pas changer avec le thème (retour de Gaston, 2026-12-16).
-        icon_badge = QLabel()
-        icon_badge.setFixedSize(22, 22)
-        icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_badge.setPixmap(icons.flower_pixmap(22))
-        layout.addWidget(icon_badge)
-
-        layout.addWidget(make_label(title, color=theme.slate_900, size=12, bold=True))
-        layout.addWidget(make_label(subtitle, color=theme.slate_400, size=11))
-        layout.addStretch(1)
-
-        self._theme = theme
-        self._maximize_button = self._make_chrome_button(
-            "window_maximize", theme, self._toggle_maximize
-        )
-        layout.addWidget(self._make_chrome_button("window_minimize", theme, self._minimize))
-        layout.addWidget(self._maximize_button)
-        layout.addWidget(
-            self._make_chrome_button(
-                "window_close", theme, self._close, hover_bg=CLOSE_BUTTON_HOVER_BG
-            )
-        )
-
-    def _make_chrome_button(
-        self,
-        icon_key: str,
-        theme: Theme,
-        handler: Callable[[], None],
-        *,
-        hover_bg: str | None = None,
-    ) -> QPushButton:
-        """Crée un bouton système (réduire/agrandir/fermer)."""
-        button = QPushButton()
-        button.setFixedSize(CHROME_BUTTON_WIDTH_PX, CHROME_BUTTON_HEIGHT_PX)
-        button.setCursor(Qt.CursorShape.ArrowCursor)
-        button.setIcon(QIcon(icons.icon_pixmap(icon_key, theme.slate_500, 11, 2.2)))
-        button.setStyleSheet(
-            "QPushButton { border: none; background: transparent; }"
-            f"QPushButton:hover {{ background-color: {hover_bg or theme.slate_100}; }}"
-        )
-        button.clicked.connect(handler)
-        return button
-
-    def _minimize(self) -> None:
-        """Réduit la fenêtre dans la barre des tâches."""
-        window = self.window()
-        if window is not None:
-            window.showMinimized()
-
-    def _toggle_maximize(self) -> None:
-        """Bascule entre agrandi et restauré."""
-        window = self.window()
-        if window is None:
-            return
-        if window.isMaximized():
-            window.showNormal()
-        else:
-            window.showMaximized()
-        self.sync_maximize_icon()
-
-    def sync_maximize_icon(self) -> None:
-        """Aligne l'icône du bouton central sur l'état réel de la fenêtre.
-
-        Carré simple quand la fenêtre peut être agrandie, carrés superposés
-        ("restaurer") quand elle est déjà agrandie — sinon l'icône reste
-        figée et ne reflète plus ce que fera un clic. Public : `HomeWindow`
-        doit pouvoir la rappeler depuis son propre `changeEvent`, car un
-        changement d'état déclenché hors de ce bouton (ex. `showMaximized()`
-        appelé juste après `show()` au lancement, Aero Snap, restauration
-        depuis la barre des tâches) ne passe jamais par `_toggle_maximize`.
-        """
-        window = self.window()
-        maximized = window is not None and window.isMaximized()
-        icon_key = "window_restore" if maximized else "window_maximize"
-        self._maximize_button.setIcon(
-            QIcon(icons.icon_pixmap(icon_key, self._theme.slate_500, 11, 2.2))
-        )
-
-    def showEvent(self, event: QShowEvent) -> None:
-        """Resynchronise l'icône à l'affichage (ex. fenêtre ouverte en plein écran)."""
-        super().showEvent(event)
-        self.sync_maximize_icon()
-
-    def _close(self) -> None:
-        """Ferme la fenêtre."""
-        window = self.window()
-        if window is not None:
-            window.close()
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        """Démarre un déplacement système (glissé-déplacer la fenêtre)."""
-        window = self.window()
-        if event.button() == Qt.MouseButton.LeftButton and window is not None:
-            handle = window.windowHandle()
-            if handle is not None:
-                handle.startSystemMove()
-                return
-        super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        """Agrandit ou restaure la fenêtre au double-clic."""
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._toggle_maximize()
-            return
-        super().mouseDoubleClickEvent(event)

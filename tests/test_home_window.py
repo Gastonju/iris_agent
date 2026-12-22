@@ -39,6 +39,7 @@ from shared.launcher.home_window import (
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
+from shared.launcher.qml_title_bar_widget import TitleBarQmlWidget
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 
@@ -159,6 +160,76 @@ def test_clicking_a_sidebar_nav_item_navigates_to_its_screen(qt_app: QApplicatio
     getattr(root, "navRequested").emit(SCREEN_MODULES)
 
     assert window._active_screen == SCREEN_MODULES
+
+
+def test_clicking_the_minimize_button_minimizes_the_window(qt_app: QApplication) -> None:
+    """Cliquer le bouton réduire de la barre de titre (QML) réduit la fenêtre.
+
+    La barre de titre vit dans `TitleBar.qml` (`shared/launcher.
+    qml_title_bar_widget.TitleBarQmlWidget`) : QML n'a pas accès à la
+    fenêtre top-level hôte, le clic appelle directement la méthode Python
+    exposée en pont (`requestMinimize`), comme le ferait un vrai clic QML.
+    """
+    window = HomeWindow()
+    window.show()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+
+    title_bar.requestMinimize()
+
+    assert window.isMinimized()
+
+
+def test_clicking_the_maximize_button_toggles_between_maximized_and_restored(
+    qt_app: QApplication,
+) -> None:
+    """Cliquer le bouton agrandir/restaurer bascule l'état réel et son icône QML."""
+    window = HomeWindow()
+    window.show()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+    root = title_bar.rootObject()
+    assert root is not None
+    assert root.property("titleText") == "Iris"
+
+    title_bar.requestMaximizeToggle()
+    assert window.isMaximized()
+    assert root.property("maximized") is True
+
+    title_bar.requestMaximizeToggle()
+    assert window.isMaximized() is False
+    assert root.property("maximized") is False
+
+
+def test_clicking_the_close_button_closes_the_window(qt_app: QApplication) -> None:
+    """Cliquer le bouton fermer de la barre de titre (QML) ferme la fenêtre."""
+    window = HomeWindow()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+
+    title_bar.requestClose()
+
+    assert window.isHidden()
+
+
+def test_the_maximize_icon_resyncs_when_the_window_state_changes_without_the_button(
+    qt_app: QApplication,
+) -> None:
+    """`showMaximized()` déclenché hors du bouton (Aero Snap...) resynchronise l'icône.
+
+    Voir `HomeWindow.changeEvent` : sans ce relais, l'icône reste figée sur
+    "agrandir" même une fois la fenêtre réellement agrandie.
+    """
+    window = HomeWindow()
+    window.show()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+    root = title_bar.rootObject()
+    assert root is not None
+
+    window.showMaximized()
+
+    assert root.property("maximized") is True
 
 
 def test_home_window_rebuilds_on_theme_change(qt_app: QApplication) -> None:
