@@ -16,12 +16,14 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard import constants, popups
+from modules.focus_guard.detector import work_key
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import (
     CyclesFinishedNotification,
     DistractionNotification,
     InfoNotification,
+    PutAwayNotification,
 )
 from modules.focus_guard.window_watcher import ActiveWindow
 from tests._iris_simulation import (
@@ -40,6 +42,7 @@ _REST = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK, PomodoroPhase.FINI
 _HOUR = 3600
 # Temps que met l'IA à juger un site inconnu, délai avant la question compris.
 _FIRST_VERDICT_S = 8
+_WORK_BUTTON = "C'est du travail"
 
 _Start = Callable[[], IrisSimulation]
 
@@ -546,13 +549,26 @@ def test_a_messy_day_never_breaks_the_rules(
             capsule = iris.open_popups[0]
             labels = {
                 CyclesFinishedNotification: ["Nouveau cycle", "Arrêter"],
-                DistractionNotification: ["Reprendre le travail", "Fermer la distraction"],
+                DistractionNotification: [
+                    "Reprendre le travail",
+                    "Fermer la distraction",
+                    _WORK_BUTTON,
+                ],
+                PutAwayNotification: [_WORK_BUTTON, "OK"],
                 InfoNotification: ["OK"],
             }
             press(capsule, rng.choice(labels[type(capsule)]))
+            # Sinon tout finit par être du travail, et plus rien n'est vérifié.
+            for key in iris.guard.work_list[:-2]:
+                iris.guard.unmark_as_work(key)
         alerts_before = len(iris.alerts)
+        marked_as_work = iris.window is not None and work_key(iris.window) in iris.guard.work_list
+        minimized_before = iris.minimized
         iris.step()
 
+        if marked_as_work:
+            assert len(iris.alerts) == alerts_before
+            assert iris.minimized == minimized_before
         phase, open_popups = iris.guard.pomodoro_phase, iris.open_popups
         assert len(open_popups) <= 1
         if phase in _REST or iris.guard.mode is FocusMode.DEEP_WORK:
@@ -624,3 +640,156 @@ def test_ignoring_youtube_silences_it_for_the_chosen_time_only(normal_iris: Iris
 
     iris.run(constants.ALERT_COOLDOWN_S)
     assert len(iris.alerts) == 2
+
+
+# ─── « C'est du travail » : corriger Iris une fois pour toutes ───────────────
+
+
+def _alert_on(iris: IrisSimulation, window: ActiveWindow) -> None:
+    """Fait apparaître l'alerte de Pomodoro sur `window`."""
+    iris.window = window
+    iris.guard.set_mode(FocusMode.POMODORO)
+    alerts_before = len(iris.alerts)
+    iris.run_until(lambda: len(iris.alerts) > alerts_before, within_s=_HOUR)
+
+
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_a_page_marked_as_work_is_never_reported_again(
+    iris: IrisSimulation, window: ActiveWindow
+) -> None:
+    _alert_on(iris, window)
+
+    press(iris.popups.current, _WORK_BUTTON)
+    iris.guard.clear_verdict_cache()
+    productive_before = iris.guard.daily_summary(iris.now.date()).productive_seconds
+    for mode in FocusMode:
+        iris.guard.set_mode(mode)
+        iris.window = window
+        iris.run(2 * iris.guard.alert_threshold_s + 60)
+
+    assert len(iris.alerts) == 1
+    assert iris.minimized == 0
+    assert iris.guard.daily_summary(iris.now.date()).productive_seconds > productive_before
+
+
+def test_work_choices_survive_a_restart(
+    normal_iris: IrisSimulation, qt_app: QApplication, tmp_path: Path
+) -> None:
+    del qt_app
+    _alert_on(normal_iris, YOUTUBE_HOME)
+    press(normal_iris.popups.current, _WORK_BUTTON)
+    normal_iris.guard.stop()
+
+    restarted = _simulation(tmp_path)
+    restarted.guard.set_mode(FocusMode.DEEP_WORK)
+    restarted.window = YOUTUBE_HOME
+    restarted.run(10 * PUT_AWAY_S)
+
+    assert restarted.minimized == 0
+    assert restarted.guard.work_list == ("YouTube - Google Chrome",)
+
+
+def test_marking_one_page_leaves_the_rest_of_the_site_distracting(
+    normal_iris: IrisSimulation,
+) -> None:
+    iris = normal_iris
+    _alert_on(iris, DISTRACTIONS["vidéo YouTube"])
+    press(iris.popups.current, _WORK_BUTTON)
+
+    _alert_on(iris, YOUTUBE_HOME)
+
+    assert len(iris.alerts) == 2
+
+
+def test_a_notification_badge_does_not_undo_the_choice(normal_iris: IrisSimulation) -> None:
+    """ "(3) YouTube" est la même page que "YouTube"."""
+    iris = normal_iris
+    _alert_on(iris, YOUTUBE_HOME)
+    press(iris.popups.current, _WORK_BUTTON)
+
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    iris.window = DISTRACTIONS["accueil YouTube, badge"]
+    iris.run(10 * PUT_AWAY_S)
+
+    assert iris.minimized == 0
+
+
+def test_removing_a_page_from_the_list_makes_it_distracting_again(
+    normal_iris: IrisSimulation, tmp_path: Path
+) -> None:
+    iris = normal_iris
+    _alert_on(iris, YOUTUBE_HOME)
+    press(iris.popups.current, _WORK_BUTTON)
+
+    iris.guard.unmark_as_work("YouTube - Google Chrome")
+    _alert_on(iris, YOUTUBE_HOME)
+
+    assert len(iris.alerts) == 2
+    assert iris.guard.work_list == ()
+    assert _simulation(tmp_path).guard.work_list == ()  # retrait gardé au redémarrage
+
+
+def _put_away(iris: IrisSimulation, window: ActiveWindow) -> None:
+    """Ouvre `window` en Deep Work et attend qu'elle soit rangée."""
+    iris.window = window
+    before = iris.minimized
+    iris.run_until(lambda: iris.minimized == before + 1, within_s=PUT_AWAY_S + _FIRST_VERDICT_S)
+
+
+def _put_away_popups(iris: IrisSimulation) -> int:
+    return sum(shown.kind == PutAwayNotification.__name__ for shown in iris.shown)
+
+
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_deep_work_asks_when_the_same_page_comes_back(
+    iris: IrisSimulation, window: ActiveWindow
+) -> None:
+    """Sans popup, rien ne permettait de corriger Iris en Deep Work."""
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    _put_away(iris, window)
+    assert _put_away_popups(iris) == 0
+
+    _put_away(iris, window)
+    assert _put_away_popups(iris) == 1
+
+    press(iris.popups.current, _WORK_BUTTON)
+    iris.window = window
+    iris.run(20 * PUT_AWAY_S)
+    assert iris.minimized == 2
+
+
+def test_deep_work_stays_silent_when_distractions_differ(normal_iris: IrisSimulation) -> None:
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    for _ in range(3):
+        _put_away(iris, YOUTUBE_HOME)
+        _put_away(iris, DISTRACTIONS["Steam"])
+
+    assert _put_away_popups(iris) == 0
+
+
+def test_a_new_deep_work_session_starts_silent_again(normal_iris: IrisSimulation) -> None:
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    _put_away(iris, YOUTUBE_HOME)
+    iris.guard.set_mode(FocusMode.MONITORING)
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+
+    _put_away(iris, YOUTUBE_HOME)
+
+    assert _put_away_popups(iris) == 0
+
+
+def test_the_deep_work_question_never_covers_another_popup(normal_iris: IrisSimulation) -> None:
+    iris = normal_iris
+    iris.guard.set_popup_auto_close_s(60)
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    for _ in range(2):
+        _put_away(iris, YOUTUBE_HOME)
+    first = iris.popups.current
+
+    _put_away(iris, YOUTUBE_HOME)
+
+    assert first is not None
+    assert iris.popups.current is first
+    assert _put_away_popups(iris) == 1

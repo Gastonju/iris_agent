@@ -8,6 +8,11 @@ from shared.app_paths import app_data_dir
 # Fichier distinct de `iris_memory.db` : ce n'est ni un consentement ni une
 # préférence de module, c'est une donnée du module lui-même.
 ACTIVITY_DB_PATH = app_data_dir() / "focus_guard_activity.db"
+# Pages et applis marquées « C'est du travail » par l'utilisateur.
+WORK_LIST_DB_PATH = app_data_dir() / "focus_guard_work_list.db"
+# Fichier vide, présent tant que les notifications système sont coupées par Iris :
+# après un arrêt brutal en Deep Work, elles sont ainsi réactivées au lancement suivant.
+NOTIFICATIONS_CUT_MARKER_PATH = app_data_dir() / "notifications_cut"
 # Nombre maximal d'événements lus pour le journal d'une journée (écran
 # "Bilan") — au-delà, les plus anciens de la journée ne sont plus affichés,
 # jamais perdus en base.

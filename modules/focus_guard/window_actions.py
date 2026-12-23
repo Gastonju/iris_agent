@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import logging
 import platform
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Protocol
 
 from modules.focus_guard import constants
+from modules.focus_guard.window_watcher import ActiveWindow
 
 if TYPE_CHECKING:
     import Xlib.display
@@ -51,8 +53,8 @@ class WindowActionsGateway(Protocol):
         """
         ...
 
-    def minimize_all_distracting(self) -> int:
-        """Minimise toutes les fenêtres ouvertes reconnues distrayantes (niveau 1 seulement).
+    def minimize_all_distracting(self, is_distracting: Callable[[ActiveWindow], bool]) -> int:
+        """Minimise toutes les fenêtres ouvertes que `is_distracting` reconnaît.
 
         Returns:
             Le nombre de fenêtres minimisées.
@@ -99,12 +101,9 @@ class _WindowsWindowActions:
         win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
         return True
 
-    def minimize_all_distracting(self) -> int:
+    def minimize_all_distracting(self, is_distracting: Callable[[ActiveWindow], bool]) -> int:
         import win32con
         import win32gui
-
-        from modules.focus_guard.detector import ActivityCategory, categorize
-        from modules.focus_guard.window_watcher import ActiveWindow
 
         minimized = 0
 
@@ -118,8 +117,7 @@ class _WindowsWindowActions:
             process_name = self._process_name(hwnd)
             if process_name is None:
                 return True
-            window = ActiveWindow(process_name=process_name, title=title)
-            if categorize(window) is ActivityCategory.DISTRACTING:
+            if is_distracting(ActiveWindow(process_name=process_name, title=title)):
                 win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
                 minimized += 1
             return True
@@ -201,12 +199,11 @@ class _LinuxWindowActions:
         _iconify(display, window)
         return True
 
-    def minimize_all_distracting(self) -> int:
+    def minimize_all_distracting(self, is_distracting: Callable[[ActiveWindow], bool]) -> int:
         import Xlib.display
         import Xlib.X
 
-        from modules.focus_guard.detector import ActivityCategory, categorize
-        from modules.focus_guard.window_watcher import ActiveWindow, window_pid, window_title
+        from modules.focus_guard.window_watcher import window_pid, window_title
 
         display = Xlib.display.Display()
         root = display.screen().root
@@ -223,8 +220,7 @@ class _LinuxWindowActions:
             process_name = self._process_name(window_pid(display, window))
             if process_name is None:
                 continue
-            active_window = ActiveWindow(process_name=process_name, title=title)
-            if categorize(active_window) is ActivityCategory.DISTRACTING:
+            if is_distracting(ActiveWindow(process_name=process_name, title=title)):
                 _iconify(display, window)
                 minimized += 1
 
@@ -266,7 +262,8 @@ class _MacWindowActions:
     def minimize_active(self) -> bool:
         return False
 
-    def minimize_all_distracting(self) -> int:
+    def minimize_all_distracting(self, is_distracting: Callable[[ActiveWindow], bool]) -> int:
+        del is_distracting
         return 0
 
 
@@ -355,21 +352,20 @@ def minimize_active_window() -> bool:
     return _gateway().minimize_active()
 
 
-def minimize_all_distracting_windows() -> int:
-    """Minimise toutes les fenêtres ouvertes reconnues distrayantes (niveau 1 seulement).
+def minimize_all_distracting_windows(is_distracting: Callable[[ActiveWindow], bool]) -> int:
+    """Minimise toutes les fenêtres ouvertes que `is_distracting` reconnaît.
 
     Contrairement à `minimize_active_window`, balaie TOUTES les fenêtres
     top-level visibles, pas seulement celle au premier plan — appelé une
     fois à l'entrée en Deep Work pour ranger d'un coup ce qui traîne déjà en
     arrière-plan (ex. Steam, Xbox Game Bar, voir retour de Gaston,
     2026-12-15 : "il fallait tout minimiser", pas seulement l'app regardée
-    au moment de l'alerte). Niveau 1 (mots-clés locaux) uniquement, jamais
-    d'arbitrage IA : une fenêtre `UNKNOWN` en arrière-plan, que l'utilisateur
-    ne regarde pas, n'a pas besoin d'être tranchée pour être laissée
-    tranquille — et interroger Groq pour chaque fenêtre ouverte au
-    lancement de Deep Work serait disproportionné.
+    au moment de l'alerte).
+
+    Args:
+        is_distracting: Indique si une fenêtre doit être minimisée.
 
     Returns:
         Le nombre de fenêtres minimisées.
     """
-    return _gateway().minimize_all_distracting()
+    return _gateway().minimize_all_distracting(is_distracting)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QLabel, QSpinBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 import main
 from modules.focus_guard.mode import FocusMode
@@ -202,3 +202,38 @@ def test_short_sessions_lower_the_displayed_threshold_too(
     iris.guard.set_mode(FocusMode.POMODORO)
     qt_app.processEvents()
     assert window._alert_threshold_label() == "1 min"
+
+
+def _work_items(window: HomeWindow) -> dict[str, QPushButton]:
+    """Lignes de « Toujours du travail » : élément affiché, bouton "Retirer"."""
+    items = {}
+    for button in window.findChildren(QPushButton):
+        row = button.parentWidget()
+        if button.text() == "Retirer" and row is not None:
+            items[row.findChildren(QLabel)[0].text()] = button
+    return items
+
+
+def test_the_work_button_fills_a_list_the_user_can_edit(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    """Du clic sur l'alerte à la liste des réglages, puis retrait, même après un redémarrage."""
+    iris, window = launch()
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    assert _work_items(window) == {}
+    iris.guard.set_mode(FocusMode.POMODORO)
+    iris.window = YOUTUBE_HOME
+    iris.run_until(lambda: bool(iris.alerts), within_s=iris.guard.alert_threshold_s + 6)
+    qt_app.processEvents()
+
+    press(iris.popups.current, "C'est du travail")
+    qt_app.processEvents()
+    assert list(_work_items(window)) == ["YouTube - Google Chrome"]
+
+    restarted, new_window = launch()
+    new_window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    _work_items(new_window)["YouTube - Google Chrome"].click()
+    qt_app.processEvents()
+
+    assert _work_items(new_window) == {}
+    assert restarted.guard.work_list == ()

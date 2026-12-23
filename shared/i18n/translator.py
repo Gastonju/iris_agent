@@ -470,6 +470,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Sessions, distractions, and classifications stored locally."
     ),
     "Effacer l'historique": "Clear history",
+    "Toujours du travail": "Always work",
+    "Pages et applis de travail": "Work pages and apps",
+    (
+        "Quand Iris se trompe, clique « C'est du travail » sur l'alerte : elle ne "
+        "signalera plus cette page ou cette appli."
+    ): (
+        "When Iris gets it wrong, click “C'est du travail” on the alert: it will stop "
+        "flagging that page or app."
+    ),
+    "Retirer": "Remove",
     "Données du module": "Module data",
     "Demander à l'IA quand Iris hésite ?": "Ask the AI when Iris is unsure?",
     (

@@ -13,5 +13,8 @@ class SystemNotificationController(Protocol):
         ...
 
     def restore(self) -> None:
-        """Restaure l'état des notifications précédant `suppress_all()`."""
+        """Réactive les notifications si c'est Iris qui les a coupées, sinon ne fait rien.
+
+        Vaut aussi pour une coupure restée d'un lancement précédent (arrêt brutal).
+        """
         ...

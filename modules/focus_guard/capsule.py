@@ -463,11 +463,11 @@ class Capsule(QWidget):
         style = (
             f"background-color: transparent; color: {self._look.text_secondary};"
             f" border: 1px solid {_rgba_css(self._look.secondary_outline)};"
-            f" border-radius: {_CAPSULE_SMALL_BUTTON_RADIUS_PX}px; padding: 0 12px;"
+            f" border-radius: {_CAPSULE_SMALL_BUTTON_RADIUS_PX}px; padding: 0 10px;"
             f" font-size: {_CAPSULE_SMALL_BUTTON_FONT_PX}px;"
         )
         styles = [style] * len(buttons)
-        self._add_row(buttons, styles, _CAPSULE_SMALL_BUTTON_HEIGHT_PX, spacing=8)
+        self._add_row(buttons, styles, _CAPSULE_SMALL_BUTTON_HEIGHT_PX, spacing=6)
 
     def _add_row(
         self, buttons: tuple[_ButtonSpec, ...], styles: list[str], height: int, *, spacing: int

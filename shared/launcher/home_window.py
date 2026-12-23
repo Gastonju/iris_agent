@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QWheelEvent
+from PySide6.QtGui import QCloseEvent, QFontMetrics, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -97,6 +97,8 @@ MODULE_FILTER_ACTIVE = "active"
 MODULE_FILTER_SOON = "soon"
 MODULE_FILTER_LOCKED = "locked"
 ALERT_THRESHOLD_LABEL_DEFAULT = "1 h 00"
+# Titre de page le plus large affiché dans "Toujours du travail" (coupé au-delà).
+_WORK_ITEM_MAX_WIDTH_PX = 480
 # Valeurs qui doivent rester synchronisées avec les membres de
 # `modules.focus_guard.mode.FocusMode` (`.value` de chacun) — ce fichier ne
 # l'importe jamais directement (Dependency Inversion, `shared/launcher`
@@ -413,6 +415,8 @@ class HomeWindow(QMainWindow):
         autostart_enabled_provider: Callable[[], bool] | None = None,
         on_autostart_toggled: Callable[[bool], None] | None = None,
         on_clear_cache: Callable[[], None] | None = None,
+        work_list_provider: Callable[[], tuple[str, ...]] | None = None,
+        on_work_item_removed: Callable[[str], None] | None = None,
         on_replay_onboarding: Callable[[], None] | None = None,
         minimize_to_tray_on_close: bool = True,
         on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
@@ -506,6 +510,10 @@ class HomeWindow(QMainWindow):
                 Vide le cache de verdicts IA de tous les modules qui en ont
                 un (Focus Guard aujourd'hui, voir `main.py`). `None` masque
                 le réglage.
+            work_list_provider: Source des pages et applis marquées « C'est du
+                travail ». `None` = liste vide.
+            on_work_item_removed: Appelé avec l'élément que l'utilisateur
+                retire de cette liste (écran détail Focus Guard).
             on_replay_onboarding: Appelé quand l'utilisateur demande à revoir
                 la présentation de premier lancement (réglage "Revoir la
                 présentation", écran "Réglages"). `None` masque le réglage.
@@ -550,6 +558,8 @@ class HomeWindow(QMainWindow):
         self._autostart_enabled_provider = autostart_enabled_provider
         self._on_autostart_toggled_callback = on_autostart_toggled
         self._on_clear_cache_callback = on_clear_cache
+        self._work_list_provider = work_list_provider
+        self._on_work_item_removed_callback = on_work_item_removed
         self._on_replay_onboarding_callback = on_replay_onboarding
         # Décide si `closeEvent` masque la fenêtre (Iris continue en
         # arrière-plan, voir `shared.launcher.tray_icon.AppTrayIcon`) ou ferme
@@ -2388,6 +2398,11 @@ class HomeWindow(QMainWindow):
                 theme, tr("Bilan et rappels"), self._build_focus_guard_reports_rows(theme)
             )
         )
+        layout.addWidget(
+            build_settings_section(
+                theme, tr("Toujours du travail"), self._build_work_list_rows(theme)
+            )
+        )
         layout.addWidget(self._build_focus_guard_data_section(theme))
         layout.addStretch(1)
         return content
@@ -2771,6 +2786,38 @@ class HomeWindow(QMainWindow):
             tr("Alerte après une période prolongée sans pause."),
             toggle,
         )
+
+    def _build_work_list_rows(self, theme: Theme) -> list[QWidget]:
+        """Construit la liste des pages et applis marquées « C'est du travail »."""
+        rows = [
+            build_settings_row(
+                theme,
+                tr("Pages et applis de travail"),
+                tr(
+                    "Quand Iris se trompe, clique « C'est du travail » sur l'alerte : elle ne "
+                    "signalera plus cette page ou cette appli."
+                ),
+                QWidget(),
+            )
+        ]
+        items = self._work_list_provider() if self._work_list_provider is not None else ()
+        return rows + [self._build_work_item_row(theme, item) for item in items]
+
+    def _build_work_item_row(self, theme: Theme, item: str) -> QWidget:
+        """Construit la ligne d'une page ou d'une appli de travail, avec son bouton "Retirer"."""
+        remove_button = make_button(
+            tr("Retirer"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+        )
+        remove_button.clicked.connect(lambda: self._on_work_item_removed(item))
+        shown = QFontMetrics(self.font()).elidedText(
+            item, Qt.TextElideMode.ElideRight, _WORK_ITEM_MAX_WIDTH_PX
+        )
+        return build_settings_row(theme, shown, "", remove_button)
+
+    def _on_work_item_removed(self, item: str) -> None:
+        """Relaie le retrait d'une page ou d'une appli de travail vers `main.py`."""
+        if self._on_work_item_removed_callback is not None:
+            self._on_work_item_removed_callback(item)
 
     def _build_focus_guard_data_section(self, theme: Theme) -> QWidget:
         """Construit la section "Données du module" (historique + effacement)."""

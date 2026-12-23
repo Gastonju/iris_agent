@@ -19,6 +19,7 @@ from modules.focus_guard.detector import (
     is_ignorable_window,
     is_within_work_hours,
     site_scope_label,
+    work_key,
 )
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.window_watcher import ActiveWindow
@@ -437,6 +438,41 @@ def test_should_alert_false_below_threshold() -> None:
     detector.observe(window, ActivityCategory.DISTRACTING, _T0)
     detector.observe(window, ActivityCategory.DISTRACTING, _T0 + timedelta(seconds=30))
     assert detector.should_alert(_T0 + timedelta(seconds=30), threshold_s=60) is False
+
+
+@pytest.mark.parametrize(
+    ("process", "title", "expected"),
+    [
+        # Une page : son titre exact, sans le compteur de notifications.
+        ("chrome.exe", "(3) Cours de maths - YouTube - Google Chrome", None),
+        ("chrome.exe", "Netflix (NFLX) : cours de l'action - Google Chrome", None),
+        ("firefox.exe", "Cours de maths — Mozilla Firefox", "Cours de maths — Mozilla Firefox"),
+        # Edge ajoute le nombre d'onglets ouverts, qui change sans cesse.
+        ("msedge.exe", "Cours et 3 autres pages - Personnel - Microsoft\u200b Edge", None),
+        ("msedge.exe", "Cours et 1 autre page - Personnel - Microsoft\u200b Edge", None),
+        # Un titre qui ressemble au compteur d'Edge reste entier ailleurs.
+        ("chrome.exe", "Top 10 films et 20 séries - Google Chrome", None),
+        # Une appli : toute l'appli, quel que soit son titre.
+        ("Discord.exe", "#maths | Groupe de TD - Discord", "discord"),
+        ("discord", "#général | Groupe de TD - Discord", "discord"),
+    ],
+)
+def test_work_key_is_the_page_or_the_whole_app(
+    process: str, title: str, expected: str | None
+) -> None:
+    if expected is None:
+        expected = {
+            "(3) Cours de maths - YouTube - Google Chrome": (
+                "Cours de maths - YouTube - Google Chrome"
+            ),
+            "Cours et 3 autres pages - Personnel - Microsoft\u200b Edge": (
+                "Cours - Personnel - Microsoft\u200b Edge"
+            ),
+            "Cours et 1 autre page - Personnel - Microsoft\u200b Edge": (
+                "Cours - Personnel - Microsoft\u200b Edge"
+            ),
+        }.get(title, title)
+    assert work_key(_window(process, title)) == expected
 
 
 def test_should_alert_true_at_threshold() -> None:

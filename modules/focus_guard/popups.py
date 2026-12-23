@@ -35,6 +35,7 @@ from modules.focus_guard.widgets import (
     CyclesFinishedNotification,
     DistractionNotification,
     InfoNotification,
+    PutAwayNotification,
 )
 from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
 from modules.focus_guard.window_watcher import get_active_window
@@ -49,7 +50,8 @@ class PopupPresenter(QObject):
 
     - Alerte et changement de phase Pomodoro : tout de suite, à la place de la
       capsule affichée.
-    - Rappel de pause : abandonné si une capsule est affichée (il reviendra).
+    - Rappel de pause et page rangée deux fois : abandonnés si une capsule est
+      affichée (ils reviendront).
     - Bilan de fin de journée : attend que la place se libère.
     """
 
@@ -69,6 +71,7 @@ class PopupPresenter(QObject):
         self._pending_summary: DailySummary | None = None
         self._last_phase = guard.pomodoro_phase
         guard.alert_triggered.connect(self._on_alert)
+        guard.put_away_again.connect(self._on_put_away_again)
         guard.pomodoro_phase_changed.connect(self._on_phase_changed)
         guard.end_of_day_summary_triggered.connect(self._on_summary)
         guard.break_reminder_triggered.connect(self._on_break_reminder)
@@ -110,6 +113,14 @@ class PopupPresenter(QObject):
             partial(_if_still_on_distraction, alert, minimize_active_window)
         )
         capsule.snooze_requested.connect(self._guard.snooze_alerts_for)
+        capsule.work_requested.connect(partial(self._guard.mark_as_work, alert.work_key))
+        self._show(capsule)
+
+    def _on_put_away_again(self, alert: DistractionAlert) -> None:
+        if self._current is not None:
+            return
+        capsule = PutAwayNotification(alert, auto_dismiss_ms=self._guard.popup_auto_close_ms)
+        capsule.work_requested.connect(partial(self._guard.mark_as_work, alert.work_key))
         self._show(capsule)
 
     def _on_phase_changed(self, phase: PomodoroPhase) -> None:

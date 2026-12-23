@@ -1244,3 +1244,63 @@ def test_active_surveillance_names_the_period_it_really_covers(
     assert root is not None
 
     assert root.property("surveillanceLabel") == f"Surveillance active · {expected}"
+
+
+# ─── « Toujours du travail » (détail Focus Guard) ───────────────────────────
+
+
+def test_work_list_shows_each_item_and_removes_only_the_clicked_one(qt_app: QApplication) -> None:
+    del qt_app
+    removed: list[str] = []
+    window = HomeWindow(
+        work_list_provider=lambda: ("Cours de maths - YouTube", "discord"),
+        on_work_item_removed=removed.append,
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+
+    buttons = _settings_row_titled(window, "discord").findChildren(QPushButton)
+    assert [button.text() for button in buttons] == ["Retirer"]
+    buttons[0].click()
+
+    assert removed == ["discord"]
+
+
+def test_empty_work_list_only_explains_the_button(qt_app: QApplication) -> None:
+    del qt_app
+    window = HomeWindow()
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+
+    assert _settings_row_titled(window, "Pages et applis de travail") is not None
+    assert "Retirer" not in [button.text() for button in window.findChildren(QPushButton)]
+
+
+def test_a_very_long_page_title_is_cut_but_removed_entirely(qt_app: QApplication) -> None:
+    del qt_app
+    title = "Cours " + "très " * 100 + "long - YouTube"
+    removed: list[str] = []
+    window = HomeWindow(work_list_provider=lambda: (title,), on_work_item_removed=removed.append)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    button = next(b for b in window.findChildren(QPushButton) if b.text() == "Retirer")
+
+    shown = next(
+        label.text() for label in window.findChildren(QLabel) if label.text().startswith("Cours ")
+    )
+    button.click()
+
+    assert shown.endswith("…")
+    assert removed == [title]
+
+
+def test_work_list_section_is_translated(qt_app: QApplication) -> None:
+    del qt_app
+    translator.set_language("en")
+    try:
+        window = HomeWindow(work_list_provider=lambda: ("discord",))
+        window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+        texts = [label.text() for label in window.findChildren(QLabel)]
+        buttons = [button.text() for button in window.findChildren(QPushButton)]
+    finally:
+        translator.set_language(DEFAULT_LANGUAGE)
+
+    assert "Pages et applis de travail" not in texts
+    assert "Retirer" not in buttons
