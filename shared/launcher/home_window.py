@@ -1009,6 +1009,11 @@ class HomeWindow(QMainWindow):
         d'évènement native dans laquelle ce rappel est imbriqué.
         """
         old_central = self.takeCentralWidget()
+        if old_central is not None:
+            # Qt affiche un widget ajouté à une fenêtre au tour de boucle suivant.
+            # Retiré avant (deux reconstructions d'affilée), il s'ouvrait comme une
+            # fenêtre à part, sauf s'il est masqué explicitement.
+            old_central.hide()
         old_scrollbar = (
             self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
         )
@@ -1079,6 +1084,9 @@ class HomeWindow(QMainWindow):
         body_row.addWidget(scroll, 1)
         root_layout.addLayout(body_row, 1)
         self.setCentralWidget(central)
+        # Sinon Qt ne l'affiche qu'au tour de boucle suivant, et le fond nu de la
+        # fenêtre apparaît entre les deux (flash).
+        central.show()
 
     def _build_screen_content(self, theme: Theme) -> QWidget:
         """Construit le contenu de l'écran actif (`self._active_screen`)."""

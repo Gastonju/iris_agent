@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any, cast
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QCloseEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -1304,3 +1304,53 @@ def test_work_list_section_is_translated(qt_app: QApplication) -> None:
 
     assert "Pages et applis de travail" not in texts
     assert "Retirer" not in buttons
+
+
+# ─── Reconstruction sans flash (retour de Gaston, 2026-12-24) ────────────────
+
+
+class _WindowSpy(QObject):
+    """Note les fenêtres de premier niveau qui s'affichent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.shown: list[str] = []
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Show and isinstance(watched, QWidget) and watched.isWindow():
+            self.shown.append(type(watched).__name__)
+        return False
+
+
+@pytest.fixture
+def shown_window(qt_app: QApplication) -> Iterator[HomeWindow]:
+    """Fenêtre affichée pour Qt, mais jamais à l'écran."""
+    window = HomeWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    window.show()
+    qt_app.processEvents()
+    yield window
+    window.hide()
+
+
+def test_two_rebuilds_in_a_row_never_open_a_second_window(
+    qt_app: QApplication, shown_window: HomeWindow
+) -> None:
+    """Le contenu retiré avant d'être affiché s'ouvrait seul, avec un cadre « python »."""
+    spy = _WindowSpy()
+    qt_app.installEventFilter(spy)
+    try:
+        shown_window._rebuild()
+        shown_window._rebuild()
+        qt_app.processEvents()
+    finally:
+        qt_app.removeEventFilter(spy)
+
+    assert spy.shown == []
+
+
+def test_the_new_content_is_visible_as_soon_as_it_is_rebuilt(shown_window: HomeWindow) -> None:
+    """Affiché plus tard, il laissait voir le fond nu de la fenêtre pendant un instant."""
+    shown_window._rebuild()
+
+    assert shown_window.centralWidget().isVisible()
