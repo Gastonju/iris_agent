@@ -315,7 +315,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Mode": "Mode",
     "Horaires": "Hours",
     "Seuil d'alerte": "Alert threshold",
-    "Quasi immédiat": "Nearly instant",
     "Classification IA": "AI classification",
     "Activée": "Enabled",
     "Désactivée": "Disabled",

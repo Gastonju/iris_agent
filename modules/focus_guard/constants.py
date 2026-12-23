@@ -35,12 +35,14 @@ DISTRACTION_THRESHOLD_POMODORO_S = 5 * 60
 # Un seuil fixe de 5 min ne pouvait jamais être atteint dans une session de 5 min.
 POMODORO_THRESHOLD_DIVISOR = 5
 DISTRACTION_THRESHOLD_FREE_S = 60 * 60
-# Deep Work : alerte quasi immédiate, aucun temps de grâce (mode le plus
-# strict, l'utilisateur l'active justement pour ça).
-DISTRACTION_THRESHOLD_DEEP_WORK_S = 0
+# Deep Work : rangement après quelques secondes à l'écran, à chaque fois (mode le
+# plus strict, sans cooldown ni plafond). Pas 0 : c'est la fenêtre entière du
+# navigateur qui est réduite, il faut le temps de rejoindre un onglet de travail.
+DISTRACTION_THRESHOLD_DEEP_WORK_S = 15
 # En dessous, un bref retour sur une app productive/neutre ne remet pas le
 # cumul à zéro (résistant au zapping) ; au-delà, l'épisode est effacé.
 DISTRACTION_RECOVERY_S = 3 * 60
+# Limites des popups d'alerte, jamais du rangement automatique de Deep Work.
 ALERT_COOLDOWN_S = 5 * 60
 MAX_ALERTS_PER_SESSION = 3
 ACTIVITY_LABEL_MAX_LENGTH = 60

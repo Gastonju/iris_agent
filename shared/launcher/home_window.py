@@ -1661,8 +1661,6 @@ class HomeWindow(QMainWindow):
 
     def _alert_threshold_label(self) -> str:
         """Libellé du seuil d'alerte réel dans le mode courant."""
-        if self._focus_mode == FOCUS_MODE_DEEP_WORK:
-            return tr("Quasi immédiat")
         if self._alert_threshold_provider is None:
             return ALERT_THRESHOLD_LABEL_DEFAULT
         return self._alert_threshold_provider()

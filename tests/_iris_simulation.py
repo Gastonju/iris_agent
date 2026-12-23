@@ -35,6 +35,8 @@ from tests.test_focus_guard_activity import FakeActivityRepository
 MORNING = datetime(2026, 12, 21, 9, 30, 0)
 _POLL_S = constants.POLL_INTERVAL_MS // 1000
 _AI_ANSWER_DELAY_S = 2
+# De quoi laisser Deep Work ranger une distraction : son délai, plus deux relevés.
+PUT_AWAY_S = constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 2 * _POLL_S
 
 CODE = ActiveWindow("Code.exe", "main.py - iris_agent - Visual Studio Code")
 YOUTUBE_HOME = ActiveWindow("chrome.exe", "YouTube - Google Chrome")

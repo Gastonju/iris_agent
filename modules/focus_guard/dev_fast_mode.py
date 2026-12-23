@@ -25,8 +25,8 @@ def apply_fast_test_overrides(seconds: int) -> None:
             mais rappel désactivé pendant le Pomodoro, voir
             `FocusGuard._maybe_trigger_break_reminder`, donc tester en mode
             Libre ou Deep Work). Le seuil Deep Work
-            (`DISTRACTION_THRESHOLD_DEEP_WORK_S`) est déjà quasi nul en
-            permanence — rien à raccourcir.
+            (`DISTRACTION_THRESHOLD_DEEP_WORK_S`) n'est déjà que de
+            quelques secondes — rien à raccourcir.
     """
     constants.DISTRACTION_THRESHOLD_POMODORO_S = seconds
     constants.DISTRACTION_THRESHOLD_FREE_S = seconds

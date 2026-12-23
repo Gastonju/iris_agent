@@ -167,6 +167,9 @@ class FocusGuard(QObject):
         # instant d'expiration du mute (voir `snooze_alerts_for`).
         self._muted_until: dict[str, datetime] = {}
         self._last_alert_site_scope: str | None = None
+        # Deep Work : début de la distraction à l'écran, et dernière comptée au bilan.
+        self._on_screen_since: datetime | None = None
+        self._put_away_label: str | None = None
 
         self._timer = QTimer(self)
         self._timer.setInterval(constants.POLL_INTERVAL_MS)
@@ -210,7 +213,7 @@ class FocusGuard(QObject):
 
     @property
     def alert_threshold_s(self) -> int:
-        """Secondes de distraction cumulées avant une alerte, dans le mode courant."""
+        """Secondes de distraction avant une alerte (ou le rangement, en Deep Work)."""
         if self._mode is FocusMode.DEEP_WORK:
             return constants.DISTRACTION_THRESHOLD_DEEP_WORK_S
         if self._mode is FocusMode.POMODORO:
@@ -521,6 +524,8 @@ class FocusGuard(QObject):
         self._last_poll_at = None
         self._detector = DistractionDetector()
         self._work_streak_started_at = None
+        self._on_screen_since = None
+        self._put_away_label = None
         self._unresolved_s.clear()
 
     def _poll(self) -> None:
@@ -569,16 +574,23 @@ class FocusGuard(QObject):
         # Une fenêtre inconnue sans verdict n'alerte jamais : rien ne prouve
         # que c'est une distraction.
         if not self._detector.is_distracted_now:
-            return
-        if not self._detector.should_alert(now, self.alert_threshold_s):
+            self._on_screen_since = None
+            self._put_away_label = None
             return
         # "Ignorer" côté popup (voir `snooze_alerts_for`) : ni popup/
         # minimisation, ni compteur d'alerte, ni entrée de journal — comme
         # si l'alerte n'avait jamais atteint ce stade. Le temps reste compté
         # normalement dans le bilan (déjà fait via `record()` plus haut).
-        if self._is_muted(label, now) or (
+        muted = self._is_muted(label, now) or (
             site_scope is not None and self._is_muted(site_scope, now)
-        ):
+        )
+        if self._mode is FocusMode.DEEP_WORK:
+            if not muted:
+                self._put_distraction_away(label, now)
+            return
+        if not self._detector.should_alert(now, self.alert_threshold_s):
+            return
+        if muted:
             self._detector.record_silent_check(now)
             logger.info("Alerte ignorée (mise en pause par l'utilisateur) : %s.", label)
             return
@@ -588,21 +600,36 @@ class FocusGuard(QObject):
         self._track_activity_time.record_event(
             EventKind.ALERT_SENT, self._detector.session.activity_label, now
         )
-        if self._mode is FocusMode.DEEP_WORK:
-            # Pas de popup en plus de l'action automatique : la distraction
-            # est déjà traitée (fenêtre minimisée), une popup interromprait
-            # l'utilisateur pour une action déjà faite — contraire à l'objectif
-            # du mode (minimum d'interruptions). Reste comptée dans le bilan
-            # (`record_alert`) pour que le nombre de distractions du jour
-            # reste honnête.
-            self._minimize_distraction()
-            self._track_activity_time.record_alert(now)
-            logger.info(
-                "Deep Work : distraction minimisée automatiquement, popup supprimée (%s).",
-                self._detector.session.activity_label,
-            )
-            return
         self._show_alert(now, alert_index)
+
+    def _put_distraction_away(self, label: str, now: datetime) -> None:
+        """Minimise une distraction restée à l'écran (Deep Work), autant de fois qu'il le faut.
+
+        Ni cooldown ni plafond, contrairement aux popups : rouvrir aussitôt la
+        distraction suffisait à la garder à l'écran. Pas de popup non plus, elle
+        interromprait l'utilisateur pour une action déjà faite.
+
+        Le délai repart après chaque rangement : une fenêtre rouverte entre deux
+        polls doit aussi laisser le temps de changer d'onglet. Une fenêtre qui
+        refuse de se réduire est donc retentée régulièrement, mais ne compte
+        qu'une fois au bilan tant qu'elle reste à l'écran.
+
+        Args:
+            label: Libellé de la distraction affichée.
+            now: Horodatage courant.
+        """
+        if self._on_screen_since is None:
+            self._on_screen_since = now
+        if (now - self._on_screen_since).total_seconds() < self.alert_threshold_s:
+            return
+        self._minimize_distraction()
+        self._on_screen_since = None
+        if label == self._put_away_label:
+            return
+        self._put_away_label = label
+        self._track_activity_time.record_event(EventKind.ALERT_SENT, label, now)
+        self._track_activity_time.record_alert(now)
+        logger.info("Deep Work : distraction minimisée automatiquement (%s).", label)
 
     def _resolve_category(self, window: ActiveWindow | None, label: str) -> ActivityCategory:
         """Catégorie niveau 1, complétée par le verdict IA déjà connu d'une fenêtre inconnue."""

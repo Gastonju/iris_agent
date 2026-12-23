@@ -182,7 +182,7 @@ def test_the_number_of_cycles_is_applied_and_kept_after_a_restart(
     [
         (FocusMode.MONITORING, "1 h 00"),
         (FocusMode.POMODORO, "5 min"),
-        (FocusMode.DEEP_WORK, "Quasi immédiat"),
+        (FocusMode.DEEP_WORK, "15 s"),
     ],
 )
 def test_the_displayed_alert_threshold_is_the_real_one(

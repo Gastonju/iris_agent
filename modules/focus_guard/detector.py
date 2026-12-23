@@ -446,9 +446,9 @@ class DistractionDetector:
             et le cooldown entre deux alertes est écoulé.
         """
         session = self._session
-        # `accumulated_s <= 0` en plus de `< threshold_s` : en Deep Work
-        # (`threshold_s == 0`, "alerte quasi immédiate"), `accumulated_s <
-        # 0` n'est jamais vrai (toujours >= 0), donc ce 1er garde-fou ne
+        # `accumulated_s <= 0` en plus de `< threshold_s` : avec un seuil nul
+        # (celui de Deep Work à l'époque, ou un `--fast` très court),
+        # `accumulated_s < 0` n'est jamais vrai, donc ce 1er garde-fou ne
         # bloquait jamais rien — même sans la moindre seconde de distraction
         # accumulée (juste après un `reset()`, ex. reprise productive
         # prolongée). `_poll()` retombait alors sur `confirmed = True` par

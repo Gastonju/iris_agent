@@ -28,6 +28,7 @@ from tests._iris_simulation import (
     CODE,
     DISTRACTIONS,
     MORNING,
+    PUT_AWAY_S,
     WORK,
     YOUTUBE_HOME,
     IrisSimulation,
@@ -37,6 +38,8 @@ from tests._iris_simulation import (
 
 _REST = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK, PomodoroPhase.FINISHED)
 _HOUR = 3600
+# Temps que met l'IA à juger un site inconnu, délai avant la question compris.
+_FIRST_VERDICT_S = 8
 
 _Start = Callable[[], IrisSimulation]
 
@@ -125,13 +128,13 @@ def test_deep_work_puts_distractions_away_at_any_hour_without_forcing_anything(
     iris.connect_popups()
     iris.guard.set_mode(FocusMode.DEEP_WORK)
     iris.window = YOUTUBE_HOME
-    iris.run(12)
+    iris.run(PUT_AWAY_S)
     assert iris.minimized == 1
 
     iris.run(20 * 60)
     assert iris.now.hour != start_h, "l'heure ronde n'est pas franchie : le test ne vérifie rien"
     iris.window = YOUTUBE_HOME
-    iris.run(12)
+    iris.run(PUT_AWAY_S)
 
     assert iris.minimized == 2
     assert iris.alerts == []
@@ -177,10 +180,82 @@ def test_deep_work_puts_the_distraction_away_without_a_popup(
     iris.guard.set_mode(FocusMode.DEEP_WORK)
     iris.window = window
 
-    iris.run(12)
+    # Un site inconnu attend d'abord le verdict de l'IA, une seule fois par titre.
+    iris.run(PUT_AWAY_S + _FIRST_VERDICT_S)
 
     assert iris.minimized == 1
     assert iris.alerts == []
+
+
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_deep_work_puts_the_distraction_away_every_time_it_is_reopened(
+    iris: IrisSimulation, window: ActiveWindow
+) -> None:
+    """Rouvrir aussitôt laissait la distraction 5 min, puis pour toujours après 3 rangements."""
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    for opening in range(1, 21):
+        iris.window = window
+        iris.run(PUT_AWAY_S + (_FIRST_VERDICT_S if opening == 1 else 0))
+        assert iris.minimized == opening, f"ouverture {opening} pas rangée"
+        iris.run(4)
+
+    assert iris.alerts == []
+    assert iris.guard.daily_summary(iris.now.date()).alert_count == 20
+
+
+def test_deep_work_leaves_time_to_switch_to_a_work_tab(normal_iris: IrisSimulation) -> None:
+    """Rouvrir un navigateur resté sur YouTube pour rejoindre un onglet de travail."""
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    for _ in range(20):
+        iris.window = YOUTUBE_HOME
+        iris.run(14)
+        iris.window = WORK["page inconnue"]
+        iris.run(10)
+
+    assert iris.minimized == 0
+
+
+def test_reopening_at_once_still_leaves_time_to_switch_tab(normal_iris: IrisSimulation) -> None:
+    """Rouverte entre deux relevés, la fenêtre semblait n'avoir jamais été rangée."""
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    iris.window = YOUTUBE_HOME
+    iris.run_until(lambda: iris.minimized == 1, within_s=PUT_AWAY_S)
+
+    iris.window = YOUTUBE_HOME
+    iris.run(14)
+    assert iris.minimized == 1
+
+    iris.run_until(lambda: iris.minimized == 2, within_s=PUT_AWAY_S)
+
+
+def test_each_distraction_behind_another_is_put_away_and_counted(
+    normal_iris: IrisSimulation,
+) -> None:
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    for number, window in enumerate((YOUTUBE_HOME, DISTRACTIONS["Steam"]), start=1):
+        iris.window = window
+        iris.run_until(lambda expected=number: iris.minimized == expected, within_s=PUT_AWAY_S)
+
+    assert iris.guard.daily_summary(iris.now.date()).alert_count == 2
+
+
+def test_pomodoro_still_alerts_right_after_a_busy_deep_work(normal_iris: IrisSimulation) -> None:
+    """Les rangements de Deep Work n'usent pas les alertes des autres modes."""
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    for _ in range(5):
+        iris.window = YOUTUBE_HOME
+        iris.run(PUT_AWAY_S)
+    assert iris.minimized == 5
+
+    iris.guard.set_mode(FocusMode.POMODORO)
+    iris.window = YOUTUBE_HOME
+    iris.run(iris.guard.alert_threshold_s + 6)
+
+    assert len(iris.alerts) == 1
 
 
 @pytest.mark.parametrize("mode", list(FocusMode))

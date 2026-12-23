@@ -163,6 +163,14 @@ def _poll_through(guard: FocusGuard, clock: _Clock, seconds: int) -> None:
         remaining -= step
 
 
+def _run_at_real_pace(guard: FocusGuard, clock: _Clock, seconds: int) -> None:
+    """Comme `_poll_through`, au rythme exact du `QTimer` (Deep Work compte en secondes)."""
+    tick_s = constants.POLL_INTERVAL_MS // 1000
+    for _ in range(seconds // tick_s):
+        clock.advance(tick_s)
+        guard.poll_now()
+
+
 def _distracting_window() -> ActiveWindow:
     return ActiveWindow(process_name="chrome.exe", title="Instagram.com")
 
@@ -353,9 +361,8 @@ def test_deep_work_minimizes_at_any_hour_unless_forced_off(
     )
     guard.set_surveillance_override(override)
     guard.set_mode(FocusMode.DEEP_WORK)
-    for _ in range(3):
-        clock.advance(2)
-        guard.poll_now()
+    guard.poll_now()
+    _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 2)
     assert minimizer.calls == put_away
     assert guard.daily_summary(_OUT_OF_HOURS.date()).alert_count == put_away
 
@@ -592,9 +599,7 @@ def test_deep_work_suppresses_the_interruptive_popup(tmp_path: Path, qt_app: QAp
     guard.set_mode(FocusMode.DEEP_WORK)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
-    guard.poll_now()
-    clock.advance(2)
-    guard.poll_now()
+    _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 4)
     assert alerts == []
     assert guard.daily_summary(clock.current.date()).alert_count == 1
 
@@ -644,9 +649,56 @@ def test_deep_work_minimizes_distraction_automatically(
     )
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.poll_now()
+    _run_at_real_pace(guard, clock, 14)
+    assert minimizer.calls == 0
     clock.advance(2)
     guard.poll_now()
     assert minimizer.calls == 1
+
+
+def test_a_window_that_refuses_to_minimize_is_retried_but_counted_once(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Ex. jeu lancé en administrateur : sans ça, des centaines de distractions par heure."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=window_box,
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.set_mode(FocusMode.DEEP_WORK)
+    _run_at_real_pace(guard, clock, 300)
+    assert minimizer.calls >= 10
+    assert guard.daily_summary(clock.current.date()).alert_count == 1
+
+    window_box.window = _productive_window()
+    _run_at_real_pace(guard, clock, 4)
+    window_box.window = _distracting_window()
+    _run_at_real_pace(guard, clock, 300)
+    assert guard.daily_summary(clock.current.date()).alert_count == 2
+
+
+def test_deep_work_respects_an_ignored_site(tmp_path: Path, qt_app: QApplication) -> None:
+    """ "Ignorer" choisi sur une alerte vaut aussi en Deep Work, jusqu'à son expiration."""
+    clock = _Clock(_WORK_HOUR)
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_distracting_window()),
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.snooze_alerts_for("Instagram", clock.current)
+    guard.set_mode(FocusMode.DEEP_WORK)
+    _run_at_real_pace(guard, clock, constants.ALERT_SNOOZE_MINUTES * 60 - 4)
+    assert minimizer.calls == 0
+    _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 8)
+    assert minimizer.calls > 0
 
 
 def test_entering_deep_work_minimizes_already_open_distracting_windows(
