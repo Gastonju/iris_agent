@@ -62,7 +62,8 @@ from shared.security.keyring_manager import get_api_key
 
 logger = logging.getLogger(__name__)
 
-_BREAK_PHASES = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK)
+# Phases sans travail attendu : `FINISHED` attend la réponse de l'utilisateur.
+_REST_PHASES = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK, PomodoroPhase.FINISHED)
 
 
 class FocusGuard(QObject):
@@ -75,6 +76,7 @@ class FocusGuard(QObject):
     """
 
     alert_triggered = Signal(object)  # DistractionAlert
+    # Tout changement de phase, y compris démarrage (`WORK`) et arrêt (`IDLE`).
     pomodoro_phase_changed = Signal(object)  # PomodoroPhase
     mode_changed = Signal(object)  # FocusMode
     end_of_day_summary_triggered = Signal(object)  # DailySummary
@@ -175,7 +177,7 @@ class FocusGuard(QObject):
         if self._timer.isActive():
             return
         if self._mode is FocusMode.POMODORO and self._pomodoro.phase is PomodoroPhase.IDLE:
-            self._pomodoro.start(self._now_provider())
+            self._start_pomodoro()
         self._set_notifications_suppressed(self._mode is FocusMode.DEEP_WORK)
         self._timer.start()
 
@@ -188,7 +190,7 @@ class FocusGuard(QObject):
         self._timer.stop()
         self._last_tick_at = None
         self._interrupt_observation()
-        self._pomodoro.stop()
+        self._stop_pomodoro()
         self._set_notifications_suppressed(False)
 
     @property
@@ -198,7 +200,7 @@ class FocusGuard(QObject):
 
     @property
     def is_watching(self) -> bool:
-        """Indique si les distractions sont surveillées en ce moment (actif et dans la plage)."""
+        """Indique si les distractions sont surveillées en ce moment (voir `_should_run`)."""
         return self.is_running and self._should_run(self._now_provider())
 
     @property
@@ -207,10 +209,22 @@ class FocusGuard(QObject):
         return self._mode
 
     @property
+    def alert_threshold_s(self) -> int:
+        """Secondes de distraction cumulées avant une alerte, dans le mode courant."""
+        if self._mode is FocusMode.DEEP_WORK:
+            return constants.DISTRACTION_THRESHOLD_DEEP_WORK_S
+        if self._mode is FocusMode.POMODORO:
+            return min(
+                constants.DISTRACTION_THRESHOLD_POMODORO_S,
+                self._pomodoro.work_duration_s // constants.POMODORO_THRESHOLD_DIVISOR,
+            )
+        return constants.DISTRACTION_THRESHOLD_FREE_S
+
+    @property
     def surveillance_override(self) -> bool | None:
         """Forçage manuel de la surveillance.
 
-        `None` = automatique (horaires de bureau), `True` = forcée active
+        `None` = automatique (horaires de bureau, ou Pomodoro en cours), `True` = forcée active
         même hors horaires, `False` = forcée inactive même pendant les
         horaires de bureau.
         """
@@ -221,7 +235,7 @@ class FocusGuard(QObject):
 
         Args:
             override: `True`/`False` pour forcer, `None` pour revenir au
-                comportement par défaut (horaires de bureau).
+                comportement par défaut (horaires de bureau, ou Pomodoro en cours).
         """
         self._surveillance_override = override
 
@@ -229,9 +243,8 @@ class FocusGuard(QObject):
     def office_hours(self) -> tuple[int, int]:
         """Plage horaire de surveillance par défaut : `(heure_début, heure_fin)`.
 
-        Ignorée tant que `surveillance_override` force un état (voir
-        `_should_run`) ; n'affecte jamais l'avancement du Pomodoro lui-même
-        (seule la détection de distraction la respecte, voir `_poll`).
+        Ignorée tant que `surveillance_override` force un état et pendant un
+        Pomodoro (voir `_should_run`).
         """
         return (self._office_hours_start_h, self._office_hours_end_h)
 
@@ -273,6 +286,19 @@ class FocusGuard(QObject):
         self._pomodoro.set_durations(
             work_min=work_min, short_break_min=short_break_min, long_break_min=long_break_min
         )
+
+    @property
+    def pomodoro_cycles_setting(self) -> tuple[int, int]:
+        """Réglage courant : (sessions par cycle, cycles enchaînés avant la question)."""
+        return (self._pomodoro.sessions_per_cycle, self._pomodoro.cycles)
+
+    def set_pomodoro_cycles(self, *, sessions_per_cycle: int, cycles: int) -> None:
+        """Change le nombre de sessions par cycle et de cycles (voir `PomodoroTimer.set_cycles`).
+
+        Raises:
+            ValueError: Si une valeur est hors plage.
+        """
+        self._pomodoro.set_cycles(sessions_per_cycle=sessions_per_cycle, cycles=cycles)
 
     @property
     def popup_auto_close_ms(self) -> int:
@@ -397,12 +423,11 @@ class FocusGuard(QObject):
         """
         if mode is self._mode:
             return
-        if self._mode is FocusMode.POMODORO:
-            self._pomodoro.stop()
+        self._stop_pomodoro()
         self._mode = mode
         self._set_notifications_suppressed(mode is FocusMode.DEEP_WORK)
         if mode is FocusMode.POMODORO:
-            self._pomodoro.start(self._now_provider())
+            self._start_pomodoro()
         if mode is FocusMode.DEEP_WORK:
             # Rangement immédiat de ce qui traîne déjà en arrière-plan (ex.
             # Steam, Xbox Game Bar) — pas seulement la fenêtre regardée au
@@ -416,9 +441,24 @@ class FocusGuard(QObject):
         return self._pomodoro.phase
 
     @property
+    def pomodoro_phase_duration_s(self) -> int:
+        """Durée totale de la phase Pomodoro courante, en secondes."""
+        return self._pomodoro.phase_duration_s
+
+    @property
+    def pomodoro_session(self) -> int:
+        """Rang de la session de travail dans le cycle courant (0 si arrêté)."""
+        return self._pomodoro.session
+
+    @property
     def pomodoro_cycle(self) -> int:
-        """Nombre de phases de travail complétées dans le cycle Pomodoro courant."""
+        """Rang du cycle courant (0 si arrêté)."""
         return self._pomodoro.cycle
+
+    def start_new_pomodoro_cycle(self) -> None:
+        """Repart pour les cycles configurés, si le Pomodoro attend une réponse (`FINISHED`)."""
+        if self._pomodoro.phase is PomodoroPhase.FINISHED:
+            self._start_pomodoro()
 
     def pomodoro_remaining_s(self, now: datetime | None = None) -> int:
         """Secondes restantes dans la phase Pomodoro courante."""
@@ -450,6 +490,16 @@ class FocusGuard(QObject):
         """Déclenche un cycle de surveillance immédiatement (hors `QTimer`, utile en test)."""
         self._poll()
 
+    def _start_pomodoro(self) -> None:
+        self._pomodoro.start(self._now_provider())
+        self.pomodoro_phase_changed.emit(self._pomodoro.phase)
+
+    def _stop_pomodoro(self) -> None:
+        if self._pomodoro.phase is PomodoroPhase.IDLE:
+            return
+        self._pomodoro.stop()
+        self.pomodoro_phase_changed.emit(self._pomodoro.phase)
+
     def _set_notifications_suppressed(self, suppressed: bool) -> None:
         # Jamais deux `suppress_all` d'affilée : la passerelle mémoriserait
         # "coupé" comme valeur à restaurer.
@@ -480,18 +530,17 @@ class FocusGuard(QObject):
                 self._interrupt_observation()
         self._last_tick_at = now
         self._collect_verdict(now)
-        self._maybe_trigger_end_of_day_summary(now)
-        # Le Pomodoro avance toujours, peu importe les horaires de bureau :
-        # c'est l'utilisateur qui décide de le lancer, pas la surveillance
-        # anti-distraction. Seule cette dernière (ci-dessous) respecte
-        # `_should_run` / `surveillance_override`.
+        # Le minuteur avance toujours, même surveillance forcée inactive : seule
+        # la détection de distraction (ci-dessous) respecte `_should_run`.
         self._advance_pomodoro(now)
         should_run = self._should_run(now)
-        if should_run and not self._pomodoro_on_break():
+        if should_run and self._pomodoro.phase not in _REST_PHASES:
             self._watch_window(now)
         else:
             self._interrupt_observation()
-        # Après l'observation : le rappel dépend de ce qui est affiché maintenant.
+        # Après l'observation : ces messages passent derrière une alerte ou un
+        # changement de phase survenus au même instant (voir `popups.py`).
+        self._maybe_trigger_end_of_day_summary(now)
         self._maybe_trigger_break_reminder(now, should_run=should_run)
 
     def _watch_window(self, now: datetime) -> None:
@@ -521,7 +570,7 @@ class FocusGuard(QObject):
         # que c'est une distraction.
         if not self._detector.is_distracted_now:
             return
-        if not self._detector.should_alert(now, self._current_threshold_s()):
+        if not self._detector.should_alert(now, self.alert_threshold_s):
             return
         # "Ignorer" côté popup (voir `snooze_alerts_for`) : ni popup/
         # minimisation, ni compteur d'alerte, ni entrée de journal — comme
@@ -581,9 +630,7 @@ class FocusGuard(QObject):
         if retry_at is not None and now < retry_at:
             return
         seen_long_enough = self._unresolved_s[label] >= constants.AI_CLASSIFICATION_DELAY_S
-        if not seen_long_enough and not self._detector.should_alert(
-            now, self._current_threshold_s()
-        ):
+        if not seen_long_enough and not self._detector.should_alert(now, self.alert_threshold_s):
             return
         context = _build_classification_context(window, label)
         ask = partial(self._classify_activity.confirm_verdict, context)
@@ -668,6 +715,9 @@ class FocusGuard(QObject):
     def _should_run(self, now: datetime) -> bool:
         if self._surveillance_override is not None:
             return self._surveillance_override
+        if self._mode is FocusMode.POMODORO:
+            # Lancé exprès par l'utilisateur : il attend ses alertes à toute heure.
+            return True
         return is_within_work_hours(now, self._office_hours_start_h, self._office_hours_end_h)
 
     def _maybe_trigger_end_of_day_summary(self, now: datetime) -> None:
@@ -716,16 +766,6 @@ class FocusGuard(QObject):
             return
         if self._pomodoro.advance_if_elapsed(now):
             self.pomodoro_phase_changed.emit(self._pomodoro.phase)
-
-    def _pomodoro_on_break(self) -> bool:
-        return self._mode is FocusMode.POMODORO and self._pomodoro.phase in _BREAK_PHASES
-
-    def _current_threshold_s(self) -> int:
-        if self._mode is FocusMode.DEEP_WORK:
-            return constants.DISTRACTION_THRESHOLD_DEEP_WORK_S
-        if self._mode is FocusMode.POMODORO and self._pomodoro.phase is PomodoroPhase.WORK:
-            return constants.DISTRACTION_THRESHOLD_POMODORO_S
-        return constants.DISTRACTION_THRESHOLD_FREE_S
 
     def _poll_elapsed_s(self, now: datetime) -> int:
         if self._last_poll_at is None:

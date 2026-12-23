@@ -31,6 +31,9 @@ MAX_POLL_GAP_S = 60
 # 5 min de distraction pèse plus pendant un cycle Pomodoro (25 min de travail
 # engagé) qu'en usage libre (60 min).
 DISTRACTION_THRESHOLD_POMODORO_S = 5 * 60
+# Session plus courte que 25 min : le seuil descend à cette fraction de sa durée.
+# Un seuil fixe de 5 min ne pouvait jamais être atteint dans une session de 5 min.
+POMODORO_THRESHOLD_DIVISOR = 5
 DISTRACTION_THRESHOLD_FREE_S = 60 * 60
 # Deep Work : alerte quasi immédiate, aucun temps de grâce (mode le plus
 # strict, l'utilisateur l'active justement pour ça).
@@ -58,6 +61,11 @@ SITE_SCOPE_KEYWORDS: dict[str, str] = {
     "twitch": "Twitch",
     "vimeo": "Vimeo",
 }
+# Pages de ces sites sans contenu précis (fil d'actualité, abonnements) : elles ne
+# servent pas à travailler, et l'IA, faute de titre parlant, les jugeait légitimes.
+SITE_FEED_PAGES: frozenset[str] = frozenset(
+    {"abonnements", "subscriptions", "shorts", "tendances", "trending"}
+)
 
 # ─── Fenêtres utilitaires sans contenu observable ──────────────────────────
 # Chrome/Edge (Chromium) ouvrent une fenêtre flottante "Picture-in-picture"
@@ -78,7 +86,11 @@ IGNORED_WINDOW_TITLES: frozenset[str] = frozenset({"picture-in-picture", "pictur
 POMODORO_WORK_MIN = 25
 POMODORO_SHORT_BREAK_MIN = 5
 POMODORO_LONG_BREAK_MIN = 15
-POMODORO_CYCLES_BEFORE_LONG_BREAK = 4
+# Un cycle = ce nombre de sessions de travail, puis une pause longue.
+POMODORO_SESSIONS_PER_CYCLE = 4
+# Cycles enchaînés avant de demander à l'utilisateur s'il continue.
+POMODORO_CYCLES = 1
+POMODORO_MAX_COUNT = 12
 
 # ─── Rappel de pause ────────────────────────────────────────────────────────
 # Rappel récurrent (pas un popup unique) tant qu'aucune pause n'est prise,

@@ -270,17 +270,64 @@ def test_alert_message_shows_label_when_no_site_scope() -> None:
     assert "Instagram" in title
 
 
+# ─── Accueil et fils des sites vidéo (sans contenu précis) ─────────────────
+
+
+@pytest.mark.parametrize(
+    ("title", "site"),
+    [
+        # Titre exact relevé chez Gaston le 2026-12-22, jugé "légitime" par l'IA.
+        ("YouTube - Google Chrome", "YouTube"),
+        ("(15631) YouTube - Google Chrome", "YouTube"),
+        ("YouTube", "YouTube"),
+        ("YouTube — Mozilla Firefox", "YouTube"),
+        ("YouTube - Microsoft\u200b Edge", "YouTube"),
+        ("YouTube - Personnel - Microsoft\u200b Edge", "YouTube"),
+        ("YouTube et 3 autres pages - Personnel - Microsoft\u200b Edge", "YouTube"),
+        ("YouTube and 1 more page - Personal - Microsoft\u200b Edge", "YouTube"),
+        ("Abonnements - YouTube - Google Chrome", "YouTube"),
+        ("(2) Subscriptions - YouTube — Mozilla Firefox", "YouTube"),
+        ("Twitch - Google Chrome", "Twitch"),
+    ],
+)
+def test_video_site_home_is_a_distraction_without_asking_the_ai(title: str, site: str) -> None:
+    window = _window("chrome.exe", title)
+    assert categorize(window) is ActivityCategory.DISTRACTING
+    assert activity_label(window) == site
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Cours de finance quantitative - YouTube - Google Chrome",
+        "YouTube is dying - YouTube - Google Chrome",
+        "YouTube - Recherche Google - Google Chrome",
+        "youtube api python - Google Chrome",
+        "Shorts - Boutique de sport - Google Chrome",
+        "Shorts",
+        " - ",
+        "",
+    ],
+)
+def test_other_titles_are_still_left_to_the_ai(title: str) -> None:
+    assert categorize(_window("chrome.exe", title)) is ActivityCategory.UNKNOWN
+
+
+def test_a_folder_named_youtube_is_not_a_distraction() -> None:
+    assert categorize(_window("explorer.exe", "YouTube")) is ActivityCategory.PRODUCTIVE
+
+
 # ─── build_end_of_day_summary_message ──────────────────────────────────────
 
 
 def test_end_of_day_summary_message_reports_nothing_tracked_when_day_is_empty() -> None:
     summary = _daily_summary(productive_seconds=0, distracting_seconds=0, alert_count=0)
-    assert "aucune activité" in build_end_of_day_summary_message(summary)
+    assert "Aucune activité" in build_end_of_day_summary_message(summary)[1]
 
 
 def test_end_of_day_summary_message_includes_productive_and_distracting_durations() -> None:
     summary = _daily_summary(productive_seconds=90 * 60, distracting_seconds=12 * 60, alert_count=3)
-    message = build_end_of_day_summary_message(summary)
+    _, message = build_end_of_day_summary_message(summary)
     assert "1 h 30" in message
     assert "12 min" in message
     assert "3 alerte" in message
@@ -288,18 +335,18 @@ def test_end_of_day_summary_message_includes_productive_and_distracting_duration
 
 def test_end_of_day_summary_message_includes_concentration_percentage() -> None:
     summary = _daily_summary(productive_seconds=75, distracting_seconds=25, alert_count=0)
-    assert "75 %" in build_end_of_day_summary_message(summary)
+    assert "75 %" in build_end_of_day_summary_message(summary)[1]
 
 
 # ─── build_break_reminder_message ──────────────────────────────────────────
 
 
 def test_break_reminder_message_includes_the_streak_duration() -> None:
-    assert "1 h 30" in build_break_reminder_message(90 * 60)
+    assert "1 h 30" in build_break_reminder_message(90 * 60)[1]
 
 
 def test_break_reminder_message_mentions_pausing() -> None:
-    assert "pause" in build_break_reminder_message(60 * 60)
+    assert "pause" in build_break_reminder_message(60 * 60)[0]
 
 
 # ─── DistractionDetector ────────────────────────────────────────────────────

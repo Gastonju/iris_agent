@@ -24,16 +24,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
-from modules.focus_guard.detector import (
-    ActivityCategory,
-    DistractionAlert,
-    activity_label,
-    build_break_reminder_message,
-    build_end_of_day_summary_message,
-    categorize,
-    format_duration,
-    site_scope_label,
-)
+from modules.focus_guard.detector import format_duration
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.entities.activity_summary import (
     AppTime,
@@ -45,15 +36,7 @@ from modules.focus_guard.entities.activity_summary import (
 from modules.focus_guard.entities.event_log import EventLogEntry
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
-from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message
-from modules.focus_guard.widgets import (
-    BreakReminderNotification,
-    DistractionNotification,
-    EndOfDaySummaryNotification,
-    PomodoroPhaseNotification,
-)
-from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
-from modules.focus_guard.window_watcher import get_active_window
+from modules.focus_guard.popups import PopupPresenter
 from shared.app_autostart import (
     ensure_autostart_default_on_first_run,
     is_autostart_enabled,
@@ -86,13 +69,10 @@ _SECONDS_PER_HOUR = 3600
 # est visible tout de suite, puis grandit à chaque minute.
 _EMPTY_BAR_HEIGHT = 0.04
 _MIN_BAR_HEIGHT = 0.08
-# Aucun objectif Pomodoro quotidien n'est configurable aujourd'hui (YAGNI) :
-# "8" est une cible de présentation raisonnable, pas une valeur mesurée.
-_DAILY_POMODORO_GOAL = 8
 # Référence "barre pleine" du graphique "Jour par jour" (écran "Bilan",
 # Semaine/Mois) : aucun objectif quotidien n'est configurable aujourd'hui
-# (YAGNI, même raison que `_DAILY_POMODORO_GOAL`) — 8h est une journée de
-# travail pleine raisonnable, pas une valeur mesurée.
+# (YAGNI) — 8h est une journée de travail pleine raisonnable, pas une valeur
+# mesurée.
 _FULL_DAY_SCALE_S = 8 * _SECONDS_PER_HOUR
 # Nom du canal IPC local (`QLocalServer`/`QLocalSocket`) utilisé pour détecter
 # qu'une instance d'Iris tourne déjà (voir `_bring_existing_instance_to_front`/
@@ -189,14 +169,18 @@ def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
     """Convertit le vrai bilan + l'état Pomodoro en vue de présentation pour `HomeWindow`."""
     daily = guard.daily_summary()
     hours = _displayed_hours(daily, guard.office_hours)
+    sessions_per_cycle, cycles = guard.pomodoro_cycles_setting
     return DailySummaryView(
         focus_percent=daily.concentration_pct,
         focused_time_label=_format_duration_label(daily.productive_seconds),
         distracted_time_label=_format_duration_label(daily.distracting_seconds),
         focused_seconds=daily.productive_seconds,
         distracted_seconds=daily.distracting_seconds,
+        pomodoro_session=guard.pomodoro_session,
+        # Le réglage a pu baisser pendant le cycle en cours : jamais "3 sur 2".
+        pomodoro_sessions_per_cycle=max(guard.pomodoro_session, sessions_per_cycle),
         pomodoro_cycle=guard.pomodoro_cycle,
-        pomodoro_total=max(guard.pomodoro_cycle, _DAILY_POMODORO_GOAL),
+        pomodoro_cycles=max(guard.pomodoro_cycle, cycles),
         minutes_to_break=math.ceil(guard.pomodoro_remaining_s() / 60),
         pomodoro_phase=guard.pomodoro_phase.value,
         hourly_bars=_hourly_bars(daily, hours),
@@ -257,117 +241,6 @@ def _build_range_summary_view(summary: WeeklySummary | MonthlySummary) -> RangeS
     )
 
 
-_Toast = PomodoroPhaseNotification | BreakReminderNotification | EndOfDaySummaryNotification
-
-
-def _show_toast(toasts: list[_Toast], popup: _Toast) -> None:
-    """Affiche `popup` en bas à droite à la place de celle en cours (jamais d'empilement).
-
-    `toasts` garde la référence Python vivante : sans elle, PySide6 détruirait
-    la popup avant que l'utilisateur ne la voie.
-    """
-    for existing_toast in list(toasts):
-        existing_toast.dismiss()
-    popup.acknowledged.connect(lambda: toasts.remove(popup))
-    popup.show()
-    toasts.append(popup)
-
-
-def _if_still_on_distraction(alert: DistractionAlert, action: Callable[[], bool]) -> None:
-    """Exécute `action` (fermer/minimiser) seulement si la distraction est encore au premier plan.
-
-    Les actions visent la fenêtre active au moment du clic : revenu à son
-    éditeur avant de cliquer, l'utilisateur se le faisait minimiser ou fermer.
-    """
-    window = get_active_window()
-    if window is not None and (
-        activity_label(window) == alert.app_label
-        or (alert.site_scope is not None and site_scope_label(window) == alert.site_scope)
-        or categorize(window) is ActivityCategory.DISTRACTING
-    ):
-        action()
-        return
-    logger.info("Distraction déjà quittée : aucune action sur la fenêtre active.")
-
-
-def _connect_alert_popups(
-    guard: FocusGuard, toasts: list[_Toast], popups: list[DistractionNotification]
-) -> None:
-    """Affiche une popup flottante à chaque alerte de distraction.
-
-    Les popups affichées sont gardées en vie dans `popups` : sans référence
-    conservée, PySide6 les détruirait dès la fin de `_on_alert`, avant que
-    l'utilisateur ne les voie. La liste est partagée avec le rappel de pause,
-    qui ne doit pas s'afficher par-dessus une alerte.
-    """
-
-    def _on_alert(alert: DistractionAlert) -> None:
-        # Une seule capsule à la fois, pas d'empilement (retour de Gaston,
-        # 2026-12-17) : une alerte plus récente ferme celle déjà affichée.
-        for existing_popup in list(popups):
-            existing_popup.dismiss()
-        # "Fais une pause" et "remets-toi au travail" se contredisent.
-        for toast in list(toasts):
-            if isinstance(toast, BreakReminderNotification):
-                toast.dismiss()
-        popup = DistractionNotification(alert, auto_dismiss_ms=guard.popup_auto_close_ms)
-        popup.acknowledged.connect(lambda: popups.remove(popup))
-        popup.close_requested.connect(
-            partial(_if_still_on_distraction, alert, close_active_distraction)
-        )
-        popup.minimize_requested.connect(
-            partial(_if_still_on_distraction, alert, minimize_active_window)
-        )
-        popup.snooze_requested.connect(guard.snooze_alerts_for)
-        popup.show()
-        popups.append(popup)
-
-    guard.alert_triggered.connect(_on_alert)
-
-
-def _connect_pomodoro_popups(guard: FocusGuard, toasts: list[_Toast]) -> None:
-    """Affiche une popup flottante à chaque changement de phase Pomodoro."""
-
-    def _on_phase_changed(phase: PomodoroPhase) -> None:
-        message = build_phase_change_message(phase, guard.pomodoro_remaining_s())
-        _show_toast(
-            toasts,
-            PomodoroPhaseNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms),
-        )
-
-    guard.pomodoro_phase_changed.connect(_on_phase_changed)
-
-
-def _connect_end_of_day_summary_popup(guard: FocusGuard, toasts: list[_Toast]) -> None:
-    """Affiche une popup récapitulative une fois par jour, à la fin des horaires de bureau."""
-
-    def _on_summary(summary: DailySummary) -> None:
-        message = build_end_of_day_summary_message(summary)
-        _show_toast(
-            toasts,
-            EndOfDaySummaryNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms),
-        )
-
-    guard.end_of_day_summary_triggered.connect(_on_summary)
-
-
-def _connect_break_reminder_popup(
-    guard: FocusGuard, toasts: list[_Toast], alerts: list[DistractionNotification]
-) -> None:
-    """Affiche une popup à chaque rappel de pause, sauf si une popup ou une alerte est affichée."""
-
-    def _on_reminder(streak_seconds: int) -> None:
-        if toasts or alerts:
-            return
-        message = build_break_reminder_message(streak_seconds)
-        _show_toast(
-            toasts,
-            BreakReminderNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms),
-        )
-
-    guard.break_reminder_triggered.connect(_on_reminder)
-
-
 _SURVEILLANCE_OVERRIDE_LABEL_BY_VALUE: dict[bool | None, str] = {
     None: SURVEILLANCE_OVERRIDE_AUTO,
     True: SURVEILLANCE_OVERRIDE_FORCED_ACTIVE,
@@ -400,10 +273,14 @@ def _settings_setters(guard: FocusGuard) -> dict[str, Callable[..., None]]:
             work_min=work_min, short_break_min=short_break_min, long_break_min=long_break_min
         )
 
+    def _set_cycles(sessions_per_cycle: int, cycles: int) -> None:
+        guard.set_pomodoro_cycles(sessions_per_cycle=sessions_per_cycle, cycles=cycles)
+
     return {
         "office_hours": guard.set_office_hours,
         "surveillance_override": guard.set_surveillance_override,
         "pomodoro_durations": _set_durations,
+        "pomodoro_cycles": _set_cycles,
         "popup_auto_close_s": guard.set_popup_auto_close_s,
         "end_of_day_summary": guard.set_end_of_day_summary_enabled,
         "break_reminder": guard.set_break_reminder_enabled,
@@ -555,12 +432,7 @@ def _start_app(
         # `FocusGuard._should_run`) — `--fast` est déjà un mode de test
         # explicite, jamais actif par défaut.
         guard.set_surveillance_override(True)
-    toasts: list[_Toast] = []
-    alerts: list[DistractionNotification] = []
-    _connect_alert_popups(guard, toasts, alerts)
-    _connect_pomodoro_popups(guard, toasts)
-    _connect_end_of_day_summary_popup(guard, toasts)
-    _connect_break_reminder_popup(guard, toasts, alerts)
+    PopupPresenter(guard)
     # Sans ça, quitter en Deep Work laisse les notifications système coupées.
     app.aboutToQuit.connect(guard.stop)
     guard.start()
@@ -586,6 +458,7 @@ def _start_app(
         on_ai_consent_toggled=lambda granted: guard.set_ai_consent(granted=granted),
         focus_guard_running_provider=lambda: guard.is_running,
         surveillance_active_provider=lambda: guard.is_watching,
+        alert_threshold_provider=lambda: format_duration(guard.alert_threshold_s),
         on_focus_guard_running_toggled=lambda running: guard.start() if running else guard.stop(),
         focus_mode_provider=lambda: guard.mode.value,
         on_focus_mode_changed=lambda mode: guard.set_mode(FocusMode(mode)),
@@ -599,6 +472,8 @@ def _start_app(
         ),
         pomodoro_durations_provider=lambda: guard.pomodoro_durations_min,
         on_pomodoro_durations_changed=_saving("pomodoro_durations"),
+        pomodoro_cycles_provider=lambda: guard.pomodoro_cycles_setting,
+        on_pomodoro_cycles_changed=_saving("pomodoro_cycles"),
         popup_auto_close_provider=lambda: guard.popup_auto_close_ms // 1000,
         on_popup_auto_close_changed=_saving("popup_auto_close_s"),
         end_of_day_summary_enabled_provider=lambda: guard.end_of_day_summary_enabled,
@@ -612,6 +487,10 @@ def _start_app(
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
     )
+    # Changements venus d'ailleurs que de la fenêtre (minuteur, réponse à la
+    # question de fin de cycle) : affichés tout de suite, pas 15 s plus tard.
+    guard.pomodoro_phase_changed.connect(lambda _phase: window.schedule_refresh())
+    guard.mode_changed.connect(lambda _mode: window.schedule_refresh())
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()

@@ -7,7 +7,12 @@ from datetime import datetime, timedelta
 import pytest
 
 from modules.focus_guard import constants
-from modules.focus_guard.pomodoro import PomodoroPhase, PomodoroTimer, build_phase_change_message
+from modules.focus_guard.pomodoro import (
+    PomodoroPhase,
+    PomodoroTimer,
+    build_cycles_finished_message,
+    build_phase_change_message,
+)
 
 _T0 = datetime(2026, 10, 15, 10, 0, 0)
 
@@ -58,34 +63,113 @@ def test_short_break_transitions_back_to_work() -> None:
     assert timer.phase is PomodoroPhase.WORK
 
 
-def test_long_break_after_configured_number_of_work_cycles() -> None:
+def _run_until_stable(timer: PomodoroTimer) -> list[tuple[PomodoroPhase, int, int]]:
+    """Déroule toutes les phases jusqu'à l'attente : (phase, session, cycle) de chacune."""
+    timer.start(_T0)
+    now = _T0
+    history = [(timer.phase, timer.session, timer.cycle)]
+    while timer.phase is not PomodoroPhase.FINISHED:
+        assert len(history) < 100, "le Pomodoro ne s'arrête jamais de lui-même"
+        now += timedelta(seconds=timer.phase_duration_s)
+        assert timer.advance_if_elapsed(now) is True
+        history.append((timer.phase, timer.session, timer.cycle))
+    return history
+
+
+def test_default_cycle_is_four_sessions_then_a_long_break_then_waits_for_an_answer() -> None:
+    work, short, long = PomodoroPhase.WORK, PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK
+    assert _run_until_stable(PomodoroTimer()) == [
+        (work, 1, 1),
+        (short, 1, 1),
+        (work, 2, 1),
+        (short, 2, 1),
+        (work, 3, 1),
+        (short, 3, 1),
+        (work, 4, 1),
+        (long, 4, 1),
+        (PomodoroPhase.FINISHED, 4, 1),
+    ]
+
+
+@pytest.mark.parametrize("sessions", [1, 2, 4, 12])
+@pytest.mark.parametrize("cycles", [1, 2, 3, 12])
+def test_configured_sessions_and_cycles_are_all_done_before_waiting(
+    sessions: int, cycles: int
+) -> None:
+    timer = PomodoroTimer()
+    timer.set_cycles(sessions_per_cycle=sessions, cycles=cycles)
+    timer.start(_T0)
+    phases: list[PomodoroPhase] = [timer.phase]
+    now = _T0
+    while timer.phase is not PomodoroPhase.FINISHED:
+        now += timedelta(seconds=timer.phase_duration_s)
+        timer.advance_if_elapsed(now)
+        phases.append(timer.phase)
+
+    assert phases.count(PomodoroPhase.WORK) == sessions * cycles
+    assert phases.count(PomodoroPhase.LONG_BREAK) == cycles
+    assert phases.count(PomodoroPhase.SHORT_BREAK) == (sessions - 1) * cycles
+    assert (timer.session, timer.cycle) == (sessions, cycles)
+
+
+def test_finished_waits_forever_until_restarted() -> None:
+    timer = PomodoroTimer()
+    _run_until_stable(timer)
+    much_later = _T0 + timedelta(days=2)
+
+    assert timer.advance_if_elapsed(much_later) is False
+    assert timer.phase is PomodoroPhase.FINISHED
+    assert timer.remaining_s(much_later) == 0
+
+    timer.start(much_later)
+    assert (timer.phase, timer.session, timer.cycle) == (PomodoroPhase.WORK, 1, 1)
+    assert timer.remaining_s(much_later) == constants.POMODORO_WORK_MIN * 60
+
+
+def test_lowering_the_sessions_mid_cycle_ends_the_cycle_after_the_current_session() -> None:
     timer = PomodoroTimer()
     timer.start(_T0)
     now = _T0
-    for _ in range(constants.POMODORO_CYCLES_BEFORE_LONG_BREAK - 1):
-        now += timedelta(minutes=constants.POMODORO_WORK_MIN)
+    for _ in range(4):  # travail, pause, travail, pause -> 3e session
+        now += timedelta(seconds=timer.phase_duration_s)
         timer.advance_if_elapsed(now)
-        assert timer.phase is PomodoroPhase.SHORT_BREAK
-        now += timedelta(minutes=constants.POMODORO_SHORT_BREAK_MIN)
-        timer.advance_if_elapsed(now)
-        assert timer.phase is PomodoroPhase.WORK
-    now += timedelta(minutes=constants.POMODORO_WORK_MIN)
+    assert timer.session == 3
+
+    timer.set_cycles(sessions_per_cycle=2, cycles=1)
+    now += timedelta(seconds=timer.phase_duration_s)
     timer.advance_if_elapsed(now)
+
     assert timer.phase is PomodoroPhase.LONG_BREAK
-    assert timer.cycle == constants.POMODORO_CYCLES_BEFORE_LONG_BREAK
 
 
-def test_phase_change_messages_are_distinct_per_phase() -> None:
-    short_break = build_phase_change_message(PomodoroPhase.SHORT_BREAK, 5 * 60)
-    long_break = build_phase_change_message(PomodoroPhase.LONG_BREAK, 15 * 60)
-    back_to_work = build_phase_change_message(PomodoroPhase.WORK, 25 * 60)
+@pytest.mark.parametrize(("sessions", "cycles"), [(0, 1), (1, 0), (13, 1), (1, 13), (-1, 1)])
+def test_set_cycles_rejects_out_of_range_values(sessions: int, cycles: int) -> None:
+    timer = PomodoroTimer()
+    with pytest.raises(ValueError, match="plage"):
+        timer.set_cycles(sessions_per_cycle=sessions, cycles=cycles)
+    assert (timer.sessions_per_cycle, timer.cycles) == (4, 1)
 
-    assert len({short_break, long_break, back_to_work}) == 3
+
+def test_phase_change_messages_name_the_phase_and_its_full_duration() -> None:
+    assert build_phase_change_message(PomodoroPhase.SHORT_BREAK, 5 * 60, 1, 4) == (
+        "Pause courte",
+        "5 min pour souffler avant de reprendre.",
+    )
+    assert build_phase_change_message(PomodoroPhase.LONG_BREAK, 15 * 60, 4, 4) == (
+        "Pause longue",
+        "15 min de vraie coupure, bien mérité.",
+    )
+    assert build_phase_change_message(PomodoroPhase.WORK, 25 * 60, 2, 4) == (
+        "Au travail",
+        "Session 2 sur 4 : 25 min de concentration.",
+    )
 
 
-def test_phase_change_message_mentions_the_phase_duration() -> None:
-    message = build_phase_change_message(PomodoroPhase.SHORT_BREAK, 5 * 60)
-    assert "5 min" in message
+def test_cycles_finished_message_asks_a_question() -> None:
+    title, question = build_cycles_finished_message(1)
+    assert title == "Cycle terminé"
+    assert question.endswith("nouveau cycle ?")
+    assert build_cycles_finished_message(3)[0] == "3 cycles terminés"
 
 
 # ─── set_durations ──────────────────────────────────────────────────────────

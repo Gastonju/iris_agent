@@ -31,7 +31,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "concentré": "focused",
     "distrait": "distracted",
     "concentré aujourd'hui": "focused today",
-    "Pomodoro · cycle {cycle} sur {total}": "Pomodoro · cycle {cycle} of {total}",
+    "Pomodoro · session {session} sur {total}": "Pomodoro · session {session} of {total}",
+    "cycle {cycle} sur {total}": "cycle {cycle} of {total}",
+    "Pomodoro terminé": "Pomodoro finished",
+    "Réponds en haut de l'écran : nouveau cycle ou arrêt ?": (
+        "Answer at the top of the screen: new cycle or stop?"
+    ),
     "Pause dans {minutes} min": "Break in {minutes} min",
     # Courbe horaire
     "Concentration par heure": "Focus by hour",
@@ -417,8 +422,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Surveillance": "Monitoring",
     "Bilan et rappels": "Reports and reminders",
     "Horaires de bureau": "Office hours",
-    "Capture et alertes actives uniquement pendant cette plage.": (
-        "Screenshots and alerts are only active during this window."
+    "Hors de cette plage, Iris ne surveille que pendant un Pomodoro.": (
+        "Outside this window, Iris only monitors during a Pomodoro."
     ),
     "Libre · {n} min": "Flexible · {n} min",
     "Pomodoro · {n} min": "Pomodoro · {n} min",
@@ -447,6 +452,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Une pause ne peut pas dépasser le temps de travail.": (
         "A break cannot be longer than the work time."
     ),
+    "Cycles Pomodoro": "Pomodoro cycles",
+    "Après le dernier cycle, Iris te demande si tu repars.": (
+        "After the last cycle, Iris asks whether you want to go again."
+    ),
+    "Sessions par cycle": "Sessions per cycle",
+    "Cycles": "Cycles",
     "Fermeture automatique du popup": "Automatic popup close",
     "Délai avant fermeture si aucune action n'est prise.": (
         "Delay before closing if no action is taken."

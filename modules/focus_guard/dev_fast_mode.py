@@ -18,8 +18,9 @@ def apply_fast_test_overrides(seconds: int) -> None:
     """Raccourcit Pomodoro/seuils d'alerte pour tester un cycle complet en quelques minutes.
 
     Args:
-        seconds: Durée de base ("20" -> Pomodoro 20s/10s/15s, seuil d'alerte
-            Libre/Pomodoro et cooldown à `seconds`, reprise productive à
+        seconds: Durée de base ("20" -> Pomodoro 20s/10s/20s, seuil d'alerte
+            Libre et cooldown à `seconds`, seuil Pomodoro à un cinquième de la
+            session comme en usage normal (4 s), reprise productive à
             `seconds / 2`, rappel de pause à `seconds` de travail continu —
             mais rappel désactivé pendant le Pomodoro, voir
             `FocusGuard._maybe_trigger_break_reminder`, donc tester en mode
@@ -36,7 +37,7 @@ def apply_fast_test_overrides(seconds: int) -> None:
     pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.SHORT_BREAK] = max(1, seconds // 2)
     pomodoro._PHASE_DURATIONS_S[pomodoro.PomodoroPhase.LONG_BREAK] = seconds
     logger.info(
-        "Mode test rapide activé : Pomodoro %ss travail, seuil/cooldown d'alerte %ss.",
+        "Mode test rapide activé : Pomodoro %ss travail, seuil Libre/cooldown d'alerte %ss.",
         seconds,
         seconds,
     )

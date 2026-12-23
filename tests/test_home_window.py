@@ -1,7 +1,9 @@
 """Tests de construction de l'écran d'accueil (pas de vérification visuelle)."""
 
+import dataclasses
 from collections.abc import Iterator
 from datetime import date
+from typing import Any, cast
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
@@ -23,6 +25,7 @@ from shared.launcher.home_window import (
     FOCUS_MODE_POMODORO,
     MODULE_FILTER_LOCKED,
     OVERVIEW_PERIOD_WEEK,
+    POMODORO_MAX_COUNT,
     SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_HOME,
@@ -37,11 +40,12 @@ from shared.launcher.home_window import (
     RangeSummaryView,
 )
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
+from shared.launcher.qml_data_adapter import build_home_payload
 from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.qml_title_bar_widget import TitleBarQmlWidget
 from shared.launcher.widgets import ToggleSwitch
-from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
+from shared.ui_theme.theme import DEFAULT_THEME_NAME, LIGHT, theme_manager
 
 _NO_APPS = (("", "0 min", 0.0), ("", "0 min", 0.0), ("", "0 min", 0.0))
 
@@ -51,8 +55,8 @@ _CUSTOM_SUMMARY = DailySummaryView(
     distracted_time_label="12 min",
     focused_seconds=65 * 60,
     distracted_seconds=12 * 60,
-    pomodoro_cycle=2,
-    pomodoro_total=8,
+    pomodoro_session=2,
+    pomodoro_sessions_per_cycle=8,
     minutes_to_break=5,
     hourly_bars=(),
     productive_apps=_NO_APPS,
@@ -65,8 +69,8 @@ _OTHER_CUSTOM_SUMMARY = DailySummaryView(
     distracted_time_label="5 min",
     focused_seconds=4 * 3600,
     distracted_seconds=5 * 60,
-    pomodoro_cycle=6,
-    pomodoro_total=8,
+    pomodoro_session=6,
+    pomodoro_sessions_per_cycle=8,
     minutes_to_break=20,
     hourly_bars=(),
     productive_apps=_NO_APPS,
@@ -79,8 +83,8 @@ _SUMMARY_WITH_EVENTS = DailySummaryView(
     distracted_time_label="12 min",
     focused_seconds=65 * 60,
     distracted_seconds=12 * 60,
-    pomodoro_cycle=2,
-    pomodoro_total=8,
+    pomodoro_session=2,
+    pomodoro_sessions_per_cycle=8,
     minutes_to_break=5,
     hourly_bars=(),
     productive_apps=_NO_APPS,
@@ -465,8 +469,8 @@ def test_overview_screen_reflects_real_data_not_fabricated_categories(
         distracted_time_label="0 min",
         focused_seconds=17 * 60,
         distracted_seconds=0,
-        pomodoro_cycle=0,
-        pomodoro_total=8,
+        pomodoro_session=0,
+        pomodoro_sessions_per_cycle=8,
         minutes_to_break=0,
         hourly_bars=(),
         productive_apps=(("VS Code", "17 min", 1.0), ("", "0 min", 0.0), ("", "0 min", 0.0)),
@@ -567,8 +571,8 @@ def test_event_journal_sends_the_full_untruncated_title_to_qml(qt_app: QApplicat
         distracted_time_label="12 min",
         focused_seconds=65 * 60,
         distracted_seconds=12 * 60,
-        pomodoro_cycle=2,
-        pomodoro_total=8,
+        pomodoro_session=2,
+        pomodoro_sessions_per_cycle=8,
         minutes_to_break=5,
         hourly_bars=(),
         productive_apps=_NO_APPS,
@@ -990,6 +994,86 @@ def test_editing_pomodoro_break_longer_than_work_is_rejected(qt_app: QApplicatio
     assert long_break_spin.value() == 15
 
 
+def test_editing_pomodoro_cycles_calls_back_with_both_current_values(
+    qt_app: QApplication,
+) -> None:
+    received: list[tuple[int, int]] = []
+    window = HomeWindow(
+        pomodoro_cycles_provider=lambda: (4, 1),
+        on_pomodoro_cycles_changed=lambda sessions, cycles: received.append((sessions, cycles)),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    sessions_spin, cycles_spin = _settings_row_titled(window, "Cycles Pomodoro").findChildren(
+        QSpinBox
+    )
+    assert (sessions_spin.value(), cycles_spin.value()) == (4, 1)
+
+    cycles_spin.setValue(3)
+    cycles_spin.editingFinished.emit()
+
+    assert received == [(4, 3)]
+    # Relues après la reconstruction de l'écran : la valeur ne revient pas en arrière.
+    spins = _settings_row_titled(window, "Cycles Pomodoro").findChildren(QSpinBox)
+    assert [spin.value() for spin in spins] == [4, 3]
+
+
+def test_pomodoro_cycles_fields_refuse_out_of_range_values(qt_app: QApplication) -> None:
+    """Mêmes bornes que `PomodoroTimer.set_cycles` : l'écran ne propose rien qu'il refuserait."""
+    window = HomeWindow(pomodoro_cycles_provider=lambda: (4, 1))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    for spin in _settings_row_titled(window, "Cycles Pomodoro").findChildren(QSpinBox):
+        assert (spin.minimum(), spin.maximum()) == (1, POMODORO_MAX_COUNT)
+
+
+def test_alert_threshold_shows_the_real_value(qt_app: QApplication) -> None:
+    window = HomeWindow(alert_threshold_provider=lambda: "4 s")
+    assert window._alert_threshold_label() == "4 s"
+
+
+def test_scheduled_refreshes_are_merged_and_show_the_new_state(qt_app: QApplication) -> None:
+    calls: list[None] = []
+    mode = [FOCUS_MODE_POMODORO]
+
+    def _summary() -> DailySummaryView:
+        calls.append(None)
+        return _CUSTOM_SUMMARY
+
+    window = HomeWindow(summary_provider=_summary, focus_mode_provider=lambda: mode[0])
+    calls.clear()
+    mode[0] = FOCUS_MODE_MONITORING
+    window.schedule_refresh()
+    window.schedule_refresh()
+    assert calls == []  # jamais pendant le traitement en cours
+
+    qt_app.processEvents()
+
+    assert len(calls) == 1
+    assert window._focus_mode == FOCUS_MODE_MONITORING
+
+
+@pytest.mark.parametrize(
+    ("changes", "title", "hint"),
+    [
+        ({"pomodoro_phase": "idle"}, "Pomodoro inactif", "Choisis"),
+        ({"pomodoro_phase": "work"}, "Pomodoro · session 2 sur 8", "Pause dans"),
+        ({"pomodoro_phase": "long_break"}, "Pomodoro · session 2 sur 8", "Reprise dans"),
+        (
+            {"pomodoro_phase": "work", "pomodoro_cycle": 1, "pomodoro_cycles": 3},
+            "Pomodoro · session 2 sur 8",
+            "cycle 1 sur 3",
+        ),
+        ({"pomodoro_phase": "finished"}, "Pomodoro terminé", "nouveau cycle ou arrêt"),
+    ],
+)
+def test_home_card_describes_every_pomodoro_state(
+    changes: dict[str, Any], title: str, hint: str
+) -> None:
+    summary = dataclasses.replace(_CUSTOM_SUMMARY, **changes)
+    payload = cast(dict[str, str], build_home_payload(summary, LIGHT)["summary"])
+    assert payload["pomodoroTitle"] == title
+    assert hint in payload["pomodoroHint"]
+
+
 def test_editing_popup_auto_close_calls_back_with_the_new_value(
     qt_app: QApplication,
 ) -> None:
@@ -1139,3 +1223,24 @@ def test_paused_surveillance_is_not_announced_as_active(qt_app: QApplication) ->
     assert root is not None
 
     assert root.property("surveillanceLabel") == "Surveillance en pause · 8h–18h"
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [("monitoring", "8h–18h"), ("pomodoro", "Pomodoro"), ("deep_work", "8h–18h")],
+)
+def test_active_surveillance_names_the_period_it_really_covers(
+    qt_app: QApplication, mode: str, expected: str
+) -> None:
+    del qt_app
+    window = HomeWindow(
+        surveillance_active_provider=lambda: True,
+        office_hours_provider=lambda: (8, 18),
+        focus_mode_provider=lambda: mode,
+    )
+    sidebar = window.findChild(SidebarQmlWidget)
+    assert sidebar is not None
+    root = sidebar.rootObject()
+    assert root is not None
+
+    assert root.property("surveillanceLabel") == f"Surveillance active · {expected}"

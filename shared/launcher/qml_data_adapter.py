@@ -31,6 +31,7 @@ EVENT_KIND_AI_CONFIRMED_PRODUCTIVE = "ai_confirmed_productive"
 # Mêmes valeurs que `modules.focus_guard.pomodoro.PomodoroPhase`, même raison.
 POMODORO_PHASE_IDLE = "idle"
 POMODORO_PHASE_WORK = "work"
+POMODORO_PHASE_FINISHED = "finished"
 
 
 def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, object]:
@@ -74,15 +75,22 @@ def _pomodoro_texts(summary: DailySummaryView) -> tuple[str, str]:
     """Titre et sous-titre du bloc Pomodoro, selon la phase en cours."""
     if summary.pomodoro_phase == POMODORO_PHASE_IDLE:
         return tr("Pomodoro inactif"), tr("Choisis le mode Pomodoro pour lancer un cycle")
-    title = tr("Pomodoro · cycle {cycle} sur {total}").format(
-        cycle=summary.pomodoro_cycle, total=summary.pomodoro_total
+    if summary.pomodoro_phase == POMODORO_PHASE_FINISHED:
+        return tr("Pomodoro terminé"), tr("Réponds en haut de l'écran : nouveau cycle ou arrêt ?")
+    title = tr("Pomodoro · session {session} sur {total}").format(
+        session=summary.pomodoro_session, total=summary.pomodoro_sessions_per_cycle
     )
     hint = (
         tr("Pause dans {minutes} min")
         if summary.pomodoro_phase == POMODORO_PHASE_WORK
         else tr("Reprise dans {minutes} min")
-    )
-    return title, hint.format(minutes=summary.minutes_to_break)
+    ).format(minutes=summary.minutes_to_break)
+    if summary.pomodoro_cycles > 1:
+        cycle = tr("cycle {cycle} sur {total}").format(
+            cycle=summary.pomodoro_cycle, total=summary.pomodoro_cycles
+        )
+        hint = f"{hint} · {cycle}"
+    return title, hint
 
 
 def build_catalog_payload(

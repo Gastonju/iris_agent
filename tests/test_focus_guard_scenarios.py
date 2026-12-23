@@ -1,0 +1,523 @@
+"""Scénarios de bout en bout de Focus Guard, dans chaque mode et à chaque vitesse.
+
+Ces tests décrivent ce que l'utilisateur voit, pas une fonction isolée : les
+tests unitaires passaient tous alors qu'aucune alerte n'était possible en
+Pomodoro avec `--fast`, ni sur l'accueil de YouTube (retour de Gaston, 2026-12-22).
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from modules.focus_guard import constants, popups
+from modules.focus_guard.mode import FocusMode
+from modules.focus_guard.pomodoro import PomodoroPhase
+from modules.focus_guard.widgets import (
+    CyclesFinishedNotification,
+    DistractionNotification,
+    InfoNotification,
+)
+from modules.focus_guard.window_watcher import ActiveWindow
+from tests._iris_simulation import (
+    CODE,
+    DISTRACTIONS,
+    MORNING,
+    WORK,
+    YOUTUBE_HOME,
+    IrisSimulation,
+    enable_fast_mode,
+    press,
+)
+
+_REST = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK, PomodoroPhase.FINISHED)
+_HOUR = 3600
+
+_Start = Callable[[], IrisSimulation]
+
+
+def _simulation(tmp_path: Path) -> IrisSimulation:
+    iris = IrisSimulation(tmp_path)
+    iris.guard.set_surveillance_override(True)
+    iris.connect_popups()
+    return iris
+
+
+@pytest.fixture(params=["25 min", "5 min", "60 min", "--fast 20", "--fast 10"])
+def iris(
+    request: pytest.FixtureRequest,
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> IrisSimulation:
+    """Iris à chaque durée de session possible : réglages par défaut, extrêmes, et `--fast`."""
+    del qt_app
+    speed, _, value = str(request.param).partition(" ")
+    if speed == "--fast":
+        enable_fast_mode(monkeypatch, int(value))
+        return _simulation(tmp_path)
+    simulation = _simulation(tmp_path)
+    simulation.guard.set_pomodoro_durations(
+        work_min=int(speed), short_break_min=5, long_break_min=5
+    )
+    return simulation
+
+
+@pytest.fixture
+def normal_iris(qt_app: QApplication, tmp_path: Path) -> IrisSimulation:
+    """Iris avec ses réglages d'origine."""
+    del qt_app
+    return _simulation(tmp_path)
+
+
+# ─── Chaque distraction est signalée, dans chaque mode ──────────────────────
+
+
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_pomodoro_alerts_in_every_work_session(iris: IrisSimulation, window: ActiveWindow) -> None:
+    iris.guard.set_pomodoro_cycles(sessions_per_cycle=2, cycles=1)
+    iris.window = window
+    iris.guard.set_mode(FocusMode.POMODORO)
+
+    iris.run_until(
+        lambda: iris.guard.pomodoro_phase is PomodoroPhase.LONG_BREAK, within_s=3 * _HOUR
+    )
+
+    first_break = next(shown.at for shown in iris.shown if shown.title == "Pause courte")
+    assert [alert for alert in iris.alerts if alert.at < first_break], "1re session sans alerte"
+    assert [alert for alert in iris.alerts if alert.at > first_break], "2e session sans alerte"
+    assert all(alert.phase is PomodoroPhase.WORK for alert in iris.alerts)
+
+
+@pytest.mark.parametrize("start_h", [3, 8, 19, 20, 23])
+def test_pomodoro_alerts_at_any_hour_without_forcing_anything(
+    qt_app: QApplication, tmp_path: Path, start_h: int
+) -> None:
+    """Réglages d'origine, horaires compris : à cheval sur 9 h, 20 h et minuit, et la nuit."""
+    del qt_app
+    iris = IrisSimulation(tmp_path, start=MORNING.replace(hour=start_h, minute=50))
+    iris.connect_popups()
+    iris.window = YOUTUBE_HOME
+    iris.guard.set_mode(FocusMode.POMODORO)
+
+    iris.run_until(
+        lambda: iris.guard.pomodoro_phase is PomodoroPhase.LONG_BREAK, within_s=_HOUR * 3
+    )
+
+    breaks = [shown.at for shown in iris.shown if shown.title in ("Pause courte", "Pause longue")]
+    assert len(breaks) == constants.POMODORO_SESSIONS_PER_CYCLE
+    for previous, current in zip([iris.now.min, *breaks], breaks, strict=False):
+        assert any(previous < alert.at < current for alert in iris.alerts), "session sans alerte"
+
+
+@pytest.mark.parametrize("mode", [FocusMode.MONITORING, FocusMode.DEEP_WORK])
+def test_the_evening_stays_quiet_once_pomodoro_is_over(
+    qt_app: QApplication, tmp_path: Path, mode: FocusMode
+) -> None:
+    """Quitter le Pomodoro le soir rend la main aux horaires de surveillance."""
+    del qt_app
+    iris = IrisSimulation(tmp_path, start=MORNING.replace(hour=22))
+    iris.connect_popups()
+    iris.window = YOUTUBE_HOME
+    iris.guard.set_mode(FocusMode.POMODORO)
+    iris.run(iris.guard.alert_threshold_s + 6)
+    assert len(iris.alerts) == 1
+
+    iris.guard.set_mode(mode)
+    iris.run(1.25 * _HOUR)
+
+    assert len(iris.alerts) == 1
+    assert iris.minimized == 0
+
+
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_free_mode_alerts_once_the_threshold_is_reached(
+    iris: IrisSimulation, window: ActiveWindow
+) -> None:
+    iris.window = window
+    iris.run(constants.DISTRACTION_THRESHOLD_FREE_S - 4)
+    assert iris.alerts == []
+
+    iris.run(12)
+
+    assert len(iris.alerts) == 1
+
+
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_deep_work_puts_the_distraction_away_without_a_popup(
+    iris: IrisSimulation, window: ActiveWindow
+) -> None:
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    iris.window = window
+
+    iris.run(12)
+
+    assert iris.minimized == 1
+    assert iris.alerts == []
+
+
+@pytest.mark.parametrize("mode", list(FocusMode))
+@pytest.mark.parametrize("window", WORK.values(), ids=WORK.keys())
+def test_real_work_is_never_interrupted_by_an_alert(
+    iris: IrisSimulation, window: ActiveWindow, mode: FocusMode
+) -> None:
+    iris.window = window
+    iris.guard.set_mode(mode)
+
+    # Le seuil le plus long du mode courant, dépassé d'un quart.
+    iris.run(1.25 * constants.DISTRACTION_THRESHOLD_FREE_S + 20)
+
+    assert iris.alerts == []
+    assert iris.minimized == 0
+
+
+def test_an_old_wrong_ai_verdict_no_longer_hides_youtube(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    """Cas exact de Gaston : verdict "légitime" enregistré pour l'accueil de YouTube."""
+    del qt_app
+    iris = IrisSimulation(tmp_path, verdicts={"YouTube - Google Chrome": False})
+    iris.connect_popups()
+    iris.window = YOUTUBE_HOME
+    iris.guard.set_mode(FocusMode.POMODORO)
+
+    iris.run(constants.DISTRACTION_THRESHOLD_POMODORO_S + 4)
+
+    assert [alert.title for alert in iris.alerts] == ["Sur YouTube"]
+
+
+def test_time_spent_on_the_break_never_counts_against_the_next_session(
+    normal_iris: IrisSimulation,
+) -> None:
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.POMODORO)
+    iris.run_until(lambda: iris.guard.pomodoro_phase in _REST, within_s=_HOUR)
+    iris.window = YOUTUBE_HOME
+    iris.run_until(lambda: iris.guard.pomodoro_phase not in _REST, within_s=_HOUR)
+
+    iris.run(constants.DISTRACTION_THRESHOLD_POMODORO_S - 10)
+    assert iris.alerts == []
+    iris.run(20)
+    assert len(iris.alerts) == 1
+
+
+# ─── Déroulé complet d'un Pomodoro ──────────────────────────────────────────
+
+
+def test_default_pomodoro_announces_each_phase_with_its_exact_duration(
+    normal_iris: IrisSimulation,
+) -> None:
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.POMODORO)
+
+    iris.run(3 * _HOUR)
+
+    short, long = "5 min pour souffler avant de reprendre.", "15 min de vraie coupure, bien mérité."
+    assert [(shown.title, shown.phrase) for shown in iris.shown] == [
+        ("Pause courte", short),
+        ("Au travail", "Session 2 sur 4 : 25 min de concentration."),
+        ("Pause courte", short),
+        ("Au travail", "Session 3 sur 4 : 25 min de concentration."),
+        ("Pause courte", short),
+        ("Au travail", "Session 4 sur 4 : 25 min de concentration."),
+        ("Pause longue", long),
+        ("Cycle terminé", "Bravo ! On repart pour un nouveau cycle ?"),
+    ]
+
+
+def test_fast_mode_announces_the_full_duration_too(
+    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La capture de Gaston affichait "9 s" pour une pause de 10 s."""
+    del qt_app
+    enable_fast_mode(monkeypatch, 20)
+    iris = _simulation(tmp_path)
+    iris.guard.set_mode(FocusMode.POMODORO)
+
+    iris.run(40)
+
+    assert [shown.phrase for shown in iris.shown[:2]] == [
+        "10 s pour souffler avant de reprendre.",
+        "Session 2 sur 4 : 20 s de concentration.",
+    ]
+
+
+def _run_to_the_question(iris: IrisSimulation) -> None:
+    iris.guard.set_mode(FocusMode.POMODORO)
+    iris.run_until(lambda: iris.guard.pomodoro_phase is PomodoroPhase.FINISHED, within_s=30 * _HOUR)
+    assert isinstance(iris.popups.current, CyclesFinishedNotification)
+
+
+def test_the_question_waits_as_long_as_needed_and_nothing_restarts_alone(
+    iris: IrisSimulation,
+) -> None:
+    _run_to_the_question(iris)
+    question = iris.popups.current
+    iris.window = YOUTUBE_HOME
+    shown_before = len(iris.shown)
+
+    iris.run(2 * _HOUR)
+
+    assert iris.popups.current is question
+    assert iris.guard.pomodoro_phase is PomodoroPhase.FINISHED
+    assert len(iris.shown) == shown_before  # ni alerte, ni rappel pendant l'attente
+
+
+def test_answering_new_cycle_starts_again_and_alerts_still_work(iris: IrisSimulation) -> None:
+    _run_to_the_question(iris)
+
+    press(iris.popups.current, "Nouveau cycle")
+
+    assert iris.guard.mode is FocusMode.POMODORO
+    assert (iris.guard.pomodoro_phase, iris.guard.pomodoro_session) == (PomodoroPhase.WORK, 1)
+    iris.step()
+    assert iris.open_popups == []
+    iris.window = YOUTUBE_HOME
+    iris.run_until(lambda: bool(iris.alerts), within_s=iris.guard.alert_threshold_s + 6)
+    # Et la question revient à la fin de ce 2e cycle.
+    iris.window = CODE
+    iris.run_until(
+        lambda: isinstance(iris.popups.current, CyclesFinishedNotification), within_s=30 * _HOUR
+    )
+
+
+def test_answering_stop_goes_back_to_free_mode(iris: IrisSimulation) -> None:
+    _run_to_the_question(iris)
+
+    press(iris.popups.current, "Arrêter")
+    iris.step()
+
+    assert iris.guard.mode is FocusMode.MONITORING
+    assert iris.guard.pomodoro_phase is PomodoroPhase.IDLE
+    assert iris.open_popups == []
+
+
+@pytest.mark.parametrize(("sessions", "cycles"), [(4, 1), (4, 2), (2, 3), (1, 1), (12, 1)])
+def test_the_question_comes_only_after_all_configured_cycles(
+    normal_iris: IrisSimulation, sessions: int, cycles: int
+) -> None:
+    iris = normal_iris
+    iris.guard.set_pomodoro_cycles(sessions_per_cycle=sessions, cycles=cycles)
+
+    _run_to_the_question(iris)
+
+    titles = [shown.title for shown in iris.shown]
+    assert titles.count("Pause longue") == cycles
+    assert titles.count("Pause courte") == cycles * (sessions - 1)
+    assert titles[-1] == ("Cycle terminé" if cycles == 1 else f"{cycles} cycles terminés")
+    question = iris.popups.current
+    assert question is not None
+    assert question._iris._value_text == str(sessions * cycles)
+
+
+@pytest.mark.parametrize("mode", [FocusMode.MONITORING, FocusMode.DEEP_WORK])
+def test_leaving_pomodoro_removes_its_popup(normal_iris: IrisSimulation, mode: FocusMode) -> None:
+    iris = normal_iris
+    _run_to_the_question(iris)
+
+    iris.guard.set_mode(mode)
+
+    assert iris.open_popups == []
+
+
+def test_pausing_focus_guard_removes_the_question_and_resuming_starts_fresh(
+    normal_iris: IrisSimulation,
+) -> None:
+    iris = normal_iris
+    _run_to_the_question(iris)
+
+    iris.guard.stop()
+    assert iris.open_popups == []
+
+    iris.guard.start()
+    assert (iris.guard.pomodoro_phase, iris.guard.pomodoro_session) == (PomodoroPhase.WORK, 1)
+    iris.guard.stop()
+
+
+# ─── Une seule popup à la fois ──────────────────────────────────────────────
+
+
+def test_a_starting_break_replaces_a_leftover_alert(normal_iris: IrisSimulation) -> None:
+    """ "Retourne au travail" ne doit pas rester affiché pendant la pause."""
+    iris = normal_iris
+    iris.guard.set_popup_auto_close_s(3600)
+    iris.window = YOUTUBE_HOME
+    iris.guard.set_mode(FocusMode.POMODORO)
+
+    iris.run_until(lambda: iris.guard.pomodoro_phase in _REST, within_s=_HOUR)
+
+    assert iris.alerts
+    assert [popup._title_label.text() for popup in iris.open_popups] == ["Pause courte"]
+
+
+def test_break_reminder_in_deep_work_uses_the_common_capsule(normal_iris: IrisSimulation) -> None:
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+
+    iris.run(constants.BREAK_REMINDER_INTERVAL_S + 4)
+
+    assert isinstance(iris.popups.current, InfoNotification)
+    assert iris.shown[-1].title == "Fais une pause"
+    assert "1 h 00" in iris.shown[-1].phrase
+
+
+def test_break_reminder_never_covers_an_alert(normal_iris: IrisSimulation) -> None:
+    iris = normal_iris
+    iris.guard.set_popup_auto_close_s(3600)
+    iris.window = YOUTUBE_HOME
+    iris.run(constants.DISTRACTION_THRESHOLD_FREE_S + 4)
+    alert = iris.popups.current
+    assert isinstance(alert, DistractionNotification)
+
+    iris.guard.break_reminder_triggered.emit(3600)
+
+    assert iris.popups.current is alert
+
+
+def test_end_of_day_summary_waits_for_the_answer_to_the_question(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    del qt_app
+    iris = IrisSimulation(tmp_path, start=datetime(2026, 12, 21, 17, 30))
+    iris.connect_popups()
+    _run_to_the_question(iris)
+    iris.run_until(lambda: iris.now.hour >= 20, within_s=5 * _HOUR)
+    iris.run(10)
+    assert isinstance(iris.popups.current, CyclesFinishedNotification)
+
+    press(iris.popups.current, "Arrêter")
+    iris.step()
+
+    assert [popup._title_label.text() for popup in iris.open_popups] == ["Journée terminée"]
+
+
+def test_summary_and_phase_change_at_the_same_instant_are_both_seen(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    del qt_app
+    start = datetime(2026, 12, 21, 20, 0) - timedelta(minutes=constants.POMODORO_WORK_MIN)
+    iris = IrisSimulation(tmp_path, start=start)
+    iris.connect_popups()
+    iris.guard.set_mode(FocusMode.POMODORO)
+
+    iris.run(constants.POMODORO_WORK_MIN * 60 + 60)
+
+    assert [shown.title for shown in iris.shown] == ["Pause courte", "Journée terminée"]
+    assert iris.shown[1].at > iris.shown[0].at
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_a_messy_day_never_breaks_the_rules(
+    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: int
+) -> None:
+    """Journée tirée au hasard (sites, modes, réponses, pauses) : règles vraies à chaque instant."""
+    del qt_app
+    if seed % 2:
+        enable_fast_mode(monkeypatch, 20)
+    rng = random.Random(seed)  # noqa: S311 — tirage de test, pas de la cryptographie
+    iris = IrisSimulation(tmp_path, start=MORNING)
+    iris.guard.set_pomodoro_durations(work_min=5, short_break_min=1, long_break_min=2)
+    iris.guard.set_pomodoro_cycles(sessions_per_cycle=2, cycles=1 + seed % 3)
+    iris.connect_popups()
+    monkeypatch.setattr(popups, "close_active_distraction", lambda: True)
+    monkeypatch.setattr(popups, "minimize_active_window", lambda: True)
+    monkeypatch.setattr(popups, "get_active_window", lambda: iris.window)
+    windows = [*DISTRACTIONS.values(), *WORK.values(), None]
+    modes = [FocusMode.POMODORO, FocusMode.POMODORO, FocusMode.MONITORING, FocusMode.DEEP_WORK]
+
+    for _ in range(4000):
+        roll = rng.random()
+        if roll < 0.02:
+            iris.window = rng.choice(windows)
+        elif roll < 0.023:
+            iris.guard.set_mode(rng.choice(modes))
+        elif roll < 0.024:
+            iris.guard.stop()
+            iris.guard.start()
+        elif roll < 0.05 and iris.open_popups:
+            capsule = iris.open_popups[0]
+            labels = {
+                CyclesFinishedNotification: ["Nouveau cycle", "Arrêter"],
+                DistractionNotification: ["Reprendre le travail", "Fermer la distraction"],
+                InfoNotification: ["OK"],
+            }
+            press(capsule, rng.choice(labels[type(capsule)]))
+        alerts_before = len(iris.alerts)
+        iris.step()
+
+        phase, open_popups = iris.guard.pomodoro_phase, iris.open_popups
+        assert len(open_popups) <= 1
+        if phase in _REST or iris.guard.mode is FocusMode.DEEP_WORK:
+            assert len(iris.alerts) == alerts_before
+        question_open = any(isinstance(p, CyclesFinishedNotification) for p in open_popups)
+        assert question_open == (phase is PomodoroPhase.FINISHED)
+        assert (iris.guard.mode is FocusMode.POMODORO) == (phase is not PomodoroPhase.IDLE)
+    iris.guard.stop()
+    assert iris.shown, "la journée simulée n'a rien déclenché : le test ne vérifie rien"
+
+
+# ─── Boutons de l'alerte ────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("window", "expected_calls"),
+    [
+        (YOUTUBE_HOME, 1),
+        (DISTRACTIONS["vidéo YouTube"], 1),
+        (DISTRACTIONS["Instagram"], 1),
+        (CODE, 0),
+        (None, 0),
+    ],
+)
+@pytest.mark.parametrize(
+    ("button", "action"),
+    [
+        ("Reprendre le travail", "minimize_active_window"),
+        ("Fermer la distraction", "close_active_distraction"),
+    ],
+)
+def test_alert_buttons_only_act_while_a_distraction_is_still_in_front(
+    normal_iris: IrisSimulation,
+    monkeypatch: pytest.MonkeyPatch,
+    window: ActiveWindow | None,
+    expected_calls: int,
+    button: str,
+    action: str,
+) -> None:
+    """ "Reprendre le travail" ne doit jamais minimiser l'éditeur où l'on est revenu."""
+    calls: list[str] = []
+
+    def _record(name: str) -> Callable[[], bool]:
+        return lambda: calls.append(name) is None
+
+    for name in ("minimize_active_window", "close_active_distraction"):
+        monkeypatch.setattr(popups, name, _record(name))
+    monkeypatch.setattr(popups, "get_active_window", lambda: window)
+    iris = normal_iris
+    iris.window = YOUTUBE_HOME
+    iris.guard.set_mode(FocusMode.POMODORO)
+    iris.run_until(lambda: bool(iris.alerts), within_s=_HOUR)
+
+    press(iris.popups.current, button)
+
+    assert calls == [action] * expected_calls
+
+
+def test_ignoring_youtube_silences_it_for_the_chosen_time_only(normal_iris: IrisSimulation) -> None:
+    iris = normal_iris
+    iris.guard.set_pomodoro_durations(work_min=60, short_break_min=5, long_break_min=5)
+    iris.window = YOUTUBE_HOME
+    iris.guard.set_mode(FocusMode.POMODORO)
+    iris.run_until(lambda: bool(iris.alerts), within_s=_HOUR)
+
+    press(iris.popups.current, f"Ignorer {constants.ALERT_SNOOZE_MINUTES} min")
+    iris.run(constants.ALERT_SNOOZE_MINUTES * 60 - 10)
+    assert len(iris.alerts) == 1
+
+    iris.run(constants.ALERT_COOLDOWN_S)
+    assert len(iris.alerts) == 2

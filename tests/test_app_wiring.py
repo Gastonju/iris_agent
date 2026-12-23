@@ -1,0 +1,204 @@
+"""L'application entière, démarrée par le vrai `main._start_app`.
+
+Vérifie ce qu'aucun test isolé ne voit : que la fenêtre, le moteur, les popups et
+les réglages enregistrés sont bien reliés entre eux.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import os
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from PySide6.QtNetwork import QLocalServer
+from PySide6.QtWidgets import QApplication, QLabel, QSpinBox, QWidget
+
+import main
+from modules.focus_guard.mode import FocusMode
+from modules.focus_guard.pomodoro import PomodoroPhase
+from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
+from shared.app_settings import SettingsStore
+from shared.launcher.home_window import (
+    FOCUS_MODE_MONITORING,
+    FOCUS_MODE_POMODORO,
+    SCREEN_FOCUS_GUARD_DETAIL,
+    SCREEN_MODULES,
+    HomeWindow,
+)
+from shared.launcher.widgets import ToggleSwitch
+from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
+
+_Launch = Callable[..., tuple[IrisSimulation, HomeWindow]]
+
+
+class _FakeTrayIcon:
+    """Aucune icône ajoutée à la vraie barre des tâches pendant les tests."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None: ...
+
+    def show(self) -> None: ...
+
+
+@pytest.fixture
+def launch(
+    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[_Launch]:
+    """Lance l'app comme `python main.py [--fast]`, sans rien toucher du vrai système."""
+    started: list[tuple[IrisSimulation, QLocalServer]] = []
+    monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
+    monkeypatch.setattr(main, "_restore_appearance", lambda settings: None)
+    monkeypatch.setattr(main, "ensure_autostart_default_on_first_run", lambda: None)
+    monkeypatch.setattr(main, "is_autostart_enabled", lambda: False)
+    monkeypatch.setattr(main, "AppTrayIcon", _FakeTrayIcon)
+    monkeypatch.setattr(main, "_SINGLE_INSTANCE_CHANNEL", f"iris-test-{os.getpid()}")
+    monkeypatch.setattr(HomeWindow, "show", lambda self: None)
+    monkeypatch.setattr(HomeWindow, "showMaximized", lambda self: None)
+
+    def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
+        if fast:
+            enable_fast_mode(monkeypatch, 20)
+        iris = IrisSimulation(tmp_path)
+        monkeypatch.setattr(main, "build_focus_guard", lambda: iris.guard)
+        args = argparse.Namespace(fast=fast, fast_seconds=20)
+        window, _tray, server = main._start_app(qt_app, args)
+        started.append((iris, server))
+        iris.watch_popups()
+        return iris, window
+
+    yield _launch
+    for iris, server in started:
+        qt_app.aboutToQuit.disconnect(iris.guard.stop)
+        iris.guard.stop()
+        server.close()
+
+
+def _toggle(window: QWidget, label: str) -> ToggleSwitch:
+    """Interrupteur placé juste après le libellé `label`."""
+    for candidate in window.findChildren(QLabel):
+        parent = candidate.parentWidget()
+        if candidate.text() != label or parent is None:
+            continue
+        siblings = [
+            child for child in parent.children() if isinstance(child, QLabel | ToggleSwitch)
+        ]
+        following = siblings[siblings.index(candidate) + 1 :]
+        if following and isinstance(following[0], ToggleSwitch):
+            return following[0]
+    raise AssertionError(f"interrupteur {label!r} introuvable")
+
+
+@pytest.mark.parametrize("fast", [False, True], ids=["normal", "--fast"])
+def test_turning_pomodoro_on_then_opening_youtube_shows_an_alert(
+    launch: _Launch, fast: bool
+) -> None:
+    """Le parcours exact signalé par Gaston, du clic à la popup."""
+    iris, window = launch(fast=fast)
+    gc.collect()  # rien ne doit dépendre d'une référence oubliée
+    window._navigate(SCREEN_MODULES)
+
+    _toggle(window, "Pomodoro").toggled.emit(True)
+    iris.window = YOUTUBE_HOME
+    iris.run_until(lambda: bool(iris.alerts), within_s=iris.guard.alert_threshold_s + 6)
+
+    assert iris.guard.mode is FocusMode.POMODORO
+    assert isinstance(iris.popups.current, DistractionNotification)
+
+
+def _reach_the_question(qt_app: QApplication, iris: IrisSimulation, window: HomeWindow) -> None:
+    window._navigate(SCREEN_MODULES)
+    _toggle(window, "Pomodoro").toggled.emit(True)
+    # Sans vider la file ici, le rafraîchissement dû au changement de mode
+    # masquerait celui, attendu, du changement de phase.
+    qt_app.processEvents()
+    iris.run_until(
+        lambda: isinstance(iris.popups.current, CyclesFinishedNotification), within_s=600
+    )
+    qt_app.processEvents()
+
+
+def test_answering_stop_switches_the_pomodoro_toggle_off(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    iris, window = launch(fast=True)
+    _reach_the_question(qt_app, iris, window)
+    assert window._summary.pomodoro_phase == PomodoroPhase.FINISHED.value
+    assert window._focus_mode == FOCUS_MODE_POMODORO
+
+    press(iris.popups.current, "Arrêter")
+    qt_app.processEvents()
+
+    assert iris.guard.mode is FocusMode.MONITORING
+    assert window._focus_mode == FOCUS_MODE_MONITORING
+    assert _toggle(window, "Pomodoro").isChecked() is False
+
+
+def test_answering_new_cycle_shows_the_first_session_again(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    iris, window = launch(fast=True)
+    _reach_the_question(qt_app, iris, window)
+
+    press(iris.popups.current, "Nouveau cycle")
+    qt_app.processEvents()
+
+    summary = window._summary
+    assert (summary.pomodoro_phase, summary.pomodoro_session) == (PomodoroPhase.WORK.value, 1)
+    assert summary.pomodoro_sessions_per_cycle == 4
+    assert _toggle(window, "Pomodoro").isChecked() is True
+
+
+def _cycle_spins(window: HomeWindow) -> list[QSpinBox]:
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    label = next(
+        label for label in window.findChildren(QLabel) if label.text() == "Cycles Pomodoro"
+    )
+    row = label.parentWidget()
+    assert row is not None
+    return row.findChildren(QSpinBox)
+
+
+@pytest.mark.parametrize("fast", [False, True], ids=["normal", "--fast"])
+def test_the_number_of_cycles_is_applied_and_kept_after_a_restart(
+    launch: _Launch, fast: bool
+) -> None:
+    iris, window = launch(fast=fast)
+    sessions_spin, cycles_spin = _cycle_spins(window)
+    sessions_spin.setValue(2)
+    cycles_spin.setValue(3)
+    cycles_spin.editingFinished.emit()
+    assert iris.guard.pomodoro_cycles_setting == (2, 3)
+
+    restarted, new_window = launch()
+
+    assert restarted.guard.pomodoro_cycles_setting == (2, 3)
+    assert [spin.value() for spin in _cycle_spins(new_window)] == [2, 3]
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        (FocusMode.MONITORING, "1 h 00"),
+        (FocusMode.POMODORO, "5 min"),
+        (FocusMode.DEEP_WORK, "Quasi immédiat"),
+    ],
+)
+def test_the_displayed_alert_threshold_is_the_real_one(
+    launch: _Launch, qt_app: QApplication, mode: FocusMode, expected: str
+) -> None:
+    iris, window = launch()
+    iris.guard.set_mode(mode)
+    qt_app.processEvents()
+    assert window._alert_threshold_label() == expected
+
+
+def test_short_sessions_lower_the_displayed_threshold_too(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    iris, window = launch()
+    window._on_pomodoro_durations_changed(5, 1, 5)
+    iris.guard.set_mode(FocusMode.POMODORO)
+    qt_app.processEvents()
+    assert window._alert_threshold_label() == "1 min"

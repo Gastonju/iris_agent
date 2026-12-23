@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+import pytest
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
+from modules.focus_guard import widgets
+from modules.focus_guard.capsule import Capsule
 from modules.focus_guard.detector import DistractionAlert
 from modules.focus_guard.widgets import (
-    BreakReminderNotification,
+    CyclesFinishedNotification,
     DistractionNotification,
-    EndOfDaySummaryNotification,
-    PomodoroPhaseNotification,
+    InfoNotification,
 )
+from shared.ui_theme.theme import THEMES, Theme
 
 
 def _alert(
@@ -20,6 +23,10 @@ def _alert(
     return DistractionAlert(
         app_label=app_label, site_scope=site_scope, total_s=total_s, level=level
     )
+
+
+def _button(popup: Capsule, text: str) -> QPushButton:
+    return next(button for button in popup.findChildren(QPushButton) if button.text() == text)
 
 
 def test_notification_emits_minimize_requested_and_acknowledged_on_button_click(
@@ -32,7 +39,7 @@ def test_notification_emits_minimize_requested_and_acknowledged_on_button_click(
     popup.minimize_requested.connect(lambda: minimize_requested.append(True))
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
-    popup._on_acknowledge()
+    _button(popup, "Reprendre le travail").click()
     popup._finish_close()  # simule la fin de l'animation de sortie ("clignement")
 
     assert minimize_requested == [True]
@@ -54,7 +61,7 @@ def test_notification_on_acknowledge_defers_acknowledged_until_the_exit_animatio
     acknowledged: list[bool] = []
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
-    popup._on_acknowledge()
+    _button(popup, "Reprendre le travail").click()
 
     assert acknowledged == []  # pas encore : l'animation de sortie tourne toujours
 
@@ -200,7 +207,7 @@ def test_notification_emits_close_requested_and_acknowledged_on_close_click(
     popup.close_requested.connect(lambda: close_requested.append(True))
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
-    popup._on_close()
+    _button(popup, "Fermer la distraction").click()
     popup._finish_close()  # simule la fin de l'animation de sortie ("clignement")
 
     assert close_requested == [True]
@@ -288,82 +295,118 @@ def test_notification_emits_snooze_requested_with_the_site_scope(qt_app: QApplic
     assert snoozed == ["YouTube"]
 
 
-def test_pomodoro_phase_notification_emits_acknowledged_on_button_click(
-    qt_app: QApplication,
-) -> None:
+def _all_popups() -> list[Capsule]:
+    return [
+        DistractionNotification(_alert()),
+        InfoNotification("Pause courte", "5 min pour souffler avant de reprendre."),
+        CyclesFinishedNotification("Cycle terminé", "On repart ?", 4),
+    ]
+
+
+def test_every_popup_shares_the_same_style_and_place(qt_app: QApplication) -> None:
+    """Aucune popup de l'ancien style (carte blanche en bas à droite) ne doit subsister."""
     del qt_app
-    popup = PomodoroPhaseNotification("Pause courte ! 5 min pour souffler avant de reprendre.")
+    in_widgets = [
+        value
+        for value in vars(widgets).values()
+        if isinstance(value, type) and issubclass(value, QWidget) and value is not QWidget
+    ]
+    assert all(issubclass(popup_class, Capsule) for popup_class in in_widgets)
+    assert {type(popup) for popup in _all_popups()} == set(in_widgets) - {Capsule}
+
+    first, *others = _all_popups()
+    for popup in others:
+        assert popup._full_rect == first._full_rect
+        assert popup.windowFlags() == first.windowFlags()
+
+
+def test_no_popup_ever_takes_the_focus(qt_app: QApplication) -> None:
+    del qt_app
+    for popup in _all_popups():
+        assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+
+
+@pytest.mark.parametrize("theme", THEMES.values(), ids=THEMES.keys())
+def test_info_popup_is_not_amber(qt_app: QApplication, theme: Theme) -> None:
+    """L'ambre veut dire "distraction" : une pause ne doit pas ressembler à une alerte."""
+    del qt_app
+    look = InfoNotification("Pause courte", "5 min", theme=theme)._look
+    assert look.lash_on.name().lower() == theme.teal.lower()
+    assert look.bg == theme.bg_card
+
+
+def test_info_popup_ok_button_closes_it_once(qt_app: QApplication) -> None:
+    del qt_app
+    popup = InfoNotification("Pause courte", "5 min pour souffler avant de reprendre.")
     acknowledged: list[bool] = []
     popup.acknowledged.connect(lambda: acknowledged.append(True))
 
-    popup._on_acknowledge()
+    _button(popup, "OK").click()
+    _button(popup, "OK").click()
+    popup._finish_close()
 
     assert acknowledged == [True]
-    assert popup.isVisible() is False
 
 
-def test_pomodoro_phase_notification_auto_dismiss_timer_is_armed(qt_app: QApplication) -> None:
+def test_info_popup_closes_by_itself(qt_app: QApplication) -> None:
     del qt_app
-    popup = PomodoroPhaseNotification("Pause terminée — 25 min de travail, c'est reparti !")
-    assert popup._dismiss_timer.isActive() is True
+    popup = InfoNotification("Pause courte", "5 min", auto_dismiss_ms=100)
+    popup._enter_opened_state()
+    assert popup._countdown_timer.isActive() is True
+
+    popup._on_tick()
+
+    assert popup.is_closing is True
 
 
-def test_pomodoro_phase_notification_never_accepts_focus(qt_app: QApplication) -> None:
+def test_cycle_question_has_no_countdown_and_stays_until_answered(qt_app: QApplication) -> None:
     del qt_app
-    popup = PomodoroPhaseNotification("Pause longue ! 15 min de vraie coupure — bien mérité.")
-    assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+    popup = CyclesFinishedNotification("Cycle terminé", "On repart ?", 4)
+    popup._start_open()
+    popup._enter_opened_state()
+
+    assert popup._countdown_timer.isActive() is False
+    assert popup.is_closing is False
+    assert (popup._iris._value_text, popup._iris._unit_text) == ("4", "sessions")
+    assert popup._iris._lit_count == 48
 
 
-def test_end_of_day_summary_notification_emits_acknowledged_on_button_click(
-    qt_app: QApplication,
+@pytest.mark.parametrize(
+    ("clicked", "expected"), [("Nouveau cycle", ["new"]), ("Arrêter", ["stop"])]
+)
+def test_cycle_question_relays_only_the_first_answer(
+    qt_app: QApplication, clicked: str, expected: list[str]
 ) -> None:
     del qt_app
-    popup = EndOfDaySummaryNotification("Journée terminée : 1 h 30 de concentration.")
-    acknowledged: list[bool] = []
-    popup.acknowledged.connect(lambda: acknowledged.append(True))
+    popup = CyclesFinishedNotification("Cycle terminé", "On repart ?", 4)
+    answers: list[str] = []
+    popup.new_cycle_requested.connect(lambda: answers.append("new"))
+    popup.stop_requested.connect(lambda: answers.append("stop"))
 
-    popup._on_acknowledge()
+    _button(popup, clicked).click()
+    _button(popup, "Nouveau cycle").click()
+    _button(popup, "Arrêter").click()
 
-    assert acknowledged == [True]
-    assert popup.isVisible() is False
+    assert answers == expected
 
 
-def test_end_of_day_summary_notification_auto_dismiss_timer_is_armed(qt_app: QApplication) -> None:
+def test_a_window_title_is_never_rendered_as_html(qt_app: QApplication) -> None:
     del qt_app
-    popup = EndOfDaySummaryNotification("Journée terminée : 1 h 30 de concentration.")
-    assert popup._dismiss_timer.isActive() is True
+    popup = DistractionNotification(_alert(app_label="<img src=x> <b>Titre</b>"))
+    for label in popup.findChildren(QLabel):
+        assert label.textFormat() is Qt.TextFormat.PlainText
 
 
-def test_end_of_day_summary_notification_never_accepts_focus(qt_app: QApplication) -> None:
-    del qt_app
-    popup = EndOfDaySummaryNotification("Journée terminée : 1 h 30 de concentration.")
-    assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+def test_a_closed_popup_is_freed(qt_app: QApplication) -> None:
+    """Sans `deleteLater`, chaque popup fermée restait en mémoire jusqu'à la fin de l'app."""
+    popup = InfoNotification("Pause courte", "5 min")
+    destroyed: list[bool] = []
+    popup.destroyed.connect(lambda: destroyed.append(True))
 
+    popup._finish_close()
+    qt_app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-def test_break_reminder_notification_emits_acknowledged_on_button_click(
-    qt_app: QApplication,
-) -> None:
-    del qt_app
-    popup = BreakReminderNotification("Ça fait 1 h sans pause.")
-    acknowledged: list[bool] = []
-    popup.acknowledged.connect(lambda: acknowledged.append(True))
-
-    popup._on_acknowledge()
-
-    assert acknowledged == [True]
-    assert popup.isVisible() is False
-
-
-def test_break_reminder_notification_auto_dismiss_timer_is_armed(qt_app: QApplication) -> None:
-    del qt_app
-    popup = BreakReminderNotification("Ça fait 1 h sans pause.")
-    assert popup._dismiss_timer.isActive() is True
-
-
-def test_break_reminder_notification_never_accepts_focus(qt_app: QApplication) -> None:
-    del qt_app
-    popup = BreakReminderNotification("Ça fait 1 h sans pause.")
-    assert bool(popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus) is True
+    assert destroyed == [True]
 
 
 def test_double_clicking_a_capsule_button_only_acts_once(qt_app: QApplication) -> None:
@@ -373,7 +416,7 @@ def test_double_clicking_a_capsule_button_only_acts_once(qt_app: QApplication) -
     minimize_requested: list[bool] = []
     popup.minimize_requested.connect(lambda: minimize_requested.append(True))
 
-    popup._on_acknowledge()
-    popup._on_acknowledge()
+    _button(popup, "Reprendre le travail").click()
+    _button(popup, "Reprendre le travail").click()
 
     assert minimize_requested == [True]

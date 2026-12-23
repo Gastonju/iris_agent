@@ -96,8 +96,7 @@ MODULE_FILTER_ALL = "all"
 MODULE_FILTER_ACTIVE = "active"
 MODULE_FILTER_SOON = "soon"
 MODULE_FILTER_LOCKED = "locked"
-FOCUS_GUARD_ALERT_THRESHOLD_MIN = 60
-FOCUS_GUARD_ALERT_THRESHOLD_POMODORO_MIN = 5
+ALERT_THRESHOLD_LABEL_DEFAULT = "1 h 00"
 # Valeurs qui doivent rester synchronisées avec les membres de
 # `modules.focus_guard.mode.FocusMode` (`.value` de chacun) — ce fichier ne
 # l'importe jamais directement (Dependency Inversion, `shared/launcher`
@@ -125,6 +124,11 @@ POMODORO_SHORT_BREAK_MIN_DEFAULT = 5
 POMODORO_LONG_BREAK_MIN_DEFAULT = 15
 POMODORO_WORK_DURATION_MIN_MINUTES = 5
 POMODORO_WORK_DURATION_MAX_MINUTES = 60
+POMODORO_SESSIONS_PER_CYCLE_DEFAULT = 4
+POMODORO_CYCLES_DEFAULT = 1
+# Même borne que `modules.focus_guard.constants.POMODORO_MAX_COUNT` (voir
+# `FOCUS_MODE_*` ci-dessus pour la raison de ne pas l'importer).
+POMODORO_MAX_COUNT = 12
 POPUP_AUTO_CLOSE_SEC_DEFAULT = 20
 
 _FRENCH_WEEKDAYS = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
@@ -194,8 +198,8 @@ class DailySummaryView:
     distracted_time_label: str
     focused_seconds: int
     distracted_seconds: int
-    pomodoro_cycle: int
-    pomodoro_total: int
+    pomodoro_session: int
+    pomodoro_sessions_per_cycle: int
     minutes_to_break: int
     hourly_bars: tuple[_HourlyBar, ...]
     productive_apps: tuple[tuple[str, str, float], ...]
@@ -210,6 +214,8 @@ class DailySummaryView:
     # `qml_data_adapter.POMODORO_PHASE_*`).
     first_hour: int = SURVEILLANCE_START_HOUR
     pomodoro_phase: str = POMODORO_PHASE_WORK
+    pomodoro_cycle: int = 1
+    pomodoro_cycles: int = 1
 
 
 _PLACEHOLDER_SUMMARY = DailySummaryView(
@@ -218,8 +224,8 @@ _PLACEHOLDER_SUMMARY = DailySummaryView(
     distracted_time_label="41 min",
     focused_seconds=3 * 3600 + 48 * 60,
     distracted_seconds=41 * 60,
-    pomodoro_cycle=5,
-    pomodoro_total=8,
+    pomodoro_session=3,
+    pomodoro_sessions_per_cycle=4,
     minutes_to_break=12,
     hourly_bars=_PLACEHOLDER_HOURLY_BARS,
     productive_apps=(
@@ -386,6 +392,7 @@ class HomeWindow(QMainWindow):
         on_ai_consent_toggled: Callable[[bool], None] | None = None,
         focus_guard_running_provider: Callable[[], bool] | None = None,
         surveillance_active_provider: Callable[[], bool] | None = None,
+        alert_threshold_provider: Callable[[], str] | None = None,
         on_focus_guard_running_toggled: Callable[[bool], None] | None = None,
         focus_mode_provider: Callable[[], str] | None = None,
         on_focus_mode_changed: Callable[[str], None] | None = None,
@@ -395,6 +402,8 @@ class HomeWindow(QMainWindow):
         on_surveillance_override_changed: Callable[[str], None] | None = None,
         pomodoro_durations_provider: Callable[[], tuple[int, int, int]] | None = None,
         on_pomodoro_durations_changed: Callable[[int, int, int], None] | None = None,
+        pomodoro_cycles_provider: Callable[[], tuple[int, int]] | None = None,
+        on_pomodoro_cycles_changed: Callable[[int, int], None] | None = None,
         popup_auto_close_provider: Callable[[], int] | None = None,
         on_popup_auto_close_changed: Callable[[int], None] | None = None,
         end_of_day_summary_enabled_provider: Callable[[], bool] | None = None,
@@ -437,6 +446,8 @@ class HomeWindow(QMainWindow):
                 toujours "actif", sans bascule possible.
             surveillance_active_provider: Lit si les distractions sont
                 surveillées en ce moment (libellés "active"/"en pause").
+            alert_threshold_provider: Source du seuil d'alerte réel du mode
+                courant, déjà formaté ("5 min").
             on_focus_guard_running_toggled: Appelé avec le nouvel état quand
                 l'utilisateur met Focus Guard en pause ou le relance.
             focus_mode_provider: Source du mode réel (`FOCUS_MODE_MONITORING`/
@@ -463,6 +474,11 @@ class HomeWindow(QMainWindow):
                 valeurs de présentation.
             on_pomodoro_durations_changed: Appelé avec les 3 durées (minutes)
                 quand l'utilisateur en change une.
+            pomodoro_cycles_provider: Source du réglage réel `(sessions par
+                cycle, nombre de cycles)`. `None` garde les valeurs de
+                présentation.
+            on_pomodoro_cycles_changed: Appelé avec ces 2 valeurs quand
+                l'utilisateur en change une.
             popup_auto_close_provider: Source du délai réel (secondes) de
                 fermeture automatique des popups. `None` garde la valeur de
                 présentation.
@@ -513,6 +529,7 @@ class HomeWindow(QMainWindow):
         self._on_ai_consent_toggled_callback = on_ai_consent_toggled
         self._focus_guard_running_provider = focus_guard_running_provider
         self._surveillance_active_provider = surveillance_active_provider
+        self._alert_threshold_provider = alert_threshold_provider
         self._on_focus_guard_running_toggled_callback = on_focus_guard_running_toggled
         self._focus_mode_provider = focus_mode_provider
         self._on_focus_mode_changed_callback = on_focus_mode_changed
@@ -522,6 +539,8 @@ class HomeWindow(QMainWindow):
         self._on_surveillance_override_changed_callback = on_surveillance_override_changed
         self._pomodoro_durations_provider = pomodoro_durations_provider
         self._on_pomodoro_durations_changed_callback = on_pomodoro_durations_changed
+        self._pomodoro_cycles_provider = pomodoro_cycles_provider
+        self._on_pomodoro_cycles_changed_callback = on_pomodoro_cycles_changed
         self._popup_auto_close_provider = popup_auto_close_provider
         self._on_popup_auto_close_changed_callback = on_popup_auto_close_changed
         self._end_of_day_summary_enabled_provider = end_of_day_summary_enabled_provider
@@ -572,6 +591,11 @@ class HomeWindow(QMainWindow):
                 POMODORO_LONG_BREAK_MIN_DEFAULT,
             )
         )
+        self._pomodoro_cycles = (
+            self._pomodoro_cycles_provider()
+            if self._pomodoro_cycles_provider is not None
+            else (POMODORO_SESSIONS_PER_CYCLE_DEFAULT, POMODORO_CYCLES_DEFAULT)
+        )
         self._popup_auto_close_s = (
             self._popup_auto_close_provider()
             if self._popup_auto_close_provider is not None
@@ -619,6 +643,9 @@ class HomeWindow(QMainWindow):
         theme_manager.theme_changed.connect(self._on_theme_changed)
         translator.language_changed.connect(self._on_language_changed)
         self._build_ui()
+        self._scheduled_refresh = QTimer(self)
+        self._scheduled_refresh.setSingleShot(True)
+        self._scheduled_refresh.timeout.connect(self._refresh_live_data)
         if self._summary_provider is not None:
             self._refresh_timer = QTimer(self)
             self._refresh_timer.setInterval(SUMMARY_REFRESH_INTERVAL_MS)
@@ -658,6 +685,14 @@ class HomeWindow(QMainWindow):
             return self._monthly_summary
         return self._summary
 
+    def schedule_refresh(self) -> None:
+        """Rafraîchit l'écran au prochain tour de boucle, quand l'état a changé hors de la fenêtre.
+
+        Différé : plusieurs demandes dans la foulée ne coûtent qu'une
+        reconstruction, jamais en plein traitement d'un clic (voir `_rebuild`).
+        """
+        self._scheduled_refresh.start(0)
+
     def _refresh_live_data(self) -> None:
         """Rafraîchit le bilan et l'état de consentement affichés, puis reconstruit l'écran.
 
@@ -680,16 +715,14 @@ class HomeWindow(QMainWindow):
             self._office_hours = self._office_hours_provider()
         if self._pomodoro_durations_provider is not None:
             self._pomodoro_durations = self._pomodoro_durations_provider()
+        if self._pomodoro_cycles_provider is not None:
+            self._pomodoro_cycles = self._pomodoro_cycles_provider()
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
         self._rebuild()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
-        """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran.
-
-        Accorder ou refuser depuis ici tranche la question : le bandeau
-        d'incitation de l'Accueil ne doit plus jamais s'afficher après ça.
-        """
+        """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
         self._ai_consent_granted = granted
         if self._on_ai_consent_toggled_callback is not None:
             self._on_ai_consent_toggled_callback(granted)
@@ -752,6 +785,13 @@ class HomeWindow(QMainWindow):
         self._pomodoro_durations = (work_min, short_break_min, long_break_min)
         if self._on_pomodoro_durations_changed_callback is not None:
             self._on_pomodoro_durations_changed_callback(work_min, short_break_min, long_break_min)
+        self._rebuild()
+
+    def _on_pomodoro_cycles_changed(self, sessions_per_cycle: int, cycles: int) -> None:
+        """Relaie le changement de cycles Pomodoro vers `main.py`, puis rafraîchit l'écran."""
+        self._pomodoro_cycles = (sessions_per_cycle, cycles)
+        if self._on_pomodoro_cycles_changed_callback is not None:
+            self._on_pomodoro_cycles_changed_callback(sessions_per_cycle, cycles)
         self._rebuild()
 
     def _on_popup_auto_close_changed(self, seconds: int) -> None:
@@ -1083,9 +1123,12 @@ class HomeWindow(QMainWindow):
         status = (
             tr("Surveillance active · {hours}") if active else tr("Surveillance en pause · {hours}")
         )
+        # Un Pomodoro est surveillé à toute heure : afficher la plage serait faux.
+        in_pomodoro = active and self._focus_mode == FOCUS_MODE_POMODORO
+        watched_period = "Pomodoro" if in_pomodoro else self._office_hours_label()
         payload: dict[str, object] = {
             "navItems": nav_items,
-            "surveillanceLabel": status.format(hours=self._office_hours_label()),
+            "surveillanceLabel": status.format(hours=watched_period),
             "surveillanceActive": active,
             "planBadgeLabel": tr("Plan actuel"),
             "planName": tr("Free"),
@@ -1612,12 +1655,12 @@ class HomeWindow(QMainWindow):
         return control
 
     def _alert_threshold_label(self) -> str:
-        """Libellé du seuil d'alerte réel, dépendant du mode (`self._focus_mode`)."""
-        if self._focus_mode == FOCUS_MODE_POMODORO:
-            return tr("{n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_POMODORO_MIN)
+        """Libellé du seuil d'alerte réel dans le mode courant."""
         if self._focus_mode == FOCUS_MODE_DEEP_WORK:
             return tr("Quasi immédiat")
-        return tr("{n} min").format(n=FOCUS_GUARD_ALERT_THRESHOLD_MIN)
+        if self._alert_threshold_provider is None:
+            return ALERT_THRESHOLD_LABEL_DEFAULT
+        return self._alert_threshold_provider()
 
     def _build_mini_stat(self, theme: Theme, label: str, value: str) -> QVBoxLayout:
         """Construit une mini-statistique (libellé + valeur) pour la rangée héro."""
@@ -1882,17 +1925,19 @@ class HomeWindow(QMainWindow):
         return card
 
     def _build_overview_stat_pomodoro(self, theme: Theme) -> QWidget:
-        """Construit la carte "Pomodoro" (+ puces de cycle)."""
+        """Construit la carte "Pomodoro" (+ une puce par session du cycle)."""
         summary = self._summary
         card, layout = self._build_overview_stat_card(
-            theme, tr("Pomodoro"), f"{summary.pomodoro_cycle}/{summary.pomodoro_total}"
+            theme,
+            tr("Pomodoro"),
+            f"{summary.pomodoro_session}/{summary.pomodoro_sessions_per_cycle}",
         )
         dots_row = QHBoxLayout()
         dots_row.setSpacing(4)
-        for index in range(summary.pomodoro_total):
+        for index in range(summary.pomodoro_sessions_per_cycle):
             dot = QFrame()
             dot.setFixedSize(14, 6)
-            color = theme.teal if index < summary.pomodoro_cycle else theme.track_bg
+            color = theme.teal if index < summary.pomodoro_session else theme.track_bg
             dot.setStyleSheet(f"background-color: {color}; border-radius: 3px;")
             dots_row.addWidget(dot)
         dots_row.addStretch(1)
@@ -2405,6 +2450,7 @@ class HomeWindow(QMainWindow):
             self._build_surveillance_override_row(theme),
             self._build_mode_switch_row(theme),
             self._build_pomodoro_durations_row(theme),
+            self._build_pomodoro_cycles_row(theme),
             self._build_popup_auto_close_row(theme),
         ]
 
@@ -2442,7 +2488,7 @@ class HomeWindow(QMainWindow):
         return build_settings_row(
             theme,
             tr("Horaires de bureau"),
-            tr("Capture et alertes actives uniquement pendant cette plage."),
+            tr("Hors de cette plage, Iris ne surveille que pendant un Pomodoro."),
             control,
         )
 
@@ -2553,11 +2599,8 @@ class HomeWindow(QMainWindow):
             (tr("Pause courte"), short_break_min),
             (tr("Pause longue"), long_break_min),
         )
-        control = QWidget()
-        row = QHBoxLayout(control)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(12)
-        spin_boxes: list[QSpinBox] = []
+        spin_boxes = [self._build_minutes_spin_box(theme, minutes) for _, minutes in fields]
+        control = self._build_labeled_spin_boxes(theme, [label for label, _ in fields], spin_boxes)
 
         error_label = make_label("", color=theme.red, size=11)
         error_label.setWordWrap(True)
@@ -2577,15 +2620,8 @@ class HomeWindow(QMainWindow):
             error_label.hide()
             self._on_pomodoro_durations_changed(work, short_break, long_break)
 
-        for label, minutes in fields:
-            spin_box = self._build_minutes_spin_box(theme, minutes)
+        for spin_box in spin_boxes:
             spin_box.editingFinished.connect(_on_any_finished)
-            spin_boxes.append(spin_box)
-            column = QVBoxLayout()
-            column.setSpacing(3)
-            column.addWidget(make_label(label, color=theme.slate_400, size=10))
-            column.addWidget(spin_box)
-            row.addLayout(column)
 
         wrapper = QWidget()
         wrapper_layout = QVBoxLayout(wrapper)
@@ -2601,6 +2637,43 @@ class HomeWindow(QMainWindow):
         )
         wrapper_layout.addWidget(error_label)
         return wrapper
+
+    def _build_labeled_spin_boxes(
+        self, theme: Theme, labels: list[str], spin_boxes: list[QSpinBox]
+    ) -> QWidget:
+        """Aligne des champs numériques, chacun sous son libellé."""
+        control = QWidget()
+        row = QHBoxLayout(control)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        for label, spin_box in zip(labels, spin_boxes, strict=True):
+            column = QVBoxLayout()
+            column.setSpacing(3)
+            column.addWidget(make_label(label, color=theme.slate_400, size=10))
+            column.addWidget(spin_box)
+            row.addLayout(column)
+        return control
+
+    def _build_pomodoro_cycles_row(self, theme: Theme) -> QWidget:
+        """Construit la ligne de réglage "Cycles Pomodoro" (sessions par cycle, cycles).
+
+        `editingFinished`, même raison que `_build_office_hours_row`. Aucun
+        message d'erreur : les champs refusent d'eux-mêmes une valeur hors plage.
+        """
+        spin_boxes = [self._build_count_spin_box(theme, count) for count in self._pomodoro_cycles]
+        sessions_spin, cycles_spin = spin_boxes
+        for spin_box in spin_boxes:
+            spin_box.editingFinished.connect(
+                lambda: self._on_pomodoro_cycles_changed(sessions_spin.value(), cycles_spin.value())
+            )
+        return build_settings_row(
+            theme,
+            tr("Cycles Pomodoro"),
+            tr("Après le dernier cycle, Iris te demande si tu repars."),
+            self._build_labeled_spin_boxes(
+                theme, [tr("Sessions par cycle"), tr("Cycles")], spin_boxes
+            ),
+        )
 
     def _build_popup_auto_close_row(self, theme: Theme) -> QWidget:
         """Construit la ligne de réglage "Fermeture automatique du popup".
@@ -2629,6 +2702,14 @@ class HomeWindow(QMainWindow):
         spin_box.setRange(0, 23)
         spin_box.setValue(hour)
         spin_box.setSuffix("h")
+        self._style_spin_box(spin_box, theme)
+        return spin_box
+
+    def _build_count_spin_box(self, theme: Theme, count: int) -> QSpinBox:
+        """Construit un champ numérique de quantité (1 à `POMODORO_MAX_COUNT`)."""
+        spin_box = QSpinBox()
+        spin_box.setRange(1, POMODORO_MAX_COUNT)
+        spin_box.setValue(count)
         self._style_spin_box(spin_box, theme)
         return spin_box
 

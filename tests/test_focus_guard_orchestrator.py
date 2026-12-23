@@ -316,23 +316,25 @@ def test_pomodoro_advances_outside_work_hours_without_override(
     assert guard.pomodoro_phase is PomodoroPhase.SHORT_BREAK
 
 
-def test_pomodoro_distraction_detection_still_gated_outside_work_hours(
-    tmp_path: Path, qt_app: QApplication
+@pytest.mark.parametrize(("override", "alerted"), [(None, True), (True, True), (False, False)])
+def test_pomodoro_alerts_at_any_hour_unless_forced_off(
+    tmp_path: Path, qt_app: QApplication, override: bool | None, alerted: bool
 ) -> None:
-    """Le minuteur avance hors horaires, mais la détection de distraction reste coupée."""
+    """Un Pomodoro lancé le soir surveille aussi ; "Forcer inactive" garde le dernier mot."""
     clock = _Clock(_OUT_OF_HOURS)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_surveillance_override(override)
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     while clock.current < _OUT_OF_HOURS + timedelta(
-        seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S
+        seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S + 4
     ):
         clock.advance(2)
         guard.poll_now()
-    assert alerts == []
-    assert guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds == 0
+    assert bool(alerts) is alerted
+    assert (guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds > 0) is alerted
 
 
 # ─── Détection / bilan ──────────────────────────────────────────────────────

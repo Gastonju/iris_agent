@@ -5,29 +5,21 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
-from typing import cast
 
 import pytest
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QApplication
 
 from main import (
     _EMPTY_BAR_HEIGHT,
     _app_slots,
     _apply_and_save,
     _bar_value,
-    _connect_alert_popups,
-    _connect_break_reminder_popup,
     _day_bars,
     _displayed_hours,
     _event_rows,
     _format_duration_label,
-    _if_still_on_distraction,
     _restore_settings,
-    _Toast,
 )
 from modules.focus_guard.background import run_in_thread
-from modules.focus_guard.detector import DistractionAlert
 from modules.focus_guard.entities.activity_summary import (
     AppTime,
     DailySummary,
@@ -35,9 +27,6 @@ from modules.focus_guard.entities.activity_summary import (
     HourBucket,
 )
 from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
-from modules.focus_guard.focus_guard import FocusGuard
-from modules.focus_guard.widgets import DistractionNotification
-from modules.focus_guard.window_watcher import ActiveWindow
 from shared.app_settings import SettingsStore
 
 
@@ -110,30 +99,6 @@ def test_day_bars_marks_high_productive_days() -> None:
     assert bars[0][1] == 1.0
 
 
-@pytest.mark.parametrize(
-    ("window", "expected_calls"),
-    [
-        (ActiveWindow(process_name="chrome.exe", title="Instagram"), 1),
-        (ActiveWindow(process_name="Code.exe", title="Visual Studio Code"), 0),
-        (None, 0),
-    ],
-)
-def test_popup_actions_only_apply_while_the_distraction_is_still_in_front(
-    monkeypatch: pytest.MonkeyPatch, window: ActiveWindow | None, expected_calls: int
-) -> None:
-    """ "Reprendre le travail" ne doit jamais minimiser l'éditeur où l'on est revenu."""
-    monkeypatch.setattr("main.get_active_window", lambda: window)
-    calls: list[None] = []
-
-    def _action() -> bool:
-        calls.append(None)
-        return True
-
-    _if_still_on_distraction(DistractionAlert("Instagram", None, 60, 0), _action)
-
-    assert len(calls) == expected_calls
-
-
 def test_durations_under_a_minute_are_shown_in_seconds() -> None:
     assert _format_duration_label(33) == "33 s"
     assert _format_duration_label(0) == "0 min"
@@ -151,39 +116,6 @@ def test_hourly_chart_follows_office_hours_and_keeps_late_activity() -> None:
     )
 
     assert _displayed_hours(summary, (8, 18)) == range(8, 23)
-
-
-class _FakeGuard(QObject):
-    """Juste les signaux et réglages de `FocusGuard` lus par les popups."""
-
-    alert_triggered = Signal(object)
-    break_reminder_triggered = Signal(int)
-    popup_auto_close_ms = 10_000
-
-    def snooze_alerts_for(self, scope: str) -> None:
-        del scope
-
-
-def test_break_reminder_and_distraction_alert_are_never_on_screen_together(
-    qt_app: QApplication,
-) -> None:
-    del qt_app
-    guard = _FakeGuard()
-    toasts: list[_Toast] = []
-    alerts: list[DistractionNotification] = []
-    _connect_alert_popups(cast(FocusGuard, guard), toasts, alerts)
-    _connect_break_reminder_popup(cast(FocusGuard, guard), toasts, alerts)
-
-    guard.break_reminder_triggered.emit(3600)
-    guard.break_reminder_triggered.emit(3600)
-    assert len(toasts) == 1
-
-    guard.alert_triggered.emit(DistractionAlert("Instagram", None, 60, 0))
-    assert toasts == []
-
-    # Revenu au travail, alerte encore à l'écran : pas de rappel par-dessus.
-    guard.break_reminder_triggered.emit(3600)
-    assert toasts == []
 
 
 def test_bar_grows_with_every_tracked_minute() -> None:

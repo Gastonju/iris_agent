@@ -24,6 +24,10 @@ from modules.focus_guard.window_watcher import ActiveWindow
 # vidéo - YouTube") dès qu'un onglet épinglé Gmail en a — sans rapport avec
 # l'activité observée, à retirer avant d'afficher le libellé.
 _LEADING_BADGE_COUNT_RE = re.compile(r"^\(\d+\)\s*")
+_TITLE_SEPARATOR_RE = re.compile(r"\s+[-–—]\s+")
+# Edge : "YouTube et 3 autres pages - Personnel - Microsoft Edge".
+_OTHER_TABS_RE = re.compile(r"\s+(?:et|and)\s+\d+\s+\D+$")
+_EDGE_TITLE_SUFFIX = "edge"
 
 
 class ActivityCategory(StrEnum):
@@ -34,12 +38,39 @@ class ActivityCategory(StrEnum):
     UNKNOWN = "unknown"
 
 
+def _site_without_content(title: str) -> str | None:
+    """Nom du site vidéo si l'onglet montre son accueil ou un fil, sans contenu précis.
+
+    "YouTube - Google Chrome" ou "Abonnements - YouTube - …", mais pas
+    "Titre de la vidéo - YouTube - …", que l'IA juge d'après son titre.
+
+    Args:
+        title: Titre complet de la fenêtre.
+
+    Returns:
+        Le nom du site (`SITE_SCOPE_KEYWORDS`), ou `None`.
+    """
+    segments = _TITLE_SEPARATOR_RE.split(_LEADING_BADGE_COUNT_RE.sub("", title.strip()))
+    if segments[0].lower() in constants.SITE_FEED_PAGES:
+        segments = segments[1:]
+    if not segments:
+        return None
+    site = _OTHER_TABS_RE.sub("", segments[0])
+    # Après le nom du site, seulement le navigateur (et le profil, sous Edge) :
+    # "YouTube - Recherche Google - Google Chrome" n'est pas YouTube.
+    max_suffixes = 2 if segments[-1].lower().endswith(_EDGE_TITLE_SUFFIX) else 1
+    if site not in constants.SITE_SCOPE_KEYWORDS.values() or len(segments) - 1 > max_suffixes:
+        return None
+    return site
+
+
 def _match_keyword(window: ActiveWindow) -> tuple[ActivityCategory, str] | None:
     """Reconnaissance niveau 1 d'une fenêtre : `(catégorie, nom affiché)`, ou `None`.
 
     Une application de travail (`WORK_APPS`) l'est quel que soit son titre.
     Sinon, parmi les mots-clés présents, le plus à droite l'emporte : le nom du
-    site termine le titre d'un onglet.
+    site termine le titre d'un onglet. En dernier recours, l'accueil d'un site
+    vidéo est une distraction (voir `_site_without_content`).
     """
     process = window.process_name.lower()
     if process in constants.WORK_APPS:
@@ -55,7 +86,8 @@ def _match_keyword(window: ActiveWindow) -> tuple[ActivityCategory, str] | None:
         if keyword in haystack
     ]
     if not matches:
-        return None
+        site = _site_without_content(window.title)
+        return None if site is None else (ActivityCategory.DISTRACTING, site)
     _, category, display_name = max(matches, key=lambda match: match[0])
     return category, display_name
 
@@ -64,8 +96,8 @@ def categorize(window: ActiveWindow) -> ActivityCategory:
     """Catégorise une fenêtre par mots-clés (niveau 1, local, gratuit).
 
     Une fenêtre sans aucune correspondance tombe en `UNKNOWN` — candidate
-    naturelle à l'arbitrage IA (niveau 2), sans liste "ambiguë" séparée
-    (YouTube/Vimeo/Twitch n'ont par construction aucune correspondance ici).
+    naturelle à l'arbitrage IA (niveau 2), sans liste "ambiguë" séparée (ex. une
+    vidéo YouTube, jugée d'après son titre).
 
     Args:
         window: Fenêtre active observée.
@@ -80,8 +112,8 @@ def categorize(window: ActiveWindow) -> ActivityCategory:
 def site_scope_label(window: ActiveWindow) -> str | None:
     """Nom du site pour une fenêtre dont `activity_label` est un titre de page variable.
 
-    YouTube/Twitch/Vimeo tombent toujours en `UNKNOWN` (voir `categorize()`)
-    donc leur libellé est le titre de la vidéo/page, différent à chaque
+    Une vidéo YouTube/Twitch/Vimeo tombe en `UNKNOWN` (voir `categorize()`)
+    donc son libellé est le titre de la vidéo/page, différent à chaque
     fois — inutilisable comme scope "ignorer tout ce site" dans la popup
     d'alerte. `None` si la fenêtre n'appartient à aucun de ces sites : son
     libellé niveau 1 est déjà stable, pas besoin d'un second scope distinct.
@@ -231,36 +263,37 @@ def build_alert_message(label: str, site_scope: str | None, level: int) -> tuple
     return _ALERT_TITLES[index].format(x=x), _ALERT_PHRASES[index]
 
 
-def build_end_of_day_summary_message(summary: DailySummary) -> str:
-    """Construit le texte du popup récapitulatif de fin de journée.
+def build_end_of_day_summary_message(summary: DailySummary) -> tuple[str, str]:
+    """Construit le titre et la phrase du popup récapitulatif de fin de journée.
 
     Args:
         summary: Bilan du jour (voir `FocusGuard.daily_summary`).
 
     Returns:
-        Un message résumant le temps productif/distrayant et les alertes du jour.
+        Le couple (titre, phrase) : temps productif/distrayant et alertes du jour.
     """
+    title = "Journée terminée"
     if summary.tracked_seconds == 0:
-        return "Journée terminée : aucune activité suivie aujourd'hui."
+        return title, "Aucune activité suivie aujourd'hui."
     productive = format_duration(summary.productive_seconds)
     distracting = format_duration(summary.distracting_seconds)
-    return (
-        f"Journée terminée : {productive} de concentration, {distracting} de distraction "
+    return title, (
+        f"{productive} de concentration, {distracting} de distraction "
         f"({summary.concentration_pct} % de concentration, {summary.alert_count} alerte(s))."
     )
 
 
-def build_break_reminder_message(streak_seconds: int) -> str:
-    """Construit le texte du popup de rappel de pause.
+def build_break_reminder_message(streak_seconds: int) -> tuple[str, str]:
+    """Construit le titre et la phrase du popup de rappel de pause.
 
     Args:
         streak_seconds: Durée de travail continu sans pause.
 
     Returns:
-        Un message invitant à faire une pause, mentionnant la durée écoulée.
+        Le couple (titre, phrase), mentionnant la durée écoulée.
     """
     duration = format_duration(streak_seconds)
-    return f"Ça fait {duration} sans pause — pense à t'étirer ou à décrocher un instant."
+    return "Fais une pause", f"Ça fait {duration} sans coupure. Étire-toi ou décroche un instant."
 
 
 @dataclass
@@ -406,7 +439,7 @@ class DistractionDetector:
         Args:
             now: Horodatage courant.
             threshold_s: Seuil de distraction cumulée (dépend du contexte
-                Pomodoro/libre, voir `FocusGuard._current_threshold_s`).
+                Pomodoro/libre, voir `FocusGuard.alert_threshold_s`).
 
         Returns:
             `True` si le seuil est atteint, le plafond par session non atteint,
