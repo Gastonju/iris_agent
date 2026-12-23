@@ -224,9 +224,9 @@ class FocusGuard(QObject):
     def surveillance_override(self) -> bool | None:
         """Forçage manuel de la surveillance.
 
-        `None` = automatique (horaires de bureau, ou Pomodoro en cours), `True` = forcée active
-        même hors horaires, `False` = forcée inactive même pendant les
-        horaires de bureau.
+        `None` = automatique (horaires de bureau en mode Libre, à toute heure
+        en Pomodoro et en Deep Work), `True` = forcée active même hors
+        horaires, `False` = forcée inactive dans tous les cas.
         """
         return self._surveillance_override
 
@@ -235,7 +235,7 @@ class FocusGuard(QObject):
 
         Args:
             override: `True`/`False` pour forcer, `None` pour revenir au
-                comportement par défaut (horaires de bureau, ou Pomodoro en cours).
+                comportement par défaut (voir `surveillance_override`).
         """
         self._surveillance_override = override
 
@@ -243,8 +243,8 @@ class FocusGuard(QObject):
     def office_hours(self) -> tuple[int, int]:
         """Plage horaire de surveillance par défaut : `(heure_début, heure_fin)`.
 
-        Ignorée tant que `surveillance_override` force un état et pendant un
-        Pomodoro (voir `_should_run`).
+        Ignorée tant que `surveillance_override` force un état, en Pomodoro et
+        en Deep Work (voir `_should_run`).
         """
         return (self._office_hours_start_h, self._office_hours_end_h)
 
@@ -715,8 +715,8 @@ class FocusGuard(QObject):
     def _should_run(self, now: datetime) -> bool:
         if self._surveillance_override is not None:
             return self._surveillance_override
-        if self._mode is FocusMode.POMODORO:
-            # Lancé exprès par l'utilisateur : il attend ses alertes à toute heure.
+        if self._mode is not FocusMode.MONITORING:
+            # Pomodoro et Deep Work sont lancés exprès : ils agissent à toute heure.
             return True
         return is_within_work_hours(now, self._office_hours_start_h, self._office_hours_end_h)
 

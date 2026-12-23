@@ -422,8 +422,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Surveillance": "Monitoring",
     "Bilan et rappels": "Reports and reminders",
     "Horaires de bureau": "Office hours",
-    "Hors de cette plage, Iris ne surveille que pendant un Pomodoro.": (
-        "Outside this window, Iris only monitors during a Pomodoro."
+    "Hors de cette plage, Iris ne surveille qu'en Pomodoro ou en Deep Work.": (
+        "Outside this window, Iris only monitors in Pomodoro or Deep Work."
     ),
     "Libre · {n} min": "Flexible · {n} min",
     "Pomodoro · {n} min": "Pomodoro · {n} min",

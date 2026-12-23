@@ -115,24 +115,46 @@ def test_pomodoro_alerts_at_any_hour_without_forcing_anything(
         assert any(previous < alert.at < current for alert in iris.alerts), "session sans alerte"
 
 
-@pytest.mark.parametrize("mode", [FocusMode.MONITORING, FocusMode.DEEP_WORK])
-def test_the_evening_stays_quiet_once_pomodoro_is_over(
+@pytest.mark.parametrize("start_h", [3, 8, 19, 20, 23])
+def test_deep_work_puts_distractions_away_at_any_hour_without_forcing_anything(
+    qt_app: QApplication, tmp_path: Path, start_h: int
+) -> None:
+    """Réglages d'origine, horaires compris : avant et après 9 h, 20 h et minuit, et la nuit."""
+    del qt_app
+    iris = IrisSimulation(tmp_path, start=MORNING.replace(hour=start_h, minute=50))
+    iris.connect_popups()
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    iris.window = YOUTUBE_HOME
+    iris.run(12)
+    assert iris.minimized == 1
+
+    iris.run(20 * 60)
+    assert iris.now.hour != start_h, "l'heure ronde n'est pas franchie : le test ne vérifie rien"
+    iris.window = YOUTUBE_HOME
+    iris.run(12)
+
+    assert iris.minimized == 2
+    assert iris.alerts == []
+
+
+@pytest.mark.parametrize("mode", [FocusMode.POMODORO, FocusMode.DEEP_WORK])
+def test_the_evening_stays_quiet_once_back_in_free_mode(
     qt_app: QApplication, tmp_path: Path, mode: FocusMode
 ) -> None:
-    """Quitter le Pomodoro le soir rend la main aux horaires de surveillance."""
+    """Quitter le Pomodoro ou Deep Work le soir rend la main aux horaires de surveillance."""
     del qt_app
     iris = IrisSimulation(tmp_path, start=MORNING.replace(hour=22))
     iris.connect_popups()
     iris.window = YOUTUBE_HOME
-    iris.guard.set_mode(FocusMode.POMODORO)
-    iris.run(iris.guard.alert_threshold_s + 6)
-    assert len(iris.alerts) == 1
-
     iris.guard.set_mode(mode)
+    iris.run(iris.guard.alert_threshold_s + 6)
+    assert len(iris.alerts) + iris.minimized == 1
+
+    iris.guard.set_mode(FocusMode.MONITORING)
+    iris.window = YOUTUBE_HOME
     iris.run(1.25 * _HOUR)
 
-    assert len(iris.alerts) == 1
-    assert iris.minimized == 0
+    assert len(iris.alerts) + iris.minimized == 1
 
 
 @pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
@@ -355,8 +377,14 @@ def test_a_starting_break_replaces_a_leftover_alert(normal_iris: IrisSimulation)
     assert [popup._title_label.text() for popup in iris.open_popups] == ["Pause courte"]
 
 
-def test_break_reminder_in_deep_work_uses_the_common_capsule(normal_iris: IrisSimulation) -> None:
-    iris = normal_iris
+@pytest.mark.parametrize("start_h", [9, 21])
+def test_break_reminder_in_deep_work_uses_the_common_capsule(
+    qt_app: QApplication, tmp_path: Path, start_h: int
+) -> None:
+    """Le jour comme le soir : Deep Work est surveillé à toute heure."""
+    del qt_app
+    iris = IrisSimulation(tmp_path, start=MORNING.replace(hour=start_h))
+    iris.connect_popups()
     iris.guard.set_mode(FocusMode.DEEP_WORK)
 
     iris.run(constants.BREAK_REMINDER_INTERVAL_S + 4)

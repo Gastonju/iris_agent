@@ -337,6 +337,29 @@ def test_pomodoro_alerts_at_any_hour_unless_forced_off(
     assert (guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds > 0) is alerted
 
 
+@pytest.mark.parametrize(("override", "put_away"), [(None, 1), (True, 1), (False, 0)])
+def test_deep_work_minimizes_at_any_hour_unless_forced_off(
+    tmp_path: Path, qt_app: QApplication, override: bool | None, put_away: int
+) -> None:
+    """Même règle que le Pomodoro : lancé exprès le soir, il range ; "Forcer inactive" l'arrête."""
+    clock = _Clock(_OUT_OF_HOURS)
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_distracting_window()),
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.set_surveillance_override(override)
+    guard.set_mode(FocusMode.DEEP_WORK)
+    for _ in range(3):
+        clock.advance(2)
+        guard.poll_now()
+    assert minimizer.calls == put_away
+    assert guard.daily_summary(_OUT_OF_HOURS.date()).alert_count == put_away
+
+
 # ─── Détection / bilan ──────────────────────────────────────────────────────
 
 

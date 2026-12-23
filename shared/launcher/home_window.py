@@ -1123,9 +1123,14 @@ class HomeWindow(QMainWindow):
         status = (
             tr("Surveillance active · {hours}") if active else tr("Surveillance en pause · {hours}")
         )
-        # Un Pomodoro est surveillé à toute heure : afficher la plage serait faux.
-        in_pomodoro = active and self._focus_mode == FOCUS_MODE_POMODORO
-        watched_period = "Pomodoro" if in_pomodoro else self._office_hours_label()
+        watched_period = self._office_hours_label()
+        if active:
+            # Ces modes sont surveillés à toute heure : afficher la plage serait faux.
+            any_hour_modes = {
+                FOCUS_MODE_POMODORO: tr("Pomodoro"),
+                FOCUS_MODE_DEEP_WORK: tr("Deep Work"),
+            }
+            watched_period = any_hour_modes.get(self._focus_mode, watched_period)
         payload: dict[str, object] = {
             "navItems": nav_items,
             "surveillanceLabel": status.format(hours=watched_period),
@@ -2488,7 +2493,7 @@ class HomeWindow(QMainWindow):
         return build_settings_row(
             theme,
             tr("Horaires de bureau"),
-            tr("Hors de cette plage, Iris ne surveille que pendant un Pomodoro."),
+            tr("Hors de cette plage, Iris ne surveille qu'en Pomodoro ou en Deep Work."),
             control,
         )
 

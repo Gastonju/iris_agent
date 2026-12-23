@@ -1227,7 +1227,7 @@ def test_paused_surveillance_is_not_announced_as_active(qt_app: QApplication) ->
 
 @pytest.mark.parametrize(
     ("mode", "expected"),
-    [("monitoring", "8h–18h"), ("pomodoro", "Pomodoro"), ("deep_work", "8h–18h")],
+    [("monitoring", "8h–18h"), ("pomodoro", "Pomodoro"), ("deep_work", "Deep Work")],
 )
 def test_active_surveillance_names_the_period_it_really_covers(
     qt_app: QApplication, mode: str, expected: str

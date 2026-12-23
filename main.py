@@ -428,7 +428,7 @@ def _start_app(
     save_override = _saving("surveillance_override")
     if args.fast:
         # Sans ça, tester en dehors de 9h-20h ne déclencherait jamais rien en
-        # mode Libre/Deep Work (seul le Pomodoro ignore cette plage, voir
+        # mode Libre (le seul limité à cette plage, voir
         # `FocusGuard._should_run`) — `--fast` est déjà un mode de test
         # explicite, jamais actif par défaut.
         guard.set_surveillance_override(True)
