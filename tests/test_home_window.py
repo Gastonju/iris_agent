@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any, cast
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QCloseEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -1244,3 +1244,113 @@ def test_active_surveillance_names_the_period_it_really_covers(
     assert root is not None
 
     assert root.property("surveillanceLabel") == f"Surveillance active · {expected}"
+
+
+# ─── « Toujours du travail » (détail Focus Guard) ───────────────────────────
+
+
+def test_work_list_shows_each_item_and_removes_only_the_clicked_one(qt_app: QApplication) -> None:
+    del qt_app
+    removed: list[str] = []
+    window = HomeWindow(
+        work_list_provider=lambda: ("Cours de maths - YouTube", "discord"),
+        on_work_item_removed=removed.append,
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+
+    buttons = _settings_row_titled(window, "discord").findChildren(QPushButton)
+    assert [button.text() for button in buttons] == ["Retirer"]
+    buttons[0].click()
+
+    assert removed == ["discord"]
+
+
+def test_empty_work_list_only_explains_the_button(qt_app: QApplication) -> None:
+    del qt_app
+    window = HomeWindow()
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+
+    assert _settings_row_titled(window, "Pages et applis de travail") is not None
+    assert "Retirer" not in [button.text() for button in window.findChildren(QPushButton)]
+
+
+def test_a_very_long_page_title_is_cut_but_removed_entirely(qt_app: QApplication) -> None:
+    del qt_app
+    title = "Cours " + "très " * 100 + "long - YouTube"
+    removed: list[str] = []
+    window = HomeWindow(work_list_provider=lambda: (title,), on_work_item_removed=removed.append)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    button = next(b for b in window.findChildren(QPushButton) if b.text() == "Retirer")
+
+    shown = next(
+        label.text() for label in window.findChildren(QLabel) if label.text().startswith("Cours ")
+    )
+    button.click()
+
+    assert shown.endswith("…")
+    assert removed == [title]
+
+
+def test_work_list_section_is_translated(qt_app: QApplication) -> None:
+    del qt_app
+    translator.set_language("en")
+    try:
+        window = HomeWindow(work_list_provider=lambda: ("discord",))
+        window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+        texts = [label.text() for label in window.findChildren(QLabel)]
+        buttons = [button.text() for button in window.findChildren(QPushButton)]
+    finally:
+        translator.set_language(DEFAULT_LANGUAGE)
+
+    assert "Pages et applis de travail" not in texts
+    assert "Retirer" not in buttons
+
+
+# ─── Reconstruction sans flash (retour de Gaston, 2026-12-24) ────────────────
+
+
+class _WindowSpy(QObject):
+    """Note les fenêtres de premier niveau qui s'affichent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.shown: list[str] = []
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Show and isinstance(watched, QWidget) and watched.isWindow():
+            self.shown.append(type(watched).__name__)
+        return False
+
+
+@pytest.fixture
+def shown_window(qt_app: QApplication) -> Iterator[HomeWindow]:
+    """Fenêtre affichée pour Qt, mais jamais à l'écran."""
+    window = HomeWindow()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    window.show()
+    qt_app.processEvents()
+    yield window
+    window.hide()
+
+
+def test_two_rebuilds_in_a_row_never_open_a_second_window(
+    qt_app: QApplication, shown_window: HomeWindow
+) -> None:
+    """Le contenu retiré avant d'être affiché s'ouvrait seul, avec un cadre « python »."""
+    spy = _WindowSpy()
+    qt_app.installEventFilter(spy)
+    try:
+        shown_window._rebuild()
+        shown_window._rebuild()
+        qt_app.processEvents()
+    finally:
+        qt_app.removeEventFilter(spy)
+
+    assert spy.shown == []
+
+
+def test_the_new_content_is_visible_as_soon_as_it_is_rebuilt(shown_window: HomeWindow) -> None:
+    """Affiché plus tard, il laissait voir le fond nu de la fenêtre pendant un instant."""
+    shown_window._rebuild()
+
+    assert shown_window.centralWidget().isVisible()

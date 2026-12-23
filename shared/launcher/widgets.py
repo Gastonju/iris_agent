@@ -120,6 +120,8 @@ def make_label(
         Le label configuré.
     """
     label = QLabel(text)
+    # Un titre de fenêtre peut contenir du HTML, que Qt interpréterait sinon.
+    label.setTextFormat(Qt.TextFormat.PlainText)
     weight = QFont.Weight.DemiBold if bold else QFont.Weight.Normal
     font = QFont(family, -1, weight)
     font.setPixelSize(size)
@@ -267,7 +269,7 @@ def build_settings_row(theme: Theme, title: str, description: str, control: QWid
     Args:
         theme: Thème actif.
         title: Titre du réglage.
-        description: Description courte sous le titre.
+        description: Description courte sous le titre (vide : titre seul).
         control: Widget de contrôle (interrupteur, bouton...) aligné à droite.
 
     Returns:
@@ -282,9 +284,10 @@ def build_settings_row(theme: Theme, title: str, description: str, control: QWid
     text_block = QVBoxLayout()
     text_block.setSpacing(2)
     text_block.addWidget(make_label(title, color=theme.slate_900, size=13, bold=True))
-    description_label = make_label(description, color=theme.slate_500, size=12)
-    description_label.setWordWrap(True)
-    text_block.addWidget(description_label)
+    if description:
+        description_label = make_label(description, color=theme.slate_500, size=12)
+        description_label.setWordWrap(True)
+        text_block.addWidget(description_label)
     layout.addLayout(text_block, 1)
 
     layout.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)

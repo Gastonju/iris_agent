@@ -177,6 +177,30 @@ def activity_label(window: ActiveWindow) -> str:
     return _truncate_label(window.process_name)
 
 
+def work_key(window: ActiveWindow) -> str:
+    """Ce que retient « C'est du travail » : la page dans un navigateur, sinon toute l'appli.
+
+    Pas le site entier : une page d'analyse de l'action Netflix est du travail,
+    pas Netflix. Le titre d'une appli, lui, change sans cesse (salon Discord...).
+
+    Args:
+        window: Fenêtre active observée.
+
+    Returns:
+        Le titre de la page sans ses compteurs (notifications, onglets d'Edge),
+        ou le nom du process de l'appli.
+    """
+    process = window.process_name.lower()
+    if process not in constants.BROWSER_PROCESS_NAMES:
+        return process.removesuffix(".exe")
+    title = _LEADING_BADGE_COUNT_RE.sub("", window.title.strip())
+    if not title.lower().endswith(_EDGE_TITLE_SUFFIX):
+        return title
+    return " - ".join(
+        _OTHER_TABS_RE.sub("", segment) for segment in _TITLE_SEPARATOR_RE.split(title)
+    )
+
+
 def is_within_work_hours(
     moment: datetime,
     start_h: int = constants.WORK_HOURS_START_H,
@@ -211,12 +235,14 @@ class DistractionAlert:
         app_label: Libellé de l'application distrayante (`activity_label`).
         site_scope: Site navigateur si disponible (ex. "YouTube"), sinon
             `None` — affiché à la place de `app_label` quand présent.
+        work_key: Page ou appli à retenir si c'est du travail (voir `work_key`).
         total_s: Secondes de distraction cumulées sur l'app/le site courant.
         level: Palier d'intensité du rappel, déjà capé au dernier palier (0-2).
     """
 
     app_label: str
     site_scope: str | None
+    work_key: str
     total_s: int
     level: int
 
@@ -261,6 +287,18 @@ def build_alert_message(label: str, site_scope: str | None, level: int) -> tuple
     index = min(level, len(_ALERT_TITLES) - 1)
     x = site_scope if site_scope is not None else label
     return _ALERT_TITLES[index].format(x=x), _ALERT_PHRASES[index]
+
+
+def build_put_away_message(name: str) -> tuple[str, str]:
+    """Construit le titre et la phrase affichés quand Deep Work range deux fois la même page.
+
+    Args:
+        name: Site ou application rangé.
+
+    Returns:
+        Le couple (titre, phrase).
+    """
+    return f"Encore {name} ?", "Tu en as besoin pour travailler ? Iris s'en souviendra."
 
 
 def build_end_of_day_summary_message(summary: DailySummary) -> tuple[str, str]:

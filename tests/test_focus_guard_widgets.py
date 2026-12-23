@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
-from modules.focus_guard import widgets
+from modules.focus_guard import constants, widgets
 from modules.focus_guard.capsule import Capsule
 from modules.focus_guard.detector import DistractionAlert
 from modules.focus_guard.widgets import (
     CyclesFinishedNotification,
     DistractionNotification,
     InfoNotification,
+    PutAwayNotification,
 )
 from shared.ui_theme.theme import THEMES, Theme
 
@@ -21,7 +23,11 @@ def _alert(
     app_label: str = "Instagram", site_scope: str | None = None, total_s: int = 600, level: int = 0
 ) -> DistractionAlert:
     return DistractionAlert(
-        app_label=app_label, site_scope=site_scope, total_s=total_s, level=level
+        app_label=app_label,
+        site_scope=site_scope,
+        work_key=app_label,
+        total_s=total_s,
+        level=level,
     )
 
 
@@ -295,9 +301,62 @@ def test_notification_emits_snooze_requested_with_the_site_scope(qt_app: QApplic
     assert snoozed == ["YouTube"]
 
 
+@pytest.mark.parametrize("popup_class", [DistractionNotification, PutAwayNotification])
+def test_work_button_asks_once_then_closes(
+    qt_app: QApplication, popup_class: type[DistractionNotification | PutAwayNotification]
+) -> None:
+    del qt_app
+    popup = popup_class(_alert())
+    asked: list[bool] = []
+    popup.work_requested.connect(lambda: asked.append(True))
+    button = _button(popup, "C'est du travail")
+
+    button.click()
+    button.click()
+
+    assert asked == [True]
+    assert popup.is_closing
+
+
+def test_put_away_popup_ok_button_changes_nothing(qt_app: QApplication) -> None:
+    del qt_app
+    popup = PutAwayNotification(_alert())
+    asked: list[bool] = []
+    popup.work_requested.connect(lambda: asked.append(True))
+
+    _button(popup, "OK").click()
+
+    assert asked == []
+    assert popup.is_closing
+
+
+def test_put_away_popup_names_the_site_rather_than_the_video(qt_app: QApplication) -> None:
+    del qt_app
+    popup = PutAwayNotification(_alert(app_label="Funny cats - YouTube", site_scope="YouTube"))
+    assert popup._title_label.text() == "Encore YouTube ?"
+
+
+@pytest.mark.parametrize("site_scope", [None, *constants.SITE_SCOPE_KEYWORDS.values()])
+def test_no_button_overflows_the_capsule(qt_app: QApplication, site_scope: str | None) -> None:
+    """Trois petits boutons côte à côte : aucun ne doit sortir du cadre ni être écrasé."""
+    if "Segoe UI" not in QFontDatabase.families():
+        pytest.skip("largeurs vérifiables seulement avec la vraie police de l'app")
+    popup = DistractionNotification(_alert(app_label="Titre de page", site_scope=site_scope))
+    popup.setGeometry(popup._full_rect)
+    popup._show_opened_content()
+    popup.show()
+    qt_app.processEvents()
+
+    for button in popup.findChildren(QPushButton):
+        right_edge = button.mapTo(popup._content, button.rect().topRight()).x()
+        assert button.width() >= button.sizeHint().width(), f"{button.text()!r} écrasé"
+        assert right_edge < popup._content.width(), f"{button.text()!r} sort du cadre"
+
+
 def _all_popups() -> list[Capsule]:
     return [
         DistractionNotification(_alert()),
+        PutAwayNotification(_alert()),
         InfoNotification("Pause courte", "5 min pour souffler avant de reprendre."),
         CyclesFinishedNotification("Cycle terminé", "On repart ?", 4),
     ]

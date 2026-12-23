@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
+
+from modules.focus_guard.constants import NOTIFICATIONS_CUT_MARKER_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -29,17 +32,20 @@ _DISABLED = 0
 class WindowsNotificationsGateway:
     """Coupe/restaure les toasts Windows via le registre (`HKEY_CURRENT_USER`)."""
 
-    def __init__(self) -> None:
-        """Initialise la passerelle, sans valeur précédente mémorisée."""
-        self._previous_value: int | None = None
+    def __init__(self, marker: Path = NOTIFICATIONS_CUT_MARKER_PATH) -> None:
+        """Initialise la passerelle.
+
+        Args:
+            marker: Fichier présent tant qu'Iris a coupé les notifications
+                (voir `NOTIFICATIONS_CUT_MARKER_PATH`).
+        """
+        self._marker = marker
 
     def suppress_all(self) -> None:
-        """Désactive tous les toasts Windows, en mémorisant la valeur précédente.
+        """Désactive tous les toasts Windows, sauf si l'utilisateur l'a déjà fait.
 
-        No-op hors Windows : pas encore d'implémentation macOS/Linux
-        (roadmap multi-plateforme, voir `projet.md`) — `if sys.platform`
-        rend le reste de la méthode inatteignable pour mypy sur un OS où
-        `winreg` n'existe pas.
+        No-op hors Windows : `if sys.platform` rend le reste de la méthode
+        inatteignable pour mypy sur un OS où `winreg` n'existe pas.
         """
         if sys.platform != "win32":
             return
@@ -52,32 +58,34 @@ class WindowsNotificationsGateway:
             ) as key:
                 try:
                     value, _ = winreg.QueryValueEx(key, _VALUE_NAME)
-                    self._previous_value = int(value)
                 except FileNotFoundError:
-                    self._previous_value = _ENABLED
+                    value = _ENABLED
+                if value == _DISABLED:
+                    return
+                # Avant de couper : un arrêt brutal juste après reste réparable.
+                self._marker.touch()
                 winreg.SetValueEx(key, _VALUE_NAME, 0, winreg.REG_DWORD, _DISABLED)
             logger.info("Notifications Windows coupées (Deep Work).")
         except OSError:
             logger.warning("Échec de la coupure des notifications Windows — ignoré.", exc_info=True)
 
     def restore(self) -> None:
-        """Restaure la valeur de `ToastEnabled` précédant `suppress_all()`. No-op hors Windows."""
+        """Réactive les toasts si c'est Iris qui les a coupés. No-op hors Windows."""
         if sys.platform != "win32":
-            self._previous_value = None
             return
 
         import winreg
 
-        value = _ENABLED if self._previous_value is None else self._previous_value
+        if not self._marker.exists():
+            return
         try:
             with winreg.OpenKey(
                 winreg.HKEY_CURRENT_USER, _KEY_PATH, 0, winreg.KEY_READ | winreg.KEY_WRITE
             ) as key:
-                winreg.SetValueEx(key, _VALUE_NAME, 0, winreg.REG_DWORD, value)
+                winreg.SetValueEx(key, _VALUE_NAME, 0, winreg.REG_DWORD, _ENABLED)
+            self._marker.unlink()
             logger.info("Notifications Windows restaurées.")
         except OSError:
             logger.warning(
                 "Échec de la restauration des notifications Windows — ignoré.", exc_info=True
             )
-        finally:
-            self._previous_value = None

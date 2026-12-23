@@ -17,6 +17,7 @@ import pytest
 from PySide6.QtWidgets import QPushButton
 
 from modules.focus_guard import constants, pomodoro
+from modules.focus_guard.adapters.sqlite_work_list_repository import SqliteWorkListRepository
 from modules.focus_guard.capsule import Capsule
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.focus_guard import FocusGuard
@@ -135,11 +136,12 @@ class IrisSimulation:
             compute_weekly_summary=ComputeWeeklySummary(repository),
             compute_monthly_summary=ComputeMonthlySummary(repository),
             classify_activity=ClassifyActivity(consent, classifier=_CautiousAi()),
+            work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
             window_provider=lambda: self.window,
             now_provider=lambda: self.now,
             notification_controller=_Notifications(),
             minimize_distraction=self._minimize,
-            minimize_all_distracting=lambda: 0,
+            minimize_all_distracting=lambda is_distracting: 0,
             verdict_cache=_VerdictCache(verdicts if verdicts is not None else {}),
             run_in_background=self._ask_ai,
         )

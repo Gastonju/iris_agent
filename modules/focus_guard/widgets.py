@@ -1,4 +1,4 @@
-"""Popups de Focus Guard : alerte de distraction, message d'information, fin de cycle.
+"""Popups de Focus Guard : alerte, page rangée deux fois, message d'information, fin de cycle.
 
 Toutes sont des `Capsule` (même style, même emplacement) et n'apportent que
 leurs textes, leurs couleurs et leurs boutons. Qui s'affiche et quand :
@@ -13,7 +13,12 @@ from PySide6.QtWidgets import QWidget
 
 from modules.focus_guard import constants
 from modules.focus_guard.capsule import PUPIL_DIAMETERS_PX, Capsule, CapsuleLook, with_opacity
-from modules.focus_guard.detector import DistractionAlert, build_alert_message, format_duration
+from modules.focus_guard.detector import (
+    DistractionAlert,
+    build_alert_message,
+    build_put_away_message,
+    format_duration,
+)
 from shared.ui_theme.theme import Theme, theme_manager
 
 # Niveau 2 ("dernier rappel") : le fond plein `amber`/`amber_dark` n'a pas de
@@ -23,6 +28,7 @@ from shared.ui_theme.theme import Theme, theme_manager
 # que d'introduire une couleur fixe.
 _LEVEL3_LASH_OFF_OPACITY = 0.20
 _LEVEL3_OUTLINE_OPACITY = 0.55
+_WORK_BUTTON_TEXT = "C'est du travail"
 
 
 def _resolve_alert_look(level: int, theme: Theme) -> CapsuleLook:
@@ -112,11 +118,13 @@ class DistractionNotification(Capsule):
     (scope = `activity_label`, l'alerte exacte affichée) et, seulement si
     `site_scope` est fourni et distinct du libellé (ex. YouTube, où le
     libellé change à chaque vidéo), un 2e bouton "Ignorer tout {site}".
+    "C'est du travail" corrige Iris pour de bon (`FocusGuard.mark_as_work`).
     """
 
     close_requested = Signal()
     minimize_requested = Signal()
     snooze_requested = Signal(str)
+    work_requested = Signal()
 
     def __init__(
         self,
@@ -159,7 +167,42 @@ class DistractionNotification(Capsule):
                     lambda: self.snooze_requested.emit(alert.site_scope),
                 )
             )
-        self._add_small_buttons(*snoozes)
+        self._add_small_buttons((_WORK_BUTTON_TEXT, self.work_requested.emit), *snoozes)
+
+
+class PutAwayNotification(Capsule):
+    """Deep Work vient de ranger deux fois la même page : permet de corriger Iris."""
+
+    work_requested = Signal()
+
+    def __init__(
+        self,
+        alert: DistractionAlert,
+        *,
+        theme: Theme | None = None,
+        auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
+        parent: QWidget | None = None,
+    ) -> None:
+        """Construit le message.
+
+        Args:
+            alert: Distraction rangée (`FocusGuard.put_away_again`).
+            theme: Thème à appliquer (thème courant par défaut).
+            auto_dismiss_ms: Délai avant fermeture automatique.
+            parent: Widget parent, le cas échéant.
+        """
+        active_theme = theme or theme_manager.current
+        title, phrase = build_put_away_message(alert.site_scope or alert.app_label)
+        super().__init__(
+            title=title,
+            phrase=phrase,
+            preview=title,
+            look=_resolve_info_look(active_theme),
+            theme=active_theme,
+            auto_dismiss_ms=auto_dismiss_ms,
+            parent=parent,
+        )
+        self._add_buttons((_WORK_BUTTON_TEXT, self.work_requested.emit), ("OK", _no_action))
 
 
 class InfoNotification(Capsule):

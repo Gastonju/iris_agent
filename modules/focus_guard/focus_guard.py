@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from modules.focus_guard import constants
 from modules.focus_guard.adapters.groq_activity_classifier import GroqActivityClassifier
 from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
+from modules.focus_guard.adapters.sqlite_work_list_repository import SqliteWorkListRepository
 from modules.focus_guard.adapters.system_notifications_gateway import (
     system_notifications_gateway,
 )
@@ -32,6 +33,7 @@ from modules.focus_guard.detector import (
     is_ignorable_window,
     is_within_work_hours,
     site_scope_label,
+    work_key,
 )
 from modules.focus_guard.entities.activity_summary import (
     DailySummary,
@@ -51,6 +53,7 @@ from modules.focus_guard.use_cases.system_notification_controller import (
 )
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
 from modules.focus_guard.use_cases.verdict_cache_repository import VerdictCacheRepository
+from modules.focus_guard.use_cases.work_list_repository import WorkListRepository
 from modules.focus_guard.window_actions import (
     minimize_active_window,
     minimize_all_distracting_windows,
@@ -76,6 +79,9 @@ class FocusGuard(QObject):
     """
 
     alert_triggered = Signal(object)  # DistractionAlert
+    # Deep Work vient de ranger une page déjà rangée la fois d'avant : peut-être une erreur.
+    put_away_again = Signal(object)  # DistractionAlert
+    work_list_changed = Signal()
     # Tout changement de phase, y compris démarrage (`WORK`) et arrêt (`IDLE`).
     pomodoro_phase_changed = Signal(object)  # PomodoroPhase
     mode_changed = Signal(object)  # FocusMode
@@ -90,11 +96,14 @@ class FocusGuard(QObject):
         compute_weekly_summary: ComputeWeeklySummary,
         compute_monthly_summary: ComputeMonthlySummary,
         classify_activity: ClassifyActivity,
+        work_list: WorkListRepository,
         window_provider: Callable[[], ActiveWindow | None] = get_active_window,
         now_provider: Callable[[], datetime] = datetime.now,
         notification_controller: SystemNotificationController | None = None,
         minimize_distraction: Callable[[], bool] = minimize_active_window,
-        minimize_all_distracting: Callable[[], int] = minimize_all_distracting_windows,
+        minimize_all_distracting: Callable[
+            [Callable[[ActiveWindow], bool]], int
+        ] = minimize_all_distracting_windows,
         verdict_cache: VerdictCacheRepository | None = None,
         run_in_background: BackgroundRunner = run_in_thread,
         parent: QObject | None = None,
@@ -107,6 +116,7 @@ class FocusGuard(QObject):
             compute_weekly_summary: Cas d'usage de calcul du bilan hebdomadaire.
             compute_monthly_summary: Cas d'usage de calcul du bilan mensuel.
             classify_activity: Cas d'usage d'arbitrage IA (niveau 2).
+            work_list: Persistance de ce que l'utilisateur a marqué comme du travail.
             window_provider: Source de la fenêtre active (remplaçable en test).
             now_provider: Source de l'horodatage courant (remplaçable en test,
                 même raison que `window_provider` — déterminisme sans Qt réel).
@@ -141,6 +151,8 @@ class FocusGuard(QObject):
         self._minimize_distraction = minimize_distraction
         self._minimize_all_distracting = minimize_all_distracting
         self._verdict_cache_repo = verdict_cache or SqliteActivityRepository()
+        self._work_list_repo = work_list
+        self._work_keys = work_list.load()
         self._run_in_background = run_in_background
         # Une seule demande de verdict IA à la fois : (libellé, résultat à venir).
         self._pending_verdict: tuple[str, Future[bool | None]] | None = None
@@ -170,6 +182,7 @@ class FocusGuard(QObject):
         # Deep Work : début de la distraction à l'écran, et dernière comptée au bilan.
         self._on_screen_since: datetime | None = None
         self._put_away_label: str | None = None
+        self._last_put_away_key: str | None = None
 
         self._timer = QTimer(self)
         self._timer.setInterval(constants.POLL_INTERVAL_MS)
@@ -372,6 +385,38 @@ class FocusGuard(QObject):
             minutes=constants.ALERT_SNOOZE_MINUTES
         )
 
+    @property
+    def work_list(self) -> tuple[str, ...]:
+        """Pages et applis marquées « C'est du travail », par ordre alphabétique."""
+        return tuple(sorted(self._work_keys, key=str.casefold))
+
+    def mark_as_work(self, key: str) -> None:
+        """Retient, sans limite de durée, qu'une page ou une appli est du travail.
+
+        L'épisode en cours est oublié : il reposait sur cette erreur. Le temps
+        déjà compté au bilan n'est pas réécrit.
+
+        Args:
+            key: Page ou appli concernée (`DistractionAlert.work_key`).
+        """
+        self._work_list_repo.add(key)
+        self._work_keys.add(key)
+        self._forget_distraction()
+        self.work_list_changed.emit()
+
+    def unmark_as_work(self, key: str) -> None:
+        """Annule `mark_as_work` : Iris juge de nouveau cette page ou cette appli."""
+        self._work_list_repo.remove(key)
+        self._work_keys.discard(key)
+        self.work_list_changed.emit()
+
+    def _is_known_distraction(self, window: ActiveWindow) -> bool:
+        """Distraction reconnue sans IA : interroger Groq pour chaque fenêtre serait excessif."""
+        return (
+            work_key(window) not in self._work_keys
+            and categorize(window) is ActivityCategory.DISTRACTING
+        )
+
     def _is_muted(self, scope: str, now: datetime) -> bool:
         expires_at = self._muted_until.get(scope)
         return expires_at is not None and now < expires_at
@@ -435,7 +480,8 @@ class FocusGuard(QObject):
             # Rangement immédiat de ce qui traîne déjà en arrière-plan (ex.
             # Steam, Xbox Game Bar) — pas seulement la fenêtre regardée au
             # moment d'une future alerte (retour de Gaston, 2026-12-15).
-            self._minimize_all_distracting()
+            self._last_put_away_key = None
+            self._minimize_all_distracting(self._is_known_distraction)
         self.mode_changed.emit(mode)
 
     @property
@@ -504,8 +550,7 @@ class FocusGuard(QObject):
         self.pomodoro_phase_changed.emit(self._pomodoro.phase)
 
     def _set_notifications_suppressed(self, suppressed: bool) -> None:
-        # Jamais deux `suppress_all` d'affilée : la passerelle mémoriserait
-        # "coupé" comme valeur à restaurer.
+        # Appelé à chaque changement de mode : ne touche le système que si nécessaire.
         if suppressed == self._notifications_suppressed:
             return
         self._notifications_suppressed = suppressed
@@ -522,11 +567,14 @@ class FocusGuard(QObject):
         à la fenêtre affichée à cet instant.
         """
         self._last_poll_at = None
-        self._detector = DistractionDetector()
+        self._forget_distraction()
         self._work_streak_started_at = None
+        self._unresolved_s.clear()
+
+    def _forget_distraction(self) -> None:
+        self._detector = DistractionDetector()
         self._on_screen_since = None
         self._put_away_label = None
-        self._unresolved_s.clear()
 
     def _poll(self) -> None:
         now = self._now_provider()
@@ -573,7 +621,7 @@ class FocusGuard(QObject):
 
         # Une fenêtre inconnue sans verdict n'alerte jamais : rien ne prouve
         # que c'est une distraction.
-        if not self._detector.is_distracted_now:
+        if window is None or not self._detector.is_distracted_now:
             self._on_screen_since = None
             self._put_away_label = None
             return
@@ -586,7 +634,7 @@ class FocusGuard(QObject):
         )
         if self._mode is FocusMode.DEEP_WORK:
             if not muted:
-                self._put_distraction_away(label, now)
+                self._put_distraction_away(window, label, now)
             return
         if not self._detector.should_alert(now, self.alert_threshold_s):
             return
@@ -600,14 +648,15 @@ class FocusGuard(QObject):
         self._track_activity_time.record_event(
             EventKind.ALERT_SENT, self._detector.session.activity_label, now
         )
-        self._show_alert(now, alert_index)
+        self._show_alert(window, now, alert_index)
 
-    def _put_distraction_away(self, label: str, now: datetime) -> None:
+    def _put_distraction_away(self, window: ActiveWindow, label: str, now: datetime) -> None:
         """Minimise une distraction restée à l'écran (Deep Work), autant de fois qu'il le faut.
 
         Ni cooldown ni plafond, contrairement aux popups : rouvrir aussitôt la
         distraction suffisait à la garder à l'écran. Pas de popup non plus, elle
-        interromprait l'utilisateur pour une action déjà faite.
+        interromprait l'utilisateur pour une action déjà faite — sauf si la même
+        page revient : c'est peut-être du travail (`put_away_again`).
 
         Le délai repart après chaque rangement : une fenêtre rouverte entre deux
         polls doit aussi laisser le temps de changer d'onglet. Une fenêtre qui
@@ -615,7 +664,8 @@ class FocusGuard(QObject):
         qu'une fois au bilan tant qu'elle reste à l'écran.
 
         Args:
-            label: Libellé de la distraction affichée.
+            window: Distraction affichée.
+            label: Son libellé.
             now: Horodatage courant.
         """
         if self._on_screen_since is None:
@@ -624,6 +674,10 @@ class FocusGuard(QObject):
             return
         self._minimize_distraction()
         self._on_screen_since = None
+        # Avant le test suivant : rouvrir la page en moins d'un poll est le cas le plus courant.
+        previous_key, self._last_put_away_key = self._last_put_away_key, work_key(window)
+        if previous_key == self._last_put_away_key:
+            self.put_away_again.emit(self._build_alert(window, level=0))
         if label == self._put_away_label:
             return
         self._put_away_label = label
@@ -632,9 +686,11 @@ class FocusGuard(QObject):
         logger.info("Deep Work : distraction minimisée automatiquement (%s).", label)
 
     def _resolve_category(self, window: ActiveWindow | None, label: str) -> ActivityCategory:
-        """Catégorie niveau 1, complétée par le verdict IA déjà connu d'une fenêtre inconnue."""
+        """Catégorie d'une fenêtre : choix de l'utilisateur, mots-clés, puis verdict IA connu."""
         if window is None:
             return ActivityCategory.UNKNOWN
+        if work_key(window) in self._work_keys:
+            return ActivityCategory.PRODUCTIVE
         category = categorize(window)
         if category is not ActivityCategory.UNKNOWN:
             return category
@@ -713,31 +769,36 @@ class FocusGuard(QObject):
             self._detector.discount_confirmed_productive_s(self._detector.unflushed_distracted_s())
         self._detector.mark_distracted_seconds_flushed()
 
-    def _show_alert(self, now: datetime, alert_index: int) -> None:
+    def _show_alert(self, window: ActiveWindow, now: datetime, alert_index: int) -> None:
         """Émet l'alerte visible par l'utilisateur (popup) et met à jour le bilan.
 
         Args:
+            window: Distraction affichée.
             now: Horodatage de l'alerte.
             alert_index: Rang de cette alerte dans la session (voir
                 `detector.build_alert_message`) — capturé avant
                 `record_alert_sent()` pour que le 1er vrai rappel affiché
                 utilise bien le ton "1er rappel", pas "2e".
         """
+        alert = self._build_alert(window, level=min(alert_index, 2))
+        self._track_activity_time.record_alert(now)
+        logger.info("Alerte Focus Guard déclenchée : %s", alert.app_label)
+        self.alert_triggered.emit(alert)
+
+    def _build_alert(self, window: ActiveWindow, *, level: int) -> DistractionAlert:
         session = self._detector.session
         # `total_distracted_s()`, pas `current_app_distracted_s()` : zapper
         # d'une distraction à l'autre (jeu -> YouTube) ne doit pas donner
         # l'impression que le compteur repart à zéro, seule une vraie pause
         # productive de `DISTRACTION_RECOVERY_S` efface l'épisode (résistant
         # au zapping, voir `DistractionDetector.observe`).
-        alert = DistractionAlert(
+        return DistractionAlert(
             app_label=session.activity_label,
-            site_scope=self._last_alert_site_scope,
+            site_scope=site_scope_label(window),
+            work_key=work_key(window),
             total_s=session.total_distracted_s(),
-            level=min(alert_index, 2),
+            level=level,
         )
-        self._track_activity_time.record_alert(now)
-        logger.info("Alerte Focus Guard déclenchée : %s", session.activity_label)
-        self.alert_triggered.emit(alert)
 
     def _should_run(self, now: datetime) -> bool:
         if self._surveillance_override is not None:
@@ -838,12 +899,18 @@ def build_focus_guard(*, parent: QObject | None = None) -> FocusGuard:
     else:
         logger.info("Aucune clé Groq configurée — classification IA niveau 2 indisponible.")
 
+    notifications = system_notifications_gateway()
+    # Un arrêt brutal en Deep Work a pu les laisser coupées.
+    notifications.restore()
+
     return FocusGuard(
         track_activity_time=TrackActivityTime(activity_repository),
         compute_daily_summary=ComputeDailySummary(activity_repository),
         compute_weekly_summary=ComputeWeeklySummary(activity_repository),
         compute_monthly_summary=ComputeMonthlySummary(activity_repository),
         classify_activity=ClassifyActivity(consent_manager, classifier),
+        work_list=SqliteWorkListRepository(),
         verdict_cache=activity_repository,
+        notification_controller=notifications,
         parent=parent,
     )

@@ -483,14 +483,17 @@ def _start_app(
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
         on_clear_cache=guard.clear_verdict_cache,
+        work_list_provider=lambda: guard.work_list,
+        on_work_item_removed=guard.unmark_as_work,
         on_replay_onboarding=_replay_onboarding,
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
     )
-    # Changements venus d'ailleurs que de la fenêtre (minuteur, réponse à la
-    # question de fin de cycle) : affichés tout de suite, pas 15 s plus tard.
+    # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
+    # popup) : affichés tout de suite, pas 15 s plus tard.
     guard.pomodoro_phase_changed.connect(lambda _phase: window.schedule_refresh())
     guard.mode_changed.connect(lambda _mode: window.schedule_refresh())
+    guard.work_list_changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()

@@ -15,7 +15,12 @@ import psutil
 import pytest
 
 from modules.focus_guard import window_actions
+from modules.focus_guard.window_watcher import ActiveWindow
 from tests._fake_xlib import FakeDisplay, FakeWindow, FakeXlibState
+
+
+def _is_steam(window: ActiveWindow) -> bool:
+    return window.process_name.startswith("steam")
 
 
 class _FakeProcess:
@@ -179,7 +184,7 @@ def test_windows_minimize_all_distracting_windows_only_minimizes_distracting_one
     fake_win32.hwnd_to_pid = {1: 101, 2: 102, 3: 103}
     _patch_process_names(monkeypatch, {101: "steam.exe", 102: "code.exe", 103: "steam.exe"})
 
-    result = window_actions.minimize_all_distracting_windows()
+    result = window_actions.minimize_all_distracting_windows(_is_steam)
 
     assert result == 1
     assert fake_win32.shown == [(1, win32con.SW_MINIMIZE)]
@@ -277,7 +282,7 @@ def test_linux_minimize_all_distracting_windows_only_minimizes_distracting_ones(
     root = FakeWindow(0, properties={"_NET_CLIENT_LIST": [1, 2]})
     fake_xlib.set_display(FakeDisplay(root=root, windows_by_id={1: steam, 2: vscode}))
 
-    result = window_actions.minimize_all_distracting_windows()
+    result = window_actions.minimize_all_distracting_windows(_is_steam)
 
     assert result == 1
     assert steam.sent_events == []
@@ -294,7 +299,7 @@ def test_linux_minimize_all_distracting_windows_returns_zero_without_a_client_li
     root = FakeWindow(0, properties={})
     fake_xlib.set_display(FakeDisplay(root=root))
 
-    assert window_actions.minimize_all_distracting_windows() == 0
+    assert window_actions.minimize_all_distracting_windows(_is_steam) == 0
 
 
 # ─── macOS ──────────────────────────────────────────────────────────────────
@@ -305,4 +310,4 @@ def test_macos_actions_are_all_safe_noops(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert window_actions.close_active_distraction() is False
     assert window_actions.minimize_active_window() is False
-    assert window_actions.minimize_all_distracting_windows() == 0
+    assert window_actions.minimize_all_distracting_windows(_is_steam) == 0

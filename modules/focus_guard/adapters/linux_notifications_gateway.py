@@ -22,6 +22,9 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from pathlib import Path
+
+from modules.focus_guard.constants import NOTIFICATIONS_CUT_MARKER_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +38,17 @@ _FALSE = "false"
 class LinuxNotificationsGateway:
     """Coupe/restaure les bannières de notification GNOME via `gsettings`."""
 
-    def __init__(self) -> None:
-        """Initialise la passerelle, sans valeur précédente mémorisée."""
-        self._previous_value: str | None = None
+    def __init__(self, marker: Path = NOTIFICATIONS_CUT_MARKER_PATH) -> None:
+        """Initialise la passerelle.
+
+        Args:
+            marker: Fichier présent tant qu'Iris a coupé les notifications
+                (voir `NOTIFICATIONS_CUT_MARKER_PATH`).
+        """
+        self._marker = marker
 
     def suppress_all(self) -> None:
-        """Désactive les bannières GNOME, en mémorisant la valeur précédente.
+        """Désactive les bannières GNOME, sauf si l'utilisateur l'a déjà fait.
 
         No-op silencieux si `gsettings` est absent ou si le schéma GNOME
         n'est pas installé (bureau non-GNOME) — limitation documentée, pas
@@ -54,7 +62,10 @@ class LinuxNotificationsGateway:
                 timeout=_GSETTINGS_TIMEOUT_S,
                 check=True,
             )
-            self._previous_value = result.stdout.strip()
+            if result.stdout.strip() == _FALSE:
+                return
+            # Avant de couper : un arrêt brutal juste après reste réparable.
+            self._marker.touch()
             subprocess.run(
                 ["gsettings", "set", _SCHEMA, _KEY, _FALSE],
                 capture_output=True,
@@ -67,20 +78,20 @@ class LinuxNotificationsGateway:
             logger.warning("Échec de la coupure des notifications GNOME — ignoré.", exc_info=True)
 
     def restore(self) -> None:
-        """Restaure la valeur de `show-banners` précédant `suppress_all()`."""
-        value = self._previous_value or _TRUE
+        """Réactive les bannières si c'est Iris qui les a coupées."""
+        if not self._marker.exists():
+            return
         try:
             subprocess.run(
-                ["gsettings", "set", _SCHEMA, _KEY, value],
+                ["gsettings", "set", _SCHEMA, _KEY, _TRUE],
                 capture_output=True,
                 text=True,
                 timeout=_GSETTINGS_TIMEOUT_S,
                 check=True,
             )
+            self._marker.unlink()
             logger.info("Notifications GNOME restaurées.")
         except (OSError, subprocess.SubprocessError):
             logger.warning(
                 "Échec de la restauration des notifications GNOME — ignoré.", exc_info=True
             )
-        finally:
-            self._previous_value = None

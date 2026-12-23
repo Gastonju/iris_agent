@@ -10,7 +10,9 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from modules.focus_guard import constants
+from modules.focus_guard import constants, focus_guard
+from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
+from modules.focus_guard.adapters.sqlite_work_list_repository import SqliteWorkListRepository
 from modules.focus_guard.detector import ActivityCategory, DistractionAlert
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.entities.event_log import EventKind
@@ -94,8 +96,9 @@ class _FakeAllDistractingMinimizer:
     def __init__(self) -> None:
         self.calls = 0
 
-    def __call__(self) -> int:
+    def __call__(self, is_distracting: Callable[[ActiveWindow], bool]) -> int:
         self.calls += 1
+        self.is_distracting = is_distracting
         return 0
 
 
@@ -139,6 +142,7 @@ def _build_focus_guard(
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(consent_manager, classifier=None),
         window_provider=window_box,
         now_provider=clock,
@@ -522,6 +526,7 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(consent_manager, classifier=_FakeClassifier()),
         window_provider=window_box,
         now_provider=clock,
@@ -561,6 +566,7 @@ def test_ai_confirmed_unknown_window_is_counted_as_productive(
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(consent_manager, classifier=_FakeProductiveClassifier()),
         window_provider=window_box,
         now_provider=clock,
@@ -719,6 +725,47 @@ def test_entering_deep_work_minimizes_already_open_distracting_windows(
     guard.set_mode(FocusMode.MONITORING)
     guard.set_mode(FocusMode.DEEP_WORK)
     assert all_distracting_minimizer.calls == 2
+
+
+def test_entering_deep_work_spares_the_apps_marked_as_work(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    sweeper = _FakeAllDistractingMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=_Clock(_WORK_HOUR),
+        window_box=_WindowBox(None),
+        qt_app=qt_app,
+        minimize_all_distracting=sweeper,
+    )
+    guard.mark_as_work("steam")
+
+    guard.set_mode(FocusMode.DEEP_WORK)
+
+    assert sweeper.is_distracting(_distracting_window())
+    assert not sweeper.is_distracting(ActiveWindow("steam.exe", "Steam"))
+    assert not sweeper.is_distracting(_productive_window())
+    assert not sweeper.is_distracting(_ambiguous_window())
+
+
+def test_launching_iris_gives_back_notifications_cut_before_a_crash(
+    tmp_path: Path, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del qt_app
+    notifications = _FakeNotificationController()
+    notifications.suppress_all()  # état laissé par un arrêt brutal en Deep Work
+    activity = SqliteActivityRepository(tmp_path / "activity.db")
+    consent = SqliteConsentRepository(tmp_path / "iris_memory.db")
+    work_list = SqliteWorkListRepository(tmp_path / "work_list.db")
+    monkeypatch.setattr(focus_guard, "system_notifications_gateway", lambda: notifications)
+    monkeypatch.setattr(focus_guard, "SqliteActivityRepository", lambda: activity)
+    monkeypatch.setattr(focus_guard, "SqliteConsentRepository", lambda: consent)
+    monkeypatch.setattr(focus_guard, "SqliteWorkListRepository", lambda: work_list)
+    monkeypatch.setattr(focus_guard, "get_api_key", lambda name: None)
+
+    focus_guard.build_focus_guard()
+
+    assert notifications.suppressed is False
 
 
 def test_monitoring_mode_never_auto_minimizes(tmp_path: Path, qt_app: QApplication) -> None:
@@ -1250,6 +1297,7 @@ def _build_focus_guard_with_ai(
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(consent_manager, classifier=_FakeClassifier()),
         window_provider=window_box,
         now_provider=clock,
@@ -1385,6 +1433,7 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(
             consent_manager, classifier=_SequentialClassifier([False, True])
         ),
@@ -1439,6 +1488,7 @@ def _build_focus_guard_with_counting_classifier(
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(consent_manager, classifier=classifier),
         window_provider=window_box,
         now_provider=clock,
@@ -1614,6 +1664,7 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         compute_monthly_summary=ComputeMonthlySummary(repository),
         # `None` : classification indisponible/ratée (timeout, réponse Groq
         # malformée) sur la 1re fenêtre -- reproduit exactement le cas réel.
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(
             consent_manager, classifier=_SequentialClassifier([None, True])
         ),
@@ -1686,6 +1737,7 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         # PiP consultait l'IA par erreur, elle consommerait le verdict
         # "distraction" à la place du lapin (ou provoquerait un 3e appel
         # jamais fourni ici, `IndexError`).
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(
             consent_manager, classifier=_SequentialClassifier([False, True])
         ),
@@ -1760,6 +1812,7 @@ def _build_focus_guard_waiting_for_ai(
         compute_daily_summary=ComputeDailySummary(repository),
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
+        work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
         classify_activity=ClassifyActivity(consent_manager, classifier=None),
         window_provider=_WindowBox(_ambiguous_window()),
         now_provider=clock,
