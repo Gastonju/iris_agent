@@ -1,11 +1,10 @@
 # ─── Interface ────────────────────────────────────────────────────────────────
-# Épinglé (==) : une installation propre de PyQt6 6.12.1 (vs 6.11.0 en dev
-# local) a cassé `mypy --strict` en CI (2026-12-15) — stubs `pyqtSignal`/
-# `QWidget.__init__` plus stricts entre ces deux versions, 23 erreurs sans
-# rapport avec la correction du code. Mettre à jour explicitement (tester en
-# local d'abord) plutôt que de laisser dériver, même leçon que `ruff`/`mypy`
-# (voir requirements-dev.txt).
-pyqt6==6.11.0
+# PySide6 (LGPL), pas PyQt6 (GPL/commercial) — mieux adapté à une app payante
+# (décision avec Gaston, 2026-12-16, voir `.claude/registry.md`). Épinglé (==) :
+# une version de Qt entraîne parfois des stubs plus stricts côté mypy sans
+# rapport avec la correction du code (déjà vécu avec PyQt6, voir l'historique
+# de ce fichier) — mettre à jour explicitement, en testant en local d'abord.
+pyside6==6.12.1
 
 # ─── Capture écran & OCR ──────────────────────────────────────────────────────
 mss

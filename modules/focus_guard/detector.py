@@ -1,4 +1,4 @@
-"""Détection de distraction : logique pure, sans dépendance PyQt6/Win32.
+"""Détection de distraction : logique pure, sans dépendance PySide6/Win32.
 
 Deux étages : `categorize()` (niveau 1, mots-clés locaux, gratuit, à chaque
 poll) catégorise une fenêtre ; `DistractionDetector` cumule le temps passé en
@@ -24,6 +24,10 @@ from modules.focus_guard.window_watcher import ActiveWindow
 # vidéo - YouTube") dès qu'un onglet épinglé Gmail en a — sans rapport avec
 # l'activité observée, à retirer avant d'afficher le libellé.
 _LEADING_BADGE_COUNT_RE = re.compile(r"^\(\d+\)\s*")
+_TITLE_SEPARATOR_RE = re.compile(r"\s+[-–—]\s+")
+# Edge : "YouTube et 3 autres pages - Personnel - Microsoft Edge".
+_OTHER_TABS_RE = re.compile(r"\s+(?:et|and)\s+\d+\s+\D+$")
+_EDGE_TITLE_SUFFIX = "edge"
 
 
 class ActivityCategory(StrEnum):
@@ -34,12 +38,66 @@ class ActivityCategory(StrEnum):
     UNKNOWN = "unknown"
 
 
+def _site_without_content(title: str) -> str | None:
+    """Nom du site vidéo si l'onglet montre son accueil ou un fil, sans contenu précis.
+
+    "YouTube - Google Chrome" ou "Abonnements - YouTube - …", mais pas
+    "Titre de la vidéo - YouTube - …", que l'IA juge d'après son titre.
+
+    Args:
+        title: Titre complet de la fenêtre.
+
+    Returns:
+        Le nom du site (`SITE_SCOPE_KEYWORDS`), ou `None`.
+    """
+    segments = _TITLE_SEPARATOR_RE.split(_LEADING_BADGE_COUNT_RE.sub("", title.strip()))
+    if segments[0].lower() in constants.SITE_FEED_PAGES:
+        segments = segments[1:]
+    if not segments:
+        return None
+    site = _OTHER_TABS_RE.sub("", segments[0])
+    # Après le nom du site, seulement le navigateur (et le profil, sous Edge) :
+    # "YouTube - Recherche Google - Google Chrome" n'est pas YouTube.
+    max_suffixes = 2 if segments[-1].lower().endswith(_EDGE_TITLE_SUFFIX) else 1
+    if site not in constants.SITE_SCOPE_KEYWORDS.values() or len(segments) - 1 > max_suffixes:
+        return None
+    return site
+
+
+def _match_keyword(window: ActiveWindow) -> tuple[ActivityCategory, str] | None:
+    """Reconnaissance niveau 1 d'une fenêtre : `(catégorie, nom affiché)`, ou `None`.
+
+    Une application de travail (`WORK_APPS`) l'est quel que soit son titre.
+    Sinon, parmi les mots-clés présents, le plus à droite l'emporte : le nom du
+    site termine le titre d'un onglet. En dernier recours, l'accueil d'un site
+    vidéo est une distraction (voir `_site_without_content`).
+    """
+    process = window.process_name.lower()
+    if process in constants.WORK_APPS:
+        return ActivityCategory.PRODUCTIVE, constants.WORK_APPS[process]
+    haystack = f"{process} {window.title}".lower()
+    matches = [
+        (haystack.rfind(keyword), category, display_name)
+        for category, keywords in (
+            (ActivityCategory.DISTRACTING, constants.DISTRACTING_KEYWORDS),
+            (ActivityCategory.PRODUCTIVE, constants.PRODUCTIVE_KEYWORDS),
+        )
+        for keyword, display_name in keywords.items()
+        if keyword in haystack
+    ]
+    if not matches:
+        site = _site_without_content(window.title)
+        return None if site is None else (ActivityCategory.DISTRACTING, site)
+    _, category, display_name = max(matches, key=lambda match: match[0])
+    return category, display_name
+
+
 def categorize(window: ActiveWindow) -> ActivityCategory:
     """Catégorise une fenêtre par mots-clés (niveau 1, local, gratuit).
 
     Une fenêtre sans aucune correspondance tombe en `UNKNOWN` — candidate
-    naturelle à l'arbitrage IA (niveau 2), sans liste "ambiguë" séparée
-    (YouTube/Vimeo/Twitch n'ont par construction aucune correspondance ici).
+    naturelle à l'arbitrage IA (niveau 2), sans liste "ambiguë" séparée (ex. une
+    vidéo YouTube, jugée d'après son titre).
 
     Args:
         window: Fenêtre active observée.
@@ -47,21 +105,15 @@ def categorize(window: ActiveWindow) -> ActivityCategory:
     Returns:
         La catégorie niveau 1.
     """
-    haystack = f"{window.process_name} {window.title}".lower()
-    for keyword in constants.DISTRACTING_KEYWORDS:
-        if keyword in haystack:
-            return ActivityCategory.DISTRACTING
-    for keyword in constants.PRODUCTIVE_KEYWORDS:
-        if keyword in haystack:
-            return ActivityCategory.PRODUCTIVE
-    return ActivityCategory.UNKNOWN
+    match = _match_keyword(window)
+    return ActivityCategory.UNKNOWN if match is None else match[0]
 
 
 def site_scope_label(window: ActiveWindow) -> str | None:
     """Nom du site pour une fenêtre dont `activity_label` est un titre de page variable.
 
-    YouTube/Twitch/Vimeo tombent toujours en `UNKNOWN` (voir `categorize()`)
-    donc leur libellé est le titre de la vidéo/page, différent à chaque
+    Une vidéo YouTube/Twitch/Vimeo tombe en `UNKNOWN` (voir `categorize()`)
+    donc son libellé est le titre de la vidéo/page, différent à chaque
     fois — inutilisable comme scope "ignorer tout ce site" dans la popup
     d'alerte. `None` si la fenêtre n'appartient à aucun de ces sites : son
     libellé niveau 1 est déjà stable, pas besoin d'un second scope distinct.
@@ -116,13 +168,9 @@ def activity_label(window: ActiveWindow) -> str:
     Returns:
         Un libellé court, jamais plus long que `ACTIVITY_LABEL_MAX_LENGTH`.
     """
-    haystack = f"{window.process_name} {window.title}".lower()
-    for keyword, display_name in constants.DISTRACTING_KEYWORDS.items():
-        if keyword in haystack:
-            return display_name
-    for keyword, display_name in constants.PRODUCTIVE_KEYWORDS.items():
-        if keyword in haystack:
-            return display_name
+    match = _match_keyword(window)
+    if match is not None:
+        return match[1]
     if window.title.strip():
         cleaned_title = _LEADING_BADGE_COUNT_RE.sub("", window.title.strip())
         return _truncate_label(cleaned_title)
@@ -147,11 +195,30 @@ def is_within_work_hours(
     return start_h <= moment.hour < end_h
 
 
-_ALERT_MESSAGE_TEMPLATES: tuple[str, ...] = (
-    "Ça fait {duration} que tu es sur {app}. On se remet au travail ?",
-    "{duration} sur {app}, et ça continue. Ferme cet onglet et reprends.",
-    "Dernier rappel : {duration} sur {app}. Stop, retourne au travail maintenant.",
+_ALERT_TITLES: tuple[str, ...] = ("Sur {x}", "Toujours sur {x}", "Dernier rappel")
+_ALERT_PHRASES: tuple[str, ...] = (
+    "On se remet au travail ?",
+    "Ça continue. Ferme cet onglet et reprends.",
+    "Stop, retourne au travail maintenant.",
 )
+
+
+@dataclass(frozen=True)
+class DistractionAlert:
+    """Alerte de distraction brute, sans texte déjà mis en forme (voir `build_alert_message`).
+
+    Attributes:
+        app_label: Libellé de l'application distrayante (`activity_label`).
+        site_scope: Site navigateur si disponible (ex. "YouTube"), sinon
+            `None` — affiché à la place de `app_label` quand présent.
+        total_s: Secondes de distraction cumulées sur l'app/le site courant.
+        level: Palier d'intensité du rappel, déjà capé au dernier palier (0-2).
+    """
+
+    app_label: str
+    site_scope: str | None
+    total_s: int
+    level: int
 
 
 def format_duration(seconds: int) -> str:
@@ -178,52 +245,55 @@ def format_duration(seconds: int) -> str:
     return f"{hours} h {remaining_minutes:02d}"
 
 
-def build_alert_message(app_label: str, seconds: int, alert_index: int) -> str:
-    """Construit le texte d'une alerte, plus direct à chaque rappel.
+def build_alert_message(label: str, site_scope: str | None, level: int) -> tuple[str, str]:
+    """Construit le titre et la phrase d'une alerte, plus directs à chaque rappel.
 
     Args:
-        app_label: Libellé de l'application distrayante (`activity_label`).
-        seconds: Secondes de distraction cumulées sur l'app courante.
-        alert_index: Rang de cette alerte dans la session (0 = la première).
+        label: Libellé de l'application distrayante (`activity_label`).
+        site_scope: Site navigateur si disponible (ex. "YouTube"), sinon
+            `None` — affiché à la place de `label` quand présent (plus
+            précis que le titre d'onglet, qui change à chaque vidéo).
+        level: Palier d'intensité du rappel (0 = le premier).
 
     Returns:
-        Le message, dont le ton s'intensifie jusqu'au dernier rappel.
+        Le couple (titre, phrase), dont le ton s'intensifie jusqu'au dernier palier.
     """
-    index = min(alert_index, len(_ALERT_MESSAGE_TEMPLATES) - 1)
-    duration = format_duration(seconds)
-    return _ALERT_MESSAGE_TEMPLATES[index].format(duration=duration, app=app_label)
+    index = min(level, len(_ALERT_TITLES) - 1)
+    x = site_scope if site_scope is not None else label
+    return _ALERT_TITLES[index].format(x=x), _ALERT_PHRASES[index]
 
 
-def build_end_of_day_summary_message(summary: DailySummary) -> str:
-    """Construit le texte du popup récapitulatif de fin de journée.
+def build_end_of_day_summary_message(summary: DailySummary) -> tuple[str, str]:
+    """Construit le titre et la phrase du popup récapitulatif de fin de journée.
 
     Args:
         summary: Bilan du jour (voir `FocusGuard.daily_summary`).
 
     Returns:
-        Un message résumant le temps productif/distrayant et les alertes du jour.
+        Le couple (titre, phrase) : temps productif/distrayant et alertes du jour.
     """
+    title = "Journée terminée"
     if summary.tracked_seconds == 0:
-        return "Journée terminée : aucune activité suivie aujourd'hui."
+        return title, "Aucune activité suivie aujourd'hui."
     productive = format_duration(summary.productive_seconds)
     distracting = format_duration(summary.distracting_seconds)
-    return (
-        f"Journée terminée : {productive} de concentration, {distracting} de distraction "
+    return title, (
+        f"{productive} de concentration, {distracting} de distraction "
         f"({summary.concentration_pct} % de concentration, {summary.alert_count} alerte(s))."
     )
 
 
-def build_break_reminder_message(streak_seconds: int) -> str:
-    """Construit le texte du popup de rappel de pause.
+def build_break_reminder_message(streak_seconds: int) -> tuple[str, str]:
+    """Construit le titre et la phrase du popup de rappel de pause.
 
     Args:
         streak_seconds: Durée de travail continu sans pause.
 
     Returns:
-        Un message invitant à faire une pause, mentionnant la durée écoulée.
+        Le couple (titre, phrase), mentionnant la durée écoulée.
     """
     duration = format_duration(streak_seconds)
-    return f"Ça fait {duration} sans pause — pense à t'étirer ou à décrocher un instant."
+    return "Fais une pause", f"Ça fait {duration} sans coupure. Étire-toi ou décroche un instant."
 
 
 @dataclass
@@ -240,6 +310,9 @@ class DistractionSession:
     last_poll_at: datetime | None = None
     recovery_started_at: datetime | None = None
     last_alert_at: datetime | None = None
+    on_distraction: bool = False
+    silent_check_at: datetime | None = None
+    silent_check_label: str = ""
 
     def total_distracted_s(self) -> int:
         """Temps cumulé de l'épisode entier (toutes apps distrayantes confondues)."""
@@ -260,6 +333,9 @@ class DistractionSession:
         self.alerts_sent = 0
         self.recovery_started_at = None
         self.last_alert_at = None
+        self.on_distraction = False
+        self.silent_check_at = None
+        self.silent_check_label = ""
 
 
 class DistractionDetector:
@@ -279,6 +355,18 @@ class DistractionDetector:
         """Indique si l'épisode courant nécessite une confirmation IA (fenêtre `UNKNOWN`)."""
         return self._session.requires_ai_confirmation
 
+    @property
+    def is_distracted_now(self) -> bool:
+        """Indique si la dernière fenêtre observée est une distraction avérée (mot-clé ou IA).
+
+        Une fenêtre `UNKNOWN` pas encore tranchée compte comme du travail :
+        beaucoup d'applis légitimes ne sont dans aucune liste de mots-clés.
+        """
+        session = self._session
+        return session.on_distraction and (
+            not session.requires_ai_confirmation or session.current_app_confirmed_distracting
+        )
+
     def observe(
         self, window: ActiveWindow | None, category: ActivityCategory, now: datetime
     ) -> None:
@@ -291,6 +379,7 @@ class DistractionDetector:
         """
         session = self._session
         elapsed = self._elapsed_since_last_poll(now)
+        session.on_distraction = False
         if category not in (ActivityCategory.DISTRACTING, ActivityCategory.UNKNOWN):
             self._handle_recovery(now)
             return
@@ -318,6 +407,7 @@ class DistractionDetector:
             session.current_app_confirmed_distracting = False
         session.activity_label = label
         session.requires_ai_confirmation = category is ActivityCategory.UNKNOWN
+        session.on_distraction = True
         session.accumulated_s += elapsed
         session.current_app_accumulated_s += elapsed
         session.recovery_started_at = None
@@ -349,16 +439,16 @@ class DistractionDetector:
         Args:
             now: Horodatage courant.
             threshold_s: Seuil de distraction cumulée (dépend du contexte
-                Pomodoro/libre, voir `FocusGuard._current_threshold_s`).
+                Pomodoro/libre, voir `FocusGuard.alert_threshold_s`).
 
         Returns:
             `True` si le seuil est atteint, le plafond par session non atteint,
             et le cooldown entre deux alertes est écoulé.
         """
         session = self._session
-        # `accumulated_s <= 0` en plus de `< threshold_s` : en Deep Work
-        # (`threshold_s == 0`, "alerte quasi immédiate"), `accumulated_s <
-        # 0` n'est jamais vrai (toujours >= 0), donc ce 1er garde-fou ne
+        # `accumulated_s <= 0` en plus de `< threshold_s` : avec un seuil nul
+        # (celui de Deep Work à l'époque, ou un `--fast` très court),
+        # `accumulated_s < 0` n'est jamais vrai, donc ce 1er garde-fou ne
         # bloquait jamais rien — même sans la moindre seconde de distraction
         # accumulée (juste après un `reset()`, ex. reprise productive
         # prolongée). `_poll()` retombait alors sur `confirmed = True` par
@@ -370,11 +460,28 @@ class DistractionDetector:
             return False
         if session.alerts_sent >= constants.MAX_ALERTS_PER_SESSION:
             return False
-        if session.last_alert_at is not None:
-            cooldown_elapsed_s = (now - session.last_alert_at).total_seconds()
-            if cooldown_elapsed_s < constants.ALERT_COOLDOWN_S:
-                return False
+        if session.last_alert_at is not None and self._in_cooldown(session.last_alert_at, now):
+            return False
+        # Alerte passée sous silence : on patiente avant de revérifier cette
+        # fenêtre, sans jamais retarder une distraction sur une autre.
+        if (
+            session.silent_check_at is not None
+            and session.silent_check_label == session.activity_label
+        ):
+            return not self._in_cooldown(session.silent_check_at, now)
         return True
+
+    def _in_cooldown(self, since: datetime, now: datetime) -> bool:
+        return (now - since).total_seconds() < constants.ALERT_COOLDOWN_S
+
+    def record_silent_check(self, now: datetime) -> None:
+        """Enregistre une alerte passée sous silence (mise en pause par l'utilisateur).
+
+        Ne consomme ni le plafond d'alertes ni le palier d'intensité.
+        """
+        session = self._session
+        session.silent_check_at = now
+        session.silent_check_label = session.activity_label
 
     def record_alert_sent(self, now: datetime) -> None:
         """Enregistre qu'une alerte vient d'être envoyée (cooldown, plafond)."""
@@ -383,20 +490,14 @@ class DistractionDetector:
         session.last_alert_at = now
 
     def unflushed_distracted_s(self) -> int:
-        """Secondes de l'app courante pas encore remontées au bilan.
+        """Secondes de l'app courante qui attendent encore un verdict IA.
 
-        Une fenêtre `UNKNOWN` accumule du temps dans `current_app_accumulated_s`
-        à chaque poll (`observe()`) mais `TrackActivityTime.record()` ignore
-        volontairement `UNKNOWN` (pas d'appel IA à chaque poll, voir sa
-        docstring) — ce temps n'était donc jamais compté dans le bilan
-        ("Distractions interceptées" vide alors que des alertes avaient bien
-        été envoyées, retour de Gaston 2026-12-13). Une fois l'IA confirme la
-        distraction (niveau 2), l'appelant (`FocusGuard._poll`) remonte ce
-        rattrapage en une fois, puis appelle `mark_distracted_seconds_flushed`.
+        `FocusGuard._apply_verdict` s'en sert pour retirer du chrono d'alerte le
+        temps jugé légitime, puis appelle `mark_distracted_seconds_flushed`.
 
         Returns:
-            Le nombre de secondes accumulées depuis le dernier rattrapage
-            (0 si déjà entièrement remonté, ou si rien n'a encore été observé).
+            Le nombre de secondes accumulées depuis le dernier verdict
+            (0 si déjà tranché, ou si rien n'a encore été observé).
         """
         session = self._session
         return int(session.current_app_accumulated_s - session.recorded_distracted_s)

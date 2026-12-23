@@ -1,4 +1,4 @@
-"""Widgets PyQt6 réutilisables pour l'écran d'accueil d'Iris.
+"""Widgets PySide6 réutilisables pour l'écran d'accueil d'Iris.
 
 Blocs de construction génériques (carte, badge, anneau de progression,
 graphique en barres, interrupteur) utilisés par `home_window.py`.
@@ -6,27 +6,20 @@ graphique en barres, interrupteur) utilisés par `home_window.py`.
 
 from __future__ import annotations
 
-import math
-from collections.abc import Callable
-
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (
     QColor,
     QFont,
     QHelpEvent,
-    QIcon,
     QMouseEvent,
     QPainter,
     QPainterPath,
     QPaintEvent,
     QPen,
-    QResizeEvent,
-    QShowEvent,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -42,15 +35,7 @@ from shared.ui_theme.theme import Theme
 CARD_RADIUS_PX = 14
 SHADOW_BLUR_RADIUS_PX = 18
 SHADOW_OFFSET_Y_PX = 3
-PULSE_PERIOD_MS = 2000
-PULSE_TICK_MS = 50
 RESIZE_MARGIN_PX = 6
-TITLE_BAR_HEIGHT_PX = 42
-CHROME_BUTTON_WIDTH_PX = 44
-CHROME_BUTTON_HEIGHT_PX = 30
-CLOSE_BUTTON_HOVER_BG = "#E81123"
-SIDEBAR_WIDTH_PX = 232
-NAV_ITEM_HEIGHT_PX = 36
 
 
 def style_frame(widget: QWidget, object_name: str, declarations: str) -> None:
@@ -344,7 +329,7 @@ def build_settings_section(theme: Theme, label: str | None, rows: list[QWidget])
 class ToggleSwitch(QWidget):
     """Interrupteur à bascule (pilule + poignée), cliquable."""
 
-    toggled = pyqtSignal(bool)
+    toggled = Signal(bool)
 
     def __init__(
         self,
@@ -391,7 +376,7 @@ class ToggleSwitch(QWidget):
         self._checked = checked
         self.update()
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Bascule l'état au clic et émet `toggled`."""
         self._checked = not self._checked
         self.update()
@@ -411,58 +396,6 @@ class ToggleSwitch(QWidget):
         knob_x = self.width() - knob_diameter - 2.5 if self._checked else 2.5
         painter.setBrush(QColor(self._knob_color))
         painter.drawEllipse(QRectF(knob_x, 2.5, knob_diameter, knob_diameter))
-        painter.end()
-
-
-class PulsingDot(QWidget):
-    """Puce ronde animée (opacité + échelle), signalant un état "en cours"."""
-
-    def __init__(
-        self, color: str = colors.GREEN, *, diameter: int = 7, parent: QWidget | None = None
-    ) -> None:
-        """Crée la puce animée.
-
-        Args:
-            color: Couleur de la puce.
-            diameter: Diamètre de base en pixels.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self._color = color
-        self._diameter = diameter
-        self._phase = 0.0
-        halo = diameter + 6
-        self.setFixedSize(halo, halo)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._advance)
-        self._timer.start(PULSE_TICK_MS)
-
-    def _advance(self) -> None:
-        """Avance la phase d'animation et déclenche un redessin."""
-        step = (2 * math.pi) * (PULSE_TICK_MS / PULSE_PERIOD_MS)
-        self._phase = (self._phase + step) % (2 * math.pi)
-        self.update()
-
-    def paintEvent(self, event: QPaintEvent | None) -> None:
-        """Dessine le halo fixe puis la puce à l'opacité/échelle courantes."""
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-
-        center = QPointF(self.rect().center())
-        halo_color = QColor(self._color)
-        halo_color.setAlpha(40)
-        painter.setBrush(halo_color)
-        painter.drawEllipse(center, self._diameter / 2 + 3, self._diameter / 2 + 3)
-
-        factor = (math.cos(self._phase) + 1) / 2
-        opacity = 0.4 + 0.6 * factor
-        scale = 0.78 + 0.22 * factor
-        dot_color = QColor(self._color)
-        dot_color.setAlphaF(opacity)
-        painter.setBrush(dot_color)
-        radius = (self._diameter / 2) * scale
-        painter.drawEllipse(center, radius, radius)
         painter.end()
 
 
@@ -605,7 +538,7 @@ class HourlyBars(QWidget):
             return None
         return int(index)
 
-    def event(self, event: QEvent | None) -> bool:
+    def event(self, event: QEvent) -> bool:
         """Affiche l'info-bulle de la barre survolée (durée exacte, voir `_tooltips`)."""
         if isinstance(event, QHelpEvent) and event.type() == QEvent.Type.ToolTip:
             index = self._bar_index_at(event.pos().x())
@@ -721,80 +654,6 @@ class LabeledProgress(QWidget):
         layout.addWidget(track)
 
 
-class FlowGrid(QWidget):
-    """Grille de tuiles dont le nombre de colonnes s'adapte à la largeur disponible.
-
-    Remplace une `QGridLayout` à colonnes fixes : le nombre de colonnes est
-    recalculé à chaque redimensionnement à partir d'une largeur minimale de
-    tuile, pour que les grilles de modules restent lisibles aussi bien dans
-    une petite fenêtre qu'en plein écran, sans ascenseur horizontal.
-    """
-
-    def __init__(
-        self, *, min_tile_width: int = 230, gap: int = 14, parent: QWidget | None = None
-    ) -> None:
-        """Crée une grille vide.
-
-        Args:
-            min_tile_width: Largeur minimale d'une tuile, en pixels.
-            gap: Espacement horizontal et vertical entre tuiles, en pixels.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self._min_tile_width = min_tile_width
-        self._gap = gap
-        self._tiles: list[QWidget] = []
-        self._columns = 0
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setSpacing(gap)
-
-    def set_tiles(self, tiles: list[QWidget]) -> None:
-        """Remplace les tuiles affichées et relance la mise en page.
-
-        Args:
-            tiles: Nouvelles tuiles, dans l'ordre d'affichage.
-        """
-        for tile in self._tiles:
-            self._grid.removeWidget(tile)
-        self._tiles = tiles
-        self._columns = 0  # force un relayout même si la largeur n'a pas changé
-        self._relayout()
-
-    def resizeEvent(self, event: QResizeEvent | None) -> None:
-        """Relance la mise en page quand la largeur disponible change."""
-        super().resizeEvent(event)
-        self._relayout()
-
-    def _relayout(self) -> None:
-        """Recalcule le nombre de colonnes et replace les tuiles dans la grille.
-
-        Le nombre de colonnes dépend uniquement de la largeur disponible —
-        jamais du nombre de tuiles de cette grille précise. Plusieurs
-        `FlowGrid` côte à côte (une par section de plan) affichent ainsi
-        toujours le même nombre de colonnes à une largeur de fenêtre
-        donnée ; une section avec moins de modules laisse juste des
-        cellules vides en fin de ligne plutôt que d'avoir ses propres
-        colonnes, plus larges ou moins nombreuses que les autres sections.
-        """
-        if not self._tiles:
-            return
-        tile_span = self._min_tile_width + self._gap
-        columns = max(1, (self.width() + self._gap) // tile_span)
-        if columns == self._columns:
-            return
-        self._columns = columns
-
-        while self._grid.count():
-            self._grid.takeAt(0)
-        for column in range(columns):
-            self._grid.setColumnStretch(column, 1)
-
-        for index, tile in enumerate(self._tiles):
-            row, column = divmod(index, columns)
-            self._grid.addWidget(tile, row, column)
-
-
 def _resize_edges_at(pos: QPointF, width: int, height: int, margin: int) -> Qt.Edge:
     """Détermine les bords de redimensionnement concernés par une position.
 
@@ -841,8 +700,9 @@ def _cursor_for_edges(edges: Qt.Edge) -> Qt.CursorShape:
 class FramelessWindowBody(QWidget):
     """Widget central d'une fenêtre sans bordure native (`FramelessWindowHint`).
 
-    Réserve une fine marge tout autour (`RESIZE_MARGIN_PX`) qui sert à la
-    fois de liseré visuel (couleur de bordure du thème) et de zone de
+    Réserve une fine marge tout autour (`RESIZE_MARGIN_PX`), invisible
+    (même couleur que le contenu — retour de Gaston, 2026-12-16 : une
+    bordure visible y faisait tache), qui sert de zone de
     redimensionnement : `QWindow.startSystemResize()` délègue le
     redimensionnement à l'OS, sans code Win32 spécifique ni calcul manuel
     de delta. Le vrai contenu se place dans `content_layout`.
@@ -853,7 +713,8 @@ class FramelessWindowBody(QWidget):
 
         Args:
             bg: Couleur de fond du contenu.
-            border: Couleur du liseré (= zone de redimensionnement).
+            border: Couleur de la marge de redimensionnement (généralement
+                la même que `bg`, pour qu'elle reste invisible).
             parent: Widget parent, le cas échéant.
         """
         super().__init__(parent)
@@ -878,10 +739,10 @@ class FramelessWindowBody(QWidget):
         self.content_layout.setSpacing(0)
         outer.addWidget(inner)
 
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         """Démarre un redimensionnement système si le clic est sur un bord."""
         window = self.window()
-        if event is not None and event.button() == Qt.MouseButton.LeftButton and window is not None:
+        if event.button() == Qt.MouseButton.LeftButton and window is not None:
             if not window.isMaximized():
                 edges = _resize_edges_at(
                     event.position(), self.width(), self.height(), RESIZE_MARGIN_PX
@@ -892,312 +753,11 @@ class FramelessWindowBody(QWidget):
                     return
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent | None) -> None:
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Met à jour le curseur selon la proximité d'un bord."""
-        if event is not None and event.buttons() == Qt.MouseButton.NoButton:
+        if event.buttons() == Qt.MouseButton.NoButton:
             edges = _resize_edges_at(
                 event.position(), self.width(), self.height(), RESIZE_MARGIN_PX
             )
             self.setCursor(_cursor_for_edges(edges))
         super().mouseMoveEvent(event)
-
-
-class TitleBar(QFrame):
-    """Barre de titre personnalisée (icône, nom, sous-titre, boutons système).
-
-    Remplace le chrome natif Windows : `HomeWindow` passe en
-    `FramelessWindowHint` pour afficher ce bandeau à la place. Le
-    glissé-déplacer et le double-clic (agrandir/restaurer) s'appuient sur
-    `QWindow.startSystemMove()` — c'est l'OS qui gère le déplacement, pas un
-    calcul manuel de delta, ce qui conserve l'ancrage Windows (Aero Snap)
-    gratuitement.
-    """
-
-    def __init__(
-        self,
-        theme: Theme,
-        title: str,
-        subtitle: str,
-        *,
-        parent: QWidget | None = None,
-    ) -> None:
-        """Crée la barre de titre.
-
-        Args:
-            theme: Thème actif (couleurs).
-            title: Nom affiché en gras.
-            subtitle: Sous-titre affiché en gris, à côté du nom.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self.setFixedHeight(TITLE_BAR_HEIGHT_PX)
-        style_frame(
-            self,
-            "ui-titlebar",
-            f"background-color: {theme.bg_card}; border-bottom: 1px solid {theme.border_card};",
-        )
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 0, 4, 0)
-        layout.setSpacing(9)
-
-        icon_badge = QLabel()
-        icon_badge.setFixedSize(22, 22)
-        icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_badge.setStyleSheet(f"background-color: {theme.teal}; border-radius: 6px;")
-        icon_badge.setPixmap(icons.icon_pixmap("focus", theme.white, 13))
-        layout.addWidget(icon_badge)
-
-        layout.addWidget(make_label(title, color=theme.slate_900, size=12, bold=True))
-        layout.addWidget(make_label(subtitle, color=theme.slate_400, size=11))
-        layout.addStretch(1)
-
-        self._theme = theme
-        self._maximize_button = self._make_chrome_button(
-            "window_maximize", theme, self._toggle_maximize
-        )
-        layout.addWidget(self._make_chrome_button("window_minimize", theme, self._minimize))
-        layout.addWidget(self._maximize_button)
-        layout.addWidget(
-            self._make_chrome_button(
-                "window_close", theme, self._close, hover_bg=CLOSE_BUTTON_HOVER_BG
-            )
-        )
-
-    def _make_chrome_button(
-        self,
-        icon_key: str,
-        theme: Theme,
-        handler: Callable[[], None],
-        *,
-        hover_bg: str | None = None,
-    ) -> QPushButton:
-        """Crée un bouton système (réduire/agrandir/fermer)."""
-        button = QPushButton()
-        button.setFixedSize(CHROME_BUTTON_WIDTH_PX, CHROME_BUTTON_HEIGHT_PX)
-        button.setCursor(Qt.CursorShape.ArrowCursor)
-        button.setIcon(QIcon(icons.icon_pixmap(icon_key, theme.slate_500, 11, 2.2)))
-        button.setStyleSheet(
-            "QPushButton { border: none; background: transparent; }"
-            f"QPushButton:hover {{ background-color: {hover_bg or theme.slate_100}; }}"
-        )
-        button.clicked.connect(handler)
-        return button
-
-    def _minimize(self) -> None:
-        """Réduit la fenêtre dans la barre des tâches."""
-        window = self.window()
-        if window is not None:
-            window.showMinimized()
-
-    def _toggle_maximize(self) -> None:
-        """Bascule entre agrandi et restauré."""
-        window = self.window()
-        if window is None:
-            return
-        if window.isMaximized():
-            window.showNormal()
-        else:
-            window.showMaximized()
-        self.sync_maximize_icon()
-
-    def sync_maximize_icon(self) -> None:
-        """Aligne l'icône du bouton central sur l'état réel de la fenêtre.
-
-        Carré simple quand la fenêtre peut être agrandie, carrés superposés
-        ("restaurer") quand elle est déjà agrandie — sinon l'icône reste
-        figée et ne reflète plus ce que fera un clic. Public : `HomeWindow`
-        doit pouvoir la rappeler depuis son propre `changeEvent`, car un
-        changement d'état déclenché hors de ce bouton (ex. `showMaximized()`
-        appelé juste après `show()` au lancement, Aero Snap, restauration
-        depuis la barre des tâches) ne passe jamais par `_toggle_maximize`.
-        """
-        window = self.window()
-        maximized = window is not None and window.isMaximized()
-        icon_key = "window_restore" if maximized else "window_maximize"
-        self._maximize_button.setIcon(
-            QIcon(icons.icon_pixmap(icon_key, self._theme.slate_500, 11, 2.2))
-        )
-
-    def showEvent(self, event: QShowEvent | None) -> None:
-        """Resynchronise l'icône à l'affichage (ex. fenêtre ouverte en plein écran)."""
-        super().showEvent(event)
-        self.sync_maximize_icon()
-
-    def _close(self) -> None:
-        """Ferme la fenêtre."""
-        window = self.window()
-        if window is not None:
-            window.close()
-
-    def mousePressEvent(self, event: QMouseEvent | None) -> None:
-        """Démarre un déplacement système (glissé-déplacer la fenêtre)."""
-        window = self.window()
-        if event is not None and event.button() == Qt.MouseButton.LeftButton and window is not None:
-            handle = window.windowHandle()
-            if handle is not None:
-                handle.startSystemMove()
-                return
-        super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event: QMouseEvent | None) -> None:
-        """Agrandit ou restaure la fenêtre au double-clic."""
-        if event is not None and event.button() == Qt.MouseButton.LeftButton:
-            self._toggle_maximize()
-            return
-        super().mouseDoubleClickEvent(event)
-
-
-class Sidebar(QFrame):
-    """Barre latérale de navigation (direction de design "Cockpit").
-
-    Seules les entrées dont `screen_key` n'est pas `None` correspondent à
-    un écran réel : les autres (ex. "Bilan", "Modules", "Consentements"
-    tant que ces écrans n'existent pas) restent de simples entrées
-    visuelles, non cliquables. Cliquer une entrée active émet
-    `nav_requested(screen_key)` — à l'appelant de reconstruire l'écran.
-
-    Ne traduit rien elle-même (comme `TitleBar`) : tous les textes arrivent
-    déjà traduits en paramètres, pour garder ce module agnostique de la
-    langue/thème actifs.
-    """
-
-    nav_requested = pyqtSignal(str)
-
-    def __init__(
-        self,
-        theme: Theme,
-        *,
-        nav_items: list[tuple[str, str, str | None]],
-        active_screen: str,
-        surveillance_label: str,
-        plan_badge_label: str,
-        plan_name: str,
-        plan_description: str,
-        upgrade_label: str,
-        parent: QWidget | None = None,
-    ) -> None:
-        """Crée la barre latérale.
-
-        Args:
-            theme: Thème actif.
-            nav_items: Entrées `(clé d'icône, libellé, clé d'écran)`,
-                libellé déjà traduit. `clé d'écran` à `None` pour une
-                entrée purement visuelle (pas encore d'écran réel).
-            active_screen: Clé de l'écran actuellement affiché.
-            surveillance_label: Texte du statut de surveillance.
-            plan_badge_label: Texte du petit badge ("Plan actuel").
-            plan_name: Nom du plan courant (ex. "Free").
-            plan_description: Texte d'accroche pour la mise à niveau.
-            upgrade_label: Libellé du bouton de mise à niveau.
-            parent: Widget parent, le cas échéant.
-        """
-        super().__init__(parent)
-        self.setFixedWidth(SIDEBAR_WIDTH_PX)
-        style_frame(
-            self,
-            "ui-sidebar",
-            f"background-color: {theme.bg_card}; border-right: 1px solid {theme.border_card};",
-        )
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(2)
-
-        for icon_key, label, screen_key in nav_items:
-            item = self._build_nav_item(
-                theme,
-                icon_key,
-                label,
-                active=screen_key is not None and screen_key == active_screen,
-            )
-            layout.addWidget(item)
-            if screen_key is not None:
-                item.clicked.connect(
-                    lambda checked=False, key=screen_key: self.nav_requested.emit(key)
-                )
-
-        layout.addSpacing(16)
-        layout.addLayout(self._build_surveillance_row(theme, surveillance_label))
-
-        layout.addStretch(1)
-        layout.addWidget(
-            self._build_plan_card(
-                theme, plan_badge_label, plan_name, plan_description, upgrade_label
-            )
-        )
-
-    def _build_nav_item(
-        self, theme: Theme, icon_key: str, label: str, *, active: bool
-    ) -> QPushButton:
-        """Construit une entrée de navigation cliquable."""
-        fg = theme.teal if active else theme.slate_500
-        bg = theme.teal_tint_active if active else "transparent"
-        hover_bg = bg if active else theme.slate_100
-
-        button = QPushButton()
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setFixedHeight(NAV_ITEM_HEIGHT_PX)
-        # border-radius répété dans chaque état (:hover/:pressed) : une
-        # règle de pseudo-état qui ne répète pas une propriété déjà posée
-        # dans la règle de base n'est pas garantie de la conserver partout
-        # (vu plus tôt avec des coins qui redevenaient carrés) — ceinture
-        # et bretelles.
-        button.setStyleSheet(
-            "QPushButton { border: none; text-align: left;"
-            f" border-radius: 9px; background-color: {bg}; }}"
-            f"QPushButton:hover {{ border-radius: 9px; background-color: {hover_bg}; }}"
-            f"QPushButton:pressed {{ border-radius: 9px; background-color: {hover_bg}; }}"
-        )
-        # Espacement interne posé sur la mise en page, pas en QSS
-        # `padding` : plus fiable pour un QPushButton dont le contenu est
-        # un layout personnalisé plutôt que son texte/icône natifs.
-        inner = QHBoxLayout(button)
-        inner.setContentsMargins(15, 0, 11, 0)
-        inner.setSpacing(11)
-        icon_label = QLabel()
-        icon_label.setFixedSize(17, 17)
-        icon_label.setStyleSheet("background: transparent;")
-        icon_label.setPixmap(icons.icon_pixmap(icon_key, fg, 17))
-        inner.addWidget(icon_label)
-        inner.addWidget(make_label(label, color=fg, size=13, bold=active))
-        inner.addStretch(1)
-        return button
-
-    def _build_surveillance_row(self, theme: Theme, label: str) -> QHBoxLayout:
-        """Construit la ligne "Surveillance active · 9h–20h"."""
-        row = QHBoxLayout()
-        row.setContentsMargins(4, 0, 4, 0)
-        row.setSpacing(8)
-        dot = QFrame()
-        dot.setFixedSize(7, 7)
-        dot.setStyleSheet(f"background-color: {theme.green}; border-radius: 3px;")
-        row.addWidget(dot)
-        row.addWidget(make_label(label, color=theme.slate_500, size=11))
-        row.addStretch(1)
-        return row
-
-    def _build_plan_card(
-        self, theme: Theme, badge_label: str, plan_name: str, description: str, upgrade_label: str
-    ) -> QWidget:
-        """Construit la carte "Plan actuel" (teal, avec bouton de mise à niveau)."""
-        card = QFrame()
-        style_frame(
-            card, "ui-sidebar-plan", f"background-color: {theme.teal}; border-radius: 12px;"
-        )
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(14, 14, 14, 13)
-        layout.setSpacing(2)
-
-        layout.addWidget(make_label(badge_label.upper(), color=theme.teal_pale, size=10, bold=True))
-        layout.addWidget(make_label(plan_name, color=theme.white, size=16, bold=True))
-
-        description_label = make_label(description, color=theme.teal_surface_border_strong, size=11)
-        description_label.setWordWrap(True)
-        layout.addWidget(description_label)
-        layout.addSpacing(5)
-
-        # Pas de largeur en QSS (les % ne sont pas supportés) : un QPushButton
-        # ajouté à un QVBoxLayout s'étire déjà sur toute la largeur disponible.
-        upgrade_button = make_button(upgrade_label, bg=theme.white, fg=theme.teal)
-        layout.addWidget(upgrade_button)
-        return card

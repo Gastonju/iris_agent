@@ -2,7 +2,7 @@
 
 Pilote tout via un unique `QTimer` sur le thread Qt principal — décision du
 projet : pas de thread séparé pour le polling. Reste la seule dépendance
-PyQt6 du module ; le reste (`detector.py`, `pomodoro.py`, les cas d'usage...)
+PySide6 du module ; le reste (`detector.py`, `pomodoro.py`, les cas d'usage...)
 est de la logique pure, testable sans Qt.
 """
 
@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import date, datetime, timedelta
+from functools import partial
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.focus_guard import constants
 from modules.focus_guard.adapters.groq_activity_classifier import GroqActivityClassifier
@@ -20,11 +22,12 @@ from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivi
 from modules.focus_guard.adapters.system_notifications_gateway import (
     system_notifications_gateway,
 )
+from modules.focus_guard.background import BackgroundRunner, run_in_thread
 from modules.focus_guard.detector import (
     ActivityCategory,
+    DistractionAlert,
     DistractionDetector,
     activity_label,
-    build_alert_message,
     categorize,
     is_ignorable_window,
     is_within_work_hours,
@@ -54,13 +57,13 @@ from modules.focus_guard.window_actions import (
 )
 from modules.focus_guard.window_watcher import ActiveWindow, get_active_window
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
-from shared.iris_memory.entities.consent import ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.security.keyring_manager import get_api_key
 
 logger = logging.getLogger(__name__)
 
-_BREAK_PHASES = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK)
+# Phases sans travail attendu : `FINISHED` attend la réponse de l'utilisateur.
+_REST_PHASES = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK, PomodoroPhase.FINISHED)
 
 
 class FocusGuard(QObject):
@@ -72,11 +75,12 @@ class FocusGuard(QObject):
     pendant la pause est un comportement légitime.
     """
 
-    alert_triggered = pyqtSignal(str)
-    pomodoro_phase_changed = pyqtSignal(object)  # PomodoroPhase
-    mode_changed = pyqtSignal(object)  # FocusMode
-    end_of_day_summary_triggered = pyqtSignal(object)  # DailySummary
-    break_reminder_triggered = pyqtSignal(int)  # secondes de travail continu
+    alert_triggered = Signal(object)  # DistractionAlert
+    # Tout changement de phase, y compris démarrage (`WORK`) et arrêt (`IDLE`).
+    pomodoro_phase_changed = Signal(object)  # PomodoroPhase
+    mode_changed = Signal(object)  # FocusMode
+    end_of_day_summary_triggered = Signal(object)  # DailySummary
+    break_reminder_triggered = Signal(int)  # secondes de travail continu
 
     def __init__(
         self,
@@ -92,6 +96,7 @@ class FocusGuard(QObject):
         minimize_distraction: Callable[[], bool] = minimize_active_window,
         minimize_all_distracting: Callable[[], int] = minimize_all_distracting_windows,
         verdict_cache: VerdictCacheRepository | None = None,
+        run_in_background: BackgroundRunner = run_in_thread,
         parent: QObject | None = None,
     ) -> None:
         """Assemble l'orchestrateur à partir de ses cas d'usage (Dependency Inversion).
@@ -120,6 +125,8 @@ class FocusGuard(QObject):
                 en test). `None` = `SqliteActivityRepository()` réelle (défaut
                 différé au corps de la fonction, même raison que
                 `notification_controller`).
+            run_in_background: Exécute l'appel IA sans figer l'interface
+                (synchrone en test).
             parent: Parent Qt, le cas échéant.
         """
         super().__init__(parent)
@@ -134,23 +141,35 @@ class FocusGuard(QObject):
         self._minimize_distraction = minimize_distraction
         self._minimize_all_distracting = minimize_all_distracting
         self._verdict_cache_repo = verdict_cache or SqliteActivityRepository()
+        self._run_in_background = run_in_background
+        # Une seule demande de verdict IA à la fois : (libellé, résultat à venir).
+        self._pending_verdict: tuple[str, Future[bool | None]] | None = None
+        # Secondes vues sur des fenêtres inconnues, en attente de leur verdict.
+        self._unresolved_s: dict[str, int] = {}
+        self._verdict_retry_at: dict[str, datetime] = {}
 
         self._detector = DistractionDetector()
         self._pomodoro = PomodoroTimer()
         self._mode = FocusMode.MONITORING
         self._surveillance_override: bool | None = None
         self._last_poll_at: datetime | None = None
+        self._last_tick_at: datetime | None = None
+        self._notifications_suppressed = False
         self._office_hours_start_h = constants.WORK_HOURS_START_H
         self._office_hours_end_h = constants.WORK_HOURS_END_H
         self._popup_auto_close_ms = constants.POPUP_AUTO_DISMISS_MS
         self._end_of_day_summary_enabled = True
-        self._last_end_of_day_summary_date: date | None = None
+        # Jour vu avant la fin des horaires de bureau et pas encore récapitulé.
+        self._open_workday: date | None = None
         self._break_reminder_enabled = True
         self._work_streak_started_at: datetime | None = None
         # Scope (libellé exact OU nom de site, voir `site_scope_label`) ->
         # instant d'expiration du mute (voir `snooze_alerts_for`).
         self._muted_until: dict[str, datetime] = {}
         self._last_alert_site_scope: str | None = None
+        # Deep Work : début de la distraction à l'écran, et dernière comptée au bilan.
+        self._on_screen_since: datetime | None = None
+        self._put_away_label: str | None = None
 
         self._timer = QTimer(self)
         self._timer.setInterval(constants.POLL_INTERVAL_MS)
@@ -158,12 +177,24 @@ class FocusGuard(QObject):
 
     def start(self) -> None:
         """Démarre la boucle de surveillance (idempotent)."""
-        if not self._timer.isActive():
-            self._timer.start()
+        if self._timer.isActive():
+            return
+        if self._mode is FocusMode.POMODORO and self._pomodoro.phase is PomodoroPhase.IDLE:
+            self._start_pomodoro()
+        self._set_notifications_suppressed(self._mode is FocusMode.DEEP_WORK)
+        self._timer.start()
 
     def stop(self) -> None:
-        """Arrête la boucle de surveillance."""
+        """Arrête la surveillance et rend ses notifications au système (idempotent).
+
+        À appeler aussi à la fermeture de l'app : sans ça, quitter en Deep Work
+        laissait les notifications du système coupées.
+        """
         self._timer.stop()
+        self._last_tick_at = None
+        self._interrupt_observation()
+        self._stop_pomodoro()
+        self._set_notifications_suppressed(False)
 
     @property
     def is_running(self) -> bool:
@@ -171,17 +202,34 @@ class FocusGuard(QObject):
         return self._timer.isActive()
 
     @property
+    def is_watching(self) -> bool:
+        """Indique si les distractions sont surveillées en ce moment (voir `_should_run`)."""
+        return self.is_running and self._should_run(self._now_provider())
+
+    @property
     def mode(self) -> FocusMode:
         """Mode actif (`MONITORING`/`POMODORO`/`DEEP_WORK`)."""
         return self._mode
 
     @property
+    def alert_threshold_s(self) -> int:
+        """Secondes de distraction avant une alerte (ou le rangement, en Deep Work)."""
+        if self._mode is FocusMode.DEEP_WORK:
+            return constants.DISTRACTION_THRESHOLD_DEEP_WORK_S
+        if self._mode is FocusMode.POMODORO:
+            return min(
+                constants.DISTRACTION_THRESHOLD_POMODORO_S,
+                self._pomodoro.work_duration_s // constants.POMODORO_THRESHOLD_DIVISOR,
+            )
+        return constants.DISTRACTION_THRESHOLD_FREE_S
+
+    @property
     def surveillance_override(self) -> bool | None:
         """Forçage manuel de la surveillance.
 
-        `None` = automatique (horaires de bureau), `True` = forcée active
-        même hors horaires, `False` = forcée inactive même pendant les
-        horaires de bureau.
+        `None` = automatique (horaires de bureau en mode Libre, à toute heure
+        en Pomodoro et en Deep Work), `True` = forcée active même hors
+        horaires, `False` = forcée inactive dans tous les cas.
         """
         return self._surveillance_override
 
@@ -190,7 +238,7 @@ class FocusGuard(QObject):
 
         Args:
             override: `True`/`False` pour forcer, `None` pour revenir au
-                comportement par défaut (horaires de bureau).
+                comportement par défaut (voir `surveillance_override`).
         """
         self._surveillance_override = override
 
@@ -198,9 +246,8 @@ class FocusGuard(QObject):
     def office_hours(self) -> tuple[int, int]:
         """Plage horaire de surveillance par défaut : `(heure_début, heure_fin)`.
 
-        Ignorée tant que `surveillance_override` force un état (voir
-        `_should_run`) ; n'affecte jamais l'avancement du Pomodoro lui-même
-        (seule la détection de distraction la respecte, voir `_poll`).
+        Ignorée tant que `surveillance_override` force un état, en Pomodoro et
+        en Deep Work (voir `_should_run`).
         """
         return (self._office_hours_start_h, self._office_hours_end_h)
 
@@ -242,6 +289,19 @@ class FocusGuard(QObject):
         self._pomodoro.set_durations(
             work_min=work_min, short_break_min=short_break_min, long_break_min=long_break_min
         )
+
+    @property
+    def pomodoro_cycles_setting(self) -> tuple[int, int]:
+        """Réglage courant : (sessions par cycle, cycles enchaînés avant la question)."""
+        return (self._pomodoro.sessions_per_cycle, self._pomodoro.cycles)
+
+    def set_pomodoro_cycles(self, *, sessions_per_cycle: int, cycles: int) -> None:
+        """Change le nombre de sessions par cycle et de cycles (voir `PomodoroTimer.set_cycles`).
+
+        Raises:
+            ValueError: Si une valeur est hors plage.
+        """
+        self._pomodoro.set_cycles(sessions_per_cycle=sessions_per_cycle, cycles=cycles)
 
     @property
     def popup_auto_close_ms(self) -> int:
@@ -352,6 +412,7 @@ class FocusGuard(QObject):
         niveau 1 (`categorize()`), qui n'ont jamais touché ce cache.
         """
         self._verdict_cache_repo.clear_all_verdicts()
+        self._verdict_retry_at.clear()
 
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
@@ -365,15 +426,12 @@ class FocusGuard(QObject):
         """
         if mode is self._mode:
             return
-        if self._mode is FocusMode.POMODORO:
-            self._pomodoro.stop()
-        if self._mode is FocusMode.DEEP_WORK:
-            self._notification_controller.restore()
+        self._stop_pomodoro()
         self._mode = mode
+        self._set_notifications_suppressed(mode is FocusMode.DEEP_WORK)
         if mode is FocusMode.POMODORO:
-            self._pomodoro.start(self._now_provider())
+            self._start_pomodoro()
         if mode is FocusMode.DEEP_WORK:
-            self._notification_controller.suppress_all()
             # Rangement immédiat de ce qui traîne déjà en arrière-plan (ex.
             # Steam, Xbox Game Bar) — pas seulement la fenêtre regardée au
             # moment d'une future alerte (retour de Gaston, 2026-12-15).
@@ -386,9 +444,24 @@ class FocusGuard(QObject):
         return self._pomodoro.phase
 
     @property
+    def pomodoro_phase_duration_s(self) -> int:
+        """Durée totale de la phase Pomodoro courante, en secondes."""
+        return self._pomodoro.phase_duration_s
+
+    @property
+    def pomodoro_session(self) -> int:
+        """Rang de la session de travail dans le cycle courant (0 si arrêté)."""
+        return self._pomodoro.session
+
+    @property
     def pomodoro_cycle(self) -> int:
-        """Nombre de phases de travail complétées dans le cycle Pomodoro courant."""
+        """Rang du cycle courant (0 si arrêté)."""
         return self._pomodoro.cycle
+
+    def start_new_pomodoro_cycle(self) -> None:
+        """Repart pour les cycles configurés, si le Pomodoro attend une réponse (`FINISHED`)."""
+        if self._pomodoro.phase is PomodoroPhase.FINISHED:
+            self._start_pomodoro()
 
     def pomodoro_remaining_s(self, now: datetime | None = None) -> int:
         """Secondes restantes dans la phase Pomodoro courante."""
@@ -411,37 +484,72 @@ class FocusGuard(QObject):
         """Indique si la classification IA (niveau 2) est autorisée à contacter Groq."""
         return self._classify_activity.is_consent_granted()
 
-    @property
-    def ai_consent_status(self) -> ConsentStatus:
-        """État du consentement IA — accordé, refusé, ou jamais demandé."""
-        return self._classify_activity.consent_status()
-
     def set_ai_consent(self, *, granted: bool) -> None:
         """Accorde ou révoque le consentement de classification IA (niveau 2)."""
         self._classify_activity.set_consent(granted=granted)
+        self._verdict_retry_at.clear()
 
     def poll_now(self) -> None:
         """Déclenche un cycle de surveillance immédiatement (hors `QTimer`, utile en test)."""
         self._poll()
 
+    def _start_pomodoro(self) -> None:
+        self._pomodoro.start(self._now_provider())
+        self.pomodoro_phase_changed.emit(self._pomodoro.phase)
+
+    def _stop_pomodoro(self) -> None:
+        if self._pomodoro.phase is PomodoroPhase.IDLE:
+            return
+        self._pomodoro.stop()
+        self.pomodoro_phase_changed.emit(self._pomodoro.phase)
+
+    def _set_notifications_suppressed(self, suppressed: bool) -> None:
+        # Jamais deux `suppress_all` d'affilée : la passerelle mémoriserait
+        # "coupé" comme valeur à restaurer.
+        if suppressed == self._notifications_suppressed:
+            return
+        self._notifications_suppressed = suppressed
+        if suppressed:
+            self._notification_controller.suppress_all()
+        else:
+            self._notification_controller.restore()
+
+    def _interrupt_observation(self) -> None:
+        """Oublie l'épisode en cours après une interruption (arrêt, pause, hors plage, veille).
+
+        Le temps écoulé pendant une interruption n'a été observé par personne :
+        sans cette remise à zéro, le premier poll suivant l'attribuait en bloc
+        à la fenêtre affichée à cet instant.
+        """
+        self._last_poll_at = None
+        self._detector = DistractionDetector()
+        self._work_streak_started_at = None
+        self._on_screen_since = None
+        self._put_away_label = None
+        self._unresolved_s.clear()
+
     def _poll(self) -> None:
         now = self._now_provider()
-        self._maybe_trigger_end_of_day_summary(now)
-        # Le Pomodoro avance toujours, peu importe les horaires de bureau :
-        # c'est l'utilisateur qui décide de le lancer, pas la surveillance
-        # anti-distraction. Seule cette dernière (ci-dessous) respecte
-        # `_should_run` / `surveillance_override`.
+        if self._last_tick_at is not None:
+            if (now - self._last_tick_at).total_seconds() > constants.MAX_POLL_GAP_S:
+                self._interrupt_observation()
+        self._last_tick_at = now
+        self._collect_verdict(now)
+        # Le minuteur avance toujours, même surveillance forcée inactive : seule
+        # la détection de distraction (ci-dessous) respecte `_should_run`.
         self._advance_pomodoro(now)
-        on_break = self._pomodoro_on_break()
         should_run = self._should_run(now)
-        self._maybe_trigger_break_reminder(
-            now, pomodoro_active=self._mode is FocusMode.POMODORO, should_run=should_run
-        )
-        if on_break:
-            return
-        if not should_run:
-            return
+        if should_run and self._pomodoro.phase not in _REST_PHASES:
+            self._watch_window(now)
+        else:
+            self._interrupt_observation()
+        # Après l'observation : ces messages passent derrière une alerte ou un
+        # changement de phase survenus au même instant (voir `popups.py`).
+        self._maybe_trigger_end_of_day_summary(now)
+        self._maybe_trigger_break_reminder(now, should_run=should_run)
 
+    def _watch_window(self, now: datetime) -> None:
+        """Observe la fenêtre active et déclenche, si besoin, l'alerte de distraction."""
         window = self._window_provider()
         if window is not None and is_ignorable_window(window):
             # Vue utilitaire sans contenu observable (ex. popup "Picture-in-
@@ -452,136 +560,158 @@ class FocusGuard(QObject):
                 "Poll ignoré (fenêtre utilitaire sans contenu observable) : %s.", window.title
             )
             return
-        category = categorize(window) if window is not None else ActivityCategory.UNKNOWN
         label = activity_label(window) if window is not None else ""
+        category = self._resolve_category(window, label)
         site_scope = site_scope_label(window) if window is not None else None
         elapsed_s = self._poll_elapsed_s(now)
 
         self._detector.observe(window, category, now)
         self._track_activity_time.record(category, label, elapsed_s, now)
+        if window is not None and category is ActivityCategory.UNKNOWN:
+            self._unresolved_s[label] = self._unresolved_s.get(label, 0) + elapsed_s
+            self._request_verdict_if_due(window, label, now)
 
-        if not self._detector.should_alert(now, self._current_threshold_s()):
-            return
-
-        confirmed = True
-        if self._detector.requires_ai_confirmation:
-            verdict = self._cached_verdict(label)
-            verdict_source = "depuis le cache"
-            if verdict is None:
-                context = _build_classification_context(window, label)
-                verdict = self._classify_activity.confirm_verdict(context)
-                verdict_source = "Groq"
-                if verdict is not None:
-                    self._cache_verdict(label, verdict)
-            if verdict is not None:
-                # Libellé inclus (contrairement au log générique de
-                # `ClassifyActivity.confirm_verdict`) : sans lui, impossible
-                # de savoir après coup SUR QUELLE fenêtre portait chaque
-                # verdict (retour de Gaston, 2026-12-15 : alerte inexpliquée
-                # après <10 s sur une nouvelle fenêtre, séquence des
-                # verdicts précédents impossible à reconstituer).
-                logger.info(
-                    "Verdict IA (niveau 2, %s) : %s — %s.",
-                    verdict_source,
-                    "distraction" if verdict else "légitime",
-                    label,
-                )
-            # Repli `False` (pas `default_if_unavailable` de `confirm()`) : un
-            # verdict indisponible ne doit jamais déclencher d'alerte, voir le
-            # commentaire juste en dessous.
-            confirmed = False if verdict is None else verdict
-            if verdict is not None:
-                verdict_category = (
-                    ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
-                )
-                self._flush_classified_window_time(label, now, verdict_category)
-
-        # Toujours enregistré, même si l'IA n'a pas confirmé : sans ça, le
-        # cooldown/plafond ne s'applique jamais à une fenêtre ambiguë non
-        # confirmée, et `_poll()` redemande une confirmation IA à CHAQUE
-        # poll tant que le seuil reste dépassé (bug constaté : spam de
-        # `ClassifyActivity.confirm()` toutes les `POLL_INTERVAL_MS`, qui
-        # deviendrait un spam de l'API Groq dès qu'une clé est configurée).
-        alert_index = self._detector.session.alerts_sent
-        self._detector.record_alert_sent(now)
-        if not confirmed:
+        # Une fenêtre inconnue sans verdict n'alerte jamais : rien ne prouve
+        # que c'est une distraction.
+        if not self._detector.is_distracted_now:
+            self._on_screen_since = None
+            self._put_away_label = None
             return
         # "Ignorer" côté popup (voir `snooze_alerts_for`) : ni popup/
         # minimisation, ni compteur d'alerte, ni entrée de journal — comme
         # si l'alerte n'avait jamais atteint ce stade. Le temps reste compté
         # normalement dans le bilan (déjà fait via `record()` plus haut).
-        if self._is_muted(label, now) or (
+        muted = self._is_muted(label, now) or (
             site_scope is not None and self._is_muted(site_scope, now)
-        ):
+        )
+        if self._mode is FocusMode.DEEP_WORK:
+            if not muted:
+                self._put_distraction_away(label, now)
+            return
+        if not self._detector.should_alert(now, self.alert_threshold_s):
+            return
+        if muted:
+            self._detector.record_silent_check(now)
             logger.info("Alerte ignorée (mise en pause par l'utilisateur) : %s.", label)
             return
+        alert_index = self._detector.session.alerts_sent
+        self._detector.record_alert_sent(now)
         self._last_alert_site_scope = site_scope
         self._track_activity_time.record_event(
             EventKind.ALERT_SENT, self._detector.session.activity_label, now
         )
-        if self._mode is FocusMode.DEEP_WORK:
-            # Pas de popup en plus de l'action automatique : la distraction
-            # est déjà traitée (fenêtre minimisée), une popup interromprait
-            # l'utilisateur pour une action déjà faite — contraire à l'objectif
-            # du mode (minimum d'interruptions). Reste comptée dans le bilan
-            # (`record_alert`) pour que le nombre de distractions du jour
-            # reste honnête.
-            self._minimize_distraction()
-            self._track_activity_time.record_alert(now)
-            logger.info(
-                "Deep Work : distraction minimisée automatiquement, popup supprimée (%s).",
-                self._detector.session.activity_label,
-            )
-            return
         self._show_alert(now, alert_index)
 
-    def _flush_classified_window_time(
-        self, label: str, now: datetime, category: ActivityCategory
-    ) -> None:
-        """Remonte au bilan le temps `UNKNOWN` accumulé, une fois l'IA tranche (niveau 2).
+    def _put_distraction_away(self, label: str, now: datetime) -> None:
+        """Minimise une distraction restée à l'écran (Deep Work), autant de fois qu'il le faut.
 
-        Sans ça, une fenêtre `UNKNOWN` qu'IA finit par trancher — ex.
-        Instagram via Chrome, jamais matché par mot-clé niveau 1 car le
-        titre de fenêtre affiche "Instagram", pas "instagram.com" — n'est
-        jamais comptée ni dans `distracting_seconds` ni dans
-        `productive_seconds`, alors que son alerte (si distraction) l'est
-        bien (`alerts_sent`/`alert_count`, compteurs distincts) : "7
-        distractions" affiché en haut, mais aucune ligne en dessous (retour
-        de Gaston, 2026-12-13). Appelée uniquement avec un verdict IA réel
-        (`confirm_verdict()` non-`None`) — jamais avec un repli
-        "indisponible", pour ne jamais fabriquer du temps "productif"
-        confirmé à partir d'une classification qui n'a en fait pas eu lieu.
-        Voir `DistractionDetector.unflushed_distracted_s`. Journalise aussi
-        le verdict dans le journal d'événements (écran "Bilan"), que du
-        temps ait été rattrapé ou non. Si le verdict est `PRODUCTIVE`,
-        retire aussi ce temps du chrono d'alerte de l'épisode en cours
-        (`discount_confirmed_productive_s`) — sinon il reste compté comme
-        distraction potentielle et s'additionne avec la distraction
-        suivante (voir son docstring). Si le verdict est `DISTRACTING`,
-        marque l'app comme confirmée (`mark_current_app_confirmed_distracting`)
-        pour que son temps survive à un futur changement de fenêtre, comme
-        une distraction niveau 1 (voir le retrait "fenêtre abandonnée" dans
-        `DistractionDetector.observe`).
+        Ni cooldown ni plafond, contrairement aux popups : rouvrir aussitôt la
+        distraction suffisait à la garder à l'écran. Pas de popup non plus, elle
+        interromprait l'utilisateur pour une action déjà faite.
+
+        Le délai repart après chaque rangement : une fenêtre rouverte entre deux
+        polls doit aussi laisser le temps de changer d'onglet. Une fenêtre qui
+        refuse de se réduire est donc retentée régulièrement, mais ne compte
+        qu'une fois au bilan tant qu'elle reste à l'écran.
 
         Args:
-            label: Libellé de l'application dont l'IA vient de trancher.
-            now: Horodatage courant (détermine le jour/l'heure enregistrés).
-            category: `DISTRACTING` ou `PRODUCTIVE` selon le verdict IA.
+            label: Libellé de la distraction affichée.
+            now: Horodatage courant.
         """
-        unflushed_s = self._detector.unflushed_distracted_s()
-        if unflushed_s > 0:
-            self._track_activity_time.record(category, label, unflushed_s, now)
-            if category is ActivityCategory.PRODUCTIVE:
-                self._detector.discount_confirmed_productive_s(unflushed_s)
-        if category is ActivityCategory.DISTRACTING:
-            self._detector.mark_current_app_confirmed_distracting()
-        self._detector.mark_distracted_seconds_flushed()
+        if self._on_screen_since is None:
+            self._on_screen_since = now
+        if (now - self._on_screen_since).total_seconds() < self.alert_threshold_s:
+            return
+        self._minimize_distraction()
+        self._on_screen_since = None
+        if label == self._put_away_label:
+            return
+        self._put_away_label = label
+        self._track_activity_time.record_event(EventKind.ALERT_SENT, label, now)
+        self._track_activity_time.record_alert(now)
+        logger.info("Deep Work : distraction minimisée automatiquement (%s).", label)
+
+    def _resolve_category(self, window: ActiveWindow | None, label: str) -> ActivityCategory:
+        """Catégorie niveau 1, complétée par le verdict IA déjà connu d'une fenêtre inconnue."""
+        if window is None:
+            return ActivityCategory.UNKNOWN
+        category = categorize(window)
+        if category is not ActivityCategory.UNKNOWN:
+            return category
+        verdict = self._cached_verdict(label)
+        if verdict is None:
+            return category
+        return ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
+
+    def _request_verdict_if_due(self, window: ActiveWindow, label: str, now: datetime) -> None:
+        """Demande à l'IA, en arrière-plan, le verdict d'une fenêtre inconnue restée à l'écran.
+
+        Demandé après quelques secondes (`AI_CLASSIFICATION_DELAY_S`), sans
+        attendre le seuil d'alerte : sinon le bilan n'affichait rien de cette
+        fenêtre pendant une heure. Le verdict est ensuite gardé (voir
+        `_cached_verdict`), donc un seul appel par titre de fenêtre.
+        """
+        if self._pending_verdict is not None:
+            return
+        retry_at = self._verdict_retry_at.get(label)
+        if retry_at is not None and now < retry_at:
+            return
+        seen_long_enough = self._unresolved_s[label] >= constants.AI_CLASSIFICATION_DELAY_S
+        if not seen_long_enough and not self._detector.should_alert(now, self.alert_threshold_s):
+            return
+        context = _build_classification_context(window, label)
+        ask = partial(self._classify_activity.confirm_verdict, context)
+        self._pending_verdict = (label, self._run_in_background(ask))
+        # Réponse parfois immédiate (IA non configurée, exécution synchrone).
+        self._collect_verdict(now)
+
+    def _collect_verdict(self, now: datetime) -> None:
+        """Applique la réponse de l'IA si elle est arrivée."""
+        if self._pending_verdict is None:
+            return
+        label, future = self._pending_verdict
+        if not future.done():
+            return
+        self._pending_verdict = None
+        verdict = future.result()
+        if verdict is None:
+            # Indisponible (réseau, consentement, clé) : pas de nouvelle
+            # demande pour ce titre avant un moment.
+            self._verdict_retry_at[label] = now + timedelta(seconds=constants.ALERT_COOLDOWN_S)
+            return
+        self._apply_verdict(label, verdict, now)
+
+    def _apply_verdict(self, label: str, verdict: bool, now: datetime) -> None:
+        """Mémorise un verdict IA et rattrape au bilan le temps vu avant son arrivée.
+
+        Un verdict légitime retire aussi ce temps du chrono d'alerte (voir
+        `DistractionDetector.discount_confirmed_productive_s`) ; un verdict de
+        distraction le conserve même si l'utilisateur change ensuite de fenêtre.
+
+        Args:
+            label: Libellé de la fenêtre jugée.
+            verdict: `True` si c'est une distraction.
+            now: Horodatage courant.
+        """
+        self._cache_verdict(label, verdict)
+        category = ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
+        self._track_activity_time.record(category, label, self._unresolved_s.pop(label, 0), now)
         event_kind = (
-            EventKind.AI_CONFIRMED_DISTRACTING
-            if category is ActivityCategory.DISTRACTING
-            else EventKind.AI_CONFIRMED_PRODUCTIVE
+            EventKind.AI_CONFIRMED_DISTRACTING if verdict else EventKind.AI_CONFIRMED_PRODUCTIVE
         )
         self._track_activity_time.record_event(event_kind, label, now)
+        logger.info(
+            "Verdict IA (niveau 2) : %s — %s.", "distraction" if verdict else "légitime", label
+        )
+        session = self._detector.session
+        # Fenêtre déjà quittée : son temps non résolu est déjà sorti de l'épisode.
+        if session.activity_label != label or not session.requires_ai_confirmation:
+            return
+        if verdict:
+            self._detector.mark_current_app_confirmed_distracting()
+        else:
+            self._detector.discount_confirmed_productive_s(self._detector.unflushed_distracted_s())
+        self._detector.mark_distracted_seconds_flushed()
 
     def _show_alert(self, now: datetime, alert_index: int) -> None:
         """Émet l'alerte visible par l'utilisateur (popup) et met à jour le bilan.
@@ -599,60 +729,54 @@ class FocusGuard(QObject):
         # l'impression que le compteur repart à zéro, seule une vraie pause
         # productive de `DISTRACTION_RECOVERY_S` efface l'épisode (résistant
         # au zapping, voir `DistractionDetector.observe`).
-        message = build_alert_message(
-            session.activity_label, session.total_distracted_s(), alert_index
+        alert = DistractionAlert(
+            app_label=session.activity_label,
+            site_scope=self._last_alert_site_scope,
+            total_s=session.total_distracted_s(),
+            level=min(alert_index, 2),
         )
         self._track_activity_time.record_alert(now)
         logger.info("Alerte Focus Guard déclenchée : %s", session.activity_label)
-        self.alert_triggered.emit(message)
+        self.alert_triggered.emit(alert)
 
     def _should_run(self, now: datetime) -> bool:
         if self._surveillance_override is not None:
             return self._surveillance_override
+        if self._mode is not FocusMode.MONITORING:
+            # Pomodoro et Deep Work sont lancés exprès : ils agissent à toute heure.
+            return True
         return is_within_work_hours(now, self._office_hours_start_h, self._office_hours_end_h)
 
     def _maybe_trigger_end_of_day_summary(self, now: datetime) -> None:
-        """Émet `end_of_day_summary_triggered` une fois par jour, à la fin des horaires de bureau.
+        """Émet `end_of_day_summary_triggered` quand l'heure de fin est franchie, Iris ouverte.
 
-        Évalué avant tout retour anticipé de `_poll` (pause Pomodoro, hors
-        horaires de bureau) : c'est justement le passage de l'heure de fin
-        qui doit déclencher ce popup, pas un état où la surveillance
-        tournerait encore. `self._last_end_of_day_summary_date` throttle à
-        une fois par jour (même mécanique d'intention que le cooldown
-        d'alerte, voir `DistractionDetector`) — indépendant de
-        `surveillance_override`, qui ne concerne que la détection de
-        distraction, pas ce récapitulatif.
+        Lancer Iris après la fin des horaires n'affiche rien : sans cette
+        condition, le récapitulatif réapparaissait à chaque ouverture en soirée.
         """
-        if not self._end_of_day_summary_enabled:
-            return
         if now.hour < self._office_hours_end_h:
+            self._open_workday = now.date()
             return
-        if self._last_end_of_day_summary_date == now.date():
+        if self._open_workday != now.date():
             return
-        self._last_end_of_day_summary_date = now.date()
-        self.end_of_day_summary_triggered.emit(self.daily_summary(now.date()))
+        self._open_workday = None
+        if self._end_of_day_summary_enabled:
+            self.end_of_day_summary_triggered.emit(self.daily_summary(now.date()))
 
-    def _maybe_trigger_break_reminder(
-        self, now: datetime, *, pomodoro_active: bool, should_run: bool
-    ) -> None:
-        """Émet `break_reminder_triggered` après une période prolongée sans pause.
+    def _maybe_trigger_break_reminder(self, now: datetime, *, should_run: bool) -> None:
+        """Émet `break_reminder_triggered` après une période prolongée de travail sans pause.
 
-        Récurrent (pas un popup unique) : se redéclenche toutes les
-        `constants.BREAK_REMINDER_INTERVAL_S` tant qu'aucune pause n'est
-        prise. `self._work_streak_started_at` (chrono de travail continu) est
-        remis à zéro par l'absence de surveillance (`should_run` à `False`,
-        ex. hors horaires de bureau, surveillance forcée inactive) — repartir
-        d'un travail continu dans ce cas n'aurait pas de sens. Entièrement
-        désactivé en mode Pomodoro (`pomodoro_active`), même pendant une
-        longue phase de travail (durée personnalisée > 1 h) : le Pomodoro a
-        déjà sa propre pacing (ses pauses), et l'utilisateur qui configure
-        une session volontairement longue ne doit pas être interrompu par ce
-        rappel séparé (retour de Gaston, 2026-12-16).
+        Récurrent, toutes les `constants.BREAK_REMINDER_INTERVAL_S`. Jamais
+        pendant une distraction avérée (on ne conseille pas une pause à
+        quelqu'un qu'on renvoie au travail) ; une distraction d'au moins
+        `DISTRACTION_RECOVERY_S` vaut coupure et remet le chrono à zéro.
+        Désactivé en mode Pomodoro, qui a déjà ses propres pauses.
         """
-        if pomodoro_active or not should_run:
+        if self._mode is FocusMode.POMODORO or not should_run:
             self._work_streak_started_at = None
             return
-        if not self._break_reminder_enabled:
+        if self._detector.is_distracted_now:
+            if self._detector.session.total_distracted_s() >= constants.DISTRACTION_RECOVERY_S:
+                self._work_streak_started_at = None
             return
         if self._work_streak_started_at is None:
             self._work_streak_started_at = now
@@ -661,7 +785,8 @@ class FocusGuard(QObject):
         if streak_s < constants.BREAK_REMINDER_INTERVAL_S:
             return
         self._work_streak_started_at = now
-        self.break_reminder_triggered.emit(streak_s)
+        if self._break_reminder_enabled:
+            self.break_reminder_triggered.emit(streak_s)
 
     def _advance_pomodoro(self, now: datetime) -> None:
         if self._mode is not FocusMode.POMODORO:
@@ -669,21 +794,12 @@ class FocusGuard(QObject):
         if self._pomodoro.advance_if_elapsed(now):
             self.pomodoro_phase_changed.emit(self._pomodoro.phase)
 
-    def _pomodoro_on_break(self) -> bool:
-        return self._mode is FocusMode.POMODORO and self._pomodoro.phase in _BREAK_PHASES
-
-    def _current_threshold_s(self) -> int:
-        if self._mode is FocusMode.DEEP_WORK:
-            return constants.DISTRACTION_THRESHOLD_DEEP_WORK_S
-        if self._mode is FocusMode.POMODORO and self._pomodoro.phase is PomodoroPhase.WORK:
-            return constants.DISTRACTION_THRESHOLD_POMODORO_S
-        return constants.DISTRACTION_THRESHOLD_FREE_S
-
     def _poll_elapsed_s(self, now: datetime) -> int:
         if self._last_poll_at is None:
             self._last_poll_at = now
             return 0
-        elapsed = int((now - self._last_poll_at).total_seconds())
+        # `round`, pas `int` : le `QTimer` tire souvent à 1,99 s, tronqué à 1 s.
+        elapsed = round((now - self._last_poll_at).total_seconds())
         self._last_poll_at = now
         return max(0, elapsed)
 

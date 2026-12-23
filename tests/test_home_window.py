@@ -1,12 +1,14 @@
 """Tests de construction de l'écran d'accueil (pas de vérification visuelle)."""
 
+import dataclasses
 from collections.abc import Iterator
 from datetime import date
+from typing import Any, cast
 
 import pytest
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QCloseEvent
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QCloseEvent, QWheelEvent
+from PySide6.QtWidgets import (
     QApplication,
     QLabel,
     QMessageBox,
@@ -23,6 +25,7 @@ from shared.launcher.home_window import (
     FOCUS_MODE_POMODORO,
     MODULE_FILTER_LOCKED,
     OVERVIEW_PERIOD_WEEK,
+    POMODORO_MAX_COUNT,
     SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_HOME,
@@ -36,8 +39,13 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
+from shared.launcher.qml_accueil_widget import AccueilQmlWidget
+from shared.launcher.qml_data_adapter import build_home_payload
+from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
+from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
+from shared.launcher.qml_title_bar_widget import TitleBarQmlWidget
 from shared.launcher.widgets import ToggleSwitch
-from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
+from shared.ui_theme.theme import DEFAULT_THEME_NAME, LIGHT, theme_manager
 
 _NO_APPS = (("", "0 min", 0.0), ("", "0 min", 0.0), ("", "0 min", 0.0))
 
@@ -47,8 +55,8 @@ _CUSTOM_SUMMARY = DailySummaryView(
     distracted_time_label="12 min",
     focused_seconds=65 * 60,
     distracted_seconds=12 * 60,
-    pomodoro_cycle=2,
-    pomodoro_total=8,
+    pomodoro_session=2,
+    pomodoro_sessions_per_cycle=8,
     minutes_to_break=5,
     hourly_bars=(),
     productive_apps=_NO_APPS,
@@ -61,8 +69,8 @@ _OTHER_CUSTOM_SUMMARY = DailySummaryView(
     distracted_time_label="5 min",
     focused_seconds=4 * 3600,
     distracted_seconds=5 * 60,
-    pomodoro_cycle=6,
-    pomodoro_total=8,
+    pomodoro_session=6,
+    pomodoro_sessions_per_cycle=8,
     minutes_to_break=20,
     hourly_bars=(),
     productive_apps=_NO_APPS,
@@ -75,8 +83,8 @@ _SUMMARY_WITH_EVENTS = DailySummaryView(
     distracted_time_label="12 min",
     focused_seconds=65 * 60,
     distracted_seconds=12 * 60,
-    pomodoro_cycle=2,
-    pomodoro_total=8,
+    pomodoro_session=2,
+    pomodoro_sessions_per_cycle=8,
     minutes_to_break=5,
     hourly_bars=(),
     productive_apps=_NO_APPS,
@@ -120,19 +128,120 @@ def test_home_window_lists_all_catalog_modules(qt_app: QApplication) -> None:
 
 
 def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -> None:
-    """Le bouton "Ouvrir" d'une tuile de module actif (catalogue Accueil) navigue vers "Bilan".
+    """Ouvrir une tuile de module actif (catalogue Accueil, en QML) navigue vers "Bilan".
 
     Régression : ce bouton n'était câblé à rien (question de Gaston : "le
-    bouton ouvrir est censé faire quoi ?").
+    bouton ouvrir est censé faire quoi ?"). Le bouton "Ouvrir" vit maintenant
+    dans `AccueilContent.qml` : ce test déclenche directement son signal
+    `moduleOpenRequested`, comme le ferait un vrai clic QML, pour vérifier
+    que `HomeWindow` le relie toujours à la navigation (voir
+    `qml_accueil_widget.AccueilQmlWidget.__init__`, paramètre `on_open_module`).
+    `HomeWindow._navigate_from_qml` reporte la navigation d'un cran de boucle
+    d'évènements (voir sa docstring) : `processEvents()` la laisse s'exécuter
+    avant de vérifier l'écran actif.
     """
     window = HomeWindow()
-    open_button = next(
-        button for button in window.findChildren(QPushButton) if button.text() == "Ouvrir"
-    )
+    qml_widget = window.findChild(AccueilQmlWidget)
+    assert qml_widget is not None
+    root = qml_widget.rootObject()
+    assert root is not None
 
-    open_button.click()
+    getattr(root, "moduleOpenRequested").emit()
+    qt_app.processEvents()
 
     assert window._active_screen == SCREEN_OVERVIEW
+
+
+def test_clicking_a_sidebar_nav_item_navigates_to_its_screen(qt_app: QApplication) -> None:
+    """Cliquer une entrée de la sidebar (QML) navigue vers l'écran correspondant.
+
+    La sidebar vit dans `Sidebar.qml` (`shared/launcher/qml_sidebar_widget.
+    SidebarQmlWidget`) : ce test déclenche directement son signal
+    `navRequested`, comme le ferait un vrai clic QML. `HomeWindow.
+    _navigate_from_qml` reporte la navigation d'un cran de boucle
+    d'évènements (voir sa docstring) : `processEvents()` la laisse
+    s'exécuter avant de vérifier l'écran actif.
+    """
+    window = HomeWindow()
+    sidebar_widget = window.findChild(SidebarQmlWidget)
+    assert sidebar_widget is not None
+    root = sidebar_widget.rootObject()
+    assert root is not None
+
+    getattr(root, "navRequested").emit(SCREEN_MODULES)
+    qt_app.processEvents()
+
+    assert window._active_screen == SCREEN_MODULES
+
+
+def test_clicking_the_minimize_button_minimizes_the_window(qt_app: QApplication) -> None:
+    """Cliquer le bouton réduire de la barre de titre (QML) réduit la fenêtre.
+
+    La barre de titre vit dans `TitleBar.qml` (`shared/launcher.
+    qml_title_bar_widget.TitleBarQmlWidget`) : QML n'a pas accès à la
+    fenêtre top-level hôte, le clic appelle directement la méthode Python
+    exposée en pont (`requestMinimize`), comme le ferait un vrai clic QML.
+    """
+    window = HomeWindow()
+    window.show()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+
+    title_bar.requestMinimize()
+
+    assert window.isMinimized()
+
+
+def test_clicking_the_maximize_button_toggles_between_maximized_and_restored(
+    qt_app: QApplication,
+) -> None:
+    """Cliquer le bouton agrandir/restaurer bascule l'état réel et son icône QML."""
+    window = HomeWindow()
+    window.show()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+    root = title_bar.rootObject()
+    assert root is not None
+    assert root.property("titleText") == "Iris"
+
+    title_bar.requestMaximizeToggle()
+    assert window.isMaximized()
+    assert root.property("maximized") is True
+
+    title_bar.requestMaximizeToggle()
+    assert window.isMaximized() is False
+    assert root.property("maximized") is False
+
+
+def test_clicking_the_close_button_closes_the_window(qt_app: QApplication) -> None:
+    """Cliquer le bouton fermer de la barre de titre (QML) ferme la fenêtre."""
+    window = HomeWindow()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+
+    title_bar.requestClose()
+
+    assert window.isHidden()
+
+
+def test_the_maximize_icon_resyncs_when_the_window_state_changes_without_the_button(
+    qt_app: QApplication,
+) -> None:
+    """`showMaximized()` déclenché hors du bouton (Aero Snap...) resynchronise l'icône.
+
+    Voir `HomeWindow.changeEvent` : sans ce relais, l'icône reste figée sur
+    "agrandir" même une fois la fenêtre réellement agrandie.
+    """
+    window = HomeWindow()
+    window.show()
+    title_bar = window.findChild(TitleBarQmlWidget)
+    assert title_bar is not None
+    root = title_bar.rootObject()
+    assert root is not None
+
+    window.showMaximized()
+
+    assert root.property("maximized") is True
 
 
 def test_home_window_rebuilds_on_theme_change(qt_app: QApplication) -> None:
@@ -193,6 +302,15 @@ def test_closing_the_window_quits_for_real_once_minimize_to_tray_is_disabled(
     window.closeEvent(event)
 
     assert event.isAccepted() is True
+
+
+def test_minimize_to_tray_change_is_reported_to_be_saved(qt_app: QApplication) -> None:
+    seen: list[bool] = []
+    window = HomeWindow(on_minimize_to_tray_toggled=seen.append)
+
+    _settings_toggles(window)[1].toggled.emit(False)
+
+    assert seen == [False]
 
 
 def test_autostart_toggle_reflects_the_provider(qt_app: QApplication) -> None:
@@ -267,6 +385,36 @@ def test_clearing_the_cache_does_nothing_if_not_confirmed(
     assert calls == 0
 
 
+def _replay_onboarding_button(window: HomeWindow) -> QPushButton | None:
+    window._navigate(SCREEN_SETTINGS)
+    return next(
+        (button for button in window.findChildren(QPushButton) if button.text() == "Revoir"), None
+    )
+
+
+def test_replay_onboarding_row_is_hidden_without_a_callback(qt_app: QApplication) -> None:
+    """Pas de bouton "Revoir" sans `on_replay_onboarding` : rien à faire."""
+    window = HomeWindow()
+
+    assert _replay_onboarding_button(window) is None
+
+
+def test_clicking_replay_onboarding_calls_the_callback(qt_app: QApplication) -> None:
+    calls = 0
+
+    def _on_replay_onboarding() -> None:
+        nonlocal calls
+        calls += 1
+
+    window = HomeWindow(on_replay_onboarding=_on_replay_onboarding)
+    button = _replay_onboarding_button(window)
+    assert button is not None
+
+    button.click()
+
+    assert calls == 1
+
+
 def test_home_window_navigate_to_same_screen_is_noop(qt_app: QApplication) -> None:
     """Naviguer vers l'écran déjà actif ne fait rien (pas de reconstruction inutile)."""
     window = HomeWindow()
@@ -321,8 +469,8 @@ def test_overview_screen_reflects_real_data_not_fabricated_categories(
         distracted_time_label="0 min",
         focused_seconds=17 * 60,
         distracted_seconds=0,
-        pomodoro_cycle=0,
-        pomodoro_total=8,
+        pomodoro_session=0,
+        pomodoro_sessions_per_cycle=8,
         minutes_to_break=0,
         hourly_bars=(),
         productive_apps=(("VS Code", "17 min", 1.0), ("", "0 min", 0.0), ("", "0 min", 0.0)),
@@ -349,6 +497,55 @@ def test_content_scroll_area_never_shows_a_horizontal_scrollbar(qt_app: QApplica
     assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
 
 
+def _wheel_event(angle_delta_y: int) -> QWheelEvent:
+    """Construit un `QWheelEvent` vertical minimal, pour piloter `eventFilter`."""
+    return QWheelEvent(
+        QPointF(0, 0),
+        QPointF(0, 0),
+        QPoint(0, 0),
+        QPoint(0, angle_delta_y),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+
+
+def test_wheel_swallows_a_lone_reversed_tick_once_scrolled_to_the_bottom(
+    qt_app: QApplication,
+) -> None:
+    """Le 1er delta inversé isolé en bordure est ignoré (retour de Gaston, 2026-12-17).
+
+    Son trackpad envoie un seul `angleDelta` de signe opposé juste après
+    avoir atteint le bas du contenu en poursuivant le geste — un artefact du
+    pilote, pas un vrai changement de sens (voir `eventFilter`).
+    """
+    window = HomeWindow()
+    scroll = window.findChild(QScrollArea)
+    assert scroll is not None
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+
+    consumed = window.eventFilter(scroll.viewport(), _wheel_event(120))
+
+    assert consumed is True
+    assert bar.value() == bar.maximum()
+
+
+def test_wheel_lets_a_confirmed_direction_change_through(qt_app: QApplication) -> None:
+    """Un 2e delta du même sens confirme un vrai changement de direction."""
+    window = HomeWindow()
+    scroll = window.findChild(QScrollArea)
+    assert scroll is not None
+    bar = scroll.verticalScrollBar()
+    bar.setValue(bar.maximum())
+
+    window.eventFilter(scroll.viewport(), _wheel_event(120))
+    consumed = window.eventFilter(scroll.viewport(), _wheel_event(120))
+
+    assert consumed is False
+
+
 def test_overview_screen_has_no_export_button(qt_app: QApplication) -> None:
     """Le bouton "Exporter" était purement décoratif (aucune génération réelle) — retiré."""
     window = HomeWindow()
@@ -359,11 +556,13 @@ def test_overview_screen_has_no_export_button(qt_app: QApplication) -> None:
     assert "Exporter" not in buttons
 
 
-def test_event_journal_elides_a_long_window_title(qt_app: QApplication) -> None:
-    """Un titre de fenêtre long ne force jamais la ligne au-delà de la largeur max prévue.
+def test_event_journal_sends_the_full_untruncated_title_to_qml(qt_app: QApplication) -> None:
+    """Le titre complet atteint le QML sans troncature côté Python.
 
     Régression : une fenêtre très étroite affichait une barre de défilement
-    horizontale inutilisable au tactile (retour de Gaston, 2026-12-15).
+    horizontale inutilisable au tactile (retour de Gaston, 2026-12-15) — la
+    troncature visuelle (`elide: Text.ElideRight`) est maintenant la
+    responsabilité d'`EventJournal.qml`, jamais celle de Python.
     """
     long_title = "A" * 200
     summary = DailySummaryView(
@@ -372,8 +571,8 @@ def test_event_journal_elides_a_long_window_title(qt_app: QApplication) -> None:
         distracted_time_label="12 min",
         focused_seconds=65 * 60,
         distracted_seconds=12 * 60,
-        pomodoro_cycle=2,
-        pomodoro_total=8,
+        pomodoro_session=2,
+        pomodoro_sessions_per_cycle=8,
         minutes_to_break=5,
         hourly_bars=(),
         productive_apps=_NO_APPS,
@@ -385,14 +584,11 @@ def test_event_journal_elides_a_long_window_title(qt_app: QApplication) -> None:
 
     window._navigate(SCREEN_OVERVIEW)
 
-    # "AAAA" (pas juste "A") pour ne pas confondre avec le texte de la
-    # pastille "Alerte envoyée", qui commence aussi par "A".
-    event_label = next(
-        label for label in window.findChildren(QLabel) if label.text().startswith("AAAA")
-    )
-    assert event_label.text() != long_title
-    assert len(event_label.text()) < len(long_title)
-    assert event_label.toolTip() == long_title
+    journal_widget = window.findChild(EventJournalQmlWidget)
+    assert journal_widget is not None
+    root = journal_widget.rootObject()
+    assert root is not None
+    assert root.property("events")[0]["appLabel"] == long_title
 
 
 def test_event_journal_shows_the_real_events_of_the_day(qt_app: QApplication) -> None:
@@ -400,9 +596,13 @@ def test_event_journal_shows_the_real_events_of_the_day(qt_app: QApplication) ->
 
     window._navigate(SCREEN_OVERVIEW)
 
-    labels = [label.text() for label in window.findChildren(QLabel)]
-    assert "14:32" in labels
-    assert "Instagram" in labels
+    journal_widget = window.findChild(EventJournalQmlWidget)
+    assert journal_widget is not None
+    root = journal_widget.rootObject()
+    assert root is not None
+    events = root.property("events")
+    assert events[0]["time"] == "14:32"
+    assert events[0]["appLabel"] == "Instagram"
 
 
 def test_event_journal_shows_a_placeholder_when_there_is_nothing_to_show(
@@ -412,8 +612,12 @@ def test_event_journal_shows_a_placeholder_when_there_is_nothing_to_show(
 
     window._navigate(SCREEN_OVERVIEW)
 
-    labels = [label.text() for label in window.findChildren(QLabel)]
-    assert "Aucun événement aujourd'hui." in labels
+    journal_widget = window.findChild(EventJournalQmlWidget)
+    assert journal_widget is not None
+    root = journal_widget.rootObject()
+    assert root is not None
+    assert root.property("events") == []
+    assert root.property("emptyLabel") == "Aucun événement aujourd'hui."
 
 
 def test_overview_week_tab_shows_the_real_weekly_data_not_the_daily_one(
@@ -442,9 +646,7 @@ def test_event_journal_is_not_shown_outside_the_today_tab(qt_app: QApplication) 
 
     window._set_overview_period(OVERVIEW_PERIOD_WEEK)
 
-    labels = [label.text() for label in window.findChildren(QLabel)]
-    assert "Journal du jour" not in labels
-    assert "Instagram" not in labels
+    assert window.findChild(EventJournalQmlWidget) is None
 
 
 def test_home_window_navigates_to_consents_screen(qt_app: QApplication) -> None:
@@ -532,36 +734,6 @@ def test_home_window_toggling_ai_consent_calls_back_to_composition_root(
 
     assert received == [False]
     assert window._ai_consent_granted is False
-
-
-def test_home_window_ai_consent_undecided_defaults_to_false_without_provider(
-    qt_app: QApplication,
-) -> None:
-    """Sans `ai_consent_undecided_provider`, le bandeau d'incitation ne s'affiche jamais."""
-    window = HomeWindow()
-
-    assert window._ai_consent_undecided is False
-
-
-def test_home_window_ai_consent_undecided_reflects_injected_provider(
-    qt_app: QApplication,
-) -> None:
-    """Avec le provider, la fenêtre sait qu'aucune décision n'a encore été prise."""
-    window = HomeWindow(ai_consent_undecided_provider=lambda: True)
-
-    assert window._ai_consent_undecided is True
-
-
-def test_home_window_deciding_ai_consent_clears_the_undecided_flag(
-    qt_app: QApplication,
-) -> None:
-    """Accorder ou refuser depuis le bandeau ferme définitivement l'incitation."""
-    window = HomeWindow(ai_consent_undecided_provider=lambda: True)
-    assert window._ai_consent_undecided is True
-
-    window._on_ai_consent_toggled(True)
-
-    assert window._ai_consent_undecided is False
 
 
 def test_home_window_focus_guard_running_defaults_to_true_without_provider(
@@ -756,11 +928,150 @@ def test_editing_pomodoro_durations_calls_back_with_all_three_current_values(
     row = _settings_row_titled(window, "Durées Pomodoro")
     work_spin, short_break_spin, long_break_spin = row.findChildren(QSpinBox)
 
-    work_spin.setValue(10)
+    work_spin.setValue(20)
     work_spin.editingFinished.emit()
 
-    assert received == [(10, 5, 15)]
-    assert window._pomodoro_durations == (10, 5, 15)
+    assert received == [(20, 5, 15)]
+    assert window._pomodoro_durations == (20, 5, 15)
+
+
+def test_editing_pomodoro_work_duration_below_5_minutes_is_rejected(
+    qt_app: QApplication,
+) -> None:
+    """Retour de Gaston (2026-12-17) : le travail doit rester entre 5 et 60 min."""
+    received: list[tuple[int, int, int]] = []
+    window = HomeWindow(
+        pomodoro_durations_provider=lambda: (25, 5, 15),
+        on_pomodoro_durations_changed=lambda work, short_break, long_break: received.append(
+            (work, short_break, long_break)
+        ),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro").parentWidget()
+    assert row is not None
+    work_spin, _short_break_spin, _long_break_spin = row.findChildren(QSpinBox)
+
+    work_spin.setValue(3)
+    work_spin.editingFinished.emit()
+
+    assert received == []
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert work_spin.value() == 25
+    error_label = next(
+        label
+        for label in row.findChildren(QLabel)
+        if "entre 5 et 60" in label.text() and not label.isHidden()
+    )
+    assert error_label.text() != ""
+
+
+def test_editing_pomodoro_work_duration_above_60_minutes_is_rejected(
+    qt_app: QApplication,
+) -> None:
+    window = HomeWindow(pomodoro_durations_provider=lambda: (25, 5, 15))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro")
+    work_spin, _short_break_spin, _long_break_spin = row.findChildren(QSpinBox)
+
+    work_spin.setValue(75)
+    work_spin.editingFinished.emit()
+
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert work_spin.value() == 25
+
+
+def test_editing_pomodoro_break_longer_than_work_is_rejected(qt_app: QApplication) -> None:
+    """Retour de Gaston (2026-12-17) : une pause ne peut pas dépasser le temps de travail."""
+    window = HomeWindow(pomodoro_durations_provider=lambda: (25, 5, 15))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    row = _settings_row_titled(window, "Durées Pomodoro")
+    _work_spin, _short_break_spin, long_break_spin = row.findChildren(QSpinBox)
+
+    long_break_spin.setValue(30)
+    long_break_spin.editingFinished.emit()
+
+    assert window._pomodoro_durations == (25, 5, 15)
+    assert long_break_spin.value() == 15
+
+
+def test_editing_pomodoro_cycles_calls_back_with_both_current_values(
+    qt_app: QApplication,
+) -> None:
+    received: list[tuple[int, int]] = []
+    window = HomeWindow(
+        pomodoro_cycles_provider=lambda: (4, 1),
+        on_pomodoro_cycles_changed=lambda sessions, cycles: received.append((sessions, cycles)),
+    )
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    sessions_spin, cycles_spin = _settings_row_titled(window, "Cycles Pomodoro").findChildren(
+        QSpinBox
+    )
+    assert (sessions_spin.value(), cycles_spin.value()) == (4, 1)
+
+    cycles_spin.setValue(3)
+    cycles_spin.editingFinished.emit()
+
+    assert received == [(4, 3)]
+    # Relues après la reconstruction de l'écran : la valeur ne revient pas en arrière.
+    spins = _settings_row_titled(window, "Cycles Pomodoro").findChildren(QSpinBox)
+    assert [spin.value() for spin in spins] == [4, 3]
+
+
+def test_pomodoro_cycles_fields_refuse_out_of_range_values(qt_app: QApplication) -> None:
+    """Mêmes bornes que `PomodoroTimer.set_cycles` : l'écran ne propose rien qu'il refuserait."""
+    window = HomeWindow(pomodoro_cycles_provider=lambda: (4, 1))
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+    for spin in _settings_row_titled(window, "Cycles Pomodoro").findChildren(QSpinBox):
+        assert (spin.minimum(), spin.maximum()) == (1, POMODORO_MAX_COUNT)
+
+
+def test_alert_threshold_shows_the_real_value(qt_app: QApplication) -> None:
+    window = HomeWindow(alert_threshold_provider=lambda: "4 s")
+    assert window._alert_threshold_label() == "4 s"
+
+
+def test_scheduled_refreshes_are_merged_and_show_the_new_state(qt_app: QApplication) -> None:
+    calls: list[None] = []
+    mode = [FOCUS_MODE_POMODORO]
+
+    def _summary() -> DailySummaryView:
+        calls.append(None)
+        return _CUSTOM_SUMMARY
+
+    window = HomeWindow(summary_provider=_summary, focus_mode_provider=lambda: mode[0])
+    calls.clear()
+    mode[0] = FOCUS_MODE_MONITORING
+    window.schedule_refresh()
+    window.schedule_refresh()
+    assert calls == []  # jamais pendant le traitement en cours
+
+    qt_app.processEvents()
+
+    assert len(calls) == 1
+    assert window._focus_mode == FOCUS_MODE_MONITORING
+
+
+@pytest.mark.parametrize(
+    ("changes", "title", "hint"),
+    [
+        ({"pomodoro_phase": "idle"}, "Pomodoro inactif", "Choisis"),
+        ({"pomodoro_phase": "work"}, "Pomodoro · session 2 sur 8", "Pause dans"),
+        ({"pomodoro_phase": "long_break"}, "Pomodoro · session 2 sur 8", "Reprise dans"),
+        (
+            {"pomodoro_phase": "work", "pomodoro_cycle": 1, "pomodoro_cycles": 3},
+            "Pomodoro · session 2 sur 8",
+            "cycle 1 sur 3",
+        ),
+        ({"pomodoro_phase": "finished"}, "Pomodoro terminé", "nouveau cycle ou arrêt"),
+    ],
+)
+def test_home_card_describes_every_pomodoro_state(
+    changes: dict[str, Any], title: str, hint: str
+) -> None:
+    summary = dataclasses.replace(_CUSTOM_SUMMARY, **changes)
+    payload = cast(dict[str, str], build_home_payload(summary, LIGHT)["summary"])
+    assert payload["pomodoroTitle"] == title
+    assert hint in payload["pomodoroHint"]
 
 
 def test_editing_popup_auto_close_calls_back_with_the_new_value(
@@ -884,3 +1195,52 @@ def test_disabling_the_active_override_returns_to_automatic(qt_app: QApplication
 
     assert received == [SURVEILLANCE_OVERRIDE_AUTO]
     assert window._surveillance_override == SURVEILLANCE_OVERRIDE_AUTO
+
+
+def test_the_focus_guard_tile_toggle_pauses_focus_guard(qt_app: QApplication) -> None:
+    """L'interrupteur de la tuile basculait à l'écran sans rien arrêter."""
+    toggled: list[bool] = []
+    window = HomeWindow(on_focus_guard_running_toggled=toggled.append)
+    qml_widget = window.findChild(AccueilQmlWidget)
+    assert qml_widget is not None
+    root = qml_widget.rootObject()
+    assert root is not None
+
+    getattr(root, "focusGuardToggled").emit(False)
+    qt_app.processEvents()
+
+    assert toggled == [False]
+
+
+def test_paused_surveillance_is_not_announced_as_active(qt_app: QApplication) -> None:
+    del qt_app
+    window = HomeWindow(
+        surveillance_active_provider=lambda: False, office_hours_provider=lambda: (8, 18)
+    )
+    sidebar = window.findChild(SidebarQmlWidget)
+    assert sidebar is not None
+    root = sidebar.rootObject()
+    assert root is not None
+
+    assert root.property("surveillanceLabel") == "Surveillance en pause · 8h–18h"
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [("monitoring", "8h–18h"), ("pomodoro", "Pomodoro"), ("deep_work", "Deep Work")],
+)
+def test_active_surveillance_names_the_period_it_really_covers(
+    qt_app: QApplication, mode: str, expected: str
+) -> None:
+    del qt_app
+    window = HomeWindow(
+        surveillance_active_provider=lambda: True,
+        office_hours_provider=lambda: (8, 18),
+        focus_mode_provider=lambda: mode,
+    )
+    sidebar = window.findChild(SidebarQmlWidget)
+    assert sidebar is not None
+    root = sidebar.rootObject()
+    assert root is not None
+
+    assert root.property("surveillanceLabel") == f"Surveillance active · {expected}"

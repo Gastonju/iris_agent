@@ -19,12 +19,17 @@ from modules.focus_guard.detector import format_duration
 
 
 class PomodoroPhase(StrEnum):
-    """Phase courante d'un cycle Pomodoro."""
+    """Phase courante du Pomodoro.
+
+    `FINISHED` : les cycles demandés sont terminés, le minuteur attend que
+    l'utilisateur choisisse de repartir ou d'arrêter.
+    """
 
     IDLE = "idle"
     WORK = "work"
     SHORT_BREAK = "short_break"
     LONG_BREAK = "long_break"
+    FINISHED = "finished"
 
 
 _PHASE_DURATIONS_S: dict[PomodoroPhase, int] = {
@@ -36,10 +41,23 @@ _PHASE_DURATIONS_S: dict[PomodoroPhase, int] = {
 
 @dataclass
 class PomodoroTimer:
-    """Minuteur Pomodoro à état (travail / pause courte / pause longue)."""
+    """Minuteur Pomodoro à état (sessions de travail, pauses, cycles).
+
+    Un cycle = `sessions_per_cycle` sessions de travail séparées par des pauses
+    courtes, puis une pause longue. `cycles` cycles s'enchaînent, puis le
+    minuteur attend en `FINISHED`.
+
+    Attributes:
+        session: Rang de la session de travail en cours (ou qui vient de finir)
+            dans son cycle, à partir de 1 — 0 si le minuteur est arrêté.
+        cycle: Rang du cycle en cours, à partir de 1 — 0 si arrêté.
+    """
 
     phase: PomodoroPhase = PomodoroPhase.IDLE
+    session: int = 0
     cycle: int = 0
+    sessions_per_cycle: int = constants.POMODORO_SESSIONS_PER_CYCLE
+    cycles: int = constants.POMODORO_CYCLES
     phase_started_at: datetime | None = None
     phase_duration_s: int = 0
     # Copie par instance (pas une référence directe à `_PHASE_DURATIONS_S`) :
@@ -51,6 +69,13 @@ class PomodoroTimer:
     phase_durations_s: dict[PomodoroPhase, int] = field(
         default_factory=lambda: dict(_PHASE_DURATIONS_S)
     )
+
+    @property
+    def work_duration_s(self) -> int:
+        """Durée de la session de travail en cours, sinon de la prochaine."""
+        if self.phase is PomodoroPhase.WORK:
+            return self.phase_duration_s
+        return self.phase_durations_s[PomodoroPhase.WORK]
 
     def set_durations(self, *, work_min: int, short_break_min: int, long_break_min: int) -> None:
         """Change les durées des 3 phases (réglage utilisateur, écran détail Focus Guard).
@@ -78,20 +103,41 @@ class PomodoroTimer:
         self.phase_durations_s[PomodoroPhase.SHORT_BREAK] = short_break_min * 60
         self.phase_durations_s[PomodoroPhase.LONG_BREAK] = long_break_min * 60
 
+    def set_cycles(self, *, sessions_per_cycle: int, cycles: int) -> None:
+        """Change la longueur d'un cycle et le nombre de cycles enchaînés.
+
+        Pris en compte à la fin de la phase en cours, qui n'est jamais coupée.
+
+        Args:
+            sessions_per_cycle: Sessions de travail avant la pause longue.
+            cycles: Cycles enchaînés avant d'attendre l'utilisateur.
+
+        Raises:
+            ValueError: Si une valeur est hors de `1..POMODORO_MAX_COUNT`.
+        """
+        for count in (sessions_per_cycle, cycles):
+            if not 1 <= count <= constants.POMODORO_MAX_COUNT:
+                raise ValueError(
+                    f"Nombre de sessions ou de cycles hors plage 1-{constants.POMODORO_MAX_COUNT}"
+                    f" (reçu {count})."
+                )
+        self.sessions_per_cycle = sessions_per_cycle
+        self.cycles = cycles
+
     def start(self, now: datetime) -> None:
-        """Démarre (ou redémarre) un cycle Pomodoro en phase de travail."""
-        self.cycle = 0
+        """Démarre (ou redémarre) à la 1re session de travail du 1er cycle."""
+        self.session = 1
+        self.cycle = 1
         self._enter_phase(PomodoroPhase.WORK, now)
 
     def stop(self) -> None:
-        """Arrête le Pomodoro — retour à `IDLE`, cumul de cycles perdu."""
-        self.phase = PomodoroPhase.IDLE
+        """Arrête le Pomodoro — retour à `IDLE`, compteurs perdus."""
+        self.session = 0
         self.cycle = 0
-        self.phase_started_at = None
-        self.phase_duration_s = 0
+        self._leave_timed_phases(PomodoroPhase.IDLE)
 
     def remaining_s(self, now: datetime) -> int:
-        """Secondes restantes dans la phase courante (0 si `IDLE`)."""
+        """Secondes restantes dans la phase courante (0 si `IDLE` ou `FINISHED`)."""
         if self.phase_started_at is None:
             return 0
         elapsed = (now - self.phase_started_at).total_seconds()
@@ -100,9 +146,9 @@ class PomodoroTimer:
     def advance_if_elapsed(self, now: datetime) -> bool:
         """Passe à la phase suivante si la phase courante est épuisée.
 
-        Work -> pause courte, sauf toutes les
-        `POMODORO_CYCLES_BEFORE_LONG_BREAK` phases de travail -> pause
-        longue. Toute pause -> retour au travail.
+        Travail -> pause courte, ou pause longue si le cycle est complet.
+        Pause courte -> session suivante. Pause longue -> cycle suivant, ou
+        `FINISHED` après le dernier cycle demandé.
 
         Args:
             now: Horodatage courant.
@@ -110,20 +156,22 @@ class PomodoroTimer:
         Returns:
             `True` si une transition de phase a eu lieu.
         """
-        if self.phase is PomodoroPhase.IDLE:
-            return False
-        if self.remaining_s(now) > 0:
+        if self.phase_started_at is None or self.remaining_s(now) > 0:
             return False
         if self.phase is PomodoroPhase.WORK:
-            self.cycle += 1
-            next_phase = (
-                PomodoroPhase.LONG_BREAK
-                if self.cycle % constants.POMODORO_CYCLES_BEFORE_LONG_BREAK == 0
-                else PomodoroPhase.SHORT_BREAK
+            cycle_complete = self.session >= self.sessions_per_cycle
+            self._enter_phase(
+                PomodoroPhase.LONG_BREAK if cycle_complete else PomodoroPhase.SHORT_BREAK, now
             )
-            self._enter_phase(next_phase, now)
-        else:
+        elif self.phase is PomodoroPhase.SHORT_BREAK:
+            self.session += 1
             self._enter_phase(PomodoroPhase.WORK, now)
+        elif self.cycle < self.cycles:
+            self.cycle += 1
+            self.session = 1
+            self._enter_phase(PomodoroPhase.WORK, now)
+        else:
+            self._leave_timed_phases(PomodoroPhase.FINISHED)
         return True
 
     def _enter_phase(self, phase: PomodoroPhase, now: datetime) -> None:
@@ -131,32 +179,46 @@ class PomodoroTimer:
         self.phase_started_at = now
         self.phase_duration_s = self.phase_durations_s[phase]
 
-
-_PHASE_CHANGE_MESSAGE_TEMPLATES: dict[PomodoroPhase, str] = {
-    PomodoroPhase.SHORT_BREAK: "Pause courte ! {duration} pour souffler avant de reprendre.",
-    PomodoroPhase.LONG_BREAK: "Pause longue ! {duration} de vraie coupure, bien mérité.",
-    PomodoroPhase.WORK: "Pause terminée, {duration} de travail, c'est reparti !",
-}
+    def _leave_timed_phases(self, phase: PomodoroPhase) -> None:
+        self.phase = phase
+        self.phase_started_at = None
+        self.phase_duration_s = 0
 
 
-def build_phase_change_message(phase: PomodoroPhase, duration_s: int) -> str:
-    """Construit le texte annoncé à chaque changement de phase Pomodoro.
-
-    Distingue pause courte, pause longue et fin de pause (retour au
-    travail) — 3 messages différents, pas un seul "pause"/"fin de pause"
-    générique (demande explicite : Gaston veut voir la différence entre les
-    deux types de pause).
+def build_phase_change_message(
+    phase: PomodoroPhase, duration_s: int, session: int, sessions_per_cycle: int
+) -> tuple[str, str]:
+    """Construit le titre et la phrase annoncés à chaque changement de phase Pomodoro.
 
     Args:
-        phase: Nouvelle phase (celle qui vient de démarrer).
-        duration_s: Durée de cette nouvelle phase, en secondes
-            (`PomodoroTimer.phase_duration_s` — respecte déjà `--fast`).
+        phase: Phase qui vient de démarrer.
+        duration_s: Durée totale de cette phase, en secondes — pas le temps
+            restant, déjà entamé au moment de l'affichage ("9 s" au lieu de 10).
+        session: Rang de la session de travail dans son cycle.
+        sessions_per_cycle: Nombre de sessions par cycle.
 
     Returns:
-        Le message à afficher. Générique si `phase` est `IDLE` (ne devrait
-        jamais arriver en pratique : `advance_if_elapsed()` ne transitionne
-        jamais vers `IDLE`), pour ne jamais lever d'exception sur ce
-        chemin d'affichage.
+        Le couple (titre, phrase). Les deux types de pause sont distingués.
     """
-    template = _PHASE_CHANGE_MESSAGE_TEMPLATES.get(phase, "Changement de phase Pomodoro.")
-    return template.format(duration=format_duration(duration_s))
+    duration = format_duration(duration_s)
+    if phase is PomodoroPhase.SHORT_BREAK:
+        return "Pause courte", f"{duration} pour souffler avant de reprendre."
+    if phase is PomodoroPhase.LONG_BREAK:
+        return "Pause longue", f"{duration} de vraie coupure, bien mérité."
+    return "Au travail", (
+        f"Session {session} sur {max(session, sessions_per_cycle)} : {duration} de concentration."
+    )
+
+
+def build_cycles_finished_message(cycles: int) -> tuple[str, str]:
+    """Construit le titre et la question posée une fois les cycles demandés terminés.
+
+    Args:
+        cycles: Nombre de cycles qui viennent de s'enchaîner.
+
+    Returns:
+        Le couple (titre, question).
+    """
+    if cycles == 1:
+        return "Cycle terminé", "Bravo ! On repart pour un nouveau cycle ?"
+    return f"{cycles} cycles terminés", "Bravo ! On repart pour une nouvelle série ?"

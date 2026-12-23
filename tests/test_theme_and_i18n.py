@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 
 import pytest
-from PyQt6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication
 
 from shared.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, tr, translator
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager

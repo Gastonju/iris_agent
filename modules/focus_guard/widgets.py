@@ -1,36 +1,111 @@
-"""Popup flottante d'alerte Focus Guard.
+"""Popups de Focus Guard : alerte de distraction, message d'information, fin de cycle.
 
-Dépend de `shared/ui_theme` (design tokens génériques), jamais de
-`shared/launcher` : les couches UI (`shared/launcher`) et métier
-(`modules/*`) restent mutuellement indépendantes, coordonnées uniquement par
-`main.py` (composition root) — même règle que Dependency Inversion/Strategy
-déjà appliquée au reste du projet.
+Toutes sont des `Capsule` (même style, même emplacement) et n'apportent que
+leurs textes, leurs couleurs et leurs boutons. Qui s'affiche et quand :
+`popups.py`.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QGuiApplication
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QWidget
 
 from modules.focus_guard import constants
+from modules.focus_guard.capsule import PUPIL_DIAMETERS_PX, Capsule, CapsuleLook, with_opacity
+from modules.focus_guard.detector import DistractionAlert, build_alert_message, format_duration
 from shared.ui_theme.theme import Theme, theme_manager
 
-_WIDGET_WIDTH_PX = 360
-_DISTRACTION_WIDGET_WIDTH_PX = 420
-_SCREEN_MARGIN_PX = 24
+# Niveau 2 ("dernier rappel") : le fond plein `amber`/`amber_dark` n'a pas de
+# nuance "éteinte"/"contour" dédiée dans `Theme` (ces champs n'ont jusqu'ici
+# jamais servi de fond plein, seulement d'accent) — on atténue `theme.white`
+# (déjà le bon contraste sur `amber_dark`, voir le bouton principal) plutôt
+# que d'introduire une couleur fixe.
+_LEVEL3_LASH_OFF_OPACITY = 0.20
+_LEVEL3_OUTLINE_OPACITY = 0.55
 
 
-class DistractionNotification(QWidget):
-    """Notification flottante affichée lors d'une alerte de distraction.
+def _resolve_alert_look(level: int, theme: Theme) -> CapsuleLook:
+    """Résout les couleurs/tailles de la capsule pour `level` (0, 1 ou 2, voir `DistractionAlert`).
 
-    Deux boutons, deux actions sur la fenêtre distrayante (`window_actions`) :
-    "Fermer la distraction" la ferme (onglet ou fenêtre selon l'appli),
-    "Reprendre le travail" la minimise seulement — plus doux, rien n'est
-    perdu si l'utilisateur veut y revenir plus tard. Dans les deux cas, la
-    détection en cours n'est pas réinitialisée ici — la surveillance
-    continue normalement, une nouvelle alerte peut arriver via le cooldown
-    si l'utilisateur reste distrait malgré tout.
+    Toutes les couleurs viennent de `Theme` — aucune valeur fixe : la
+    capsule doit changer avec le thème actif, niveau 2 ("dernier rappel")
+    compris (retour de Gaston, 2026-12-17).
+    """
+    if level >= 2:
+        return CapsuleLook(
+            bg=theme.amber,
+            border=theme.amber_lighter,
+            text=theme.white,
+            text_secondary=theme.white,
+            lash_on=QColor(theme.white),
+            lash_off=with_opacity(theme.white, _LEVEL3_LASH_OFF_OPACITY),
+            pupil_diameter=PUPIL_DIAMETERS_PX[2],
+            pupil_bg=theme.amber_dark,
+            pupil_text=theme.white,
+            button_bg=theme.amber_dark,
+            button_text=theme.white,
+            secondary_outline=with_opacity(theme.white, _LEVEL3_OUTLINE_OPACITY),
+        )
+    if level == 1:
+        return CapsuleLook(
+            bg=theme.bg_card,
+            border=theme.amber,
+            text=theme.slate_900,
+            text_secondary=theme.slate_700,
+            lash_on=QColor(theme.amber),
+            lash_off=QColor(theme.amber_badge_bg),
+            pupil_diameter=PUPIL_DIAMETERS_PX[1],
+            pupil_bg=theme.amber_badge_bg,
+            pupil_text=theme.amber_dark,
+            button_bg=theme.teal,
+            button_text=theme.white,
+            secondary_outline=QColor(theme.slate_300),
+        )
+    return CapsuleLook(
+        bg=theme.bg_card,
+        border=theme.slate_300,
+        text=theme.slate_900,
+        text_secondary=theme.slate_600,
+        lash_on=QColor(theme.amber),
+        lash_off=QColor(theme.slate_200),
+        pupil_diameter=PUPIL_DIAMETERS_PX[0],
+        pupil_bg=theme.amber_badge_bg,
+        pupil_text=theme.amber_dark,
+        button_bg=theme.teal,
+        button_text=theme.white,
+        secondary_outline=QColor(theme.slate_300),
+    )
+
+
+def _resolve_info_look(theme: Theme) -> CapsuleLook:
+    """Couleurs des capsules qui informent sans alerter : la couleur de marque, pas l'ambre."""
+    return CapsuleLook(
+        bg=theme.bg_card,
+        border=theme.teal_surface_border_strong,
+        text=theme.slate_900,
+        text_secondary=theme.slate_600,
+        lash_on=QColor(theme.teal),
+        lash_off=QColor(theme.slate_200),
+        pupil_diameter=PUPIL_DIAMETERS_PX[0],
+        pupil_bg=theme.teal_tint_active,
+        pupil_text=theme.teal,
+        button_bg=theme.teal,
+        button_text=theme.white,
+        secondary_outline=QColor(theme.slate_300),
+    )
+
+
+class DistractionNotification(Capsule):
+    """Alerte de distraction, dont les couleurs s'intensifient avec le niveau.
+
+    Deux actions sur la fenêtre distrayante (`window_actions`) : "Fermer la
+    distraction" la ferme (onglet ou fenêtre selon l'appli), "Reprendre le
+    travail" la minimise seulement — plus doux, rien n'est perdu si
+    l'utilisateur veut y revenir plus tard. Dans les deux cas, la détection en
+    cours n'est pas réinitialisée ici — la surveillance continue normalement,
+    une nouvelle alerte peut arriver via le cooldown si l'utilisateur reste
+    distrait malgré tout.
 
     Une 2e rangée propose de mettre l'alerte en pause (`snooze_requested`,
     voir `FocusGuard.snooze_alerts_for`) : un bouton "Ignorer" générique
@@ -39,438 +114,128 @@ class DistractionNotification(QWidget):
     libellé change à chaque vidéo), un 2e bouton "Ignorer tout {site}".
     """
 
-    acknowledged = pyqtSignal()
-    close_requested = pyqtSignal()
-    minimize_requested = pyqtSignal()
-    snooze_requested = pyqtSignal(str)
+    close_requested = Signal()
+    minimize_requested = Signal()
+    snooze_requested = Signal(str)
 
     def __init__(
         self,
-        message: str,
+        alert: DistractionAlert,
         *,
-        activity_label: str = "",
-        site_scope: str | None = None,
         theme: Theme | None = None,
         auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
         parent: QWidget | None = None,
     ) -> None:
-        """Construit la popup et la positionne en bas à droite de l'écran principal.
+        """Construit l'alerte.
 
         Args:
-            message: Texte d'alerte déjà formaté (`detector.build_alert_message`).
-            activity_label: Scope exact à ignorer si l'utilisateur clique
-                "Ignorer" (`FocusGuard.current_alert_label`). Par défaut ""
-                (pas de bouton utile tant que l'appelant ne le fournit pas).
-            site_scope: Scope "site" (ex. "YouTube") à ignorer si
-                l'utilisateur clique le 2e bouton, ou `None` pour ne pas
-                l'afficher (`FocusGuard.current_alert_site_scope`).
+            alert: Alerte brute à afficher (`FocusGuard.alert_triggered`).
             theme: Thème à appliquer (thème courant par défaut).
-            auto_dismiss_ms: Délai avant fermeture automatique (réglage
-                utilisateur, voir `FocusGuard.popup_auto_close_ms`).
+            auto_dismiss_ms: Délai avant fermeture automatique.
             parent: Widget parent, le cas échéant.
         """
-        # `WindowStaysOnTopHint` est indispensable : l'alerte doit interrompre
-        # visuellement n'importe quelle appli au premier plan (navigateur
-        # maximisé, jeu...), pas juste s'afficher dans l'ordre d'empilement
-        # normal où elle resterait cachée derrière la fenêtre active (bug
-        # constaté en test réel 2026-10-16 : 2 alertes confirmées par Groq
-        # dans les logs, popup jamais vue car masquée par Chrome maximisé).
-        # `WindowDoesNotAcceptFocus` : la popup ne doit JAMAIS devenir la
-        # fenêtre au premier plan, même en cliquant son bouton — sinon
-        # `window_actions.close_active_distraction()` se tromperait de
-        # cible (elle fermerait la popup elle-même, pas la vraie distraction
-        # derrière, voir le docstring de ce module).
-        super().__init__(
-            parent,
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus,
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedWidth(_DISTRACTION_WIDGET_WIDTH_PX)
         active_theme = theme or theme_manager.current
-
-        card = QWidget(self)
-        card.setObjectName("card")
-        card.setStyleSheet(
-            f"#card {{ background-color: {active_theme.bg_card};"
-            f" border: 1px solid {active_theme.amber_surface_border}; border-radius: 14px; }}"
+        shown_name = alert.site_scope if alert.site_scope is not None else alert.app_label
+        title, phrase = build_alert_message(shown_name, None, alert.level)
+        super().__init__(
+            title=title,
+            phrase=phrase,
+            preview=f"{format_duration(alert.total_s)} sur {shown_name}",
+            look=_resolve_alert_look(alert.level, active_theme),
+            theme=active_theme,
+            auto_dismiss_ms=auto_dismiss_ms,
+            parent=parent,
         )
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 12, 16, 12)
-        card_layout.setSpacing(8)
-
-        label = QLabel(message)
-        label.setWordWrap(True)
-        label.setStyleSheet(f"color: {active_theme.slate_900}; font-size: 13px;")
-        card_layout.addWidget(label)
-
-        button_row = QHBoxLayout()
-        button_row.addStretch(1)
-
-        close_button = QPushButton("Fermer la distraction")
-        close_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_button.setStyleSheet(
-            f"QPushButton {{ background-color: {active_theme.amber}; color: {active_theme.white};"
-            " border: none; border-radius: 8px; padding: 6px 14px; }"
+        self._add_buttons(
+            ("Reprendre le travail", self.minimize_requested.emit),
+            ("Fermer la distraction", self.close_requested.emit),
         )
-        close_button.clicked.connect(self._on_close)
-        button_row.addWidget(close_button)
-
-        button = QPushButton("Reprendre le travail")
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setStyleSheet(
-            f"QPushButton {{ background-color: {active_theme.teal}; color: {active_theme.white};"
-            " border: none; border-radius: 8px; padding: 6px 14px; }"
-        )
-        button.clicked.connect(self._on_acknowledge)
-        button_row.addWidget(button)
-        card_layout.addLayout(button_row)
-
-        snooze_minutes = constants.ALERT_SNOOZE_MINUTES
-        snooze_row = QHBoxLayout()
-        snooze_row.addStretch(1)
-        snooze_row.addWidget(
-            self._build_snooze_button(f"Ignorer {snooze_minutes} min", activity_label, active_theme)
-        )
-        if site_scope is not None and site_scope != activity_label:
-            snooze_row.addWidget(
-                self._build_snooze_button(
-                    f"Ignorer {site_scope} {snooze_minutes} min", site_scope, active_theme
+        minutes = constants.ALERT_SNOOZE_MINUTES
+        snoozes = [(f"Ignorer {minutes} min", lambda: self.snooze_requested.emit(alert.app_label))]
+        if alert.site_scope is not None and alert.site_scope != alert.app_label:
+            snoozes.append(
+                (
+                    f"Ignorer {alert.site_scope} {minutes} min",
+                    lambda: self.snooze_requested.emit(alert.site_scope),
                 )
             )
-        card_layout.addLayout(snooze_row)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(card)
-
-        self._dismiss_timer = QTimer(self)
-        self._dismiss_timer.setSingleShot(True)
-        self._dismiss_timer.timeout.connect(self._on_auto_dismiss)
-        self._dismiss_timer.start(auto_dismiss_ms)
-
-        self.adjustSize()
-        self._move_to_bottom_right()
-
-    def _build_snooze_button(self, text: str, scope: str, active_theme: Theme) -> QPushButton:
-        """Construit un bouton "Ignorer" secondaire (style neutre, pas amber/teal)."""
-        button = QPushButton(text)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setStyleSheet(
-            f"QPushButton {{ background-color: {active_theme.bg_card};"
-            f" color: {active_theme.slate_600}; border: 1px solid {active_theme.slate_200};"
-            " border-radius: 8px; padding: 6px 14px; }"
-        )
-        button.clicked.connect(lambda: self._on_snooze(scope))
-        return button
-
-    def _move_to_bottom_right(self) -> None:
-        screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return
-        available = screen.availableGeometry()
-        x = available.right() - self.width() - _SCREEN_MARGIN_PX
-        y = available.bottom() - self.height() - _SCREEN_MARGIN_PX
-        self.move(x, y)
-
-    def _on_acknowledge(self) -> None:
-        self._dismiss_timer.stop()
-        self.minimize_requested.emit()
-        self.acknowledged.emit()
-        self.close()
-
-    def _on_snooze(self, scope: str) -> None:
-        self._dismiss_timer.stop()
-        self.snooze_requested.emit(scope)
-        self.acknowledged.emit()
-        self.close()
-
-    def _on_close(self) -> None:
-        self._dismiss_timer.stop()
-        self.close_requested.emit()
-        self.acknowledged.emit()
-        self.close()
-
-    def _on_auto_dismiss(self) -> None:
-        self.close()
+        self._add_small_buttons(*snoozes)
 
 
-class PomodoroPhaseNotification(QWidget):
-    """Notification flottante affichée à chaque changement de phase Pomodoro.
-
-    Volontairement distincte de `DistractionNotification` plutôt que
-    réutilisée telle quelle : ses deux boutons ("Fermer la distraction"/
-    "Reprendre le travail") n'ont pas de sens ici (il n'y a rien à fermer
-    ni minimiser) — un simple message, teal (pas ambre, pas une alerte).
-    """
-
-    acknowledged = pyqtSignal()
+class InfoNotification(Capsule):
+    """Message sans action : changement de phase Pomodoro, rappel de pause, bilan du jour."""
 
     def __init__(
         self,
-        message: str,
+        title: str,
+        phrase: str,
         *,
         theme: Theme | None = None,
         auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
         parent: QWidget | None = None,
     ) -> None:
-        """Construit la popup et la positionne en bas à droite de l'écran principal.
+        """Construit le message.
 
         Args:
-            message: Texte déjà formaté (`pomodoro.build_phase_change_message`).
+            title: Titre, repris dans la pastille d'aperçu.
+            phrase: Phrase affichée sous le titre.
             theme: Thème à appliquer (thème courant par défaut).
-            auto_dismiss_ms: Délai avant fermeture automatique (réglage
-                utilisateur, voir `FocusGuard.popup_auto_close_ms`).
+            auto_dismiss_ms: Délai avant fermeture automatique.
             parent: Widget parent, le cas échéant.
         """
-        super().__init__(
-            parent,
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus,
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedWidth(_WIDGET_WIDTH_PX)
         active_theme = theme or theme_manager.current
-
-        card = QWidget(self)
-        card.setObjectName("card")
-        card.setStyleSheet(
-            f"#card {{ background-color: {active_theme.bg_card};"
-            f" border: 1px solid {active_theme.teal_surface_border}; border-radius: 14px; }}"
+        super().__init__(
+            title=title,
+            phrase=phrase,
+            preview=title,
+            look=_resolve_info_look(active_theme),
+            theme=active_theme,
+            auto_dismiss_ms=auto_dismiss_ms,
+            parent=parent,
         )
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 12, 16, 12)
-        card_layout.setSpacing(8)
-
-        label = QLabel(message)
-        label.setWordWrap(True)
-        label.setStyleSheet(f"color: {active_theme.slate_900}; font-size: 13px;")
-        card_layout.addWidget(label)
-
-        button_row = QHBoxLayout()
-        button_row.addStretch(1)
-        button = QPushButton("OK")
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setStyleSheet(
-            f"QPushButton {{ background-color: {active_theme.teal}; color: {active_theme.white};"
-            " border: none; border-radius: 8px; padding: 6px 14px; }"
-        )
-        button.clicked.connect(self._on_acknowledge)
-        button_row.addWidget(button)
-        card_layout.addLayout(button_row)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(card)
-
-        self._dismiss_timer = QTimer(self)
-        self._dismiss_timer.setSingleShot(True)
-        self._dismiss_timer.timeout.connect(self._on_acknowledge)
-        self._dismiss_timer.start(auto_dismiss_ms)
-
-        self.adjustSize()
-        self._move_to_bottom_right()
-
-    def _move_to_bottom_right(self) -> None:
-        screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return
-        available = screen.availableGeometry()
-        x = available.right() - self.width() - _SCREEN_MARGIN_PX
-        y = available.bottom() - self.height() - _SCREEN_MARGIN_PX
-        self.move(x, y)
-
-    def _on_acknowledge(self) -> None:
-        self._dismiss_timer.stop()
-        self.acknowledged.emit()
-        self.close()
+        self._add_buttons(("OK", _no_action))
 
 
-class BreakReminderNotification(QWidget):
-    """Notification flottante affichée après une période prolongée sans pause.
+class CyclesFinishedNotification(Capsule):
+    """Question posée à la fin des cycles Pomodoro : reste affichée jusqu'à la réponse."""
 
-    Même structure que `PomodoroPhaseNotification`/`EndOfDaySummaryNotification`
-    (message + bouton "OK", teal, auto-fermeture) — gardée comme classe
-    distincte plutôt que partagée, même raison que les deux autres.
-    """
-
-    acknowledged = pyqtSignal()
+    new_cycle_requested = Signal()
+    stop_requested = Signal()
 
     def __init__(
         self,
-        message: str,
+        title: str,
+        question: str,
+        sessions_done: int,
         *,
         theme: Theme | None = None,
-        auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
         parent: QWidget | None = None,
     ) -> None:
-        """Construit la popup et la positionne en bas à droite de l'écran principal.
+        """Construit la question.
 
         Args:
-            message: Texte déjà formaté (`detector.build_break_reminder_message`).
+            title: Titre, repris dans la pastille d'aperçu.
+            question: Question affichée sous le titre.
+            sessions_done: Sessions de travail accomplies, affichées dans l'iris.
             theme: Thème à appliquer (thème courant par défaut).
-            auto_dismiss_ms: Délai avant fermeture automatique (réglage
-                utilisateur, voir `FocusGuard.popup_auto_close_ms`).
             parent: Widget parent, le cas échéant.
         """
-        super().__init__(
-            parent,
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus,
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedWidth(_WIDGET_WIDTH_PX)
         active_theme = theme or theme_manager.current
-
-        card = QWidget(self)
-        card.setObjectName("card")
-        card.setStyleSheet(
-            f"#card {{ background-color: {active_theme.bg_card};"
-            f" border: 1px solid {active_theme.teal_surface_border}; border-radius: 14px; }}"
-        )
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 12, 16, 12)
-        card_layout.setSpacing(8)
-
-        label = QLabel(message)
-        label.setWordWrap(True)
-        label.setStyleSheet(f"color: {active_theme.slate_900}; font-size: 13px;")
-        card_layout.addWidget(label)
-
-        button_row = QHBoxLayout()
-        button_row.addStretch(1)
-        button = QPushButton("OK")
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setStyleSheet(
-            f"QPushButton {{ background-color: {active_theme.teal}; color: {active_theme.white};"
-            " border: none; border-radius: 8px; padding: 6px 14px; }"
-        )
-        button.clicked.connect(self._on_acknowledge)
-        button_row.addWidget(button)
-        card_layout.addLayout(button_row)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(card)
-
-        self._dismiss_timer = QTimer(self)
-        self._dismiss_timer.setSingleShot(True)
-        self._dismiss_timer.timeout.connect(self._on_acknowledge)
-        self._dismiss_timer.start(auto_dismiss_ms)
-
-        self.adjustSize()
-        self._move_to_bottom_right()
-
-    def _move_to_bottom_right(self) -> None:
-        screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return
-        available = screen.availableGeometry()
-        x = available.right() - self.width() - _SCREEN_MARGIN_PX
-        y = available.bottom() - self.height() - _SCREEN_MARGIN_PX
-        self.move(x, y)
-
-    def _on_acknowledge(self) -> None:
-        self._dismiss_timer.stop()
-        self.acknowledged.emit()
-        self.close()
-
-
-class EndOfDaySummaryNotification(QWidget):
-    """Notification flottante affichée à la fin de la journée de travail (bilan récapitulatif).
-
-    Même structure que `PomodoroPhaseNotification` (message + bouton "OK",
-    teal, auto-fermeture) — gardée comme classe distincte plutôt que
-    partagée : la raison d'être de chaque popup diffère (bilan de fin de
-    journée vs changement de phase Pomodoro), même règle que celle qui
-    sépare déjà `PomodoroPhaseNotification` de `DistractionNotification`.
-    """
-
-    acknowledged = pyqtSignal()
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        theme: Theme | None = None,
-        auto_dismiss_ms: int = constants.POPUP_AUTO_DISMISS_MS,
-        parent: QWidget | None = None,
-    ) -> None:
-        """Construit la popup et la positionne en bas à droite de l'écran principal.
-
-        Args:
-            message: Texte déjà formaté (`detector.build_end_of_day_summary_message`).
-            theme: Thème à appliquer (thème courant par défaut).
-            auto_dismiss_ms: Délai avant fermeture automatique (réglage
-                utilisateur, voir `FocusGuard.popup_auto_close_ms`).
-            parent: Widget parent, le cas échéant.
-        """
         super().__init__(
-            parent,
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus,
+            title=title,
+            phrase=question,
+            preview=title,
+            look=_resolve_info_look(active_theme),
+            theme=active_theme,
+            auto_dismiss_ms=None,
+            parent=parent,
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedWidth(_WIDGET_WIDTH_PX)
-        active_theme = theme or theme_manager.current
-
-        card = QWidget(self)
-        card.setObjectName("card")
-        card.setStyleSheet(
-            f"#card {{ background-color: {active_theme.bg_card};"
-            f" border: 1px solid {active_theme.teal_surface_border}; border-radius: 14px; }}"
+        self._iris.set_text(str(sessions_done), "session" if sessions_done == 1 else "sessions")
+        self._add_buttons(
+            ("Nouveau cycle", self.new_cycle_requested.emit),
+            ("Arrêter", self.stop_requested.emit),
         )
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 12, 16, 12)
-        card_layout.setSpacing(8)
 
-        label = QLabel(message)
-        label.setWordWrap(True)
-        label.setStyleSheet(f"color: {active_theme.slate_900}; font-size: 13px;")
-        card_layout.addWidget(label)
 
-        button_row = QHBoxLayout()
-        button_row.addStretch(1)
-        button = QPushButton("OK")
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setStyleSheet(
-            f"QPushButton {{ background-color: {active_theme.teal}; color: {active_theme.white};"
-            " border: none; border-radius: 8px; padding: 6px 14px; }"
-        )
-        button.clicked.connect(self._on_acknowledge)
-        button_row.addWidget(button)
-        card_layout.addLayout(button_row)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(card)
-
-        self._dismiss_timer = QTimer(self)
-        self._dismiss_timer.setSingleShot(True)
-        self._dismiss_timer.timeout.connect(self._on_acknowledge)
-        self._dismiss_timer.start(auto_dismiss_ms)
-
-        self.adjustSize()
-        self._move_to_bottom_right()
-
-    def _move_to_bottom_right(self) -> None:
-        screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return
-        available = screen.availableGeometry()
-        x = available.right() - self.width() - _SCREEN_MARGIN_PX
-        y = available.bottom() - self.height() - _SCREEN_MARGIN_PX
-        self.move(x, y)
-
-    def _on_acknowledge(self) -> None:
-        self._dismiss_timer.stop()
-        self.acknowledged.emit()
-        self.close()
+def _no_action() -> None:
+    """Bouton "OK" : ferme seulement la capsule."""

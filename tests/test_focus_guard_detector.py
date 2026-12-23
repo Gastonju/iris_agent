@@ -1,8 +1,10 @@
-"""Tests de `modules/focus_guard/detector.py` — logique pure, sans PyQt6/Win32."""
+"""Tests de `modules/focus_guard/detector.py` — logique pure, sans PySide6/Win32."""
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+
+import pytest
 
 from modules.focus_guard import constants
 from modules.focus_guard.detector import (
@@ -13,6 +15,7 @@ from modules.focus_guard.detector import (
     build_break_reminder_message,
     build_end_of_day_summary_message,
     categorize,
+    format_duration,
     is_ignorable_window,
     is_within_work_hours,
     site_scope_label,
@@ -156,6 +159,54 @@ def test_activity_label_strips_leading_notification_badge_count() -> None:
     assert activity_label(window) == "Titre de la vidéo - YouTube"
 
 
+@pytest.mark.parametrize(
+    ("process", "title", "name"),
+    [
+        ("chrome.exe", "Vinted | Vêtements d'occasion - Google Chrome", "Vinted"),
+        ("chrome.exe", "Play Chess Online - Chess.com - Google Chrome", "Chess.com"),
+        ("chrome.exe", "Accueil / Pinterest - Google Chrome", "Pinterest"),
+        ("RiotClientUx.exe", "Riot Client", "Riot Games"),
+        ("cs2.exe", "Counter-Strike 2", "Counter-Strike 2"),
+        ("chrome.exe", "GitHub (@github) • Instagram - Google Chrome", "Instagram"),
+    ],
+)
+def test_known_distractions_are_recognised(process: str, title: str, name: str) -> None:
+    window = _window(process, title)
+    assert categorize(window) is ActivityCategory.DISTRACTING
+    assert activity_label(window) == name
+
+
+@pytest.mark.parametrize(
+    ("process", "title", "name"),
+    [
+        ("chrome.exe", "gaston/iris_agent: assistant · GitHub - Google Chrome", "GitHub"),
+        ("chrome.exe", "Cours de finance - Google Docs - Google Chrome", "Google Docs"),
+        ("olk.exe", "Courrier - Gaston - Outlook", "Outlook"),
+        ("ms-teams.exe", "Projet netflix | Microsoft Teams", "Teams"),
+        ("Cursor.exe", "reddit_scraper.py - Cursor", "Cursor"),
+        ("chrome.exe", "Netflix, Inc. (NFLX) - Yahoo Finance - Google Chrome", "Yahoo Finance"),
+        ("chrome.exe", "How to scrape Instagram - Stack Overflow", "Stack Overflow"),
+    ],
+)
+def test_known_work_tools_are_recognised(process: str, title: str, name: str) -> None:
+    window = _window(process, title)
+    assert categorize(window) is ActivityCategory.PRODUCTIVE
+    assert activity_label(window) == name
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Excellent but de dernière minute - YouTube",
+        "Economic outlook 2027 - YouTube",
+        "Zoom sur l'économie - YouTube",
+        "Finding Nemo - YouTube",
+    ],
+)
+def test_a_word_containing_an_app_name_is_left_to_the_ai(title: str) -> None:
+    assert categorize(_window("chrome.exe", title)) is ActivityCategory.UNKNOWN
+
+
 # ─── is_within_work_hours ──────────────────────────────────────────────────
 
 
@@ -181,28 +232,89 @@ def test_is_within_work_hours_respects_custom_bounds() -> None:
     assert is_within_work_hours(datetime(2026, 10, 15, 16, 0), start_h=7, end_h=15) is False
 
 
+# ─── format_duration ────────────────────────────────────────────────────────
+
+
+def test_format_duration_shows_seconds_under_a_minute() -> None:
+    assert format_duration(45) == "45 s"
+
+
+def test_format_duration_shows_minutes_under_an_hour() -> None:
+    assert format_duration(12 * 60) == "12 min"
+
+
+def test_format_duration_shows_hours_and_minutes_beyond_an_hour() -> None:
+    assert format_duration(90 * 60) == "1 h 30"
+
+
 # ─── build_alert_message ────────────────────────────────────────────────────
 
 
-def test_alert_messages_change_tone_across_reminders() -> None:
-    messages = {build_alert_message("Instagram", 600, index) for index in range(3)}
+def test_alert_messages_change_tone_across_levels() -> None:
+    messages = {build_alert_message("Instagram", None, level) for level in range(3)}
     assert len(messages) == 3
 
 
 def test_alert_message_caps_at_last_template_beyond_range() -> None:
-    assert build_alert_message("Instagram", 600, 99) == build_alert_message("Instagram", 600, 2)
+    assert build_alert_message("Instagram", None, 99) == build_alert_message("Instagram", None, 2)
 
 
-def test_alert_message_shows_seconds_under_a_minute() -> None:
-    assert "45 s" in build_alert_message("Instagram", 45, 0)
+def test_alert_message_shows_site_scope_instead_of_label_when_present() -> None:
+    title, _phrase = build_alert_message("Funny cats - YouTube", "YouTube", 0)
+    assert "YouTube" in title
+    assert "Funny cats" not in title
 
 
-def test_alert_message_shows_minutes_under_an_hour() -> None:
-    assert "12 min" in build_alert_message("Instagram", 12 * 60, 0)
+def test_alert_message_shows_label_when_no_site_scope() -> None:
+    title, _phrase = build_alert_message("Instagram", None, 0)
+    assert "Instagram" in title
 
 
-def test_alert_message_shows_hours_and_minutes_beyond_an_hour() -> None:
-    assert "1 h 30" in build_alert_message("Instagram", 90 * 60, 0)
+# ─── Accueil et fils des sites vidéo (sans contenu précis) ─────────────────
+
+
+@pytest.mark.parametrize(
+    ("title", "site"),
+    [
+        # Titre exact relevé chez Gaston le 2026-12-22, jugé "légitime" par l'IA.
+        ("YouTube - Google Chrome", "YouTube"),
+        ("(15631) YouTube - Google Chrome", "YouTube"),
+        ("YouTube", "YouTube"),
+        ("YouTube — Mozilla Firefox", "YouTube"),
+        ("YouTube - Microsoft\u200b Edge", "YouTube"),
+        ("YouTube - Personnel - Microsoft\u200b Edge", "YouTube"),
+        ("YouTube et 3 autres pages - Personnel - Microsoft\u200b Edge", "YouTube"),
+        ("YouTube and 1 more page - Personal - Microsoft\u200b Edge", "YouTube"),
+        ("Abonnements - YouTube - Google Chrome", "YouTube"),
+        ("(2) Subscriptions - YouTube — Mozilla Firefox", "YouTube"),
+        ("Twitch - Google Chrome", "Twitch"),
+    ],
+)
+def test_video_site_home_is_a_distraction_without_asking_the_ai(title: str, site: str) -> None:
+    window = _window("chrome.exe", title)
+    assert categorize(window) is ActivityCategory.DISTRACTING
+    assert activity_label(window) == site
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Cours de finance quantitative - YouTube - Google Chrome",
+        "YouTube is dying - YouTube - Google Chrome",
+        "YouTube - Recherche Google - Google Chrome",
+        "youtube api python - Google Chrome",
+        "Shorts - Boutique de sport - Google Chrome",
+        "Shorts",
+        " - ",
+        "",
+    ],
+)
+def test_other_titles_are_still_left_to_the_ai(title: str) -> None:
+    assert categorize(_window("chrome.exe", title)) is ActivityCategory.UNKNOWN
+
+
+def test_a_folder_named_youtube_is_not_a_distraction() -> None:
+    assert categorize(_window("explorer.exe", "YouTube")) is ActivityCategory.PRODUCTIVE
 
 
 # ─── build_end_of_day_summary_message ──────────────────────────────────────
@@ -210,12 +322,12 @@ def test_alert_message_shows_hours_and_minutes_beyond_an_hour() -> None:
 
 def test_end_of_day_summary_message_reports_nothing_tracked_when_day_is_empty() -> None:
     summary = _daily_summary(productive_seconds=0, distracting_seconds=0, alert_count=0)
-    assert "aucune activité" in build_end_of_day_summary_message(summary)
+    assert "Aucune activité" in build_end_of_day_summary_message(summary)[1]
 
 
 def test_end_of_day_summary_message_includes_productive_and_distracting_durations() -> None:
     summary = _daily_summary(productive_seconds=90 * 60, distracting_seconds=12 * 60, alert_count=3)
-    message = build_end_of_day_summary_message(summary)
+    _, message = build_end_of_day_summary_message(summary)
     assert "1 h 30" in message
     assert "12 min" in message
     assert "3 alerte" in message
@@ -223,18 +335,18 @@ def test_end_of_day_summary_message_includes_productive_and_distracting_duration
 
 def test_end_of_day_summary_message_includes_concentration_percentage() -> None:
     summary = _daily_summary(productive_seconds=75, distracting_seconds=25, alert_count=0)
-    assert "75 %" in build_end_of_day_summary_message(summary)
+    assert "75 %" in build_end_of_day_summary_message(summary)[1]
 
 
 # ─── build_break_reminder_message ──────────────────────────────────────────
 
 
 def test_break_reminder_message_includes_the_streak_duration() -> None:
-    assert "1 h 30" in build_break_reminder_message(90 * 60)
+    assert "1 h 30" in build_break_reminder_message(90 * 60)[1]
 
 
 def test_break_reminder_message_mentions_pausing() -> None:
-    assert "pause" in build_break_reminder_message(60 * 60)
+    assert "pause" in build_break_reminder_message(60 * 60)[0]
 
 
 # ─── DistractionDetector ────────────────────────────────────────────────────
@@ -537,3 +649,27 @@ def test_is_ignorable_window_is_case_insensitive() -> None:
 def test_is_ignorable_window_is_false_for_a_real_video_title() -> None:
     window = _window("chrome.exe", "FUNNIEST Rabbits - YouTube")
     assert is_ignorable_window(window) is False
+
+
+@pytest.mark.parametrize(
+    ("title", "label"),
+    [
+        ("Murder (2014) - Movix - Google Chrome", "Movix"),
+        ("Netflix - Google Chrome", "Netflix"),
+        ("TikTok - Make Your Day - Google Chrome", "TikTok"),
+        ("(3) Home / X - Google Chrome", "X"),
+        ("One Piece VOSTFR - Google Chrome", "Streaming"),
+    ],
+)
+def test_sites_are_recognised_from_a_real_tab_title(title: str, label: str) -> None:
+    window = ActiveWindow(process_name="chrome.exe", title=title)
+
+    assert categorize(window) is ActivityCategory.DISTRACTING
+    assert activity_label(window) == label
+
+
+def test_a_work_file_named_after_a_site_is_not_a_distraction() -> None:
+    window = ActiveWindow(process_name="EXCEL.EXE", title="Netflix valorisation.xlsx - Excel")
+
+    assert categorize(window) is ActivityCategory.PRODUCTIVE
+    assert activity_label(window) == "Excel"

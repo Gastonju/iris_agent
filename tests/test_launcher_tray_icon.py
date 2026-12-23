@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from shared.launcher.tray_icon import AppTrayIcon
 

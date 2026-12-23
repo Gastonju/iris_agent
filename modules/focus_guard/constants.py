@@ -23,18 +23,26 @@ WORK_HOURS_END_H = 20
 
 # ─── Boucle de surveillance ────────────────────────────────────────────────
 POLL_INTERVAL_MS = 2_000
+# Écart entre deux polls au-delà duquel l'intervalle n'a pas été observé
+# (ordinateur en veille, process gelé) : il n'est ni compté ni cumulé.
+MAX_POLL_GAP_S = 60
 
 # ─── Seuils de distraction ─────────────────────────────────────────────────
 # 5 min de distraction pèse plus pendant un cycle Pomodoro (25 min de travail
 # engagé) qu'en usage libre (60 min).
 DISTRACTION_THRESHOLD_POMODORO_S = 5 * 60
+# Session plus courte que 25 min : le seuil descend à cette fraction de sa durée.
+# Un seuil fixe de 5 min ne pouvait jamais être atteint dans une session de 5 min.
+POMODORO_THRESHOLD_DIVISOR = 5
 DISTRACTION_THRESHOLD_FREE_S = 60 * 60
-# Deep Work : alerte quasi immédiate, aucun temps de grâce (mode le plus
-# strict, l'utilisateur l'active justement pour ça).
-DISTRACTION_THRESHOLD_DEEP_WORK_S = 0
+# Deep Work : rangement après quelques secondes à l'écran, à chaque fois (mode le
+# plus strict, sans cooldown ni plafond). Pas 0 : c'est la fenêtre entière du
+# navigateur qui est réduite, il faut le temps de rejoindre un onglet de travail.
+DISTRACTION_THRESHOLD_DEEP_WORK_S = 15
 # En dessous, un bref retour sur une app productive/neutre ne remet pas le
 # cumul à zéro (résistant au zapping) ; au-delà, l'épisode est effacé.
 DISTRACTION_RECOVERY_S = 3 * 60
+# Limites des popups d'alerte, jamais du rangement automatique de Deep Work.
 ALERT_COOLDOWN_S = 5 * 60
 MAX_ALERTS_PER_SESSION = 3
 ACTIVITY_LABEL_MAX_LENGTH = 60
@@ -55,6 +63,11 @@ SITE_SCOPE_KEYWORDS: dict[str, str] = {
     "twitch": "Twitch",
     "vimeo": "Vimeo",
 }
+# Pages de ces sites sans contenu précis (fil d'actualité, abonnements) : elles ne
+# servent pas à travailler, et l'IA, faute de titre parlant, les jugeait légitimes.
+SITE_FEED_PAGES: frozenset[str] = frozenset(
+    {"abonnements", "subscriptions", "shorts", "tendances", "trending"}
+)
 
 # ─── Fenêtres utilitaires sans contenu observable ──────────────────────────
 # Chrome/Edge (Chromium) ouvrent une fenêtre flottante "Picture-in-picture"
@@ -75,7 +88,11 @@ IGNORED_WINDOW_TITLES: frozenset[str] = frozenset({"picture-in-picture", "pictur
 POMODORO_WORK_MIN = 25
 POMODORO_SHORT_BREAK_MIN = 5
 POMODORO_LONG_BREAK_MIN = 15
-POMODORO_CYCLES_BEFORE_LONG_BREAK = 4
+# Un cycle = ce nombre de sessions de travail, puis une pause longue.
+POMODORO_SESSIONS_PER_CYCLE = 4
+# Cycles enchaînés avant de demander à l'utilisateur s'il continue.
+POMODORO_CYCLES = 1
+POMODORO_MAX_COUNT = 12
 
 # ─── Rappel de pause ────────────────────────────────────────────────────────
 # Rappel récurrent (pas un popup unique) tant qu'aucune pause n'est prise,
@@ -88,6 +105,10 @@ BREAK_REMINDER_INTERVAL_MIN = 60
 BREAK_REMINDER_INTERVAL_S = BREAK_REMINDER_INTERVAL_MIN * 60
 
 # ─── Classification IA (niveau 2, Groq texte) ──────────────────────────────
+# Temps passé sur une fenêtre inconnue avant de demander son verdict : assez
+# court pour que le bilan suive en direct, assez long pour ignorer les fenêtres
+# seulement traversées.
+AI_CLASSIFICATION_DELAY_S = 4
 # `llama-3.3-70b-versatile` (modèle utilisé par un cycle précédent) a été
 # retiré par Groq le 16/08/2026 — revérifié le 15/10/2026 sur
 # console.groq.com/docs/deprecations. `openai/gpt-oss-120b` est le modèle de
@@ -107,79 +128,144 @@ GROQ_MAX_RETRIES = 0
 # du raisonnement observé.
 GROQ_MAX_RESPONSE_TOKENS = 60
 
-# ─── Mots-clés de catégorisation (niveau 1, local, gratuit) ────────────────
-# Clé = sous-chaîne recherchée (insensible à la casse) dans le process ou le
-# titre de fenêtre ; valeur = nom affiché dans les alertes/le bilan.
-# Un titre/process sans correspondance tombe en `ActivityCategory.UNKNOWN` et
-# devient candidat à l'arbitrage IA (niveau 2) — volontairement pas de 3e
-# liste "ambiguë" séparée : YouTube/Vimeo/Twitch n'ayant par construction
-# aucune correspondance ici, ils y tombent déjà (YAGNI).
-# Processus Windows (suffixe `.exe`) et Linux (nom nu, `psutil` ne rapporte
-# jamais le suffixe sur cet OS) cohabitent dans les mêmes dict — même
-# convention que `BROWSER_PROCESS_NAMES` ci-dessous, pas de liste par OS.
-# Pas de couverture pour les applis sans équivalent Linux réel (suite
-# Microsoft Office, Xbox Console Companion...) : ajouter un mot-clé mort
-# serait un YAGNI inversé.
-PRODUCTIVE_KEYWORDS: dict[str, str] = {
-    "visual studio code": "VS Code",
-    "vscode": "VS Code",
+# ─── Catégorisation niveau 1 (local, gratuit) ──────────────────────────────
+# Une fenêtre sans correspondance tombe en `ActivityCategory.UNKNOWN` et devient
+# candidate à l'arbitrage IA (niveau 2) — volontairement pas de 3e liste
+# "ambiguë" : YouTube, Vimeo, Twitch, Discord, WhatsApp... servent aussi bien à
+# travailler qu'à se distraire, l'IA tranche d'après le titre.
+
+# Applications de bureau de travail, reconnues au nom exact du processus (aucun
+# faux positif par sous-chaîne). Jamais distrayantes, même si leur titre cite un
+# site distrayant (classeur "Netflix - valorisation", message Slack...).
+# Les noms Linux (sans suffixe `.exe`) cohabitent avec les noms Windows, même
+# convention que `BROWSER_PROCESS_NAMES` ci-dessous.
+WORK_APPS: dict[str, str] = {
+    # Développement.
+    "code.exe": "VS Code",
+    "code": "VS Code",
+    "cursor.exe": "Cursor",
+    "devenv.exe": "Visual Studio",
+    "pycharm64.exe": "PyCharm",
     "pycharm": "PyCharm",
+    "idea64.exe": "IntelliJ IDEA",
+    "rstudio.exe": "RStudio",
+    "notepad++.exe": "Notepad++",
+    "windowsterminal.exe": "Terminal",
+    "powershell.exe": "Terminal",
+    "pwsh.exe": "Terminal",
     "cmd.exe": "Terminal",
-    "powershell": "Terminal",
-    "windowsterminal": "Terminal",
-    "gnome-terminal": "Terminal",
-    "konsole": "Terminal",
-    "xterm": "Terminal",
-    "github.com": "GitHub",
-    "stackoverflow.com": "Stack Overflow",
-    "docs.python.org": "Documentation Python",
-    "jupyter": "Jupyter",
+    # Bureautique et lecture.
+    "excel.exe": "Excel",
+    "winword.exe": "Word",
+    "powerpnt.exe": "PowerPoint",
+    "msaccess.exe": "Access",
+    "mspub.exe": "Publisher",
+    "onenote.exe": "OneNote",
+    "outlook.exe": "Outlook",
+    "olk.exe": "Outlook",
+    "soffice.bin": "LibreOffice",
+    "notepad.exe": "Bloc-notes",
+    "notion.exe": "Notion",
+    "obsidian.exe": "Obsidian",
+    "acrobat.exe": "Adobe Acrobat",
+    "acrord32.exe": "Adobe Acrobat",
+    "sumatrapdf.exe": "SumatraPDF",
     "explorer.exe": "Explorateur de fichiers",
     # "dolphin" volontairement absent : nom de process partagé avec
-    # l'émulateur GameCube/Wii du même nom sur Linux — l'ajouter créerait un
-    # faux-positif "productif" pour une appli en réalité distrayante.
+    # l'émulateur GameCube/Wii du même nom sur Linux.
     "nautilus": "Explorateur de fichiers",
     "thunar": "Explorateur de fichiers",
     "nemo": "Explorateur de fichiers",
     "pcmanfm": "Explorateur de fichiers",
+    "konsole": "Terminal",
+    "xterm": "Terminal",
+    # Données et finance.
+    "pbidesktop.exe": "Power BI",
+    "tableau.exe": "Tableau",
+    "matlab.exe": "MATLAB",
+    "tws.exe": "Trader Workstation",
+    # Communication et assistants.
+    "teams.exe": "Teams",
+    "ms-teams.exe": "Teams",
+    "slack.exe": "Slack",
+    "zoom.exe": "Zoom",
+    "zoom": "Zoom",
+    "claude.exe": "Claude",
+}
+
+# Sites et outils, recherchés comme sous-chaîne (insensible à la casse) dans le
+# processus ou le titre ; valeur = nom affiché dans les alertes et le bilan.
+# Reconnus à leur nom, pas à leur adresse : un onglet s'intitule "… · GitHub",
+# "Netflix" ou "Instagram - Google Chrome", sans domaine (constaté sur les logs
+# de Gaston, 2026-12-15 puis 2026-12-22). Si plusieurs mots-clés apparaissent,
+# le plus à droite l'emporte : le nom du site termine le titre ("Netflix (NFLX) -
+# Yahoo Finance" est une recherche, pas une soirée série).
+PRODUCTIVE_KEYWORDS: dict[str, str] = {
+    "visual studio code": "VS Code",
+    "vscode": "VS Code",
+    "pycharm": "PyCharm",
+    "jupyter": "Jupyter",
+    "gnome-terminal": "Terminal",
     "calculator": "Calculatrice",
     "acrobat": "Adobe Acrobat",
     "foxit reader": "Foxit Reader",
     "sumatrapdf": "SumatraPDF",
+    # Développement et études.
+    "github": "GitHub",
+    "gitlab": "GitLab",
+    "stack overflow": "Stack Overflow",
+    "stackoverflow.com": "Stack Overflow",
+    "— python 3": "Documentation Python",
+    "docs.python.org": "Documentation Python",
+    "leetcode": "LeetCode",
+    "kaggle": "Kaggle",
     "overleaf": "Overleaf",
-    "leetcode.com": "LeetCode",
-    "notion.so": "Notion",
-    # Suite Microsoft Office (desktop).
-    "excel": "Excel",
-    "winword": "Word",
-    "powerpnt": "PowerPoint",
-    "msaccess": "Access",
-    "mspub": "Publisher",
-    "outlook": "Outlook",
+    "coursera": "Coursera",
+    "openclassrooms": "OpenClassrooms",
+    "khan academy": "Khan Academy",
+    "moodle": "Moodle",
+    # Finance.
+    "tradingview": "TradingView",
+    "yahoo finance": "Yahoo Finance",
+    "investing.com": "Investing.com",
+    "bloomberg": "Bloomberg",
+    "boursorama": "Boursorama",
+    "quantconnect": "QuantConnect",
+    "interactive brokers": "Interactive Brokers",
+    # Assistants.
+    "chatgpt": "ChatGPT",
+    " - claude": "Claude",
+    "google gemini": "Gemini",
+    "perplexity": "Perplexity",
+    "deepl": "DeepL",
+    # Bureautique en ligne.
+    "google docs": "Google Docs",
+    "google sheets": "Google Sheets",
+    "google slides": "Google Slides",
+    "google drive": "Google Drive",
+    "google agenda": "Google Agenda",
+    "google calendar": "Google Agenda",
+    "google meet": "Google Meet",
+    "microsoft word": "Word",
+    "microsoft excel": "Excel",
+    "microsoft powerpoint": "PowerPoint",
+    "- outlook": "Outlook",
     "onenote": "OneNote",
     "onedrive": "OneDrive",
-    "sharepoint.com": "SharePoint",
-    # Google Workspace (web, mots-clés = domaine car toujours présent dans le
-    # titre d'onglet, même convention que gmail.com ci-dessous).
-    "docs.google.com": "Google Docs",
-    "sheets.google.com": "Google Sheets",
-    "slides.google.com": "Google Slides",
-    "drive.google.com": "Google Drive",
-    "calendar.google.com": "Google Calendar",
-    "meet.google.com": "Google Meet",
-    # Outils de communication professionnelle (visio/chat d'équipe) : clés
-    # précises (process ou domaine), pas de sous-chaîne nue ("teams",
-    # "slack") qui matcherait aussi un titre hors contexte pro.
-    "teams.exe": "Teams",
-    "teams.microsoft.com": "Teams",
-    "app.slack.com": "Slack",
-    "zoom.exe": "Zoom",
+    "sharepoint": "SharePoint",
+    "| notion": "Notion",
+    "- canva": "Canva",
+    "figma": "Figma",
+    "trello": "Trello",
+    # Communication professionnelle : noms précis, jamais "teams" ou "slack"
+    # seuls, qui matcheraient aussi un titre hors contexte.
+    "microsoft teams": "Teams",
+    "- slack": "Slack",
     "zoom.us": "Zoom",
-    "zoom": "Zoom",  # client Linux officiel : nom de process sans suffixe
     # Gaston : consultation de mail et réseau professionnel jugés productifs
     # pour lui, pas candidats à l'arbitrage IA (qui classait "Fil d'actualité
     # LinkedIn" en distraction — trop strict pour son usage réel).
-    "gmail.com": "Gmail",
+    "gmail": "Gmail",
     "linkedin": "LinkedIn",
 }
 
@@ -215,27 +301,69 @@ BROWSER_PROCESS_NAMES: frozenset[str] = frozenset(
 )
 
 DISTRACTING_KEYWORDS: dict[str, str] = {
-    # Sous-chaîne nue, pas "instagram.com" : le titre réel de l'onglet Chrome
-    # est juste "Instagram - Google Chrome", sans le domaine (constaté sur
-    # les logs de Gaston, 2026-12-15) — "instagram.com" ne matchait donc
-    # jamais en pratique, et chaque fenêtre tombait en `UNKNOWN` (arbitrage
-    # IA à chaque fois, même mot-clé niveau 1 déjà résolu pour le reste de
-    # la session, cf. gmail.com/linkedin plus bas).
+    # Réseaux sociaux.
     "instagram": "Instagram",
-    "tiktok.com": "TikTok",
-    "facebook.com": "Facebook",
-    "x.com": "X",
+    "tiktok": "TikTok",
+    "facebook": "Facebook",
     "twitter.com": "X",
-    "reddit.com": "Reddit",
-    "netflix.com": "Netflix",
-    "netflix.exe": "Netflix",
-    "9gag.com": "9GAG",
+    " / x - ": "X",
+    "• threads": "Threads",
+    "snapchat": "Snapchat",
+    "bereal": "BeReal",
+    "pinterest": "Pinterest",
+    "tumblr": "Tumblr",
+    "reddit": "Reddit",
+    "9gag": "9GAG",
+    "imgur": "Imgur",
+    # Streaming vidéo.
+    "netflix": "Netflix",
+    "prime video": "Prime Video",
+    "primevideo": "Prime Video",
+    "disney+": "Disney+",
+    "crunchyroll": "Crunchyroll",
+    "hbo max": "HBO Max",
+    "paramount+": "Paramount+",
+    "apple tv+": "Apple TV+",
+    "tf1+": "TF1+",
+    "6play": "6play",
+    "movix": "Movix",
+    "cinehub": "Cinehub",
+    "anime-sama": "Anime-Sama",
+    "voiranime": "VoirAnime",
+    "french stream": "French Stream",
+    "french-stream": "French Stream",
+    "wiflix": "Wiflix",
+    "coflix": "Coflix",
+    "papadustream": "Papadustream",
+    "en streaming": "Streaming",
+    "vostfr": "Streaming",
+    # Jeux et lanceurs.
     "steam.exe": "Steam",
     "steam": "Steam",  # client Linux officiel : nom de process sans suffixe
     "epicgameslauncher": "Epic Games",
+    "battle.net": "Battle.net",
+    "riotclient": "Riot Games",
+    "eadesktop": "EA",
+    "ubisoftconnect": "Ubisoft Connect",
+    "goggalaxy": "GOG Galaxy",
     "leagueclient": "League of Legends",
     "valorant": "Valorant",
     "fortniteclient": "Fortnite",
+    "minecraft": "Minecraft",
+    "roblox": "Roblox",
+    "rocketleague": "Rocket League",
+    "cs2.exe": "Counter-Strike 2",
+    "dota2.exe": "Dota 2",
+    "overwatch.exe": "Overwatch",
+    "r5apex": "Apex Legends",
+    "gta5.exe": "GTA V",
     "xboxapp.exe": "Xbox",
     "xbox console companion": "Xbox",
+    "chess.com": "Chess.com",
+    "lichess": "Lichess",
+    "crazygames": "CrazyGames",
+    # Achats.
+    "vinted": "Vinted",
+    "leboncoin": "Leboncoin",
+    "aliexpress": "AliExpress",
 }

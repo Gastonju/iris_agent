@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 from shared.ui_theme import colors as _light
 
 
 @dataclass(frozen=True)
 class Theme:
-    """Palette de couleurs complète pour l'interface PyQt6 d'Iris."""
+    """Palette de couleurs complète pour l'interface PySide6 d'Iris."""
 
     name: str
     display_name: str
@@ -44,6 +44,8 @@ class Theme:
     green_dark: str
     green_surface: str
     green_surface_border: str
+    # Rouge — erreurs de validation
+    red: str
     # Ardoise — textes et fonds neutres
     slate_900: str
     slate_700: str
@@ -100,6 +102,7 @@ LIGHT = Theme(
     green_dark=_light.GREEN_DARK,
     green_surface=_light.GREEN_SURFACE,
     green_surface_border=_light.GREEN_SURFACE_BORDER,
+    red=_light.RED,
     slate_900=_light.SLATE_900,
     slate_700=_light.SLATE_700,
     slate_600=_light.SLATE_600,
@@ -150,6 +153,7 @@ DARK = Theme(
     green_dark="#86EFAC",
     green_surface="#0F2E1A",
     green_surface_border="#166534",
+    red="#F87171",
     slate_900="#F1F5F9",
     slate_700="#E2E8F0",
     slate_600="#CBD5E1",
@@ -200,6 +204,7 @@ OCEAN = Theme(
     green_dark=_light.GREEN_DARK,
     green_surface=_light.GREEN_SURFACE,
     green_surface_border=_light.GREEN_SURFACE_BORDER,
+    red=_light.RED,
     slate_900="#0C1B2A",
     slate_700="#1E3A5F",
     slate_600="#33597D",
@@ -250,6 +255,7 @@ CONTRAST = Theme(
     green_dark="#0D3B10",
     green_surface="#E8F5E9",
     green_surface_border="#000000",
+    red="#8B0000",
     slate_900="#000000",
     slate_700="#000000",
     slate_600="#1A1A1A",
@@ -285,7 +291,7 @@ DEFAULT_THEME_NAME = LIGHT.name
 class ThemeManager(QObject):
     """Registre du thème courant, avec signal Qt pour la bascule à chaud."""
 
-    theme_changed = pyqtSignal(object)  # émet le nouveau `Theme`
+    theme_changed = Signal(object)  # émet le nouveau `Theme`
 
     def __init__(self) -> None:
         """Initialise le gestionnaire sur le thème par défaut (Clair)."""

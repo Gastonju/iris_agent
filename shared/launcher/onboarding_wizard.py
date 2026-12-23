@@ -1,58 +1,44 @@
-"""Présentation d'Iris au tout premier lancement (plusieurs pages, "Suivant").
+"""Présentation d'Iris au tout premier lancement (étape 3 de la passation, 2026-12-17).
 
-Retour de Gaston (2026-12-16) : avant de découvrir l'écran d'accueil, une
-présentation flat design (même thème que le reste de l'app) qui explique ce
-qu'Iris sait déjà faire et ce qui arrive, page par page. Reste plat (un seul
-fichier) : ni argent, ni API externe, ni sécurité (voir `CLAUDE.md`, KISS).
-
-Le contenu des pages "modules" vient directement de `module_catalog.
-build_catalog()` — jamais de texte dupliqué ou inventé qui pourrait diverger
-de ce qu'affiche vraiment l'écran "Modules" de `HomeWindow`.
+Entièrement QML (`shared/launcher/qml/Onboarding.qml`), comme le reste de la
+fenêtre principale — remplace l'ancienne version QtWidgets page par page.
+Ce fichier reste la seule couche Python : construit la fenêtre hôte, pousse
+les ponts (thème, icônes, traductions, déplacement de fenêtre) et réagit au
+signal `finished` du QML pour marquer la présentation comme vue.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QAbstractAnimation, QPropertyAnimation, Qt, pyqtSignal
-from PyQt6.QtGui import QCloseEvent
-from PyQt6.QtWidgets import (
-    QFrame,
-    QGraphicsOpacityEffect,
-    QHBoxLayout,
-    QMainWindow,
-    QStackedWidget,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QMainWindow, QWidget
 
+from shared.animation_preference import animations_enabled
+from shared.app_autostart import (
+    ensure_autostart_default_on_first_run,
+    is_autostart_enabled,
+    set_autostart_enabled,
+)
 from shared.app_paths import app_data_dir
-from shared.i18n import tr
-from shared.launcher.module_catalog import ModuleInfo, ModuleState, PlanSection, build_catalog
-from shared.launcher.widgets import (
-    Card,
-    FramelessWindowBody,
-    TitleBar,
-    make_button,
-    make_icon_badge,
-    make_label,
-    make_pill,
-)
+from shared.i18n import SUPPORTED_LANGUAGES, tr, translator
+from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.constants import IRIS_MEMORY_DB_PATH
+from shared.iris_memory.entities.consent import ConsentFeature
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.launcher.module_catalog import ModuleInfo, build_catalog
+from shared.launcher.qml_icon_bridge import IconBridge
+from shared.launcher.qml_translator_bridge import TranslatorBridge
 from shared.ui_theme import icons
-from shared.ui_theme.theme import Theme, theme_manager
+from shared.ui_theme.theme_bridge import ThemeBridge
 
-WIZARD_WIDTH = 720
-WIZARD_HEIGHT = 560
-PAGE_FADE_MS = 220
-DOT_SIZE_PX = 7
-DOT_ACTIVE_SIZE_PX = 20
+WIZARD_WIDTH = 920
+WIZARD_HEIGHT = 640
 _ONBOARDING_MARKER_NAME = ".onboarding_shown"
-
-_STATE_LABEL: dict[ModuleState, str] = {
-    ModuleState.ACTIVE: "Actif maintenant",
-    ModuleState.SOON: "Bientôt",
-    ModuleState.LOCKED: "À venir",
-}
+_QML_DIR = Path(__file__).parent / "qml"
+_ONBOARDING_QML = _QML_DIR / "Onboarding.qml"
 
 
 def has_seen_onboarding(*, marker_path: Path | None = None) -> bool:
@@ -77,263 +63,300 @@ def mark_onboarding_seen(*, marker_path: Path | None = None) -> None:
     path.touch()
 
 
-def _build_hero(theme: Theme, title: str, subtitle: str) -> QWidget:
-    """Bloc commun à chaque page : grand badge + titre + sous-titre centrés."""
-    container = QWidget()
-    layout = QVBoxLayout(container)
-    layout.setContentsMargins(0, 8, 0, 20)
-    layout.setSpacing(10)
-    layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+def _module_state_label(module: ModuleInfo) -> str:
+    """Libellé binaire (Disponible/En préparation) de l'écran "Les modules".
 
-    icon_badge = make_icon_badge(
-        "focus", accent=theme.white, tint=theme.teal, box_size=64, icon_size=32
-    )
-    layout.addWidget(icon_badge, alignment=Qt.AlignmentFlag.AlignHCenter)
-
-    title_label = make_label(title, color=theme.slate_900, size=20, bold=True)
-    title_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    layout.addWidget(title_label)
-
-    subtitle_label = make_label(subtitle, color=theme.slate_500, size=13)
-    subtitle_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    subtitle_label.setWordWrap(True)
-    layout.addWidget(subtitle_label)
-    return container
+    Distinct de l'état 3 valeurs (Actif/Bientôt/Verrouillé) affiché sur
+    l'écran d'accueil réel — la passation ne demande que deux états ici :
+    "Seul Focus Guard est « Disponible ». Les autres sont « En préparation »."
+    """
+    return tr("Disponible") if module.is_active else tr("En préparation")
 
 
-def _build_welcome_page(theme: Theme) -> QWidget:
-    """1ère page : qui est Iris, en une phrase."""
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    layout.setContentsMargins(32, 24, 32, 12)
-    layout.addWidget(
-        _build_hero(
-            theme,
-            tr("Bienvenue sur Iris"),
-            tr(
-                "Ton assistant IA ambiant : il veille en arrière-plan et t'aide à rester "
-                "concentré, sans jamais rien faire sans te le dire."
-            ),
+def _module_readiness_note(module: ModuleInfo) -> str:
+    """Seconde ligne d'explication, selon que le module est prêt ou non."""
+    if module.is_active:
+        return tr("Le module disponible aujourd'hui.")
+    return tr("Pas encore disponible : l'animation montre ce qu'il fera.")
+
+
+def _build_modules_payload() -> dict[str, object]:
+    """Construit les données de l'écran "Les modules" (étape 3 de la passation).
+
+    `module_catalog.build_catalog()` reste la seule source (nom, plan, état,
+    description) — jamais de texte recopié ou inventé ici.
+
+    Returns:
+        `{"groups": [...], "modules": [...]}` : `modules` est la liste à
+        plat (ordre Free puis Pro puis Premium), indexée par `selectedIndex`
+        côté QML ; `groups` reprend les mêmes dictionnaires de module,
+        groupés par plan, pour l'affichage de la liste de gauche.
+    """
+    groups: list[dict[str, object]] = []
+    flat_modules: list[dict[str, object]] = []
+    index = 0
+    for section in build_catalog():
+        group_modules: list[dict[str, object]] = []
+        for module in section.modules:
+            entry: dict[str, object] = {
+                "index": index,
+                "key": module.key,
+                "name": module.name,
+                "icon": module.icon,
+                "ready": module.is_active,
+                "stateLabel": _module_state_label(module),
+                "planLabel": f"{tr('Plan')} {module.plan.value}",
+                "description": tr(module.long_description),
+                "note": _module_readiness_note(module),
+            }
+            group_modules.append(entry)
+            flat_modules.append(entry)
+            index += 1
+        groups.append({"planLabel": section.plan.value, "modules": group_modules})
+    return {"groups": groups, "modules": flat_modules}
+
+
+class _OnboardingWindowBridge(QObject):
+    """Pont QML → Python pour les actions au niveau fenêtre (glissé-déplacer, langue).
+
+    La fenêtre n'a pas de chrome natif (`FramelessWindowHint`) : la barre du
+    haut dessinée en QML a besoin de déclencher un déplacement système, que
+    seul Python peut demander (`QWindow.startSystemMove()`) — même principe
+    que `TitleBar.mousePressEvent` côté widgets (`shared/launcher/widgets.py`).
+    """
+
+    def __init__(self, window: OnboardingWizard, parent: QObject | None = None) -> None:
+        """Garde une référence vers la fenêtre hôte à déplacer.
+
+        Args:
+            window: Fenêtre top-level sur laquelle demander le déplacement.
+            parent: Parent Qt optionnel.
+        """
+        super().__init__(parent)
+        self._window = window
+
+    @Slot()
+    def requestMove(self) -> None:  # noqa: N802 - nom lu par QML
+        """Démarre un déplacement système de la fenêtre (glissé-déplacer)."""
+        handle = self._window.windowHandle()
+        if handle is not None:
+            handle.startSystemMove()
+
+    @Slot(str)
+    def requestLanguage(self, language: str) -> None:  # noqa: N802 - nom lu par QML
+        """Change la langue affichée, après la fin de cet appel QML.
+
+        Différé (`QTimer.singleShot`) : `OnboardingWizard.apply_language`
+        reconstruit tout le QML, ce qui détruirait ce pont — donc le widget
+        QML qui vient d'appeler ce slot — alors qu'il est encore sur la pile
+        d'appels.
+
+        Args:
+            language: Code de langue demandé (voir `shared.i18n.SUPPORTED_LANGUAGES`).
+        """
+        QTimer.singleShot(0, lambda: self._window.apply_language(language))
+
+
+class _OnboardingConsentBridge(QObject):
+    """Pont QML → Python pour le consentement IA cloud (écran 3, "Un réglage").
+
+    Écrit dès le clic sur un choix — pas besoin d'attendre "Continuer" (voir
+    `OnboardingConsentScreen.qml`) — via le même `ConsentManager` que
+    `classify_activity.py`, pour que Focus Guard respecte immédiatement le
+    choix fait ici (activée par défaut, un refus l'emporte toujours).
+    """
+
+    def __init__(self, consent_manager: ConsentManager, parent: QObject | None = None) -> None:
+        """Garde une référence vers le gestionnaire de consentements.
+
+        Args:
+            consent_manager: Cas d'usage partagé avec `classify_activity.py`.
+            parent: Parent Qt optionnel.
+        """
+        super().__init__(parent)
+        self._consent_manager = consent_manager
+
+    @Slot(result=bool)
+    def isCloudClassificationEnabled(self) -> bool:  # noqa: N802 - nom lu par QML
+        """Indique si la classification IA est active (choix fait, ou réglage par défaut)."""
+        return self._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+
+    @Slot(bool)
+    def setCloudClassificationConsent(self, granted: bool) -> None:  # noqa: N802 - nom lu par QML
+        """Enregistre le choix explicite de l'utilisateur.
+
+        Args:
+            granted: `True` si l'utilisateur accepte l'envoi à l'IA (Groq).
+        """
+        self._consent_manager.set_consent(
+            ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=granted
         )
-    )
-    layout.addStretch(1)
-    return page
 
 
-def _build_module_row(theme: Theme, module: ModuleInfo) -> QWidget:
-    """Carte plate pour un module du catalogue (icône, nom, accroche, état)."""
-    row = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(14, 12, 14, 12)
-    layout.setSpacing(12)
+class _OnboardingReadyBridge(QObject):
+    """Pont QML → Python pour l'écran 4 ("C'est prêt") : lancement au démarrage.
 
-    accent = theme.teal if module.is_active else theme.inactive_accent
-    tint = theme.teal_surface if module.is_active else theme.inactive_tint
-    layout.addWidget(
-        make_icon_badge(module.icon, accent=accent, tint=tint, box_size=40, icon_size=20)
-    )
+    L'état est relu à chaque construction de `OnboardingReadyScreen.qml` par le
+    `Loader` (voir `Onboarding.qml`), contrairement aux propriétés initiales
+    (`animationsEnabled`, `modulesData`...), figées pour toute la durée de vie
+    de la fenêtre.
+    """
 
-    text_col = QVBoxLayout()
-    text_col.setSpacing(2)
-    text_col.addWidget(make_label(tr(module.name), color=theme.slate_900, size=13, bold=True))
-    text_col.addWidget(make_label(tr(module.tagline), color=theme.slate_500, size=11))
-    layout.addLayout(text_col, 1)
+    @Slot(result=bool)
+    def isAutostartEnabled(self) -> bool:  # noqa: N802 - nom lu par QML
+        """Indique si Iris est actuellement configuré pour se lancer au démarrage."""
+        return is_autostart_enabled()
 
-    state_fg = theme.green_dark if module.is_active else theme.slate_500
-    state_bg = theme.green_surface if module.is_active else theme.slate_100
-    layout.addWidget(make_pill(tr(_STATE_LABEL[module.state]), fg=state_fg, bg=state_bg, size=11))
-    return row
+    @Slot(bool)
+    def setAutostartEnabled(self, enabled: bool) -> None:  # noqa: N802 - nom lu par QML
+        """Relaie la bascule vers le même réglage que le menu de l'icône système.
 
-
-def _build_plan_page(theme: Theme, section: PlanSection) -> QWidget:
-    """1 page par plan (Free/Pro/Premium) : ses modules, dans l'ordre du catalogue."""
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    layout.setContentsMargins(32, 16, 32, 12)
-    layout.setSpacing(10)
-
-    title_label = make_label(
-        f"{tr('Plan')} {section.plan.value}", color=theme.slate_900, size=17, bold=True
-    )
-    title_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    layout.addWidget(title_label)
-    subtitle_label = make_label(tr(section.subtitle), color=theme.slate_500, size=12)
-    subtitle_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    layout.addWidget(subtitle_label)
-
-    layout.addSpacing(6)
-    for module in section.modules:
-        layout.addWidget(_build_module_row(theme, module))
-    layout.addStretch(1)
-    return page
-
-
-def _build_closing_page(theme: Theme) -> QWidget:
-    """Dernière page : lance l'app pour de vrai (bouton "Commencer")."""
-    page = QWidget()
-    layout = QVBoxLayout(page)
-    layout.setContentsMargins(32, 24, 32, 12)
-    layout.addWidget(
-        _build_hero(
-            theme,
-            tr("C'est parti"),
-            tr(
-                "Focus Guard démarre dès que tu cliques sur Commencer. Les autres modules "
-                "arrivent au fil des mises à jour."
-            ),
-        )
-    )
-    layout.addStretch(1)
-    return page
-
-
-def _build_pages(theme: Theme) -> list[QWidget]:
-    """Construit toutes les pages : accueil, une par plan, puis clôture."""
-    pages = [_build_welcome_page(theme)]
-    pages.extend(_build_plan_page(theme, section) for section in build_catalog())
-    pages.append(_build_closing_page(theme))
-    return pages
-
-
-def _build_dots(theme: Theme, count: int, current: int) -> QWidget:
-    """Indicateur de progression (pastilles), reconstruit à chaque changement de page."""
-    row = QWidget()
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(6)
-    layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    for index in range(count):
-        dot = QFrame()
-        active = index == current
-        width = DOT_ACTIVE_SIZE_PX if active else DOT_SIZE_PX
-        dot.setFixedSize(width, DOT_SIZE_PX)
-        color = theme.teal if active else theme.slate_200
-        dot.setStyleSheet(f"background-color: {color}; border-radius: {DOT_SIZE_PX // 2}px;")
-        layout.addWidget(dot)
-    return row
+        Args:
+            enabled: `True` pour lancer Iris au démarrage du système.
+        """
+        set_autostart_enabled(enabled)
 
 
 class OnboardingWizard(QMainWindow):
     """Fenêtre de présentation, affichée une seule fois avant l'écran d'accueil."""
 
-    completed = pyqtSignal()
+    completed = Signal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        """Construit la présentation (thème actif, voir `theme_manager`)."""
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        db_path: Path | None = None,
+        office_hours: tuple[int, int],
+    ) -> None:
+        """Construit la présentation (couleurs du thème lues en QML, via `ThemeBridge`).
+
+        Args:
+            parent: Parent Qt optionnel.
+            db_path: Fichier SQLite des consentements (voir `shared.iris_memory`).
+                Remplaçable en test ; `None` (défaut en usage réel) utilise
+                `IRIS_MEMORY_DB_PATH`, le même fichier que `classify_activity.py`.
+            office_hours: `(heure de début, heure de fin)` affichées à l'écran
+                "C'est prêt". Obligatoire plutôt que lu directement dans
+                `modules.focus_guard.constants` ici : `shared/` ne doit jamais
+                dépendre de `modules/` (sens unique, voir `.claude/CLAUDE.md`)
+                — à l'appelant (`main.py`) de les fournir, depuis les
+                constantes au tout premier lancement, ou depuis
+                `FocusGuard.office_hours` lors d'une visite rejouée.
+        """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+        # Fenêtre réellement transparente (pas un simple masque, qui ne
+        # donnerait que des coins en escalier, jamais lissés) : le QML
+        # dessine lui-même un rectangle arrondi (`Theme.card`, coins à 30 px)
+        # sur un fond entièrement transparent — voir `_apply_transparent_clear_color`.
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedSize(WIZARD_WIDTH, WIZARD_HEIGHT)
         self._closing = False
-        self._animation: QPropertyAnimation | None = None
 
-        theme = theme_manager.current
         self.setWindowTitle(tr("Iris — bienvenue"))
-        self.setWindowIcon(icons.build_app_icon(theme))
+        self.setWindowIcon(icons.build_app_icon())
+        self._office_hours = office_hours
 
-        self._pages = _build_pages(theme)
-        self._stack = QStackedWidget()
-        for page in self._pages:
-            self._stack.addWidget(page)
+        # Idempotent (marqueur dédié) : sans effet si déjà appliqué, y
+        # compris lors d'une présentation rejouée après le 1er lancement
+        # (voir `main.py`). Avant la construction du QML pour que l'écran
+        # "C'est prêt" affiche l'état réel, pas "jamais configuré" (retour
+        # de la passation : "aujourd'hui elle l'active sans le dire").
+        ensure_autostart_default_on_first_run()
 
-        central = FramelessWindowBody(bg=theme.bg_app, border=theme.border_card)
-        root_layout = central.content_layout
-        root_layout.addWidget(TitleBar(theme, "Iris", tr("bienvenue")))
-        root_layout.addWidget(self._stack, 1)
-
-        self._dots_slot = QVBoxLayout()
-        self._dots_slot.setContentsMargins(0, 0, 0, 4)
-        root_layout.addLayout(self._dots_slot)
-        self._render_dots(theme)
-
-        root_layout.addLayout(self._build_nav_row(theme))
-        self.setCentralWidget(central)
-
-    def _render_dots(self, theme: Theme) -> None:
-        """Reconstruit l'indicateur de pastilles pour la page courante."""
-        while self._dots_slot.count():
-            item = self._dots_slot.takeAt(0)
-            widget = item.widget() if item is not None else None
-            if widget is not None:
-                widget.deleteLater()
-        self._dots_slot.addWidget(_build_dots(theme, len(self._pages), self._stack.currentIndex()))
-
-    def _build_nav_row(self, theme: Theme) -> QHBoxLayout:
-        """Ligne "Passer" / Précédent / Suivant, en bas de la fenêtre."""
-        row = QHBoxLayout()
-        row.setContentsMargins(20, 0, 20, 18)
-        row.setSpacing(10)
-
-        self._skip_button = make_button(
-            tr("Passer"), bg=theme.bg_app, fg=theme.slate_500, border=theme.border_card
+        # Un seul `ConsentManager` pour toute la durée de vie de la fenêtre
+        # (contrairement aux ponts, reconstruits à chaque changement de
+        # langue) : rien dans son état ne dépend du QML, pas besoin de
+        # retoucher le fichier SQLite à chaque fois.
+        self._consent_manager = ConsentManager(
+            SqliteConsentRepository(db_path if db_path is not None else IRIS_MEMORY_DB_PATH)
         )
-        self._skip_button.clicked.connect(self.close)
-        row.addWidget(self._skip_button)
-        row.addStretch(1)
 
-        self._previous_button = make_button(
-            tr("Précédent"), bg=theme.bg_app, fg=theme.slate_700, border=theme.border_card
-        )
-        self._previous_button.clicked.connect(self._go_previous)
-        row.addWidget(self._previous_button)
+        self._build_quick_widget()
 
-        self._next_button = make_button(tr("Suivant"), bg=theme.teal, fg=theme.white)
-        row.addWidget(self._next_button)
+    def _build_quick_widget(self, *, initial_step: int = 0) -> None:
+        """Construit (ou reconstruit) le `QQuickWidget` et ses ponts QML.
 
-        self._sync_nav_buttons()
-        return row
+        Appelée une première fois dans `__init__`, puis à nouveau par
+        `apply_language` : `setCentralWidget` détruit l'ancien widget central
+        et tout ce qui lui est rattaché (ponts compris, voir leur `parent=`),
+        donc tout est reconstruit à neuf plutôt que mis à jour en place —
+        seul moyen de forcer QML à relire les traductions dans la nouvelle
+        langue (`Tr.translate(...)` n'est pas une liaison réactive).
 
-    def _sync_nav_buttons(self) -> None:
-        """Ajuste visibilité, libellé et action du bouton "Suivant" à la page courante.
-
-        Toujours déconnecté puis reconnecté (jamais seulement à l'aller) :
-        sans ça, revenir en arrière depuis la dernière page laissait le
-        bouton connecté à `close` au lieu de `_go_next`.
+        Args:
+            initial_step: Étape à afficher dès la construction (préserve la
+                progression de la visite lors d'un changement de langue).
         """
-        is_last = self._stack.currentIndex() == len(self._pages) - 1
-        self._previous_button.setVisible(self._stack.currentIndex() > 0)
-        self._skip_button.setVisible(not is_last)
-        self._next_button.setText(tr("Commencer") if is_last else tr("Suivant"))
-        try:
-            self._next_button.clicked.disconnect()
-        except TypeError:
-            pass  # Pas encore connecté (tout 1er appel, depuis `_build_nav_row`).
-        self._next_button.clicked.connect(self.close if is_last else self._go_next)
+        self._quick_widget = QQuickWidget(self)
+        # Références Python gardées sur `self` (jamais des variables locales) :
+        # le moteur QML (côté C++) les référence encore après cette méthode, un
+        # ramasse-miettes qui les détruirait avant casserait le QML (même
+        # raison que `AccueilQmlWidget`, voir `qml_accueil_widget.py`).
+        self._theme_bridge = ThemeBridge(parent=self._quick_widget)
+        self._icon_bridge = IconBridge(parent=self._quick_widget)
+        self._translator_bridge = TranslatorBridge(parent=self._quick_widget)
+        self._window_bridge = _OnboardingWindowBridge(self, parent=self._quick_widget)
+        self._consent_bridge = _OnboardingConsentBridge(
+            self._consent_manager, parent=self._quick_widget
+        )
+        self._ready_bridge = _OnboardingReadyBridge(parent=self._quick_widget)
+        context = self._quick_widget.engine().rootContext()
+        context.setContextProperty("ThemeBridge", self._theme_bridge)
+        context.setContextProperty("IconBridge", self._icon_bridge)
+        context.setContextProperty("Tr", self._translator_bridge)
+        context.setContextProperty("WindowBridge", self._window_bridge)
+        context.setContextProperty("ConsentBridge", self._consent_bridge)
+        context.setContextProperty("ReadyBridge", self._ready_bridge)
+        self._quick_widget.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        self._apply_transparent_clear_color()
+        self._quick_widget.setInitialProperties(
+            {
+                "animationsEnabled": animations_enabled(),
+                "modulesData": _build_modules_payload(),
+                "currentStep": initial_step,
+                "officeHoursStartH": self._office_hours[0],
+                "officeHoursEndH": self._office_hours[1],
+            }
+        )
+        self._quick_widget.setSource(QUrl.fromLocalFile(str(_ONBOARDING_QML)))
+        self.setCentralWidget(self._quick_widget)
 
-    def _go_next(self) -> None:
-        """Avance d'une page (le dernier "Suivant" est déjà devenu "Commencer")."""
-        self._go_to(self._stack.currentIndex() + 1)
+        root = self._quick_widget.rootObject()
+        if root is not None:
+            getattr(root, "finished").connect(self.close)
 
-    def _go_previous(self) -> None:
-        """Recule d'une page."""
-        self._go_to(self._stack.currentIndex() - 1)
+    def apply_language(self, language: str) -> None:
+        """Change la langue affichée, en reconstruisant tout le QML.
 
-    def _go_to(self, index: int) -> None:
-        """Change de page avec un fondu, et resynchronise pastilles/boutons."""
-        if not 0 <= index < len(self._pages):
+        Appelée depuis QML via `_OnboardingWindowBridge.requestLanguage`. Une
+        reconstruction est le seul moyen de forcer QML à relire les textes
+        traduits (voir `_build_quick_widget`) ; la progression de la visite
+        (`currentStep`) est préservée.
+
+        Args:
+            language: Code de langue (voir `shared.i18n.SUPPORTED_LANGUAGES`).
+        """
+        if language not in SUPPORTED_LANGUAGES:
             return
-        self._stack.setCurrentIndex(index)
-        self._animate_current_page()
-        self._render_dots(theme_manager.current)
-        self._sync_nav_buttons()
+        translator.set_language(language)
+        root = self._quick_widget.rootObject()
+        current_step = int(root.property("currentStep")) if root is not None else 0
+        self._build_quick_widget(initial_step=current_step)
 
-    def _animate_current_page(self) -> None:
-        """Fondu d'entrée léger sur la page qui vient d'apparaître."""
-        widget = self._stack.currentWidget()
-        if widget is None:
-            return
-        effect = QGraphicsOpacityEffect(widget)
-        widget.setGraphicsEffect(effect)
-        animation = QPropertyAnimation(effect, b"opacity", self)
-        animation.setDuration(PAGE_FADE_MS)
-        animation.setStartValue(0.0)
-        animation.setEndValue(1.0)
-        # Référence gardée sur `self` : une variable locale serait détruite
-        # par le ramasse-miettes avant la fin de l'animation (même
-        # précaution que pour les popups de notification, voir `main.py`).
-        self._animation = animation
-        animation.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+    def _apply_transparent_clear_color(self) -> None:
+        """Fond de la scène QtQuick entièrement transparent.
 
-    def closeEvent(self, event: QCloseEvent | None) -> None:
+        Contrairement à `AccueilQmlWidget` (couleur du thème, fenêtre
+        opaque), cette fenêtre doit laisser le QML dessiner lui-même ses
+        coins arrondis (`Onboarding.qml`, coins à 30 px) sur un fond
+        réellement transparent — une couleur d'effacement opaque couvrirait
+        les quatre coins au lieu de les laisser transparents.
+        """
+        self._quick_widget.setClearColor(Qt.GlobalColor.transparent)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
         """Marque la présentation comme vue, quelle que soit la façon dont elle se ferme."""
         if not self._closing:
             self._closing = True

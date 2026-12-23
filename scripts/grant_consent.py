@@ -1,10 +1,8 @@
 """Accorde ou révoque un consentement en CLI.
 
-Pont temporaire tant qu'aucune UI d'onboarding ne pose la question : sans ce
-script, un consentement reste refusé par défaut (opt-in strict, voir
-`security.md`) et bloque silencieusement toute fonctionnalité qui en dépend
-(ex. classification IA niveau 2 de Focus Guard), même si la clé API
-correspondante est déjà dans le trousseau.
+Équivalent en ligne de commande de l'écran Consentements. La classification
+IA niveau 2 de Focus Guard est active tant qu'elle n'a pas été refusée (voir
+`ENABLED_BY_DEFAULT`) ; il faut aussi la clé API dans le trousseau.
 
 Usage :
     python scripts/grant_consent.py cloud_activity_classification --grant

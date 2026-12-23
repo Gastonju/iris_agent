@@ -1,1 +1,1 @@
-"""Thème visuel partagé (couleurs, icônes) pour l'interface PyQt6 d'Iris."""
+"""Thème visuel partagé (couleurs, icônes) pour l'interface PySide6 d'Iris."""

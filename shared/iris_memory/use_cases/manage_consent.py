@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
+from shared.iris_memory.entities.consent import (
+    ENABLED_BY_DEFAULT,
+    ConsentFeature,
+    ConsentStatus,
+)
 from shared.iris_memory.use_cases.consent_repository import ConsentRepository
 
 
 class ConsentManager:
-    """Point d'accès unique aux consentements (refusé par défaut, opt-in strict)."""
+    """Point d'accès unique aux consentements."""
 
     def __init__(self, repository: ConsentRepository) -> None:
         """Initialise le gestionnaire.
@@ -18,15 +22,19 @@ class ConsentManager:
         self._repository = repository
 
     def is_granted(self, feature: ConsentFeature) -> bool:
-        """Indique si l'utilisateur a accordé ce consentement.
+        """Indique si la fonctionnalité est autorisée.
 
         Args:
             feature: Fonctionnalité concernée.
 
         Returns:
-            `False` si jamais statué (défaut sûr) ou explicitement refusé.
+            Le choix de l'utilisateur s'il en a fait un ; sinon `True` seulement
+            pour les fonctionnalités de `ENABLED_BY_DEFAULT`.
         """
-        return self.status(feature) is ConsentStatus.GRANTED
+        status = self.status(feature)
+        if status is ConsentStatus.UNDECIDED:
+            return feature in ENABLED_BY_DEFAULT
+        return status is ConsentStatus.GRANTED
 
     def status(self, feature: ConsentFeature) -> ConsentStatus:
         """Indique si `feature` a été accordée, refusée, ou jamais demandée.
@@ -35,8 +43,7 @@ class ConsentManager:
             feature: Fonctionnalité concernée.
 
         Returns:
-            `UNDECIDED` si jamais statué — distinct de `DECLINED`, pour ne
-            jamais re-solliciter un refus explicite.
+            `UNDECIDED` si jamais statué, quel que soit le réglage par défaut.
         """
         record = self._repository.get(feature)
         if record is None:

@@ -2,11 +2,32 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, datetime
+from pathlib import Path
 
-from main import _app_slots, _day_bars, _event_rows
-from modules.focus_guard.entities.activity_summary import AppTime, DailyTotal
+import pytest
+
+from main import (
+    _EMPTY_BAR_HEIGHT,
+    _app_slots,
+    _apply_and_save,
+    _bar_value,
+    _day_bars,
+    _displayed_hours,
+    _event_rows,
+    _format_duration_label,
+    _restore_settings,
+)
+from modules.focus_guard.background import run_in_thread
+from modules.focus_guard.entities.activity_summary import (
+    AppTime,
+    DailySummary,
+    DailyTotal,
+    HourBucket,
+)
 from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
+from shared.app_settings import SettingsStore
 
 
 def test_app_slots_does_not_pad_with_empty_entries_below_three_apps() -> None:
@@ -56,7 +77,7 @@ def test_day_bars_marks_empty_days_with_the_empty_kind() -> None:
 
     bars = _day_bars(totals)
 
-    assert bars == ((date(2026, 12, 1), 0.12, "empty", "0 min"),)
+    assert bars == ((date(2026, 12, 1), _EMPTY_BAR_HEIGHT, "empty", "0 min"),)
 
 
 def test_day_bars_marks_distracted_days_when_distraction_dominates() -> None:
@@ -76,3 +97,71 @@ def test_day_bars_marks_high_productive_days() -> None:
 
     assert bars[0][2] == "high"
     assert bars[0][1] == 1.0
+
+
+def test_durations_under_a_minute_are_shown_in_seconds() -> None:
+    assert _format_duration_label(33) == "33 s"
+    assert _format_duration_label(0) == "0 min"
+
+
+def test_hourly_chart_follows_office_hours_and_keeps_late_activity() -> None:
+    summary = DailySummary(
+        day=date(2026, 12, 1),
+        productive_seconds=60,
+        distracting_seconds=0,
+        alert_count=0,
+        top_productive_apps=(),
+        top_distracting_apps=(),
+        hourly_buckets=(HourBucket(hour=22, productive_seconds=60, distracting_seconds=0),),
+    )
+
+    assert _displayed_hours(summary, (8, 18)) == range(8, 23)
+
+
+def test_bar_grows_with_every_tracked_minute() -> None:
+    one, two, full = (_bar_value(seconds, 3600) for seconds in (60, 120, 7200))
+
+    assert _EMPTY_BAR_HEIGHT < _bar_value(1, 3600) < one < two
+    assert full == 1.0
+
+
+class _FakeHoursGuard:
+    def __init__(self) -> None:
+        self.hours = (9, 20)
+
+    def set_office_hours(self, start_h: int, end_h: int) -> None:
+        if start_h >= end_h:
+            raise ValueError("plage vide")
+        self.hours = (start_h, end_h)
+
+
+def test_only_accepted_settings_are_saved_then_restored(tmp_path: Path) -> None:
+    guard = _FakeHoursGuard()
+    path = tmp_path / "settings.json"
+    setters: dict[str, Callable[..., None]] = {"office_hours": guard.set_office_hours}
+
+    _apply_and_save(SettingsStore(path), "office_hours", guard.set_office_hours, 8, 23)
+    _apply_and_save(SettingsStore(path), "office_hours", guard.set_office_hours, 23, 8)
+
+    guard.hours = (9, 20)
+    _restore_settings(SettingsStore(path), setters)
+    assert guard.hours == (8, 23)
+
+
+@pytest.mark.parametrize("saved", ['["8", "23"]', "[8]", '"8-23"', "[23, 8]"])
+def test_a_tampered_setting_is_ignored_at_startup(tmp_path: Path, saved: str) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(f'{{"office_hours": {saved}}}', encoding="utf-8")
+    guard = _FakeHoursGuard()
+
+    _restore_settings(SettingsStore(path), {"office_hours": guard.set_office_hours})
+
+    assert guard.hours == (9, 20)
+
+
+def test_run_in_thread_returns_the_answer_or_none_on_failure() -> None:
+    def _fail() -> bool:
+        raise RuntimeError("réseau")
+
+    assert run_in_thread(lambda: True).result(timeout=5) is True
+    assert run_in_thread(_fail).result(timeout=5) is None

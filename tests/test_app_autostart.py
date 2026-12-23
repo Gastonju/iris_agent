@@ -1,9 +1,11 @@
 """Tests de `shared/app_autostart.py` (registre simulé, jamais le vrai registre Windows).
 
 Ce fichier entier est ignoré hors Windows : `winreg` (module standard
-Windows-only) n'existe pas sur macOS/Linux, la fixture `_fake_registry`
-plante donc dès l'import — voir `tests/test_app_autostart_platform_guard.py`
-pour le comportement réel (no-op) attendu sur les autres OS.
+Windows-only) n'existe pas sur macOS/Linux — voir
+`tests/test_app_autostart_platform_guard.py` pour le comportement réel
+(no-op) attendu sur les autres OS. Le registre simulé lui-même vit dans
+`tests/conftest.py` (`isolated_autostart`), partagé avec
+`test_onboarding_wizard.py`.
 """
 
 from __future__ import annotations
@@ -19,50 +21,10 @@ from shared import app_autostart
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="winreg n'existe que sur Windows")
 
 
-class _FakeKey:
-    """Remplace le handle de clé retourné par `winreg.OpenKey` (context manager)."""
-
-    def __enter__(self) -> _FakeKey:
-        return self
-
-    def __exit__(self, *exc_info: object) -> None:
-        return None
-
-
 @pytest.fixture(autouse=True)
-def _fake_registry(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Remplace `winreg` par un registre en mémoire isolé pour chaque test."""
-    import winreg
-
-    store: dict[str, Any] = {}
-
-    def fake_open_key(hkey: object, subkey: str, reserved: int = 0, access: int = 0) -> _FakeKey:
-        del hkey, subkey, reserved, access
-        return _FakeKey()
-
-    def fake_query_value_ex(key: _FakeKey, value_name: str) -> tuple[Any, int]:
-        del key
-        if value_name not in store:
-            raise FileNotFoundError
-        return store[value_name], winreg.REG_SZ
-
-    def fake_set_value_ex(
-        key: _FakeKey, value_name: str, reserved: int, value_type: int, value: Any
-    ) -> None:
-        del key, reserved, value_type
-        store[value_name] = value
-
-    def fake_delete_value(key: _FakeKey, value_name: str) -> None:
-        del key
-        if value_name not in store:
-            raise FileNotFoundError
-        del store[value_name]
-
-    monkeypatch.setattr(winreg, "OpenKey", fake_open_key)
-    monkeypatch.setattr(winreg, "QueryValueEx", fake_query_value_ex)
-    monkeypatch.setattr(winreg, "SetValueEx", fake_set_value_ex)
-    monkeypatch.setattr(winreg, "DeleteValue", fake_delete_value)
-    return store
+def _fake_registry(isolated_autostart: dict[str, Any]) -> dict[str, Any]:
+    """Toujours actif dans ce fichier (voir `conftest.isolated_autostart`)."""
+    return isolated_autostart
 
 
 def test_is_autostart_enabled_false_by_default() -> None:

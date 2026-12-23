@@ -14,17 +14,17 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import sys
 from collections.abc import Callable
 from datetime import date
+from functools import partial
 
-from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-from PyQt6.QtWidgets import QApplication
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication
 
-from modules.focus_guard.detector import (
-    build_break_reminder_message,
-    build_end_of_day_summary_message,
-)
+from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
+from modules.focus_guard.detector import format_duration
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.entities.activity_summary import (
     AppTime,
@@ -36,20 +36,14 @@ from modules.focus_guard.entities.activity_summary import (
 from modules.focus_guard.entities.event_log import EventLogEntry
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
-from modules.focus_guard.pomodoro import PomodoroPhase, build_phase_change_message
-from modules.focus_guard.widgets import (
-    BreakReminderNotification,
-    DistractionNotification,
-    EndOfDaySummaryNotification,
-    PomodoroPhaseNotification,
-)
-from modules.focus_guard.window_actions import close_active_distraction, minimize_active_window
+from modules.focus_guard.popups import PopupPresenter
 from shared.app_autostart import (
     ensure_autostart_default_on_first_run,
     is_autostart_enabled,
     set_autostart_enabled,
 )
-from shared.iris_memory.entities.consent import ConsentStatus
+from shared.app_settings import SettingsStore
+from shared.i18n.translator import translator
 from shared.launcher.home_window import (
     SURVEILLANCE_OVERRIDE_AUTO,
     SURVEILLANCE_OVERRIDE_FORCED_ACTIVE,
@@ -60,6 +54,7 @@ from shared.launcher.home_window import (
 )
 from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
 from shared.launcher.tray_icon import AppTrayIcon
+from shared.ui_theme.theme import theme_manager
 
 logger = logging.getLogger(__name__)
 
@@ -70,17 +65,14 @@ logger = logging.getLogger(__name__)
 # de Gaston 2026-12-13).
 _APP_SLOTS = 3
 _SECONDS_PER_HOUR = 3600
-# Barres horaires alignées sur les graduations de l'axe (9h/11h/.../19h,
-# voir `home_window._build_hourly_card`) : une par heure de bureau.
-_DISPLAYED_HOURS = range(9, 20)
-_MIN_BAR_HEIGHT = 0.12
-# Aucun objectif Pomodoro quotidien n'est configurable aujourd'hui (YAGNI) :
-# "8" est une cible de présentation raisonnable, pas une valeur mesurée.
-_DAILY_POMODORO_GOAL = 8
+# Hauteurs 0..1 : une tranche vide reste un simple trait ; une tranche suivie
+# est visible tout de suite, puis grandit à chaque minute.
+_EMPTY_BAR_HEIGHT = 0.04
+_MIN_BAR_HEIGHT = 0.08
 # Référence "barre pleine" du graphique "Jour par jour" (écran "Bilan",
 # Semaine/Mois) : aucun objectif quotidien n'est configurable aujourd'hui
-# (YAGNI, même raison que `_DAILY_POMODORO_GOAL`) — 8h est une journée de
-# travail pleine raisonnable, pas une valeur mesurée.
+# (YAGNI) — 8h est une journée de travail pleine raisonnable, pas une valeur
+# mesurée.
 _FULL_DAY_SCALE_S = 8 * _SECONDS_PER_HOUR
 # Nom du canal IPC local (`QLocalServer`/`QLocalSocket`) utilisé pour détecter
 # qu'une instance d'Iris tourne déjà (voir `_bring_existing_instance_to_front`/
@@ -93,12 +85,13 @@ _IPC_TIMEOUT_MS = 200
 
 
 def _format_duration_label(seconds: int) -> str:
-    """Formate une durée en libellé court français ("3 h 48" ou "41 min")."""
-    minutes = seconds // 60
-    hours, remaining_minutes = divmod(minutes, 60)
-    if hours > 0:
-        return f"{hours} h {remaining_minutes:02d}"
-    return f"{remaining_minutes} min"
+    """Formate une durée ("3 h 48", "41 min", "33 s"), "0 min" si rien n'est suivi."""
+    return format_duration(seconds) if seconds else "0 min"
+
+
+def _bar_value(seconds: int, scale_s: int) -> float:
+    """Hauteur d'une barre suivie, `scale_s` secondes remplissant la barre."""
+    return _MIN_BAR_HEIGHT + (1 - _MIN_BAR_HEIGHT) * min(1.0, seconds / scale_s)
 
 
 def _app_slots(apps: tuple[AppTime, ...]) -> tuple[tuple[str, str, float], ...]:
@@ -122,8 +115,19 @@ def _app_slots(apps: tuple[AppTime, ...]) -> tuple[tuple[str, str, float], ...]:
     )
 
 
-def _hourly_bars(daily_summary: DailySummary) -> tuple[tuple[float, str, str], ...]:
-    """Convertit les buckets horaires réels en barres de présentation (9h-19h).
+def _displayed_hours(daily_summary: DailySummary, office_hours: tuple[int, int]) -> range:
+    """Heures affichées : les horaires de bureau, élargis à toute heure ayant de l'activité."""
+    start_h, end_h = office_hours
+    active = [
+        bucket.hour
+        for bucket in daily_summary.hourly_buckets
+        if bucket.productive_seconds or bucket.distracting_seconds
+    ]
+    return range(min([start_h, *active]), max([end_h - 1, *active]) + 1)
+
+
+def _hourly_bars(daily_summary: DailySummary, hours: range) -> tuple[tuple[float, str, str], ...]:
+    """Convertit les buckets horaires réels en barres de présentation (une par heure de `hours`).
 
     Le 3e élément (durée formatée, ex. "41 min") alimente l'info-bulle
     affichée au survol d'une barre (`HourlyBars.tooltips`, voir
@@ -133,26 +137,24 @@ def _hourly_bars(daily_summary: DailySummary) -> tuple[tuple[float, str, str], .
     """
     buckets_by_hour = {bucket.hour: bucket for bucket in daily_summary.hourly_buckets}
     bars: list[tuple[float, str, str]] = []
-    for hour in _DISPLAYED_HOURS:
+    for hour in hours:
         bucket = buckets_by_hour.get(hour)
         if bucket is None or (bucket.productive_seconds == 0 and bucket.distracting_seconds == 0):
-            bars.append((_MIN_BAR_HEIGHT, "empty", _format_duration_label(0)))
+            bars.append((_EMPTY_BAR_HEIGHT, "empty", _format_duration_label(0)))
             continue
         if bucket.distracting_seconds > bucket.productive_seconds:
-            value = min(1.0, bucket.distracting_seconds / _SECONDS_PER_HOUR)
             bars.append(
                 (
-                    max(value, _MIN_BAR_HEIGHT),
+                    _bar_value(bucket.distracting_seconds, _SECONDS_PER_HOUR),
                     "distracted",
                     _format_duration_label(bucket.distracting_seconds),
                 )
             )
             continue
-        value = min(1.0, bucket.productive_seconds / _SECONDS_PER_HOUR)
-        kind = "high" if value >= 0.66 else "mid" if value >= 0.33 else "low"
-        bars.append(
-            (max(value, _MIN_BAR_HEIGHT), kind, _format_duration_label(bucket.productive_seconds))
-        )
+        ratio = bucket.productive_seconds / _SECONDS_PER_HOUR
+        kind = "high" if ratio >= 0.66 else "mid" if ratio >= 0.33 else "low"
+        value = _bar_value(bucket.productive_seconds, _SECONDS_PER_HOUR)
+        bars.append((value, kind, _format_duration_label(bucket.productive_seconds)))
     return tuple(bars)
 
 
@@ -166,16 +168,23 @@ def _event_rows(events: tuple[EventLogEntry, ...]) -> tuple[tuple[str, str, str]
 def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
     """Convertit le vrai bilan + l'état Pomodoro en vue de présentation pour `HomeWindow`."""
     daily = guard.daily_summary()
+    hours = _displayed_hours(daily, guard.office_hours)
+    sessions_per_cycle, cycles = guard.pomodoro_cycles_setting
     return DailySummaryView(
         focus_percent=daily.concentration_pct,
         focused_time_label=_format_duration_label(daily.productive_seconds),
         distracted_time_label=_format_duration_label(daily.distracting_seconds),
         focused_seconds=daily.productive_seconds,
         distracted_seconds=daily.distracting_seconds,
+        pomodoro_session=guard.pomodoro_session,
+        # Le réglage a pu baisser pendant le cycle en cours : jamais "3 sur 2".
+        pomodoro_sessions_per_cycle=max(guard.pomodoro_session, sessions_per_cycle),
         pomodoro_cycle=guard.pomodoro_cycle,
-        pomodoro_total=max(guard.pomodoro_cycle, _DAILY_POMODORO_GOAL),
-        minutes_to_break=guard.pomodoro_remaining_s() // 60,
-        hourly_bars=_hourly_bars(daily),
+        pomodoro_cycles=max(guard.pomodoro_cycle, cycles),
+        minutes_to_break=math.ceil(guard.pomodoro_remaining_s() / 60),
+        pomodoro_phase=guard.pomodoro_phase.value,
+        hourly_bars=_hourly_bars(daily, hours),
+        first_hour=hours.start,
         productive_apps=_app_slots(daily.top_productive_apps),
         distractions=_app_slots(daily.top_distracting_apps),
         distraction_count=daily.alert_count,
@@ -194,25 +203,24 @@ def _day_bars(daily_totals: tuple[DailyTotal, ...]) -> tuple[tuple[date, float, 
     bars: list[tuple[date, float, str, str]] = []
     for day_total in daily_totals:
         if day_total.productive_seconds == 0 and day_total.distracting_seconds == 0:
-            bars.append((day_total.day, _MIN_BAR_HEIGHT, "empty", _format_duration_label(0)))
+            bars.append((day_total.day, _EMPTY_BAR_HEIGHT, "empty", _format_duration_label(0)))
             continue
         if day_total.distracting_seconds > day_total.productive_seconds:
-            value = min(1.0, day_total.distracting_seconds / _FULL_DAY_SCALE_S)
             bars.append(
                 (
                     day_total.day,
-                    max(value, _MIN_BAR_HEIGHT),
+                    _bar_value(day_total.distracting_seconds, _FULL_DAY_SCALE_S),
                     "distracted",
                     _format_duration_label(day_total.distracting_seconds),
                 )
             )
             continue
-        value = min(1.0, day_total.productive_seconds / _FULL_DAY_SCALE_S)
-        kind = "high" if value >= 0.66 else "mid" if value >= 0.33 else "low"
+        ratio = day_total.productive_seconds / _FULL_DAY_SCALE_S
+        kind = "high" if ratio >= 0.66 else "mid" if ratio >= 0.33 else "low"
         bars.append(
             (
                 day_total.day,
-                max(value, _MIN_BAR_HEIGHT),
+                _bar_value(day_total.productive_seconds, _FULL_DAY_SCALE_S),
                 kind,
                 _format_duration_label(day_total.productive_seconds),
             )
@@ -231,86 +239,6 @@ def _build_range_summary_view(summary: WeeklySummary | MonthlySummary) -> RangeS
         productive_apps=_app_slots(summary.top_productive_apps),
         distractions=_app_slots(summary.top_distracting_apps),
     )
-
-
-def _connect_alert_popups(guard: FocusGuard) -> None:
-    """Affiche une popup flottante à chaque alerte de distraction.
-
-    Les popups affichées sont gardées en vie dans `popups` : sans référence
-    conservée, PyQt6 les détruirait dès la fin de `_on_alert`, avant que
-    l'utilisateur ne les voie.
-    """
-    popups: list[DistractionNotification] = []
-
-    def _on_alert(message: str) -> None:
-        popup = DistractionNotification(
-            message,
-            activity_label=guard.current_alert_label,
-            site_scope=guard.current_alert_site_scope,
-            auto_dismiss_ms=guard.popup_auto_close_ms,
-        )
-        popup.acknowledged.connect(lambda: popups.remove(popup))
-        popup.close_requested.connect(close_active_distraction)
-        popup.minimize_requested.connect(minimize_active_window)
-        popup.snooze_requested.connect(guard.snooze_alerts_for)
-        popup.show()
-        popups.append(popup)
-
-    guard.alert_triggered.connect(_on_alert)
-
-
-def _connect_pomodoro_popups(guard: FocusGuard) -> None:
-    """Affiche une popup flottante à chaque changement de phase Pomodoro.
-
-    Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
-    """
-    popups: list[PomodoroPhaseNotification] = []
-
-    def _on_phase_changed(phase: PomodoroPhase) -> None:
-        message = build_phase_change_message(phase, guard.pomodoro_remaining_s())
-        popup = PomodoroPhaseNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms)
-        popup.acknowledged.connect(lambda: popups.remove(popup))
-        popup.show()
-        popups.append(popup)
-
-    guard.pomodoro_phase_changed.connect(_on_phase_changed)
-
-
-def _connect_end_of_day_summary_popup(guard: FocusGuard) -> None:
-    """Affiche une popup récapitulative une fois par jour, à la fin des horaires de bureau.
-
-    Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
-    """
-    popups: list[EndOfDaySummaryNotification] = []
-
-    def _on_summary(summary: DailySummary) -> None:
-        message = build_end_of_day_summary_message(summary)
-        popup = EndOfDaySummaryNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms)
-        popup.acknowledged.connect(lambda: popups.remove(popup))
-        popup.show()
-        popups.append(popup)
-
-    guard.end_of_day_summary_triggered.connect(_on_summary)
-
-
-def _connect_break_reminder_popup(guard: FocusGuard) -> None:
-    """Affiche une popup à chaque rappel de pause (période prolongée sans pause).
-
-    Même raison de garder une référence vivante que `_connect_alert_popups`
-    (sinon PyQt6 détruirait la popup avant affichage).
-    """
-    popups: list[BreakReminderNotification] = []
-
-    def _on_reminder(streak_seconds: int) -> None:
-        message = build_break_reminder_message(streak_seconds)
-        popup = BreakReminderNotification(message, auto_dismiss_ms=guard.popup_auto_close_ms)
-        popup.acknowledged.connect(lambda: popups.remove(popup))
-        popup.show()
-        popups.append(popup)
-
-    guard.break_reminder_triggered.connect(_on_reminder)
 
 
 _SURVEILLANCE_OVERRIDE_LABEL_BY_VALUE: dict[bool | None, str] = {
@@ -337,45 +265,73 @@ def _surveillance_override_from_label(label: str) -> bool | None:
     return _SURVEILLANCE_OVERRIDE_VALUE_BY_LABEL[label]
 
 
-def _set_office_hours_safely(guard: FocusGuard, start_h: int, end_h: int) -> None:
-    """Relaie un changement d'horaires de bureau vers `guard`, sans jamais planter l'UI.
+def _settings_setters(guard: FocusGuard) -> dict[str, Callable[..., None]]:
+    """Réglages de Focus Guard conservés d'un lancement à l'autre : nom -> façon de l'appliquer."""
 
-    `HomeWindow` valide déjà `start_h < end_h` avant d'appeler ce callback
-    (voir `HomeWindow._on_office_hours_changed`), mais `FocusGuard.
-    set_office_hours` reste la source de vérité de la règle métier (toute
-    donnée venant de l'UI reste non fiable, `CLAUDE.md`) — un rejet ici est
-    donc inattendu, mais ne doit jamais remonter comme une exception non
-    gérée jusqu'à la boucle Qt.
-    """
-    try:
-        guard.set_office_hours(start_h, end_h)
-    except ValueError:
-        logger.warning("Horaires de bureau invalides ignorés : %sh-%sh.", start_h, end_h)
-
-
-def _set_pomodoro_durations_safely(
-    guard: FocusGuard, work_min: int, short_break_min: int, long_break_min: int
-) -> None:
-    """Relaie un changement de durées Pomodoro vers `guard`, sans jamais planter l'UI."""
-    try:
+    def _set_durations(work_min: int, short_break_min: int, long_break_min: int) -> None:
         guard.set_pomodoro_durations(
             work_min=work_min, short_break_min=short_break_min, long_break_min=long_break_min
         )
-    except ValueError:
-        logger.warning(
-            "Durées Pomodoro invalides ignorées : travail=%s, pause courte=%s, pause longue=%s.",
-            work_min,
-            short_break_min,
-            long_break_min,
-        )
+
+    def _set_cycles(sessions_per_cycle: int, cycles: int) -> None:
+        guard.set_pomodoro_cycles(sessions_per_cycle=sessions_per_cycle, cycles=cycles)
+
+    return {
+        "office_hours": guard.set_office_hours,
+        "surveillance_override": guard.set_surveillance_override,
+        "pomodoro_durations": _set_durations,
+        "pomodoro_cycles": _set_cycles,
+        "popup_auto_close_s": guard.set_popup_auto_close_s,
+        "end_of_day_summary": guard.set_end_of_day_summary_enabled,
+        "break_reminder": guard.set_break_reminder_enabled,
+    }
 
 
-def _set_popup_auto_close_safely(guard: FocusGuard, seconds: int) -> None:
-    """Relaie un changement de délai de fermeture de popup vers `guard`, sans planter l'UI."""
+def _apply_and_save(
+    settings: SettingsStore, name: str, apply: Callable[..., None], *values: object
+) -> None:
+    """Applique un réglage changé à l'écran, puis l'enregistre s'il a été accepté.
+
+    Un rejet (`ValueError`) ne doit jamais remonter comme une exception non
+    gérée jusqu'à la boucle Qt.
+    """
     try:
-        guard.set_popup_auto_close_s(seconds)
+        apply(*values)
     except ValueError:
-        logger.warning("Délai de fermeture de popup invalide ignoré : %ss.", seconds)
+        logger.warning("Réglage invalide ignoré : %s %s.", name, values)
+        return
+    settings.set(name, list(values))
+
+
+def _restore_settings(
+    settings: SettingsStore,
+    setters: dict[str, Callable[..., None]],
+    *,
+    skip: tuple[str, ...] = (),
+) -> None:
+    """Réapplique les réglages enregistrés (fichier non fiable : valeurs vérifiées)."""
+    for name, apply in setters.items():
+        values = settings.get(name)
+        if name in skip or not isinstance(values, list):
+            continue
+        try:
+            if not all(value is None or isinstance(value, int) for value in values):
+                raise TypeError(name)
+            apply(*values)
+        except (TypeError, ValueError):
+            logger.warning("Réglage enregistré invalide ignoré : %s.", name)
+
+
+def _restore_appearance(settings: SettingsStore) -> None:
+    """Réapplique le thème et la langue choisis, et enregistre leurs prochains changements."""
+    theme_name = settings.get("theme")
+    if isinstance(theme_name, str):
+        theme_manager.set_theme(theme_name)
+    language = settings.get("language")
+    if isinstance(language, str):
+        translator.set_language(language)
+    theme_manager.theme_changed.connect(lambda theme: settings.set("theme", theme.name))
+    translator.language_changed.connect(lambda code: settings.set("language", code))
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -459,18 +415,40 @@ def _start_app(
     """
     ensure_autostart_default_on_first_run()
     guard = build_focus_guard()
+    settings = SettingsStore()
+    _restore_appearance(settings)
+    setters = _settings_setters(guard)
+    # `--fast` impose ses propres durées et force la surveillance.
+    fast_overrides = ("pomodoro_durations", "surveillance_override") if args.fast else ()
+    _restore_settings(settings, setters, skip=fast_overrides)
+
+    def _saving(name: str) -> Callable[..., None]:
+        return partial(_apply_and_save, settings, name, setters[name])
+
+    save_override = _saving("surveillance_override")
     if args.fast:
         # Sans ça, tester en dehors de 9h-20h ne déclencherait jamais rien en
-        # mode Libre/Deep Work (seul le Pomodoro ignore cette plage, voir
+        # mode Libre (le seul limité à cette plage, voir
         # `FocusGuard._should_run`) — `--fast` est déjà un mode de test
         # explicite, jamais actif par défaut.
         guard.set_surveillance_override(True)
-    _connect_alert_popups(guard)
-    _connect_pomodoro_popups(guard)
-    _connect_end_of_day_summary_popup(guard)
-    _connect_break_reminder_popup(guard)
+    PopupPresenter(guard)
+    # Sans ça, quitter en Deep Work laisse les notifications système coupées.
+    app.aboutToQuit.connect(guard.stop)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
+
+    # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
+    # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
+    # jamais connaissance d'`OnboardingWizard` (Dependency Inversion, simple
+    # callback comme les autres providers ci-dessous).
+    replay_wizards: list[OnboardingWizard] = []
+
+    def _replay_onboarding() -> None:
+        wizard = OnboardingWizard(office_hours=guard.office_hours)
+        replay_wizards.append(wizard)
+        wizard.completed.connect(lambda: replay_wizards.remove(wizard))
+        wizard.show()
 
     window = HomeWindow(
         summary_provider=lambda: _build_summary_view(guard),
@@ -478,37 +456,41 @@ def _start_app(
         monthly_summary_provider=lambda: _build_range_summary_view(guard.monthly_summary()),
         ai_consent_provider=lambda: guard.ai_consent_granted,
         on_ai_consent_toggled=lambda granted: guard.set_ai_consent(granted=granted),
-        ai_consent_undecided_provider=lambda: guard.ai_consent_status is ConsentStatus.UNDECIDED,
         focus_guard_running_provider=lambda: guard.is_running,
+        surveillance_active_provider=lambda: guard.is_watching,
+        alert_threshold_provider=lambda: format_duration(guard.alert_threshold_s),
         on_focus_guard_running_toggled=lambda running: guard.start() if running else guard.stop(),
         focus_mode_provider=lambda: guard.mode.value,
         on_focus_mode_changed=lambda mode: guard.set_mode(FocusMode(mode)),
         office_hours_provider=lambda: guard.office_hours,
-        on_office_hours_changed=lambda start_h, end_h: _set_office_hours_safely(
-            guard, start_h, end_h
-        ),
+        on_office_hours_changed=_saving("office_hours"),
         surveillance_override_provider=lambda: _surveillance_override_label(
             guard.surveillance_override
         ),
-        on_surveillance_override_changed=lambda label: guard.set_surveillance_override(
+        on_surveillance_override_changed=lambda label: save_override(
             _surveillance_override_from_label(label)
         ),
         pomodoro_durations_provider=lambda: guard.pomodoro_durations_min,
-        on_pomodoro_durations_changed=(
-            lambda work_min, short_break_min, long_break_min: _set_pomodoro_durations_safely(
-                guard, work_min, short_break_min, long_break_min
-            )
-        ),
+        on_pomodoro_durations_changed=_saving("pomodoro_durations"),
+        pomodoro_cycles_provider=lambda: guard.pomodoro_cycles_setting,
+        on_pomodoro_cycles_changed=_saving("pomodoro_cycles"),
         popup_auto_close_provider=lambda: guard.popup_auto_close_ms // 1000,
-        on_popup_auto_close_changed=lambda seconds: _set_popup_auto_close_safely(guard, seconds),
+        on_popup_auto_close_changed=_saving("popup_auto_close_s"),
         end_of_day_summary_enabled_provider=lambda: guard.end_of_day_summary_enabled,
-        on_end_of_day_summary_toggled=guard.set_end_of_day_summary_enabled,
+        on_end_of_day_summary_toggled=_saving("end_of_day_summary"),
         break_reminder_enabled_provider=lambda: guard.break_reminder_enabled,
-        on_break_reminder_toggled=guard.set_break_reminder_enabled,
+        on_break_reminder_toggled=_saving("break_reminder"),
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
         on_clear_cache=guard.clear_verdict_cache,
+        on_replay_onboarding=_replay_onboarding,
+        minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
+        on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
     )
+    # Changements venus d'ailleurs que de la fenêtre (minuteur, réponse à la
+    # question de fin de cycle) : affichés tout de suite, pas 15 s plus tard.
+    guard.pomodoro_phase_changed.connect(lambda _phase: window.schedule_refresh())
+    guard.mode_changed.connect(lambda _mode: window.schedule_refresh())
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()
@@ -572,7 +554,10 @@ def main() -> None:
     if has_seen_onboarding():
         _launch_real_app()
     else:
-        wizard = OnboardingWizard()
+        # Avant `build_focus_guard()` : pas encore de `FocusGuard` dont lire
+        # `office_hours` au tout premier lancement (voir `_replay_onboarding`,
+        # qui lit la valeur réelle une fois Focus Guard démarré).
+        wizard = OnboardingWizard(office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H))
         kept_alive.append(wizard)
         wizard.completed.connect(_launch_real_app)
         wizard.show()

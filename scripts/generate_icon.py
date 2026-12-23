@@ -1,16 +1,15 @@
 """Génère l'icône maître d'Iris (`assets/icon/icon.png`), la même sur les 3 OS.
 
-Design "pulsation" : anneaux concentriques teal autour d'un cœur ambre — évoque
-une présence ambiante, sans la connotation de surveillance d'un motif "œil"
-(écarté lors du choix avec Gaston, 2026-12-16 : Focus Guard observe déjà les
-fenêtres actives, un œil aurait renforcé cette lecture). Couleurs reprises de
-`shared.ui_theme.colors` (source de vérité unique, jamais dupliquées en dur) :
-seul `_BG` (fond du carré arrondi) n'y est pas défini tel quel — c'est `colors.SLATE_900`.
+Le logo Iris : 3 pétales + cœur ambre (voir `shared.ui_theme.flower_geometry`,
+source unique des points de contrôle et des couleurs — aussi utilisée par
+l'icône de fenêtre/barre de titre, `shared.ui_theme.icons`). Pillow ne sait
+pas remplir une courbe de Bézier : chaque pétale/gorge est donc échantillonnée
+en polygone via `flower_geometry.sample_curve` avant d'être dessinée.
 
 Dessiné en haute résolution (1024px) avec un facteur de suréchantillonnage
 puis réduit en LANCZOS : un simple `Image.new(1024, ...)` donnerait des bords
-de cercle visiblement crénelés une fois affiché en petit (favicon 16px,
-icône de la barre des tâches).
+visiblement crénelés une fois affiché en petit (favicon 16px, icône de la
+barre des tâches).
 
 Usage :
     python scripts/generate_icon.py
@@ -25,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PIL import Image, ImageDraw  # noqa: E402
 
-from shared.ui_theme import colors  # noqa: E402
+from shared.ui_theme import flower_geometry  # noqa: E402
 
 _OUTPUT_PATH = Path(__file__).resolve().parent.parent / "assets" / "icon" / "icon.png"
 # `.ico` multi-résolution, nécessaire à l'installeur NSIS (`Icon`/`UninstallIcon`
@@ -36,13 +35,58 @@ _ICO_OUTPUT_PATH = Path(__file__).resolve().parent.parent / "assets" / "icon" / 
 _ICO_SIZES = ((16, 16), (32, 32), (48, 48), (256, 256))
 _MASTER_SIZE_PX = 1024
 _SUPERSAMPLE_FACTOR = 4
-_BG = colors.SLATE_900
-_RING_COLORS = (colors.TEAL, colors.TEAL_LIGHT, colors.TEAL_LIGHTER)
-_CORE_COLOR = colors.AMBER
-_CORNER_RADIUS_RATIO = 0.22
 _PADDING_RATIO = 0.06
-_RING_RADIUS_RATIOS = (0.40, 0.30, 0.20)
-_CORE_RADIUS_RATIO = 0.09
+
+
+def _to_pixels(point: flower_geometry.Point, *, pad: float, scale: float) -> tuple[float, float]:
+    """Convertit un point du repère `flower_geometry` (viewBox 0-100) en pixels.
+
+    Args:
+        point: Point en coordonnées de la viewBox.
+        pad: Marge (en pixels) laissée sur chaque bord du canevas.
+        scale: Facteur d'échelle de la viewBox vers le canevas suréchantillonné.
+
+    Returns:
+        Le point en coordonnées pixels.
+    """
+    x, y = point
+    return (pad + x * scale, pad + y * scale)
+
+
+def _petal_polygon(angle_deg: float, *, pad: float, scale: float) -> list[tuple[float, float]]:
+    """Échantillonne un pétale (ou une gorge) en polygone, pivoté et mis à l'échelle.
+
+    Args:
+        angle_deg: Angle de rotation du pétale (voir `flower_geometry.PETAL_ANGLES_DEG`).
+        pad: Marge (en pixels) laissée sur chaque bord du canevas.
+        scale: Facteur d'échelle de la viewBox vers le canevas suréchantillonné.
+
+    Returns:
+        Les sommets du polygone, en pixels.
+    """
+    points = [flower_geometry.PETAL_CURVES[0][0]]
+    for curve in flower_geometry.PETAL_CURVES:
+        points.extend(flower_geometry.sample_curve(curve))
+    rotated = (flower_geometry.rotate_point(p, angle_deg) for p in points)
+    return [_to_pixels(p, pad=pad, scale=scale) for p in rotated]
+
+
+def _throat_polygon(angle_deg: float, *, pad: float, scale: float) -> list[tuple[float, float]]:
+    """Échantillonne la gorge ambre d'un pétale en polygone, pivotée et mise à l'échelle.
+
+    Args:
+        angle_deg: Angle de rotation (même convention que `_petal_polygon`).
+        pad: Marge (en pixels) laissée sur chaque bord du canevas.
+        scale: Facteur d'échelle de la viewBox vers le canevas suréchantillonné.
+
+    Returns:
+        Les sommets du polygone, en pixels.
+    """
+    points = [flower_geometry.THROAT_CURVES[0][0]]
+    for curve in flower_geometry.THROAT_CURVES:
+        points.extend(flower_geometry.sample_curve(curve))
+    rotated = (flower_geometry.rotate_point(p, angle_deg) for p in points)
+    return [_to_pixels(p, pad=pad, scale=scale) for p in rotated]
 
 
 def _render(size_px: int) -> Image.Image:
@@ -56,22 +100,21 @@ def _render(size_px: int) -> Image.Image:
     """
     image = Image.new("RGBA", (size_px, size_px), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    pad = int(size_px * _PADDING_RATIO)
-    draw.rounded_rectangle(
-        [pad, pad, size_px - pad, size_px - pad],
-        radius=int(size_px * _CORNER_RADIUS_RATIO),
-        fill=_BG,
-    )
-    center = size_px // 2
-    for radius_ratio, color in zip(_RING_RADIUS_RATIOS, _RING_COLORS, strict=True):
-        radius = int(size_px * radius_ratio)
-        draw.ellipse(
-            [center - radius, center - radius, center + radius, center + radius], fill=color
-        )
-    core_radius = int(size_px * _CORE_RADIUS_RATIO)
+    pad = size_px * _PADDING_RATIO
+    scale = (size_px - 2 * pad) / flower_geometry.VIEWBOX_SIZE
+
+    for angle, color in zip(
+        flower_geometry.PETAL_ANGLES_DEG, flower_geometry.PETAL_COLORS, strict=True
+    ):
+        draw.polygon(_petal_polygon(angle, pad=pad, scale=scale), fill=color)
+    for angle in flower_geometry.PETAL_ANGLES_DEG:
+        draw.polygon(_throat_polygon(angle, pad=pad, scale=scale), fill=flower_geometry.CORE_COLOR)
+
+    cx, cy = _to_pixels(flower_geometry.CENTER, pad=pad, scale=scale)
+    core_radius = flower_geometry.CENTER_RADIUS * scale
     draw.ellipse(
-        [center - core_radius, center - core_radius, center + core_radius, center + core_radius],
-        fill=_CORE_COLOR,
+        [cx - core_radius, cy - core_radius, cx + core_radius, cy + core_radius],
+        fill=flower_geometry.CORE_COLOR,
     )
     return image
 

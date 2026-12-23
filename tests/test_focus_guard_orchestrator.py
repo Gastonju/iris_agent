@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from concurrent.futures import Future
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from PyQt6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard import constants
+from modules.focus_guard.detector import ActivityCategory, DistractionAlert
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.focus_guard import FocusGuard
@@ -21,12 +24,19 @@ from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySu
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
 from modules.focus_guard.window_watcher import ActiveWindow
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
-from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from tests.test_focus_guard_activity import FakeActivityRepository
 
 _WORK_HOUR = datetime(2026, 10, 15, 10, 0, 0)
 _OUT_OF_HOURS = datetime(2026, 10, 15, 22, 0, 0)
+
+
+def _run_now(task: Callable[[], bool | None]) -> Future[bool | None]:
+    """Exécute l'appel IA tout de suite : pas de thread dans les tests."""
+    future: Future[bool | None] = Future()
+    future.set_result(task())
+    return future
 
 
 class _Clock:
@@ -136,7 +146,29 @@ def _build_focus_guard(
         minimize_distraction=minimize_distraction or _FakeMinimizer(),
         minimize_all_distracting=minimize_all_distracting or _FakeAllDistractingMinimizer(),
         verdict_cache=verdict_cache or _FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
+
+
+def _poll_through(guard: FocusGuard, clock: _Clock, seconds: int) -> None:
+    """Fait passer `seconds` en pollant régulièrement, comme le `QTimer` réel.
+
+    Un seul saut dans le temps serait traité comme une veille de l'ordinateur.
+    """
+    remaining = seconds
+    while remaining > 0:
+        step = min(remaining, constants.MAX_POLL_GAP_S)
+        clock.advance(step)
+        guard.poll_now()
+        remaining -= step
+
+
+def _run_at_real_pace(guard: FocusGuard, clock: _Clock, seconds: int) -> None:
+    """Comme `_poll_through`, au rythme exact du `QTimer` (Deep Work compte en secondes)."""
+    tick_s = constants.POLL_INTERVAL_MS // 1000
+    for _ in range(seconds // tick_s):
+        clock.advance(tick_s)
+        guard.poll_now()
 
 
 def _distracting_window() -> ActiveWindow:
@@ -232,7 +264,7 @@ def test_poll_does_nothing_outside_work_hours_without_override(
     clock = _Clock(_OUT_OF_HOURS)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     for _ in range(5):
         clock.advance(2)
@@ -292,23 +324,47 @@ def test_pomodoro_advances_outside_work_hours_without_override(
     assert guard.pomodoro_phase is PomodoroPhase.SHORT_BREAK
 
 
-def test_pomodoro_distraction_detection_still_gated_outside_work_hours(
-    tmp_path: Path, qt_app: QApplication
+@pytest.mark.parametrize(("override", "alerted"), [(None, True), (True, True), (False, False)])
+def test_pomodoro_alerts_at_any_hour_unless_forced_off(
+    tmp_path: Path, qt_app: QApplication, override: bool | None, alerted: bool
 ) -> None:
-    """Le minuteur avance hors horaires, mais la détection de distraction reste coupée."""
+    """Un Pomodoro lancé le soir surveille aussi ; "Forcer inactive" garde le dernier mot."""
     clock = _Clock(_OUT_OF_HOURS)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.set_surveillance_override(override)
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     while clock.current < _OUT_OF_HOURS + timedelta(
-        seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S
+        seconds=constants.DISTRACTION_THRESHOLD_POMODORO_S + 4
     ):
         clock.advance(2)
         guard.poll_now()
-    assert alerts == []
-    assert guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds == 0
+    assert bool(alerts) is alerted
+    assert (guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds > 0) is alerted
+
+
+@pytest.mark.parametrize(("override", "put_away"), [(None, 1), (True, 1), (False, 0)])
+def test_deep_work_minimizes_at_any_hour_unless_forced_off(
+    tmp_path: Path, qt_app: QApplication, override: bool | None, put_away: int
+) -> None:
+    """Même règle que le Pomodoro : lancé exprès le soir, il range ; "Forcer inactive" l'arrête."""
+    clock = _Clock(_OUT_OF_HOURS)
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_distracting_window()),
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.set_surveillance_override(override)
+    guard.set_mode(FocusMode.DEEP_WORK)
+    guard.poll_now()
+    _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 2)
+    assert minimizer.calls == put_away
+    assert guard.daily_summary(_OUT_OF_HOURS.date()).alert_count == put_away
 
 
 # ─── Détection / bilan ──────────────────────────────────────────────────────
@@ -343,7 +399,7 @@ def test_poll_emits_alert_once_threshold_reached(tmp_path: Path, qt_app: QApplic
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -375,8 +431,7 @@ def test_monthly_summary_is_wired_to_real_activity(tmp_path: Path, qt_app: QAppl
     window_box = _WindowBox(_productive_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.poll_now()
-    clock.advance(600)
-    guard.poll_now()
+    _poll_through(guard, clock, 600)
 
     summary = guard.monthly_summary(clock.current.date())
 
@@ -397,7 +452,7 @@ def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
 
     guard.poll_now()
@@ -412,20 +467,20 @@ def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert "5 min" in alerts[0]
+    assert alerts[0].total_s == constants.DISTRACTION_THRESHOLD_POMODORO_S
 
 
-def test_ai_consent_defaults_to_not_granted(tmp_path: Path, qt_app: QApplication) -> None:
+def test_ai_classification_is_on_by_default(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
-    assert guard.ai_consent_granted is False
+    assert guard.ai_consent_granted is True
 
 
 def test_set_ai_consent_updates_state(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
-    guard.set_ai_consent(granted=True)
-    assert guard.ai_consent_granted is True
+    guard.set_ai_consent(granted=False)
+    assert guard.ai_consent_granted is False
 
 
 def test_ambiguous_window_never_alerts_without_ai_confirmation(
@@ -434,7 +489,7 @@ def test_ambiguous_window_never_alerts_without_ai_confirmation(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_ambiguous_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(
@@ -455,8 +510,7 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
     n'était jamais remonté, même une fois l'IA confirmée : "Distractions
     interceptées" affichait un compteur d'alertes non nul mais une liste
     vide (retour de Gaston, 2026-12-13). Voir
-    `DistractionDetector.unflushed_distracted_s`/
-    `FocusGuard._flush_classified_window_time`.
+    `FocusGuard._apply_verdict`.
     """
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_ambiguous_window())
@@ -474,6 +528,7 @@ def test_ai_confirmed_unknown_distraction_is_counted_in_daily_summary(
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=_FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -512,8 +567,9 @@ def test_ai_confirmed_unknown_window_is_counted_as_productive(
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=_FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -525,19 +581,6 @@ def test_ai_confirmed_unknown_window_is_counted_as_productive(
     assert summary.productive_seconds >= constants.DISTRACTION_THRESHOLD_FREE_S
     assert summary.top_productive_apps != ()
     assert any(event.kind is EventKind.AI_CONFIRMED_PRODUCTIVE for event in summary.events)
-
-
-def test_ai_consent_status_starts_undecided(tmp_path: Path, qt_app: QApplication) -> None:
-    clock = _Clock(_WORK_HOUR)
-    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
-    assert guard.ai_consent_status is ConsentStatus.UNDECIDED
-
-
-def test_ai_consent_status_reflects_explicit_decline(tmp_path: Path, qt_app: QApplication) -> None:
-    clock = _Clock(_WORK_HOUR)
-    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
-    guard.set_ai_consent(granted=False)
-    assert guard.ai_consent_status is ConsentStatus.DECLINED
 
 
 # ─── Deep Work ──────────────────────────────────────────────────────────────
@@ -554,11 +597,9 @@ def test_deep_work_suppresses_the_interruptive_popup(tmp_path: Path, qt_app: QAp
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_mode(FocusMode.DEEP_WORK)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
-    guard.poll_now()
-    clock.advance(2)
-    guard.poll_now()
+    _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 4)
     assert alerts == []
     assert guard.daily_summary(clock.current.date()).alert_count == 1
 
@@ -608,9 +649,56 @@ def test_deep_work_minimizes_distraction_automatically(
     )
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.poll_now()
+    _run_at_real_pace(guard, clock, 14)
+    assert minimizer.calls == 0
     clock.advance(2)
     guard.poll_now()
     assert minimizer.calls == 1
+
+
+def test_a_window_that_refuses_to_minimize_is_retried_but_counted_once(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Ex. jeu lancé en administrateur : sans ça, des centaines de distractions par heure."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=window_box,
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.set_mode(FocusMode.DEEP_WORK)
+    _run_at_real_pace(guard, clock, 300)
+    assert minimizer.calls >= 10
+    assert guard.daily_summary(clock.current.date()).alert_count == 1
+
+    window_box.window = _productive_window()
+    _run_at_real_pace(guard, clock, 4)
+    window_box.window = _distracting_window()
+    _run_at_real_pace(guard, clock, 300)
+    assert guard.daily_summary(clock.current.date()).alert_count == 2
+
+
+def test_deep_work_respects_an_ignored_site(tmp_path: Path, qt_app: QApplication) -> None:
+    """ "Ignorer" choisi sur une alerte vaut aussi en Deep Work, jusqu'à son expiration."""
+    clock = _Clock(_WORK_HOUR)
+    minimizer = _FakeMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_distracting_window()),
+        qt_app=qt_app,
+        minimize_distraction=minimizer,
+    )
+    guard.snooze_alerts_for("Instagram", clock.current)
+    guard.set_mode(FocusMode.DEEP_WORK)
+    _run_at_real_pace(guard, clock, constants.ALERT_SNOOZE_MINUTES * 60 - 4)
+    assert minimizer.calls == 0
+    _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 8)
+    assert minimizer.calls > 0
 
 
 def test_entering_deep_work_minimizes_already_open_distracting_windows(
@@ -701,7 +789,7 @@ def test_custom_office_hours_extend_surveillance_outside_default_range(
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_office_hours(21, 23)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < start + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -787,11 +875,12 @@ def test_set_end_of_day_summary_enabled_updates_the_property(
 def test_poll_emits_end_of_day_summary_once_office_hours_end(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
-    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H - 1, 59, 30))
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
     guard.poll_now()
+    _poll_through(guard, clock, 30)
     assert len(summaries) == 1
 
 
@@ -809,11 +898,12 @@ def test_poll_does_not_emit_end_of_day_summary_before_office_hours_end(
 def test_poll_does_not_emit_end_of_day_summary_twice_the_same_day(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
-    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H - 1, 59, 30))
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
     guard.poll_now()
+    _poll_through(guard, clock, 30)
     clock.advance(60 * 60)  # 1h plus tard, toujours après l'heure de fin
     guard.poll_now()
     assert len(summaries) == 1
@@ -822,13 +912,15 @@ def test_poll_does_not_emit_end_of_day_summary_twice_the_same_day(
 def test_poll_emits_end_of_day_summary_again_the_next_day(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
-    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H - 1, 59, 30))
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
     guard.poll_now()
-    clock.current = datetime(2026, 10, 16, constants.WORK_HOURS_END_H, 0, 0)
+    _poll_through(guard, clock, 30)
+    clock.current = datetime(2026, 10, 16, constants.WORK_HOURS_END_H - 1, 59, 30)
     guard.poll_now()
+    _poll_through(guard, clock, 30)
     assert len(summaries) == 2
 
 
@@ -853,12 +945,13 @@ def test_end_of_day_summary_fires_even_when_surveillance_is_overridden_off(
     distraction (`_should_run`), pas ce popup, qui ne suit que l'heure de
     fin des horaires de bureau.
     """
-    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H, 0, 0))
+    clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H - 1, 59, 30))
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     guard.set_surveillance_override(False)
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
     guard.poll_now()
+    _poll_through(guard, clock, 30)
     assert len(summaries) == 1
 
 
@@ -872,6 +965,7 @@ def test_end_of_day_summary_fires_even_during_a_pomodoro_break(
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
     guard.set_mode(FocusMode.POMODORO)
+    guard.poll_now()
     clock.advance(constants.POMODORO_WORK_MIN * 60)
     guard.poll_now()
     assert guard.pomodoro_phase is PomodoroPhase.SHORT_BREAK
@@ -881,13 +975,27 @@ def test_end_of_day_summary_fires_even_during_a_pomodoro_break(
 def test_end_of_day_summary_uses_the_configured_office_hours_end_hour(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
-    clock = _Clock(datetime(2026, 10, 15, 15, 0, 0))
+    clock = _Clock(datetime(2026, 10, 15, 14, 59, 30))
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     guard.set_office_hours(7, 15)
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
     guard.poll_now()
+    _poll_through(guard, clock, 30)
     assert len(summaries) == 1
+
+
+def test_no_end_of_day_summary_when_iris_is_opened_after_office_hours(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Ouvrir Iris le soir ne doit pas accueillir avec "Journée terminée"."""
+    clock = _Clock(_OUT_OF_HOURS)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    summaries: list[DailySummary] = []
+    guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.poll_now()
+    _poll_through(guard, clock, 120)
+    assert summaries == []
 
 
 # ─── Rappel de pause (break_reminder_triggered) ────────────────────────────
@@ -929,8 +1037,7 @@ def test_poll_emits_break_reminder_once_the_interval_elapses(
     reminders: list[int] = []
     guard.break_reminder_triggered.connect(reminders.append)
     guard.poll_now()
-    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60)
-    guard.poll_now()
+    _poll_through(guard, clock, constants.BREAK_REMINDER_INTERVAL_MIN * 60)
     assert reminders == [constants.BREAK_REMINDER_INTERVAL_MIN * 60]
 
 
@@ -942,10 +1049,7 @@ def test_poll_emits_break_reminder_again_after_another_interval(
     reminders: list[int] = []
     guard.break_reminder_triggered.connect(reminders.append)
     guard.poll_now()
-    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60)
-    guard.poll_now()
-    clock.advance(constants.BREAK_REMINDER_INTERVAL_MIN * 60)
-    guard.poll_now()
+    _poll_through(guard, clock, 2 * constants.BREAK_REMINDER_INTERVAL_MIN * 60)
     assert len(reminders) == 2
 
 
@@ -1031,6 +1135,101 @@ def test_break_reminder_streak_resets_outside_work_hours(
     assert reminders == []
 
 
+# ─── Interruptions, distractions et notifications ──────────────────────────
+
+
+def test_no_break_reminder_while_the_user_is_on_a_distraction(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Jamais "fais une pause" en même temps que "remets-toi au travail"."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.poll_now()
+    _poll_through(guard, clock, 2 * constants.BREAK_REMINDER_INTERVAL_MIN * 60)
+    assert reminders == []
+
+
+def test_a_computer_sleep_is_neither_counted_nor_a_work_streak(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    reminders: list[int] = []
+    guard.break_reminder_triggered.connect(reminders.append)
+    guard.poll_now()
+    clock.advance(3 * 60 * 60)
+    guard.poll_now()
+    assert guard.daily_summary(clock.current.date()).productive_seconds == 0
+    assert reminders == []
+
+
+def test_time_spent_while_stopped_is_not_counted(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.poll_now()
+    guard.stop()
+    clock.advance(30)
+    guard.poll_now()
+    assert guard.daily_summary(clock.current.date()).productive_seconds == 0
+
+
+def test_a_slightly_early_timer_tick_is_not_truncated(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.poll_now()
+    for _ in range(10):
+        clock.current += timedelta(seconds=1.98)
+        guard.poll_now()
+    assert guard.daily_summary(clock.current.date()).productive_seconds == 20
+
+
+def test_legitimate_verdicts_do_not_use_up_the_alerts(tmp_path: Path, qt_app: QApplication) -> None:
+    """Trois fenêtres jugées légitimes désactivaient ensuite les alertes."""
+    clock = _Clock(_WORK_HOUR)
+    window_box = _WindowBox(_distracting_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    detector = guard._detector
+    detector.observe(_distracting_window(), ActivityCategory.DISTRACTING, clock.current)
+    for _ in range(constants.MAX_ALERTS_PER_SESSION):
+        detector.record_silent_check(clock.current)
+    clock.advance(30)
+    detector.observe(_distracting_window(), ActivityCategory.DISTRACTING, clock.current)
+    assert detector.session.alerts_sent == 0
+    detector.observe(
+        ActiveWindow(process_name="netflix.exe", title="Netflix"),
+        ActivityCategory.DISTRACTING,
+        clock.current,
+    )
+    assert detector.should_alert(clock.current, threshold_s=1)
+
+
+def test_stopping_focus_guard_in_deep_work_restores_notifications(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    controller = _FakeNotificationController()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(None),
+        qt_app=qt_app,
+        notification_controller=controller,
+    )
+    guard.start()
+    guard.set_mode(FocusMode.DEEP_WORK)
+    guard.stop()
+    assert controller.suppressed is False
+    guard.start()
+    assert controller.suppressed is True
+    guard.stop()
+
+
 # ─── Ignorer les alertes (snooze, voir snooze_alerts_for) ──────────────────
 
 
@@ -1057,6 +1256,7 @@ def _build_focus_guard_with_ai(
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=_FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
 
 
@@ -1066,7 +1266,7 @@ def test_snooze_alerts_for_suppresses_the_next_alert_for_the_same_label(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -1106,7 +1306,7 @@ def test_snooze_expires_after_alert_snooze_minutes(tmp_path: Path, qt_app: QAppl
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -1114,8 +1314,7 @@ def test_snooze_expires_after_alert_snooze_minutes(tmp_path: Path, qt_app: QAppl
         guard.poll_now()
     guard.snooze_alerts_for("Instagram", clock.current)
 
-    clock.advance(constants.ALERT_SNOOZE_MINUTES * 60 + constants.ALERT_COOLDOWN_S + 2)
-    guard.poll_now()
+    _poll_through(guard, clock, constants.ALERT_SNOOZE_MINUTES * 60 + 4)
 
     assert len(alerts) == 2
 
@@ -1146,7 +1345,7 @@ def test_snoozing_a_site_scope_suppresses_alerts_across_different_video_titles(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_youtube_window("Funny cats"))
     guard = _build_focus_guard_with_ai(tmp_path, window_box=window_box, clock=clock)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     guard.poll_now()
     while clock.current < _WORK_HOUR + timedelta(seconds=constants.DISTRACTION_THRESHOLD_FREE_S):
@@ -1194,9 +1393,10 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=_FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
 
     # 1. Musique de concentration, confirmée légitime par l'IA -- pas d'alerte.
@@ -1216,8 +1416,7 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert f"{threshold // 60} min" in alerts[0]
-    assert f"{2 * threshold // 60} min" not in alerts[0]
+    assert alerts[0].total_s == threshold
 
 
 # ─── Cache du verdict IA (voir FocusGuard._cached_verdict) ─────────────────
@@ -1246,6 +1445,7 @@ def _build_focus_guard_with_counting_classifier(
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=verdict_cache or _FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
     return guard, classifier
 
@@ -1422,9 +1622,10 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=_FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
 
     # 1. Fenêtre jamais tranchée (classification indisponible) -- pas d'alerte.
@@ -1452,8 +1653,7 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert f"{threshold // 60} min" in alerts[0]
-    assert f"{2 * threshold // 60} min" not in alerts[0]
+    assert alerts[0].total_s == threshold
 
 
 # ─── Fenêtres utilitaires ignorées (ex. popup Picture-in-Picture Chrome) ───
@@ -1494,9 +1694,10 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         notification_controller=_FakeNotificationController(),
         minimize_distraction=_FakeMinimizer(),
         verdict_cache=_FakeVerdictCacheRepository(),
+        run_in_background=_run_now,
     )
     guard.set_mode(FocusMode.POMODORO)
-    alerts: list[str] = []
+    alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
     threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
 
@@ -1526,5 +1727,95 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         guard.poll_now()
 
     assert len(alerts) == 1
-    assert f"{threshold // 60} min" in alerts[0]
-    assert f"{2 * threshold // 60} min" not in alerts[0]
+    assert alerts[0].total_s == threshold
+
+
+# ─── IA en arrière-plan ─────────────────────────────────────────────────────
+
+
+class _HeldRunner:
+    """Garde la réponse de l'IA en attente jusqu'à `answer()`, comme un réseau lent."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+        self._future: Future[bool | None] = Future()
+
+    def __call__(self, task: Callable[[], bool | None]) -> Future[bool | None]:
+        del task
+        self.asked += 1
+        self._future = Future()
+        return self._future
+
+    def answer(self, verdict: bool | None) -> None:
+        self._future.set_result(verdict)
+
+
+def _build_focus_guard_waiting_for_ai(
+    tmp_path: Path, *, clock: _Clock, runner: _HeldRunner
+) -> FocusGuard:
+    repository = FakeActivityRepository()
+    consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    return FocusGuard(
+        track_activity_time=TrackActivityTime(repository),
+        compute_daily_summary=ComputeDailySummary(repository),
+        compute_weekly_summary=ComputeWeeklySummary(repository),
+        compute_monthly_summary=ComputeMonthlySummary(repository),
+        classify_activity=ClassifyActivity(consent_manager, classifier=None),
+        window_provider=_WindowBox(_ambiguous_window()),
+        now_provider=clock,
+        notification_controller=_FakeNotificationController(),
+        minimize_distraction=_FakeMinimizer(),
+        verdict_cache=_FakeVerdictCacheRepository(),
+        run_in_background=runner,
+    )
+
+
+def test_a_slow_ai_answer_does_not_block_and_no_time_is_lost(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    runner = _HeldRunner()
+    guard = _build_focus_guard_waiting_for_ai(tmp_path, clock=clock, runner=runner)
+    guard.poll_now()
+
+    _poll_through(guard, clock, 60)
+    assert runner.asked == 1  # une seule demande tant que la réponse n'est pas là
+    assert guard.daily_summary(clock.current.date()).distracting_seconds == 0
+
+    runner.answer(True)
+    clock.advance(2)
+    guard.poll_now()
+
+    assert guard.daily_summary(clock.current.date()).distracting_seconds == 62
+
+
+def test_an_unknown_window_shows_in_the_summary_within_seconds(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    """Le verdict n'attend plus le seuil d'alerte (1 h en mode libre)."""
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard_with_ai(
+        tmp_path, window_box=_WindowBox(_ambiguous_window()), clock=clock
+    )
+    guard.poll_now()
+
+    for _ in range(5):
+        clock.advance(2)
+        guard.poll_now()
+
+    assert guard.daily_summary(clock.current.date()).distracting_seconds == 10
+
+
+def test_an_unavailable_ai_is_not_asked_again_at_every_poll(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    runner = _HeldRunner()
+    guard = _build_focus_guard_waiting_for_ai(tmp_path, clock=clock, runner=runner)
+    guard.poll_now()
+    _poll_through(guard, clock, constants.AI_CLASSIFICATION_DELAY_S)
+    runner.answer(None)
+
+    _poll_through(guard, clock, 60)
+
+    assert runner.asked == 1
