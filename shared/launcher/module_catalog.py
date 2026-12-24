@@ -8,10 +8,14 @@ modules plutôt que ces valeurs figées.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
 from shared.ui_theme import colors
+
+FOCUS_GUARD_KEY = "focus_guard"
+WRITING_COACH_KEY = "writing_coach"
 
 
 class ModuleState(StrEnum):
@@ -81,15 +85,23 @@ class PlanSection:
     modules: tuple[ModuleInfo, ...]
 
 
-def build_catalog() -> tuple[PlanSection, ...]:
+def is_writing_coach_supported() -> bool:
+    """Writing Coach ne sait lire les champs des autres applis que sous Windows."""
+    return sys.platform == "win32"
+
+
+def build_catalog(*, writing_coach_active: bool) -> tuple[PlanSection, ...]:
     """Construit le catalogue de modules groupé par plan.
+
+    Args:
+        writing_coach_active: Writing Coach fonctionne sur cet ordinateur (sinon « Bientôt »).
 
     Returns:
         Les sections Free, Pro puis Premium, dans cet ordre.
     """
     free_modules = (
         ModuleInfo(
-            key="focus_guard",
+            key=FOCUS_GUARD_KEY,
             name="Focus Guard",
             tagline="Repère les distractions et te ramène au travail.",
             long_description=(
@@ -102,7 +114,7 @@ def build_catalog() -> tuple[PlanSection, ...]:
             plan=Plan.FREE,
         ),
         ModuleInfo(
-            key="writing_coach",
+            key=WRITING_COACH_KEY,
             name="Writing Coach",
             tagline="Reformule et corrige tes textes à la volée.",
             long_description=(
@@ -110,7 +122,7 @@ def build_catalog() -> tuple[PlanSection, ...]:
                 "t'explique la règle pour ne plus refaire la faute."
             ),
             icon="writing",
-            state=ModuleState.SOON,
+            state=ModuleState.ACTIVE if writing_coach_active else ModuleState.SOON,
             plan=Plan.FREE,
         ),
     )

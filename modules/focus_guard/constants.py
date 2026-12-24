@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from shared import ai_models
 from shared.app_paths import app_data_dir
 
 # ─── Stockage ───────────────────────────────────────────────────────────────
@@ -114,12 +115,7 @@ BREAK_REMINDER_INTERVAL_S = BREAK_REMINDER_INTERVAL_MIN * 60
 # court pour que le bilan suive en direct, assez long pour ignorer les fenêtres
 # seulement traversées.
 AI_CLASSIFICATION_DELAY_S = 4
-# `llama-3.3-70b-versatile` (modèle utilisé par un cycle précédent) a été
-# retiré par Groq le 16/08/2026 — revérifié le 15/10/2026 sur
-# console.groq.com/docs/deprecations. `openai/gpt-oss-120b` est le modèle de
-# remplacement recommandé encore en production (l'autre suggestion,
-# `qwen/qwen3.6-27b`, est elle-même dépréciée depuis le 14/09/2026).
-GROQ_TEXT_MODEL = "openai/gpt-oss-120b"
+GROQ_TEXT_MODEL = ai_models.GROQ_TEXT_MODEL
 GROQ_TIMEOUT_S = 10
 GROQ_MAX_RETRIES = 0
 # Les modèles GPT-OSS n'ont pas de `reasoning_effort="none"` (contrairement à

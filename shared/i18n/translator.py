@@ -111,7 +111,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Plan": "Plan",
     "Disponible": "Available",
     "En préparation": "Coming soon",
-    "Le module disponible aujourd'hui.": "The module available today.",
+    "Disponible dès aujourd'hui.": "Available today.",
     "Pas encore disponible : l'animation montre ce qu'il fera.": (
         "Not available yet: the animation shows what it will do."
     ),
@@ -515,13 +515,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     # Writing Coach (modules/writing_coach)
     "1 faute": "1 mistake",
+    "Faute grave": "Serious mistake",
+    "Faute moyenne": "Medium mistake",
+    "Faute légère": "Minor mistake",
     "{count} fautes": "{count} mistakes",
     "Version proposée": "Suggested version",
     "Appliquer": "Apply",
     "Correction en cours…": "Correcting…",
     "Copier": "Copy",
     "Copié": "Copied",
-    "Texte corrigé dans ton brouillon.": "Your draft has been corrected.",
+    "Texte remplacé dans ton brouillon.": "Text replaced in your draft.",
     "Aucune faute dans ton texte.": "No mistakes in your text.",
     "Iris n'a pas pu tout corriger : le texte a changé ou l'application a "
     "refusé. Clique dans ton texte et réessaie, ou utilise « Copier ».": (
@@ -530,6 +533,72 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Relu sur ton ordinateur. Rien n'est envoyé sur Internet.": (
         "Checked on your computer. Nothing is sent over the Internet."
+    ),
+    "Ton texte est envoyé à l'IA pour la relecture.": "Your text is sent to the AI for review.",
+    "L'IA cherche d'autres fautes…": "The AI is looking for more mistakes…",
+    "Relu aussi par l'IA.": "Also checked by the AI.",
+    "L'IA n'a pas pu relire ton texte.": "The AI couldn't check your text.",
+    "Corrigée": "Corrected",
+    "Reformulée": "Rewritten",
+    "Version reformulée": "Rewritten version",
+    "Reformuler avec l'IA": "Rewrite with AI",
+    "L'IA reformule ton texte…": "The AI is rewriting your text…",
+    "L'IA ne changerait rien à ton texte.": "The AI wouldn't change anything in your text.",
+    "Aller plus loin avec l'IA ?": "Go further with AI?",
+    "Iris peut chercher les fautes plus difficiles et reformuler ton texte. Pour ça, "
+    "chaque fois que tu cliques sur la pastille, le texte que tu écris est envoyé à Groq, "
+    "un service d'IA sur Internet. Évite les textes confidentiels. Tu peux changer d'avis "
+    "dans les réglages de Writing Coach.": (
+        "Iris can look for harder mistakes and rewrite your text. To do so, each time you click "
+        "the badge, the text you are writing is sent to Groq, an AI service on the Internet. "
+        "Avoid confidential texts. You can change your mind in the Writing Coach settings."
+    ),
+    "Oui, utiliser l'IA": "Yes, use AI",
+    "Non merci": "No thanks",
+    "Réessayer": "Try again",
+    "Relecture": "Proofreading",
+    "Relecture et reformulation par l'IA": "AI proofreading and rewriting",
+    "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "
+    "pour trouver les fautes plus difficiles et le reformuler. Jamais sans clic, et jamais le "
+    "mail cité en dessous.": (
+        "When you click the Iris badge, the text you are writing is sent to the AI (Groq) to "
+        "find harder mistakes and rewrite it. Never without a click, and never the email "
+        "quoted below."
+    ),
+    "Pendant que tu écris": "While you write",
+    "Après une courte pause, Iris souligne tes fautes dans tes mails, tes messages et "
+    "tes documents. Cette relecture se fait sur ton ordinateur. Elle ne lit jamais les "
+    "mots de passe.": (
+        "After a short pause, Iris underlines your mistakes in your emails, messages and "
+        "documents. This check runs on your computer. It never reads passwords."
+    ),
+    "Fautes ignorées": "Ignored mistakes",
+    "Ce qu'Iris ne souligne plus": "What Iris no longer underlines",
+    "Clique « Ignorer » à côté d'une faute pour l'ajouter ici.": (
+        "Click “Dismiss” next to a mistake to add it here."
+    ),
+    "Démarrage…": "Starting…",
+    "Indisponible": "Unavailable",
+    "Le correcteur se prépare : environ 30 secondes.": (
+        "The checker is getting ready: about 30 seconds."
+    ),
+    "Le correcteur n'est pas installé ou n'a pas démarré. Éteins puis rallume le module. Si "
+    "ça ne suffit pas, réinstalle Iris.": (
+        "The checker isn't installed or didn't start. Turn the module off and on again. If "
+        "that's not enough, reinstall Iris."
+    ),
+    # IA (shared/ask_ai.py)
+    "Iris n'a pas accès à l'IA : la clé Groq manque ou n'est plus valable.": (
+        "Iris can't access the AI: the Groq key is missing or no longer valid."
+    ),
+    "Iris n'arrive pas à joindre l'IA. Vérifie ta connexion.": (
+        "Iris can't reach the AI. Check your connection."
+    ),
+    "La limite d'utilisation de l'IA est atteinte. Réessaie plus tard.": (
+        "The AI usage limit is reached. Try again later."
+    ),
+    "L'IA n'a pas donné de réponse utilisable. Réessaie.": (
+        "The AI didn't give a usable answer. Try again."
     ),
 }
 

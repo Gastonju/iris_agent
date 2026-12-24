@@ -146,7 +146,7 @@ def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -
     root = qml_widget.rootObject()
     assert root is not None
 
-    getattr(root, "moduleOpenRequested").emit()
+    getattr(root, "moduleOpenRequested").emit("focus_guard")
     qt_app.processEvents()
 
     assert window._active_screen == SCREEN_OVERVIEW
@@ -1206,7 +1206,7 @@ def test_the_focus_guard_tile_toggle_pauses_focus_guard(qt_app: QApplication) ->
     root = qml_widget.rootObject()
     assert root is not None
 
-    getattr(root, "focusGuardToggled").emit(False)
+    getattr(root, "moduleToggled").emit("focus_guard", False)
     qt_app.processEvents()
 
     assert toggled == [False]

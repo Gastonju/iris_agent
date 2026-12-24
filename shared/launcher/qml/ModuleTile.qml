@@ -10,10 +10,7 @@ Card {
     id: root
 
     required property var info
-    property string focusedTime
-    property string focusedSuffix
-    // État réel de Focus Guard (seul module actif) et demande de bascule.
-    property bool running: true
+    // Demande de bascule de l'interrupteur (module actif seulement).
     signal runningToggled(bool running)
     // Émis quand "Ouvrir" (module actif) est cliqué — jamais pour
     // "M'avertir", qui n'est encore câblé à rien côté réel non plus.
@@ -59,22 +56,21 @@ Card {
                     implicitWidth: 7
                     implicitHeight: 7
                     radius: 3.5
-                    color: root.running ? Theme.green : Theme.mute
+                    color: root.info.live ? Theme.green : Theme.mute
 
                     SequentialAnimation on opacity {
                         loops: Animation.Infinite
-                        running: root.active && root.running
+                        running: root.active && root.info.live
                         NumberAnimation { to: 0.3; duration: 600 }
                         NumberAnimation { to: 1; duration: 600 }
                     }
                 }
 
                 AppText {
-                    text: !root.active ? Tr.translate("Bientôt disponible")
-                        : root.running ? Tr.translate("En cours") : Tr.translate("En pause")
+                    text: root.active ? root.info.statusLabel : Tr.translate("Bientôt disponible")
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
-                    color: root.active && root.running ? Theme.greenDark : Theme.mute
+                    color: root.active && root.info.live ? Theme.greenDark : Theme.mute
                 }
             }
         }
@@ -93,7 +89,7 @@ Card {
         ToggleSwitch {
             visible: !root.locked
             objectName: "moduleToggle"
-            checked: root.active && root.running
+            checked: root.active && root.info.on
             enabled: root.active
             onToggled: (checked) => root.runningToggled(checked)
             label: Tr.translate("Activer") + " " + root.info.name
@@ -124,18 +120,18 @@ Card {
     }
 
     RowLayout {
-        visible: root.active
+        visible: root.active && root.info.metric !== ""
         spacing: 6
 
         AppText {
-            text: root.focusedTime
+            text: root.info.metric
             font.pixelSize: 13
             font.weight: Font.DemiBold
             color: Theme.accent
         }
 
         AppText {
-            text: root.focusedSuffix
+            text: root.info.metricLabel
             font.pixelSize: 11
             color: Theme.mute
         }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import time
 
 _INPUT_KEYBOARD = 1
 _KEYEVENTF_KEYUP = 0x0002
@@ -12,6 +13,10 @@ _KEYEVENTF_UNICODE = 0x0004
 # tapées en raccourcis de l'application.
 _MODIFIER_KEYS = (0x10, 0x11, 0x12, 0x5B, 0x5C)
 _KEY_DOWN_BIT = 0x8000
+# Une longue phrase part par morceaux : si l'utilisateur change de fenêtre au
+# milieu, la suite n'est pas tapée ailleurs.
+_CHUNK_CHARS = 60
+_CHUNK_DELAY_S = 0.02
 
 
 class _KeyboardInput(ctypes.Structure):
@@ -44,7 +49,18 @@ def type_text(text: str, window: int) -> bool:
     Returns:
         `True` si tout a été tapé.
     """
-    if sys.platform != "win32" or not text or any(char in text for char in "\r\n"):
+    if not text or any(char in text for char in "\r\n"):
+        return False
+    for start in range(0, len(text), _CHUNK_CHARS):
+        if start:
+            time.sleep(_CHUNK_DELAY_S)
+        if not _type_chunk(text[start : start + _CHUNK_CHARS], window):
+            return False
+    return True
+
+
+def _type_chunk(text: str, window: int) -> bool:
+    if sys.platform != "win32":
         return False
     user32 = ctypes.windll.user32
     user32.GetForegroundWindow.restype = ctypes.c_void_p

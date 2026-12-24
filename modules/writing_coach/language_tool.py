@@ -106,6 +106,11 @@ class LanguageTool:
         logger.info("Correcteur prêt en %.0f s.", time.monotonic() - started_at)
         return True
 
+    def is_alive(self) -> bool:
+        """`False` si le correcteur s'est arrêté tout seul."""
+        process = self._process
+        return process is not None and process.poll() is None
+
     def ask(self, text: str) -> object:
         """Fait relire `text`. Utilisable depuis plusieurs fils.
 

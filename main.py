@@ -1,10 +1,9 @@
 """Point d'entrée d'iris_agent.
 
 Affiche la présentation au tout premier lancement (`OnboardingWizard`), puis
-instancie Focus Guard (seul module codé à ce jour, voir `projet.md`) et
-affiche la fenêtre d'accueil. Racine de composition (Dependency Inversion) :
-seul ce fichier relie `shared/launcher` (ignorant de `modules/*`) au module
-métier concret, via des providers et callbacks injectés dans `HomeWindow`.
+démarre Focus Guard et Writing Coach et affiche la fenêtre d'accueil. Racine de
+composition (Dependency Inversion) : seul ce fichier relie `shared/launcher`
+(ignorant de `modules/*`) aux modules métier, injectés dans `HomeWindow`.
 
 Statut : plan actif codé en dur à `Plan.FREE` en attendant un vrai backend
 d'entitlements Stripe/JWT (voir `shared/billing`, TODO dans `module_catalog.py`).
@@ -37,13 +36,16 @@ from modules.focus_guard.entities.event_log import EventLogEntry
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.popups import PopupPresenter
+from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
     ensure_autostart_default_on_first_run,
     is_autostart_enabled,
     set_autostart_enabled,
 )
 from shared.app_settings import SettingsStore
-from shared.i18n.translator import translator
+from shared.appearance import restore_appearance
+from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import (
     SURVEILLANCE_OVERRIDE_AUTO,
     SURVEILLANCE_OVERRIDE_FORCED_ACTIVE,
@@ -52,9 +54,9 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
+from shared.launcher.module_catalog import is_writing_coach_supported
 from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
 from shared.launcher.tray_icon import AppTrayIcon
-from shared.ui_theme.theme import theme_manager
 
 logger = logging.getLogger(__name__)
 
@@ -322,16 +324,11 @@ def _restore_settings(
             logger.warning("Réglage enregistré invalide ignoré : %s.", name)
 
 
-def _restore_appearance(settings: SettingsStore) -> None:
-    """Réapplique le thème et la langue choisis, et enregistre leurs prochains changements."""
-    theme_name = settings.get("theme")
-    if isinstance(theme_name, str):
-        theme_manager.set_theme(theme_name)
-    language = settings.get("language")
-    if isinstance(language, str):
-        translator.set_language(language)
-    theme_manager.theme_changed.connect(lambda theme: settings.set("theme", theme.name))
-    translator.language_changed.connect(lambda code: settings.set("language", code))
+def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
+    """Prépare Writing Coach, `None` là où il n'existe pas encore."""
+    if not is_writing_coach_supported():
+        return None
+    return WritingCoach(settings, ConsentManager(SqliteConsentRepository()))
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -407,7 +404,7 @@ def _parse_args() -> argparse.Namespace:
 def _start_app(
     app: QApplication, args: argparse.Namespace
 ) -> tuple[HomeWindow, AppTrayIcon, QLocalServer]:
-    """Démarre Focus Guard et affiche la fenêtre d'accueil (après la présentation, voir `main`).
+    """Démarre les modules et affiche la fenêtre d'accueil (après la présentation, voir `main`).
 
     Returns:
         `(fenêtre, icône système, serveur d'instance unique)`, à garder en
@@ -416,7 +413,7 @@ def _start_app(
     ensure_autostart_default_on_first_run()
     guard = build_focus_guard()
     settings = SettingsStore()
-    _restore_appearance(settings)
+    restore_appearance(settings)
     setters = _settings_setters(guard)
     # `--fast` impose ses propres durées et force la surveillance.
     fast_overrides = ("pomodoro_durations", "surveillance_override") if args.fast else ()
@@ -437,6 +434,10 @@ def _start_app(
     app.aboutToQuit.connect(guard.stop)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
+    writing_coach = build_writing_coach(settings)
+    if writing_coach is not None:
+        app.aboutToQuit.connect(writing_coach.stop)
+        writing_coach.start()
 
     # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
     # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
@@ -488,12 +489,15 @@ def _start_app(
         on_replay_onboarding=_replay_onboarding,
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
+        writing_coach=writing_coach,
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
     # popup) : affichés tout de suite, pas 15 s plus tard.
     guard.pomodoro_phase_changed.connect(lambda _phase: window.schedule_refresh())
     guard.mode_changed.connect(lambda _mode: window.schedule_refresh())
     guard.work_list_changed.connect(window.schedule_refresh)
+    if writing_coach is not None:
+        writing_coach.changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()
@@ -522,7 +526,7 @@ def _start_app(
 
 
 def main() -> None:
-    """Démarre iris_agent : présentation au tout 1er lancement, puis Focus Guard + accueil."""
+    """Démarre iris_agent : présentation au tout 1er lancement, puis modules et accueil."""
     args = _parse_args()
     if args.fast:
         apply_fast_test_overrides(args.fast_seconds)

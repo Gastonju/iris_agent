@@ -8,6 +8,8 @@ donnée inventée ni dupliquée depuis une autre source.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from shared.i18n import tr
@@ -32,6 +34,19 @@ EVENT_KIND_AI_CONFIRMED_PRODUCTIVE = "ai_confirmed_productive"
 POMODORO_PHASE_IDLE = "idle"
 POMODORO_PHASE_WORK = "work"
 POMODORO_PHASE_FINISHED = "finished"
+
+
+@dataclass(frozen=True)
+class TileStatus:
+    """Ce qu'affiche la tuile d'un module actif, textes déjà traduits."""
+
+    # Interrupteur allumé.
+    on: bool
+    # Le module fonctionne vraiment (point vert).
+    live: bool
+    label: str
+    metric: str = ""
+    metric_label: str = ""
 
 
 def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, object]:
@@ -71,6 +86,19 @@ def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, obj
     }
 
 
+_NO_STATUS = TileStatus(on=False, live=False, label="")
+
+
+def _tile_payload(status: TileStatus) -> dict[str, object]:
+    return {
+        "on": status.on,
+        "live": status.live,
+        "statusLabel": status.label,
+        "metric": status.metric,
+        "metricLabel": status.metric_label,
+    }
+
+
 def _pomodoro_texts(summary: DailySummaryView) -> tuple[str, str]:
     """Titre et sous-titre du bloc Pomodoro, selon la phase en cours."""
     if summary.pomodoro_phase == POMODORO_PHASE_IDLE:
@@ -96,19 +124,14 @@ def _pomodoro_texts(summary: DailySummaryView) -> tuple[str, str]:
 def build_catalog_payload(
     catalog: tuple[PlanSection, ...],
     current_plan: Plan,
-    focused_time_label: str,
-    *,
-    running: bool = True,
+    tiles: Mapping[str, TileStatus],
 ) -> dict[str, object]:
     """Construit le dictionnaire `catalog` lu par `CatalogueSection.qml`.
 
     Args:
         catalog: Sections de plan (Free/Pro/Premium), voir `module_catalog.build_catalog()`.
         current_plan: Plan actuellement souscrit, pour le compteur "inclus dans ton plan".
-        focused_time_label: Temps concentré du jour déjà formaté (ex. "3 h 48"),
-            affiché sur la tuile du module actif — même source que
-            `build_home_payload`, jamais recalculé ici (DRY).
-        running: Focus Guard est-il en marche (interrupteur de sa tuile).
+        tiles: État affiché par la tuile de chaque module actif, par clé de module.
 
     Returns:
         Un dictionnaire JSON-compatible, prêt pour la clé `catalog` du payload
@@ -120,9 +143,6 @@ def build_catalog_payload(
         "totalLabel": tr("{total} modules · {included} inclus dans ton plan").format(
             total=total_modules, included=included
         ),
-        "focusedTimeLabel": focused_time_label,
-        "focusedSuffix": tr("concentré aujourd'hui"),
-        "running": running,
         "sections": [
             {
                 "plan": section.plan.value.lower(),
@@ -133,10 +153,12 @@ def build_catalog_payload(
                 ),
                 "modules": [
                     {
+                        "key": module.key,
                         "name": module.name,
                         "tagline": tr(module.tagline),
                         "icon": module.icon,
                         "state": module.state.value,
+                        **_tile_payload(tiles.get(module.key, _NO_STATUS)),
                     }
                     for module in section.modules
                 ],

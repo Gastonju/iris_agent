@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Sequence
 from concurrent.futures import Future
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
-from modules.writing_coach.faults import Fault, corrected, own_text
-from modules.writing_coach.text_field import TextField, TextFieldReader
+from modules.writing_coach.faults import Fault, corrected, own_text, with_ai_faults
+from modules.writing_coach.text_field import Mark, TextField, TextFieldReader
 from shared.screen_area import ScreenBox
 
 _PAUSE_S = 0.7
@@ -31,10 +31,17 @@ class Review:
     """Résultat de la relecture du champ actif. Sans faute : le texte est bon."""
 
     text: str = field(repr=False)
-    corrected_passage: str = field(repr=False)
+    # Début et fin de la partie relue, sans le mail cité.
+    passage: tuple[int, int]
     faults: tuple[Fault, ...]
-    boxes: tuple[ScreenBox, ...]
+    marks: tuple[Mark, ...]
     area: ScreenBox
+
+    def passage_with(self, changes: Sequence[Fault]) -> str:
+        """Partie relue, une fois `changes` appliqués."""
+        start, end = self.passage
+        shift = sum(len(change.fix) - len(change.wrong) for change in changes)
+        return corrected(self.text, changes)[start : end + shift].strip()
 
 
 @dataclass
@@ -63,6 +70,7 @@ class DraftWatcher:
         reader: TextFieldReader,
         check: Check,
         clock: Callable[[], float] = time.monotonic,
+        ignored: Iterable[str] = (),
     ) -> None:
         """Prépare le suivi.
 
@@ -70,12 +78,13 @@ class DraftWatcher:
             reader: Trouve le champ actif.
             check: Lance la recherche de fautes dans un texte, sans attendre.
             clock: Horloge, en secondes.
+            ignored: Clés des fautes à ne pas signaler.
         """
         self._reader = reader
         self._check = check
         self._clock = clock
         self._drafts: dict[Hashable, _Draft] = {}
-        self._ignored: set[str] = set()
+        self._ignored = set(ignored)
 
     def tick(self) -> Review | None:
         """Regarde le champ actif, une fois.
@@ -104,11 +113,30 @@ class DraftWatcher:
     def ignore(self, key: str) -> None:
         """Ne signale plus cette faute, ici ni ailleurs."""
         self._ignored.add(key)
+        self._locate_again()
+
+    def stop_ignoring(self, key: str) -> None:
+        """Signale à nouveau cette faute."""
+        self._ignored.discard(key)
+        self._locate_again()
+
+    def add_faults(self, text: str, faults: Sequence[Fault]) -> None:
+        """Ajoute les fautes trouvées par l'IA, si `text` n'a pas changé depuis."""
+        for draft in self._drafts.values():
+            if draft.checked and draft.text == text:
+                draft.faults = with_ai_faults(text, draft.faults, faults, self._ignored)
+        self._locate_again()
+
+    def _locate_again(self) -> None:
         for draft in self._drafts.values():
             draft.field.locate(draft.text, self._shown_faults(draft))
 
-    def apply(self, review: Review) -> bool:
-        """Corrige toutes les fautes de `review` dans le champ actif.
+    def apply(self, original: str, changes: Sequence[Fault]) -> bool:
+        """Remplace chaque morceau de `changes` dans le champ actif.
+
+        Args:
+            original: Texte dans lequel ces morceaux ont été trouvés.
+            changes: Corrections ou reformulations, dans l'ordre du texte.
 
         Returns:
             `False` si le texte a changé entre-temps ou si l'application a refusé :
@@ -116,12 +144,12 @@ class DraftWatcher:
         """
         active = self._reader.focused()
         draft = self._drafts.get(active.key) if active is not None else None
-        if active is None or draft is None or draft.text != review.text:
+        if active is None or draft is None or draft.text != original:
             return False
-        text = review.text
+        text = original
         done = True
         # De la fin vers le début : les positions des fautes restantes restent justes.
-        for fault in reversed(review.faults):
+        for fault in reversed(changes):
             done = active.replace(text, fault)
             if not done:
                 break
@@ -151,9 +179,7 @@ class DraftWatcher:
             # Le texte a changé pendant la relecture : ces fautes sont périmées.
             if draft.pending_text == draft.text and pending.exception() is None:
                 offset, draft.checked = draft.passage[0], True
-                draft.faults = tuple(
-                    replace(fault, start=fault.start + offset) for fault in pending.result()
-                )
+                draft.faults = tuple(fault.shifted(offset) for fault in pending.result())
                 draft.field.locate(draft.text, self._shown_faults(draft))
         if draft.changed_at is None or self._clock() - draft.changed_at < _PAUSE_S:
             return
@@ -170,10 +196,7 @@ class DraftWatcher:
         area = draft.field.area() if draft.checked else None
         if area is None:
             return None
-        start, end = draft.passage
-        shift = sum(len(fault.fix) - len(fault.wrong) for fault in faults)
-        passage = corrected(draft.text, faults)[start : end + shift].strip()
-        return Review(draft.text, passage, faults, draft.field.boxes(), area)
+        return Review(draft.text, draft.passage, faults, draft.field.marks(), area)
 
 
 def _passage(text: str, position: int) -> tuple[int, int]:

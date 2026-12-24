@@ -1,4 +1,4 @@
-"""Vagues rouges sous les fautes, dessinées par-dessus l'application."""
+"""Vagues sous les fautes, dessinées par-dessus l'application."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import QWidget
 
-from shared.ui_theme.colors import RED
+from modules.writing_coach.faults import Severity
+from modules.writing_coach.severity_look import severity_color
+from shared.ui_theme.theme import LIGHT
 
 _WAVE_LENGTH_PX = 5.0
 _WAVE_HEIGHT_PX = 1.5
@@ -31,17 +33,18 @@ class Underlines(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self._words: tuple[QRectF, ...] = ()
+        self._words: tuple[tuple[QRectF, Severity], ...] = ()
 
-    def show_under(self, words: Sequence[QRectF], area: QRectF) -> None:
+    def show_under(self, words: Sequence[tuple[QRectF, Severity]], area: QRectF) -> None:
         """Souligne `words`.
 
         Args:
-            words: Place de chaque mot, en pixels logiques.
+            words: Place de chaque mot, en pixels logiques, et gravité de sa faute.
             area: Partie visible du champ : rien n'est dessiné en dehors.
         """
         window = area.toAlignedRect()
-        self._words = tuple(word.translated(-QPointF(window.topLeft())) for word in words)
+        corner = -QPointF(window.topLeft())
+        self._words = tuple((word.translated(corner), severity) for word, severity in words)
         if self.geometry() != window:
             self.setGeometry(window)
         self.show()
@@ -52,12 +55,12 @@ class Underlines(QWidget):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # Rouge du thème clair dans tous les cas : le fond est celui de l'application,
-        # pas celui d'Iris.
-        pen = QPen(QColor(RED), _LINE_WIDTH_PX)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        for word in self._words:
+        for word, severity in self._words:
+            # Couleurs du thème clair dans tous les cas : le fond est celui de
+            # l'application, pas celui d'Iris.
+            pen = QPen(QColor(severity_color(severity, LIGHT)), _LINE_WIDTH_PX)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
             painter.drawPath(_wave(word))
         painter.end()
 

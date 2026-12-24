@@ -15,12 +15,13 @@ if sys.platform != "win32":
 class FakeUser32:
     """Clavier de Windows, qui note au lieu de taper."""
 
-    def __init__(self, *, front: int = 7, held: int = 0) -> None:
+    def __init__(self, *, front: int = 7, held: int = 0, leaves_after: int = 1000) -> None:
         self.held = held
         self.sent: list[tuple[int, int]] = []
+        self.calls = 0
 
         def foreground() -> int:
-            return front
+            return front if self.calls < leaves_after else front + 1
 
         self.GetForegroundWindow = foreground
 
@@ -29,7 +30,8 @@ class FakeUser32:
 
     def SendInput(self, count: int, events: object, _size: int) -> int:  # noqa: N802
         assert hasattr(events, "__getitem__")
-        self.sent = [(events[i].keyboard.wScan, events[i].keyboard.dwFlags) for i in range(count)]
+        self.calls += 1
+        self.sent += [(events[i].keyboard.wScan, events[i].keyboard.dwFlags) for i in range(count)]
         return count
 
 
@@ -43,6 +45,20 @@ def test_each_letter_is_pressed_then_released(monkeypatch: pytest.MonkeyPatch) -
     assert windows_typing.type_text("à😂", 7)
     assert keyboard.sent[:2] == [(0xE0, 4), (0xE0, 6)]
     assert len(keyboard.sent) == 6
+
+
+def test_a_long_sentence_is_typed_whole_and_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    keyboard = _use(monkeypatch, FakeUser32())
+    text = "Je vous envoie le compte rendu de la réunion. " * 5
+    assert windows_typing.type_text(text, 7)
+    assert "".join(chr(code) for code, flags in keyboard.sent if flags == 4) == text
+
+
+def test_typing_stops_when_the_user_changes_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    keyboard = _use(monkeypatch, FakeUser32(leaves_after=1))
+    assert not windows_typing.type_text("a" * 200, 7)
+    assert keyboard.calls == 1
+    assert len(keyboard.sent) < 200
 
 
 @pytest.mark.parametrize("text", ["", "un\ndeux", "un\r"])

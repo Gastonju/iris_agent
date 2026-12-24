@@ -20,16 +20,22 @@ import main
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
+from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_settings import SettingsStore
+from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
     FOCUS_MODE_POMODORO,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_MODULES,
+    SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
 from shared.launcher.widgets import ToggleSwitch
+from shared.module_status import ModuleStatus
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
+from tests._writing_coach_scene import wait_for
 
 _Launch = Callable[..., tuple[IrisSimulation, HomeWindow]]
 
@@ -48,8 +54,9 @@ def launch(
 ) -> Iterator[_Launch]:
     """Lance l'app comme `python main.py [--fast]`, sans rien toucher du vrai système."""
     started: list[tuple[IrisSimulation, QLocalServer]] = []
+    coaches: list[WritingCoach] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
-    monkeypatch.setattr(main, "_restore_appearance", lambda settings: None)
+    monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
     monkeypatch.setattr(main, "ensure_autostart_default_on_first_run", lambda: None)
     monkeypatch.setattr(main, "is_autostart_enabled", lambda: False)
     monkeypatch.setattr(main, "AppTrayIcon", _FakeTrayIcon)
@@ -57,11 +64,18 @@ def launch(
     monkeypatch.setattr(HomeWindow, "show", lambda self: None)
     monkeypatch.setattr(HomeWindow, "showMaximized", lambda self: None)
 
+    def _build_writing_coach(settings: SettingsStore) -> WritingCoach:
+        consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+        coaches.append(WritingCoach(settings, consents, create_reader=lambda: None))
+        return coaches[-1]
+
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
         if fast:
             enable_fast_mode(monkeypatch, 20)
         iris = IrisSimulation(tmp_path)
         monkeypatch.setattr(main, "build_focus_guard", lambda: iris.guard)
+        # Sans correcteur ni accès aux champs : seul le branchement est vérifié ici.
+        monkeypatch.setattr(main, "build_writing_coach", _build_writing_coach)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
         started.append((iris, server))
@@ -73,6 +87,9 @@ def launch(
         qt_app.aboutToQuit.disconnect(iris.guard.stop)
         iris.guard.stop()
         server.close()
+    for coach in coaches:
+        qt_app.aboutToQuit.disconnect(coach.stop)
+        coach.stop()
 
 
 def _toggle(window: QWidget, label: str) -> ToggleSwitch:
@@ -233,7 +250,40 @@ def test_the_work_button_fills_a_list_the_user_can_edit(
     restarted, new_window = launch()
     new_window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
     _work_items(new_window)["YouTube - Google Chrome"].click()
-    qt_app.processEvents()
 
-    assert _work_items(new_window) == {}
+    wait_for(qt_app, lambda: _work_items(new_window) == {})
     assert restarted.guard.work_list == ()
+
+
+def _writing_coach(window: HomeWindow) -> WritingCoach:
+    assert isinstance(window._writing_coach, WritingCoach)
+    return window._writing_coach
+
+
+def test_writing_coach_starts_with_iris_and_its_state_reaches_the_window(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    _iris, window = launch()
+    window._navigate(SCREEN_WRITING_COACH_DETAIL)
+    wait_for(qt_app, lambda: _writing_coach(window).status is ModuleStatus.UNAVAILABLE)
+    qt_app.processEvents()
+    assert "Indisponible" in [label.text() for label in window.findChildren(QLabel)]
+
+
+def test_writing_coach_stays_off_after_a_restart(launch: _Launch) -> None:
+    _iris, window = launch()
+    assert _writing_coach(window).status is not ModuleStatus.PAUSED
+    window._navigate(SCREEN_WRITING_COACH_DETAIL)
+    _toggle(window, "Module activé").toggled.emit(False)
+
+    _restarted, new_window = launch()
+
+    assert _writing_coach(new_window) is not _writing_coach(window)
+    assert _writing_coach(new_window).status is ModuleStatus.PAUSED
+
+
+def test_writing_coach_is_not_built_where_it_does_not_exist(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(main, "is_writing_coach_supported", lambda: False)
+    assert main.build_writing_coach(SettingsStore(tmp_path / "settings.json")) is None

@@ -1,8 +1,17 @@
-"""Cadre du panneau de droite : en-tête, contenu défilant, note de bas."""
+"""Cadre du panneau de droite : en-tête, contenu défilant, zone fixe et note de bas."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, Qt, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QPoint,
+    QPropertyAnimation,
+    QRect,
+    QRectF,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import (
     QFrame,
@@ -34,9 +43,10 @@ _SLIDE_MS = 180
 
 
 class SidePanel(FloatingWidget):
-    """Panneau blanc à droite de l'écran. Ne prend jamais le focus.
+    """Panneau blanc à droite de l'écran.
 
-    Sa hauteur suit le contenu, qui défile s'il dépasse l'écran.
+    Sa hauteur suit le contenu, qui défile s'il dépasse l'écran. Il ne prend le
+    focus que si on clique dessus et que sa zone du bas contient un champ de texte.
     """
 
     closed = Signal()
@@ -86,16 +96,22 @@ class SidePanel(FloatingWidget):
         header_row.addWidget(self._header)
         layout.addLayout(header_row)
         layout.addWidget(self._scroll, 1)
+        self._bottom: QWidget | None = None
+        self._bottom_row = QHBoxLayout()
+        self._bottom_row.setContentsMargins(0, 0, _PADDING_PX, 0)
+        layout.addLayout(self._bottom_row)
         footer_row = QHBoxLayout()
         footer_row.setContentsMargins(0, 0, _PADDING_PX, 0)
         footer_row.addWidget(self._footer)
         layout.addLayout(footer_row)
         self.setFixedWidth(inset + CONTENT_WIDTH_PX + _PADDING_PX + SHADOW_MARGIN_PX)
-        self._screen: QScreen | None = None
+        # Pas l'écran lui-même : il n'existe plus si on le débranche.
+        self._area: QRect | None = None
         self._slide = QPropertyAnimation(self, b"pos", self)
         self._slide.setDuration(_SLIDE_MS)
         self._slide.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.set_footer("")
+        theme_manager.theme_changed.connect(self._on_theme_changed)
 
     def set_content(self, content: QWidget) -> None:
         """Remplace le contenu (l'ancien est détruit) et ajuste la hauteur."""
@@ -104,9 +120,47 @@ class SidePanel(FloatingWidget):
         column.setContentsMargins(0, 0, _PADDING_PX, 0)
         column.addWidget(content)
         column.addStretch(1)
+        old = self._scroll.takeWidget()
         self._scroll.setWidget(holder)
+        if old is not None:
+            # Pas tout de suite : la demande vient peut-être d'un de ses boutons.
+            old.hide()
+            old.deleteLater()
         self._apply_theme()
         self.refit()
+
+    def set_bottom(self, widget: QWidget | None) -> None:
+        """Place un champ de texte sous le contenu, hors du défilement, ou le retire.
+
+        Args:
+            widget: Zone de hauteur fixe où l'utilisateur écrit, `None` pour aucune.
+        """
+        if self._bottom is not None:
+            self._bottom_row.removeWidget(self._bottom)
+            self._bottom.hide()
+            self._bottom.deleteLater()
+        self._bottom = widget
+        if widget is not None:
+            self._bottom_row.addWidget(widget)
+        self._set_typing_allowed(widget is not None)
+
+    def scroll_to(self, widget: QWidget) -> None:
+        """Fait défiler le contenu pour amener `widget` en haut, si possible."""
+        # Au prochain tour de Qt : la nouvelle taille n'est connue qu'après la mise en page.
+        QTimer.singleShot(0, widget, lambda: self._scroll_now(widget))
+
+    def _scroll_now(self, widget: QWidget) -> None:
+        holder = self._scroll.widget()
+        if holder is not None and holder.isAncestorOf(widget):
+            top = widget.mapTo(holder, QPoint(0, 0)).y()
+            self._scroll.verticalScrollBar().setValue(top)
+
+    def _set_typing_allowed(self, allowed: bool) -> None:
+        # Sur la fenêtre native : passer par le widget la masquerait puis la recréerait.
+        self.winId()
+        window = self.windowHandle()
+        if window is not None:
+            window.setFlag(Qt.WindowType.WindowDoesNotAcceptFocus, not allowed)
 
     def set_footer(self, text: str) -> None:
         """Change la note de bas de panneau (texte source en français, vide pour la masquer)."""
@@ -116,7 +170,7 @@ class SidePanel(FloatingWidget):
     def open_on(self, screen: QScreen | None = None) -> None:
         """Affiche le panneau à droite de `screen` (l'écran principal par défaut)."""
         was_visible = self.isVisible()
-        self._screen = screen or QGuiApplication.primaryScreen()
+        self._area = (screen or QGuiApplication.primaryScreen()).availableGeometry()
         self._apply_theme()
         self.refit()
         if was_visible:
@@ -134,10 +188,10 @@ class SidePanel(FloatingWidget):
     def refit(self) -> None:
         """Ajuste la hauteur au contenu. À appeler quand il s'agrandit ou se réduit."""
         holder = self._scroll.widget()
-        if self._screen is None or holder is None:
+        area = self._area
+        if area is None or holder is None:
             return
         self._slide.stop()
-        area = self._screen.availableGeometry()
         holder_layout = holder.layout()
         content_height = 0
         if holder_layout is not None:
@@ -147,6 +201,8 @@ class SidePanel(FloatingWidget):
                 content_height = holder.sizeHint().height()
         height = 2 * (SHADOW_MARGIN_PX + _PADDING_PX) + _CLOSE_SIZE_PX + _SPACING_PX
         height += content_height
+        if self._bottom is not None:
+            height += _SPACING_PX + self._bottom.height()
         if self._footer.text():
             height += _SPACING_PX + self._footer.heightForWidth(CONTENT_WIDTH_PX)
         margin = SHADOW_MARGIN_PX
@@ -171,6 +227,13 @@ class SidePanel(FloatingWidget):
         """Coins arrondis fixes : ce n'est pas une pilule."""
         del shape
         return _RADIUS_PX
+
+    def _on_theme_changed(self, theme: object) -> None:
+        del theme
+        self._apply_theme()
+        self.update()
+        # Après les contenus, qui se refont eux aussi à ce signal.
+        QTimer.singleShot(0, self, self.refit)
 
     def _apply_theme(self) -> None:
         theme = theme_manager.current

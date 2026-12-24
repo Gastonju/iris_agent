@@ -8,10 +8,19 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Hashable, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
-from modules.writing_coach.faults import Fault
+from modules.writing_coach.faults import Fault, Severity
 from shared.screen_area import ScreenBox
+
+
+@dataclass(frozen=True)
+class Mark:
+    """Un morceau de faute à souligner : un mot coupé en fin de ligne en donne deux."""
+
+    box: ScreenBox
+    severity: Severity
 
 
 class TextField(Protocol):
@@ -31,7 +40,7 @@ class TextField(Protocol):
         ...
 
     def locate(self, text: str, faults: Sequence[Fault]) -> None:
-        """Retrouve chaque faute dans le champ, pour `boxes`.
+        """Retrouve chaque faute dans le champ, pour `marks`.
 
         Args:
             text: Texte dans lequel les fautes ont été trouvées.
@@ -39,7 +48,7 @@ class TextField(Protocol):
         """
         ...
 
-    def boxes(self) -> tuple[ScreenBox, ...]:
+    def marks(self) -> tuple[Mark, ...]:
         """Place actuelle à l'écran des fautes localisées et visibles."""
         ...
 

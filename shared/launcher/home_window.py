@@ -43,10 +43,18 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
-from shared.launcher.module_catalog import ModuleInfo, Plan, PlanSection, build_catalog
+from shared.launcher.module_catalog import (
+    FOCUS_GUARD_KEY,
+    WRITING_COACH_KEY,
+    ModuleInfo,
+    Plan,
+    PlanSection,
+    build_catalog,
+)
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import (
     POMODORO_PHASE_WORK,
+    TileStatus,
     build_catalog_payload,
     build_event_journal_payload,
     build_home_payload,
@@ -67,6 +75,8 @@ from shared.launcher.widgets import (
     LabeledProgress,
     TimelineBar,
     ToggleSwitch,
+    build_module_breadcrumb,
+    build_module_header,
     build_page_header,
     build_settings_row,
     build_settings_section,
@@ -74,8 +84,18 @@ from shared.launcher.widgets import (
     make_icon_badge,
     make_label,
     make_pill,
+    make_status_pill,
     style_frame,
 )
+from shared.launcher.writing_coach_screen import (
+    WRITING_AI_DESCRIPTION,
+    WRITING_AI_TITLE,
+    WritingCoachControls,
+    build_writing_coach_row,
+    build_writing_coach_screen,
+    writing_coach_tile,
+)
+from shared.module_status import ModuleStatus
 from shared.ui_theme import icons
 from shared.ui_theme.theme import THEMES, Theme, theme_manager
 
@@ -120,6 +140,7 @@ OVERVIEW_DAY_START_HOUR = 9
 OVERVIEW_DAY_END_HOUR = 20
 SCREEN_CONSENTS = "consents"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
+SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
 DANGER_TEXT = "#DC2626"
 POMODORO_WORK_MIN_DEFAULT = 25
 POMODORO_SHORT_BREAK_MIN_DEFAULT = 5
@@ -420,6 +441,7 @@ class HomeWindow(QMainWindow):
         on_replay_onboarding: Callable[[], None] | None = None,
         minimize_to_tray_on_close: bool = True,
         on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
+        writing_coach: WritingCoachControls | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -525,6 +547,8 @@ class HomeWindow(QMainWindow):
                 la fenêtre la masque indéfiniment au lieu de quitter.
             on_minimize_to_tray_toggled: Appelé avec le nouvel état quand
                 l'utilisateur bascule ce réglage.
+            writing_coach: Module Writing Coach, `None` là où il n'existe pas
+                encore (affiché « Bientôt disponible »).
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -626,7 +650,8 @@ class HomeWindow(QMainWindow):
             if self._autostart_enabled_provider is not None
             else True
         )
-        self._catalog = build_catalog()
+        self._writing_coach = writing_coach
+        self._catalog = build_catalog(writing_coach_active=writing_coach is not None)
         self._theme: Theme = theme_manager.current
         self._active_screen = SCREEN_HOME
         self._module_filter = MODULE_FILTER_ALL
@@ -745,9 +770,29 @@ class HomeWindow(QMainWindow):
             self._on_focus_guard_running_toggled_callback(running)
         self._rebuild()
 
-    def _on_focus_guard_toggled_from_qml(self, running: bool) -> None:
-        """Comme `_on_focus_guard_running_toggled`, différé (voir `_navigate_from_qml`)."""
-        QTimer.singleShot(0, lambda: self._on_focus_guard_running_toggled(running))
+    def _on_tile_toggled(self, key: str, running: bool) -> None:
+        """Interrupteur d'une tuile de l'Accueil, différé (voir `_navigate_from_qml`)."""
+        if key == WRITING_COACH_KEY:
+            QTimer.singleShot(0, lambda: self._on_writing_coach_toggled(running))
+        else:
+            QTimer.singleShot(0, lambda: self._on_focus_guard_running_toggled(running))
+
+    def _on_tile_opened(self, key: str) -> None:
+        """Bouton « Ouvrir » d'une tuile de l'Accueil."""
+        is_writing_coach = key == WRITING_COACH_KEY
+        self._navigate_from_qml(
+            SCREEN_WRITING_COACH_DETAIL if is_writing_coach else SCREEN_OVERVIEW
+        )
+
+    def _on_writing_coach_toggled(self, enabled: bool) -> None:
+        if self._writing_coach is not None:
+            self._writing_coach.set_enabled(enabled)
+        self._rebuild()
+
+    def _on_writing_ai_consent_toggled(self, granted: bool) -> None:
+        if self._writing_coach is not None:
+            self._writing_coach.set_ai_consent(granted)
+        self._rebuild()
 
     def _is_surveillance_active(self) -> bool:
         if self._surveillance_active_provider is None:
@@ -1024,7 +1069,12 @@ class HomeWindow(QMainWindow):
         )
         if previous_scroll_value is not None and new_scrollbar is not None:
             captured_scrollbar = new_scrollbar
-            QTimer.singleShot(0, lambda: captured_scrollbar.setValue(previous_scroll_value))
+            # Liée à la barre : une autre reconstruction d'ici là l'annule.
+            QTimer.singleShot(
+                0,
+                captured_scrollbar,
+                lambda: captured_scrollbar.setValue(previous_scroll_value),
+            )
         if old_central is not None:
             old_central.deleteLater()
 
@@ -1100,6 +1150,13 @@ class HomeWindow(QMainWindow):
             return self._build_consents_screen(theme)
         if self._active_screen == SCREEN_FOCUS_GUARD_DETAIL:
             return self._build_focus_guard_detail_screen(theme)
+        if self._active_screen == SCREEN_WRITING_COACH_DETAIL and self._writing_coach is not None:
+            return build_writing_coach_screen(
+                theme,
+                self._writing_coach,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                on_changed=self._rebuild,
+            )
         return self._build_home_screen(theme)
 
     def _build_home_screen(self, theme: Theme) -> QWidget:
@@ -1468,7 +1525,17 @@ class HomeWindow(QMainWindow):
             if not self._module_matches_filter(module):
                 continue
             has_content = True
-            if module.is_active:
+            if module.key == WRITING_COACH_KEY and self._writing_coach is not None:
+                visible_rows.addWidget(
+                    build_writing_coach_row(
+                        theme,
+                        module,
+                        self._writing_coach,
+                        on_configure=lambda: self._navigate(SCREEN_WRITING_COACH_DETAIL),
+                        on_changed=self._rebuild,
+                    )
+                )
+            elif module.is_active:
                 visible_rows.addWidget(self._build_module_hero_row(theme, module, section))
             else:
                 visible_rows.addWidget(self._build_module_list_row(theme, module, section))
@@ -1543,18 +1610,8 @@ class HomeWindow(QMainWindow):
         toggle.toggled.connect(self._on_focus_guard_running_toggled)
         return toggle
 
-    def _build_status_pill(self, theme: Theme) -> QWidget:
-        """Construit le badge "Actif"/"En pause", reflétant l'état réel de Focus Guard."""
-        if self._focus_guard_running:
-            return make_pill(
-                tr("Actif"),
-                fg=theme.green_dark,
-                bg=theme.green_surface,
-                border=theme.green_surface_border,
-                size=11,
-                bold=True,
-            )
-        return make_pill(tr("En pause"), fg=theme.slate_500, bg=theme.slate_100, size=11, bold=True)
+    def _focus_guard_status(self) -> ModuleStatus:
+        return ModuleStatus.RUNNING if self._focus_guard_running else ModuleStatus.PAUSED
 
     def _build_module_hero_row(
         self, theme: Theme, module: ModuleInfo, section: PlanSection
@@ -1588,7 +1645,7 @@ class HomeWindow(QMainWindow):
         name_row = QHBoxLayout()
         name_row.setSpacing(8)
         name_row.addWidget(make_label(module.name, color=theme.slate_900, size=16, bold=True))
-        name_row.addWidget(self._build_status_pill(theme))
+        name_row.addWidget(make_status_pill(theme, self._focus_guard_status()))
         name_row.addStretch(1)
         text_block.addLayout(name_row)
         text_block.addWidget(make_label(tr(module.tagline), color=theme.slate_500, size=12))
@@ -2237,6 +2294,20 @@ class HomeWindow(QMainWindow):
                 on_toggled=self._on_ai_consent_toggled,
             ),
         ]
+        if self._writing_coach is not None:
+            granted = self._writing_coach.ai_consent_granted
+            rows.append(
+                self._build_granted_consent_row(
+                    theme,
+                    icon_key="writing",
+                    title=tr(WRITING_AI_TITLE),
+                    module_label="Writing Coach",
+                    description=tr(WRITING_AI_DESCRIPTION),
+                    meta=tr("Actif") if granted else tr("Désactivé"),
+                    checked=granted,
+                    on_toggled=self._on_writing_ai_consent_toggled,
+                )
+            )
         return build_settings_section(theme, tr("Accordés"), rows)
 
     def _build_granted_consent_row(
@@ -2292,16 +2363,6 @@ class HomeWindow(QMainWindow):
         control_block.addWidget(toggle, 0, Qt.AlignmentFlag.AlignRight)
         layout.addLayout(control_block)
         return row
-
-    def _build_text_link_button(self, text: str, color: str) -> QPushButton:
-        """Construit un bouton à l'apparence d'un lien texte (sans fond ni bordure)."""
-        button = QPushButton(text)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setStyleSheet(
-            "QPushButton { border: none; background: transparent;"
-            f" color: {color}; font-size: 11px; font-weight: 600; }}"
-        )
-        return button
 
     def _build_requested_consents_section(self, theme: Theme) -> QWidget:
         """Construit la section "Demandés par d'autres modules" (pas encore accordés)."""
@@ -2394,8 +2455,18 @@ class HomeWindow(QMainWindow):
         layout.setContentsMargins(32, 28, 32, 32)
         layout.setSpacing(16)
 
-        layout.addWidget(self._build_focus_guard_breadcrumb(theme))
-        layout.addWidget(self._build_focus_guard_header(theme))
+        layout.addWidget(
+            build_module_breadcrumb(theme, "Focus Guard", lambda: self._navigate(SCREEN_MODULES))
+        )
+        layout.addWidget(
+            build_module_header(
+                theme,
+                icon_key="focus",
+                name="Focus Guard",
+                status=self._focus_guard_status(),
+                toggle=self._build_running_toggle(theme),
+            )
+        )
         layout.addWidget(
             build_settings_section(
                 theme, tr("Surveillance"), self._build_focus_guard_surveillance_rows(theme)
@@ -2414,60 +2485,6 @@ class HomeWindow(QMainWindow):
         layout.addWidget(self._build_focus_guard_data_section(theme))
         layout.addStretch(1)
         return content
-
-    def _build_focus_guard_breadcrumb(self, theme: Theme) -> QWidget:
-        """Construit le fil d'Ariane "Modules / Focus Guard"."""
-        wrapper = QWidget()
-        row = QHBoxLayout(wrapper)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
-        modules_link = self._build_text_link_button(tr("Modules"), theme.slate_500)
-        modules_link.clicked.connect(lambda: self._navigate(SCREEN_MODULES))
-        row.addWidget(modules_link)
-        row.addWidget(make_label("/", color=theme.slate_300, size=11))
-        row.addWidget(make_label("Focus Guard", color=theme.slate_700, size=11, bold=True))
-        row.addStretch(1)
-        return wrapper
-
-    def _build_focus_guard_header(self, theme: Theme) -> QWidget:
-        """Construit l'en-tête de la page (icône, titre, badge, bascule module activé)."""
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = QHBoxLayout(card)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(14)
-        layout.addWidget(
-            make_icon_badge(
-                "focus", accent=theme.teal, tint=theme.teal_tint_active, box_size=48, icon_size=24
-            )
-        )
-
-        text_block = QVBoxLayout()
-        text_block.setSpacing(3)
-        title_row = QHBoxLayout()
-        title_row.setSpacing(8)
-        title_row.addWidget(make_label("Focus Guard", color=theme.slate_900, size=18, bold=True))
-        title_row.addWidget(self._build_status_pill(theme))
-        title_row.addStretch(1)
-        text_block.addLayout(title_row)
-        text_block.addWidget(
-            make_label(
-                tr("Réglages du module. Les changements sont enregistrés automatiquement."),
-                color=theme.slate_500,
-                size=12,
-            )
-        )
-        layout.addLayout(text_block, 1)
-
-        control_block = QVBoxLayout()
-        control_block.setSpacing(4)
-        control_block.addWidget(
-            make_label(tr("Module activé"), color=theme.slate_400, size=10, bold=True),
-            0,
-            Qt.AlignmentFlag.AlignRight,
-        )
-        control_block.addWidget(self._build_running_toggle(theme), 0, Qt.AlignmentFlag.AlignRight)
-        layout.addLayout(control_block)
-        return card
 
     def _build_focus_guard_surveillance_rows(self, theme: Theme) -> list[QWidget]:
         """Construit les lignes de réglage de la section "Surveillance"."""
@@ -2858,17 +2875,32 @@ class HomeWindow(QMainWindow):
         payload["catalog"] = build_catalog_payload(
             self._catalog,
             CURRENT_PLAN,
-            self._summary.focused_time_label,
-            running=self._focus_guard_running,
+            self._tile_statuses(),
         )
         widget = AccueilQmlWidget(
             payload,
             skip_intro=self._qml_intro_played,
-            on_open_module=lambda: self._navigate_from_qml(SCREEN_OVERVIEW),
-            on_focus_guard_toggled=self._on_focus_guard_toggled_from_qml,
+            on_open_module=self._on_tile_opened,
+            on_module_toggled=self._on_tile_toggled,
         )
         self._qml_intro_played = True
         return widget
+
+    def _tile_statuses(self) -> dict[str, TileStatus]:
+        """État de la tuile de chaque module actif."""
+        running = self._focus_guard_running
+        statuses = {
+            FOCUS_GUARD_KEY: TileStatus(
+                on=running,
+                live=running,
+                label=tr("En cours") if running else tr("En pause"),
+                metric=self._summary.focused_time_label,
+                metric_label=tr("concentré aujourd'hui"),
+            )
+        }
+        if self._writing_coach is not None:
+            statuses[WRITING_COACH_KEY] = writing_coach_tile(self._writing_coach.status)
+        return statuses
 
     def _build_legend_item(self, theme: Theme, text: str, color: str) -> QHBoxLayout:
         """Construit une entrée de légende (carré coloré + texte)."""

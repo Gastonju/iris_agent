@@ -7,7 +7,8 @@ from concurrent.futures import Future
 
 import pytest
 
-from modules.writing_coach.faults import Fault
+from modules.writing_coach.faults import Fault, Severity
+from modules.writing_coach.text_field import Mark
 from modules.writing_coach.watcher import DraftWatcher, Review
 from shared.screen_area import ScreenBox
 
@@ -36,8 +37,8 @@ class FakeField:
         assert text == self.content
         self.located = faults
 
-    def boxes(self) -> tuple[ScreenBox, ...]:
-        return (_BOX,) * len(self.located)
+    def marks(self) -> tuple[Mark, ...]:
+        return tuple(Mark(_BOX, fault.severity) for fault in self.located)
 
     def replace(self, text: str, fault: Fault) -> bool:
         if text != self.content or fault.wrong == self.refuses:
@@ -95,6 +96,10 @@ class Scene:
         return self.wait(1)
 
 
+def _corrected(review: Review) -> str:
+    return review.passage_with(review.faults)
+
+
 @pytest.fixture
 def scene() -> Scene:
     made = Scene()
@@ -112,8 +117,8 @@ def test_faults_appear_after_a_pause_and_not_while_typing(scene: Scene) -> None:
     review = scene.wait(0.5)
     assert review is not None
     assert [fault.wrong for fault in review.faults] == ["envoi "]
-    assert review.boxes == (_BOX,)
-    assert review.corrected_passage == "je vous envoie mon rapport"
+    assert review.marks == (Mark(_BOX, Severity.SERIOUS),)
+    assert _corrected(review) == "je vous envoie mon rapport"
     scene.active.content += " e"
     assert scene.watcher.tick() is None
 
@@ -173,7 +178,7 @@ def test_leaving_the_field_hides_and_coming_back_shows_again(scene: Scene) -> No
     scene.active = FakeField("mail", mail.content or "")
     review = scene.watcher.tick()
     assert review is not None
-    assert review.boxes == (_BOX,)
+    assert review.marks == (Mark(_BOX, Severity.SERIOUS),)
     assert len(scene.asked) == 1
 
 
@@ -192,8 +197,8 @@ def test_ignored_faults_disappear_here_and_elsewhere(scene: Scene) -> None:
     review = scene.watcher.tick()
     assert review is not None
     assert [fault.wrong for fault in review.faults] == ["si ya"]
-    assert review.corrected_passage == "je vous envoi ça, dis moi s'il y a un souci"
-    assert len(review.boxes) == 1
+    assert _corrected(review) == "je vous envoi ça, dis moi s'il y a un souci"
+    assert len(review.marks) == 1
     scene.active = FakeField("autre")
     scene.watcher.tick()
     review = scene.write("je vous envoi autre chose")
@@ -201,11 +206,56 @@ def test_ignored_faults_disappear_here_and_elsewhere(scene: Scene) -> None:
     assert review.faults == ()
 
 
+def test_a_fault_ignored_before_or_brought_back(scene: Scene) -> None:
+    scene.watcher = DraftWatcher(scene, scene._check, lambda: scene.now, ignored=("envoi ",))
+    scene.watcher.tick()
+    review = scene.write("je vous envoi mon rapport")
+    assert review is not None
+    assert review.faults == ()
+    scene.watcher.stop_ignoring("envoi ")
+    review = scene.watcher.tick()
+    assert review is not None
+    assert [fault.wrong for fault in review.faults] == ["envoi "]
+
+
+def test_the_faults_of_the_ai_join_the_others(scene: Scene) -> None:
+    review = scene.write("je vous envoi les rapport demain")
+    assert review is not None
+    found = Fault(18, "rapport", "rapports", "Pluriel.", "IA:rapport")
+    scene.watcher.add_faults(review.text, (found,))
+    review = scene.watcher.tick()
+    assert review is not None
+    assert _corrected(review) == "je vous envoie les rapports demain"
+    assert len(review.marks) == 2
+
+
+def test_the_faults_of_the_ai_come_too_late(scene: Scene) -> None:
+    review = scene.write("je vous envoi les rapport demain")
+    assert review is not None
+    late = Fault(18, "rapport", "rapports", "", "IA:rapport")
+    scene.write("tout va très bien")
+    scene.watcher.add_faults(review.text, (late,))
+    review = scene.watcher.tick()
+    assert review is not None
+    assert review.faults == ()
+
+
+def test_a_rewriting_is_applied_like_a_correction(scene: Scene) -> None:
+    quote = "\n\nLe mar. 3 mars 2026, Paul a écrit :\nmerci"
+    review = scene.write(f"Salut Paul,\nje vous envoi ça vite fait{quote}")
+    assert review is not None
+    line = Fault(12, "je vous envoi ça vite fait", "Je vous envoie ce document.", "", "")
+    assert review.passage_with((line,)) == "Salut Paul,\nJe vous envoie ce document."
+    assert scene.watcher.apply(review.text, (line,))
+    assert scene.active is not None
+    assert scene.active.content == f"Salut Paul,\nJe vous envoie ce document.{quote}"
+
+
 def test_apply_corrects_everything_and_puts_the_cursor_after_our_text(scene: Scene) -> None:
     quote = "\n\nLe mar. 3 mars 2026, Paul a écrit :\nje vous envoi si ya"
     review = scene.write(f"je vous envoi ça, dis moi si ya un souci{quote}")
     assert review is not None
-    assert scene.watcher.apply(review)
+    assert scene.watcher.apply(review.text, review.faults)
     assert scene.active is not None
     wanted = "je vous envoie ça, dis moi s'il y a un souci"
     assert scene.active.content == wanted + quote
@@ -225,7 +275,7 @@ def test_apply_stops_at_the_first_refusal(scene: Scene) -> None:
     assert review is not None
     assert scene.active is not None
     scene.active.refuses = "envoi "
-    assert not scene.watcher.apply(review)
+    assert not scene.watcher.apply(review.text, review.faults)
     assert scene.active.content == "je vous envoi ça, dis moi s'il y a un souci"
     left = scene.wait(1)
     assert left is not None
@@ -238,12 +288,12 @@ def test_apply_never_types_when_the_text_or_the_field_changed(scene: Scene) -> N
     mail = scene.active
     assert mail is not None
     mail.content = "je vous envoi mon rapport demain"
-    assert not scene.watcher.apply(review)
+    assert not scene.watcher.apply(review.text, review.faults)
     assert mail.content == "je vous envoi mon rapport demain"
     scene.active = FakeField("discussion", "je vous envoi mon rapport")
-    assert not scene.watcher.apply(review)
+    assert not scene.watcher.apply(review.text, review.faults)
     scene.active = None
-    assert not scene.watcher.apply(review)
+    assert not scene.watcher.apply(review.text, review.faults)
 
 
 def test_only_the_surroundings_are_checked_in_a_long_document(scene: Scene) -> None:
@@ -257,8 +307,8 @@ def test_only_the_surroundings_are_checked_in_a_long_document(scene: Scene) -> N
     assert len(scene.asked[-1]) < 7000
     assert scene.asked[-1].startswith("Ligne")
     assert review.text[review.faults[0].start :].startswith("envoi mon rapport")
-    assert "je vous envoie mon rapport" in review.corrected_passage
-    assert scene.watcher.apply(review)
+    assert "je vous envoie mon rapport" in _corrected(review)
+    assert scene.watcher.apply(review.text, review.faults)
     assert "je vous envoie mon rapport" in (scene.active.content or "")
 
 

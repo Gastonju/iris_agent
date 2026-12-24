@@ -28,7 +28,11 @@ from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentR
 from shared.iris_memory.constants import IRIS_MEMORY_DB_PATH
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.launcher.module_catalog import ModuleInfo, build_catalog
+from shared.launcher.module_catalog import (
+    ModuleInfo,
+    build_catalog,
+    is_writing_coach_supported,
+)
 from shared.launcher.qml_icon_bridge import IconBridge
 from shared.launcher.qml_translator_bridge import TranslatorBridge
 from shared.ui_theme import icons
@@ -67,8 +71,7 @@ def _module_state_label(module: ModuleInfo) -> str:
     """Libellé binaire (Disponible/En préparation) de l'écran "Les modules".
 
     Distinct de l'état 3 valeurs (Actif/Bientôt/Verrouillé) affiché sur
-    l'écran d'accueil réel — la passation ne demande que deux états ici :
-    "Seul Focus Guard est « Disponible ». Les autres sont « En préparation »."
+    l'écran d'accueil réel — la passation ne demande que deux états ici.
     """
     return tr("Disponible") if module.is_active else tr("En préparation")
 
@@ -76,7 +79,7 @@ def _module_state_label(module: ModuleInfo) -> str:
 def _module_readiness_note(module: ModuleInfo) -> str:
     """Seconde ligne d'explication, selon que le module est prêt ou non."""
     if module.is_active:
-        return tr("Le module disponible aujourd'hui.")
+        return tr("Disponible dès aujourd'hui.")
     return tr("Pas encore disponible : l'animation montre ce qu'il fera.")
 
 
@@ -95,7 +98,7 @@ def _build_modules_payload() -> dict[str, object]:
     groups: list[dict[str, object]] = []
     flat_modules: list[dict[str, object]] = []
     index = 0
-    for section in build_catalog():
+    for section in build_catalog(writing_coach_active=is_writing_coach_supported()):
         group_modules: list[dict[str, object]] = []
         for module in section.modules:
             entry: dict[str, object] = {

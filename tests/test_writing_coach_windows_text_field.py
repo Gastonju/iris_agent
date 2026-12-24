@@ -174,6 +174,22 @@ def test_automatic_changes_of_the_app_are_accepted(monkeypatch: pytest.MonkeyPat
     assert app.content == "dis-moi s’il y a\xa0un truc"
 
 
+def test_a_forgotten_line_break_is_not_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Firefox ne rend plus le retour à la ligne après une ligne remplacée en entier."""
+    text = "Salut Paul.\nje vous envoi ça\nPaul a écrit : merci"
+    app = FakeApp(text)
+    field = _field(app, monkeypatch, is_chromium=False)
+    app.retouch = lambda now: now.replace("ce texte.\n", "ce texte.")
+    line, name = _fault(text, "je vous envoi ça", "Voici ce texte."), _fault(text, "Paul.", "Léa.")
+    assert field.replace(text, line)
+    expected = "Salut Paul.\nVoici ce texte.\nPaul a écrit : merci"
+    assert field.replace(expected, name)
+    assert app.content == "Salut Léa.\nVoici ce texte.Paul a écrit : merci"
+    expected = expected.replace("Paul.", "Léa.")
+    field.put_cursor(expected, expected.index("\nPaul"))
+    assert app.content[: app.selection[0]].endswith("ce texte.")
+
+
 def test_a_refused_key_stroke_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     app = FakeApp("je vous envoi ça")
     app.locked = True
@@ -191,17 +207,21 @@ def test_the_cursor_goes_after_our_text(monkeypatch: pytest.MonkeyPatch, is_chro
     assert app.selection == (position, position)
 
 
-def test_boxes_stay_inside_the_visible_field(monkeypatch: pytest.MonkeyPatch) -> None:
+def _boxes(field: WindowsTextField) -> tuple[ScreenBox, ...]:
+    return tuple(mark.box for mark in field.marks())
+
+
+def test_marks_stay_inside_the_visible_field(monkeypatch: pytest.MonkeyPatch) -> None:
     app = FakeApp("je vous envoi ça")
     field = _field(app, monkeypatch)
     field.locate(app.content, [_fault(app.content, "envoi", "envoie")])
-    assert field.boxes() == (ScreenBox(100, 50, 60, 20),)
+    assert _boxes(field) == (ScreenBox(100, 50, 60, 20),)
     app.boxes = [370.0, 50.0, 60.0, 20.0]
-    assert field.boxes() == (ScreenBox(370, 50, 20, 20),)
+    assert _boxes(field) == (ScreenBox(370, 50, 20, 20),)
     app.boxes = [100.0, 900.0, 60.0, 20.0]
-    assert field.boxes() == ()
+    assert _boxes(field) == ()
     app.boxes = [100.0, 50.0, 1.0, 20.0]
-    assert field.boxes() == ()
+    assert _boxes(field) == ()
 
 
 def test_the_end_of_the_previous_line_is_not_underlined(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -209,7 +229,7 @@ def test_the_end_of_the_previous_line_is_not_underlined(monkeypatch: pytest.Monk
     field = _field(app, monkeypatch, is_chromium=False)
     field.locate(app.content, [_fault(app.content, "envoi", "envoie")])
     app.boxes = [300.0, 30.0, 6.0, 20.0, 20.0, 50.0, 60.0, 20.0]
-    assert field.boxes() == (ScreenBox(20, 50, 60, 20),)
+    assert _boxes(field) == (ScreenBox(20, 50, 60, 20),)
 
 
 def test_an_app_that_stops_answering_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -223,7 +243,7 @@ def test_an_app_that_stops_answering_is_not_an_error(monkeypatch: pytest.MonkeyP
     assert field.text() is None
     assert not field.replace(app.content, _fault(app.content, "envoi", "envoie"))
     field.locate(app.content, [_fault(app.content, "envoi", "envoie")])
-    assert field.boxes() == ()
+    assert _boxes(field) == ()
 
 
 # ─── Choix du champ ───────────────────────────────────────────────────────────

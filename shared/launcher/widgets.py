@@ -6,6 +6,8 @@ graphique en barres, interrupteur) utilisés par `home_window.py`.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
@@ -29,6 +31,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from shared.i18n import tr
+from shared.module_status import ModuleStatus
 from shared.ui_theme import colors, icons
 from shared.ui_theme.theme import Theme
 
@@ -261,6 +265,101 @@ def build_page_header(
     if trailing is not None:
         row.addWidget(trailing, 0, Qt.AlignmentFlag.AlignTop)
     return wrapper
+
+
+def make_status_pill(theme: Theme, status: ModuleStatus) -> QWidget:
+    """Badge « Actif », « En pause »… d'un module.
+
+    Args:
+        theme: Thème actif.
+        status: Ce que fait le module en ce moment.
+    """
+    if status is ModuleStatus.RUNNING:
+        return make_pill(
+            tr("Actif"),
+            fg=theme.green_dark,
+            bg=theme.green_surface,
+            border=theme.green_surface_border,
+            size=11,
+        )
+    if status is ModuleStatus.UNAVAILABLE:
+        return make_pill(tr("Indisponible"), fg=theme.amber_dark, bg=theme.amber_badge_bg, size=11)
+    text = tr("Démarrage…") if status is ModuleStatus.STARTING else tr("En pause")
+    return make_pill(text, fg=theme.slate_500, bg=theme.slate_100, size=11)
+
+
+def build_module_breadcrumb(theme: Theme, name: str, on_back: Callable[[], None]) -> QWidget:
+    """Fil d'Ariane « Modules / nom » de la page de réglages d'un module.
+
+    Args:
+        theme: Thème actif.
+        name: Nom du module.
+        on_back: Appelé au clic sur « Modules ».
+    """
+    wrapper = QWidget()
+    row = QHBoxLayout(wrapper)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+    link = QPushButton(tr("Modules"))
+    link.setCursor(Qt.CursorShape.PointingHandCursor)
+    link.setStyleSheet(
+        "QPushButton { border: none; background: transparent;"
+        f" color: {theme.slate_500}; font-size: 11px; font-weight: 600; }}"
+    )
+    link.clicked.connect(lambda: on_back())
+    row.addWidget(link)
+    row.addWidget(make_label("/", color=theme.slate_300, size=11))
+    row.addWidget(make_label(name, color=theme.slate_700, size=11, bold=True))
+    row.addStretch(1)
+    return wrapper
+
+
+def build_module_header(
+    theme: Theme, *, icon_key: str, name: str, status: ModuleStatus, toggle: QWidget
+) -> QWidget:
+    """En-tête de la page de réglages d'un module : icône, nom, état, interrupteur.
+
+    Args:
+        theme: Thème actif.
+        icon_key: Icône du module.
+        name: Nom du module.
+        status: Ce que fait le module en ce moment.
+        toggle: Interrupteur « Module activé ».
+    """
+    card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+    layout = QHBoxLayout(card)
+    layout.setContentsMargins(20, 18, 20, 18)
+    layout.setSpacing(14)
+    layout.addWidget(
+        make_icon_badge(
+            icon_key, accent=theme.teal, tint=theme.teal_tint_active, box_size=48, icon_size=24
+        )
+    )
+    text_block = QVBoxLayout()
+    text_block.setSpacing(3)
+    title_row = QHBoxLayout()
+    title_row.setSpacing(8)
+    title_row.addWidget(make_label(name, color=theme.slate_900, size=18, bold=True))
+    title_row.addWidget(make_status_pill(theme, status))
+    title_row.addStretch(1)
+    text_block.addLayout(title_row)
+    text_block.addWidget(
+        make_label(
+            tr("Réglages du module. Les changements sont enregistrés automatiquement."),
+            color=theme.slate_500,
+            size=12,
+        )
+    )
+    layout.addLayout(text_block, 1)
+    control_block = QVBoxLayout()
+    control_block.setSpacing(4)
+    right = Qt.AlignmentFlag.AlignRight
+    control_block.addWidget(
+        make_label(tr("Module activé"), color=theme.slate_400, size=10, bold=True), 0, right
+    )
+    control_block.addWidget(toggle, 0, right)
+    layout.addLayout(control_block)
+    return card
 
 
 def build_settings_row(theme: Theme, title: str, description: str, control: QWidget) -> QWidget:

@@ -1,27 +1,35 @@
 """Tests du catalogue de modules de l'écran d'accueil."""
 
+import pytest
+
 from shared.launcher.module_catalog import ModuleState, Plan, build_catalog
 
 
 def test_build_catalog_returns_free_pro_premium_in_order() -> None:
     """Le catalogue expose toujours les sections dans l'ordre Free, Pro, Premium."""
-    sections = build_catalog()
+    sections = build_catalog(writing_coach_active=True)
 
     assert [section.plan for section in sections] == [Plan.FREE, Plan.PRO, Plan.PREMIUM]
 
 
 def test_build_catalog_matches_plan_grid_module_count() -> None:
     """Le nombre de modules par plan correspond à la grille de `projet.md` (2/4/4)."""
-    sections = build_catalog()
+    sections = build_catalog(writing_coach_active=True)
 
     counts = {section.plan: len(section.modules) for section in sections}
 
     assert counts == {Plan.FREE: 2, Plan.PRO: 4, Plan.PREMIUM: 4}
 
 
-def test_only_focus_guard_is_active() -> None:
-    """Focus Guard est le seul module actif ; les autres sont "soon" ou "locked"."""
-    sections = build_catalog()
+@pytest.mark.parametrize(
+    ("writing_coach_active", "expected"),
+    [(True, ["focus_guard", "writing_coach"]), (False, ["focus_guard"])],
+)
+def test_only_the_modules_that_exist_are_active(
+    writing_coach_active: bool, expected: list[str]
+) -> None:
+    """Les autres sont "soon" ou "locked", Writing Coach aussi hors de Windows."""
+    sections = build_catalog(writing_coach_active=writing_coach_active)
 
     active_modules = [
         module.key
@@ -30,12 +38,12 @@ def test_only_focus_guard_is_active() -> None:
         if module.state is ModuleState.ACTIVE
     ]
 
-    assert active_modules == ["focus_guard"]
+    assert active_modules == expected
 
 
 def test_locked_modules_belong_to_pro_or_premium() -> None:
     """Seuls les modules Pro/Premium peuvent être verrouillés."""
-    sections = build_catalog()
+    sections = build_catalog(writing_coach_active=True)
 
     for section in sections:
         for module in section.modules:
@@ -45,7 +53,7 @@ def test_locked_modules_belong_to_pro_or_premium() -> None:
 
 def test_every_module_has_a_long_description() -> None:
     """La présentation de première ouverture a un texte complet pour chaque module."""
-    sections = build_catalog()
+    sections = build_catalog(writing_coach_active=True)
 
     for section in sections:
         for module in section.modules:
@@ -54,7 +62,7 @@ def test_every_module_has_a_long_description() -> None:
 
 def test_autonomous_actions_description_requires_confirmation() -> None:
     """Le texte ne doit plus prétendre agir "en toute autonomie" (règle de confirmation)."""
-    sections = build_catalog()
+    sections = build_catalog(writing_coach_active=True)
 
     autonomous = next(
         module

@@ -11,13 +11,15 @@ import os
 import time
 from collections.abc import Callable, Iterator, Sequence
 from functools import lru_cache
+from itertools import islice
 from typing import Any
 
 import comtypes
 import psutil
 import win32gui
 
-from modules.writing_coach.faults import Fault, corrected
+from modules.writing_coach.faults import Fault, Severity, corrected
+from modules.writing_coach.text_field import Mark
 from modules.writing_coach.windows_typing import type_text
 from shared import ui_automation
 from shared.screen_area import ScreenBox
@@ -99,6 +101,7 @@ _COUNT_ATTEMPTS = 3
 _SELECT_TIMEOUT_S = 0.35
 _CONFIRM_DELAY_S = 0.08
 _TYPE_TIMEOUT_S = 1.5
+_TYPE_TIMEOUT_PER_CHAR_S = 0.02
 _POLL_DELAY_S = 0.02
 
 # `ValueError` : comtypes la lève quand l'application répond par un objet vide.
@@ -193,7 +196,7 @@ class WindowsTextField:
         self._key = key
         self._find: Callable[[str, int, int], Any] = self._count if is_chromium else self._search
         self._find_otherwise = self._search if is_chromium else self._count
-        self._ranges: list[Any] = []
+        self._ranges: list[tuple[Any, Severity]] = []
 
     @property
     def key(self) -> tuple[int, tuple[int, ...]]:
@@ -226,15 +229,15 @@ class WindowsTextField:
             except _APP_ERRORS:
                 continue
             if found:
-                self._ranges.append(found)
+                self._ranges.append((found, fault.severity))
 
-    def boxes(self) -> tuple[ScreenBox, ...]:
+    def marks(self) -> tuple[Mark, ...]:
         """Place actuelle à l'écran des fautes localisées et visibles."""
         area = self.area()
         if area is None:
             return ()
-        boxes = []
-        for text_range in self._ranges:
+        marks = []
+        for text_range, severity in self._ranges:
             try:
                 flat = [round(value) for value in text_range.GetBoundingRectangles() or ()]
             except _APP_ERRORS:
@@ -245,14 +248,16 @@ class WindowsTextField:
                     continue
                 box = piece.clipped_to(area)
                 if box.width >= _MIN_BOX_WIDTH_PX and box.height:
-                    boxes.append(box)
-        return tuple(boxes)
+                    marks.append(Mark(box, severity))
+        return tuple(marks)
 
     def replace(self, text: str, fault: Fault) -> bool:
         """Sélectionne la faute, vérifie que c'est bien elle, puis tape la correction."""
         current = self.text()
         try:
-            if not _same(current, text) or not self._select(str(current), fault):
+            if current is None or _letters(current) != _letters(text):
+                return False
+            if not self._select(current, fault):
                 return False
         except _APP_ERRORS:
             return False
@@ -261,14 +266,20 @@ class WindowsTextField:
             return False
         logger.info("Correction tapée dans %s.", _process_name(self._element.CachedProcessId))
         expected = corrected(text, (fault,))
-        return _until(lambda: _same(self.text(), expected), _TYPE_TIMEOUT_S)
+        timeout_s = _TYPE_TIMEOUT_S + len(fault.fix) * _TYPE_TIMEOUT_PER_CHAR_S
+        # Lettres seules : Firefox oublie un retour à la ligne quand toute une ligne change.
+        if not _until(lambda: _letters(self.text()) == _letters(expected), timeout_s):
+            return False
+        # Une espace finale peut encore être en route.
+        _until(lambda: _same(self.text(), expected), _CONFIRM_DELAY_S)
+        return True
 
     def put_cursor(self, text: str, position: int) -> None:
-        """Place le curseur après le caractère `position` de `text`."""
+        """Place le curseur après la dernière lettre de `text[:position]`."""
         current = self.text()
-        if current is None or not _same(current, text):
+        if current is None or _letters(current) != _letters(text):
             return
-        text = current
+        text, position = current, _end_of_letter(current, len(_letters(text[:position])))
         line_start = text.rfind("\n", 0, position) + 1
         if line_start == position:
             return
@@ -392,6 +403,12 @@ def _same(first: str | None, second: str) -> bool:
 def _letters(text: str | None) -> str:
     """Texte sans espaces ni retours à la ligne, que chaque application rend à sa façon."""
     return "".join(_unified(text).translate(_AUTO_CHANGES).split())
+
+
+def _end_of_letter(text: str, rank: int) -> int:
+    """Position juste après la lettre numéro `rank`, espaces non comptées."""
+    letters = (index for index, char in enumerate(text) if not char.isspace())
+    return next(islice(letters, rank - 1, None)) + 1 if rank else 0
 
 
 @lru_cache(maxsize=64)

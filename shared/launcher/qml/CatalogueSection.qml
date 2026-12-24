@@ -10,12 +10,9 @@ ColumnLayout {
     id: root
 
     required property var section
-    required property string focusedTime
-    required property string focusedSuffix
-    // Remonté jusqu'à `AccueilContent.qml` quand une tuile active est ouverte.
-    signal moduleOpenRequested()
-    required property bool running
-    signal runningToggled(bool running)
+    // Remontés jusqu'à `AccueilContent.qml`, avec la clé du module (`module_catalog.py`).
+    signal moduleOpenRequested(string key)
+    signal moduleToggled(string key, bool running)
 
     readonly property color badgeTextColor: {
         if (section.plan === "free") return Theme.planFreeText
@@ -92,11 +89,8 @@ ColumnLayout {
                 Layout.maximumWidth: grid.cellWidth
                 Layout.fillHeight: true
                 info: modelData
-                focusedTime: root.focusedTime
-                focusedSuffix: root.focusedSuffix
-                onOpenRequested: root.moduleOpenRequested()
-                running: root.running
-                onRunningToggled: (value) => root.runningToggled(value)
+                onOpenRequested: root.moduleOpenRequested(modelData.key)
+                onRunningToggled: (value) => root.moduleToggled(modelData.key, value)
             }
         }
     }
