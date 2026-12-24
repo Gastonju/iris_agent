@@ -1,22 +1,10 @@
-"""Tests de la pièce jointe oubliée : ce que dit le message, et quand Iris alerte."""
+"""Tests de la pièce jointe : ce que dit le message."""
 
 from __future__ import annotations
 
 import pytest
 
-from modules.email_coach.attachment import announces_attachment, lacks_attachment
-
-
-class FakeFinder:
-    """Fenêtre de mail dont le test choisit le contenu."""
-
-    def __init__(self, answer: bool | None) -> None:
-        self.answer = answer
-        self.asked: list[bool] = []
-
-    def has_attachment(self, *, pictures_count: bool) -> bool | None:
-        self.asked.append(pictures_count)
-        return self.answer
+from modules.email_coach.attachment import announces_attachment, mentions_picture
 
 
 @pytest.mark.parametrize(
@@ -67,19 +55,6 @@ def test_the_message_announces_nothing(text: str) -> None:
     assert not announces_attachment(text)
 
 
-@pytest.mark.parametrize(("found", "expected"), [(False, True), (True, False), (None, False)])
-def test_iris_warns_only_when_sure(found: bool | None, expected: bool) -> None:
-    assert lacks_attachment("Voici le devis en pièce jointe", FakeFinder(found)) is expected
-
-
-def test_the_window_is_not_searched_for_nothing() -> None:
-    finder = FakeFinder(False)
-    assert not lacks_attachment("On se voit demain ?", finder)
-    assert finder.asked == []
-
-
-def test_a_pasted_picture_counts_only_if_the_message_talks_about_one() -> None:
-    finder = FakeFinder(False)
-    lacks_attachment("Voici la capture d'écran ci-jointe", finder)
-    lacks_attachment("Voici le devis ci-joint", finder)
-    assert finder.asked == [True, False]
+def test_the_message_talks_about_a_picture() -> None:
+    assert mentions_picture("Voici la capture d'écran ci-jointe")
+    assert not mentions_picture("Voici le devis ci-joint")

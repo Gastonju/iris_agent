@@ -1,7 +1,7 @@
 """Point d'entrée d'iris_agent.
 
 Affiche la présentation au tout premier lancement (`OnboardingWizard`), puis
-démarre Focus Guard et Writing Coach et affiche la fenêtre d'accueil. Racine de
+démarre les modules et affiche la fenêtre d'accueil. Racine de
 composition (Dependency Inversion) : seul ce fichier relie `shared/launcher`
 (ignorant de `modules/*`) aux modules métier, injectés dans `HomeWindow`.
 
@@ -18,11 +18,12 @@ import sys
 from collections.abc import Callable
 from datetime import date
 from functools import partial
+from pathlib import Path
 
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from modules.email_coach.attachment import create_attachment_check
+from modules.email_coach.email_coach import EmailCoach
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from modules.focus_guard.detector import format_duration
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
@@ -55,9 +56,10 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
-from shared.launcher.module_catalog import is_writing_coach_supported
+from shared.launcher.module_catalog import WRITING_COACH_KEY, supported_modules
 from shared.launcher.onboarding_wizard import OnboardingWizard, first_step_to_show
 from shared.launcher.tray_icon import AppTrayIcon
+from shared.security.shared_key import store_shared_key
 
 logger = logging.getLogger(__name__)
 
@@ -325,15 +327,17 @@ def _restore_settings(
             logger.warning("Réglage enregistré invalide ignoré : %s.", name)
 
 
-def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
-    """Prépare Writing Coach, `None` là où il n'existe pas encore."""
-    if not is_writing_coach_supported():
+def build_writing_coach(settings: SettingsStore, email_coach: EmailCoach) -> WritingCoach | None:
+    """Prépare Writing Coach et le relie à Email Coach, `None` là où il n'existe pas encore."""
+    if WRITING_COACH_KEY not in supported_modules():
         return None
-    return WritingCoach(
+    writing_coach = WritingCoach(
         settings,
         ConsentManager(SqliteConsentRepository()),
-        create_attachment_check=create_attachment_check,
+        create_mail_check=email_coach.create_check,
     )
+    email_coach.follow(writing_coach)
+    return writing_coach
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -439,7 +443,8 @@ def _start_app(
     app.aboutToQuit.connect(guard.stop)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
-    writing_coach = build_writing_coach(settings)
+    email_coach = EmailCoach(settings)
+    writing_coach = build_writing_coach(settings, email_coach)
     if writing_coach is not None:
         app.aboutToQuit.connect(writing_coach.stop)
         writing_coach.start()
@@ -495,6 +500,7 @@ def _start_app(
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
         writing_coach=writing_coach,
+        email_coach=email_coach if writing_coach is not None else None,
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
     # popup) : affichés tout de suite, pas 15 s plus tard.
@@ -552,6 +558,9 @@ def main() -> None:
     if _bring_existing_instance_to_front():
         logger.info("Iris tourne déjà en arrière-plan — fenêtre existante ramenée au premier plan.")
         return
+
+    if getattr(sys, "frozen", False):
+        store_shared_key(Path(sys.executable).parent)
 
     # Références gardées dans cette liste (pas des variables locales
     # classiques) : qu'Iris démarre tout de suite ou après la présentation,

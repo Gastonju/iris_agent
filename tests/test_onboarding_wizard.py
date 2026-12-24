@@ -20,6 +20,7 @@ from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import onboarding_wizard
 from shared.launcher.ai_uses import AI_USES
+from shared.launcher.module_catalog import EMAIL_COACH_KEY, WRITING_COACH_KEY
 from shared.launcher.onboarding_wizard import (
     AI_STEP,
     OnboardingWizard,
@@ -43,10 +44,13 @@ class TestOnboardingMarker:
         assert has_seen_onboarding(marker_path=marker_path) is True
 
 
+_EVERY_MODULE = frozenset({WRITING_COACH_KEY, EMAIL_COACH_KEY})
+
+
 @pytest.fixture(autouse=True)
 def _every_module(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mêmes modules sur les trois systèmes : Writing Coach n'existe que sous Windows."""
-    monkeypatch.setattr(onboarding_wizard, "is_writing_coach_supported", lambda: True)
+    """Mêmes modules sur les trois systèmes : certains n'existent que sous Windows."""
+    monkeypatch.setattr(onboarding_wizard, "supported_modules", lambda: _EVERY_MODULE)
 
 
 class TestFirstStep:
@@ -76,7 +80,7 @@ class TestFirstStep:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        monkeypatch.setattr(onboarding_wizard, "is_writing_coach_supported", lambda: False)
+        monkeypatch.setattr(onboarding_wizard, "supported_modules", frozenset)
         mark_onboarding_seen(marker_path=tmp_path / "marker")
         assert show() is None
 
@@ -98,12 +102,15 @@ class TestModulesPayload:
 
     @pytest.mark.parametrize(
         ("supported", "expected"),
-        [(True, ["focus_guard", "writing_coach"]), (False, ["focus_guard"])],
+        [
+            (_EVERY_MODULE, ["focus_guard", "writing_coach", "email_coach"]),
+            (frozenset(), ["focus_guard"]),
+        ],
     )
     def test_only_the_modules_of_this_system_are_ready(
-        self, monkeypatch: pytest.MonkeyPatch, supported: bool, expected: list[str]
+        self, monkeypatch: pytest.MonkeyPatch, supported: frozenset[str], expected: list[str]
     ) -> None:
-        monkeypatch.setattr(onboarding_wizard, "is_writing_coach_supported", lambda: supported)
+        monkeypatch.setattr(onboarding_wizard, "supported_modules", lambda: supported)
         flat_modules = _build_modules_payload()["modules"]
 
         ready_keys = [module["key"] for module in flat_modules if module["ready"]]

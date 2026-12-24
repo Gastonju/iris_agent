@@ -1,11 +1,8 @@
-"""Pièce jointe oubliée : le message en annonce une, mais aucun fichier n'y est joint."""
+"""Pièce jointe : le message en annonce-t-il une ?"""
 
 from __future__ import annotations
 
 import re
-import sys
-from collections.abc import Callable
-from typing import Protocol
 
 from shared.plain_text import plain
 
@@ -30,21 +27,6 @@ _SENTENCE_END = re.compile(r"[.!?;\n]+")
 _PICTURE = re.compile(r"\b(?:photo|image|capture|screenshot|picture)s?\b")
 
 
-class AttachmentFinder(Protocol):
-    """Regarde si un fichier est joint au message en cours d'écriture (Strategy par OS)."""
-
-    def has_attachment(self, *, pictures_count: bool) -> bool | None:
-        """Cherche un fichier joint au message dans lequel se trouve le curseur.
-
-        Args:
-            pictures_count: Une image collée dans le texte compte comme un fichier joint.
-
-        Returns:
-            `None` si l'utilisateur n'écrit pas un message.
-        """
-        ...
-
-
 def announces_attachment(text: str) -> bool:
     """`True` si l'auteur de `text` dit qu'il joint un fichier."""
     for sentence in _SENTENCE_END.split(plain(text).replace("’", "'")):
@@ -54,26 +36,10 @@ def announces_attachment(text: str) -> bool:
     return False
 
 
-def lacks_attachment(text: str, finder: AttachmentFinder) -> bool:
-    """`True` si `text` annonce un fichier et qu'on est sûr qu'aucun n'est joint."""
-    if not announces_attachment(text):
-        return False
-    # « Voici la capture ci-jointe » : elle est souvent collée dans le texte. Sans ce mot,
-    # une image est plutôt le logo de la signature.
-    pictures_count = _PICTURE.search(plain(text)) is not None
-    return finder.has_attachment(pictures_count=pictures_count) is False
+def mentions_picture(text: str) -> bool:
+    """`True` si `text` parle d'une image.
 
-
-def create_attachment_check() -> Callable[[str], bool]:
-    """Prépare la vérification pour cet OS. À appeler depuis le fil qui s'en servira.
-
-    Returns:
-        Une fonction qui dit si un texte annonce une pièce jointe absente. Là où ce
-        n'est pas encore possible, elle répond toujours non.
+    « Voici la capture ci-jointe » : elle est souvent collée dans le texte. Sans ce mot,
+    une image est plutôt le logo de la signature.
     """
-    if sys.platform != "win32":
-        return lambda _text: False
-    from modules.email_coach.windows_attachments import WindowsAttachmentFinder
-
-    finder = WindowsAttachmentFinder()
-    return lambda text: lacks_attachment(text, finder)
+    return _PICTURE.search(plain(text)) is not None

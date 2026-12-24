@@ -39,6 +39,7 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
+from shared.launcher.module_catalog import EMAIL_COACH_KEY, build_catalog
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import build_home_payload
 from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
@@ -125,6 +126,22 @@ def test_home_window_lists_all_catalog_modules(qt_app: QApplication) -> None:
     total_modules = sum(len(section.modules) for section in window._catalog)
 
     assert total_modules == 10
+
+
+def test_the_welcome_does_not_name_the_developer(qt_app: QApplication) -> None:
+    """Iris est donné à d'autres : aucun prénom écrit dans le code."""
+    window = HomeWindow()
+    shown = [label.text() for label in window.findChildren(QLabel)]
+    assert "Bonjour" in shown
+    assert not any("Gaston" in text for text in shown)
+
+
+def test_a_module_already_active_is_not_offered_again(qt_app: QApplication) -> None:
+    window = HomeWindow()
+    assert "Email Coach" in window._upgrade_teaser()
+    window._catalog = build_catalog({EMAIL_COACH_KEY})
+    assert "Email Coach" not in window._upgrade_teaser()
+    assert "Tutor" in window._upgrade_teaser()
 
 
 def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -> None:

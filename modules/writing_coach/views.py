@@ -1,4 +1,4 @@
-"""Contenus du panneau « Writing Coach » : fautes, versions proposées, pièce jointe."""
+"""Contenus du panneau de relecture : fautes, versions proposées, conseils sur le mail."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from modules.writing_coach.severity_look import SEVERITY_NAMES, severity_color
 from modules.writing_coach.watcher import ATTACHMENT_KEY, Review
 from shared.ask_ai import PROBLEM_MESSAGES
 from shared.i18n.translator import tr
+from shared.mail_advice import MailAdvice
 from shared.side_panel.parts import panel_button, panel_label
 from shared.ui_theme.theme import theme_manager
 
@@ -74,20 +75,36 @@ class ReviewView(QWidget):
         layout = _column(self)
         if apply_failed:
             layout.addWidget(_failure_card())
-        if review.lacks_attachment:
-            layout.addWidget(_attachment_card(actions.ignore))
-        layout.addWidget(self._faults_card() if review.faults else self._no_fault_card())
+        if review.familiar_words:
+            layout.addWidget(self._tone_card(review.familiar_words))
+        _add_attachment_card(layout, review.mail, actions.ignore)
+        layout.addWidget(self._faults_card() if review.mistakes else self._no_fault_card())
         if review.faults or ai.is_allowed:
             self._add_version(layout, shows_rewrite=ai.is_allowed and shows_rewrite)
 
+    def _tone_card(self, words: tuple[Fault, ...]) -> QFrame:
+        theme = theme_manager.current
+        card, column = _card(theme.amber)
+        ignore = partial(self._actions.ignore, words[0].key)
+        column.addLayout(_title_and_ignore(tr("Ton trop familier"), theme.amber_dark, ignore))
+        # « Salut » deux fois dans le mail : le dire une fois suffit.
+        shown = dict.fromkeys(tr("« {words} »").format(words=word.wrong) for word in words)
+        recipient = self._review.mail.recipient
+        text = tr("{words} : trop familier pour {recipient}.") if recipient else ""
+        text = text or tr("{words} : trop familier pour ce mail.")
+        text = text.format(words=", ".join(shown), recipient=recipient)
+        column.addWidget(panel_label(text, theme.slate_700, 12))
+        return card
+
     def _faults_card(self) -> QFrame:
-        worst = max(fault.severity for fault in self._review.faults)
+        mistakes = self._review.mistakes
+        worst = max(fault.severity for fault in mistakes)
         color = severity_color(worst, theme_manager.current)
         card, column = _card(color)
-        count = len(self._review.faults)
+        count = len(mistakes)
         title = tr("1 faute") if count == 1 else tr("{count} fautes").format(count=count)
         column.addWidget(panel_label(title, color, 13, bold=True))
-        for fault in self._review.faults:
+        for fault in mistakes:
             column.addWidget(_FaultRow(fault, self._actions.ignore))
         self._add_ai_progress(column)
         return card
@@ -155,12 +172,12 @@ class ReviewView(QWidget):
 class AppliedView(QWidget):
     """Texte remplacé : la bonne nouvelle, et la pièce jointe s'il en manque une."""
 
-    def __init__(self, ignore: Callable[[str], None], *, lacks_attachment: bool) -> None:
+    def __init__(self, ignore: Callable[[str], None], mail: MailAdvice) -> None:
         """Construit la vue.
 
         Args:
             ignore: Ne signale plus la faute dont la clé est donnée.
-            lacks_attachment: Une pièce jointe annoncée est toujours absente.
+            mail: Conseils sur le mail, dont la pièce jointe annoncée.
         """
         super().__init__()
         layout = _column(self)
@@ -169,8 +186,7 @@ class AppliedView(QWidget):
         text = tr("Texte remplacé dans ton brouillon.")
         column.addWidget(panel_label(text, theme.green_dark, 13, bold=True))
         layout.addWidget(card)
-        if lacks_attachment:
-            layout.addWidget(_attachment_card(ignore))
+        _add_attachment_card(layout, mail, ignore)
 
 
 class _FaultRow(QWidget):
@@ -237,17 +253,31 @@ def _flat_button(
     return button
 
 
-def _attachment_card(on_ignore: Callable[[str], None]) -> QFrame:
+def _add_attachment_card(
+    layout: QVBoxLayout, mail: MailAdvice, on_ignore: Callable[[str], None]
+) -> None:
+    """Pièce jointe absente, ou bien arrivée. Rien si le message n'en annonce pas."""
+    if mail.has_attachment is None:
+        return
     theme = theme_manager.current
-    card, column = _card(theme.orange)
-    first_line = QHBoxLayout()
-    title = panel_label(tr("Pièce jointe absente"), theme.orange, 13, bold=True)
-    first_line.addWidget(title, 1)
-    first_line.addWidget(_ignore_button(partial(on_ignore, ATTACHMENT_KEY)))
-    column.addLayout(first_line)
-    text = tr("Ton message l'annonce, mais il n'y en a pas encore.")
-    column.addWidget(panel_label(text, theme.slate_600, 12))
-    return card
+    if mail.has_attachment:
+        card, column = _card(theme.green)
+        text = tr("Pièce jointe ajoutée. C'est bon.")
+        column.addWidget(panel_label(text, theme.green_dark, 13, bold=True))
+    else:
+        card, column = _card(theme.orange)
+        ignore = partial(on_ignore, ATTACHMENT_KEY)
+        column.addLayout(_title_and_ignore(tr("Pièce jointe absente"), theme.orange, ignore))
+        text = tr("Ton message l'annonce, mais il n'y en a pas encore.")
+        column.addWidget(panel_label(text, theme.slate_600, 12))
+    layout.addWidget(card)
+
+
+def _title_and_ignore(title: str, color: str, on_ignore: Callable[[], None]) -> QHBoxLayout:
+    line = QHBoxLayout()
+    line.addWidget(panel_label(title, color, 13, bold=True), 1)
+    line.addWidget(_ignore_button(on_ignore))
+    return line
 
 
 def _failure_card() -> QFrame:

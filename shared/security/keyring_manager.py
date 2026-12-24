@@ -18,8 +18,15 @@ logger = logging.getLogger(__name__)
 _KEYRING_NAMESPACE = "iris_agent"
 
 
+def shared_service(service: str) -> str:
+    """Nom sous lequel est rangée la clé livrée avec l'app, à part de la clé personnelle."""
+    return f"{service}_shared"
+
+
 def get_api_key(service: str) -> str | None:
     """Lit la clé API d'un service depuis le trousseau Windows.
+
+    La clé personnelle d'abord, sinon celle livrée avec l'app.
 
     Args:
         service: Nom du service (ex. "groq", "stripe").
@@ -27,6 +34,10 @@ def get_api_key(service: str) -> str | None:
     Returns:
         La clé si présente, sinon `None`. Ne logge jamais la valeur.
     """
+    return _read(service) or _read(shared_service(service))
+
+
+def _read(service: str) -> str | None:
     try:
         return keyring.get_password(_KEYRING_NAMESPACE, service)
     except keyring.errors.KeyringError:

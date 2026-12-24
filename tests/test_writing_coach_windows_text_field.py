@@ -140,6 +140,38 @@ def test_nothing_is_typed_when_the_app_selects_something_else(
     assert app.typed == []
 
 
+class ChromeRange(FakeRange):
+    """Après une ligne vide, Chrome compte le retour à la ligne et la lettre ensemble."""
+
+    def MoveEndpointByUnit(self, mine: int, _unit: int, count: int) -> None:  # noqa: N802
+        stops = [
+            index
+            for index in range(len(self.app.content) + 1)
+            # Vers l'avant, impossible de s'arrêter entre les deux.
+            if count < 0 or not (index and self.app.content[index - 1] == "\v")
+        ]
+        for _ in range(abs(count)):
+            ahead = [stop for stop in stops if (stop > self.ends[mine]) == (count > 0)]
+            ahead = [stop for stop in ahead if stop != self.ends[mine]]
+            if ahead:
+                self.ends[mine] = min(ahead) if count > 0 else max(ahead)
+        self.ends[1 - mine] = (max if mine == _START else min)(self.ends[1 - mine], self.ends[mine])
+
+
+def test_a_word_after_an_empty_line_is_replaced_in_chrome(monkeypatch: pytest.MonkeyPatch) -> None:
+    """« A+ » seul sur sa ligne : Chrome ne sélectionnait que « + »."""
+    app = FakeApp("Merci.\n\vA+\nGaston")
+    monkeypatch.setattr(
+        FakeApp, "DocumentRange", property(lambda self: ChromeRange(self, 0, len(self.content)))
+    )
+    monkeypatch.setattr(ChromeRange, "FindText", lambda *_words: None)
+    field = _field(app, monkeypatch)
+    text = field.text()
+    assert text is not None
+    assert field.replace(text, _fault(text, "A+", "Bien cordialement"))
+    assert app.content == "Merci.\n\vBien cordialement\nGaston"
+
+
 def test_nothing_is_typed_at_the_same_word_elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
     app = FakeApp("a a b")
     app.shift = 2

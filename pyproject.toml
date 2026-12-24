@@ -35,6 +35,7 @@ module = [
     "mss.tools",
     "pyautogui",
     "Xlib.*",
+    "PyInstaller.*",
 ]
 ignore_missing_imports = true
 

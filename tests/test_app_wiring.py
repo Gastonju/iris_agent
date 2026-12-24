@@ -17,7 +17,7 @@ from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 import main
-from modules.email_coach.attachment import create_attachment_check
+from modules.email_coach.email_coach import EmailCoach
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
@@ -65,7 +65,7 @@ def launch(
     monkeypatch.setattr(HomeWindow, "show", lambda self: None)
     monkeypatch.setattr(HomeWindow, "showMaximized", lambda self: None)
 
-    def _build_writing_coach(settings: SettingsStore) -> WritingCoach:
+    def _build_writing_coach(settings: SettingsStore, _email_coach: EmailCoach) -> WritingCoach:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         coaches.append(WritingCoach(settings, consents, create_reader=lambda: None))
         return coaches[-1]
@@ -286,18 +286,22 @@ def test_writing_coach_stays_off_after_a_restart(launch: _Launch) -> None:
 def test_writing_coach_is_not_built_where_it_does_not_exist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(main, "is_writing_coach_supported", lambda: False)
-    assert main.build_writing_coach(SettingsStore(tmp_path / "settings.json")) is None
+    monkeypatch.setattr(main, "supported_modules", frozenset)
+    settings = SettingsStore(tmp_path / "settings.json")
+    assert main.build_writing_coach(settings, EmailCoach(settings)) is None
 
 
-def test_writing_coach_receives_the_attachment_check(
+def test_email_coach_works_through_writing_coach(
     qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Les deux modules ne se connaissent pas : seul `main` les relie."""
     del qt_app
     repository = SqliteConsentRepository(tmp_path / "iris_memory.db")
     monkeypatch.setattr(main, "SqliteConsentRepository", lambda: repository)
-    monkeypatch.setattr(main, "is_writing_coach_supported", lambda: True)
-    coach = main.build_writing_coach(SettingsStore(tmp_path / "settings.json"))
+    monkeypatch.setattr(main, "supported_modules", lambda: {"writing_coach"})
+    settings = SettingsStore(tmp_path / "settings.json")
+    email_coach = EmailCoach(settings)
+    coach = main.build_writing_coach(settings, email_coach)
     assert coach is not None
-    assert coach._create_attachment_check is create_attachment_check
+    assert coach._create_mail_check == email_coach.create_check
+    assert email_coach._reader is coach

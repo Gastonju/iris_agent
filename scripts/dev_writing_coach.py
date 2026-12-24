@@ -1,4 +1,4 @@
-"""Lance Writing Coach seul, pour l'essayer dans ses propres applications.
+"""Lance Writing Coach et Email Coach seuls, pour l'essayer dans ses propres applications.
 
 Usage :
     python scripts/build_language_tool.py     (une seule fois)
@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from modules.email_coach.attachment import create_attachment_check  # noqa: E402
+from modules.email_coach.email_coach import EmailCoach  # noqa: E402
 from modules.writing_coach.writing_coach import WritingCoach  # noqa: E402
 from shared.app_settings import SettingsStore  # noqa: E402
 from shared.appearance import restore_appearance  # noqa: E402
@@ -34,7 +34,7 @@ _CTRL_C_CHECK_MS = 300
 
 
 def main() -> None:
-    """Démarre Writing Coach."""
+    """Démarre les deux modules."""
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setQuitOnLastWindowClosed(False)
@@ -43,7 +43,7 @@ def main() -> None:
     coach = WritingCoach(
         settings,
         ConsentManager(SqliteConsentRepository()),
-        create_attachment_check=create_attachment_check,
+        create_mail_check=EmailCoach(settings).create_check,
     )
     app.aboutToQuit.connect(coach.stop)
     coach.start()

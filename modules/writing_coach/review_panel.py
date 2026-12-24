@@ -14,11 +14,13 @@ from modules.writing_coach.faults import Fault
 from modules.writing_coach.views import AppliedView, ReviewActions, ReviewView
 from modules.writing_coach.watcher import Review
 from shared.i18n.translator import translator
+from shared.mail_advice import MailAdvice
 from shared.screen_area import screen_of
 from shared.side_panel.side_panel import SidePanel
 from shared.ui_theme.theme import theme_manager
 
 _TITLE = "Writing Coach"
+_MAIL_TITLE = "Email Coach"
 _LOCAL_FOOTER = "Relu sur ton ordinateur. Rien n'est envoyé sur Internet."
 _AI_FOOTER = "Ton texte est envoyé à l'IA pour la relecture."
 
@@ -71,7 +73,7 @@ class ReviewPanel(QObject):
         # La relecture qui suit une correction réussie la confirme : le message reste.
         if self._just_applied and not review.faults:
             previous, self._review = self._review, review
-            if previous is None or previous.lacks_attachment != review.lacks_attachment:
+            if previous is None or previous.mail != review.mail:
                 self._rebuild()
             return
         if self._just_applied or not _same_content(self._review, review) or ai != self._ai:
@@ -89,10 +91,8 @@ class ReviewPanel(QObject):
 
     def _rebuild(self) -> None:
         if self._just_applied:
-            lacks_attachment = self._review is not None and self._review.lacks_attachment
-            self.window.set_content(
-                AppliedView(self._requests.ignore, lacks_attachment=lacks_attachment)
-            )
+            mail = self._review.mail if self._review is not None else MailAdvice()
+            self.window.set_content(AppliedView(self._requests.ignore, mail))
         elif self._review is not None:
             self._fill(self._review, self._ai)
 
@@ -100,6 +100,8 @@ class ReviewPanel(QObject):
         self._review, self._ai = review, ai
         consulted = ai.status in (AiStatus.WAITING, AiStatus.READY, AiStatus.FAILED)
         self.window.set_footer(_AI_FOOTER if consulted else _LOCAL_FOOTER)
+        has_mail_advice = review.familiar_words or review.mail.has_attachment is not None
+        self.window.set_title(_MAIL_TITLE if has_mail_advice else _TITLE)
         actions = ReviewActions(
             apply=partial(self._on_apply, review),
             copy=_copy,
@@ -137,7 +139,7 @@ def _same_content(first: Review | None, second: Review) -> bool:
 
 
 def _content(review: Review) -> tuple[object, ...]:
-    return review.text, review.faults, review.lacks_attachment
+    return review.text, review.faults, review.mail
 
 
 def _copy(text: str) -> None:

@@ -33,7 +33,7 @@ from shared.launcher.module_catalog import (
     ModuleInfo,
     PlanSection,
     build_catalog,
-    is_writing_coach_supported,
+    supported_modules,
 )
 from shared.launcher.qml_icon_bridge import IconBridge
 from shared.launcher.qml_translator_bridge import TranslatorBridge
@@ -94,7 +94,7 @@ def _consent_manager(db_path: Path | None) -> ConsentManager:
 
 
 def _catalog() -> tuple[PlanSection, ...]:
-    return build_catalog(writing_coach_active=is_writing_coach_supported())
+    return build_catalog(supported_modules())
 
 
 def _available_ai_uses() -> list[tuple[ModuleInfo, AiUse]]:

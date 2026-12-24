@@ -79,7 +79,7 @@ class Desk:
             self.consents,
             create_reader=self._create_reader,
             create_language_tool=self._create_tool,
-            improve_text=lambda _text, _language: self.answer,
+            improve_text=lambda _text, _language, _greeting: self.answer,
         )
 
     def focused(self) -> FakeField:

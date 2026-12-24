@@ -1,6 +1,7 @@
 """Correcteur LanguageTool, lancé sur cet ordinateur : aucun texte ne sort de la machine.
 
-Le programme et son Java viennent de `scripts/build_language_tool.py`.
+Le programme et son Java viennent de `scripts/build_language_tool.py`, et l'installeur
+Windows les embarque (`packaging/iris_agent.spec`).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from shared.app_paths import app_data_dir
 
 logger = logging.getLogger(__name__)
 
+LANGUAGE_TOOL_DIR_NAME = "language_tool"
 JAVA_DIR_NAME = "java"
 SERVER_DIR_NAME = "server"
 _CONFIG_FILE_NAME = "iris.properties"
@@ -44,8 +46,13 @@ _WARM_UP_TEXT = "Bonjour Mme Kowalczyk, je vous envoi le raport. Les enfant joue
 
 
 def language_tool_dir() -> Path:
-    """Dossier du correcteur, commun à toutes les copies d'Iris sur cet ordinateur."""
-    return app_data_dir() / "language_tool"
+    """Dossier du correcteur : celui de l'Iris installé, ou celui du développeur.
+
+    Le second est hors du dépôt, donc commun à toutes les copies de travail.
+    """
+    # PyInstaller pose cet attribut : le dossier des fichiers livrés avec l'exécutable.
+    packed = getattr(sys, "_MEIPASS", None)
+    return (Path(packed) if packed else app_data_dir()) / LANGUAGE_TOOL_DIR_NAME
 
 
 class LanguageTool:
@@ -74,8 +81,7 @@ class LanguageTool:
         if not java.is_file() or not server.is_dir():
             logger.warning("Correcteur absent : lancer scripts/build_language_tool.py.")
             return False
-        config = server / _CONFIG_FILE_NAME
-        config.write_text(_CONFIG, encoding="ascii")
+        (server / _CONFIG_FILE_NAME).write_text(_CONFIG, encoding="ascii")
         self._port = _free_port()
         started_at = time.monotonic()
         self._process = subprocess.Popen(
@@ -86,7 +92,8 @@ class LanguageTool:
                 "languagetool-server.jar",
                 "org.languagetool.server.HTTPServer",
                 "--config",
-                str(config),
+                # Relatif à `cwd` : Java lit mal certains noms d'utilisateur.
+                _CONFIG_FILE_NAME,
                 "--port",
                 str(self._port),
             ],

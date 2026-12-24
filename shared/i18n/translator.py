@@ -22,7 +22,7 @@ LANGUAGE_DISPLAY_NAMES: dict[str, str] = {"fr": "Français", "en": "English"}
 
 _EN_TRANSLATIONS: dict[str, str] = {
     # Barre supérieure
-    "Bonjour, {name}": "Hello, {name}",
+    "Bonjour": "Hello",
     "Plan Free": "Free plan",
     "Passer à Pro": "Upgrade to Pro",
     "Activer": "Enable",
@@ -62,8 +62,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Reformule et corrige tes textes à la volée.": "Rewrites and corrects your text on the fly.",
     "Résume et te lit tes articles à voix haute.": "Summarizes and reads your articles aloud.",
-    "Rédige, trie et répond à tes emails plus vite.": (
-        "Drafts, sorts, and replies to your emails faster."
+    "Vérifie le ton et la pièce jointe avant l'envoi.": (
+        "Checks the tone and the attachment before you send."
     ),
     "Un brief complet avant chaque réunion.": "A full briefing before every meeting.",
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
@@ -198,12 +198,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "so you don't make the mistake again."
     ),
     (
-        "Relit ton mail avant l'envoi : fautes, ton, pièce jointe oubliée, "
-        "« répondre à tous » de trop. Il peut aussi proposer une réponse."
+        "Relit ton mail avant l'envoi : un ton trop familier pour un prof ou un "
+        "employeur, une pièce jointe annoncée mais oubliée. C'est toujours toi "
+        "qui envoies."
     ): (
-        "Reviews your email before sending: typos, tone, a forgotten "
-        "attachment, an unnecessary “reply all”. It can also suggest "
-        "a reply."
+        "Reviews your email before sending: a tone too casual for a teacher or an "
+        "employer, an attachment you mentioned but forgot. You're always the one "
+        "who sends it."
     ),
     (
         "Explique ce que tu étudies, t'interroge et crée des fiches de "
@@ -396,8 +397,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Révoquer": "Revoke",
     "Demandés par d'autres modules": "Requested by other modules",
     "Pas encore demandé": "Not requested yet",
-    "Boîte mail": "Mailbox",
-    "Lire et rédiger des brouillons d'emails.": "Read and draft emails.",
     "Microphone": "Microphone",
     "Transcrire tes appels en direct.": "Transcribe your calls live.",
     "Calendrier": "Calendar",
@@ -539,6 +538,32 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "If your message mentions a file and there isn't one, a paperclip appears on the badge. "
         "To know this, Iris looks at the names of the files attached to the message, without "
         "opening them or sending anything."
+    ),
+    "Pièce jointe ajoutée. C'est bon.": "Attachment added. You're all set.",
+    "Ton trop familier": "Tone too casual",
+    "« {words} »": "“{words}”",
+    "{words} : trop familier pour {recipient}.": "{words}: too casual for {recipient}.",
+    "{words} : trop familier pour ce mail.": "{words}: too casual for this email.",
+    "Ton familier avec {recipient}": "Casual tone with {recipient}",
+    "Avant l'envoi": "Before sending",
+    "« Salut » dans un mail à un prof ou à un employeur : Iris le surligne en jaune "
+    "et propose une version polie. Il regarde pour ça le nom du destinataire, sans "
+    "l'envoyer sur Internet.": (
+        "“Salut” in an email to a teacher or an employer: Iris highlights it in yellow and "
+        "suggests a polite version. To do so, it looks at the recipient's name, without sending "
+        "it over the Internet. In French only for now."
+    ),
+    "C'est toi qui envoies": "You press Send",
+    "Iris ne clique jamais sur « Envoyer » à ta place. Ses conseils s'affichent avec ceux "
+    "de Writing Coach : les deux modules marchent ensemble.": (
+        "Iris never clicks “Send” for you. Its advice appears with Writing Coach's: the two "
+        "modules work together."
+    ),
+    "Reformulation polie par l'IA": "Polite rewriting by the AI",
+    "Quand tu cliques sur la pastille d'Iris, le texte de ton mail est envoyé à l'IA (Groq) pour "
+    "le reformuler. C'est le même accord que pour Writing Coach. Jamais sans clic.": (
+        "When you click the Iris badge, the text of your email is sent to the AI (Groq) to be "
+        "rewritten. It's the same permission as for Writing Coach. Never without a click."
     ),
     "Faute grave": "Serious mistake",
     "Faute moyenne": "Medium mistake",

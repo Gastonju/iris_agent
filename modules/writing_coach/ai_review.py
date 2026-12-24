@@ -22,7 +22,12 @@ _MAX_RULE_CHARS = 200
 _MAX_GROWTH = 3
 _FREE_GROWTH_CHARS = 80
 _KEY_START = "IA"
-_SEVERITIES = {level.name.lower(): level for level in Severity}
+# L'IA ne connaît pas le destinataire : Iris complète cette salutation après coup.
+_HELLO = "Bonjour"
+_BARE_HELLO = re.compile(rf"^{_HELLO}(?=\s*[,.!]|$)")
+# « Bonjour Madame », « Bonjour M. Petit » : l'IA enlève parfois ces noms.
+_HELLO_TO_SOMEONE = re.compile(rf"(?P<hello>{_HELLO}(?: [A-ZÀ-Ý][\w'-]*\.?)+)")
+_SEVERITIES = {level.name.lower(): level for level in Severity if level is not Severity.TONE}
 # Signes que l'IA et certaines applis préfèrent, et qu'un clavier ne tape pas.
 _TYPED_SIGNS = str.maketrans({"’": "'", "\u2011": "-", "\xa0": " ", "\u202f": " "})
 
@@ -50,6 +55,16 @@ _RULES = (
     "vouvoiement, les noms, les chiffres et les liens. N'ajoute aucune information. Une entrée "
     "par ligne à changer : son numéro, puis toute la ligne réécrite, sans retour à la ligne. Ne "
     "renvoie pas une ligne déjà bien écrite."
+)
+_POLITE_RULES = (
+    "\nCe texte est un mail à quelqu'un avec qui il faut être poli, comme une enseignante ou un "
+    "employeur, et son ton est trop familier. Dans `lines`, vouvoie toujours, remplace chaque "
+    "mot familier et rends les demandes courtoises : « dis moi si ya des trucs à changer » devient "
+    "« N'hésitez pas à me signaler les éléments à modifier. » Une salutation familière devient "
+    f"exactement « {_HELLO}, », sans nom ni titre, et un mot de la fin familier « Bien "
+    "cordialement, ». S'ils sont déjà polis, comme « Bonjour Madame, » ou « Cordialement, », "
+    "recopie-les tels quels. Un nom après le mot de la fin est la signature : garde-la. Ce ton "
+    "ne concerne que `lines` : un mot familier ou direct n'est toujours pas dans `mistakes`."
 )
 _SCHEMA = json_object(
     mistakes={
@@ -101,30 +116,42 @@ class AiState:
         return self.status is not AiStatus.REFUSED
 
 
-# (texte, langue de l'interface) -> relecture. Lève `AiError`.
-Improve = Callable[[str, str], AiReview]
+# (texte, langue de l'interface, salutation polie) -> relecture. Lève `AiError`.
+Improve = Callable[[str, str, str], AiReview]
 
 
-def improve(text: str, language: str) -> AiReview:
+def improve(text: str, language: str, polite_greeting: str = "") -> AiReview:
     """Fait relire et reformuler `text`. Bloquant.
 
     Args:
         text: Texte de l'utilisateur, sans le mail cité.
         language: Langue de l'interface, pour expliquer les règles (`fr`, `en`).
+        polite_greeting: « Bonjour Madame Laurent » si le texte est trop familier pour son
+            destinataire. Ce nom n'est pas envoyé à l'IA.
 
     Raises:
         AiError: L'IA n'a pas donné de réponse utilisable.
     """
     rules = _RULES.format(language=_LANGUAGES.get(language, _LANGUAGES["fr"]))
+    if polite_greeting:
+        rules += _POLITE_RULES
     max_tokens = _BASE_TOKENS + len(text) // _CHARS_PER_TOKEN
-    return parse_ai_answer(text, ask_ai(rules, _numbered(text), _SCHEMA, max_tokens=max_tokens))
+    answer = ask_ai(rules, _numbered(text), _SCHEMA, max_tokens=max_tokens)
+    return parse_ai_answer(text, answer, polite_greeting)
 
 
-def parse_ai_answer(text: str, answer: dict[str, Any]) -> AiReview:
-    """Replace la réponse de l'IA dans `text`, et écarte ce qui n'y correspond pas."""
+def parse_ai_answer(text: str, answer: dict[str, Any], polite_greeting: str = "") -> AiReview:
+    """Replace la réponse de l'IA dans `text`, et écarte ce qui n'y correspond pas.
+
+    Args:
+        text: Texte envoyé à l'IA.
+        answer: Sa réponse.
+        polite_greeting: Remplace un simple « Bonjour » (voir `improve`), sauf si le texte
+            saluait déjà quelqu'un poliment.
+    """
     lines = _lines(text)
     faults = (_parse_mistake(lines, item) for item in _dicts(answer.get("mistakes")))
-    rewrites = (_parse_line(lines, item) for item in _dicts(answer.get("lines")))
+    rewrites = (_parse_line(lines, item, polite_greeting) for item in _dicts(answer.get("lines")))
     return AiReview(
         merged((), (fault for fault in faults if fault is not None)),
         merged((), (rewrite for rewrite in rewrites if rewrite is not None)),
@@ -168,12 +195,18 @@ def _parse_mistake(lines: dict[int, tuple[int, str]], item: dict[str, Any]) -> F
     return Fault(start + first, line[first:end], right, rule, key, severity)
 
 
-def _parse_line(lines: dict[int, tuple[int, str]], item: dict[str, Any]) -> Fault | None:
+def _parse_line(
+    lines: dict[int, tuple[int, str]], item: dict[str, Any], polite_greeting: str
+) -> Fault | None:
     number, new = item.get("line"), _clean(item.get("text"))
     if not isinstance(number, int) or number not in lines or not new:
         return None
     start, line = lines[number]
     old = line.strip()
+    if polite_greeting:
+        written = _HELLO_TO_SOMEONE.match(old)
+        greeting = written["hello"] if written else polite_greeting
+        new = _BARE_HELLO.sub(lambda _hello: greeting, new)
     if not old or _clean(old) == new or _is_too_long(old, new):
         return None
     return _changed_part(start + line.index(old), old, new)

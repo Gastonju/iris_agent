@@ -4,8 +4,8 @@ Télécharge LanguageTool (LGPL 2.1) et un Java Temurin (GPL 2 + exception de
 classpath), vérifie leur empreinte, ne garde que ce que le français utilise et
 réduit Java aux modules nécessaires : environ 140 Mo au lieu de 700.
 
-Hors du dépôt, donc commun à toutes les copies de travail. Le paquet Windows
-devra l'embarquer pour que l'utilisateur n'ait rien à installer.
+Hors du dépôt, donc commun à toutes les copies de travail. L'installeur Windows
+l'embarque (`packaging/iris_agent.spec`) : l'utilisateur n'a rien à installer.
 
 Usage :
     python scripts/build_language_tool.py

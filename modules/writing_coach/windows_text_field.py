@@ -333,6 +333,10 @@ class WindowsTextField:
             extra_lines = len(found) - len(found.lstrip("\n"))
             if found[extra_lines:] == wanted:
                 piece.MoveEndpointByUnit(_START, _CHARACTER, extra_lines)
+                if _unified(piece.GetText(_MAX_CHARS)) != wanted:
+                    # Après une ligne vide, Chrome compte le retour et la lettre ensemble.
+                    # Reculer d'un cran s'arrête entre les deux.
+                    piece.MoveEndpointByUnit(_START, _CHARACTER, -1)
                 return piece
             # Un emoji composé compte pour une seule position : on corrige l'écart.
             before = self._pattern.DocumentRange

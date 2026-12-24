@@ -68,6 +68,8 @@ Ask = Callable[[str], object]
 class Severity(IntEnum):
     """Gravité d'une faute, de la moins à la plus gênante pour qui lit."""
 
+    # Pas une faute : des mots trop familiers pour le destinataire du mail.
+    TONE = 0
     # Accent, trait d'union ou apostrophe oubliés, tournure discutée.
     LIGHT = 1
     # Mot mal écrit.
