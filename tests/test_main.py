@@ -14,9 +14,10 @@ from main import (
     _apply_and_save,
     _bar_value,
     _day_bars,
-    _displayed_hours,
     _event_rows,
     _format_duration_label,
+    _hourly_bars,
+    _hours_around,
     _restore_settings,
 )
 from modules.focus_guard.background import run_in_thread
@@ -104,18 +105,46 @@ def test_durations_under_a_minute_are_shown_in_seconds() -> None:
     assert _format_duration_label(0) == "0 min"
 
 
-def test_hourly_chart_follows_office_hours_and_keeps_late_activity() -> None:
-    summary = DailySummary(
-        day=date(2026, 12, 1),
-        productive_seconds=60,
-        distracting_seconds=0,
-        alert_count=0,
-        top_productive_apps=(),
-        top_distracting_apps=(),
-        hourly_buckets=(HourBucket(hour=22, productive_seconds=60, distracting_seconds=0),),
-    )
+@pytest.mark.parametrize(
+    ("hour", "expected"),
+    [
+        (14, [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
+        (0, [19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5]),
+        (22, [17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3]),
+    ],
+)
+def test_hourly_chart_is_centred_on_the_current_hour(hour: int, expected: list[int]) -> None:
+    hours = _hours_around(datetime(2026, 12, 25, hour, 10))
 
-    assert _displayed_hours(summary, (8, 18)) == range(8, 23)
+    assert [moment.hour for moment in hours] == expected
+
+
+def test_hourly_chart_shows_the_evening_before_once_midnight_has_passed() -> None:
+    """23 h vient du bilan d'hier ; 0 h d'aujourd'hui, jamais 0 h d'hier."""
+    midnight = datetime(2026, 12, 25, 0, 10)
+    minutes = {(date(2026, 12, 24), 23): 45, (date(2026, 12, 24), 0): 59, (midnight.date(), 0): 10}
+
+    def _summary_of(day: date) -> DailySummary:
+        return DailySummary(
+            day=day,
+            productive_seconds=0,
+            distracting_seconds=0,
+            alert_count=0,
+            top_productive_apps=(),
+            top_distracting_apps=(),
+            hourly_buckets=tuple(
+                HourBucket(
+                    hour=hour,
+                    productive_seconds=minutes.get((day, hour), 0) * 60,
+                    distracting_seconds=0,
+                )
+                for hour in range(24)
+            ),
+        )
+
+    durations = [duration for _, _, duration in _hourly_bars(_summary_of, _hours_around(midnight))]
+
+    assert durations == ["0 min"] * 4 + ["45 min", "10 min"] + ["0 min"] * 5
 
 
 def test_bar_grows_with_every_tracked_minute() -> None:

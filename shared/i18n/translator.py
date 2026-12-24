@@ -90,24 +90,20 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Présentation de première ouverture — écran "Découvrir"
     # (shared/launcher/qml/OnboardingDiscoverScreen.qml)
     "Bienvenue sur Iris": "Welcome to Iris",
-    (
-        "Un assistant qui reste en arrière-plan sur ton ordinateur. Quand tu "
-        "décroches, il te le dit et t'aide à reprendre."
-    ): (
-        "An assistant that stays in the background on your computer. When "
-        "you drift off, it tells you and helps you get back to it."
+    "Un assistant qui reste en arrière-plan sur ton ordinateur et t'aide au bon moment.": (
+        "An assistant that stays in the background on your computer and helps at the right time."
     ),
-    "Il regarde la fenêtre active": "It watches the active window",
-    "Son titre et le nom de l'application. Pas d'image de ton écran.": (
-        "Its title and the app's name. Never a picture of your screen."
+    "Il veille sur ta concentration": "It looks after your focus",
+    "Il compte ton temps et te prévient quand tu décroches.": (
+        "It tracks your time and lets you know when you drift off."
     ),
-    "Il reconnaît les distractions": "It recognizes distractions",
-    "Avec des règles sur ton PC, et l'IA seulement si tu l'acceptes.": (
-        "With rules on your PC, and the AI only if you agree to it."
+    "Il t'aide là où tu travailles": "It helps right where you work",
+    "Corriger un texte ou un mail, résumer un article ou un PDF, réviser un cours.": (
+        "Fix a text or an email, summarize an article or a PDF, review a course."
     ),
-    "Il te prévient": "It lets you know",
-    "Une petite alerte en haut de l'écran, et tu choisis quoi faire.": (
-        "A small alert at the top of the screen, and you choose what to do."
+    "Il travaille sur ton PC": "It works on your PC",
+    "Jamais d'image de ton écran. L'IA ne sert que si tu l'acceptes, module par module.": (
+        "Never a picture of your screen. The AI is used only if you agree, module by module."
     ),
     # Présentation de première ouverture — écran "Les modules"
     # (shared/launcher/qml/OnboardingModulesScreen.qml)
@@ -256,7 +252,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Mode Deep Work": "Deep Work mode",
     "Coupe toutes les alertes et notifications.": "Turns off all alerts and notifications.",
     "Surveillance active · {hours}": "Active monitoring · {hours}",
-    "Surveillance en pause · {hours}": "Monitoring paused · {hours}",
+    "Surveillance en pause": "Monitoring paused",
+    "Temps compté · alertes dès {hour}": "Time tracked · alerts from {hour}",
     "Pomodoro inactif": "Pomodoro off",
     "Choisis le mode Pomodoro pour lancer un cycle": "Pick Pomodoro mode to start a cycle",
     "Reprise dans {minutes} min": "Back to work in {minutes} min",
@@ -423,8 +420,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Surveillance": "Monitoring",
     "Bilan et rappels": "Reports and reminders",
     "Horaires de bureau": "Office hours",
-    "Hors de cette plage, Iris ne surveille qu'en Pomodoro ou en Deep Work.": (
-        "Outside this window, Iris only monitors in Pomodoro or Deep Work."
+    "Iris compte ton temps à toute heure. Hors de cette plage, pas d'alerte, sauf en Pomodoro ou"
+    " en Deep Work.": (
+        "Iris tracks your time around the clock. Outside this window, no alerts except in Pomodoro"
+        " or Deep Work."
     ),
     "Libre · {n} min": "Flexible · {n} min",
     "Pomodoro · {n} min": "Pomodoro · {n} min",
@@ -533,8 +532,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "L'IA (Groq) aide : {modules}.": "The AI (Groq) helps: {modules}.",
     "Tout reste sur ton PC, sans IA.": "Everything stays on your PC, no AI.",
-    "Focus Guard surveille de {start} h à {end} h par défaut.": (
-        "Focus Guard watches from {start}:00 to {end}:00 by default."
+    "Focus Guard compte ton temps à toute heure et t'alerte de {start} h à {end} h.": (
+        "Focus Guard tracks your time around the clock and alerts you from {start}:00 to {end}:00."
     ),
     "Lancer Iris au démarrage de l'ordinateur": "Launch Iris when the computer starts",
     "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (

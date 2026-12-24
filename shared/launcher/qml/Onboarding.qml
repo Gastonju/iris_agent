@@ -306,6 +306,7 @@ Item {
         id: discoverScreen
 
         OnboardingDiscoverScreen {
+            modulesData: root.modulesData
             animationsEnabled: root.animationsEnabled
         }
     }

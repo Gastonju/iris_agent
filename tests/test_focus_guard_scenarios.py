@@ -164,6 +164,36 @@ def test_the_evening_stays_quiet_once_back_in_free_mode(
 
 
 @pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_the_evening_is_counted_without_a_single_popup(
+    qt_app: QApplication, tmp_path: Path, window: ActiveWindow
+) -> None:
+    """Mode Libre, de 21 h à 23 h 30 : tout le temps est au bilan, verdict de l'IA compris."""
+    del qt_app
+    iris = IrisSimulation(tmp_path, start=MORNING.replace(hour=21, minute=0))
+    iris.connect_popups()
+    iris.window = window
+    iris.run(2.5 * _HOUR)
+
+    assert iris.shown == []
+    distracted_s = iris.guard.daily_summary(iris.now.date()).distracting_seconds
+    assert distracted_s == pytest.approx(2.5 * _HOUR, abs=4)
+
+
+def test_a_distraction_started_before_work_hours_gets_its_full_hour(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    """Sur YouTube depuis 7 h : la première alerte vient à 10 h, pas à 9 h pile."""
+    del qt_app
+    iris = IrisSimulation(tmp_path, start=MORNING.replace(hour=7, minute=0))
+    iris.connect_popups()
+    iris.window = YOUTUBE_HOME
+
+    iris.run_until(lambda: bool(iris.alerts), within_s=4 * _HOUR)
+
+    assert (iris.alerts[0].at.hour, iris.alerts[0].at.minute) == (10, 0)
+
+
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
 def test_free_mode_alerts_once_the_threshold_is_reached(
     iris: IrisSimulation, window: ActiveWindow
 ) -> None:

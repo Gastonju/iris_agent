@@ -123,7 +123,7 @@ Item {
                 anchors.margins: 18
                 wrapMode: Text.WordWrap
                 text: Tr.translateFormat(
-                    "Focus Guard surveille de {start} h à {end} h par défaut.",
+                    "Focus Guard compte ton temps à toute heure et t'alerte de {start} h à {end} h.",
                     {"start": root.officeHoursStartH, "end": root.officeHoursEndH}
                 )
                 font.pixelSize: 15

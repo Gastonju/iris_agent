@@ -1229,17 +1229,30 @@ def test_the_focus_guard_tile_toggle_pauses_focus_guard(qt_app: QApplication) ->
     assert toggled == [False]
 
 
-def test_paused_surveillance_is_not_announced_as_active(qt_app: QApplication) -> None:
+@pytest.mark.parametrize(
+    ("running", "override", "expected"),
+    [
+        (True, "auto", "Temps compté · alertes dès 8h"),
+        (True, "forced_inactive", "Surveillance en pause"),
+        (False, "auto", "Surveillance en pause"),
+    ],
+)
+def test_sidebar_says_whether_time_still_counts_without_alerts(
+    qt_app: QApplication, running: bool, override: str, expected: str
+) -> None:
     del qt_app
     window = HomeWindow(
-        surveillance_active_provider=lambda: False, office_hours_provider=lambda: (8, 18)
+        surveillance_active_provider=lambda: False,
+        focus_guard_running_provider=lambda: running,
+        surveillance_override_provider=lambda: override,
+        office_hours_provider=lambda: (8, 18),
     )
     sidebar = window.findChild(SidebarQmlWidget)
     assert sidebar is not None
     root = sidebar.rootObject()
     assert root is not None
 
-    assert root.property("surveillanceLabel") == "Surveillance en pause · 8h–18h"
+    assert root.property("surveillanceLabel") == expected
 
 
 @pytest.mark.parametrize(

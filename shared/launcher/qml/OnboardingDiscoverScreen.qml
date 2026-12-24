@@ -18,26 +18,34 @@ Item {
     readonly property real endClock: 2.6
     property real clock: animationsEnabled ? 0 : endClock
 
+    // Poussé depuis Python, voir `onboarding_wizard._build_modules_payload()`.
+    required property var modulesData
+
+    // Ailleurs que sous Windows, seul Focus Guard marche : ne pas promettre le reste.
+    readonly property bool helpsOnThePage: modulesData.modules.some(
+        module => module.ready && module.key !== "focus_guard")
+
     readonly property var lines: [
         {
-            title: Tr.translate("Il regarde la fenêtre active"),
+            shown: true,
+            title: Tr.translate("Il veille sur ta concentration"),
+            text: Tr.translate("Il compte ton temps et te prévient quand tu décroches."),
+        },
+        {
+            shown: root.helpsOnThePage,
+            title: Tr.translate("Il t'aide là où tu travailles"),
             text: Tr.translate(
-                "Son titre et le nom de l'application. Pas d'image de ton écran."
+                "Corriger un texte ou un mail, résumer un article ou un PDF, réviser un cours."
             ),
         },
         {
-            title: Tr.translate("Il reconnaît les distractions"),
+            shown: true,
+            title: Tr.translate("Il travaille sur ton PC"),
             text: Tr.translate(
-                "Avec des règles sur ton PC, et l'IA seulement si tu l'acceptes."
+                "Jamais d'image de ton écran. L'IA ne sert que si tu l'acceptes, module par module."
             ),
         },
-        {
-            title: Tr.translate("Il te prévient"),
-            text: Tr.translate(
-                "Une petite alerte en haut de l'écran, et tu choisis quoi faire."
-            ),
-        },
-    ]
+    ].filter(line => line.shown)
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -254,8 +262,7 @@ Item {
             color: Theme.sub
             font.pixelSize: 14
             text: Tr.translate(
-                "Un assistant qui reste en arrière-plan sur ton ordinateur. Quand tu " +
-                "décroches, il te le dit et t'aide à reprendre."
+                "Un assistant qui reste en arrière-plan sur ton ordinateur et t'aide au bon moment."
             )
             opacity: Theme.easeOut(Theme.progress(root.clock, 0.7, 0.5))
         }

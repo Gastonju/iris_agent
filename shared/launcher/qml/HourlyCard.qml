@@ -72,6 +72,8 @@ Card {
                 required property var modelData
                 required property int index
                 readonly property real k: Theme.progress(root.clock, 0.15 + index * 0.06, 0.75)
+                // Le graphique est centré sur l'heure en cours.
+                readonly property bool isNow: index === Math.floor(root.hours.length / 2)
 
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
@@ -98,7 +100,8 @@ Card {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: slot.modelData.label
                     font.pixelSize: 12
-                    color: Theme.mute
+                    font.weight: slot.isNow ? Font.Bold : Font.Normal
+                    color: slot.isNow ? Theme.accent : Theme.mute
                 }
 
                 Rectangle {
