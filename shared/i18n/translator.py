@@ -513,6 +513,24 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (
         "Iris stays next to the clock. One click opens it, a right-click lets you quit."
     ),
+    # Writing Coach (modules/writing_coach)
+    "1 faute": "1 mistake",
+    "{count} fautes": "{count} mistakes",
+    "Version proposée": "Suggested version",
+    "Appliquer": "Apply",
+    "Correction en cours…": "Correcting…",
+    "Copier": "Copy",
+    "Copié": "Copied",
+    "Texte corrigé dans ton brouillon.": "Your draft has been corrected.",
+    "Aucune faute dans ton texte.": "No mistakes in your text.",
+    "Iris n'a pas pu tout corriger : le texte a changé ou l'application a "
+    "refusé. Clique dans ton texte et réessaie, ou utilise « Copier ».": (
+        "Iris couldn't correct everything: the text changed or the app refused. "
+        "Click in your text and try again, or use “Copy”."
+    ),
+    "Relu sur ton ordinateur. Rien n'est envoyé sur Internet.": (
+        "Checked on your computer. Nothing is sent over the Internet."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}

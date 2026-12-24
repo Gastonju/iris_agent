@@ -22,7 +22,7 @@ iris_agent/
 │   ├── tutor/                  # Plan Pro
 │   ├── email_coach/            # Plan Pro
 │   ├── call_assistant/         # Plan Premium
-│   ├── writing_coach/          # Plan Free
+│   ├── writing_coach/          # Plan Free — souligne les fautes pendant l'écriture, dans toutes les applis (Windows) ; pas encore branché dans `main.py`
 │   ├── focus_guard/            # Plan Free — fonctionnel (détection, Pomodoro, bilan, IA niveau 2)
 │   └── meeting_prep/           # Plan Premium
 ├── shared/
@@ -35,6 +35,9 @@ iris_agent/
 │   ├── app_settings.py          # Réglages conservés d'un lancement à l'autre (`settings.json`)
 │   ├── launcher/                # Écran d'accueil PySide6 (home_window, icône système tray_icon) + présentation de premier lancement (onboarding_wizard) ; intégralement porté en Qt Quick/QML (launcher/qml/) — rangée héro, catalogue de modules, sidebar, barre de titre et journal du jour du Bilan
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
+│   ├── ui_automation.py         # Connexion à UI Automation (Windows, `comtypes`)
+│   ├── screen_area.py           # Rectangles à l'écran : pixels de Windows vers pixels de Qt
+│   ├── side_panel/              # Panneau flottant à droite de l'écran, commun aux modules
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
 ├── tests/
@@ -53,7 +56,7 @@ Détail complet : `.claude/projet.md`.
 
 ## Stack
 
-Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
+Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · LanguageTool (correcteur local) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
 
 ## Installation
 
@@ -61,6 +64,7 @@ Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt -r requirements-dev.txt
+python scripts/build_language_tool.py   # correcteur de Writing Coach (Windows, une fois : ~460 Mo téléchargés, ~140 Mo gardés dans %APPDATA%/iris_agent/language_tool)
 ```
 
 > `requirements.txt` liste les dépendances prévues par la stack cible ; elles seront revalidées module par module au fur et à mesure de l'implémentation (ne pas garder une dépendance non utilisée).
@@ -103,6 +107,7 @@ python main.py                                        # démarre Iris (présenta
 python main.py --fast [--fast-seconds 20]              # idem, mais seuils/Pomodoro raccourcis pour tester sans attendre
 python scripts/dev_onboarding_wizard.py                # présentation de premier lancement seule, hors du reste de l'app
 python scripts/dev_focus_guard.py [--pomodoro|--deep-work] [--fast]   # Focus Guard seul, sans l'écran d'accueil
+python scripts/dev_writing_coach.py                    # Writing Coach seul : écrire dans un mail ou un document, les fautes se soulignent après une pause
 python scripts/grant_consent.py cloud_activity_classification --grant   # réactive la classification IA niveau 2 (--revoke pour la couper)
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
@@ -110,6 +115,8 @@ python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY 
 La classification IA (niveau 2) est **activée par défaut** : le titre des fenêtres inconnues est envoyé à Groq tant que l'utilisateur ne l'a pas refusée (présentation de premier lancement ou écran Consentements) — un refus est toujours respecté. Sans clé Groq dans le trousseau ou après un refus, Focus Guard continue de fonctionner normalement avec ses seules règles locales.
 
 Les sites et applications connus sont reconnus localement, sans IA : distractions (réseaux sociaux, streaming, jeux, achats) à leur nom dans le titre de fenêtre, outils de travail (développement, bureautique, finance, communication) au nom du logiciel ou du site. Les listes sont dans `modules/focus_guard/constants.py`. Discord, WhatsApp et les vidéos YouTube, Twitch ou Vimeo, à double usage, sont laissés à l'IA ; l'accueil et les fils de ces trois sites (abonnements, Shorts, tendances) comptent directement comme distraction. Une fenêtre inconnue restée quelques secondes à l'écran est envoyée à l'IA (sauf refus) en arrière-plan, sans figer l'interface ; le temps vu avant la réponse est rattrapé dans le bilan, et le verdict est gardé pour ne pas redemander.
+
+Writing Coach relit le champ où l'on écrit après une courte pause, avec LanguageTool lancé **sur l'ordinateur** (LGPL 2.1, processus séparé, environ 360 Mo de mémoire, 25 à 30 s de démarrage) : aucun texte ne part sur Internet. Il ne lit jamais les mots de passe, les barres d'adresse, les champs de recherche, les éditeurs de code, les terminaux ni les gestionnaires de mots de passe, et ignore le mail cité sous une réponse. « Appliquer » retape chaque correction après avoir vérifié que le bon mot est sélectionné ; Iris n'appuie jamais sur « Entrée » ni sur « Envoyer ».
 
 Un cycle Pomodoro compte 4 sessions de travail par défaut, puis une pause longue ; le nombre de sessions par cycle et de cycles se règle dans l'écran de Focus Guard. Après le dernier cycle, une popup demande s'il faut repartir et attend la réponse. En Pomodoro, l'alerte de distraction arrive au bout d'un cinquième de la session de travail, 5 minutes au plus. Pomodoro et Deep Work surveillent à toute heure ; seul le mode Libre suit les horaires de bureau, et « Forcer inactive » arrête la surveillance dans tous les modes. Toutes les popups partagent le même style et le même emplacement (`modules/focus_guard/capsule.py`) et s'affichent une seule à la fois (`modules/focus_guard/popups.py`).
 
@@ -152,7 +159,8 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 
 - [x] Phase 0 — Reset : arborescence Clean Architecture posée
 - [x] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; présentation de premier lancement faite (`shared/launcher/onboarding_wizard.py`, demande de Gaston, 2026-12-16) ; **Focus Guard (détection, Pomodoro, bilan réel) branché pour de vrai** — `main.py` (racine de composition) injecte un `FocusGuard` réel (détection, Pomodoro, bilan quotidien/hebdo/mensuel, popups d'alerte/pause/fin de journée, icône de la zone de notification, garde mono-instance, démarrage auto, consentement IA) dans tous les providers/callbacks de `HomeWindow` — les chiffres/réglages affichés ne sont des gabarits de présentation que si aucun provider n'est fourni (ex. `scripts/dev_home_window.py`, les tests). Migration PyQt6 → PySide6 faite (décision avec Gaston, 2026-12-16, voir `.claude/registry.md`) ; portage en Qt Quick/QML pour un rendu plus soigné terminé : la rangée héro de l'Accueil (anneau de concentration, courbe horaire, applis/distractions), le catalogue de modules ("Tes modules"), la sidebar de navigation, le "Journal du jour" du Bilan et la barre de titre sont tous en QML (`shared/launcher/qml/`) — `shared/launcher/widgets.py` ne garde plus que les blocs d'habillage Qt Widgets encore utilisés (carte, interrupteur, corps de fenêtre sans bordure...)
-- [x] Phase 1 (suite) — premier module Free fonctionnel : **Focus Guard**, de bout en bout sur Windows et Linux (macOS en no-op volontaire, voir ligne Support multi-plateforme ci-dessous) ; Writing Coach reste à faire
+- [x] Phase 1 (suite) — premier module Free fonctionnel : **Focus Guard**, de bout en bout sur Windows et Linux (macOS en no-op volontaire, voir ligne Support multi-plateforme ci-dessous) 
+- [~] Phase 1 (suite) — **Writing Coach** : soulignement, pastille et panneau faits (Windows), vérifiés dans Chrome, Edge, Brave, Firefox, Thunderbird et Word ; restent l'IA au clic (avec accord), les réglages, le branchement dans l'app et l'ajout du correcteur au paquet Windows
 - [ ] Phase 2 — Plan Pro : Portfolio, Email Coach, Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [~] Packaging — **Linux (AppImage + .deb) et Windows (NSIS) faits et vérifiés pour de vrai** (voir section Packaging ci-dessus) ; macOS reste à faire

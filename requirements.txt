@@ -30,6 +30,9 @@ google-auth-httplib2
 # multi-plateforme dans `.claude/projet.md`). `pyautogui`/`psutil` sont déjà
 # cross-plateforme, installés partout.
 pywin32; sys_platform == "win32"
+# UI Automation (texte sélectionné dans les autres applis, voir
+# `shared/text_selection/reader.py`) : pywin32 ne sait pas appeler cette API.
+comtypes==1.5.1; sys_platform == "win32"
 pyautogui
 psutil          # détection process actif (context_engine)
 

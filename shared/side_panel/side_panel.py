@@ -1,0 +1,198 @@
+"""Cadre du panneau de droite : en-tête, contenu défilant, note de bas."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QScreen
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from shared.animation_preference import animations_enabled
+from shared.i18n.translator import tr
+from shared.ui_theme.floating_widget import SHADOW_MARGIN_PX, FloatingWidget
+from shared.ui_theme.icons import flower_pixmap
+from shared.ui_theme.theme import theme_manager
+
+CONTENT_WIDTH_PX = 320
+_PADDING_PX = 18
+_RADIUS_PX = 16
+_SCREEN_MARGIN_PX = 16
+_TOP_MARGIN_PX = 72
+_LOGO_SIZE_PX = 22
+_CLOSE_SIZE_PX = 26
+_BADGE_HEIGHT_PX = 20
+_SPACING_PX = 12
+_SLIDE_PX = 28
+_SLIDE_MS = 180
+
+
+class SidePanel(FloatingWidget):
+    """Panneau blanc à droite de l'écran. Ne prend jamais le focus.
+
+    Sa hauteur suit le contenu, qui défile s'il dépasse l'écran.
+    """
+
+    closed = Signal()
+
+    def __init__(self, title: str, plan_label: str) -> None:
+        """Construit le panneau, masqué.
+
+        Args:
+            title: Nom affiché en haut (texte source en français).
+            plan_label: Étiquette de plan (ex. `Pro`), jamais traduite.
+        """
+        super().__init__()
+        self._title = title
+        self._title_label = QLabel()
+        self._plan_label = QLabel(plan_label)
+        self._plan_label.setFixedHeight(_BADGE_HEIGHT_PX)
+        self._logo = QLabel()
+        self._logo.setPixmap(flower_pixmap(_LOGO_SIZE_PX))
+        self._close_button = QPushButton("✕")
+        self._close_button.setFixedSize(_CLOSE_SIZE_PX, _CLOSE_SIZE_PX)
+        self._close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._close_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._close_button.clicked.connect(self.dismiss)
+        self._header = QWidget()
+        self._header.setFixedHeight(_CLOSE_SIZE_PX)
+        header = QHBoxLayout(self._header)
+        header.setContentsMargins(0, 0, 0, 0)
+        header.addWidget(self._logo)
+        header.addWidget(self._title_label, 1)
+        header.addWidget(self._plan_label)
+        header.addWidget(self._close_button)
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._footer = QLabel()
+        self._footer.setWordWrap(True)
+        self._footer.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        layout = QVBoxLayout(self)
+        inset = SHADOW_MARGIN_PX + _PADDING_PX
+        # À droite, la barre de défilement prend place dans la marge, pas sur le texte.
+        layout.setContentsMargins(inset, inset, SHADOW_MARGIN_PX, inset)
+        layout.setSpacing(_SPACING_PX)
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, _PADDING_PX, 0)
+        header_row.addWidget(self._header)
+        layout.addLayout(header_row)
+        layout.addWidget(self._scroll, 1)
+        footer_row = QHBoxLayout()
+        footer_row.setContentsMargins(0, 0, _PADDING_PX, 0)
+        footer_row.addWidget(self._footer)
+        layout.addLayout(footer_row)
+        self.setFixedWidth(inset + CONTENT_WIDTH_PX + _PADDING_PX + SHADOW_MARGIN_PX)
+        self._screen: QScreen | None = None
+        self._slide = QPropertyAnimation(self, b"pos", self)
+        self._slide.setDuration(_SLIDE_MS)
+        self._slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.set_footer("")
+
+    def set_content(self, content: QWidget) -> None:
+        """Remplace le contenu (l'ancien est détruit) et ajuste la hauteur."""
+        holder = QWidget()
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, _PADDING_PX, 0)
+        column.addWidget(content)
+        column.addStretch(1)
+        self._scroll.setWidget(holder)
+        self._apply_theme()
+        self.refit()
+
+    def set_footer(self, text: str) -> None:
+        """Change la note de bas de panneau (texte source en français, vide pour la masquer)."""
+        self._footer.setText(tr(text) if text else "")
+        self._footer.setVisible(bool(text))
+
+    def open_on(self, screen: QScreen | None = None) -> None:
+        """Affiche le panneau à droite de `screen` (l'écran principal par défaut)."""
+        was_visible = self.isVisible()
+        self._screen = screen or QGuiApplication.primaryScreen()
+        self._apply_theme()
+        self.refit()
+        if was_visible:
+            return
+        target = self.pos()
+        if animations_enabled():
+            self.move(target + QPoint(_SLIDE_PX, 0))
+            self._slide.setStartValue(self.pos())
+            self._slide.setEndValue(target)
+            self.show()
+            self._slide.start()
+        else:
+            self.show()
+
+    def refit(self) -> None:
+        """Ajuste la hauteur au contenu. À appeler quand il s'agrandit ou se réduit."""
+        holder = self._scroll.widget()
+        if self._screen is None or holder is None:
+            return
+        self._slide.stop()
+        area = self._screen.availableGeometry()
+        holder_layout = holder.layout()
+        content_height = 0
+        if holder_layout is not None:
+            holder_layout.activate()
+            content_height = holder_layout.heightForWidth(CONTENT_WIDTH_PX + _PADDING_PX)
+            if content_height < 0:
+                content_height = holder.sizeHint().height()
+        height = 2 * (SHADOW_MARGIN_PX + _PADDING_PX) + _CLOSE_SIZE_PX + _SPACING_PX
+        height += content_height
+        if self._footer.text():
+            height += _SPACING_PX + self._footer.heightForWidth(CONTENT_WIDTH_PX)
+        margin = SHADOW_MARGIN_PX
+        tallest = area.height() - _TOP_MARGIN_PX - _SCREEN_MARGIN_PX + 2 * margin
+        self.setFixedHeight(min(height, tallest))
+        self.move(
+            area.right() + 1 - _SCREEN_MARGIN_PX - self.width() + margin,
+            area.top() + _TOP_MARGIN_PX - margin,
+        )
+
+    def dismiss(self) -> None:
+        """Ferme le panneau et prévient le module."""
+        if self.isVisible():
+            self.hide()
+            self.closed.emit()
+
+    def shape_color(self) -> str:
+        """Fond de carte du thème courant."""
+        return theme_manager.current.bg_card
+
+    def shape_radius(self, shape: QRectF) -> float:
+        """Coins arrondis fixes : ce n'est pas une pilule."""
+        del shape
+        return _RADIUS_PX
+
+    def _apply_theme(self) -> None:
+        theme = theme_manager.current
+        font = f"font-family: {theme.font_family};"
+        self._title_label.setText(tr(self._title))
+        self._title_label.setStyleSheet(
+            f"color: {theme.slate_900}; {font} font-size: 15px; font-weight: 700;"
+        )
+        self._plan_label.setStyleSheet(
+            f"color: {theme.teal}; background: {theme.teal_tint_active}; {font}"
+            " font-size: 11px; font-weight: 700; border-radius: 9px; padding: 0 9px;"
+        )
+        self._close_button.setStyleSheet(
+            f"QPushButton {{ color: {theme.slate_500}; background: transparent; border: none;"
+            f" border-radius: {_CLOSE_SIZE_PX // 2}px; font-size: 13px; }}"
+            f"QPushButton:hover {{ background: {theme.slate_100}; }}"
+        )
+        self._footer.setStyleSheet(f"color: {theme.slate_500}; {font} font-size: 11px;")
+        self._scroll.setStyleSheet(
+            "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
+            "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; }"
+            f"QScrollBar::handle:vertical {{ background: {theme.scrollbar_thumb};"
+            " border-radius: 3px; min-height: 24px; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+        )
