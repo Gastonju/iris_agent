@@ -1,11 +1,20 @@
 """Tests du catalogue de modules de l'écran d'accueil."""
 
+import sys
+
 import pytest
 
-from shared.launcher import module_catalog
-from shared.launcher.module_catalog import ModuleState, Plan, build_catalog, supported_modules
+from shared.launcher.module_catalog import (
+    ARTICLE_READER_KEY,
+    TUTOR_KEY,
+    WRITING_COACH_KEY,
+    ModuleState,
+    Plan,
+    build_catalog,
+    supported_modules,
+)
 
-_ALL = frozenset({"writing_coach", "article_reader"})
+_ALL = frozenset({WRITING_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY})
 
 
 def test_build_catalog_returns_free_pro_premium_in_order() -> None:
@@ -27,7 +36,7 @@ def test_build_catalog_matches_plan_grid_module_count() -> None:
 @pytest.mark.parametrize(
     ("platform", "expected"),
     [
-        ("win32", ["focus_guard", "writing_coach", "article_reader"]),
+        ("win32", ["focus_guard", "writing_coach", "tutor", "article_reader"]),
         ("darwin", ["focus_guard"]),
         ("linux", ["focus_guard"]),
     ],
@@ -36,7 +45,7 @@ def test_only_the_modules_that_exist_are_active(
     monkeypatch: pytest.MonkeyPatch, platform: str, expected: list[str]
 ) -> None:
     """Les autres sont "soon" ou "locked"."""
-    monkeypatch.setattr(module_catalog.sys, "platform", platform)
+    monkeypatch.setattr(sys, "platform", platform)
     sections = build_catalog(supported_modules())
 
     active_modules = [

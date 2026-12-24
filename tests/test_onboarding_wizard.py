@@ -52,8 +52,8 @@ class TestModulesPayload:
         ("supported", "expected"),
         [
             (
-                {"writing_coach", "article_reader"},
-                ["focus_guard", "writing_coach", "article_reader"],
+                {"writing_coach", "article_reader", "tutor"},
+                ["focus_guard", "writing_coach", "tutor", "article_reader"],
             ),
             (set(), ["focus_guard"]),
         ],

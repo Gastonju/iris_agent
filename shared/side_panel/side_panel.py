@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QObject,
     QPoint,
     QPropertyAnimation,
     QRect,
@@ -12,7 +13,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QGuiApplication, QScreen
+from PySide6.QtGui import QGuiApplication, QHideEvent, QScreen, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -41,6 +42,21 @@ _CLOSE_SIZE_PX = 26
 _SPACING_PX = 12
 _SLIDE_PX = 28
 _SLIDE_MS = 180
+
+
+class _PanelEvents(QObject):
+    """Prévient quand un panneau s'ouvre ou se ferme, quel que soit le module."""
+
+    changed = Signal()
+
+
+panel_events = _PanelEvents()
+
+
+def is_panel_open() -> bool:
+    """Un panneau d'Iris est affiché."""
+    windows = QApplication.topLevelWidgets()
+    return any(isinstance(window, SidePanel) and window.isVisible() for window in windows)
 
 
 class SidePanel(FloatingWidget):
@@ -229,6 +245,16 @@ class SidePanel(FloatingWidget):
         if self.isVisible():
             self.hide()
             self.closed.emit()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Prévient les autres éléments d'Iris posés sur l'écran."""
+        super().showEvent(event)
+        panel_events.changed.emit()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        """Voir `showEvent`."""
+        super().hideEvent(event)
+        panel_events.changed.emit()
 
     def shape_color(self) -> str:
         """Fond de carte du thème courant."""

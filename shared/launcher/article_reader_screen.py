@@ -19,8 +19,8 @@ from shared.ui_theme.theme import Theme
 
 READING_AI_TITLE = "Résumés, explications et réponses par l'IA"
 READING_AI_DESCRIPTION = (
-    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné ou tout le PDF est "
-    "envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les documents "
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, l'article ou le PDF "
+    "affiché est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les documents "
     "confidentiels."
 )
 _HOW_TO = (
@@ -30,8 +30,15 @@ _HOW_TO = (
         "barre propose « Résumer » et « Expliquer ».",
     ),
     (
+        "Un article du web",
+        "Ouvre un article dans ton navigateur : la fleur d'Iris apparaît en bas à droite de sa "
+        "fenêtre. Clique dessus, sans rien sélectionner. Si l'article est réservé aux abonnés, "
+        "Iris ne lit que ce que la page affiche.",
+    ),
+    (
         "Un PDF entier",
-        "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.",
+        "Ouvre un PDF : la même fleur apparaît en bas à droite de sa fenêtre. Clique dessus. "
+        "Si c'est un cours, elle te propose aussi de le réviser.",
     ),
     (
         "À voix haute",

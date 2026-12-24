@@ -1,0 +1,143 @@
+"""Seul endroit d'où un texte peut partir vers l'IA : l'accord de l'élève y est vérifié."""
+
+from __future__ import annotations
+
+import logging
+import math
+import threading
+import time
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+from PySide6.QtCore import QObject, Signal
+
+from modules.tutor.teacher import Teacher
+from shared.ask_ai import AiError, AiProblem
+from shared.i18n.translator import translator
+from shared.iris_memory.entities.consent import ConsentFeature
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+# L'IA limite ce qu'elle lit par minute, et dit combien de temps attendre. Au-delà, c'est la
+# limite du jour : l'élève doit le savoir tout de suite.
+_MAX_PAUSE_S = 60
+_MAX_PAUSES = 2
+
+
+class AiDesk(QObject):
+    """Pose une question à la fois à l'IA, sans bloquer Iris. La dernière demande l'emporte."""
+
+    # Secondes avant qu'Iris repose sa question, l'IA ayant demandé d'attendre.
+    paused = Signal(int)
+
+    # Premier argument : la demande, pour écarter ce qui revient d'une demande abandonnée.
+    _answered = Signal(int, object, object)
+    _pausing = Signal(int, int)
+
+    def __init__(
+        self,
+        consents: ConsentManager,
+        create_teacher: Callable[[str], Teacher] = Teacher,
+        parent: QObject | None = None,
+    ) -> None:
+        """Prépare l'accès à l'IA.
+
+        Args:
+            consents: Accord de l'élève pour l'envoi à l'IA.
+            create_teacher: Construit le précepteur pour une langue.
+            parent: Parent Qt, le cas échéant.
+        """
+        super().__init__(parent)
+        self._consents = consents
+        self._create_teacher = create_teacher
+        self._request = 0
+        self._answered.connect(self._on_answered)
+        self._pausing.connect(self._on_pausing)
+
+    @property
+    def is_allowed(self) -> bool:
+        """L'élève accepte l'envoi du cours et de ses réponses à l'IA."""
+        return self._consents.is_granted(ConsentFeature.CLOUD_TUTORING)
+
+    def allow(self, allowed: bool) -> None:
+        """Enregistre l'accord ou le refus de l'élève."""
+        self._consents.set_consent(ConsentFeature.CLOUD_TUTORING, granted=allowed)
+        if not allowed:
+            self.forget()
+
+    def ask(
+        self,
+        job: Callable[[Teacher], T],
+        on_done: Callable[[T], None],
+        on_problem: Callable[[AiProblem], None],
+    ) -> bool:
+        """Fait travailler le précepteur en arrière-plan.
+
+        Args:
+            job: Ce qu'on lui demande. Exécuté hors du fil Qt, plusieurs fois s'il faut patienter.
+            on_done: Reçoit sa réponse, sur le fil Qt.
+            on_problem: Reçoit la raison d'un échec, sur le fil Qt.
+
+        Returns:
+            `False` si l'élève n'a pas donné son accord : rien n'est parti.
+        """
+        if not self.is_allowed:
+            return False
+        self._request += 1
+        # Fil `daemon` : quitter Iris n'attend pas la réponse.
+        threading.Thread(
+            target=self._work,
+            args=(self._request, translator.language, job, on_done, on_problem),
+            name="tutor-ai",
+            daemon=True,
+        ).start()
+        return True
+
+    def forget(self) -> None:
+        """N'attend plus la réponse en cours."""
+        self._request += 1
+
+    def _work(
+        self,
+        request: int,
+        language: str,
+        job: Callable[[Teacher], Any],
+        on_done: Callable[[Any], None],
+        on_problem: Callable[[AiProblem], None],
+    ) -> None:
+        try:
+            answer = self._patiently(request, lambda: job(self._create_teacher(language)))
+        except AiError as error:
+            self._answered.emit(request, on_problem, error.problem)
+        except Exception as error:
+            # Jamais la trace : elle peut contenir le texte du cours.
+            logger.error("Demande du Tutor à l'IA en échec : %s.", type(error).__name__)
+            self._answered.emit(request, on_problem, AiProblem.FAILED)
+        else:
+            self._answered.emit(request, on_done, answer)
+
+    def _patiently(self, request: int, job: Callable[[], T]) -> T:
+        """Fait `job`, et le refait après la pause demandée par l'IA si elle est courte."""
+        for _ in range(_MAX_PAUSES):
+            try:
+                return job()
+            except AiError as error:
+                pause_s = error.retry_after_s
+                if pause_s is None or pause_s > _MAX_PAUSE_S or request != self._request:
+                    raise
+                self._pausing.emit(request, math.ceil(pause_s))
+                time.sleep(pause_s)
+                if request != self._request:
+                    raise
+        return job()
+
+    def _on_pausing(self, request: int, pause_s: int) -> None:
+        if request == self._request:
+            self.paused.emit(pause_s)
+
+    def _on_answered(self, request: int, callback: Callable[[Any], None], answer: object) -> None:
+        if request == self._request:
+            callback(answer)

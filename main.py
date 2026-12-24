@@ -39,6 +39,7 @@ from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.popups import PopupPresenter
 from modules.focus_guard.window_watcher import get_active_window
+from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
     ensure_autostart_default_on_first_run,
@@ -59,11 +60,13 @@ from shared.launcher.home_window import (
 )
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    TUTOR_KEY,
     WRITING_COACH_KEY,
     supported_modules,
 )
 from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
 from shared.launcher.tray_icon import AppTrayIcon
+from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
 
 logger = logging.getLogger(__name__)
@@ -343,7 +346,7 @@ def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
     )
 
 
-def build_article_reader(settings: SettingsStore) -> ArticleReader | None:
+def build_article_reader(settings: SettingsStore, corner: PageCorner) -> ArticleReader | None:
     """Prépare l'Aide à la lecture, `None` là où elle n'existe pas encore."""
     if ARTICLE_READER_KEY not in supported_modules():
         return None
@@ -351,7 +354,15 @@ def build_article_reader(settings: SettingsStore) -> ArticleReader | None:
         settings,
         SelectionAssistant(get_active_window),
         ConsentManager(SqliteConsentRepository()),
+        corner,
     )
+
+
+def build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor | None:
+    """Prépare Tutor, `None` là où il n'existe pas encore."""
+    if TUTOR_KEY not in supported_modules():
+        return None
+    return Tutor(settings, ConsentManager(SqliteConsentRepository()), corner)
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -461,10 +472,16 @@ def _start_app(
     if writing_coach is not None:
         app.aboutToQuit.connect(writing_coach.stop)
         writing_coach.start()
-    article_reader = build_article_reader(settings)
+    # Une seule pastille sur la page affichée, partagée par ces deux modules.
+    corner = PageCorner(app)
+    article_reader = build_article_reader(settings, corner)
     if article_reader is not None:
         app.aboutToQuit.connect(article_reader.stop)
         article_reader.start()
+    tutor = build_tutor(settings, corner)
+    if tutor is not None:
+        app.aboutToQuit.connect(tutor.stop)
+        tutor.start()
 
     # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
     # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
@@ -518,6 +535,7 @@ def _start_app(
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
         writing_coach=writing_coach,
         article_reader=article_reader,
+        tutor=tutor,
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
     # popup) : affichés tout de suite, pas 15 s plus tard.
@@ -528,6 +546,8 @@ def _start_app(
         writing_coach.changed.connect(window.schedule_refresh)
     if article_reader is not None:
         article_reader.changed.connect(window.schedule_refresh)
+    if tutor is not None:
+        tutor.changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()
@@ -538,6 +558,13 @@ def _start_app(
         window.showNormal() if window.isMinimized() else None
         window.raise_()
         window.activateWindow()
+
+    def _show_tutor_settings() -> None:
+        window.open_module_settings(TUTOR_KEY)
+        _restore_window()
+
+    if tutor is not None:
+        tutor.settings_requested.connect(_show_tutor_settings)
 
     # Gardées en vie tout le long de `app.exec()` : une icône ou un serveur
     # local qui sort de portée est détruit par le garbage collector Python

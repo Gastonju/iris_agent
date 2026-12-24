@@ -1,0 +1,84 @@
+"""Tests de la lecture d'un fichier PDF, et de l'adresse qui y mène."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from shared.pdf_text import pdf_file
+from shared.pdf_text.pdf_file import PdfError, PdfProblem, local_pdf, read_pdf
+from tests._pdf_files import sentence, write_pdf
+
+
+def test_each_page_is_read_and_a_picture_stays_empty(tmp_path: Path) -> None:
+    path = write_pdf(
+        tmp_path / "cours.pdf",
+        sentence("The Solow model explains growth."),
+        "",
+        sentence("The last page."),
+    )
+    assert read_pdf(path) == ("The Solow model explains growth.", "", "The last page.")
+
+
+def test_a_very_long_book_is_only_read_at_its_beginning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pdf_file, "_MAX_PAGES", 2)
+    path = write_pdf(tmp_path / "livre.pdf", *[sentence("A page of this long book.")] * 5)
+    assert len(read_pdf(path)) == 2
+
+
+def test_a_scan_has_no_text(tmp_path: Path) -> None:
+    with pytest.raises(PdfError) as failure:
+        read_pdf(write_pdf(tmp_path / "scan.pdf", "", ""))
+    assert failure.value.problem is PdfProblem.SCANNED
+
+
+@pytest.mark.parametrize("content", [b"", b"pas un PDF", b"%PDF-1.4\n%%EOF"])
+def test_a_damaged_file_is_named_without_its_content(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "secret.pdf"
+    path.write_bytes(content)
+    with pytest.raises(PdfError) as failure:
+        read_pdf(path)
+    assert failure.value.problem is PdfProblem.UNREADABLE
+    assert "secret" not in str(failure.value)
+
+
+def test_a_missing_file_is_unreadable(tmp_path: Path) -> None:
+    with pytest.raises(PdfError) as failure:
+        read_pdf(tmp_path / "parti.pdf")
+    assert failure.value.problem is PdfProblem.UNREADABLE
+
+
+def test_a_hyphen_at_the_end_of_a_line_and_odd_signs() -> None:
+    assert pdf_file._clean("cross\ufffe\r\ncountry") == "cross-country"
+    assert pdf_file._clean(" un\x00deux\r\ntrois ") == "un deux\ntrois"
+
+
+def test_the_address_of_a_browser_leads_to_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "Cours n°4 (été).PDF"
+    path.touch()
+    if path.drive:
+        assert local_pdf(path.as_uri()) == path
+        assert local_pdf(f"{path.as_uri()}#page=3") == path
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "",
+        "https://example.org/cours.pdf",
+        "file://serveur/partage/cours.pdf",
+        "file:///C:/dossier/absent.pdf",
+        "chrome-extension://abc/file:///C:/cours.pdf",
+    ],
+)
+def test_any_other_address_is_refused(address: str) -> None:
+    assert local_pdf(address) is None
+
+
+def test_another_kind_of_file_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "notes.txt"
+    path.touch()
+    assert local_pdf(path.as_uri()) is None

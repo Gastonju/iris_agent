@@ -10,7 +10,7 @@ import logging
 import sqlite3
 from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from threading import Event
 from typing import Protocol
@@ -131,6 +131,7 @@ class Chat(QObject):
             audio_bar: Barre d'écoute de `reading`, le cas échéant.
         """
         self.close()
+        reading = replace(reading, is_excerpt=source.is_excerpt)
         reading_view = ReadingView(reading)
         reading_view.resized.connect(self._panel.refit)
         bottom = BottomBar(audio_bar)
