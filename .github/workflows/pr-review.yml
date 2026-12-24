@@ -14,7 +14,7 @@ name: PR review (Gemini + orchestrateur)
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: write
@@ -23,6 +23,31 @@ permissions:
   id-token: write
 
 jobs:
+  # Fusion automatique (demande de Gaston, 2026-12-25) : GitHub attend que les
+  # règles de `master` (`.github/master-ruleset.json`) soient remplies, donc
+  # `pipeline` et `review` au vert et toutes les remarques résolues. Demandée
+  # dès l'ouverture : GitHub la refuse quand il ne reste rien à attendre.
+  # `gh api` et pas `gh pr merge --auto`, qui fusionne tout de suite si
+  # `master` n'est pas protégée. Jamais pour un brouillon ni pour un fork.
+  auto-merge:
+    if: >-
+      github.event.action != 'synchronize'
+      && !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge once every rule of master is met
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_ID: ${{ github.event.pull_request.node_id }}
+        run: |
+          gh api graphql -f id="$PR_ID" -f query='
+            mutation($id: ID!) {
+              enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: MERGE}) {
+                clientMutationId
+              }
+            }'
+
   review:
     runs-on: ubuntu-latest
     steps:
@@ -53,9 +78,9 @@ jobs:
             Une revue automatique a signalé un vrai problème sur cette pull
             request, trop gros ou trop sensible (Portfolio, Finance Tracker,
             Autonomous Actions, Billing, sécurité) pour laisser un modèle
-            gratuit corriger seul. Lis le commentaire de revue déjà posté
-            sur cette PR, corrige les problèmes réels qu'il liste en
-            respectant les règles du projet (YAGNI > KISS > DRY, type hints
+            gratuit corriger seul. Lis la remarque de revue déjà posée sur un
+            fichier de cette PR (sans la marquer comme résolue), corrige les
+            problèmes réels qu'elle liste en respectant les règles du projet (YAGNI > KISS > DRY, type hints
             partout, docstrings Google, logging jamais print(), SQL
             paramétré, pas d'abstraction inutile), vérifie `ruff format`,
             `ruff check` et `mypy` en local, puis committe le correctif

@@ -357,6 +357,33 @@ class TestPostComment:
         assert captured["body"] == {"body": "**bonjour**"}
         assert captured["headers"]["Authorization"] == "Bearer le-jeton"
 
+    def test_a_problem_is_a_remark_that_can_be_resolved(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Un simple commentaire ne se résout pas : il ne bloquerait pas la fusion."""
+        sent: list[Any] = []
+
+        def fake_urlopen(request: Any, timeout: int) -> _FakeResponse:
+            sent.append((request.full_url, json.loads(request.data.decode("utf-8"))))
+            return _FakeResponse(b"{}")
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        review_pr._open_remark(
+            "gaston/iris_agent",
+            7,
+            "Un souci.",
+            path="a.py",
+            head_sha="abc",
+            github_token="jeton",  # noqa: S106
+        )
+
+        assert sent == [
+            (
+                "https://api.github.com/repos/gaston/iris_agent/pulls/7/comments",
+                {"body": "Un souci.", "commit_id": "abc", "path": "a.py", "subject_type": "file"},
+            )
+        ]
+
 
 class TestWriteGithubOutput:
     def test_appends_name_equals_value_to_the_output_file(
@@ -464,13 +491,15 @@ class TestMain:
     ) -> None:
         self._set_common_env(monkeypatch, tmp_path)
         monkeypatch.setattr(review_pr, "_pr_diff", lambda base, head: "+print('x')")
-        monkeypatch.setattr(review_pr, "_diff_stats", lambda base, head: (["a.py"], 5))
+        files = ["{old => new}/x.py", "a.py"]
+        monkeypatch.setattr(review_pr, "_diff_stats", lambda base, head: (files, 5))
         monkeypatch.setattr(
             review_pr,
             "_call_gemini",
             lambda prompt, api_key, model: "Utilise logging.\nISSUES: OUI",
         )
-        monkeypatch.setattr(review_pr, "_post_comment", lambda *a, **k: None)
+        remarks: list[Any] = []
+        monkeypatch.setattr(review_pr, "_open_remark", lambda *a, **k: remarks.append((a, k)))
         autofix_calls = []
         monkeypatch.setattr(
             review_pr, "_attempt_gemini_autofix", lambda **kwargs: autofix_calls.append(kwargs)
@@ -478,8 +507,12 @@ class TestMain:
 
         review_pr.main()
 
+        ((_repo, pr_number, body), options) = remarks[0]
+        assert (pr_number, options["path"], options["head_sha"]) == (9, "a.py", "head")
+        assert "Utilise logging." in body
+        assert "ISSUES" not in body
         assert len(autofix_calls) == 1
-        assert autofix_calls[0]["changed_files"] == ["a.py"]
+        assert autofix_calls[0]["changed_files"] == files
         assert autofix_calls[0]["head_ref"] == "feature-branch"
 
     def test_a_large_diff_is_routed_to_claude_without_calling_the_gemini_autofix(
@@ -497,7 +530,7 @@ class TestMain:
         monkeypatch.setattr(
             review_pr, "_call_gemini", lambda prompt, api_key, model: "Un souci.\nISSUES: OUI"
         )
-        monkeypatch.setattr(review_pr, "_post_comment", lambda *a, **k: None)
+        monkeypatch.setattr(review_pr, "_open_remark", lambda *a, **k: None)
         autofix_calls = []
         monkeypatch.setattr(
             review_pr, "_attempt_gemini_autofix", lambda **kwargs: autofix_calls.append(kwargs)

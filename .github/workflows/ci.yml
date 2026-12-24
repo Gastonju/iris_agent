@@ -57,3 +57,14 @@ jobs:
 
       - name: pytest
         run: pytest -q
+
+  # Un seul résultat pour les trois machines : c'est lui que les règles de
+  # `master` exigent (`.github/master-ruleset.json`), donc changer de machine
+  # ne bloque pas les fusions.
+  pipeline:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that every OS passed
+        run: test "${{ needs.test.result }}" = "success"
