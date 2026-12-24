@@ -13,7 +13,8 @@ from shared.plain_text import plain
 
 # Tout est cherché dans un texte sans accents ni majuscules, de même longueur que l'original.
 _CASUAL_HELLOS = "salut|slt|coucou|cc|hello|hey|yo|wesh|bjr"
-_TO = r"\b(?P<to>[^\n,.!?:;]*)"
+# Le point de « M. Petit » ne finit pas la phrase.
+_TO = r"\b(?P<to>\s*(?:(?:m|mme|mlle|mr|dr|pr|prof)\.)?[^\n,.!?:;]*)"
 _GREETING = re.compile(rf"\A\s*(?P<hello>{_CASUAL_HELLOS}){_TO}")
 _ANY_GREETING = re.compile(rf"\A\s*(?:{_CASUAL_HELLOS}|bonjour|bonsoir){_TO}")
 _BYE = re.compile(
@@ -32,6 +33,7 @@ _FORMAL_WORDS = {
     "psk": "parce que",
     "bcp": "beaucoup",
     "jsp": "je ne sais pas",
+    "dsl": "désolé",
     "ouais": "oui",
     "un truc": "un élément",
     "trucs": "éléments",

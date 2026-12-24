@@ -119,6 +119,14 @@ def test_spoken_language_is_not_a_mistake(text: str, wrong: str, right: str) -> 
     assert _faults(text, _mistake(1, wrong, right)) == []
 
 
+def test_tu_and_vous_are_not_mistakes() -> None:
+    """« Tu → Vous » seul donnait « Vous trouveras »."""
+    text = "Tu trouveras ton cv"
+    assert _faults(text, _mistake(1, "Tu", "Vous"), _mistake(1, "ton", "votre")) == []
+    both = _mistake(1, "tu m'a", "tu m'as")
+    assert _faults("tu m'a dit", both) == [("tu m'a", "tu m'as")]
+
+
 def test_two_mistakes_on_the_same_words_keep_the_first() -> None:
     first, second = _mistake(1, "les rapport", "les rapports"), _mistake(1, "rapport", "raport")
     assert _faults("voici les rapport demain", first, second) == [("les rapport", "les rapports")]
@@ -177,6 +185,19 @@ def test_only_the_words_that_change_are_typed_again() -> None:
 )
 def test_a_line_that_is_not_a_rewriting_is_dropped(line: dict[str, object]) -> None:
     assert _rewritten("je vous écris\n", line) == "je vous écris\n"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("Paul Martin", "Paul", "Paul Martin"),
+        ("Merci Madame Laurent", "Merci", "Merci Madame Laurent"),
+        ("Ok merci", "Merci", "Merci"),
+        ("Paul Martin, etudiant", "Paul Martin, étudiant", "Paul Martin, étudiant"),
+    ],
+)
+def test_a_rewriting_never_shortens_a_name(old: str, new: str, expected: str) -> None:
+    assert _rewritten(old, {"line": 1, "text": new}) == expected
 
 
 def test_a_rewriting_never_contains_a_line_break() -> None:

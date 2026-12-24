@@ -28,6 +28,8 @@ _BARE_HELLO = re.compile(rf"^{_HELLO}(?=\s*[,.!]|$)")
 # « Bonjour Madame », « Bonjour M. Petit » : l'IA enlève parfois ces noms.
 _HELLO_TO_SOMEONE = re.compile(rf"(?P<hello>{_HELLO}(?: [A-ZÀ-Ý][\w'-]*\.?)+)")
 _SEVERITIES = {level.name.lower(): level for level in Severity if level is not Severity.TONE}
+_TU_WORDS = frozenset({"tu", "te", "t", "toi", "ton", "ta", "tes"})
+_VOUS_WORDS = frozenset({"vous", "votre", "vos"})
 # Signes que l'IA et certaines applis préfèrent, et qu'un clavier ne tape pas.
 _TYPED_SIGNS = str.maketrans({"’": "'", "\u2011": "-", "\xa0": " ", "\u202f": " "})
 
@@ -181,7 +183,7 @@ def _parse_mistake(lines: dict[int, tuple[int, str]], item: dict[str, Any]) -> F
     # Une majuscule oubliée ne mérite pas d'alerter (voir `faults.py`).
     if wrong.casefold() == right.casefold() or _is_too_long(wrong, right):
         return None
-    if _spoken(wrong) == _spoken(right):
+    if _spoken(wrong) == _spoken(right) or _switches_tu_and_vous(wrong, right):
         return None
     start, line = lines[number]
     whole_words = rf"(?<!\w){re.escape(wrong)}(?!\w)"
@@ -207,7 +209,7 @@ def _parse_line(
         written = _HELLO_TO_SOMEONE.match(old)
         greeting = written["hello"] if written else polite_greeting
         new = _BARE_HELLO.sub(lambda _hello: greeting, new)
-    if not old or _clean(old) == new or _is_too_long(old, new):
+    if not old or _clean(old) == new or _is_too_long(old, new) or _only_drops_a_name(old, new):
         return None
     return _changed_part(start + line.index(old), old, new)
 
@@ -234,6 +236,23 @@ def _spoken(words: str) -> str:
     """
     whole = re.sub(r"\b([jt])'", lambda found: _WHOLE_PRONOUNS[found[1]], words.lower())
     return re.sub(r"\bn(?:e |')", "", whole)
+
+
+def _switches_tu_and_vous(wrong: str, right: str) -> bool:
+    """« Tu → Vous » : une question de ton, et le verbe resterait à « tu »."""
+    before, after = (set(re.findall(r"\w+", words.lower())) for words in (wrong, right))
+    to_vous = bool(before & _TU_WORDS and after & _VOUS_WORDS)
+    to_tu = bool(before & _VOUS_WORDS and after & _TU_WORDS)
+    return to_vous != to_tu
+
+
+def _only_drops_a_name(old: str, new: str) -> bool:
+    """« Paul Martin » → « Paul » : l'IA raccourcit parfois la signature."""
+    kept = {word.casefold() for word in re.findall(r"\w+", new)}
+    first, *others = re.findall(r"\w+", old) or [""]
+    dropped = [word for word in others if word.casefold() not in kept]
+    says_nothing_new = kept <= {word.casefold() for word in (first, *others)}
+    return says_nothing_new and any(word[0].isupper() for word in dropped)
 
 
 def _is_too_long(old: str, new: str) -> bool:

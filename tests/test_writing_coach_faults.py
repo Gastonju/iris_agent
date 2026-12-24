@@ -67,6 +67,9 @@ def test_emojis_count_for_two_in_the_corrector() -> None:
         {"category": "PONCTUATION_VIRGULE"},
         {"rule_id": "FRENCH_WHITESPACE"},
         {"rule_id": "P_V_PAS"},
+        {"rule_id": "IL_Y_A"},
+        {"rule_id": "CONFUSION_FUTUR_CON"},
+        {"rule_id": "DE_MA_FAUTE"},
         {"rule_id": "BARBARISME_TU", "category": "CAT_TOURS_CRITIQUES"},
     ],
 )
@@ -147,6 +150,26 @@ def test_a_letter_stuck_to_an_unknown_word_is_kept(
         ("possible de candidaté", "candidaté", ("(candidaté)",), []),
         ("quelque soit la date", "quelque soit", ("Quelle que soit",), None),
         ("je veux etre là", "etre", ("entre", "terre"), [("etre", "être")]),
+        (
+            "Vous trouveras mon CV",
+            "Vous trouveras",
+            ("Il vous trouvera", "Vous trouverez"),
+            [("Vous trouveras", "Vous trouverez")],
+        ),
+        (
+            "vous peut venir",
+            "vous peut",
+            ("Il vous peut", "vous pouvez"),
+            [("vous peut", "vous pouvez")],
+        ),
+        ("il sont là", "il sont", ("ils ont", "ils sont"), [("il sont", "ils sont")]),
+        (
+            "ils vient demain",
+            "ils vient",
+            ("il vient", "ils viennent"),
+            [("ils vient", "il vient")],
+        ),
+        ("c'est ma fautes", "ma fautes", ("mes fautes", "ma faute"), [("ma fautes", "ma faute")]),
     ],
 )
 def test_the_first_suggestion_is_not_always_the_best(
@@ -154,6 +177,60 @@ def test_the_first_suggestion_is_not_always_the_best(
 ) -> None:
     faults = parse_answer(text, _answer(_match(text, wrong, *fixes)))
     assert _pairs(faults) == (expected if expected is not None else [(wrong, "quelle que soit")])
+
+
+@pytest.mark.parametrize(
+    ("text", "wrong", "fixes", "rule_id", "expected"),
+    [
+        ("le rendu est decalé", "decalé", ("d'écalé", "décalé"), "FR_SPELLING_RULE", "décalé"),
+        ("je vais apeller", "apeller", ("a peller", "appeler"), "FR_SPELLING_RULE", "appeler"),
+        ("je travail ici", "travail", ("suis travail", "travaille"), "JE_VERBE", "travaille"),
+        ("je vien demain", "vien", ("rien", "vienne", "viens"), "JE_VERBE", "viens"),
+        ("je m'escuse", "escuse", ("esquisse", "excuse"), "JE_VERBE", "excuse"),
+        ("je m'apelle Hugo", "apelle", ("appelle", "épelle"), "JE_VERBE", "appelle"),
+        ("je tapelle", "tapelle", ("tavelle", "t'appelle"), "JE_VERBE", "t'appelle"),
+        (
+            "les cours commences",
+            "commences",
+            ("commencés", "commencent"),
+            "ACCORD_SUJET_VERBE",
+            "commencent",
+        ),
+    ],
+)
+def test_one_word_receives_its_most_likely_correction(
+    text: str, wrong: str, fixes: tuple[str, ...], rule_id: str, expected: str
+) -> None:
+    answer = _answer(_match(text, wrong, *fixes, rule_id=rule_id))
+    assert _pairs(parse_answer(text, answer)) == [(wrong, expected)]
+
+
+def test_a_fault_right_after_another_waits_for_the_second_reading() -> None:
+    """« Je les vu » donnait « je l'ai vis » : seul « les » était faux."""
+    first, second = "je les vu hier", "je l'ai vu hier"
+    answers = {
+        first: _answer(_match(first, "les", "l'ai"), _match(first, "vu", "vis")),
+        second: _answer(),
+    }
+    assert corrected(first, find_faults(first, answers.__getitem__)) == second
+
+
+def test_the_second_reading_never_undoes_a_rule_of_iris() -> None:
+    """« si je viens, t'as vu » devenait « t'aie vu »."""
+    first, second = "si je viens, ta vu le match", "si je viens, t'as vu le match"
+    answers = {first: _answer(), second: _answer(_match(second, "as", "aie"))}
+    assert corrected(first, find_faults(first, answers.__getitem__)) == second
+
+
+def test_a_number_never_changes() -> None:
+    text = "ils gagnent 3 à 0 hier"
+    assert parse_answer(text, _answer(_match(text, "3 à 0", "3 à"))) == ()
+
+
+def test_another_word_is_not_a_correction() -> None:
+    text = "tu as vu le match"
+    disputed = {"category": "CAT_TOURS_CRITIQUES"}
+    assert parse_answer(text, _answer(_match(text, "vu", "regardé", **disputed))) == ()
 
 
 def test_the_second_reading_can_make_a_fault_more_serious() -> None:
@@ -199,16 +276,17 @@ def test_an_unfinished_greeting_is_completed(text: str, expected: str) -> None:
         # Hors de la liste : ni nom propre, ni coupure inventés.
         ("un mot hodgy", "hodgy", "Hodge", "FR_SPELLING_RULE"),
         ("un mot sharpa", "sharpa", "s'harpe", "FR_SPELLING_RULE"),
+        ("on a mergé hier", "mergé", "émergé", "FR_SPELLING_RULE"),
     ],
 )
 def test_a_work_word_is_never_replaced(text: str, wrong: str, fix: str, rule_id: str) -> None:
     assert parse_answer(text, _answer(_match(text, wrong, fix, rule_id=rule_id))) == ()
 
 
-def test_a_fault_next_to_a_work_word_is_still_shown() -> None:
-    text = "les trade sont bons"
-    answer = _answer(_match(text, "les trade sont", "le trade est"))
-    assert _pairs(parse_answer(text, answer)) == [("les trade sont", "le trade est")]
+def test_a_work_word_can_take_its_plural() -> None:
+    text = "les trade d'hier"
+    answer = _answer(_match(text, "les trade", "les trades"))
+    assert _pairs(parse_answer(text, answer)) == [("les trade", "les trades")]
 
 
 @pytest.mark.parametrize(
@@ -249,6 +327,9 @@ def test_a_lost_apostrophe_is_put_back() -> None:
 def test_a_verb_with_another_first_letter_is_not_proposed() -> None:
     text = "je m'appe Paul"
     answer = _answer(_match(text, "appe", "nappe", "happe", rule_id="JE_VERBE"))
+    assert parse_answer(text, answer) == ()
+    text = "ils veule partir"
+    answer = _answer(_match(text, "veule", "meulent", "feulent", rule_id="PRONSUJ_NONVERBE"))
     assert parse_answer(text, answer) == ()
 
 
@@ -291,6 +372,13 @@ def test_text_in_another_language_is_left_alone() -> None:
     match = _match(text, "John", "Jean")
     assert parse_answer(text, _answer(match, code="en", confidence=0.999)) == ()
     assert parse_answer(text, _answer(match, code="en", confidence=0.6)) != ()
+
+
+def test_french_taken_for_breton_is_still_read() -> None:
+    text = "Pouvez vous m'aider demain matin ?"
+    match = _match(text, "Pouvez vous", "Pouvez-vous")
+    faults = parse_answer(text, _answer(match, code="br-FR", confidence=1.0))
+    assert _pairs(faults) == [("Pouvez vous", "Pouvez-vous")]
 
 
 @pytest.mark.parametrize(

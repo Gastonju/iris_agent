@@ -1,8 +1,8 @@
-"""Mots anglais du travail, absents du dictionnaire français sans être des fautes.
+"""Mots anglais du travail et abréviations, que le correcteur prend pour des fautes.
 
 Sans cette liste, « Appliquer » changerait « trade » en « grade », « merge » en
-« m'érige » et « dataset » en « datasse ». Les mots que le correcteur laisse
-tranquilles y sont aussi : ses propositions changent avec la phrase.
+« m'érige » et « ebitda » en « édita ». N'y mettre que des mots absents du dictionnaire
+français : « long » ou « machine » n'auraient plus jamais été accordés.
 """
 
 from __future__ import annotations
@@ -10,29 +10,48 @@ from __future__ import annotations
 import re
 
 _WORDS = """
-alpha backtest backtesting backtests bearish benchmark benchmarks bond bonds breakout broker
-brokers bullish call calls carry cash cashflow cashflows collateral convexity coupon covenant
-drawdown drawdowns duration equity forward forwards fund funds gamma hedge hedger hedges hedging
-leverage long margin margins pricer pricing put puts quant quants ratio risk scalping sharpe
-short skew smile sortino spread spreads strike strikes swap swaps swaption swaptions swing theta
-tracking trade trader traders trades trading vega volatility yield yields
+ask backtest backtesting backtests basis bearish bid bookbuilding breakout bullish capex carry
+collateral convexity dcf drawdown drawdowns duration ebitda equity etf etfs euribor forward
+forwards fund funds hedge hedger hedges hedging ipo kurtosis leverage libor margin margins
+momentum notional opex orderbook pricer pricers pricing put puts quants reversion roll rollover
+scalping scalp sharpe skew slippage smile sofr sortino spread spreads stoploss swaption
+swaptions tenor theta tick ticks trade trades trailing vega volatility wacc yield yields ytm
 
-backend branch bug bugfix bugs build cloud commit commits data dataset datasets deploy deployer
-framework frameworks frontend hotfix login logs machine learning merge merger notebook notebooks
-pipeline pipelines prompt prompts pull push release releases request requests script scripts
-staging token tokens update updates upgrade
+apis bash bootstrap branch bugfix checkbox dataframe dataset datasets debug deploy download
+downloads dropdown embedding embeddings endpoint endpoints fix fixes hotfix install kernel
+layout learning logout merge notebook notebooks password pip pipeline pipelines popup popups
+pull query readme rebase refacto refactoring release releases repo repos request requests
+staging tensor tooltip upload uploads username
 
-asap backlog brainstorming briefing burnout business coaching deadline deadlines deck desk
-feature features feedback feedbacks follow freelance lead leads mail mails manager managers
-meeting meetings newsletter onboarding pitch planning podcast process reporting review reviews
-roadmap scrum setup slide slides sprint sprints startup startups stream team timing weekly workflow
-workshop workshops
+asap deck desk feature features follow review reviews scrum weekly
+
+amphi bde exam exams proba probas socio stat stats
 """
 _WORK_WORDS = frozenset(_WORDS.split())
+# « J'ai mergé la branche », « il faut pusher ».
+_WORK_VERB = re.compile(
+    r"(?:backtest|debug+|deploy|download|hedg|merg|pric|push|rebas|releas|short|trad|upload)"
+    r"(?:er|é|ée|és|ées|ez|ait|ais)"
+)
 _WORD = re.compile(r"\w+")
 
 
-def loses_work_word(wrong: str, fix: str) -> bool:
-    """Vrai si la correction ferait disparaître un mot de travail de `wrong`."""
-    lost = set(_WORD.findall(wrong)) - set(_WORD.findall(fix))
-    return any(word.lower() in _WORK_WORDS for word in lost)
+def harms_work_word(wrong: str, fix: str) -> bool:
+    """Vrai si `wrong` contient un mot de travail et si la correction n'est pas sûre.
+
+    Seule est sûre celle qui l'accorde : « les trade » devient « les trades ». Le correcteur
+    ne connaît pas son genre (« ma pull request » deviendrait « mon pull request »).
+    """
+    before, after = _words(wrong), _words(fix)
+    if not any(map(_is_work_word, before)):
+        return False
+    changed = before ^ after
+    return not changed or not all(map(_is_work_word, changed))
+
+
+def _words(text: str) -> set[str]:
+    return set(_WORD.findall(text.lower()))
+
+
+def _is_work_word(word: str) -> bool:
+    return word in _WORK_WORDS or _WORK_VERB.fullmatch(word) is not None

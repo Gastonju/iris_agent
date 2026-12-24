@@ -32,6 +32,7 @@ def _polite(text: str, *header: str) -> str:
         ("Voici le doc. À plus tard Gaston", ["À plus tard"]),
         ("Je l'ai fait pcq c'est bcp mieux, stp", ["pcq", "bcp", "stp"]),
         ("Il y a des trucs à revoir au boulot", ["trucs", "boulot"]),
+        ("Bonjour, dsl pour le retard", ["dsl"]),
     ],
 )
 def test_familiar_words_are_found_in_order(text: str, expected: list[str]) -> None:
@@ -103,6 +104,11 @@ def test_a_formal_recipient_deserves_a_polite_mail(
 )
 def test_a_friend_can_be_greeted_with_salut(header: tuple[str, ...]) -> None:
     assert tone_advice(_REPORT, header) == MailAdvice()
+
+
+def test_the_dot_of_a_title_does_not_end_the_greeting() -> None:
+    advice = tone_advice("Bonjour M. Petit, ouais je suis dispo", ())
+    assert [words.words for words in advice.familiar] == ["ouais"]
 
 
 def test_someone_known_well_keeps_a_casual_tone_despite_the_title() -> None:
