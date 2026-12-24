@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from functools import partial
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPaintEvent
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from shared.i18n.translator import tr
+from shared.ui_theme.floating_widget import SHADOW_MARGIN_PX, FloatingWidget
 from shared.ui_theme.icons import flower_pixmap
 from shared.ui_theme.theme import Theme, theme_manager
 
@@ -19,10 +20,6 @@ _LOGO_SIZE_PX = 20
 _FONT_PX = 13
 _SIDE_PADDING_PX = 9
 _SPACING_PX = 4
-_SHADOW_MARGIN_PX = 10
-_SHADOW_LAYERS = 5
-_SHADOW_MAX_ALPHA = 36
-_SHADOW_OFFSET_Y_PX = 2
 # Écart avec la souris : ni sous le pointeur, ni sur la ligne qu'on vient de lire.
 _OFFSET_X_PX = 6
 _OFFSET_Y_PX = 14
@@ -30,29 +27,16 @@ _AUTO_HIDE_MS = 8000
 _MESSAGE_DURATION_MS = 2500
 
 
-class SelectionBar(QWidget):
-    """Pilule sombre : logo Iris et un bouton par action. Ne prend jamais le focus.
-
-    Prendre le focus ferait perdre sa sélection à l'application du dessous, et
-    enverrait à Iris le Ctrl+C destiné à cette application.
-    """
+class SelectionBar(FloatingWidget):
+    """Pilule contrastée : logo Iris et un bouton par action. Ne prend jamais le focus."""
 
     action_clicked = Signal(int)
 
     def __init__(self) -> None:
         """Construit la barre, masquée."""
-        super().__init__(
-            None,
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-            | Qt.WindowType.NoDropShadowWindowHint,
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        super().__init__()
         self._layout = QHBoxLayout(self)
-        margin = _SHADOW_MARGIN_PX
+        margin = SHADOW_MARGIN_PX
         self._layout.setContentsMargins(
             margin + _SIDE_PADDING_PX, margin, margin + _SIDE_PADDING_PX, margin
         )
@@ -94,7 +78,7 @@ class SelectionBar(QWidget):
 
     def contains(self, position: QPoint) -> bool:
         """Indique si `position` (pixels logiques) est sur la barre affichée, ombre exclue."""
-        margin = _SHADOW_MARGIN_PX
+        margin = SHADOW_MARGIN_PX
         visible = self.geometry().adjusted(margin, margin, -margin, -margin)
         return self.isVisible() and visible.contains(position)
 
@@ -111,7 +95,7 @@ class SelectionBar(QWidget):
             # Barre déjà affichée : sans ça, Qt ne les montrerait qu'au prochain
             # tour de boucle et la largeur serait calculée sans eux.
             widget.show()
-        self.setFixedHeight(_BAR_HEIGHT_PX + 2 * _SHADOW_MARGIN_PX)
+        self.setFixedHeight(_BAR_HEIGHT_PX + 2 * SHADOW_MARGIN_PX)
         self._layout.activate()
         self.resize(self._layout.sizeHint().width(), self.height())
         self._place()
@@ -123,7 +107,7 @@ class SelectionBar(QWidget):
         """Sous la souris, ou au-dessus s'il n'y a pas la place ; toujours dans l'écran."""
         screen = QGuiApplication.screenAt(self._anchor) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
-        margin = _SHADOW_MARGIN_PX
+        margin = SHADOW_MARGIN_PX
         x = self._anchor.x() + _OFFSET_X_PX - margin
         y = self._anchor.y() + _OFFSET_Y_PX - margin
         if y + self.height() - margin > area.bottom():
@@ -131,24 +115,9 @@ class SelectionBar(QWidget):
         x = max(area.left() - margin, min(x, area.right() - self.width() + margin))
         self.move(x, max(area.top() - margin, y))
 
-    def paintEvent(self, event: QPaintEvent) -> None:
-        """Dessine l'ombre puis la pilule."""
-        del event
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        margin = _SHADOW_MARGIN_PX
-        pill = QRectF(self.rect()).adjusted(margin, margin, -margin, -margin)
-        for layer in range(_SHADOW_LAYERS, 0, -1):
-            spread = layer * (margin - _SHADOW_OFFSET_Y_PX) / _SHADOW_LAYERS
-            shadow = pill.adjusted(-spread, -spread, spread, spread)
-            shadow.translate(0, _SHADOW_OFFSET_Y_PX)
-            alpha = round(_SHADOW_MAX_ALPHA * (1 - layer / (_SHADOW_LAYERS + 1)))
-            painter.setBrush(QColor(0, 0, 0, alpha))
-            painter.drawRoundedRect(shadow, shadow.height() / 2, shadow.height() / 2)
-        painter.setBrush(QColor(theme_manager.current.slate_900))
-        painter.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2)
-        painter.end()
+    def shape_color(self) -> str:
+        """Fond le plus contrasté du thème : sombre en thème clair, clair en thème sombre."""
+        return theme_manager.current.slate_900
 
 
 def _button_style(theme: Theme) -> str:

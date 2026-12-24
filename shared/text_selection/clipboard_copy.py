@@ -27,6 +27,14 @@ def send_copy_shortcut() -> None:
     pyautogui.hotkey("ctrl", "c")
 
 
+def send_select_all_and_copy() -> None:
+    """Envoie Ctrl+A puis Ctrl+C à l'application au premier plan."""
+    import pyautogui
+
+    pyautogui.hotkey("ctrl", "a")
+    pyautogui.hotkey("ctrl", "c")
+
+
 class SelectionCopier(QObject):
     """Copie la sélection de l'application au premier plan, une demande à la fois."""
 
@@ -36,6 +44,7 @@ class SelectionCopier(QObject):
         *,
         clipboard: QClipboard | None = None,
         send_shortcut: Callable[[], None] = send_copy_shortcut,
+        timeout_ms: int = _COPY_TIMEOUT_MS,
     ) -> None:
         """Prépare le copieur.
 
@@ -43,6 +52,7 @@ class SelectionCopier(QObject):
             parent: Parent Qt, le cas échéant.
             clipboard: Presse-papiers (celui du système par défaut).
             send_shortcut: Envoi du raccourci de copie.
+            timeout_ms: Attente maximale du texte copié.
         """
         super().__init__(parent)
         self._clipboard = clipboard if clipboard is not None else QGuiApplication.clipboard()
@@ -51,7 +61,7 @@ class SelectionCopier(QObject):
         self._saved: QMimeData | None = None
         self._timeout = QTimer(self)
         self._timeout.setSingleShot(True)
-        self._timeout.setInterval(_COPY_TIMEOUT_MS)
+        self._timeout.setInterval(timeout_ms)
         self._timeout.timeout.connect(self._give_up)
 
     def copy(self, on_done: Callable[[str], None]) -> None:

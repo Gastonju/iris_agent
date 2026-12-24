@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 
 from shared.text_selection.clipboard_copy import SelectionCopier
 from shared.text_selection.gesture_watcher import GestureWatcher
+from shared.text_selection.pdf_readers import is_pdf_window
 from shared.text_selection.pointer import PointerReader, pointer_reader
 from shared.text_selection.reader import SelectionReader, selection_reader
 from shared.text_selection.selection import (
@@ -32,18 +33,6 @@ logger = logging.getLogger(__name__)
 
 _MIN_TEXT_CHARS = 3
 _UNREADABLE_MESSAGE = "Je n'arrive pas à lire ce texte."
-_PDF_TITLE_MARK = ".pdf"
-# Lecteurs PDF dont le titre de fenêtre n'affiche pas toujours le nom du fichier.
-_PDF_READER_PROCESSES: frozenset[str] = frozenset(
-    {
-        "acrobat.exe",
-        "acrord32.exe",
-        "foxitpdfreader.exe",
-        "foxitreader.exe",
-        "pdfxedit.exe",
-        "sumatrapdf.exe",
-    }
-)
 
 
 class ForegroundWindow(Protocol):
@@ -174,7 +163,7 @@ class SelectionAssistant(QObject):
     def _offer_copy(self, *, in_pdf: bool) -> None:
         """Texte inaccessible : dans un PDF, propose la barre et copiera au clic."""
         window = self._foreground_window()
-        if in_pdf or (window is not None and _is_pdf_reader(window)):
+        if in_pdf or (window is not None and is_pdf_window(window.process_name, window.title)):
             self._show_bar()
 
     def _show_bar(self) -> None:
@@ -199,10 +188,3 @@ class SelectionAssistant(QObject):
             return
         self._forget()
         action.handler(Selection(text.strip()))
-
-
-def _is_pdf_reader(window: ForegroundWindow) -> bool:
-    return (
-        window.process_name.lower() in _PDF_READER_PROCESSES
-        or _PDF_TITLE_MARK in window.title.lower()
-    )

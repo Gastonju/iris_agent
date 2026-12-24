@@ -14,18 +14,18 @@ import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from shared import ui_automation
+from shared.text_selection.pdf_readers import CHROMIUM_PDF_VIEWER_URL
 from shared.text_selection.selection import DragGesture, ScreenPoint, SelectionReading
 
 logger = logging.getLogger(__name__)
 
 # Identifiants fixes de l'API Windows (UIAutomationClient.h).
-_CLSID_CUIAUTOMATION8 = "{e22ad333-b25f-460c-83d0-0581107395c9}"
 _TEXT_PATTERN_ID = 10014
 _VALUE_PROPERTY_ID = 30045
 _DOCUMENT_CONTROL_TYPE_ID = 50030
 _WINDOW_CONTROL_TYPE_ID = 50032
 
-_CONNECTION_TIMEOUT_MS = 500
 _TRANSACTION_TIMEOUT_MS = 1000
 _MAX_ANCESTORS = 40
 _MAX_SELECTION_CHARS = 50_000
@@ -37,8 +37,6 @@ _CHROMIUM_FRAMEWORK_ID = "Chrome"
 _WAKE_UP_DEADLINE_S = 3.0
 _AWAKE_DEADLINE_S = 0.5
 _RETRY_DELAY_S = 0.15
-# Lecteur PDF intégré à Chrome et à Edge (identifiant fixe de Chromium).
-_CHROMIUM_PDF_VIEWER_URL = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/"
 # Une appli peut publier sa sélection en plusieurs fois : un texte n'est retenu
 # que si deux lectures de suite sont identiques, jamais un début de sélection.
 _CONFIRM_DELAY_S = 0.08
@@ -111,17 +109,9 @@ class _WindowsSelectionReader:
 
     def _connect(self) -> Any:
         if self._automation is None:
-            import comtypes
-            import comtypes.client
-
-            comtypes.CoInitialize()
-            self._api = comtypes.client.GetModule("UIAutomationCore.dll")
-            automation = comtypes.client.CreateObject(
-                _CLSID_CUIAUTOMATION8, interface=self._api.IUIAutomation2
+            self._automation, self._api = ui_automation.connect(
+                transaction_timeout_ms=_TRANSACTION_TIMEOUT_MS
             )
-            automation.ConnectionTimeout = _CONNECTION_TIMEOUT_MS
-            automation.TransactionTimeout = _TRANSACTION_TIMEOUT_MS
-            self._automation = automation
         return self._automation
 
     def _attempt(self, gesture: DragGesture) -> _Attempt:
@@ -190,7 +180,7 @@ class _WindowsSelectionReader:
 
     def _is_pdf_viewer(self, document: Any) -> bool:
         address = document.GetCurrentPropertyValue(_VALUE_PROPERTY_ID)
-        return isinstance(address, str) and address.startswith(_CHROMIUM_PDF_VIEWER_URL)
+        return isinstance(address, str) and address.startswith(CHROMIUM_PDF_VIEWER_URL)
 
     def _read_pattern(self, pattern: Any) -> SelectionReading:
         ranges = pattern.GetSelection()

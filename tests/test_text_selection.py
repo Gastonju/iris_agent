@@ -466,11 +466,14 @@ def test_copy_returns_the_text_then_restores_every_clipboard_format() -> None:
     assert clipboard.mimeData().html() == "<b>à moi</b>"
 
 
-def test_copy_gives_up_without_touching_the_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("shared.text_selection.clipboard_copy._COPY_TIMEOUT_MS", 20)
+def test_copy_gives_up_without_touching_the_clipboard() -> None:
     clipboard = FakeClipboard()
     clipboard.setMimeData(_text_data("à moi"))
-    copier = SelectionCopier(clipboard=clipboard, send_shortcut=lambda: None)  # type: ignore[arg-type]
+    copier = SelectionCopier(
+        clipboard=clipboard,  # type: ignore[arg-type]
+        send_shortcut=lambda: None,
+        timeout_ms=20,
+    )
     results: list[str] = []
     copier.copy(results.append)
     _wait(100)
