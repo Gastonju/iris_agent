@@ -1,4 +1,4 @@
-"""Partie « discussion » du panneau : champ de question, questions et réponses."""
+"""Partie « discussion » du panneau : zone du bas, questions et réponses."""
 
 from __future__ import annotations
 
@@ -16,11 +16,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules.article_reader.audio_bar import AudioBar
 from modules.article_reader.formula_text import text_with_formulas
+from modules.article_reader.notebook import Note
 from modules.article_reader.reading import Answer, Problem
 from modules.article_reader.reading_view import MessageView, ReadingView, origin_view
 from shared.i18n.translator import tr, translator
-from shared.side_panel.parts import panel_label
+from shared.side_panel.parts import panel_button, panel_label
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX
 from shared.side_panel.themed_view import ThemedView
 from shared.ui_theme.theme import theme_manager
@@ -85,6 +87,62 @@ class QuestionBar(QFrame):
         )
 
 
+class KeepButton(ThemedView):
+    """Bouton « Garder dans mes notes », qui dit ensuite si c'est fait."""
+
+    clicked = Signal()
+
+    def __init__(self) -> None:
+        """Construit le bouton."""
+        super().__init__()
+        self.show_ready()
+
+    def build(self, column: QVBoxLayout) -> None:
+        """Le bouton, sans effet une fois la note gardée."""
+        button = panel_button(tr(self._text), self.clicked.emit, primary=not self._is_kept)
+        button.setEnabled(not self._is_kept)
+        column.addWidget(button)
+
+    def show_ready(self) -> None:
+        """La lecture peut être gardée."""
+        self._show("Garder dans mes notes", is_kept=False)
+
+    def show_kept(self) -> None:
+        """La note est gardée."""
+        self._show("✓ Gardé dans tes notes", is_kept=True)
+
+    def show_failure(self) -> None:
+        """La note n'a pas pu être écrite : un nouveau clic réessaie."""
+        self._show("Note non gardée. Réessayer ?", is_kept=False)
+
+    def _show(self, text: str, *, is_kept: bool) -> None:
+        self._text, self._is_kept = text, is_kept
+        self.rebuild()
+
+
+class BottomBar(QWidget):
+    """Zone fixe sous une lecture : écouter, garder dans les notes, poser une question."""
+
+    def __init__(self, audio_bar: AudioBar | None = None) -> None:
+        """Construit la zone.
+
+        Args:
+            audio_bar: Barre d'écoute, `None` si aucune voix n'est installée.
+        """
+        super().__init__()
+        self.keep_button = KeepButton()
+        self.question_bar = QuestionBar()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(_SPACING_PX)
+        if audio_bar is not None:
+            layout.addWidget(audio_bar)
+        layout.addWidget(self.keep_button)
+        layout.addWidget(self.question_bar)
+        # Le panneau place cette zone d'après sa hauteur.
+        self.setFixedHeight(layout.sizeHint().height())
+
+
 class ExchangeView(ThemedView):
     """Une question et, dessous, l'attente puis la réponse."""
 
@@ -147,6 +205,15 @@ class ConversationView(QWidget):
         self._layout.addWidget(exchange)
         exchange.show()
         return exchange
+
+
+def note_view(note: Note) -> tuple[ConversationView, ReadingView]:
+    """Note telle qu'elle était dans le panneau, sans nouvelle question possible."""
+    reading_view = ReadingView(note.reading)
+    view = ConversationView(reading_view)
+    for exchange in note.exchanges:
+        view.add_question(exchange.question).show_answer(exchange.answer)
+    return view, reading_view
 
 
 def _waiting_label(pause_s: int = 0) -> QWidget:

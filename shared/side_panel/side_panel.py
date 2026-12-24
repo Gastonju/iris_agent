@@ -82,6 +82,8 @@ class SidePanel(FloatingWidget):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._footer = QLabel()
         self._footer.setWordWrap(True)
+        # Peut contenir le titre d'une page : jamais interprété comme du HTML.
+        self._footer.setTextFormat(Qt.TextFormat.PlainText)
         self._footer.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         layout = QVBoxLayout(self)
         inset = SHADOW_MARGIN_PX + _PADDING_PX

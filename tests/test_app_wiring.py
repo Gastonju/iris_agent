@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidg
 
 import main
 from modules.article_reader.article_reader import ArticleReader
+from modules.article_reader.notebook import Notebook
 from modules.email_coach.attachment import create_attachment_check
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
@@ -103,7 +104,17 @@ def launch(
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         outside = _NothingOutside()
         assistant = SelectionAssistant(lambda: None, pointer=outside, reader=outside)
-        readers.append(ArticleReader(settings, assistant, consents, windows=outside))
+        notebook = Notebook(tmp_path / "notes.db")
+        readers.append(
+            ArticleReader(
+                settings,
+                assistant,
+                consents,
+                windows=outside,
+                notebook=notebook,
+                listen_to=lambda _reading: None,
+            )
+        )
         return readers[-1]
 
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:

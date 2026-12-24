@@ -168,11 +168,11 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`).
             key=ARTICLE_READER_KEY,
             name="Article Reader",
-            tagline="Résume et explique ce que tu lis, PDF compris.",
+            tagline="Résume, explique et te lit tes textes, PDF compris.",
             long_description=(
                 "Sélectionne un passage ou ouvre un PDF : Iris le résume ou "
-                "l'explique, te montre la phrase d'origine et répond à tes "
-                "questions."
+                "l'explique, te montre la phrase d'origine, répond à tes "
+                "questions et te le lit à voix haute."
             ),
             icon="article",
             state=_state(ARTICLE_READER_KEY),

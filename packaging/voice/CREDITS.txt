@@ -1,0 +1,14 @@
+Voix d'Iris / Voice of Iris
+
+Pocket TTS, by Kyutai (https://github.com/kyutai-labs/pocket-tts)
+  Program: MIT licence, see LICENSE next to this file.
+  French and English models: CC BY 4.0, https://huggingface.co/kyutai/pocket-tts-without-voice-cloning
+
+French speaker: file 928_486_000075-0001_enhanced.wav of https://huggingface.co/kyutai/tts-voices
+  From the CML-TTS dataset (https://openslr.org/146/), CC BY 4.0, enhanced by Kyutai with ai-coustics.
+  Converted with "pocket-tts export-voice" for the French model.
+
+English speaker: "michael", speaker p360 of the VCTK corpus
+  (https://datashare.ed.ac.uk/handle/10283/3443), CC BY 4.0, prepared by Kyutai.
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

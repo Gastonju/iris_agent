@@ -47,6 +47,7 @@ from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, transla
 from shared.launcher.article_reader_screen import (
     READING_AI_DESCRIPTION,
     READING_AI_TITLE,
+    ArticleReaderControls,
     build_article_reader_screen,
 )
 from shared.launcher.module_catalog import (
@@ -459,7 +460,7 @@ class HomeWindow(QMainWindow):
         minimize_to_tray_on_close: bool = True,
         on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
         writing_coach: WritingCoachControls | None = None,
-        article_reader: ModuleControls | None = None,
+        article_reader: ArticleReaderControls | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 

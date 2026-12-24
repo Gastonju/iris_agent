@@ -72,6 +72,14 @@ _LATEX_RE = re.compile(
 _NAME_RE = re.compile(_any_of([*_SYMBOLS, *_WITH_ARGUMENT, "left", "end"]))
 # `\,` avant un « dx » arrive en virgule.
 _INTEGRAL_COMMA_RE = re.compile(r"\s*(?<!\\),\s*(?=(?:d|\\mathrm\{d\})\s?[a-zA-Z](?![a-zA-Z]))")
+_FRACTION_RE = re.compile(r"\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
+# Un seul signe entre parenthèses, hors d'une fonction : `(K)/(L)` devient `K/L`.
+_LONE_SIGN_RE = re.compile(r"(?<![\w)])\((\w[₀-ₜᵢᵣᵤᵥⱼ]*)\)")
+_INDEX_RE = re.compile(r"([_^])(?:\{([^{}]*)\}|(\w))")
+_SMALL_SIGNS = {
+    "_": str.maketrans("0123456789aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ"),
+    "^": str.maketrans("0123456789nt", "⁰¹²³⁴⁵⁶⁷⁸⁹ⁿᵗ"),
+}
 _BARE_PERCENT_RE = re.compile(r"(?<!\\)%")
 
 # Le second $ ne suit jamais une espace et ne précède jamais un chiffre : « 5 $ et 10 $ »
@@ -149,6 +157,32 @@ def split_formulas(text: str) -> list[tuple[str, bool]]:
         pieces.append((formula, True))
         position = match.end()
     return pieces + _split_bare(text[position:])
+
+
+def without_formula_signs(text: str) -> str:
+    """Écrit les formules en texte simple, là où elles ne peuvent pas être dessinées."""
+
+    def _plain(formula: str) -> str:
+        previous = ""
+        while formula != previous:
+            previous = formula
+            formula = _FRACTION_RE.sub(r"(\1)/(\2)", formula)
+        plain = _INDEX_RE.sub(_small_sign, without_latex(formula))
+        plain = plain.replace("{", "").replace("}", "")
+        return _LONE_SIGN_RE.sub(r"\1", plain)
+
+    return "".join(
+        _plain(content) if is_formula else content for content, is_formula in split_formulas(text)
+    )
+
+
+def _small_sign(match: re.Match[str]) -> str:
+    """Indice ou puissance en petits caractères, laissé tel quel s'ils n'existent pas."""
+    signs = _SMALL_SIGNS[match[1]]
+    content = match[2] or match[3] or ""
+    if all(ord(sign) in signs for sign in content):
+        return content.translate(signs)
+    return f"{match[1]}{content}"
 
 
 def breakable_parts(formula: str) -> list[str]:

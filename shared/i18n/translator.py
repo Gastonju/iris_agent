@@ -14,7 +14,9 @@ et les noms propres (VS Code, Instagram...) ne sont jamais traduits.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Signal
+from datetime import datetime
+
+from PySide6.QtCore import QDate, QLocale, QObject, Signal
 
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
@@ -61,8 +63,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Detects distractions and brings you back to work."
     ),
     "Reformule et corrige tes textes à la volée.": "Rewrites and corrects your text on the fly.",
-    "Résume et explique ce que tu lis, PDF compris.": (
-        "Summarizes and explains what you read, PDFs included."
+    "Résume, explique et te lit tes textes, PDF compris.": (
+        "Summarizes, explains and reads your texts aloud, PDFs included."
     ),
     "Rédige, trie et répond à tes emails plus vite.": (
         "Drafts, sorts, and replies to your emails faster."
@@ -216,10 +218,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Sélectionne un passage ou ouvre un PDF : Iris le résume ou l'explique, te montre "
-        "la phrase d'origine et répond à tes questions."
+        "la phrase d'origine, répond à tes questions et te le lit à voix haute."
     ): (
         "Select a passage or open a PDF: Iris summarizes or explains it, shows you the "
-        "original sentence and answers your questions."
+        "original sentence, answers your questions and reads it aloud."
     ),
     (
         "Suit tes positions, trie les actualités qui les touchent et signale "
@@ -588,6 +590,32 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.": (
         "Open a PDF: the Iris flower appears at the bottom right of its window. Click it."
     ),
+    "À voix haute": "Out loud",
+    (
+        "Clique sur le bouton de lecture sous un résumé : Iris te le lit. La voix est fabriquée "
+        "sur ton ordinateur, sans Internet."
+    ): (
+        "Click the play button under a summary: Iris reads it to you. The voice is made on your "
+        "computer, without the Internet."
+    ),
+    "Écouter": "Listen",
+    "Pause": "Pause",
+    "Préparation…": "Getting ready…",
+    "Lecture audio impossible": "Can't play the audio",
+    "Garder dans mes notes": "Keep in my notes",
+    "✓ Gardé dans tes notes": "✓ Kept in your notes",
+    "Note non gardée. Réessayer ?": "Note not kept. Try again?",
+    "Gardé le {date}": "Kept on {date}",
+    "Tes notes": "Your notes",
+    "Rien pour l'instant": "Nothing yet",
+    "Clique sur « Garder dans mes notes » sous un résumé pour le retrouver ici.": (
+        "Click “Keep in my notes” under a summary to find it here."
+    ),
+    "Supprimer": "Delete",
+    "Supprimer la note": "Delete the note",
+    "Supprimer cette note ? Tu ne pourras pas la retrouver.": (
+        "Delete this note? You won't be able to get it back."
+    ),
     "Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.": (
         "Reading stopped at page {page}: the rest is not covered."
     ),
@@ -755,3 +783,9 @@ class Translator(QObject):
 
 translator = Translator()
 tr = translator.translate
+
+
+def long_date(moment: datetime) -> str:
+    """Date en toutes lettres dans la langue de l'interface : « 24 décembre 2026 »."""
+    date = QDate(moment.year, moment.month, moment.day)
+    return QLocale(translator.language).toString(date, "d MMMM yyyy")

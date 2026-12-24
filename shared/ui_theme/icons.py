@@ -24,6 +24,9 @@ ICONS: dict[str, IconSpec] = {
         ("circle", {"cx": "12", "cy": "12", "r": "4.4"}),
         ("circle", {"cx": "12", "cy": "12", "r": "1.3", "fill": "currentColor", "stroke": "none"}),
     ],
+    "play": [
+        ("path", {"d": "M7 4.5v15l12-7.5z", "fill": "currentColor"}),
+    ],
     "writing": [
         ("path", {"d": "M12 20h9"}),
         ("path", {"d": "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"}),

@@ -74,13 +74,15 @@ class Reading:
     """Résultat affiché.
 
     `complete` est faux si la lecture s'est arrêtée avant la fin ; `last_page`
-    est alors la dernière page lue, 0 si les pages sont inconnues.
+    est alors la dernière page lue, 0 si les pages sont inconnues. `language` est la
+    langue dans laquelle il est écrit.
     """
 
     headline: str = field(repr=False)
     points: tuple[ReadingPoint, ...]
     complete: bool = True
     last_page: int = 0
+    language: str = "fr"
 
 
 @dataclass(frozen=True)

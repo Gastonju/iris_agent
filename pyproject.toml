@@ -1,4 +1,5 @@
 [tool.ruff]
+target-version = "py311"
 line-length = 100
 exclude = ["venv", "__pycache__", ".agent_memory"]
 

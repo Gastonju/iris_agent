@@ -15,15 +15,12 @@ Usage :
 from __future__ import annotations
 
 import argparse
-import hashlib
 import logging
 import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import zipfile
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -33,33 +30,23 @@ from modules.writing_coach.language_tool import (  # noqa: E402
     SERVER_DIR_NAME,
     language_tool_dir,
 )
+from scripts.downloads import CHUNK_BYTES, Download, fetch  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class _Download:
-    file_name: str
-    url: str
-    sha256: str
-
-
-_LANGUAGE_TOOL = _Download(
+_LANGUAGE_TOOL = Download(
     "LanguageTool-6.6.zip",
     "https://languagetool.org/download/LanguageTool-6.6.zip",
     "53600506b399bb5ffe1e4c8dec794fd378212f14aaf38ccef9b6f89314d11631",
 )
-_JAVA = _Download(
+_JAVA = Download(
     "OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip",
     "https://github.com/adoptium/temurin21-binaries/releases/download/"
     "jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip",
     "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2",
 )
-_DOWNLOAD_TIMEOUT_S = 60
-# languagetool.org refuse le nom par défaut de `urllib`.
-_USER_AGENT = "build-script/1.0"
 _JLINK_TIMEOUT_S = 300
-_CHUNK_BYTES = 1 << 20
 _JAVA_MODULES = (
     "java.base",
     "java.desktop",
@@ -127,29 +114,6 @@ def is_needed(path: PurePosixPath) -> bool:
     return path.suffix == ".class" or path.name == "common_words.txt"
 
 
-def _fetch(download: _Download, directory: Path) -> Path:
-    """Télécharge l'archive si besoin, et refuse tout fichier à l'empreinte différente."""
-    target = directory / download.file_name
-    if not target.exists():
-        logger.info("Téléchargement de %s...", download.file_name)
-        partial = target.with_suffix(".part")
-        # Adresse constante en https, contenu vérifié juste après.
-        request = urllib.request.Request(download.url, headers={"User-Agent": _USER_AGENT})  # noqa: S310
-        with (
-            urllib.request.urlopen(request, timeout=_DOWNLOAD_TIMEOUT_S) as answer,  # noqa: S310  # nosec B310
-            partial.open("wb") as file,
-        ):
-            shutil.copyfileobj(answer, file, _CHUNK_BYTES)
-        partial.replace(target)
-    digest = hashlib.sha256()
-    with target.open("rb") as file:
-        while chunk := file.read(_CHUNK_BYTES):
-            digest.update(chunk)
-    if digest.hexdigest() != download.sha256:
-        raise SystemExit(f"Empreinte inattendue pour {target} : fichier refusé.")
-    return target
-
-
 def _extract_server(archive: Path, output: Path) -> None:
     with zipfile.ZipFile(archive) as content:
         for item in content.infolist():
@@ -159,7 +123,7 @@ def _extract_server(archive: Path, output: Path) -> None:
             target = output / path
             target.parent.mkdir(parents=True, exist_ok=True)
             with content.open(item) as source, target.open("wb") as file:
-                shutil.copyfileobj(source, file, _CHUNK_BYTES)
+                shutil.copyfileobj(source, file, CHUNK_BYTES)
 
 
 def _build_java(archive: Path, output: Path) -> None:
@@ -195,7 +159,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         downloads = args.downloads or Path(temporary)
         downloads.mkdir(parents=True, exist_ok=True)
-        server, java = _fetch(_LANGUAGE_TOOL, downloads), _fetch(_JAVA, downloads)
+        server, java = fetch(_LANGUAGE_TOOL, downloads), fetch(_JAVA, downloads)
         shutil.rmtree(output, ignore_errors=True)
         _extract_server(server, output / SERVER_DIR_NAME)
         _build_java(java, output / JAVA_DIR_NAME)

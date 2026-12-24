@@ -14,7 +14,7 @@ pytesseract
 # ─── Audio ────────────────────────────────────────────────────────────────────
 pvporcupine
 faster-whisper
-edge-tts
+# La voix d'Iris (Pocket TTS) est un programme à part : `scripts/build_voice.py`.
 
 # ─── IA ───────────────────────────────────────────────────────────────────────
 groq            # LLM + vision via API Groq (gratuit, llama-3.3-70b + llama-3.2-11b-vision)

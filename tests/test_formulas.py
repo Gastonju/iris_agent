@@ -16,6 +16,7 @@ from modules.article_reader.formulas import (
     hide_latex,
     repair_formulas,
     split_formulas,
+    without_formula_signs,
 )
 
 pytestmark = pytest.mark.usefixtures("qt_app")
@@ -233,3 +234,18 @@ def test_a_badly_written_formula_is_shown_as_text(caplog: pytest.LogCaptureFixtu
     caplog.set_level(logging.DEBUG)
     _ink(_drawn(r"Secret : $\frac{K_t$ et la suite."))
     assert "K_t" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("text", "plain"),
+    [
+        ("La marge baisse de 4,2 %.", "La marge baisse de 4,2 %."),
+        (r"Le ratio $\frac{K}{L}$ monte.", "Le ratio K/L monte."),
+        (r"On a $\frac{a + b}{f(x)}$.", "On a (a + b)/(f(x))."),
+        (r"Le coefficient $\alpha_1$ compte.", "Le coefficient α₁ compte."),
+        (r"$\frac{\frac{a}{b}}{c}$", "(a/b)/c"),
+        (r"$K_{12}^2 + A_t^{\beta}$", "K₁₂² + Aₜ^β"),
+    ],
+)
+def test_formulas_can_be_written_on_one_line(text: str, plain: str) -> None:
+    assert without_formula_signs(text) == plain

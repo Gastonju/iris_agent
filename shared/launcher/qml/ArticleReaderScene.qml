@@ -1,8 +1,8 @@
 import QtQuick
 
 // Scène du module Article Reader (écran "Les modules", étape 3 de la
-// passation) : un article résumé en trois points clés, puis la zone où
-// poser ses questions.
+// passation) : un article résumé en trois points clés, puis le bouton pour
+// l'écouter et la zone où poser ses questions.
 Item {
     id: root
     objectName: "articleReaderScene"
@@ -127,20 +127,42 @@ Item {
             }
         }
 
-        Rectangle {
+        Row {
             width: parent.width
-            height: 34
-            radius: 17
-            color: "transparent"
-            border.color: Theme.accent
+            spacing: 8
             opacity: Theme.easeOut(Theme.progress(root.clock, 2.2, 0.4))
 
-            AppText {
-                anchors.verticalCenter: parent.verticalCenter
-                leftPadding: 16
-                text: Tr.translate("Pose une question sur ce texte…")
-                font.pixelSize: 13
-                color: Theme.sub
+            Rectangle {
+                id: playButton
+                width: 34
+                height: 34
+                radius: 17
+                color: Theme.accent
+
+                Icon {
+                    // Un triangle paraît décalé à gauche quand il est centré.
+                    x: (parent.width - width) / 2 + 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "play"
+                    size: 16
+                    color: Theme.card
+                }
+            }
+
+            Rectangle {
+                width: parent.width - playButton.width - parent.spacing
+                height: 34
+                radius: 17
+                color: "transparent"
+                border.color: Theme.accent
+
+                AppText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    leftPadding: 16
+                    text: Tr.translate("Pose une question sur ce texte…")
+                    font.pixelSize: 13
+                    color: Theme.sub
+                }
             }
         }
     }

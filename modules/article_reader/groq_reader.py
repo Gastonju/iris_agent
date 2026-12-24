@@ -150,12 +150,14 @@ class _Request:
     ) -> None:
         self._session = GroqSession(client, cancelled, self._on_pause)
         self._mode = mode
+        self._language = language
         self._language_rule = f"Réponds en {_LANGUAGES.get(language, _LANGUAGES['fr'])}."
         self._on_progress = on_progress
         self._progress = Progress(1, 1)
 
     def read_short(self, source: SourceText) -> Reading:
-        return Reading(*self._read_chunk(source, source.text, _MAX_POINTS))
+        headline, points = self._read_chunk(source, source.text, _MAX_POINTS)
+        return Reading(headline, points, language=self._language)
 
     def read_long(self, source: SourceText, chunks: list[tuple[int, int]]) -> Reading:
         kept = chunks[:_MAX_CHUNKS]
@@ -177,9 +179,14 @@ class _Request:
             if error.problem is not Problem.LIMIT_REACHED or not notes:
                 raise
         if read_until == len(source.text):
-            return Reading(headline, points or tuple(notes))
-        last_page = source.page_at(read_until - 1)
-        return Reading(headline, points or tuple(notes), complete=False, last_page=last_page)
+            return Reading(headline, points or tuple(notes), language=self._language)
+        return Reading(
+            headline,
+            points or tuple(notes),
+            complete=False,
+            last_page=source.page_at(read_until - 1),
+            language=self._language,
+        )
 
     def _read_chunk(
         self, source: SourceText, text: str, count: int

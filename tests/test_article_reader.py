@@ -7,6 +7,7 @@ import logging
 import platform
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Executor, Future
+from datetime import datetime
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -23,9 +24,12 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QW
 
 from modules.article_reader import groq_reader, open_pdf
 from modules.article_reader.article_reader import ArticleReader
+from modules.article_reader.audio_bar import AudioBar
 from modules.article_reader.chat_view import ExchangeView, QuestionBar
 from modules.article_reader.formula_text import FormulaText
 from modules.article_reader.groq_reader import GroqReader, Progress
+from modules.article_reader.listening import Listening
+from modules.article_reader.notebook import Notebook
 from modules.article_reader.open_pdf import OpenPdf, ReaderWindow, read_pdf_file
 from modules.article_reader.passages import relevant_passages, split_text
 from modules.article_reader.pdf_button import PdfWatcher
@@ -652,6 +656,12 @@ class FakeCopier:
         on_done(self.text)
 
 
+class SilentSpeaker:
+    def say(self, sentence: str, language: str, cancelled: Event) -> bytes:
+        del sentence, language, cancelled
+        return b""
+
+
 class Bench:
     def __init__(self, tmp_path: Path, *, consent: bool = True, pdf: OpenPdf | None = None) -> None:
         self.assistant = FakeAssistant()
@@ -663,6 +673,8 @@ class Bench:
         self.copier = FakeCopier("Tout le document copié d'un coup.")
         self.executor = ManualExecutor()
         self.settings = SettingsStore(tmp_path / "settings.json")
+        self.has_voice = True
+        self.listened: list[Listening] = []
         self.module = ArticleReader(
             self.settings,
             self.assistant,  # type: ignore[arg-type]
@@ -672,8 +684,19 @@ class Bench:
             copier=self.copier,  # type: ignore[arg-type]
             reading_executor=self.executor,
             window_executor=ManualExecutor(immediate=True),
+            notebook=Notebook(tmp_path / "notes.db", now=lambda: datetime(2026, 12, 24, 21, 5)),
+            listen_to=self._listen_to,
         )
         self.module.start()
+
+    def _listen_to(self, reading: Reading) -> Listening | None:
+        if not self.has_voice:
+            return None
+        speaker = SilentSpeaker()
+        self.listened.append(
+            Listening((reading.headline,), reading.language, speaker, executor=ManualExecutor())
+        )
+        return self.listened[-1]
 
     def select(self, text: str, label: str = "Résumer") -> None:
         self.assistant.actions[label].handler(Selection(text))
@@ -1406,3 +1429,178 @@ def test_texts_never_appear_in_a_repr() -> None:
         ReaderWindow(1, private, (0, 0, 1, 1)),
     )
     assert all(private not in repr(value) for value in values)
+
+
+# ─── Notes ───
+
+
+KEEP = "Garder dans mes notes"
+
+
+def test_a_kept_reading_can_be_opened_again_without_the_ai(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench()
+    refreshed: list[None] = []
+    bench.module.changed.connect(lambda: refreshed.append(None))
+    _open_reading(bench)
+    bench.click(KEEP)
+    assert refreshed == [None]
+    (note,) = bench.module.notes
+    assert (note.source, note.title) == ("Rapport.pdf", "Résumé de : Un passage")
+    bench.module.panel.dismiss()
+    sent = len(bench.ai.received)
+
+    bench.module.open_note(note.id)
+    QTest.qWait(20)
+    assert bench.module.panel.isVisible()
+    assert "Résumé de : Un passage" in bench.texts()
+    assert "Gardé le 24 décembre 2026 · Rapport.pdf" in bench.texts()
+    assert bench.view(QuestionBar) is None
+    assert len(bench.ai.received) == sent
+
+
+def test_a_kept_reading_receives_the_next_answers(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench()
+    _open_reading(bench)
+    for number in (1, 2):
+        _type_question(bench, f"Question {number} ?")
+        bench.executor.run_all()
+        if number == 1:
+            bench.click(KEEP)
+    (note,) = bench.module.notes
+    assert [exchange.question for exchange in note.exchanges] == ["Question 1 ?", "Question 2 ?"]
+    bench.module.open_note(note.id)
+    assert "Question 2 ?" in bench.texts()
+
+
+def test_nothing_is_kept_without_a_click(make_bench: Callable[..., Bench], tmp_path: Path) -> None:
+    bench = make_bench()
+    _open_reading(bench)
+    _type_question(bench, "Et la marge ?")
+    bench.executor.run_all()
+    bench.module.panel.dismiss()
+    assert bench.module.notes == ()
+    assert not (tmp_path / "notes.db").exists()
+
+
+def test_a_removed_note_can_be_kept_again(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench()
+    _open_reading(bench)
+    bench.click(KEEP)
+    bench.module.forget_note(bench.module.notes[0].id)
+    assert bench.module.notes == ()
+    bench.click(KEEP)
+    assert len(bench.module.notes) == 1
+
+
+def test_a_note_that_cannot_be_written_is_said_and_retried(
+    make_bench: Callable[..., Bench], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    bench = make_bench()
+    (tmp_path / "notes.db").mkdir()
+    _open_reading(bench)
+    bench.click(KEEP)
+    assert bench.module.notes == ()
+    (tmp_path / "notes.db").rmdir()
+    bench.click("Note non gardée. Réessayer ?")
+    assert len(bench.module.notes) == 1
+    assert "Un passage" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("title", "source"),
+    [
+        ("Rapport - Final.pdf - Adobe Acrobat Reader", "Rapport - Final.pdf"),
+        ("ACME recule en Bourse — Mozilla Firefox", "ACME recule en Bourse"),
+        ("Bloc-notes", "Bloc-notes"),
+        ("A" * 80 + " - Google Chrome", "A" * 49 + "…"),
+        ("", ""),
+    ],
+)
+def test_a_note_carries_the_name_of_its_page(
+    make_bench: Callable[..., Bench], title: str, source: str
+) -> None:
+    bench = make_bench()
+    bench.windows.window = ReaderWindow(8, title, PDF_WINDOW.area)
+    _open_reading(bench)
+    bench.click(KEEP)
+    assert bench.module.notes[0].source == source
+
+
+def test_a_page_title_is_never_read_as_html(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench()
+    bench.windows.window = ReaderWindow(8, "<img src=x> - Chrome", PDF_WINDOW.area)
+    _open_reading(bench)
+    bench.click(KEEP)
+    bench.module.open_note(bench.module.notes[0].id)
+    footer = next(
+        label for label in bench.module.panel.findChildren(QLabel) if "<img" in label.text()
+    )
+    assert footer.textFormat() is Qt.TextFormat.PlainText
+
+
+# ─── Écoute ───
+
+
+def test_a_reading_and_a_note_can_be_heard(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench()
+    bench.select("Un passage")
+    assert bench.view(AudioBar) is None
+    bench.executor.run_all()
+    assert bench.view(AudioBar) is not None
+    bench.click("Garder dans mes notes")
+    bench.module.open_note(bench.module.notes[0].id)
+    assert bench.view(AudioBar) is not None
+    assert len(bench.listened) == 2
+
+
+def test_closing_or_reading_something_else_stops_the_voice(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench()
+    bench.select("Un passage")
+    bench.executor.run_all()
+    bench.select("Un autre passage")
+    assert bench.listened[0]._cancelled.is_set()
+    bench.executor.run_all()
+    assert not bench.listened[1]._cancelled.is_set()
+    bench.module.panel.dismiss()
+    assert bench.listened[1]._cancelled.is_set()
+
+
+def test_quitting_stops_a_note_heard_while_the_module_is_off(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench()
+    bench.select("Un passage")
+    bench.executor.run_all()
+    bench.click("Garder dans mes notes")
+    bench.module.set_enabled(False)
+    bench.module.open_note(bench.module.notes[0].id)
+    bench.module.stop()
+    assert bench.listened[-1]._cancelled.is_set()
+    assert not bench.module.panel.isVisible()
+
+
+def test_without_the_voice_there_is_no_audio_bar(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench()
+    bench.has_voice = False
+    bench.select("Un passage")
+    bench.executor.run_all()
+    assert "Résumé de : Un passage" in bench.texts()
+    assert bench.view(AudioBar) is None
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_a_reading_remembers_its_language(monkeypatch: pytest.MonkeyPatch, language: str) -> None:
+    """La voix doit parler la langue de la lecture, pas celle d'Iris au moment d'écouter."""
+    monkeypatch.setattr(groq, "Groq", lambda **_options: FakeGroq(_answer()))
+    reading = GroqReader("clé").read(
+        SourceText((ARTICLE,)),
+        ReadingMode.SUMMARY,
+        language=language,
+        cancelled=NoWait(),
+        on_progress=lambda _progress: None,
+    )
+    assert reading.language == language
