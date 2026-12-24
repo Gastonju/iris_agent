@@ -62,7 +62,7 @@ _UNFINISHED_WORDS = (
     (re.compile(r"^[ \t]*(bonj(?:ou?)?)\b", re.IGNORECASE | re.MULTILINE), "bonjour"),
     (
         re.compile(
-            r"^[ \t]*(cordia(?:l(?:e(?:m(?:en?)?)?)?)?)[ \t]*[,.]?[ \t]*$",
+            r"^[ \t]*(cordi(?:a(?:l(?:e(?:m(?:en?)?)?)?)?)?)[ \t]*[,.]?[ \t]*$",
             re.IGNORECASE | re.MULTILINE,
         ),
         "cordialement",
@@ -72,6 +72,9 @@ _UNFINISHED_WORD_EXPLANATION = "Ce mot n'est pas terminé."
 # « quil » : il propose « kil », « cil », « qui »… mais pas « qu'il ».
 _LOST_APOSTROPHE = re.compile(r"\b((?:jus|lors|puis)?qu)(ils?|on)\b", re.IGNORECASE)
 _LOST_APOSTROPHE_EXPLANATION = "Il manque une apostrophe."
+# « mon cv si join » : il ne voit rien, et l'IA propose parfois « si joint ».
+_ENCLOSED = re.compile(r"\b[cs]i[ -]?joint?(?P<agreement>e?s?)\b", re.IGNORECASE)
+_ENCLOSED_EXPLANATION = "Un fichier joint au message est « ci-joint »."
 
 # Début d'un mail cité sous la réponse. Sans ancre de début de ligne : certaines
 # applis ne rendent pas le saut de ligne qui précède.
@@ -187,7 +190,7 @@ def find_faults(text: str, ask: Ask) -> tuple[Fault, ...]:
         text: Texte à relire.
         ask: Interroge le correcteur, rend sa réponse JSON.
     """
-    ours = (*_unfinished_words(text), *_lost_apostrophes(text))
+    ours = (*_unfinished_words(text), *_lost_apostrophes(text), *_misspelt_enclosed(text))
     first = merged(ours, parse_answer(text, ask(text)))
     if not first:
         return ()
@@ -211,6 +214,18 @@ def _lost_apostrophes(text: str) -> Iterator[Fault]:
         wrong, fix = found[0], f"{found[1]}'{found[2]}"
         key = f"IRIS:{wrong.lower()}"
         yield Fault(found.start(), wrong, fix, _LOST_APOSTROPHE_EXPLANATION, key, Severity.LIGHT)
+
+
+def _misspelt_enclosed(text: str) -> Iterator[Fault]:
+    for found in _ENCLOSED.finditer(text):
+        wrong, fix = found[0], f"ci-joint{found['agreement'].lower()}"
+        if wrong.lower() == fix:
+            continue
+        if wrong[0].isupper():
+            fix = fix.capitalize()
+        severity = Severity.LIGHT if bare(wrong) == bare(fix) else Severity.SERIOUS
+        key = f"IRIS:{wrong.lower()}"
+        yield Fault(found.start(), wrong, fix, _ENCLOSED_EXPLANATION, key, severity)
 
 
 def parse_answer(text: str, answer: object) -> tuple[Fault, ...]:

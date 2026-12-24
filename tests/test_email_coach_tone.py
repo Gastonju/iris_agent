@@ -125,12 +125,27 @@ def test_someone_known_well_keeps_a_casual_tone_despite_the_title() -> None:
         ("Salut Mme Laurent, voici le rapport", (), True),
         ("Bonjour Monsieur, tkt pour le rapport", (), True),
         ("Salut, veuillez trouver mon rapport", (), True),
+        # Un titre suivi d'un nom, même tutoyé.
+        ("Salut M Petit\n\nTu trouveras mon CV ci-joint", (), True),
+        ("Coucou Mme Laurent, tu as reçu mon CV ?", (), True),
+        ("Salut m petit, voici mon CV", (), True),
+        ("Salut M, tu viens samedi ?", (), False),
+        ("Salut prof, tu viens samedi ?", (), False),
+        ("Salut Max Petit, tu viens samedi ?", (), False),
     ],
 )
 def test_the_text_itself_can_show_that_politeness_is_expected(
     text: str, header: tuple[str, ...], is_too_casual: bool
 ) -> None:
     assert bool(tone_advice(text, header).familiar) is is_too_casual
+
+
+def test_the_greeting_names_the_recipient_when_the_mail_does_not() -> None:
+    """Retour de Gaston : « Salut M Gaston » sans destinataire ne disait rien."""
+    text = "Salut M Petit\n\nTu trouvera mon cv si join"
+    advice = tone_advice(text, ())
+    assert (advice.recipient, advice.greeting) == ("Monsieur Petit", "Bonjour Monsieur Petit")
+    assert _polite(text).startswith("Bonjour M Petit\n")
 
 
 # ─── Version polie ────────────────────────────────────────────────────────────

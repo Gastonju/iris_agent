@@ -172,6 +172,7 @@ def test_the_second_reading_can_make_a_fault_more_serious() -> None:
         ("Bonj,\n\nMerci.\n\nCordial,\nPaul", "Bonjour,\n\nMerci.\n\nCordialement,\nPaul"),
         ("bonjo Madame,\nmerci\n  Cordia", "bonjour Madame,\nmerci\n  Cordialement"),
         ("Bonjour,\nmerci\nCordialement", "Bonjour,\nmerci\nCordialement"),
+        ("Merci\nCordi,\nPaul", "Merci\nCordialement,\nPaul"),
         ("Un ton cordial.\nCordial accueil à tous", "Un ton cordial.\nCordial accueil à tous"),
     ],
 )
@@ -208,6 +209,27 @@ def test_a_fault_next_to_a_work_word_is_still_shown() -> None:
     text = "les trade sont bons"
     answer = _answer(_match(text, "les trade sont", "le trade est"))
     assert _pairs(parse_answer(text, answer)) == [("les trade sont", "le trade est")]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "severity"),
+    [
+        ("Tu trouveras mon cv si join", "Tu trouveras mon cv ci-joint", Severity.SERIOUS),
+        ("les fiches si jointes", "les fiches ci-jointes", Severity.SERIOUS),
+        ("Ci joint mon rapport", "Ci-joint mon rapport", Severity.LIGHT),
+        ("la lettre cijointe", "la lettre ci-jointe", Severity.LIGHT),
+    ],
+)
+def test_ci_joint_is_recognised(text: str, expected: str, severity: Severity) -> None:
+    """Retour de Gaston : l'IA proposait « si joint »."""
+    (fault,) = find_faults(text, lambda _text: _answer())
+    assert corrected(text, (fault,)) == expected
+    assert fault.severity is severity
+
+
+@pytest.mark.parametrize("text", ["Ci-joint mon rapport", "CI-JOINT", "si Joinville", "ci-jointes"])
+def test_a_right_ci_joint_is_left_alone(text: str) -> None:
+    assert find_faults(text, lambda _text: _answer()) == ()
 
 
 def test_a_lost_apostrophe_is_put_back() -> None:

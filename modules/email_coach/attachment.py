@@ -6,13 +6,16 @@ import re
 
 from shared.plain_text import plain
 
+# « joint » et ses fautes courantes : « si join », « pièce joins ». L'alerte ne doit pas
+# attendre que le mot soit corrigé.
+_JOINED = r"joint?e?s?\b"
 # Cherché dans un texte sans accents ni majuscules.
 _ANNOUNCES = re.compile(
     r"\ben pj\b"
-    r"|\b(?:en|voir|cf|dans) (?:la |les |ma |mes )?pieces?[ -]jointes?\b"
-    r"|\bci[ -]?joint(?:e|s|es)?\b"
+    rf"|\b(?:en|voir|cf|dans) (?:la |les |ma |mes )?pieces?[ -]{_JOINED}"
+    rf"|\b[cs]i[ -]?{_JOINED}"
     r"|\b(?:voir|voici|dans) (?:le |les |mon |mes )?(?:fichier|document)s? joints?\b"
-    r"|\bje (?:te |vous |lui |leur )?joins\b"
+    r"|\bje (?:te |vous |lui |leur )?join[st]?\b"
     r"|\b(?:j'ai|je (?:t'|vous |lui |leur )ai|nous avons|on a) joint\b"
     r"|\b(?:i|we)(?:'ve| have|'m| am)? attach(?:ed|ing)?\b"
     r"|\b(?:find|see|is|are) (?:the |my )?(?:attached|attachments?)\b"

@@ -58,6 +58,8 @@ _POLITE_TITLES = {
     "mr": "Monsieur",
     "m.": "Monsieur",
 }
+# « Salut M Petit ». Seulement dans une salutation : ailleurs, c'est l'initiale d'un prénom.
+_BARE_MISTER = re.compile(r"^M(?=\s+\w)", re.IGNORECASE)
 _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _ADDRESS_SEPARATORS = re.compile(r"[._+-]+")
 # Derrière ces adresses, il y a un service, pas un ami.
@@ -115,8 +117,10 @@ def tone_advice(text: str, header: tuple[str, ...]) -> MailAdvice:
     if not familiar:
         return MailAdvice()
     simple = _simple(text)
-    greeted = _greeted(simple)
-    recipient = _formal_recipient(header)
+    greeted_name = _greeted(text, simple)
+    greeted = _simple(greeted_name)
+    # Sans destinataire lisible, la salutation peut le nommer : « Salut M. Petit, tu… ».
+    recipient = _formal_recipient(header) or _titled_name(greeted_name)
     # « Salut Sophie, tu… » : il la connaît bien, quel que soit son titre.
     if recipient and _SAYS_TU.search(simple) and _is_first_name(greeted):
         return MailAdvice()
@@ -125,10 +129,10 @@ def tone_advice(text: str, header: tuple[str, ...]) -> MailAdvice:
         if not _is_clearly_polite(simple, greeted, alone=len(addresses) == 1):
             return MailAdvice()
         recipient = addresses.pop() if len(addresses) == 1 else ""
-    greeting = _HELLO
+    has_title = recipient.startswith(("Madame", "Monsieur"))
+    greeting = f"{_HELLO} {recipient}" if has_title else _HELLO
     # « Salut, » ne nomme personne : le nom du destinataire complète la salutation.
-    if not greeted and recipient.startswith(("Madame", "Monsieur")):
-        greeting = f"{_HELLO} {recipient}"
+    if not greeted:
         familiar = tuple(
             FamiliarWords(words.start, words.words, greeting) if words.formal == _HELLO else words
             for words in familiar
@@ -146,10 +150,12 @@ def _familiar(text: str, span: tuple[int, int], formal: str) -> FamiliarWords:
     return FamiliarWords(start, text[start:end], formal)
 
 
-def _greeted(simple: str) -> str:
-    """À qui s'adresse la salutation : « sophie » dans « Salut Sophie, »."""
+def _greeted(text: str, simple: str) -> str:
+    """À qui s'adresse la salutation : « Sophie » dans « Salut Sophie, »."""
     greeting = _ANY_GREETING.search(simple)
-    return greeting["to"].strip() if greeting else ""
+    if greeting is None:
+        return ""
+    return _BARE_MISTER.sub("M.", text[slice(*greeting.span("to"))].strip())
 
 
 def _is_first_name(greeted: str) -> bool:
