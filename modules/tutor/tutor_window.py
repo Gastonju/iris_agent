@@ -20,8 +20,9 @@ from PySide6.QtWidgets import (
 
 from modules.tutor.lesson import StudyMode
 from modules.tutor.notebook import Notion, Subject
-from modules.tutor.parts import link_button, serif_label, text_label, tinted_card
+from modules.tutor.parts import serif_label, tinted_card
 from shared.i18n.translator import tr
+from shared.side_panel.parts import link_button, text_label
 from shared.ui_theme.icons import build_app_icon, flower_pixmap
 from shared.ui_theme.theme import theme_manager
 

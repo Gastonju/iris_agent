@@ -7,9 +7,9 @@ from collections.abc import Callable, Sequence
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from modules.tutor.lesson import Exchange, ExplanationStep
-from modules.tutor.parts import WritingBox, outline_button, serif_label, text_label, tinted_card
+from modules.tutor.parts import WritingBox, serif_label, tinted_card
 from shared.i18n.translator import tr
-from shared.side_panel.parts import panel_button
+from shared.side_panel.parts import outline_button, panel_button, text_label
 from shared.ui_theme.theme import theme_manager
 
 _QUESTION_HEIGHT_PX = 58

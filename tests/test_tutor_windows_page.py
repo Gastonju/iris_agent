@@ -205,6 +205,24 @@ def test_a_web_page_has_no_file() -> None:
     page = _read(document)
     assert page is not None
     assert page.pdf is None
+    assert page.address == "https://example.org/cours.pdf"
+
+
+def test_the_address_follows_a_site_that_never_changes_its_title() -> None:
+    document = _document(_PAGE)
+    document.properties["value"] = "https://example.org/"
+    reader = _reader(document)
+    home = reader.read(WINDOW)
+    document.properties["value"] = "https://example.org/lecon/3"
+    lesson = reader.read(WINDOW)
+    assert home is not None and lesson is not None
+    assert (home.address, lesson.address) == ("https://example.org/", "https://example.org/lecon/3")
+
+
+def test_a_word_document_has_no_address() -> None:
+    page = _read(_document(_PAGE))
+    assert page is not None
+    assert page.address == ""
 
 
 def test_firefox_is_read_piece_by_piece() -> None:
@@ -242,7 +260,7 @@ def test_an_application_that_stops_answering_gives_nothing_then_recovers() -> No
             raise comtypes.COMError(-2147220991, "", (None,) * 5)
 
     fake: Any = reader
-    fake._document = module._Document(WINDOW, document, _Broken(), False, None)
+    fake._document = module._Document(WINDOW, document, _Broken(), False, None, None)
     assert reader.read(WINDOW) is None
     document.pattern = working
     assert reader.read(WINDOW) is not None

@@ -32,6 +32,7 @@ from shared.iris_memory.adapters.sqlite_consent_repository import (  # noqa: E40
     SqliteConsentRepository,
 )
 from shared.iris_memory.use_cases.manage_consent import ConsentManager  # noqa: E402
+from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant  # noqa: E402
 from shared.ui_theme.theme import theme_manager  # noqa: E402
 
@@ -47,6 +48,7 @@ def main() -> None:
         SettingsStore(),
         SelectionAssistant(get_active_window),
         ConsentManager(SqliteConsentRepository()),
+        PageCorner(app),
     )
     app.aboutToQuit.connect(reader.stop)
     reader.start()

@@ -29,7 +29,8 @@ _HOW_TO = (
     ),
     (
         "Un PDF entier",
-        "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.",
+        "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus. "
+        "Si c'est un cours, elle te propose aussi de le réviser.",
     ),
 )
 

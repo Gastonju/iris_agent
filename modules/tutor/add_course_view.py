@@ -8,10 +8,10 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
-from modules.tutor.parts import WritingBox, outline_button, serif_label, text_label, tinted_card
+from modules.tutor.parts import WritingBox, serif_label, tinted_card
 from shared.i18n.translator import tr
 from shared.pdf_text.pdf_file import PdfProblem
-from shared.side_panel.parts import panel_button
+from shared.side_panel.parts import outline_button, panel_button, text_label
 from shared.ui_theme.theme import theme_manager
 
 _TEXT_HEIGHT_PX = 118
@@ -26,6 +26,13 @@ PDF_PROBLEM_MESSAGES = {
     PdfProblem.SCANNED: "Ce PDF est fait d'images : Iris ne peut pas le lire. Colle plutôt le "
     "texte du cours.",
 }
+NO_VIDEO_TEXT = (
+    "Iris ne peut pas écouter une vidéo. Sur YouTube, clique sur « Afficher la transcription » "
+    "sous la vidéo, puis colle le texte ici."
+)
+NO_DOCUMENT_TEXT = (
+    "Iris n'arrive pas à lire ce document. Enregistre-le en PDF, ou colle son texte ici."
+)
 _TOO_SHORT = (
     "Colle un passage plus long, au moins un paragraphe : sans le cours, les fiches n'auraient "
     "pas de sens."
@@ -39,14 +46,14 @@ class AddCourseView(QWidget):
         self,
         on_pdf: Callable[[Path], None],
         on_text: Callable[[str], None],
-        problem: PdfProblem | None = None,
+        warning: str = "",
     ) -> None:
         """Construit la vue.
 
         Args:
             on_pdf: Reçoit le fichier choisi.
             on_text: Reçoit le texte collé.
-            problem: Pourquoi le PDF précédent n'a pas pu être lu.
+            warning: Pourquoi le cours n'a pas pu être lu (texte source en français).
         """
         super().__init__()
         self._on_pdf, self._on_text = on_pdf, on_text
@@ -69,7 +76,7 @@ class AddCourseView(QWidget):
         self._text = WritingBox(tr("Colle ton cours ici"), _TEXT_HEIGHT_PX)
         column.addWidget(self._text)
         column.addWidget(outline_button(tr("Utiliser ce texte"), self._send_text))
-        self._warn("" if problem is None else tr(PDF_PROBLEM_MESSAGES[problem]))
+        self._warn(tr(warning) if warning else "")
 
     def _choose_pdf(self) -> None:
         folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)

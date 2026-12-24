@@ -70,10 +70,11 @@ def build_tutor_screen(
             theme,
             tr("Sur tes pages de cours"),
             tr(
-                "Quand tu ouvres un cours ou un exercice dans ton navigateur, un lecteur PDF ou "
-                "Word, Iris te propose son aide. Il lit la page sur ton ordinateur, sans rien "
-                "enregistrer ni envoyer tant que tu n'as pas dit oui. Il ignore ta messagerie et "
-                "les pages avec un mot de passe."
+                "Quand tu ouvres un cours, un exercice, une vidéo de cours ou un site pour "
+                "apprendre, Iris te propose son aide. Il lit la page sur ton ordinateur, sans "
+                "rien enregistrer ni envoyer tant que tu n'as pas dit oui. Il ignore ta "
+                "messagerie et les pages avec un mot de passe, et se tait pendant une épreuve "
+                "chronométrée ou un quiz de ton école."
             ),
             QWidget(),
         ),

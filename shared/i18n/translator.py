@@ -530,8 +530,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.": (
         "You withdrew your consent: Iris no longer sends anything to the AI."
     ),
-    "Résumer ce PDF": "Summarize this PDF",
-    "Expliquer ce PDF": "Explain this PDF",
+    "Je peux résumer ce PDF, ou te l'expliquer.": "I can summarize this PDF, or explain it.",
     "Masquer": "Hide",
     "Iris peut lire ce PDF": "Iris can read this PDF",
     "Iris lit le passage…": "Iris is reading the passage…",
@@ -585,8 +584,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "“Summarize” and “Explain”."
     ),
     "Un PDF entier": "A whole PDF",
-    "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.": (
-        "Open a PDF: the Iris flower appears at the bottom right of its window. Click it."
+    "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus. "
+    "Si c'est un cours, elle te propose aussi de le réviser.": (
+        "Open a PDF: the Iris flower appears at the bottom right of its window. Click it. "
+        "If it's a lesson, it also offers to help you study it."
     ),
     "Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.": (
         "Reading stopped at page {page}: the rest is not covered."
@@ -701,7 +702,26 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.": (
         "This PDF contains images, not text. Iris can't read it yet."
     ),
+    # Pastille commune (shared/page_corner)
+    "Réviser": "Study",
+    "Lire": "Read",
+    "Iris peut t'aider à réviser ou à lire": "Iris can help you study or read",
+    "Je peux t'aider à réviser cette page, ou à la lire.": (
+        "I can help you study this page, or read it."
+    ),
     # Tutor (modules/tutor)
+    "Réviser avec le Tutor": "Study with the Tutor",
+    "Je peux en tirer des fiches et te l'expliquer, dans le Tutor.": (
+        "I can turn it into flashcards and explain it to you, in the Tutor."
+    ),
+    "Iris ne peut pas écouter une vidéo. Sur YouTube, clique sur « Afficher la transcription » "
+    "sous la vidéo, puis colle le texte ici.": (
+        "Iris can't listen to a video. On YouTube, click “Show transcript” below the video, "
+        "then paste the text here."
+    ),
+    "Iris n'arrive pas à lire ce document. Enregistre-le en PDF, ou colle son texte ici.": (
+        "Iris can't read this document. Save it as a PDF, or paste its text here."
+    ),
     "Iris t'accompagne sur cette page": "Iris is with you on this page",
     "Tu révises « {topic} » ?": "Studying “{topic}”?",
     "Je peux t'accompagner sur cette page, ou dans le Tutor.": (
@@ -842,13 +862,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Rien à revoir aujourd'hui.": "Nothing to review today.",
     "Accompagnement": "Help while you study",
     "Sur tes pages de cours": "On your course pages",
-    "Quand tu ouvres un cours ou un exercice dans ton navigateur, un lecteur PDF ou "
-    "Word, Iris te propose son aide. Il lit la page sur ton ordinateur, sans rien "
-    "enregistrer ni envoyer tant que tu n'as pas dit oui. Il ignore ta messagerie et les "
-    "pages avec un mot de passe.": (
-        "When you open a lesson or an exercise in your browser, a PDF reader or Word, Iris "
-        "offers to help. It reads the page on your computer, without saving or sending "
-        "anything until you say yes. It ignores your email and pages with a password."
+    "Quand tu ouvres un cours, un exercice, une vidéo de cours ou un site pour apprendre, Iris "
+    "te propose son aide. Il lit la page sur ton ordinateur, sans rien enregistrer ni envoyer "
+    "tant que tu n'as pas dit oui. Il ignore ta messagerie et les pages avec un mot de passe, et "
+    "se tait pendant une épreuve chronométrée ou un quiz de ton école.": (
+        "When you open a lesson, an exercise, a video lesson or a learning site, Iris offers to "
+        "help. It reads the page on your computer, without saving or sending anything until you "
+        "say yes. It ignores your email and pages with a password, and stays silent during a "
+        "timed test or a quiz from your school."
     ),
     "Indices, fiches et explications par l'IA": "AI hints, flashcards and explanations",
     "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice "

@@ -5,13 +5,22 @@ Ne sait rien de Windows, de Qt ni de l'IA : la page et l'horloge lui sont fourni
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from modules.tutor.page import AnswerField, Page, PageReader, PageWindow
-from modules.tutor.study_page import Exercise, current_exercise, is_course_file, is_study_page
+from modules.tutor.study_page import Exercise, current_exercise
+from modules.tutor.study_signs import (
+    Evidence,
+    evidence_in,
+    is_course_file,
+    is_exam,
+    is_study_search,
+)
+from modules.tutor.study_sites import is_video
 
 # Le temps de voir qu'on s'installe sur la page, sans interrompre qui ne fait que passer.
 _OFFER_DELAY_S = 3
@@ -23,14 +32,19 @@ _IGNORED_PAUSE_S = 2 * 60
 STUCK_AFTER_S = 2 * 60
 # Sans page de cours pendant ce temps, la séance est finie : Iris redemandera.
 _SESSION_GAP_S = 30 * 60
-# Une page charge parfois longtemps, mais une page vide ne se relit pas sans fin.
+# « exercices corrigés intégrales » : les pages ouvertes ensuite servent sans doute à étudier.
+_SEARCH_LASTS_S = 10 * 60
+# Une page charge parfois longtemps. Ensuite, un coup d'œil de temps en temps : certains sites
+# passent de l'accueil à une leçon sans changer de titre.
 _READ_INTERVAL_S = 1.5
-_MAX_READS = 6
+_FIRST_READS = 6
+_RECHECK_S = 60
 # Lire un long PDF prend une seconde : l'ordinateur ne doit y passer qu'une part de son temps.
 _REST_PER_READING_S = 4
 # Au-delà, l'ordinateur était en veille : ce temps ne compte pas.
 _MAX_TICK_S = 5
 _MAX_REMEMBERED_PAGES = 200
+_PDF_NAME = re.compile(r"\.pdf\b", re.IGNORECASE)
 # La page a réagi pendant la frappe : c'est peut-être Entrée, ou un compteur de caractères.
 _ANSWER_PAUSE_S = 2.5
 
@@ -39,6 +53,8 @@ class Showing(StrEnum):
     """Ce qu'Iris affiche dans le coin de la page."""
 
     NOTHING = "nothing"
+    # Rien de visible, mais l'aide existe si la pastille est déjà là pour un autre module.
+    ON_REQUEST = "on_request"
     OFFER = "offer"
     PILL = "pill"
     STUCK = "stuck"
@@ -61,9 +77,11 @@ NOTHING = Sight(Showing.NOTHING)
 
 @dataclass
 class _KnownPage:
-    is_study: bool | None = None
+    evidence: Evidence = Evidence.NONE
     reads: int = 0
     next_read_at: float = 0
+    # Coup d'œil suivant, tant que la page ne sert pas à étudier.
+    recheck_at: float = 0
     seen_s: float = 0
     offered_s: float = 0
     declined: bool = False
@@ -105,6 +123,7 @@ class Companion:
         self._last_tick = clock()
         self._last_study = clock()
         self._no_offer_before = clock()
+        self._searched_until = clock()
         self._is_accompanying = False
 
     def tick(self) -> Sight:
@@ -117,13 +136,16 @@ class Companion:
             return NOTHING
         known = self._known(window)
         if known.declined and not self._is_accompanying:
-            return NOTHING
-        page = self._read(window, known, now)
-        if not known.is_study:
-            return NOTHING
+            return Sight(Showing.ON_REQUEST, window, known.page)
         if now - self._last_study > _SESSION_GAP_S:
             self._is_accompanying = False
-        self._last_study = now
+        page = self._read(window, known, now)
+        if page is not None and is_exam(page):
+            return NOTHING
+        if not self._is_study(known):
+            return Sight(Showing.ON_REQUEST, window, page) if _is_document(page) else NOTHING
+        if known.evidence is Evidence.CLEAR:
+            self._last_study = now
         known.seen_s += elapsed
         if self._is_accompanying:
             return self._follow(window, page, elapsed)
@@ -134,6 +156,7 @@ class Companion:
     def accompany(self) -> None:
         """« Ici, sur la page » : Iris reste sur cette page et sur les suivantes du cours."""
         self._is_accompanying = True
+        self._last_study = self._clock()
 
     def decline(self, window: PageWindow) -> None:
         """« Pas maintenant » : plus d'offre ici, ni ailleurs pendant un moment."""
@@ -164,37 +187,45 @@ class Companion:
     def _known(self, window: PageWindow) -> _KnownPage:
         if window.key not in self._pages and len(self._pages) >= _MAX_REMEMBERED_PAGES:
             self._pages.pop(next(iter(self._pages)))
-        return self._pages.setdefault(window.key, _KnownPage())
+        named = Evidence.CLEAR if is_course_file(window.title) else Evidence.NONE
+        return self._pages.setdefault(window.key, _KnownPage(named))
+
+    def _is_study(self, known: _KnownPage) -> bool:
+        """Un seul indice suffit si l'élève étudie déjà, ou vient de chercher un cours."""
+        if known.evidence is not Evidence.SOME:
+            return known.evidence is Evidence.CLEAR
+        return self._is_accompanying or self._clock() < self._searched_until
 
     def _read(self, window: PageWindow, known: _KnownPage, now: float) -> Page | None:
-        """Lit la page tant qu'on ne sait pas ce que c'est, puis seulement si on y travaille."""
-        if known.is_study is None and is_course_file(window.title):
-            known.is_study = True
-        if known.is_study is False or now < known.next_read_at:
+        """Lit la page tant qu'on y travaille, et de moins en moins si ce n'est pas un cours."""
+        is_resting = now < known.recheck_at and not self._is_study(known)
+        if now < known.next_read_at or is_resting:
             return known.page
         page = known.page = self._reader.read(window)
         known.next_read_at = now + (self._clock() - now) * _REST_PER_READING_S
-        if known.is_study is None:
+        if page is not None and known.evidence is not Evidence.CLEAR:
+            known.evidence = max(known.evidence, evidence_in(page))
+            if is_study_search(page):
+                self._searched_until = now + _SEARCH_LASTS_S
+        if not self._is_study(known):
             known.reads += 1
-            known.next_read_at = max(known.next_read_at, now + _READ_INTERVAL_S)
-            # Un cours peut finir de charger après son titre : on ne conclut « non » qu'à la fin.
-            if page is not None and is_study_page(page):
-                known.is_study = True
-            elif known.reads >= _MAX_READS:
-                known.is_study, known.page = False, None
+            pause = _READ_INTERVAL_S if known.reads < _FIRST_READS else _RECHECK_S
+            known.recheck_at = now + pause
+            if not _is_document(page):
+                # Une page ordinaire n'est pas gardée en mémoire.
+                known.page = None
         return page
 
     def _offer(
         self, window: PageWindow, page: Page | None, known: _KnownPage, elapsed: float
     ) -> Sight:
-        if known.declined or known.seen_s < _OFFER_DELAY_S:
-            return NOTHING
-        if known.offered_s == 0 and self._clock() < self._no_offer_before:
-            return NOTHING
+        is_paused = known.offered_s == 0 and self._clock() < self._no_offer_before
+        if is_paused or known.seen_s < _OFFER_DELAY_S:
+            return Sight(Showing.ON_REQUEST, window, page)
         known.offered_s += elapsed
         if known.offered_s > _OFFER_DURATION_S:
             self.close_offer(window, pause_s=_IGNORED_PAUSE_S)
-            return NOTHING
+            return Sight(Showing.ON_REQUEST, window, page)
         return Sight(Showing.OFFER, window, page)
 
     # ─── Exercice ─────────────────────────────────────────────────────────────
@@ -203,8 +234,9 @@ class Companion:
         return self._works.setdefault((window.key, exercise.name), _Work(exercise.fields))
 
     def _follow(self, window: PageWindow, page: Page | None, elapsed: float) -> Sight:
-        if page is None:
-            return Sight(Showing.PILL, window)
+        if page is None or is_video(page.address):
+            # Le texte d'une page de vidéos est celui des commentaires et des autres vidéos.
+            return Sight(Showing.PILL, window, page)
         exercise = current_exercise(page)
         work = self._work(window, exercise)
         self._watch_typing(work, exercise, elapsed)
@@ -228,6 +260,13 @@ class Companion:
             work.stuck_s += elapsed if exercise.is_solvable else 0
             work.page_reacted = work.page_reacted or page_changed
         work.fields, work.statement = exercise.fields, statement
+
+
+def _is_document(page: Page | None) -> bool:
+    """Un PDF, même sans rapport avec un cours : on peut toujours vouloir l'apprendre."""
+    if page is None:
+        return False
+    return page.pdf is not None or _PDF_NAME.search(f"{page.title}\n{page.address}") is not None
 
 
 def _finished_answer(work: _Work, exercise: Exercise) -> str | None:

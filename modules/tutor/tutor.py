@@ -10,11 +10,11 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Signal
 
+from modules.tutor.add_course_view import NO_DOCUMENT_TEXT, NO_VIDEO_TEXT
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.companion import NOTHING, Companion, Showing, Sight
-from modules.tutor.corner_card import CardAction, CardContent, CornerCard, Pill
 from modules.tutor.hint_panel import HintPanel
 from modules.tutor.lesson import StudyMode
 from modules.tutor.notebook import Notebook
@@ -22,19 +22,20 @@ from modules.tutor.page import FIELD_MARK, PageWindow, create_page_reader
 from modules.tutor.session import CreateReader, TutorSession
 from modules.tutor.study_page import Exercise, page_title
 from modules.tutor.study_room import StudyRoom
+from modules.tutor.study_sites import is_video
 from modules.tutor.teacher import Teacher
 from shared.app_settings import SettingsStore
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
+from shared.page_corner.corner_card import CardAction
+from shared.page_corner.page_corner import PageCorner, PageHelp, Presence, Section
 from shared.screen_area import screen_of
 
 _ENABLED_SETTING = "tutor_enabled"
-# La pastille redevient discrète si l'élève n'a rien choisi.
-_MENU_DURATION_MS = 12_000
 
 
 class Tutor(QObject):
-    """Relie le suivi de la page, la carte du coin, le panneau et la fenêtre."""
+    """Relie le suivi de la page, le coin commun, le panneau et la fenêtre."""
 
     # L'état a changé sans passer par la fenêtre d'Iris.
     changed = Signal()
@@ -49,6 +50,7 @@ class Tutor(QObject):
         self,
         settings: SettingsStore,
         consents: ConsentManager,
+        corner: PageCorner,
         *,
         create_reader: CreateReader = create_page_reader,
         create_teacher: Callable[[str], Teacher] = Teacher,
@@ -59,6 +61,7 @@ class Tutor(QObject):
         Args:
             settings: Réglages conservés d'un lancement à l'autre.
             consents: Accord de l'élève pour l'envoi à l'IA.
+            corner: Pastille et carte, communes à tous les modules.
             create_reader: Construit l'accès aux pages, dans le fil qui s'en servira.
             create_teacher: Construit le précepteur (Groq par défaut).
             notebook: Carnet de l'élève (fichier local par défaut).
@@ -76,7 +79,7 @@ class Tutor(QObject):
         # Un accès par fenêtre : une demande de l'une n'annule pas celle de l'autre.
         self._panel_desk = AiDesk(consents, create_teacher, self)
         self._room_desk = AiDesk(consents, create_teacher, self)
-        self.card, self.pill = CornerCard(), Pill()
+        self.corner = corner
         self.room = StudyRoom(
             self._notebook, self._room_desk, on_open_settings=self.settings_requested.emit
         )
@@ -87,11 +90,6 @@ class Tutor(QObject):
             on_open_room=lambda subject_id: self.room.open(subject_id=subject_id),
             on_open_settings=self.settings_requested.emit,
         )
-        self._menu_timer = QTimer(self)
-        self._menu_timer.setSingleShot(True)
-        self._menu_timer.setInterval(_MENU_DURATION_MS)
-        self._menu_timer.timeout.connect(self._close_menu)
-        self.pill.clicked.connect(self._open_menu)
         self.panel.window.closed.connect(self._on_panel_closed)
         self._status_changed.connect(self._on_status)
         self._sighted.connect(self._on_sight)
@@ -176,65 +174,63 @@ class Tutor(QObject):
             self.panel.read((sight.window.key, sight.exercise.name), sight.exercise, sight.attempt)
 
     def _show_corner(self) -> None:
-        """Affiche la carte, la pastille ou rien. Le panneau ouvert les remplace."""
-        sight = self._sight
-        content = self._card_content(sight)
-        if sight.window is None or self.panel.window.isVisible():
-            self.card.hide()
-            self.pill.hide()
-        elif content is not None:
-            self.pill.hide()
-            self.card.show_card(content, sight.window.area)
-        else:
-            self.card.hide()
-            self.pill.show_in(sight.window.area)
+        self.corner.show_help(Section.STUDY, self._page_help(self._sight))
 
-    def _card_content(self, sight: Sight) -> CardContent | None:
-        """Textes de la carte. Des méthodes, pas des `lambda` : deux cartes égales se comparent."""
-        topic = page_title(sight.window.title) if sight.window is not None else ""
-        if sight.showing is Showing.OFFER:
-            return CardContent(
-                title="Tu révises « {topic} » ?",
-                text="Je peux t'accompagner sur cette page, ou dans le Tutor.",
-                primary=CardAction("Ici, sur la page", self._accompany),
-                secondary=CardAction("Ouvrir le Tutor", self._open_room_for_page),
-                links=(CardAction("Pas maintenant", self._decline_offer),),
-                topic=topic,
-            )
-        if sight.showing is Showing.STUCK:
-            return CardContent(
-                title="Tu bloques sur cette question ?",
-                text="Je peux te donner un indice.",
-                primary=CardAction("Un indice", self._give_hint),
-                secondary=CardAction("Pas maintenant", self._leave_alone),
-                links=(),
-            )
-        if sight.showing is not Showing.PILL or not self._menu_timer.isActive():
+    def _page_help(self, sight: Sight) -> PageHelp | None:
+        """Ce que le Tutor propose. Des méthodes, pas des `lambda` : deux cartes se comparent."""
+        window, page = sight.window, sight.page
+        if window is None:
             return None
-        links = (
-            CardAction("Fermer", self._close_menu),
-            CardAction("Ne plus m'accompagner", self._decline_offer),
+        base = PageHelp(
+            window.key,
+            window.area,
+            Presence.ON_REQUEST,
+            (CardAction("Réviser avec le Tutor", self._open_room_for_page),),
         )
         open_room = CardAction("Ouvrir le Tutor", self._open_room_for_page)
+        if sight.showing is Showing.OFFER:
+            offer = replace(
+                base,
+                presence=Presence.OFFER,
+                title="Tu révises « {topic} » ?",
+                topic=page_title(window.title),
+                dismiss=CardAction("Pas maintenant", self._decline_offer),
+            )
+            if page is None or is_video(page.address):
+                # Rien à lire sur place : il faudra un fichier ou un texte collé.
+                text = "Je peux en tirer des fiches et te l'expliquer, dans le Tutor."
+                return replace(offer, text=text, actions=(open_room,))
+            text = "Je peux t'accompagner sur cette page, ou dans le Tutor."
+            accompany = CardAction("Ici, sur la page", self._accompany)
+            return replace(offer, text=text, actions=(accompany, open_room))
+        if sight.showing is Showing.STUCK:
+            return replace(
+                base,
+                presence=Presence.QUESTION,
+                title="Tu bloques sur cette question ?",
+                text="Je peux te donner un indice.",
+                actions=(
+                    CardAction("Un indice", self._give_hint),
+                    CardAction("Pas maintenant", self._leave_alone),
+                ),
+            )
+        if sight.showing is not Showing.PILL:
+            return base
+        pill = replace(
+            base,
+            presence=Presence.PILL,
+            hint="Iris t'accompagne sur cette page",
+            dismiss=CardAction("Ne plus m'accompagner", self._decline_offer),
+        )
         if sight.exercise is None or not sight.exercise.is_solvable:
             text = "Je peux t'expliquer cette page et préparer des fiches."
-            return CardContent("Besoin d'aide ?", text, open_room, None, links)
-        return CardContent(
-            title="Besoin d'aide ?",
+            return replace(pill, text=text, actions=(open_room,))
+        return replace(
+            pill,
             text="Un indice sur « {topic} », ou des fiches sur toute la page.",
-            primary=CardAction("Un indice", self._give_hint),
-            secondary=open_room,
-            links=links,
             topic=sight.exercise.name,
+            actions=(CardAction("Un indice", self._give_hint), open_room),
         )
-
-    def _open_menu(self) -> None:
-        self._menu_timer.start()
-        self._show_corner()
-
-    def _close_menu(self) -> None:
-        self._menu_timer.stop()
-        self._show_corner()
 
     # ─── Choix de l'élève ─────────────────────────────────────────────────────
 
@@ -246,7 +242,7 @@ class Tutor(QObject):
         window = self._sight.window
         if window is not None:
             self._post(lambda companion: companion.decline(window))
-        self._show_now(Showing.NOTHING)
+        self._show_now(Showing.ON_REQUEST)
 
     def _leave_alone(self) -> None:
         window, exercise = self._sight.window, self._sight.exercise
@@ -258,11 +254,9 @@ class Tutor(QObject):
         window, exercise = self._sight.window, self._sight.exercise
         if window is None or exercise is None:
             return
-        self._menu_timer.stop()
         self._helped = (window, exercise)
         self._post(lambda companion: companion.help_with(window, exercise))
         self.panel.help_with((window.key, exercise.name), exercise, screen_of(window.area))
-        self._show_corner()
 
     def _open_room_for_page(self) -> None:
         window, page = self._sight.window, self._sight.page
@@ -272,10 +266,9 @@ class Tutor(QObject):
         if self._sight.showing is Showing.OFFER:
             # Un autre cours ouvert juste après doit encore avoir son offre.
             self._post(lambda companion: companion.close_offer(window))
-            self._show_now(Showing.NOTHING)
-        self._close_menu()
-        if page is None:
-            self.room.ask_for_course()
+            self._show_now(Showing.ON_REQUEST)
+        if page is None or is_video(page.address):
+            self.room.ask_for_course(NO_DOCUMENT_TEXT if page is None else NO_VIDEO_TEXT)
             self.room.window.open_on(screen)
         elif page.pdf is not None:
             self.room.open_with_pdf(page.pdf, screen)
@@ -291,14 +284,10 @@ class Tutor(QObject):
     def _on_panel_closed(self) -> None:
         self._panel_desk.forget()
         self._stop_reading_answers()
-        self._show_corner()
 
     def _show_now(self, showing: Showing) -> None:
         """Répond au clic tout de suite, sans attendre le prochain relevé."""
-        self._menu_timer.stop()
         self._sight = replace(self._sight, showing=showing)
-        if showing is Showing.NOTHING:
-            self._sight = NOTHING
         self._show_corner()
 
     def _post(self, command: Callable[[Companion], None]) -> None:

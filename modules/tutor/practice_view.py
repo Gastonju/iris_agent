@@ -8,10 +8,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from modules.tutor.lesson import PracticeStep
-from modules.tutor.parts import WritingBox, reading_label, text_label, tinted_card
+from modules.tutor.parts import WritingBox, reading_label, tinted_card
 from modules.tutor.teacher import PRACTICE_QUESTIONS
 from shared.i18n.translator import tr
-from shared.side_panel.parts import panel_button
+from shared.side_panel.parts import panel_button, text_label
 from shared.ui_theme.theme import theme_manager
 
 _ANSWER_HEIGHT_PX = 92

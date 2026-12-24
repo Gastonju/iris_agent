@@ -1,6 +1,6 @@
 """Aide à la lecture : résume ou explique un passage sélectionné, ou un PDF entier.
 
-Relie la barre de sélection, le bouton des PDF, l'IA et le panneau de droite, où
+Relie la barre de sélection, la pastille des PDF, l'IA et le panneau de droite, où
 l'utilisateur peut ensuite poser ses questions. Rien n'est envoyé sans un geste
 de sa part, ni avant son accord.
 """
@@ -31,7 +31,7 @@ from modules.article_reader.open_pdf import (
     read_passage,
     read_pdf_file,
 )
-from modules.article_reader.pdf_button import PdfButton, PdfWatcher
+from modules.article_reader.pdf_watcher import PdfWatcher
 from modules.article_reader.reading import (
     Problem,
     Reading,
@@ -45,12 +45,14 @@ from shared.i18n.translator import translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
+from shared.page_corner.corner_card import CardAction
+from shared.page_corner.page_corner import PageCorner, PageHelp, Presence, Section
+from shared.screen_area import ScreenBox
 from shared.security.keyring_manager import get_api_key
 from shared.side_panel.side_panel import SidePanel
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.clipboard_copy import SelectionCopier, send_select_all_and_copy
 from shared.text_selection.selection import Selection, SelectionAction
-from shared.text_selection.selection_bar import SelectionBar
 
 logger = logging.getLogger(__name__)
 
@@ -60,11 +62,8 @@ _SELECTION_FOOTER = "Seuls le texte sélectionné et tes questions sont envoyés
 _PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
 _PDF_LOADING = "Iris attend que le PDF ait fini de charger. Laisse-le affiché."
 _SUMMARIZE, _EXPLAIN = "Résumer", "Expliquer"
-_PDF_ACTIONS = ("Résumer ce PDF", "Expliquer ce PDF", "Masquer")
-_PDF_MODES = (ReadingMode.SUMMARY, ReadingMode.EXPLANATION)
 # Un lecteur PDF met plusieurs secondes à copier un gros document.
 _COPY_ALL_TIMEOUT_MS = 15_000
-_BAR_GAP_PX = 6
 
 
 class TextReader(QuestionAnswerer, Protocol):
@@ -112,6 +111,7 @@ class ArticleReader(QObject):
         settings: SettingsStore,
         selection_assistant: SelectionAssistant,
         consents: ConsentManager,
+        corner: PageCorner,
         parent: QObject | None = None,
         *,
         make_reader: Callable[[], TextReader] | None = None,
@@ -126,6 +126,7 @@ class ArticleReader(QObject):
             settings: Réglages conservés d'un lancement à l'autre.
             selection_assistant: Barre de sélection commune.
             consents: Accord de l'utilisateur pour l'envoi à l'IA.
+            corner: Pastille et carte, communes à tous les modules.
             parent: Parent Qt, le cas échéant.
             make_reader: Création du lecteur IA (Groq par défaut).
             windows: Accès aux PDF ouverts (selon l'OS par défaut).
@@ -139,7 +140,10 @@ class ArticleReader(QObject):
         self._selection_assistant = selection_assistant
         self._actions = tuple(
             SelectionAction(label, partial(self._read_selection, mode))
-            for label, mode in ((_SUMMARIZE, _PDF_MODES[0]), (_EXPLAIN, _PDF_MODES[1]))
+            for label, mode in (
+                (_SUMMARIZE, ReadingMode.SUMMARY),
+                (_EXPLAIN, ReadingMode.EXPLANATION),
+            )
         )
         self._is_on = False
         self._make_reader = make_reader or _groq_reader
@@ -167,10 +171,7 @@ class ArticleReader(QObject):
         self._pdf: OpenPdf | None = None
         self._pdf_window: ReaderWindow | None = None
         self._hidden_pdfs: set[tuple[int, str]] = set()
-        self.pdf_button = PdfButton()
-        self.pdf_button.clicked.connect(self._show_pdf_actions)
-        self.pdf_bar = SelectionBar()
-        self.pdf_bar.action_clicked.connect(self._on_pdf_action)
+        self.corner = corner
         self.watcher = PdfWatcher(self._windows, self._window_executor, self)
         self.watcher.found.connect(self._on_pdf_found)
         self.watcher.lost.connect(self._on_pdf_lost)
@@ -357,35 +358,48 @@ class ArticleReader(QObject):
         self.panel.set_content(view)
         self.panel.open_on(QGuiApplication.screenAt(QCursor.pos()))
 
-    # --- Bouton des PDF -----------------------------------------------------
+    # --- PDF affiché --------------------------------------------------------
 
     def _on_pdf_found(self, pdf: OpenPdf, window: ReaderWindow) -> None:
         self._pdf, self._pdf_window = pdf, window
-        if (window.window_id, window.title) not in self._hidden_pdfs:
-            self.pdf_button.show_in(window.area)
+        if _key_of(window) in self._hidden_pdfs:
+            return
+        left, top, right, bottom = window.area
+        page_help = PageHelp(
+            window=_key_of(window),
+            area=ScreenBox(left, top, right - left, bottom - top),
+            presence=Presence.PILL,
+            actions=(
+                CardAction(_SUMMARIZE, self._summarize_pdf),
+                CardAction(_EXPLAIN, self._explain_pdf),
+            ),
+            text="Je peux résumer ce PDF, ou te l'expliquer.",
+            hint="Iris peut lire ce PDF",
+            dismiss=CardAction("Masquer", self._hide_pdf),
+        )
+        self.corner.show_help(Section.READ, page_help)
 
     def _on_pdf_lost(self) -> None:
         self._pdf = self._pdf_window = None
-        self.pdf_button.hide()
-        self.pdf_bar.hide()
+        self.corner.show_help(Section.READ, None)
 
-    def _show_pdf_actions(self) -> None:
-        button = self.pdf_button.geometry()
-        self.pdf_bar.show_actions(_PDF_ACTIONS, button.center())
-        self.pdf_bar.move(
-            button.left() - self.pdf_bar.width() + 2 * _BAR_GAP_PX,
-            button.center().y() - self.pdf_bar.height() // 2,
-        )
+    def _summarize_pdf(self) -> None:
+        if self._pdf is not None:
+            self._read_pdf(ReadingMode.SUMMARY, self._pdf)
 
-    def _on_pdf_action(self, index: int) -> None:
-        self.pdf_bar.hide()
-        if self._pdf is None or self._pdf_window is None:
-            return
-        if index < len(_PDF_MODES):
-            self._read_pdf(_PDF_MODES[index], self._pdf)
-            return
-        self._hidden_pdfs.add((self._pdf_window.window_id, self._pdf_window.title))
-        self.pdf_button.hide()
+    def _explain_pdf(self) -> None:
+        if self._pdf is not None:
+            self._read_pdf(ReadingMode.EXPLANATION, self._pdf)
+
+    def _hide_pdf(self) -> None:
+        if self._pdf_window is not None:
+            self._hidden_pdfs.add(_key_of(self._pdf_window))
+        self.corner.show_help(Section.READ, None)
+
+
+def _key_of(window: ReaderWindow) -> tuple[int, str]:
+    """Changer d'onglet ou de fichier change le titre, donc le document."""
+    return window.window_id, window.title
 
 
 def _load_passage(passage: str, path: Path | None, _cancelled: Event) -> SourceText:

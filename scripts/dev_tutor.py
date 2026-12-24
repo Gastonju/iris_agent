@@ -40,6 +40,7 @@ from shared.iris_memory.adapters.sqlite_consent_repository import (  # noqa: E40
 )
 from shared.iris_memory.entities.consent import ConsentFeature  # noqa: E402
 from shared.iris_memory.use_cases.manage_consent import ConsentManager  # noqa: E402
+from shared.page_corner.page_corner import PageCorner
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,11 @@ def demo_ask(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) 
     del rules, max_tokens
     time.sleep(_DEMO_THINKING_S)
     wanted = schema["properties"]
+    # En premier : les fiches ont aussi une sorte « formula ».
+    if "main_idea" in wanted:
+        return {"subject": "Obligations"} | {
+            kind: _DEMO_CARDS.get(kind, _NO_CARD) for kind in CARD_KINDS
+        }
     if "formula" in wanted:
         return {
             "hint": "Un prix, c'est la valeur aujourd'hui de tout ce que tu vas recevoir. "
@@ -69,10 +75,6 @@ def demo_ask(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) 
         }
     if "is_right" in wanted and "text" in wanted:
         return _demo_review(is_right="confirme que cette réponse est juste" in text)
-    if "main_idea" in wanted:
-        return {"subject": "Obligations"} | {
-            kind: _DEMO_CARDS.get(kind, _NO_CARD) for kind in CARD_KINDS
-        }
     if "steps" in wanted:
         return _DEMO_EXPLANATION
     if "hint" in wanted:
@@ -183,6 +185,7 @@ def build_demo_tutor(folder: Path) -> Tutor:
     return Tutor(
         SettingsStore(folder / "settings.json"),
         consents,
+        PageCorner(),
         create_teacher=lambda language: Teacher(language, demo_ask),
         notebook=Notebook(folder / "tutor.db"),
     )
@@ -202,7 +205,7 @@ def main() -> None:
         tutor = build_demo_tutor(Path(tempfile.mkdtemp(prefix="iris_tutor_demo_")))
         webbrowser.open(DEMO_PAGE.as_uri())
     else:
-        tutor = Tutor(settings, ConsentManager(SqliteConsentRepository()))
+        tutor = Tutor(settings, ConsentManager(SqliteConsentRepository()), PageCorner(app))
         tutor.settings_requested.connect(lambda: logger.info(_CONSENT_HELP))
     app.aboutToQuit.connect(tutor.stop)
     tutor.start()

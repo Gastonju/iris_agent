@@ -1,4 +1,4 @@
-"""Reconnaît une page de cours et l'exercice en cours, sans rien envoyer nulle part."""
+"""Trouve l'exercice en cours dans une page de cours, et le nom de cette page."""
 
 from __future__ import annotations
 
@@ -6,50 +6,6 @@ import re
 from dataclasses import dataclass, field
 
 from modules.tutor.page import FIELD_MARK, AnswerField, Page
-
-# Un mot seul ne suffit pas : un article peut parler d'examen, un mail d'un exercice.
-_MIN_CLUES = 2
-_CLUES = tuple(
-    re.compile(pattern, re.IGNORECASE | re.MULTILINE)
-    for pattern in (
-        # « ex. 3.14 » dans un cours en anglais, mais pas « par ex. 3 personnes ».
-        r"\b(exercices?|exercises?)\b|\bex\.\s*\d+\.\d",
-        r"\b(question|problème|problem)\s*(n°|#)?\s*\d",
-        r"\b(chapitre|chapter|leçon|lesson)\s*(n°|#)?\s*\d",
-        # En début de ligne : « au cours de » et « le cours de l'action » sont partout.
-        r"^cours (de|d'|du|sur|en)\b|\blecture (notes|slides)\b|^lecture\s*(n°|#)?\s*\d",
-        r"\b(TD|TP)\s*(n°)?\s*\d",
-        r"\b(énoncé|corrigé|problem set|homework|devoir maison)\b",
-        r"\b(théorème|theorem|démonstration|lemme|lemma|corollaire|corollary)\b",
-        r"\b(ta|votre|your) (réponse|answer)\b",
-        r"\b(QCM|quiz|partiel|annales)\b",
-        r"\b(révisions?|programme de (seconde|première|terminale))\b",
-        r"\b(syllabus|ECTS|semestre|semester|licence \d|learning (objectives|outcomes)"
-        r"|objectifs (d'apprentissage|pédagogiques))\b",
-    )
-)
-# Le nom d'un fichier suffit souvent : « QE_Macro_Lecture_chapter4_2026.pdf », « TD3-corrige.pdf ».
-# Un seul exercice doit être numéroté : « exercice 2025 » est une année de comptes.
-_FILE_NAME = re.compile(r"([^\\/]+)\.(?:pdf|docx?|odt|pptx?)\b", re.IGNORECASE)
-_COURSE_FILE = re.compile(
-    r"\b(cours|lectures?|lesson|leçon|polycopié|poly|syllabus|corrig[ée]|[ée]noncé|annales|quiz"
-    r"|exercices|exercises|homework|pset|problem set|midterm|r[ée]visions|study guide"
-    r"|(exercice|exercise|chapitre|chapter|chap|ch|leçon|td|tp|cm|exam|s[ée]ance)\s*\d{1,2})\b",
-    re.IGNORECASE,
-)
-# Ce qui sépare les mots d'un nom de fichier : ponctuation, « MacroLecture », « chapter4 ».
-_WORD_BREAK = re.compile(r"[\W_]+|(?<=[a-zà-ÿ])(?=[A-Z])|(?<=[^\W\d_])(?=\d)")
-_STUDY_SITES = re.compile(
-    r"\b(khan academy|coursera|openclassrooms|leetcode|moodle|edx|udemy|quizlet|brilliant"
-    r"|kartable|codewars|hackerrank)\b",
-    re.IGNORECASE,
-)
-# Des messages personnels, qui peuvent aussi parler d'un cours.
-_MESSAGING_SITES = re.compile(
-    r"\b(gmail|outlook|courrier|proton mail|yahoo mail|messenger|whatsapp|telegram|discord|slack"
-    r"|teams)\b",
-    re.IGNORECASE,
-)
 
 _NUMBERED = r"^[^\w\n]{0,3}(?:%s)\s*(?:n°|no\.?|#)?\s*\d{1,3}(?!\d)(?:[.-]\d+)*"
 # Un exercice contient souvent plusieurs questions : il passe d'abord.
@@ -62,10 +18,16 @@ _BLANK = "____"
 
 _BROWSER_SUFFIX = re.compile(
     r"\s+[-–—]\s+(?:(?:[^-–—]+\s+-\s+)?Microsoft\W+Edge|Google Chrome|Brave|Vivaldi|Opera"
-    r"|(?:Mozilla )?Firefox(?: [^-–—]*)?|Word|Adobe Acrobat.*|LibreOffice \w+)\s*$",
+    r"|(?:Mozilla )?Firefox(?: [^-–—]*)?)\s*$",
     re.IGNORECASE,
 )
-_FILE_SUFFIX = re.compile(r"\.(pdf|docx?|odt|pptx?|html?)$", re.IGNORECASE)
+# Site ou logiciel qui montre le document : son nom n'aide pas l'élève à reconnaître son cours.
+_VIEWER_SUFFIX = re.compile(
+    r"\s+[-–—|]\s+(?:Word|PowerPoint|OneNote|Adobe Acrobat.*|LibreOffice \w+|YouTube"
+    r"|Google (?:Docs|Slides|Drive)|Wikip[ée]dia)\s*$",
+    re.IGNORECASE,
+)
+_FILE_SUFFIX = re.compile(r"\.(pdf|docx?|odt|pptx?|odp|ipynb|html?)$", re.IGNORECASE)
 _UNREAD_COUNT = re.compile(r"^\(\d+\+?\)\s*")
 
 
@@ -97,26 +59,10 @@ class Exercise:
 def page_title(window_title: str) -> str:
     """Titre de la page, sans le nom du navigateur ni celui du profil."""
     title = _UNREAD_COUNT.sub("", window_title.replace("\u200b", ""))
-    title = _BROWSER_SUFFIX.sub("", title).strip()
+    title = _VIEWER_SUFFIX.sub("", _BROWSER_SUFFIX.sub("", title)).strip()
     file_name = _FILE_SUFFIX.sub("", title)
     # Seul un nom de fichier s'écrit avec « _ » à la place des espaces.
     return title if file_name == title else " ".join(file_name.replace("_", " ").split())
-
-
-def is_course_file(window_title: str) -> bool:
-    """Cette fenêtre montre un document dont le nom annonce un cours."""
-    file = _FILE_NAME.search(window_title)
-    return file is not None and bool(_COURSE_FILE.search(_WORD_BREAK.sub(" ", file.group(1))))
-
-
-def is_study_page(page: Page) -> bool:
-    """Cette page est un cours, un exercice ou un sujet."""
-    if _MESSAGING_SITES.search(page.title):
-        return False
-    if _STUDY_SITES.search(page.title):
-        return True
-    content = f"{page.title}\n{page.text}"
-    return sum(clue.search(content) is not None for clue in _CLUES) >= _MIN_CLUES
 
 
 def current_exercise(page: Page) -> Exercise:

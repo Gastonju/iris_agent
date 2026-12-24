@@ -28,7 +28,7 @@ from modules.article_reader.formula_text import FormulaText
 from modules.article_reader.groq_reader import GroqReader, Progress
 from modules.article_reader.open_pdf import OpenPdf, ReaderWindow, read_pdf_file
 from modules.article_reader.passages import relevant_passages, split_text
-from modules.article_reader.pdf_button import PdfWatcher
+from modules.article_reader.pdf_watcher import PdfWatcher
 from modules.article_reader.reading import (
     Answer,
     Exchange,
@@ -47,6 +47,7 @@ from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentR
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
+from shared.page_corner.page_corner import PageCorner
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX, SidePanel
 from shared.text_selection.selection import Selection, SelectionAction
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -663,10 +664,12 @@ class Bench:
         self.copier = FakeCopier("Tout le document copié d'un coup.")
         self.executor = ManualExecutor()
         self.settings = SettingsStore(tmp_path / "settings.json")
+        self.corner = PageCorner()
         self.module = ArticleReader(
             self.settings,
             self.assistant,  # type: ignore[arg-type]
             self.consents,
+            self.corner,
             make_reader=lambda: self.ai,
             windows=self.windows,
             copier=self.copier,  # type: ignore[arg-type]
@@ -767,12 +770,14 @@ def test_withdrawing_the_agreement_stops_a_reading_in_progress(
 def test_switched_off_the_module_leaves_nothing_on_screen(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
     bench.module.watcher.poll()
+    assert bench.corner.pill.isVisible()
     bench.select("Un passage")
-    assert bench.module.pdf_button.isVisible()
+    # Le panneau est de ce côté de l'écran : il prend la place de la pastille.
+    assert not bench.corner.pill.isVisible()
     bench.module.set_enabled(False)
     assert bench.module.status is ModuleStatus.PAUSED
     assert bench.assistant.actions == {}
-    assert not bench.module.pdf_button.isVisible()
+    assert not bench.corner.pill.isVisible()
     assert not bench.module.panel.isVisible()
     assert not bench.module.watcher._timer.isActive()
     bench.executor.run_all()
@@ -781,7 +786,7 @@ def test_switched_off_the_module_leaves_nothing_on_screen(make_bench: Callable[.
 
 def test_switched_on_again_the_module_works_as_before(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 2)
+    _choose_on_pdf(bench, "Masquer")
     bench.module.set_enabled(False)
     bench.module.set_enabled(True)
     bench.module.set_enabled(True)
@@ -790,9 +795,10 @@ def test_switched_on_again_the_module_works_as_before(make_bench: Callable[..., 
     bench.select("Un passage")
     bench.executor.run_all()
     assert "Résumé de : Un passage" in bench.texts()
-    # Rallumer le module fait aussi revenir un bouton masqué.
+    bench.module.panel.dismiss()
+    # Rallumer le module fait aussi revenir une pastille masquée.
     bench.module.watcher.poll()
-    assert bench.module.pdf_button.isVisible()
+    assert bench.corner.pill.isVisible()
 
 
 def test_the_choice_to_switch_off_survives_a_restart(make_bench: Callable[..., Bench]) -> None:
@@ -868,12 +874,13 @@ def test_retry_is_only_offered_when_it_can_help() -> None:
     assert set(Problem) - offered == {Problem.SCANNED, Problem.PROTECTED}
 
 
-def _open_pdf_actions(bench: Bench, index: int) -> None:
+def _choose_on_pdf(bench: Bench, label: str) -> None:
     bench.module.watcher.poll()
-    assert bench.module.pdf_button.isVisible()
-    bench.module.pdf_button.clicked.emit()
-    assert bench.module.pdf_bar.isVisible()
-    bench.module.pdf_bar.action_clicked.emit(index)
+    assert bench.corner.pill.isVisible()
+    bench.corner.pill.clicked.emit()
+    assert not bench.corner.pill.isVisible()
+    buttons = bench.corner.card.findChildren(QPushButton)
+    next(b for b in buttons if b.text() == label).click()
     bench.executor.run_all()
 
 
@@ -882,7 +889,7 @@ def test_a_local_pdf_is_read_from_its_file(
 ) -> None:
     path = write_pdf(tmp_path / "Rapport.pdf", sentence("Première page du rapport annuel."))
     bench = make_bench(pdf=OpenPdf(7, path=path))
-    _open_pdf_actions(bench, 0)
+    _choose_on_pdf(bench, "Résumer")
     assert bench.ai.received[0][0].startswith("Première page")
     assert "Le texte du PDF et tes questions sont envoyés à l'IA." in bench.texts()
     assert bench.copier.calls == 0
@@ -915,21 +922,21 @@ def test_a_formula_selected_in_an_open_pdf_is_read_in_order(
 
 def test_a_web_pdf_is_read_from_the_browser(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7, address="https://example.test/a.pdf"))
-    _open_pdf_actions(bench, 1)
+    _choose_on_pdf(bench, "Expliquer")
     assert bench.ai.received == [(bench.windows.text, ReadingMode.EXPLANATION)]
     assert bench.copier.calls == 0
 
 
 def test_a_pdf_without_known_file_is_copied(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 0)
+    _choose_on_pdf(bench, "Résumer")
     assert bench.copier.calls == 1
     assert bench.ai.received[0][0] == bench.copier.text
 
 
 def test_nothing_is_copied_from_another_window(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(consent=False, pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 0)
+    _choose_on_pdf(bench, "Résumer")
     bench.windows.window = ReaderWindow(8, "Messagerie", PDF_WINDOW.area)
     bench.click("Oui, envoyer")
     bench.executor.run_all()
@@ -937,15 +944,15 @@ def test_nothing_is_copied_from_another_window(make_bench: Callable[..., Bench])
     assert bench.view(MessageView) is not None
 
 
-def test_a_hidden_button_stays_hidden_for_this_pdf(make_bench: Callable[..., Bench]) -> None:
+def test_a_hidden_pill_stays_hidden_for_this_pdf(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 2)
-    assert not bench.module.pdf_button.isVisible()
+    _choose_on_pdf(bench, "Masquer")
+    assert not bench.corner.pill.isVisible()
     bench.windows.window = None
     bench.module.watcher.poll()
     bench.windows.window = PDF_WINDOW
     bench.module.watcher.poll()
-    assert not bench.module.pdf_button.isVisible()
+    assert not bench.corner.pill.isVisible()
     assert bench.ai.received == []
 
 

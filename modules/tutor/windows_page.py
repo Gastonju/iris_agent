@@ -57,11 +57,19 @@ _APPS = frozenset(
         "vivaldi.exe",
         "opera.exe",
         "firefox.exe",
+        "arc.exe",
+        "librewolf.exe",
+        "zen.exe",
         "acrobat.exe",
         "acrord32.exe",
         "foxitpdfreader.exe",
+        "foxitreader.exe",
+        "okular.exe",
+        "pdfxedit.exe",
         "sumatrapdf.exe",
         "winword.exe",
+        "powerpnt.exe",
+        "onenote.exe",
         "soffice.bin",
         "notion.exe",
         "obsidian.exe",
@@ -73,6 +81,8 @@ _MAX_FIELDS = 40
 _MAX_LABEL_CHARS = 80
 # Au-delà, c'est une rédaction ou du code, pas une réponse à vérifier.
 _MAX_ANSWER_CHARS = 500
+
+_PAGE_ADDRESS = re.compile(r"(https?|file)://", re.IGNORECASE)
 
 # Entourent la partie visible, le temps du nettoyage du texte.
 _VISIBLE_START, _VISIBLE_END = "\ue001", "\ue002"
@@ -91,6 +101,8 @@ class _Document:
     pattern: Any
     is_firefox: bool
     pdf: Path | None
+    # Élément qui porte l'adresse, `None` hors d'un navigateur.
+    source: Any
 
 
 class _PasswordOnPageError(Exception):
@@ -135,7 +147,9 @@ class WindowsPageReader:
             if document is None:
                 return None
             read = self._read_elements if document.is_firefox else self._read_range
-            return replace(read(document), pdf=document.pdf)
+            # Relue à chaque fois : beaucoup de sites changent de page sans changer de titre.
+            address = _address(document.source) if document.source else ""
+            return replace(read(document), pdf=document.pdf, address=address)
         except _PasswordOnPageError:
             return None
         except _APP_ERRORS:
@@ -154,11 +168,14 @@ class WindowsPageReader:
         best: _Document | None = None
         longest = 0
         pdf: Path | None = None
+        source: Any = None
         for index in range(found.Length):
             element = found.GetElement(index)
             raw = element.GetCurrentPattern(_TEXT_PATTERN)
-            # L'adresse est celle de la page qui contient le lecteur de PDF.
-            pdf = pdf or local_pdf(str(element.GetCurrentPropertyValue(_VALUE) or ""))
+            # L'adresse est celle de la page, pas celle du lecteur de PDF ou d'un cadre dedans.
+            if source is None and _PAGE_ADDRESS.match(_address(element)):
+                source = element
+                pdf = local_pdf(_address(element))
             if element.CurrentIsOffscreen or not raw:
                 continue
             pattern = raw.QueryInterface(self._api.IUIAutomationTextPattern)
@@ -166,7 +183,7 @@ class WindowsPageReader:
             if length > longest:
                 longest = length
                 is_firefox = element.CurrentFrameworkId == _FIREFOX
-                best = _Document(window, element, pattern, is_firefox, pdf)
+                best = _Document(window, element, pattern, is_firefox, pdf, source)
         return best
 
     def _read_range(self, document: _Document) -> Page:
@@ -236,6 +253,10 @@ class WindowsPageReader:
             lines[seen[0]] = _VISIBLE_START + lines[seen[0]]
             lines[seen[-1]] += _VISIBLE_END
         return _page(document.window.title, "\n".join(lines)[:_MAX_CHARS], tuple(fields))
+
+
+def _address(element: Any) -> str:
+    return str(element.GetCurrentPropertyValue(_VALUE) or "")
 
 
 def _answer_field(element: Any, value: str) -> AnswerField | None:

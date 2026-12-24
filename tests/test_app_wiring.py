@@ -43,6 +43,7 @@ from shared.launcher.home_window import (
 from shared.launcher.module_catalog import WRITING_COACH_KEY
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
+from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.selection import DragGesture, SelectionReading
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
@@ -104,18 +105,18 @@ def launch(
         coaches.append(coach)
         return coach
 
-    def _build_tutor(settings: SettingsStore) -> Tutor:
+    def _build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         notebook = Notebook(tmp_path / "tutor.db")
-        tutor = Tutor(settings, consents, create_reader=lambda: None, notebook=notebook)
+        tutor = Tutor(settings, consents, corner, create_reader=lambda: None, notebook=notebook)
         coaches.append(tutor)
         return tutor
 
-    def _build_article_reader(settings: SettingsStore) -> ArticleReader:
+    def _build_article_reader(settings: SettingsStore, corner: PageCorner) -> ArticleReader:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         outside = _NothingOutside()
         assistant = SelectionAssistant(lambda: None, pointer=outside, reader=outside)
-        readers.append(ArticleReader(settings, assistant, consents, windows=outside))
+        readers.append(ArticleReader(settings, assistant, consents, corner, windows=outside))
         return readers[-1]
 
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
@@ -338,7 +339,9 @@ def test_windows_modules_are_not_built_where_they_do_not_exist(
 ) -> None:
     monkeypatch.setattr(main, "supported_modules", frozenset)
     assert main.build_writing_coach(SettingsStore(tmp_path / "settings.json")) is None
-    assert main.build_article_reader(SettingsStore(tmp_path / "settings.json")) is None
+    assert (
+        main.build_article_reader(SettingsStore(tmp_path / "settings.json"), PageCorner()) is None
+    )
 
 
 def test_writing_coach_receives_the_attachment_check(
@@ -369,6 +372,12 @@ def test_the_tutor_is_started_and_its_changes_reach_the_window(
     assert new_window._tutor.status is ModuleStatus.PAUSED
 
 
+def test_reading_and_studying_share_one_pill(launch: _Launch) -> None:
+    _iris, window = launch()
+    assert isinstance(window._tutor, Tutor)
+    assert window._tutor.corner is _article_reader(window).corner
+
+
 def test_the_tutor_can_open_its_settings_in_iris(
     launch: _Launch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -385,7 +394,7 @@ def test_the_tutor_is_not_built_where_it_does_not_exist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(main, "supported_modules", frozenset)
-    assert main.build_tutor(SettingsStore(tmp_path / "settings.json")) is None
+    assert main.build_tutor(SettingsStore(tmp_path / "settings.json"), PageCorner()) is None
 
 
 def _article_reader(window: HomeWindow) -> ArticleReader:

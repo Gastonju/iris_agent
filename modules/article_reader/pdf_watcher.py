@@ -1,4 +1,4 @@
-"""Bouton Iris posé dans le coin d'un PDF ouvert, et surveillance de la fenêtre active."""
+"""Surveillance de la fenêtre active : un PDF s'y affiche-t-il ?"""
 
 from __future__ import annotations
 
@@ -6,67 +6,15 @@ import logging
 from concurrent.futures import Executor, Future
 from functools import partial
 
-from PySide6.QtCore import QObject, QPoint, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QMouseEvent, QScreen
-from PySide6.QtWidgets import QHBoxLayout, QLabel
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.article_reader.open_pdf import OpenPdf, PdfWindows, ReaderWindow
-from shared.i18n.translator import tr
-from shared.ui_theme.floating_widget import SHADOW_MARGIN_PX, FloatingWidget
-from shared.ui_theme.icons import flower_pixmap
-from shared.ui_theme.theme import theme_manager
 
 logger = logging.getLogger(__name__)
 
 _POLL_INTERVAL_MS = 700
 # Une page met un moment à charger, et un navigateur à se réveiller.
 _MAX_SEARCHES = 6
-_DISC_PX = 42
-_LOGO_SIZE_PX = 24
-# À gauche de la barre de défilement, au-dessus du bord de la fenêtre.
-_INSET_PX = 28
-
-
-class PdfButton(FloatingWidget):
-    """Disque avec la fleur d'Iris. Ne prend jamais le focus."""
-
-    clicked = Signal()
-
-    def __init__(self) -> None:
-        """Construit le bouton, masqué."""
-        super().__init__()
-        size = _DISC_PX + 2 * SHADOW_MARGIN_PX
-        self.setFixedSize(size, size)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        logo = QLabel()
-        logo.setPixmap(flower_pixmap(_LOGO_SIZE_PX))
-        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(logo)
-
-    def show_in(self, area: tuple[int, int, int, int]) -> None:
-        """Se place en bas à droite de la fenêtre.
-
-        Args:
-            area: Gauche, haut, droite, bas de la fenêtre, en pixels physiques.
-        """
-        self.setToolTip(tr("Iris peut lire ce PDF"))
-        self.move(_corner(area) - QPoint(self.width(), self.height()))
-        self.show()
-
-    def shape_color(self) -> str:
-        """Fond de carte du thème courant."""
-        return theme_manager.current.bg_card
-
-    def shape_radius(self, shape: QRectF) -> float:
-        """Un disque."""
-        return shape.width() / 2
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        """Clic gauche relâché sur le bouton."""
-        if event.button() is Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
-            self.clicked.emit()
 
 
 class PdfWatcher(QObject):
@@ -154,31 +102,3 @@ def _same_document(first: ReaderWindow | None, second: ReaderWindow | None) -> b
     if first is None or second is None:
         return first is second
     return first.window_id == second.window_id and first.title == second.title
-
-
-def _corner(area: tuple[int, int, int, int]) -> QPoint:
-    """Coin bas droit de la partie visible de la fenêtre, en pixels logiques."""
-    screen = _screen_of(area)
-    origin = screen.geometry().topLeft()
-    ratio = screen.devicePixelRatio()
-    right = origin.x() + round((area[2] - origin.x()) / ratio)
-    bottom = origin.y() + round((area[3] - origin.y()) / ratio)
-    # Une fenêtre agrandie dépasse un peu de l'écran.
-    visible = screen.availableGeometry()
-    margin = SHADOW_MARGIN_PX
-    return QPoint(
-        min(right, visible.right() + 1) - _INSET_PX + margin,
-        min(bottom, visible.bottom() + 1) - _INSET_PX + margin,
-    )
-
-
-def _screen_of(area: tuple[int, int, int, int]) -> QScreen:
-    """Écran qui contient le centre de la fenêtre."""
-    center = QPoint((area[0] + area[2]) // 2, (area[1] + area[3]) // 2)
-    for screen in QGuiApplication.screens():
-        # Qt garde l'origine physique de chaque écran et ne réduit que sa taille.
-        geometry = screen.geometry()
-        physical = QRect(geometry.topLeft(), geometry.size() * screen.devicePixelRatio())
-        if physical.contains(center):
-            return screen
-    return QGuiApplication.primaryScreen()

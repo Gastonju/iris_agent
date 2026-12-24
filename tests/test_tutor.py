@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,15 +13,15 @@ from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton,
 
 from modules.tutor import add_course_view, companion, flash_card, revision_view, session
 from modules.tutor.companion import Showing, Sight
-from modules.tutor.course import Course
+from modules.tutor.course import Course, CoursePart
 from modules.tutor.lesson import Exchange, Explanation, ExplanationStep, NewCard, StudyMode
 from modules.tutor.notebook import Notebook
-from modules.tutor.page import FIELD_MARK, Page
+from modules.tutor.page import FIELD_MARK, Page, PageWindow
 from modules.tutor.panel_views import AnswerBox
-from modules.tutor.parts import text_label
 from modules.tutor.study_page import current_exercise
 from modules.tutor.teacher import Teacher
 from modules.tutor.tutor import Tutor
+from scripts.dev_tutor import demo_ask
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n import DEFAULT_LANGUAGE, translator
@@ -28,7 +29,9 @@ from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentR
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
+from shared.page_corner.page_corner import PageCorner
 from shared.pdf_text.pdf_file import PdfProblem
+from shared.side_panel.parts import text_label
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager
 from tests._pdf_files import sentence, write_pdf
 from tests._tutor_scene import (
@@ -78,11 +81,12 @@ def make_tutor(
         tutor = Tutor(
             SettingsStore(tmp_path / "settings.json"),
             consents,
+            PageCorner(),
             create_reader=lambda: None,
             create_teacher=lambda language: Teacher(language, ai or FakeAi()),
             notebook=Notebook(tmp_path / "tutor.db"),
         )
-        for window in (tutor.card, tutor.pill, tutor.panel.window, tutor.room.window):
+        for window in (tutor.corner.card, tutor.corner.pill, tutor.panel.window, tutor.room.window):
             window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         tutor._session = FakeSession()  # type: ignore[assignment]
         tutor._status = ModuleStatus.RUNNING
@@ -113,9 +117,12 @@ def _texts(widget: QWidget) -> list[str]:
     ]
 
 
+def _buttons(widget: QWidget) -> list[QPushButton]:
+    return [b for b in widget.findChildren(QPushButton) if b.isVisibleTo(widget)]
+
+
 def _click(widget: QWidget, text: str) -> None:
-    shown = [b for b in widget.findChildren(QPushButton) if b.isVisibleTo(widget)]
-    next(button for button in shown if button.text() == text).click()
+    next(button for button in _buttons(widget) if button.text() == text).click()
 
 
 def _wait_text(qt_app: QApplication, widget: QWidget, text: str) -> None:
@@ -124,7 +131,7 @@ def _wait_text(qt_app: QApplication, widget: QWidget, text: str) -> None:
 
 def _get_first_hint(qt_app: QApplication, tutor: Tutor, page: Page | None = None) -> None:
     _see(tutor, Showing.STUCK, page)
-    _click(tutor.card, "Un indice")
+    _click(tutor.corner.card, "Un indice")
     _wait_text(qt_app, tutor.panel.window, "Indice 1")
 
 
@@ -135,44 +142,58 @@ def test_the_offer_becomes_the_pill(make_tutor: MakeTutor) -> None:
     ai = FakeAi()
     tutor = make_tutor(ai)
     _see(tutor, Showing.OFFER)
-    assert "Tu révises « Évaluer une obligation » ?" in _texts(tutor.card)
-    _click(tutor.card, "Ici, sur la page")
-    assert tutor.pill.isVisible() and not tutor.card.isVisible()
+    assert "Tu révises « Évaluer une obligation » ?" in _texts(tutor.corner.card)
+    _click(tutor.corner.card, "Ici, sur la page")
+    assert tutor.corner.pill.isVisible() and not tutor.corner.card.isVisible()
     assert ai.texts == []
 
 
 def test_a_refused_offer_leaves_nothing(make_tutor: MakeTutor) -> None:
     tutor = make_tutor()
     _see(tutor, Showing.OFFER)
-    _click(tutor.card, "Pas maintenant")
-    assert not tutor.card.isVisible() and not tutor.pill.isVisible()
+    _click(tutor.corner.card, "Pas maintenant")
+    assert not tutor.corner.card.isVisible() and not tutor.corner.pill.isVisible()
 
 
 def test_the_pill_opens_its_choices_and_closes_them(make_tutor: MakeTutor) -> None:
     tutor = make_tutor()
     _see(tutor, Showing.PILL)
-    tutor.pill.clicked.emit()
-    assert any("Exercice 1" in text for text in _texts(tutor.card))
-    _click(tutor.card, "Fermer")
-    assert tutor.pill.isVisible() and not tutor.card.isVisible()
+    tutor.corner.pill.clicked.emit()
+    assert any("Exercice 1" in text for text in _texts(tutor.corner.card))
+    _click(tutor.corner.card, "Fermer")
+    assert tutor.corner.pill.isVisible() and not tutor.corner.card.isVisible()
 
 
 def test_a_lesson_without_exercise_only_offers_cards(make_tutor: MakeTutor) -> None:
     tutor = make_tutor()
     _see(tutor, Showing.PILL, Page(TITLE, "Cours de finance"))
-    tutor.pill.clicked.emit()
-    labels = {button.text() for button in tutor.card.findChildren(QPushButton)}
+    tutor.corner.pill.clicked.emit()
+    labels = {button.text() for button in tutor.corner.card.findChildren(QPushButton)}
     assert "Un indice" not in labels
     assert "Ouvrir le Tutor" in labels
 
 
 def test_the_corner_never_takes_the_focus(make_tutor: MakeTutor) -> None:
     tutor = make_tutor()
-    for window in (tutor.card, tutor.pill, tutor.panel.window):
+    for window in (tutor.corner.card, tutor.corner.pill, tutor.panel.window):
         assert window.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
 
 
 # ─── Accord ───────────────────────────────────────────────────────────────────
+
+
+def test_a_video_leads_to_its_transcript(make_tutor: MakeTutor) -> None:
+    """Iris n'entend pas la vidéo : seul le Tutor, avec un texte collé, peut servir."""
+    tutor = make_tutor()
+    title = "Obligations : cours complet - YouTube - Google Chrome"
+    window = replace(WINDOW, key=(1, title), title=title)
+    video = Page(title, "Commentaires", address="https://www.youtube.com/watch?v=x")
+    tutor._on_sight(tutor._session_id, Sight(Showing.OFFER, window, video))
+    card = tutor.corner.card
+    assert [b.text() for b in _buttons(card)] == ["Ouvrir le Tutor", "Pas maintenant"]
+    _click(card, "Ouvrir le Tutor")
+    assert tutor.room.window.isVisible()
+    assert any("Afficher la transcription" in text for text in _texts(tutor.room.window))
 
 
 @pytest.mark.parametrize("answer", [None, False])
@@ -185,7 +206,7 @@ def test_without_consent_the_panel_only_points_to_the_settings(
     requests: list[bool] = []
     tutor.settings_requested.connect(lambda: requests.append(True))
     _see(tutor, Showing.STUCK)
-    _click(tutor.card, "Un indice")
+    _click(tutor.corner.card, "Un indice")
     assert "L'IA est coupée pour le Tutor" in _texts(tutor.panel.window)
 
     _click(tutor.panel.window, "Ouvrir les réglages")
@@ -201,14 +222,14 @@ def test_the_hint_comes_once_the_ai_is_switched_on(
     ai = FakeAi(first_hint())
     tutor = make_tutor(ai, ai_allowed=False)
     _see(tutor, Showing.STUCK)
-    _click(tutor.card, "Un indice")
+    _click(tutor.corner.card, "Un indice")
     _click(tutor.panel.window, "Ouvrir les réglages")
     tutor.set_ai_consent(True)
     assert ai.texts == []
 
     _see(tutor, Showing.PILL)
-    tutor.pill.clicked.emit()
-    _click(tutor.card, "Un indice")
+    tutor.corner.pill.clicked.emit()
+    _click(tutor.corner.card, "Un indice")
     _wait_text(qt_app, tutor.panel.window, "Indice 1")
     assert STATEMENT in ai.texts[0]
 
@@ -233,7 +254,7 @@ def test_the_whole_exercise_of_the_video(make_tutor: MakeTutor, qt_app: QApplica
     tutor = make_tutor(ai)
     panel = tutor.panel.window
     _get_first_hint(qt_app, tutor)
-    assert not tutor.card.isVisible() and not tutor.pill.isVisible()
+    assert not tutor.corner.card.isVisible() and not tutor.corner.pill.isVisible()
 
     _see(tutor, Showing.PILL, bond_page("110"), attempt="110")
     _wait_text(qt_app, panel, "Indice 2")
@@ -261,7 +282,7 @@ def test_an_answer_given_before_the_first_hint_is_checked_after(
 ) -> None:
     tutor = make_tutor(FakeAi(first_hint(), wrong_review()))
     _see(tutor, Showing.STUCK)
-    _click(tutor.card, "Un indice")
+    _click(tutor.corner.card, "Un indice")
     _see(tutor, Showing.PILL, bond_page("110"), attempt="110")
     _wait_text(qt_app, tutor.panel.window, "Indice 2")
 
@@ -272,7 +293,7 @@ def test_an_answer_that_arrives_after_closing_is_dropped(
     ai = FakeAi(first_hint())
     tutor = make_tutor(ai)
     _see(tutor, Showing.STUCK)
-    _click(tutor.card, "Un indice")
+    _click(tutor.corner.card, "Un indice")
     tutor.panel.close()
     wait_for(qt_app, lambda: len(ai.texts) == 1)
     QTest.qWait(50)
@@ -284,7 +305,7 @@ def test_a_problem_can_be_retried(make_tutor: MakeTutor, qt_app: QApplication) -
     ai = FakeAi(AiError(AiProblem.OFFLINE), first_hint())
     tutor = make_tutor(ai)
     _see(tutor, Showing.STUCK)
-    _click(tutor.card, "Un indice")
+    _click(tutor.corner.card, "Un indice")
     _wait_text(qt_app, tutor.panel.window, "Vérifie ta connexion")
     _click(tutor.panel.window, "Réessayer")
     _wait_text(qt_app, tutor.panel.window, "Indice 1")
@@ -295,7 +316,7 @@ def test_an_unexpected_failure_never_logs_the_course(
 ) -> None:
     tutor = make_tutor(FakeAi(RuntimeError(STATEMENT)))
     _see(tutor, Showing.STUCK)
-    _click(tutor.card, "Un indice")
+    _click(tutor.corner.card, "Un indice")
     _wait_text(qt_app, tutor.panel.window, "Réessaie")
     assert "RuntimeError" in caplog.text
     assert "Nominal" not in caplog.text
@@ -387,7 +408,7 @@ def test_opening_from_a_page_prepares_its_cards_once(
     ai = FakeAi(deck())
     tutor = make_tutor(ai, ai_allowed=None)
     _see(tutor, Showing.OFFER)
-    _click(tutor.card, "Ouvrir le Tutor")
+    _click(tutor.corner.card, "Ouvrir le Tutor")
     room = tutor.room.window
     assert "L'IA est coupée pour le Tutor" in _texts(room)
     assert ai.texts == []
@@ -398,8 +419,8 @@ def test_opening_from_a_page_prepares_its_cards_once(
 
     room.close()
     _see(tutor, Showing.PILL)
-    tutor.pill.clicked.emit()
-    _click(tutor.card, "Ouvrir le Tutor")
+    tutor.corner.pill.clicked.emit()
+    _click(tutor.corner.card, "Ouvrir le Tutor")
     assert "Que verse un coupon ?" in _texts(room)
     assert len(ai.texts) == 1
 
@@ -408,7 +429,7 @@ def test_a_closed_window_sends_nothing_when_the_ai_is_switched_on(make_tutor: Ma
     ai = FakeAi()
     tutor = make_tutor(ai, ai_allowed=False)
     _see(tutor, Showing.OFFER)
-    _click(tutor.card, "Ouvrir le Tutor")
+    _click(tutor.corner.card, "Ouvrir le Tutor")
     tutor.room.window.close()
     tutor.set_ai_consent(True)
     assert "Iris prépare tes fiches…" not in _texts(tutor.room.window)
@@ -435,11 +456,11 @@ def test_a_failed_preparation_can_be_retried_later(
     ai = FakeAi(AiError(AiProblem.OFFLINE), deck())
     tutor = make_tutor(ai)
     _see(tutor, Showing.OFFER)
-    _click(tutor.card, "Ouvrir le Tutor")
+    _click(tutor.corner.card, "Ouvrir le Tutor")
     _wait_text(qt_app, tutor.room.window, "Vérifie ta connexion")
     tutor.room.window.close()
     _see(tutor, Showing.OFFER)
-    _click(tutor.card, "Ouvrir le Tutor")
+    _click(tutor.corner.card, "Ouvrir le Tutor")
     _wait_text(qt_app, tutor.room.window, "Que verse un coupon ?")
 
 
@@ -468,7 +489,7 @@ def test_the_pdf_open_in_the_browser_becomes_cards_with_their_page(
     pdf = _pdf(tmp_path, "Bonds", "The coupon rate pays the lender.")
     # Le navigateur ne donne qu'une partie du texte : c'est le fichier qui est lu.
     _see(tutor, Showing.OFFER, Page(TITLE, "Bonds", pdf=pdf))
-    _click(tutor.card, "Ouvrir le Tutor")
+    _click(tutor.corner.card, "Ouvrir le Tutor")
     room = tutor.room.window
     _wait_text(qt_app, room, "Que verse un coupon ?")
     assert "[Page 2]\nThe coupon rate pays the lender." in ai.texts[0]
@@ -483,7 +504,8 @@ def test_a_page_that_cannot_be_read_leads_to_the_file(make_tutor: MakeTutor) -> 
     ai = FakeAi()
     tutor = make_tutor(ai)
     tutor._on_sight(tutor._session_id, Sight(Showing.OFFER, WINDOW))
-    _click(tutor.card, "Ouvrir le Tutor")
+    assert [b.text() for b in _buttons(tutor.corner.card)] == ["Ouvrir le Tutor", "Pas maintenant"]
+    _click(tutor.corner.card, "Ouvrir le Tutor")
     assert tutor.room.window.isVisible()
     assert "Ajoute ton cours" in _texts(tutor.room.window)
     assert ai.texts == []
@@ -745,7 +767,7 @@ def test_switching_off_is_remembered(make_tutor: MakeTutor) -> None:
     _see(tutor, Showing.PILL)
     tutor.set_enabled(False)
     assert tutor.status is ModuleStatus.PAUSED
-    assert not tutor.pill.isVisible()
+    assert not tutor.corner.pill.isVisible()
     restarted = make_tutor()
     restarted.stop()
     restarted.start()
@@ -758,7 +780,7 @@ def test_a_stopped_session_no_longer_shows_anything(make_tutor: MakeTutor) -> No
     tutor.stop()
     page = bond_page()
     tutor._on_sight(old, Sight(Showing.OFFER, WINDOW, page, current_exercise(page)))
-    assert not tutor.card.isVisible()
+    assert not tutor.corner.card.isVisible()
 
 
 def test_a_system_without_page_reader_is_announced(
@@ -781,15 +803,44 @@ def test_the_real_thread_goes_from_the_page_to_the_card(
     tutor = make_tutor()
     tutor._create_reader = FakeReader
     tutor.set_enabled(True)
-    wait_for(qt_app, tutor.card.isVisible)
+    wait_for(qt_app, tutor.corner.card.isVisible)
     assert tutor.status is ModuleStatus.RUNNING
-    _click(tutor.card, "Ici, sur la page")
-    _wait_text(qt_app, tutor.card, "Tu bloques sur cette question ?")
-    _click(tutor.card, "Pas maintenant")
-    wait_for(qt_app, tutor.pill.isVisible)
+    _click(tutor.corner.card, "Ici, sur la page")
+    _wait_text(qt_app, tutor.corner.card, "Tu bloques sur cette question ?")
+    _click(tutor.corner.card, "Pas maintenant")
+    wait_for(qt_app, tutor.corner.pill.isVisible)
 
 
 # ─── Langue et mise en forme ──────────────────────────────────────────────────
+
+
+def test_a_choice_made_while_the_page_is_read_is_never_undone(
+    monkeypatch: pytest.MonkeyPatch, qt_app: QApplication
+) -> None:
+    """Lire un long PDF prend du temps : l'offre refusée ne doit pas clignoter."""
+    monkeypatch.setattr(session, "_TICK_S", 0.01)
+    monkeypatch.setattr(companion, "_OFFER_DELAY_S", 0)
+    sights: list[Sight] = []
+
+    class _RefusedDuringTheReading(FakeReader):
+        def read(self, window: PageWindow) -> Page | None:
+            if self.reads == 0:
+                tracking.post(lambda followed: followed.decline(window))
+            return super().read(window)
+
+    tracking = session.TutorSession(
+        _RefusedDuringTheReading, on_status=lambda _status: None, on_sight=sights.append
+    )
+    tracking.start()
+    wait_for(qt_app, lambda: bool(sights))
+    tracking.stop()
+    assert [sight.showing for sight in sights] == [Showing.ON_REQUEST]
+
+
+def test_the_demo_prepares_cards() -> None:
+    part = CoursePart(1, 1, "Une obligation verse un coupon.")
+    deck = Teacher("fr", demo_ask).make_cards("Obligations", part, [], [])
+    assert len(deck.cards) == 3
 
 
 def test_a_question_mark_never_starts_a_line(qt_app: QApplication) -> None:
@@ -812,14 +863,14 @@ def test_no_french_is_left_in_english(make_tutor: MakeTutor, qt_app: QApplicatio
     english = Page("Bonds", "Finance", (), (0, 7))
     for showing in (Showing.OFFER, Showing.STUCK):
         _see(tutor, showing, english)
-        look(tutor.card)
-    tutor.pill.clicked.emit()
+        look(tutor.corner.card)
+    tutor.corner.pill.clicked.emit()
     _see(tutor, Showing.PILL, english)
-    look(tutor.card)
+    look(tutor.corner.card)
     tutor.open_window()
     look(tutor.room.window)
     for problem in PdfProblem:
-        tutor.room.ask_for_course(problem)
+        tutor.room.ask_for_course(add_course_view.PDF_PROBLEM_MESSAGES[problem])
         look(tutor.room.window)
     course = Course("bonds.pdf|1", "Bonds", ("Coupons " * 600, "Par value"), is_numbered=True)
     question = NewCard("What is a coupon?", "Interest.", "Coupons", page=1)

@@ -71,7 +71,10 @@ class TutorSession:
             while not self._commands.empty():
                 self._commands.get()(companion)
             sight = companion.tick()
-            if sight != shown:
+            # L'élève a cliqué pendant la lecture : ce relevé ignore encore son choix, et ferait
+            # réapparaître ce qu'il vient de fermer.
+            is_outdated = not self._commands.empty() and sight.attempt is None
+            if sight != shown and not is_outdated:
                 # Une réponse ne se signale qu'une fois.
                 shown = replace(sight, attempt=None)
                 self._on_sight(sight)

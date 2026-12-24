@@ -1,18 +1,18 @@
-"""Ce qu'Iris pose dans le coin de la page de cours : une petite carte, ou la pastille."""
+"""Ce qu'Iris pose dans le coin de la page : une petite carte, ou la pastille."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from modules.tutor.parts import link_button, outline_button, text_label
 from shared.i18n.translator import tr, translator
 from shared.screen_area import ScreenBox, screen_of, to_logical
-from shared.side_panel.parts import panel_button
+from shared.side_panel.parts import link_button, outline_button, panel_button, text_label
 from shared.ui_theme.floating_widget import SHADOW_MARGIN_PX, FloatingWidget
 from shared.ui_theme.icons import flower_pixmap
 from shared.ui_theme.theme import theme_manager
@@ -25,6 +25,7 @@ _CARD_RADIUS_PX = 16
 _CARD_LOGO_PX = 34
 _PILL_PX = 44
 _PILL_LOGO_PX = 26
+_ROW_SPACING_PX = 14
 _MAX_TITLE_CHARS = 60
 
 
@@ -37,19 +38,29 @@ class CardAction:
 
 
 @dataclass(frozen=True)
+class CardSection:
+    """Un ou deux boutons sur le même sujet, sous un titre s'il y a plusieurs rubriques."""
+
+    actions: tuple[CardAction, ...]
+    heading: str = ""
+
+
+@dataclass(frozen=True)
 class CardContent:
     """Textes sources en français. `topic` remplace `{topic}` dans le titre et le texte."""
 
     title: str
     text: str
-    primary: CardAction
-    secondary: CardAction | None
-    links: tuple[CardAction, ...]
+    sections: tuple[CardSection, ...]
+    links: tuple[CardAction, ...] = ()
     topic: str = ""
 
 
 class CornerCard(FloatingWidget):
     """Question courte et ses boutons. Ne prend jamais le focus."""
+
+    # Un bouton va agir, quel qu'il soit.
+    used = Signal()
 
     def __init__(self) -> None:
         """Construit la carte, masquée."""
@@ -91,11 +102,53 @@ class CornerCard(FloatingWidget):
             self._body = None
         if self._content is None:
             return
-        self._body = _card_body(self._content)
+        self._body = self._build_body(self._content)
         self._layout.addWidget(self._body)
         self._body.show()
         self._layout.activate()
         self.setFixedHeight(self._layout.totalHeightForWidth(self.width()))
+
+    def _build_body(self, content: CardContent) -> QWidget:
+        body = QWidget()
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(_ROW_SPACING_PX)
+        column.addLayout(_header(content))
+        for index, section in enumerate(content.sections):
+            column.addLayout(self._build_section(section, is_first=index == 0))
+        if content.links:
+            links = QHBoxLayout()
+            links.setSpacing(18)
+            links.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            for action in content.links:
+                links.addWidget(link_button(tr(action.label), partial(self._use, action)))
+            column.addLayout(links)
+        return body
+
+    def _build_section(self, section: CardSection, *, is_first: bool) -> QVBoxLayout:
+        rows = QVBoxLayout()
+        rows.setSpacing(6)
+        if section.heading:
+            color = theme_manager.current.slate_500
+            rows.addWidget(text_label(tr(section.heading), color, 12, bold=True))
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        for index, action in enumerate(section.actions):
+            use = partial(self._use, action)
+            # Une seule action mise en avant sur toute la carte.
+            is_main = is_first and index == 0
+            button = (
+                panel_button(tr(action.label), use, primary=True)
+                if is_main
+                else outline_button(tr(action.label), use)
+            )
+            buttons.addWidget(button, 1)
+        rows.addLayout(buttons)
+        return rows
+
+    def _use(self, action: CardAction) -> None:
+        self.used.emit()
+        action.on_click()
 
     def _on_appearance_changed(self, choice: object) -> None:
         del choice
@@ -124,10 +177,15 @@ class Pill(FloatingWidget):
         layout.addWidget(logo)
         theme_manager.theme_changed.connect(self._on_theme_changed)
 
-    def show_in(self, area: ScreenBox) -> None:
-        """Affiche la pastille dans le coin de la fenêtre qui occupe `area`."""
-        self.setAccessibleName(tr("Iris t'accompagne sur cette page"))
-        self.setToolTip(tr("Iris t'accompagne sur cette page"))
+    def show_in(self, area: ScreenBox, hint: str) -> None:
+        """Affiche la pastille dans le coin d'une fenêtre.
+
+        Args:
+            area: Place de la fenêtre.
+            hint: Ce qu'Iris peut faire ici (texte source en français).
+        """
+        self.setAccessibleName(tr(hint))
+        self.setToolTip(tr(hint))
         _place(self, area)
         self.show()
 
@@ -146,12 +204,8 @@ class Pill(FloatingWidget):
         self.update()
 
 
-def _card_body(content: CardContent) -> QWidget:
+def _header(content: CardContent) -> QHBoxLayout:
     theme = theme_manager.current
-    body = QWidget()
-    column = QVBoxLayout(body)
-    column.setContentsMargins(0, 0, 0, 0)
-    column.setSpacing(14)
     header = QHBoxLayout()
     header.setSpacing(12)
     logo = QLabel()
@@ -164,24 +218,7 @@ def _card_body(content: CardContent) -> QWidget:
     texts.addWidget(text_label(title, theme.slate_900, 15, bold=True))
     texts.addWidget(text_label(text, theme.slate_500, 13))
     header.addLayout(texts, 1)
-    column.addLayout(header)
-    buttons = QHBoxLayout()
-    buttons.setSpacing(10)
-    primary = panel_button(tr(content.primary.label), content.primary.on_click, primary=True)
-    buttons.addWidget(primary, 1)
-    if content.secondary is not None:
-        second = outline_button(tr(content.secondary.label), content.secondary.on_click)
-        buttons.addWidget(second, 1)
-    column.addLayout(buttons)
-    if not content.links:
-        return body
-    links = QHBoxLayout()
-    links.setSpacing(18)
-    links.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-    for action in content.links:
-        links.addWidget(link_button(tr(action.label), action.on_click))
-    column.addLayout(links)
-    return body
+    return header
 
 
 def _shortened(topic: str) -> str:

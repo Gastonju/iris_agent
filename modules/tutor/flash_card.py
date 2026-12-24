@@ -15,10 +15,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from modules.tutor.parts import outline_button, reading_label, text_label
+from modules.tutor.parts import reading_label
 from shared.animation_preference import animations_enabled
 from shared.i18n.translator import tr
-from shared.side_panel.parts import panel_button
+from shared.side_panel.parts import outline_button, panel_button, text_label
 from shared.ui_theme.theme import theme_manager
 
 CARD_WIDTH_PX, CARD_HEIGHT_PX = 456, 292

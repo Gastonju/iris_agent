@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from modules.tutor.companion import STUCK_AFTER_S, Companion, Showing, Sight
@@ -10,6 +12,14 @@ from tests._tutor_scene import AREA, WINDOW, FakeReader, bond_page
 
 _TICK_S = 0.5
 _OTHER = PageWindow((1, "Actualités"), "Actualités", AREA)
+_WIKIPEDIA = "https://fr.wikipedia.org/wiki/Obligation"
+# Un seul indice : on lit une encyclopédie pour réviser, ou par curiosité.
+_ENTRY = Page("Obligation — Wikipédia", "Une obligation est un titre.", address=_WIKIPEDIA)
+_SEARCH = Page(
+    "Recherche Google",
+    "",
+    address="https://www.google.com/search?q=obligation+exercice+corrig%C3%A9",
+)
 _NEWS = Page("Actualités", "Le cours de l'action a baissé au cours de la journée.")
 
 
@@ -38,6 +48,10 @@ class _Desk:
     def show(self, page: Page) -> None:
         self.reader.page = page
 
+    def open(self, title: str, page: Page) -> None:
+        self.reader.window = PageWindow((1, title), title, AREA)
+        self.reader.page = page
+
     def ask_for_help(self) -> None:
         self.companion.accompany()
         sight = self.wait(1)
@@ -51,18 +65,22 @@ def desk() -> _Desk:
 
 
 def test_the_offer_waits_a_few_seconds_then_leaves(desk: _Desk) -> None:
-    assert desk.wait(2).showing is Showing.NOTHING
+    assert desk.wait(2).showing is Showing.ON_REQUEST
     offer = desk.wait(2)
     assert offer.showing is Showing.OFFER
     assert offer.window == WINDOW
-    assert desk.wait(25).showing is Showing.NOTHING
+    assert desk.wait(25).showing is Showing.ON_REQUEST
 
 
-def test_an_ordinary_page_is_read_a_few_times_then_never_again(desk: _Desk) -> None:
+def test_an_ordinary_page_is_read_a_few_times_then_once_a_minute(desk: _Desk) -> None:
     desk.reader.window = _OTHER
     desk.show(_NEWS)
     assert desk.wait(60).showing is Showing.NOTHING
     assert desk.reader.reads == 6
+    desk.wait(5 * 60)
+    assert desk.reader.reads == 11
+    # Rien de son contenu n'est gardé.
+    assert desk.companion._pages[_OTHER.key].page is None
 
 
 def test_a_page_that_finishes_loading_late_is_still_recognized(desk: _Desk) -> None:
@@ -78,6 +96,66 @@ def test_a_course_file_is_recognized_even_if_its_text_cannot_be_read(desk: _Desk
     desk.reader.window = PageWindow((1, title), title, AREA)
     desk.reader.page = None
     assert desk.wait(4).showing is Showing.OFFER
+
+
+def test_a_page_with_a_single_clue_waits_for_a_better_reason(desk: _Desk) -> None:
+    desk.open("Obligation", _ENTRY)
+    assert desk.wait(10).showing is Showing.NOTHING
+
+
+def test_searching_for_a_lesson_makes_a_single_clue_enough(desk: _Desk) -> None:
+    desk.open("Obligation", _ENTRY)
+    desk.wait(10)
+    desk.open("Recherche", _SEARCH)
+    # La page de résultats n'est pas un cours.
+    assert desk.wait(5).showing is Showing.NOTHING
+    # La page déjà vue est relue tout de suite.
+    desk.open("Obligation", _ENTRY)
+    offer = desk.wait(4)
+    assert (offer.showing, offer.page) == (Showing.OFFER, _ENTRY)
+    desk.open("Autre article", _ENTRY)
+    desk.reader.window = None
+    desk.wait(10 * 60)
+    desk.open("Autre article", _ENTRY)
+    assert desk.wait(5).showing is Showing.NOTHING
+
+
+def test_a_single_clue_is_enough_for_someone_already_studying(desk: _Desk) -> None:
+    desk.companion.accompany()
+    desk.open("Obligation", _ENTRY)
+    assert desk.wait(5).showing is Showing.PILL
+
+
+def test_a_document_that_is_not_a_lesson_can_still_be_studied(desk: _Desk) -> None:
+    contract = Page("contrat.pdf", "Contrat de location", address="https://example.org/contrat.pdf")
+    desk.open("contrat.pdf", contract)
+    sight = desk.wait(30)
+    assert (sight.showing, sight.page) == (Showing.ON_REQUEST, contract)
+
+
+def test_iris_stays_silent_during_a_timed_test(desk: _Desk) -> None:
+    desk.companion.accompany()
+    page = bond_page("110")
+    desk.show(replace(page, text=f"{page.text}\nTemps restant 0:42:10"))
+    assert desk.wait(STUCK_AFTER_S + 5).showing is Showing.NOTHING
+
+
+def test_a_video_has_no_exercise(desk: _Desk) -> None:
+    """Le texte de la page est celui des commentaires."""
+    desk.companion.accompany()
+    title = "Obligations : cours complet - YouTube"
+    video = Page(title, bond_page().text, address="https://www.youtube.com/watch?v=x")
+    desk.open(title, video)
+    sight = desk.wait(STUCK_AFTER_S + 5)
+    assert (sight.showing, sight.exercise) == (Showing.PILL, None)
+
+
+def test_a_site_that_opens_a_lesson_without_changing_its_title_is_noticed(desk: _Desk) -> None:
+    desk.open("Khan Academy", Page("Khan Academy", "", address="https://fr.khanacademy.org/"))
+    assert desk.wait(30).showing is Showing.NOTHING
+    lesson = "https://fr.khanacademy.org/math/derivees"
+    desk.show(Page("Khan Academy", "", address=lesson))
+    assert any(desk.wait(5).showing is Showing.OFFER for _ in range(13))
 
 
 def test_a_document_slow_to_read_is_read_less_often(desk: _Desk) -> None:
@@ -105,9 +183,9 @@ def test_no_other_application_is_ever_read(desk: _Desk) -> None:
 def test_after_a_refusal_iris_stays_quiet_on_the_next_page_too(desk: _Desk) -> None:
     desk.wait(4)
     desk.companion.decline(WINDOW)
-    assert desk.wait(10).showing is Showing.NOTHING
+    assert desk.wait(10).showing is Showing.ON_REQUEST
     desk.reader.window = PageWindow((1, "Exercice 2"), "Exercice 2", AREA)
-    assert desk.wait(60).showing is Showing.NOTHING
+    assert desk.wait(60).showing is Showing.ON_REQUEST
     # Dix minutes plus tard, sur une autre page, la question peut revenir.
     desk.reader.window = None
     desk.wait(10 * 60)
@@ -118,7 +196,7 @@ def test_after_a_refusal_iris_stays_quiet_on_the_next_page_too(desk: _Desk) -> N
 def test_an_offer_left_unanswered_is_forgotten_sooner(desk: _Desk) -> None:
     desk.wait(30)
     desk.reader.window = PageWindow((1, "Exercice 2"), "Exercice 2", AREA)
-    assert desk.wait(60).showing is Showing.NOTHING
+    assert desk.wait(60).showing is Showing.ON_REQUEST
     desk.reader.window = PageWindow((1, "Exercice 3"), "Exercice 3", AREA)
     assert desk.wait(65).showing is Showing.OFFER
 
@@ -126,7 +204,7 @@ def test_an_offer_left_unanswered_is_forgotten_sooner(desk: _Desk) -> None:
 def test_after_opening_the_tutor_the_next_lesson_still_gets_its_offer(desk: _Desk) -> None:
     desk.wait(4)
     desk.companion.close_offer(WINDOW)
-    assert desk.wait(5).showing is Showing.NOTHING
+    assert desk.wait(5).showing is Showing.ON_REQUEST
     desk.reader.window = PageWindow((1, "Exercice 2"), "Exercice 2", AREA)
     assert desk.wait(5).showing is Showing.OFFER
 

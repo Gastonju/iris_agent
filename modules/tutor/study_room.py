@@ -12,7 +12,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import QWidget
 
-from modules.tutor.add_course_view import AddCourseView
+from modules.tutor.add_course_view import PDF_PROBLEM_MESSAGES, AddCourseView
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.course import (
     Course,
@@ -136,23 +136,23 @@ class StudyRoom(QObject):
         self._subject_id = subject_id
         self._show_cards()
 
-    def ask_for_course(self, problem: PdfProblem | None = None) -> None:
+    def ask_for_course(self, warning: str = "") -> None:
         """Propose de choisir un PDF ou de coller un texte.
 
         Args:
-            problem: Pourquoi le PDF précédent n'a pas pu être lu.
+            warning: Pourquoi le cours n'a pas pu être lu (texte source en français).
         """
         self._desk.forget()
         self._subject_id = None
         self._mode = StudyMode.CARDS
-        self._show(lambda: self._add_course_view(problem))
+        self._show(lambda: self._add_course_view(warning))
 
     def add_pdf(self, path: Path) -> None:
         """Prépare les fiches d'un fichier PDF."""
         try:
             key = pdf_key(path)
         except OSError:
-            self.ask_for_course(PdfProblem.UNREADABLE)
+            self.ask_for_course(PDF_PROBLEM_MESSAGES[PdfProblem.UNREADABLE])
             return
         self._study(key, lambda: course_from_pdf(key, path))
 
@@ -196,8 +196,8 @@ class StudyRoom(QObject):
         self._mode = StudyMode.CARDS
         self._show(self._revision)
 
-    def _add_course_view(self, problem: PdfProblem | None = None) -> QWidget:
-        return AddCourseView(self.add_pdf, self.add_text, problem)
+    def _add_course_view(self, warning: str = "") -> QWidget:
+        return AddCourseView(self.add_pdf, self.add_text, warning)
 
     def _revision(self) -> QWidget:
         if self._subject_id is None:
@@ -322,7 +322,7 @@ class StudyRoom(QObject):
 
         def on_done(prepared: _Prepared | PdfProblem) -> None:
             if isinstance(prepared, PdfProblem):
-                self.ask_for_course(prepared)
+                self.ask_for_course(PDF_PROBLEM_MESSAGES[prepared])
                 return
             course, deck = prepared
             self._subject_id = self._notebook.add_course(deck.subject, course, deck.cards)

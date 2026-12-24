@@ -66,6 +66,7 @@ from shared.launcher.module_catalog import (
 )
 from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
 from shared.launcher.tray_icon import AppTrayIcon
+from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
 
 logger = logging.getLogger(__name__)
@@ -345,7 +346,7 @@ def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
     )
 
 
-def build_article_reader(settings: SettingsStore) -> ArticleReader | None:
+def build_article_reader(settings: SettingsStore, corner: PageCorner) -> ArticleReader | None:
     """Prépare l'Aide à la lecture, `None` là où elle n'existe pas encore."""
     if ARTICLE_READER_KEY not in supported_modules():
         return None
@@ -353,14 +354,15 @@ def build_article_reader(settings: SettingsStore) -> ArticleReader | None:
         settings,
         SelectionAssistant(get_active_window),
         ConsentManager(SqliteConsentRepository()),
+        corner,
     )
 
 
-def build_tutor(settings: SettingsStore) -> Tutor | None:
+def build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor | None:
     """Prépare Tutor, `None` là où il n'existe pas encore."""
     if TUTOR_KEY not in supported_modules():
         return None
-    return Tutor(settings, ConsentManager(SqliteConsentRepository()))
+    return Tutor(settings, ConsentManager(SqliteConsentRepository()), corner)
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -470,11 +472,13 @@ def _start_app(
     if writing_coach is not None:
         app.aboutToQuit.connect(writing_coach.stop)
         writing_coach.start()
-    article_reader = build_article_reader(settings)
+    # Une seule pastille sur la page affichée, partagée par ces deux modules.
+    corner = PageCorner(app)
+    article_reader = build_article_reader(settings, corner)
     if article_reader is not None:
         app.aboutToQuit.connect(article_reader.stop)
         article_reader.start()
-    tutor = build_tutor(settings)
+    tutor = build_tutor(settings, corner)
     if tutor is not None:
         app.aboutToQuit.connect(tutor.stop)
         tutor.start()

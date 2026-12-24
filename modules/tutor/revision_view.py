@@ -10,9 +10,9 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from modules.tutor.flash_card import CARD_WIDTH_PX, FlashCard
 from modules.tutor.notebook import Card, Notebook
-from modules.tutor.parts import link_button, outline_button, serif_label, text_label
+from modules.tutor.parts import serif_label
 from shared.i18n.translator import tr
-from shared.side_panel.parts import panel_button
+from shared.side_panel.parts import link_button, outline_button, panel_button, text_label
 from shared.ui_theme.theme import theme_manager
 
 # Le temps de lire quand la fiche reviendra, et de voir la barre monter.

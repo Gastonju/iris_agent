@@ -9,11 +9,11 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QFrame, QLineEdit, QVBoxLayout
 
 from modules.tutor.lesson import Hint, NewCard
-from modules.tutor.parts import link_button, serif_label, text_label, tinted_card
+from modules.tutor.parts import serif_label, tinted_card
 from modules.tutor.timeline import Timeline
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
 from shared.i18n.translator import tr, translator
-from shared.side_panel.parts import panel_button
+from shared.side_panel.parts import link_button, panel_button, text_label
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX
 from shared.side_panel.themed_view import ThemedView
 from shared.ui_theme.theme import theme_manager
