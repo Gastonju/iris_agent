@@ -517,6 +517,80 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Résumer": "Summarize",
     "Expliquer": "Explain",
     "Je n'arrive pas à lire ce texte.": "I can't read this text.",
+    # Aide à la lecture (modules/article_reader)
+    "Aide à la lecture": "Reading helper",
+    "Pose une question sur ce texte…": "Ask a question about this text…",
+    "Envoyer": "Send",
+    "Iris réfléchit…": "Iris is thinking…",
+    "Pas trouvé dans le texte : Iris répond avec ses connaissances.": (
+        "Not found in the text: Iris is answering from general knowledge."
+    ),
+    "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.": (
+        "You withdrew your consent: Iris no longer sends anything to the AI."
+    ),
+    "Résumer ce PDF": "Summarize this PDF",
+    "Expliquer ce PDF": "Explain this PDF",
+    "Masquer": "Hide",
+    "Iris peut lire ce PDF": "Iris can read this PDF",
+    "Iris lit le passage…": "Iris is reading the passage…",
+    "Iris lit la partie {step} sur {steps}…": "Iris is reading part {step} of {steps}…",
+    "Iris choisit l'essentiel…": "Iris is picking the key points…",
+    "L'IA demande une pause de {seconds} s…": "The AI asks for a {seconds} s pause…",
+    "Iris attend que le PDF ait fini de charger. Laisse-le affiché.": (
+        "Iris is waiting for the PDF to finish loading. Keep it on screen."
+    ),
+    "Seuls le texte sélectionné et tes questions sont envoyés à l'IA.": (
+        "Only the selected text and your questions are sent to the AI."
+    ),
+    "Le texte du PDF et tes questions sont envoyés à l'IA.": (
+        "The PDF's text and your questions are sent to the AI."
+    ),
+    "Envoyer ce texte à l'IA ?": "Send this text to the AI?",
+    "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
+    "Internet. Rien ne part sans un geste de ta part. Évite les documents "
+    "confidentiels.": (
+        "To help you read, Iris sends the chosen text to Groq, an AI service on the "
+        "Internet. Nothing leaves unless you ask for it. Avoid confidential documents."
+    ),
+    "Oui, envoyer": "Yes, send it",
+    "Non merci": "No thanks",
+    "Réessayer": "Try again",
+    "Fait": "Fact",
+    "Avis": "Opinion",
+    "Idée": "Idea",
+    "Mot": "Word",
+    " (page {page})": " (page {page})",
+    "Iris n'a pas retrouvé la phrase exacte. Vérifie ce point dans le document.": (
+        "Iris couldn't find the exact sentence. Check this point in the document."
+    ),
+    "Clique sur un point pour voir la phrase d'origine.": (
+        "Click a point to see the original sentence."
+    ),
+    "Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.": (
+        "Reading stopped at page {page}: the rest is not covered."
+    ),
+    "Lecture arrêtée avant la fin : la suite n'est pas prise en compte.": (
+        "Reading stopped before the end: the rest is not covered."
+    ),
+    "Iris n'a pas accès à l'IA : la clé Groq manque ou n'est plus valable.": (
+        "Iris can't access the AI: the Groq key is missing or no longer valid."
+    ),
+    "Iris n'arrive pas à joindre l'IA. Vérifie ta connexion.": (
+        "Iris can't reach the AI. Check your connection."
+    ),
+    "La limite d'utilisation de l'IA est atteinte. Réessaie plus tard.": (
+        "The AI usage limit is reached. Try again later."
+    ),
+    "L'IA n'a pas donné de réponse utilisable. Réessaie.": (
+        "The AI didn't give a usable answer. Try again."
+    ),
+    "Iris n'arrive pas à lire ce document.": "Iris can't read this document.",
+    "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.": (
+        "This PDF is password-protected. Iris can't read it."
+    ),
+    "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.": (
+        "This PDF contains images, not text. Iris can't read it yet."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}

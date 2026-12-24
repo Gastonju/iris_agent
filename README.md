@@ -18,7 +18,7 @@ iris_agent/
 │   ├── portfolio/              # Plan Pro
 │   ├── finance_tracker/        # Plan Premium
 │   ├── autonomous_actions/     # Plan Premium
-│   ├── article_reader/         # Plan Pro
+│   ├── article_reader/         # Plan Pro — résume ou explique un passage sélectionné ou un PDF entier (Groq), puis répond aux questions dans le panneau à droite, phrase d'origine à l'appui, formules de maths dessinées (`ziamath`) ; pas encore branché dans `main.py`
 │   ├── tutor/                  # Plan Pro
 │   ├── email_coach/            # Plan Pro
 │   ├── call_assistant/         # Plan Premium
@@ -35,6 +35,9 @@ iris_agent/
 │   ├── app_settings.py          # Réglages conservés d'un lancement à l'autre (`settings.json`)
 │   ├── launcher/                # Écran d'accueil PySide6 (home_window, icône système tray_icon) + présentation de premier lancement (onboarding_wizard) ; intégralement porté en Qt Quick/QML (launcher/qml/) — rangée héro, catalogue de modules, sidebar, barre de titre et journal du jour du Bilan
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
+│   ├── ai_models.py             # Nom du modèle Groq de texte, commun aux modules
+│   ├── ui_automation.py         # Connexion à UI Automation (Windows, `comtypes`)
+│   ├── side_panel/              # Panneau flottant à droite de l'écran, commun aux modules ; suit le thème en direct (`ThemedView`)
 │   ├── text_selection/          # Lit le texte sélectionné dans les autres applis (UI Automation, `comtypes`) et affiche une petite barre — pas encore branché dans `main.py`
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
@@ -54,7 +57,7 @@ Détail complet : `.claude/projet.md`.
 
 ## Stack
 
-Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
+Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · ziamath (formules de maths) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
 
 ## Installation
 
@@ -105,11 +108,12 @@ python main.py --fast [--fast-seconds 20]              # idem, mais seuils/Pomod
 python scripts/dev_onboarding_wizard.py                # présentation de premier lancement seule, hors du reste de l'app
 python scripts/dev_focus_guard.py [--pomodoro|--deep-work] [--fast]   # Focus Guard seul, sans l'écran d'accueil
 python scripts/dev_text_selection.py                   # barre de sélection seule : sélectionner du texte ailleurs, le texte lu s'affiche (sans IA)
+python scripts/dev_article_reader.py                   # Aide à la lecture seule, avec la vraie IA : résumer/expliquer une sélection, ou un PDF ouvert (fleur en bas à droite)
 python scripts/grant_consent.py cloud_activity_classification --grant   # réactive la classification IA niveau 2 (--revoke pour la couper)
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
 
-La classification IA (niveau 2) est **activée par défaut** : le titre des fenêtres inconnues est envoyé à Groq tant que l'utilisateur ne l'a pas refusée (présentation de premier lancement ou écran Consentements) — un refus est toujours respecté. Sans clé Groq dans le trousseau ou après un refus, Focus Guard continue de fonctionner normalement avec ses seules règles locales.
+La classification IA (niveau 2) est **activée par défaut** : le titre des fenêtres inconnues est envoyé à Groq tant que l'utilisateur ne l'a pas refusée (présentation de premier lancement ou écran Consentements) — un refus est toujours respecté. L'Aide à la lecture a son propre accord (`cloud_reading`), **refusé par défaut** : le texte choisi et les questions ne partent à Groq qu'à la demande de l'utilisateur, et l'accord est demandé avant le premier envoi. Sans clé Groq dans le trousseau ou après un refus, Focus Guard continue de fonctionner normalement avec ses seules règles locales.
 
 Les sites et applications connus sont reconnus localement, sans IA : distractions (réseaux sociaux, streaming, jeux, achats) à leur nom dans le titre de fenêtre, outils de travail (développement, bureautique, finance, communication) au nom du logiciel ou du site. Les listes sont dans `modules/focus_guard/constants.py`. Discord, WhatsApp et les vidéos YouTube, Twitch ou Vimeo, à double usage, sont laissés à l'IA ; l'accueil et les fils de ces trois sites (abonnements, Shorts, tendances) comptent directement comme distraction. Une fenêtre inconnue restée quelques secondes à l'écran est envoyée à l'IA (sauf refus) en arrière-plan, sans figer l'interface ; le temps vu avant la réponse est rattrapé dans le bilan, et le verdict est gardé pour ne pas redemander.
 
@@ -155,7 +159,7 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 - [x] Phase 0 — Reset : arborescence Clean Architecture posée
 - [x] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; présentation de premier lancement faite (`shared/launcher/onboarding_wizard.py`, demande de Gaston, 2026-12-16) ; **Focus Guard (détection, Pomodoro, bilan réel) branché pour de vrai** — `main.py` (racine de composition) injecte un `FocusGuard` réel (détection, Pomodoro, bilan quotidien/hebdo/mensuel, popups d'alerte/pause/fin de journée, icône de la zone de notification, garde mono-instance, démarrage auto, consentement IA) dans tous les providers/callbacks de `HomeWindow` — les chiffres/réglages affichés ne sont des gabarits de présentation que si aucun provider n'est fourni (ex. `scripts/dev_home_window.py`, les tests). Migration PyQt6 → PySide6 faite (décision avec Gaston, 2026-12-16, voir `.claude/registry.md`) ; portage en Qt Quick/QML pour un rendu plus soigné terminé : la rangée héro de l'Accueil (anneau de concentration, courbe horaire, applis/distractions), le catalogue de modules ("Tes modules"), la sidebar de navigation, le "Journal du jour" du Bilan et la barre de titre sont tous en QML (`shared/launcher/qml/`) — `shared/launcher/widgets.py` ne garde plus que les blocs d'habillage Qt Widgets encore utilisés (carte, interrupteur, corps de fenêtre sans bordure...)
 - [x] Phase 1 (suite) — premier module Free fonctionnel : **Focus Guard**, de bout en bout sur Windows et Linux (macOS en no-op volontaire, voir ligne Support multi-plateforme ci-dessous) ; Writing Coach reste à faire
-- [ ] Phase 2 — Plan Pro : Portfolio, Email Coach, Iris Memory long terme
+- [~] Phase 2 — Plan Pro : **Aide à la lecture** codée (sélection, PDF entier et questions, Windows seulement), à brancher dans l'app ; restent l'écoute audio, « Garder dans mes notes », Portfolio, Email Coach, Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [~] Packaging — **Linux (AppImage + .deb) et Windows (NSIS) faits et vérifiés pour de vrai** (voir section Packaging ci-dessus) ; macOS reste à faire
 - [~] Support multi-plateforme (Windows/macOS/Linux) — démarré le 2026-12-15 (demande de Gaston) : CI GitHub Actions sur les 3 OS (`.github/workflows/ci.yml`) en place, vraiment verte sur les 3 ; `shared/app_autostart.py`, `modules/focus_guard/window_watcher.py`/`window_actions.py` et `modules/focus_guard/adapters/*_notifications_gateway.py` abstraits en Strategy (`Protocol` + implémentation réelle Windows/Linux — X11/EWMH pour la détection/action sur les fenêtres via `python-xlib`, `gsettings`/GNOME pour couper les notifications — macOS en no-op volontaire tant qu'aucun Mac n'est disponible pour le tester) : **Focus Guard est désormais fonctionnel de bout en bout sur Linux** (détection, actions, notifications, popups d'alerte — rendu visuel vérifié par capture d'écran réelle sous X11/Xvfb, pas seulement en mode offscreen), mots-clés de catégorisation niveau 1 complétés côté Linux (Steam, Zoom, terminaux, gestionnaires de fichiers) ; reste à faire : implémentation macOS réelle (dès qu'un Mac est disponible pour tester) — détail dans `.claude/projet.md`
