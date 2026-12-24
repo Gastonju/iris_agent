@@ -46,7 +46,7 @@ from modules.article_reader.reading import (
     ReadingMode,
     SourceText,
 )
-from modules.article_reader.reading_view import ConsentView, MessageView, WaitingView
+from modules.article_reader.reading_view import MessageView, WaitingView
 from shared.app_settings import SettingsStore
 from shared.i18n.translator import long_date, tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -56,6 +56,7 @@ from shared.page_corner.corner_card import CardAction
 from shared.page_corner.page_corner import PageCorner, PageHelp, Presence, Section
 from shared.screen_area import ScreenBox
 from shared.security.keyring_manager import get_api_key
+from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import SidePanel
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.clipboard_copy import SelectionCopier, send_select_all_and_copy
@@ -68,6 +69,11 @@ _ENABLED_SETTING = "article_reader_enabled"
 _SELECTION_FOOTER = "Seuls le texte sélectionné et tes questions sont envoyés à l'IA."
 _PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
 _ARTICLE_FOOTER = "Le texte de l'article et tes questions sont envoyés à l'IA."
+_AI_OFF_TEXTS = (
+    "L'IA est coupée pour Article Reader",
+    "Les résumés, les explications et les réponses viennent de l'IA. Rien n'est envoyé tant "
+    "que tu ne l'as pas allumée dans les réglages d'Article Reader.",
+)
 _PDF_LOADING = "Iris attend que le PDF ait fini de charger. Laisse-le affiché."
 _SUMMARIZE, _EXPLAIN = "Résumer", "Expliquer"
 # Un lecteur PDF met plusieurs secondes à copier un gros document.
@@ -114,6 +120,8 @@ class ArticleReader(QObject):
 
     # L'état a changé sans passer par la fenêtre d'Iris.
     changed = Signal()
+    # L'utilisateur demande les réglages du module, dans la fenêtre d'Iris.
+    settings_requested = Signal()
 
     _progressed = Signal(int, object)
     _done = Signal(int, object, object)
@@ -333,16 +341,14 @@ class ArticleReader(QObject):
         if self._is_allowed():
             self._begin(request)
             return
-        view = ConsentView(partial(self._on_consent, request), self.panel.dismiss)
-        self._show(view, footer="")
+        self._show(AiOffView(*_AI_OFF_TEXTS, self._open_settings), footer="")
 
     def _is_allowed(self) -> bool:
         return self._consents.is_granted(ConsentFeature.CLOUD_READING)
 
-    def _on_consent(self, request: _Request) -> None:
-        self.set_ai_consent(True)
-        self.changed.emit()
-        self._begin(request)
+    def _open_settings(self) -> None:
+        self.panel.dismiss()
+        self.settings_requested.emit()
 
     def _begin(self, request: _Request) -> None:
         self._job_id += 1

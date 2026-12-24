@@ -13,8 +13,8 @@ from modules.tutor.answer_check import is_right, read_answer
 from modules.tutor.lesson import FirstHint, Hint, Review
 from modules.tutor.notebook import Notebook
 from modules.tutor.panel_views import (
+    AI_OFF_TEXTS,
     PAUSE_TEXT,
-    AiOffView,
     AnswerBox,
     HintView,
     ProblemView,
@@ -23,6 +23,7 @@ from modules.tutor.panel_views import (
 )
 from modules.tutor.study_page import Exercise
 from shared.ask_ai import AiProblem
+from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import SidePanel
 
 _TITLE = "Tutor"
@@ -89,7 +90,7 @@ class HintPanel(QObject):
         else:
             self.window.set_bottom(None)
             self.window.set_footer("")
-            self.window.set_content(AiOffView(self._open_settings))
+            self.window.set_content(AiOffView(*AI_OFF_TEXTS, self._open_settings))
         self.window.open_on(screen)
 
     def read(self, key: Hashable, exercise: Exercise, attempt: str) -> None:

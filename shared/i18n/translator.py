@@ -578,15 +578,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Le texte de l'article et tes questions sont envoyés à l'IA.": (
         "The article's text and your questions are sent to the AI."
     ),
-    "Envoyer ce texte à l'IA ?": "Send this text to the AI?",
-    "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
-    "Internet. Rien ne part sans un geste de ta part. Évite les documents "
-    "confidentiels.": (
-        "To help you read, Iris sends the chosen text to Groq, an AI service on the "
-        "Internet. Nothing leaves unless you ask for it. Avoid confidential documents."
-    ),
-    "Oui, envoyer": "Yes, send it",
-    "Non merci": "No thanks",
     "Réessayer": "Try again",
     "Fait": "Fact",
     "Avis": "Opinion",
@@ -830,6 +821,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Fermer": "Close",
     "Ne plus m'accompagner": "Stop helping me",
+    "L'IA est coupée pour Article Reader": "The AI is off for Article Reader",
+    "Les résumés, les explications et les réponses viennent de l'IA. Rien n'est envoyé tant "
+    "que tu ne l'as pas allumée dans les réglages d'Article Reader.": (
+        "Summaries, explanations and answers come from the AI. Nothing is sent until you switch "
+        "it on in the Article Reader settings."
+    ),
     "L'IA est coupée pour le Tutor": "The AI is off for the Tutor",
     "Les indices, les fiches et les explications viennent de l'IA. Rien n'est envoyé tant "
     "que tu ne l'as pas allumée dans les réglages du Tutor.": (

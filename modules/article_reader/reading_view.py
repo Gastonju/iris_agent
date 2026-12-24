@@ -1,4 +1,4 @@
-"""Contenus du panneau « Aide à la lecture » : attente, accord, message, résultat."""
+"""Contenus du panneau « Aide à la lecture » : attente, message, résultat."""
 
 from __future__ import annotations
 
@@ -91,36 +91,6 @@ class WaitingView(ThemedView):
     def _set_text(self, text: str) -> None:
         self._text = text
         self._label.setText(text)
-
-
-class ConsentView(ThemedView):
-    """Demande l'accord avant le tout premier envoi à l'IA."""
-
-    def __init__(self, on_accept: Callable[[], None], on_refuse: Callable[[], None]) -> None:
-        """Construit la vue.
-
-        Args:
-            on_accept: Appelé si l'utilisateur accepte l'envoi.
-            on_refuse: Appelé s'il préfère ne pas envoyer.
-        """
-        super().__init__()
-        self._on_accept = on_accept
-        self._on_refuse = on_refuse
-        self.rebuild()
-
-    def build(self, column: QVBoxLayout) -> None:
-        """Explication et deux boutons."""
-        theme = theme_manager.current
-        title = tr("Envoyer ce texte à l'IA ?")
-        column.addWidget(panel_label(title, theme.slate_900, 15, bold=True))
-        explanation = tr(
-            "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
-            "Internet. Rien ne part sans un geste de ta part. Évite les documents "
-            "confidentiels."
-        )
-        column.addWidget(panel_label(explanation, theme.slate_700, 13))
-        column.addWidget(panel_button(tr("Oui, envoyer"), self._on_accept, primary=True))
-        column.addWidget(panel_button(tr("Non merci"), self._on_refuse, primary=False))
 
 
 class MessageView(ThemedView):

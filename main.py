@@ -565,12 +565,14 @@ def _start_app(
         window.raise_()
         window.activateWindow()
 
-    def _show_tutor_settings() -> None:
-        window.open_module_settings(TUTOR_KEY)
+    def _show_settings(module_key: str) -> None:
+        window.open_module_settings(module_key)
         _restore_window()
 
+    if article_reader is not None:
+        article_reader.settings_requested.connect(partial(_show_settings, ARTICLE_READER_KEY))
     if tutor is not None:
-        tutor.settings_requested.connect(_show_tutor_settings)
+        tutor.settings_requested.connect(partial(_show_settings, TUTOR_KEY))
 
     # Gardées en vie tout le long de `app.exec()` : une icône ou un serveur
     # local qui sort de portée est détruit par le garbage collector Python

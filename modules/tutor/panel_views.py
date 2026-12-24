@@ -1,4 +1,4 @@
-"""Contenus du panneau de droite : IA coupée, attente, piste, réussite, problème."""
+"""Contenus du panneau de droite : attente, piste, réussite, problème."""
 
 from __future__ import annotations
 
@@ -22,35 +22,12 @@ _SKELETON_WIDTHS_PX = (320, 260, 300, 190)
 _SKELETON_HEIGHT_PX = 10
 _ANSWER_HEIGHT_PX = 38
 _MAX_ANSWER_CHARS = 500
+AI_OFF_TEXTS = (
+    "L'IA est coupée pour le Tutor",
+    "Les indices, les fiches et les explications viennent de l'IA. Rien n'est envoyé tant "
+    "que tu ne l'as pas allumée dans les réglages du Tutor.",
+)
 PAUSE_TEXT = "L'IA est très demandée. Iris reprend toute seule dans {seconds} secondes…"
-
-
-class AiOffView(ThemedView):
-    """Dit que l'IA est coupée. L'accord se donne dans Iris, jamais ici."""
-
-    def __init__(self, on_open_settings: Callable[[], None]) -> None:
-        """Construit la vue.
-
-        Args:
-            on_open_settings: Montre les réglages du module dans Iris.
-        """
-        super().__init__()
-        self._on_open_settings = on_open_settings
-        self.rebuild()
-
-    def build(self, column: QVBoxLayout) -> None:
-        """Explication et bouton vers les réglages."""
-        theme = theme_manager.current
-        title = tr("L'IA est coupée pour le Tutor")
-        column.addWidget(text_label(title, theme.slate_900, 15, bold=True))
-        explanation = tr(
-            "Les indices, les fiches et les explications viennent de l'IA. Rien n'est envoyé tant "
-            "que tu ne l'as pas allumée dans les réglages du Tutor."
-        )
-        column.addWidget(text_label(explanation, theme.slate_700, 13))
-        column.addWidget(
-            panel_button(tr("Ouvrir les réglages"), self._on_open_settings, primary=True)
-        )
 
 
 class WaitingView(ThemedView):

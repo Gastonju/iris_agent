@@ -392,7 +392,7 @@ def test_reading_and_studying_share_one_pill(launch: _Launch) -> None:
     assert window._tutor.corner is _article_reader(window).corner
 
 
-def test_the_tutor_can_open_its_settings_in_iris(
+def test_a_panel_can_open_the_settings_of_its_module_in_iris(
     launch: _Launch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _iris, window = launch()
@@ -401,7 +401,9 @@ def test_the_tutor_can_open_its_settings_in_iris(
     assert isinstance(window._tutor, Tutor)
     window._tutor.settings_requested.emit()
     assert window._active_screen == SCREEN_TUTOR_DETAIL
-    assert shown == [window]
+    _article_reader(window).settings_requested.emit()
+    assert window._active_screen == SCREEN_ARTICLE_READER_DETAIL
+    assert shown == [window, window]
 
 
 def test_the_tutor_is_not_built_where_it_does_not_exist(
@@ -433,14 +435,13 @@ def test_article_reader_starts_with_iris_and_stays_off_when_the_user_says_so(
     assert _writing_coach(new_window).status is not ModuleStatus.PAUSED
 
 
-def test_agreeing_in_the_reading_panel_shows_in_the_consents(
+def test_the_reading_agreement_can_be_withdrawn_in_the_consents(
     launch: _Launch, qt_app: QApplication
 ) -> None:
     _iris, window = launch()
     window._navigate(SCREEN_CONSENTS)
     assert not _consent_toggle(window, READING_AI_TITLE).isChecked()
 
-    # Ce que fait « Oui, envoyer » dans le panneau.
     _article_reader(window).set_ai_consent(True)
     _article_reader(window).changed.emit()
 

@@ -30,8 +30,8 @@ from modules.tutor.flash_card import CARD_WIDTH_PX
 from modules.tutor.lesson import Deck, Exchange, Explanation, PracticeStep, StudyMode, Turn
 from modules.tutor.notebook import Card, Notebook, StudiedCourse
 from modules.tutor.panel_views import (
+    AI_OFF_TEXTS,
     PAUSE_TEXT,
-    AiOffView,
     ProblemView,
     RemovalView,
     WaitingView,
@@ -43,6 +43,7 @@ from modules.tutor.tutor_window import RoomSummary, TutorWindow, WindowActions
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import tr, translator
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
+from shared.side_panel.ai_off_view import AiOffView
 from shared.ui_theme.theme import theme_manager
 
 T = TypeVar("T")
@@ -284,7 +285,7 @@ class StudyRoom(QObject):
         if self._desk.is_allowed:
             ask()
             return
-        self._show(lambda: AiOffView(self._on_open_settings))
+        self._show(lambda: AiOffView(*AI_OFF_TEXTS, self._on_open_settings))
         self._waiting_for_ai = ask
 
     def _on_paused(self, pause_s: int) -> None:

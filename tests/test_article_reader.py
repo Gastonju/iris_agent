@@ -45,7 +45,7 @@ from modules.article_reader.reading import (
     ReadingPoint,
     SourceText,
 )
-from modules.article_reader.reading_view import ConsentView, MessageView, ReadingView, WaitingView
+from modules.article_reader.reading_view import MessageView, ReadingView, WaitingView
 from shared.app_settings import SettingsStore
 from shared.i18n.translator import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
@@ -53,6 +53,7 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
+from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX, SidePanel
 from shared.text_selection.selection import Selection, SelectionAction
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -777,38 +778,27 @@ def test_a_selection_is_read_and_shown(make_bench: Callable[..., Bench]) -> None
     assert "Seuls le texte sélectionné et tes questions sont envoyés à l'IA." in bench.texts()
 
 
-def test_nothing_is_sent_before_the_first_agreement(make_bench: Callable[..., Bench]) -> None:
-    bench = make_bench(consent=False)
-    bench.select("Un passage")
-    bench.executor.run_all()
-    assert bench.view(ConsentView) is not None
-    assert bench.ai.received == []
-    bench.click("Oui, envoyer")
-    bench.executor.run_all()
-    assert len(bench.ai.received) == 1
-    assert bench.consents.is_granted(ConsentFeature.CLOUD_READING)
-
-
-def test_a_refusal_closes_the_panel_and_sends_nothing(make_bench: Callable[..., Bench]) -> None:
-    bench = make_bench(consent=False)
-    bench.select("Un passage")
-    bench.click("Non merci")
-    bench.executor.run_all()
-    assert not bench.module.panel.isVisible()
-    assert bench.ai.received == []
-    assert not bench.consents.is_granted(ConsentFeature.CLOUD_READING)
-
-
-def test_agreeing_in_the_panel_refreshes_the_window_of_iris(
+def test_without_consent_the_panel_only_points_to_the_settings(
     make_bench: Callable[..., Bench],
 ) -> None:
+    """L'accord se donne dans Iris, jamais dans le panneau."""
     bench = make_bench(consent=False)
-    refreshed: list[bool] = []
-    bench.module.changed.connect(lambda: refreshed.append(bench.module.ai_consent_granted))
+    asked: list[bool] = []
+    bench.module.settings_requested.connect(lambda: asked.append(True))
     bench.select("Un passage")
-    assert refreshed == []
-    bench.click("Oui, envoyer")
-    assert refreshed == [True]
+    bench.executor.run_all()
+    assert bench.view(AiOffView) is not None
+    assert bench.ai.received == []
+
+    bench.click("Ouvrir les réglages")
+    assert asked == [True]
+    assert not bench.module.panel.isVisible()
+    assert not bench.consents.is_granted(ConsentFeature.CLOUD_READING)
+
+    bench.module.set_ai_consent(True)
+    bench.select("Un passage")
+    bench.executor.run_all()
+    assert len(bench.ai.received) == 1
 
 
 def test_withdrawing_the_agreement_stops_a_reading_in_progress(
@@ -824,7 +814,7 @@ def test_withdrawing_the_agreement_stops_a_reading_in_progress(
     bench.executor.run_all()
     assert not bench.module.panel.isVisible()
     bench.select("Un autre passage")
-    assert bench.view(ConsentView) is not None
+    assert bench.view(AiOffView) is not None
 
 
 def test_switched_off_the_module_leaves_nothing_on_screen(make_bench: Callable[..., Bench]) -> None:
@@ -935,10 +925,18 @@ def test_retry_is_only_offered_when_it_can_help() -> None:
 
 
 def _choose_on_page(bench: Bench, label: str) -> None:
+    _open_card(bench)
+    _choose_on_card(bench, label)
+
+
+def _open_card(bench: Bench) -> None:
     bench.module.watcher.poll()
     assert bench.corner.pill.isVisible()
     bench.corner.pill.clicked.emit()
     assert not bench.corner.pill.isVisible()
+
+
+def _choose_on_card(bench: Bench, label: str) -> None:
     buttons = bench.corner.card.findChildren(QPushButton)
     next(b for b in buttons if b.text() == label).click()
     bench.executor.run_all()
@@ -995,11 +993,10 @@ def test_a_pdf_without_known_file_is_copied(make_bench: Callable[..., Bench]) ->
 
 
 def test_nothing_is_copied_from_another_window(make_bench: Callable[..., Bench]) -> None:
-    bench = make_bench(consent=False, pdf=OpenPdf(7))
-    _choose_on_page(bench, "Résumer")
+    bench = make_bench(pdf=OpenPdf(7))
+    _open_card(bench)
     bench.windows.window = ReaderWindow(8, "Messagerie", PDF_WINDOW.area)
-    bench.click("Oui, envoyer")
-    bench.executor.run_all()
+    _choose_on_card(bench, "Résumer")
     assert bench.copier.calls == 0
     assert bench.view(MessageView) is not None
 
@@ -1036,12 +1033,9 @@ def test_an_article_is_read_without_selecting_anything(make_bench: Callable[...,
 def test_an_article_is_not_read_before_the_agreement(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(consent=False, article=WEB_ARTICLE)
     _choose_on_page(bench, "Expliquer")
-    assert bench.view(ConsentView) is not None
+    assert bench.view(AiOffView) is not None
     assert bench.articles.reads == 0
     assert bench.ai.received == []
-    bench.click("Oui, envoyer")
-    bench.executor.run_all()
-    assert bench.ai.received[0][1] is ReadingMode.EXPLANATION
 
 
 def test_the_beginning_of_an_article_is_never_shown_as_the_whole(
