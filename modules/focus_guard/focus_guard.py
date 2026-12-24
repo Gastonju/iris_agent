@@ -31,6 +31,7 @@ from modules.focus_guard.detector import (
     activity_label,
     categorize,
     is_ignorable_window,
+    is_lock_screen,
     is_within_work_hours,
     site_scope_label,
     work_key,
@@ -216,8 +217,11 @@ class FocusGuard(QObject):
 
     @property
     def is_watching(self) -> bool:
-        """Indique si les distractions sont surveillées en ce moment (voir `_should_run`)."""
-        return self.is_running and self._should_run(self._now_provider())
+        """Indique si les distractions déclenchent une alerte en ce moment.
+
+        Le temps peut être compté sans alerte (voir `_alerts_allowed`).
+        """
+        return self.is_running and self._alerts_allowed(self._now_provider())
 
     @property
     def mode(self) -> FocusMode:
@@ -240,9 +244,9 @@ class FocusGuard(QObject):
     def surveillance_override(self) -> bool | None:
         """Forçage manuel de la surveillance.
 
-        `None` = automatique (horaires de bureau en mode Libre, à toute heure
-        en Pomodoro et en Deep Work), `True` = forcée active même hors
-        horaires, `False` = forcée inactive dans tous les cas.
+        `None` = automatique (alertes aux horaires de bureau en mode Libre, à
+        toute heure en Pomodoro et en Deep Work), `True` = alertes même hors
+        horaires, `False` = ni alerte ni temps compté, dans tous les cas.
         """
         return self._surveillance_override
 
@@ -257,15 +261,15 @@ class FocusGuard(QObject):
 
     @property
     def office_hours(self) -> tuple[int, int]:
-        """Plage horaire de surveillance par défaut : `(heure_début, heure_fin)`.
+        """Plage horaire des alertes par défaut : `(heure_début, heure_fin)`.
 
         Ignorée tant que `surveillance_override` force un état, en Pomodoro et
-        en Deep Work (voir `_should_run`).
+        en Deep Work (voir `_alerts_allowed`).
         """
         return (self._office_hours_start_h, self._office_hours_end_h)
 
     def set_office_hours(self, start_h: int, end_h: int) -> None:
-        """Change la plage horaire de surveillance par défaut.
+        """Change la plage horaire des alertes par défaut.
 
         Args:
             start_h: Heure de début, incluse (0-23).
@@ -583,22 +587,31 @@ class FocusGuard(QObject):
                 self._interrupt_observation()
         self._last_tick_at = now
         self._collect_verdict(now)
-        # Le minuteur avance toujours, même surveillance forcée inactive : seule
-        # la détection de distraction (ci-dessous) respecte `_should_run`.
+        # Le minuteur avance toujours, même surveillance forcée inactive.
         self._advance_pomodoro(now)
-        should_run = self._should_run(now)
-        if should_run and self._pomodoro.phase not in _REST_PHASES:
-            self._watch_window(now)
+        alerts_allowed = self._alerts_allowed(now)
+        forced_off = self._surveillance_override is False
+        if not forced_off and self._pomodoro.phase not in _REST_PHASES:
+            self._watch_window(now, alerts_allowed=alerts_allowed)
         else:
             self._interrupt_observation()
         # Après l'observation : ces messages passent derrière une alerte ou un
         # changement de phase survenus au même instant (voir `popups.py`).
         self._maybe_trigger_end_of_day_summary(now)
-        self._maybe_trigger_break_reminder(now, should_run=should_run)
+        self._maybe_trigger_break_reminder(now, alerts_allowed=alerts_allowed)
 
-    def _watch_window(self, now: datetime) -> None:
-        """Observe la fenêtre active et déclenche, si besoin, l'alerte de distraction."""
+    def _watch_window(self, now: datetime, *, alerts_allowed: bool) -> None:
+        """Compte le temps de la fenêtre active et déclenche, si besoin, l'alerte de distraction.
+
+        Args:
+            now: Horodatage courant.
+            alerts_allowed: `False` pour seulement compter (voir `_alerts_allowed`).
+        """
         window = self._window_provider()
+        if window is not None and is_lock_screen(window):
+            # Sinon un ordinateur verrouillé et laissé allumé ajoutait la nuit au bilan.
+            self._interrupt_observation()
+            return
         if window is not None and is_ignorable_window(window):
             # Vue utilitaire sans contenu observable (ex. popup "Picture-in-
             # picture" de Chrome/Edge quand on quitte un onglet vidéo pour un
@@ -613,7 +626,11 @@ class FocusGuard(QObject):
         site_scope = site_scope_label(window) if window is not None else None
         elapsed_s = self._poll_elapsed_s(now)
 
-        self._detector.observe(window, category, now)
+        if alerts_allowed:
+            self._detector.observe(window, category, now)
+        else:
+            # La soirée ne doit pas déclencher d'alerte dès la reprise des horaires.
+            self._forget_distraction()
         self._track_activity_time.record(category, label, elapsed_s, now)
         if window is not None and category is ActivityCategory.UNKNOWN:
             self._unresolved_s[label] = self._unresolved_s.get(label, 0) + elapsed_s
@@ -800,7 +817,12 @@ class FocusGuard(QObject):
             level=level,
         )
 
-    def _should_run(self, now: datetime) -> bool:
+    def _alerts_allowed(self, now: datetime) -> bool:
+        """Indique si une distraction peut déclencher une alerte à cet instant.
+
+        Hors horaires de bureau, le mode Libre compte le temps sans rien
+        afficher (demande de Gaston, 2026-12-25).
+        """
         if self._surveillance_override is not None:
             return self._surveillance_override
         if self._mode is not FocusMode.MONITORING:
@@ -823,7 +845,7 @@ class FocusGuard(QObject):
         if self._end_of_day_summary_enabled:
             self.end_of_day_summary_triggered.emit(self.daily_summary(now.date()))
 
-    def _maybe_trigger_break_reminder(self, now: datetime, *, should_run: bool) -> None:
+    def _maybe_trigger_break_reminder(self, now: datetime, *, alerts_allowed: bool) -> None:
         """Émet `break_reminder_triggered` après une période prolongée de travail sans pause.
 
         Récurrent, toutes les `constants.BREAK_REMINDER_INTERVAL_S`. Jamais
@@ -832,7 +854,7 @@ class FocusGuard(QObject):
         `DISTRACTION_RECOVERY_S` vaut coupure et remet le chrono à zéro.
         Désactivé en mode Pomodoro, qui a déjà ses propres pauses.
         """
-        if self._mode is FocusMode.POMODORO or not should_run:
+        if self._mode is FocusMode.POMODORO or not alerts_allowed:
             self._work_streak_started_at = None
             return
         if self._detector.is_distracted_now:

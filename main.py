@@ -16,7 +16,7 @@ import logging
 import math
 import sys
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -80,6 +80,8 @@ logger = logging.getLogger(__name__)
 # de Gaston 2026-12-13).
 _APP_SLOTS = 3
 _SECONDS_PER_HOUR = 3600
+# Barres affichées de chaque côté de l'heure en cours : à 14 h, de 9 h à 19 h.
+_HOURS_AROUND_NOW = 5
 # Hauteurs 0..1 : une tranche vide reste un simple trait ; une tranche suivie
 # est visible tout de suite, puis grandit à chaque minute.
 _EMPTY_BAR_HEIGHT = 0.04
@@ -130,18 +132,16 @@ def _app_slots(apps: tuple[AppTime, ...]) -> tuple[tuple[str, str, float], ...]:
     )
 
 
-def _displayed_hours(daily_summary: DailySummary, office_hours: tuple[int, int]) -> range:
-    """Heures affichées : les horaires de bureau, élargis à toute heure ayant de l'activité."""
-    start_h, end_h = office_hours
-    active = [
-        bucket.hour
-        for bucket in daily_summary.hourly_buckets
-        if bucket.productive_seconds or bucket.distracting_seconds
-    ]
-    return range(min([start_h, *active]), max([end_h - 1, *active]) + 1)
+def _hours_around(now: datetime) -> tuple[datetime, ...]:
+    """Heures affichées sur l'Accueil, l'heure en cours au milieu, à cheval sur minuit au besoin."""
+    return tuple(
+        now + timedelta(hours=offset) for offset in range(-_HOURS_AROUND_NOW, _HOURS_AROUND_NOW + 1)
+    )
 
 
-def _hourly_bars(daily_summary: DailySummary, hours: range) -> tuple[tuple[float, str, str], ...]:
+def _hourly_bars(
+    summary_of: Callable[[date], DailySummary], hours: tuple[datetime, ...]
+) -> tuple[tuple[float, str, str], ...]:
     """Convertit les buckets horaires réels en barres de présentation (une par heure de `hours`).
 
     Le 3e élément (durée formatée, ex. "41 min") alimente l'info-bulle
@@ -150,10 +150,14 @@ def _hourly_bars(daily_summary: DailySummary, hours: range) -> tuple[tuple[float
     quoi correspond la hauteur d'une barre sans deviner (retour de Gaston,
     2026-12-15 : "on comprend pas à quoi ça sert").
     """
-    buckets_by_hour = {bucket.hour: bucket for bucket in daily_summary.hourly_buckets}
+    buckets = {
+        (day, bucket.hour): bucket
+        for day in {moment.date() for moment in hours}
+        for bucket in summary_of(day).hourly_buckets
+    }
     bars: list[tuple[float, str, str]] = []
-    for hour in hours:
-        bucket = buckets_by_hour.get(hour)
+    for moment in hours:
+        bucket = buckets.get((moment.date(), moment.hour))
         if bucket is None or (bucket.productive_seconds == 0 and bucket.distracting_seconds == 0):
             bars.append((_EMPTY_BAR_HEIGHT, "empty", _format_duration_label(0)))
             continue
@@ -183,7 +187,7 @@ def _event_rows(events: tuple[EventLogEntry, ...]) -> tuple[tuple[str, str, str]
 def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
     """Convertit le vrai bilan + l'état Pomodoro en vue de présentation pour `HomeWindow`."""
     daily = guard.daily_summary()
-    hours = _displayed_hours(daily, guard.office_hours)
+    hours = _hours_around(datetime.now())
     sessions_per_cycle, cycles = guard.pomodoro_cycles_setting
     return DailySummaryView(
         focus_percent=daily.concentration_pct,
@@ -198,8 +202,8 @@ def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
         pomodoro_cycles=max(guard.pomodoro_cycle, cycles),
         minutes_to_break=math.ceil(guard.pomodoro_remaining_s() / 60),
         pomodoro_phase=guard.pomodoro_phase.value,
-        hourly_bars=_hourly_bars(daily, hours),
-        first_hour=hours.start,
+        hourly_bars=_hourly_bars(guard.daily_summary, hours),
+        first_hour=hours[0].hour,
         productive_apps=_app_slots(daily.top_productive_apps),
         distractions=_app_slots(daily.top_distracting_apps),
         distraction_count=daily.alert_count,
@@ -464,7 +468,7 @@ def _start_app(
     if args.fast:
         # Sans ça, tester en dehors de 9h-20h ne déclencherait jamais rien en
         # mode Libre (le seul limité à cette plage, voir
-        # `FocusGuard._should_run`) — `--fast` est déjà un mode de test
+        # `FocusGuard._alerts_allowed`) — `--fast` est déjà un mode de test
         # explicite, jamais actif par défaut.
         guard.set_surveillance_override(True)
     PopupPresenter(guard)

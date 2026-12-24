@@ -334,6 +334,31 @@ class TestDiscoverScreen:
         assert screen.property("clock") == screen.property("endClock")
 
 
+@pytest.mark.parametrize(("supported", "shown"), [({"tutor"}, True), (set(), False)])
+def test_the_welcome_screen_only_promises_what_works_here(
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_autostart: dict[str, object],
+    supported: set[str],
+    shown: bool,
+) -> None:
+    """L'écran ne parlait que de Focus Guard (retour de Gaston, 2026-12-25)."""
+    del qt_app, isolated_autostart
+    monkeypatch.setattr(onboarding_wizard, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(app_autostart, "app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(onboarding_wizard, "supported_modules", lambda: supported)
+    wizard = OnboardingWizard(db_path=tmp_path / "iris_memory.db", office_hours=(9, 20))
+    root = wizard._quick_widget.rootObject()
+    assert root is not None
+
+    lines = _find_discover_screen(root).property("lines").toVariant()
+
+    titles = [line["title"] for line in lines]
+    assert ("Il t'aide là où tu travailles" in titles) is shown
+    assert titles[0] == "Il veille sur ta concentration"
+
+
 def _find_modules_screen(root: QQuickItem) -> QObject:
     """Instance chargée par le `Loader` de l'écran "Les modules" (étape 1)."""
     item = root.findChild(QObject, "onboardingModulesScreen")

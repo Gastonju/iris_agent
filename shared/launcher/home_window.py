@@ -506,8 +506,8 @@ class HomeWindow(QMainWindow):
             focus_guard_running_provider: Source de l'état réel de la boucle
                 de surveillance Focus Guard (en pause ou non). `None` affiche
                 toujours "actif", sans bascule possible.
-            surveillance_active_provider: Lit si les distractions sont
-                surveillées en ce moment (libellés "active"/"en pause").
+            surveillance_active_provider: Lit si les distractions déclenchent
+                une alerte en ce moment (voir `_surveillance_label`).
             alert_threshold_provider: Source du seuil d'alerte réel du mode
                 courant, déjà formaté ("5 min").
             on_focus_guard_running_toggled: Appelé avec le nouvel état quand
@@ -856,6 +856,23 @@ class HomeWindow(QMainWindow):
         if self._surveillance_active_provider is None:
             return True
         return self._surveillance_active_provider()
+
+    def _surveillance_label(self) -> str:
+        """Ce que fait Focus Guard en ce moment : alerter, seulement compter, ou rien."""
+        if self._is_surveillance_active():
+            # Ces modes sont surveillés à toute heure : afficher la plage serait faux.
+            any_hour_modes = {
+                FOCUS_MODE_POMODORO: tr("Pomodoro"),
+                FOCUS_MODE_DEEP_WORK: tr("Deep Work"),
+            }
+            period = any_hour_modes.get(self._focus_mode, self._office_hours_label())
+            return tr("Surveillance active · {hours}").format(hours=period)
+        forced_off = self._surveillance_override == SURVEILLANCE_OVERRIDE_FORCED_INACTIVE
+        if forced_off or not self._focus_guard_running:
+            return tr("Surveillance en pause")
+        return tr("Temps compté · alertes dès {hour}").format(
+            hour=format_hour_label(self._office_hours[0])
+        )
 
     def _office_hours_label(self, separator: str = "–") -> str:
         start_h, end_h = self._office_hours
@@ -1273,22 +1290,10 @@ class HomeWindow(QMainWindow):
             }
             for icon_key, label, screen_key in nav_entries
         ]
-        active = self._is_surveillance_active()
-        status = (
-            tr("Surveillance active · {hours}") if active else tr("Surveillance en pause · {hours}")
-        )
-        watched_period = self._office_hours_label()
-        if active:
-            # Ces modes sont surveillés à toute heure : afficher la plage serait faux.
-            any_hour_modes = {
-                FOCUS_MODE_POMODORO: tr("Pomodoro"),
-                FOCUS_MODE_DEEP_WORK: tr("Deep Work"),
-            }
-            watched_period = any_hour_modes.get(self._focus_mode, watched_period)
         payload: dict[str, object] = {
             "navItems": nav_items,
-            "surveillanceLabel": status.format(hours=watched_period),
-            "surveillanceActive": active,
+            "surveillanceLabel": self._surveillance_label(),
+            "surveillanceActive": self._is_surveillance_active(),
             "planBadgeLabel": tr("Plan actuel"),
             "planName": tr("Free"),
             "planDescription": self._upgrade_teaser(),
@@ -2610,7 +2615,10 @@ class HomeWindow(QMainWindow):
         return build_settings_row(
             theme,
             tr("Horaires de bureau"),
-            tr("Hors de cette plage, Iris ne surveille qu'en Pomodoro ou en Deep Work."),
+            tr(
+                "Iris compte ton temps à toute heure. Hors de cette plage, pas d'alerte, sauf en"
+                " Pomodoro ou en Deep Work."
+            ),
             control,
         )
 

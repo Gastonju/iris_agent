@@ -20,10 +20,10 @@ NOTIFICATIONS_CUT_MARKER_PATH = app_data_dir() / "notifications_cut"
 EVENT_LOG_DISPLAY_LIMIT = 50
 
 # ─── Horaires de bureau ────────────────────────────────────────────────────
-# Fenêtre pendant laquelle la surveillance tourne par défaut (borne de début
-# incluse, fin exclue). En dehors : seul un override manuel réactive Focus
-# Guard (voir `FocusGuard.set_surveillance_override`) — le Pomodoro, lui,
-# n'est jamais soumis à cette plage (voir `FocusGuard._poll`).
+# Fenêtre pendant laquelle le mode Libre envoie des alertes par défaut (borne de
+# début incluse, fin exclue). Le temps, lui, compte à toute heure (demande de
+# Gaston, 2026-12-25), et Pomodoro/Deep Work alertent à toute heure (voir
+# `FocusGuard._alerts_allowed`).
 WORK_HOURS_START_H = 9
 WORK_HOURS_END_H = 20
 
@@ -89,6 +89,8 @@ SITE_FEED_PAGES: frozenset[str] = frozenset(
 # entre deux onglets YouTube). Match exact (pas une sous-chaîne) : un titre
 # de page légitime pourrait contenir ces mots sans être cette fenêtre.
 IGNORED_WINDOW_TITLES: frozenset[str] = frozenset({"picture-in-picture", "picture in picture"})
+# Écran de verrouillage de Windows : personne n'est devant l'ordinateur.
+LOCK_SCREEN_PROCESS_NAME = "lockapp.exe"
 
 # ─── Pomodoro ───────────────────────────────────────────────────────────────
 POMODORO_WORK_MIN = 25

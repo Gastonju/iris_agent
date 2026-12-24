@@ -149,6 +149,18 @@ def is_ignorable_window(window: ActiveWindow) -> bool:
     return window.title.strip().lower() in constants.IGNORED_WINDOW_TITLES
 
 
+def is_lock_screen(window: ActiveWindow) -> bool:
+    """Indique si `window` est l'écran de verrouillage : l'utilisateur est parti.
+
+    Args:
+        window: Fenêtre active observée.
+
+    Returns:
+        `True` pour l'écran de verrouillage de Windows.
+    """
+    return window.process_name.lower() == constants.LOCK_SCREEN_PROCESS_NAME
+
+
 def _truncate_label(label: str) -> str:
     """Tronque un libellé à `ACTIVITY_LABEL_MAX_LENGTH`, avec une ellipse."""
     if len(label) <= constants.ACTIVITY_LABEL_MAX_LENGTH:

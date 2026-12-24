@@ -262,18 +262,33 @@ def test_set_mode_to_same_mode_is_a_noop(tmp_path: Path, qt_app: QApplication) -
 # ─── Horaires de bureau ─────────────────────────────────────────────────────
 
 
-def test_poll_does_nothing_outside_work_hours_without_override(
-    tmp_path: Path, qt_app: QApplication
-) -> None:
+def test_time_counts_outside_work_hours(tmp_path: Path, qt_app: QApplication) -> None:
+    """À minuit, le compteur restait à zéro (retour de Gaston, 2026-12-25)."""
     clock = _Clock(_OUT_OF_HOURS)
-    window_box = _WindowBox(_distracting_window())
+    window_box = _WindowBox(_productive_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
-    alerts: list[DistractionAlert] = []
-    guard.alert_triggered.connect(alerts.append)
-    for _ in range(5):
-        clock.advance(2)
-        guard.poll_now()
-    assert guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds == 0
+    guard.poll_now()
+    _poll_through(guard, clock, 60)
+    window_box.window = _distracting_window()
+    _poll_through(guard, clock, 30)
+
+    summary = guard.daily_summary(_OUT_OF_HOURS.date())
+    assert (summary.productive_seconds, summary.distracting_seconds) == (60, 30)
+    assert not guard.is_watching
+
+
+def test_a_locked_computer_left_on_counts_nothing(tmp_path: Path, qt_app: QApplication) -> None:
+    clock = _Clock(_OUT_OF_HOURS)
+    window_box = _WindowBox(_productive_window())
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.poll_now()
+    _poll_through(guard, clock, 60)
+    window_box.window = ActiveWindow("LockApp.exe", "Écran de verrouillage par défaut de Windows")
+    _poll_through(guard, clock, 3600)
+    window_box.window = _productive_window()
+    guard.poll_now()
+
+    assert guard.daily_summary(_OUT_OF_HOURS.date()).tracked_seconds == 60
 
 
 def test_poll_runs_outside_work_hours_with_override_true(
@@ -989,7 +1004,7 @@ def test_end_of_day_summary_fires_even_when_surveillance_is_overridden_off(
     """Le récapitulatif de fin de journée ne dépend pas de `surveillance_override`.
 
     `surveillance_override=False` ne concerne que la détection de
-    distraction (`_should_run`), pas ce popup, qui ne suit que l'heure de
+    distraction (`_alerts_allowed`), pas ce popup, qui ne suit que l'heure de
     fin des horaires de bureau.
     """
     clock = _Clock(datetime(2026, 10, 15, constants.WORK_HOURS_END_H - 1, 59, 30))

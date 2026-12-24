@@ -63,6 +63,11 @@ def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, obj
     productive_colors = (theme.teal, theme.teal_light, theme.teal_pale)
     distraction_colors = (theme.amber, theme.amber_light, theme.amber_lighter)
     pomodoro_title, pomodoro_hint = _pomodoro_texts(summary)
+    # Le soir, les barres passent minuit : 22h, 23h, 0h, 1h...
+    hour_labels = [
+        format_hour_label((summary.first_hour + index) % 24)
+        for index in range(len(summary.hourly_bars))
+    ]
     return {
         "summary": {
             "focusPercent": summary.focus_percent,
@@ -73,12 +78,12 @@ def build_home_payload(summary: DailySummaryView, theme: Theme) -> dict[str, obj
         },
         "hours": [
             {
-                "label": format_hour_label(summary.first_hour + index),
+                "label": label,
                 "value": value,
                 "tone": tone,
-                "tip": bar_tooltip(format_hour_label(summary.first_hour + index), tone, duration),
+                "tip": bar_tooltip(label, tone, duration),
             }
-            for index, (value, tone, duration) in enumerate(summary.hourly_bars)
+            for label, (value, tone, duration) in zip(hour_labels, summary.hourly_bars, strict=True)
         ],
         "productiveApps": _app_rows(summary.productive_apps, productive_colors),
         "distractions": _app_rows(summary.distractions, distraction_colors),
