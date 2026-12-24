@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QMainWindow, QWidget
@@ -28,8 +28,10 @@ from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentR
 from shared.iris_memory.constants import IRIS_MEMORY_DB_PATH
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.launcher.ai_uses import AiUse, ai_uses_of
 from shared.launcher.module_catalog import (
     ModuleInfo,
+    PlanSection,
     build_catalog,
     supported_modules,
 )
@@ -40,6 +42,8 @@ from shared.ui_theme.theme_bridge import ThemeBridge
 
 WIZARD_WIDTH = 920
 WIZARD_HEIGHT = 640
+# Écran « L'IA » (voir `aiStep` dans `Onboarding.qml`).
+AI_STEP = 2
 _ONBOARDING_MARKER_NAME = ".onboarding_shown"
 _QML_DIR = Path(__file__).parent / "qml"
 _ONBOARDING_QML = _QML_DIR / "Onboarding.qml"
@@ -65,6 +69,45 @@ def mark_onboarding_seen(*, marker_path: Path | None = None) -> None:
     """
     path = marker_path if marker_path is not None else app_data_dir() / _ONBOARDING_MARKER_NAME
     path.touch()
+
+
+def first_step_to_show(
+    *, marker_path: Path | None = None, db_path: Path | None = None
+) -> int | None:
+    """Indique par quel écran ouvrir la présentation avant de démarrer Iris.
+
+    Args:
+        marker_path: Voir `has_seen_onboarding`.
+        db_path: Fichier SQLite des consentements (remplaçable en test).
+
+    Returns:
+        Le premier écran au tout premier lancement. L'écran « L'IA » si un module a besoin
+        d'un accord jamais demandé (après une mise à jour). `None` s'il n'y a rien à montrer.
+    """
+    if not has_seen_onboarding(marker_path=marker_path):
+        return 0
+    return AI_STEP if _unanswered(_consent_manager(db_path)) else None
+
+
+def _consent_manager(db_path: Path | None) -> ConsentManager:
+    return ConsentManager(SqliteConsentRepository(db_path or IRIS_MEMORY_DB_PATH))
+
+
+def _catalog() -> tuple[PlanSection, ...]:
+    return build_catalog(supported_modules())
+
+
+def _available_ai_uses() -> list[tuple[ModuleInfo, AiUse]]:
+    return ai_uses_of(module for section in _catalog() for module in section.modules)
+
+
+def _unanswered(consent_manager: ConsentManager) -> list[ConsentFeature]:
+    """Accords à demander : aucune réponse, et rien d'activé par défaut."""
+    return [
+        use.feature
+        for _module, use in _available_ai_uses()
+        if consent_manager.needs_answer(use.feature)
+    ]
 
 
 def _module_state_label(module: ModuleInfo) -> str:
@@ -98,7 +141,7 @@ def _build_modules_payload() -> dict[str, object]:
     groups: list[dict[str, object]] = []
     flat_modules: list[dict[str, object]] = []
     index = 0
-    for section in build_catalog(supported_modules()):
+    for section in _catalog():
         group_modules: list[dict[str, object]] = []
         for module in section.modules:
             entry: dict[str, object] = {
@@ -161,39 +204,67 @@ class _OnboardingWindowBridge(QObject):
 
 
 class _OnboardingConsentBridge(QObject):
-    """Pont QML → Python pour le consentement IA cloud (écran 3, "Un réglage").
+    """Pont QML → Python pour l'écran « L'IA » : un accord par module qui s'en sert.
 
-    Écrit dès le clic sur un choix — pas besoin d'attendre "Continuer" (voir
-    `OnboardingConsentScreen.qml`) — via le même `ConsentManager` que
-    `classify_activity.py`, pour que Focus Guard respecte immédiatement le
-    choix fait ici (activée par défaut, un refus l'emporte toujours).
+    Chaque réponse est écrite dès le clic, avec le même `ConsentManager` que les modules :
+    elle vaut tout de suite, même si la présentation est rejouée pendant qu'Iris tourne.
     """
+
+    answered = Signal()
 
     def __init__(self, consent_manager: ConsentManager, parent: QObject | None = None) -> None:
         """Garde une référence vers le gestionnaire de consentements.
 
         Args:
-            consent_manager: Cas d'usage partagé avec `classify_activity.py`.
+            consent_manager: Cas d'usage partagé avec les modules.
             parent: Parent Qt optionnel.
         """
         super().__init__(parent)
         self._consent_manager = consent_manager
 
-    @Slot(result=bool)
-    def isCloudClassificationEnabled(self) -> bool:  # noqa: N802 - nom lu par QML
-        """Indique si la classification IA est active (choix fait, ou réglage par défaut)."""
-        return self._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+    @Slot(result="QVariantList")
+    def aiUses(self) -> list[dict[str, str]]:  # noqa: N802 - nom lu par QML
+        """Une ligne par module : ce qu'il envoie, et la réponse déjà donnée (vide sinon)."""
+        return [
+            {
+                "feature": use.feature.value,
+                "name": module.name,
+                "icon": module.icon,
+                "sends": tr(use.sends),
+                "answer": self._answer_to(use.feature),
+            }
+            for module, use in _available_ai_uses()
+        ]
 
-    @Slot(bool)
-    def setCloudClassificationConsent(self, granted: bool) -> None:  # noqa: N802 - nom lu par QML
+    @Slot(str, bool)
+    def answer(self, feature: str, granted: bool) -> None:
         """Enregistre le choix explicite de l'utilisateur.
 
         Args:
-            granted: `True` si l'utilisateur accepte l'envoi à l'IA (Groq).
+            feature: Valeur de `ConsentFeature`, telle que donnée par `aiUses`.
+            granted: `True` si l'utilisateur accepte l'envoi à l'IA.
         """
-        self._consent_manager.set_consent(
-            ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION, granted=granted
+        self._consent_manager.set_consent(ConsentFeature(feature), granted=granted)
+        self.answered.emit()
+
+    def _all_answered(self) -> bool:
+        return not _unanswered(self._consent_manager)
+
+    allAnswered = Property(bool, _all_answered, notify=answered)  # noqa: N815 - nom lu par QML
+
+    @Slot(result=str)
+    def aiModuleNames(self) -> str:  # noqa: N802 - nom lu par QML
+        """Noms des modules qui peuvent utiliser l'IA, séparés par des virgules."""
+        return ", ".join(
+            module.name
+            for module, use in _available_ai_uses()
+            if self._consent_manager.is_granted(use.feature)
         )
+
+    def _answer_to(self, feature: ConsentFeature) -> str:
+        if self._consent_manager.needs_answer(feature):
+            return ""
+        return "yes" if self._consent_manager.is_granted(feature) else "no"
 
 
 class _OnboardingReadyBridge(QObject):
@@ -231,6 +302,7 @@ class OnboardingWizard(QMainWindow):
         *,
         db_path: Path | None = None,
         office_hours: tuple[int, int],
+        initial_step: int = 0,
     ) -> None:
         """Construit la présentation (couleurs du thème lues en QML, via `ThemeBridge`).
 
@@ -246,6 +318,7 @@ class OnboardingWizard(QMainWindow):
                 — à l'appelant (`main.py`) de les fournir, depuis les
                 constantes au tout premier lancement, ou depuis
                 `FocusGuard.office_hours` lors d'une visite rejouée.
+            initial_step: Écran affiché en premier (voir `first_step_to_show`).
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -272,11 +345,9 @@ class OnboardingWizard(QMainWindow):
         # (contrairement aux ponts, reconstruits à chaque changement de
         # langue) : rien dans son état ne dépend du QML, pas besoin de
         # retoucher le fichier SQLite à chaque fois.
-        self._consent_manager = ConsentManager(
-            SqliteConsentRepository(db_path if db_path is not None else IRIS_MEMORY_DB_PATH)
-        )
+        self._consent_manager = _consent_manager(db_path)
 
-        self._build_quick_widget()
+        self._build_quick_widget(initial_step=initial_step)
 
     def _build_quick_widget(self, *, initial_step: int = 0) -> None:
         """Construit (ou reconstruit) le `QQuickWidget` et ses ponts QML.
@@ -363,6 +434,9 @@ class OnboardingWizard(QMainWindow):
         """Marque la présentation comme vue, quelle que soit la façon dont elle se ferme."""
         if not self._closing:
             self._closing = True
+            # Fermer sans répondre vaut « non », pour ne pas redemander à chaque lancement.
+            for feature in _unanswered(self._consent_manager):
+                self._consent_manager.set_consent(feature, granted=False)
             mark_onboarding_seen()
             self.completed.emit()
         super().closeEvent(event)

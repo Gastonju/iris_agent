@@ -70,3 +70,11 @@ def test_status_is_declined_not_undecided_after_explicit_refusal(tmp_path: Path)
     manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
     manager.set_consent(_FEATURE, granted=False)
     assert manager.status(_FEATURE) is ConsentStatus.DECLINED
+
+
+def test_the_question_is_asked_until_there_is_an_answer(tmp_path: Path) -> None:
+    manager = ConsentManager(SqliteConsentRepository(tmp_path / "test.db"))
+    assert manager.needs_answer(ConsentFeature.CLOUD_WRITING)
+    assert not manager.needs_answer(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+    manager.set_consent(ConsentFeature.CLOUD_WRITING, granted=False)
+    assert not manager.needs_answer(ConsentFeature.CLOUD_WRITING)

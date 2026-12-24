@@ -10,10 +10,18 @@ import os
 import time
 from collections.abc import Callable, Hashable, Iterable, Sequence
 from concurrent.futures import Future
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from modules.writing_coach.faults import Fault, corrected, own_text, with_ai_faults
+from modules.writing_coach.faults import (
+    Fault,
+    Severity,
+    corrected,
+    merged,
+    own_text,
+    with_ai_faults,
+)
 from modules.writing_coach.text_field import Mark, TextField, TextFieldReader
+from shared.mail_advice import CheckMail, MailAdvice
 from shared.screen_area import ScreenBox
 
 _PAUSE_S = 0.7
@@ -24,12 +32,16 @@ _PASSAGE_CHARS = 3000
 _MAX_REMEMBERED_FIELDS = 20
 # Clé du bouton « Ignorer », comme celle d'une faute (voir `Fault.key`).
 ATTACHMENT_KEY = "IRIS:pièce jointe oubliée"
-# Joindre un fichier ne change pas le texte : il faut regarder de temps en temps.
+# Suivi du destinataire : ignorer le ton avec une personne ne vaut que pour elle.
+TONE_KEY_START = "TON"
+# Joindre un fichier ou changer de destinataire ne change pas le texte : il faut regarder
+# de temps en temps. Le fichier est attendu, le destinataire est le plus souvent déjà là.
 _ATTACHMENT_CHECK_S = 2.0
+_RECIPIENT_CHECK_S = 10.0
+# Regarder fige l'application un instant : au plus un dixième du temps.
+_REST_RATIO = 9
 
 Check = Callable[[str], "Future[tuple[Fault, ...]]"]
-# Dit si le texte annonce une pièce jointe absente du message en cours.
-LacksAttachment = Callable[[str], bool]
 
 
 @dataclass(frozen=True)
@@ -39,10 +51,26 @@ class Review:
     text: str = field(repr=False)
     # Début et fin de la partie relue, sans le mail cité.
     passage: tuple[int, int]
+    # Fautes et mots trop familiers (`Severity.TONE`).
     faults: tuple[Fault, ...]
     marks: tuple[Mark, ...]
     area: ScreenBox
-    lacks_attachment: bool = False
+    mail: MailAdvice = MailAdvice()
+
+    @property
+    def familiar_words(self) -> tuple[Fault, ...]:
+        """Mots trop familiers pour le destinataire."""
+        return tuple(fault for fault in self.faults if fault.severity is Severity.TONE)
+
+    @property
+    def mistakes(self) -> tuple[Fault, ...]:
+        """Vraies fautes."""
+        return tuple(fault for fault in self.faults if fault.severity is not Severity.TONE)
+
+    @property
+    def polite_greeting(self) -> str:
+        """Salutation attendue dans la version reformulée, vide si le ton convient."""
+        return self.mail.greeting if self.familiar_words else ""
 
     def passage_with(self, changes: Sequence[Fault]) -> str:
         """Partie relue, une fois `changes` appliqués."""
@@ -63,15 +91,14 @@ class _Draft:
     pending_text: str = ""
     checked: bool = False
     faults: tuple[Fault, ...] = ()
-    lacks_attachment: bool = False
-    attachment_checked_at: float | None = None
+    mail: MailAdvice = MailAdvice()
+    next_mail_check: float = 0.0
 
 
 class DraftWatcher:
     """Appelé plusieurs fois par seconde, dit à chaque fois ce qu'il faut afficher.
 
-    Rien pendant la frappe, et rien sur un texte que l'utilisateur n'a pas
-    touché : ouvrir un mail ou un vieux document ne le fait pas corriger.
+    Rien pendant la frappe. Un texte déjà écrit est relu dès qu'on clique dedans.
     """
 
     def __init__(
@@ -80,7 +107,7 @@ class DraftWatcher:
         check: Check,
         clock: Callable[[], float] = time.monotonic,
         ignored: Iterable[str] = (),
-        lacks_attachment: LacksAttachment = lambda _text: False,
+        check_mail: CheckMail = lambda _text: MailAdvice(),
     ) -> None:
         """Prépare le suivi.
 
@@ -89,21 +116,21 @@ class DraftWatcher:
             check: Lance la recherche de fautes dans un texte, sans attendre.
             clock: Horloge, en secondes.
             ignored: Clés des fautes à ne pas signaler.
-            lacks_attachment: Cherche une pièce jointe annoncée mais absente.
+            check_mail: Conseils sur le mail : ton, pièce jointe oubliée.
         """
         self._reader = reader
         self._check = check
         self._clock = clock
         self._drafts: dict[Hashable, _Draft] = {}
         self._ignored = set(ignored)
-        self._lacks_attachment = lacks_attachment
+        self._check_mail = check_mail
 
     def tick(self) -> Review | None:
         """Regarde le champ actif, une fois.
 
         Returns:
             La relecture du texte, `None` tant qu'il n'y en a pas : frappe en
-            cours, texte jamais modifié, ou aucun champ actif.
+            cours ou aucun champ actif.
         """
         active = self._reader.focused()
         text = active.text() if active is not None else None
@@ -111,7 +138,8 @@ class DraftWatcher:
             return None
         draft = self._drafts.get(active.key)
         if draft is None:
-            self._remember(_Draft(active, text))
+            passage = _passage(text, active.cursor())
+            self._remember(_Draft(active, text, changed_at=self._clock(), passage=passage))
             return None
         if text != draft.text:
             self._on_change(draft, active, text)
@@ -182,7 +210,7 @@ class DraftWatcher:
         draft.passage = _passage(text, position)
         draft.changed_at = self._clock()
         draft.checked, draft.faults = False, ()
-        draft.attachment_checked_at = None
+        draft.mail, draft.next_mail_check = MailAdvice(), 0.0
 
     def _advance(self, draft: _Draft) -> None:
         if draft.pending is not None:
@@ -201,27 +229,41 @@ class DraftWatcher:
         if len(passage.split()) >= _MIN_WORDS:
             draft.pending, draft.pending_text = self._check(passage), draft.text
 
-    def _shown_faults(self, draft: _Draft) -> Sequence[Fault]:
-        return tuple(fault for fault in draft.faults if fault.key not in self._ignored)
+    def _shown_faults(self, draft: _Draft) -> tuple[Fault, ...]:
+        # Le ton d'abord : « stp » est trop familier avant d'être mal écrit.
+        faults = merged(_familiar_faults(draft.mail, draft.passage[0]), draft.faults)
+        return tuple(fault for fault in faults if fault.key not in self._ignored)
 
     def _review(self, draft: _Draft) -> Review | None:
-        faults = tuple(self._shown_faults(draft))
         area = draft.field.area() if draft.checked else None
         if area is None:
             return None
-        lacks_attachment = self._check_attachment(draft)
-        return Review(
-            draft.text, draft.passage, faults, draft.field.marks(), area, lacks_attachment
-        )
-
-    def _check_attachment(self, draft: _Draft) -> bool:
+        self._look_at_mail(draft)
+        faults, mail = self._shown_faults(draft), draft.mail
         if ATTACHMENT_KEY in self._ignored:
-            return False
-        now, last = self._clock(), draft.attachment_checked_at
-        if last is None or now - last >= _ATTACHMENT_CHECK_S:
-            draft.attachment_checked_at = now
-            draft.lacks_attachment = self._lacks_attachment(draft.text[slice(*draft.passage)])
-        return draft.lacks_attachment
+            mail = replace(mail, has_attachment=None)
+        return Review(draft.text, draft.passage, faults, draft.field.marks(), area, mail)
+
+    def _look_at_mail(self, draft: _Draft) -> None:
+        started = self._clock()
+        if started < draft.next_mail_check:
+            return
+        before = draft.mail
+        draft.mail = self._check_mail(draft.text[slice(*draft.passage)])
+        waits_for_file = draft.mail.has_attachment is not None
+        delay = _ATTACHMENT_CHECK_S if waits_for_file else _RECIPIENT_CHECK_S
+        now = self._clock()
+        draft.next_mail_check = now + max(delay, _REST_RATIO * (now - started))
+        if draft.mail.familiar != before.familiar:
+            draft.field.locate(draft.text, self._shown_faults(draft))
+
+
+def _familiar_faults(mail: MailAdvice, offset: int) -> tuple[Fault, ...]:
+    key = f"{TONE_KEY_START}:{mail.recipient}"
+    return tuple(
+        Fault(offset + found.start, found.words, found.formal, "", key, Severity.TONE)
+        for found in mail.familiar
+    )
 
 
 def _passage(text: str, position: int) -> tuple[int, int]:

@@ -18,12 +18,13 @@ import sys
 from collections.abc import Callable
 from datetime import date
 from functools import partial
+from pathlib import Path
 
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from modules.article_reader.article_reader import ArticleReader
-from modules.email_coach.attachment import create_attachment_check
+from modules.email_coach.email_coach import EmailCoach
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from modules.focus_guard.detector import format_duration
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
@@ -64,9 +65,10 @@ from shared.launcher.module_catalog import (
     WRITING_COACH_KEY,
     supported_modules,
 )
-from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
+from shared.launcher.onboarding_wizard import OnboardingWizard, first_step_to_show
 from shared.launcher.tray_icon import AppTrayIcon
 from shared.page_corner.page_corner import PageCorner
+from shared.security.shared_key import store_shared_key
 from shared.text_selection.assistant import SelectionAssistant
 
 logger = logging.getLogger(__name__)
@@ -335,15 +337,17 @@ def _restore_settings(
             logger.warning("Réglage enregistré invalide ignoré : %s.", name)
 
 
-def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
-    """Prépare Writing Coach, `None` là où il n'existe pas encore."""
+def build_writing_coach(settings: SettingsStore, email_coach: EmailCoach) -> WritingCoach | None:
+    """Prépare Writing Coach et le relie à Email Coach, `None` là où il n'existe pas encore."""
     if WRITING_COACH_KEY not in supported_modules():
         return None
-    return WritingCoach(
+    writing_coach = WritingCoach(
         settings,
         ConsentManager(SqliteConsentRepository()),
-        create_attachment_check=create_attachment_check,
+        create_mail_check=email_coach.create_check,
     )
+    email_coach.follow(writing_coach)
+    return writing_coach
 
 
 def build_article_reader(settings: SettingsStore, corner: PageCorner) -> ArticleReader | None:
@@ -468,7 +472,8 @@ def _start_app(
     app.aboutToQuit.connect(guard.stop)
     guard.start()
     logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
-    writing_coach = build_writing_coach(settings)
+    email_coach = EmailCoach(settings)
+    writing_coach = build_writing_coach(settings, email_coach)
     if writing_coach is not None:
         app.aboutToQuit.connect(writing_coach.stop)
         writing_coach.start()
@@ -536,6 +541,7 @@ def _start_app(
         writing_coach=writing_coach,
         article_reader=article_reader,
         tutor=tutor,
+        email_coach=email_coach if writing_coach is not None else None,
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
     # popup) : affichés tout de suite, pas 15 s plus tard.
@@ -605,6 +611,9 @@ def main() -> None:
         logger.info("Iris tourne déjà en arrière-plan — fenêtre existante ramenée au premier plan.")
         return
 
+    if getattr(sys, "frozen", False):
+        store_shared_key(Path(sys.executable).parent)
+
     # Références gardées dans cette liste (pas des variables locales
     # classiques) : qu'Iris démarre tout de suite ou après la présentation,
     # tout doit rester vivant jusqu'à `app.exec()` ci-dessous — un objet Qt
@@ -615,13 +624,16 @@ def main() -> None:
     def _launch_real_app() -> None:
         kept_alive.extend(_start_app(app, args))
 
-    if has_seen_onboarding():
+    first_step = first_step_to_show()
+    if first_step is None:
         _launch_real_app()
     else:
         # Avant `build_focus_guard()` : pas encore de `FocusGuard` dont lire
         # `office_hours` au tout premier lancement (voir `_replay_onboarding`,
         # qui lit la valeur réelle une fois Focus Guard démarré).
-        wizard = OnboardingWizard(office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H))
+        wizard = OnboardingWizard(
+            office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H), initial_step=first_step
+        )
         kept_alive.append(wizard)
         wizard.completed.connect(_launch_real_app)
         wizard.show()

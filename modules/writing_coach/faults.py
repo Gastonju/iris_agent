@@ -9,9 +9,14 @@ from difflib import SequenceMatcher
 from enum import IntEnum
 from typing import Any
 
+from modules.writing_coach.own_rules import OwnCorrection, own_corrections
+from modules.writing_coach.work_words import harms_work_word
 from shared.plain_text import plain
 
 _LANGUAGE = "fr"
+# Il prend une phrase française sur dix pour du breton, sans le moindre doute
+# (« Vous avez vu le match de hier soir »).
+_READ_AS_FRENCH = (_LANGUAGE, "br")
 # En dessous, la langue d'un texte ne se devine pas de façon fiable
 # (« Salut ca va » est pris pour du catalan).
 _MIN_CHARS_TO_KNOW_LANGUAGE = 25
@@ -23,20 +28,36 @@ _NOISE_ISSUE_TYPES = frozenset(
     {"typographical", "whitespace", "style", "register", "locale-violation"}
 )
 _NOISE_CATEGORY_PREFIXES = ("PONCTUATION", "CAT_TYPOGRAPHIE", "TYPOGRAPHY", "CASING")
-# « j'ai pas » pour « je n'ai pas », « t'es » pour « tu es » : du langage parlé, pas une faute.
-_NOISE_RULES = frozenset({"FRENCH_WHITESPACE", "P_V_PAS", "BARBARISME_TU"})
+# « j'ai pas » pour « je n'ai pas », « t'es » pour « tu es », « y a pas » : du langage parlé.
+# Les dernières se trompent : « quand vous seriez libre » et « c'est de ma faute » sont
+# justes, et « 3 à 0 » y perdrait son zéro.
+_NOISE_RULES = frozenset(
+    {
+        "FRENCH_WHITESPACE",
+        "P_V_PAS",
+        "BARBARISME_TU",
+        "IL_Y_A",
+        "CONFUSION_FUTUR_CON",
+        "DETERMINER_SENT_END",
+        "DE_MA_FAUTE",
+    }
+)
 _APOSTROPHES = "'’"
+_DIGITS = re.compile(r"\d+")
+_CUT = re.compile(rf"[ \-{_APOSTROPHES}]")
 # Petits mots réduits à une lettre devant une voyelle : « jespere », « lami ».
 _ELIDED_LETTERS = "cdjlmnst"
 _VOWELS = "aeiouyh"
 
 _SPELLING_CATEGORY = "TYPOS"
+_GRAMMAR_CATEGORY = "CAT_GRAMMAIRE"
 # Tournures que certains acceptent (« se rappeler de »).
 _DISPUTED_CATEGORY = "CAT_TOURS_CRITIQUES"
 # Un seul accent y change le mot (« a » et « à »), donc le sens.
 _CONFUSED_WORDS_CATEGORIES = frozenset({"CAT_HOMONYMES_PARONYMES", "AGREEMENT"})
 
 _UNKNOWN_WORD_RULE = "FR_SPELLING_RULE"
+_OWN_KEY = "IRIS"
 _UNKNOWN_WORD_EXPLANATION = "Ce mot n'est pas dans le dictionnaire."
 # « Le verbe «  » devrait être… » : le correcteur oublie parfois de citer le mot.
 _EMPTY_QUOTES = re.compile(r"\s*«\s*»")
@@ -48,7 +69,28 @@ _MIN_UNKNOWN_WORD_CHARS = 4
 _MIN_LIKENESS = 0.83
 _MIN_SHORT_WORD_LIKENESS = 0.75
 _SHORT_WORD_CHARS = 5
+_SAME_WORDS_LIKENESS = 0.5
 _SENTENCE_END = ".!?…\n:"
+# Le verbe attendu après « je ». Pour « je m'appe », il propose « nappe », « happe »…
+_VERB_AFTER_JE_RULE = "JE_VERBE"
+# « je vien » : il propose « rien » et « vienne » avant « viens ».
+_SILENT_ENDINGS = ("s", "x", "e", "t")
+_VERB_RULES = frozenset({_VERB_AFTER_JE_RULE, "PRONSUJ_NONVERBE"})
+# « les cours commences » : il propose « commencés » avant « commencent ».
+_PARTICIPLE = re.compile(r"ée?s?$")
+_SUBJECT_RULES = frozenset({"ACCORD_SUJET_VERBE", "ACCORD_R_PERS_VERBE"})
+# On les entend, donc ils sont voulus : c'est la suite, muette, qui est fautive. « Vous
+# trouveras » donne « vous trouverez », pas « il vous trouvera » ; « ma fautes », « ma faute ».
+_HEARD_WORDS = frozenset(
+    "je tu on nous vous un une le la les du des au aux ce ces mon ma mes ton ta tes son sa ses"
+    " notre nos votre vos deux trois quatre cinq six dix".split()
+)
+# « Il » et « ils » s'entendent pareil : là, c'est le verbe qui dit lequel est le bon.
+_UNSURE_SUBJECTS = frozenset({"il", "ils", "elle", "elles"})
+# Il propose « entre » : après « je », sa règle passe avant le dictionnaire.
+_FORGOTTEN_ACCENTS = {"etre": "être"}
+# Au milieu d'une phrase, un mot inconnu avec une majuscule est un nom, sauf ceux-là.
+_TITLES = frozenset({"monsieur", "madame", "mademoiselle"})
 
 # Début d'un mail cité sous la réponse. Sans ancre de début de ligne : certaines
 # applis ne rendent pas le saut de ligne qui précède.
@@ -68,6 +110,8 @@ Ask = Callable[[str], object]
 class Severity(IntEnum):
     """Gravité d'une faute, de la moins à la plus gênante pour qui lit."""
 
+    # Pas une faute : des mots trop familiers pour le destinataire du mail.
+    TONE = 0
     # Accent, trait d'union ou apostrophe oubliés, tournure discutée.
     LIGHT = 1
     # Mot mal écrit.
@@ -155,17 +199,40 @@ def find_faults(text: str, ask: Ask) -> tuple[Fault, ...]:
     """Cherche les fautes de `text`, en deux lectures.
 
     La seconde relit le texte corrigé : « si ya » devient « si il y a », puis
-    « s'il y a ». Elle écarte aussi une correction que le correcteur défait.
+    « s'il y a ». Elle écarte aussi une correction que le correcteur défait, et trouve
+    les fautes qu'une autre cachait : « je vius contact », puis « je vous contact ».
 
     Args:
         text: Texte à relire.
         ask: Interroge le correcteur, rend sa réponse JSON.
     """
-    first = parse_answer(text, ask(text))
+    found = merged(map(_own_fault, own_corrections(text)), parse_answer(text, ask(text)))
+    first = _without_doubtful(text, found)
     if not first:
         return ()
     once = corrected(text, first)
     return _merge(text, first, once, parse_answer(once, ask(once)))
+
+
+def _without_doubtful(text: str, faults: Sequence[Fault]) -> tuple[Fault, ...]:
+    """Laisse à la seconde lecture une faute de grammaire qui en suit une autre.
+
+    « Je les vu » : il propose « l'ai » puis « vis », trompé par « les ». Une fois « les »
+    corrigé, il ne trouve plus rien à redire à « vu ».
+    """
+    kept: list[Fault] = []
+    for fault in faults:
+        follows = bool(kept) and text[kept[-1].end : fault.start].isspace()
+        if not follows or fault.key.startswith((_UNKNOWN_WORD_RULE, _OWN_KEY)):
+            kept.append(fault)
+    return tuple(kept)
+
+
+def _own_fault(found: OwnCorrection) -> Fault:
+    category = _SPELLING_CATEGORY if found.is_misspelling else _GRAMMAR_CATEGORY
+    severity = _severity(found.wrong, found.fix, category)
+    key = f"{_OWN_KEY}:{found.wrong.lower()}"
+    return Fault(found.start, found.wrong, found.fix, found.explanation, key, severity)
 
 
 def parse_answer(text: str, answer: object) -> tuple[Fault, ...]:
@@ -190,7 +257,7 @@ def _is_foreign(text: str, language: object) -> bool:
     return (
         isinstance(code, str)
         and isinstance(confidence, float)
-        and not code.startswith(_LANGUAGE)
+        and not code.startswith(_READ_AS_FRENCH)
         and confidence >= _SURE_CONFIDENCE
     )
 
@@ -222,7 +289,7 @@ def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
         return None
     start = index[first]
     wrong = text[start : index[first + length]]
-    fix = _best_fix(wrong, fixes, is_unknown_word=rule_id == _UNKNOWN_WORD_RULE)
+    fix = _best_fix(wrong, fixes, rule_id)
     is_presentation = issue_type in _NOISE_ISSUE_TYPES or category.startswith(
         _NOISE_CATEGORY_PREFIXES
     )
@@ -233,11 +300,18 @@ def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
         or "\n" in fix
         or not fix
         or wrong == fix
+        # « ils veule » : il propose « meulent ».
+        or (rule_id in _VERB_RULES and plain(fix)[:1] != plain(wrong)[:1])
+        # « voir le match » : il préfère « regarder ». C'est un choix, pas une faute.
+        or (category == _DISPUTED_CATEGORY and _likeness(wrong, fix) < _SAME_WORDS_LIKENESS)
+        or harms_work_word(wrong, fix)
+        or _DIGITS.findall(wrong) != _DIGITS.findall(fix)
     )
     if is_noise:
         return None
     if rule_id == _UNKNOWN_WORD_RULE:
-        if _is_name_or_shorthand(text, start, wrong) or not _looks_like(wrong, fix):
+        is_name = fix.lower() not in _TITLES and _is_name_or_shorthand(text, start, wrong)
+        if is_name or not _looks_like(wrong, fix):
             return None
         message = _UNKNOWN_WORD_EXPLANATION
     message = _EMPTY_QUOTES.sub("", message)
@@ -248,7 +322,7 @@ def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
 def _severity(wrong: str, fix: str, category: str) -> Severity:
     if category == _DISPUTED_CATEGORY:
         return Severity.LIGHT
-    if _bare(wrong) == _bare(fix) and category not in _CONFUSED_WORDS_CATEGORIES:
+    if bare(wrong) == bare(fix) and category not in _CONFUSED_WORDS_CATEGORIES:
         return Severity.LIGHT
     return Severity.MEDIUM if category == _SPELLING_CATEGORY else Severity.SERIOUS
 
@@ -258,31 +332,88 @@ def _lacks_apostrophe(wrong: str, fix: str) -> bool:
     return wrong.isalpha() and any(sign in fix for sign in _APOSTROPHES)
 
 
-def _best_fix(wrong: str, fixes: Sequence[str], *, is_unknown_word: bool) -> str:
+def _best_fix(wrong: str, fixes: Sequence[str], rule_id: str) -> str:
     """La meilleure proposition du correcteur : ce n'est pas toujours la première."""
+    if wrong in _FORGOTTEN_ACCENTS:
+        return _FORGOTTEN_ACCENTS[wrong]
     if "(" not in wrong:
         # Il met entre parenthèses un mot qu'il ne sait pas conjuguer : « m'a (plu) ».
         fixes = [fix.replace("(", "").replace(")", "") for fix in fixes]
+    # « decalé » : « décalé », pas « d'écalé ».
+    only_accents = (fix for fix in fixes if bare(fix) == bare(wrong) and not _CUT.search(fix))
+    if rule_id == _UNKNOWN_WORD_RULE and (accented := next(only_accents, "")):
+        return accented
     for fix in fixes:
         # « ma plu » : « m'a plu » vient après « me plaire ».
-        if any(sign in fix for sign in _APOSTROPHES) and _bare(fix) == _bare(wrong):
+        if any(sign in fix for sign in _APOSTROPHES) and bare(fix) == bare(wrong):
             return fix
-    if is_unknown_word:
-        return _with_apostrophe(wrong, fixes) or fixes[0]
-    if " " not in wrong:
-        return fixes[0]
-    # « les client » : un « s » oublié est plus probable qu'un « s » en trop.
-    best = next((fix for fix in fixes if fix.startswith(wrong) and fix != wrong), fixes[0])
+    if rule_id == _UNKNOWN_WORD_RULE:
+        return _with_apostrophe(wrong, fixes) or _first_likely(wrong, fixes)
+    return _likely_group(wrong, fixes) if " " in wrong else _likely_word(wrong, fixes, rule_id)
+
+
+def _likely_group(wrong: str, fixes: Sequence[str]) -> str:
+    """La meilleure proposition pour plusieurs mots, comme « vous trouveras »."""
+    first, _space, rest = wrong.lower().partition(" ")
+    if first in _HEARD_WORDS:
+        kept = [fix for fix in fixes if fix.lower().startswith(f"{first} ")]
+    elif first in _UNSURE_SUBJECTS:
+        kept = [fix for fix in fixes if fix.lower().endswith(f" {rest}")]
+    else:
+        # « tout les client » : un « s » oublié est plus probable qu'un « s » en trop.
+        kept = [fix for fix in fixes if fix.startswith(wrong)]
+    best = (kept or fixes)[0]
     # « quelque soit » : il propose « Quelle que soit », même au milieu d'une phrase.
     return best[:1].lower() + best[1:] if wrong[0].islower() else best
 
 
+def _likely_word(wrong: str, fixes: Sequence[str], rule_id: str) -> str:
+    """La meilleure proposition pour un mot que le dictionnaire connaît."""
+    if rule_id == _VERB_AFTER_JE_RULE:
+        # Un mot inconnu : une lettre fausse est plus probable que deux oubliées. « escuse »
+        # donne « excuse », pas « esquisse ».
+        same_start = [fix for fix in fixes if plain(fix)[:1] == plain(wrong)[:1]]
+        letters = set(bare(wrong))
+        fixes = sorted(
+            same_start or fixes,
+            # « tapelle » : « t'appelle » d'abord, qui a les mêmes lettres, pas « tavelle ».
+            key=lambda fix: (set(bare(fix)) != letters, abs(len(fix) - len(wrong))),
+        )
+    if rule_id in _VERB_RULES:
+        silent = next(
+            (fix for fix in fixes if fix[:-1] == wrong and fix[-1] in _SILENT_ENDINGS), ""
+        )
+        if silent:
+            return silent
+    if rule_id in _SUBJECT_RULES:
+        fixes = [fix for fix in fixes if not _PARTICIPLE.search(fix)] or fixes
+    # « je travail » : il propose « suis travail » avant « travaille ».
+    return next((fix for fix in fixes if " " not in fix), fixes[0])
+
+
 def _with_apostrophe(word: str, fixes: Sequence[str]) -> str | None:
     """« jespere » : le correcteur propose « espère », et perdrait le « j »."""
-    first, rest = word[0], _bare(word[1:])
+    first, rest = word[0], bare(word[1:])
     if first.lower() not in _ELIDED_LETTERS or rest[:1] not in _VOWELS:
         return None
-    return next((f"{first}'{fix}" for fix in fixes if _bare(fix) == rest), None)
+    return next((f"{first}'{fix}" for fix in fixes if bare(fix) == rest), None)
+
+
+def _first_likely(word: str, fixes: Sequence[str]) -> str:
+    """La première proposition qui n'invente ni coupure ni nom propre, ou rien.
+
+    « appellle » : il propose « appelle-le » avant « appelle ». « parceque » reste coupé,
+    mais pas « apeller » : « appeler » lui ressemble plus que « a peller ».
+    """
+    whole = [
+        fix
+        for fix in fixes
+        if not _CUT.search(fix)
+        and (bare(fix) == bare(word) or not (word.islower() and fix[:1].isupper()))
+    ]
+    close = (fix for fix in whole if _looks_like(word, fix))
+    cut = (fix for fix in fixes if bare(fix) == bare(word))
+    return next(close, "") or next(cut, "") or next(iter(whole), "")
 
 
 def _is_name_or_shorthand(text: str, start: int, word: str) -> bool:
@@ -297,12 +428,17 @@ def _is_name_or_shorthand(text: str, start: int, word: str) -> bool:
 
 
 def _looks_like(word: str, fix: str) -> bool:
-    likeness = SequenceMatcher(None, plain(word), plain(fix)).ratio()
+    if set(plain(word)) == set(plain(fix)) and abs(len(word) - len(fix)) <= 1:
+        return True  # lettres inversées ou double oubliée : « Monisuer », « aceuil »
     is_short = len(word) <= _SHORT_WORD_CHARS
-    return likeness >= (_MIN_SHORT_WORD_LIKENESS if is_short else _MIN_LIKENESS)
+    return _likeness(word, fix) >= (_MIN_SHORT_WORD_LIKENESS if is_short else _MIN_LIKENESS)
 
 
-def _bare(words: str) -> str:
+def _likeness(word: str, fix: str) -> float:
+    return SequenceMatcher(None, plain(word), plain(fix)).ratio()
+
+
+def bare(words: str) -> str:
     """Les lettres seules : ni accents, ni traits d'union, ni apostrophes, ni espaces."""
     return "".join(char for char in plain(words) if char.isalnum())
 
@@ -310,8 +446,11 @@ def _bare(words: str) -> str:
 def _merge(
     text: str, first: tuple[Fault, ...], once: str, second: tuple[Fault, ...]
 ) -> tuple[Fault, ...]:
-    """Réunit les deux lectures quand la seconde retouche une correction de la première."""
-    merged: list[Fault] = []
+    """Réunit les deux lectures, dans le texte d'origine."""
+    kept: list[Fault] = []
+    retouches: list[Fault] = []
+    # Fin de chaque correction dans le texte corrigé, et décalage du texte qui la suit.
+    shifts: list[tuple[int, int]] = []
     shift = 0
     for fault in first:
         # Place de cette correction dans le texte déjà corrigé.
@@ -319,8 +458,13 @@ def _merge(
         end = start + len(fault.fix)
         shift += len(fault.fix) - len(fault.wrong)
         touching = [other for other in second if other.start < end and other.end > start]
+        retouches.extend(touching)
+        if fault.key.startswith(_OWN_KEY):
+            # Iris est sûr de ses règles : « si je viens, t'as vu » n'est pas « t'aie vu ».
+            touching = [other for other in touching if other.start < start or other.end > end]
+        shifts.append((end, shift))
         if not touching:
-            merged.append(fault)
+            kept.append(fault)
             continue
         left = min(start, *(other.start for other in touching))
         right = max(end, *(other.end for other in touching))
@@ -333,13 +477,16 @@ def _merge(
         reaches_another_fix = (
             once[left:start] != text[original_start : fault.start]
             or once[end:right] != text[fault.end : original_end]
-            or (merged and original_start < merged[-1].end)
+            or (kept and original_start < kept[-1].end)
         )
         if reaches_another_fix:
-            merged.append(fault)
+            kept.append(fault)
         elif fix != wrong:
             worst = max(fault.severity, *(other.severity for other in touching))
-            merged.append(
-                replace(fault, start=original_start, wrong=wrong, fix=fix, severity=worst)
-            )
-    return tuple(merged)
+            kept.append(replace(fault, start=original_start, wrong=wrong, fix=fix, severity=worst))
+    hidden = (
+        other.shifted(-next((by for end, by in reversed(shifts) if end <= other.start), 0))
+        for other in second
+        if other not in retouches
+    )
+    return merged(kept, hidden)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Sequence
 from functools import partial
 
@@ -15,18 +16,19 @@ from PySide6.QtCore import QObject, Signal
 
 from modules.writing_coach.ai_review import AiReview, AiState, AiStatus, Improve, improve
 from modules.writing_coach.badge import Badge
-from modules.writing_coach.faults import Fault, Severity
+from modules.writing_coach.faults import Fault, Severity, bare, corrected, merged
 from modules.writing_coach.language_tool import LanguageTool
 from modules.writing_coach.review_panel import PanelRequests, ReviewPanel
-from modules.writing_coach.session import CreateAttachmentCheck, CreateReader, WritingSession
+from modules.writing_coach.session import CreateMailCheck, CreateReader, WritingSession
 from modules.writing_coach.text_field import create_text_field_reader
 from modules.writing_coach.underlines import Underlines
-from modules.writing_coach.watcher import LacksAttachment, Review
+from modules.writing_coach.watcher import Review
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
-from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.mail_advice import CheckMail, MailAdvice
 from shared.module_status import ModuleStatus
 from shared.screen_area import screen_of, to_logical
 
@@ -36,10 +38,13 @@ _ENABLED_SETTING = "writing_coach_enabled"
 _IGNORED_SETTING = "writing_coach_ignored"
 # Un texte sans faute ne montre la pastille que s'il vaut la peine d'être reformulé.
 _MIN_WORDS_TO_REWRITE = 8
+# Groq limite le nombre de mots par minute, et dit combien de temps attendre. Au-delà,
+# c'est la limite du jour.
+_MAX_PAUSE_S = 60
 
 
-def _no_attachment_check() -> LacksAttachment:
-    return lambda _text: False
+def _no_mail_check() -> CheckMail:
+    return lambda _text: MailAdvice()
 
 
 class WritingCoach(QObject):
@@ -51,7 +56,7 @@ class WritingCoach(QObject):
     # Premier argument : la session, pour écarter ce qu'une session arrêtée enverrait encore.
     _status_changed = Signal(int, object)
     _reviewed = Signal(int, object)
-    _applied = Signal(int, bool)
+    _applied = Signal(int, bool, object)
     _ai_answered = Signal(object, object)
 
     def __init__(
@@ -62,7 +67,7 @@ class WritingCoach(QObject):
         create_reader: CreateReader = create_text_field_reader,
         create_language_tool: Callable[[], LanguageTool] = LanguageTool,
         improve_text: Improve = improve,
-        create_attachment_check: CreateAttachmentCheck = _no_attachment_check,
+        create_mail_check: CreateMailCheck = _no_mail_check,
     ) -> None:
         """Prépare le module, arrêté jusqu'à `start`.
 
@@ -72,29 +77,30 @@ class WritingCoach(QObject):
             create_reader: Construit l'accès aux champs, dans le fil qui s'en servira.
             create_language_tool: Construit le correcteur (celui installé avec Iris par défaut).
             improve_text: Relecture par l'IA (Groq par défaut).
-            create_attachment_check: Construit la recherche d'une pièce jointe oubliée
-                (fournie par Email Coach), dans le fil qui s'en servira.
+            create_mail_check: Construit la vérification des mails (fournie par Email
+                Coach), dans le fil qui s'en servira.
         """
         super().__init__()
         self._settings, self._consents = settings, consents
         self._create_reader = create_reader
         self._create_language_tool = create_language_tool
         self._improve = improve_text
-        self._create_attachment_check = create_attachment_check
+        self._create_mail_check = create_mail_check
         self._session: WritingSession | None = None
         self._session_id = 0
         self._status = ModuleStatus.PAUSED
         self._ignored = _saved_keys(settings)
         self._review: Review | None = None
-        # Dernier texte confié à l'IA, et ce qu'elle en a fait.
-        self._ai_text = ""
+        # Dernière question posée à l'IA (voir `_question`), et ce qu'elle en a fait.
+        self._asked: tuple[str, str] | None = None
         self._ai = AiState(AiStatus.IDLE)
+        # Texte corrigé avant que l'IA ait répondu : elle relira le résultat.
+        self._to_read: str | None = None
         self.underlines = Underlines()
         self.badge = Badge()
-        requests = PanelRequests(
-            apply=self._apply, ignore=self._ignore, ask_ai=self._ask_ai, allow_ai=self._allow_ai
+        self.panel = ReviewPanel(
+            PanelRequests(apply=self._apply, ignore=self._ignore, ask_ai=self._ask_ai)
         )
-        self.panel = ReviewPanel(requests)
         self.badge.clicked.connect(self._on_badge_clicked)
         self._status_changed.connect(self._on_status)
         self._reviewed.connect(self._on_reviewed)
@@ -115,7 +121,7 @@ class WritingCoach(QObject):
         if session is not None:
             session.stop()
         self._status = ModuleStatus.PAUSED
-        self._review = None
+        self._review = self._to_read = None
         self._show_marks(None)
         self.panel.close()
 
@@ -140,7 +146,7 @@ class WritingCoach(QObject):
         """Accorde ou retire l'accord pour l'IA."""
         self._consents.set_consent(ConsentFeature.CLOUD_WRITING, granted=granted)
         # Une réponse encore attendue ne vaut plus rien.
-        self._ai_text = ""
+        self._asked = None
         if self._review is not None:
             self._on_reviewed(self._session_id, self._review)
 
@@ -161,7 +167,7 @@ class WritingCoach(QObject):
         self._session = WritingSession(
             self._create_reader,
             self._create_language_tool(),
-            self._create_attachment_check,
+            self._create_mail_check,
             ignored=self._ignored,
             on_status=partial(self._status_changed.emit, self._session_id),
             on_review=partial(self._reviewed.emit, self._session_id),
@@ -180,12 +186,17 @@ class WritingCoach(QObject):
             return
         self._review = review
         self._show_marks(review)
-        if review is not None:
-            self.panel.update_review(review, self._ai_state(review))
+        if review is None:
+            return
+        to_read, self._to_read = self._to_read, None
+        # Un autre texte affiché entre-temps ne part pas : personne n'a cliqué dessus.
+        if to_read is not None and bare(review.text) == bare(to_read):
+            self._start_ai(review)
+        self.panel.update_review(review, self._ai_state(review))
 
     def _show_marks(self, review: Review | None) -> None:
         if review is None or not (
-            review.faults or review.lacks_attachment or self._is_worth_rewriting(review)
+            review.faults or review.mail.lacks_attachment or self._is_worth_rewriting(review)
         ):
             self.underlines.hide()
             self.badge.hide()
@@ -199,7 +210,7 @@ class WritingCoach(QObject):
             self.underlines.hide()
         worst = max((fault.severity for fault in review.faults), default=Severity.LIGHT)
         self.badge.show_count(
-            len(review.faults), worst, area, lacks_attachment=review.lacks_attachment
+            len(review.faults), worst, area, lacks_attachment=review.mail.lacks_attachment
         )
 
     def _is_worth_rewriting(self, review: Review) -> bool:
@@ -219,18 +230,24 @@ class WritingCoach(QObject):
     def _apply(self, text: str, changes: Sequence[Fault]) -> None:
         self.underlines.hide()
         self.badge.hide()
+        not_read = (AiStatus.IDLE, AiStatus.WAITING)
+        is_unread = self._review is not None and self._ai_state(self._review).status in not_read
+        to_read = corrected(text, changes) if is_unread else None
         session_id = self._session_id
         # Correcteur en plein redémarrage : personne ne répondrait au panneau.
         if self._session is None or self._status is not ModuleStatus.RUNNING:
             self.panel.show_applied(False)
             return
         self._session.post(
-            lambda watcher: self._applied.emit(session_id, watcher.apply(text, changes))
+            lambda watcher: self._applied.emit(session_id, watcher.apply(text, changes), to_read)
         )
 
-    def _on_applied(self, session_id: int, done: bool) -> None:
+    def _on_applied(self, session_id: int, done: bool, to_read: str | None) -> None:
         if session_id != self._session_id:
             return
+        if done and to_read is not None:
+            # La réponse encore attendue parle du texte d'avant.
+            self._asked, self._to_read = None, to_read
         self.panel.show_applied(done)
         if not done:
             self._show_marks(self._review)
@@ -249,20 +266,9 @@ class WritingCoach(QObject):
     # ─── IA ───────────────────────────────────────────────────────────────────
 
     def _ai_state(self, review: Review) -> AiState:
-        status = self._consents.status(ConsentFeature.CLOUD_WRITING)
-        if status is ConsentStatus.DECLINED:
+        if not self.ai_consent_granted:
             return AiState(AiStatus.REFUSED)
-        if status is ConsentStatus.UNDECIDED:
-            return AiState(AiStatus.TO_ALLOW)
-        return self._ai if review.text == self._ai_text else AiState(AiStatus.IDLE)
-
-    def _allow_ai(self, review: Review, allowed: bool) -> None:
-        self._consents.set_consent(ConsentFeature.CLOUD_WRITING, granted=allowed)
-        if allowed:
-            self._ask_ai(review)
-        else:
-            self.panel.update_review(review, self._ai_state(review))
-        self.changed.emit()
+        return self._ai if _question(review) == self._asked else AiState(AiStatus.IDLE)
 
     def _ask_ai(self, review: Review) -> None:
         self._start_ai(review)
@@ -272,7 +278,7 @@ class WritingCoach(QObject):
         # Vérifié ici aussi : c'est le seul endroit d'où un texte peut partir.
         if not self.ai_consent_granted:
             return
-        self._ai_text, self._ai = review.text, AiState(AiStatus.WAITING)
+        self._asked, self._ai = _question(review), AiState(AiStatus.WAITING)
         # Fil `daemon` : quitter Iris n'attend pas la réponse.
         threading.Thread(
             target=self._improve_in_background,
@@ -284,7 +290,7 @@ class WritingCoach(QObject):
     def _improve_in_background(self, review: Review, language: str) -> None:
         answer: AiReview | AiProblem
         try:
-            answer = self._improve(review.text[slice(*review.passage)], language)
+            answer = self._improve_after_pause(review, language)
         except AiError as error:
             answer = error.problem
         except Exception as error:
@@ -293,21 +299,45 @@ class WritingCoach(QObject):
             answer = AiProblem.FAILED
         self._ai_answered.emit(review, answer)
 
+    def _improve_after_pause(self, review: Review, language: str) -> AiReview:
+        """Interroge l'IA, une seconde fois si elle demande une courte pause."""
+        text = review.text[slice(*review.passage)]
+        try:
+            return self._improve(text, language, review.polite_greeting)
+        except AiError as error:
+            pause_s = error.retry_after_s
+            if pause_s is None or pause_s > _MAX_PAUSE_S:
+                raise
+            logger.info("Pause de %.0f s demandée par l'IA.", pause_s)
+            time.sleep(pause_s)
+            # Texte changé ou accord retiré pendant la pause : ne plus rien envoyer.
+            if _question(review) != self._asked:
+                raise
+        return self._improve(text, language, review.polite_greeting)
+
     def _on_ai_answered(self, review: Review, answer: AiReview | AiProblem) -> None:
-        if review.text != self._ai_text or not self.ai_consent_granted:
+        if _question(review) != self._asked or not self.ai_consent_granted:
             return
         if isinstance(answer, AiProblem):
             self._ai = AiState(AiStatus.FAILED, problem=answer)
         else:
             start = review.passage[0]
             faults = tuple(fault.shifted(start) for fault in answer.faults)
-            rewrites = tuple(change.shifted(start) for change in answer.rewrites)
+            # Les mots trop familiers que l'IA a laissés sont remplacés quand même.
+            rewrites = merged(
+                (change.shifted(start) for change in answer.rewrites), review.familiar_words
+            )
             self._ai = AiState(AiStatus.READY, rewrites)
             if self._session is not None:
                 self._session.post(lambda watcher: watcher.add_faults(review.text, faults))
         shown = self._review if self._review is not None else review
         if shown.text == review.text:
             self.panel.update_review(shown, self._ai_state(shown))
+
+
+def _question(review: Review) -> tuple[str, str]:
+    """Ce qui change la réponse de l'IA : le texte, et la politesse due au destinataire."""
+    return review.text, review.polite_greeting
 
 
 def _saved_keys(settings: SettingsStore) -> tuple[str, ...]:

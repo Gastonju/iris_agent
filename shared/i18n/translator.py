@@ -24,7 +24,7 @@ LANGUAGE_DISPLAY_NAMES: dict[str, str] = {"fr": "Français", "en": "English"}
 
 _EN_TRANSLATIONS: dict[str, str] = {
     # Barre supérieure
-    "Bonjour, {name}": "Hello, {name}",
+    "Bonjour": "Hello",
     "Plan Free": "Free plan",
     "Passer à Pro": "Upgrade to Pro",
     "Activer": "Enable",
@@ -66,8 +66,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Résume, explique et te lit tes textes, PDF compris.": (
         "Summarizes, explains and reads your texts aloud, PDFs included."
     ),
-    "Rédige, trie et répond à tes emails plus vite.": (
-        "Drafts, sorts, and replies to your emails faster."
+    "Vérifie le ton et la pièce jointe avant l'envoi.": (
+        "Checks the tone and the attachment before you send."
     ),
     "Un brief complet avant chaque réunion.": "A full briefing before every meeting.",
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
@@ -81,7 +81,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris — bienvenue": "Iris — welcome",
     "Découvrir": "Discover",
     "Les modules": "The modules",
-    "Un réglage": "One setting",
     "C'est prêt": "You're all set",
     "Voir les modules": "See the modules",
     "Continuer": "Continue",
@@ -202,12 +201,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "so you don't make the mistake again."
     ),
     (
-        "Relit ton mail avant l'envoi : fautes, ton, pièce jointe oubliée, "
-        "« répondre à tous » de trop. Il peut aussi proposer une réponse."
+        "Relit ton mail avant l'envoi : un ton trop familier pour un prof ou un "
+        "employeur, une pièce jointe annoncée mais oubliée. C'est toujours toi "
+        "qui envoies."
     ): (
-        "Reviews your email before sending: typos, tone, a forgotten "
-        "attachment, an unnecessary “reply all”. It can also suggest "
-        "a reply."
+        "Reviews your email before sending: a tone too casual for a teacher or an "
+        "employer, an attachment you mentioned but forgot. You're always the one "
+        "who sends it."
     ),
     (
         "Explique ce que tu étudies, t'interroge et crée des fiches de "
@@ -401,8 +401,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Révoquer": "Revoke",
     "Demandés par d'autres modules": "Requested by other modules",
     "Pas encore demandé": "Not requested yet",
-    "Boîte mail": "Mailbox",
-    "Lire et rédiger des brouillons d'emails.": "Read and draft emails.",
     "Microphone": "Microphone",
     "Transcrire tes appels en direct.": "Transcribe your calls live.",
     "Calendrier": "Calendar",
@@ -485,30 +483,55 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Retirer": "Remove",
     "Données du module": "Module data",
-    "Demander à l'IA quand Iris hésite ?": "Ask the AI when Iris is unsure?",
+    "L'IA": "The AI",
+    "Iris peut s'aider de l'IA": "Iris can get help from AI",
     (
-        "Si les règles locales ne reconnaissent pas une activité, le titre de la fenêtre et "
-        "le nom de l'application sont envoyés à l'IA (Groq) pour dire si c'est une distraction. "
-        "Jamais de capture d'écran. Le titre et la réponse restent enregistrés sur ton PC pour "
-        "ne pas redemander."
+        "L'IA (Groq) est un service sur Internet. Voici ce que chaque module lui envoie. "
+        "Si tu réponds non, rien n'est envoyé."
     ): (
-        "If the local rules don't recognize an activity, the window title and app name are "
-        "sent to the AI (Groq) to say whether it's a distraction. Never a screenshot. The "
-        "title and the answer stay stored on your PC so it's never asked again."
+        "The AI (Groq) is a service on the Internet. Here is what each module sends to it. "
+        "If you answer no, nothing is sent."
     ),
-    "Ton PC": "Your PC",
-    "IA (Groq)": "AI (Groq)",
-    "Comprendre les dérivées - YouTube": "Understanding derivatives - YouTube",
-    "Réponse de l'IA : ce n'est pas une distraction.": "AI's answer: this isn't a distraction.",
-    "Rien ne quitte ton PC.": "Nothing leaves your PC.",
-    "Oui, avec l'IA": "Yes, with AI",
-    "Iris tranche les cas ambigus.": "Iris settles the unclear cases.",
-    "Non, tout reste ici": "No, keep it all here",
-    "Seules les règles locales décident.": "Only the local rules decide.",
-    "Activée par défaut. Tu peux changer d'avis à tout moment dans Consentements.": (
-        "On by default. You can change your mind anytime in Consent settings."
+    (
+        "Quand Iris hésite : le titre de la fenêtre et le nom de l'application, pour savoir "
+        "si c'est une distraction. Jamais de capture d'écran."
+    ): (
+        "When Iris is unsure: the window title and the app name, to know whether it's a "
+        "distraction. Never a screenshot."
     ),
-    "L'IA t'aide sur les cas ambigus.": "The AI helps you on the unclear cases.",
+    (
+        "Quand tu cliques sur sa pastille : le texte que tu écris, pour trouver plus de fautes "
+        "et le reformuler. Jamais pendant que tu tapes."
+    ): (
+        "When you click its badge: the text you are writing, to find more mistakes and rewrite "
+        "it. Never while you type."
+    ),
+    (
+        "Quand tu demandes un indice, une fiche ou une explication : l'exercice ou le cours, et "
+        "tes réponses, relues tant que le panneau est ouvert."
+    ): (
+        "When you ask for a hint, a card or an explanation: the exercise or the lesson, and your "
+        "answers, checked as long as the panel is open."
+    ),
+    (
+        "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
+        "l'article ou le PDF entier."
+    ): (
+        "When you ask for a summary, an explanation or an answer: the text you selected, the "
+        "article or the whole PDF."
+    ),
+    "Oui": "Yes",
+    "Non": "No",
+    "Évite les textes confidentiels. Tu peux changer d'avis à tout moment dans Consentements.": (
+        "Avoid confidential texts. You can change your mind anytime in Consent settings."
+    ),
+    (
+        "Réponds pour chaque module pour continuer. Tu pourras changer d'avis à tout moment "
+        "dans Consentements."
+    ): (
+        "Answer for each module to continue. You can change your mind anytime in Consent settings."
+    ),
+    "L'IA (Groq) aide : {modules}.": "The AI (Groq) helps: {modules}.",
     "Tout reste sur ton PC, sans IA.": "Everything stays on your PC, no AI.",
     "Focus Guard surveille de {start} h à {end} h par défaut.": (
         "Focus Guard watches from {start}:00 to {end}:00 by default."
@@ -658,6 +681,32 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "To know this, Iris looks at the names of the files attached to the message, without "
         "opening them or sending anything."
     ),
+    "Pièce jointe ajoutée. C'est bon.": "Attachment added. You're all set.",
+    "Ton trop familier": "Tone too casual",
+    "« {words} »": "“{words}”",
+    "{words} : trop familier pour {recipient}.": "{words}: too casual for {recipient}.",
+    "{words} : trop familier pour ce mail.": "{words}: too casual for this email.",
+    "Ton familier avec {recipient}": "Casual tone with {recipient}",
+    "Avant l'envoi": "Before sending",
+    "« Salut » dans un mail à un prof ou à un employeur : Iris le surligne en jaune "
+    "et propose une version polie. Il regarde pour ça le nom du destinataire, sans "
+    "l'envoyer sur Internet.": (
+        "“Salut” in an email to a teacher or an employer: Iris highlights it in yellow and "
+        "suggests a polite version. To do so, it looks at the recipient's name, without sending "
+        "it over the Internet. In French only for now."
+    ),
+    "C'est toi qui envoies": "You press Send",
+    "Iris ne clique jamais sur « Envoyer » à ta place. Ses conseils s'affichent avec ceux "
+    "de Writing Coach : les deux modules marchent ensemble.": (
+        "Iris never clicks “Send” for you. Its advice appears with Writing Coach's: the two "
+        "modules work together."
+    ),
+    "Reformulation polie par l'IA": "Polite rewriting by the AI",
+    "Quand tu cliques sur la pastille d'Iris, le texte de ton mail est envoyé à l'IA (Groq) pour "
+    "le reformuler. C'est le même accord que pour Writing Coach. Jamais sans clic.": (
+        "When you click the Iris badge, the text of your email is sent to the AI (Groq) to be "
+        "rewritten. It's the same permission as for Writing Coach. Never without a click."
+    ),
     "Faute grave": "Serious mistake",
     "Faute moyenne": "Medium mistake",
     "Faute légère": "Minor mistake",
@@ -687,16 +736,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Reformuler avec l'IA": "Rewrite with AI",
     "L'IA reformule ton texte…": "The AI is rewriting your text…",
     "L'IA ne changerait rien à ton texte.": "The AI wouldn't change anything in your text.",
-    "Aller plus loin avec l'IA ?": "Go further with AI?",
-    "Iris peut chercher les fautes plus difficiles et reformuler ton texte. Pour ça, "
-    "chaque fois que tu cliques sur la pastille, le texte que tu écris est envoyé à Groq, "
-    "un service d'IA sur Internet. Évite les textes confidentiels. Tu peux changer d'avis "
-    "dans les réglages de Writing Coach.": (
-        "Iris can look for harder mistakes and rewrite your text. To do so, each time you click "
-        "the badge, the text you are writing is sent to Groq, an AI service on the Internet. "
-        "Avoid confidential texts. You can change your mind in the Writing Coach settings."
-    ),
-    "Oui, utiliser l'IA": "Yes, use AI",
     "Relecture": "Proofreading",
     "Relecture et reformulation par l'IA": "AI proofreading and rewriting",
     "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "

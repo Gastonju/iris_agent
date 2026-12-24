@@ -1,21 +1,24 @@
-"""Pièce jointe oubliée : le message en annonce une, mais aucun fichier n'y est joint."""
+"""Pièce jointe : le message en annonce-t-il une ?"""
 
 from __future__ import annotations
 
 import re
-import sys
-from collections.abc import Callable
-from typing import Protocol
 
 from shared.plain_text import plain
 
+# « joint » et ses fautes courantes : « si join », « pièce joins ». L'alerte ne doit pas
+# attendre que le mot soit corrigé.
+_JOINED = r"joint?e?s?\b"
 # Cherché dans un texte sans accents ni majuscules.
 _ANNOUNCES = re.compile(
     r"\ben pj\b"
-    r"|\b(?:en|voir|cf|dans) (?:la |les |ma |mes )?pieces?[ -]jointes?\b"
-    r"|\bci[ -]?joint(?:e|s|es)?\b"
+    rf"|\b(?:en|voir|cf|dans) (?:la |les |ma |mes )?pieces?[ -]{_JOINED}"
+    rf"|\b[cs]i[ -]?{_JOINED}"
     r"|\b(?:voir|voici|dans) (?:le |les |mon |mes )?(?:fichier|document)s? joints?\b"
-    r"|\bje (?:te |vous |lui |leur )?joins\b"
+    r"|^\s*pieces?[ -]jointes? ?:"
+    r"|\ben attache\b|\ben annexe\b(?! (?:a|de|des|du)\b)"
+    r"|\bjoint(?:e|s|es)? a (?:ce|cet|mon) (?:e-?mail|mail|message|courriel|envoi)\b"
+    r"|\bje (?:te |vous |lui |leur )?join[st]?\b(?! les deux bouts)"
     r"|\b(?:j'ai|je (?:t'|vous |lui |leur )ai|nous avons|on a) joint\b"
     r"|\b(?:i|we)(?:'ve| have|'m| am)? attach(?:ed|ing)?\b"
     r"|\b(?:find|see|is|are) (?:the |my )?(?:attached|attachments?)\b"
@@ -24,25 +27,13 @@ _ANNOUNCES = re.compile(
 # « Le document que vous m'avez envoyé en pièce jointe » : c'est le fichier de l'autre.
 _IS_THEIRS = re.compile(
     r"\brecue?s?\b|\b(?:tu m'as|vous m'avez|il m'a|elle m'a|ils m'ont)\b"
+    # « Peux-tu m'envoyer le devis en pièce jointe ? » : c'est l'autre qui joindra.
+    r"|\b(?:m'|me |nous |(?:merci|priere) d(?:'|e ))(?:r?envoyer|transmettre|faire parvenir)\b"
+    r"|\b(?:r?envoies?|r?envoyez|transmets|transmettez)[- ](?:moi|nous)\b"
     r"|\b(?:received|you sent|you've sent|you attached)\b|\bpar telephone\b"
 )
 _SENTENCE_END = re.compile(r"[.!?;\n]+")
 _PICTURE = re.compile(r"\b(?:photo|image|capture|screenshot|picture)s?\b")
-
-
-class AttachmentFinder(Protocol):
-    """Regarde si un fichier est joint au message en cours d'écriture (Strategy par OS)."""
-
-    def has_attachment(self, *, pictures_count: bool) -> bool | None:
-        """Cherche un fichier joint au message dans lequel se trouve le curseur.
-
-        Args:
-            pictures_count: Une image collée dans le texte compte comme un fichier joint.
-
-        Returns:
-            `None` si l'utilisateur n'écrit pas un message.
-        """
-        ...
 
 
 def announces_attachment(text: str) -> bool:
@@ -54,26 +45,10 @@ def announces_attachment(text: str) -> bool:
     return False
 
 
-def lacks_attachment(text: str, finder: AttachmentFinder) -> bool:
-    """`True` si `text` annonce un fichier et qu'on est sûr qu'aucun n'est joint."""
-    if not announces_attachment(text):
-        return False
-    # « Voici la capture ci-jointe » : elle est souvent collée dans le texte. Sans ce mot,
-    # une image est plutôt le logo de la signature.
-    pictures_count = _PICTURE.search(plain(text)) is not None
-    return finder.has_attachment(pictures_count=pictures_count) is False
+def mentions_picture(text: str) -> bool:
+    """`True` si `text` parle d'une image.
 
-
-def create_attachment_check() -> Callable[[str], bool]:
-    """Prépare la vérification pour cet OS. À appeler depuis le fil qui s'en servira.
-
-    Returns:
-        Une fonction qui dit si un texte annonce une pièce jointe absente. Là où ce
-        n'est pas encore possible, elle répond toujours non.
+    « Voici la capture ci-jointe » : elle est souvent collée dans le texte. Sans ce mot,
+    une image est plutôt le logo de la signature.
     """
-    if sys.platform != "win32":
-        return lambda _text: False
-    from modules.email_coach.windows_attachments import WindowsAttachmentFinder
-
-    finder = WindowsAttachmentFinder()
-    return lambda text: lacks_attachment(text, finder)
+    return _PICTURE.search(plain(text)) is not None

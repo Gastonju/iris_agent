@@ -129,6 +129,11 @@ class SidePanel(FloatingWidget):
         theme_manager.theme_changed.connect(self._on_appearance_changed)
         translator.language_changed.connect(self._on_appearance_changed)
 
+    def set_title(self, title: str) -> None:
+        """Change le nom affiché en haut (texte source en français)."""
+        self._title = title
+        self._title_label.setText(tr(title))
+
     def set_content(self, content: QWidget) -> None:
         """Remplace le contenu (l'ancien est détruit) et ajuste la hauteur."""
         holder = QWidget()

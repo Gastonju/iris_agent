@@ -79,7 +79,7 @@ class Desk:
             self.consents,
             create_reader=self._create_reader,
             create_language_tool=self._create_tool,
-            improve_text=lambda _text, _language: self.answer,
+            improve_text=lambda _text, _language, _greeting: self.answer,
         )
 
     def focused(self) -> FakeField:
@@ -230,7 +230,7 @@ def test_a_stopped_session_can_no_longer_show_anything(qt_app: QApplication, des
     coach.stop()
     coach._reviewed.emit(old, REVIEW)
     coach._status_changed.emit(old, ModuleStatus.RUNNING)
-    coach._applied.emit(old, True)
+    coach._applied.emit(old, True, REVIEW.text)
     qt_app.processEvents()
     assert not coach.badge.isVisible()
     assert coach.status is ModuleStatus.PAUSED

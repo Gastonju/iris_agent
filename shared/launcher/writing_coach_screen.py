@@ -20,6 +20,8 @@ from shared.ui_theme.theme import Theme
 
 # Un conseil d'Iris, à traduire. Les autres clés contiennent les mots de l'utilisateur.
 _IRIS_RULE = "IRIS"
+# Suivi du destinataire avec qui le ton familier convient (vide s'il est inconnu).
+_TONE_RULE = "TON"
 WRITING_AI_TITLE = "Relecture et reformulation par l'IA"
 WRITING_AI_DESCRIPTION = (
     "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "
@@ -98,20 +100,6 @@ def _reading_rows(
             QWidget(),
         )
     )
-
-    rows.append(
-        build_settings_row(
-            theme,
-            tr("Pièce jointe oubliée"),
-            tr(
-                "Si ton message annonce un fichier et qu'il n'y en a pas, un trombone apparaît sur "
-                "la pastille. Iris regarde pour ça les noms des fichiers joints au message, sans "
-                "les ouvrir ni rien envoyer."
-            ),
-            QWidget(),
-        )
-    )
-
     rows.append(
         build_ai_consent_row(
             theme,
@@ -149,5 +137,12 @@ def _ignored_row(
         tr("Retirer"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
     )
     button.clicked.connect(lambda: remove())
+    return build_settings_row(theme, _ignored_label(key), "", button)
+
+
+def _ignored_label(key: str) -> str:
     rule, _, words = key.partition(":")
-    return build_settings_row(theme, tr(words) if rule == _IRIS_RULE else words, "", button)
+    if rule == _TONE_RULE:
+        about = tr("Ton familier avec {recipient}") if words else tr("Ton trop familier")
+        return about.format(recipient=words)
+    return tr(words) if rule == _IRIS_RULE else words

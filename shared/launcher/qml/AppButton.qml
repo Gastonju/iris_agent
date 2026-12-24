@@ -19,6 +19,7 @@ Rectangle {
     border.color: Theme.line
     activeFocusOnTab: true
     scale: tap.pressed ? 0.97 : 1
+    opacity: enabled ? 1 : 0.4
 
     Behavior on scale {
         NumberAnimation { duration: 120 }

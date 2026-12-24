@@ -1,0 +1,19 @@
+Iris Agent utilise les logiciels libres suivants. / Iris Agent uses the following free software.
+
+LanguageTool 6.6 (Windows)
+  Licence: GNU LGPL 2.1 or later - language_tool/server/COPYING.txt
+  Source: https://github.com/languagetool-org/languagetool
+
+Eclipse Temurin (OpenJDK) 21 (Windows)
+  Licence: GNU GPL 2 with Classpath Exception - language_tool/java/legal
+  Source: https://github.com/adoptium/temurin21-binaries
+
+Qt 6 and PySide6
+  Licence: GNU LGPL 3 - https://www.gnu.org/licenses/lgpl-3.0.html
+  Source: https://code.qt.io
+
+Python
+  Licence: PSF License - https://docs.python.org/3/license.html
+
+LanguageTool, Java et Qt sont des fichiers séparés, non modifiés, que l'on peut remplacer.
+LanguageTool, Java and Qt are separate, unmodified files that can be replaced.
