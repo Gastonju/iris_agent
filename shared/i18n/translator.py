@@ -61,7 +61,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Detects distractions and brings you back to work."
     ),
     "Reformule et corrige tes textes à la volée.": "Rewrites and corrects your text on the fly.",
-    "Résume et te lit tes articles à voix haute.": "Summarizes and reads your articles aloud.",
+    "Résume et explique ce que tu lis, PDF compris.": (
+        "Summarizes and explains what you read, PDFs included."
+    ),
     "Rédige, trie et répond à tes emails plus vite.": (
         "Drafts, sorts, and replies to your emails faster."
     ),
@@ -111,7 +113,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Plan": "Plan",
     "Disponible": "Available",
     "En préparation": "Coming soon",
-    "Le module disponible aujourd'hui.": "The module available today.",
+    "Disponible dès aujourd'hui.": "Available today.",
     "Pas encore disponible : l'animation montre ce qu'il fera.": (
         "Not available yet: the animation shows what it will do."
     ),
@@ -169,7 +171,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Inflation à 3,1 % (exemple).": "Inflation at 3.1% (example).",
     "Conclusion": "Conclusion",
     "Pas de baisse attendue bientôt.": "No cut expected soon.",
-    "Lecture à voix haute": "Read aloud",
     "ACME perd 4,2 % aujourd'hui": "ACME is down 4.2% today",
     "Résultats publiés ce matin, sous les attentes.": (
         "Results published this morning, below expectations."
@@ -214,10 +215,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "flashcards from what you read."
     ),
     (
-        "Résume un article : la thèse, les chiffres, la conclusion. Il peut "
-        "aussi te le lire à voix haute."
+        "Sélectionne un passage ou ouvre un PDF : Iris le résume ou l'explique, te montre "
+        "la phrase d'origine et répond à tes questions."
     ): (
-        "Summarizes an article: the thesis, the figures, the conclusion. It can also read it aloud."
+        "Select a passage or open a PDF: Iris summarizes or explains it, shows you the "
+        "original sentence and answers your questions."
     ),
     (
         "Suit tes positions, trie les actualités qui les touchent et signale "
@@ -566,12 +568,120 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Clique sur un point pour voir la phrase d'origine.": (
         "Click a point to see the original sentence."
     ),
+    "Résumés, explications et réponses par l'IA": "AI summaries, explanations and answers",
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné ou tout le PDF "
+    "est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les documents "
+    "confidentiels.": (
+        "When you click “Summarize” or “Explain”, the selected text or the whole PDF is sent "
+        "to the AI (Groq), then your questions. Never without a click. Avoid confidential "
+        "documents."
+    ),
+    "Comment t'en servir": "How to use it",
+    "Accord pour l'IA": "AI consent",
+    "Un passage": "A passage",
+    "Sélectionne du texte dans une page web, un mail, un document ou un PDF : une petite "
+    "barre propose « Résumer » et « Expliquer ».": (
+        "Select text in a web page, an email, a document or a PDF: a small bar offers "
+        "“Summarize” and “Explain”."
+    ),
+    "Un PDF entier": "A whole PDF",
+    "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.": (
+        "Open a PDF: the Iris flower appears at the bottom right of its window. Click it."
+    ),
     "Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.": (
         "Reading stopped at page {page}: the rest is not covered."
     ),
     "Lecture arrêtée avant la fin : la suite n'est pas prise en compte.": (
         "Reading stopped before the end: the rest is not covered."
     ),
+    # Writing Coach (modules/writing_coach)
+    "1 faute": "1 mistake",
+    "Pièce jointe absente": "Missing attachment",
+    "Ton message l'annonce, mais il n'y en a pas encore.": (
+        "Your message mentions one, but there isn't any yet."
+    ),
+    "pièce jointe oubliée": "forgotten attachment",
+    "Pièce jointe oubliée": "Forgotten attachment",
+    (
+        "Si ton message annonce un fichier et qu'il n'y en a pas, un trombone apparaît sur "
+        "la pastille. Iris regarde pour ça les noms des fichiers joints au message, sans "
+        "les ouvrir ni rien envoyer."
+    ): (
+        "If your message mentions a file and there isn't one, a paperclip appears on the badge. "
+        "To know this, Iris looks at the names of the files attached to the message, without "
+        "opening them or sending anything."
+    ),
+    "Faute grave": "Serious mistake",
+    "Faute moyenne": "Medium mistake",
+    "Faute légère": "Minor mistake",
+    "{count} fautes": "{count} mistakes",
+    "Version proposée": "Suggested version",
+    "Appliquer": "Apply",
+    "Correction en cours…": "Correcting…",
+    "Copier": "Copy",
+    "Copié": "Copied",
+    "Texte remplacé dans ton brouillon.": "Text replaced in your draft.",
+    "Aucune faute dans ton texte.": "No mistakes in your text.",
+    "Iris n'a pas pu tout corriger : le texte a changé ou l'application a "
+    "refusé. Clique dans ton texte et réessaie, ou utilise « Copier ».": (
+        "Iris couldn't correct everything: the text changed or the app refused. "
+        "Click in your text and try again, or use “Copy”."
+    ),
+    "Relu sur ton ordinateur. Rien n'est envoyé sur Internet.": (
+        "Checked on your computer. Nothing is sent over the Internet."
+    ),
+    "Ton texte est envoyé à l'IA pour la relecture.": "Your text is sent to the AI for review.",
+    "L'IA cherche d'autres fautes…": "The AI is looking for more mistakes…",
+    "Relu aussi par l'IA.": "Also checked by the AI.",
+    "L'IA n'a pas pu relire ton texte.": "The AI couldn't check your text.",
+    "Corrigée": "Corrected",
+    "Reformulée": "Rewritten",
+    "Version reformulée": "Rewritten version",
+    "Reformuler avec l'IA": "Rewrite with AI",
+    "L'IA reformule ton texte…": "The AI is rewriting your text…",
+    "L'IA ne changerait rien à ton texte.": "The AI wouldn't change anything in your text.",
+    "Aller plus loin avec l'IA ?": "Go further with AI?",
+    "Iris peut chercher les fautes plus difficiles et reformuler ton texte. Pour ça, "
+    "chaque fois que tu cliques sur la pastille, le texte que tu écris est envoyé à Groq, "
+    "un service d'IA sur Internet. Évite les textes confidentiels. Tu peux changer d'avis "
+    "dans les réglages de Writing Coach.": (
+        "Iris can look for harder mistakes and rewrite your text. To do so, each time you click "
+        "the badge, the text you are writing is sent to Groq, an AI service on the Internet. "
+        "Avoid confidential texts. You can change your mind in the Writing Coach settings."
+    ),
+    "Oui, utiliser l'IA": "Yes, use AI",
+    "Relecture": "Proofreading",
+    "Relecture et reformulation par l'IA": "AI proofreading and rewriting",
+    "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "
+    "pour trouver les fautes plus difficiles et le reformuler. Jamais sans clic, et jamais le "
+    "mail cité en dessous.": (
+        "When you click the Iris badge, the text you are writing is sent to the AI (Groq) to "
+        "find harder mistakes and rewrite it. Never without a click, and never the email "
+        "quoted below."
+    ),
+    "Pendant que tu écris": "While you write",
+    "Après une courte pause, Iris souligne tes fautes dans tes mails, tes messages et "
+    "tes documents. Cette relecture se fait sur ton ordinateur. Elle ne lit jamais les "
+    "mots de passe.": (
+        "After a short pause, Iris underlines your mistakes in your emails, messages and "
+        "documents. This check runs on your computer. It never reads passwords."
+    ),
+    "Fautes ignorées": "Ignored mistakes",
+    "Ce qu'Iris ne souligne plus": "What Iris no longer underlines",
+    "Clique « Ignorer » à côté d'une faute pour l'ajouter ici.": (
+        "Click “Dismiss” next to a mistake to add it here."
+    ),
+    "Démarrage…": "Starting…",
+    "Indisponible": "Unavailable",
+    "Le correcteur se prépare : environ 30 secondes.": (
+        "The checker is getting ready: about 30 seconds."
+    ),
+    "Le correcteur n'est pas installé ou n'a pas démarré. Éteins puis rallume le module. Si "
+    "ça ne suffit pas, réinstalle Iris.": (
+        "The checker isn't installed or didn't start. Turn the module off and on again. If "
+        "that's not enough, reinstall Iris."
+    ),
+    # IA (shared/ask_ai.py)
     "Iris n'a pas accès à l'IA : la clé Groq manque ou n'est plus valable.": (
         "Iris can't access the AI: the Groq key is missing or no longer valid."
     ),

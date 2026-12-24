@@ -32,6 +32,10 @@ GREEN_SURFACE_BORDER = "#DCFCE7"
 # Rouge — erreurs de validation
 RED = "#DC2626"
 
+# Orange et bleu — fautes moyennes et légères (Writing Coach)
+ORANGE = "#D97706"
+BLUE = "#2563EB"
+
 # Ardoise — textes et fonds neutres
 SLATE_900 = "#0F172A"
 SLATE_700 = "#334155"

@@ -12,11 +12,10 @@ Item {
     // Même forme que `qml_data_adapter.build_home_payload()` : summary,
     // hours, productiveApps, distractions, distractionCount, catalog.
     required property var home
-    // Remonté depuis une tuile active du catalogue (voir `ModuleTile.qml`) —
-    // `HomeWindow` s'en sert pour naviguer vers l'écran "Bilan", comme le
-    // faisait le bouton "Ouvrir" en widgets Qt.
-    signal moduleOpenRequested()
-    signal focusGuardToggled(bool running)
+    // Remontés depuis une tuile active du catalogue (voir `ModuleTile.qml`),
+    // avec la clé du module : `HomeWindow` ouvre son écran ou le bascule.
+    signal moduleOpenRequested(string key)
+    signal moduleToggled(string key, bool running)
     // `true` quand l'animation d'entrée a déjà joué une fois dans cette
     // fenêtre (évite de la relancer à chaque rafraîchissement silencieux
     // des données, toutes les 15 s — voir `HomeWindow._refresh_live_data`).
@@ -123,11 +122,8 @@ Item {
 
                 Layout.fillWidth: true
                 section: modelData
-                focusedTime: root.home.catalog.focusedTimeLabel
-                focusedSuffix: root.home.catalog.focusedSuffix
-                onModuleOpenRequested: root.moduleOpenRequested()
-                running: root.home.catalog.running
-                onRunningToggled: (value) => root.focusGuardToggled(value)
+                onModuleOpenRequested: (key) => root.moduleOpenRequested(key)
+                onModuleToggled: (key, value) => root.moduleToggled(key, value)
             }
         }
 

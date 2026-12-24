@@ -23,8 +23,11 @@ exclude = ["venv", "tests"]
 [[tool.mypy.overrides]]
 module = [
     "psutil",
+    "pywintypes",
+    "win32api",
     "win32con",
     "win32gui",
+    "win32job",
     "win32process",
     "win32com.*",
     "pythoncom",

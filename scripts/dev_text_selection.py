@@ -41,8 +41,6 @@ def main() -> None:
     assistant = SelectionAssistant(get_active_window)
     for label in ("Résumer", "Expliquer"):
         assistant.add_action(SelectionAction(label, partial(_show, view, label)))
-    app.aboutToQuit.connect(assistant.stop)
-    assistant.start()
     sys.exit(app.exec())
 
 

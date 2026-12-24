@@ -39,10 +39,18 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
-from shared.i18n import translator
+from modules.writing_coach.ai_review import Improve
+from modules.writing_coach.writing_coach import WritingCoach
+from shared.app_settings import SettingsStore
+from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentFeature
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import HomeWindow
-from shared.ui_theme.theme import theme_manager
+from shared.module_status import ModuleStatus
+from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
+from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
 
 
 @pytest.fixture(scope="session")
@@ -85,6 +93,34 @@ def _close_zombie_home_windows() -> Iterator[None]:
     # de la boucle d'événements, qu'aucun `app.exec()` ne tourne ici — sans
     # cet appel explicite, la `HomeWindow` reste vivante malgré `deleteLater()`.
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture
+def make_coach(qt_app: QApplication, tmp_path: Path) -> Iterator[MakeCoach]:
+    """Construit des `WritingCoach` sans fil ni correcteur, réglages dans `tmp_path`.
+
+    Les coachs d'un même test partagent leurs réglages, comme deux lancements d'Iris.
+    """
+    made: list[WritingCoach] = []
+
+    def _make(*, ai_allowed: bool | None, improve_text: Improve = never_ask) -> WritingCoach:
+        consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+        if ai_allowed is not None:
+            consents.set_consent(ConsentFeature.CLOUD_WRITING, granted=ai_allowed)
+        settings = SettingsStore(tmp_path / "settings.json")
+        coach = WritingCoach(
+            settings, consents, create_reader=lambda: None, improve_text=improve_text
+        )
+        coach._session = FakeSession()  # type: ignore[assignment]
+        coach._status = ModuleStatus.RUNNING
+        made.append(coach)
+        return coach
+
+    yield _make
+    for coach in made:
+        coach.stop()
+    translator.set_language(DEFAULT_LANGUAGE)
+    theme_manager.set_theme(DEFAULT_THEME_NAME)
 
 
 @pytest.fixture

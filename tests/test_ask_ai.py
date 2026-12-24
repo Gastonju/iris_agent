@@ -1,0 +1,109 @@
+"""Tests de l'appel à l'IA. Aucun appel réel : le client Groq reçoit un faux réseau."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import groq
+import httpx
+import pytest
+
+from shared import ask_ai as module
+from shared.ask_ai import AiError, AiProblem, ask_ai, json_object
+
+_PRIVATE_TEXT = "mon texte privé"
+_KEY = "gsk_fausse"
+_SCHEMA = json_object(answer={"type": "string"})
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+def _answer(content: str | None) -> Handler:
+    def handle(_request: httpx.Request) -> httpx.Response:
+        message = {"role": "assistant", "content": content}
+        choice = {"index": 0, "finish_reason": "stop", "message": message}
+        body = {"id": "1", "object": "chat.completion", "created": 1, "model": "m"}
+        return httpx.Response(200, json={**body, "choices": [choice]})
+
+    return handle
+
+
+def _error(status: int) -> Handler:
+    # Groq recopie parfois la demande dans son message d'erreur.
+    return lambda _request: httpx.Response(status, json={"error": {"message": _PRIVATE_TEXT}})
+
+
+def _offline(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError(_PRIVATE_TEXT, request=request)
+
+
+def _use(
+    monkeypatch: pytest.MonkeyPatch, handler: Handler, key: str | None = _KEY
+) -> list[httpx.Request]:
+    """Branche le vrai client Groq sur `handler`, et rend les requêtes reçues."""
+    received: list[httpx.Request] = []
+    real_client = groq.Groq
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        received.append(request)
+        return handler(request)
+
+    def make_client(**options: Any) -> groq.Groq:
+        transport = httpx.MockTransport(handle)
+        return real_client(**options, http_client=httpx.Client(transport=transport))
+
+    monkeypatch.setattr(module.groq, "Groq", make_client)
+    monkeypatch.setattr(module, "get_api_key", lambda _name: key)
+    return received
+
+
+def test_the_text_travels_as_data_next_to_the_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    received = _use(monkeypatch, _answer('{"answer": "oui"}'))
+    assert ask_ai("Consignes.", _PRIVATE_TEXT, _SCHEMA, max_tokens=50) == {"answer": "oui"}
+    sent = json.loads(received[0].content)
+    assert [message["content"] for message in sent["messages"]] == ["Consignes.", _PRIVATE_TEXT]
+    assert sent["max_completion_tokens"] == 50
+    assert sent["response_format"]["json_schema"]["schema"]["required"] == ["answer"]
+
+
+@pytest.mark.parametrize(
+    ("handler", "problem"),
+    [
+        (_error(429), AiProblem.LIMIT_REACHED),
+        (_error(401), AiProblem.NO_KEY),
+        (_error(403), AiProblem.NO_KEY),
+        (_error(400), AiProblem.FAILED),
+        (_error(500), AiProblem.FAILED),
+        (_offline, AiProblem.OFFLINE),
+        (_answer(None), AiProblem.FAILED),
+        (_answer('{"answer": '), AiProblem.FAILED),
+        (_answer("[1]"), AiProblem.FAILED),
+    ],
+)
+def test_a_failure_is_named_without_retry_and_without_the_text(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    handler: Handler,
+    problem: AiProblem,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    received = _use(monkeypatch, handler)
+    with pytest.raises(AiError) as caught:
+        ask_ai("Consignes.", _PRIVATE_TEXT, _SCHEMA, max_tokens=50)
+    assert caught.value.problem is problem
+    assert len(received) == 1
+    assert caught.value.__cause__ is None
+    for trace in (caplog.text, str(caught.value)):
+        assert _PRIVATE_TEXT not in trace
+        assert _KEY not in trace
+
+
+def test_nothing_is_sent_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    received = _use(monkeypatch, _answer("{}"), key=None)
+    with pytest.raises(AiError) as caught:
+        ask_ai("Consignes.", _PRIVATE_TEXT, _SCHEMA, max_tokens=50)
+    assert caught.value.problem is AiProblem.NO_KEY
+    assert received == []

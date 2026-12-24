@@ -12,6 +12,7 @@ from collections.abc import Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 from threading import Event
 from typing import Protocol
 
@@ -27,6 +28,7 @@ from modules.article_reader.open_pdf import (
     ReaderWindow,
     checked_source,
     pdf_windows,
+    read_passage,
     read_pdf_file,
 )
 from modules.article_reader.pdf_button import PdfButton, PdfWatcher
@@ -38,9 +40,11 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import ConsentView, MessageView, WaitingView
+from shared.app_settings import SettingsStore
 from shared.i18n.translator import translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.module_status import ModuleStatus
 from shared.security.keyring_manager import get_api_key
 from shared.side_panel.side_panel import SidePanel
 from shared.text_selection.assistant import SelectionAssistant
@@ -51,7 +55,7 @@ from shared.text_selection.selection_bar import SelectionBar
 logger = logging.getLogger(__name__)
 
 _TITLE = "Aide à la lecture"
-_PLAN_LABEL = "Pro"
+_ENABLED_SETTING = "article_reader_enabled"
 _SELECTION_FOOTER = "Seuls le texte sélectionné et tes questions sont envoyés à l'IA."
 _PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
 _PDF_LOADING = "Iris attend que le PDF ait fini de charger. Laisse-le affiché."
@@ -96,12 +100,16 @@ class _Request:
 class ArticleReader(QObject):
     """Module Aide à la lecture, à garder en vie tant que l'app tourne."""
 
+    # L'état a changé sans passer par la fenêtre d'Iris.
+    changed = Signal()
+
     _progressed = Signal(int, object)
     _done = Signal(int, object, object)
     _failed = Signal(int, object)
 
     def __init__(
         self,
+        settings: SettingsStore,
         selection_assistant: SelectionAssistant,
         consents: ConsentManager,
         parent: QObject | None = None,
@@ -112,9 +120,10 @@ class ArticleReader(QObject):
         reading_executor: Executor | None = None,
         window_executor: Executor | None = None,
     ) -> None:
-        """Ajoute ses boutons à la barre de sélection et prépare le bouton des PDF.
+        """Prépare le module, éteint jusqu'à `start`.
 
         Args:
+            settings: Réglages conservés d'un lancement à l'autre.
             selection_assistant: Barre de sélection commune.
             consents: Accord de l'utilisateur pour l'envoi à l'IA.
             parent: Parent Qt, le cas échéant.
@@ -126,7 +135,13 @@ class ArticleReader(QObject):
             window_executor: Fil unique pour UI Automation (règle COM).
         """
         super().__init__(parent)
-        self._consents = consents
+        self._settings, self._consents = settings, consents
+        self._selection_assistant = selection_assistant
+        self._actions = tuple(
+            SelectionAction(label, partial(self._read_selection, mode))
+            for label, mode in ((_SUMMARIZE, _PDF_MODES[0]), (_EXPLAIN, _PDF_MODES[1]))
+        )
+        self._is_on = False
         self._make_reader = make_reader or _groq_reader
         self._windows = windows or pdf_windows()
         self._copier = copier or SelectionCopier(
@@ -141,7 +156,7 @@ class ArticleReader(QObject):
         self._job_id = 0
         self._cancelled = Event()
         self._waiting_view: WaitingView | None = None
-        self.panel = SidePanel(_TITLE, _PLAN_LABEL)
+        self.panel = SidePanel(_TITLE)
         self.panel.closed.connect(self._cancel)
         self.chat = Chat(
             self.panel, self._make_reader, self._is_allowed, self._reading_executor, self
@@ -159,27 +174,64 @@ class ArticleReader(QObject):
         self.watcher = PdfWatcher(self._windows, self._window_executor, self)
         self.watcher.found.connect(self._on_pdf_found)
         self.watcher.lost.connect(self._on_pdf_lost)
-        for label, mode in ((_SUMMARIZE, _PDF_MODES[0]), (_EXPLAIN, _PDF_MODES[1])):
-            handler = partial(self._read_selection, mode)
-            selection_assistant.add_action(SelectionAction(label, handler))
+
+    # --- Marche, arrêt et accord --------------------------------------------
 
     def start(self) -> None:
-        """Commence à repérer les PDF ouverts."""
+        """Ajoute les boutons et repère les PDF, sauf si l'utilisateur a éteint le module."""
+        if self._is_on or self._settings.get(_ENABLED_SETTING) is False:
+            return
+        self._is_on = True
+        self._hidden_pdfs.clear()
+        for action in self._actions:
+            self._selection_assistant.add_action(action)
         self.watcher.start()
 
     def stop(self) -> None:
-        """Arrête tout, sans attendre une réponse de l'IA."""
+        """Retire tout de l'écran, sans attendre l'IA. Le réglage de l'utilisateur ne change pas."""
+        if not self._is_on:
+            return
+        self._is_on = False
+        for action in self._actions:
+            self._selection_assistant.remove_action(action)
         self.watcher.stop()
+        self._close_panel()
+
+    @property
+    def status(self) -> ModuleStatus:
+        """Ce que fait le module en ce moment."""
+        return ModuleStatus.RUNNING if self._is_on else ModuleStatus.PAUSED
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Allume ou éteint le module, et s'en souvient au prochain lancement."""
+        self._settings.set(_ENABLED_SETTING, enabled)
+        if enabled:
+            self.start()
+        else:
+            self.stop()
+
+    @property
+    def ai_consent_granted(self) -> bool:
+        """L'utilisateur accepte que le texte choisi soit envoyé à l'IA quand il clique."""
+        return self._is_allowed()
+
+    def set_ai_consent(self, granted: bool) -> None:
+        """Accorde ou retire l'accord pour l'IA."""
+        self._consents.set_consent(ConsentFeature.CLOUD_READING, granted=granted)
+        if not granted:
+            # Un long PDF part en plusieurs fois : la suite ne doit pas partir.
+            self._close_panel()
+
+    def _close_panel(self) -> None:
         self._cancel()
         self.panel.hide()
-        self._reading_executor.shutdown(wait=False, cancel_futures=True)
-        self._window_executor.shutdown(wait=False, cancel_futures=True)
 
     # --- Demandes -----------------------------------------------------------
 
     def _read_selection(self, mode: ReadingMode, selection: Selection) -> None:
-        source = SourceText((selection.text,))
-        self._ask(_Request(mode, _SELECTION_FOOTER, lambda _cancelled: source))
+        path = self._pdf.path if self._pdf is not None else None
+        load = partial(_load_passage, selection.text, path)
+        self._ask(_Request(mode, _SELECTION_FOOTER, load))
 
     def _read_pdf(self, mode: ReadingMode, pdf: OpenPdf) -> None:
         path = pdf.path
@@ -194,7 +246,7 @@ class ArticleReader(QObject):
 
     def _load_from_browser(self, pdf: OpenPdf, cancelled: Event) -> SourceText:
         future = self._window_executor.submit(self._windows.read_text, pdf, cancelled)
-        return checked_source(SourceText((future.result(),)))
+        return checked_source(read_passage(future.result(), None))
 
     def _ask(self, request: _Request) -> None:
         self._cancel()
@@ -208,7 +260,8 @@ class ArticleReader(QObject):
         return self._consents.is_granted(ConsentFeature.CLOUD_READING)
 
     def _on_consent(self, request: _Request) -> None:
-        self._consents.set_consent(ConsentFeature.CLOUD_READING, granted=True)
+        self.set_ai_consent(True)
+        self.changed.emit()
         self._begin(request)
 
     def _begin(self, request: _Request) -> None:
@@ -235,7 +288,7 @@ class ArticleReader(QObject):
         if not text.strip():
             self._show_problem(request, Problem.UNREADABLE)
             return
-        self._submit(request, lambda _cancelled: checked_source(SourceText((text,))))
+        self._submit(request, lambda _cancelled: checked_source(read_passage(text, None)))
 
     def _submit(self, request: _Request, load: Callable[[Event], SourceText]) -> None:
         self._reading_executor.submit(
@@ -333,6 +386,10 @@ class ArticleReader(QObject):
             return
         self._hidden_pdfs.add((self._pdf_window.window_id, self._pdf_window.title))
         self.pdf_button.hide()
+
+
+def _load_passage(passage: str, path: Path | None, _cancelled: Event) -> SourceText:
+    return read_passage(passage, path)
 
 
 def _nothing_to_load(_cancelled: Event) -> SourceText:

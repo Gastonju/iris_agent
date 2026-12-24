@@ -17,6 +17,7 @@ import httpx
 import pytest
 import shiboken6
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtPdf import QPdfDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QWidget
 
@@ -40,13 +41,16 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import ConsentView, MessageView, ReadingView, WaitingView
+from shared.app_settings import SettingsStore
 from shared.i18n.translator import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.module_status import ModuleStatus
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX, SidePanel
 from shared.text_selection.selection import Selection, SelectionAction
 from shared.ui_theme.theme import THEMES, theme_manager
+from tests._pdf_files import sentence, signs, write_pdf
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
@@ -117,6 +121,30 @@ def test_a_quote_with_a_formula_is_found_and_shown_as_written(given: str, writte
 )
 def test_a_close_search_never_accepts_an_invented_sentence(invented: str) -> None:
     assert SourceText((MODEL,)).find_quote(invented) == ("", 0)
+
+
+REWRITTEN = (
+    "The production function is:\n"
+    "$Y(t) = K(t)^{α}[A(t)H(t)]^{1 − α}, 0 < α < 1$\n"
+    "where $\\dot{K}(t) = \\frac{sY(t)}{L}$ is the change of capital."
+)
+
+
+@pytest.mark.parametrize(
+    ("given", "written"),
+    [
+        (
+            r"$Y(t)=K(t)^{\alpha}[A(t)H(t)]^{1-\alpha}$",
+            "$Y(t) = K(t)^{α}[A(t)H(t)]^{1 − α}, 0 < α < 1$",
+        ),
+        (
+            r"\frac{sY(t)}{L} is the change of capital",
+            "$\\dot{K}(t) = \\frac{sY(t)}{L}$ is the change of capital.",
+        ),
+    ],
+)
+def test_a_quote_never_cuts_a_formula(given: str, written: str) -> None:
+    assert SourceText((REWRITTEN,)).find_quote(given) == (written, 0)
 
 
 def test_a_quote_gives_its_page_number() -> None:
@@ -269,6 +297,23 @@ def test_a_short_pause_asked_by_groq_is_respected_then_resumed(
     assert reading.points
 
 
+def test_a_reading_survives_another_module_using_the_ai(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La place libérée est reprise par l'autre : il faut attendre plusieurs fois de suite."""
+    pauses = [_status_error(groq.RateLimitError, 429, retry_after="30") for _ in range(5)]
+    answer = _answer(("fait", "Un point.", ""))
+    reading, client, _ = _read(monkeypatch, SourceText((ARTICLE,)), *pauses, answer)
+    assert len(client.requests) == 6
+    assert reading.points
+
+
+def test_an_answer_missed_by_the_ai_is_asked_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    missed = _status_error(groq.BadRequestError, 400)
+    answer = _answer(("fait", "Un point.", ""))
+    reading, client, _ = _read(monkeypatch, SourceText((ARTICLE,)), missed, answer)
+    assert len(client.requests) == 2
+    assert reading.points
+
+
 def test_a_cancelled_reading_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     cancelled = NoWait()
     cancelled.set()
@@ -354,39 +399,11 @@ def test_the_text_is_sent_as_data_with_the_right_language(monkeypatch: pytest.Mo
 # ─── Fichiers PDF ───
 
 
-def _write_pdf(path: Path, *pages: str) -> Path:
-    """Écrit un PDF minimal à la main : Qt n'a pas de police quand les tests tournent sans écran."""
-    kids = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(pages)))
-    objects = [
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>",
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-    ]
-    for n, text in enumerate(pages):
-        drawing = f"BT /F1 12 Tf 50 700 Td ({text}) Tj ET"
-        objects.append(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * n} 0 R >>"
-        )
-        objects.append(f"<< /Length {len(drawing)} >>\nstream\n{drawing}\nendstream")
-    content = "%PDF-1.4\n"
-    offsets = []
-    for number, body in enumerate(objects, start=1):
-        offsets.append(len(content))
-        content += f"{number} 0 obj\n{body}\nendobj\n"
-    size = len(objects) + 1
-    table = "".join(f"{offset:010} 00000 n \n" for offset in offsets)
-    trailer = f"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{len(content)}\n%%EOF"
-    content += f"xref\n0 {size}\n0000000000 65535 f \n{table}{trailer}"
-    path.write_bytes(content.encode("cp1252"))
-    return path
-
-
 def test_a_pdf_file_is_read_page_by_page(tmp_path: Path) -> None:
-    path = _write_pdf(
+    path = write_pdf(
         tmp_path / "Rapport été.pdf",
-        "Première page du rapport annuel du groupe.",
-        "La marge : 18 %.",
+        sentence("Première page du rapport annuel du groupe."),
+        sentence("La marge : 18 %."),
     )
     source = read_pdf_file(path)
     assert source.find_quote("La marge : 18 %.")[1] == 2
@@ -400,7 +417,7 @@ def test_an_unreadable_pdf_is_explained(
 ) -> None:
     path = tmp_path / "document.pdf"
     if content is None:
-        _write_pdf(path, "")
+        write_pdf(path, "")
     else:
         path.write_bytes(content)
     with pytest.raises(ReadingError) as error:
@@ -577,6 +594,9 @@ class FakeAssistant:
     def add_action(self, action: SelectionAction) -> None:
         self.actions[action.label] = action
 
+    def remove_action(self, action: SelectionAction) -> None:
+        del self.actions[action.label]
+
 
 class FakeTextReader:
     def __init__(self) -> None:
@@ -642,7 +662,9 @@ class Bench:
         self.windows = FakeWindows(pdf)
         self.copier = FakeCopier("Tout le document copié d'un coup.")
         self.executor = ManualExecutor()
+        self.settings = SettingsStore(tmp_path / "settings.json")
         self.module = ArticleReader(
+            self.settings,
             self.assistant,  # type: ignore[arg-type]
             self.consents,
             make_reader=lambda: self.ai,
@@ -651,6 +673,7 @@ class Bench:
             reading_executor=self.executor,
             window_executor=ManualExecutor(immediate=True),
         )
+        self.module.start()
 
     def select(self, text: str, label: str = "Résumer") -> None:
         self.assistant.actions[label].handler(Selection(text))
@@ -713,6 +736,101 @@ def test_a_refusal_closes_the_panel_and_sends_nothing(make_bench: Callable[..., 
     assert not bench.consents.is_granted(ConsentFeature.CLOUD_READING)
 
 
+def test_agreeing_in_the_panel_refreshes_the_window_of_iris(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench(consent=False)
+    refreshed: list[bool] = []
+    bench.module.changed.connect(lambda: refreshed.append(bench.module.ai_consent_granted))
+    bench.select("Un passage")
+    assert refreshed == []
+    bench.click("Oui, envoyer")
+    assert refreshed == [True]
+
+
+def test_withdrawing_the_agreement_stops_a_reading_in_progress(
+    make_bench: Callable[..., Bench],
+) -> None:
+    """Un long PDF part en plusieurs fois : la suite ne doit plus partir."""
+    bench = make_bench()
+    bench.select("Un passage")
+    bench.module.set_ai_consent(False)
+    assert not bench.module.ai_consent_granted
+    assert bench.module._cancelled.is_set()
+    assert not bench.module.panel.isVisible()
+    bench.executor.run_all()
+    assert not bench.module.panel.isVisible()
+    bench.select("Un autre passage")
+    assert bench.view(ConsentView) is not None
+
+
+def test_switched_off_the_module_leaves_nothing_on_screen(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench(pdf=OpenPdf(7))
+    bench.module.watcher.poll()
+    bench.select("Un passage")
+    assert bench.module.pdf_button.isVisible()
+    bench.module.set_enabled(False)
+    assert bench.module.status is ModuleStatus.PAUSED
+    assert bench.assistant.actions == {}
+    assert not bench.module.pdf_button.isVisible()
+    assert not bench.module.panel.isVisible()
+    assert not bench.module.watcher._timer.isActive()
+    bench.executor.run_all()
+    assert not bench.module.panel.isVisible()
+
+
+def test_switched_on_again_the_module_works_as_before(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench(pdf=OpenPdf(7))
+    _open_pdf_actions(bench, 2)
+    bench.module.set_enabled(False)
+    bench.module.set_enabled(True)
+    bench.module.set_enabled(True)
+    assert bench.module.status is ModuleStatus.RUNNING
+    assert list(bench.assistant.actions) == ["Résumer", "Expliquer"]
+    bench.select("Un passage")
+    bench.executor.run_all()
+    assert "Résumé de : Un passage" in bench.texts()
+    # Rallumer le module fait aussi revenir un bouton masqué.
+    bench.module.watcher.poll()
+    assert bench.module.pdf_button.isVisible()
+
+
+def test_the_choice_to_switch_off_survives_a_restart(make_bench: Callable[..., Bench]) -> None:
+    first = make_bench()
+    first.module.set_enabled(False)
+    second = make_bench()
+    assert second.module.status is ModuleStatus.PAUSED
+    assert second.assistant.actions == {}
+    second.module.set_enabled(True)
+    assert make_bench().module.status is ModuleStatus.RUNNING
+
+
+def test_quitting_does_not_switch_the_module_off_for_good(make_bench: Callable[..., Bench]) -> None:
+    make_bench().module.stop()
+    assert make_bench().module.status is ModuleStatus.RUNNING
+
+
+def test_opening_a_panel_closes_the_one_of_another_module(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench()
+    bench.select("Un passage")
+    other = SidePanel("Writing Coach")
+    other.set_content(QLabel("Une faute"))
+    other.open_on()
+    assert other.isVisible()
+    assert not bench.module.panel.isVisible()
+    assert bench.module._cancelled.is_set()
+    bench.select("Un passage")
+    assert bench.module.panel.isVisible()
+    assert not other.isVisible()
+
+
+def test_focus_guard_can_name_the_panel(make_bench: Callable[..., Bench]) -> None:
+    """Sans titre, écrire une question passerait pour une application inconnue."""
+    bench = make_bench()
+    bench.select("Un passage")
+    assert bench.module.panel.windowTitle() == "Iris — Aide à la lecture"
+
+
 def test_only_the_last_request_is_shown(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench()
     bench.select("Premier")
@@ -762,12 +880,37 @@ def _open_pdf_actions(bench: Bench, index: int) -> None:
 def test_a_local_pdf_is_read_from_its_file(
     make_bench: Callable[..., Bench], tmp_path: Path
 ) -> None:
-    path = _write_pdf(tmp_path / "Rapport.pdf", "Première page du rapport annuel.")
+    path = write_pdf(tmp_path / "Rapport.pdf", sentence("Première page du rapport annuel."))
     bench = make_bench(pdf=OpenPdf(7, path=path))
     _open_pdf_actions(bench, 0)
     assert bench.ai.received[0][0].startswith("Première page")
     assert "Le texte du PDF et tes questions sont envoyés à l'IA." in bench.texts()
     assert bench.copier.calls == 0
+
+
+def _course(path: Path) -> str:
+    """Cours où `Y(t) = K(t)/L` est rangé en désordre. Renvoie ce qu'on y copie."""
+    formula = signs(
+        *(("(", 59, 650), (")", 67, 650), ("(", 113, 658), (")", 121, 658), ("=", 80, 650)),
+        *(("Y", 50, 650), ("t", 63, 650), ("K", 104, 658), ("t", 117, 658), ("L", 112, 640)),
+    )
+    bar = "100 652 28 0.8 re f"
+    write_pdf(path, "\n".join([sentence("The output is given by:"), formula, bar]))
+    document = QPdfDocument()
+    document.load(str(path))
+    return document.getAllText(0).text()
+
+
+def test_a_formula_selected_in_an_open_pdf_is_read_in_order(
+    make_bench: Callable[..., Bench], tmp_path: Path
+) -> None:
+    path = tmp_path / "Cours.pdf"
+    copied = _course(path)
+    bench = make_bench(pdf=OpenPdf(7, path=path))
+    bench.module.watcher.poll()
+    bench.select(copied)
+    bench.executor.run_all()
+    assert r"$Y(t) = \frac{K(t)}{L}$" in bench.ai.received[0][0]
 
 
 def test_a_web_pdf_is_read_from_the_browser(make_bench: Callable[..., Bench]) -> None:
@@ -884,7 +1027,7 @@ def _english_report() -> SourceText:
 
 def test_a_long_document_is_searched_in_its_own_language(monkeypatch: pytest.MonkeyPatch) -> None:
     source = _english_report()
-    search = {"words": ["margin", "shipping", 3]}
+    search = {"language": "anglais", "words": ["margin", "shipping", 3]}
     reply = _reply("Le transport coûte plus cher.", "shipping costs doubled")
     answer, client = _ask(
         monkeypatch, source, search, reply, question="Pourquoi la marge a baissé ?"
@@ -1098,7 +1241,7 @@ def test_the_panel_leaves_no_gap_when_another_point_is_opened(
 ) -> None:
     points = tuple(ReadingPoint(PointKind.FACT, text, f"Phrase {n}.") for n in range(3))
     view = ReadingView(Reading("Idée.", points))
-    panel = SidePanel("Aide à la lecture", "Pro")
+    panel = SidePanel("Aide à la lecture")
     panel.set_content(view)
     view.resized.connect(panel.refit)
     panel.open_on()
@@ -1116,7 +1259,7 @@ def test_the_scrollbar_never_narrows_the_text(qt_app: QApplication) -> None:
     """Sinon le texte passe à la ligne, dépasse, et la barre inutile reste affichée."""
     sentence = "Une phrase assez longue pour occuper plusieurs lignes dans le panneau. " * 3
     view = ReadingView(Reading("Idée.", (ReadingPoint(PointKind.FACT, sentence, sentence),) * 40))
-    panel = SidePanel("Aide à la lecture", "Pro")
+    panel = SidePanel("Aide à la lecture")
     panel.set_content(view)
     view.resized.connect(panel.refit)
     panel.open_on()
@@ -1133,6 +1276,14 @@ def test_the_scrollbar_never_narrows_the_text(qt_app: QApplication) -> None:
         assert not bar.isVisible()
         assert short.width() == CONTENT_WIDTH_PX
     panel.hide()
+
+
+def test_the_formula_of_an_original_sentence_is_drawn() -> None:
+    point = ReadingPoint(PointKind.FACT, "Une règle.", r"On a $\frac{K}{L} = 2$ ici.", 7)
+    view = ReadingView(Reading("Titre", (point,)))
+    view.rows[0].toggle()
+    assert isinstance(view.rows[0].quote, FormulaText)
+    assert not view.rows[0].quote.isHidden()
 
 
 def test_a_point_without_quote_says_so_on_click() -> None:
@@ -1184,7 +1335,7 @@ def test_an_open_panel_follows_the_language(make_bench: Callable[..., Bench]) ->
 
 
 def test_a_button_survives_its_own_click() -> None:
-    panel = SidePanel("Aide à la lecture", "Pro")
+    panel = SidePanel("Aide à la lecture")
     alive: list[bool] = []
 
     def _replace_content() -> None:
@@ -1229,7 +1380,7 @@ def test_every_text_of_the_panel_is_translated() -> None:
 
 
 def test_the_panel_never_takes_the_focus_and_stays_on_screen() -> None:
-    panel = SidePanel("Aide à la lecture", "Pro")
+    panel = SidePanel("Aide à la lecture")
     points = tuple(ReadingPoint(PointKind.FACT, "Un point assez long. " * 6) for _ in range(40))
     panel.set_content(ReadingView(Reading("Titre", points)))
     panel.open_on()

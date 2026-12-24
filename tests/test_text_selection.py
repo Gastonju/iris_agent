@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from PySide6.QtCore import QEventLoop, QMimeData, QObject, QPoint, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from shared.i18n.translator import translator
 from shared.text_selection import pointer as pointer_module
@@ -32,6 +32,13 @@ pytestmark = pytest.mark.usefixtures("qt_app")
 
 _BROWSER_ID = 11
 _OTHER_ID = 22
+
+
+@pytest.fixture(autouse=True)
+def _nothing_of_iris_under_the_mouse(qt_app: QApplication) -> None:
+    """Une fenêtre oubliée par un autre test, sous la souris, empêcherait la barre de s'ouvrir."""
+    for widget in qt_app.topLevelWidgets():
+        widget.hide()
 
 
 class FakePointer:
@@ -109,6 +116,7 @@ class Bench:
     executor: ManualExecutor
     copier: FakeCopier
     received: list[Selection]
+    action: SelectionAction
 
     def drag(self, *, answer: bool = True) -> None:
         for pressed, x in ((True, 100), (True, 250), (False, 400)):
@@ -140,8 +148,9 @@ def _bench(
         executor=executor,
     )
     received: list[Selection] = []
-    assistant.add_action(SelectionAction("Résumer", received.append))
-    return Bench(assistant, pointer, reader, executor, copier, received)
+    action = SelectionAction("Résumer", received.append)
+    assistant.add_action(action)
+    return Bench(assistant, pointer, reader, executor, copier, received, action)
 
 
 # ─── Lecture : quand insister, quand s'arrêter ───
@@ -348,20 +357,48 @@ def test_an_empty_copy_tells_the_user_instead_of_sending_nothing() -> None:
     assert bench.labels() == []
 
 
-def test_starting_prepares_the_reader_outside_the_ui_thread() -> None:
+def test_the_first_button_prepares_the_reader_outside_the_ui_thread() -> None:
     bench = _bench("Bonjour")
-    bench.assistant.start()
     assert not bench.reader.prepared
     bench.executor.run_all()
     assert bench.reader.prepared
-    bench.assistant.stop()
 
 
-def test_stopping_closes_the_bar() -> None:
+def test_removing_a_button_closes_the_bar_and_leaves_the_others() -> None:
     bench = _bench("Un passage assez long")
+    other = SelectionAction("Expliquer", bench.received.append)
+    bench.assistant.add_action(other)
     bench.drag()
-    bench.assistant.stop()
+    assert bench.labels() == ["Résumer", "Expliquer"]
+    bench.assistant.remove_action(other)
     assert not bench.assistant.bar.isVisible()
+    bench.drag()
+    assert bench.labels() == ["Résumer"]
+
+
+def test_without_any_button_the_mouse_is_no_longer_watched() -> None:
+    bench = _bench("Un passage assez long")
+    timer = bench.assistant._watcher._timer
+    assert timer.isActive()
+    bench.drag(answer=False)
+    bench.assistant.remove_action(bench.action)
+    assert not timer.isActive()
+    # Une lecture déjà partie ne rouvre pas la barre.
+    bench.executor.run_all()
+    assert not bench.assistant.bar.isVisible()
+    bench.assistant.add_action(bench.action)
+    assert timer.isActive()
+
+
+def test_a_copy_finished_after_the_button_was_removed_is_dropped() -> None:
+    bench = _bench(None, window=FakeWindow("Acrobat.exe", "Scan"), copied="Texte copié")
+    bench.drag()
+    copied: list[Callable[[str], None]] = []
+    bench.copier.copy = copied.append  # type: ignore[method-assign]
+    bench.assistant.bar.action_clicked.emit(0)
+    bench.assistant.remove_action(bench.action)
+    copied[0]("Texte copié")
+    assert bench.received == []
 
 
 def test_selected_text_never_appears_in_a_repr() -> None:

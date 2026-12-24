@@ -11,7 +11,7 @@ import unicodedata
 from difflib import SequenceMatcher
 from functools import cached_property
 
-from modules.article_reader.formulas import without_latex
+from modules.article_reader.formulas import formula_spans, hide_latex, without_latex
 
 # En dessous, une citation se retrouverait par hasard n'importe où.
 _MIN_QUOTE_CHARS = 8
@@ -41,14 +41,15 @@ class QuoteFinder:
 
         Tolère une mise en page, des accents ou des symboles écrits autrement.
         """
-        for wanted in (quote, without_latex(quote)):
-            span = _exact(self._letters, _reduce(wanted)[0]) or _exact(
-                self._signs, _reduce(wanted, _MATH_SIGNS)[0]
-            )
-            if span is not None:
-                return self._whole_words(*span)
-        close = _close(self._letters, _reduce(without_latex(quote))[0])
-        return self._whole_words(*close) if close is not None else None
+        plain = without_latex(quote)
+        span = (
+            _exact(self._letters, _reduce(quote)[0])
+            or _exact(self._signs, _reduce(quote, _MATH_SIGNS)[0])
+            or _exact(self._plain_letters, _reduce(plain)[0])
+            or _exact(self._plain_signs, _reduce(plain, _MATH_SIGNS)[0])
+            or _close(self._plain_letters, _reduce(plain)[0])
+        )
+        return self._whole_formulas(*self._whole_words(*span)) if span is not None else None
 
     @cached_property
     def _letters(self) -> _Reduced:
@@ -57,6 +58,34 @@ class QuoteFinder:
     @cached_property
     def _signs(self) -> _Reduced:
         return _reduce(self._text, _MATH_SIGNS)
+
+    @cached_property
+    def _plain_text(self) -> str:
+        """Texte sans les commandes LaTeX, chaque caractère gardant sa place."""
+        return hide_latex(self._text)
+
+    @cached_property
+    def _plain_letters(self) -> _Reduced:
+        return self._letters if self._plain_text == self._text else _reduce(self._plain_text)
+
+    @cached_property
+    def _plain_signs(self) -> _Reduced:
+        if self._plain_text == self._text:
+            return self._signs
+        return _reduce(self._plain_text, _MATH_SIGNS)
+
+    @cached_property
+    def _formulas(self) -> list[tuple[int, int]]:
+        return formula_spans(self._text)
+
+    def _whole_formulas(self, start: int, end: int) -> tuple[int, int]:
+        """Une formule coupée ne pourrait pas être dessinée."""
+        for first, last in self._formulas:
+            if first < start < last:
+                start = first
+            if first < end < last:
+                end = last
+        return start, end
 
     def _whole_words(self, start: int, end: int) -> tuple[int, int]:
         """Garde ce qui touche la phrase : un signe moins, un guillemet, un « % »."""

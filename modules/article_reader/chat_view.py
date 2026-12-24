@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from modules.article_reader.formula_text import text_with_formulas
 from modules.article_reader.reading import Answer, Problem
-from modules.article_reader.reading_view import MessageView, ReadingView, origin_label
+from modules.article_reader.reading_view import MessageView, ReadingView, origin_view
 from shared.i18n.translator import tr, translator
 from shared.side_panel.parts import panel_label
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX
@@ -167,7 +167,7 @@ def _answer_view(answer: Answer) -> QWidget:
         text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     column.addWidget(text)
     if answer.quote:
-        column.addWidget(origin_label(answer.quote, answer.page))
+        column.addWidget(origin_view(answer.quote, answer.page, CONTENT_WIDTH_PX))
     elif not answer.in_text:
         notice = tr("Pas trouvé dans le texte : Iris répond avec ses connaissances.")
         column.addWidget(panel_label(notice, theme.amber_dark, 11))

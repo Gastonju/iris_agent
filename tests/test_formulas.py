@@ -10,7 +10,13 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QLabel, QWidget
 
 from modules.article_reader.formula_text import FormulaText, text_with_formulas
-from modules.article_reader.formulas import breakable_parts, repair_formulas, split_formulas
+from modules.article_reader.formulas import (
+    breakable_parts,
+    formula_spans,
+    hide_latex,
+    repair_formulas,
+    split_formulas,
+)
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
@@ -54,6 +60,19 @@ def test_formulas_are_found(text: str, formulas: list[str]) -> None:
 )
 def test_money_and_file_names_stay_text(text: str) -> None:
     assert split_formulas(text) == [(text, False)]
+
+
+def test_the_place_of_a_formula_includes_its_signs() -> None:
+    text = "Avant $x_1 = 2$ puis 5 $ et 10 $."
+    assert [text[start:end] for start, end in formula_spans(text)] == ["$x_1 = 2$"]
+
+
+def test_hiding_latex_moves_nothing() -> None:
+    text = r"Then $\dot{K} = \alpha Y$ and the end."
+    hidden = hide_latex(text)
+    assert len(hidden) == len(text)
+    assert hidden.index("and the end") == text.index("and the end")
+    assert "dot" not in hidden and "α" in hidden
 
 
 def test_no_letter_is_lost_around_formulas() -> None:

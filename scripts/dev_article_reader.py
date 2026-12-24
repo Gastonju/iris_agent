@@ -7,7 +7,9 @@ Sélectionner du texte dans une autre fenêtre, ou ouvrir un PDF et cliquer sur 
 fleur d'Iris en bas à droite. Chaque résumé ou explication envoie le texte à Groq
 avec la clé du trousseau, après un premier accord demandé dans le panneau.
 Le thème et la langue sont ceux des Réglages d'Iris, relus chaque seconde : les
-changer dans l'app change aussi ce qui est affiché ici. Ctrl+C pour arrêter.
+changer dans l'app change aussi ce qui est affiché ici. Rien ne s'affiche si le
+module est éteint dans Iris. Fermer Iris avant, sinon tout apparaît en double.
+Ctrl+C pour arrêter.
 """
 
 from __future__ import annotations
@@ -41,11 +43,12 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setQuitOnLastWindowClosed(False)
-    selection_assistant = SelectionAssistant(get_active_window)
-    reader = ArticleReader(selection_assistant, ConsentManager(SqliteConsentRepository()))
-    app.aboutToQuit.connect(selection_assistant.stop)
+    reader = ArticleReader(
+        SettingsStore(),
+        SelectionAssistant(get_active_window),
+        ConsentManager(SqliteConsentRepository()),
+    )
     app.aboutToQuit.connect(reader.stop)
-    selection_assistant.start()
     reader.start()
     _follow_app_appearance()
     # Ce minuteur rend aussi la main à Python, sans quoi Ctrl+C serait ignoré.

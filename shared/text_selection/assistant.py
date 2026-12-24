@@ -64,7 +64,7 @@ class SelectionAssistant(QObject):
         copier: SelectionCopier | None = None,
         executor: Executor | None = None,
     ) -> None:
-        """Prépare l'assistant, inactif jusqu'à `start`.
+        """Prépare l'assistant, inactif tant qu'aucun module n'a ajouté de bouton.
 
         Args:
             foreground_window: Lecture de la fenêtre au premier plan.
@@ -105,19 +105,18 @@ class SelectionAssistant(QObject):
         return self._bar
 
     def add_action(self, action: SelectionAction) -> None:
-        """Ajoute un bouton à la barre, à la suite des précédents."""
+        """Ajoute un bouton à la suite des autres. Le premier fait observer les sélections."""
         self._actions.append(action)
+        if len(self._actions) == 1:
+            self._executor.submit(self._reader.prepare)
+            self._watcher.start()
 
-    def start(self) -> None:
-        """Commence à observer les sélections."""
-        self._executor.submit(self._reader.prepare)
-        self._watcher.start()
-
-    def stop(self) -> None:
-        """Arrête d'observer, ferme la barre et oublie le texte lu."""
-        self._watcher.stop()
+    def remove_action(self, action: SelectionAction) -> None:
+        """Retire un bouton et ferme la barre. Sans bouton, plus rien n'est observé."""
+        self._actions.remove(action)
         self._forget()
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        if not self._actions:
+            self._watcher.stop()
 
     def _forget(self) -> None:
         self._gesture_id += 1
@@ -130,7 +129,7 @@ class SelectionAssistant(QObject):
 
     def _on_dragged(self, gesture: DragGesture) -> None:
         position = QCursor.pos()
-        if not self._actions or QApplication.widgetAt(position) is not None:
+        if QApplication.widgetAt(position) is not None:
             return
         self._gesture_id += 1
         self._anchor = position
@@ -183,6 +182,8 @@ class SelectionAssistant(QObject):
         self._copier.copy(partial(self._on_copied, action))
 
     def _on_copied(self, action: SelectionAction, text: str) -> None:
+        if action not in self._actions:
+            return
         if not text.strip():
             self._bar.show_message(_UNREADABLE_MESSAGE)
             return

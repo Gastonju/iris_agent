@@ -12,6 +12,8 @@ import os
 import platform
 import re
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event
@@ -22,6 +24,11 @@ from PySide6.QtPdf import QPdfDocument
 
 from modules.article_reader.reading import Problem, ReadingError, SourceText
 from shared import ui_automation
+from shared.pdf_text.pdf_formulas import (
+    ordered_passage,
+    ordered_text,
+    without_shuffled_formulas,
+)
 from shared.text_selection.pdf_readers import CHROMIUM_PDF_VIEWER_URL, is_pdf_window
 
 logger = logging.getLogger(__name__)
@@ -220,11 +227,35 @@ def pdf_windows() -> PdfWindows:
 
 
 def read_pdf_file(path: Path) -> SourceText:
-    """Lit le texte exact d'un PDF, page par page.
+    """Lit le texte d'un PDF, page par page, formules remises dans l'ordre.
 
     Raises:
         ReadingError: Fichier protégé, abîmé, ou composé seulement d'images.
     """
+    with _opened(path) as document:
+        pages = tuple(ordered_text(document, page) for page in range(document.pageCount()))
+    return checked_source(SourceText(pages, numbered=True))
+
+
+def read_passage(passage: str, path: Path | None) -> SourceText:
+    """Texte sélectionné, formules lisibles.
+
+    Args:
+        passage: Texte tel que l'application l'a copié.
+        path: PDF affiché, d'où le passage vient peut-être.
+    """
+    ordered = None
+    if path is not None:
+        try:
+            with _opened(path) as document:
+                ordered = ordered_passage(document, passage)
+        except ReadingError:
+            logger.info("PDF affiché illisible : le passage est lu tel quel.")
+    return SourceText((ordered or without_shuffled_formulas(passage),))
+
+
+@contextmanager
+def _opened(path: Path) -> Iterator[QPdfDocument]:
     document = QPdfDocument()
     error = document.load(str(path))
     if error is QPdfDocument.Error.IncorrectPassword:
@@ -232,9 +263,10 @@ def read_pdf_file(path: Path) -> SourceText:
     if error is not QPdfDocument.Error.None_:
         logger.info("PDF illisible : %s.", error.name)
         raise ReadingError(Problem.UNREADABLE)
-    pages = tuple(document.getAllText(page).text() for page in range(document.pageCount()))
-    document.close()
-    return checked_source(SourceText(pages, numbered=True))
+    try:
+        yield document
+    finally:
+        document.close()
 
 
 def checked_source(source: SourceText) -> SourceText:

@@ -7,7 +7,7 @@ from functools import partial
 
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QEnterEvent, QMouseEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from modules.article_reader.formula_text import text_with_formulas
 from modules.article_reader.groq_reader import Progress
@@ -208,7 +208,11 @@ class _PointRow(QFrame):
         texts = QVBoxLayout()
         texts.setSpacing(5)
         texts.addWidget(text_with_formulas(point.text, theme.slate_700, 13, _POINT_WIDTH_PX))
-        self.quote = origin_label(point.quote, point.page) if point.quote else _missing_label()
+        self.quote = (
+            origin_view(point.quote, point.page, _POINT_WIDTH_PX)
+            if point.quote
+            else _missing_label()
+        )
         self.quote.setVisible(False)
         texts.addWidget(self.quote)
         layout.addLayout(texts, 1)
@@ -280,9 +284,8 @@ def _missing_label() -> QLabel:
     return panel_label(text, theme_manager.current.amber_dark, 12)
 
 
-def origin_label(quote: str, page: int) -> QLabel:
+def origin_view(quote: str, page: int, width_px: int) -> QWidget:
     """Phrase d'origine en italique, avec sa page si elle est connue."""
     where = tr(" (page {page})").format(page=page) if page else ""
-    label = panel_label(f"«{_NBSP}{quote}{_NBSP}»{where}", theme_manager.current.slate_500, 12)
-    label.setStyleSheet(f"{label.styleSheet()} font-style: italic;")
-    return label
+    text = f"«{_NBSP}{quote}{_NBSP}»{where}"
+    return text_with_formulas(text, theme_manager.current.slate_500, 12, width_px, italic=True)

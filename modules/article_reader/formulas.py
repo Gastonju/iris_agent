@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import re
 
+from shared.pdf_text.pdf_formulas import UNREADABLE_FORMULA
+
 FORMULA_RULE = (
     "Sauf dans `quote`, écris toute formule, variable ou symbole en LaTeX entre deux signes $, et "
     "n'utilise jamais $ pour de l'argent : écris « dollars ». Ta réponse est du JSON : double "
-    "chaque « \\ », par exemple $Y_t = \\\\alpha K_t$. "
+    "chaque « \\ », par exemple $Y_t = \\\\alpha K_t$. Garde les formules exactes : mêmes lettres, "
+    "mêmes parenthèses, mêmes notations, sans rien simplifier. "
+    f"« {UNREADABLE_FORMULA} » remplace une formule qui n'a pas pu être lue : n'en donne aucune à "
+    "sa place, dis avec des mots ce que le texte en explique. "
 )
 
 # Si l'IA oublie de doubler « \ » dans son JSON, `\frac` arrive en saut de page + `rac`.
@@ -112,6 +117,20 @@ def without_latex(text: str) -> str:
     """Remplace les commandes par ce qu'on lit dans un document : `delta K` devient `δ K`."""
     text = _LOST_BACKSLASH_RE.sub(lambda lost: _LOST_BACKSLASHES[lost.group()], text)
     return _LATEX_RE.sub(lambda match: _GREEK.get(match["greek"], ""), text)
+
+
+def hide_latex(text: str) -> str:
+    """Comme `without_latex`, sans déplacer un seul caractère du texte."""
+    return _LATEX_RE.sub(lambda match: _GREEK.get(match["greek"], "").ljust(len(match[0])), text)
+
+
+def formula_spans(text: str) -> list[tuple[int, int]]:
+    """Début et fin de chaque formule, délimiteurs compris."""
+    return [
+        match.span()
+        for match in _FORMULA_RE.finditer(text)
+        if _is_formula(next(group for group in match.groups() if group is not None).strip())
+    ]
 
 
 def split_formulas(text: str) -> list[tuple[str, bool]]:

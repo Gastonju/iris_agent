@@ -27,9 +27,15 @@ _WORD_RE = re.compile(r"\n| +|[^ \n]+")
 
 
 def text_with_formulas(
-    text: str, color: str, size_px: int, width_px: int, *, bold: bool = False
+    text: str,
+    color: str,
+    size_px: int,
+    width_px: int,
+    *,
+    bold: bool = False,
+    italic: bool = False,
 ) -> QWidget:
-    """Texte de l'IA, avec ses formules dessinées s'il en contient.
+    """Texte de l'IA ou du document, avec ses formules dessinées s'il en contient.
 
     Args:
         text: Texte déjà traduit, formules en LaTeX entre signes $.
@@ -37,11 +43,15 @@ def text_with_formulas(
         size_px: Taille des lettres.
         width_px: Largeur disponible ; une formule plus large est coupée ou réduite.
         bold: Texte en gras.
+        italic: Texte en italique.
     """
     pieces = split_formulas(text)
-    if not any(is_formula for _, is_formula in pieces):
-        return panel_label(text, color, size_px, bold=bold)
-    return FormulaText(pieces, color, size_px, width_px, bold=bold)
+    if any(is_formula for _, is_formula in pieces):
+        return FormulaText(pieces, color, size_px, width_px, bold=bold, italic=italic)
+    label = panel_label(text, color, size_px, bold=bold)
+    if italic:
+        label.setStyleSheet(f"{label.styleSheet()} font-style: italic;")
+    return label
 
 
 @dataclass(frozen=True)
@@ -77,7 +87,8 @@ class FormulaText(QWidget):
         size_px: int,
         width_px: int,
         *,
-        bold: bool,
+        bold: bool = False,
+        italic: bool = False,
     ) -> None:
         """Prépare le texte (voir `text_with_formulas`).
 
@@ -87,6 +98,7 @@ class FormulaText(QWidget):
             size_px: Taille des lettres.
             width_px: Largeur disponible.
             bold: Texte en gras.
+            italic: Texte en italique.
         """
         super().__init__()
         self._color = color
@@ -94,6 +106,7 @@ class FormulaText(QWidget):
         self._font = QFont(theme_manager.current.font_family)
         self._font.setPixelSize(size_px)
         self._font.setBold(bold)
+        self._font.setItalic(italic)
         self._metrics = QFontMetricsF(self._font)
         self._boxes: list[_Box] = []
         self._gap = 0.0

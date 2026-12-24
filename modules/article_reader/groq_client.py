@@ -22,7 +22,8 @@ _TIMEOUT_S = 45
 _MAX_RESPONSE_TOKENS = 2000
 # Groq indique combien de temps attendre. Au-delà, c'est la limite du jour.
 _MAX_WAIT_S = 90.0
-_MAX_WAITS_PER_REQUEST = 3
+# Un autre module qui utilise l'IA au même moment prend parfois la place libérée.
+_MAX_WAITS_PER_REQUEST = 8
 _DEFAULT_WAIT_S = 30.0
 
 
@@ -64,6 +65,7 @@ class GroqSession:
         Raises:
             ReadingError: Réponse impossible à obtenir, ou demande annulée.
         """
+        is_second_try = False
         for _ in range(_MAX_WAITS_PER_REQUEST):
             if self._cancelled.is_set():
                 raise ReadingError(Problem.CANCELLED)
@@ -81,6 +83,12 @@ class GroqSession:
                 )
             except groq.RateLimitError as error:
                 self._pause(_retry_after_s(error))
+                continue
+            except groq.BadRequestError as error:
+                # L'IA rate parfois la forme demandée : la même demande passe ensuite.
+                if is_second_try:
+                    raise _problem(Problem.FAILED, error) from None
+                is_second_try = True
                 continue
             except (groq.AuthenticationError, groq.PermissionDeniedError) as error:
                 raise _problem(Problem.NO_KEY, error) from None

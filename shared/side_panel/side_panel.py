@@ -14,6 +14,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -37,7 +38,6 @@ _SCREEN_MARGIN_PX = 16
 _TOP_MARGIN_PX = 72
 _LOGO_SIZE_PX = 22
 _CLOSE_SIZE_PX = 26
-_BADGE_HEIGHT_PX = 20
 _SPACING_PX = 12
 _SLIDE_PX = 28
 _SLIDE_MS = 180
@@ -52,18 +52,15 @@ class SidePanel(FloatingWidget):
 
     closed = Signal()
 
-    def __init__(self, title: str, plan_label: str) -> None:
+    def __init__(self, title: str) -> None:
         """Construit le panneau, masqué.
 
         Args:
             title: Nom affiché en haut (texte source en français).
-            plan_label: Étiquette de plan (ex. `Pro`), jamais traduite.
         """
         super().__init__()
         self._title = title
         self._title_label = QLabel()
-        self._plan_label = QLabel(plan_label)
-        self._plan_label.setFixedHeight(_BADGE_HEIGHT_PX)
         self._logo = QLabel()
         self._logo.setPixmap(flower_pixmap(_LOGO_SIZE_PX))
         self._close_button = QPushButton("✕")
@@ -77,7 +74,6 @@ class SidePanel(FloatingWidget):
         header.setContentsMargins(0, 0, 0, 0)
         header.addWidget(self._logo)
         header.addWidget(self._title_label, 1)
-        header.addWidget(self._plan_label)
         header.addWidget(self._close_button)
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
@@ -175,7 +171,13 @@ class SidePanel(FloatingWidget):
         self._footer.setVisible(bool(text))
 
     def open_on(self, screen: QScreen | None = None) -> None:
-        """Affiche le panneau à droite de `screen` (l'écran principal par défaut)."""
+        """Affiche le panneau à droite de `screen` (l'écran principal par défaut).
+
+        Le panneau d'un autre module se ferme : il serait caché dessous.
+        """
+        for other in QApplication.topLevelWidgets():
+            if isinstance(other, SidePanel) and other is not self:
+                other.dismiss()
         was_visible = self.isVisible()
         self._area = (screen or QGuiApplication.primaryScreen()).availableGeometry()
         self._apply_theme()
@@ -247,13 +249,11 @@ class SidePanel(FloatingWidget):
     def _apply_theme(self) -> None:
         theme = theme_manager.current
         font = f"font-family: {theme.font_family};"
+        # Jamais affiché : sert à Focus Guard et aux lecteurs d'écran.
+        self.setWindowTitle(f"Iris — {tr(self._title)}")
         self._title_label.setText(tr(self._title))
         self._title_label.setStyleSheet(
             f"color: {theme.slate_900}; {font} font-size: 15px; font-weight: 700;"
-        )
-        self._plan_label.setStyleSheet(
-            f"color: {theme.teal}; background: {theme.teal_tint_active}; {font}"
-            " font-size: 11px; font-weight: 700; border-radius: 9px; padding: 0 9px;"
         )
         self._close_button.setStyleSheet(
             f"QPushButton {{ color: {theme.slate_500}; background: transparent; border: none;"

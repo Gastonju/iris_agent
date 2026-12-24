@@ -18,6 +18,7 @@ class ConsentFeature(StrEnum):
 
     CLOUD_ACTIVITY_CLASSIFICATION = "cloud_activity_classification"
     CLOUD_READING = "cloud_reading"
+    CLOUD_WRITING = "cloud_writing"
 
 
 # Actifs tant que l'utilisateur n'a rien décidé (demande de Gaston, 2026-12-22 :
