@@ -37,12 +37,18 @@ try {
         $NsisOptions += "/DSHARED_KEY_FILE=$KeyFile"
     }
 
-    Write-Host "=== 1/3 : correcteur de Writing Coach ==="
+    Write-Host "=== 1/3 : correcteur de Writing Coach, voix de l'Aide a la lecture ==="
     if (Test-Path (Join-Path $env:APPDATA "iris_agent\language_tool\java")) {
-        Write-Host "Deja pret."
+        Write-Host "Correcteur deja pret."
     } else {
         python scripts\build_language_tool.py
         if ($LASTEXITCODE -ne 0) { throw "Correcteur non construit (code $LASTEXITCODE)." }
+    }
+    if (Test-Path (Join-Path $env:APPDATA "iris_agent\voice\pocket-tts.exe")) {
+        Write-Host "Voix deja prete."
+    } else {
+        python scripts\build_voice.py
+        if ($LASTEXITCODE -ne 0) { throw "Voix non construite (code $LASTEXITCODE)." }
     }
 
     Write-Host "=== 2/3 : gel PyInstaller (dist\iris-agent\) ==="

@@ -9,24 +9,46 @@ rapide (pas de décompression dans un dossier temporaire à chaque lancement),
 et c'est la forme que `packaging/linux/build_appimage.sh`/`build_deb.sh`
 attendent toutes les deux.
 
-Sous Windows, le correcteur de Writing Coach (LanguageTool et son Java) est
-embarqué : l'utilisateur n'a rien d'autre à installer.
+Sous Windows, le correcteur de Writing Coach (LanguageTool et son Java) et la
+voix de l'Aide à la lecture (Pocket TTS) sont embarqués : l'utilisateur n'a rien
+d'autre à installer.
 """
 
+import os
 import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(SPECPATH).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from modules.article_reader.voice import VOICE_DIR_NAME, voice_dir
 from modules.writing_coach.language_tool import LANGUAGE_TOOL_DIR_NAME, language_tool_dir
 
-corrector = []
+# Dossiers fabriqués à part : où ils sont, leur place dans le paquet, le script qui les fait.
+PREPARED = (
+    (language_tool_dir(), LANGUAGE_TOOL_DIR_NAME, "build_language_tool.py"),
+    (voice_dir(), VOICE_DIR_NAME, "build_voice.py"),
+)
+prepared = []
 if sys.platform == "win32":
-    if not language_tool_dir().is_dir():
-        raise SystemExit("Correcteur absent : lancer d'abord python scripts/build_language_tool.py")
-    # `Tree` copie tel quel : dans `datas`, PyInstaller analyserait les DLL de Java.
-    corrector = Tree(str(language_tool_dir()), prefix=LANGUAGE_TOOL_DIR_NAME)
+    for folder, place, script in PREPARED:
+        if not folder.is_dir():
+            raise SystemExit(f"{folder} absent : lancer d'abord python scripts/{script}")
+        # `Tree` copie tel quel : dans `datas`, PyInstaller analyserait les programmes livrés.
+        prepared.append(Tree(str(folder), prefix=place))
+
+if sys.platform == "win32":
+    # PyInstaller cherche les DLL dans le PATH : avec celui du PC, il embarquerait celles d'un
+    # autre logiciel qui portent le même nom (vu avec Oracle et Git). Python et Windows suffisent.
+    python_home, windows = Path(sys.base_prefix), Path(os.environ["SystemRoot"])
+    dll_folders = (
+        python_home,
+        python_home / "DLLs",
+        python_home / "Library" / "bin",
+        windows / "System32",
+        windows,
+    )
+    os.environ["PATH"] = os.pathsep.join(str(folder) for folder in dll_folders)
 
 a = Analysis(
     [str(PROJECT_ROOT / "main.py")],
@@ -65,7 +87,7 @@ coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
-    corrector,
+    *prepared,
     strip=False,
     upx=False,
     name="iris-agent",
