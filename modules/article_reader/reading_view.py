@@ -1,4 +1,4 @@
-"""Contenus du panneau « Aide à la lecture » : attente, accord, message, résultat."""
+"""Contenus du panneau « Aide à la lecture » : attente, message, résultat."""
 
 from __future__ import annotations
 
@@ -40,10 +40,12 @@ _PROBLEM_MESSAGES = {
     Problem.LIMIT_REACHED: "La limite d'utilisation de l'IA est atteinte. Réessaie plus tard.",
     Problem.FAILED: "L'IA n'a pas donné de réponse utilisable. Réessaie.",
     Problem.UNREADABLE: "Iris n'arrive pas à lire ce document.",
+    Problem.PAGE_LEFT: "L'article n'est plus affiché. Reviens sur sa page, puis réessaie.",
     Problem.PROTECTED: "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.",
     Problem.NOT_ALLOWED: "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.",
     Problem.SCANNED: "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.",
 }
+_EXCERPT = "Le site ne montre que le début de cet article : la suite n'est pas prise en compte."
 # Réessayer donnerait le même résultat.
 _FINAL_PROBLEMS = frozenset({Problem.PROTECTED, Problem.SCANNED})
 
@@ -91,36 +93,6 @@ class WaitingView(ThemedView):
         self._label.setText(text)
 
 
-class ConsentView(ThemedView):
-    """Demande l'accord avant le tout premier envoi à l'IA."""
-
-    def __init__(self, on_accept: Callable[[], None], on_refuse: Callable[[], None]) -> None:
-        """Construit la vue.
-
-        Args:
-            on_accept: Appelé si l'utilisateur accepte l'envoi.
-            on_refuse: Appelé s'il préfère ne pas envoyer.
-        """
-        super().__init__()
-        self._on_accept = on_accept
-        self._on_refuse = on_refuse
-        self.rebuild()
-
-    def build(self, column: QVBoxLayout) -> None:
-        """Explication et deux boutons."""
-        theme = theme_manager.current
-        title = tr("Envoyer ce texte à l'IA ?")
-        column.addWidget(panel_label(title, theme.slate_900, 15, bold=True))
-        explanation = tr(
-            "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
-            "Internet. Rien ne part sans un geste de ta part. Évite les documents "
-            "confidentiels."
-        )
-        column.addWidget(panel_label(explanation, theme.slate_700, 13))
-        column.addWidget(panel_button(tr("Oui, envoyer"), self._on_accept, primary=True))
-        column.addWidget(panel_button(tr("Non merci"), self._on_refuse, primary=False))
-
-
 class MessageView(ThemedView):
     """Explique pourquoi Iris n'a pas pu lire, et propose de réessayer si c'est utile."""
 
@@ -150,7 +122,11 @@ class ReadingView(ThemedView):
     resized = Signal()
 
     def __init__(self, reading: Reading) -> None:
-        """Construit la vue à partir d'une lecture terminée."""
+        """Construit la vue à partir d'une lecture terminée.
+
+        Args:
+            reading: Ce qu'Iris a retenu.
+        """
         super().__init__()
         self._reading = reading
         self._opened: int | None = None
@@ -162,7 +138,9 @@ class ReadingView(ThemedView):
         theme = theme_manager.current
         reading = self._reading
         if not reading.complete:
-            column.addWidget(_partial_notice(reading.last_page, theme))
+            column.addWidget(_notice(_stopped_text(reading.last_page), theme))
+        elif reading.is_excerpt:
+            column.addWidget(_notice(tr(_EXCERPT), theme))
         if reading.headline:
             column.addWidget(
                 text_with_formulas(
@@ -252,11 +230,15 @@ class _PointRow(QFrame):
         self.setStyleSheet(f"_PointRow {{ background: {color}; border-radius: 8px; }}")
 
 
-def _partial_notice(last_page: int, theme: Theme) -> QLabel:
-    text = tr("Lecture arrêtée avant la fin : la suite n'est pas prise en compte.")
-    if last_page:
-        text = tr("Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.")
-    notice = panel_label(text.format(page=last_page), theme.amber_dark, 12)
+def _stopped_text(last_page: int) -> str:
+    if not last_page:
+        return tr("Lecture arrêtée avant la fin : la suite n'est pas prise en compte.")
+    text = tr("Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.")
+    return text.format(page=last_page)
+
+
+def _notice(text: str, theme: Theme) -> QLabel:
+    notice = panel_label(text, theme.amber_dark, 12)
     notice.setStyleSheet(
         f"{notice.styleSheet()} background: {theme.amber_surface};"
         " border-radius: 8px; padding: 8px;"

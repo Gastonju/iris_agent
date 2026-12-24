@@ -26,13 +26,14 @@ from modules.article_reader import groq_reader, open_pdf
 from modules.article_reader.article_reader import ArticleReader
 from modules.article_reader.audio_bar import AudioBar
 from modules.article_reader.chat_view import ExchangeView, QuestionBar
+from modules.article_reader.document_watcher import DocumentWatcher
 from modules.article_reader.formula_text import FormulaText
 from modules.article_reader.groq_reader import GroqReader, Progress
 from modules.article_reader.listening import Listening
 from modules.article_reader.notebook import Notebook
+from modules.article_reader.open_article import OpenArticle
 from modules.article_reader.open_pdf import OpenPdf, ReaderWindow, read_pdf_file
 from modules.article_reader.passages import relevant_passages, split_text
-from modules.article_reader.pdf_button import PdfWatcher
 from modules.article_reader.reading import (
     Answer,
     Exchange,
@@ -44,13 +45,15 @@ from modules.article_reader.reading import (
     ReadingPoint,
     SourceText,
 )
-from modules.article_reader.reading_view import ConsentView, MessageView, ReadingView, WaitingView
+from modules.article_reader.reading_view import MessageView, ReadingView, WaitingView
 from shared.app_settings import SettingsStore
 from shared.i18n.translator import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
+from shared.page_corner.page_corner import PageCorner
+from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX, SidePanel
 from shared.text_selection.selection import Selection, SelectionAction
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -526,6 +529,26 @@ class FakeWindows:
         return self.text
 
 
+class FakeArticles:
+    """Article affiché dans le navigateur, `None` si la page n'en est pas un."""
+
+    def __init__(self, article: OpenArticle | None = None) -> None:
+        self.article = article
+        self.source = SourceText(("Texte complet de l'article affiché.",))
+        self.problem: Problem | None = None
+        self.reads = 0
+
+    def find(self, window: ReaderWindow) -> OpenArticle | None:
+        return self.article if window == PDF_WINDOW else None
+
+    def read(self, article: OpenArticle) -> SourceText:
+        assert article == self.article
+        self.reads += 1
+        if self.problem is not None:
+            raise ReadingError(self.problem)
+        return self.source
+
+
 class ManualExecutor(Executor):
     """Exécute le travail quand le test le demande."""
 
@@ -555,7 +578,7 @@ class ManualExecutor(Executor):
 
 def test_the_watcher_reports_a_pdf_then_its_disappearance() -> None:
     windows = FakeWindows(OpenPdf(7, address="https://example.test/a.pdf"))
-    watcher = PdfWatcher(windows, ManualExecutor(immediate=True))
+    watcher = DocumentWatcher(windows.foreground, windows.find_pdf, ManualExecutor(immediate=True))
     events: list[str] = []
     watcher.found.connect(lambda _pdf, window: events.append(f"trouvé {window.area[2]}"))
     watcher.lost.connect(lambda: events.append("perdu"))
@@ -568,17 +591,24 @@ def test_the_watcher_reports_a_pdf_then_its_disappearance() -> None:
     assert events == ["trouvé 800", "trouvé 500", "perdu"]
 
 
-def test_an_ordinary_window_is_not_searched_forever() -> None:
+def test_an_ordinary_window_is_searched_less_and_less() -> None:
+    """Un article peut attendre derrière une demande de cookies, sans fatiguer le navigateur."""
     windows = FakeWindows(None)
-    watcher = PdfWatcher(windows, ManualExecutor(immediate=True))
-    for _ in range(30):
+    watcher = DocumentWatcher(windows.foreground, windows.find_pdf, ManualExecutor(immediate=True))
+    searches = []
+    for _ in range(3000):
         watcher.poll()
-    assert windows.searches < 10
+        searches.append(windows.searches)
+    first_seconds, first_minute, half_an_hour = searches[4], searches[85], searches[-1]
+    assert first_seconds >= 4
+    assert first_minute <= 14
+    # Encore cherché, mais au plus une fois par minute.
+    assert first_minute + 20 < half_an_hour < first_minute + 40
 
 
 def test_a_late_answer_about_another_tab_is_ignored() -> None:
     windows, executor = FakeWindows(OpenPdf(7)), ManualExecutor()
-    watcher = PdfWatcher(windows, executor)
+    watcher = DocumentWatcher(windows.foreground, windows.find_pdf, executor)
     found: list[object] = []
     watcher.found.connect(lambda pdf, _window: found.append(pdf))
     watcher.poll()
@@ -663,24 +693,35 @@ class SilentSpeaker:
 
 
 class Bench:
-    def __init__(self, tmp_path: Path, *, consent: bool = True, pdf: OpenPdf | None = None) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        consent: bool = True,
+        pdf: OpenPdf | None = None,
+        article: OpenArticle | None = None,
+    ) -> None:
         self.assistant = FakeAssistant()
         self.consents = ConsentManager(SqliteConsentRepository(tmp_path / "consents.db"))
         if consent:
             self.consents.set_consent(ConsentFeature.CLOUD_READING, granted=True)
         self.ai = FakeTextReader()
         self.windows = FakeWindows(pdf)
+        self.articles = FakeArticles(article)
         self.copier = FakeCopier("Tout le document copié d'un coup.")
         self.executor = ManualExecutor()
         self.settings = SettingsStore(tmp_path / "settings.json")
         self.has_voice = True
         self.listened: list[Listening] = []
+        self.corner = PageCorner()
         self.module = ArticleReader(
             self.settings,
             self.assistant,  # type: ignore[arg-type]
             self.consents,
+            self.corner,
             make_reader=lambda: self.ai,
             windows=self.windows,
+            articles=self.articles,
             copier=self.copier,  # type: ignore[arg-type]
             reading_executor=self.executor,
             window_executor=ManualExecutor(immediate=True),
@@ -737,38 +778,27 @@ def test_a_selection_is_read_and_shown(make_bench: Callable[..., Bench]) -> None
     assert "Seuls le texte sélectionné et tes questions sont envoyés à l'IA." in bench.texts()
 
 
-def test_nothing_is_sent_before_the_first_agreement(make_bench: Callable[..., Bench]) -> None:
-    bench = make_bench(consent=False)
-    bench.select("Un passage")
-    bench.executor.run_all()
-    assert bench.view(ConsentView) is not None
-    assert bench.ai.received == []
-    bench.click("Oui, envoyer")
-    bench.executor.run_all()
-    assert len(bench.ai.received) == 1
-    assert bench.consents.is_granted(ConsentFeature.CLOUD_READING)
-
-
-def test_a_refusal_closes_the_panel_and_sends_nothing(make_bench: Callable[..., Bench]) -> None:
-    bench = make_bench(consent=False)
-    bench.select("Un passage")
-    bench.click("Non merci")
-    bench.executor.run_all()
-    assert not bench.module.panel.isVisible()
-    assert bench.ai.received == []
-    assert not bench.consents.is_granted(ConsentFeature.CLOUD_READING)
-
-
-def test_agreeing_in_the_panel_refreshes_the_window_of_iris(
+def test_without_consent_the_panel_only_points_to_the_settings(
     make_bench: Callable[..., Bench],
 ) -> None:
+    """L'accord se donne dans Iris, jamais dans le panneau."""
     bench = make_bench(consent=False)
-    refreshed: list[bool] = []
-    bench.module.changed.connect(lambda: refreshed.append(bench.module.ai_consent_granted))
+    asked: list[bool] = []
+    bench.module.settings_requested.connect(lambda: asked.append(True))
     bench.select("Un passage")
-    assert refreshed == []
-    bench.click("Oui, envoyer")
-    assert refreshed == [True]
+    bench.executor.run_all()
+    assert bench.view(AiOffView) is not None
+    assert bench.ai.received == []
+
+    bench.click("Ouvrir les réglages")
+    assert asked == [True]
+    assert not bench.module.panel.isVisible()
+    assert not bench.consents.is_granted(ConsentFeature.CLOUD_READING)
+
+    bench.module.set_ai_consent(True)
+    bench.select("Un passage")
+    bench.executor.run_all()
+    assert len(bench.ai.received) == 1
 
 
 def test_withdrawing_the_agreement_stops_a_reading_in_progress(
@@ -784,18 +814,20 @@ def test_withdrawing_the_agreement_stops_a_reading_in_progress(
     bench.executor.run_all()
     assert not bench.module.panel.isVisible()
     bench.select("Un autre passage")
-    assert bench.view(ConsentView) is not None
+    assert bench.view(AiOffView) is not None
 
 
 def test_switched_off_the_module_leaves_nothing_on_screen(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
     bench.module.watcher.poll()
+    assert bench.corner.pill.isVisible()
     bench.select("Un passage")
-    assert bench.module.pdf_button.isVisible()
+    # Le panneau est de ce côté de l'écran : il prend la place de la pastille.
+    assert not bench.corner.pill.isVisible()
     bench.module.set_enabled(False)
     assert bench.module.status is ModuleStatus.PAUSED
     assert bench.assistant.actions == {}
-    assert not bench.module.pdf_button.isVisible()
+    assert not bench.corner.pill.isVisible()
     assert not bench.module.panel.isVisible()
     assert not bench.module.watcher._timer.isActive()
     bench.executor.run_all()
@@ -804,7 +836,7 @@ def test_switched_off_the_module_leaves_nothing_on_screen(make_bench: Callable[.
 
 def test_switched_on_again_the_module_works_as_before(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 2)
+    _choose_on_page(bench, "Masquer")
     bench.module.set_enabled(False)
     bench.module.set_enabled(True)
     bench.module.set_enabled(True)
@@ -813,9 +845,10 @@ def test_switched_on_again_the_module_works_as_before(make_bench: Callable[..., 
     bench.select("Un passage")
     bench.executor.run_all()
     assert "Résumé de : Un passage" in bench.texts()
-    # Rallumer le module fait aussi revenir un bouton masqué.
+    bench.module.panel.dismiss()
+    # Rallumer le module fait aussi revenir une pastille masquée.
     bench.module.watcher.poll()
-    assert bench.module.pdf_button.isVisible()
+    assert bench.corner.pill.isVisible()
 
 
 def test_the_choice_to_switch_off_survives_a_restart(make_bench: Callable[..., Bench]) -> None:
@@ -891,12 +924,21 @@ def test_retry_is_only_offered_when_it_can_help() -> None:
     assert set(Problem) - offered == {Problem.SCANNED, Problem.PROTECTED}
 
 
-def _open_pdf_actions(bench: Bench, index: int) -> None:
+def _choose_on_page(bench: Bench, label: str) -> None:
+    _open_card(bench)
+    _choose_on_card(bench, label)
+
+
+def _open_card(bench: Bench) -> None:
     bench.module.watcher.poll()
-    assert bench.module.pdf_button.isVisible()
-    bench.module.pdf_button.clicked.emit()
-    assert bench.module.pdf_bar.isVisible()
-    bench.module.pdf_bar.action_clicked.emit(index)
+    assert bench.corner.pill.isVisible()
+    bench.corner.pill.clicked.emit()
+    assert not bench.corner.pill.isVisible()
+
+
+def _choose_on_card(bench: Bench, label: str) -> None:
+    buttons = bench.corner.card.findChildren(QPushButton)
+    next(b for b in buttons if b.text() == label).click()
     bench.executor.run_all()
 
 
@@ -905,7 +947,7 @@ def test_a_local_pdf_is_read_from_its_file(
 ) -> None:
     path = write_pdf(tmp_path / "Rapport.pdf", sentence("Première page du rapport annuel."))
     bench = make_bench(pdf=OpenPdf(7, path=path))
-    _open_pdf_actions(bench, 0)
+    _choose_on_page(bench, "Résumer")
     assert bench.ai.received[0][0].startswith("Première page")
     assert "Le texte du PDF et tes questions sont envoyés à l'IA." in bench.texts()
     assert bench.copier.calls == 0
@@ -938,38 +980,99 @@ def test_a_formula_selected_in_an_open_pdf_is_read_in_order(
 
 def test_a_web_pdf_is_read_from_the_browser(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7, address="https://example.test/a.pdf"))
-    _open_pdf_actions(bench, 1)
+    _choose_on_page(bench, "Expliquer")
     assert bench.ai.received == [(bench.windows.text, ReadingMode.EXPLANATION)]
     assert bench.copier.calls == 0
 
 
 def test_a_pdf_without_known_file_is_copied(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 0)
+    _choose_on_page(bench, "Résumer")
     assert bench.copier.calls == 1
     assert bench.ai.received[0][0] == bench.copier.text
 
 
 def test_nothing_is_copied_from_another_window(make_bench: Callable[..., Bench]) -> None:
-    bench = make_bench(consent=False, pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 0)
+    bench = make_bench(pdf=OpenPdf(7))
+    _open_card(bench)
     bench.windows.window = ReaderWindow(8, "Messagerie", PDF_WINDOW.area)
-    bench.click("Oui, envoyer")
-    bench.executor.run_all()
+    _choose_on_card(bench, "Résumer")
     assert bench.copier.calls == 0
     assert bench.view(MessageView) is not None
 
 
-def test_a_hidden_button_stays_hidden_for_this_pdf(make_bench: Callable[..., Bench]) -> None:
+def test_a_hidden_pill_stays_hidden_for_this_pdf(make_bench: Callable[..., Bench]) -> None:
     bench = make_bench(pdf=OpenPdf(7))
-    _open_pdf_actions(bench, 2)
-    assert not bench.module.pdf_button.isVisible()
+    _choose_on_page(bench, "Masquer")
+    assert not bench.corner.pill.isVisible()
     bench.windows.window = None
     bench.module.watcher.poll()
     bench.windows.window = PDF_WINDOW
     bench.module.watcher.poll()
-    assert not bench.module.pdf_button.isVisible()
+    assert not bench.corner.pill.isVisible()
     assert bench.ai.received == []
+
+
+# ─── Article web ───
+
+
+WEB_ARTICLE = OpenArticle(7, "Le loup revient", "https://journal.test/2026/le-loup-revient")
+
+
+def test_an_article_is_read_without_selecting_anything(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench(article=WEB_ARTICLE)
+    bench.module.watcher.poll()
+    assert bench.articles.reads == 0
+    _choose_on_page(bench, "Résumer")
+    assert bench.ai.received == [("Texte complet de l'article affiché.", ReadingMode.SUMMARY)]
+    assert "Le texte de l'article et tes questions sont envoyés à l'IA." in bench.texts()
+    assert "le début de cet article" not in bench.texts()
+    assert bench.copier.calls == 0
+
+
+def test_an_article_is_not_read_before_the_agreement(make_bench: Callable[..., Bench]) -> None:
+    bench = make_bench(consent=False, article=WEB_ARTICLE)
+    _choose_on_page(bench, "Expliquer")
+    assert bench.view(AiOffView) is not None
+    assert bench.articles.reads == 0
+    assert bench.ai.received == []
+
+
+def test_the_beginning_of_an_article_is_never_shown_as_the_whole(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench(article=WEB_ARTICLE)
+    bench.articles.source = SourceText(("Début de l'article.",), is_excerpt=True)
+    _choose_on_page(bench, "Résumer")
+    assert "Le site ne montre que le début de cet article" in bench.texts()
+    bench.click("Garder dans mes notes")
+    (note,) = bench.module.notes
+    assert note.source == WEB_ARTICLE.title
+    bench.module.open_note(note.id)
+    assert "Le site ne montre que le début de cet article" in bench.texts()
+
+
+def test_an_article_left_in_the_meantime_is_not_replaced_by_another(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench(article=WEB_ARTICLE)
+    bench.articles.problem = Problem.PAGE_LEFT
+    _choose_on_page(bench, "Résumer")
+    assert "L'article n'est plus affiché" in bench.texts()
+    assert bench.ai.received == []
+    bench.articles.problem = None
+    bench.click("Réessayer")
+    bench.executor.run_all()
+    assert len(bench.ai.received) == 1
+
+
+def test_a_page_that_is_a_pdf_is_never_taken_for_an_article(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench(pdf=OpenPdf(7, address="https://example.test/a.pdf"), article=WEB_ARTICLE)
+    _choose_on_page(bench, "Résumer")
+    assert bench.articles.reads == 0
+    assert bench.ai.received[0][0] == bench.windows.text
 
 
 # ─── Questions ───
@@ -1398,6 +1501,7 @@ def test_every_text_of_the_panel_is_translated() -> None:
             view = MessageView(problem, lambda: None)
             assert "Iris n'" not in view.findChildren(QLabel)[0].text()
             assert "Réessa" not in view.findChildren(QLabel)[0].text()
+            assert "affiché" not in view.findChildren(QLabel)[0].text()
     finally:
         translator.set_language("fr")
 

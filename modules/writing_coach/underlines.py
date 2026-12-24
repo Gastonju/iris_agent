@@ -1,4 +1,4 @@
-"""Vagues sous les fautes, dessinées par-dessus l'application."""
+"""Vagues sous les fautes et surlignage du ton, dessinés par-dessus l'application."""
 
 from __future__ import annotations
 
@@ -15,10 +15,13 @@ from shared.ui_theme.theme import LIGHT
 _WAVE_LENGTH_PX = 5.0
 _WAVE_HEIGHT_PX = 1.5
 _LINE_WIDTH_PX = 1.4
+# Assez pâle pour lire le mot à travers.
+_HIGHLIGHT_ALPHA = 0.4
+_HIGHLIGHT_RADIUS_PX = 3
 
 
 class Underlines(QWidget):
-    """Fenêtre invisible, traversée par la souris, qui ne montre que les vagues."""
+    """Fenêtre invisible, traversée par la souris, qui ne montre que les mots à revoir."""
 
     def __init__(self) -> None:
         """Construit la fenêtre, masquée."""
@@ -51,14 +54,22 @@ class Underlines(QWidget):
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Dessine une vague par mot."""
+        """Dessine une vague par faute, et surligne les mots trop familiers."""
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for word, severity in self._words:
             # Couleurs du thème clair dans tous les cas : le fond est celui de
             # l'application, pas celui d'Iris.
-            pen = QPen(QColor(severity_color(severity, LIGHT)), _LINE_WIDTH_PX)
+            color = QColor(severity_color(severity, LIGHT))
+            if severity is Severity.TONE:
+                color.setAlphaF(_HIGHLIGHT_ALPHA)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(color)
+                painter.drawRoundedRect(word, _HIGHLIGHT_RADIUS_PX, _HIGHLIGHT_RADIUS_PX)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                continue
+            pen = QPen(color, _LINE_WIDTH_PX)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(pen)
             painter.drawPath(_wave(word))

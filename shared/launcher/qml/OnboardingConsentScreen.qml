@@ -1,12 +1,10 @@
 import QtQuick
 
-// Écran 3 ("Un réglage", passation étape 3) : explique l'envoi du titre de
-// fenêtre à l'IA (Groq) pour la classification d'activité
-// (`ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION`, voir `shared/iris_memory`)
-// et permet de le refuser. Activé par défaut : `choice` démarre sur l'état
-// réel ("yes" tant que rien n'a été refusé). Le choix est écrit dès le clic
-// (pas besoin d'attendre "Continuer") via
-// `ConsentBridge.setCloudClassificationConsent`.
+// Écran 3 (« L'IA ») : une seule demande d'accord pour tous les modules
+// (demande de Gaston, 2026-12-24), avec un Oui/Non explicite par module et ce
+// que chacun envoie. Les lignes viennent de `shared/launcher/ai_uses.py`. Le
+// choix est écrit dès le clic ; `Onboarding.qml` ne laisse pas aller plus loin
+// tant qu'une réponse manque.
 Item {
     id: root
     objectName: "onboardingConsentScreen"
@@ -14,7 +12,6 @@ Item {
     property bool animationsEnabled: true
     readonly property real endClock: 1.2
     property real clock: animationsEnabled ? 0 : endClock
-    property string choice: ConsentBridge.isCloudClassificationEnabled() ? "yes" : "no"
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -31,11 +28,6 @@ Item {
         duration: root.endClock * 1000
     }
 
-    function pick(id) {
-        root.choice = id
-        ConsentBridge.setCloudClassificationConsent(id === "yes")
-    }
-
     AppText {
         id: title
         anchors.left: parent.left
@@ -44,7 +36,7 @@ Item {
         anchors.rightMargin: 56
         anchors.top: parent.top
         anchors.topMargin: 22
-        text: Tr.translate("Demander à l'IA quand Iris hésite ?")
+        text: Tr.translate("Iris peut s'aider de l'IA")
         font.pixelSize: 26
         font.weight: Font.Bold
         wrapMode: Text.WordWrap
@@ -56,12 +48,10 @@ Item {
         anchors.left: title.left
         anchors.right: title.right
         anchors.top: title.bottom
-        anchors.topMargin: 12
+        anchors.topMargin: 10
         text: Tr.translate(
-            "Si les règles locales ne reconnaissent pas une activité, le titre de " +
-            "la fenêtre et le nom de l'application sont envoyés à l'IA (Groq) pour " +
-            "dire si c'est une distraction. Jamais de capture d'écran. Le titre et " +
-            "la réponse restent enregistrés sur ton PC pour ne pas redemander."
+            "L'IA (Groq) est un service sur Internet. Voici ce que chaque module lui envoie. " +
+            "Si tu réponds non, rien n'est envoyé."
         )
         font.pixelSize: 14
         color: Theme.sub
@@ -69,206 +59,124 @@ Item {
         opacity: Theme.easeOut(Theme.progress(root.clock, 0.1, 0.3))
     }
 
-    Rectangle {
-        id: diagram
+    Column {
+        id: uses
         anchors.left: title.left
         anchors.right: title.right
         anchors.top: body.bottom
-        anchors.topMargin: 20
-        height: 126
-        radius: 20
-        color: Theme.bg
-        border.width: 1
-        border.color: Theme.line
-        opacity: Theme.easeOut(Theme.progress(root.clock, 0.2, 0.3))
-
-        Rectangle {
-            id: pcCard
-            anchors.left: parent.left
-            anchors.leftMargin: 20
-            anchors.top: parent.top
-            anchors.topMargin: 22
-            width: 130
-            height: 48
-            radius: 16
-            color: Theme.card
-            border.width: 1
-            border.color: Theme.line
-
-            AppText {
-                anchors.centerIn: parent
-                text: Tr.translate("Ton PC")
-                font.pixelSize: 14
-                font.weight: Font.Bold
-            }
-        }
-
-        Rectangle {
-            id: aiCard
-            anchors.right: parent.right
-            anchors.rightMargin: 20
-            anchors.top: parent.top
-            anchors.topMargin: 22
-            width: 130
-            height: 48
-            radius: 16
-            color: Theme.card
-            border.width: 1
-            border.color: Theme.line
-            opacity: root.choice === "no" ? 0.35 : 1
-
-            Behavior on opacity {
-                NumberAnimation { duration: 200 }
-            }
-
-            AppText {
-                anchors.centerIn: parent
-                text: Tr.translate("IA (Groq)")
-                font.pixelSize: 14
-                font.weight: Font.Bold
-            }
-        }
-
-        Rectangle {
-            id: connector
-            anchors.left: pcCard.right
-            anchors.leftMargin: 20
-            anchors.right: aiCard.left
-            anchors.rightMargin: 20
-            anchors.verticalCenter: pcCard.verticalCenter
-            height: 2
-            color: root.choice === "yes" ? Theme.accent : Theme.trackBg
-
-            Behavior on color {
-                ColorAnimation { duration: 200 }
-            }
-        }
-
-        Rectangle {
-            id: messageBubble
-            width: 220
-            height: 30
-            radius: 15
-            anchors.verticalCenter: pcCard.verticalCenter
-            x: root.choice === "yes" ? aiCard.x - width - 10 : pcCard.x + pcCard.width + 10
-            color: root.choice === "yes" ? Theme.tint : Theme.trackBg
-
-            Behavior on x {
-                NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
-            }
-
-            Behavior on color {
-                ColorAnimation { duration: 200 }
-            }
-
-            AppText {
-                anchors.centerIn: parent
-                text: Tr.translate("Comprendre les dérivées - YouTube")
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
-                color: root.choice === "yes" ? Theme.accent : Theme.sub
-                elide: Text.ElideRight
-                width: parent.width - 16
-                horizontalAlignment: Text.AlignHCenter
-            }
-        }
-
-        AppText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 12
-            text: root.choice === "yes"
-                ? Tr.translate("Réponse de l'IA : ce n'est pas une distraction.")
-                : Tr.translate("Rien ne quitte ton PC.")
-            font.pixelSize: 12
-            color: Theme.sub
-        }
-    }
-
-    Row {
-        id: choices
-        anchors.left: title.left
-        anchors.right: title.right
-        anchors.top: diagram.bottom
         anchors.topMargin: 18
-        height: 84
-        spacing: 14
-        opacity: Theme.easeOut(Theme.progress(root.clock, 0.3, 0.3))
+        spacing: 10
 
-        Rectangle {
-            id: yesCard
-            width: (choices.width - choices.spacing) / 2
-            height: parent.height
-            radius: 22
-            color: root.choice === "yes" ? Theme.tint : Theme.card
-            border.width: 2
-            border.color: root.choice === "yes" ? Theme.accent : Theme.line
+        Repeater {
+            model: ConsentBridge.aiUses()
 
-            Column {
-                anchors.left: parent.left
-                anchors.leftMargin: 22
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
+            delegate: Rectangle {
+                id: row
+                required property int index
+                required property var modelData
+                // "yes", "no", ou "" tant que la question est sans réponse.
+                property string answer: row.modelData.answer
+                objectName: "aiUse_" + row.modelData.feature
 
-                AppText {
-                    text: Tr.translate("Oui, avec l'IA")
-                    font.pixelSize: 17
-                    font.weight: Font.Bold
+                function pick(granted) {
+                    row.answer = granted ? "yes" : "no"
+                    ConsentBridge.answer(row.modelData.feature, granted)
                 }
 
-                AppText {
-                    text: Tr.translate("Iris tranche les cas ambigus.")
-                    font.pixelSize: 14
-                    color: Theme.sub
-                }
-            }
+                width: uses.width
+                height: Math.max(80, texts.implicitHeight + 24)
+                radius: 20
+                color: Theme.bg
+                border.width: 1
+                border.color: Theme.line
+                opacity: Theme.easeOut(Theme.progress(root.clock, 0.2 + row.index * 0.1, 0.3))
 
-            TapHandler {
-                onTapped: root.pick("yes")
-            }
-        }
+                Rectangle {
+                    id: badge
+                    anchors.left: parent.left
+                    anchors.leftMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 44
+                    height: 44
+                    radius: 13
+                    color: Theme.tint
 
-        Rectangle {
-            id: noCard
-            width: (choices.width - choices.spacing) / 2
-            height: parent.height
-            radius: 22
-            color: root.choice === "no" ? Theme.tint : Theme.card
-            border.width: 2
-            border.color: root.choice === "no" ? Theme.accent : Theme.line
-
-            Column {
-                anchors.left: parent.left
-                anchors.leftMargin: 22
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-
-                AppText {
-                    text: Tr.translate("Non, tout reste ici")
-                    font.pixelSize: 17
-                    font.weight: Font.Bold
+                    Icon {
+                        anchors.centerIn: parent
+                        name: row.modelData.icon
+                        size: 22
+                        color: Theme.accent
+                    }
                 }
 
-                AppText {
-                    text: Tr.translate("Seules les règles locales décident.")
-                    font.pixelSize: 14
-                    color: Theme.sub
-                }
-            }
+                Column {
+                    id: texts
+                    anchors.left: badge.right
+                    anchors.leftMargin: 16
+                    anchors.right: choices.left
+                    anchors.rightMargin: 20
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
 
-            TapHandler {
-                onTapped: root.pick("no")
+                    AppText {
+                        text: row.modelData.name
+                        font.pixelSize: 15
+                        font.weight: Font.Bold
+                    }
+
+                    AppText {
+                        width: parent.width
+                        text: row.modelData.sends
+                        font.pixelSize: 13
+                        color: Theme.sub
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                Row {
+                    id: choices
+                    anchors.right: parent.right
+                    anchors.rightMargin: 18
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    Repeater {
+                        model: [{ "label": Tr.translate("Oui"), "granted": true },
+                                { "label": Tr.translate("Non"), "granted": false }]
+
+                        delegate: AppButton {
+                            id: choice
+                            required property var modelData
+                            readonly property bool chosen:
+                                row.answer === (choice.modelData.granted ? "yes" : "no")
+
+                            objectName: choice.modelData.granted ? "yes" : "no"
+                            width: 72
+                            implicitHeight: 38
+                            text: choice.modelData.label
+                            variant: choice.chosen ? "primary" : "outline"
+                            Accessible.name: row.modelData.name + " : " + choice.text
+                            onClicked: row.pick(choice.modelData.granted)
+                        }
+                    }
+                }
             }
         }
     }
 
     AppText {
         anchors.left: title.left
-        anchors.top: choices.bottom
+        anchors.right: title.right
+        anchors.top: uses.bottom
         anchors.topMargin: 14
-        text: Tr.translate("Activée par défaut. Tu peux changer d'avis à tout moment dans Consentements.")
+        text: ConsentBridge.allAnswered
+            ? Tr.translate("Évite les textes confidentiels. Tu peux changer d'avis à tout " +
+                           "moment dans Consentements.")
+            : Tr.translate("Réponds pour chaque module pour continuer. Tu pourras changer " +
+                           "d'avis à tout moment dans Consentements.")
         font.pixelSize: 13
         color: Theme.sub
-        opacity: Theme.easeOut(Theme.progress(root.clock, 0.4, 0.3))
+        wrapMode: Text.WordWrap
+        opacity: Theme.easeOut(Theme.progress(root.clock, 0.5, 0.3))
     }
 }

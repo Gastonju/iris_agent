@@ -18,11 +18,13 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidg
 
 import main
 from modules.article_reader.article_reader import ArticleReader
-from modules.article_reader.notebook import Notebook
-from modules.email_coach.attachment import create_attachment_check
+from modules.article_reader.notebook import Notebook as ReadingNotebook
+from modules.email_coach.email_coach import EmailCoach
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
+from modules.tutor.notebook import Notebook
+from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
@@ -35,11 +37,14 @@ from shared.launcher.home_window import (
     SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_MODULES,
+    SCREEN_TUTOR_DETAIL,
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
+from shared.launcher.module_catalog import WRITING_COACH_KEY
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
+from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.selection import DragGesture, SelectionReading
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
@@ -84,7 +89,7 @@ def launch(
 ) -> Iterator[_Launch]:
     """Lance l'app comme `python main.py [--fast]`, sans rien toucher du vrai système."""
     started: list[tuple[IrisSimulation, QLocalServer]] = []
-    coaches: list[WritingCoach] = []
+    coaches: list[WritingCoach | Tutor] = []
     readers: list[ArticleReader] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
     monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
@@ -95,21 +100,30 @@ def launch(
     monkeypatch.setattr(HomeWindow, "show", lambda self: None)
     monkeypatch.setattr(HomeWindow, "showMaximized", lambda self: None)
 
-    def _build_writing_coach(settings: SettingsStore) -> WritingCoach:
+    def _build_writing_coach(settings: SettingsStore, _email_coach: EmailCoach) -> WritingCoach:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
-        coaches.append(WritingCoach(settings, consents, create_reader=lambda: None))
-        return coaches[-1]
+        coach = WritingCoach(settings, consents, create_reader=lambda: None)
+        coaches.append(coach)
+        return coach
 
-    def _build_article_reader(settings: SettingsStore) -> ArticleReader:
+    def _build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor:
+        consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+        notebook = Notebook(tmp_path / "tutor.db")
+        tutor = Tutor(settings, consents, corner, create_reader=lambda: None, notebook=notebook)
+        coaches.append(tutor)
+        return tutor
+
+    def _build_article_reader(settings: SettingsStore, corner: PageCorner) -> ArticleReader:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         outside = _NothingOutside()
         assistant = SelectionAssistant(lambda: None, pointer=outside, reader=outside)
-        notebook = Notebook(tmp_path / "notes.db")
+        notebook = ReadingNotebook(tmp_path / "notes.db")
         readers.append(
             ArticleReader(
                 settings,
                 assistant,
                 consents,
+                corner,
                 windows=outside,
                 notebook=notebook,
                 listen_to=lambda _reading: None,
@@ -125,6 +139,7 @@ def launch(
         # Sans correcteur ni accès aux champs : seul le branchement est vérifié ici.
         monkeypatch.setattr(main, "build_writing_coach", _build_writing_coach)
         monkeypatch.setattr(main, "build_article_reader", _build_article_reader)
+        monkeypatch.setattr(main, "build_tutor", _build_tutor)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
         started.append((iris, server))
@@ -335,21 +350,67 @@ def test_windows_modules_are_not_built_where_they_do_not_exist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(main, "supported_modules", frozenset)
-    assert main.build_writing_coach(SettingsStore(tmp_path / "settings.json")) is None
-    assert main.build_article_reader(SettingsStore(tmp_path / "settings.json")) is None
+    settings = SettingsStore(tmp_path / "settings.json")
+    assert main.build_writing_coach(settings, EmailCoach(settings)) is None
+    assert main.build_article_reader(settings, PageCorner()) is None
 
 
-def test_writing_coach_receives_the_attachment_check(
+def test_email_coach_works_through_writing_coach(
     qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Les deux modules ne se connaissent pas : seul `main` les relie."""
     del qt_app
     repository = SqliteConsentRepository(tmp_path / "iris_memory.db")
     monkeypatch.setattr(main, "SqliteConsentRepository", lambda: repository)
-    monkeypatch.setattr(main, "supported_modules", lambda: {"writing_coach"})
-    coach = main.build_writing_coach(SettingsStore(tmp_path / "settings.json"))
+    monkeypatch.setattr(main, "supported_modules", lambda: {WRITING_COACH_KEY})
+    settings = SettingsStore(tmp_path / "settings.json")
+    email_coach = EmailCoach(settings)
+    coach = main.build_writing_coach(settings, email_coach)
     assert coach is not None
-    assert coach._create_attachment_check is create_attachment_check
+    assert coach._create_mail_check == email_coach.create_check
+    assert email_coach._reader is coach
+
+
+def test_the_tutor_is_started_and_its_changes_reach_the_window(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    _iris, window = launch()
+    tutor = window._tutor
+    assert isinstance(tutor, Tutor)
+    # Sans accès aux pages ici : le module le dit, et la fenêtre l'affiche.
+    wait_for(qt_app, lambda: tutor.status is ModuleStatus.UNAVAILABLE)
+    window._navigate(SCREEN_TUTOR_DETAIL)
+    tutor.set_enabled(False)
+    _restarted, new_window = launch()
+    assert new_window._tutor is not None
+    assert new_window._tutor.status is ModuleStatus.PAUSED
+
+
+def test_reading_and_studying_share_one_pill(launch: _Launch) -> None:
+    _iris, window = launch()
+    assert isinstance(window._tutor, Tutor)
+    assert window._tutor.corner is _article_reader(window).corner
+
+
+def test_a_panel_can_open_the_settings_of_its_module_in_iris(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iris, window = launch()
+    shown: list[HomeWindow] = []
+    monkeypatch.setattr(HomeWindow, "show", lambda self: shown.append(self))
+    assert isinstance(window._tutor, Tutor)
+    window._tutor.settings_requested.emit()
+    assert window._active_screen == SCREEN_TUTOR_DETAIL
+    _article_reader(window).settings_requested.emit()
+    assert window._active_screen == SCREEN_ARTICLE_READER_DETAIL
+    assert shown == [window, window]
+
+
+def test_the_tutor_is_not_built_where_it_does_not_exist(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(main, "supported_modules", frozenset)
+    assert main.build_tutor(SettingsStore(tmp_path / "settings.json"), PageCorner()) is None
 
 
 def _article_reader(window: HomeWindow) -> ArticleReader:
@@ -374,14 +435,13 @@ def test_article_reader_starts_with_iris_and_stays_off_when_the_user_says_so(
     assert _writing_coach(new_window).status is not ModuleStatus.PAUSED
 
 
-def test_agreeing_in_the_reading_panel_shows_in_the_consents(
+def test_the_reading_agreement_can_be_withdrawn_in_the_consents(
     launch: _Launch, qt_app: QApplication
 ) -> None:
     _iris, window = launch()
     window._navigate(SCREEN_CONSENTS)
     assert not _consent_toggle(window, READING_AI_TITLE).isChecked()
 
-    # Ce que fait « Oui, envoyer » dans le panneau.
     _article_reader(window).set_ai_consent(True)
     _article_reader(window).changed.emit()
 

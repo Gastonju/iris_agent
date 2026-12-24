@@ -210,6 +210,13 @@ class WindowsTextField:
         except _APP_ERRORS:
             return None
 
+    def cursor(self) -> int:
+        """Position du curseur dans `text`, à quelques caractères près. 0 si elle est inconnue."""
+        try:
+            return len(self._text_before(self._pattern.GetSelection().GetElement(0)))
+        except _APP_ERRORS:
+            return 0
+
     def area(self) -> ScreenBox | None:
         """Partie visible du champ, `None` s'il a disparu."""
         try:
@@ -314,9 +321,12 @@ class WindowsTextField:
         selected = selection.GetElement(0)
         if not _same(_unified(selected.GetText(_MAX_CHARS)), fault.wrong):
             return False
+        return _letters(self._text_before(selected)) == _letters(text[: fault.start])
+
+    def _text_before(self, text_range: Any) -> str:
         before = self._pattern.DocumentRange
-        before.MoveEndpointByRange(_END, selected, _START)
-        return _letters(before.GetText(_MAX_CHARS)) == _letters(text[: fault.start])
+        before.MoveEndpointByRange(_END, text_range, _START)
+        return _unified(before.GetText(_MAX_CHARS))
 
     def _count(self, text: str, start: int, end: int) -> Any:
         """Trouve `text[start:end]` en comptant les caractères depuis le début."""
@@ -333,11 +343,13 @@ class WindowsTextField:
             extra_lines = len(found) - len(found.lstrip("\n"))
             if found[extra_lines:] == wanted:
                 piece.MoveEndpointByUnit(_START, _CHARACTER, extra_lines)
+                if _unified(piece.GetText(_MAX_CHARS)) != wanted:
+                    # Après une ligne vide, Chrome compte le retour et la lettre ensemble.
+                    # Reculer d'un cran s'arrête entre les deux.
+                    piece.MoveEndpointByUnit(_START, _CHARACTER, -1)
                 return piece
             # Un emoji composé compte pour une seule position : on corrige l'écart.
-            before = self._pattern.DocumentRange
-            before.MoveEndpointByRange(_END, piece, _START)
-            gap = start - len(_unified(before.GetText(_MAX_CHARS)))
+            gap = start - len(self._text_before(piece))
             if not gap:
                 return None
             skipped += gap

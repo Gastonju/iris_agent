@@ -101,6 +101,20 @@ def test_a_failure_is_named_without_retry_and_without_the_text(
         assert _KEY not in trace
 
 
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [({"retry-after": "12.5"}, 12.5), ({}, None), ({"retry-after": "demain"}, None)],
+)
+def test_a_limit_says_how_long_to_wait(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str], expected: float | None
+) -> None:
+    _use(monkeypatch, lambda _request: httpx.Response(429, headers=headers, json={"error": {}}))
+    with pytest.raises(AiError) as failure:
+        ask_ai("consignes", _PRIVATE_TEXT, _SCHEMA, max_tokens=10)
+    assert failure.value.problem is AiProblem.LIMIT_REACHED
+    assert failure.value.retry_after_s == expected
+
+
 def test_nothing_is_sent_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
     received = _use(monkeypatch, _answer("{}"), key=None)
     with pytest.raises(AiError) as caught:

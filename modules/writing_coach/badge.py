@@ -11,7 +11,7 @@ from modules.writing_coach.severity_look import severity_color
 from shared.i18n.translator import tr
 from shared.ui_theme.floating_widget import SHADOW_MARGIN_PX, FloatingWidget
 from shared.ui_theme.icons import flower_pixmap, icon_pixmap
-from shared.ui_theme.theme import theme_manager
+from shared.ui_theme.theme import LIGHT, theme_manager
 
 _SIZE_PX = 40
 _LOGO_SIZE_PX = 24
@@ -63,6 +63,8 @@ class Badge(FloatingWidget):
             self._count, self._worst, self._lacks_attachment = count, worst, lacks_attachment
             self.update()
         label = tr("1 faute") if count == 1 else tr("{count} fautes").format(count=count)
+        if worst is Severity.TONE:
+            label = tr("Ton trop familier")
         label = label if count else tr("Aucune faute dans ton texte.")
         self.setAccessibleName(
             f"{tr('Pièce jointe absente')}. {label}" if lacks_attachment else label
@@ -104,7 +106,9 @@ class Badge(FloatingWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(severity_color(self._worst, theme)))
         painter.drawRoundedRect(pill, _COUNT_HEIGHT_PX / 2, _COUNT_HEIGHT_PX / 2)
-        painter.setPen(QColor(theme.bg_card))
+        # Sur le jaune, seule une encre foncée se lit, quel que soit le thème.
+        ink = LIGHT.slate_900 if self._worst is Severity.TONE else theme.bg_card
+        painter.setPen(QColor(ink))
         painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_clip(self, painter: QPainter) -> None:

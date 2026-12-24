@@ -7,6 +7,9 @@
 ;
 ; VERSION est passée par build_installer.ps1 via /DVERSION=x.y.z (lu depuis VERSION,
 ; même source que packaging/linux/*.sh) ; repli "0.0.0" si invoqué directement.
+;
+; SHARED_KEY_FILE (/DSHARED_KEY_FILE=chemin, facultatif) : clé Groq livrée avec l'app.
+; L'installeur produit porte alors un autre nom et ne doit jamais être publié.
 Unicode true
 
 !ifndef VERSION
@@ -19,12 +22,37 @@ Unicode true
 !define AUTOSTART_VALUE_NAME "IrisAgent"
 
 Name "${APP_NAME}"
-OutFile "..\..\dist\Iris-Agent-Setup-${VERSION}.exe"
+!ifdef SHARED_KEY_FILE
+  OutFile "..\..\dist\Iris-Agent-Setup-${VERSION}-prive.exe"
+!else
+  OutFile "..\..\dist\Iris-Agent-Setup-${VERSION}.exe"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\IrisAgent"
 RequestExecutionLevel user
 Icon "..\..\assets\icon\icon.ico"
 UninstallIcon "..\..\assets\icon\icon.ico"
 SetCompressor /SOLID lzma
+
+; Suit la langue de Windows, l'anglais sinon.
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\French.nlf"
+LangString IRIS_IS_OPEN ${LANG_ENGLISH} "Iris is open. Right-click its icon near the clock, choose Quit, then click Retry."
+LangString IRIS_IS_OPEN ${LANG_FRENCH} "Iris est ouvert. Fais un clic droit sur son icône près de l'horloge, choisis Quitter, puis clique sur Réessayer."
+
+; Les fichiers d'un programme ouvert ne se remplacent pas : on demande de le fermer,
+; sans jamais le tuer.
+!macro WaitUntilIrisIsClosed
+  retry:
+  IfFileExists "$INSTDIR\iris-agent.exe" 0 closed
+  ClearErrors
+  FileOpen $0 "$INSTDIR\iris-agent.exe" a
+  IfErrors 0 free
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(IRIS_IS_OPEN)" /SD IDCANCEL IDRETRY retry
+  Abort
+  free:
+  FileClose $0
+  closed:
+!macroend
 
 Page directory
 Page instfiles
@@ -32,8 +60,15 @@ UninstPage uninstConfirm
 UninstPage instfiles
 
 Section "Install"
+  !insertmacro WaitUntilIrisIsClosed
+  ; Une mise à jour ne garde aucun fichier de la version précédente.
+  RMDir /r "$INSTDIR\_internal"
   SetOutPath "$INSTDIR"
   File /r "..\..\dist\iris-agent\*.*"
+!ifdef SHARED_KEY_FILE
+  ; Rangée dans le trousseau puis effacée au premier lancement (shared/security/shared_key.py).
+  File "/oname=shared.key" "${SHARED_KEY_FILE}"
+!endif
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\iris-agent.exe"
@@ -53,12 +88,19 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
+  !insertmacro WaitUntilIrisIsClosed
+
   ; Retire l'entrée de lancement au démarrage si elle pointait vers cet
   ; exécutable (shared/app_autostart.py écrit cette même clé) : sinon elle
   ; survivrait à la désinstallation et pointerait vers un exécutable disparu.
   DeleteRegValue HKCU "${AUTOSTART_REGKEY}" "${AUTOSTART_VALUE_NAME}"
 
-  RMDir /r "$INSTDIR"
+  ; Seulement ce qu'Iris a installé : le dossier choisi peut contenir autre chose.
+  RMDir /r "$INSTDIR\_internal"
+  Delete "$INSTDIR\iris-agent.exe"
+  Delete "$INSTDIR\shared.key"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall Iris Agent.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"

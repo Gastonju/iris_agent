@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import http.server
 import threading
+from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 
 import pytest
 
+from modules.writing_coach import language_tool
 from modules.writing_coach.language_tool import LanguageTool
 from scripts.build_language_tool import is_needed
 
@@ -15,6 +18,35 @@ from scripts.build_language_tool import is_needed
 def test_a_missing_corrector_is_not_an_error(tmp_path: Path) -> None:
     assert not LanguageTool(tmp_path).start()
     assert LanguageTool(tmp_path).ask("un texte") is None
+
+
+@pytest.mark.parametrize(("still_alive", "ready"), [(True, True), (False, False)])
+def test_a_slow_start_is_awaited_unless_the_corrector_died(
+    still_alive: bool, ready: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """PC chargé : trois minutes de démarrage, jouées avec une fausse horloge."""
+    clock = [0.0]
+
+    def connect(*_: object, **__: object) -> object:
+        clock[0] += 1
+        if clock[0] < 180:
+            raise ConnectionRefusedError
+        return nullcontext()
+
+    java = tmp_path / language_tool.JAVA_DIR_NAME / "bin" / language_tool._java_name()
+    java.parent.mkdir(parents=True)
+    java.touch()
+    (tmp_path / language_tool.SERVER_DIR_NAME).mkdir()
+    process = SimpleNamespace(
+        poll=lambda: None if still_alive else 1, kill=lambda: None, wait=lambda timeout: 0
+    )
+    monkeypatch.setattr(language_tool.subprocess, "Popen", lambda *_, **__: process)
+    monkeypatch.setattr(language_tool, "_end_with_iris", lambda _process: None)
+    monkeypatch.setattr(language_tool, "_RETRY_DELAY_S", 0)
+    monkeypatch.setattr(language_tool, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(language_tool.socket, "create_connection", connect)
+    monkeypatch.setattr(LanguageTool, "_request", lambda *_: None)
+    assert LanguageTool(tmp_path).start() is ready
 
 
 @pytest.mark.parametrize(

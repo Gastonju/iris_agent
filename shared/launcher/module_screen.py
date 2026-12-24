@@ -71,6 +71,7 @@ def build_module_row(
     *,
     on_configure: Callable[[], None],
     on_changed: Callable[[], None],
+    on_open: Callable[[], None] | None = None,
 ) -> QWidget:
     """Construit la ligne d'un module dans l'écran « Modules ».
 
@@ -80,6 +81,7 @@ def build_module_row(
         controls: Le module.
         on_configure: Appelé au clic sur « Configurer ».
         on_changed: Appelé après chaque changement, pour redessiner l'écran.
+        on_open: Appelé au clic sur « Ouvrir », pour un module qui a sa propre fenêtre.
     """
     card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
     layout = QHBoxLayout(card)
@@ -100,11 +102,20 @@ def build_module_row(
     texts.addLayout(name_row)
     texts.addWidget(make_label(tr(module.tagline), color=theme.slate_500, size=12))
     layout.addLayout(texts, 1)
+    if on_open is not None:
+        layout.addWidget(build_open_button(theme, on_open))
     configure = make_button(tr("Configurer"), bg=theme.teal, fg=theme.white)
     configure.clicked.connect(lambda: on_configure())
     layout.addWidget(configure)
     layout.addWidget(_enabled_toggle(theme, controls, on_changed))
     return card
+
+
+def build_open_button(theme: Theme, on_open: Callable[[], None]) -> QWidget:
+    """Bouton « Ouvrir » d'un module qui a sa propre fenêtre."""
+    button = make_button(tr("Ouvrir"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200)
+    button.clicked.connect(lambda: on_open())
+    return button
 
 
 def build_module_screen(

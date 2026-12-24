@@ -24,7 +24,7 @@ LANGUAGE_DISPLAY_NAMES: dict[str, str] = {"fr": "Français", "en": "English"}
 
 _EN_TRANSLATIONS: dict[str, str] = {
     # Barre supérieure
-    "Bonjour, {name}": "Hello, {name}",
+    "Bonjour": "Hello",
     "Plan Free": "Free plan",
     "Passer à Pro": "Upgrade to Pro",
     "Activer": "Enable",
@@ -66,8 +66,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Résume, explique et te lit tes textes, PDF compris.": (
         "Summarizes, explains and reads your texts aloud, PDFs included."
     ),
-    "Rédige, trie et répond à tes emails plus vite.": (
-        "Drafts, sorts, and replies to your emails faster."
+    "Vérifie le ton et la pièce jointe avant l'envoi.": (
+        "Checks the tone and the attachment before you send."
     ),
     "Un brief complet avant chaque réunion.": "A full briefing before every meeting.",
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
@@ -81,7 +81,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris — bienvenue": "Iris — welcome",
     "Découvrir": "Discover",
     "Les modules": "The modules",
-    "Un réglage": "One setting",
     "C'est prêt": "You're all set",
     "Voir les modules": "See the modules",
     "Continuer": "Continue",
@@ -202,12 +201,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "so you don't make the mistake again."
     ),
     (
-        "Relit ton mail avant l'envoi : fautes, ton, pièce jointe oubliée, "
-        "« répondre à tous » de trop. Il peut aussi proposer une réponse."
+        "Relit ton mail avant l'envoi : un ton trop familier pour un prof ou un "
+        "employeur, une pièce jointe annoncée mais oubliée. C'est toujours toi "
+        "qui envoies."
     ): (
-        "Reviews your email before sending: typos, tone, a forgotten "
-        "attachment, an unnecessary “reply all”. It can also suggest "
-        "a reply."
+        "Reviews your email before sending: a tone too casual for a teacher or an "
+        "employer, an attachment you mentioned but forgot. You're always the one "
+        "who sends it."
     ),
     (
         "Explique ce que tu étudies, t'interroge et crée des fiches de "
@@ -217,11 +217,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "flashcards from what you read."
     ),
     (
-        "Sélectionne un passage ou ouvre un PDF : Iris le résume ou l'explique, te montre "
-        "la phrase d'origine, répond à tes questions et te le lit à voix haute."
+        "Sélectionne un passage, ou ouvre un article ou un PDF : Iris le résume ou l'explique, "
+        "te montre la phrase d'origine, répond à tes questions et te le lit à voix haute."
     ): (
-        "Select a passage or open a PDF: Iris summarizes or explains it, shows you the "
-        "original sentence, answers your questions and reads it aloud."
+        "Select a passage, or open an article or a PDF: Iris summarizes or explains it, shows "
+        "you the original sentence, answers your questions and reads it aloud."
     ),
     (
         "Suit tes positions, trie les actualités qui les touchent et signale "
@@ -401,8 +401,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Révoquer": "Revoke",
     "Demandés par d'autres modules": "Requested by other modules",
     "Pas encore demandé": "Not requested yet",
-    "Boîte mail": "Mailbox",
-    "Lire et rédiger des brouillons d'emails.": "Read and draft emails.",
     "Microphone": "Microphone",
     "Transcrire tes appels en direct.": "Transcribe your calls live.",
     "Calendrier": "Calendar",
@@ -485,30 +483,55 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Retirer": "Remove",
     "Données du module": "Module data",
-    "Demander à l'IA quand Iris hésite ?": "Ask the AI when Iris is unsure?",
+    "L'IA": "The AI",
+    "Iris peut s'aider de l'IA": "Iris can get help from AI",
     (
-        "Si les règles locales ne reconnaissent pas une activité, le titre de la fenêtre et "
-        "le nom de l'application sont envoyés à l'IA (Groq) pour dire si c'est une distraction. "
-        "Jamais de capture d'écran. Le titre et la réponse restent enregistrés sur ton PC pour "
-        "ne pas redemander."
+        "L'IA (Groq) est un service sur Internet. Voici ce que chaque module lui envoie. "
+        "Si tu réponds non, rien n'est envoyé."
     ): (
-        "If the local rules don't recognize an activity, the window title and app name are "
-        "sent to the AI (Groq) to say whether it's a distraction. Never a screenshot. The "
-        "title and the answer stay stored on your PC so it's never asked again."
+        "The AI (Groq) is a service on the Internet. Here is what each module sends to it. "
+        "If you answer no, nothing is sent."
     ),
-    "Ton PC": "Your PC",
-    "IA (Groq)": "AI (Groq)",
-    "Comprendre les dérivées - YouTube": "Understanding derivatives - YouTube",
-    "Réponse de l'IA : ce n'est pas une distraction.": "AI's answer: this isn't a distraction.",
-    "Rien ne quitte ton PC.": "Nothing leaves your PC.",
-    "Oui, avec l'IA": "Yes, with AI",
-    "Iris tranche les cas ambigus.": "Iris settles the unclear cases.",
-    "Non, tout reste ici": "No, keep it all here",
-    "Seules les règles locales décident.": "Only the local rules decide.",
-    "Activée par défaut. Tu peux changer d'avis à tout moment dans Consentements.": (
-        "On by default. You can change your mind anytime in Consent settings."
+    (
+        "Quand Iris hésite : le titre de la fenêtre et le nom de l'application, pour savoir "
+        "si c'est une distraction. Jamais de capture d'écran."
+    ): (
+        "When Iris is unsure: the window title and the app name, to know whether it's a "
+        "distraction. Never a screenshot."
     ),
-    "L'IA t'aide sur les cas ambigus.": "The AI helps you on the unclear cases.",
+    (
+        "Quand tu cliques sur sa pastille : le texte que tu écris, pour trouver plus de fautes "
+        "et le reformuler. Jamais pendant que tu tapes."
+    ): (
+        "When you click its badge: the text you are writing, to find more mistakes and rewrite "
+        "it. Never while you type."
+    ),
+    (
+        "Quand tu demandes un indice, une fiche ou une explication : l'exercice ou le cours, et "
+        "tes réponses, relues tant que le panneau est ouvert."
+    ): (
+        "When you ask for a hint, a card or an explanation: the exercise or the lesson, and your "
+        "answers, checked as long as the panel is open."
+    ),
+    (
+        "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
+        "l'article ou le PDF entier."
+    ): (
+        "When you ask for a summary, an explanation or an answer: the text you selected, the "
+        "article or the whole PDF."
+    ),
+    "Oui": "Yes",
+    "Non": "No",
+    "Évite les textes confidentiels. Tu peux changer d'avis à tout moment dans Consentements.": (
+        "Avoid confidential texts. You can change your mind anytime in Consent settings."
+    ),
+    (
+        "Réponds pour chaque module pour continuer. Tu pourras changer d'avis à tout moment "
+        "dans Consentements."
+    ): (
+        "Answer for each module to continue. You can change your mind anytime in Consent settings."
+    ),
+    "L'IA (Groq) aide : {modules}.": "The AI (Groq) helps: {modules}.",
     "Tout reste sur ton PC, sans IA.": "Everything stays on your PC, no AI.",
     "Focus Guard surveille de {start} h à {end} h par défaut.": (
         "Focus Guard watches from {start}:00 to {end}:00 by default."
@@ -532,8 +555,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.": (
         "You withdrew your consent: Iris no longer sends anything to the AI."
     ),
-    "Résumer ce PDF": "Summarize this PDF",
-    "Expliquer ce PDF": "Explain this PDF",
+    "Je peux résumer ce PDF, ou te l'expliquer.": "I can summarize this PDF, or explain it.",
+    "Je peux résumer cet article, ou te l'expliquer.": (
+        "I can summarize this article, or explain it."
+    ),
+    "Iris peut lire cet article": "Iris can read this article",
     "Masquer": "Hide",
     "Iris peut lire ce PDF": "Iris can read this PDF",
     "Iris lit le passage…": "Iris is reading the passage…",
@@ -549,15 +575,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Le texte du PDF et tes questions sont envoyés à l'IA.": (
         "The PDF's text and your questions are sent to the AI."
     ),
-    "Envoyer ce texte à l'IA ?": "Send this text to the AI?",
-    "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
-    "Internet. Rien ne part sans un geste de ta part. Évite les documents "
-    "confidentiels.": (
-        "To help you read, Iris sends the chosen text to Groq, an AI service on the "
-        "Internet. Nothing leaves unless you ask for it. Avoid confidential documents."
+    "Le texte de l'article et tes questions sont envoyés à l'IA.": (
+        "The article's text and your questions are sent to the AI."
     ),
-    "Oui, envoyer": "Yes, send it",
-    "Non merci": "No thanks",
     "Réessayer": "Try again",
     "Fait": "Fact",
     "Avis": "Opinion",
@@ -571,12 +591,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Click a point to see the original sentence."
     ),
     "Résumés, explications et réponses par l'IA": "AI summaries, explanations and answers",
-    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné ou tout le PDF "
-    "est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les documents "
-    "confidentiels.": (
-        "When you click “Summarize” or “Explain”, the selected text or the whole PDF is sent "
-        "to the AI (Groq), then your questions. Never without a click. Avoid confidential "
-        "documents."
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, l'article ou le "
+    "PDF affiché est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les "
+    "documents confidentiels.": (
+        "When you click “Summarize” or “Explain”, the selected text, or the article or PDF on "
+        "screen, is sent to the AI (Groq), then your questions. Never without a click. Avoid "
+        "confidential documents."
     ),
     "Comment t'en servir": "How to use it",
     "Accord pour l'IA": "AI consent",
@@ -586,9 +606,19 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Select text in a web page, an email, a document or a PDF: a small bar offers "
         "“Summarize” and “Explain”."
     ),
+    "Un article du web": "A web article",
+    "Ouvre un article dans ton navigateur : la fleur d'Iris apparaît en bas à droite de sa "
+    "fenêtre. Clique dessus, sans rien sélectionner. Si l'article est réservé aux abonnés, "
+    "Iris ne lit que ce que la page affiche.": (
+        "Open an article in your browser: the Iris flower appears at the bottom right of its "
+        "window. Click it, no need to select anything. If the article is for subscribers only, "
+        "Iris reads only what the page shows."
+    ),
     "Un PDF entier": "A whole PDF",
-    "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.": (
-        "Open a PDF: the Iris flower appears at the bottom right of its window. Click it."
+    "Ouvre un PDF : la même fleur apparaît en bas à droite de sa fenêtre. Clique dessus. "
+    "Si c'est un cours, elle te propose aussi de le réviser.": (
+        "Open a PDF: the same flower appears at the bottom right of its window. Click it. "
+        "If it's a lesson, it also offers to help you study it."
     ),
     "À voix haute": "Out loud",
     (
@@ -622,6 +652,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Lecture arrêtée avant la fin : la suite n'est pas prise en compte.": (
         "Reading stopped before the end: the rest is not covered."
     ),
+    "Le site ne montre que le début de cet article : la suite n'est pas prise en compte.": (
+        "The site only shows the beginning of this article: the rest is not covered."
+    ),
     # Writing Coach (modules/writing_coach)
     "1 faute": "1 mistake",
     "Pièce jointe absente": "Missing attachment",
@@ -638,6 +671,32 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "If your message mentions a file and there isn't one, a paperclip appears on the badge. "
         "To know this, Iris looks at the names of the files attached to the message, without "
         "opening them or sending anything."
+    ),
+    "Pièce jointe ajoutée. C'est bon.": "Attachment added. You're all set.",
+    "Ton trop familier": "Tone too casual",
+    "« {words} »": "“{words}”",
+    "{words} : trop familier pour {recipient}.": "{words}: too casual for {recipient}.",
+    "{words} : trop familier pour ce mail.": "{words}: too casual for this email.",
+    "Ton familier avec {recipient}": "Casual tone with {recipient}",
+    "Avant l'envoi": "Before sending",
+    "« Salut » dans un mail à un prof ou à un employeur : Iris le surligne en jaune "
+    "et propose une version polie. Il regarde pour ça le nom du destinataire, sans "
+    "l'envoyer sur Internet.": (
+        "“Salut” in an email to a teacher or an employer: Iris highlights it in yellow and "
+        "suggests a polite version. To do so, it looks at the recipient's name, without sending "
+        "it over the Internet. In French only for now."
+    ),
+    "C'est toi qui envoies": "You press Send",
+    "Iris ne clique jamais sur « Envoyer » à ta place. Ses conseils s'affichent avec ceux "
+    "de Writing Coach : les deux modules marchent ensemble.": (
+        "Iris never clicks “Send” for you. Its advice appears with Writing Coach's: the two "
+        "modules work together."
+    ),
+    "Reformulation polie par l'IA": "Polite rewriting by the AI",
+    "Quand tu cliques sur la pastille d'Iris, le texte de ton mail est envoyé à l'IA (Groq) pour "
+    "le reformuler. C'est le même accord que pour Writing Coach. Jamais sans clic.": (
+        "When you click the Iris badge, the text of your email is sent to the AI (Groq) to be "
+        "rewritten. It's the same permission as for Writing Coach. Never without a click."
     ),
     "Faute grave": "Serious mistake",
     "Faute moyenne": "Medium mistake",
@@ -668,16 +727,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Reformuler avec l'IA": "Rewrite with AI",
     "L'IA reformule ton texte…": "The AI is rewriting your text…",
     "L'IA ne changerait rien à ton texte.": "The AI wouldn't change anything in your text.",
-    "Aller plus loin avec l'IA ?": "Go further with AI?",
-    "Iris peut chercher les fautes plus difficiles et reformuler ton texte. Pour ça, "
-    "chaque fois que tu cliques sur la pastille, le texte que tu écris est envoyé à Groq, "
-    "un service d'IA sur Internet. Évite les textes confidentiels. Tu peux changer d'avis "
-    "dans les réglages de Writing Coach.": (
-        "Iris can look for harder mistakes and rewrite your text. To do so, each time you click "
-        "the badge, the text you are writing is sent to Groq, an AI service on the Internet. "
-        "Avoid confidential texts. You can change your mind in the Writing Coach settings."
-    ),
-    "Oui, utiliser l'IA": "Yes, use AI",
     "Relecture": "Proofreading",
     "Relecture et reformulation par l'IA": "AI proofreading and rewriting",
     "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "
@@ -723,11 +772,205 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The AI didn't give a usable answer. Try again."
     ),
     "Iris n'arrive pas à lire ce document.": "Iris can't read this document.",
+    "L'article n'est plus affiché. Reviens sur sa page, puis réessaie.": (
+        "The article is no longer on screen. Go back to its page, then try again."
+    ),
     "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.": (
         "This PDF is password-protected. Iris can't read it."
     ),
     "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.": (
         "This PDF contains images, not text. Iris can't read it yet."
+    ),
+    # Pastille commune (shared/page_corner)
+    "Réviser": "Study",
+    "Lire": "Read",
+    "Iris peut t'aider à réviser ou à lire": "Iris can help you study or read",
+    "Je peux t'aider à réviser cette page, ou à la lire.": (
+        "I can help you study this page, or read it."
+    ),
+    # Tutor (modules/tutor)
+    "Réviser avec le Tutor": "Study with the Tutor",
+    "Je peux en tirer des fiches et te l'expliquer, dans le Tutor.": (
+        "I can turn it into flashcards and explain it to you, in the Tutor."
+    ),
+    "Iris ne peut pas écouter une vidéo. Sur YouTube, clique sur « Afficher la transcription » "
+    "sous la vidéo, puis colle le texte ici.": (
+        "Iris can't listen to a video. On YouTube, click “Show transcript” below the video, "
+        "then paste the text here."
+    ),
+    "Iris n'arrive pas à lire ce document. Enregistre-le en PDF, ou colle son texte ici.": (
+        "Iris can't read this document. Save it as a PDF, or paste its text here."
+    ),
+    "Iris t'accompagne sur cette page": "Iris is with you on this page",
+    "Tu révises « {topic} » ?": "Studying “{topic}”?",
+    "Je peux t'accompagner sur cette page, ou dans le Tutor.": (
+        "I can help you on this page, or in the Tutor."
+    ),
+    "Ici, sur la page": "Here, on the page",
+    "Ouvrir le Tutor": "Open the Tutor",
+    "Pas maintenant": "Not now",
+    "Tu bloques sur cette question ?": "Stuck on this question?",
+    "Je peux te donner un indice.": "I can give you a hint.",
+    "Un indice": "A hint",
+    "Besoin d'aide ?": "Need help?",
+    "Je peux t'expliquer cette page et préparer des fiches.": (
+        "I can explain this page and make flashcards."
+    ),
+    "Un indice sur « {topic} », ou des fiches sur toute la page.": (
+        "A hint on “{topic}”, or flashcards on the whole page."
+    ),
+    "Fermer": "Close",
+    "Ne plus m'accompagner": "Stop helping me",
+    "L'IA est coupée pour Article Reader": "The AI is off for Article Reader",
+    "Les résumés, les explications et les réponses viennent de l'IA. Rien n'est envoyé tant "
+    "que tu ne l'as pas allumée dans les réglages d'Article Reader.": (
+        "Summaries, explanations and answers come from the AI. Nothing is sent until you switch "
+        "it on in the Article Reader settings."
+    ),
+    "L'IA est coupée pour le Tutor": "The AI is off for the Tutor",
+    "Les indices, les fiches et les explications viennent de l'IA. Rien n'est envoyé tant "
+    "que tu ne l'as pas allumée dans les réglages du Tutor.": (
+        "Hints, flashcards and explanations come from the AI. Nothing is sent until you switch "
+        "it on in the Tutor settings."
+    ),
+    "Ouvrir les réglages": "Open the settings",
+    "Iris regarde l'exercice…": "Iris is looking at the exercise…",
+    "Iris regarde ta réponse…": "Iris is checking your answer…",
+    "Iris cherche une autre piste…": "Iris is looking for another lead…",
+    "Indice {number}": "Hint {number}",
+    "Encore un indice": "Another hint",
+    "Ta réponse, puis Entrée": "Your answer, then Enter",
+    "Tu y es : {answer}": "You got it: {answer}",
+    "Tu y es !": "You got it!",
+    "Ajouté à tes révisions": "Added to your reviews",
+    "Ouvrir la fenêtre Tutor": "Open the Tutor window",
+    "Actif parce que tu l'as autorisé dans tes consentements.": (
+        "On because you allowed it in your consents."
+    ),
+    "Mes matières": "My subjects",
+    "+ Ajouter un cours": "+ Add a course",
+    "Supprimer cette matière": "Delete this subject",
+    "Supprimer « {subject} » ?": "Delete “{subject}”?",
+    "Ses fiches, ses cours et ta progression seront effacés d'Iris. Tes fichiers PDF, eux, "
+    "ne bougent pas.": (
+        "Its flashcards, its courses and your progress will be erased from Iris. Your PDF files "
+        "stay where they are."
+    ),
+    "Garder": "Keep it",
+    "Aucune séance cette semaine": "No session this week",
+    "1 séance cette semaine": "1 session this week",
+    "{count} séances cette semaine": "{count} sessions this week",
+    "À consolider": "To strengthen",
+    "Ton point faible du jour": "Your weak spot today",
+    "Fiches": "Flashcards",
+    "Explications": "Explanations",
+    "Questions progressives": "Step-by-step questions",
+    "Oral blanc": "Mock oral",
+    "Ajoute ton cours": "Add your course",
+    "Iris en tire des fiches, des questions et des explications. Le cours reste sur ton "
+    "ordinateur : seules les pages étudiées sont envoyées à l'IA.": (
+        "Iris turns it into flashcards, questions and explanations. The course stays on your "
+        "computer: only the pages you study are sent to the AI."
+    ),
+    "Choisir un PDF": "Choose a PDF",
+    "ou colle le texte de ton cours": "or paste the text of your course",
+    "Colle ton cours ici": "Paste your course here",
+    "Utiliser ce texte": "Use this text",
+    "Colle un passage plus long, au moins un paragraphe : sans le cours, les fiches "
+    "n'auraient pas de sens.": (
+        "Paste a longer passage, at least a paragraph: without the course, the flashcards "
+        "would make no sense."
+    ),
+    "Iris n'arrive pas à ouvrir ce PDF. Essaie un autre fichier, ou colle le texte du cours.": (
+        "Iris can't open this PDF. Try another file, or paste the text of the course."
+    ),
+    "Ce PDF est protégé par un mot de passe. Colle plutôt le texte du cours.": (
+        "This PDF is protected by a password. Paste the text of the course instead."
+    ),
+    "Ce PDF est fait d'images : Iris ne peut pas le lire. Colle plutôt le texte du cours.": (
+        "This PDF is made of images: Iris can't read it. Paste the text of the course instead."
+    ),
+    "Iris lit ton cours et prépare tes fiches…": (
+        "Iris is reading your course and making your flashcards…"
+    ),
+    "Iris prépare la suite de tes fiches…": "Iris is making the next flashcards…",
+    "L'IA est très demandée. Iris reprend toute seule dans {seconds} secondes…": (
+        "The AI is very busy. Iris will resume by itself in {seconds} seconds…"
+    ),
+    "page {page}": "page {page}",
+    "pages {first} à {last}": "pages {first} to {last}",
+    "page {page} de ton cours": "page {page} of your course",
+    "Continuer le cours": "Continue the course",
+    "Continuer le cours : {pages}": "Continue the course: {pages}",
+    "Ajouter un cours": "Add a course",
+    "Je n'ai pas compris, explique-moi": "I didn't get it, explain it to me",
+    "Qu'est-ce que je t'explique ?": "What should I explain?",
+    "Ce que tu n'as pas compris, puis Entrée": "What you didn't understand, then Enter",
+    "Explique-moi": "Explain it to me",
+    "Explique-moi mon cours": "Explain my course",
+    "Explique-moi les {pages}": "Explain {pages}",
+    "Iris cherche comment te l'expliquer…": "Iris is working out how to explain it…",
+    "Dans ton cours, {page}": "In your course, {page}",
+    "Dans ton cours, {page} : {text}": "In your course, {page}: {text}",
+    "Par exemple": "For example",
+    "Ton cours n'en parle pas dans les pages que j'ai lues : cette réponse vient de "
+    "l'IA, vérifie-la.": (
+        "The pages I read in your course don't mention it: this answer comes from the AI, check it."
+    ),
+    "Iris prépare la question…": "Iris is preparing the question…",
+    "Question {number} sur {total}": "Question {number} of {total}",
+    "Voir la réponse": "Show the answer",
+    "Réponse": "Answer",
+    "Bien. Cette fiche reviendra dans {days} jours.": (
+        "Good. This card will come back in {days} days."
+    ),
+    "Bien. Cette fiche reviendra demain.": "Good. This card will come back tomorrow.",
+    "D'accord. Cette fiche reviendra demain.": "OK. This card will come back tomorrow.",
+    "Rien à revoir aujourd'hui": "Nothing to review today",
+    "Tes fiches reviendront au bon moment pour que tu les retiennes.": (
+        "Your cards will come back at the right time to help you remember them."
+    ),
+    "Revoir les fiches quand même": "Review the cards anyway",
+    "Pas encore de fiche": "No flashcards yet",
+    "Ajoute ton cours, ou demande de l'aide sur une page : tes fiches iront ici.": (
+        "Add your course, or ask for help on a page: your cards will land here."
+    ),
+    "Écris ta réponse, puis Entrée": "Type your answer, then Enter",
+    "Répondre": "Answer",
+    "Recommencer": "Start again",
+    # Tutor dans la fenêtre d'Iris (shared/launcher/tutor_screen.py)
+    "1 fiche": "1 flashcard",
+    "{count} fiches": "{count} flashcards",
+    "à revoir aujourd'hui": "to review today",
+    "{cards} à revoir aujourd'hui.": "{cards} to review today.",
+    "Rien à revoir aujourd'hui.": "Nothing to review today.",
+    "Accompagnement": "Help while you study",
+    "Sur tes pages de cours": "On your course pages",
+    "Quand tu ouvres un cours, un exercice, une vidéo de cours ou un site pour apprendre, Iris "
+    "te propose son aide. Il lit la page sur ton ordinateur, sans rien enregistrer ni envoyer "
+    "tant que tu n'as pas dit oui. Il ignore ta messagerie et les pages avec un mot de passe, et "
+    "se tait pendant une épreuve chronométrée ou un quiz de ton école.": (
+        "When you open a lesson, an exercise, a video lesson or a learning site, Iris offers to "
+        "help. It reads the page on your computer, without saving or sending anything until you "
+        "say yes. It ignores your email and pages with a password, and stays silent during a "
+        "timed test or a quiz from your school."
+    ),
+    "Indices, fiches et explications par l'IA": "AI hints, flashcards and explanations",
+    "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice "
+    "ou les pages étudiées de ton cours et tes réponses sont envoyés à l'IA (Groq). Pendant "
+    "un exercice où tu as demandé de l'aide, tes réponses suivantes sont relues de la même "
+    "façon, jusqu'à ce que tu fermes le panneau.": (
+        "When you ask for a hint, flashcards, an explanation or questions, the exercise or the "
+        "pages you study in your course and your answers are sent to the AI (Groq). During an "
+        "exercise where you asked for help, your next answers are checked the same way, until "
+        "you close the panel."
+    ),
+    "Révisions": "Reviews",
+    "Cours, fiches et points faibles": "Courses, flashcards and weak spots",
+    "Ajoute un cours (PDF ou texte) dans la fenêtre du Tutor : Iris en tire des fiches et te "
+    "l'explique. Tes cours, tes fiches et tes points faibles restent sur ton ordinateur.": (
+        "Add a course (PDF or text) in the Tutor window: Iris turns it into flashcards and "
+        "explains it to you. Your courses, flashcards and weak spots stay on your computer."
     ),
 }
 

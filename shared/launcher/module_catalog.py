@@ -18,6 +18,8 @@ from shared.ui_theme import colors
 FOCUS_GUARD_KEY = "focus_guard"
 WRITING_COACH_KEY = "writing_coach"
 ARTICLE_READER_KEY = "article_reader"
+TUTOR_KEY = "tutor"
+EMAIL_COACH_KEY = "email_coach"
 
 
 class ModuleState(StrEnum):
@@ -94,7 +96,7 @@ def supported_modules() -> frozenset[str]:
     """
     if sys.platform != "win32":
         return frozenset()
-    return frozenset({WRITING_COACH_KEY, ARTICLE_READER_KEY})
+    return frozenset({WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY})
 
 
 def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
@@ -140,20 +142,22 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
     )
     pro_modules = (
         ModuleInfo(
-            key="email_coach",
+            # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`).
+            key=EMAIL_COACH_KEY,
             name="Email Coach",
-            tagline="Rédige, trie et répond à tes emails plus vite.",
+            tagline="Vérifie le ton et la pièce jointe avant l'envoi.",
             long_description=(
-                "Relit ton mail avant l'envoi : fautes, ton, pièce jointe "
-                "oubliée, « répondre à tous » de trop. Il peut aussi proposer "
-                "une réponse."
+                "Relit ton mail avant l'envoi : un ton trop familier pour un "
+                "prof ou un employeur, une pièce jointe annoncée mais oubliée. "
+                "C'est toujours toi qui envoies."
             ),
             icon="email",
-            state=ModuleState.LOCKED,
+            state=_state(EMAIL_COACH_KEY),
             plan=Plan.PRO,
         ),
         ModuleInfo(
-            key="tutor",
+            # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`).
+            key=TUTOR_KEY,
             name="Tutor",
             tagline="Un précepteur IA sur n'importe quel sujet.",
             long_description=(
@@ -161,7 +165,7 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
                 "révision à partir de ce que tu lis."
             ),
             icon="tutor",
-            state=ModuleState.LOCKED,
+            state=_state(TUTOR_KEY),
             plan=Plan.PRO,
         ),
         ModuleInfo(
@@ -170,9 +174,9 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             name="Article Reader",
             tagline="Résume, explique et te lit tes textes, PDF compris.",
             long_description=(
-                "Sélectionne un passage ou ouvre un PDF : Iris le résume ou "
-                "l'explique, te montre la phrase d'origine, répond à tes "
-                "questions et te le lit à voix haute."
+                "Sélectionne un passage, ou ouvre un article ou un PDF : Iris le "
+                "résume ou l'explique, te montre la phrase d'origine, répond à "
+                "tes questions et te le lit à voix haute."
             ),
             icon="article",
             state=_state(ARTICLE_READER_KEY),

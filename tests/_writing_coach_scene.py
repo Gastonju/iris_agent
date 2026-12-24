@@ -30,7 +30,7 @@ class MakeCoach(Protocol):
     def __call__(self, *, ai_allowed: bool | None, improve_text: Improve = ...) -> WritingCoach: ...
 
 
-def never_ask(_text: str, _language: str) -> AiReview:
+def never_ask(_text: str, _language: str, _polite_greeting: str) -> AiReview:
     raise AssertionError("texte envoyé à l'IA")
 
 

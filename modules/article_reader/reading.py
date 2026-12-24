@@ -40,6 +40,7 @@ class Problem(StrEnum):
     LIMIT_REACHED = "limit_reached"
     FAILED = "failed"
     UNREADABLE = "unreadable"
+    PAGE_LEFT = "page_left"
     PROTECTED = "protected"
     SCANNED = "scanned"
     NOT_ALLOWED = "not_allowed"
@@ -75,7 +76,7 @@ class Reading:
 
     `complete` est faux si la lecture s'est arrêtée avant la fin ; `last_page`
     est alors la dernière page lue, 0 si les pages sont inconnues. `language` est la
-    langue dans laquelle il est écrit.
+    langue dans laquelle il est écrit. `is_excerpt` : voir `SourceText`.
     """
 
     headline: str = field(repr=False)
@@ -83,6 +84,7 @@ class Reading:
     complete: bool = True
     last_page: int = 0
     language: str = "fr"
+    is_excerpt: bool = False
 
 
 @dataclass(frozen=True)
@@ -105,10 +107,14 @@ class Exchange:
 
 @dataclass(frozen=True)
 class SourceText:
-    """Texte à lire, page par page. `numbered` si les pages sont celles du document."""
+    """Texte à lire, page par page. `numbered` si les pages sont celles du document.
+
+    `is_excerpt` si le site ne montre que le début d'un article réservé à ses abonnés.
+    """
 
     pages: tuple[str, ...] = field(repr=False)
     numbered: bool = False
+    is_excerpt: bool = False
 
     @cached_property
     def text(self) -> str:

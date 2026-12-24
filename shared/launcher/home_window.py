@@ -50,9 +50,12 @@ from shared.launcher.article_reader_screen import (
     ArticleReaderControls,
     build_article_reader_screen,
 )
+from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    EMAIL_COACH_KEY,
     FOCUS_GUARD_KEY,
+    TUTOR_KEY,
     WRITING_COACH_KEY,
     ModuleInfo,
     Plan,
@@ -76,6 +79,13 @@ from shared.launcher.time_format import (
     SURVEILLANCE_START_HOUR,
     bar_tooltip,
     format_hour_label,
+)
+from shared.launcher.tutor_screen import (
+    TUTOR_AI_DESCRIPTION,
+    TUTOR_AI_TITLE,
+    TutorControls,
+    build_tutor_screen,
+    tutor_tile,
 )
 from shared.launcher.widgets import (
     Card,
@@ -149,15 +159,21 @@ SCREEN_CONSENTS = "consents"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
 SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
+SCREEN_TUTOR_DETAIL = "tutor_detail"
+SCREEN_EMAIL_COACH_DETAIL = "email_coach_detail"
 # Page de réglages de chaque module décrit par `ModuleControls`.
 _MODULE_SCREENS = {
     WRITING_COACH_KEY: SCREEN_WRITING_COACH_DETAIL,
+    EMAIL_COACH_KEY: SCREEN_EMAIL_COACH_DETAIL,
     ARTICLE_READER_KEY: SCREEN_ARTICLE_READER_DETAIL,
+    TUTOR_KEY: SCREEN_TUTOR_DETAIL,
 }
-# Accord demandé par chacun : titre et description (textes sources en français).
+# Accord demandé par chacun : titre et description (textes sources en français). Email Coach
+# n'en a pas à lui : il partage celui de Writing Coach.
 _AI_CONSENTS = {
     WRITING_COACH_KEY: (WRITING_AI_TITLE, WRITING_AI_DESCRIPTION),
     ARTICLE_READER_KEY: (READING_AI_TITLE, READING_AI_DESCRIPTION),
+    TUTOR_KEY: (TUTOR_AI_TITLE, TUTOR_AI_DESCRIPTION),
 }
 DANGER_TEXT = "#DC2626"
 POMODORO_WORK_MIN_DEFAULT = 25
@@ -339,7 +355,6 @@ _PLACEHOLDER_RANGE_SUMMARY = RangeSummaryView(
 # "Consentements") : clé d'icône, nom du consentement, description, nom du
 # module demandeur, plan de ce module. Valeurs de présentation.
 _PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
-    ("email", "Boîte mail", "Lire et rédiger des brouillons d'emails.", "Email Coach", Plan.PRO),
     ("microphone", "Microphone", "Transcrire tes appels en direct.", "Call Assistant", Plan.PRO),
     ("meeting", "Calendrier", "Préparer les réunions à venir.", "Meeting Prep", Plan.PRO),
     (
@@ -461,6 +476,8 @@ class HomeWindow(QMainWindow):
         on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
         writing_coach: WritingCoachControls | None = None,
         article_reader: ArticleReaderControls | None = None,
+        tutor: TutorControls | None = None,
+        email_coach: ModuleControls | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -569,6 +586,8 @@ class HomeWindow(QMainWindow):
             writing_coach: Module Writing Coach, `None` là où il n'existe pas
                 encore (affiché « Bientôt disponible »).
             article_reader: Module Article Reader, idem.
+            tutor: Module Tutor, idem.
+            email_coach: Module Email Coach, idem.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -670,12 +689,17 @@ class HomeWindow(QMainWindow):
             if self._autostart_enabled_provider is not None
             else True
         )
-        self._writing_coach, self._article_reader = writing_coach, article_reader
+        self._writing_coach, self._email_coach = writing_coach, email_coach
+        self._article_reader, self._tutor = article_reader, tutor
         self._modules: dict[str, ModuleControls] = {}
         if writing_coach is not None:
             self._modules[WRITING_COACH_KEY] = writing_coach
         if article_reader is not None:
             self._modules[ARTICLE_READER_KEY] = article_reader
+        if tutor is not None:
+            self._modules[TUTOR_KEY] = tutor
+        if email_coach is not None:
+            self._modules[EMAIL_COACH_KEY] = email_coach
         self._catalog = build_catalog(self._modules)
         self._theme: Theme = theme_manager.current
         self._active_screen = SCREEN_HOME
@@ -804,7 +828,21 @@ class HomeWindow(QMainWindow):
 
     def _on_tile_opened(self, key: str) -> None:
         """Bouton « Ouvrir » d'une tuile de l'Accueil."""
+        open_window = self._window_opener(key)
+        if open_window is not None:
+            QTimer.singleShot(0, open_window)
+            return
         self._navigate_from_qml(_MODULE_SCREENS.get(key, SCREEN_OVERVIEW))
+
+    def open_module_settings(self, key: str) -> None:
+        """Montre la page de réglages d'un module, à la demande de celui-ci."""
+        self._navigate(_MODULE_SCREENS[key])
+
+    def _window_opener(self, key: str) -> Callable[[], None] | None:
+        """Ouvre la fenêtre propre au module, `None` s'il n'en a pas."""
+        if key != TUTOR_KEY or self._tutor is None:
+            return None
+        return self._tutor.open_window
 
     def _on_module_toggled(self, module: ModuleControls, enabled: bool) -> None:
         module.set_enabled(enabled)
@@ -1184,6 +1222,20 @@ class HomeWindow(QMainWindow):
                 on_back=lambda: self._navigate(SCREEN_MODULES),
                 on_changed=self._rebuild,
             )
+        if self._active_screen == SCREEN_TUTOR_DETAIL and self._tutor is not None:
+            return build_tutor_screen(
+                theme,
+                self._tutor,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                on_changed=self._rebuild,
+            )
+        if self._active_screen == SCREEN_EMAIL_COACH_DETAIL and self._email_coach is not None:
+            return build_email_coach_screen(
+                theme,
+                self._email_coach,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                on_changed=self._rebuild,
+            )
         return self._build_home_screen(theme)
 
     def _build_home_screen(self, theme: Theme) -> QWidget:
@@ -1254,7 +1306,7 @@ class HomeWindow(QMainWindow):
             module
             for section in self._catalog
             for module in section.modules
-            if section.plan is not CURRENT_PLAN
+            if section.plan is not CURRENT_PLAN and not module.is_active
         ]
         if len(locked_modules) < 2:
             return ""
@@ -1282,12 +1334,7 @@ class HomeWindow(QMainWindow):
         greeting_block = QVBoxLayout()
         greeting_block.setSpacing(1)
         greeting_block.addWidget(
-            make_label(
-                tr("Bonjour, {name}").format(name="Gaston"),
-                color=theme.slate_900,
-                size=18,
-                bold=True,
-            )
+            make_label(tr("Bonjour"), color=theme.slate_900, size=18, bold=True)
         )
         greeting_block.addWidget(
             make_label(_format_datetime(datetime.now()), color=theme.slate_400, size=11)
@@ -1560,6 +1607,7 @@ class HomeWindow(QMainWindow):
                         self._modules[module.key],
                         on_configure=partial(self._navigate, _MODULE_SCREENS[module.key]),
                         on_changed=self._rebuild,
+                        on_open=self._window_opener(module.key),
                     )
                 )
             elif module.is_active:
@@ -2322,7 +2370,7 @@ class HomeWindow(QMainWindow):
             ),
         ]
         for info in (module for section in self._catalog for module in section.modules):
-            if info.key not in self._modules:
+            if info.key not in self._modules or info.key not in _AI_CONSENTS:
                 continue
             controls = self._modules[info.key]
             title, description = _AI_CONSENTS[info.key]
@@ -2931,6 +2979,8 @@ class HomeWindow(QMainWindow):
         }
         for key, module in self._modules.items():
             statuses[key] = module_tile(module.status)
+        if self._tutor is not None:
+            statuses[TUTOR_KEY] = tutor_tile(self._tutor)
         return statuses
 
     def _build_legend_item(self, theme: Theme, text: str, color: str) -> QHBoxLayout:

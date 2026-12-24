@@ -5,8 +5,8 @@ empreinte : environ 450 Mo pour le français et l'anglais. La voix française
 (`packaging/voice/french_speaker.safetensors`) est dans le dépôt : la refaire demande
 d'accepter les conditions de Kyutai, voir `packaging/voice/CREDITS.txt`.
 
-Hors du dépôt, donc commun à toutes les copies de travail. Le paquet Windows devra
-l'embarquer pour que l'utilisateur n'ait rien à installer.
+Hors du dépôt, donc commun à toutes les copies de travail. L'installeur Windows
+l'embarque (`packaging/iris_agent.spec`) : l'utilisateur n'a rien à installer.
 
 Usage :
     python scripts/build_voice.py

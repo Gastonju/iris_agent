@@ -50,6 +50,11 @@ class ConsentManager:
             return ConsentStatus.UNDECIDED
         return ConsentStatus.GRANTED if record.granted else ConsentStatus.DECLINED
 
+    def needs_answer(self, feature: ConsentFeature) -> bool:
+        """Indique si la question reste à poser : pas de réponse, ni de réglage par défaut."""
+        undecided = self.status(feature) is ConsentStatus.UNDECIDED
+        return undecided and feature not in ENABLED_BY_DEFAULT
+
     def set_consent(self, feature: ConsentFeature, *, granted: bool) -> None:
         """Accorde ou révoque un consentement.
 

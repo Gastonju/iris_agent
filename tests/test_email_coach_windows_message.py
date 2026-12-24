@@ -1,4 +1,4 @@
-"""Tests de la recherche d'un fichier joint, dans des fenêtres de mail simulées.
+"""Tests de la lecture d'un message (fichier joint, destinataire), dans des fenêtres simulées.
 
 Aucune vraie fenêtre n'est lue. Les positions imitent Gmail, Outlook et Thunderbird.
 """
@@ -14,11 +14,12 @@ import pytest
 if sys.platform != "win32":
     pytest.skip("UI Automation n'existe que sous Windows.", allow_module_level=True)
 
-from modules.email_coach import windows_attachments as module
-from modules.email_coach.windows_attachments import WindowsAttachmentFinder
+from modules.email_coach import windows_message as module
+from modules.email_coach.message import OpenMessage
+from modules.email_coach.windows_message import WindowsMessageReader
 
 _WINDOW_KIND, _GROUP, _TEXT, _LINK, _IMAGE = 50032, 50026, 50020, 50005, 50006
-_BUTTON, _EDIT, _LIST_ITEM = 50000, 50004, 50007
+_BUTTON, _EDIT, _LIST_ITEM, _DOCUMENT = 50000, 50004, 50007, 50030
 _WINDOW_HEIGHT = 1000
 
 
@@ -98,10 +99,21 @@ class Mail:
     def has_attachment(
         self, *elements: FakeElement, pictures_count: bool = False, crashed: bool = False
     ) -> bool | None:
+        message = self.read(*elements, pictures_count=pictures_count, crashed=crashed)
+        return None if message is None else message.has_attachment
+
+    def header(self, *elements: FakeElement) -> tuple[str, ...]:
+        message = self.read(*elements)
+        assert message is not None
+        return message.header
+
+    def read(
+        self, *elements: FakeElement, pictures_count: bool = False, crashed: bool = False
+    ) -> OpenMessage | None:
         self.window.add(*elements)
         automation = FakeAutomation(None if crashed else self.editor)
         self.monkeypatch.setattr(module.ui_automation, "connect", lambda **_: (automation, None))
-        return WindowsAttachmentFinder().has_attachment(pictures_count=pictures_count)
+        return WindowsMessageReader().read(pictures_count=pictures_count)
 
 
 @pytest.fixture
@@ -173,6 +185,53 @@ def test_a_picture_in_the_text_counts_only_on_request(mail: Mail) -> None:
     mail.editor.add(FakeElement(_IMAGE, "", 420))
     assert mail.has_attachment(_send_below()) is False
     assert mail.has_attachment(pictures_count=True) is True
+
+
+@pytest.mark.parametrize(
+    "name", ["mme.laurent@ecole.example", "Sophie Laurent <s@ecole.example>", "M. Dupont"]
+)
+def test_the_recipient_is_above_the_text(mail: Mail, name: str) -> None:
+    words = [FakeElement(_TEXT, text, 260) for text in ("Brouillon enregistré.", "Paul", name)]
+    assert mail.header(_send_below(), _subject(), *words) == (name,)
+
+
+@pytest.mark.parametrize(
+    "recipient",
+    [
+        FakeElement(_TEXT, "a@b.example", 20),  # tout en haut, avec le compte de l'utilisateur
+        FakeElement(_TEXT, "a@b.example", 640),  # sous le texte, dans la signature
+        FakeElement(_TEXT, "a@b.example", 260, left=900),  # dans une autre colonne
+        FakeElement(_TEXT, "Mme Laurent " + "raconte sa journée " * 10, 260),
+    ],
+)
+def test_other_names_are_not_the_recipient(mail: Mail, recipient: FakeElement) -> None:
+    assert mail.header(_send_below(), recipient) == ()
+
+
+def test_the_mail_list_behind_a_small_window_is_not_the_recipient(mail: Mail) -> None:
+    """Gmail écrit dans une petite fenêtre, par-dessus la boîte de réception."""
+    composer = FakeElement(_WINDOW_KIND, "Nouveau message", 200, 500)
+    mail.window.children.remove(mail.editor)
+    composer.add(mail.editor, _send_below(), FakeElement(_TEXT, "paul@b.example", 260))
+    behind = FakeElement(_TEXT, "Mme Laurent", 260)
+    assert mail.header(composer, behind) == ("paul@b.example",)
+
+
+def test_the_buttons_of_the_browser_do_not_make_a_message(mail: Mail) -> None:
+    """« Envoyer cette page à un appareil », en haut du navigateur."""
+    page = FakeElement(_DOCUMENT, "Mon blog", 100, 900)
+    mail.window.children.remove(mail.editor)
+    page.add(mail.editor)
+    assert mail.read(page, FakeElement(_BUTTON, "Envoyer cette page", 380)) is None
+
+
+def test_a_text_in_its_own_page_belongs_to_the_mail_around_it(mail: Mail) -> None:
+    """Certaines messageries mettent le texte dans une page à lui."""
+    inner = FakeElement(_DOCUMENT, "", 400, 200)
+    outer = FakeElement(_DOCUMENT, "Messagerie", 100, 900)
+    mail.window.children.remove(mail.editor)
+    inner.add(mail.editor)
+    assert mail.has_attachment(outer.add(inner, _send_below())) is False
 
 
 def test_a_document_is_not_a_message(mail: Mail) -> None:

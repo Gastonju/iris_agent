@@ -1,4 +1,4 @@
-"""Tests de Writing Coach dans la fenêtre d'Iris : tuile, catalogue, réglages, consentement."""
+"""Tests de Writing Coach et Email Coach dans la fenêtre d'Iris : tuile, catalogue, réglages."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.writing_coach.watcher import ATTACHMENT_KEY
 from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.home_window import (
     SCREEN_CONSENTS,
+    SCREEN_EMAIL_COACH_DETAIL,
     SCREEN_MODULES,
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
@@ -27,6 +29,7 @@ from shared.launcher.writing_coach_screen import (
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager
 
+_TONE_KEYS = ("TON:Mme Laurent", "TON:")
 _FRENCH_WORDS = {"les", "une", "faute", "fautes", "tes", "ton", "texte", "iris,", "pendant", "le"}
 
 
@@ -36,7 +39,7 @@ class FakeCoach:
     def __init__(self) -> None:
         self.current = ModuleStatus.RUNNING
         self.granted = False
-        self.ignored = ("ACCORD:je vous envoi", "IA:si ya", ATTACHMENT_KEY)
+        self.ignored = ("ACCORD:je vous envoi", "IA:si ya", ATTACHMENT_KEY, *_TONE_KEYS)
 
     @property
     def status(self) -> ModuleStatus:
@@ -155,10 +158,12 @@ def test_the_settings_change_the_module(qt_app: QApplication, coach: FakeCoach) 
     assert coach.granted
     assert _toggle_of(window, WRITING_AI_TITLE).isChecked()
 
-    assert {"je vous envoi", "si ya", "pièce jointe oubliée"} <= set(_texts(window))
+    ignored = {"je vous envoi", "si ya", "pièce jointe oubliée"}
+    ignored |= {"Ton familier avec Mme Laurent", "Ton trop familier"}
+    assert ignored <= set(_texts(window))
     remove = next(b for b in window.findChildren(QPushButton) if b.text() == "Retirer")
     remove.click()
-    assert coach.ignored == ("IA:si ya", ATTACHMENT_KEY)
+    assert coach.ignored == ("IA:si ya", ATTACHMENT_KEY, *_TONE_KEYS)
     assert "je vous envoi" not in _texts(window)
 
     _toggle_of(window, "Module activé").toggled.emit(False)
@@ -201,5 +206,41 @@ def test_the_settings_exist_in_english(
     shown = [text for text in _texts(screen) if text not in ("je vous envoi", "si ya")]
     shown += [button.text() for button in screen.findChildren(QPushButton)]
     assert "AI proofreading and rewriting" in shown
-    assert {"Forgotten attachment", "forgotten attachment"} <= set(shown)
+    assert {"forgotten attachment", "Casual tone with Mme Laurent"} <= set(shown)
+    assert not _FRENCH_WORDS.intersection(" ".join(shown).lower().split())
+
+
+# ─── Email Coach ──────────────────────────────────────────────────────────────
+
+
+def test_email_coach_has_its_tile_and_its_page(qt_app: QApplication, coach: FakeCoach) -> None:
+    window = HomeWindow(writing_coach=FakeCoach(), email_coach=coach)
+    getattr(_root(window), "moduleToggled").emit("email_coach", False)
+    qt_app.processEvents()
+    assert coach.status is ModuleStatus.PAUSED
+
+    getattr(_root(window), "moduleOpenRequested").emit("email_coach")
+    qt_app.processEvents()
+    assert window._active_screen == SCREEN_EMAIL_COACH_DETAIL
+    assert {"Ton trop familier", "Pièce jointe oubliée"} <= set(_texts(window))
+    _toggle_of(window, "Module activé").toggled.emit(True)
+    assert coach.status is ModuleStatus.STARTING
+
+
+def test_the_shared_ai_consent_appears_once(qt_app: QApplication, coach: FakeCoach) -> None:
+    """Email Coach reformule avec l'accord donné à Writing Coach, pas avec un second."""
+    del qt_app
+    window = HomeWindow(writing_coach=coach, email_coach=coach)
+    window._navigate(SCREEN_CONSENTS)
+    assert _texts(window).count(WRITING_AI_TITLE) == 1
+
+
+def test_the_email_coach_page_exists_in_english(qt_app: QApplication, coach: FakeCoach) -> None:
+    del qt_app
+    translator.set_language("en")
+    screen = build_email_coach_screen(
+        THEMES["dark"], coach, on_back=lambda: None, on_changed=lambda: None
+    )
+    shown = _texts(screen)
+    assert {"Tone too casual", "Forgotten attachment", "You press Send"} <= set(shown)
     assert not _FRENCH_WORDS.intersection(" ".join(shown).lower().split())

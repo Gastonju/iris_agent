@@ -1,0 +1,36 @@
+Iris Agent utilise les logiciels libres suivants. / Iris Agent uses the following free software.
+
+LanguageTool 6.6 (Windows)
+  Licence: GNU LGPL 2.1 or later - language_tool/server/COPYING.txt
+  Source: https://github.com/languagetool-org/languagetool
+
+Eclipse Temurin (OpenJDK) 21 (Windows)
+  Licence: GNU GPL 2 with Classpath Exception - language_tool/java/legal
+  Source: https://github.com/adoptium/temurin21-binaries
+
+Pocket TTS, by Kyutai (Windows)
+  Licence: MIT (program), CC BY 4.0 (models and voices) - voice/LICENSE, voice/CREDITS.txt
+  Source: https://github.com/kyutai-labs/pocket-tts
+  Voices: CML-TTS (https://openslr.org/146/) and VCTK (https://datashare.ed.ac.uk/handle/10283/3443),
+  CC BY 4.0, prepared by Kyutai; the French one was converted for this model.
+
+ziamath, ziafont and latex2mathml
+  Licence: MIT
+  Source: https://github.com/cdelker/ziamath, https://github.com/cdelker/ziafont,
+  https://github.com/roniemartinez/latex2mathml
+  Fonts: STIX Two Math, SIL Open Font License 1.1 (https://github.com/stipub/stixfonts);
+  DejaVu Sans, free licence (https://dejavu-fonts.github.io/License.html)
+
+Qt 6 and PySide6
+  Licence: GNU LGPL 3 - https://www.gnu.org/licenses/lgpl-3.0.html
+  Source: https://code.qt.io
+
+FFmpeg, shipped with Qt
+  Licence: GNU LGPL 2.1 or later - https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+  Source: https://ffmpeg.org
+
+Python
+  Licence: PSF License - https://docs.python.org/3/license.html
+
+LanguageTool, Java, Qt et FFmpeg sont des fichiers séparés, non modifiés, que l'on peut remplacer.
+LanguageTool, Java, Qt and FFmpeg are separate, unmodified files that can be replaced.
