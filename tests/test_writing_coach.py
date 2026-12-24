@@ -390,7 +390,8 @@ def test_every_text_exists_in_english(coach: WritingCoach) -> None:
     assert "1 mistake" in texts(coach)
     assert coach.panel.window._footer.text().startswith("Checked on your computer")
 
-    message = AppliedView(lambda _key: None, _FORGOTTEN)
+    limit = AiState(AiStatus.FAILED, problem=AiProblem.LIMIT_REACHED)
+    message = AppliedView(lambda _key: None, _FORGOTTEN, limit)
     unknown = replace(_CASUAL, mail=MailAdvice(has_attachment=True))
     shown = [label.text() for label in message.findChildren(QLabel)]
     states = [AiState(status) for status in AiStatus]

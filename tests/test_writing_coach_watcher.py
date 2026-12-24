@@ -26,11 +26,14 @@ class FakeField:
         self.key = key
         self.content: str | None = content
         self.located: Sequence[Fault] = ()
-        self.cursor = -1
+        self.cursor_at = -1
         self.refuses: str | None = None
 
     def text(self) -> str | None:
         return self.content
+
+    def cursor(self) -> int:
+        return max(0, self.cursor_at)
 
     def area(self) -> ScreenBox | None:
         return _AREA
@@ -50,7 +53,7 @@ class FakeField:
         return True
 
     def put_cursor(self, text: str, position: int) -> None:
-        self.cursor = position
+        self.cursor_at = position
 
 
 class Scene:
@@ -135,12 +138,27 @@ def test_faults_appear_after_a_pause_and_not_while_typing(scene: Scene) -> None:
     assert scene.watcher.tick() is None
 
 
-def test_text_that_was_already_there_is_not_checked() -> None:
+def test_a_click_is_enough_on_a_text_that_was_already_there() -> None:
+    """Retour de Gaston : il devait écrire pour voir la pastille."""
     scene = Scene()
-    scene.active = FakeField("vieux mail", "je vous envoi mon rapport")
-    for _ in range(5):
-        assert scene.wait(2) is None
-    assert scene.asked == []
+    scene.active = FakeField("brouillon", "je vous envoi mon rapport")
+    assert scene.watcher.tick() is None
+    review = scene.wait(1)
+    assert review is not None
+    assert [fault.wrong for fault in review.faults] == ["envoi "]
+
+
+def test_a_click_far_into_a_long_document_checks_what_is_around() -> None:
+    scene = Scene()
+    lines = [f"Ligne numéro {i} du long document." for i in range(1000)]
+    lines[500] = "je vous envoi mon rapport"
+    scene.active = FakeField("document", "\n".join(lines))
+    scene.active.cursor_at = scene.active.content.index("envoi") if scene.active.content else 0
+    scene.watcher.tick()
+    review = scene.wait(1)
+    assert review is not None
+    assert len(scene.asked[-1]) < 7000
+    assert "je vous envoie mon rapport" in _corrected(review)
 
 
 def test_a_clean_text_gives_an_empty_review(scene: Scene) -> None:
@@ -271,7 +289,7 @@ def test_apply_corrects_everything_and_puts_the_cursor_after_our_text(scene: Sce
     assert scene.active is not None
     wanted = "je vous envoie ça, dis moi s'il y a un souci"
     assert scene.active.content == wanted + quote
-    assert scene.active.cursor == len(wanted)
+    assert scene.active.cursor_at == len(wanted)
     review = scene.wait(1)
     assert review is not None
     assert review.faults == ()

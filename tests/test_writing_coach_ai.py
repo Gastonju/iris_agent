@@ -19,6 +19,7 @@ from shared.ask_ai import AiError, AiProblem
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.mail_advice import MailAdvice
 from tests._writing_coach_scene import (
+    CLEAN,
     FAULT,
     REVIEW,
     TEXT,
@@ -361,6 +362,61 @@ def test_an_answer_about_an_older_text_changes_nothing(
     wait_for(qt_app, lambda: coach._ai.rewrites != ())
     assert "Relu aussi par l'IA." not in texts(coach)
     assert "Reformuler avec l'IA" in buttons(coach)
+
+
+def _apply_before_the_answer(coach: WritingCoach, watcher: SpyWatcher | None = None) -> None:
+    _open(coach)
+    button(coach, "Appliquer").click()
+    run_commands(coach, watcher or SpyWatcher())
+    show(coach, None)
+
+
+def test_the_ai_reads_what_is_left_when_apply_is_faster_than_its_answer(
+    qt_app: QApplication, make_coach: MakeCoach
+) -> None:
+    """Retour de Gaston : « Appliquer » cliqué trop vite laissait des fautes."""
+    ai = FakeAi()
+    ai.may_answer.clear()
+    coach = make_coach(ai_allowed=True, improve_text=ai)
+    _apply_before_the_answer(coach)
+    show(coach, CLEAN)
+    assert "Texte remplacé dans ton brouillon." in texts(coach)
+    assert "L'IA cherche d'autres fautes…" in texts(coach)
+    ai.may_answer.set()
+    wait_for(qt_app, lambda: "Relu aussi par l'IA." in texts(coach))
+    assert ai.received == [(TEXT, "fr"), (CLEAN.text, "fr")]
+    assert "Texte remplacé dans ton brouillon." in texts(coach)
+    assert coach.panel.window._footer.text().startswith("Ton texte est envoyé à l'IA")
+    # Les fautes qu'elle trouve reviennent dans le panneau.
+    show(coach, replace(CLEAN, faults=(FAULT,)))
+    assert "1 faute" in texts(coach)
+
+
+def test_another_text_is_not_sent_after_apply(qt_app: QApplication, make_coach: MakeCoach) -> None:
+    """Changer de fenêtre juste après « Appliquer » n'envoie pas l'autre texte."""
+    ai = FakeAi()
+    coach = make_coach(ai_allowed=True, improve_text=ai)
+    _apply_before_the_answer(coach)
+    show(coach, _LONG_CLEAN)
+    show(coach, CLEAN)
+    qt_app.processEvents()
+    assert ai.received == [(TEXT, "fr")]
+
+
+def test_a_text_already_read_or_not_replaced_is_not_sent_again(
+    qt_app: QApplication, make_coach: MakeCoach
+) -> None:
+    ai = FakeAi()
+    coach = make_coach(ai_allowed=True, improve_text=ai)
+    _apply_before_the_answer(coach, SpyWatcher(done=False))
+    show(coach, REVIEW)
+    wait_for(qt_app, lambda: "Relu aussi par l'IA." in texts(coach))
+    button(coach, "Appliquer").click()
+    run_commands(coach, SpyWatcher())
+    show(coach, CLEAN)
+    qt_app.processEvents()
+    assert ai.received == [(TEXT, "fr")]
+    assert coach.panel.window._footer.text().startswith("Ton texte est envoyé à l'IA")
 
 
 def test_withdrawing_the_consent_drops_the_answer_on_its_way(

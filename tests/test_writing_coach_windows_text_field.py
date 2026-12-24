@@ -239,6 +239,19 @@ def test_the_cursor_goes_after_our_text(monkeypatch: pytest.MonkeyPatch, is_chro
     assert app.selection == (position, position)
 
 
+def test_the_place_of_the_cursor_is_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = FakeApp("Bonjour,\r\nmerci beaucoup.")
+    field = _field(app, monkeypatch)
+    app.selection = (app.content.index("merci"),) * 2
+    assert field.cursor() == (field.text() or "").index("merci")
+    monkeypatch.setattr(app, "GetSelection", lambda: SimpleNamespace(GetElement=_no_answer))
+    assert field.cursor() == 0
+
+
+def _no_answer(_index: int) -> object:
+    raise ValueError("NULL COM pointer access")
+
+
 def _boxes(field: WindowsTextField) -> tuple[ScreenBox, ...]:
     return tuple(mark.box for mark in field.marks())
 

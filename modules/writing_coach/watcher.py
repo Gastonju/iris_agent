@@ -98,8 +98,7 @@ class _Draft:
 class DraftWatcher:
     """Appelé plusieurs fois par seconde, dit à chaque fois ce qu'il faut afficher.
 
-    Rien pendant la frappe, et rien sur un texte que l'utilisateur n'a pas
-    touché : ouvrir un mail ou un vieux document ne le fait pas corriger.
+    Rien pendant la frappe. Un texte déjà écrit est relu dès qu'on clique dedans.
     """
 
     def __init__(
@@ -131,7 +130,7 @@ class DraftWatcher:
 
         Returns:
             La relecture du texte, `None` tant qu'il n'y en a pas : frappe en
-            cours, texte jamais modifié, ou aucun champ actif.
+            cours ou aucun champ actif.
         """
         active = self._reader.focused()
         text = active.text() if active is not None else None
@@ -139,7 +138,8 @@ class DraftWatcher:
             return None
         draft = self._drafts.get(active.key)
         if draft is None:
-            self._remember(_Draft(active, text))
+            passage = _passage(text, active.cursor())
+            self._remember(_Draft(active, text, changed_at=self._clock(), passage=passage))
             return None
         if text != draft.text:
             self._on_change(draft, active, text)

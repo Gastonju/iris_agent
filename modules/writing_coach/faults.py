@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Container, Iterable, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from enum import IntEnum
 from typing import Any
 
+from modules.writing_coach.work_words import loses_work_word
 from shared.plain_text import plain
 
 _LANGUAGE = "fr"
@@ -26,6 +27,7 @@ _NOISE_CATEGORY_PREFIXES = ("PONCTUATION", "CAT_TYPOGRAPHIE", "TYPOGRAPHY", "CAS
 # « j'ai pas » pour « je n'ai pas », « t'es » pour « tu es » : du langage parlé, pas une faute.
 _NOISE_RULES = frozenset({"FRENCH_WHITESPACE", "P_V_PAS", "BARBARISME_TU"})
 _APOSTROPHES = "'’"
+_CUT = re.compile(rf"[ \-{_APOSTROPHES}]")
 # Petits mots réduits à une lettre devant une voyelle : « jespere », « lami ».
 _ELIDED_LETTERS = "cdjlmnst"
 _VOWELS = "aeiouyh"
@@ -49,6 +51,27 @@ _MIN_LIKENESS = 0.83
 _MIN_SHORT_WORD_LIKENESS = 0.75
 _SHORT_WORD_CHARS = 5
 _SENTENCE_END = ".!?…\n:"
+# Le verbe attendu après « je ». Pour « je m'appe », il propose « nappe », « happe »…
+_VERB_AFTER_JE_RULE = "JE_VERBE"
+# Il propose « entre » : après « je », sa règle passe avant le dictionnaire.
+_FORGOTTEN_ACCENTS = {"etre": "être"}
+# Au milieu d'une phrase, un mot inconnu avec une majuscule est un nom, sauf ceux-là.
+_TITLES = frozenset({"monsieur", "madame", "mademoiselle"})
+# « Bonj, » ou « Cordial, » : commencés puis laissés là. Il propose « Bon », ou rien.
+_UNFINISHED_WORDS = (
+    (re.compile(r"^[ \t]*(bonj(?:ou?)?)\b", re.IGNORECASE | re.MULTILINE), "bonjour"),
+    (
+        re.compile(
+            r"^[ \t]*(cordia(?:l(?:e(?:m(?:en?)?)?)?)?)[ \t]*[,.]?[ \t]*$",
+            re.IGNORECASE | re.MULTILINE,
+        ),
+        "cordialement",
+    ),
+)
+_UNFINISHED_WORD_EXPLANATION = "Ce mot n'est pas terminé."
+# « quil » : il propose « kil », « cil », « qui »… mais pas « qu'il ».
+_LOST_APOSTROPHE = re.compile(r"\b((?:jus|lors|puis)?qu)(ils?|on)\b", re.IGNORECASE)
+_LOST_APOSTROPHE_EXPLANATION = "Il manque une apostrophe."
 
 # Début d'un mail cité sous la réponse. Sans ancre de début de ligne : certaines
 # applis ne rendent pas le saut de ligne qui précède.
@@ -157,17 +180,37 @@ def find_faults(text: str, ask: Ask) -> tuple[Fault, ...]:
     """Cherche les fautes de `text`, en deux lectures.
 
     La seconde relit le texte corrigé : « si ya » devient « si il y a », puis
-    « s'il y a ». Elle écarte aussi une correction que le correcteur défait.
+    « s'il y a ». Elle écarte aussi une correction que le correcteur défait, et trouve
+    les fautes qu'une autre cachait : « je vius contact », puis « je vous contact ».
 
     Args:
         text: Texte à relire.
         ask: Interroge le correcteur, rend sa réponse JSON.
     """
-    first = parse_answer(text, ask(text))
+    ours = (*_unfinished_words(text), *_lost_apostrophes(text))
+    first = merged(ours, parse_answer(text, ask(text)))
     if not first:
         return ()
     once = corrected(text, first)
     return _merge(text, first, once, parse_answer(once, ask(once)))
+
+
+def _unfinished_words(text: str) -> Iterator[Fault]:
+    for pattern, word in _UNFINISHED_WORDS:
+        for found in pattern.finditer(text):
+            wrong = found[1]
+            fix = word.capitalize() if wrong[0].isupper() else word
+            key = f"IRIS:{wrong.lower()}"
+            yield Fault(
+                found.start(1), wrong, fix, _UNFINISHED_WORD_EXPLANATION, key, Severity.MEDIUM
+            )
+
+
+def _lost_apostrophes(text: str) -> Iterator[Fault]:
+    for found in _LOST_APOSTROPHE.finditer(text):
+        wrong, fix = found[0], f"{found[1]}'{found[2]}"
+        key = f"IRIS:{wrong.lower()}"
+        yield Fault(found.start(), wrong, fix, _LOST_APOSTROPHE_EXPLANATION, key, Severity.LIGHT)
 
 
 def parse_answer(text: str, answer: object) -> tuple[Fault, ...]:
@@ -235,11 +278,14 @@ def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
         or "\n" in fix
         or not fix
         or wrong == fix
+        or (rule_id == _VERB_AFTER_JE_RULE and plain(fix)[:1] != plain(wrong)[:1])
+        or loses_work_word(wrong, fix)
     )
     if is_noise:
         return None
     if rule_id == _UNKNOWN_WORD_RULE:
-        if _is_name_or_shorthand(text, start, wrong) or not _looks_like(wrong, fix):
+        is_name = fix.lower() not in _TITLES and _is_name_or_shorthand(text, start, wrong)
+        if is_name or not _looks_like(wrong, fix):
             return None
         message = _UNKNOWN_WORD_EXPLANATION
     message = _EMPTY_QUOTES.sub("", message)
@@ -250,7 +296,7 @@ def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
 def _severity(wrong: str, fix: str, category: str) -> Severity:
     if category == _DISPUTED_CATEGORY:
         return Severity.LIGHT
-    if _bare(wrong) == _bare(fix) and category not in _CONFUSED_WORDS_CATEGORIES:
+    if bare(wrong) == bare(fix) and category not in _CONFUSED_WORDS_CATEGORIES:
         return Severity.LIGHT
     return Severity.MEDIUM if category == _SPELLING_CATEGORY else Severity.SERIOUS
 
@@ -262,15 +308,17 @@ def _lacks_apostrophe(wrong: str, fix: str) -> bool:
 
 def _best_fix(wrong: str, fixes: Sequence[str], *, is_unknown_word: bool) -> str:
     """La meilleure proposition du correcteur : ce n'est pas toujours la première."""
+    if wrong in _FORGOTTEN_ACCENTS:
+        return _FORGOTTEN_ACCENTS[wrong]
     if "(" not in wrong:
         # Il met entre parenthèses un mot qu'il ne sait pas conjuguer : « m'a (plu) ».
         fixes = [fix.replace("(", "").replace(")", "") for fix in fixes]
     for fix in fixes:
         # « ma plu » : « m'a plu » vient après « me plaire ».
-        if any(sign in fix for sign in _APOSTROPHES) and _bare(fix) == _bare(wrong):
+        if any(sign in fix for sign in _APOSTROPHES) and bare(fix) == bare(wrong):
             return fix
     if is_unknown_word:
-        return _with_apostrophe(wrong, fixes) or fixes[0]
+        return _with_apostrophe(wrong, fixes) or _first_likely(wrong, fixes)
     if " " not in wrong:
         return fixes[0]
     # « les client » : un « s » oublié est plus probable qu'un « s » en trop.
@@ -281,10 +329,22 @@ def _best_fix(wrong: str, fixes: Sequence[str], *, is_unknown_word: bool) -> str
 
 def _with_apostrophe(word: str, fixes: Sequence[str]) -> str | None:
     """« jespere » : le correcteur propose « espère », et perdrait le « j »."""
-    first, rest = word[0], _bare(word[1:])
+    first, rest = word[0], bare(word[1:])
     if first.lower() not in _ELIDED_LETTERS or rest[:1] not in _VOWELS:
         return None
-    return next((f"{first}'{fix}" for fix in fixes if _bare(fix) == rest), None)
+    return next((f"{first}'{fix}" for fix in fixes if bare(fix) == rest), None)
+
+
+def _first_likely(word: str, fixes: Sequence[str]) -> str:
+    """La première proposition qui n'invente ni coupure ni nom propre, ou rien.
+
+    « appellle » : il propose « appelle-le » avant « appelle ». « parceque » reste coupé.
+    """
+    for fix in fixes:
+        is_other_name = word.islower() and fix[:1].isupper()
+        if bare(fix) == bare(word) or not (is_other_name or _CUT.search(fix)):
+            return fix
+    return ""
 
 
 def _is_name_or_shorthand(text: str, start: int, word: str) -> bool:
@@ -299,12 +359,14 @@ def _is_name_or_shorthand(text: str, start: int, word: str) -> bool:
 
 
 def _looks_like(word: str, fix: str) -> bool:
+    if set(plain(word)) == set(plain(fix)) and abs(len(word) - len(fix)) <= 1:
+        return True  # lettres inversées ou double oubliée : « Monisuer », « aceuil »
     likeness = SequenceMatcher(None, plain(word), plain(fix)).ratio()
     is_short = len(word) <= _SHORT_WORD_CHARS
     return likeness >= (_MIN_SHORT_WORD_LIKENESS if is_short else _MIN_LIKENESS)
 
 
-def _bare(words: str) -> str:
+def bare(words: str) -> str:
     """Les lettres seules : ni accents, ni traits d'union, ni apostrophes, ni espaces."""
     return "".join(char for char in plain(words) if char.isalnum())
 
@@ -312,8 +374,11 @@ def _bare(words: str) -> str:
 def _merge(
     text: str, first: tuple[Fault, ...], once: str, second: tuple[Fault, ...]
 ) -> tuple[Fault, ...]:
-    """Réunit les deux lectures quand la seconde retouche une correction de la première."""
-    merged: list[Fault] = []
+    """Réunit les deux lectures, dans le texte d'origine."""
+    kept: list[Fault] = []
+    retouches: list[Fault] = []
+    # Fin de chaque correction dans le texte corrigé, et décalage du texte qui la suit.
+    shifts: list[tuple[int, int]] = []
     shift = 0
     for fault in first:
         # Place de cette correction dans le texte déjà corrigé.
@@ -321,8 +386,10 @@ def _merge(
         end = start + len(fault.fix)
         shift += len(fault.fix) - len(fault.wrong)
         touching = [other for other in second if other.start < end and other.end > start]
+        retouches.extend(touching)
+        shifts.append((end, shift))
         if not touching:
-            merged.append(fault)
+            kept.append(fault)
             continue
         left = min(start, *(other.start for other in touching))
         right = max(end, *(other.end for other in touching))
@@ -335,13 +402,16 @@ def _merge(
         reaches_another_fix = (
             once[left:start] != text[original_start : fault.start]
             or once[end:right] != text[fault.end : original_end]
-            or (merged and original_start < merged[-1].end)
+            or (kept and original_start < kept[-1].end)
         )
         if reaches_another_fix:
-            merged.append(fault)
+            kept.append(fault)
         elif fix != wrong:
             worst = max(fault.severity, *(other.severity for other in touching))
-            merged.append(
-                replace(fault, start=original_start, wrong=wrong, fix=fix, severity=worst)
-            )
-    return tuple(merged)
+            kept.append(replace(fault, start=original_start, wrong=wrong, fix=fix, severity=worst))
+    hidden = (
+        other.shifted(-next((by for end, by in reversed(shifts) if end <= other.start), 0))
+        for other in second
+        if other not in retouches
+    )
+    return merged(kept, hidden)

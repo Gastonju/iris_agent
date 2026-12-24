@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, Signal
 
 from modules.writing_coach.ai_review import AiReview, AiState, AiStatus, Improve, improve
 from modules.writing_coach.badge import Badge
-from modules.writing_coach.faults import Fault, Severity, merged
+from modules.writing_coach.faults import Fault, Severity, bare, corrected, merged
 from modules.writing_coach.language_tool import LanguageTool
 from modules.writing_coach.review_panel import PanelRequests, ReviewPanel
 from modules.writing_coach.session import CreateMailCheck, CreateReader, WritingSession
@@ -56,7 +56,7 @@ class WritingCoach(QObject):
     # Premier argument : la session, pour écarter ce qu'une session arrêtée enverrait encore.
     _status_changed = Signal(int, object)
     _reviewed = Signal(int, object)
-    _applied = Signal(int, bool)
+    _applied = Signal(int, bool, object)
     _ai_answered = Signal(object, object)
 
     def __init__(
@@ -94,6 +94,8 @@ class WritingCoach(QObject):
         # Dernière question posée à l'IA (voir `_question`), et ce qu'elle en a fait.
         self._asked: tuple[str, str] | None = None
         self._ai = AiState(AiStatus.IDLE)
+        # Texte corrigé avant que l'IA ait répondu : elle relira le résultat.
+        self._to_read: str | None = None
         self.underlines = Underlines()
         self.badge = Badge()
         self.panel = ReviewPanel(
@@ -119,7 +121,7 @@ class WritingCoach(QObject):
         if session is not None:
             session.stop()
         self._status = ModuleStatus.PAUSED
-        self._review = None
+        self._review = self._to_read = None
         self._show_marks(None)
         self.panel.close()
 
@@ -184,8 +186,13 @@ class WritingCoach(QObject):
             return
         self._review = review
         self._show_marks(review)
-        if review is not None:
-            self.panel.update_review(review, self._ai_state(review))
+        if review is None:
+            return
+        to_read, self._to_read = self._to_read, None
+        # Un autre texte affiché entre-temps ne part pas : personne n'a cliqué dessus.
+        if to_read is not None and bare(review.text) == bare(to_read):
+            self._start_ai(review)
+        self.panel.update_review(review, self._ai_state(review))
 
     def _show_marks(self, review: Review | None) -> None:
         if review is None or not (
@@ -223,18 +230,24 @@ class WritingCoach(QObject):
     def _apply(self, text: str, changes: Sequence[Fault]) -> None:
         self.underlines.hide()
         self.badge.hide()
+        not_read = (AiStatus.IDLE, AiStatus.WAITING)
+        is_unread = self._review is not None and self._ai_state(self._review).status in not_read
+        to_read = corrected(text, changes) if is_unread else None
         session_id = self._session_id
         # Correcteur en plein redémarrage : personne ne répondrait au panneau.
         if self._session is None or self._status is not ModuleStatus.RUNNING:
             self.panel.show_applied(False)
             return
         self._session.post(
-            lambda watcher: self._applied.emit(session_id, watcher.apply(text, changes))
+            lambda watcher: self._applied.emit(session_id, watcher.apply(text, changes), to_read)
         )
 
-    def _on_applied(self, session_id: int, done: bool) -> None:
+    def _on_applied(self, session_id: int, done: bool, to_read: str | None) -> None:
         if session_id != self._session_id:
             return
+        if done and to_read is not None:
+            # La réponse encore attendue parle du texte d'avant.
+            self._asked, self._to_read = None, to_read
         self.panel.show_applied(done)
         if not done:
             self._show_marks(self._review)

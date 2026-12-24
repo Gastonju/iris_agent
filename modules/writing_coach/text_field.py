@@ -35,6 +35,10 @@ class TextField(Protocol):
         """Tout le texte du champ, `None` si l'application ne répond pas."""
         ...
 
+    def cursor(self) -> int:
+        """Position du curseur dans `text`, à quelques caractères près. 0 si elle est inconnue."""
+        ...
+
     def area(self) -> ScreenBox | None:
         """Partie visible du champ, `None` s'il a disparu."""
         ...

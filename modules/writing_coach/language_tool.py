@@ -37,7 +37,8 @@ _JAVA_OPTIONS = ("-Xmx320m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1")
 
 _HOST = "127.0.0.1"
 _CHECK_TIMEOUT_S = 20
-_START_TIMEOUT_S = 60
+# Large : ouvert avec Windows ou sur un PC chargé, il peut mettre plusieurs minutes.
+_START_TIMEOUT_S = 600
 _WARM_UP_TIMEOUT_S = 90
 _STOP_TIMEOUT_S = 5
 _RETRY_DELAY_S = 0.3
@@ -150,6 +151,8 @@ class LanguageTool:
                     return True
             except OSError:
                 self._stopping.wait(_RETRY_DELAY_S)
+        if not self._stopping.is_set():
+            logger.warning("Le correcteur n'a pas répondu à temps.")
         return False
 
     def _request(self, text: str, timeout_s: float) -> object:

@@ -106,7 +106,7 @@ class ReviewView(QWidget):
         column.addWidget(panel_label(title, color, 13, bold=True))
         for fault in mistakes:
             column.addWidget(_FaultRow(fault, self._actions.ignore))
-        self._add_ai_progress(column)
+        _add_ai_progress(column, self._ai)
         return card
 
     def _no_fault_card(self) -> QFrame:
@@ -114,13 +114,8 @@ class ReviewView(QWidget):
         card, column = _card(theme.green)
         text = tr("Aucune faute dans ton texte.")
         column.addWidget(panel_label(text, theme.green_dark, 13, bold=True))
-        self._add_ai_progress(column)
+        _add_ai_progress(column, self._ai)
         return card
-
-    def _add_ai_progress(self, column: QVBoxLayout) -> None:
-        text = _AI_PROGRESS.get(self._ai.status)
-        if text is not None:
-            column.addWidget(panel_label(tr(text), theme_manager.current.slate_500, 11))
 
     def _add_version(self, layout: QVBoxLayout, *, shows_rewrite: bool) -> None:
         theme = theme_manager.current
@@ -172,12 +167,13 @@ class ReviewView(QWidget):
 class AppliedView(QWidget):
     """Texte remplacé : la bonne nouvelle, et la pièce jointe s'il en manque une."""
 
-    def __init__(self, ignore: Callable[[str], None], mail: MailAdvice) -> None:
+    def __init__(self, ignore: Callable[[str], None], mail: MailAdvice, ai: AiState) -> None:
         """Construit la vue.
 
         Args:
             ignore: Ne signale plus la faute dont la clé est donnée.
             mail: Conseils sur le mail, dont la pièce jointe annoncée.
+            ai: Où en est l'IA, si elle relit le texte remplacé.
         """
         super().__init__()
         layout = _column(self)
@@ -185,6 +181,10 @@ class AppliedView(QWidget):
         card, column = _card(theme.green)
         text = tr("Texte remplacé dans ton brouillon.")
         column.addWidget(panel_label(text, theme.green_dark, 13, bold=True))
+        _add_ai_progress(column, ai)
+        if ai.status is AiStatus.FAILED:
+            reason = tr(PROBLEM_MESSAGES[ai.problem])
+            column.addWidget(panel_label(reason, theme.slate_500, 11))
         layout.addWidget(card)
         _add_attachment_card(layout, mail, ignore)
 
@@ -209,6 +209,12 @@ class _FaultRow(QWidget):
         layout.addLayout(texts, 1)
         ignore = _ignore_button(partial(on_ignore, fault.key))
         layout.addWidget(ignore, 0, Qt.AlignmentFlag.AlignTop)
+
+
+def _add_ai_progress(column: QVBoxLayout, ai: AiState) -> None:
+    text = _AI_PROGRESS.get(ai.status)
+    if text is not None:
+        column.addWidget(panel_label(tr(text), theme_manager.current.slate_500, 11))
 
 
 def _ignore_button(on_click: Callable[[], None]) -> QPushButton:
