@@ -219,6 +219,19 @@ def test_the_address_follows_a_site_that_never_changes_its_title() -> None:
     assert (home.address, lesson.address) == ("https://example.org/", "https://example.org/lecon/3")
 
 
+def test_the_address_is_the_one_of_the_tab_on_screen(tmp_path: Path) -> None:
+    """Firefox donne les pages de tous les onglets, dans leur ordre d'ouverture."""
+    file = tmp_path / "Autre cours.pdf"
+    file.touch()
+    behind, shown = _document("Autre cours, dans un autre onglet"), _document(_PAGE)
+    behind.properties["value"] = file.as_uri()
+    behind.CurrentIsOffscreen = True
+    shown.properties["value"] = "https://example.org/lecon/3"
+    page = _read(behind, shown)
+    assert page is not None
+    assert (page.address, page.pdf) == ("https://example.org/lecon/3", None)
+
+
 def test_a_word_document_has_no_address() -> None:
     page = _read(_document(_PAGE))
     assert page is not None

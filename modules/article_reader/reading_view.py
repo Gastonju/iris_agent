@@ -40,10 +40,12 @@ _PROBLEM_MESSAGES = {
     Problem.LIMIT_REACHED: "La limite d'utilisation de l'IA est atteinte. Réessaie plus tard.",
     Problem.FAILED: "L'IA n'a pas donné de réponse utilisable. Réessaie.",
     Problem.UNREADABLE: "Iris n'arrive pas à lire ce document.",
+    Problem.PAGE_LEFT: "L'article n'est plus affiché. Reviens sur sa page, puis réessaie.",
     Problem.PROTECTED: "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.",
     Problem.NOT_ALLOWED: "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.",
     Problem.SCANNED: "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.",
 }
+_EXCERPT = "Le site ne montre que le début de cet article : la suite n'est pas prise en compte."
 # Réessayer donnerait le même résultat.
 _FINAL_PROBLEMS = frozenset({Problem.PROTECTED, Problem.SCANNED})
 
@@ -149,10 +151,15 @@ class ReadingView(ThemedView):
 
     resized = Signal()
 
-    def __init__(self, reading: Reading) -> None:
-        """Construit la vue à partir d'une lecture terminée."""
+    def __init__(self, reading: Reading, *, is_excerpt: bool = False) -> None:
+        """Construit la vue à partir d'une lecture terminée.
+
+        Args:
+            reading: Ce qu'Iris a retenu.
+            is_excerpt: Le site ne montrait que le début de l'article.
+        """
         super().__init__()
-        self._reading = reading
+        self._reading, self._is_excerpt = reading, is_excerpt
         self._opened: int | None = None
         self.rows: list[_PointRow] = []
         self.rebuild()
@@ -162,7 +169,9 @@ class ReadingView(ThemedView):
         theme = theme_manager.current
         reading = self._reading
         if not reading.complete:
-            column.addWidget(_partial_notice(reading.last_page, theme))
+            column.addWidget(_notice(_stopped_text(reading.last_page), theme))
+        elif self._is_excerpt:
+            column.addWidget(_notice(tr(_EXCERPT), theme))
         if reading.headline:
             column.addWidget(
                 text_with_formulas(
@@ -252,11 +261,15 @@ class _PointRow(QFrame):
         self.setStyleSheet(f"_PointRow {{ background: {color}; border-radius: 8px; }}")
 
 
-def _partial_notice(last_page: int, theme: Theme) -> QLabel:
-    text = tr("Lecture arrêtée avant la fin : la suite n'est pas prise en compte.")
-    if last_page:
-        text = tr("Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.")
-    notice = panel_label(text.format(page=last_page), theme.amber_dark, 12)
+def _stopped_text(last_page: int) -> str:
+    if not last_page:
+        return tr("Lecture arrêtée avant la fin : la suite n'est pas prise en compte.")
+    text = tr("Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.")
+    return text.format(page=last_page)
+
+
+def _notice(text: str, theme: Theme) -> QLabel:
+    notice = panel_label(text, theme.amber_dark, 12)
     notice.setStyleSheet(
         f"{notice.styleSheet()} background: {theme.amber_surface};"
         " border-radius: 8px; padding: 8px;"

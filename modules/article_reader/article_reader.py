@@ -1,7 +1,7 @@
-"""Aide à la lecture : résume ou explique un passage sélectionné, ou un PDF entier.
+"""Aide à la lecture : résume ou explique un passage sélectionné, un PDF ou un article web.
 
-Relie la barre de sélection, la pastille des PDF, l'IA et le panneau de droite, où
-l'utilisateur peut ensuite poser ses questions. Rien n'est envoyé sans un geste
+Relie la barre de sélection, la pastille des PDF et des articles, l'IA et le panneau de
+droite, où l'utilisateur peut ensuite poser ses questions. Rien n'est envoyé sans un geste
 de sa part, ni avant son accord.
 """
 
@@ -21,7 +21,9 @@ from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QWidget
 
 from modules.article_reader.chat import Chat, QuestionAnswerer
+from modules.article_reader.document_watcher import DocumentWatcher, OpenDocument
 from modules.article_reader.groq_reader import GroqReader, Progress
+from modules.article_reader.open_article import ArticlePages, OpenArticle, article_pages
 from modules.article_reader.open_pdf import (
     OpenPdf,
     PdfWindows,
@@ -31,7 +33,6 @@ from modules.article_reader.open_pdf import (
     read_passage,
     read_pdf_file,
 )
-from modules.article_reader.pdf_watcher import PdfWatcher
 from modules.article_reader.reading import (
     Problem,
     Reading,
@@ -60,6 +61,7 @@ _TITLE = "Aide à la lecture"
 _ENABLED_SETTING = "article_reader_enabled"
 _SELECTION_FOOTER = "Seuls le texte sélectionné et tes questions sont envoyés à l'IA."
 _PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
+_ARTICLE_FOOTER = "Le texte de l'article et tes questions sont envoyés à l'IA."
 _PDF_LOADING = "Iris attend que le PDF ait fini de charger. Laisse-le affiché."
 _SUMMARIZE, _EXPLAIN = "Résumer", "Expliquer"
 # Un lecteur PDF met plusieurs secondes à copier un gros document.
@@ -116,6 +118,7 @@ class ArticleReader(QObject):
         *,
         make_reader: Callable[[], TextReader] | None = None,
         windows: PdfWindows | None = None,
+        articles: ArticlePages | None = None,
         copier: SelectionCopier | None = None,
         reading_executor: Executor | None = None,
         window_executor: Executor | None = None,
@@ -130,6 +133,7 @@ class ArticleReader(QObject):
             parent: Parent Qt, le cas échéant.
             make_reader: Création du lecteur IA (Groq par défaut).
             windows: Accès aux PDF ouverts (selon l'OS par défaut).
+            articles: Accès aux articles affichés par un navigateur (idem).
             copier: Copie de tout un document, en dernier recours.
             reading_executor: Exécution des lectures. Deux fils : une demande
                 annulée finit d'attendre l'IA sans bloquer la suivante.
@@ -148,6 +152,7 @@ class ArticleReader(QObject):
         self._is_on = False
         self._make_reader = make_reader or _groq_reader
         self._windows = windows or pdf_windows()
+        self._articles = articles or article_pages()
         self._copier = copier or SelectionCopier(
             self, send_shortcut=send_select_all_and_copy, timeout_ms=_COPY_ALL_TIMEOUT_MS
         )
@@ -168,22 +173,24 @@ class ArticleReader(QObject):
         self._progressed.connect(self._on_progress)
         self._done.connect(self._on_done)
         self._failed.connect(self._on_failed)
-        self._pdf: OpenPdf | None = None
-        self._pdf_window: ReaderWindow | None = None
-        self._hidden_pdfs: set[tuple[int, str]] = set()
+        self._document: OpenDocument | None = None
+        self._document_window: ReaderWindow | None = None
+        self._hidden: set[tuple[int, str]] = set()
         self.corner = corner
-        self.watcher = PdfWatcher(self._windows, self._window_executor, self)
-        self.watcher.found.connect(self._on_pdf_found)
-        self.watcher.lost.connect(self._on_pdf_lost)
+        self.watcher = DocumentWatcher(
+            self._windows.foreground, self._find_document, self._window_executor, self
+        )
+        self.watcher.found.connect(self._on_document_found)
+        self.watcher.lost.connect(self._on_document_lost)
 
     # --- Marche, arrêt et accord --------------------------------------------
 
     def start(self) -> None:
-        """Ajoute les boutons et repère les PDF, sauf si l'utilisateur a éteint le module."""
+        """Ajoute les boutons et repère les documents, sauf si l'utilisateur a éteint le module."""
         if self._is_on or self._settings.get(_ENABLED_SETTING) is False:
             return
         self._is_on = True
-        self._hidden_pdfs.clear()
+        self._hidden.clear()
         for action in self._actions:
             self._selection_assistant.add_action(action)
         self.watcher.start()
@@ -230,9 +237,17 @@ class ArticleReader(QObject):
     # --- Demandes -----------------------------------------------------------
 
     def _read_selection(self, mode: ReadingMode, selection: Selection) -> None:
-        path = self._pdf.path if self._pdf is not None else None
+        document = self._document
+        path = document.path if isinstance(document, OpenPdf) else None
         load = partial(_load_passage, selection.text, path)
         self._ask(_Request(mode, _SELECTION_FOOTER, load))
+
+    def _read_document(self, mode: ReadingMode) -> None:
+        document = self._document
+        if isinstance(document, OpenPdf):
+            self._read_pdf(mode, document)
+        elif document is not None:
+            self._ask(_Request(mode, _ARTICLE_FOOTER, partial(self._load_article, document)))
 
     def _read_pdf(self, mode: ReadingMode, pdf: OpenPdf) -> None:
         path = pdf.path
@@ -248,6 +263,9 @@ class ArticleReader(QObject):
     def _load_from_browser(self, pdf: OpenPdf, cancelled: Event) -> SourceText:
         future = self._window_executor.submit(self._windows.read_text, pdf, cancelled)
         return checked_source(read_passage(future.result(), None))
+
+    def _load_article(self, article: OpenArticle, _cancelled: Event) -> SourceText:
+        return self._window_executor.submit(self._articles.read, article).result()
 
     def _ask(self, request: _Request) -> None:
         self._cancel()
@@ -358,42 +376,43 @@ class ArticleReader(QObject):
         self.panel.set_content(view)
         self.panel.open_on(QGuiApplication.screenAt(QCursor.pos()))
 
-    # --- PDF affiché --------------------------------------------------------
+    # --- Document affiché ---------------------------------------------------
 
-    def _on_pdf_found(self, pdf: OpenPdf, window: ReaderWindow) -> None:
-        self._pdf, self._pdf_window = pdf, window
-        if _key_of(window) in self._hidden_pdfs:
+    def _find_document(self, window: ReaderWindow) -> OpenDocument | None:
+        """Hors du fil Qt."""
+        return self._windows.find_pdf(window) or self._articles.find(window)
+
+    def _on_document_found(self, document: OpenDocument, window: ReaderWindow) -> None:
+        self._document, self._document_window = document, window
+        if _key_of(window) in self._hidden:
             return
+        text = "Je peux résumer ce PDF, ou te l'expliquer."
+        hint = "Iris peut lire ce PDF"
+        if isinstance(document, OpenArticle):
+            text = "Je peux résumer cet article, ou te l'expliquer."
+            hint = "Iris peut lire cet article"
         left, top, right, bottom = window.area
         page_help = PageHelp(
             window=_key_of(window),
             area=ScreenBox(left, top, right - left, bottom - top),
             presence=Presence.PILL,
             actions=(
-                CardAction(_SUMMARIZE, self._summarize_pdf),
-                CardAction(_EXPLAIN, self._explain_pdf),
+                CardAction(_SUMMARIZE, partial(self._read_document, ReadingMode.SUMMARY)),
+                CardAction(_EXPLAIN, partial(self._read_document, ReadingMode.EXPLANATION)),
             ),
-            text="Je peux résumer ce PDF, ou te l'expliquer.",
-            hint="Iris peut lire ce PDF",
-            dismiss=CardAction("Masquer", self._hide_pdf),
+            text=text,
+            hint=hint,
+            dismiss=CardAction("Masquer", self._hide_document),
         )
         self.corner.show_help(Section.READ, page_help)
 
-    def _on_pdf_lost(self) -> None:
-        self._pdf = self._pdf_window = None
+    def _on_document_lost(self) -> None:
+        self._document = self._document_window = None
         self.corner.show_help(Section.READ, None)
 
-    def _summarize_pdf(self) -> None:
-        if self._pdf is not None:
-            self._read_pdf(ReadingMode.SUMMARY, self._pdf)
-
-    def _explain_pdf(self) -> None:
-        if self._pdf is not None:
-            self._read_pdf(ReadingMode.EXPLANATION, self._pdf)
-
-    def _hide_pdf(self) -> None:
-        if self._pdf_window is not None:
-            self._hidden_pdfs.add(_key_of(self._pdf_window))
+    def _hide_document(self) -> None:
+        if self._document_window is not None:
+            self._hidden.add(_key_of(self._document_window))
         self.corner.show_help(Section.READ, None)
 
 

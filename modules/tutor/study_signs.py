@@ -12,15 +12,12 @@ from enum import IntEnum
 from modules.tutor.page import Page
 from modules.tutor.study_sites import (
     is_encyclopedia,
-    is_home_page,
     is_learning_page,
-    is_private,
     is_quiz_attempt,
     is_university,
-    is_video,
     looks_like_a_lesson,
-    searched_words,
 )
+from shared.web_address import is_home_page, is_private, is_video, searched_words
 
 
 class Evidence(IntEnum):

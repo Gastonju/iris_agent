@@ -36,13 +36,12 @@ logger = logging.getLogger(__name__)
 # Identifiants fixes de l'API Windows (UIAutomationClient.h).
 _TEXT_PATTERN_ID = 10014
 _CONTROL_TYPE_PROPERTY_ID = 30003
-_VALUE_PROPERTY_ID = 30045
 _DOCUMENT_CONTROL_TYPE_ID = 50030
 _SEARCH_DESCENDANTS = 4
 
 # Un gros document rend tout son texte en une seule réponse.
 _TRANSACTION_TIMEOUT_MS = 5000
-_CHROMIUM_BROWSERS: frozenset[str] = frozenset(
+CHROMIUM_BROWSERS: frozenset[str] = frozenset(
     {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe"}
 )
 # Leur titre peut contenir « .pdf » (dossier, recherche) sans qu'un PDF soit affiché.
@@ -123,15 +122,15 @@ class _WindowsPdfWindows:
     def find_pdf(self, window: ReaderWindow) -> OpenPdf | None:
         import comtypes
 
-        process_name = _process_name(window.window_id)
-        if process_name in _NEVER_PDF_READERS:
+        program = process_name(window.window_id)
+        if program in _NEVER_PDF_READERS:
             return None
         try:
-            if process_name in _CHROMIUM_BROWSERS:
+            if program in CHROMIUM_BROWSERS:
                 return self._find_in_browser(window.window_id)
         except (comtypes.COMError, OSError):
             return None
-        if not is_pdf_window(process_name, window.title):
+        if not is_pdf_window(program, window.title):
             return None
         return OpenPdf(window.window_id, path=_recent_file(_pdf_name(window.title)))
 
@@ -159,13 +158,13 @@ class _WindowsPdfWindows:
         page = self._page(window_id)
         if page is None or self._viewer(page) is None:
             return None
-        address = _address(page)
+        address = ui_automation.address_of(page)
         return OpenPdf(window_id, path=_local_path(address), address=address)
 
     def _viewer_text(self, pdf: OpenPdf) -> str:
         page = self._page(pdf.window_id)
         # L'utilisateur a pu changer d'onglet : ne jamais lire un autre document.
-        if page is None or _address(page) != pdf.address:
+        if page is None or ui_automation.address_of(page) != pdf.address:
             return ""
         viewer = self._viewer(page)
         if viewer is None:
@@ -194,7 +193,7 @@ class _WindowsPdfWindows:
             element = walker.GetFirstChildElement(element)
             if not element:
                 return None
-            if _address(element).startswith(CHROMIUM_PDF_VIEWER_URL):
+            if ui_automation.address_of(element).startswith(CHROMIUM_PDF_VIEWER_URL):
                 return element
         return None
 
@@ -280,7 +279,8 @@ def checked_source(source: SourceText) -> SourceText:
     return source
 
 
-def _process_name(window_id: int) -> str:
+def process_name(window_id: int) -> str:
+    """Nom du programme qui affiche la fenêtre, en minuscules (ex. `chrome.exe`)."""
     import psutil
     import win32process
 
@@ -289,11 +289,6 @@ def _process_name(window_id: int) -> str:
         return str(psutil.Process(process_id).name()).lower()
     except (psutil.Error, ValueError):
         return ""
-
-
-def _address(element: Any) -> str:
-    value = element.GetCurrentPropertyValue(_VALUE_PROPERTY_ID)
-    return value if isinstance(value, str) else ""
 
 
 def _local_path(address: str) -> Path | None:

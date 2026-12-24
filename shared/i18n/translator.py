@@ -215,11 +215,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "flashcards from what you read."
     ),
     (
-        "Sélectionne un passage ou ouvre un PDF : Iris le résume ou l'explique, te montre "
-        "la phrase d'origine et répond à tes questions."
+        "Sélectionne un passage, ou ouvre un article ou un PDF : Iris le résume ou l'explique, "
+        "te montre la phrase d'origine et répond à tes questions."
     ): (
-        "Select a passage or open a PDF: Iris summarizes or explains it, shows you the "
-        "original sentence and answers your questions."
+        "Select a passage, or open an article or a PDF: Iris summarizes or explains it, shows "
+        "you the original sentence and answers your questions."
     ),
     (
         "Suit tes positions, trie les actualités qui les touchent et signale "
@@ -531,6 +531,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "You withdrew your consent: Iris no longer sends anything to the AI."
     ),
     "Je peux résumer ce PDF, ou te l'expliquer.": "I can summarize this PDF, or explain it.",
+    "Je peux résumer cet article, ou te l'expliquer.": (
+        "I can summarize this article, or explain it."
+    ),
+    "Iris peut lire cet article": "Iris can read this article",
     "Masquer": "Hide",
     "Iris peut lire ce PDF": "Iris can read this PDF",
     "Iris lit le passage…": "Iris is reading the passage…",
@@ -545,6 +549,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Le texte du PDF et tes questions sont envoyés à l'IA.": (
         "The PDF's text and your questions are sent to the AI."
+    ),
+    "Le texte de l'article et tes questions sont envoyés à l'IA.": (
+        "The article's text and your questions are sent to the AI."
     ),
     "Envoyer ce texte à l'IA ?": "Send this text to the AI?",
     "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
@@ -568,12 +575,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Click a point to see the original sentence."
     ),
     "Résumés, explications et réponses par l'IA": "AI summaries, explanations and answers",
-    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné ou tout le PDF "
-    "est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les documents "
-    "confidentiels.": (
-        "When you click “Summarize” or “Explain”, the selected text or the whole PDF is sent "
-        "to the AI (Groq), then your questions. Never without a click. Avoid confidential "
-        "documents."
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, l'article ou le "
+    "PDF affiché est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les "
+    "documents confidentiels.": (
+        "When you click “Summarize” or “Explain”, the selected text, or the article or PDF on "
+        "screen, is sent to the AI (Groq), then your questions. Never without a click. Avoid "
+        "confidential documents."
     ),
     "Comment t'en servir": "How to use it",
     "Accord pour l'IA": "AI consent",
@@ -583,10 +590,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Select text in a web page, an email, a document or a PDF: a small bar offers "
         "“Summarize” and “Explain”."
     ),
+    "Un article du web": "A web article",
+    "Ouvre un article dans ton navigateur : la fleur d'Iris apparaît en bas à droite de sa "
+    "fenêtre. Clique dessus, sans rien sélectionner. Si l'article est réservé aux abonnés, "
+    "Iris ne lit que ce que la page affiche.": (
+        "Open an article in your browser: the Iris flower appears at the bottom right of its "
+        "window. Click it, no need to select anything. If the article is for subscribers only, "
+        "Iris reads only what the page shows."
+    ),
     "Un PDF entier": "A whole PDF",
-    "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus. "
+    "Ouvre un PDF : la même fleur apparaît en bas à droite de sa fenêtre. Clique dessus. "
     "Si c'est un cours, elle te propose aussi de le réviser.": (
-        "Open a PDF: the Iris flower appears at the bottom right of its window. Click it. "
+        "Open a PDF: the same flower appears at the bottom right of its window. Click it. "
         "If it's a lesson, it also offers to help you study it."
     ),
     "Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.": (
@@ -594,6 +609,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Lecture arrêtée avant la fin : la suite n'est pas prise en compte.": (
         "Reading stopped before the end: the rest is not covered."
+    ),
+    "Le site ne montre que le début de cet article : la suite n'est pas prise en compte.": (
+        "The site only shows the beginning of this article: the rest is not covered."
     ),
     # Writing Coach (modules/writing_coach)
     "1 faute": "1 mistake",
@@ -696,6 +714,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The AI didn't give a usable answer. Try again."
     ),
     "Iris n'arrive pas à lire ce document.": "Iris can't read this document.",
+    "L'article n'est plus affiché. Reviens sur sa page, puis réessaie.": (
+        "The article is no longer on screen. Go back to its page, then try again."
+    ),
     "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.": (
         "This PDF is password-protected. Iris can't read it."
     ),

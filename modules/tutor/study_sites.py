@@ -6,7 +6,8 @@ L'adresse ne sert qu'ici, sur l'ordinateur : jamais écrite dans un log ni gard�
 from __future__ import annotations
 
 import re
-from urllib.parse import SplitResult, parse_qs, urlsplit
+
+from shared.web_address import has_path, split_address
 
 # Site → morceau d'adresse obligatoire. Vide : tout le site sert à apprendre, sauf son accueil.
 _LEARNING_SITES = {
@@ -148,95 +149,43 @@ _LEARNING_PATH = re.compile(
     re.IGNORECASE,
 )
 _UNIVERSITY = re.compile(r"\.edu$|\.edu\.\w\w$|\.ac\.\w\w$|(^|\.)univ-|\.university$")
-
-# Messages personnels et réunions, qui peuvent aussi parler d'un cours.
-_PRIVATE_SITES = re.compile(
-    r"(^|\.)(mail\.\w+|chat\.google|outlook(\.\w+)?|gmail|web\.whatsapp|whatsapp|messenger|telegram|discord|slack"
-    r"|teams(\.\w+)?|meet\.google|zoom|messages\.google|instagram|facebook)\.\w+$",
-    re.IGNORECASE,
-)
-_VIDEO_SITES = re.compile(r"(^|\.)(youtube|vimeo|dailymotion|twitch)\.\w+$", re.IGNORECASE)
 _ENCYCLOPEDIAS = re.compile(
     r"(^|\.)(wikipedia|universalis|larousse|britannica|investopedia|plato\.stanford)\.\w+$",
     re.IGNORECASE,
 )
-_SEARCH_ENGINES = re.compile(
-    r"(^|\.)(google|bing|duckduckgo|ecosia|qwant|yahoo|startpage|brave|youtube)\.\w+(\.\w+)?$",
-    re.IGNORECASE,
-)
-_SEARCH_FIELDS = ("q", "search_query", "p")
 
 
 def is_learning_page(address: str) -> bool:
     """Page d'un site fait pour apprendre, ou d'un cours sur la plateforme d'une école."""
-    parts = _split(address)
+    parts = split_address(address)
     if _NOT_A_LESSON.search(parts.path):
         return False
     host = parts.hostname or ""
-    if _COURSE_PATH.search(parts.path) or (_SCHOOL_PLATFORM.search(host) and _has_path(parts)):
+    if _COURSE_PATH.search(parts.path) or (_SCHOOL_PLATFORM.search(host) and has_path(parts)):
         return True
     names = host.split(".")
     sites = (".".join(names[start:]) for start in range(len(names)))
     needed = next((_LEARNING_SITES[site] for site in sites if site in _LEARNING_SITES), None)
     if needed is None:
         return False
-    return needed in f"{host}{parts.path}" if needed else _has_path(parts)
+    return needed in f"{host}{parts.path}" if needed else has_path(parts)
 
 
 def is_quiz_attempt(address: str) -> bool:
     """Quiz de l'école en train d'être rempli : il est souvent noté."""
-    return _QUIZ_ATTEMPT.search(_split(address).path) is not None
-
-
-def is_home_page(address: str) -> bool:
-    """Page d'accueil d'un site. Faux pour un document sans adresse."""
-    parts = _split(address)
-    return bool(parts.hostname) and not _has_path(parts)
+    return _QUIZ_ATTEMPT.search(split_address(address).path) is not None
 
 
 def looks_like_a_lesson(address: str) -> bool:
     """Indice faible : l'adresse contient « /exercices/ », « /tutorial/ »…"""
-    return _LEARNING_PATH.search(_split(address).path) is not None
+    return _LEARNING_PATH.search(split_address(address).path) is not None
 
 
 def is_university(address: str) -> bool:
     """Site d'une université."""
-    return _UNIVERSITY.search(_split(address).hostname or "") is not None
-
-
-def is_private(address: str) -> bool:
-    """Messagerie, réseau social ou réunion : Iris n'y cherche rien."""
-    return _PRIVATE_SITES.search(_split(address).hostname or "") is not None
-
-
-def is_video(address: str) -> bool:
-    """Page d'un site de vidéos : son texte parle surtout des autres vidéos."""
-    return _VIDEO_SITES.search(_split(address).hostname or "") is not None
+    return _UNIVERSITY.search(split_address(address).hostname or "") is not None
 
 
 def is_encyclopedia(address: str) -> bool:
     """Article d'encyclopédie : on le lit pour réviser, ou par simple curiosité."""
-    return _ENCYCLOPEDIAS.search(_split(address).hostname or "") is not None
-
-
-def searched_words(address: str) -> str:
-    """Mots cherchés dans un moteur de recherche, vide ailleurs."""
-    parts = _split(address)
-    if not _SEARCH_ENGINES.search(parts.hostname or ""):
-        return ""
-    fields = parse_qs(parts.query)
-    return next((fields[name][0] for name in _SEARCH_FIELDS if name in fields), "")
-
-
-def _has_path(parts: SplitResult) -> bool:
-    return len(parts.path.strip("/")) > len("fr-fr") or bool(parts.query)
-
-
-def _split(address: str) -> SplitResult:
-    try:
-        parts = urlsplit(address if "://" in address else f"https://{address}")
-        # Une adresse mal formée ne se voit parfois qu'ici.
-        _ = parts.hostname
-    except ValueError:
-        return urlsplit("")
-    return parts
+    return _ENCYCLOPEDIAS.search(split_address(address).hostname or "") is not None

@@ -103,7 +103,7 @@ class Chat(QObject):
     def open(self, source: SourceText, reading: Reading) -> None:
         """Affiche `reading` dans le panneau, avec le champ de question."""
         self.close()
-        reading_view = ReadingView(reading)
+        reading_view = ReadingView(reading, is_excerpt=source.is_excerpt)
         reading_view.resized.connect(self._panel.refit)
         bar = QuestionBar()
         bar.submitted.connect(self._on_submitted)

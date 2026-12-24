@@ -22,7 +22,6 @@ from modules.tutor.page import FIELD_MARK, PageWindow, create_page_reader
 from modules.tutor.session import CreateReader, TutorSession
 from modules.tutor.study_page import Exercise, page_title
 from modules.tutor.study_room import StudyRoom
-from modules.tutor.study_sites import is_video
 from modules.tutor.teacher import Teacher
 from shared.app_settings import SettingsStore
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -30,6 +29,7 @@ from shared.module_status import ModuleStatus
 from shared.page_corner.corner_card import CardAction
 from shared.page_corner.page_corner import PageCorner, PageHelp, Presence, Section
 from shared.screen_area import screen_of
+from shared.web_address import is_video
 
 _ENABLED_SETTING = "tutor_enabled"
 

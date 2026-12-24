@@ -100,7 +100,9 @@ def test_a_course_file_is_recognized_even_if_its_text_cannot_be_read(desk: _Desk
 
 def test_a_page_with_a_single_clue_waits_for_a_better_reason(desk: _Desk) -> None:
     desk.open("Obligation", _ENTRY)
-    assert desk.wait(10).showing is Showing.NOTHING
+    sight = desk.wait(10)
+    # Rien de visible : seulement un lien, si la pastille est déjà là pour lire l'article.
+    assert (sight.showing, sight.page) == (Showing.ON_REQUEST, _ENTRY)
 
 
 def test_searching_for_a_lesson_makes_a_single_clue_enough(desk: _Desk) -> None:
@@ -117,7 +119,7 @@ def test_searching_for_a_lesson_makes_a_single_clue_enough(desk: _Desk) -> None:
     desk.reader.window = None
     desk.wait(10 * 60)
     desk.open("Autre article", _ENTRY)
-    assert desk.wait(5).showing is Showing.NOTHING
+    assert desk.wait(5).showing is Showing.ON_REQUEST
 
 
 def test_a_single_clue_is_enough_for_someone_already_studying(desk: _Desk) -> None:

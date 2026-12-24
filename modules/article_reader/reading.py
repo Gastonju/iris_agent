@@ -40,6 +40,7 @@ class Problem(StrEnum):
     LIMIT_REACHED = "limit_reached"
     FAILED = "failed"
     UNREADABLE = "unreadable"
+    PAGE_LEFT = "page_left"
     PROTECTED = "protected"
     SCANNED = "scanned"
     NOT_ALLOWED = "not_allowed"
@@ -103,10 +104,14 @@ class Exchange:
 
 @dataclass(frozen=True)
 class SourceText:
-    """Texte à lire, page par page. `numbered` si les pages sont celles du document."""
+    """Texte à lire, page par page. `numbered` si les pages sont celles du document.
+
+    `is_excerpt` si le site ne montre que le début d'un article réservé à ses abonnés.
+    """
 
     pages: tuple[str, ...] = field(repr=False)
     numbered: bool = False
+    is_excerpt: bool = False
 
     @cached_property
     def text(self) -> str:

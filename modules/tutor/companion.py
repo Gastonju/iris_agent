@@ -20,7 +20,7 @@ from modules.tutor.study_signs import (
     is_exam,
     is_study_search,
 )
-from modules.tutor.study_sites import is_video
+from shared.web_address import is_video
 
 # Le temps de voir qu'on s'installe sur la page, sans interrompre qui ne fait que passer.
 _OFFER_DELAY_S = 3
@@ -143,7 +143,8 @@ class Companion:
         if page is not None and is_exam(page):
             return NOTHING
         if not self._is_study(known):
-            return Sight(Showing.ON_REQUEST, window, page) if _is_document(page) else NOTHING
+            may_study = _is_document(page) or known.evidence is not Evidence.NONE
+            return Sight(Showing.ON_REQUEST, window, page) if may_study else NOTHING
         if known.evidence is Evidence.CLEAR:
             self._last_study = now
         known.seen_s += elapsed
@@ -211,7 +212,7 @@ class Companion:
             known.reads += 1
             pause = _READ_INTERVAL_S if known.reads < _FIRST_READS else _RECHECK_S
             known.recheck_at = now + pause
-            if not _is_document(page):
+            if not _is_document(page) and known.evidence is Evidence.NONE:
                 # Une page ordinaire n'est pas gardée en mémoire.
                 known.page = None
         return page

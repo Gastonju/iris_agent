@@ -82,8 +82,6 @@ _MAX_LABEL_CHARS = 80
 # Au-delà, c'est une rédaction ou du code, pas une réponse à vérifier.
 _MAX_ANSWER_CHARS = 500
 
-_PAGE_ADDRESS = re.compile(r"(https?|file)://", re.IGNORECASE)
-
 # Entourent la partie visible, le temps du nettoyage du texte.
 _VISIBLE_START, _VISIBLE_END = "\ue001", "\ue002"
 # Les icônes de beaucoup de sites occupent les mêmes caractères que nos repères.
@@ -148,7 +146,7 @@ class WindowsPageReader:
                 return None
             read = self._read_elements if document.is_firefox else self._read_range
             # Relue à chaque fois : beaucoup de sites changent de page sans changer de titre.
-            address = _address(document.source) if document.source else ""
+            address = ui_automation.address_of(document.source) if document.source else ""
             return replace(read(document), pdf=document.pdf, address=address)
         except _PasswordOnPageError:
             return None
@@ -173,9 +171,9 @@ class WindowsPageReader:
             element = found.GetElement(index)
             raw = element.GetCurrentPattern(_TEXT_PATTERN)
             # L'adresse est celle de la page, pas celle du lecteur de PDF ou d'un cadre dedans.
-            if source is None and _PAGE_ADDRESS.match(_address(element)):
+            if source is None and ui_automation.is_displayed_page(element):
                 source = element
-                pdf = local_pdf(_address(element))
+                pdf = local_pdf(ui_automation.address_of(element))
             if element.CurrentIsOffscreen or not raw:
                 continue
             pattern = raw.QueryInterface(self._api.IUIAutomationTextPattern)
@@ -253,10 +251,6 @@ class WindowsPageReader:
             lines[seen[0]] = _VISIBLE_START + lines[seen[0]]
             lines[seen[-1]] += _VISIBLE_END
         return _page(document.window.title, "\n".join(lines)[:_MAX_CHARS], tuple(fields))
-
-
-def _address(element: Any) -> str:
-    return str(element.GetCurrentPropertyValue(_VALUE) or "")
 
 
 def _answer_field(element: Any, value: str) -> AnswerField | None:

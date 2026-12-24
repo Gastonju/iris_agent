@@ -3,8 +3,8 @@
 Usage :
     python scripts/dev_article_reader.py
 
-Sélectionner du texte dans une autre fenêtre, ou ouvrir un PDF et cliquer sur la
-fleur d'Iris en bas à droite. Chaque résumé ou explication envoie le texte à Groq
+Sélectionner du texte dans une autre fenêtre, ou ouvrir un article web ou un PDF et
+cliquer sur la fleur d'Iris en bas à droite. Chaque résumé ou explication envoie le texte à Groq
 avec la clé du trousseau, après un premier accord demandé dans le panneau.
 Le thème et la langue sont ceux des Réglages d'Iris, relus chaque seconde : les
 changer dans l'app change aussi ce qui est affiché ici. Rien ne s'affiche si le

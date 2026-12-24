@@ -172,9 +172,9 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             name="Article Reader",
             tagline="Résume et explique ce que tu lis, PDF compris.",
             long_description=(
-                "Sélectionne un passage ou ouvre un PDF : Iris le résume ou "
-                "l'explique, te montre la phrase d'origine et répond à tes "
-                "questions."
+                "Sélectionne un passage, ou ouvre un article ou un PDF : Iris le "
+                "résume ou l'explique, te montre la phrase d'origine et répond à "
+                "tes questions."
             ),
             icon="article",
             state=_state(ARTICLE_READER_KEY),
