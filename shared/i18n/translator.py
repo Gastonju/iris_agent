@@ -513,6 +513,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (
         "Iris stays next to the clock. One click opens it, a right-click lets you quit."
     ),
+    # Barre de sélection de texte (shared/text_selection)
+    "Résumer": "Summarize",
+    "Expliquer": "Explain",
+    "Je n'arrive pas à lire ce texte.": "I can't read this text.",
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}

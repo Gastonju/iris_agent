@@ -35,6 +35,7 @@ iris_agent/
 │   ├── app_settings.py          # Réglages conservés d'un lancement à l'autre (`settings.json`)
 │   ├── launcher/                # Écran d'accueil PySide6 (home_window, icône système tray_icon) + présentation de premier lancement (onboarding_wizard) ; intégralement porté en Qt Quick/QML (launcher/qml/) — rangée héro, catalogue de modules, sidebar, barre de titre et journal du jour du Bilan
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
+│   ├── text_selection/          # Lit le texte sélectionné dans les autres applis (UI Automation, `comtypes`) et affiche une petite barre — pas encore branché dans `main.py`
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
 ├── tests/
@@ -103,6 +104,7 @@ python main.py                                        # démarre Iris (présenta
 python main.py --fast [--fast-seconds 20]              # idem, mais seuils/Pomodoro raccourcis pour tester sans attendre
 python scripts/dev_onboarding_wizard.py                # présentation de premier lancement seule, hors du reste de l'app
 python scripts/dev_focus_guard.py [--pomodoro|--deep-work] [--fast]   # Focus Guard seul, sans l'écran d'accueil
+python scripts/dev_text_selection.py                   # barre de sélection seule : sélectionner du texte ailleurs, le texte lu s'affiche (sans IA)
 python scripts/grant_consent.py cloud_activity_classification --grant   # réactive la classification IA niveau 2 (--revoke pour la couper)
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
