@@ -615,6 +615,172 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "L'IA n'a pas donné de réponse utilisable. Réessaie.": (
         "The AI didn't give a usable answer. Try again."
     ),
+    # Tutor (modules/tutor)
+    "Iris t'accompagne sur cette page": "Iris is with you on this page",
+    "Tu révises « {topic} » ?": "Studying “{topic}”?",
+    "Je peux t'accompagner sur cette page, ou dans le Tutor.": (
+        "I can help you on this page, or in the Tutor."
+    ),
+    "Ici, sur la page": "Here, on the page",
+    "Ouvrir le Tutor": "Open the Tutor",
+    "Pas maintenant": "Not now",
+    "Tu bloques sur cette question ?": "Stuck on this question?",
+    "Je peux te donner un indice.": "I can give you a hint.",
+    "Un indice": "A hint",
+    "Besoin d'aide ?": "Need help?",
+    "Je peux t'expliquer cette page et préparer des fiches.": (
+        "I can explain this page and make flashcards."
+    ),
+    "Un indice sur « {topic} », ou des fiches sur toute la page.": (
+        "A hint on “{topic}”, or flashcards on the whole page."
+    ),
+    "Fermer": "Close",
+    "Ne plus m'accompagner": "Stop helping me",
+    "L'IA est coupée pour le Tutor": "The AI is off for the Tutor",
+    "Les indices, les fiches et les explications viennent de l'IA. Rien n'est envoyé tant "
+    "que tu ne l'as pas allumée dans les réglages du Tutor.": (
+        "Hints, flashcards and explanations come from the AI. Nothing is sent until you switch "
+        "it on in the Tutor settings."
+    ),
+    "Ouvrir les réglages": "Open the settings",
+    "Iris regarde l'exercice…": "Iris is looking at the exercise…",
+    "Iris regarde ta réponse…": "Iris is checking your answer…",
+    "Iris cherche une autre piste…": "Iris is looking for another lead…",
+    "Indice {number}": "Hint {number}",
+    "Encore un indice": "Another hint",
+    "Ta réponse, puis Entrée": "Your answer, then Enter",
+    "Tu y es : {answer}": "You got it: {answer}",
+    "Tu y es !": "You got it!",
+    "Ajouté à tes révisions": "Added to your reviews",
+    "Ouvrir la fenêtre Tutor": "Open the Tutor window",
+    "Actif parce que tu l'as autorisé dans tes consentements.": (
+        "On because you allowed it in your consents."
+    ),
+    "Mes matières": "My subjects",
+    "+ Ajouter un cours": "+ Add a course",
+    "Supprimer cette matière": "Delete this subject",
+    "Supprimer « {subject} » ?": "Delete “{subject}”?",
+    "Ses fiches, ses cours et ta progression seront effacés d'Iris. Tes fichiers PDF, eux, "
+    "ne bougent pas.": (
+        "Its flashcards, its courses and your progress will be erased from Iris. Your PDF files "
+        "stay where they are."
+    ),
+    "Garder": "Keep it",
+    "Supprimer": "Delete",
+    "Aucune séance cette semaine": "No session this week",
+    "1 séance cette semaine": "1 session this week",
+    "{count} séances cette semaine": "{count} sessions this week",
+    "À consolider": "To strengthen",
+    "Ton point faible du jour": "Your weak spot today",
+    "Fiches": "Flashcards",
+    "Explications": "Explanations",
+    "Questions progressives": "Step-by-step questions",
+    "Oral blanc": "Mock oral",
+    "Ajoute ton cours": "Add your course",
+    "Iris en tire des fiches, des questions et des explications. Le cours reste sur ton "
+    "ordinateur : seules les pages étudiées sont envoyées à l'IA.": (
+        "Iris turns it into flashcards, questions and explanations. The course stays on your "
+        "computer: only the pages you study are sent to the AI."
+    ),
+    "Choisir un PDF": "Choose a PDF",
+    "ou colle le texte de ton cours": "or paste the text of your course",
+    "Colle ton cours ici": "Paste your course here",
+    "Utiliser ce texte": "Use this text",
+    "Colle un passage plus long, au moins un paragraphe : sans le cours, les fiches "
+    "n'auraient pas de sens.": (
+        "Paste a longer passage, at least a paragraph: without the course, the flashcards "
+        "would make no sense."
+    ),
+    "Iris n'arrive pas à ouvrir ce PDF. Essaie un autre fichier, ou colle le texte du cours.": (
+        "Iris can't open this PDF. Try another file, or paste the text of the course."
+    ),
+    "Ce PDF est protégé par un mot de passe. Colle plutôt le texte du cours.": (
+        "This PDF is protected by a password. Paste the text of the course instead."
+    ),
+    "Ce PDF est fait d'images : Iris ne peut pas le lire. Colle plutôt le texte du cours.": (
+        "This PDF is made of images: Iris can't read it. Paste the text of the course instead."
+    ),
+    "Iris lit ton cours et prépare tes fiches…": (
+        "Iris is reading your course and making your flashcards…"
+    ),
+    "Iris prépare la suite de tes fiches…": "Iris is making the next flashcards…",
+    "L'IA est très demandée. Iris reprend toute seule dans {seconds} secondes…": (
+        "The AI is very busy. Iris will resume by itself in {seconds} seconds…"
+    ),
+    "page {page}": "page {page}",
+    "pages {first} à {last}": "pages {first} to {last}",
+    "page {page} de ton cours": "page {page} of your course",
+    "Continuer le cours": "Continue the course",
+    "Continuer le cours : {pages}": "Continue the course: {pages}",
+    "Ajouter un cours": "Add a course",
+    "Je n'ai pas compris, explique-moi": "I didn't get it, explain it to me",
+    "Qu'est-ce que je t'explique ?": "What should I explain?",
+    "Ce que tu n'as pas compris, puis Entrée": "What you didn't understand, then Enter",
+    "Explique-moi": "Explain it to me",
+    "Explique-moi mon cours": "Explain my course",
+    "Explique-moi les {pages}": "Explain {pages}",
+    "Iris cherche comment te l'expliquer…": "Iris is working out how to explain it…",
+    "Dans ton cours, {page}": "In your course, {page}",
+    "Dans ton cours, {page} : {text}": "In your course, {page}: {text}",
+    "Par exemple": "For example",
+    "Ton cours n'en parle pas dans les pages que j'ai lues : cette réponse vient de "
+    "l'IA, vérifie-la.": (
+        "The pages I read in your course don't mention it: this answer comes from the AI, check it."
+    ),
+    "Iris prépare la question…": "Iris is preparing the question…",
+    "Question {number} sur {total}": "Question {number} of {total}",
+    "Voir la réponse": "Show the answer",
+    "Réponse": "Answer",
+    "Bien. Cette fiche reviendra dans {days} jours.": (
+        "Good. This card will come back in {days} days."
+    ),
+    "Bien. Cette fiche reviendra demain.": "Good. This card will come back tomorrow.",
+    "D'accord. Cette fiche reviendra demain.": "OK. This card will come back tomorrow.",
+    "Rien à revoir aujourd'hui": "Nothing to review today",
+    "Tes fiches reviendront au bon moment pour que tu les retiennes.": (
+        "Your cards will come back at the right time to help you remember them."
+    ),
+    "Revoir les fiches quand même": "Review the cards anyway",
+    "Pas encore de fiche": "No flashcards yet",
+    "Ajoute ton cours, ou demande de l'aide sur une page : tes fiches iront ici.": (
+        "Add your course, or ask for help on a page: your cards will land here."
+    ),
+    "Écris ta réponse, puis Entrée": "Type your answer, then Enter",
+    "Répondre": "Answer",
+    "Recommencer": "Start again",
+    # Tutor dans la fenêtre d'Iris (shared/launcher/tutor_screen.py)
+    "1 fiche": "1 flashcard",
+    "{count} fiches": "{count} flashcards",
+    "à revoir aujourd'hui": "to review today",
+    "{cards} à revoir aujourd'hui.": "{cards} to review today.",
+    "Rien à revoir aujourd'hui.": "Nothing to review today.",
+    "Accompagnement": "Help while you study",
+    "Sur tes pages de cours": "On your course pages",
+    "Quand tu ouvres un cours ou un exercice dans ton navigateur, un lecteur PDF ou "
+    "Word, Iris te propose son aide. Il lit la page sur ton ordinateur, sans rien "
+    "enregistrer ni envoyer tant que tu n'as pas dit oui. Il ignore ta messagerie et les "
+    "pages avec un mot de passe.": (
+        "When you open a lesson or an exercise in your browser, a PDF reader or Word, Iris "
+        "offers to help. It reads the page on your computer, without saving or sending "
+        "anything until you say yes. It ignores your email and pages with a password."
+    ),
+    "Indices, fiches et explications par l'IA": "AI hints, flashcards and explanations",
+    "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice "
+    "ou les pages étudiées de ton cours et tes réponses sont envoyés à l'IA (Groq). Pendant "
+    "un exercice où tu as demandé de l'aide, tes réponses suivantes sont relues de la même "
+    "façon, jusqu'à ce que tu fermes le panneau.": (
+        "When you ask for a hint, flashcards, an explanation or questions, the exercise or the "
+        "pages you study in your course and your answers are sent to the AI (Groq). During an "
+        "exercise where you asked for help, your next answers are checked the same way, until "
+        "you close the panel."
+    ),
+    "Révisions": "Reviews",
+    "Cours, fiches et points faibles": "Courses, flashcards and weak spots",
+    "Ajoute un cours (PDF ou texte) dans la fenêtre du Tutor : Iris en tire des fiches et te "
+    "l'explique. Tes cours, tes fiches et tes points faibles restent sur ton ordinateur.": (
+        "Add a course (PDF or text) in the Tutor window: Iris turns it into flashcards and "
+        "explains it to you. Your courses, flashcards and weak spots stay on your computer."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}

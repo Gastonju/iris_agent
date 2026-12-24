@@ -41,10 +41,16 @@ PROBLEM_MESSAGES = {
 class AiError(Exception):
     """L'IA n'a pas donné de réponse utilisable."""
 
-    def __init__(self, problem: AiProblem) -> None:
-        """Garde la raison, jamais le texte envoyé."""
+    def __init__(self, problem: AiProblem, retry_after_s: float | None = None) -> None:
+        """Garde la raison, jamais le texte envoyé.
+
+        Args:
+            problem: Raison de l'échec.
+            retry_after_s: Attente demandée par l'IA quand sa limite est atteinte.
+        """
         super().__init__(problem.value)
         self.problem = problem
+        self.retry_after_s = retry_after_s
 
 
 def ask_ai(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) -> dict[str, Any]:
@@ -80,7 +86,9 @@ def ask_ai(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) ->
                 },
             )
     except groq.RateLimitError as error:
-        raise _failure(AiProblem.LIMIT_REACHED, error) from None
+        failure = _failure(AiProblem.LIMIT_REACHED, error)
+        failure.retry_after_s = _retry_after_s(error)
+        raise failure from None
     except (groq.AuthenticationError, groq.PermissionDeniedError) as error:
         raise _failure(AiProblem.NO_KEY, error) from None
     except groq.APIConnectionError as error:
@@ -104,6 +112,13 @@ def _failure(problem: AiProblem, error: groq.GroqError) -> AiError:
     # Le type seul : le message d'erreur de Groq peut réciter le texte envoyé.
     logger.warning("Appel à l'IA en échec : %s.", type(error).__name__)
     return AiError(problem)
+
+
+def _retry_after_s(error: groq.RateLimitError) -> float | None:
+    try:
+        return float(error.response.headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
 
 
 def _parse(content: str | None) -> dict[str, Any]:

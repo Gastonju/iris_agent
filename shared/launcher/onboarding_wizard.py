@@ -31,7 +31,7 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.module_catalog import (
     ModuleInfo,
     build_catalog,
-    is_writing_coach_supported,
+    supported_modules,
 )
 from shared.launcher.qml_icon_bridge import IconBridge
 from shared.launcher.qml_translator_bridge import TranslatorBridge
@@ -98,7 +98,7 @@ def _build_modules_payload() -> dict[str, object]:
     groups: list[dict[str, object]] = []
     flat_modules: list[dict[str, object]] = []
     index = 0
-    for section in build_catalog(writing_coach_active=is_writing_coach_supported()):
+    for section in build_catalog(supported_modules()):
         group_modules: list[dict[str, object]] = []
         for module in section.modules:
             entry: dict[str, object] = {

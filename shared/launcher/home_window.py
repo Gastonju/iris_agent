@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from functools import partial
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QFontMetrics, QWheelEvent
@@ -45,12 +46,14 @@ from PySide6.QtWidgets import (
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
 from shared.launcher.module_catalog import (
     FOCUS_GUARD_KEY,
+    TUTOR_KEY,
     WRITING_COACH_KEY,
     ModuleInfo,
     Plan,
     PlanSection,
     build_catalog,
 )
+from shared.launcher.module_screen import ModuleControls, build_module_row, module_tile
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import (
     POMODORO_PHASE_WORK,
@@ -67,6 +70,13 @@ from shared.launcher.time_format import (
     SURVEILLANCE_START_HOUR,
     bar_tooltip,
     format_hour_label,
+)
+from shared.launcher.tutor_screen import (
+    TUTOR_AI_DESCRIPTION,
+    TUTOR_AI_TITLE,
+    TutorControls,
+    build_tutor_screen,
+    tutor_tile,
 )
 from shared.launcher.widgets import (
     Card,
@@ -91,9 +101,7 @@ from shared.launcher.writing_coach_screen import (
     WRITING_AI_DESCRIPTION,
     WRITING_AI_TITLE,
     WritingCoachControls,
-    build_writing_coach_row,
     build_writing_coach_screen,
-    writing_coach_tile,
 )
 from shared.module_status import ModuleStatus
 from shared.ui_theme import icons
@@ -141,6 +149,17 @@ OVERVIEW_DAY_END_HOUR = 20
 SCREEN_CONSENTS = "consents"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
+SCREEN_TUTOR_DETAIL = "tutor_detail"
+# Page de réglages de chaque module décrit par `ModuleControls`.
+_MODULE_SCREENS = {
+    WRITING_COACH_KEY: SCREEN_WRITING_COACH_DETAIL,
+    TUTOR_KEY: SCREEN_TUTOR_DETAIL,
+}
+# Accord demandé par chacun : titre et description (textes sources en français).
+_AI_CONSENTS = {
+    WRITING_COACH_KEY: (WRITING_AI_TITLE, WRITING_AI_DESCRIPTION),
+    TUTOR_KEY: (TUTOR_AI_TITLE, TUTOR_AI_DESCRIPTION),
+}
 DANGER_TEXT = "#DC2626"
 POMODORO_WORK_MIN_DEFAULT = 25
 POMODORO_SHORT_BREAK_MIN_DEFAULT = 5
@@ -442,6 +461,7 @@ class HomeWindow(QMainWindow):
         minimize_to_tray_on_close: bool = True,
         on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
         writing_coach: WritingCoachControls | None = None,
+        tutor: TutorControls | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -549,6 +569,7 @@ class HomeWindow(QMainWindow):
                 l'utilisateur bascule ce réglage.
             writing_coach: Module Writing Coach, `None` là où il n'existe pas
                 encore (affiché « Bientôt disponible »).
+            tutor: Module Tutor, idem.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -650,8 +671,13 @@ class HomeWindow(QMainWindow):
             if self._autostart_enabled_provider is not None
             else True
         )
-        self._writing_coach = writing_coach
-        self._catalog = build_catalog(writing_coach_active=writing_coach is not None)
+        self._writing_coach, self._tutor = writing_coach, tutor
+        self._modules: dict[str, ModuleControls] = {}
+        if writing_coach is not None:
+            self._modules[WRITING_COACH_KEY] = writing_coach
+        if tutor is not None:
+            self._modules[TUTOR_KEY] = tutor
+        self._catalog = build_catalog(self._modules)
         self._theme: Theme = theme_manager.current
         self._active_screen = SCREEN_HOME
         self._module_filter = MODULE_FILTER_ALL
@@ -772,26 +798,35 @@ class HomeWindow(QMainWindow):
 
     def _on_tile_toggled(self, key: str, running: bool) -> None:
         """Interrupteur d'une tuile de l'Accueil, différé (voir `_navigate_from_qml`)."""
-        if key == WRITING_COACH_KEY:
-            QTimer.singleShot(0, lambda: self._on_writing_coach_toggled(running))
+        if key in self._modules:
+            QTimer.singleShot(0, lambda: self._on_module_toggled(self._modules[key], running))
         else:
             QTimer.singleShot(0, lambda: self._on_focus_guard_running_toggled(running))
 
     def _on_tile_opened(self, key: str) -> None:
         """Bouton « Ouvrir » d'une tuile de l'Accueil."""
-        is_writing_coach = key == WRITING_COACH_KEY
-        self._navigate_from_qml(
-            SCREEN_WRITING_COACH_DETAIL if is_writing_coach else SCREEN_OVERVIEW
-        )
+        open_window = self._window_opener(key)
+        if open_window is not None:
+            QTimer.singleShot(0, open_window)
+            return
+        self._navigate_from_qml(_MODULE_SCREENS.get(key, SCREEN_OVERVIEW))
 
-    def _on_writing_coach_toggled(self, enabled: bool) -> None:
-        if self._writing_coach is not None:
-            self._writing_coach.set_enabled(enabled)
+    def open_module_settings(self, key: str) -> None:
+        """Montre la page de réglages d'un module, à la demande de celui-ci."""
+        self._navigate(_MODULE_SCREENS[key])
+
+    def _window_opener(self, key: str) -> Callable[[], None] | None:
+        """Ouvre la fenêtre propre au module, `None` s'il n'en a pas."""
+        if key != TUTOR_KEY or self._tutor is None:
+            return None
+        return self._tutor.open_window
+
+    def _on_module_toggled(self, module: ModuleControls, enabled: bool) -> None:
+        module.set_enabled(enabled)
         self._rebuild()
 
-    def _on_writing_ai_consent_toggled(self, granted: bool) -> None:
-        if self._writing_coach is not None:
-            self._writing_coach.set_ai_consent(granted)
+    def _on_module_ai_consent_toggled(self, module: ModuleControls, granted: bool) -> None:
+        module.set_ai_consent(granted)
         self._rebuild()
 
     def _is_surveillance_active(self) -> bool:
@@ -1157,6 +1192,13 @@ class HomeWindow(QMainWindow):
                 on_back=lambda: self._navigate(SCREEN_MODULES),
                 on_changed=self._rebuild,
             )
+        if self._active_screen == SCREEN_TUTOR_DETAIL and self._tutor is not None:
+            return build_tutor_screen(
+                theme,
+                self._tutor,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                on_changed=self._rebuild,
+            )
         return self._build_home_screen(theme)
 
     def _build_home_screen(self, theme: Theme) -> QWidget:
@@ -1227,7 +1269,7 @@ class HomeWindow(QMainWindow):
             module
             for section in self._catalog
             for module in section.modules
-            if section.plan is not CURRENT_PLAN
+            if section.plan is not CURRENT_PLAN and not module.is_active
         ]
         if len(locked_modules) < 2:
             return ""
@@ -1525,14 +1567,15 @@ class HomeWindow(QMainWindow):
             if not self._module_matches_filter(module):
                 continue
             has_content = True
-            if module.key == WRITING_COACH_KEY and self._writing_coach is not None:
+            if module.key in self._modules:
                 visible_rows.addWidget(
-                    build_writing_coach_row(
+                    build_module_row(
                         theme,
                         module,
-                        self._writing_coach,
-                        on_configure=lambda: self._navigate(SCREEN_WRITING_COACH_DETAIL),
+                        self._modules[module.key],
+                        on_configure=partial(self._navigate, _MODULE_SCREENS[module.key]),
                         on_changed=self._rebuild,
+                        on_open=self._window_opener(module.key),
                     )
                 )
             elif module.is_active:
@@ -2266,7 +2309,7 @@ class HomeWindow(QMainWindow):
         return banner
 
     def _build_granted_consents_section(self, theme: Theme) -> QWidget:
-        """Construit la section "Accordés" (classification IA).
+        """Construit la section "Accordés" (classification IA, puis IA des autres modules).
 
         La détection locale niveau 1 (`modules/focus_guard/detector.categorize`,
         titre/process de la fenêtre active) n'apparaît pas ici : rien ne
@@ -2294,18 +2337,22 @@ class HomeWindow(QMainWindow):
                 on_toggled=self._on_ai_consent_toggled,
             ),
         ]
-        if self._writing_coach is not None:
-            granted = self._writing_coach.ai_consent_granted
+        for info in (module for section in self._catalog for module in section.modules):
+            if info.key not in self._modules:
+                continue
+            controls = self._modules[info.key]
+            title, description = _AI_CONSENTS[info.key]
+            granted = controls.ai_consent_granted
             rows.append(
                 self._build_granted_consent_row(
                     theme,
-                    icon_key="writing",
-                    title=tr(WRITING_AI_TITLE),
-                    module_label="Writing Coach",
-                    description=tr(WRITING_AI_DESCRIPTION),
+                    icon_key=info.icon,
+                    title=tr(title),
+                    module_label=info.name,
+                    description=tr(description),
                     meta=tr("Actif") if granted else tr("Désactivé"),
                     checked=granted,
-                    on_toggled=self._on_writing_ai_consent_toggled,
+                    on_toggled=partial(self._on_module_ai_consent_toggled, controls),
                 )
             )
         return build_settings_section(theme, tr("Accordés"), rows)
@@ -2898,8 +2945,10 @@ class HomeWindow(QMainWindow):
                 metric_label=tr("concentré aujourd'hui"),
             )
         }
-        if self._writing_coach is not None:
-            statuses[WRITING_COACH_KEY] = writing_coach_tile(self._writing_coach.status)
+        for key, module in self._modules.items():
+            statuses[key] = module_tile(module.status)
+        if self._tutor is not None:
+            statuses[TUTOR_KEY] = tutor_tile(self._tutor)
         return statuses
 
     def _build_legend_item(self, theme: Theme, text: str, color: str) -> QHBoxLayout:

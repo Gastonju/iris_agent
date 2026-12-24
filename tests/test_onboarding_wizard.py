@@ -50,12 +50,15 @@ class TestModulesPayload:
 
     @pytest.mark.parametrize(
         ("supported", "expected"),
-        [(True, ["focus_guard", "writing_coach"]), (False, ["focus_guard"])],
+        [
+            ({"writing_coach", "tutor"}, ["focus_guard", "writing_coach", "tutor"]),
+            (set(), ["focus_guard"]),
+        ],
     )
     def test_only_the_modules_of_this_system_are_ready(
-        self, monkeypatch: pytest.MonkeyPatch, supported: bool, expected: list[str]
+        self, monkeypatch: pytest.MonkeyPatch, supported: set[str], expected: list[str]
     ) -> None:
-        monkeypatch.setattr(onboarding_wizard, "is_writing_coach_supported", lambda: supported)
+        monkeypatch.setattr(onboarding_wizard, "supported_modules", lambda: supported)
         flat_modules = _build_modules_payload()["modules"]
 
         ready_keys = [module["key"] for module in flat_modules if module["ready"]]

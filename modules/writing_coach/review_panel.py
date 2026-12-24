@@ -19,7 +19,6 @@ from shared.side_panel.side_panel import SidePanel
 from shared.ui_theme.theme import theme_manager
 
 _TITLE = "Writing Coach"
-_PLAN_LABEL = "Free"
 _LOCAL_FOOTER = "Relu sur ton ordinateur. Rien n'est envoyé sur Internet."
 _AI_FOOTER = "Ton texte est envoyé à l'IA pour la relecture."
 
@@ -46,7 +45,7 @@ class ReviewPanel(QObject):
         """
         super().__init__()
         self._requests = requests
-        self.window = SidePanel(_TITLE, _PLAN_LABEL)
+        self.window = SidePanel(_TITLE)
         self._review: Review | None = None
         self._ai = AiState(AiStatus.REFUSED)
         self._shows_rewrite = False

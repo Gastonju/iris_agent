@@ -1,7 +1,7 @@
 """Point d'entrée d'iris_agent.
 
 Affiche la présentation au tout premier lancement (`OnboardingWizard`), puis
-démarre Focus Guard et Writing Coach et affiche la fenêtre d'accueil. Racine de
+démarre les modules et affiche la fenêtre d'accueil. Racine de
 composition (Dependency Inversion) : seul ce fichier relie `shared/launcher`
 (ignorant de `modules/*`) aux modules métier, injectés dans `HomeWindow`.
 
@@ -37,6 +37,7 @@ from modules.focus_guard.entities.event_log import EventLogEntry
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.popups import PopupPresenter
+from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
     ensure_autostart_default_on_first_run,
@@ -55,7 +56,7 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
-from shared.launcher.module_catalog import is_writing_coach_supported
+from shared.launcher.module_catalog import TUTOR_KEY, WRITING_COACH_KEY, supported_modules
 from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
 from shared.launcher.tray_icon import AppTrayIcon
 
@@ -327,13 +328,20 @@ def _restore_settings(
 
 def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
     """Prépare Writing Coach, `None` là où il n'existe pas encore."""
-    if not is_writing_coach_supported():
+    if WRITING_COACH_KEY not in supported_modules():
         return None
     return WritingCoach(
         settings,
         ConsentManager(SqliteConsentRepository()),
         create_attachment_check=create_attachment_check,
     )
+
+
+def build_tutor(settings: SettingsStore) -> Tutor | None:
+    """Prépare Tutor, `None` là où il n'existe pas encore."""
+    if TUTOR_KEY not in supported_modules():
+        return None
+    return Tutor(settings, ConsentManager(SqliteConsentRepository()))
 
 
 def _bring_existing_instance_to_front() -> bool:
@@ -443,6 +451,10 @@ def _start_app(
     if writing_coach is not None:
         app.aboutToQuit.connect(writing_coach.stop)
         writing_coach.start()
+    tutor = build_tutor(settings)
+    if tutor is not None:
+        app.aboutToQuit.connect(tutor.stop)
+        tutor.start()
 
     # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`
     # est le seul endroit qui construit une 2e présentation, HomeWindow n'a
@@ -495,6 +507,7 @@ def _start_app(
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
         writing_coach=writing_coach,
+        tutor=tutor,
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
     # popup) : affichés tout de suite, pas 15 s plus tard.
@@ -503,6 +516,8 @@ def _start_app(
     guard.work_list_changed.connect(window.schedule_refresh)
     if writing_coach is not None:
         writing_coach.changed.connect(window.schedule_refresh)
+    if tutor is not None:
+        tutor.changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()
@@ -513,6 +528,13 @@ def _start_app(
         window.showNormal() if window.isMinimized() else None
         window.raise_()
         window.activateWindow()
+
+    def _show_tutor_settings() -> None:
+        window.open_module_settings(TUTOR_KEY)
+        _restore_window()
+
+    if tutor is not None:
+        tutor.settings_requested.connect(_show_tutor_settings)
 
     # Gardées en vie tout le long de `app.exec()` : une icône ou un serveur
     # local qui sort de portée est détruit par le garbage collector Python

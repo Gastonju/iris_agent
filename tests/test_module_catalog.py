@@ -1,20 +1,29 @@
 """Tests du catalogue de modules de l'écran d'accueil."""
 
+import sys
+
 import pytest
 
-from shared.launcher.module_catalog import ModuleState, Plan, build_catalog
+from shared.launcher.module_catalog import (
+    TUTOR_KEY,
+    WRITING_COACH_KEY,
+    ModuleState,
+    Plan,
+    build_catalog,
+    supported_modules,
+)
 
 
 def test_build_catalog_returns_free_pro_premium_in_order() -> None:
     """Le catalogue expose toujours les sections dans l'ordre Free, Pro, Premium."""
-    sections = build_catalog(writing_coach_active=True)
+    sections = build_catalog({WRITING_COACH_KEY, TUTOR_KEY})
 
     assert [section.plan for section in sections] == [Plan.FREE, Plan.PRO, Plan.PREMIUM]
 
 
 def test_build_catalog_matches_plan_grid_module_count() -> None:
     """Le nombre de modules par plan correspond à la grille de `projet.md` (2/4/4)."""
-    sections = build_catalog(writing_coach_active=True)
+    sections = build_catalog({WRITING_COACH_KEY, TUTOR_KEY})
 
     counts = {section.plan: len(section.modules) for section in sections}
 
@@ -22,14 +31,15 @@ def test_build_catalog_matches_plan_grid_module_count() -> None:
 
 
 @pytest.mark.parametrize(
-    ("writing_coach_active", "expected"),
-    [(True, ["focus_guard", "writing_coach"]), (False, ["focus_guard"])],
+    ("platform", "expected"),
+    [("win32", ["focus_guard", "writing_coach", "tutor"]), ("linux", ["focus_guard"])],
 )
 def test_only_the_modules_that_exist_are_active(
-    writing_coach_active: bool, expected: list[str]
+    monkeypatch: pytest.MonkeyPatch, platform: str, expected: list[str]
 ) -> None:
-    """Les autres sont "soon" ou "locked", Writing Coach aussi hors de Windows."""
-    sections = build_catalog(writing_coach_active=writing_coach_active)
+    """Les autres sont "soon" ou "locked", Writing Coach et Tutor aussi hors de Windows."""
+    monkeypatch.setattr(sys, "platform", platform)
+    sections = build_catalog(supported_modules())
 
     active_modules = [
         module.key
@@ -43,7 +53,7 @@ def test_only_the_modules_that_exist_are_active(
 
 def test_locked_modules_belong_to_pro_or_premium() -> None:
     """Seuls les modules Pro/Premium peuvent être verrouillés."""
-    sections = build_catalog(writing_coach_active=True)
+    sections = build_catalog({WRITING_COACH_KEY, TUTOR_KEY})
 
     for section in sections:
         for module in section.modules:
@@ -53,7 +63,7 @@ def test_locked_modules_belong_to_pro_or_premium() -> None:
 
 def test_every_module_has_a_long_description() -> None:
     """La présentation de première ouverture a un texte complet pour chaque module."""
-    sections = build_catalog(writing_coach_active=True)
+    sections = build_catalog({WRITING_COACH_KEY, TUTOR_KEY})
 
     for section in sections:
         for module in section.modules:
@@ -62,7 +72,7 @@ def test_every_module_has_a_long_description() -> None:
 
 def test_autonomous_actions_description_requires_confirmation() -> None:
     """Le texte ne doit plus prétendre agir "en toute autonomie" (règle de confirmation)."""
-    sections = build_catalog(writing_coach_active=True)
+    sections = build_catalog({WRITING_COACH_KEY, TUTOR_KEY})
 
     autonomous = next(
         module

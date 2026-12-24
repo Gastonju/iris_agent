@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Évaluer une obligation</title>
+<style>
+  body { font: 17px/1.6 "Segoe UI", sans-serif; color: #0f172a; max-width: 720px; margin: 48px auto; padding: 0 24px; }
+  .chapter { color: #64748b; font-size: 14px; }
+  section { border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px 24px; margin-top: 28px; }
+  input { font: inherit; width: 120px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+  button { font: inherit; padding: 6px 18px; border: 0; border-radius: 8px; background: #0f172a; color: #fff; }
+  .right { color: #15803d; } .wrong { color: #b45309; }
+</style>
+<p class="chapter">Cours de finance, chapitre 4</p>
+<h1>Évaluer une obligation</h1>
+<p>Une obligation verse des coupons, puis rembourse son nominal à l'échéance. Son prix est la valeur
+aujourd'hui de tous ces versements.</p>
+<section>
+  <h2>Exercice 1</h2>
+  <p>Nominal de 100 €, coupon annuel de 5 %, échéance dans 2 ans. Le taux du marché est de 4 %. Quel est
+  le prix de cette obligation ?</p>
+  <form>
+    <label>Ta réponse <input name="answer" autocomplete="off"></label> €
+    <button>Vérifier</button> <span class="verdict"></span>
+  </form>
+</section>
+<section>
+  <h2>Exercice 2</h2>
+  <p>La même obligation, mais le taux du marché passe à 6 %. Son prix monte-t-il ou baisse-t-il ?</p>
+  <form>
+    <label>Ta réponse <input name="answer" autocomplete="off"></label>
+    <button>Vérifier</button> <span class="verdict"></span>
+  </form>
+</section>
+<script>
+  const right = [value => Math.abs(parseFloat(value.replace(",", ".")) - 101.89) < 0.01, value => /baiss/i.test(value)];
+  document.querySelectorAll("form").forEach((form, index) => form.addEventListener("submit", event => {
+    event.preventDefault();
+    const good = right[index](form.answer.value), verdict = form.querySelector(".verdict");
+    verdict.textContent = good ? "Exact" : "Pas tout à fait";
+    verdict.className = "verdict " + (good ? "right" : "wrong");
+  }));
+</script>
+</html>

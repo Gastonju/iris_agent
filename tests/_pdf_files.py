@@ -1,0 +1,48 @@
+"""Petits PDF écrits à la main, dont les signes sont placés et rangés comme on veut."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+def sentence(text: str, y: float = 700) -> str:
+    """Dessin d'une phrase, à `y` points du bas de la page."""
+    return f"BT /F1 12 Tf 50 {y} Td ({text}) Tj ET"
+
+
+def signs(*placed: tuple[str, float, float], size: float = 12) -> str:
+    """Dessin de signes un par un, dans l'ordre donné : `(signe, x, y)`."""
+    return "\n".join(
+        f"BT /F1 {size} Tf {x} {y} Td ({_escaped(sign)}) Tj ET" for sign, x, y in placed
+    )
+
+
+def write_pdf(path: Path, *drawings: str) -> Path:
+    """Écrit un PDF, un dessin par page."""
+    kids = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(drawings)))
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(drawings)} >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ]
+    for n, drawing in enumerate(drawings):
+        objects.append(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * n} 0 R >>"
+        )
+        objects.append(f"<< /Length {len(drawing)} >>\nstream\n{drawing}\nendstream")
+    content = "%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(content))
+        content += f"{number} 0 obj\n{body}\nendobj\n"
+    size = len(objects) + 1
+    table = "".join(f"{offset:010} 00000 n \n" for offset in offsets)
+    trailer = f"trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{len(content)}\n%%EOF"
+    content += f"xref\n0 {size}\n0000000000 65535 f \n{table}{trailer}"
+    path.write_bytes(content.encode("cp1252"))
+    return path
+
+
+def _escaped(sign: str) -> str:
+    return "\\" + sign if sign in "()\\" else sign

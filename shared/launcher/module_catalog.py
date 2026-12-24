@@ -9,6 +9,7 @@ modules plutôt que ces valeurs figées.
 from __future__ import annotations
 
 import sys
+from collections.abc import Container
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -16,6 +17,7 @@ from shared.ui_theme import colors
 
 FOCUS_GUARD_KEY = "focus_guard"
 WRITING_COACH_KEY = "writing_coach"
+TUTOR_KEY = "tutor"
 
 
 class ModuleState(StrEnum):
@@ -85,20 +87,30 @@ class PlanSection:
     modules: tuple[ModuleInfo, ...]
 
 
-def is_writing_coach_supported() -> bool:
-    """Writing Coach ne sait lire les champs des autres applis que sous Windows."""
-    return sys.platform == "win32"
+def supported_modules() -> frozenset[str]:
+    """Modules déjà faits qui marchent sur ce système (hors Focus Guard, présent partout).
+
+    Ils lisent le texte des autres applis, ce qui n'existe pour l'instant que sous Windows.
+    """
+    if sys.platform != "win32":
+        return frozenset()
+    return frozenset({WRITING_COACH_KEY, TUTOR_KEY})
 
 
-def build_catalog(*, writing_coach_active: bool) -> tuple[PlanSection, ...]:
+def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
     """Construit le catalogue de modules groupé par plan.
 
     Args:
-        writing_coach_active: Writing Coach fonctionne sur cet ordinateur (sinon « Bientôt »).
+        supported: Clés des modules de `supported_modules` qui marchent ici (les autres :
+            « Bientôt »).
 
     Returns:
         Les sections Free, Pro puis Premium, dans cet ordre.
     """
+
+    def _state(key: str) -> ModuleState:
+        return ModuleState.ACTIVE if key in supported else ModuleState.SOON
+
     free_modules = (
         ModuleInfo(
             key=FOCUS_GUARD_KEY,
@@ -122,7 +134,7 @@ def build_catalog(*, writing_coach_active: bool) -> tuple[PlanSection, ...]:
                 "t'explique la règle pour ne plus refaire la faute."
             ),
             icon="writing",
-            state=ModuleState.ACTIVE if writing_coach_active else ModuleState.SOON,
+            state=_state(WRITING_COACH_KEY),
             plan=Plan.FREE,
         ),
     )
@@ -141,7 +153,8 @@ def build_catalog(*, writing_coach_active: bool) -> tuple[PlanSection, ...]:
             plan=Plan.PRO,
         ),
         ModuleInfo(
-            key="tutor",
+            # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`).
+            key=TUTOR_KEY,
             name="Tutor",
             tagline="Un précepteur IA sur n'importe quel sujet.",
             long_description=(
@@ -149,7 +162,7 @@ def build_catalog(*, writing_coach_active: bool) -> tuple[PlanSection, ...]:
                 "révision à partir de ce que tu lis."
             ),
             icon="tutor",
-            state=ModuleState.LOCKED,
+            state=_state(TUTOR_KEY),
             plan=Plan.PRO,
         ),
         ModuleInfo(

@@ -14,6 +14,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -24,19 +25,19 @@ from PySide6.QtWidgets import (
 )
 
 from shared.animation_preference import animations_enabled
-from shared.i18n.translator import tr
+from shared.i18n.translator import tr, translator
 from shared.ui_theme.floating_widget import SHADOW_MARGIN_PX, FloatingWidget
 from shared.ui_theme.icons import flower_pixmap
 from shared.ui_theme.theme import theme_manager
 
 CONTENT_WIDTH_PX = 320
 _PADDING_PX = 18
+_SCROLLBAR_PX = 6
 _RADIUS_PX = 16
 _SCREEN_MARGIN_PX = 16
 _TOP_MARGIN_PX = 72
 _LOGO_SIZE_PX = 22
 _CLOSE_SIZE_PX = 26
-_BADGE_HEIGHT_PX = 20
 _SPACING_PX = 12
 _SLIDE_PX = 28
 _SLIDE_MS = 180
@@ -51,18 +52,15 @@ class SidePanel(FloatingWidget):
 
     closed = Signal()
 
-    def __init__(self, title: str, plan_label: str) -> None:
+    def __init__(self, title: str) -> None:
         """Construit le panneau, masqué.
 
         Args:
             title: Nom affiché en haut (texte source en français).
-            plan_label: Étiquette de plan (ex. `Pro`), jamais traduite.
         """
         super().__init__()
         self._title = title
         self._title_label = QLabel()
-        self._plan_label = QLabel(plan_label)
-        self._plan_label.setFixedHeight(_BADGE_HEIGHT_PX)
         self._logo = QLabel()
         self._logo.setPixmap(flower_pixmap(_LOGO_SIZE_PX))
         self._close_button = QPushButton("✕")
@@ -76,7 +74,6 @@ class SidePanel(FloatingWidget):
         header.setContentsMargins(0, 0, 0, 0)
         header.addWidget(self._logo)
         header.addWidget(self._title_label, 1)
-        header.addWidget(self._plan_label)
         header.addWidget(self._close_button)
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
@@ -88,7 +85,7 @@ class SidePanel(FloatingWidget):
         self._footer.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         layout = QVBoxLayout(self)
         inset = SHADOW_MARGIN_PX + _PADDING_PX
-        # À droite, la barre de défilement prend place dans la marge, pas sur le texte.
+        # À droite, la barre de défilement prend place dans la marge (voir `set_content`).
         layout.setContentsMargins(inset, inset, SHADOW_MARGIN_PX, inset)
         layout.setSpacing(_SPACING_PX)
         header_row = QHBoxLayout()
@@ -111,13 +108,18 @@ class SidePanel(FloatingWidget):
         self._slide.setDuration(_SLIDE_MS)
         self._slide.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.set_footer("")
-        theme_manager.theme_changed.connect(self._on_theme_changed)
+        theme_manager.theme_changed.connect(self._on_appearance_changed)
+        translator.language_changed.connect(self._on_appearance_changed)
 
     def set_content(self, content: QWidget) -> None:
         """Remplace le contenu (l'ancien est détruit) et ajuste la hauteur."""
         holder = QWidget()
+        # Largeur fixe, barre de défilement affichée ou non : sinon la barre rétrécit le
+        # texte, qui passe à la ligne, dépasse, et garde affichée une barre inutile.
+        margin = _PADDING_PX - _SCROLLBAR_PX
+        holder.setFixedWidth(CONTENT_WIDTH_PX + margin)
         column = QVBoxLayout(holder)
-        column.setContentsMargins(0, 0, _PADDING_PX, 0)
+        column.setContentsMargins(0, 0, margin, 0)
         column.addWidget(content)
         column.addStretch(1)
         old = self._scroll.takeWidget()
@@ -164,11 +166,18 @@ class SidePanel(FloatingWidget):
 
     def set_footer(self, text: str) -> None:
         """Change la note de bas de panneau (texte source en français, vide pour la masquer)."""
+        self._footer_text = text
         self._footer.setText(tr(text) if text else "")
         self._footer.setVisible(bool(text))
 
     def open_on(self, screen: QScreen | None = None) -> None:
-        """Affiche le panneau à droite de `screen` (l'écran principal par défaut)."""
+        """Affiche le panneau à droite de `screen` (l'écran principal par défaut).
+
+        Le panneau d'un autre module se ferme : il serait caché dessous.
+        """
+        for other in QApplication.topLevelWidgets():
+            if isinstance(other, SidePanel) and other is not self:
+                other.dismiss()
         was_visible = self.isVisible()
         self._area = (screen or QGuiApplication.primaryScreen()).availableGeometry()
         self._apply_theme()
@@ -192,11 +201,11 @@ class SidePanel(FloatingWidget):
         if area is None or holder is None:
             return
         self._slide.stop()
+        _forget_sizes(holder)
         holder_layout = holder.layout()
         content_height = 0
         if holder_layout is not None:
-            holder_layout.activate()
-            content_height = holder_layout.heightForWidth(CONTENT_WIDTH_PX + _PADDING_PX)
+            content_height = holder_layout.heightForWidth(holder.maximumWidth())
             if content_height < 0:
                 content_height = holder.sizeHint().height()
         height = 2 * (SHADOW_MARGIN_PX + _PADDING_PX) + _CLOSE_SIZE_PX + _SPACING_PX
@@ -228,9 +237,11 @@ class SidePanel(FloatingWidget):
         del shape
         return _RADIUS_PX
 
-    def _on_theme_changed(self, theme: object) -> None:
-        del theme
+    def _on_appearance_changed(self, choice: object) -> None:
+        """Nouveau thème ou nouvelle langue."""
+        del choice
         self._apply_theme()
+        self.set_footer(self._footer_text)
         self.update()
         # Après les contenus, qui se refont eux aussi à ce signal.
         QTimer.singleShot(0, self, self.refit)
@@ -238,13 +249,11 @@ class SidePanel(FloatingWidget):
     def _apply_theme(self) -> None:
         theme = theme_manager.current
         font = f"font-family: {theme.font_family};"
+        # Jamais affiché : sert à Focus Guard et aux lecteurs d'écran.
+        self.setWindowTitle(f"Iris — {tr(self._title)}")
         self._title_label.setText(tr(self._title))
         self._title_label.setStyleSheet(
             f"color: {theme.slate_900}; {font} font-size: 15px; font-weight: 700;"
-        )
-        self._plan_label.setStyleSheet(
-            f"color: {theme.teal}; background: {theme.teal_tint_active}; {font}"
-            " font-size: 11px; font-weight: 700; border-radius: 9px; padding: 0 9px;"
         )
         self._close_button.setStyleSheet(
             f"QPushButton {{ color: {theme.slate_500}; background: transparent; border: none;"
@@ -254,8 +263,22 @@ class SidePanel(FloatingWidget):
         self._footer.setStyleSheet(f"color: {theme.slate_500}; {font} font-size: 11px;")
         self._scroll.setStyleSheet(
             "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
-            "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; }"
+            f"QScrollBar:vertical {{ background: transparent; width: {_SCROLLBAR_PX}px;"
+            " margin: 0; }"
             f"QScrollBar::handle:vertical {{ background: {theme.scrollbar_thumb};"
             " border-radius: 3px; min-height: 24px; }"
             "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
         )
+
+
+def _forget_sizes(widget: QWidget) -> None:
+    """Fait remesurer un contenu à Qt, de l'intérieur vers l'extérieur.
+
+    Sinon un texte qu'on vient de cacher compte encore, et laisse un vide.
+    """
+    for child in widget.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        _forget_sizes(child)
+    layout = widget.layout()
+    if layout is not None:
+        layout.activate()
+    widget.updateGeometry()

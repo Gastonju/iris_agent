@@ -1,0 +1,130 @@
+"""Tests du découpage d'un cours, et du choix des pages qui répondent à une question."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from modules.tutor.course import (
+    Course,
+    course_from_pdf,
+    course_from_text,
+    pages_around,
+    part_about,
+    part_from,
+    pdf_key,
+    text_key,
+)
+from tests._pdf_files import sentence, write_pdf
+
+_FILLER = "Un paragraphe ordinaire du cours. "
+
+
+def _course(*pages: str) -> Course:
+    return Course("clé", "Croissance", pages, is_numbered=True)
+
+
+# ─── Lecture ──────────────────────────────────────────────────────────────────
+
+
+def test_a_pdf_becomes_a_course_with_real_page_numbers(tmp_path: Path) -> None:
+    pages = (sentence("The first page of the course."), sentence("The second page of it."))
+    path = write_pdf(tmp_path / "Macro_Lecture__4.pdf", *pages)
+    course = course_from_pdf(pdf_key(path), path)
+    assert course.title == "Macro Lecture 4"
+    assert course.pages == ("The first page of the course.", "The second page of it.")
+    assert course.is_numbered
+
+
+def test_the_same_file_is_recognized_and_a_new_version_is_not(tmp_path: Path) -> None:
+    path = write_pdf(tmp_path / "cours.pdf", sentence("Version 1"))
+    key = pdf_key(path)
+    assert pdf_key(path) == key
+    write_pdf(path, sentence("Version 2, plus longue"))
+    assert pdf_key(path) != key
+
+
+def test_a_pasted_text_is_cut_between_two_lines() -> None:
+    lines = [f"Ligne {n} : {_FILLER}" for n in range(200)]
+    text = "\n".join(lines)
+    course = course_from_text(text_key(text), "", text)
+    assert course.title == lines[0].strip()
+    assert not course.is_numbered
+    assert len(course.pages) > 1
+    # Rien n'est perdu, et aucune ligne n'est coupée en deux.
+    assert [line.strip() for page in course.pages for line in page.split("\n")] == [
+        line.strip() for line in lines
+    ]
+
+
+def test_a_text_without_any_line_break_is_still_cut() -> None:
+    course = course_from_text("clé", "Titre", "a" * 6000)
+    assert "".join(course.pages) == "a" * 6000
+
+
+# ─── Parties ──────────────────────────────────────────────────────────────────
+
+
+def test_the_parts_cover_the_whole_course_without_repeating() -> None:
+    course = _course(*[f"Page {n}. {_FILLER * 60}" for n in range(1, 11)])
+    first, seen = 1, []
+    while (part := part_from(course, first)) is not None:
+        seen += list(range(part.first, part.last + 1))
+        assert len(part.text) < 7200
+        first = part.last + 1
+    assert seen == list(range(1, 11))
+
+
+def test_an_empty_page_is_skipped_and_the_others_keep_their_number() -> None:
+    part = part_from(_course("", "Le modèle de Solow", "", "La productivité"), 1)
+    assert part is not None
+    assert (part.first, part.last) == (2, 4)
+    assert part.text == "[Page 2]\nLe modèle de Solow\n\n[Page 4]\nLa productivité"
+
+
+def test_a_page_too_long_for_the_ai_is_shortened() -> None:
+    part = part_from(_course("mot " * 5000, "suite"), 1)
+    assert part is not None
+    assert (part.first, part.last) == (1, 1)
+    assert len(part.text) < 7200
+
+
+@pytest.mark.parametrize("page", [1, 5, 9])
+def test_the_page_of_a_card_is_always_among_the_pages_explained(page: int) -> None:
+    course = _course(*[f"Page {n}. {_FILLER * 30}" for n in range(1, 10)])
+    part = pages_around(course, page)
+    assert part is not None
+    assert f"[Page {page}]" in part.text
+    assert len(part.text) < 4200
+
+
+# ─── Question de l'élève ──────────────────────────────────────────────────────
+
+
+def test_a_question_finds_the_page_that_speaks_of_it() -> None:
+    pages = [f"{_FILLER * 80}" for _ in range(20)]
+    pages[14] = "Rent seeking : gagner sans produire. Le rent seeking freine la croissance."
+    part = part_about(_course(*pages), 1, "C'est quoi le « rent seeking » ?")
+    assert part is not None
+    assert "[Page 15]" in part.text
+
+
+def test_a_question_finds_a_notation() -> None:
+    pages = [f"{_FILLER * 80}" for _ in range(20)]
+    pages[11] = "Au niveau $k^{*}$, le capital ne bouge plus. On lit $k^{*}$ sur le graphique."
+    part = part_about(_course(*pages), 1, "Pourquoi k* ne bouge plus ?")
+    assert part is not None
+    assert "[Page 12]" in part.text
+
+
+def test_a_question_about_the_pages_being_studied_stays_there() -> None:
+    pages = [f"{_FILLER * 80}" for _ in range(20)]
+    pages[1] = f"L'épargne nourrit le capital, et l'épargne vient du revenu. {_FILLER * 60}"
+    pages[17] = f"L'épargne, encore : l'épargne mondiale. {_FILLER * 60}"
+    course = _course(*pages)
+    assert part_about(course, 1, "À quoi sert l'épargne ?") == part_from(course, 1)
+
+
+def test_a_question_the_course_does_not_answer_has_no_page() -> None:
+    assert part_about(_course("Le modèle de Solow"), 1, "Qui a gagné le match ?") is None

@@ -16,13 +16,13 @@ from shared.launcher.home_window import (
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
+from shared.launcher.module_screen import module_tile
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.widgets import ToggleSwitch
 from shared.launcher.writing_coach_screen import (
     WRITING_AI_TITLE,
     WritingCoachControls,
     build_writing_coach_screen,
-    writing_coach_tile,
 )
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager
@@ -131,7 +131,7 @@ def test_the_tile_receives_the_real_state(qt_app: QApplication, coach: FakeCoach
 def test_only_a_working_module_has_the_green_dot(
     status: ModuleStatus, on: bool, live: bool
 ) -> None:
-    tile = writing_coach_tile(status)
+    tile = module_tile(status)
     assert (tile.on, tile.live) == (on, live)
 
 

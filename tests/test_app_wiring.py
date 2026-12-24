@@ -21,6 +21,8 @@ from modules.email_coach.attachment import create_attachment_check
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
+from modules.tutor.notebook import Notebook
+from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
@@ -30,9 +32,11 @@ from shared.launcher.home_window import (
     FOCUS_MODE_POMODORO,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_MODULES,
+    SCREEN_TUTOR_DETAIL,
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
+from shared.launcher.module_catalog import WRITING_COACH_KEY
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
@@ -55,7 +59,7 @@ def launch(
 ) -> Iterator[_Launch]:
     """Lance l'app comme `python main.py [--fast]`, sans rien toucher du vrai système."""
     started: list[tuple[IrisSimulation, QLocalServer]] = []
-    coaches: list[WritingCoach] = []
+    coaches: list[WritingCoach | Tutor] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
     monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
     monkeypatch.setattr(main, "ensure_autostart_default_on_first_run", lambda: None)
@@ -67,8 +71,16 @@ def launch(
 
     def _build_writing_coach(settings: SettingsStore) -> WritingCoach:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
-        coaches.append(WritingCoach(settings, consents, create_reader=lambda: None))
-        return coaches[-1]
+        coach = WritingCoach(settings, consents, create_reader=lambda: None)
+        coaches.append(coach)
+        return coach
+
+    def _build_tutor(settings: SettingsStore) -> Tutor:
+        consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+        notebook = Notebook(tmp_path / "tutor.db")
+        tutor = Tutor(settings, consents, create_reader=lambda: None, notebook=notebook)
+        coaches.append(tutor)
+        return tutor
 
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
         if fast:
@@ -77,6 +89,7 @@ def launch(
         monkeypatch.setattr(main, "build_focus_guard", lambda: iris.guard)
         # Sans correcteur ni accès aux champs : seul le branchement est vérifié ici.
         monkeypatch.setattr(main, "build_writing_coach", _build_writing_coach)
+        monkeypatch.setattr(main, "build_tutor", _build_tutor)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
         started.append((iris, server))
@@ -286,7 +299,7 @@ def test_writing_coach_stays_off_after_a_restart(launch: _Launch) -> None:
 def test_writing_coach_is_not_built_where_it_does_not_exist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(main, "is_writing_coach_supported", lambda: False)
+    monkeypatch.setattr(main, "supported_modules", frozenset)
     assert main.build_writing_coach(SettingsStore(tmp_path / "settings.json")) is None
 
 
@@ -297,7 +310,41 @@ def test_writing_coach_receives_the_attachment_check(
     del qt_app
     repository = SqliteConsentRepository(tmp_path / "iris_memory.db")
     monkeypatch.setattr(main, "SqliteConsentRepository", lambda: repository)
-    monkeypatch.setattr(main, "is_writing_coach_supported", lambda: True)
+    monkeypatch.setattr(main, "supported_modules", lambda: {WRITING_COACH_KEY})
     coach = main.build_writing_coach(SettingsStore(tmp_path / "settings.json"))
     assert coach is not None
     assert coach._create_attachment_check is create_attachment_check
+
+
+def test_the_tutor_is_started_and_its_changes_reach_the_window(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    _iris, window = launch()
+    tutor = window._tutor
+    assert isinstance(tutor, Tutor)
+    # Sans accès aux pages ici : le module le dit, et la fenêtre l'affiche.
+    wait_for(qt_app, lambda: tutor.status is ModuleStatus.UNAVAILABLE)
+    window._navigate(SCREEN_TUTOR_DETAIL)
+    tutor.set_enabled(False)
+    _restarted, new_window = launch()
+    assert new_window._tutor is not None
+    assert new_window._tutor.status is ModuleStatus.PAUSED
+
+
+def test_the_tutor_can_open_its_settings_in_iris(
+    launch: _Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iris, window = launch()
+    shown: list[HomeWindow] = []
+    monkeypatch.setattr(HomeWindow, "show", lambda self: shown.append(self))
+    assert isinstance(window._tutor, Tutor)
+    window._tutor.settings_requested.emit()
+    assert window._active_screen == SCREEN_TUTOR_DETAIL
+    assert shown == [window]
+
+
+def test_the_tutor_is_not_built_where_it_does_not_exist(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(main, "supported_modules", frozenset)
+    assert main.build_tutor(SettingsStore(tmp_path / "settings.json")) is None
