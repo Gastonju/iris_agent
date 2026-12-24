@@ -150,8 +150,9 @@ def _demo_review(*, is_right: bool) -> dict[str, Any]:
     if not is_right:
         return {
             "is_right": False,
-            "text": "Tu as additionné 5 et 105. Mais un euro reçu plus tard vaut moins "
-            "qu'aujourd'hui. Par combien diviser chaque flux ?",
+            "text": "Tu as additionné 5 et 105.",
+            "question": "Un euro reçu plus tard vaut-il autant qu'aujourd'hui ? Par combien "
+            "diviser chaque flux ?",
             "points": _points("Prix ?", "÷ ?", "÷ ?"),
             "weak_point": "Tu as additionné les flux sans les actualiser.",
             "card_question": "",
@@ -161,6 +162,7 @@ def _demo_review(*, is_right: bool) -> dict[str, Any]:
         "is_right": True,
         "text": "Le prix dépasse 100 € parce que le coupon (5 %) est plus haut que le taux du "
         "marché (4 %).",
+        "question": "",
         "points": _points("101,89 €", "÷ 1,04 = 4,81", "÷ 1,04² = 97,08"),
         "weak_point": "",
         "card_question": _DEMO_CARDS["why"]["question"],

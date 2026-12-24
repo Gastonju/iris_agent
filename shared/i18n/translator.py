@@ -811,6 +811,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Tu bloques sur cette question ?": "Stuck on this question?",
     "Je peux te donner un indice.": "I can give you a hint.",
     "Un indice": "A hint",
+    "Tu bloques sur un exercice ?": "Stuck on an exercise?",
+    "Dis-moi lequel, je te donne un indice.": "Tell me which one, I'll give you a hint.",
+    "Choisir l'exercice": "Choose an exercise",
+    "Sur quel exercice veux-tu un indice ?": "Which exercise do you want a hint on?",
+    "Un autre exercice": "Another exercise",
+    "Question suivante": "Next question",
+    "Un indice sur un exercice, ou des fiches sur toute la page.": (
+        "A hint on an exercise, or flashcards on the whole page."
+    ),
     "Besoin d'aide ?": "Need help?",
     "Je peux t'expliquer cette page et préparer des fiches.": (
         "I can explain this page and make flashcards."

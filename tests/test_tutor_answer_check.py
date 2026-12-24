@@ -90,6 +90,9 @@ def test_a_hint_that_contains_the_result_gives_it_away() -> None:
     assert reveals("Le prix vaut 101,89 €.", EXPECTED, STATEMENT)
     assert reveals("Tu dois trouver environ 102.", EXPECTED, STATEMENT)
     assert not reveals("Divise 105 par 1,04².", EXPECTED, STATEMENT)
+    # La division toute prête donne le résultat autant que le résultat lui-même.
+    assert reveals("Il reste 11 trèfles sur 50 cartes.", 11 / 50, "Un jeu de 52 cartes.")
+    assert not reveals("Il y a 13 trèfles sur 52 cartes.", 1 / 4, "13 trèfles, 52 cartes.")
 
 
 def test_a_number_already_in_the_statement_gives_nothing_away() -> None:

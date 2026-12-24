@@ -6,15 +6,18 @@ from collections.abc import Callable
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QFrame, QLabel, QPlainTextEdit, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
 
-from shared.side_panel.parts import text_label
+from shared.side_panel.parts import outline_button, text_label
+from shared.side_panel.side_panel import CONTENT_WIDTH_PX
 from shared.ui_theme.theme import theme_manager
 
 _CARD_PADDING_PX = 14
 _CARD_SPACING_PX = 6
 _CARD_RADIUS_PX = 14
 _SERIF_FAMILY = "Georgia"
+# Place perdue de chaque côté du texte d'un bouton.
+_BUTTON_PADDING_PX = 16
 # Taille des lettres selon la longueur : un long texte doit tenir sur la fiche.
 _READING_SIZES = ((110, 20), (220, 17))
 _SMALLEST_READING_PX = 14
@@ -51,6 +54,26 @@ def serif_label(text: str, size_px: int, *, bold: bool = False) -> QLabel:
     label = text_label(text, theme_manager.current.slate_900, size_px, bold=bold)
     label.setStyleSheet(f"{label.styleSheet()} font-family: {_SERIF_FAMILY};")
     return label
+
+
+def choice_button(text: str, on_click: Callable[[], None]) -> QPushButton:
+    """Un choix d'une liste du panneau, sur une ligne, coupé s'il est trop long.
+
+    Args:
+        text: Texte tel quel : il peut venir d'une autre application.
+        on_click: Appelé au clic.
+    """
+    button = outline_button("", on_click)
+    style = "QPushButton { text-align: left; font-weight: 500; }"
+    button.setStyleSheet(button.styleSheet() + style)
+    # Sinon la police mesurée n'est pas celle qui s'affiche.
+    button.ensurePolished()
+    room = CONTENT_WIDTH_PX - 2 * _BUTTON_PADDING_PX
+    shown = button.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room)
+    # Pour Qt, « & » souligne la lettre qui suit.
+    button.setText(shown.replace("&", "&&"))
+    button.setAccessibleName(text)
+    return button
 
 
 class WritingBox(QPlainTextEdit):

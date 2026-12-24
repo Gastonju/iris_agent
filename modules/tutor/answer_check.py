@@ -8,6 +8,7 @@ import operator
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import pairwise
 
 _MAX_FORMULA_CHARS = 400
 _MAX_EXPONENT = 1000.0
@@ -60,9 +61,18 @@ def reveals(text: str, expected: float, statement: str) -> bool:
     if abs(expected) <= _COMMON_UP_TO and expected == round(expected):
         return False
     known = {number.value for number in _numbers(statement)}
-    return any(
+    shown = _numbers(text)
+    if any(
         _is_close(number.value, expected, number.decimals) and number.value not in known
-        for number in _numbers(text)
+        for number in shown
+    ):
+        return True
+    # « 11 trèfles sur 50 cartes » : la division est toute prête.
+    return any(
+        bottom.value != 0
+        and not {top.value, bottom.value} <= known
+        and _is_close(top.value / bottom.value, expected, _EXACT_DECIMALS)
+        for top, bottom in pairwise(shown)
     )
 
 

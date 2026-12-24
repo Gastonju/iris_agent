@@ -36,8 +36,10 @@ from modules.tutor.teacher_rules import (
     HINT_RULES,
     MAX_STEPS,
     NEXT_HINT_RULES,
+    NEXT_QUESTION_RULES,
     PRACTICE_RULES,
     REVIEW_RULES,
+    SEVERAL_QUESTIONS_RULES,
     TRY_AGAIN,
     TURN_RULES,
 )
@@ -58,6 +60,9 @@ _MAX_KNOWN_NAMES = 30
 _MAX_TERMS = 3
 # « human capital », mais pas « G(E) ».
 _TERM = re.compile(r"[^\W\d_]{4}")
+
+# Début d'une piste sur un exercice à plusieurs questions : « Question a) : … ».
+_QUESTION_NAME = re.compile(r"Question \w{1,4}\b", re.IGNORECASE)
 
 _LANGUAGES = {"fr": "français", "en": "anglais"}
 _TEXT: dict[str, Any] = {"type": "string"}
@@ -103,12 +108,20 @@ class Teacher:
             subjects: Matières déjà suivies, pour ne pas en créer deux du même nom.
             notions: Notions déjà suivies.
         """
-        schema = json_object(hint=_TEXT, points=_POINTS, formula=_TEXT, subject=_TEXT, notion=_TEXT)
+        schema = json_object(
+            solution=_TEXT,
+            hint=_TEXT,
+            points=_POINTS,
+            formula=_TEXT,
+            subject=_TEXT,
+            notion=_TEXT,
+        )
         text = "\n\n".join(
             (_quoted("Exercice", exercise.with_answers()), _known_names(subjects, notions))
         )
 
-        for rules in (HINT_RULES, HINT_RULES + TRY_AGAIN):
+        first_rules = _with_questions(HINT_RULES, exercise)
+        for rules in (first_rules, first_rules + TRY_AGAIN):
             answer = self._ask(rules, text, schema)
             hint = Hint(_text(answer, "hint"), _points(answer))
             expected = calculate(_text(answer, "formula", required=False))
@@ -121,11 +134,31 @@ class Teacher:
                 )
         raise AiError(AiProblem.FAILED)
 
-    def next_hint(self, exercise: Exercise, hints: Sequence[Hint], expected: float | None) -> Hint:
-        """Piste de plus, qui va un cran plus loin que `hints`."""
-        schema = json_object(hint=_TEXT, points=_POINTS)
+    def next_hint(
+        self,
+        exercise: Exercise,
+        hints: Sequence[Hint],
+        expected: float | None,
+        *,
+        next_question: bool = False,
+    ) -> Hint:
+        """Piste de plus, qui va un cran plus loin que `hints`.
+
+        Args:
+            exercise: Exercice, avec ce que l'élève a déjà écrit.
+            hints: Pistes déjà données, dans l'ordre.
+            expected: Résultat calculé, à ne pas révéler.
+            next_question: Passe à la question qui suit celle de la dernière piste.
+        """
+        next_rules = _with_questions(
+            NEXT_QUESTION_RULES if next_question else NEXT_HINT_RULES, exercise
+        )
+        schema = json_object(solution=_TEXT, hint=_TEXT, points=_POINTS)
         text = f"{_quoted('Exercice', exercise.with_answers())}\n\n{_given(hints)}"
-        for rules in (NEXT_HINT_RULES, NEXT_HINT_RULES + TRY_AGAIN):
+        if not next_question and hints and (same := _QUESTION_NAME.match(hints[-1].text)):
+            # Sinon l'IA passe d'elle-même à la question suivante.
+            text += f"\n\nQuestion visée, et aucune autre : {same.group()})"
+        for rules in (next_rules, next_rules + TRY_AGAIN):
             answer = self._ask(rules, text, schema)
             hint = Hint(_text(answer, "hint"), _points(answer))
             if not _gives_away(hint, expected, exercise):
@@ -143,8 +176,11 @@ class Teacher:
         """Dit si `attempt` est juste, et sinon où est l'erreur, sans donner la réponse."""
         verdict = _verdict(attempt, expected)
         schema = json_object(
+            solution=_TEXT,
             is_right=_YES_NO,
+            # Séparé de `text` : en une seule phrase, l'IA corrige l'élève et donne la réponse.
             text=_TEXT,
+            question=_TEXT,
             points=_POINTS,
             weak_point=_TEXT,
             card_question=_TEXT,
@@ -162,9 +198,10 @@ class Teacher:
             answer = self._ask(rules, text, schema)
             # Un calcul exact l'emporte sur l'avis de l'IA quand il confirme la réponse.
             right = verdict is True or answer.get("is_right") is True
-            hint = Hint(_text(answer, "text"), _points(answer))
+            comment, points = _text(answer, "text"), _points(answer)
             if right:
-                return Review(True, hint, card=_card(answer, notion))
+                return Review(True, Hint(comment, points), card=_card(answer, notion))
+            hint = Hint(f"{comment} {_text(answer, 'question')}", points)
             if not _gives_away(hint, expected, exercise):
                 return Review(False, hint, _text(answer, "weak_point", required=False))
         raise AiError(AiProblem.FAILED)
@@ -314,6 +351,10 @@ class Teacher:
     def _ask(self, rules: str, text: str, schema: dict[str, Any]) -> dict[str, Any]:
         common = COMMON_RULES.format(language=self._language)
         return self._ask_ai(f"{common}\n\n{rules}", text, schema, max_tokens=_MAX_TOKENS)
+
+
+def _with_questions(rules: str, exercise: Exercise) -> str:
+    return rules + SEVERAL_QUESTIONS_RULES if exercise.has_several_questions else rules
 
 
 def _verdict(attempt: str, expected: float | None) -> bool | None:

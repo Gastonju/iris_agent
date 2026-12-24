@@ -162,13 +162,19 @@ _DOCUMENT_NAME = re.compile(
     r"|Overleaf|Colab|Jupyter|LibreOffice)\b",
     re.IGNORECASE,
 )
-# Un exercice doit être numéroté : « exercice 2025 » est une année de comptes.
+# Une feuille de plusieurs exercices. Au singulier, il faut un numéro : « exercice 2025 » est une
+# année de comptes, « TD » le nom d'une banque.
+_EXERCISES = (
+    r"(d ?)?exercices|exercises|exos?|problem ?sets?|psets?|\d{1,2} (td|tp)"
+    r"|(exercice|exercise|tds?|tps?|labs?|seminar)\s*\d{1,2}"
+)
+_EXERCISE_FILE = re.compile(rf"\b({_EXERCISES})\b", re.IGNORECASE)
 _COURSE_FILE = re.compile(
     rf"\b(cours\b{_NOT_MARKET}|(lectures?|lesson|le[çc]on|polycopi[ée]|poly|syllabus|corrig[ée]s?"
-    r"|[ée]nonc[ée]s?|annales|quiz|qcm|exercices|exercises|homework|pset|problem set|midterm"
+    rf"|[ée]nonc[ée]s?|annales|quiz|qcm|{_EXERCISES}|homework|home assignment|midterm"
     r"|final exam|partiels?|r[ée]visions|study guide|flash ?cards|(bac|brevet|concours) blanc"
     r"|fiches? (de |d['’])?(r[ée]visions?|cours|lecture|vocabulaire)"
-    r"|(exercice|exercise|chapitre|chapter|chap|ch|le[çc]on|lec|unit|td|tp|tds|dm|ds|cm|exam|examen"
+    r"|(chapitre|chapter|chap|ch|le[çc]on|lec|unit|dm|ds|cm|hw|assignment|exam|examen"
     r"|s[ée]ance|semaine|week|amphi|colle|kh[ôo]lle)\s*\d{1,2})\b)",
     re.IGNORECASE,
 )
@@ -206,9 +212,19 @@ def evidence_in(page: Page) -> Evidence:
 
 
 def is_course_file(window_title: str) -> bool:
-    """Cette fenêtre montre un document dont le nom annonce un cours."""
+    """Cette fenêtre montre un document dont le nom annonce un cours ou des exercices."""
+    return _COURSE_FILE.search(_document_words(window_title)) is not None
+
+
+def is_exercise_file(window_title: str) -> bool:
+    """Cette fenêtre montre un document dont le nom annonce plusieurs exercices."""
+    return _EXERCISE_FILE.search(_document_words(window_title)) is not None
+
+
+def _document_words(window_title: str) -> str:
+    """Nom du document, un espace entre chaque mot. Vide pour une page ordinaire."""
     file = _FILE_NAME.search(window_title) or _DOCUMENT_NAME.search(window_title)
-    return file is not None and bool(_COURSE_FILE.search(_WORD_BREAK.sub(" ", file.group(1))))
+    return "" if file is None else _WORD_BREAK.sub(" ", file.group(1))
 
 
 def is_exam(page: Page) -> bool:

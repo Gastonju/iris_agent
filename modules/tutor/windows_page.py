@@ -17,7 +17,7 @@ import psutil
 import win32gui
 import win32process
 
-from modules.tutor.page import FIELD_MARK, AnswerField, Page, PageWindow
+from modules.tutor.page import FIELD_MARK, AnswerField, Page, PageWindow, shows_pdf
 from shared import ui_automation
 from shared.pdf_text.pdf_file import local_pdf
 from shared.screen_area import ScreenBox
@@ -47,6 +47,16 @@ _DESCENDANTS = 4
 _START, _END = 0, 1
 _FIREFOX = "Gecko"
 _SEARCH_ROLE = "searchbox"
+# Ce qu'on demande à un visiteur, pas à un élève : « E-mail * », « Laisser un commentaire », ou
+# la page d'un PDF affiché dans un cadre du site.
+_VISITOR_LABEL = re.compile(
+    r"^(votre |ton |your |first |last |full )?(nom|pr[ée]nom|name|pseudo|username|t[ée]l[ée]phone"
+    r"|phone( number)?|site( web)?|website|url|comments?|message"
+    r"|page number|zoom level|num[ée]ro de page|niveau de zoom)\W*$"
+    r"|\be-?mail\b|\bcourriel\b|\bnewsletter\b|\bcommentaires?\b"
+    r"|\b(add|leave|write|post) (a |your )?(public )?(comment|reply)\b",
+    re.IGNORECASE,
+)
 
 # Là où l'on étudie. Iris ne lit la page d'aucune autre application.
 _APPS = frozenset(
@@ -99,6 +109,8 @@ class _Document:
     pattern: Any
     is_firefox: bool
     pdf: Path | None
+    # Les cases « numéro de page » et « zoom » du lecteur de PDF ne sont pas des réponses.
+    has_answers: bool
     # Élément qui porte l'adresse, `None` hors d'un navigateur.
     source: Any
 
@@ -165,15 +177,15 @@ class WindowsPageReader:
         )
         best: _Document | None = None
         longest = 0
-        pdf: Path | None = None
         source: Any = None
+        address = ""
         for index in range(found.Length):
             element = found.GetElement(index)
             raw = element.GetCurrentPattern(_TEXT_PATTERN)
             # L'adresse est celle de la page, pas celle du lecteur de PDF ou d'un cadre dedans.
             if source is None and ui_automation.is_displayed_page(element):
                 source = element
-                pdf = local_pdf(ui_automation.address_of(element))
+                address = ui_automation.address_of(element)
             if element.CurrentIsOffscreen or not raw:
                 continue
             pattern = raw.QueryInterface(self._api.IUIAutomationTextPattern)
@@ -181,7 +193,8 @@ class WindowsPageReader:
             if length > longest:
                 longest = length
                 is_firefox = element.CurrentFrameworkId == _FIREFOX
-                best = _Document(window, element, pattern, is_firefox, pdf, source)
+                pdf, has_answers = local_pdf(address), not shows_pdf(window.title, address)
+                best = _Document(window, element, pattern, is_firefox, pdf, has_answers, source)
         return best
 
     def _read_range(self, document: _Document) -> Page:
@@ -191,7 +204,7 @@ class WindowsPageReader:
         cuts: list[tuple[int, int, str]] = []
         fields = []
         found = document.element.FindAllBuildCache(_DESCENDANTS, self._is_edit, self._request)
-        for index in range(min(found.Length, _MAX_FIELDS)):
+        for index in range(min(found.Length, _MAX_FIELDS)) if document.has_answers else ():
             element = found.GetElement(index)
             try:
                 content = pattern.RangeFromChild(element)
@@ -199,6 +212,9 @@ class WindowsPageReader:
                 start = self._length_before(pattern, content, _START)
             except _APP_ERRORS:
                 # Champ dessiné hors du texte de la page.
+                continue
+            if _is_for_visitors(element):
+                cuts.append((start, min(start + len(value), len(text)), ""))
                 continue
             field = _answer_field(element, _clean(value))
             if field is not None and start + len(value) <= len(text):
@@ -233,6 +249,10 @@ class WindowsPageReader:
             get = element.GetCachedPropertyValue
             if get(_CONTROL_TYPE) == _EDIT:
                 value = str(get(_VALUE) or "")
+                if _is_for_visitors(element):
+                    # Firefox répète ensuite ce qui y est écrit.
+                    previous = value
+                    continue
                 field = _answer_field(element, value)
                 # Firefox répète ensuite le contenu du champ comme un texte ordinaire.
                 line, previous = (value, value) if field is None else (FIELD_MARK, value)
@@ -253,13 +273,20 @@ class WindowsPageReader:
         return _page(document.window.title, "\n".join(lines)[:_MAX_CHARS], tuple(fields))
 
 
-def _answer_field(element: Any, value: str) -> AnswerField | None:
-    """Champ de réponse, `None` pour une recherche ou un long texte."""
+def _is_for_visitors(element: Any) -> bool:
+    """Recherche, adresse e-mail, commentaire : ni un exercice, ni un texte à garder."""
     get = element.GetCachedPropertyValue
     if get(_IS_PASSWORD):
         raise _PasswordOnPageError
+    label = str(get(_NAME) or "").strip()
+    return get(_ARIA_ROLE) == _SEARCH_ROLE or _VISITOR_LABEL.search(label) is not None
+
+
+def _answer_field(element: Any, value: str) -> AnswerField | None:
+    """Champ de réponse, `None` pour un long texte."""
+    get = element.GetCachedPropertyValue
     value = value.strip()
-    if get(_ARIA_ROLE) == _SEARCH_ROLE or len(value) > _MAX_ANSWER_CHARS:
+    if len(value) > _MAX_ANSWER_CHARS:
         return None
     label = str(get(_NAME) or "").strip()[:_MAX_LABEL_CHARS]
     return AnswerField(label, value, has_focus=bool(get(_HAS_FOCUS)))

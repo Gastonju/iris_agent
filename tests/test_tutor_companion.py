@@ -7,8 +7,8 @@ from dataclasses import replace
 import pytest
 
 from modules.tutor.companion import STUCK_AFTER_S, Companion, Showing, Sight
-from modules.tutor.page import Page, PageWindow
-from tests._tutor_scene import AREA, WINDOW, FakeReader, bond_page
+from modules.tutor.page import FIELD_MARK, AnswerField, Page, PageWindow
+from tests._tutor_scene import AREA, TITLE, WINDOW, FakeReader, bond_page
 
 _TICK_S = 0.5
 _OTHER = PageWindow((1, "Actualités"), "Actualités", AREA)
@@ -241,8 +241,35 @@ def test_a_refused_hint_is_not_offered_again(desk: _Desk) -> None:
     desk.companion.accompany()
     stuck = desk.wait(STUCK_AFTER_S + 2)
     assert stuck.window is not None and stuck.exercise is not None
-    desk.companion.leave_alone(stuck.window, stuck.exercise)
+    desk.companion.leave_alone(stuck.window, stuck.exercises)
     assert desk.wait(STUCK_AFTER_S * 2).showing is Showing.PILL
+
+
+def test_a_lesson_is_never_hard(desk: _Desk) -> None:
+    """Un cours n'a rien à résoudre : aucun indice, même après dix minutes de lecture."""
+    title = "QE_Macro_Lecture_chapter4_2026.pdf - Google Chrome"
+    lesson = Page(title, "4.1. Physical capital\n4.2. Growth accounting", visible=(0, 40))
+    desk.companion.accompany()
+    desk.open(title, lesson)
+    sight = desk.wait(STUCK_AFTER_S * 5)
+    assert sight.showing is Showing.PILL
+    assert sight.exercise is not None and not sight.exercise.is_solvable
+
+
+def test_the_answer_of_the_second_exercise_is_read_from_the_top_of_the_page(desk: _Desk) -> None:
+    """L'élève demande de l'aide sur le deuxième, et quitte le champ : la page montre le premier."""
+
+    def page(answer: str) -> Page:
+        text = f"Exercice 1\nPrix ?\n{FIELD_MARK}\nExercice 2\nTaux ?\n{FIELD_MARK}"
+        fields = (AnswerField("", ""), AnswerField("", answer))
+        return Page(TITLE, text, fields, (0, len(text)))
+
+    desk.show(page(""))
+    desk.companion.accompany()
+    desk.companion.help_with(WINDOW, desk.wait(2).exercises[1])
+    desk.show(page("4 %"))
+    desk.wait(3)
+    assert desk.attempts == ["4 %"]
 
 
 def test_the_time_spent_asleep_does_not_count(desk: _Desk) -> None:

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from functools import partial
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QFrame, QLineEdit, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout
 
 from modules.tutor.lesson import Hint, NewCard
-from modules.tutor.parts import serif_label, tinted_card
+from modules.tutor.parts import choice_button, serif_label, tinted_card
+from modules.tutor.study_page import Exercise
 from modules.tutor.timeline import Timeline
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
 from shared.i18n.translator import tr, translator
@@ -21,6 +23,8 @@ from shared.ui_theme.theme import theme_manager
 _SKELETON_WIDTHS_PX = (320, 260, 300, 190)
 _SKELETON_HEIGHT_PX = 10
 _ANSWER_HEIGHT_PX = 38
+_LINK_SPACING_PX = 18
+_LINKS_PER_ROW = 2
 _MAX_ANSWER_CHARS = 500
 AI_OFF_TEXTS = (
     "L'IA est coupée pour le Tutor",
@@ -108,23 +112,53 @@ class RemovalView(ThemedView):
         column.addWidget(panel_button(tr("Supprimer"), self._on_remove, primary=False))
 
 
+class ExerciseListView(ThemedView):
+    """« Sur quel exercice ? » : un bouton par exercice de la page."""
+
+    def __init__(
+        self, exercises: Sequence[Exercise], on_choose: Callable[[Exercise], None]
+    ) -> None:
+        """Construit la vue.
+
+        Args:
+            exercises: Exercices de la page, dans l'ordre.
+            on_choose: Reçoit celui que l'élève choisit.
+        """
+        super().__init__()
+        self._exercises, self._on_choose = exercises, on_choose
+        self.rebuild()
+
+    def build(self, column: QVBoxLayout) -> None:
+        """Question, puis le début de chaque énoncé."""
+        theme = theme_manager.current
+        question = tr("Sur quel exercice veux-tu un indice ?")
+        column.addWidget(text_label(question, theme.slate_900, 14, bold=True))
+        for exercise in self._exercises:
+            column.addWidget(choice_button(exercise.heading, partial(self._on_choose, exercise)))
+
+
 class HintView(ThemedView):
     """Une piste numérotée et, si elle aide, sa ligne de points."""
 
-    def __init__(self, number: int, hint: Hint, on_more: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        number: int,
+        hint: Hint,
+        choices: Sequence[tuple[str, Callable[[], None]]],
+    ) -> None:
         """Construit la vue.
 
         Args:
             number: Rang de la piste, à partir de 1.
             hint: La piste.
-            on_more: Demande une piste de plus.
+            choices: Liens vers la suite : texte source en français et action.
         """
         super().__init__()
-        self._number, self._hint, self._on_more = number, hint, on_more
+        self._number, self._hint, self._choices = number, hint, choices
         self.rebuild()
 
     def build(self, column: QVBoxLayout) -> None:
-        """Carte de la piste, ligne de points et lien vers la piste suivante."""
+        """Carte de la piste, ligne de points et liens vers la suite."""
         theme = theme_manager.current
         card, inside = tinted_card(theme.slate_100)
         label = tr("Indice {number}").format(number=self._number)
@@ -132,15 +166,25 @@ class HintView(ThemedView):
         inside.addWidget(text_label(self._hint.text, theme.slate_900, 14))
         column.addWidget(card)
         _add_timeline(column, self._hint)
-        more = link_button(tr("Encore un indice"), self._on_more)
-        column.addWidget(more, 0, Qt.AlignmentFlag.AlignHCenter)
+        for first in range(0, len(self._choices), _LINKS_PER_ROW):
+            links = QHBoxLayout()
+            links.setSpacing(_LINK_SPACING_PX)
+            links.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            for label, on_click in self._choices[first : first + _LINKS_PER_ROW]:
+                links.addWidget(link_button(tr(label), on_click))
+            column.addLayout(links)
 
 
 class SuccessView(ThemedView):
     """« Tu y es » : l'explication, le calcul, et la fiche ajoutée aux révisions."""
 
     def __init__(
-        self, answer: str, hint: Hint, card: NewCard | None, on_open: Callable[[], None]
+        self,
+        answer: str,
+        hint: Hint,
+        card: NewCard | None,
+        on_open: Callable[[], None],
+        go_on: tuple[str, Callable[[], None]] | None = None,
     ) -> None:
         """Construit la vue.
 
@@ -149,9 +193,11 @@ class SuccessView(ThemedView):
             hint: Explication et ligne de points terminée.
             card: Fiche ajoutée, le cas échéant.
             on_open: Ouvre la fenêtre du Tutor.
+            go_on: Ce qui reste à faire sur la page : texte source en français et action.
         """
         super().__init__()
-        self._answer, self._hint, self._card, self._on_open = answer, hint, card, on_open
+        self._answer, self._hint, self._card = answer, hint, card
+        self._on_open, self._go_on = on_open, go_on
         self.rebuild()
 
     def build(self, column: QVBoxLayout) -> None:
@@ -170,7 +216,11 @@ class SuccessView(ThemedView):
             inside.addWidget(text_label(label, theme.slate_900, 13, bold=True))
             inside.addWidget(text_label(self._card.question, theme.slate_500, 12))
             column.addWidget(added)
-        column.addWidget(panel_button(tr("Ouvrir la fenêtre Tutor"), self._on_open, primary=True))
+        if self._go_on is not None:
+            label, go_on = self._go_on
+            column.addWidget(panel_button(tr(label), go_on, primary=True))
+        open_room = tr("Ouvrir la fenêtre Tutor")
+        column.addWidget(panel_button(open_room, self._on_open, primary=self._go_on is None))
 
 
 class AnswerBox(QLineEdit):

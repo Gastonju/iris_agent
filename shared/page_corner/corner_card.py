@@ -26,6 +26,7 @@ _CARD_LOGO_PX = 34
 _PILL_PX = 44
 _PILL_LOGO_PX = 26
 _ROW_SPACING_PX = 14
+_BUTTONS_PER_ROW = 2
 _MAX_TITLE_CHARS = 60
 
 
@@ -39,7 +40,7 @@ class CardAction:
 
 @dataclass(frozen=True)
 class CardSection:
-    """Un ou deux boutons sur le même sujet, sous un titre s'il y a plusieurs rubriques."""
+    """Boutons sur le même sujet, sous un titre s'il y a plusieurs rubriques."""
 
     actions: tuple[CardAction, ...]
     heading: str = ""
@@ -127,23 +128,26 @@ class CornerCard(FloatingWidget):
 
     def _build_section(self, section: CardSection, *, is_first: bool) -> QVBoxLayout:
         rows = QVBoxLayout()
-        rows.setSpacing(6)
+        rows.setSpacing(8)
         if section.heading:
             color = theme_manager.current.slate_500
             rows.addWidget(text_label(tr(section.heading), color, 12, bold=True))
-        buttons = QHBoxLayout()
-        buttons.setSpacing(10)
-        for index, action in enumerate(section.actions):
-            use = partial(self._use, action)
-            # Une seule action mise en avant sur toute la carte.
-            is_main = is_first and index == 0
-            button = (
-                panel_button(tr(action.label), use, primary=True)
-                if is_main
-                else outline_button(tr(action.label), use)
-            )
-            buttons.addWidget(button, 1)
-        rows.addLayout(buttons)
+        # Au-delà d'une ligne, c'est une liste : aucun choix ne vaut mieux que les autres.
+        is_list = len(section.actions) > _BUTTONS_PER_ROW
+        for first in range(0, len(section.actions), _BUTTONS_PER_ROW):
+            buttons = QHBoxLayout()
+            buttons.setSpacing(10)
+            for index, action in enumerate(section.actions[first : first + _BUTTONS_PER_ROW]):
+                use = partial(self._use, action)
+                # Une seule action mise en avant sur toute la carte.
+                is_main = is_first and index == 0 and not is_list
+                button = (
+                    panel_button(tr(action.label), use, primary=True)
+                    if is_main
+                    else outline_button(tr(action.label), use)
+                )
+                buttons.addWidget(button, 1)
+            rows.addLayout(buttons)
         return rows
 
     def _use(self, action: CardAction) -> None:

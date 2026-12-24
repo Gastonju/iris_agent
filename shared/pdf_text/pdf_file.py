@@ -44,8 +44,12 @@ class PdfError(Exception):
         self.problem = problem
 
 
-def read_pdf(path: Path) -> tuple[str, ...]:
-    """Lit le texte de chaque page, formules remises dans l'ordre. Vide pour une image.
+def read_pdf(path: Path, *, with_formulas: bool = True) -> tuple[str, ...]:
+    """Lit le texte de chaque page. Vide pour une image.
+
+    Args:
+        path: Fichier à lire.
+        with_formulas: Remet les formules dans l'ordre, ce qui prend presque tout le temps.
 
     Raises:
         PdfError: Fichier absent, abîmé, protégé, ou fait seulement d'images.
@@ -58,7 +62,10 @@ def read_pdf(path: Path) -> tuple[str, ...]:
         logger.info("PDF illisible : %s.", error.name)
         raise PdfError(PdfProblem.UNREADABLE)
     count = min(document.pageCount(), _MAX_PAGES)
-    pages = tuple(_clean(ordered_text(document, page)) for page in range(count))
+    pages = tuple(
+        _clean(ordered_text(document, page) if with_formulas else document.getAllText(page).text())
+        for page in range(count)
+    )
     document.close()
     if all(len(page) < _MIN_PAGE_CHARS for page in pages):
         raise PdfError(PdfProblem.SCANNED)

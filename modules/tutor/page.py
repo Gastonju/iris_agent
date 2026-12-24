@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import platform
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -11,6 +12,8 @@ from shared.screen_area import ScreenBox
 
 # Tient la place d'un champ dans le texte. Caractère réservé : aucune page ne l'affiche.
 FIELD_MARK = "\ue000"
+# « cours.pdf » dans le titre ou l'adresse, « arxiv.org/pdf/… ».
+_PDF_NAME = re.compile(r"\.pdf\b|/pdf/", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,11 @@ class Page:
     pdf: Path | None = field(default=None, repr=False)
     # Vide hors d'un navigateur. Ne quitte jamais l'ordinateur.
     address: str = field(default="", repr=False)
+
+
+def shows_pdf(title: str, address: str) -> bool:
+    """Le navigateur ou le logiciel affiche un PDF, d'après son titre ou son adresse."""
+    return _PDF_NAME.search(f"{title}\n{address}") is not None
 
 
 class PageReader(Protocol):
