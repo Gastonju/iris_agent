@@ -81,7 +81,6 @@ class AiStatus(StrEnum):
     """Où en est l'IA pour le texte affiché."""
 
     REFUSED = "refused"
-    TO_ALLOW = "to_allow"
     IDLE = "idle"
     WAITING = "waiting"
     READY = "ready"
@@ -99,7 +98,7 @@ class AiState:
     @property
     def is_allowed(self) -> bool:
         """L'utilisateur a donné son accord."""
-        return self.status not in (AiStatus.REFUSED, AiStatus.TO_ALLOW)
+        return self.status is not AiStatus.REFUSED
 
 
 # (texte, langue de l'interface) -> relecture. Lève `AiError`.

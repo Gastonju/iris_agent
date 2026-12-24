@@ -43,7 +43,6 @@ _NO_ACTION = ReviewActions(
     copy=lambda _text: None,
     ignore=lambda _key: None,
     ask_ai=lambda: None,
-    allow_ai=lambda _allowed: None,
     show_rewrite=lambda _shows: None,
 )
 
@@ -321,7 +320,7 @@ def test_every_text_exists_in_english(coach: WritingCoach) -> None:
                 shown += [label.text() for label in view.findChildren(QLabel)]
                 shown += [item.text() for item in view.findChildren(QPushButton)]
     assert not _FRENCH_WORDS.intersection(" ".join(shown).lower().split())
-    assert {"The AI is rewriting your text…", "Go further with AI?", "Yes, use AI"} <= set(shown)
+    assert {"The AI is rewriting your text…"} <= set(shown)
     assert {tr(message) for message in PROBLEM_MESSAGES.values()} <= set(shown)
 
 

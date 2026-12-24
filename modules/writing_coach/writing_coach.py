@@ -25,7 +25,7 @@ from modules.writing_coach.watcher import LacksAttachment, Review
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
-from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.module_status import ModuleStatus
 from shared.screen_area import screen_of, to_logical
@@ -91,10 +91,9 @@ class WritingCoach(QObject):
         self._ai = AiState(AiStatus.IDLE)
         self.underlines = Underlines()
         self.badge = Badge()
-        requests = PanelRequests(
-            apply=self._apply, ignore=self._ignore, ask_ai=self._ask_ai, allow_ai=self._allow_ai
+        self.panel = ReviewPanel(
+            PanelRequests(apply=self._apply, ignore=self._ignore, ask_ai=self._ask_ai)
         )
-        self.panel = ReviewPanel(requests)
         self.badge.clicked.connect(self._on_badge_clicked)
         self._status_changed.connect(self._on_status)
         self._reviewed.connect(self._on_reviewed)
@@ -249,20 +248,9 @@ class WritingCoach(QObject):
     # ─── IA ───────────────────────────────────────────────────────────────────
 
     def _ai_state(self, review: Review) -> AiState:
-        status = self._consents.status(ConsentFeature.CLOUD_WRITING)
-        if status is ConsentStatus.DECLINED:
+        if not self.ai_consent_granted:
             return AiState(AiStatus.REFUSED)
-        if status is ConsentStatus.UNDECIDED:
-            return AiState(AiStatus.TO_ALLOW)
         return self._ai if review.text == self._ai_text else AiState(AiStatus.IDLE)
-
-    def _allow_ai(self, review: Review, allowed: bool) -> None:
-        self._consents.set_consent(ConsentFeature.CLOUD_WRITING, granted=allowed)
-        if allowed:
-            self._ask_ai(review)
-        else:
-            self.panel.update_review(review, self._ai_state(review))
-        self.changed.emit()
 
     def _ask_ai(self, review: Review) -> None:
         self._start_ai(review)

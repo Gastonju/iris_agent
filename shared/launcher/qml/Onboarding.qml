@@ -10,10 +10,11 @@ Item {
     id: root
 
     readonly property int stepCount: 4
+    readonly property int aiStep: 2
     readonly property var stepLabels: [
         Tr.translate("Découvrir"),
         Tr.translate("Les modules"),
-        Tr.translate("Un réglage"),
+        Tr.translate("L'IA"),
         Tr.translate("C'est prêt"),
     ]
     property int currentStep: 0
@@ -44,8 +45,10 @@ Item {
     // dont on en est sorti (voir la passation, règle "Garder le marqueur").
     signal finished()
 
+    // Sans réponse pour chaque module, la visite s'arrête à l'écran « L'IA ».
     function goToStep(index) {
-        currentStep = Math.max(0, Math.min(stepCount - 1, index))
+        const last = ConsentBridge.allAnswered ? stepCount - 1 : aiStep
+        currentStep = Math.max(0, Math.min(last, index))
     }
 
     function goPrevious() {
@@ -246,8 +249,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             variant: "ghost"
             text: Tr.translate("Passer la visite")
-            visible: root.currentStep < 2
-            onClicked: root.goToStep(2)
+            visible: root.currentStep < root.aiStep
+            onClicked: root.goToStep(root.aiStep)
         }
 
         Rectangle {
@@ -293,7 +296,7 @@ Item {
             sourceComponent: {
                 if (root.currentStep === 0) return discoverScreen
                 if (root.currentStep === 1) return modulesScreen
-                if (root.currentStep === 2) return consentScreen
+                if (root.currentStep === root.aiStep) return consentScreen
                 return readyScreen
             }
         }
@@ -356,8 +359,10 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 24
             anchors.verticalCenter: parent.verticalCenter
+            objectName: "primaryButton"
             variant: "primary"
             text: root.primaryLabel
+            enabled: root.currentStep !== root.aiStep || ConsentBridge.allAnswered
             onClicked: root.primaryAction()
         }
 

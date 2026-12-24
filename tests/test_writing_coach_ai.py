@@ -15,6 +15,7 @@ from modules.writing_coach.faults import Fault, Severity, corrected
 from modules.writing_coach.watcher import Review
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.ask_ai import AiError, AiProblem
+from shared.iris_memory.entities.consent import ConsentFeature
 from tests._writing_coach_scene import (
     FAULT,
     REVIEW,
@@ -224,35 +225,30 @@ def _open(coach: WritingCoach, review: Review = REVIEW) -> None:
     click_badge(coach)
 
 
-def test_nothing_is_sent_before_yes(qt_app: QApplication, make_coach: MakeCoach) -> None:
+@pytest.mark.parametrize("ai_allowed", [None, False])
+def test_without_a_yes_nothing_is_sent_and_the_panel_asks_nothing(
+    qt_app: QApplication, make_coach: MakeCoach, ai_allowed: bool | None
+) -> None:
+    """L'accord se donne dans la présentation ou les réglages, jamais dans le panneau."""
+    coach = make_coach(ai_allowed=ai_allowed)
+    _open(coach)
+    qt_app.processEvents()
+    assert set(buttons(coach)) == {"Ignorer", "Appliquer", "Copier"}
+    assert coach.panel.window._footer.text().startswith("Relu sur ton ordinateur")
+
+
+def test_a_yes_given_elsewhere_counts_at_the_next_click(
+    qt_app: QApplication, make_coach: MakeCoach
+) -> None:
     ai = FakeAi()
     coach = make_coach(ai_allowed=None, improve_text=ai)
     _open(coach)
-    assert "Aller plus loin avec l'IA ?" in texts(coach)
-    assert "Reformulée" not in buttons(coach)
-    assert coach.panel.window._footer.text().startswith("Relu sur ton ordinateur")
-    qt_app.processEvents()
-    assert ai.received == []
-
-    button(coach, "Oui, utiliser l'IA").click()
+    click_badge(coach)
+    coach._consents.set_consent(ConsentFeature.CLOUD_WRITING, granted=True)
+    click_badge(coach)
     wait_for(qt_app, lambda: "Relu aussi par l'IA." in texts(coach))
     assert ai.received == [(TEXT, "fr")]
-    assert coach.ai_consent_granted
-    assert "Aller plus loin avec l'IA ?" not in texts(coach)
     assert coach.panel.window._footer.text().startswith("Ton texte est envoyé à l'IA")
-
-
-def test_no_is_final_and_sends_nothing(qt_app: QApplication, make_coach: MakeCoach) -> None:
-    coach = make_coach(ai_allowed=None)
-    _open(coach)
-    button(coach, "Non merci").click()
-    assert set(buttons(coach)) == {"Ignorer", "Appliquer", "Copier"}
-    assert not coach.ai_consent_granted
-
-    restarted = make_coach(ai_allowed=None)
-    _open(restarted)
-    qt_app.processEvents()
-    assert set(buttons(restarted)) == {"Ignorer", "Appliquer", "Copier"}
 
 
 def test_typing_never_sends_anything(qt_app: QApplication, make_coach: MakeCoach) -> None:

@@ -77,7 +77,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris — bienvenue": "Iris — welcome",
     "Découvrir": "Discover",
     "Les modules": "The modules",
-    "Un réglage": "One setting",
     "C'est prêt": "You're all set",
     "Voir les modules": "See the modules",
     "Continuer": "Continue",
@@ -481,30 +480,41 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Retirer": "Remove",
     "Données du module": "Module data",
-    "Demander à l'IA quand Iris hésite ?": "Ask the AI when Iris is unsure?",
+    "L'IA": "The AI",
+    "Iris peut s'aider de l'IA": "Iris can get help from AI",
     (
-        "Si les règles locales ne reconnaissent pas une activité, le titre de la fenêtre et "
-        "le nom de l'application sont envoyés à l'IA (Groq) pour dire si c'est une distraction. "
-        "Jamais de capture d'écran. Le titre et la réponse restent enregistrés sur ton PC pour "
-        "ne pas redemander."
+        "L'IA (Groq) est un service sur Internet. Voici ce que chaque module lui envoie. "
+        "Si tu réponds non, rien n'est envoyé."
     ): (
-        "If the local rules don't recognize an activity, the window title and app name are "
-        "sent to the AI (Groq) to say whether it's a distraction. Never a screenshot. The "
-        "title and the answer stay stored on your PC so it's never asked again."
+        "The AI (Groq) is a service on the Internet. Here is what each module sends to it. "
+        "If you answer no, nothing is sent."
     ),
-    "Ton PC": "Your PC",
-    "IA (Groq)": "AI (Groq)",
-    "Comprendre les dérivées - YouTube": "Understanding derivatives - YouTube",
-    "Réponse de l'IA : ce n'est pas une distraction.": "AI's answer: this isn't a distraction.",
-    "Rien ne quitte ton PC.": "Nothing leaves your PC.",
-    "Oui, avec l'IA": "Yes, with AI",
-    "Iris tranche les cas ambigus.": "Iris settles the unclear cases.",
-    "Non, tout reste ici": "No, keep it all here",
-    "Seules les règles locales décident.": "Only the local rules decide.",
-    "Activée par défaut. Tu peux changer d'avis à tout moment dans Consentements.": (
-        "On by default. You can change your mind anytime in Consent settings."
+    (
+        "Quand Iris hésite : le titre de la fenêtre et le nom de l'application, pour savoir "
+        "si c'est une distraction. Jamais de capture d'écran."
+    ): (
+        "When Iris is unsure: the window title and the app name, to know whether it's a "
+        "distraction. Never a screenshot."
     ),
-    "L'IA t'aide sur les cas ambigus.": "The AI helps you on the unclear cases.",
+    (
+        "Quand tu cliques sur sa pastille : le texte que tu écris, pour trouver plus de fautes "
+        "et le reformuler. Jamais pendant que tu tapes."
+    ): (
+        "When you click its badge: the text you are writing, to find more mistakes and rewrite "
+        "it. Never while you type."
+    ),
+    "Oui": "Yes",
+    "Non": "No",
+    "Évite les textes confidentiels. Tu peux changer d'avis à tout moment dans Consentements.": (
+        "Avoid confidential texts. You can change your mind anytime in Consent settings."
+    ),
+    (
+        "Réponds pour chaque module pour continuer. Tu pourras changer d'avis à tout moment "
+        "dans Consentements."
+    ): (
+        "Answer for each module to continue. You can change your mind anytime in Consent settings."
+    ),
+    "L'IA (Groq) aide : {modules}.": "The AI (Groq) helps: {modules}.",
     "Tout reste sur ton PC, sans IA.": "Everything stays on your PC, no AI.",
     "Focus Guard surveille de {start} h à {end} h par défaut.": (
         "Focus Guard watches from {start}:00 to {end}:00 by default."
@@ -559,17 +569,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Reformuler avec l'IA": "Rewrite with AI",
     "L'IA reformule ton texte…": "The AI is rewriting your text…",
     "L'IA ne changerait rien à ton texte.": "The AI wouldn't change anything in your text.",
-    "Aller plus loin avec l'IA ?": "Go further with AI?",
-    "Iris peut chercher les fautes plus difficiles et reformuler ton texte. Pour ça, "
-    "chaque fois que tu cliques sur la pastille, le texte que tu écris est envoyé à Groq, "
-    "un service d'IA sur Internet. Évite les textes confidentiels. Tu peux changer d'avis "
-    "dans les réglages de Writing Coach.": (
-        "Iris can look for harder mistakes and rewrite your text. To do so, each time you click "
-        "the badge, the text you are writing is sent to Groq, an AI service on the Internet. "
-        "Avoid confidential texts. You can change your mind in the Writing Coach settings."
-    ),
-    "Oui, utiliser l'IA": "Yes, use AI",
-    "Non merci": "No thanks",
     "Réessayer": "Try again",
     "Relecture": "Proofreading",
     "Relecture et reformulation par l'IA": "AI proofreading and rewriting",

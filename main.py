@@ -56,7 +56,7 @@ from shared.launcher.home_window import (
     RangeSummaryView,
 )
 from shared.launcher.module_catalog import is_writing_coach_supported
-from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
+from shared.launcher.onboarding_wizard import OnboardingWizard, first_step_to_show
 from shared.launcher.tray_icon import AppTrayIcon
 
 logger = logging.getLogger(__name__)
@@ -563,13 +563,16 @@ def main() -> None:
     def _launch_real_app() -> None:
         kept_alive.extend(_start_app(app, args))
 
-    if has_seen_onboarding():
+    first_step = first_step_to_show()
+    if first_step is None:
         _launch_real_app()
     else:
         # Avant `build_focus_guard()` : pas encore de `FocusGuard` dont lire
         # `office_hours` au tout premier lancement (voir `_replay_onboarding`,
         # qui lit la valeur réelle une fois Focus Guard démarré).
-        wizard = OnboardingWizard(office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H))
+        wizard = OnboardingWizard(
+            office_hours=(WORK_HOURS_START_H, WORK_HOURS_END_H), initial_step=first_step
+        )
         kept_alive.append(wizard)
         wizard.completed.connect(_launch_real_app)
         wizard.show()

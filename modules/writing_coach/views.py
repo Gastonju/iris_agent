@@ -1,4 +1,4 @@
-"""Contenus du panneau « Writing Coach » : fautes, versions, pièce jointe, accord pour l'IA."""
+"""Contenus du panneau « Writing Coach » : fautes, versions proposées, pièce jointe."""
 
 from __future__ import annotations
 
@@ -44,14 +44,12 @@ class ReviewActions:
     # Ne signale plus la faute dont la clé est donnée.
     ignore: Callable[[str], None]
     ask_ai: Callable[[], None]
-    # Accord (ou refus) pour l'IA.
-    allow_ai: Callable[[bool], None]
     # Montre la version reformulée (`True`) ou corrigée.
     show_rewrite: Callable[[bool], None]
 
 
 class ReviewView(QWidget):
-    """Fautes, puis version à appliquer, puis, une seule fois, la question sur l'IA."""
+    """Fautes, puis version à appliquer."""
 
     def __init__(
         self,
@@ -81,8 +79,6 @@ class ReviewView(QWidget):
         layout.addWidget(self._faults_card() if review.faults else self._no_fault_card())
         if review.faults or ai.is_allowed:
             self._add_version(layout, shows_rewrite=ai.is_allowed and shows_rewrite)
-        if ai.status is AiStatus.TO_ALLOW:
-            layout.addWidget(self._question_card())
 
     def _faults_card(self) -> QFrame:
         worst = max(fault.severity for fault in self._review.faults)
@@ -154,23 +150,6 @@ class ReviewView(QWidget):
         copy_button = panel_button(tr("Copier"), copy, primary=False)
         layout.addWidget(apply_button)
         layout.addWidget(copy_button)
-
-    def _question_card(self) -> QFrame:
-        theme = theme_manager.current
-        card, column = _card(None)
-        title = tr("Aller plus loin avec l'IA ?")
-        column.addWidget(panel_label(title, theme.slate_900, 13, bold=True))
-        explanation = tr(
-            "Iris peut chercher les fautes plus difficiles et reformuler ton texte. Pour ça, "
-            "chaque fois que tu cliques sur la pastille, le texte que tu écris est envoyé à Groq, "
-            "un service d'IA sur Internet. Évite les textes confidentiels. Tu peux changer d'avis "
-            "dans les réglages de Writing Coach."
-        )
-        column.addWidget(panel_label(explanation, theme.slate_600, 12))
-        for text, allowed in (("Oui, utiliser l'IA", True), ("Non merci", False)):
-            answer = partial(self._actions.allow_ai, allowed)
-            column.addWidget(panel_button(tr(text), answer, primary=False))
-        return card
 
 
 class AppliedView(QWidget):

@@ -1,0 +1,49 @@
+"""Ce que chaque module envoie à l'IA : la présentation demande l'accord, module par module.
+
+Un nouveau module qui utilise l'IA ajoute sa ligne à `AI_USES`. Ceux qui ont déjà vu la
+présentation revoient alors l'écran « L'IA », une seule fois.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from shared.iris_memory.entities.consent import ConsentFeature
+from shared.launcher.module_catalog import FOCUS_GUARD_KEY, WRITING_COACH_KEY, ModuleInfo
+
+
+@dataclass(frozen=True)
+class AiUse:
+    """Usage de l'IA par un module, tel qu'il est expliqué à l'utilisateur."""
+
+    feature: ConsentFeature
+    module_key: str
+    # Quand et quoi, en français (à traduire à l'affichage).
+    sends: str
+
+
+AI_USES: tuple[AiUse, ...] = (
+    AiUse(
+        ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION,
+        FOCUS_GUARD_KEY,
+        "Quand Iris hésite : le titre de la fenêtre et le nom de l'application, pour savoir "
+        "si c'est une distraction. Jamais de capture d'écran.",
+    ),
+    AiUse(
+        ConsentFeature.CLOUD_WRITING,
+        WRITING_COACH_KEY,
+        "Quand tu cliques sur sa pastille : le texte que tu écris, pour trouver plus de fautes "
+        "et le reformuler. Jamais pendant que tu tapes.",
+    ),
+)
+
+
+def ai_uses_of(modules: Iterable[ModuleInfo]) -> list[tuple[ModuleInfo, AiUse]]:
+    """Donne les modules disponibles qui utilisent l'IA, avec ce qu'ils lui envoient."""
+    use_by_module = {use.module_key: use for use in AI_USES}
+    return [
+        (module, use_by_module[module.key])
+        for module in modules
+        if module.is_active and module.key in use_by_module
+    ]

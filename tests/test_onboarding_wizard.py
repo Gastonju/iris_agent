@@ -3,22 +3,28 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from shared import app_autostart
 from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import onboarding_wizard
+from shared.launcher.ai_uses import AI_USES
 from shared.launcher.onboarding_wizard import (
+    AI_STEP,
     OnboardingWizard,
     _build_modules_payload,
+    first_step_to_show,
     has_seen_onboarding,
     mark_onboarding_seen,
 )
@@ -35,6 +41,48 @@ class TestOnboardingMarker:
 
         assert marker_path.exists()
         assert has_seen_onboarding(marker_path=marker_path) is True
+
+
+@pytest.fixture(autouse=True)
+def _every_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mêmes modules sur les trois systèmes : Writing Coach n'existe que sous Windows."""
+    monkeypatch.setattr(onboarding_wizard, "is_writing_coach_supported", lambda: True)
+
+
+class TestFirstStep:
+    """Quand montrer la présentation, et par quel écran commencer."""
+
+    @pytest.fixture
+    def show(self, tmp_path: Path) -> Callable[[], int | None]:
+        return lambda: first_step_to_show(
+            marker_path=tmp_path / "marker", db_path=tmp_path / "iris_memory.db"
+        )
+
+    def test_the_very_first_launch_shows_everything(self, show: Callable[[], int | None]) -> None:
+        assert show() == 0
+
+    def test_a_new_ai_use_is_asked_once_after_an_update(
+        self, show: Callable[[], int | None], tmp_path: Path
+    ) -> None:
+        mark_onboarding_seen(marker_path=tmp_path / "marker")
+        assert show() == AI_STEP
+
+        _consents(tmp_path).set_consent(ConsentFeature.CLOUD_WRITING, granted=False)
+        assert show() is None
+
+    def test_nothing_is_asked_for_a_module_this_system_does_not_have(
+        self,
+        show: Callable[[], int | None],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(onboarding_wizard, "is_writing_coach_supported", lambda: False)
+        mark_onboarding_seen(marker_path=tmp_path / "marker")
+        assert show() is None
+
+
+def _consents(folder: Path) -> ConsentManager:
+    return ConsentManager(SqliteConsentRepository(folder / "iris_memory.db"))
 
 
 class TestModulesPayload:
@@ -106,6 +154,13 @@ def root(wizard: OnboardingWizard) -> QQuickItem:
     return item
 
 
+@pytest.fixture
+def answered(wizard: OnboardingWizard) -> None:
+    """Toutes les questions sur l'IA ont une réponse : la visite peut aller au bout."""
+    for use in AI_USES:
+        wizard._consent_bridge.answer(use.feature.value, True)
+
+
 class TestShell:
     def test_window_has_the_expected_fixed_size(self, wizard: OnboardingWizard) -> None:
         assert wizard.size().width() == onboarding_wizard.WIZARD_WIDTH
@@ -127,7 +182,9 @@ class TestNavigation:
 
         assert root.property("currentStep") == 0
 
-    def test_go_to_step_never_goes_past_the_last_step(self, root: QQuickItem) -> None:
+    def test_go_to_step_never_goes_past_the_last_step(
+        self, answered: None, root: QQuickItem
+    ) -> None:
         getattr(root, "goToStep")(99)
 
         assert root.property("currentStep") == 3
@@ -156,7 +213,7 @@ class TestNavigation:
         assert root.property("currentStep") == 2
 
     def test_primary_action_on_the_last_step_emits_finished_without_advancing(
-        self, root: QQuickItem
+        self, answered: None, root: QQuickItem
     ) -> None:
         calls: list[int] = []
         getattr(root, "goToStep")(3)
@@ -356,62 +413,119 @@ class TestModuleScenes:
         assert previous_scene.parentItem() is None
 
 
-def _find_consent_screen(root: QQuickItem) -> QObject:
-    """Instance chargée par le `Loader` de l'écran "Un réglage" (étape 2)."""
-    item = root.findChild(QObject, "onboardingConsentScreen")
-    assert item is not None
-    return item
+def _visible_item(parent: QQuickItem, name: str) -> QQuickItem:
+    """Élément affiché sous `parent`. `findChild` ne voit pas les lignes d'un `Repeater`."""
+    waiting = [parent]
+    while waiting:
+        item = waiting.pop()
+        if item.objectName() == name:
+            return item
+        waiting += item.childItems()
+    raise AssertionError(f"{name} introuvable")
 
 
-class TestConsentScreen:
-    """Écran 3 : envoi à l'IA (Groq) expliqué, activé par défaut, refusable."""
+def _find_use(root: QQuickItem, feature: ConsentFeature) -> QQuickItem:
+    """Ligne d'un module à l'écran « L'IA »."""
+    return _visible_item(root, f"aiUse_{feature.value}")
 
-    def test_yes_is_preselected_by_default(self, root: QQuickItem) -> None:
-        getattr(root, "goToStep")(2)
-        screen = _find_consent_screen(root)
 
-        assert screen.property("choice") == "yes"
+def _click(wizard: OnboardingWizard, item: QQuickItem) -> None:
+    """Vrai clic de souris au milieu de `item`."""
+    wizard.show()
+    # Les lignes ne prennent leur place qu'au premier affichage.
+    QApplication.processEvents()
+    middle = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+    QTest.mouseClick(
+        wizard._quick_widget, Qt.MouseButton.LeftButton, pos=middle.toPoint(), delay=20
+    )
 
-    def test_an_earlier_refusal_is_shown_when_coming_back(self, root: QQuickItem) -> None:
-        getattr(root, "goToStep")(2)
-        getattr(_find_consent_screen(root), "pick")("no")
+
+class TestAiScreen:
+    """Écran 3 : l'accord pour l'IA, demandé une fois pour tous les modules."""
+
+    @pytest.fixture(autouse=True)
+    def _on_the_ai_screen(self, root: QQuickItem) -> None:
+        getattr(root, "goToStep")(AI_STEP)
+
+    def test_every_module_that_uses_the_ai_is_listed(self, wizard: OnboardingWizard) -> None:
+        shown = wizard._consent_bridge.aiUses()
+        assert [use["name"] for use in shown] == ["Focus Guard", "Writing Coach"]
+        assert all(use["sends"] and use["icon"] for use in shown)
+
+    def test_every_consent_has_its_line(self) -> None:
+        """Un module qui envoie des données sans le dire ici serait un oubli grave."""
+        assert {use.feature for use in AI_USES} == set(ConsentFeature)
+
+    def test_only_what_is_on_by_default_has_an_answer(self, root: QQuickItem) -> None:
+        focus = _find_use(root, ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+        assert focus.property("answer") == "yes"
+        assert _find_use(root, ConsentFeature.CLOUD_WRITING).property("answer") == ""
+
+    def test_the_visit_stops_until_there_is_an_answer(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        button = _visible_item(root, "primaryButton")
+        assert not button.isEnabled()
         getattr(root, "goToStep")(3)
+        assert root.property("currentStep") == AI_STEP
+        getattr(root, "goPrevious")()
+        assert root.property("currentStep") == 1
+        assert button.isEnabled()
 
-        getattr(root, "goToStep")(2)
+        getattr(root, "goToStep")(AI_STEP)
+        _click(wizard, _visible_item(_find_use(root, ConsentFeature.CLOUD_WRITING), "no"))
+        assert button.isEnabled()
+        _click(wizard, button)
+        assert root.property("currentStep") == 3
 
-        assert _find_consent_screen(root).property("choice") == "no"
-
-    def test_choosing_yes_grants_the_consent(
-        self, wizard: OnboardingWizard, root: QQuickItem
+    @pytest.mark.parametrize("feature", list(ConsentFeature))
+    @pytest.mark.parametrize("granted", [True, False])
+    def test_a_click_saves_the_answer_of_that_module_only(
+        self,
+        wizard: OnboardingWizard,
+        root: QQuickItem,
+        tmp_path: Path,
+        feature: ConsentFeature,
+        granted: bool,
     ) -> None:
-        getattr(root, "goToStep")(2)
-        screen = _find_consent_screen(root)
+        line = _find_use(root, feature)
+        _click(wizard, _visible_item(line, "yes" if granted else "no"))
+        assert line.property("answer") == ("yes" if granted else "no")
 
-        getattr(screen, "pick")("yes")
+        saved = _consents(tmp_path)
+        assert saved.is_granted(feature) is granted
+        others = set(ConsentFeature) - {feature}
+        assert {saved.status(other) for other in others} == {ConsentStatus.UNDECIDED}
 
-        assert wizard._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
-
-    def test_choosing_no_declines_the_consent(
-        self, wizard: OnboardingWizard, root: QQuickItem
+    def test_an_earlier_refusal_is_shown_when_coming_back(
+        self, answered: None, wizard: OnboardingWizard, root: QQuickItem
     ) -> None:
-        getattr(root, "goToStep")(2)
-        screen = _find_consent_screen(root)
+        wizard._consent_bridge.answer(ConsentFeature.CLOUD_WRITING.value, False)
+        getattr(root, "goToStep")(3)
+        getattr(root, "goToStep")(AI_STEP)
 
-        getattr(screen, "pick")("no")
+        assert _find_use(root, ConsentFeature.CLOUD_WRITING).property("answer") == "no"
+        focus = _find_use(root, ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+        assert focus.property("answer") == "yes"
 
-        status = wizard._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
-        assert status == ConsentStatus.DECLINED
-
-    def test_continuing_without_touching_keeps_the_default(
-        self, wizard: OnboardingWizard, root: QQuickItem
+    def test_closing_without_an_answer_means_no(
+        self, wizard: OnboardingWizard, tmp_path: Path
     ) -> None:
-        getattr(root, "goToStep")(2)
+        """Sinon Iris redemanderait à chaque lancement."""
+        wizard.close()
+        saved = _consents(tmp_path)
+        assert saved.status(ConsentFeature.CLOUD_WRITING) is ConsentStatus.DECLINED
+        focus = saved.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+        assert focus is ConsentStatus.UNDECIDED
 
-        getattr(root, "goToStep")(root.property("stepCount") - 1)
-
-        status = wizard._consent_manager.status(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
-        assert status == ConsentStatus.UNDECIDED
-        assert wizard._consent_manager.is_granted(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
+    def test_every_text_exists_in_english(self, wizard: OnboardingWizard) -> None:
+        in_french = [use["sends"] for use in wizard._consent_bridge.aiUses()]
+        translator.set_language("en")
+        try:
+            in_english = [use["sends"] for use in wizard._consent_bridge.aiUses()]
+        finally:
+            translator.set_language(DEFAULT_LANGUAGE)
+        assert set(in_french).isdisjoint(in_english)
 
 
 def _find_ready_screen(root: QQuickItem) -> QObject:
@@ -422,7 +536,11 @@ def _find_ready_screen(root: QQuickItem) -> QObject:
 
 
 class TestReadyScreen:
-    """Écran 4 : horaires, état de l'IA et interrupteur de démarrage (passation)."""
+    """Écran 4 : horaires, modules aidés par l'IA et interrupteur de démarrage."""
+
+    @pytest.fixture(autouse=True)
+    def _questions_answered(self, answered: None) -> None:
+        """Sans réponse sur l'IA, cet écran ne s'ouvre pas."""
 
     def test_office_hours_come_from_the_constructor(self, root: QQuickItem) -> None:
         getattr(root, "goToStep")(3)
@@ -431,21 +549,27 @@ class TestReadyScreen:
         assert screen.property("officeHoursStartH") == WORK_HOURS_START_H
         assert screen.property("officeHoursEndH") == WORK_HOURS_END_H
 
-    def test_ai_is_announced_as_active_by_default(self, root: QQuickItem) -> None:
+    @pytest.mark.parametrize(
+        ("writing", "focus", "expected"),
+        [
+            (True, True, "L'IA (Groq) aide : Focus Guard, Writing Coach."),
+            (False, True, "L'IA (Groq) aide : Focus Guard."),
+            (False, False, "Tout reste sur ton PC, sans IA."),
+        ],
+    )
+    def test_the_helped_modules_are_announced(
+        self,
+        wizard: OnboardingWizard,
+        root: QQuickItem,
+        writing: bool,
+        focus: bool,
+        expected: str,
+    ) -> None:
+        answer = wizard._consent_bridge.answer
+        answer(ConsentFeature.CLOUD_WRITING.value, writing)
+        answer(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION.value, focus)
         getattr(root, "goToStep")(3)
-        screen = _find_ready_screen(root)
-
-        assert screen.property("aiEnabled") is True
-
-    def test_ai_line_reflects_a_refusal(self, root: QQuickItem) -> None:
-        getattr(root, "goToStep")(2)
-        consent_screen = _find_consent_screen(root)
-        getattr(consent_screen, "pick")("no")
-
-        getattr(root, "goToStep")(3)
-        screen = _find_ready_screen(root)
-
-        assert screen.property("aiEnabled") is False
+        assert _find_ready_screen(root).property("aiLine") == expected
 
     @pytest.mark.skipif(
         sys.platform == "darwin",

@@ -3,7 +3,7 @@ import QtQuick
 // Écran 4 ("C'est prêt", dernier écran de la passation étape 3) :
 // récapitulatif avant de rejoindre l'écran d'accueil — horaires de
 // surveillance (lus dans `modules.focus_guard.constants`, jamais écrits en
-// dur ici), état de l'IA selon le choix fait à l'écran "Un réglage", et
+// dur ici), modules aidés par l'IA selon les choix de l'écran "L'IA", et
 // l'interrupteur de lancement au démarrage (même réglage que le menu de
 // l'icône système, voir `shared/app_autostart.py`).
 Item {
@@ -20,9 +20,9 @@ Item {
     // `Loader` à chaque visite de l'étape 4) : voir `ReadyBridge`, pont vers
     // le même `ConsentManager`/`shared.app_autostart` que le reste de l'app.
     property bool autostartEnabled: ReadyBridge.isAutostartEnabled()
-    readonly property bool aiEnabled: ConsentBridge.isCloudClassificationEnabled()
-    readonly property string aiLine: root.aiEnabled
-        ? Tr.translate("L'IA t'aide sur les cas ambigus.")
+    readonly property string aiModules: ConsentBridge.aiModuleNames()
+    readonly property string aiLine: root.aiModules
+        ? Tr.translateFormat("L'IA (Groq) aide : {modules}.", { "modules": root.aiModules })
         : Tr.translate("Tout reste sur ton PC, sans IA.")
 
     Component.onCompleted: {
