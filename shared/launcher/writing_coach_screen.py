@@ -27,6 +27,8 @@ from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 _NAME = "Writing Coach"
+# Un conseil d'Iris, à traduire. Les autres clés contiennent les mots de l'utilisateur.
+_IRIS_RULE = "IRIS"
 WRITING_AI_TITLE = "Relecture et reformulation par l'IA"
 WRITING_AI_DESCRIPTION = (
     "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "
@@ -193,6 +195,19 @@ def _reading_rows(
         )
     )
 
+    rows.append(
+        build_settings_row(
+            theme,
+            tr("Pièce jointe oubliée"),
+            tr(
+                "Si ton message annonce un fichier et qu'il n'y en a pas, un trombone apparaît sur "
+                "la pastille. Iris regarde pour ça les noms des fichiers joints au message, sans "
+                "les ouvrir ni rien envoyer."
+            ),
+            QWidget(),
+        )
+    )
+
     def set_ai_consent(granted: bool) -> None:
         coach.set_ai_consent(granted)
         on_changed()
@@ -229,7 +244,8 @@ def _ignored_row(
         tr("Retirer"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
     )
     button.clicked.connect(lambda: remove())
-    return build_settings_row(theme, key.partition(":")[2], "", button)
+    rule, _, words = key.partition(":")
+    return build_settings_row(theme, tr(words) if rule == _IRIS_RULE else words, "", button)
 
 
 def _enabled_toggle(

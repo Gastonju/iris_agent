@@ -17,6 +17,7 @@ from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 import main
+from modules.email_coach.attachment import create_attachment_check
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
@@ -287,3 +288,16 @@ def test_writing_coach_is_not_built_where_it_does_not_exist(
 ) -> None:
     monkeypatch.setattr(main, "is_writing_coach_supported", lambda: False)
     assert main.build_writing_coach(SettingsStore(tmp_path / "settings.json")) is None
+
+
+def test_writing_coach_receives_the_attachment_check(
+    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Les deux modules ne se connaissent pas : seul `main` les relie."""
+    del qt_app
+    repository = SqliteConsentRepository(tmp_path / "iris_memory.db")
+    monkeypatch.setattr(main, "SqliteConsentRepository", lambda: repository)
+    monkeypatch.setattr(main, "is_writing_coach_supported", lambda: True)
+    coach = main.build_writing_coach(SettingsStore(tmp_path / "settings.json"))
+    assert coach is not None
+    assert coach._create_attachment_check is create_attachment_check

@@ -18,10 +18,10 @@ from modules.writing_coach.badge import Badge
 from modules.writing_coach.faults import Fault, Severity
 from modules.writing_coach.language_tool import LanguageTool
 from modules.writing_coach.review_panel import PanelRequests, ReviewPanel
-from modules.writing_coach.session import CreateReader, WritingSession
+from modules.writing_coach.session import CreateAttachmentCheck, CreateReader, WritingSession
 from modules.writing_coach.text_field import create_text_field_reader
 from modules.writing_coach.underlines import Underlines
-from modules.writing_coach.watcher import Review
+from modules.writing_coach.watcher import LacksAttachment, Review
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
@@ -36,6 +36,10 @@ _ENABLED_SETTING = "writing_coach_enabled"
 _IGNORED_SETTING = "writing_coach_ignored"
 # Un texte sans faute ne montre la pastille que s'il vaut la peine d'être reformulé.
 _MIN_WORDS_TO_REWRITE = 8
+
+
+def _no_attachment_check() -> LacksAttachment:
+    return lambda _text: False
 
 
 class WritingCoach(QObject):
@@ -58,6 +62,7 @@ class WritingCoach(QObject):
         create_reader: CreateReader = create_text_field_reader,
         create_language_tool: Callable[[], LanguageTool] = LanguageTool,
         improve_text: Improve = improve,
+        create_attachment_check: CreateAttachmentCheck = _no_attachment_check,
     ) -> None:
         """Prépare le module, arrêté jusqu'à `start`.
 
@@ -67,12 +72,15 @@ class WritingCoach(QObject):
             create_reader: Construit l'accès aux champs, dans le fil qui s'en servira.
             create_language_tool: Construit le correcteur (celui installé avec Iris par défaut).
             improve_text: Relecture par l'IA (Groq par défaut).
+            create_attachment_check: Construit la recherche d'une pièce jointe oubliée
+                (fournie par Email Coach), dans le fil qui s'en servira.
         """
         super().__init__()
         self._settings, self._consents = settings, consents
         self._create_reader = create_reader
         self._create_language_tool = create_language_tool
         self._improve = improve_text
+        self._create_attachment_check = create_attachment_check
         self._session: WritingSession | None = None
         self._session_id = 0
         self._status = ModuleStatus.PAUSED
@@ -153,6 +161,7 @@ class WritingCoach(QObject):
         self._session = WritingSession(
             self._create_reader,
             self._create_language_tool(),
+            self._create_attachment_check,
             ignored=self._ignored,
             on_status=partial(self._status_changed.emit, self._session_id),
             on_review=partial(self._reviewed.emit, self._session_id),
@@ -175,7 +184,9 @@ class WritingCoach(QObject):
             self.panel.update_review(review, self._ai_state(review))
 
     def _show_marks(self, review: Review | None) -> None:
-        if review is None or not (review.faults or self._is_worth_rewriting(review)):
+        if review is None or not (
+            review.faults or review.lacks_attachment or self._is_worth_rewriting(review)
+        ):
             self.underlines.hide()
             self.badge.hide()
             return
@@ -187,7 +198,9 @@ class WritingCoach(QObject):
         else:
             self.underlines.hide()
         worst = max((fault.severity for fault in review.faults), default=Severity.LIGHT)
-        self.badge.show_count(len(review.faults), worst, area)
+        self.badge.show_count(
+            len(review.faults), worst, area, lacks_attachment=review.lacks_attachment
+        )
 
     def _is_worth_rewriting(self, review: Review) -> bool:
         words = review.passage_with(()).split()

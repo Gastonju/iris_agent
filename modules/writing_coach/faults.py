@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Callable, Container, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from enum import IntEnum
 from typing import Any
+
+from shared.plain_text import plain
 
 _LANGUAGE = "fr"
 # En dessous, la langue d'un texte ne se devine pas de façon fiable
@@ -296,20 +297,14 @@ def _is_name_or_shorthand(text: str, start: int, word: str) -> bool:
 
 
 def _looks_like(word: str, fix: str) -> bool:
-    likeness = SequenceMatcher(None, _plain(word), _plain(fix)).ratio()
+    likeness = SequenceMatcher(None, plain(word), plain(fix)).ratio()
     is_short = len(word) <= _SHORT_WORD_CHARS
     return likeness >= (_MIN_SHORT_WORD_LIKENESS if is_short else _MIN_LIKENESS)
 
 
-def _plain(word: str) -> str:
-    """Le mot en minuscules et sans accents : les oublier est la faute la plus courante."""
-    letters = unicodedata.normalize("NFD", word.lower())
-    return "".join(char for char in letters if not unicodedata.combining(char))
-
-
 def _bare(words: str) -> str:
     """Les lettres seules : ni accents, ni traits d'union, ni apostrophes, ni espaces."""
-    return "".join(char for char in _plain(words) if char.isalnum())
+    return "".join(char for char in plain(words) if char.isalnum())
 
 
 def _merge(

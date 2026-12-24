@@ -1,4 +1,4 @@
-"""Pastille ronde d'Iris dans le coin du champ : la fleur et le nombre de fautes."""
+"""Pastille ronde d'Iris dans le coin du champ : fleur, nombre de fautes, trombone."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from modules.writing_coach.faults import Severity
 from modules.writing_coach.severity_look import severity_color
 from shared.i18n.translator import tr
 from shared.ui_theme.floating_widget import SHADOW_MARGIN_PX, FloatingWidget
-from shared.ui_theme.icons import flower_pixmap
+from shared.ui_theme.icons import flower_pixmap, icon_pixmap
 from shared.ui_theme.theme import theme_manager
 
 _SIZE_PX = 40
@@ -18,6 +18,8 @@ _LOGO_SIZE_PX = 24
 _COUNT_HEIGHT_PX = 18
 _COUNT_PADDING_PX = 5
 _COUNT_FONT_PX = 11
+_CLIP_SIZE_PX = 12
+_CLIP_STROKE = 2.4
 _INSET_PX = 10
 _MAX_COUNT = 99
 
@@ -32,18 +34,22 @@ class Badge(FloatingWidget):
         super().__init__()
         self._count = 0
         self._worst = Severity.LIGHT
+        self._lacks_attachment = False
         side = _SIZE_PX + 2 * SHADOW_MARGIN_PX
         self.setFixedSize(side, side)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         theme_manager.theme_changed.connect(self._on_theme_changed)
 
-    def show_count(self, count: int, worst: Severity, area: QRectF) -> None:
+    def show_count(
+        self, count: int, worst: Severity, area: QRectF, *, lacks_attachment: bool = False
+    ) -> None:
         """Affiche `count` dans le coin bas droit du champ.
 
         Args:
             count: Nombre de fautes. Zéro : la fleur seule.
             worst: Gravité de la pire, qui donne sa couleur au nombre.
             area: Partie visible du champ, en pixels logiques.
+            lacks_attachment: Ajoute un trombone : une pièce jointe annoncée est absente.
         """
         margin = SHADOW_MARGIN_PX
         x = area.right() - _INSET_PX - _SIZE_PX - margin
@@ -52,11 +58,15 @@ class Badge(FloatingWidget):
             # Champ d'une ligne : juste au-dessus, pour ne pas cacher le texte.
             y = area.top() - _SIZE_PX - margin
         self.move(round(x), round(y))
-        if (count, worst) != (self._count, self._worst):
-            self._count, self._worst = count, worst
+        shown = (self._count, self._worst, self._lacks_attachment)
+        if (count, worst, lacks_attachment) != shown:
+            self._count, self._worst, self._lacks_attachment = count, worst, lacks_attachment
             self.update()
         label = tr("1 faute") if count == 1 else tr("{count} fautes").format(count=count)
-        self.setAccessibleName(label if count else tr("Aucune faute dans ton texte."))
+        label = label if count else tr("Aucune faute dans ton texte.")
+        self.setAccessibleName(
+            f"{tr('Pièce jointe absente')}. {label}" if lacks_attachment else label
+        )
         self.show()
 
     def shape_color(self) -> str:
@@ -76,6 +86,8 @@ class Badge(FloatingWidget):
         painter.drawPixmap(logo_at, logo_at, flower_pixmap(_LOGO_SIZE_PX))
         if self._count:
             self._paint_count(painter)
+        if self._lacks_attachment:
+            self._paint_clip(painter)
         painter.end()
 
     def _paint_count(self, painter: QPainter) -> None:
@@ -94,6 +106,17 @@ class Badge(FloatingWidget):
         painter.drawRoundedRect(pill, _COUNT_HEIGHT_PX / 2, _COUNT_HEIGHT_PX / 2)
         painter.setPen(QColor(theme.bg_card))
         painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _paint_clip(self, painter: QPainter) -> None:
+        """Trombone sur fond orange, à gauche : le nombre de fautes garde sa place à droite."""
+        theme = theme_manager.current
+        corner = SHADOW_MARGIN_PX / 2
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(theme.orange))
+        painter.drawEllipse(QRectF(corner, corner, _COUNT_HEIGHT_PX, _COUNT_HEIGHT_PX))
+        inset = round(corner + (_COUNT_HEIGHT_PX - _CLIP_SIZE_PX) / 2)
+        clip = icon_pixmap("paperclip", theme.bg_card, _CLIP_SIZE_PX, _CLIP_STROKE)
+        painter.drawPixmap(inset, inset, clip)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         """Un clic gauche sur la pastille ouvre le panneau."""

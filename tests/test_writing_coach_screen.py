@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
+from modules.writing_coach.watcher import ATTACHMENT_KEY
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher.home_window import (
     SCREEN_CONSENTS,
@@ -35,7 +36,7 @@ class FakeCoach:
     def __init__(self) -> None:
         self.current = ModuleStatus.RUNNING
         self.granted = False
-        self.ignored = ("ACCORD:je vous envoi", "IA:si ya")
+        self.ignored = ("ACCORD:je vous envoi", "IA:si ya", ATTACHMENT_KEY)
 
     @property
     def status(self) -> ModuleStatus:
@@ -154,10 +155,10 @@ def test_the_settings_change_the_module(qt_app: QApplication, coach: FakeCoach) 
     assert coach.granted
     assert _toggle_of(window, WRITING_AI_TITLE).isChecked()
 
-    assert {"je vous envoi", "si ya"} <= set(_texts(window))
+    assert {"je vous envoi", "si ya", "pièce jointe oubliée"} <= set(_texts(window))
     remove = next(b for b in window.findChildren(QPushButton) if b.text() == "Retirer")
     remove.click()
-    assert coach.ignored == ("IA:si ya",)
+    assert coach.ignored == ("IA:si ya", ATTACHMENT_KEY)
     assert "je vous envoi" not in _texts(window)
 
     _toggle_of(window, "Module activé").toggled.emit(False)
@@ -200,4 +201,5 @@ def test_the_settings_exist_in_english(
     shown = [text for text in _texts(screen) if text not in ("je vous envoi", "si ya")]
     shown += [button.text() for button in screen.findChildren(QPushButton)]
     assert "AI proofreading and rewriting" in shown
+    assert {"Forgotten attachment", "forgotten attachment"} <= set(shown)
     assert not _FRENCH_WORDS.intersection(" ".join(shown).lower().split())

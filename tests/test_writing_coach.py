@@ -14,8 +14,8 @@ from modules.writing_coach import review_panel
 from modules.writing_coach.ai_review import AiState, AiStatus
 from modules.writing_coach.faults import Fault, Severity
 from modules.writing_coach.severity_look import severity_color
-from modules.writing_coach.views import MessageView, ReviewActions, ReviewView
-from modules.writing_coach.watcher import Review
+from modules.writing_coach.views import AppliedView, ReviewActions, ReviewView
+from modules.writing_coach.watcher import ATTACHMENT_KEY, Review
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
 from shared.i18n.translator import tr, translator
@@ -244,6 +244,60 @@ def test_the_badge_and_the_panel_take_the_color_of_the_worst_fault(coach: Writin
     assert _colors(coach.badge.grab().toImage()) & _ALL_COLORS == {light_color}
 
 
+# ─── Pièce jointe oubliée ─────────────────────────────────────────────────────
+
+_MISSING = "Pièce jointe absente"
+
+
+def test_a_forgotten_attachment_shows_a_clip_and_a_card(coach: WritingCoach) -> None:
+    orange = theme_manager.current.orange.lower()
+    show(coach, REVIEW)
+    assert orange not in _colors(coach.badge.grab().toImage())
+    show(coach, replace(REVIEW, lacks_attachment=True))
+    assert orange in _colors(coach.badge.grab().toImage())
+    assert coach.badge.accessibleName() == f"{_MISSING}. 1 faute"
+    click_badge(coach)
+    assert {_MISSING, "envoi → envoie"} <= set(texts(coach))
+
+    show(coach, REVIEW)
+    assert _MISSING not in texts(coach)
+    assert orange not in _colors(coach.badge.grab().toImage())
+
+
+def test_a_forgotten_attachment_is_enough_to_show_the_badge(coach: WritingCoach) -> None:
+    """Un message court et sans faute n'a sinon pas de pastille."""
+    short = replace(CLEAN, text="ci-joint mon CV", passage=(0, 15))
+    show(coach, short)
+    assert not coach.badge.isVisible()
+    show(coach, replace(short, lacks_attachment=True))
+    assert coach.badge.isVisible()
+    assert not coach.underlines.isVisible()
+
+
+def test_the_attachment_warning_can_be_ignored(coach: WritingCoach) -> None:
+    show(coach, replace(CLEAN, lacks_attachment=True))
+    click_badge(coach)
+    button(coach, "Ignorer").click()
+    watcher = SpyWatcher()
+    run_commands(coach, watcher)
+    assert watcher.ignored == [ATTACHMENT_KEY]
+    assert coach.ignored_faults == (ATTACHMENT_KEY,)
+
+
+def test_the_warning_stays_after_the_text_is_corrected(coach: WritingCoach) -> None:
+    """Comme dans la vidéo : le texte est remplacé, mais le fichier manque toujours."""
+    show(coach, replace(REVIEW, lacks_attachment=True))
+    click_badge(coach)
+    button(coach, "Appliquer").click()
+    run_commands(coach, SpyWatcher())
+    corrected = "Texte remplacé dans ton brouillon."
+    assert texts(coach)[:2] == [corrected, _MISSING]
+    show(coach, replace(CLEAN, lacks_attachment=True))
+    assert texts(coach)[:2] == [corrected, _MISSING]
+    show(coach, CLEAN)
+    assert texts(coach) == [corrected]
+
+
 # ─── Langue et thème ──────────────────────────────────────────────────────────
 
 
@@ -254,11 +308,11 @@ def test_every_text_exists_in_english(coach: WritingCoach) -> None:
     assert "1 mistake" in texts(coach)
     assert coach.panel.window._footer.text().startswith("Checked on your computer")
 
-    message = MessageView("Texte remplacé dans ton brouillon.")
+    message = AppliedView(lambda _key: None, lacks_attachment=True)
     shown = [label.text() for label in message.findChildren(QLabel)]
     states = [AiState(status) for status in AiStatus]
     states += [AiState(AiStatus.FAILED, problem=problem) for problem in AiProblem]
-    for review in (REVIEW, CLEAN):
+    for review in (replace(REVIEW, lacks_attachment=True), CLEAN):
         for ai in states:
             for shows_rewrite in (False, True):
                 view = ReviewView(

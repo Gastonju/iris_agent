@@ -1,4 +1,4 @@
-"""Contenus du panneau « Writing Coach » : fautes, versions proposées, accord pour l'IA."""
+"""Contenus du panneau « Writing Coach » : fautes, versions, pièce jointe, accord pour l'IA."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWi
 from modules.writing_coach.ai_review import AiState, AiStatus
 from modules.writing_coach.faults import Fault
 from modules.writing_coach.severity_look import SEVERITY_NAMES, severity_color
-from modules.writing_coach.watcher import Review
+from modules.writing_coach.watcher import ATTACHMENT_KEY, Review
 from shared.ask_ai import PROBLEM_MESSAGES
 from shared.i18n.translator import tr
 from shared.side_panel.parts import panel_button, panel_label
@@ -76,6 +76,8 @@ class ReviewView(QWidget):
         layout = _column(self)
         if apply_failed:
             layout.addWidget(_failure_card())
+        if review.lacks_attachment:
+            layout.addWidget(_attachment_card(actions.ignore))
         layout.addWidget(self._faults_card() if review.faults else self._no_fault_card())
         if review.faults or ai.is_allowed:
             self._add_version(layout, shows_rewrite=ai.is_allowed and shows_rewrite)
@@ -171,20 +173,25 @@ class ReviewView(QWidget):
         return card
 
 
-class MessageView(QWidget):
-    """Une seule bonne nouvelle, en vert."""
+class AppliedView(QWidget):
+    """Texte remplacé : la bonne nouvelle, et la pièce jointe s'il en manque une."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, ignore: Callable[[str], None], *, lacks_attachment: bool) -> None:
         """Construit la vue.
 
         Args:
-            text: Texte source en français.
+            ignore: Ne signale plus la faute dont la clé est donnée.
+            lacks_attachment: Une pièce jointe annoncée est toujours absente.
         """
         super().__init__()
+        layout = _column(self)
         theme = theme_manager.current
         card, column = _card(theme.green)
-        column.addWidget(panel_label(tr(text), theme.green_dark, 13, bold=True))
-        _column(self).addWidget(card)
+        text = tr("Texte remplacé dans ton brouillon.")
+        column.addWidget(panel_label(text, theme.green_dark, 13, bold=True))
+        layout.addWidget(card)
+        if lacks_attachment:
+            layout.addWidget(_attachment_card(ignore))
 
 
 class _FaultRow(QWidget):
@@ -205,10 +212,12 @@ class _FaultRow(QWidget):
         if fault.rule:
             texts.addWidget(panel_label(fault.rule, theme.slate_600, 12))
         layout.addLayout(texts, 1)
-        ignore = _flat_button(
-            tr("Ignorer"), theme.slate_500, "transparent", partial(on_ignore, fault.key)
-        )
+        ignore = _ignore_button(partial(on_ignore, fault.key))
         layout.addWidget(ignore, 0, Qt.AlignmentFlag.AlignTop)
+
+
+def _ignore_button(on_click: Callable[[], None]) -> QPushButton:
+    return _flat_button(tr("Ignorer"), theme_manager.current.slate_500, "transparent", on_click)
 
 
 def _tabs(shows_rewrite: bool, on_choose: Callable[[bool], None]) -> QWidget:
@@ -247,6 +256,19 @@ def _flat_button(
     )
     button.clicked.connect(lambda: on_click())
     return button
+
+
+def _attachment_card(on_ignore: Callable[[str], None]) -> QFrame:
+    theme = theme_manager.current
+    card, column = _card(theme.orange)
+    first_line = QHBoxLayout()
+    title = panel_label(tr("Pièce jointe absente"), theme.orange, 13, bold=True)
+    first_line.addWidget(title, 1)
+    first_line.addWidget(_ignore_button(partial(on_ignore, ATTACHMENT_KEY)))
+    column.addLayout(first_line)
+    text = tr("Ton message l'annonce, mais il n'y en a pas encore.")
+    column.addWidget(panel_label(text, theme.slate_600, 12))
+    return card
 
 
 def _failure_card() -> QFrame:

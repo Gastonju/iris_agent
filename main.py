@@ -22,6 +22,7 @@ from functools import partial
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
+from modules.email_coach.attachment import create_attachment_check
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from modules.focus_guard.detector import format_duration
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
@@ -328,7 +329,11 @@ def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
     """Prépare Writing Coach, `None` là où il n'existe pas encore."""
     if not is_writing_coach_supported():
         return None
-    return WritingCoach(settings, ConsentManager(SqliteConsentRepository()))
+    return WritingCoach(
+        settings,
+        ConsentManager(SqliteConsentRepository()),
+        create_attachment_check=create_attachment_check,
+    )
 
 
 def _bring_existing_instance_to_front() -> bool:

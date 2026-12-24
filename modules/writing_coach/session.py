@@ -11,7 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from modules.writing_coach.faults import Fault, find_faults
 from modules.writing_coach.language_tool import LanguageTool
 from modules.writing_coach.text_field import TextFieldReader
-from modules.writing_coach.watcher import DraftWatcher, Review
+from modules.writing_coach.watcher import DraftWatcher, LacksAttachment, Review
 from shared.module_status import ModuleStatus
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,7 @@ _STOP_TIMEOUT_S = 5
 _MAX_STARTS = 3
 
 CreateReader = Callable[[], TextFieldReader | None]
+CreateAttachmentCheck = Callable[[], LacksAttachment]
 
 
 class WritingSession:
@@ -31,6 +32,7 @@ class WritingSession:
         self,
         create_reader: CreateReader,
         tool: LanguageTool,
+        create_attachment_check: CreateAttachmentCheck,
         *,
         ignored: Iterable[str],
         on_status: Callable[[ModuleStatus], None],
@@ -41,12 +43,14 @@ class WritingSession:
         Args:
             create_reader: Construit l'accès aux champs, dans le fil qui s'en servira.
             tool: Correcteur, pas encore démarré.
+            create_attachment_check: Construit la recherche de pièce jointe, dans ce même fil.
             ignored: Clés des fautes à ne pas signaler.
             on_status: Prévenu, depuis le fil, que le correcteur est prêt ou absent.
             on_review: Prévenu, depuis le fil, de ce qu'il faut afficher.
         """
         self._create_reader = create_reader
         self._tool = tool
+        self._create_attachment_check = create_attachment_check
         self._ignored = tuple(ignored)
         self._on_status = on_status
         self._on_review = on_review
@@ -80,7 +84,12 @@ class WritingSession:
             def check(text: str) -> Future[tuple[Fault, ...]]:
                 return executor.submit(find_faults, text, self._tool.ask)
 
-            watcher = DraftWatcher(reader, check, ignored=self._ignored)
+            watcher = DraftWatcher(
+                reader,
+                check,
+                ignored=self._ignored,
+                lacks_attachment=self._create_attachment_check(),
+            )
             for _ in range(_MAX_STARTS):
                 self._on_status(ModuleStatus.STARTING)
                 if not self._tool.start():

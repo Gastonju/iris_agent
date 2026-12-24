@@ -9,7 +9,7 @@ import pytest
 
 from modules.writing_coach.faults import Fault, Severity
 from modules.writing_coach.text_field import Mark
-from modules.writing_coach.watcher import DraftWatcher, Review
+from modules.writing_coach.watcher import ATTACHMENT_KEY, DraftWatcher, Review
 from shared.screen_area import ScreenBox
 
 _AREA = ScreenBox(0, 0, 500, 300)
@@ -60,7 +60,11 @@ class Scene:
         self.asked: list[str] = []
         self.hold = False
         self.waiting: list[tuple[str, Future[tuple[Fault, ...]]]] = []
-        self.watcher = DraftWatcher(self, self._check, lambda: self.now)
+        self.lacks_attachment = False
+        self.looked_for_attachment: list[str] = []
+        self.watcher = DraftWatcher(
+            self, self._check, lambda: self.now, lacks_attachment=self._look_for_attachment
+        )
 
     def focused(self) -> FakeField | None:
         return self.active
@@ -72,6 +76,10 @@ class Scene:
         if not self.hold:
             self.answer()
         return future
+
+    def _look_for_attachment(self, text: str) -> bool:
+        self.looked_for_attachment.append(text)
+        return self.lacks_attachment
 
     def answer(self) -> None:
         for text, future in self.waiting:
@@ -324,3 +332,44 @@ def test_a_review_never_shows_the_text_in_logs(scene: Scene) -> None:
     assert review is not None
     assert "envoi" not in repr(review)
     assert "rapport" not in repr(review)
+
+
+# ─── Pièce jointe oubliée ─────────────────────────────────────────────────────
+
+
+def test_the_warning_goes_away_once_the_file_is_attached(scene: Scene) -> None:
+    """Joindre un fichier ne change pas le texte : Iris regarde encore de temps en temps."""
+    scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.lacks_attachment = True
+    review = scene.write("Voici mon rapport ci-joint")
+    assert review is not None and review.lacks_attachment
+
+    scene.lacks_attachment = False
+    looks = len(scene.looked_for_attachment)
+    review = scene.wait(1)
+    assert review is not None and review.lacks_attachment
+    assert len(scene.looked_for_attachment) == looks
+    review = scene.wait(1)
+    assert review is not None and not review.lacks_attachment
+
+
+def test_an_ignored_warning_is_not_even_looked_for(scene: Scene) -> None:
+    scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.lacks_attachment = True
+    scene.watcher.ignore(ATTACHMENT_KEY)
+    review = scene.write("Voici mon rapport ci-joint")
+    assert review is not None and not review.lacks_attachment
+    assert scene.looked_for_attachment == []
+    scene.watcher.stop_ignoring(ATTACHMENT_KEY)
+    review = scene.wait(1)
+    assert review is not None and review.lacks_attachment
+
+
+def test_the_quoted_mail_does_not_announce_our_file(scene: Scene) -> None:
+    """« Ci-joint la facture », dit le mail auquel on répond : c'est son fichier."""
+    scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.write("Merci beaucoup Paul\nLe 3 mars à 10:00, Paul a écrit :\nCi-joint la facture")
+    assert set(scene.looked_for_attachment) == {"Merci beaucoup Paul\n"}

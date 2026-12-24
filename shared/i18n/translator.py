@@ -515,6 +515,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     # Writing Coach (modules/writing_coach)
     "1 faute": "1 mistake",
+    "Pièce jointe absente": "Missing attachment",
+    "Ton message l'annonce, mais il n'y en a pas encore.": (
+        "Your message mentions one, but there isn't any yet."
+    ),
+    "pièce jointe oubliée": "forgotten attachment",
+    "Pièce jointe oubliée": "Forgotten attachment",
+    (
+        "Si ton message annonce un fichier et qu'il n'y en a pas, un trombone apparaît sur "
+        "la pastille. Iris regarde pour ça les noms des fichiers joints au message, sans "
+        "les ouvrir ni rien envoyer."
+    ): (
+        "If your message mentions a file and there isn't one, a paperclip appears on the badge. "
+        "To know this, Iris looks at the names of the files attached to the message, without "
+        "opening them or sending anything."
+    ),
     "Faute grave": "Serious mistake",
     "Faute moyenne": "Medium mistake",
     "Faute légère": "Minor mistake",

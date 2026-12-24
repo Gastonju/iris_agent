@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from modules.email_coach.attachment import create_attachment_check  # noqa: E402
 from modules.writing_coach.writing_coach import WritingCoach  # noqa: E402
 from shared.app_settings import SettingsStore  # noqa: E402
 from shared.appearance import restore_appearance  # noqa: E402
@@ -39,7 +40,11 @@ def main() -> None:
     app.setQuitOnLastWindowClosed(False)
     settings = SettingsStore()
     restore_appearance(settings)
-    coach = WritingCoach(settings, ConsentManager(SqliteConsentRepository()))
+    coach = WritingCoach(
+        settings,
+        ConsentManager(SqliteConsentRepository()),
+        create_attachment_check=create_attachment_check,
+    )
     app.aboutToQuit.connect(coach.stop)
     coach.start()
     # Qt ne rend la main à Python, donc à Ctrl+C, que si un minuteur tourne.

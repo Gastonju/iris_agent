@@ -11,7 +11,7 @@ from PySide6.QtGui import QGuiApplication
 
 from modules.writing_coach.ai_review import AiState, AiStatus
 from modules.writing_coach.faults import Fault
-from modules.writing_coach.views import MessageView, ReviewActions, ReviewView
+from modules.writing_coach.views import AppliedView, ReviewActions, ReviewView
 from modules.writing_coach.watcher import Review
 from shared.i18n.translator import translator
 from shared.screen_area import screen_of
@@ -72,6 +72,9 @@ class ReviewPanel(QObject):
             return
         # La relecture qui suit une correction réussie la confirme : le message reste.
         if self._just_applied and not review.faults:
+            previous, self._review = self._review, review
+            if previous is None or previous.lacks_attachment != review.lacks_attachment:
+                self._rebuild()
             return
         if self._just_applied or not _same_content(self._review, review) or ai != self._ai:
             self._just_applied = False
@@ -88,7 +91,10 @@ class ReviewPanel(QObject):
 
     def _rebuild(self) -> None:
         if self._just_applied:
-            self.window.set_content(MessageView("Texte remplacé dans ton brouillon."))
+            lacks_attachment = self._review is not None and self._review.lacks_attachment
+            self.window.set_content(
+                AppliedView(self._requests.ignore, lacks_attachment=lacks_attachment)
+            )
         elif self._review is not None:
             self._fill(self._review, self._ai)
 
@@ -130,7 +136,11 @@ class ReviewPanel(QObject):
 
 def _same_content(first: Review | None, second: Review) -> bool:
     """Seule la position a changé : refaire le panneau le ferait clignoter."""
-    return first is not None and (first.text, first.faults) == (second.text, second.faults)
+    return first is not None and _content(first) == _content(second)
+
+
+def _content(review: Review) -> tuple[object, ...]:
+    return review.text, review.faults, review.lacks_attachment
 
 
 def _copy(text: str) -> None:

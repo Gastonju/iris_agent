@@ -22,8 +22,14 @@ _MIN_WORDS = 3
 # Dans un long document, seul ce qui entoure la frappe est relu.
 _PASSAGE_CHARS = 3000
 _MAX_REMEMBERED_FIELDS = 20
+# Clé du bouton « Ignorer », comme celle d'une faute (voir `Fault.key`).
+ATTACHMENT_KEY = "IRIS:pièce jointe oubliée"
+# Joindre un fichier ne change pas le texte : il faut regarder de temps en temps.
+_ATTACHMENT_CHECK_S = 2.0
 
 Check = Callable[[str], "Future[tuple[Fault, ...]]"]
+# Dit si le texte annonce une pièce jointe absente du message en cours.
+LacksAttachment = Callable[[str], bool]
 
 
 @dataclass(frozen=True)
@@ -36,6 +42,7 @@ class Review:
     faults: tuple[Fault, ...]
     marks: tuple[Mark, ...]
     area: ScreenBox
+    lacks_attachment: bool = False
 
     def passage_with(self, changes: Sequence[Fault]) -> str:
         """Partie relue, une fois `changes` appliqués."""
@@ -56,6 +63,8 @@ class _Draft:
     pending_text: str = ""
     checked: bool = False
     faults: tuple[Fault, ...] = ()
+    lacks_attachment: bool = False
+    attachment_checked_at: float | None = None
 
 
 class DraftWatcher:
@@ -71,6 +80,7 @@ class DraftWatcher:
         check: Check,
         clock: Callable[[], float] = time.monotonic,
         ignored: Iterable[str] = (),
+        lacks_attachment: LacksAttachment = lambda _text: False,
     ) -> None:
         """Prépare le suivi.
 
@@ -79,12 +89,14 @@ class DraftWatcher:
             check: Lance la recherche de fautes dans un texte, sans attendre.
             clock: Horloge, en secondes.
             ignored: Clés des fautes à ne pas signaler.
+            lacks_attachment: Cherche une pièce jointe annoncée mais absente.
         """
         self._reader = reader
         self._check = check
         self._clock = clock
         self._drafts: dict[Hashable, _Draft] = {}
         self._ignored = set(ignored)
+        self._lacks_attachment = lacks_attachment
 
     def tick(self) -> Review | None:
         """Regarde le champ actif, une fois.
@@ -170,6 +182,7 @@ class DraftWatcher:
         draft.passage = _passage(text, position)
         draft.changed_at = self._clock()
         draft.checked, draft.faults = False, ()
+        draft.attachment_checked_at = None
 
     def _advance(self, draft: _Draft) -> None:
         if draft.pending is not None:
@@ -196,7 +209,19 @@ class DraftWatcher:
         area = draft.field.area() if draft.checked else None
         if area is None:
             return None
-        return Review(draft.text, draft.passage, faults, draft.field.marks(), area)
+        lacks_attachment = self._check_attachment(draft)
+        return Review(
+            draft.text, draft.passage, faults, draft.field.marks(), area, lacks_attachment
+        )
+
+    def _check_attachment(self, draft: _Draft) -> bool:
+        if ATTACHMENT_KEY in self._ignored:
+            return False
+        now, last = self._clock(), draft.attachment_checked_at
+        if last is None or now - last >= _ATTACHMENT_CHECK_S:
+            draft.attachment_checked_at = now
+            draft.lacks_attachment = self._lacks_attachment(draft.text[slice(*draft.passage)])
+        return draft.lacks_attachment
 
 
 def _passage(text: str, position: int) -> tuple[int, int]:
