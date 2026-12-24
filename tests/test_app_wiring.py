@@ -17,6 +17,7 @@ from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 import main
+from modules.article_reader.article_reader import ArticleReader
 from modules.email_coach.attachment import create_attachment_check
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
@@ -27,9 +28,12 @@ from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
     FOCUS_MODE_POMODORO,
+    SCREEN_ARTICLE_READER_DETAIL,
+    SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
     SCREEN_MODULES,
     SCREEN_TUTOR_DETAIL,
@@ -39,6 +43,8 @@ from shared.launcher.home_window import (
 from shared.launcher.module_catalog import WRITING_COACH_KEY
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
+from shared.text_selection.assistant import SelectionAssistant
+from shared.text_selection.selection import DragGesture, SelectionReading
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
 from tests._writing_coach_scene import wait_for
 
@@ -53,6 +59,28 @@ class _FakeTrayIcon:
     def show(self) -> None: ...
 
 
+class _NothingOutside:
+    """Ni souris, ni sélection, ni PDF : les autres fenêtres de l'ordinateur sont invisibles."""
+
+    def state(self) -> None: ...
+
+    def prepare(self) -> None: ...
+
+    def read(self, gesture: DragGesture) -> SelectionReading:
+        del gesture
+        return SelectionReading("")
+
+    def foreground_window_id(self) -> int:
+        return 0
+
+    def foreground(self) -> None: ...
+
+    def find_pdf(self, window: object) -> None: ...
+
+    def read_text(self, pdf: object, cancelled: object) -> str:
+        raise AssertionError("aucun PDF à lire")
+
+
 @pytest.fixture
 def launch(
     qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -60,6 +88,7 @@ def launch(
     """Lance l'app comme `python main.py [--fast]`, sans rien toucher du vrai système."""
     started: list[tuple[IrisSimulation, QLocalServer]] = []
     coaches: list[WritingCoach | Tutor] = []
+    readers: list[ArticleReader] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
     monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
     monkeypatch.setattr(main, "ensure_autostart_default_on_first_run", lambda: None)
@@ -82,6 +111,13 @@ def launch(
         coaches.append(tutor)
         return tutor
 
+    def _build_article_reader(settings: SettingsStore) -> ArticleReader:
+        consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+        outside = _NothingOutside()
+        assistant = SelectionAssistant(lambda: None, pointer=outside, reader=outside)
+        readers.append(ArticleReader(settings, assistant, consents, windows=outside))
+        return readers[-1]
+
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
         if fast:
             enable_fast_mode(monkeypatch, 20)
@@ -89,6 +125,7 @@ def launch(
         monkeypatch.setattr(main, "build_focus_guard", lambda: iris.guard)
         # Sans correcteur ni accès aux champs : seul le branchement est vérifié ici.
         monkeypatch.setattr(main, "build_writing_coach", _build_writing_coach)
+        monkeypatch.setattr(main, "build_article_reader", _build_article_reader)
         monkeypatch.setattr(main, "build_tutor", _build_tutor)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
@@ -101,9 +138,9 @@ def launch(
         qt_app.aboutToQuit.disconnect(iris.guard.stop)
         iris.guard.stop()
         server.close()
-    for coach in coaches:
-        qt_app.aboutToQuit.disconnect(coach.stop)
-        coach.stop()
+    for module in (*coaches, *readers):
+        qt_app.aboutToQuit.disconnect(module.stop)
+        module.stop()
 
 
 def _toggle(window: QWidget, label: str) -> ToggleSwitch:
@@ -296,11 +333,12 @@ def test_writing_coach_stays_off_after_a_restart(launch: _Launch) -> None:
     assert _writing_coach(new_window).status is ModuleStatus.PAUSED
 
 
-def test_writing_coach_is_not_built_where_it_does_not_exist(
+def test_windows_modules_are_not_built_where_they_do_not_exist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(main, "supported_modules", frozenset)
     assert main.build_writing_coach(SettingsStore(tmp_path / "settings.json")) is None
+    assert main.build_article_reader(SettingsStore(tmp_path / "settings.json")) is None
 
 
 def test_writing_coach_receives_the_attachment_check(
@@ -348,3 +386,48 @@ def test_the_tutor_is_not_built_where_it_does_not_exist(
 ) -> None:
     monkeypatch.setattr(main, "supported_modules", frozenset)
     assert main.build_tutor(SettingsStore(tmp_path / "settings.json")) is None
+
+
+def _article_reader(window: HomeWindow) -> ArticleReader:
+    assert isinstance(window._article_reader, ArticleReader)
+    return window._article_reader
+
+
+def test_article_reader_starts_with_iris_and_stays_off_when_the_user_says_so(
+    launch: _Launch,
+) -> None:
+    _iris, window = launch()
+    assert _article_reader(window).status is ModuleStatus.RUNNING
+    window._navigate(SCREEN_ARTICLE_READER_DETAIL)
+    _toggle(window, "Module activé").toggled.emit(False)
+    assert _article_reader(window).status is ModuleStatus.PAUSED
+
+    _restarted, new_window = launch()
+
+    assert _article_reader(new_window) is not _article_reader(window)
+    assert _article_reader(new_window).status is ModuleStatus.PAUSED
+    # Les autres modules n'ont pas bougé.
+    assert _writing_coach(new_window).status is not ModuleStatus.PAUSED
+
+
+def test_agreeing_in_the_reading_panel_shows_in_the_consents(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    _iris, window = launch()
+    window._navigate(SCREEN_CONSENTS)
+    assert not _consent_toggle(window, READING_AI_TITLE).isChecked()
+
+    # Ce que fait « Oui, envoyer » dans le panneau.
+    _article_reader(window).set_ai_consent(True)
+    _article_reader(window).changed.emit()
+
+    wait_for(qt_app, lambda: _consent_toggle(window, READING_AI_TITLE).isChecked())
+    _consent_toggle(window, READING_AI_TITLE).toggled.emit(False)
+    assert not _article_reader(window).ai_consent_granted
+
+
+def _consent_toggle(window: HomeWindow, title: str) -> ToggleSwitch:
+    label = next(label for label in window.findChildren(QLabel) if label.text() == title)
+    row = label.parentWidget()
+    assert row is not None
+    return row.findChildren(ToggleSwitch)[0]

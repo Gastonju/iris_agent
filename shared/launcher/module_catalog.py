@@ -17,6 +17,7 @@ from shared.ui_theme import colors
 
 FOCUS_GUARD_KEY = "focus_guard"
 WRITING_COACH_KEY = "writing_coach"
+ARTICLE_READER_KEY = "article_reader"
 TUTOR_KEY = "tutor"
 
 
@@ -94,7 +95,7 @@ def supported_modules() -> frozenset[str]:
     """
     if sys.platform != "win32":
         return frozenset()
-    return frozenset({WRITING_COACH_KEY, TUTOR_KEY})
+    return frozenset({WRITING_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY})
 
 
 def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
@@ -166,15 +167,17 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             plan=Plan.PRO,
         ),
         ModuleInfo(
-            key="article_reader",
+            # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`).
+            key=ARTICLE_READER_KEY,
             name="Article Reader",
-            tagline="Résume et te lit tes articles à voix haute.",
+            tagline="Résume et explique ce que tu lis, PDF compris.",
             long_description=(
-                "Résume un article : la thèse, les chiffres, la conclusion. Il "
-                "peut aussi te le lire à voix haute."
+                "Sélectionne un passage ou ouvre un PDF : Iris le résume ou "
+                "l'explique, te montre la phrase d'origine et répond à tes "
+                "questions."
             ),
             icon="article",
-            state=ModuleState.LOCKED,
+            state=_state(ARTICLE_READER_KEY),
             plan=Plan.PRO,
         ),
         ModuleInfo(

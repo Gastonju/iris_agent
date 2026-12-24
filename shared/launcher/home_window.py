@@ -44,7 +44,13 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
+from shared.launcher.article_reader_screen import (
+    READING_AI_DESCRIPTION,
+    READING_AI_TITLE,
+    build_article_reader_screen,
+)
 from shared.launcher.module_catalog import (
+    ARTICLE_READER_KEY,
     FOCUS_GUARD_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
@@ -149,15 +155,18 @@ OVERVIEW_DAY_END_HOUR = 20
 SCREEN_CONSENTS = "consents"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
+SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
 SCREEN_TUTOR_DETAIL = "tutor_detail"
 # Page de réglages de chaque module décrit par `ModuleControls`.
 _MODULE_SCREENS = {
     WRITING_COACH_KEY: SCREEN_WRITING_COACH_DETAIL,
+    ARTICLE_READER_KEY: SCREEN_ARTICLE_READER_DETAIL,
     TUTOR_KEY: SCREEN_TUTOR_DETAIL,
 }
 # Accord demandé par chacun : titre et description (textes sources en français).
 _AI_CONSENTS = {
     WRITING_COACH_KEY: (WRITING_AI_TITLE, WRITING_AI_DESCRIPTION),
+    ARTICLE_READER_KEY: (READING_AI_TITLE, READING_AI_DESCRIPTION),
     TUTOR_KEY: (TUTOR_AI_TITLE, TUTOR_AI_DESCRIPTION),
 }
 DANGER_TEXT = "#DC2626"
@@ -461,6 +470,7 @@ class HomeWindow(QMainWindow):
         minimize_to_tray_on_close: bool = True,
         on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
         writing_coach: WritingCoachControls | None = None,
+        article_reader: ModuleControls | None = None,
         tutor: TutorControls | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
@@ -569,6 +579,7 @@ class HomeWindow(QMainWindow):
                 l'utilisateur bascule ce réglage.
             writing_coach: Module Writing Coach, `None` là où il n'existe pas
                 encore (affiché « Bientôt disponible »).
+            article_reader: Module Article Reader, idem.
             tutor: Module Tutor, idem.
         """
         super().__init__(parent)
@@ -671,10 +682,13 @@ class HomeWindow(QMainWindow):
             if self._autostart_enabled_provider is not None
             else True
         )
-        self._writing_coach, self._tutor = writing_coach, tutor
+        self._writing_coach, self._article_reader = writing_coach, article_reader
+        self._tutor = tutor
         self._modules: dict[str, ModuleControls] = {}
         if writing_coach is not None:
             self._modules[WRITING_COACH_KEY] = writing_coach
+        if article_reader is not None:
+            self._modules[ARTICLE_READER_KEY] = article_reader
         if tutor is not None:
             self._modules[TUTOR_KEY] = tutor
         self._catalog = build_catalog(self._modules)
@@ -1189,6 +1203,13 @@ class HomeWindow(QMainWindow):
             return build_writing_coach_screen(
                 theme,
                 self._writing_coach,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                on_changed=self._rebuild,
+            )
+        if self._active_screen == SCREEN_ARTICLE_READER_DETAIL and self._article_reader is not None:
+            return build_article_reader_screen(
+                theme,
+                self._article_reader,
                 on_back=lambda: self._navigate(SCREEN_MODULES),
                 on_changed=self._rebuild,
             )

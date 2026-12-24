@@ -22,6 +22,7 @@ from functools import partial
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
+from modules.article_reader.article_reader import ArticleReader
 from modules.email_coach.attachment import create_attachment_check
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from modules.focus_guard.detector import format_duration
@@ -37,6 +38,7 @@ from modules.focus_guard.entities.event_log import EventLogEntry
 from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.popups import PopupPresenter
+from modules.focus_guard.window_watcher import get_active_window
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
@@ -56,9 +58,15 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
-from shared.launcher.module_catalog import TUTOR_KEY, WRITING_COACH_KEY, supported_modules
+from shared.launcher.module_catalog import (
+    ARTICLE_READER_KEY,
+    TUTOR_KEY,
+    WRITING_COACH_KEY,
+    supported_modules,
+)
 from shared.launcher.onboarding_wizard import OnboardingWizard, has_seen_onboarding
 from shared.launcher.tray_icon import AppTrayIcon
+from shared.text_selection.assistant import SelectionAssistant
 
 logger = logging.getLogger(__name__)
 
@@ -337,6 +345,17 @@ def build_writing_coach(settings: SettingsStore) -> WritingCoach | None:
     )
 
 
+def build_article_reader(settings: SettingsStore) -> ArticleReader | None:
+    """Prépare l'Aide à la lecture, `None` là où elle n'existe pas encore."""
+    if ARTICLE_READER_KEY not in supported_modules():
+        return None
+    return ArticleReader(
+        settings,
+        SelectionAssistant(get_active_window),
+        ConsentManager(SqliteConsentRepository()),
+    )
+
+
 def build_tutor(settings: SettingsStore) -> Tutor | None:
     """Prépare Tutor, `None` là où il n'existe pas encore."""
     if TUTOR_KEY not in supported_modules():
@@ -451,6 +470,10 @@ def _start_app(
     if writing_coach is not None:
         app.aboutToQuit.connect(writing_coach.stop)
         writing_coach.start()
+    article_reader = build_article_reader(settings)
+    if article_reader is not None:
+        app.aboutToQuit.connect(article_reader.stop)
+        article_reader.start()
     tutor = build_tutor(settings)
     if tutor is not None:
         app.aboutToQuit.connect(tutor.stop)
@@ -507,6 +530,7 @@ def _start_app(
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
         writing_coach=writing_coach,
+        article_reader=article_reader,
         tutor=tutor,
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
@@ -516,6 +540,8 @@ def _start_app(
     guard.work_list_changed.connect(window.schedule_refresh)
     if writing_coach is not None:
         writing_coach.changed.connect(window.schedule_refresh)
+    if article_reader is not None:
+        article_reader.changed.connect(window.schedule_refresh)
     if tutor is not None:
         tutor.changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la

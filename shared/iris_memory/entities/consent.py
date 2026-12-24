@@ -17,6 +17,7 @@ class ConsentFeature(StrEnum):
     """Fonctionnalité nécessitant un consentement explicite de l'utilisateur."""
 
     CLOUD_ACTIVITY_CLASSIFICATION = "cloud_activity_classification"
+    CLOUD_READING = "cloud_reading"
     CLOUD_WRITING = "cloud_writing"
     CLOUD_TUTORING = "cloud_tutoring"
 

@@ -18,7 +18,7 @@ iris_agent/
 │   ├── portfolio/              # Plan Pro
 │   ├── finance_tracker/        # Plan Premium
 │   ├── autonomous_actions/     # Plan Premium
-│   ├── article_reader/         # Plan Pro
+│   ├── article_reader/         # Plan Pro — résume ou explique un passage sélectionné ou un PDF entier (Groq), puis répond aux questions dans le panneau à droite, phrase d'origine à l'appui, formules de maths dessinées (`ziamath`)
 │   ├── tutor/                  # Plan Pro — aide sur la page de cours ouverte (navigateur, PDF, Word, Windows) ou sur un cours ajouté (PDF, texte) : indices, fiches, explications, questions ; IA au clic, après accord
 │   ├── email_coach/            # Plan Pro — pour l'instant : pièce jointe annoncée mais absente (Windows), affichée par Writing Coach
 │   ├── call_assistant/         # Plan Premium
@@ -39,14 +39,15 @@ iris_agent/
 │   ├── module_status.py         # État d'un module affiché dans l'app (en pause, démarrage, en cours, indisponible)
 │   ├── launcher/                # Écran d'accueil PySide6 (home_window, icône système tray_icon) + présentation de premier lancement (onboarding_wizard) ; intégralement porté en Qt Quick/QML (launcher/qml/) — rangée héro, catalogue de modules, sidebar, barre de titre et journal du jour du Bilan
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
+│   ├── pdf_text/                # Texte d'un PDF page par page (Qt), formules remises dans l'ordre et écrites en LaTeX (PDF faits avec Word/MathType)
+│   ├── side_panel/              # Panneau flottant à droite de l'écran, commun aux modules ; suit le thème en direct (`ThemedView`)
+│   ├── text_selection/          # Lit le texte sélectionné dans les autres applis (UI Automation, `comtypes`) et affiche une petite barre
 │   ├── ui_automation.py         # Connexion à UI Automation (Windows, `comtypes`)
 │   ├── screen_area.py           # Rectangles à l'écran : pixels de Windows vers pixels de Qt
-│   ├── pdf_text/                # Texte d'un PDF page par page (Qt), formules remises dans l'ordre et écrites en LaTeX
-│   ├── side_panel/              # Panneau flottant à droite de l'écran, commun aux modules
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
 ├── tests/
-└── main.py                     # Racine de composition : démarre Focus Guard, Writing Coach, Tutor et l'écran d'accueil
+└── main.py                     # Racine de composition : démarre Focus Guard, Writing Coach, l'Aide à la lecture, Tutor et l'écran d'accueil
 ```
 
 Détail complet : `.claude/projet.md`.
@@ -61,7 +62,7 @@ Détail complet : `.claude/projet.md`.
 
 ## Stack
 
-Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · LanguageTool (correcteur local) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
+Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · LanguageTool (correcteur local) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · ziamath (formules de maths) · Porcupine · faster-whisper · edge-tts · Stripe · Twilio · keyring (Windows Credential Manager)
 
 ## Installation
 
@@ -108,17 +109,19 @@ pytest                   # tests
 ## Lancement
 
 ```powershell
-python main.py                                        # démarre Iris (présentation au tout 1er lancement, puis Focus Guard, Writing Coach, Tutor et l'écran d'accueil)
+python main.py                                        # démarre Iris (présentation au tout 1er lancement, puis les modules et l'écran d'accueil)
 python main.py --fast [--fast-seconds 20]              # idem, mais seuils/Pomodoro raccourcis pour tester sans attendre
 python scripts/dev_onboarding_wizard.py                # présentation de premier lancement seule, hors du reste de l'app
 python scripts/dev_focus_guard.py [--pomodoro|--deep-work] [--fast]   # Focus Guard seul, sans l'écran d'accueil
+python scripts/dev_text_selection.py                   # barre de sélection seule : sélectionner du texte ailleurs, le texte lu s'affiche (sans IA)
+python scripts/dev_article_reader.py                   # Aide à la lecture seule, avec la vraie IA : résumer/expliquer une sélection, ou un PDF ouvert (fleur en bas à droite) ; fermer Iris avant
 python scripts/dev_writing_coach.py                    # Writing Coach seul, avec les réglages, le thème et l'accord IA d'Iris (fermer Iris avant)
 python scripts/dev_tutor.py [--demo]                   # Tutor seul (fermer Iris avant) ; --demo : page d'exemple, réponses d'IA écrites d'avance, rien n'est envoyé ni ajouté à ton carnet
 python scripts/grant_consent.py cloud_activity_classification --grant   # réactive la classification IA niveau 2 (--revoke pour la couper)
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
 
-La classification IA (niveau 2) est **activée par défaut** : le titre des fenêtres inconnues est envoyé à Groq tant que l'utilisateur ne l'a pas refusée (présentation de premier lancement ou écran Consentements) — un refus est toujours respecté. Sans clé Groq dans le trousseau ou après un refus, Focus Guard continue de fonctionner normalement avec ses seules règles locales.
+La classification IA (niveau 2) est **activée par défaut** : le titre des fenêtres inconnues est envoyé à Groq tant que l'utilisateur ne l'a pas refusée (présentation de premier lancement ou écran Consentements) — un refus est toujours respecté. L'Aide à la lecture a son propre accord (`cloud_reading`), **refusé par défaut** : le texte choisi et les questions ne partent à Groq qu'à la demande de l'utilisateur, et l'accord est demandé avant le premier envoi. Sans clé Groq dans le trousseau ou après un refus, Focus Guard continue de fonctionner normalement avec ses seules règles locales.
 
 Les sites et applications connus sont reconnus localement, sans IA : distractions (réseaux sociaux, streaming, jeux, achats) à leur nom dans le titre de fenêtre, outils de travail (développement, bureautique, finance, communication) au nom du logiciel ou du site. Les listes sont dans `modules/focus_guard/constants.py`. Discord, WhatsApp et les vidéos YouTube, Twitch ou Vimeo, à double usage, sont laissés à l'IA ; l'accueil et les fils de ces trois sites (abonnements, Shorts, tendances) comptent directement comme distraction. Une fenêtre inconnue restée quelques secondes à l'écran est envoyée à l'IA (sauf refus) en arrière-plan, sans figer l'interface ; le temps vu avant la réponse est rattrapé dans le bilan, et le verdict est gardé pour ne pas redemander.
 
@@ -137,6 +140,8 @@ Tutor remarque qu'une page de cours ou d'exercice est ouverte (navigateur, lecte
 Un cours arrive dans la fenêtre Tutor de trois façons : la page ouverte (« Ouvrir le Tutor »), un fichier PDF, ou un texte collé. Un document dont le nom annonce un cours (« Lecture_chapter4.pdf », « TD3.pdf ») est reconnu tout de suite, sinon Iris cherche deux indices dans son texte. Quand le navigateur affiche un PDF de l'ordinateur, c'est le fichier lui-même qui est lu. Iris prépare jusqu'à cinq fiches sur les premières pages (idée principale, pourquoi, que se passe-t-il si, différence, formule), chacune avec la page du cours et, pour un cours dans une autre langue, ses termes à connaître ; « Continuer le cours » passe aux pages suivantes. « Je n'ai pas compris, explique-moi » et l'onglet Explications expliquent une fiche, les pages étudiées ou une question libre, avec des mots simples puis ceux du cours. Si les pages lues n'en parlent pas, Iris le dit. Un PDF scanné ou protégé ne peut pas être lu : Iris propose de coller le texte.
 
 La page est lue **sur l'ordinateur**, et rien n'est enregistré tant qu'on n'ouvre pas le Tutor dessus. Un cours ouvert ou ajouté dans le Tutor est gardé dans `tutor.db`, et effacé avec sa matière (« Supprimer cette matière »). Seules les pages étudiées partent à l'IA (7 000 caractères au plus par demande). Tutor ignore les messageries et les pages avec un mot de passe. L'IA (Groq) est **coupée par défaut** : elle s'allume dans les réglages du module ou dans l'écran Consentements (consentement `CLOUD_TUTORING`), jamais dans le panneau. Rien ne part avant un clic ; ensuite, les réponses à l'exercice où l'on a demandé de l'aide sont relues par l'IA jusqu'à la réussite ou la fermeture du panneau. Cours, fiches, notions et erreurs restent sur l'ordinateur. Si Groq demande d'attendre moins d'une minute, Iris le dit et reprend seule. Tutor est prévu dans le Plan Pro : tant que les plans payants n'existent pas, il marche pour tout le monde.
+
+Aide à la lecture (« Article Reader » dans l'app, `modules/article_reader`) : allumée par défaut sous Windows, elle s'éteint et se rallume aux mêmes endroits. Sélectionner du texte dans une autre appli affiche une petite barre (« Résumer », « Expliquer ») ; un PDF ouvert affiche la fleur d'Iris en bas à droite de sa fenêtre. Éteinte, elle ne regarde plus ni la souris ni les fenêtres. Retirer l'accord `cloud_reading` (réglages du module ou écran Consentements) ferme le panneau et arrête une lecture en cours. Prévue dans le Plan Pro : tant que les plans payants n'existent pas, elle marche pour tout le monde. Un seul panneau est ouvert à la fois, tous modules confondus.
 
 Un cycle Pomodoro compte 4 sessions de travail par défaut, puis une pause longue ; le nombre de sessions par cycle et de cycles se règle dans l'écran de Focus Guard. Après le dernier cycle, une popup demande s'il faut repartir et attend la réponse. En Pomodoro, l'alerte de distraction arrive au bout d'un cinquième de la session de travail, 5 minutes au plus. Pomodoro et Deep Work surveillent à toute heure ; seul le mode Libre suit les horaires de bureau, et « Forcer inactive » arrête la surveillance dans tous les modes. Toutes les popups partagent le même style et le même emplacement (`modules/focus_guard/capsule.py`) et s'affichent une seule à la fois (`modules/focus_guard/popups.py`).
 
@@ -181,8 +186,8 @@ Règles non négociables : secrets uniquement via `keyring`, jamais de carte ban
 - [x] Phase 1 — MVP : coquille UI posée (`shared/launcher/home_window.py`) — 6 écrans navigables (Accueil, Bilan, Modules, Consentements, Réglages, détail Focus Guard), 4 thèmes et FR/EN à bascule dynamique (`shared/ui_theme/theme.py`, `shared/i18n/`) ; présentation de premier lancement faite (`shared/launcher/onboarding_wizard.py`, demande de Gaston, 2026-12-16) ; **Focus Guard (détection, Pomodoro, bilan réel) branché pour de vrai** — `main.py` (racine de composition) injecte un `FocusGuard` réel (détection, Pomodoro, bilan quotidien/hebdo/mensuel, popups d'alerte/pause/fin de journée, icône de la zone de notification, garde mono-instance, démarrage auto, consentement IA) dans tous les providers/callbacks de `HomeWindow` — les chiffres/réglages affichés ne sont des gabarits de présentation que si aucun provider n'est fourni (ex. `scripts/dev_home_window.py`, les tests). Migration PyQt6 → PySide6 faite (décision avec Gaston, 2026-12-16, voir `.claude/registry.md`) ; portage en Qt Quick/QML pour un rendu plus soigné terminé : la rangée héro de l'Accueil (anneau de concentration, courbe horaire, applis/distractions), le catalogue de modules ("Tes modules"), la sidebar de navigation, le "Journal du jour" du Bilan et la barre de titre sont tous en QML (`shared/launcher/qml/`) — `shared/launcher/widgets.py` ne garde plus que les blocs d'habillage Qt Widgets encore utilisés (carte, interrupteur, corps de fenêtre sans bordure...)
 - [x] Phase 1 (suite) — premier module Free fonctionnel : **Focus Guard**, de bout en bout sur Windows et Linux (macOS en no-op volontaire, voir ligne Support multi-plateforme ci-dessous) 
 - [~] Phase 1 (suite) — **Writing Coach** (Windows) : soulignement, pastille, panneau, IA au clic avec accord, réglages et branchement dans l'app faits ; correction vérifiée dans Chrome, Edge, Brave, Firefox, Thunderbird et Word, reformulation dans Chrome, Edge et Firefox (réponses d'IA simulées), qualité des réponses vérifiée avec 12 vrais appels sur des textes inventés, fautes colorées selon leur gravité ; restent Gmail et Outlook, et l'ajout du correcteur au paquet Windows
+- [~] Phase 2 — Plan Pro : **Aide à la lecture** (Windows) faite et branchée dans l'app (sélection, PDF entier, questions, réglages, accord), restent l'écoute audio et « Garder dans mes notes » ; Email Coach (pièce jointe oubliée faite ; reste le ton selon le destinataire) ; Portfolio ; Iris Memory long terme
 - [~] Phase 2 — **Tutor** (Windows) : offre d'aide, indices, relecture des réponses, cours en PDF ou en texte, fiches, explications, questions, points faibles, réglages et branchement dans l'app faits ; parcours vérifié dans Chrome, Edge et Firefox, page web et PDF (réponses d'IA simulées) ; qualité des fiches, explications et corrections relue sur un vrai cours avec de vrais appels ; restent les indices sur de vrais exercices, Word et les lecteurs PDF comme Acrobat, l'oral blanc à voix haute
-- [~] Phase 2 — Plan Pro : Portfolio, Email Coach (pièce jointe oubliée faite ; reste le ton selon le destinataire), Iris Memory long terme
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [~] Packaging — **Linux (AppImage + .deb) et Windows (NSIS) faits et vérifiés pour de vrai** (voir section Packaging ci-dessus) ; macOS reste à faire
 - [~] Support multi-plateforme (Windows/macOS/Linux) — démarré le 2026-12-15 (demande de Gaston) : CI GitHub Actions sur les 3 OS (`.github/workflows/ci.yml`) en place, vraiment verte sur les 3 ; `shared/app_autostart.py`, `modules/focus_guard/window_watcher.py`/`window_actions.py` et `modules/focus_guard/adapters/*_notifications_gateway.py` abstraits en Strategy (`Protocol` + implémentation réelle Windows/Linux — X11/EWMH pour la détection/action sur les fenêtres via `python-xlib`, `gsettings`/GNOME pour couper les notifications — macOS en no-op volontaire tant qu'aucun Mac n'est disponible pour le tester) : **Focus Guard est désormais fonctionnel de bout en bout sur Linux** (détection, actions, notifications, popups d'alerte — rendu visuel vérifié par capture d'écran réelle sous X11/Xvfb, pas seulement en mode offscreen), mots-clés de catégorisation niveau 1 complétés côté Linux (Steam, Zoom, terminaux, gestionnaires de fichiers) ; reste à faire : implémentation macOS réelle (dès qu'un Mac est disponible pour tester) — détail dans `.claude/projet.md`

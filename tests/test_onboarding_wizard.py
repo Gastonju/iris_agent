@@ -51,7 +51,10 @@ class TestModulesPayload:
     @pytest.mark.parametrize(
         ("supported", "expected"),
         [
-            ({"writing_coach", "tutor"}, ["focus_guard", "writing_coach", "tutor"]),
+            (
+                {"writing_coach", "article_reader", "tutor"},
+                ["focus_guard", "writing_coach", "tutor", "article_reader"],
+            ),
             (set(), ["focus_guard"]),
         ],
     )

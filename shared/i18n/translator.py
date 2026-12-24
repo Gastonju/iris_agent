@@ -61,7 +61,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Detects distractions and brings you back to work."
     ),
     "Reformule et corrige tes textes à la volée.": "Rewrites and corrects your text on the fly.",
-    "Résume et te lit tes articles à voix haute.": "Summarizes and reads your articles aloud.",
+    "Résume et explique ce que tu lis, PDF compris.": (
+        "Summarizes and explains what you read, PDFs included."
+    ),
     "Rédige, trie et répond à tes emails plus vite.": (
         "Drafts, sorts, and replies to your emails faster."
     ),
@@ -169,7 +171,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Inflation à 3,1 % (exemple).": "Inflation at 3.1% (example).",
     "Conclusion": "Conclusion",
     "Pas de baisse attendue bientôt.": "No cut expected soon.",
-    "Lecture à voix haute": "Read aloud",
     "ACME perd 4,2 % aujourd'hui": "ACME is down 4.2% today",
     "Résultats publiés ce matin, sous les attentes.": (
         "Results published this morning, below expectations."
@@ -214,10 +215,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "flashcards from what you read."
     ),
     (
-        "Résume un article : la thèse, les chiffres, la conclusion. Il peut "
-        "aussi te le lire à voix haute."
+        "Sélectionne un passage ou ouvre un PDF : Iris le résume ou l'explique, te montre "
+        "la phrase d'origine et répond à tes questions."
     ): (
-        "Summarizes an article: the thesis, the figures, the conclusion. It can also read it aloud."
+        "Select a passage or open a PDF: Iris summarizes or explains it, shows you the "
+        "original sentence and answers your questions."
     ),
     (
         "Suit tes positions, trie les actualités qui les touchent et signale "
@@ -513,6 +515,85 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (
         "Iris stays next to the clock. One click opens it, a right-click lets you quit."
     ),
+    # Barre de sélection de texte (shared/text_selection)
+    "Résumer": "Summarize",
+    "Expliquer": "Explain",
+    "Je n'arrive pas à lire ce texte.": "I can't read this text.",
+    # Aide à la lecture (modules/article_reader)
+    "Aide à la lecture": "Reading helper",
+    "Pose une question sur ce texte…": "Ask a question about this text…",
+    "Envoyer": "Send",
+    "Iris réfléchit…": "Iris is thinking…",
+    "Pas trouvé dans le texte : Iris répond avec ses connaissances.": (
+        "Not found in the text: Iris is answering from general knowledge."
+    ),
+    "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.": (
+        "You withdrew your consent: Iris no longer sends anything to the AI."
+    ),
+    "Résumer ce PDF": "Summarize this PDF",
+    "Expliquer ce PDF": "Explain this PDF",
+    "Masquer": "Hide",
+    "Iris peut lire ce PDF": "Iris can read this PDF",
+    "Iris lit le passage…": "Iris is reading the passage…",
+    "Iris lit la partie {step} sur {steps}…": "Iris is reading part {step} of {steps}…",
+    "Iris choisit l'essentiel…": "Iris is picking the key points…",
+    "L'IA demande une pause de {seconds} s…": "The AI asks for a {seconds} s pause…",
+    "Iris attend que le PDF ait fini de charger. Laisse-le affiché.": (
+        "Iris is waiting for the PDF to finish loading. Keep it on screen."
+    ),
+    "Seuls le texte sélectionné et tes questions sont envoyés à l'IA.": (
+        "Only the selected text and your questions are sent to the AI."
+    ),
+    "Le texte du PDF et tes questions sont envoyés à l'IA.": (
+        "The PDF's text and your questions are sent to the AI."
+    ),
+    "Envoyer ce texte à l'IA ?": "Send this text to the AI?",
+    "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
+    "Internet. Rien ne part sans un geste de ta part. Évite les documents "
+    "confidentiels.": (
+        "To help you read, Iris sends the chosen text to Groq, an AI service on the "
+        "Internet. Nothing leaves unless you ask for it. Avoid confidential documents."
+    ),
+    "Oui, envoyer": "Yes, send it",
+    "Non merci": "No thanks",
+    "Réessayer": "Try again",
+    "Fait": "Fact",
+    "Avis": "Opinion",
+    "Idée": "Idea",
+    "Mot": "Word",
+    " (page {page})": " (page {page})",
+    "Iris n'a pas retrouvé la phrase exacte. Vérifie ce point dans le document.": (
+        "Iris couldn't find the exact sentence. Check this point in the document."
+    ),
+    "Clique sur un point pour voir la phrase d'origine.": (
+        "Click a point to see the original sentence."
+    ),
+    "Résumés, explications et réponses par l'IA": "AI summaries, explanations and answers",
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné ou tout le PDF "
+    "est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les documents "
+    "confidentiels.": (
+        "When you click “Summarize” or “Explain”, the selected text or the whole PDF is sent "
+        "to the AI (Groq), then your questions. Never without a click. Avoid confidential "
+        "documents."
+    ),
+    "Comment t'en servir": "How to use it",
+    "Accord pour l'IA": "AI consent",
+    "Un passage": "A passage",
+    "Sélectionne du texte dans une page web, un mail, un document ou un PDF : une petite "
+    "barre propose « Résumer » et « Expliquer ».": (
+        "Select text in a web page, an email, a document or a PDF: a small bar offers "
+        "“Summarize” and “Explain”."
+    ),
+    "Un PDF entier": "A whole PDF",
+    "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.": (
+        "Open a PDF: the Iris flower appears at the bottom right of its window. Click it."
+    ),
+    "Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.": (
+        "Reading stopped at page {page}: the rest is not covered."
+    ),
+    "Lecture arrêtée avant la fin : la suite n'est pas prise en compte.": (
+        "Reading stopped before the end: the rest is not covered."
+    ),
     # Writing Coach (modules/writing_coach)
     "1 faute": "1 mistake",
     "Pièce jointe absente": "Missing attachment",
@@ -569,8 +650,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Avoid confidential texts. You can change your mind in the Writing Coach settings."
     ),
     "Oui, utiliser l'IA": "Yes, use AI",
-    "Non merci": "No thanks",
-    "Réessayer": "Try again",
     "Relecture": "Proofreading",
     "Relecture et reformulation par l'IA": "AI proofreading and rewriting",
     "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "
@@ -614,6 +693,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "L'IA n'a pas donné de réponse utilisable. Réessaie.": (
         "The AI didn't give a usable answer. Try again."
+    ),
+    "Iris n'arrive pas à lire ce document.": "Iris can't read this document.",
+    "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.": (
+        "This PDF is password-protected. Iris can't read it."
+    ),
+    "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.": (
+        "This PDF contains images, not text. Iris can't read it yet."
     ),
     # Tutor (modules/tutor)
     "Iris t'accompagne sur cette page": "Iris is with you on this page",
