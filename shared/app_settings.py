@@ -1,8 +1,9 @@
 """Réglages de l'utilisateur, conservés d'un lancement à l'autre.
 
-Fichier JSON local : uniquement des préférences d'interface et de Focus Guard,
-jamais de secret ni de donnée personnelle. JSON plutôt que SQLite : quelques
-clés, lues une fois au démarrage (KISS).
+Fichier JSON local : préférences d'interface et réglages des modules, jamais de
+secret. Seuls mots de l'utilisateur : ceux qu'il a demandé à Writing Coach
+d'ignorer, comme dans un dictionnaire personnel. JSON plutôt que SQLite :
+quelques clés, lues une fois au démarrage (KISS).
 """
 
 from __future__ import annotations

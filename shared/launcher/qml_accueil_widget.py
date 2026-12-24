@@ -44,8 +44,8 @@ class AccueilQmlWidget(QQuickWidget):
         home_payload: dict[str, object],
         *,
         skip_intro: bool = False,
-        on_open_module: Callable[[], None] | None = None,
-        on_focus_guard_toggled: Callable[[bool], None] | None = None,
+        on_open_module: Callable[[str], None] | None = None,
+        on_module_toggled: Callable[[str, bool], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         """Charge le tableau de bord QML avec les données du jour fournies.
@@ -58,10 +58,10 @@ class AccueilQmlWidget(QQuickWidget):
                 (voir `AccueilContent.qml::skipIntro`) — utilisé pour les
                 reconstructions périodiques de l'écran (`HomeWindow._rebuild`),
                 pour que l'animation ne rejoue pas toutes les 15 secondes.
-            on_open_module: Appelé quand une tuile de module active est
-                ouverte (signal `moduleOpenRequested` d'`AccueilContent.qml`).
-            on_focus_guard_toggled: Appelé avec le nouvel état quand
-                l'interrupteur de la tuile Focus Guard est actionné.
+            on_open_module: Appelé avec la clé du module quand une tuile
+                active est ouverte (signal `moduleOpenRequested`).
+            on_module_toggled: Appelé avec la clé du module et le nouvel état
+                quand l'interrupteur d'une tuile est actionné.
             parent: Parent Qt optionnel.
         """
         super().__init__(parent)
@@ -106,8 +106,8 @@ class AccueilQmlWidget(QQuickWidget):
                 # statiques de `QQuickItem` : accès dynamique, via `getattr`,
                 # pour que `mypy --strict` ne le rejette pas comme inexistant.
                 getattr(root, "moduleOpenRequested").connect(on_open_module)
-            if on_focus_guard_toggled is not None:
-                getattr(root, "focusGuardToggled").connect(on_focus_guard_toggled)
+            if on_module_toggled is not None:
+                getattr(root, "moduleToggled").connect(on_module_toggled)
 
     def _apply_clear_color(self, theme: Theme) -> None:
         """Aligne le fond de la scène QtQuick sur celui du thème actif."""

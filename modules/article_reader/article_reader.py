@@ -1,0 +1,487 @@
+"""Aide à la lecture : résume ou explique un passage sélectionné, ou un PDF entier.
+
+Relie la barre de sélection, le bouton des PDF, l'IA et le panneau de droite, où
+l'utilisateur peut ensuite poser ses questions. Rien n'est envoyé sans un geste
+de sa part, ni avant son accord.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from collections.abc import Callable
+from concurrent.futures import Executor, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+from threading import Event
+from typing import Protocol
+
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtWidgets import QWidget
+
+from modules.article_reader.audio_bar import AudioBar
+from modules.article_reader.chat import Chat, QuestionAnswerer
+from modules.article_reader.chat_view import note_view
+from modules.article_reader.groq_reader import GroqReader, Progress
+from modules.article_reader.listening import Listening, listening_to
+from modules.article_reader.notebook import Note, Notebook
+from modules.article_reader.open_pdf import (
+    OpenPdf,
+    PdfWindows,
+    ReaderWindow,
+    checked_source,
+    pdf_windows,
+    read_passage,
+    read_pdf_file,
+)
+from modules.article_reader.pdf_button import PdfButton, PdfWatcher
+from modules.article_reader.reading import (
+    Problem,
+    Reading,
+    ReadingError,
+    ReadingMode,
+    SourceText,
+)
+from modules.article_reader.reading_view import ConsentView, MessageView, WaitingView
+from shared.app_settings import SettingsStore
+from shared.i18n.translator import long_date, tr, translator
+from shared.iris_memory.entities.consent import ConsentFeature
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.module_status import ModuleStatus
+from shared.security.keyring_manager import get_api_key
+from shared.side_panel.side_panel import SidePanel
+from shared.text_selection.assistant import SelectionAssistant
+from shared.text_selection.clipboard_copy import SelectionCopier, send_select_all_and_copy
+from shared.text_selection.selection import Selection, SelectionAction
+from shared.text_selection.selection_bar import SelectionBar
+
+logger = logging.getLogger(__name__)
+
+_TITLE = "Aide à la lecture"
+_ENABLED_SETTING = "article_reader_enabled"
+_SELECTION_FOOTER = "Seuls le texte sélectionné et tes questions sont envoyés à l'IA."
+_PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
+_PDF_LOADING = "Iris attend que le PDF ait fini de charger. Laisse-le affiché."
+_SUMMARIZE, _EXPLAIN = "Résumer", "Expliquer"
+_PDF_ACTIONS = ("Résumer ce PDF", "Expliquer ce PDF", "Masquer")
+_PDF_MODES = (ReadingMode.SUMMARY, ReadingMode.EXPLANATION)
+# Un lecteur PDF met plusieurs secondes à copier un gros document.
+_COPY_ALL_TIMEOUT_MS = 15_000
+_BAR_GAP_PX = 6
+# Un titre plus long sortirait du panneau et de la fenêtre d'Iris.
+_MAX_TITLE_CHARS = 50
+_APP_NAME_RE = re.compile(r"\s[-–—]\s(?:(?!\s[-–—]\s).)*$")
+
+
+class TextReader(QuestionAnswerer, Protocol):
+    """Résume ou explique un texte, puis répond aux questions (implémenté par `GroqReader`)."""
+
+    def read(
+        self,
+        source: SourceText,
+        mode: ReadingMode,
+        *,
+        language: str,
+        cancelled: Event,
+        on_progress: Callable[[Progress], None],
+    ) -> Reading:
+        """Voir `GroqReader.read`."""
+        ...
+
+
+@dataclass(frozen=True)
+class _Request:
+    """Demande de l'utilisateur. `load` rend le texte, hors du fil Qt.
+
+    `title` est le nom du document ou de la page, vide s'il est inconnu. `copy_from` est la
+    fenêtre où tout copier quand le fichier est introuvable.
+    """
+
+    mode: ReadingMode
+    footer: str
+    load: Callable[[Event], SourceText] = field(repr=False)
+    title: str = field(default="", repr=False)
+    waiting: str = ""
+    copy_from: int = 0
+
+
+class ArticleReader(QObject):
+    """Module Aide à la lecture, à garder en vie tant que l'app tourne."""
+
+    # L'état a changé sans passer par la fenêtre d'Iris.
+    changed = Signal()
+
+    _progressed = Signal(int, object)
+    _done = Signal(int, object, object)
+    _failed = Signal(int, object)
+
+    def __init__(
+        self,
+        settings: SettingsStore,
+        selection_assistant: SelectionAssistant,
+        consents: ConsentManager,
+        parent: QObject | None = None,
+        *,
+        make_reader: Callable[[], TextReader] | None = None,
+        windows: PdfWindows | None = None,
+        copier: SelectionCopier | None = None,
+        reading_executor: Executor | None = None,
+        window_executor: Executor | None = None,
+        notebook: Notebook | None = None,
+        listen_to: Callable[[Reading], Listening | None] = listening_to,
+    ) -> None:
+        """Prépare le module, éteint jusqu'à `start`.
+
+        Args:
+            settings: Réglages conservés d'un lancement à l'autre.
+            selection_assistant: Barre de sélection commune.
+            consents: Accord de l'utilisateur pour l'envoi à l'IA.
+            parent: Parent Qt, le cas échéant.
+            make_reader: Création du lecteur IA (Groq par défaut).
+            windows: Accès aux PDF ouverts (selon l'OS par défaut).
+            copier: Copie de tout un document, en dernier recours.
+            reading_executor: Exécution des lectures. Deux fils : une demande
+                annulée finit d'attendre l'IA sans bloquer la suivante.
+            window_executor: Fil unique pour UI Automation (règle COM).
+            notebook: Notes de l'utilisateur (dans le dossier d'Iris par défaut).
+            listen_to: Prépare l'écoute d'une lecture, `None` si aucune voix n'est installée.
+        """
+        super().__init__(parent)
+        self._settings, self._consents = settings, consents
+        self._selection_assistant = selection_assistant
+        self._actions = tuple(
+            SelectionAction(label, partial(self._read_selection, mode))
+            for label, mode in ((_SUMMARIZE, _PDF_MODES[0]), (_EXPLAIN, _PDF_MODES[1]))
+        )
+        self._is_on = False
+        self._make_reader = make_reader or _groq_reader
+        self._windows = windows or pdf_windows()
+        self._copier = copier or SelectionCopier(
+            self, send_shortcut=send_select_all_and_copy, timeout_ms=_COPY_ALL_TIMEOUT_MS
+        )
+        self._reading_executor = reading_executor or ThreadPoolExecutor(
+            max_workers=2, thread_name_prefix="iris-reading"
+        )
+        self._window_executor = window_executor or ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="iris-pdf"
+        )
+        self._notebook = notebook or Notebook()
+        self._listen_to = listen_to
+        self._listening: Listening | None = None
+        self._title = ""
+        self._job_id = 0
+        self._cancelled = Event()
+        self._waiting_view: WaitingView | None = None
+        self.panel = SidePanel(_TITLE)
+        self.panel.closed.connect(self._cancel)
+        self.chat = Chat(
+            self.panel,
+            self._make_reader,
+            self._is_allowed,
+            self._reading_executor,
+            self._notebook,
+            self,
+        )
+        self.chat.kept.connect(self.changed)
+        self._progressed.connect(self._on_progress)
+        self._done.connect(self._on_done)
+        self._failed.connect(self._on_failed)
+        self._pdf: OpenPdf | None = None
+        self._pdf_window: ReaderWindow | None = None
+        self._hidden_pdfs: set[tuple[int, str]] = set()
+        self.pdf_button = PdfButton()
+        self.pdf_button.clicked.connect(self._show_pdf_actions)
+        self.pdf_bar = SelectionBar()
+        self.pdf_bar.action_clicked.connect(self._on_pdf_action)
+        self.watcher = PdfWatcher(self._windows, self._window_executor, self)
+        self.watcher.found.connect(self._on_pdf_found)
+        self.watcher.lost.connect(self._on_pdf_lost)
+
+    # --- Marche, arrêt et accord --------------------------------------------
+
+    def start(self) -> None:
+        """Ajoute les boutons et repère les PDF, sauf si l'utilisateur a éteint le module."""
+        if self._is_on or self._settings.get(_ENABLED_SETTING) is False:
+            return
+        self._is_on = True
+        self._hidden_pdfs.clear()
+        for action in self._actions:
+            self._selection_assistant.add_action(action)
+        self.watcher.start()
+
+    def stop(self) -> None:
+        """Retire tout de l'écran, sans attendre l'IA. Le réglage de l'utilisateur ne change pas."""
+        # Même éteint : une note gardée peut être ouverte, et en train d'être lue.
+        self._close_panel()
+        if not self._is_on:
+            return
+        self._is_on = False
+        for action in self._actions:
+            self._selection_assistant.remove_action(action)
+        self.watcher.stop()
+
+    @property
+    def status(self) -> ModuleStatus:
+        """Ce que fait le module en ce moment."""
+        return ModuleStatus.RUNNING if self._is_on else ModuleStatus.PAUSED
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Allume ou éteint le module, et s'en souvient au prochain lancement."""
+        self._settings.set(_ENABLED_SETTING, enabled)
+        if enabled:
+            self.start()
+        else:
+            self.stop()
+
+    @property
+    def ai_consent_granted(self) -> bool:
+        """L'utilisateur accepte que le texte choisi soit envoyé à l'IA quand il clique."""
+        return self._is_allowed()
+
+    def set_ai_consent(self, granted: bool) -> None:
+        """Accorde ou retire l'accord pour l'IA."""
+        self._consents.set_consent(ConsentFeature.CLOUD_READING, granted=granted)
+        if not granted:
+            # Un long PDF part en plusieurs fois : la suite ne doit pas partir.
+            self._close_panel()
+
+    def _close_panel(self) -> None:
+        self._cancel()
+        self.panel.hide()
+
+    # --- Notes --------------------------------------------------------------
+
+    @property
+    def notes(self) -> tuple[Note, ...]:
+        """Lectures gardées, la plus récente d'abord. Vide si le carnet est illisible."""
+        try:
+            return self._notebook.all()
+        except sqlite3.Error as error:
+            logger.warning("Notes illisibles : %s.", type(error).__name__)
+            return ()
+
+    def open_note(self, note_id: int) -> None:
+        """Rouvre une lecture gardée dans le panneau. Rien n'est envoyé à l'IA."""
+        note = next((note for note in self.notes if note.id == note_id), None)
+        if note is None:
+            return
+        self._cancel()
+        view, reading_view = note_view(note)
+        reading_view.resized.connect(self.panel.refit)
+        kept = tr("Gardé le {date}").format(date=long_date(note.kept_at))
+        self.panel.set_bottom(self._audio_bar(note.reading))
+        self._show(view, footer=f"{kept} · {note.source}" if note.source else kept)
+
+    def forget_note(self, note_id: int) -> None:
+        """Supprime une note pour de bon. À n'appeler qu'après confirmation."""
+        try:
+            self._notebook.remove(note_id)
+        except sqlite3.Error as error:
+            logger.warning("Note non supprimée : %s.", type(error).__name__)
+            return
+        self.chat.note_removed(note_id)
+
+    # --- Demandes -----------------------------------------------------------
+
+    def _read_selection(self, mode: ReadingMode, selection: Selection) -> None:
+        path = self._pdf.path if self._pdf is not None else None
+        load = partial(_load_passage, selection.text, path)
+        title = path.name if path is not None else _page_title(self._windows.foreground())
+        self._ask(_Request(mode, _SELECTION_FOOTER, load, title))
+
+    def _read_pdf(self, mode: ReadingMode, pdf: OpenPdf) -> None:
+        path = pdf.path
+        title = path.name if path is not None else _page_title(self._pdf_window)
+        if path is not None:
+            request = _Request(mode, _PDF_FOOTER, lambda _cancelled: read_pdf_file(path), title)
+        elif pdf.address:
+            load = partial(self._load_from_browser, pdf)
+            request = _Request(mode, _PDF_FOOTER, load, title, waiting=_PDF_LOADING)
+        else:
+            request = _Request(mode, _PDF_FOOTER, _nothing_to_load, title, copy_from=pdf.window_id)
+        self._ask(request)
+
+    def _load_from_browser(self, pdf: OpenPdf, cancelled: Event) -> SourceText:
+        future = self._window_executor.submit(self._windows.read_text, pdf, cancelled)
+        return checked_source(read_passage(future.result(), None))
+
+    def _ask(self, request: _Request) -> None:
+        self._cancel()
+        if self._is_allowed():
+            self._begin(request)
+            return
+        view = ConsentView(partial(self._on_consent, request), self.panel.dismiss)
+        self._show(view, footer="")
+
+    def _is_allowed(self) -> bool:
+        return self._consents.is_granted(ConsentFeature.CLOUD_READING)
+
+    def _on_consent(self, request: _Request) -> None:
+        self.set_ai_consent(True)
+        self.changed.emit()
+        self._begin(request)
+
+    def _begin(self, request: _Request) -> None:
+        self._job_id += 1
+        self._cancelled = Event()
+        self._title = _shortened(request.title)
+        view = WaitingView()
+        if request.waiting:
+            view.show_text(request.waiting)
+        self._show(view, footer=request.footer)
+        self._waiting_view = view
+        if not request.copy_from:
+            self._submit(request, request.load)
+            return
+        window = self._windows.foreground()
+        if window is None or window.window_id != request.copy_from:
+            # Les raccourcis partiraient dans une autre application que le lecteur PDF.
+            self._show_problem(request, Problem.UNREADABLE)
+            return
+        self._copier.copy(partial(self._on_copied, request, self._job_id))
+
+    def _on_copied(self, request: _Request, job_id: int, text: str) -> None:
+        if job_id != self._job_id or self._cancelled.is_set():
+            return
+        if not text.strip():
+            self._show_problem(request, Problem.UNREADABLE)
+            return
+        self._submit(request, lambda _cancelled: checked_source(read_passage(text, None)))
+
+    def _submit(self, request: _Request, load: Callable[[Event], SourceText]) -> None:
+        self._reading_executor.submit(
+            self._work, self._job_id, self._cancelled, request, load, translator.language
+        )
+
+    def _cancel(self) -> None:
+        self._job_id += 1
+        self._cancelled.set()
+        self._waiting_view = None
+        if self._listening is not None:
+            self._listening.stop()
+            self._listening = None
+        self.chat.close()
+        self.panel.set_bottom(None)
+
+    # --- Hors du fil Qt -----------------------------------------------------
+
+    def _work(
+        self,
+        job_id: int,
+        cancelled: Event,
+        request: _Request,
+        load: Callable[[Event], SourceText],
+        language: str,
+    ) -> None:
+        try:
+            # Avant le texte : inutile de lire 100 pages si la clé manque.
+            reader = self._make_reader()
+            source = load(cancelled)
+            reading = reader.read(
+                source,
+                request.mode,
+                language=language,
+                cancelled=cancelled,
+                on_progress=partial(self._progressed.emit, job_id),
+            )
+        except ReadingError as error:
+            self._failed.emit(job_id, (request, error.problem))
+        except Exception as error:
+            # Jamais la trace : elle peut contenir le texte lu.
+            logger.error("Lecture en échec : %s.", type(error).__name__)
+            self._failed.emit(job_id, (request, Problem.FAILED))
+        else:
+            self._done.emit(job_id, source, reading)
+
+    # --- Panneau ------------------------------------------------------------
+
+    def _on_progress(self, job_id: int, progress: Progress) -> None:
+        if job_id == self._job_id and self._waiting_view is not None:
+            self._waiting_view.show_progress(progress)
+            self.panel.refit()
+
+    def _on_done(self, job_id: int, source: SourceText, reading: Reading) -> None:
+        if job_id == self._job_id:
+            self._waiting_view = None
+            self.chat.open(source, reading, self._title, self._audio_bar(reading))
+
+    def _audio_bar(self, reading: Reading) -> AudioBar | None:
+        self._listening = self._listen_to(reading)
+        return None if self._listening is None else AudioBar(self._listening)
+
+    def _on_failed(self, job_id: int, failure: tuple[_Request, Problem]) -> None:
+        request, problem = failure
+        if job_id == self._job_id and problem is not Problem.CANCELLED:
+            self._show_problem(request, problem)
+
+    def _show_problem(self, request: _Request, problem: Problem) -> None:
+        self._waiting_view = None
+        self._show(MessageView(problem, partial(self._ask, request)), footer="")
+
+    def _show(self, view: QWidget, *, footer: str) -> None:
+        self.panel.set_footer(footer)
+        self.panel.set_content(view)
+        self.panel.open_on(QGuiApplication.screenAt(QCursor.pos()))
+
+    # --- Bouton des PDF -----------------------------------------------------
+
+    def _on_pdf_found(self, pdf: OpenPdf, window: ReaderWindow) -> None:
+        self._pdf, self._pdf_window = pdf, window
+        if (window.window_id, window.title) not in self._hidden_pdfs:
+            self.pdf_button.show_in(window.area)
+
+    def _on_pdf_lost(self) -> None:
+        self._pdf = self._pdf_window = None
+        self.pdf_button.hide()
+        self.pdf_bar.hide()
+
+    def _show_pdf_actions(self) -> None:
+        button = self.pdf_button.geometry()
+        self.pdf_bar.show_actions(_PDF_ACTIONS, button.center())
+        self.pdf_bar.move(
+            button.left() - self.pdf_bar.width() + 2 * _BAR_GAP_PX,
+            button.center().y() - self.pdf_bar.height() // 2,
+        )
+
+    def _on_pdf_action(self, index: int) -> None:
+        self.pdf_bar.hide()
+        if self._pdf is None or self._pdf_window is None:
+            return
+        if index < len(_PDF_MODES):
+            self._read_pdf(_PDF_MODES[index], self._pdf)
+            return
+        self._hidden_pdfs.add((self._pdf_window.window_id, self._pdf_window.title))
+        self.pdf_button.hide()
+
+
+def _page_title(window: ReaderWindow | None) -> str:
+    """Titre d'une fenêtre sans le nom de l'application, écrit après le dernier tiret."""
+    if window is None:
+        return ""
+    title = window.title.strip()
+    return _APP_NAME_RE.sub("", title) or title
+
+
+def _shortened(title: str) -> str:
+    if len(title) <= _MAX_TITLE_CHARS:
+        return title
+    return f"{title[: _MAX_TITLE_CHARS - 1].rstrip()}…"
+
+
+def _load_passage(passage: str, path: Path | None, _cancelled: Event) -> SourceText:
+    return read_passage(passage, path)
+
+
+def _nothing_to_load(_cancelled: Event) -> SourceText:
+    """Texte obtenu par copie : voir `ArticleReader._on_copied`."""
+    raise ReadingError(Problem.UNREADABLE)
+
+
+def _groq_reader() -> TextReader:
+    api_key = get_api_key("groq")
+    if not api_key:
+        raise ReadingError(Problem.NO_KEY)
+    return GroqReader(api_key)

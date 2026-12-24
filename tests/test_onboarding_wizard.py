@@ -48,12 +48,25 @@ class TestModulesPayload:
         assert len(flat_modules) == 10
         assert [module["index"] for module in flat_modules] == list(range(10))
 
-    def test_only_focus_guard_is_ready(self) -> None:
+    @pytest.mark.parametrize(
+        ("supported", "expected"),
+        [
+            (
+                {"writing_coach", "article_reader"},
+                ["focus_guard", "writing_coach", "article_reader"],
+            ),
+            (set(), ["focus_guard"]),
+        ],
+    )
+    def test_only_the_modules_of_this_system_are_ready(
+        self, monkeypatch: pytest.MonkeyPatch, supported: set[str], expected: list[str]
+    ) -> None:
+        monkeypatch.setattr(onboarding_wizard, "supported_modules", lambda: supported)
         flat_modules = _build_modules_payload()["modules"]
 
         ready_keys = [module["key"] for module in flat_modules if module["ready"]]
 
-        assert ready_keys == ["focus_guard"]
+        assert ready_keys == expected
 
     def test_groups_reference_the_same_module_dicts_as_the_flat_list(self) -> None:
         payload = _build_modules_payload()

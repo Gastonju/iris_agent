@@ -3,7 +3,8 @@
 Lancé par `.github/workflows/pr-review.yml`. Lit le diff de la PR, l'envoie à
 l'API Gemini avec les règles condensées de `.github/pr-review-rules.md`
 (`.claude/CLAUDE.md` est gitignored, invisible en CI — voir ce fichier), et
-poste la revue en commentaire.
+poste la revue : un commentaire s'il n'y a rien à faire, sinon une remarque à
+résoudre, qui bloque la fusion (`.github/master-ruleset.json`).
 
 Orchestrateur (retour de Gaston, 2026-12-16) : si la revue signale un vrai
 problème (marqueur `ISSUES: OUI`, voir `_parse_issue_marker`), une décision
@@ -368,11 +369,30 @@ def _post_comment(repo: str, pr_number: int, body: str, github_token: str) -> No
         body: Corps du commentaire.
         github_token: Jeton `GITHUB_TOKEN` fourni par Actions (jamais loggé).
     """
-    url = f"https://api.github.com/repos/{repo}/issues/{pr_number}/comments"
-    data = json.dumps({"body": body}).encode("utf-8")
+    _post(f"repos/{repo}/issues/{pr_number}/comments", {"body": body}, github_token)
+
+
+def _open_remark(
+    repo: str, pr_number: int, body: str, *, path: str, head_sha: str, github_token: str
+) -> None:
+    """Pose `body` en remarque à résoudre : la fusion attend le clic « Resolve conversation ».
+
+    Args:
+        repo: Dépôt `owner/name` (`GITHUB_REPOSITORY`).
+        pr_number: Numéro de la PR.
+        body: Corps de la remarque.
+        path: Fichier de la PR où l'accrocher (GitHub en exige un).
+        head_sha: SHA de la tête de la PR.
+        github_token: Jeton `GITHUB_TOKEN` fourni par Actions (jamais loggé).
+    """
+    remark = {"body": body, "commit_id": head_sha, "path": path, "subject_type": "file"}
+    _post(f"repos/{repo}/pulls/{pr_number}/comments", remark, github_token)
+
+
+def _post(path: str, content: dict[str, str], github_token: str) -> None:
     request = urllib.request.Request(
-        url,
-        data=data,
+        f"https://api.github.com/{path}",
+        data=json.dumps(content).encode("utf-8"),
         headers={
             "Authorization": f"Bearer {github_token}",
             "Accept": "application/vnd.github+json",
@@ -551,10 +571,21 @@ def main() -> None:
 
     has_issues, review_text = _parse_issue_marker(raw_review)
     body = f"**Revue automatique (Gemini {REVIEW_MODEL})**\n\n{review_text}"
-    _post_comment(repo, pr_number, body, github_token)
+    changed_files, changed_lines = _diff_stats(base_sha, head_sha)
+    if has_issues:
+        _open_remark(
+            repo,
+            pr_number,
+            body,
+            # `ancien => nouveau` (fichier renommé) n'est pas un chemin pour GitHub.
+            path=next((file for file in changed_files if " => " not in file), changed_files[0]),
+            head_sha=head_sha,
+            github_token=github_token,
+        )
+    else:
+        _post_comment(repo, pr_number, body, github_token)
     logger.info("Revue postée sur la PR #%d.", pr_number)
 
-    changed_files, changed_lines = _diff_stats(base_sha, head_sha)
     route = _route(changed_files, changed_lines, has_issues)
     logger.info(
         "Décision d'orchestrateur : route=%s (fichiers=%d, lignes=%d, issues=%s)",

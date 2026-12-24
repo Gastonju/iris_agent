@@ -14,7 +14,9 @@ et les noms propres (VS Code, Instagram...) ne sont jamais traduits.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Signal
+from datetime import datetime
+
+from PySide6.QtCore import QDate, QLocale, QObject, Signal
 
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
@@ -61,7 +63,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Detects distractions and brings you back to work."
     ),
     "Reformule et corrige tes textes à la volée.": "Rewrites and corrects your text on the fly.",
-    "Résume et te lit tes articles à voix haute.": "Summarizes and reads your articles aloud.",
+    "Résume, explique et te lit tes textes, PDF compris.": (
+        "Summarizes, explains and reads your texts aloud, PDFs included."
+    ),
     "Rédige, trie et répond à tes emails plus vite.": (
         "Drafts, sorts, and replies to your emails faster."
     ),
@@ -111,7 +115,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Plan": "Plan",
     "Disponible": "Available",
     "En préparation": "Coming soon",
-    "Le module disponible aujourd'hui.": "The module available today.",
+    "Disponible dès aujourd'hui.": "Available today.",
     "Pas encore disponible : l'animation montre ce qu'il fera.": (
         "Not available yet: the animation shows what it will do."
     ),
@@ -169,7 +173,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Inflation à 3,1 % (exemple).": "Inflation at 3.1% (example).",
     "Conclusion": "Conclusion",
     "Pas de baisse attendue bientôt.": "No cut expected soon.",
-    "Lecture à voix haute": "Read aloud",
     "ACME perd 4,2 % aujourd'hui": "ACME is down 4.2% today",
     "Résultats publiés ce matin, sous les attentes.": (
         "Results published this morning, below expectations."
@@ -214,10 +217,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "flashcards from what you read."
     ),
     (
-        "Résume un article : la thèse, les chiffres, la conclusion. Il peut "
-        "aussi te le lire à voix haute."
+        "Sélectionne un passage ou ouvre un PDF : Iris le résume ou l'explique, te montre "
+        "la phrase d'origine, répond à tes questions et te le lit à voix haute."
     ): (
-        "Summarizes an article: the thesis, the figures, the conclusion. It can also read it aloud."
+        "Select a passage or open a PDF: Iris summarizes or explains it, shows you the "
+        "original sentence, answers your questions and reads it aloud."
     ),
     (
         "Suit tes positions, trie les actualités qui les touchent et signale "
@@ -513,6 +517,218 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (
         "Iris stays next to the clock. One click opens it, a right-click lets you quit."
     ),
+    # Barre de sélection de texte (shared/text_selection)
+    "Résumer": "Summarize",
+    "Expliquer": "Explain",
+    "Je n'arrive pas à lire ce texte.": "I can't read this text.",
+    # Aide à la lecture (modules/article_reader)
+    "Aide à la lecture": "Reading helper",
+    "Pose une question sur ce texte…": "Ask a question about this text…",
+    "Envoyer": "Send",
+    "Iris réfléchit…": "Iris is thinking…",
+    "Pas trouvé dans le texte : Iris répond avec ses connaissances.": (
+        "Not found in the text: Iris is answering from general knowledge."
+    ),
+    "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.": (
+        "You withdrew your consent: Iris no longer sends anything to the AI."
+    ),
+    "Résumer ce PDF": "Summarize this PDF",
+    "Expliquer ce PDF": "Explain this PDF",
+    "Masquer": "Hide",
+    "Iris peut lire ce PDF": "Iris can read this PDF",
+    "Iris lit le passage…": "Iris is reading the passage…",
+    "Iris lit la partie {step} sur {steps}…": "Iris is reading part {step} of {steps}…",
+    "Iris choisit l'essentiel…": "Iris is picking the key points…",
+    "L'IA demande une pause de {seconds} s…": "The AI asks for a {seconds} s pause…",
+    "Iris attend que le PDF ait fini de charger. Laisse-le affiché.": (
+        "Iris is waiting for the PDF to finish loading. Keep it on screen."
+    ),
+    "Seuls le texte sélectionné et tes questions sont envoyés à l'IA.": (
+        "Only the selected text and your questions are sent to the AI."
+    ),
+    "Le texte du PDF et tes questions sont envoyés à l'IA.": (
+        "The PDF's text and your questions are sent to the AI."
+    ),
+    "Envoyer ce texte à l'IA ?": "Send this text to the AI?",
+    "Pour t'aider à lire, Iris envoie le texte choisi à Groq, un service d'IA sur "
+    "Internet. Rien ne part sans un geste de ta part. Évite les documents "
+    "confidentiels.": (
+        "To help you read, Iris sends the chosen text to Groq, an AI service on the "
+        "Internet. Nothing leaves unless you ask for it. Avoid confidential documents."
+    ),
+    "Oui, envoyer": "Yes, send it",
+    "Non merci": "No thanks",
+    "Réessayer": "Try again",
+    "Fait": "Fact",
+    "Avis": "Opinion",
+    "Idée": "Idea",
+    "Mot": "Word",
+    " (page {page})": " (page {page})",
+    "Iris n'a pas retrouvé la phrase exacte. Vérifie ce point dans le document.": (
+        "Iris couldn't find the exact sentence. Check this point in the document."
+    ),
+    "Clique sur un point pour voir la phrase d'origine.": (
+        "Click a point to see the original sentence."
+    ),
+    "Résumés, explications et réponses par l'IA": "AI summaries, explanations and answers",
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné ou tout le PDF "
+    "est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les documents "
+    "confidentiels.": (
+        "When you click “Summarize” or “Explain”, the selected text or the whole PDF is sent "
+        "to the AI (Groq), then your questions. Never without a click. Avoid confidential "
+        "documents."
+    ),
+    "Comment t'en servir": "How to use it",
+    "Accord pour l'IA": "AI consent",
+    "Un passage": "A passage",
+    "Sélectionne du texte dans une page web, un mail, un document ou un PDF : une petite "
+    "barre propose « Résumer » et « Expliquer ».": (
+        "Select text in a web page, an email, a document or a PDF: a small bar offers "
+        "“Summarize” and “Explain”."
+    ),
+    "Un PDF entier": "A whole PDF",
+    "Ouvre un PDF : la fleur d'Iris apparaît en bas à droite de sa fenêtre. Clique dessus.": (
+        "Open a PDF: the Iris flower appears at the bottom right of its window. Click it."
+    ),
+    "À voix haute": "Out loud",
+    (
+        "Clique sur le bouton de lecture sous un résumé : Iris te le lit. La voix est fabriquée "
+        "sur ton ordinateur, sans Internet."
+    ): (
+        "Click the play button under a summary: Iris reads it to you. The voice is made on your "
+        "computer, without the Internet."
+    ),
+    "Écouter": "Listen",
+    "Pause": "Pause",
+    "Préparation…": "Getting ready…",
+    "Lecture audio impossible": "Can't play the audio",
+    "Garder dans mes notes": "Keep in my notes",
+    "✓ Gardé dans tes notes": "✓ Kept in your notes",
+    "Note non gardée. Réessayer ?": "Note not kept. Try again?",
+    "Gardé le {date}": "Kept on {date}",
+    "Tes notes": "Your notes",
+    "Rien pour l'instant": "Nothing yet",
+    "Clique sur « Garder dans mes notes » sous un résumé pour le retrouver ici.": (
+        "Click “Keep in my notes” under a summary to find it here."
+    ),
+    "Supprimer": "Delete",
+    "Supprimer la note": "Delete the note",
+    "Supprimer cette note ? Tu ne pourras pas la retrouver.": (
+        "Delete this note? You won't be able to get it back."
+    ),
+    "Lecture arrêtée à la page {page} : la suite n'est pas prise en compte.": (
+        "Reading stopped at page {page}: the rest is not covered."
+    ),
+    "Lecture arrêtée avant la fin : la suite n'est pas prise en compte.": (
+        "Reading stopped before the end: the rest is not covered."
+    ),
+    # Writing Coach (modules/writing_coach)
+    "1 faute": "1 mistake",
+    "Pièce jointe absente": "Missing attachment",
+    "Ton message l'annonce, mais il n'y en a pas encore.": (
+        "Your message mentions one, but there isn't any yet."
+    ),
+    "pièce jointe oubliée": "forgotten attachment",
+    "Pièce jointe oubliée": "Forgotten attachment",
+    (
+        "Si ton message annonce un fichier et qu'il n'y en a pas, un trombone apparaît sur "
+        "la pastille. Iris regarde pour ça les noms des fichiers joints au message, sans "
+        "les ouvrir ni rien envoyer."
+    ): (
+        "If your message mentions a file and there isn't one, a paperclip appears on the badge. "
+        "To know this, Iris looks at the names of the files attached to the message, without "
+        "opening them or sending anything."
+    ),
+    "Faute grave": "Serious mistake",
+    "Faute moyenne": "Medium mistake",
+    "Faute légère": "Minor mistake",
+    "{count} fautes": "{count} mistakes",
+    "Version proposée": "Suggested version",
+    "Appliquer": "Apply",
+    "Correction en cours…": "Correcting…",
+    "Copier": "Copy",
+    "Copié": "Copied",
+    "Texte remplacé dans ton brouillon.": "Text replaced in your draft.",
+    "Aucune faute dans ton texte.": "No mistakes in your text.",
+    "Iris n'a pas pu tout corriger : le texte a changé ou l'application a "
+    "refusé. Clique dans ton texte et réessaie, ou utilise « Copier ».": (
+        "Iris couldn't correct everything: the text changed or the app refused. "
+        "Click in your text and try again, or use “Copy”."
+    ),
+    "Relu sur ton ordinateur. Rien n'est envoyé sur Internet.": (
+        "Checked on your computer. Nothing is sent over the Internet."
+    ),
+    "Ton texte est envoyé à l'IA pour la relecture.": "Your text is sent to the AI for review.",
+    "L'IA cherche d'autres fautes…": "The AI is looking for more mistakes…",
+    "Relu aussi par l'IA.": "Also checked by the AI.",
+    "L'IA n'a pas pu relire ton texte.": "The AI couldn't check your text.",
+    "Corrigée": "Corrected",
+    "Reformulée": "Rewritten",
+    "Version reformulée": "Rewritten version",
+    "Reformuler avec l'IA": "Rewrite with AI",
+    "L'IA reformule ton texte…": "The AI is rewriting your text…",
+    "L'IA ne changerait rien à ton texte.": "The AI wouldn't change anything in your text.",
+    "Aller plus loin avec l'IA ?": "Go further with AI?",
+    "Iris peut chercher les fautes plus difficiles et reformuler ton texte. Pour ça, "
+    "chaque fois que tu cliques sur la pastille, le texte que tu écris est envoyé à Groq, "
+    "un service d'IA sur Internet. Évite les textes confidentiels. Tu peux changer d'avis "
+    "dans les réglages de Writing Coach.": (
+        "Iris can look for harder mistakes and rewrite your text. To do so, each time you click "
+        "the badge, the text you are writing is sent to Groq, an AI service on the Internet. "
+        "Avoid confidential texts. You can change your mind in the Writing Coach settings."
+    ),
+    "Oui, utiliser l'IA": "Yes, use AI",
+    "Relecture": "Proofreading",
+    "Relecture et reformulation par l'IA": "AI proofreading and rewriting",
+    "Quand tu cliques sur la pastille d'Iris, le texte que tu écris est envoyé à l'IA (Groq) "
+    "pour trouver les fautes plus difficiles et le reformuler. Jamais sans clic, et jamais le "
+    "mail cité en dessous.": (
+        "When you click the Iris badge, the text you are writing is sent to the AI (Groq) to "
+        "find harder mistakes and rewrite it. Never without a click, and never the email "
+        "quoted below."
+    ),
+    "Pendant que tu écris": "While you write",
+    "Après une courte pause, Iris souligne tes fautes dans tes mails, tes messages et "
+    "tes documents. Cette relecture se fait sur ton ordinateur. Elle ne lit jamais les "
+    "mots de passe.": (
+        "After a short pause, Iris underlines your mistakes in your emails, messages and "
+        "documents. This check runs on your computer. It never reads passwords."
+    ),
+    "Fautes ignorées": "Ignored mistakes",
+    "Ce qu'Iris ne souligne plus": "What Iris no longer underlines",
+    "Clique « Ignorer » à côté d'une faute pour l'ajouter ici.": (
+        "Click “Dismiss” next to a mistake to add it here."
+    ),
+    "Démarrage…": "Starting…",
+    "Indisponible": "Unavailable",
+    "Le correcteur se prépare : environ 30 secondes.": (
+        "The checker is getting ready: about 30 seconds."
+    ),
+    "Le correcteur n'est pas installé ou n'a pas démarré. Éteins puis rallume le module. Si "
+    "ça ne suffit pas, réinstalle Iris.": (
+        "The checker isn't installed or didn't start. Turn the module off and on again. If "
+        "that's not enough, reinstall Iris."
+    ),
+    # IA (shared/ask_ai.py)
+    "Iris n'a pas accès à l'IA : la clé Groq manque ou n'est plus valable.": (
+        "Iris can't access the AI: the Groq key is missing or no longer valid."
+    ),
+    "Iris n'arrive pas à joindre l'IA. Vérifie ta connexion.": (
+        "Iris can't reach the AI. Check your connection."
+    ),
+    "La limite d'utilisation de l'IA est atteinte. Réessaie plus tard.": (
+        "The AI usage limit is reached. Try again later."
+    ),
+    "L'IA n'a pas donné de réponse utilisable. Réessaie.": (
+        "The AI didn't give a usable answer. Try again."
+    ),
+    "Iris n'arrive pas à lire ce document.": "Iris can't read this document.",
+    "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.": (
+        "This PDF is password-protected. Iris can't read it."
+    ),
+    "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.": (
+        "This PDF contains images, not text. Iris can't read it yet."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}
@@ -567,3 +783,9 @@ class Translator(QObject):
 
 translator = Translator()
 tr = translator.translate
+
+
+def long_date(moment: datetime) -> str:
+    """Date en toutes lettres dans la langue de l'interface : « 24 décembre 2026 »."""
+    date = QDate(moment.year, moment.month, moment.day)
+    return QLocale(translator.language).toString(date, "d MMMM yyyy")

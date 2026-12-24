@@ -14,7 +14,7 @@ pytesseract
 # ─── Audio ────────────────────────────────────────────────────────────────────
 pvporcupine
 faster-whisper
-edge-tts
+# La voix d'Iris (Pocket TTS) est un programme à part : `scripts/build_voice.py`.
 
 # ─── IA ───────────────────────────────────────────────────────────────────────
 groq            # LLM + vision via API Groq (gratuit, llama-3.3-70b + llama-3.2-11b-vision)
@@ -30,6 +30,9 @@ google-auth-httplib2
 # multi-plateforme dans `.claude/projet.md`). `pyautogui`/`psutil` sont déjà
 # cross-plateforme, installés partout.
 pywin32; sys_platform == "win32"
+# UI Automation (texte sélectionné dans les autres applis, voir
+# `shared/text_selection/reader.py`) : pywin32 ne sait pas appeler cette API.
+comtypes==1.5.1; sys_platform == "win32"
 pyautogui
 psutil          # détection process actif (context_engine)
 
@@ -52,3 +55,9 @@ twilio
 
 # ─── Robustesse ───────────────────────────────────────────────────────────────
 tenacity
+
+# ─── Formules de maths ────────────────────────────────────────────────────────
+# Dessine le LaTeX de l'Aide à la lecture (`modules/article_reader/formula_text.py`).
+# MIT, pur Python, 4 Mo avec ses polices : pas besoin de navigateur intégré ni de
+# LaTeX installé. Épinglé : le SVG produit doit rester lisible par Qt.
+ziamath==0.13

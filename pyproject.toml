@@ -1,4 +1,5 @@
 [tool.ruff]
+target-version = "py311"
 line-length = 100
 exclude = ["venv", "__pycache__", ".agent_memory"]
 
@@ -23,9 +24,15 @@ exclude = ["venv", "tests"]
 [[tool.mypy.overrides]]
 module = [
     "psutil",
+    "pywintypes",
+    "win32api",
     "win32con",
     "win32gui",
+    "win32job",
     "win32process",
+    "win32com.*",
+    "pythoncom",
+    "pywintypes",
     "groq",
     "tenacity",
     "mss",
@@ -33,6 +40,13 @@ module = [
     "pyautogui",
     "Xlib.*",
 ]
+ignore_missing_imports = true
+
+# Bindings COM générés à l'exécution, à moitié typés, et absents hors Windows :
+# traités comme `Any` partout, pour un résultat identique sur les 3 OS de la CI.
+[[tool.mypy.overrides]]
+module = ["comtypes.*"]
+follow_imports = "skip"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -1,8 +1,8 @@
 import QtQuick
 
 // Scène du module Article Reader (écran "Les modules", étape 3 de la
-// passation) : un article résumé en trois points clés, puis lu à voix
-// haute (forme d'onde).
+// passation) : un article résumé en trois points clés, puis le bouton pour
+// l'écouter et la zone où poser ses questions.
 Item {
     id: root
     objectName: "articleReaderScene"
@@ -23,7 +23,6 @@ Item {
             text: Tr.translate("Pas de baisse attendue bientôt."),
         },
     ]
-    readonly property var waveHeights: [6, 12, 18, 10, 22, 14, 8, 16, 11, 20]
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -129,37 +128,41 @@ Item {
         }
 
         Row {
-            spacing: 4
-            height: 34
+            width: parent.width
+            spacing: 8
             opacity: Theme.easeOut(Theme.progress(root.clock, 2.2, 0.4))
 
-            Repeater {
-                model: root.waveHeights
+            Rectangle {
+                id: playButton
+                width: 34
+                height: 34
+                radius: 17
+                color: Theme.accent
 
-                delegate: Rectangle {
-                    required property real modelData
-                    anchors.bottom: parent.bottom
-                    width: 4
-                    radius: 2
-                    color: Theme.accent
-                    height: root.animationsEnabled ? 0 : modelData
-
-                    NumberAnimation on height {
-                        running: root.animationsEnabled && root.clock >= 2.2
-                        from: 0
-                        to: modelData
-                        duration: 350
-                        easing.type: Easing.OutCubic
-                    }
+                Icon {
+                    // Un triangle paraît décalé à gauche quand il est centré.
+                    x: (parent.width - width) / 2 + 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "play"
+                    size: 16
+                    color: Theme.card
                 }
             }
 
-            AppText {
-                anchors.verticalCenter: parent.verticalCenter
-                leftPadding: 8
-                text: Tr.translate("Lecture à voix haute")
-                font.pixelSize: 13
-                color: Theme.sub
+            Rectangle {
+                width: parent.width - playButton.width - parent.spacing
+                height: 34
+                radius: 17
+                color: "transparent"
+                border.color: Theme.accent
+
+                AppText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    leftPadding: 16
+                    text: Tr.translate("Pose une question sur ce texte…")
+                    font.pixelSize: 13
+                    color: Theme.sub
+                }
             }
         }
     }

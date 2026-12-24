@@ -17,7 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        # Mac Intel : GitHub manque de Mac à puce Apple (`macos-latest`), le job était
+        # annulé après 15 minutes d'attente sans avoir démarré.
+        os: [windows-latest, macos-26-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
@@ -55,3 +57,14 @@ jobs:
 
       - name: pytest
         run: pytest -q
+
+  # Un seul résultat pour les trois machines : c'est lui que les règles de
+  # `master` exigent (`.github/master-ruleset.json`), donc changer de machine
+  # ne bloque pas les fusions.
+  pipeline:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that every OS passed
+        run: test "${{ needs.test.result }}" = "success"

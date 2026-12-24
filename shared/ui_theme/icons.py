@@ -24,6 +24,9 @@ ICONS: dict[str, IconSpec] = {
         ("circle", {"cx": "12", "cy": "12", "r": "4.4"}),
         ("circle", {"cx": "12", "cy": "12", "r": "1.3", "fill": "currentColor", "stroke": "none"}),
     ],
+    "play": [
+        ("path", {"d": "M7 4.5v15l12-7.5z", "fill": "currentColor"}),
+    ],
     "writing": [
         ("path", {"d": "M12 20h9"}),
         ("path", {"d": "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"}),
@@ -35,6 +38,15 @@ ICONS: dict[str, IconSpec] = {
     "email": [
         ("rect", {"x": "3", "y": "5", "width": "18", "height": "14", "rx": "2.4"}),
         ("path", {"d": "M3.6 6.5 12 12.7l8.4-6.2"}),
+    ],
+    "paperclip": [
+        (
+            "path",
+            {
+                "d": "M21.4 11.05l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.66 5.66"
+                "l-9.2 9.2a2 2 0 0 1-2.83-2.83l8.5-8.48"
+            },
+        ),
     ],
     "meeting": [
         ("rect", {"x": "3", "y": "4.6", "width": "18", "height": "16", "rx": "2.4"}),

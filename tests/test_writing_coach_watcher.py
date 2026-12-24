@@ -1,0 +1,375 @@
+"""Tests du suivi de champ : quand relire, quoi montrer, comment corriger."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from concurrent.futures import Future
+
+import pytest
+
+from modules.writing_coach.faults import Fault, Severity
+from modules.writing_coach.text_field import Mark
+from modules.writing_coach.watcher import ATTACHMENT_KEY, DraftWatcher, Review
+from shared.screen_area import ScreenBox
+
+_AREA = ScreenBox(0, 0, 500, 300)
+_BOX = ScreenBox(10, 10, 40, 20)
+_FIXES = (("envoi ", "envoie "), ("si ya", "s'il y a"))
+
+
+class FakeField:
+    """Champ dont le test change le texte, comme le ferait l'utilisateur."""
+
+    def __init__(self, key: str, content: str = "") -> None:
+        self.key = key
+        self.content: str | None = content
+        self.located: Sequence[Fault] = ()
+        self.cursor = -1
+        self.refuses: str | None = None
+
+    def text(self) -> str | None:
+        return self.content
+
+    def area(self) -> ScreenBox | None:
+        return _AREA
+
+    def locate(self, text: str, faults: Sequence[Fault]) -> None:
+        assert text == self.content
+        self.located = faults
+
+    def marks(self) -> tuple[Mark, ...]:
+        return tuple(Mark(_BOX, fault.severity) for fault in self.located)
+
+    def replace(self, text: str, fault: Fault) -> bool:
+        if text != self.content or fault.wrong == self.refuses:
+            return False
+        assert text[fault.start : fault.end] == fault.wrong
+        self.content = text[: fault.start] + fault.fix + text[fault.end :]
+        return True
+
+    def put_cursor(self, text: str, position: int) -> None:
+        self.cursor = position
+
+
+class Scene:
+    """Un ordinateur miniature : champ actif, horloge et correcteur."""
+
+    def __init__(self) -> None:
+        self.active: FakeField | None = None
+        self.now = 100.0
+        self.asked: list[str] = []
+        self.hold = False
+        self.waiting: list[tuple[str, Future[tuple[Fault, ...]]]] = []
+        self.lacks_attachment = False
+        self.looked_for_attachment: list[str] = []
+        self.watcher = DraftWatcher(
+            self, self._check, lambda: self.now, lacks_attachment=self._look_for_attachment
+        )
+
+    def focused(self) -> FakeField | None:
+        return self.active
+
+    def _check(self, text: str) -> Future[tuple[Fault, ...]]:
+        self.asked.append(text)
+        future: Future[tuple[Fault, ...]] = Future()
+        self.waiting.append((text, future))
+        if not self.hold:
+            self.answer()
+        return future
+
+    def _look_for_attachment(self, text: str) -> bool:
+        self.looked_for_attachment.append(text)
+        return self.lacks_attachment
+
+    def answer(self) -> None:
+        for text, future in self.waiting:
+            faults = [
+                Fault(text.index(wrong), wrong, fix, "Règle.", wrong)
+                for wrong, fix in _FIXES
+                if wrong in text
+            ]
+            future.set_result(tuple(sorted(faults, key=lambda fault: fault.start)))
+        self.waiting = []
+
+    def wait(self, seconds: float) -> Review | None:
+        self.now += seconds
+        self.watcher.tick()
+        return self.watcher.tick()
+
+    def write(self, text: str) -> Review | None:
+        """Tape `text`, puis attend la fin de la relecture."""
+        assert self.active is not None
+        self.active.content = text
+        self.watcher.tick()
+        return self.wait(1)
+
+
+def _corrected(review: Review) -> str:
+    return review.passage_with(review.faults)
+
+
+@pytest.fixture
+def scene() -> Scene:
+    made = Scene()
+    made.active = FakeField("mail")
+    made.watcher.tick()
+    return made
+
+
+def test_faults_appear_after_a_pause_and_not_while_typing(scene: Scene) -> None:
+    assert scene.active is not None
+    scene.active.content = "je vous envoi mon rapport"
+    assert scene.watcher.tick() is None
+    assert scene.wait(0.3) is None
+    assert scene.asked == []
+    review = scene.wait(0.5)
+    assert review is not None
+    assert [fault.wrong for fault in review.faults] == ["envoi "]
+    assert review.marks == (Mark(_BOX, Severity.SERIOUS),)
+    assert _corrected(review) == "je vous envoie mon rapport"
+    scene.active.content += " e"
+    assert scene.watcher.tick() is None
+
+
+def test_text_that_was_already_there_is_not_checked() -> None:
+    scene = Scene()
+    scene.active = FakeField("vieux mail", "je vous envoi mon rapport")
+    for _ in range(5):
+        assert scene.wait(2) is None
+    assert scene.asked == []
+
+
+def test_a_clean_text_gives_an_empty_review(scene: Scene) -> None:
+    review = scene.write("tout va très bien")
+    assert review is not None
+    assert review.faults == ()
+
+
+def test_short_texts_are_not_checked(scene: Scene) -> None:
+    assert scene.write("envoi Paris") is None
+    assert scene.asked == []
+
+
+def test_an_answer_about_an_older_text_is_dropped(scene: Scene) -> None:
+    scene.hold = True
+    assert scene.write("je vous envoi mon rapport") is None
+    assert scene.active is not None
+    scene.active.content = "je vous écris un mot"
+    scene.watcher.tick()
+    scene.answer()
+    assert scene.watcher.tick() is None
+    scene.hold = False
+    review = scene.wait(1)
+    assert review is not None
+    assert (review.text, review.faults) == ("je vous écris un mot", ())
+
+
+def test_a_failed_check_shows_nothing_and_does_not_block_the_next(scene: Scene) -> None:
+    scene.hold = True
+    scene.write("je vous envoi mon rapport")
+    scene.waiting.pop()[1].set_exception(RuntimeError())
+    assert scene.watcher.tick() is None
+    scene.hold = False
+    review = scene.write("je vous envoi mon beau rapport")
+    assert review is not None
+    assert len(review.faults) == 1
+
+
+def test_leaving_the_field_hides_and_coming_back_shows_again(scene: Scene) -> None:
+    scene.write("je vous envoi mon rapport")
+    mail, scene.active = scene.active, None
+    assert scene.watcher.tick() is None
+    scene.active = FakeField("objet", "Rapport")
+    assert scene.watcher.tick() is None
+    assert mail is not None
+    # Le lecteur rend un nouvel objet pour le même champ : les fautes y sont relocalisées.
+    scene.active = FakeField("mail", mail.content or "")
+    review = scene.watcher.tick()
+    assert review is not None
+    assert review.marks == (Mark(_BOX, Severity.SERIOUS),)
+    assert len(scene.asked) == 1
+
+
+def test_an_unreadable_field_shows_nothing(scene: Scene) -> None:
+    scene.write("je vous envoi mon rapport")
+    assert scene.active is not None
+    scene.active.content = None
+    assert scene.watcher.tick() is None
+
+
+def test_ignored_faults_disappear_here_and_elsewhere(scene: Scene) -> None:
+    review = scene.write("je vous envoi ça, dis moi si ya un souci")
+    assert review is not None
+    assert len(review.faults) == 2
+    scene.watcher.ignore("envoi ")
+    review = scene.watcher.tick()
+    assert review is not None
+    assert [fault.wrong for fault in review.faults] == ["si ya"]
+    assert _corrected(review) == "je vous envoi ça, dis moi s'il y a un souci"
+    assert len(review.marks) == 1
+    scene.active = FakeField("autre")
+    scene.watcher.tick()
+    review = scene.write("je vous envoi autre chose")
+    assert review is not None
+    assert review.faults == ()
+
+
+def test_a_fault_ignored_before_or_brought_back(scene: Scene) -> None:
+    scene.watcher = DraftWatcher(scene, scene._check, lambda: scene.now, ignored=("envoi ",))
+    scene.watcher.tick()
+    review = scene.write("je vous envoi mon rapport")
+    assert review is not None
+    assert review.faults == ()
+    scene.watcher.stop_ignoring("envoi ")
+    review = scene.watcher.tick()
+    assert review is not None
+    assert [fault.wrong for fault in review.faults] == ["envoi "]
+
+
+def test_the_faults_of_the_ai_join_the_others(scene: Scene) -> None:
+    review = scene.write("je vous envoi les rapport demain")
+    assert review is not None
+    found = Fault(18, "rapport", "rapports", "Pluriel.", "IA:rapport")
+    scene.watcher.add_faults(review.text, (found,))
+    review = scene.watcher.tick()
+    assert review is not None
+    assert _corrected(review) == "je vous envoie les rapports demain"
+    assert len(review.marks) == 2
+
+
+def test_the_faults_of_the_ai_come_too_late(scene: Scene) -> None:
+    review = scene.write("je vous envoi les rapport demain")
+    assert review is not None
+    late = Fault(18, "rapport", "rapports", "", "IA:rapport")
+    scene.write("tout va très bien")
+    scene.watcher.add_faults(review.text, (late,))
+    review = scene.watcher.tick()
+    assert review is not None
+    assert review.faults == ()
+
+
+def test_a_rewriting_is_applied_like_a_correction(scene: Scene) -> None:
+    quote = "\n\nLe mar. 3 mars 2026, Paul a écrit :\nmerci"
+    review = scene.write(f"Salut Paul,\nje vous envoi ça vite fait{quote}")
+    assert review is not None
+    line = Fault(12, "je vous envoi ça vite fait", "Je vous envoie ce document.", "", "")
+    assert review.passage_with((line,)) == "Salut Paul,\nJe vous envoie ce document."
+    assert scene.watcher.apply(review.text, (line,))
+    assert scene.active is not None
+    assert scene.active.content == f"Salut Paul,\nJe vous envoie ce document.{quote}"
+
+
+def test_apply_corrects_everything_and_puts_the_cursor_after_our_text(scene: Scene) -> None:
+    quote = "\n\nLe mar. 3 mars 2026, Paul a écrit :\nje vous envoi si ya"
+    review = scene.write(f"je vous envoi ça, dis moi si ya un souci{quote}")
+    assert review is not None
+    assert scene.watcher.apply(review.text, review.faults)
+    assert scene.active is not None
+    wanted = "je vous envoie ça, dis moi s'il y a un souci"
+    assert scene.active.content == wanted + quote
+    assert scene.active.cursor == len(wanted)
+    review = scene.wait(1)
+    assert review is not None
+    assert review.faults == ()
+
+
+def test_the_quoted_mail_is_never_sent_to_the_corrector(scene: Scene) -> None:
+    scene.write("merci pour tout.\nLe mar. 3 mars 2026, Paul a écrit :\nje vous envoi ça")
+    assert scene.asked == ["merci pour tout.\n"]
+
+
+def test_apply_stops_at_the_first_refusal(scene: Scene) -> None:
+    review = scene.write("je vous envoi ça, dis moi si ya un souci")
+    assert review is not None
+    assert scene.active is not None
+    scene.active.refuses = "envoi "
+    assert not scene.watcher.apply(review.text, review.faults)
+    assert scene.active.content == "je vous envoi ça, dis moi s'il y a un souci"
+    left = scene.wait(1)
+    assert left is not None
+    assert [fault.wrong for fault in left.faults] == ["envoi "]
+
+
+def test_apply_never_types_when_the_text_or_the_field_changed(scene: Scene) -> None:
+    review = scene.write("je vous envoi mon rapport")
+    assert review is not None
+    mail = scene.active
+    assert mail is not None
+    mail.content = "je vous envoi mon rapport demain"
+    assert not scene.watcher.apply(review.text, review.faults)
+    assert mail.content == "je vous envoi mon rapport demain"
+    scene.active = FakeField("discussion", "je vous envoi mon rapport")
+    assert not scene.watcher.apply(review.text, review.faults)
+    scene.active = None
+    assert not scene.watcher.apply(review.text, review.faults)
+
+
+def test_only_the_surroundings_are_checked_in_a_long_document(scene: Scene) -> None:
+    lines = [f"Ligne numéro {i} du long document." for i in range(1000)]
+    assert scene.active is not None
+    scene.active = FakeField("document", "\n".join(lines))
+    scene.watcher.tick()
+    lines[500] = "je vous envoi mon rapport"
+    review = scene.write("\n".join(lines))
+    assert review is not None
+    assert len(scene.asked[-1]) < 7000
+    assert scene.asked[-1].startswith("Ligne")
+    assert review.text[review.faults[0].start :].startswith("envoi mon rapport")
+    assert "je vous envoie mon rapport" in _corrected(review)
+    assert scene.watcher.apply(review.text, review.faults)
+    assert "je vous envoie mon rapport" in (scene.active.content or "")
+
+
+def test_old_fields_are_forgotten(scene: Scene) -> None:
+    for i in range(50):
+        scene.active = FakeField(f"champ {i}")
+        scene.watcher.tick()
+    assert len(scene.watcher._drafts) <= 20
+
+
+def test_a_review_never_shows_the_text_in_logs(scene: Scene) -> None:
+    review = scene.write("je vous envoi mon rapport")
+    assert review is not None
+    assert "envoi" not in repr(review)
+    assert "rapport" not in repr(review)
+
+
+# ─── Pièce jointe oubliée ─────────────────────────────────────────────────────
+
+
+def test_the_warning_goes_away_once_the_file_is_attached(scene: Scene) -> None:
+    """Joindre un fichier ne change pas le texte : Iris regarde encore de temps en temps."""
+    scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.lacks_attachment = True
+    review = scene.write("Voici mon rapport ci-joint")
+    assert review is not None and review.lacks_attachment
+
+    scene.lacks_attachment = False
+    looks = len(scene.looked_for_attachment)
+    review = scene.wait(1)
+    assert review is not None and review.lacks_attachment
+    assert len(scene.looked_for_attachment) == looks
+    review = scene.wait(1)
+    assert review is not None and not review.lacks_attachment
+
+
+def test_an_ignored_warning_is_not_even_looked_for(scene: Scene) -> None:
+    scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.lacks_attachment = True
+    scene.watcher.ignore(ATTACHMENT_KEY)
+    review = scene.write("Voici mon rapport ci-joint")
+    assert review is not None and not review.lacks_attachment
+    assert scene.looked_for_attachment == []
+    scene.watcher.stop_ignoring(ATTACHMENT_KEY)
+    review = scene.wait(1)
+    assert review is not None and review.lacks_attachment
+
+
+def test_the_quoted_mail_does_not_announce_our_file(scene: Scene) -> None:
+    """« Ci-joint la facture », dit le mail auquel on répond : c'est son fichier."""
+    scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.write("Merci beaucoup Paul\nLe 3 mars à 10:00, Paul a écrit :\nCi-joint la facture")
+    assert set(scene.looked_for_attachment) == {"Merci beaucoup Paul\n"}

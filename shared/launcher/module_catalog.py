@@ -8,10 +8,16 @@ modules plutôt que ces valeurs figées.
 
 from __future__ import annotations
 
+import sys
+from collections.abc import Container
 from dataclasses import dataclass
 from enum import StrEnum
 
 from shared.ui_theme import colors
+
+FOCUS_GUARD_KEY = "focus_guard"
+WRITING_COACH_KEY = "writing_coach"
+ARTICLE_READER_KEY = "article_reader"
 
 
 class ModuleState(StrEnum):
@@ -81,15 +87,33 @@ class PlanSection:
     modules: tuple[ModuleInfo, ...]
 
 
-def build_catalog() -> tuple[PlanSection, ...]:
+def supported_modules() -> frozenset[str]:
+    """Modules déjà faits qui marchent sur ce système (hors Focus Guard, présent partout).
+
+    Ils lisent le texte des autres applis, ce qui n'existe pour l'instant que sous Windows.
+    """
+    if sys.platform != "win32":
+        return frozenset()
+    return frozenset({WRITING_COACH_KEY, ARTICLE_READER_KEY})
+
+
+def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
     """Construit le catalogue de modules groupé par plan.
+
+    Args:
+        supported: Clés des modules de `supported_modules` qui marchent ici (les autres :
+            « Bientôt »).
 
     Returns:
         Les sections Free, Pro puis Premium, dans cet ordre.
     """
+
+    def _state(key: str) -> ModuleState:
+        return ModuleState.ACTIVE if key in supported else ModuleState.SOON
+
     free_modules = (
         ModuleInfo(
-            key="focus_guard",
+            key=FOCUS_GUARD_KEY,
             name="Focus Guard",
             tagline="Repère les distractions et te ramène au travail.",
             long_description=(
@@ -102,7 +126,7 @@ def build_catalog() -> tuple[PlanSection, ...]:
             plan=Plan.FREE,
         ),
         ModuleInfo(
-            key="writing_coach",
+            key=WRITING_COACH_KEY,
             name="Writing Coach",
             tagline="Reformule et corrige tes textes à la volée.",
             long_description=(
@@ -110,7 +134,7 @@ def build_catalog() -> tuple[PlanSection, ...]:
                 "t'explique la règle pour ne plus refaire la faute."
             ),
             icon="writing",
-            state=ModuleState.SOON,
+            state=_state(WRITING_COACH_KEY),
             plan=Plan.FREE,
         ),
     )
@@ -141,15 +165,17 @@ def build_catalog() -> tuple[PlanSection, ...]:
             plan=Plan.PRO,
         ),
         ModuleInfo(
-            key="article_reader",
+            # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`).
+            key=ARTICLE_READER_KEY,
             name="Article Reader",
-            tagline="Résume et te lit tes articles à voix haute.",
+            tagline="Résume, explique et te lit tes textes, PDF compris.",
             long_description=(
-                "Résume un article : la thèse, les chiffres, la conclusion. Il "
-                "peut aussi te le lire à voix haute."
+                "Sélectionne un passage ou ouvre un PDF : Iris le résume ou "
+                "l'explique, te montre la phrase d'origine, répond à tes "
+                "questions et te le lit à voix haute."
             ),
             icon="article",
-            state=ModuleState.LOCKED,
+            state=_state(ARTICLE_READER_KEY),
             plan=Plan.PRO,
         ),
         ModuleInfo(
