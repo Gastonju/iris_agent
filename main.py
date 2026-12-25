@@ -186,12 +186,15 @@ def _event_rows(events: tuple[EventLogEntry, ...]) -> tuple[tuple[str, str, str]
 
 def _build_summary_view(guard: FocusGuard) -> DailySummaryView:
     """Convertit le vrai bilan + l'état Pomodoro en vue de présentation pour `HomeWindow`."""
-    daily = guard.daily_summary()
-    hours = _hours_around(datetime.now())
+    now = datetime.now()
+    daily = guard.daily_summary(now.date())
+    hours = _hours_around(now)
+    yesterday = guard.daily_summary(now.date() - timedelta(days=1))
     sessions_per_cycle, cycles = guard.pomodoro_cycles_setting
     return DailySummaryView(
         focus_percent=daily.concentration_pct,
         focused_time_label=_format_duration_label(daily.productive_seconds),
+        yesterday_focused_label=_format_duration_label(yesterday.productive_seconds),
         distracted_time_label=_format_duration_label(daily.distracting_seconds),
         focused_seconds=daily.productive_seconds,
         distracted_seconds=daily.distracting_seconds,

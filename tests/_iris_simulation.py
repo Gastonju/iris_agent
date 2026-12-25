@@ -128,7 +128,7 @@ class IrisSimulation:
         self.shown: list[Shown] = []
         self._ai_answers: list[tuple[datetime, Future[bool | None], bool | None]] = []
         self._opened_at: dict[Capsule, datetime] = {}
-        repository = FakeActivityRepository()
+        self.repository = repository = FakeActivityRepository()
         consent = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         self.guard = FocusGuard(
             track_activity_time=TrackActivityTime(repository),
