@@ -13,7 +13,7 @@ from shared.app_settings import SettingsStore
 from shared.mail_advice import MailAdvice
 from shared.module_status import ModuleStatus
 
-_CASUAL = "Salut, voici mon rapport"
+_CASUAL = "Salut, on se voit demain"
 _ANNOUNCED = "Voici le devis en pièce jointe"
 _TEACHER = ("mme.laurent@ecole.example",)
 
