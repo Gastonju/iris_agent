@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from modules.planner.use_cases.sync_agenda import (
     UnavailableError,
     sync,
 )
-from shared.agenda import Event
+from shared.agenda import Event, EventKey
 from shared.task_kind import TaskKind
 from tests._fake_agendas import FakeOnline
 
@@ -57,6 +58,14 @@ def test_events_of_every_shown_calendar_are_read(memory: SyncMemory) -> None:
     assert result.owner == "moi@example.com"
     # Rien à envoyer : aucun agenda n'est créé chez l'utilisateur.
     assert online.created == []
+
+
+def test_only_calendars_the_user_may_edit_can_be_changed(memory: SyncMemory) -> None:
+    key = EventKey("cours", "1")
+    online = FakeOnline(COURSES, replace(MAIN, can_edit=True))
+    online.shown = {number: [("1", replace(_event("a"), key=key))] for number in ("cours", MAIN.id)}
+    courses, mine = _sync(online, memory, []).agendas
+    assert courses.events[0].key is None and mine.events[0].key == key
 
 
 def test_a_calendar_that_disappeared_does_not_block_the_others(memory: SyncMemory) -> None:

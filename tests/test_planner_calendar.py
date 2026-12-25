@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import pytest
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
-from shared.agenda import Agenda, Event
+from shared.agenda import Agenda, Event, EventKey
 from shared.task_kind import TaskKind
 
 
@@ -46,6 +47,57 @@ def test_importing_again_replaces_only_the_same_agenda(calendar: PlannerCalendar
     assert calendar.agendas() == (("Cours", 1), ("Perso", 1))
     calendar.remove("Cours")
     assert calendar.agendas() == (("Perso", 1),)
+
+
+def _online(event: Event, number: str, calendar_id: str = "a") -> Event:
+    return replace(event, key=EventKey(calendar_id, number))
+
+
+def _all(calendar: PlannerCalendar) -> tuple[Event, ...]:
+    return calendar.events(date(2027, 1, 1), date(2027, 1, 31))
+
+
+def test_an_online_event_remembers_where_it_comes_from(calendar: PlannerCalendar) -> None:
+    calendar.keep(Agenda("Fichier", (_event(4),)))
+    calendar.keep_account("google", [Agenda("Cours", (_online(_event(5), "e5"), _event(6)))])
+    from_file, mine, read_only = _all(calendar)
+    assert from_file.key is None and read_only.key is None
+    assert mine.key == EventKey("a", "e5", "google")
+    assert calendar.agendas() == (("Fichier", 1),)
+
+
+def test_a_shared_event_is_shown_once_and_can_still_be_changed(calendar: PlannerCalendar) -> None:
+    calendar.keep(Agenda("Fichier", (_event(5),)))
+    calendar.keep_account("google", [Agenda("Cours", (_event(5),))])
+    calendar.keep_account("google-2", [Agenda("Cours", (_online(_event(5), "e5"),))])
+    (shown,) = _all(calendar)
+    assert shown.key == EventKey("a", "e5", "google-2")
+
+
+def test_changing_one_online_event_leaves_the_others(calendar: PlannerCalendar) -> None:
+    same_number = _online(_event(6, title="Stats"), "e5", "b")
+    calendar.keep_account("google", [Agenda("Cours", (_online(_event(5), "e5"), same_number))])
+    before = _all(calendar)[0]
+    assert before.key is not None
+    calendar.replace_event(before.key, replace(before, title="Micro"))
+    assert [event.title for event in _all(calendar)] == ["Micro", "Stats"]
+    assert _all(calendar)[0].key == before.key
+    calendar.replace_event(before.key, None)
+    assert [event.title for event in _all(calendar)] == ["Stats"]
+
+
+def test_events_kept_by_an_older_iris_are_replaced(
+    db: PlannerDb, calendar: PlannerCalendar
+) -> None:
+    with db.connection() as connection:
+        connection.execute(
+            "INSERT INTO events VALUES ('google', 'Cours', 'Vieux', '',"
+            " '2027-01-05T09:00:00', '2027-01-05T10:00:00', 0)"
+        )
+    assert _all(calendar) == ()
+    calendar.keep_account("google", ())
+    with db.connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM events").fetchone() == (0,)
 
 
 def test_reading_an_empty_calendar_creates_no_file(tmp_path: Path) -> None:

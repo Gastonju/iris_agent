@@ -12,7 +12,11 @@ import httpx
 
 from modules.planner.adapters.provider import Identity, Provider
 from modules.planner.adapters.web_api import read_json
-from modules.planner.use_cases.sync_agenda import SignedOutError, UnavailableError
+from modules.planner.use_cases.sync_agenda import (
+    MissingAccessError,
+    SignedOutError,
+    UnavailableError,
+)
 from shared.security.keyring_manager import (
     delete_long_secret,
     get_long_secret,
@@ -80,6 +84,7 @@ class AccountAccess:
 
         Raises:
             SignedOutError: L'utilisateur doit se reconnecter.
+            MissingAccessError: Il doit aussi donner un accès de plus.
             UnavailableError: Le service ne répond pas.
         """
         with self._lock:
@@ -94,6 +99,10 @@ class AccountAccess:
         except SignedOutError:
             self.forget()
             raise
+        if grant.scope and not self._provider.has_every_scope(grant.scope):
+            # Connecté avec une version d'Iris qui en demandait moins.
+            self.forget()
+            raise MissingAccessError("accès incomplet")
         with self._lock:
             if self._refresh_token != refresh_token:
                 raise SignedOutError("déconnecté entre-temps")

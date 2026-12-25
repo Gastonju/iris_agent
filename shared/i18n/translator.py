@@ -887,12 +887,41 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Se déconnecter": "Sign out",
     "À jour à {time}": "Up to date at {time}",
     "Iris montre tes agendas ici, et ajoute dans ton compte un agenda « Iris » avec tes devoirs,"
-    " tes examens et tes tâches datées. Iris ne modifie rien d'autre. Ton ordinateur parle"
-    " directement à Google ou à Outlook, sans passer par nous.": (
+    " tes examens et tes tâches datées. Ton ordinateur parle directement à Google ou à Outlook,"
+    " sans passer par nous.": (
         "Iris shows your calendars here, and adds an “Iris” calendar to your account with your"
-        " homework, exams and dated tasks. Iris changes nothing else. Your computer talks directly"
-        " to Google or Outlook, without going through us."
+        " homework, exams and dated tasks. Your computer talks directly to Google or Outlook,"
+        " without going through us."
     ),
+    "Iris ne change un de tes évènements que si tu cliques sur « Modifier » ou « Supprimer », et"
+    " le change aussi dans ton compte. Une réunion avec des invités se change dans Google Agenda"
+    " ou Outlook. Un agenda en lecture seule, comme les jours fériés, ne se change pas.": (
+        "Iris only changes one of your events if you click “Edit” or “Delete”, and changes it in"
+        " your account too. A meeting with guests is changed in Google Calendar or Outlook. A"
+        " read-only calendar, such as public holidays, cannot be changed."
+    ),
+    "Envoi à {name}…": "Sending to {name}…",
+    "Cet évènement n'existe plus dans ton compte.": "This event is no longer in your account.",
+    "Le changement n'est pas passé : pas d'Internet, ou ton compte l'a refusé. Recommence"
+    " dans un moment.": (
+        "The change did not go through: no Internet, or your account refused it. Try again in a"
+        " moment."
+    ),
+    "Supprimer l'évènement": "Delete the event",
+    "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette"
+    " fois-ci est supprimée.": (
+        "Delete “{title}”? It will disappear from {name} too. If it repeats, only this one is"
+        " deleted."
+    ),
+    # Fenêtre « Modifier l'évènement » (shared/launcher/event_form.py)
+    "Modifier l'évènement": "Edit the event",
+    "Titre": "Title",
+    "Lieu": "Place",
+    "Début": "Start",
+    "Fin": "End",
+    "La fin est avant le début.": "The end is before the start.",
+    "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci"
+    " change.": "It changes in {name} too. If the event repeats, only this one changes.",
     "Avec plusieurs comptes du même service, tes devoirs vont seulement dans le premier : tu ne"
     " les verras pas en double sur ton téléphone.": (
         "With several accounts of the same service, your homework only goes to the first one: you"

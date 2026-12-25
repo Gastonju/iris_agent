@@ -1,9 +1,9 @@
-"""Question posée avant une action, dans une fenêtre au style d'Iris."""
+"""Petite fenêtre au style d'Iris, et la question posée avant une action."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import tr
 from shared.launcher.widgets import Card, make_button, make_label, style_frame
@@ -31,24 +31,31 @@ def confirm(
     Returns:
         Vrai si l'utilisateur accepte. Échap et la touche Entrée refusent.
     """
-    window = parent.window()
-    veil = QWidget(window)
-    style_frame(veil, "ui-veil", _VEIL)
-    veil.setGeometry(window.rect())
-    veil.show()
-    dialog = _ConfirmDialog(window, title, question, action, is_final=is_final)
-    is_agreed = dialog.exec() == QDialog.DialogCode.Accepted
-    for widget in (veil, dialog):
-        widget.hide()
-        widget.deleteLater()
-    return is_agreed
+    dialog = IrisDialog(parent, title)
+    label = make_label(question, color=theme_manager.current.slate_600, size=13)
+    label.setWordWrap(True)
+    dialog.body.addWidget(label)
+    accept, cancel = dialog.add_buttons(action, is_final=is_final)
+    # Une touche Entrée de trop ne doit rien effacer.
+    accept.setAutoDefault(False)
+    cancel.setDefault(True)
+    cancel.setFocus()
+    return dialog.ask()
 
 
-class _ConfirmDialog(QDialog):
-    def __init__(
-        self, window: QWidget, title: str, question: str, action: str, *, is_final: bool
-    ) -> None:
-        super().__init__(window, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+class IrisDialog(QDialog):
+    """Fenêtre sans cadre, au thème d'Iris. Le reste d'Iris s'assombrit derrière."""
+
+    def __init__(self, parent: QWidget, title: str) -> None:
+        """Prépare la fenêtre, à remplir par `body` puis `add_buttons`.
+
+        Args:
+            parent: Élément de la fenêtre d'Iris qui l'ouvre.
+            title: Titre.
+        """
+        flags = Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint
+        self._window = parent.window()
+        super().__init__(self._window, flags)
         theme = theme_manager.current
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle(title)
@@ -57,16 +64,24 @@ class _ConfirmDialog(QDialog):
         around.setContentsMargins(*[_SHADOW_ROOM_PX] * 4)
         card = Card(bg=theme.bg_card, border=theme.slate_300)
         around.addWidget(card)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(22, 20, 22, 18)
-        layout.setSpacing(8)
-        for label in (
-            make_label(title, color=theme.slate_900, size=16, bold=True),
-            make_label(question, color=theme.slate_600, size=13),
-        ):
-            label.setWordWrap(True)
-            layout.addWidget(label)
-        layout.addSpacing(10)
+        self.body = QVBoxLayout(card)
+        self.body.setContentsMargins(22, 20, 22, 18)
+        self.body.setSpacing(8)
+        label = make_label(title, color=theme.slate_900, size=16, bold=True)
+        label.setWordWrap(True)
+        self.body.addWidget(label)
+
+    def add_buttons(
+        self, action: str, *, is_final: bool = False
+    ) -> tuple[QPushButton, QPushButton]:
+        """Ajoute en bas le bouton qui accepte, et « Annuler ».
+
+        Args:
+            action: Texte du bouton qui accepte.
+            is_final: L'action ne peut pas être annulée : bouton rouge.
+        """
+        theme = theme_manager.current
+        self.body.addSpacing(10)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         buttons.addStretch(1)
@@ -74,12 +89,21 @@ class _ConfirmDialog(QDialog):
             tr("Annuler"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
         )
         cancel.clicked.connect(self.reject)
-        # Une touche Entrée de trop ne doit rien effacer.
-        cancel.setDefault(True)
         accept = make_button(action, bg=theme.red if is_final else theme.teal, fg=theme.white)
-        accept.setAutoDefault(False)
         accept.clicked.connect(self.accept)
         buttons.addWidget(cancel)
         buttons.addWidget(accept)
-        layout.addLayout(buttons)
-        cancel.setFocus()
+        self.body.addLayout(buttons)
+        return accept, cancel
+
+    def ask(self) -> bool:
+        """Ouvre la fenêtre et attend. Vrai si l'utilisateur accepte."""
+        veil = QWidget(self._window)
+        style_frame(veil, "ui-veil", _VEIL)
+        veil.setGeometry(self._window.rect())
+        veil.show()
+        is_agreed = self.exec() == QDialog.DialogCode.Accepted
+        for widget in (veil, self):
+            widget.hide()
+            widget.deleteLater()
+        return is_agreed

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.agenda import Account, AccountStatus, Agenda, Event
+from shared.agenda import Account, AccountStatus, Agenda, Event, EventKey, EventProblem
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import calendar_page, todo_page
@@ -83,9 +83,11 @@ class FakeAccounts(QObject):
     """Comptes en ligne, sans Internet."""
 
     changed = Signal()
+    event_changed = Signal(object)
 
     def __init__(self, *accounts: Account) -> None:
         super().__init__()
+        self.sent: list[tuple[Event, Event | None]] = []
         self.known = {account.key: account for account in accounts}
         self.asked: list[str] = []
         self.is_broken = False
@@ -109,6 +111,9 @@ class FakeAccounts(QObject):
             raise sqlite3.OperationalError("database or disk is full")
         self.asked.append(f"disconnect {key}")
         self.become(key, AccountStatus.SIGNED_OUT)
+
+    def change_event(self, before: Event, after: Event | None) -> None:
+        self.sent.append((before, after))
 
     def become(self, key: str, status: AccountStatus) -> None:
         """Change l'état d'un compte, et prévient la page."""
@@ -296,12 +301,71 @@ def test_a_task_is_deleted_from_its_day(monkeypatch: pytest.MonkeyPatch) -> None
     assert calendar_page._NOT_SAVED in _texts(page)
 
 
-def test_an_online_event_has_no_button() -> None:
-    """Iris ne modifie pas les agendas des autres."""
-    course = _event(datetime(2026, 12, 25, 9))
-    page = _page(FakeCalendar(Agenda("Cours", (course,))))
-    shown = {b.text() for b in page.findChildren(QPushButton) if b.isVisibleTo(page)}
-    assert "Macro" in _texts(page) and not shown & {"Modifier", "Supprimer"}
+COURSE = replace(_event(datetime(2026, 12, 25, 9)), key=EventKey("a", "1", "google"))
+
+
+def _buttons(page: CalendarPage) -> set[str]:
+    return {b.text() for b in page.findChildren(QPushButton) if b.isVisibleTo(page)}
+
+
+@pytest.mark.parametrize(
+    ("event", "account"),
+    [
+        # Fichier importé, réunion avec des invités ou agenda en lecture seule.
+        (replace(COURSE, key=None), CONNECTED),
+        # Accès perdu : il ne passerait pas.
+        (COURSE, replace(CONNECTED, status=AccountStatus.EXPIRED)),
+        (COURSE, None),
+    ],
+)
+def test_an_event_that_cannot_be_changed_has_no_button(
+    event: Event, account: Account | None
+) -> None:
+    accounts = None if account is None else FakeAccounts(account)
+    page = _page(FakeCalendar(Agenda("Cours", (event,))), accounts=accounts)
+    assert "Macro" in _texts(page) and not _buttons(page) & {"Modifier", "Supprimer"}
+
+
+def test_an_online_event_is_deleted_from_its_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts, calendar = FakeAccounts(CONNECTED), FakeCalendar(Agenda("Cours", (COURSE,)))
+    page = _page(calendar, accounts=accounts)
+    asked = _answer(monkeypatch, False)
+    _click(page, "Supprimer")
+    assert "« Macro »" in asked[0] and "Google Agenda" in asked[0] and "{" not in asked[0]
+    assert accounts.sent == []
+    _answer(monkeypatch, True)
+    _click(page, "Supprimer")
+    assert accounts.sent == [(COURSE, None)]
+    # Il reste là tant que Google n'a pas répondu.
+    assert {"Macro", "Envoi à Google Agenda…"} <= set(_texts(page))
+    calendar.kept["Cours"] = ()
+    accounts.event_changed.emit(None)
+    assert "Rien ce jour-là." in _texts(page) and "Envoi à Google Agenda…" not in _texts(page)
+
+
+def test_an_online_event_is_changed_from_its_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = FakeAccounts(CONNECTED)
+    page = _page(FakeCalendar(Agenda("Cours", (COURSE,))), accounts=accounts)
+    for wanted in (None, COURSE):
+        monkeypatch.setattr(calendar_page, "ask_event", lambda *_, wanted=wanted: wanted)
+        _click(page, "Modifier")
+    # Annulé, puis enregistré sans rien changer.
+    assert accounts.sent == []
+    wanted = replace(COURSE, title="Micro")
+    monkeypatch.setattr(calendar_page, "ask_event", lambda *_: wanted)
+    _click(page, "Modifier")
+    assert accounts.sent == [(COURSE, wanted)]
+
+
+@pytest.mark.parametrize("problem", EventProblem)
+def test_a_change_that_fails_is_said_until_another_day(problem: EventProblem) -> None:
+    accounts = FakeAccounts(CONNECTED)
+    page = _page(FakeCalendar(Agenda("Cours", (COURSE,))), accounts=accounts)
+    accounts.event_changed.emit(problem)
+    text = calendar_page._PROBLEM_TEXTS[problem]
+    assert text in _texts(page)
+    page._cells[0].click()
+    assert text not in _texts(page)
 
 
 def test_a_full_day_is_drawn_and_read_aloud() -> None:
@@ -579,6 +643,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         if name.isupper() and isinstance(value, str) and name != "_EXPORT_NAME"
     }
     texts |= set(calendar_page._STATUS_TEXTS.values())
+    texts |= set(calendar_page._PROBLEM_TEXTS.values())
     texts |= {"Mois précédent", "Mois suivant", "Aujourd'hui"}
     texts |= {"Aucune date à exporter : note d'abord un devoir."}
     assert len(texts) > 20

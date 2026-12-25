@@ -12,7 +12,7 @@ from urllib.parse import parse_qs
 import httpx
 
 from modules.planner.use_cases.sync_agenda import AgendaError, NotFoundError, OnlineCalendar
-from shared.agenda import Event
+from shared.agenda import Event, EventKey
 
 
 @dataclass
@@ -59,6 +59,7 @@ class FakeOnline:
         self.shown: dict[str, list[tuple[str, Event]]] = {}
         self.saved: dict[str, tuple[str, date]] = {}
         self.deleted: list[str] = []
+        self.changed: list[tuple[EventKey, Event, Event]] = []
         self.gone: set[str] = set()
         self.created: list[str] = []
         self.problem: AgendaError | None = None
@@ -96,7 +97,15 @@ class FakeOnline:
         self.saved[event_id] = (title, day)
         return event_id
 
+    def change(self, key: EventKey, before: Event, after: Event) -> None:
+        """Voir `OnlineAgenda`."""
+        if self.problem is not None:
+            raise self.problem
+        self.changed.append((key, before, after))
+
     def delete(self, calendar_id: str, event_id: str) -> None:
         """Voir `OnlineAgenda`."""
+        if self.problem is not None:
+            raise self.problem
         self.deleted.append(event_id)
         self.saved.pop(event_id, None)

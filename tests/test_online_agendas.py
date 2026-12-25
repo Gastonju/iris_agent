@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
+from typing import Any
 
 import httpx
 import pytest
@@ -10,13 +12,22 @@ import pytest
 from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
 from modules.planner.adapters.web_api import WebApi
-from modules.planner.use_cases.sync_agenda import SignedOutError, UnavailableError
+from modules.planner.use_cases.sync_agenda import (
+    NotFoundError,
+    SignedOutError,
+    UnavailableError,
+)
+from shared.agenda import Event, EventKey
 from tests._fake_agendas import FakeServer
 
 G, M = "/calendar/v3", "/v1.0/me"
 FIRST, LAST = date(2025, 12, 25), date(2028, 12, 24)
 UID = "0f8fad5b-d9cb-469f-a165-70867728950e@iris-agent"
 DAY = date(2027, 1, 31)
+KEY = EventKey("cours#1@group.calendar.google.com", "seance_20270118T080000Z")
+COURSE = Event(
+    "Macro", "Amphi B", datetime(2027, 1, 18, 9), datetime(2027, 1, 18, 10, 30), False, KEY
+)
 
 
 @pytest.fixture
@@ -114,6 +125,78 @@ def test_google_events(server: FakeServer, google: GoogleAgenda) -> None:
     assert "description" not in asked["fields"]
 
 
+MINE: dict[str, Any] = {"organizer": {"self": True}}
+
+
+@pytest.mark.parametrize(
+    ("details", "can_change"),
+    [
+        (MINE, True),
+        ({**MINE, "attendees": [{"self": True, "responseStatus": "accepted"}]}, True),
+        ({**MINE, "eventType": "default"}, True),
+        # Le changer écrirait à quelqu'un, ou ne changerait que la copie de l'utilisateur.
+        ({**MINE, "attendees": [{"self": True}, {"responseStatus": "accepted"}]}, False),
+        ({"organizer": {}}, False),
+        ({}, False),
+        # Google le refuse.
+        ({**MINE, "eventType": "birthday"}, False),
+        ({**MINE, "eventType": "fromGmail"}, False),
+        ({**MINE, "locked": True}, False),
+    ],
+)
+def test_google_events_that_can_be_changed(
+    server: FakeServer, google: GoogleAgenda, details: dict[str, Any], can_change: bool
+) -> None:
+    days = {"start": {"date": "2026-12-19"}, "end": {"date": "2026-12-20"}}
+    server.answer(f"GET {G}/calendars/a/events", body={"items": [{"id": "1", **days, **details}]})
+    (event,) = google.events("a", FIRST, LAST, ())
+    assert event.key == (EventKey("a", "1") if can_change else None)
+    fields = server.asked[0].url.params["fields"]
+    assert "organizer(self)" in fields and "email" not in fields
+
+
+@pytest.mark.parametrize(
+    ("role", "can_edit"), [("owner", True), ("writer", True), ("reader", False), (None, False)]
+)
+def test_google_calendars_that_can_be_edited(
+    server: FakeServer, google: GoogleAgenda, role: str | None, can_edit: bool
+) -> None:
+    server.answer(
+        f"GET {G}/users/me/calendarList", body={"items": [{"id": "a", "accessRole": role}]}
+    )
+    assert google.calendars()[0].can_edit is can_edit
+
+
+def test_google_changes_only_what_differs(server: FakeServer, google: GoogleAgenda) -> None:
+    path = f"{G}/calendars/{KEY.calendar_id}/events/{KEY.event_id}"
+    server.answer(f"PATCH {path}")
+    later = {"starts": datetime(2027, 1, 19, 14), "ends": datetime(2027, 1, 19, 15, 30)}
+    all_day = {
+        "starts": datetime(2027, 1, 18),
+        "ends": datetime(2027, 1, 19),
+        "is_all_day": True,
+    }
+    for changes in ({"title": "Micro"}, {"place": ""}, later, all_day):
+        google.change(KEY, COURSE, replace(COURSE, **changes))  # type: ignore[arg-type]
+    title, place, moved, whole = server.bodies("PATCH")
+    assert title == {"summary": "Micro"} and place == {"location": ""}
+    assert set(moved) == {"start", "end"} and moved["start"]["date"] is None
+    sent = datetime.fromisoformat(moved["start"]["dateTime"])
+    assert sent.tzinfo is not None and _utc(sent) == _utc(later["starts"])
+    # Les deux formes ensemble seraient refusées.
+    assert whole["start"] == {"date": "2027-01-18", "dateTime": None, "timeZone": None}
+    assert whole["end"]["date"] == "2027-01-19"
+
+
+def test_google_never_writes_to_guests(server: FakeServer, google: GoogleAgenda) -> None:
+    path = f"{G}/calendars/{KEY.calendar_id}/events/{KEY.event_id}"
+    server.answer(f"PATCH {path}")
+    server.answer(f"DELETE {path}", 204)
+    google.change(KEY, COURSE, replace(COURSE, title="Micro"))
+    google.delete(KEY.calendar_id, KEY.event_id)
+    assert [request.url.params["sendUpdates"] for request in server.asked] == ["none", "none"]
+
+
 def test_google_saves_without_ever_making_a_double(
     server: FakeServer, google: GoogleAgenda
 ) -> None:
@@ -149,7 +232,13 @@ def test_outlook_calendars(server: FakeServer, outlook: OutlookAgenda) -> None:
         f"GET {M}/calendars",
         body={
             "value": [
-                {"id": "a", "name": "Calendrier", "isDefaultCalendar": True, "owner": owner},
+                {
+                    "id": "a",
+                    "name": "Calendrier",
+                    "isDefaultCalendar": True,
+                    "owner": owner,
+                    "canEdit": True,
+                },
                 {"id": "b", "name": "Iris"},
             ]
         },
@@ -157,6 +246,7 @@ def test_outlook_calendars(server: FakeServer, outlook: OutlookAgenda) -> None:
     main, iris = outlook.calendars()
     assert main.is_main and main.owner == "moi@example.com" and not main.is_iris
     assert iris.is_iris and iris.is_shown
+    assert main.can_edit and not iris.can_edit
 
 
 def test_outlook_events(server: FakeServer, outlook: OutlookAgenda) -> None:
@@ -193,6 +283,41 @@ def test_outlook_events(server: FakeServer, outlook: OutlookAgenda) -> None:
     ] * 2
 
 
+@pytest.mark.parametrize(
+    ("details", "can_change"),
+    [
+        ({"isOrganizer": True, "attendees": []}, True),
+        ({"isOrganizer": True, "attendees": [{"type": "required"}]}, False),
+        ({"isOrganizer": False, "attendees": []}, False),
+        ({}, False),
+    ],
+)
+def test_outlook_events_that_can_be_changed(
+    server: FakeServer, outlook: OutlookAgenda, details: dict[str, object], can_change: bool
+) -> None:
+    when = {side: {"dateTime": "2027-01-18T08:00:00.0000000"} for side in ("start", "end")}
+    server.answer(
+        f"GET {M}/calendars/a/calendarView", body={"value": [{"id": "1", **when, **details}]}
+    )
+    (event,) = outlook.events("a", FIRST, LAST, ())
+    assert event.key == (EventKey("a", "1") if can_change else None)
+
+
+def test_outlook_changes_only_what_differs(server: FakeServer, outlook: OutlookAgenda) -> None:
+    server.answer(f"PATCH {M}/events/{KEY.event_id}")
+    moved = replace(COURSE, starts=datetime(2027, 1, 18, 8))
+    for after in (replace(COURSE, title="Micro"), replace(COURSE, place="Salle 3"), moved):
+        outlook.change(KEY, COURSE, after)
+    title, place, dates = server.bodies("PATCH")
+    assert title == {"subject": "Micro"}
+    assert place == {"location": {"displayName": "Salle 3"}}
+    assert dates == {
+        "isAllDay": False,
+        "start": {"dateTime": "2027-01-18T08:00:00", "timeZone": "Europe/Paris"},
+        "end": {"dateTime": "2027-01-18T10:30:00", "timeZone": "Europe/Paris"},
+    }
+
+
 def test_outlook_saves_in_the_time_zone_of_the_computer(
     server: FakeServer, outlook: OutlookAgenda
 ) -> None:
@@ -217,6 +342,14 @@ def test_deleting_what_is_already_gone_is_fine(
 ) -> None:
     google.delete("iris", "absent")
     outlook.delete("iris", "absent")
+
+
+def test_changing_what_is_already_gone_is_said(
+    google: GoogleAgenda, outlook: OutlookAgenda
+) -> None:
+    for online in (google, outlook):
+        with pytest.raises(NotFoundError):
+            online.change(KEY, COURSE, replace(COURSE, title="Micro"))
 
 
 def test_the_access_is_never_sent_to_another_site(

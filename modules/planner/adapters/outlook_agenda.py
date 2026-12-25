@@ -15,13 +15,13 @@ from modules.planner.use_cases.sync_agenda import (
     NotFoundError,
     OnlineCalendar,
 )
-from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event
+from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event, EventKey
 
 OUTLOOK_API_URL = "https://graph.microsoft.com/v1.0/"
 _PAGE_SIZE = 500
-# Seulement ce qui est montré : ni les invités, ni le texte ne quittent Outlook.
-_FIELDS = "id,subject,start,end,isAllDay,location,isCancelled,responseStatus"
-_CALENDAR_FIELDS = "id,name,isDefaultCalendar,owner"
+# Seulement ce qui est montré : jamais le texte. Les invités disent s'il y en a, et sont oubliés.
+_FIELDS = "id,subject,start,end,isAllDay,location,isCancelled,responseStatus,isOrganizer,attendees"
+_CALENDAR_FIELDS = "id,name,isDefaultCalendar,owner,canEdit"
 _ONE_DAY = timedelta(days=1)
 _HALF_DAY = timedelta(hours=12)
 
@@ -62,7 +62,7 @@ class OutlookAgenda:
         for page in self._api.pages(path, params, _next):
             for item in items(page, "value"):
                 if item.get("id") not in without and _is_wanted(item):
-                    event = _event(item)
+                    event = _event(item, _key(calendar_id, item))
                     if event is not None:
                         found.append(event)
         return found
@@ -94,6 +94,18 @@ class OutlookAgenda:
         path = f"me/calendars/{quote(calendar_id, safe='')}/events"
         return identifier(self._api.call("POST", path, body=body))
 
+    def change(self, key: EventKey, before: Event, after: Event) -> None:
+        """Change ce qui diffère entre `before` et `after`."""
+        body: dict[str, object] = {}
+        if after.title != before.title:
+            body["subject"] = after.title
+        if after.place != before.place:
+            body["location"] = {"displayName": after.place}
+        if after.span != before.span:
+            body["isAllDay"] = after.is_all_day
+            body["start"], body["end"] = self._side(after.starts), self._side(after.ends)
+        self._api.call("PATCH", f"me/events/{quote(key.event_id, safe='')}", body=body)
+
     def delete(self, calendar_id: str, event_id: str) -> None:
         """Efface un évènement, s'il existe encore."""
         try:
@@ -102,7 +114,10 @@ class OutlookAgenda:
             return
 
     def _midnight(self, day: date) -> dict[str, str]:
-        return {"dateTime": f"{day.isoformat()}T00:00:00", "timeZone": self._time_zone}
+        return self._side(datetime.combine(day, day_time.min))
+
+    def _side(self, moment: datetime) -> dict[str, str]:
+        return {"dateTime": moment.isoformat(), "timeZone": self._time_zone}
 
 
 def _next(page: Mapping[str, Any]) -> tuple[str, None] | None:
@@ -121,6 +136,7 @@ def _calendar(item: Mapping[str, Any]) -> OnlineCalendar:
         is_shown=True,
         # Outlook refuse deux agendas du même nom, et n'a pas de place pour une marque.
         is_iris=item.get("name") == IRIS_CALENDAR,
+        can_edit=item.get("canEdit") is True,
     )
 
 
@@ -130,7 +146,14 @@ def _is_wanted(item: Mapping[str, Any]) -> bool:
     return item.get("isCancelled") is not True and not is_declined
 
 
-def _event(item: Mapping[str, Any]) -> Event | None:
+def _key(calendar_id: str, item: Mapping[str, Any]) -> EventKey | None:
+    """`None` pour une réunion avec des invités : Outlook leur écrit à chaque changement."""
+    if item.get("isOrganizer") is not True or item.get("attendees") or not item.get("id"):
+        return None
+    return EventKey(calendar_id, str(item["id"]))
+
+
+def _event(item: Mapping[str, Any], key: EventKey | None) -> Event | None:
     """L'évènement, `None` si ses dates sont illisibles."""
     is_all_day = item.get("isAllDay") is True
     try:
@@ -152,6 +175,7 @@ def _event(item: Mapping[str, Any]) -> Event | None:
         starts,
         max(starts, ends),
         is_all_day,
+        key,
     )
 
 

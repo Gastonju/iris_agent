@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QCalendarWidget,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QPushButton,
     QScrollArea,
@@ -36,6 +35,7 @@ from shared.launcher.widgets import (
     make_button,
     make_label,
     make_pill,
+    make_text_field,
     style_frame,
 )
 from shared.task_kind import TaskKind
@@ -258,15 +258,8 @@ class TodoPage(QWidget):
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
-        self._title = QLineEdit()
-        self._title.setMaxLength(_MAX_TITLE_CHARS)
+        self._title = make_text_field(theme, _MAX_TITLE_CHARS)
         self._title.setPlaceholderText(tr("Ex. : rendre le devoir de macro"))
-        self._title.setStyleSheet(
-            f"QLineEdit {{ background-color: {theme.slate_50}; color: {theme.slate_900};"
-            f" border: 1px solid {theme.slate_200}; border-radius: 9px; padding: 8px 12px;"
-            " font-size: 13px; }"
-            f"QLineEdit:focus {{ border: 1px solid {theme.teal}; }}"
-        )
         self._title.returnPressed.connect(self._save)
         layout.addWidget(self._title)
 
@@ -274,7 +267,7 @@ class TodoPage(QWidget):
         layout.addWidget(self._kind)
 
         self._when = _Choice(theme, [tr(when.value) for when in _When])
-        self._date = _DateButton(theme)
+        self._date = DateButton(theme)
         self._when.changed.connect(self._show_date_field)
         dates = QHBoxLayout()
         dates.setSpacing(8)
@@ -441,10 +434,11 @@ class _Choice(QWidget):
         self._buttons.button(index).setChecked(True)
 
 
-class _DateButton(QPushButton):
+class DateButton(QPushButton):
     """Montre une date, et un calendrier pour en changer."""
 
     def __init__(self, theme: Theme) -> None:
+        """Crée le bouton, sur aujourd'hui."""
         super().__init__()
         self._locale = QLocale(translator.language)
         self.setCursor(Qt.CursorShape.PointingHandCursor)

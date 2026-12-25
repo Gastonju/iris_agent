@@ -12,10 +12,30 @@ MAX_NAME_CHARS = 80
 
 
 @dataclass(frozen=True)
+class EventKey:
+    """Où retrouver un évènement dans un compte en ligne.
+
+    `account` est la place du compte (`Account.key`), connue une fois l'évènement rangé.
+    """
+
+    calendar_id: str = field(repr=False)
+    event_id: str = field(repr=False)
+    account: str = ""
+
+
+class EventProblem(StrEnum):
+    """Pourquoi un évènement en ligne n'a pas été changé."""
+
+    GONE = "gone"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
 class Event:
     """Un moment d'un agenda, à l'heure de l'ordinateur.
 
-    Une journée entière va de minuit au minuit suivant.
+    Une journée entière va de minuit au minuit suivant. `key` manque quand Iris ne peut pas le
+    changer : fichier importé, agenda en lecture seule, réunion avec des invités.
     """
 
     title: str = field(repr=False)
@@ -23,6 +43,12 @@ class Event:
     starts: datetime
     ends: datetime
     is_all_day: bool
+    key: EventKey | None = None
+
+    @property
+    def span(self) -> tuple[datetime, datetime, bool]:
+        """Quand il a lieu."""
+        return self.starts, self.ends, self.is_all_day
 
 
 @dataclass(frozen=True)
