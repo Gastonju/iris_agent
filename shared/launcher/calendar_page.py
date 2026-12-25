@@ -84,11 +84,16 @@ _WHAT_IT_DOES = (
     " tes examens et tes tâches datées. Iris ne modifie rien d'autre. Ton ordinateur parle"
     " directement à Google ou à Outlook, sans passer par nous."
 )
+_ONE_GETS_TASKS = (
+    "Avec plusieurs comptes du même service, tes devoirs vont seulement dans le premier : tu ne"
+    " les verras pas en double sur ton téléphone."
+)
 _STATUS_TEXTS = {
     AccountStatus.SIGNED_OUT: "Pas connecté",
     AccountStatus.REFUSED: "La connexion n'a pas été acceptée.",
     AccountStatus.INCOMPLETE: "Il manque un accès : recommence, et coche toutes les cases.",
     AccountStatus.FAILED: "La connexion a échoué. Vérifie ta connexion Internet, puis recommence.",
+    AccountStatus.DUPLICATE: "Ce compte est déjà connecté. Choisis-en un autre.",
     AccountStatus.EXPIRED: "L'accès a expiré ou a été retiré. Reconnecte-toi.",
     AccountStatus.SIGNING_IN: "Termine la connexion dans ton navigateur.",
     AccountStatus.READY: "Connecté, mise à jour en cours",
@@ -420,10 +425,23 @@ class CalendarPage(QWidget):
     # ─── Comptes en ligne ─────────────────────────────────────────────────────
 
     def _build_accounts(self, controls: AccountControls, accounts: Sequence[Account]) -> QWidget:
-        rows = [self._account_row(controls, account) for account in accounts]
-        return build_settings_section(
-            self._theme, tr("Mes comptes"), [*rows, self._note(_WHAT_IT_DOES)]
-        )
+        connected = [account.name for account in accounts if account.is_connected]
+        rows = [
+            self._another_row(controls, account)
+            if account.status is AccountStatus.SIGNED_OUT and account.name in connected
+            else self._account_row(controls, account)
+            for account in accounts
+        ]
+        rows.append(self._note(_WHAT_IT_DOES))
+        if len(connected) > len(set(connected)):
+            rows.append(self._note(_ONE_GETS_TASKS))
+        return build_settings_section(self._theme, tr("Mes comptes"), rows)
+
+    def _another_row(self, controls: AccountControls, account: Account) -> QWidget:
+        button = self._plain_button(tr("Ajouter un compte"))
+        button.clicked.connect(lambda: controls.connect_account(account.key))
+        text = tr("Un autre compte, par exemple celui de ton école")
+        return build_settings_row(self._theme, tr(account.name), text, button)
 
     def _account_row(self, controls: AccountControls, account: Account) -> QWidget:
         key = account.key
@@ -442,7 +460,9 @@ class CalendarPage(QWidget):
         question = tr(
             "Déconnecter {name} ? Ses évènements quittent Iris. L'agenda « Iris » reste dans ton"
             " compte : tu peux l'y supprimer."
-        ).format(name=tr(account.name))
+        ).format(
+            name=f"{tr(account.name)} ({account.owner})" if account.owner else tr(account.name)
+        )
         if self._confirms(tr("Se déconnecter"), question):
             self._save(lambda: controls.disconnect_account(account.key))
 
@@ -640,10 +660,10 @@ class _DayCell(QAbstractButton):
 
 
 def _account_text(account: Account) -> str:
-    if account.status is not AccountStatus.READY or account.synced_at is None:
-        return tr(_STATUS_TEXTS[account.status])
-    updated = tr("À jour à {time}").format(time=_clock(account.synced_at))
-    return f"{account.owner} · {updated}" if account.owner else updated
+    text = tr(_STATUS_TEXTS[account.status])
+    if account.status is AccountStatus.READY and account.synced_at is not None:
+        text = tr("À jour à {time}").format(time=_clock(account.synced_at))
+    return f"{account.owner} · {text}" if account.owner else text
 
 
 def _column(parent: QWidget) -> QVBoxLayout:

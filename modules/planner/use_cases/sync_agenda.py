@@ -6,7 +6,7 @@ les évènements de l'utilisateur ne peuvent être ni modifiés ni effacés.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Protocol
@@ -30,6 +30,10 @@ class AgendaError(Exception):
 
 class SignedOutError(AgendaError):
     """L'accès a été retiré ou a expiré : l'utilisateur doit se reconnecter."""
+
+
+class AlreadyConnectedError(AgendaError):
+    """Ce compte est déjà connecté à une autre place."""
 
 
 class UnavailableError(AgendaError):
@@ -90,26 +94,39 @@ class OnlineAgenda(Protocol):
 class SyncResult:
     """Ce que le compte contient maintenant."""
 
+    account_id: str = field(repr=False)
     owner: str = field(repr=False)
     agendas: tuple[Agenda, ...] = field(repr=False)
 
 
 def sync(
-    online: OnlineAgenda, memory: SyncMemory, tasks: Sequence[Task], today: date
+    online: OnlineAgenda,
+    memory_of: Callable[[str], SyncMemory],
+    tasks: Sequence[Task],
+    today: date,
+    others: Collection[str] = (),
 ) -> SyncResult:
     """Envoie les tâches datées, puis lit les agendas. Peut durer plusieurs secondes.
 
     Args:
         online: Compte en ligne.
-        memory: Ce qu'Iris y a déjà envoyé.
-        tasks: Toutes les tâches.
+        memory_of: Donne ce qu'Iris a déjà envoyé dans un compte, d'après son identifiant.
+        tasks: Tâches que ce compte doit avoir. Aucune : celles déjà envoyées sont retirées.
         today: Date du jour.
+        others: Identifiants des autres comptes connectés.
 
     Raises:
+        AlreadyConnectedError: Ce compte est un des `others`. Rien n'y a été changé.
         AgendaError: Le compte ne répond pas. Ce qui est déjà envoyé est retenu.
         sqlite3.Error: Disque plein ou fichier abîmé.
     """
     calendars = online.calendars()
+    # L'agenda principal existe toujours, et son identifiant est propre au compte.
+    main = next((calendar for calendar in calendars if calendar.is_main), None)
+    account_id, owner = (main.id, main.owner) if main is not None else ("", "")
+    if account_id in others:
+        raise AlreadyConnectedError("compte déjà connecté")
+    memory = memory_of(account_id)
     wanted = {
         task.uid: ((_DONE_MARK if task.is_done else "") + title_elsewhere(task), task.due)
         for task in tasks
@@ -136,8 +153,7 @@ def sync(
             agendas.append(Agenda(calendar.name, tuple(events)))
     if sum(len(agenda.events) for agenda in agendas) > _MAX_EVENTS:
         raise UnavailableError("trop d'évènements")
-    owner = next((calendar.owner for calendar in calendars if calendar.is_main), "")
-    return SyncResult(owner, tuple(agendas))
+    return SyncResult(account_id, owner, tuple(agendas))
 
 
 def _iris_calendar(
@@ -150,7 +166,7 @@ def _iris_calendar(
     known = memory.calendar_id
     if known is not None and any(calendar.id == known for calendar in calendars):
         return known
-    # L'utilisateur a effacé cet agenda, ou s'est connecté avec un autre compte.
+    # Pas encore créé, ou effacé par l'utilisateur.
     memory.forget_calendar()
     found = next((calendar.id for calendar in calendars if calendar.is_iris), None)
     if found is None and is_needed:

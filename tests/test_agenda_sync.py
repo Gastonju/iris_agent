@@ -34,6 +34,8 @@ from tests._fake_agendas import FakeOnline
 NOW = datetime(2027, 1, 4, 9)
 COURSE = Event("Macro", "", NOW, NOW.replace(hour=10), False)
 MAIN = OnlineCalendar("a", "Perso", "moi@example.com", True, True, False)
+SCHOOL = OnlineCalendar("b", "École", "moi@ecole.example", True, True, False)
+LAB = Event("Labo", "", NOW.replace(hour=14), NOW.replace(hour=16), False)
 
 
 class FakeAccess:
@@ -63,12 +65,14 @@ class FakeAccess:
 
 @dataclass
 class Scene:
-    """Tout ce qu'il faut pour suivre un compte Google."""
+    """Tout ce qu'il faut pour suivre deux comptes Google."""
 
     calendar: PlannerCalendar
     tasks: TaskList
     online: FakeOnline
     access: FakeAccess
+    school: FakeOnline
+    school_access: FakeAccess
     waiting: list[Callable[[], None]]
     answer: Grant | Exception
     sync: AgendaSync
@@ -94,21 +98,32 @@ def scene(qt_app: QApplication, tmp_path: Path) -> Scene:
     calendar = PlannerCalendar(db, tasks)
     online, access, waiting = FakeOnline(MAIN), FakeAccess(), list[Callable[[], None]]()
     online.shown["a"] = [("1", COURSE)]
+    school, school_access = FakeOnline(SCHOOL), FakeAccess()
+    school.shown["b"] = [("1", LAB)]
 
     def _sign_in(_is_cancelled: Callable[[], bool]) -> Grant:
         if isinstance(made.answer, Exception):
             raise made.answer
         return made.answer
 
-    link = Link(GOOGLE, access, online, SyncMemory(db, "google"), _sign_in)  # type: ignore[arg-type]
-    sync = AgendaSync(calendar, tasks, [link], run=waiting.append)
+    def _memory_of(account_id: str) -> SyncMemory:
+        return SyncMemory(db, account_id)
+
+    links = [
+        Link(key, GOOGLE, an_access, an_online, _memory_of, _sign_in)  # type: ignore[arg-type]
+        for key, an_access, an_online in (
+            ("google", access, online),
+            ("google-2", school_access, school),
+        )
+    ]
+    sync = AgendaSync(calendar, tasks, links, run=waiting.append)
     grant = Grant("acces", "durable", "", 3600)
-    made = Scene(calendar, tasks, online, access, waiting, grant, sync)
+    made = Scene(calendar, tasks, online, access, school, school_access, waiting, grant, sync)
     return made
 
 
-def _connect(scene: Scene) -> None:
-    scene.sync.connect_account("google")
+def _connect(scene: Scene, key: str = "google") -> None:
+    scene.sync.connect_account(key)
     scene.work()
 
 
@@ -117,7 +132,7 @@ def test_connecting_brings_the_events(scene: Scene) -> None:
     scene.sync.connect_account("google")
     assert scene.status is AccountStatus.SIGNING_IN
     scene.work()
-    (account,) = scene.sync.accounts()
+    account, _free_place = scene.sync.accounts()
     assert account.status is AccountStatus.READY and account.is_connected
     assert account.owner == "moi@example.com" and account.synced_at is not None
     assert "example" not in repr(account)
@@ -149,12 +164,12 @@ def test_a_cancelled_connection_is_dropped(scene: Scene) -> None:
 
 
 def test_disconnecting_removes_only_this_account(scene: Scene) -> None:
-    scene.calendar.keep(Agenda("Fichier", (COURSE,)))
+    scene.calendar.keep(Agenda("Fichier", (LAB,)))
     _connect(scene)
-    assert scene.titles == ["Macro", "Macro"]
+    assert scene.titles == ["Macro", "Labo"]
     scene.sync.disconnect_account("google")
     scene.work()
-    assert scene.titles == ["Macro"] and scene.calendar.agendas() == (("Fichier", 1),)
+    assert scene.titles == ["Labo"] and scene.calendar.agendas() == (("Fichier", 1),)
     assert scene.access.given_back == ["durable"] and scene.status is AccountStatus.SIGNED_OUT
 
 
@@ -191,7 +206,7 @@ def test_an_access_removed_elsewhere_removes_the_events(scene: Scene) -> None:
     _connect(scene)
     scene.access.kept, scene.online.problem = None, SignedOutError()
     link = scene.sync._links["google"]
-    scene.sync._synced(link, link.turn, None, True)
+    scene.sync._synced(link, link.turn, AccountStatus.EXPIRED)
     assert scene.status is AccountStatus.EXPIRED and scene.titles == []
 
 
@@ -268,6 +283,67 @@ def test_the_account_is_found_again_after_a_restart(scene: Scene) -> None:
     assert again._timer.isActive() and again._soon.isActive()
     again._timer.stop()
     again._soon.stop()
+
+
+def _places(scene: Scene) -> list[tuple[str, AccountStatus]]:
+    return [(account.key, account.status) for account in scene.sync.accounts()]
+
+
+def test_a_second_account_is_offered_once_the_first_is_connected(scene: Scene) -> None:
+    assert _places(scene) == [("google", AccountStatus.SIGNED_OUT)]
+    scene.sync.connect_account("google")
+    assert _places(scene) == [("google", AccountStatus.SIGNING_IN)]
+    scene.work()
+    assert _places(scene)[1:] == [("google-2", AccountStatus.SIGNED_OUT)]
+    _connect(scene, "google-2")
+    # Toutes les places sont prises.
+    assert _places(scene) == [("google", AccountStatus.READY), ("google-2", AccountStatus.READY)]
+    assert scene.titles == ["Macro", "Labo"]
+    assert [account.owner for account in scene.sync.accounts()] == [MAIN.owner, SCHOOL.owner]
+
+
+def test_disconnecting_one_account_keeps_the_other(scene: Scene) -> None:
+    _connect(scene)
+    _connect(scene, "google-2")
+    scene.sync.disconnect_account("google")
+    scene.work()
+    assert scene.titles == ["Labo"] and scene.school_access.is_signed_in
+    # La place libre vient après les comptes connectés.
+    assert [key for key, _status in _places(scene)] == ["google-2", "google"]
+
+
+def test_tasks_go_to_one_account_only(scene: Scene) -> None:
+    scene.tasks.add("Partiel", TaskKind.EXAM, date(2027, 1, 18))
+    _connect(scene, "google-2")
+    assert len(scene.school.saved) == 1
+    _connect(scene)
+    # Elles passent dans le premier compte, et quittent l'autre.
+    assert len(scene.online.saved) == 1 and scene.school.saved == {}
+    scene.sync.disconnect_account("google")
+    scene.work()
+    assert len(scene.school.saved) == 1
+
+
+def test_the_same_account_twice_is_refused(scene: Scene) -> None:
+    scene.tasks.add("Partiel", TaskKind.EXAM, date(2027, 1, 18))
+    _connect(scene)
+    scene.school.known = [MAIN]
+    _connect(scene, "google-2")
+    assert _places(scene) == [
+        ("google", AccountStatus.READY),
+        ("google-2", AccountStatus.DUPLICATE),
+    ]
+    assert scene.titles == ["Macro"] and not scene.school_access.is_signed_in
+    # Rendre l'accès à Google couperait aussi le premier compte.
+    assert scene.school_access.given_back == []
+    assert len(scene.online.saved) == 1 and scene.school.deleted == []
+
+
+def test_a_calendar_shared_by_two_accounts_is_shown_once(scene: Scene) -> None:
+    scene.school.shown["b"].append(("1", COURSE))
+    _connect(scene)
+    _connect(scene, "google-2")
+    assert scene.titles == ["Macro", "Labo"]
 
 
 def test_only_registered_services_are_offered(

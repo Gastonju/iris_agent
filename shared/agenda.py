@@ -41,6 +41,7 @@ class AccountStatus(StrEnum):
     REFUSED = "refused"
     INCOMPLETE = "incomplete"
     FAILED = "failed"
+    DUPLICATE = "duplicate"
     EXPIRED = "expired"
     SIGNING_IN = "signing_in"
     READY = "ready"
@@ -49,7 +50,10 @@ class AccountStatus(StrEnum):
 
 @dataclass(frozen=True)
 class Account:
-    """Un compte Google ou Outlook, connecté ou non."""
+    """Une place pour un compte Google ou Outlook, connectée ou non.
+
+    `name` est le service : plusieurs comptes peuvent avoir le même.
+    """
 
     key: str
     name: str

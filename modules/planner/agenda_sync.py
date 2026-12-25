@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import partial
+from itertools import groupby
 
 from PySide6.QtCore import QObject, QTimer, QTimeZone, Signal
 
@@ -27,7 +28,13 @@ from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.sync_memory import SyncMemory
 from modules.planner.task_list import TaskList
-from modules.planner.use_cases.sync_agenda import OnlineAgenda, SignedOutError, SyncResult, sync
+from modules.planner.use_cases.sync_agenda import (
+    AlreadyConnectedError,
+    OnlineAgenda,
+    SignedOutError,
+    SyncResult,
+    sync,
+)
 from shared.agenda import Account, AccountStatus
 
 logger = logging.getLogger(__name__)
@@ -38,6 +45,8 @@ _FIRST_MS = 8_000
 # Plusieurs devoirs notés d'affilée partent ensemble.
 _AFTER_TASK_MS = 4_000
 _FRESH = timedelta(minutes=2)
+# Comptes d'un même service. Chaque place vide coûte une lecture du trousseau au démarrage.
+_MAX_ACCOUNTS = 5
 
 Run = Callable[[Callable[[], None]], None]
 SignIn = Callable[[Callable[[], bool]], Grant]
@@ -45,14 +54,17 @@ SignIn = Callable[[Callable[[], bool]], Grant]
 
 @dataclass
 class Link:
-    """Un compte possible, et où il en est."""
+    """Une place pour un compte, et où il en est."""
 
+    key: str
     provider: Provider
     access: AccountAccess
     online: OnlineAgenda
-    memory: SyncMemory
+    memory_of: Callable[[str], SyncMemory]
     sign_in: SignIn
     status: AccountStatus = AccountStatus.SIGNED_OUT
+    # Connus après la première lecture. L'identifiant ne change jamais, l'adresse est montrée.
+    account_id: str = ""
     owner: str = ""
     synced_at: datetime | None = None
     # Change à chaque connexion ou déconnexion : une réponse d'avant est jetée.
@@ -80,12 +92,12 @@ class AgendaSync(QObject):
         Args:
             calendar: Où ranger les évènements lus.
             tasks: Tâches à envoyer.
-            links: Comptes possibles.
+            links: Places pour des comptes, dans l'ordre où elles se remplissent.
             run: Exécute un travail lent (un fil à part par défaut).
         """
         super().__init__()
         self._calendar, self._tasks = calendar, tasks
-        self._links = {link.provider.key: link for link in links}
+        self._links = {link.key: link for link in links}
         self._run = run or _in_thread
         self._next.connect(lambda step: step())
         for link in links:
@@ -109,11 +121,19 @@ class AgendaSync(QObject):
         self._soon.start(_FIRST_MS)
 
     def accounts(self) -> tuple[Account, ...]:
-        """Les comptes possibles, connectés ou non."""
-        return tuple(
-            Account(key, link.provider.name, link.status, link.owner, link.synced_at)
-            for key, link in self._links.items()
-        )
+        """Les comptes de chaque service, puis une place libre quand ils sont tous connectés."""
+        shown: list[Account] = []
+        for _service, links in groupby(self._links.values(), lambda link: link.provider.key):
+            used: list[Account] = []
+            free: list[Account] = []
+            for link in links:
+                account = Account(
+                    link.key, link.provider.name, link.status, link.owner, link.synced_at
+                )
+                (free if link.status is AccountStatus.SIGNED_OUT else used).append(account)
+            is_settled = all(account.is_connected for account in used)
+            shown += used + (free[:1] if is_settled else [])
+        return tuple(shown)
 
     def refresh(self) -> None:
         """Relit les comptes, sauf ceux lus à l'instant."""
@@ -152,10 +172,13 @@ class AgendaSync(QObject):
         if token is not None:
             self._run(lambda: link.access.give_back(token))
         self._calendar.keep_account(key, ())
+        # Un autre compte reçoit peut-être les tâches à sa place.
+        self._sync_all()
 
     def _begin(self, link: Link, status: AccountStatus) -> int:
         link.turn += 1
-        link.status, link.owner, link.synced_at = status, "", None
+        link.status, link.synced_at = status, None
+        link.account_id = link.owner = ""
         self.changed.emit()
         return link.turn
 
@@ -165,12 +188,12 @@ class AgendaSync(QObject):
         link.access.accept(grant)
         link.status = AccountStatus.READY
         self.changed.emit()
-        self._sync(link)
+        self._sync_all()
 
     def _not_signed_in(self, link: Link, turn: int, error: Exception) -> None:
         if link.turn != turn:
             return
-        logger.info("Connexion à %s sans suite : %s.", link.provider.key, type(error).__name__)
+        logger.info("Connexion à %s sans suite : %s.", link.key, type(error).__name__)
         link.status = AccountStatus.FAILED
         if isinstance(error, SignInRefusedError):
             link.status = AccountStatus.REFUSED
@@ -189,54 +212,65 @@ class AgendaSync(QObject):
             link.is_asked_again = True
             return
         link.is_running, link.is_asked_again, turn = True, False, link.turn
+        connected = [
+            other
+            for other in self._links.values()
+            if other.provider is link.provider and other.access.is_signed_in
+        ]
+        # Un seul compte par service reçoit les tâches : un téléphone qui montre tous les comptes
+        # de l'utilisateur afficherait sinon chaque devoir plusieurs fois.
+        has_tasks = connected[:1] == [link]
+        others = {other.account_id for other in connected if other is not link and other.account_id}
 
         def _work() -> None:
-            result: SyncResult | None = None
-            is_signed_out = False
+            outcome: SyncResult | AccountStatus = AccountStatus.LATE
             try:
-                result = sync(link.online, link.memory, self._tasks.all(), date.today())
+                tasks = self._tasks.all() if has_tasks else ()
+                outcome = sync(link.online, link.memory_of, tasks, date.today(), others)
             except SignedOutError:
-                is_signed_out = True
+                outcome = AccountStatus.EXPIRED
+            except AlreadyConnectedError:
+                outcome = AccountStatus.DUPLICATE
             except Exception as error:
                 # Jamais la trace : elle peut citer un évènement.
-                logger.warning("Agenda %s pas à jour : %s.", link.provider.key, _name(error))
-            self._next.emit(partial(self._synced, link, turn, result, is_signed_out))
+                logger.warning("Agenda %s pas à jour : %s.", link.key, _name(error))
+            self._next.emit(partial(self._synced, link, turn, outcome))
 
         self._run(_work)
 
-    def _synced(
-        self, link: Link, turn: int, result: SyncResult | None, is_signed_out: bool
-    ) -> None:
+    def _synced(self, link: Link, turn: int, outcome: SyncResult | AccountStatus) -> None:
         link.is_running = False
         if link.turn == turn:
-            self._keep(link, result, is_signed_out)
+            self._keep(link, outcome)
             self.changed.emit()
         if link.is_asked_again:
             self._sync(link)
 
-    def _keep(self, link: Link, result: SyncResult | None, is_signed_out: bool) -> None:
-        if is_signed_out:
-            link.status = AccountStatus.EXPIRED
+    def _keep(self, link: Link, outcome: SyncResult | AccountStatus) -> None:
+        if isinstance(outcome, AccountStatus):
+            link.status = outcome
+            if outcome is AccountStatus.DUPLICATE:
+                # Pas rendu à Google : il retirerait aussi l'accès du compte déjà connecté.
+                link.access.forget()
+            # Sans réponse, les derniers évènements connus restent au calendrier.
             self._drop_events_without_access(link)
             return
-        # Sans réponse, les derniers évènements connus restent au calendrier.
         link.status = AccountStatus.LATE
-        if result is None:
-            return
         try:
-            self._calendar.keep_account(link.provider.key, result.agendas)
+            self._calendar.keep_account(link.key, outcome.agendas)
         except sqlite3.Error as error:
             logger.warning("Agenda en ligne non enregistré : %s.", type(error).__name__)
             return
         link.status = AccountStatus.READY
-        link.owner, link.synced_at = result.owner, datetime.now()
+        link.account_id, link.owner = outcome.account_id, outcome.owner
+        link.synced_at = datetime.now()
 
     def _drop_events_without_access(self, link: Link) -> None:
         """Accès perdu : ses évènements ne changeraient plus, sans bouton pour les ôter."""
         if link.access.is_signed_in:
             return
         try:
-            self._calendar.keep_account(link.provider.key, ())
+            self._calendar.keep_account(link.key, ())
         except sqlite3.Error as error:
             logger.warning("Agenda en ligne non retiré : %s.", type(error).__name__)
 
@@ -249,18 +283,30 @@ def create_agenda_sync(db: PlannerDb, calendar: PlannerCalendar, tasks: TaskList
         calendar: Où ranger les évènements lus.
         tasks: Tâches à envoyer.
     """
-    links = []
-    for provider, identity in _known_providers(read_identities()):
-        access = AccountAccess(provider, identity, network)
-        online: OnlineAgenda
-        if provider is GOOGLE:
-            online = GoogleAgenda(WebApi(GOOGLE_API_URL, network, access.token))
-        else:
-            zone = bytes(QTimeZone.systemTimeZoneId().data()).decode() or "UTC"
-            online = OutlookAgenda(WebApi(OUTLOOK_API_URL, network, access.token), zone)
-        attempt = partial(sign_in, provider, identity, network, webbrowser.open)
-        links.append(Link(provider, access, online, SyncMemory(db, provider.key), attempt))
+    links = [
+        _link(db, provider, identity, number)
+        for provider, identity in _known_providers(read_identities())
+        for number in range(1, _MAX_ACCOUNTS + 1)
+    ]
     return AgendaSync(calendar, tasks, links)
+
+
+def _link(db: PlannerDb, provider: Provider, identity: Identity, number: int) -> Link:
+    # La première place garde le nom d'avant : le compte déjà connecté est retrouvé.
+    key = provider.key if number == 1 else f"{provider.key}-{number}"
+    access = AccountAccess(provider, identity, network, key)
+    online: OnlineAgenda
+    if provider is GOOGLE:
+        online = GoogleAgenda(WebApi(GOOGLE_API_URL, network, access.token))
+    else:
+        zone = bytes(QTimeZone.systemTimeZoneId().data()).decode() or "UTC"
+        online = OutlookAgenda(WebApi(OUTLOOK_API_URL, network, access.token), zone)
+
+    def _memory_of(account_id: str) -> SyncMemory:
+        return SyncMemory(db, f"{provider.key}:{account_id}")
+
+    attempt = partial(sign_in, provider, identity, network, webbrowser.open)
+    return Link(key, provider, access, online, _memory_of, attempt)
 
 
 def _known_providers(identities: Mapping[str, Identity]) -> list[tuple[Provider, Identity]]:

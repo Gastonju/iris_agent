@@ -834,6 +834,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         " homework, exams and dated tasks. Iris changes nothing else. Your computer talks directly"
         " to Google or Outlook, without going through us."
     ),
+    "Avec plusieurs comptes du même service, tes devoirs vont seulement dans le premier : tu ne"
+    " les verras pas en double sur ton téléphone.": (
+        "With several accounts of the same service, your homework only goes to the first one: you"
+        " won't see it twice on your phone."
+    ),
+    "Ajouter un compte": "Add an account",
+    "Un autre compte, par exemple celui de ton école": "Another account, such as your school's",
     "Pas connecté": "Not signed in",
     "La connexion n'a pas été acceptée.": "The sign-in was not accepted.",
     "Il manque un accès : recommence, et coche toutes les cases.": (
@@ -841,6 +848,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "La connexion a échoué. Vérifie ta connexion Internet, puis recommence.": (
         "The sign-in failed. Check your Internet connection, then try again."
+    ),
+    "Ce compte est déjà connecté. Choisis-en un autre.": (
+        "This account is already signed in. Choose another one."
     ),
     "L'accès a expiré ou a été retiré. Reconnecte-toi.": (
         "The access has expired or was removed. Sign in again."

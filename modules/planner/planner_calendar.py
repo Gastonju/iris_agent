@@ -28,12 +28,15 @@ class PlannerCalendar:
         self._db, self._tasks = db, tasks
 
     def events(self, first: date, last: date) -> tuple[Event, ...]:
-        """Évènements qui touchent la période, du premier au dernier jour compris."""
+        """Évènements qui touchent la période, du premier au dernier jour compris.
+
+        Un seul exemplaire de chacun : un agenda partagé entre deux comptes arrive deux fois.
+        """
         if not self._db.exists:
             return ()
         with self._db.connection() as connection:
             rows = connection.execute(
-                "SELECT title, place, starts, ends, is_all_day FROM events"
+                "SELECT DISTINCT title, place, starts, ends, is_all_day FROM events"
                 " WHERE starts < ? AND ends >= ? ORDER BY starts, ends, title",
                 ((last + timedelta(days=1)).isoformat(), first.isoformat()),
             ).fetchall()

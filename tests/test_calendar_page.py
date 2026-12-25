@@ -7,6 +7,7 @@ import inspect
 import sqlite3
 import time
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -402,6 +403,23 @@ def test_disconnecting_asks_first(
     assert len(asked) == 1 and "Google Agenda" in asked[0] and "{" not in asked[0]
     assert ("disconnect google" in accounts.asked) is (answer is YES)
     assert ("Pas connecté" in _texts(page)) is (answer is YES)
+
+
+def test_a_second_account_can_be_added(monkeypatch: pytest.MonkeyPatch) -> None:
+    free = Account("google-2", "Google Agenda", AccountStatus.SIGNED_OUT)
+    accounts = FakeAccounts(CONNECTED, free, OUTLOOK)
+    page = _page(FakeCalendar(), accounts=accounts)
+    assert calendar_page._ONE_GETS_TASKS not in _texts(page)
+    _click(page, "Ajouter un compte")
+    assert accounts.asked[-1] == "connect google-2"
+    accounts.known["google-2"] = replace(CONNECTED, key="google-2", owner="lea@ecole.example")
+    accounts.changed.emit()
+    assert calendar_page._ONE_GETS_TASKS in _texts(page)
+    assert "lea@ecole.example · À jour à 14:05" in _texts(page)
+    # La question dit de quel compte il s'agit.
+    asked = _answer(monkeypatch, NO)
+    _click(page, "Se déconnecter")
+    assert "lea@example.com" in asked[0]
 
 
 def test_a_full_disk_while_disconnecting_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
