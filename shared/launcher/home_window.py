@@ -33,7 +33,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QMainWindow,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QScroller,
@@ -51,6 +50,7 @@ from shared.launcher.article_reader_screen import (
     build_article_reader_screen,
 )
 from shared.launcher.calendar_page import AccountControls, CalendarControls, CalendarPage
+from shared.launcher.confirm_dialog import confirm
 from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
@@ -81,7 +81,7 @@ from shared.launcher.time_format import (
     bar_tooltip,
     format_hour_label,
 )
-from shared.launcher.todo_page import TodoControls, TodoPage, build_soon_card
+from shared.launcher.todo_page import TodoControls, TodoItem, TodoPage, build_soon_card
 from shared.launcher.tutor_screen import (
     TUTOR_AI_DESCRIPTION,
     TUTOR_AI_TITLE,
@@ -707,7 +707,7 @@ class HomeWindow(QMainWindow):
         self._calendar = calendar
         self._agenda_accounts = agenda_accounts
         # Jour choisi dans le calendrier pour la prochaine tâche.
-        self._todo_day: date | None = None
+        self._todo_start: date | TodoItem | None = None
         self._article_reader, self._tutor = article_reader, tutor
         self._modules: dict[str, ModuleControls] = {}
         if writing_coach is not None:
@@ -990,18 +990,10 @@ class HomeWindow(QMainWindow):
         """
         if self._on_clear_cache_callback is None:
             return
-        confirmed = (
-            QMessageBox.question(
-                self,
-                tr("Vider le cache"),
-                tr(
-                    "Iris redemandera à l'IA pour chaque application ou fenêtre déjà connue. "
-                    "Continuer ?"
-                ),
-            )
-            == QMessageBox.StandardButton.Yes
+        question = tr(
+            "Iris redemandera à l'IA pour chaque application ou fenêtre déjà connue. Continuer ?"
         )
-        if confirmed:
+        if confirm(self, tr("Vider le cache"), question, tr("Vider")):
             self._on_clear_cache_callback()
 
     def _on_theme_changed(self, theme: Theme) -> None:
@@ -1247,14 +1239,14 @@ class HomeWindow(QMainWindow):
         if self._active_screen == SCREEN_FOCUS_GUARD_DETAIL:
             return self._build_focus_guard_detail_screen(theme)
         if self._active_screen == SCREEN_TODO and self._todo is not None:
-            first_due, self._todo_day = self._todo_day, None
-            return TodoPage(theme, self._todo, first_due=first_due)
+            start, self._todo_start = self._todo_start, None
+            return TodoPage(theme, self._todo, start=start)
         if self._active_screen == SCREEN_CALENDAR and self._todo and self._calendar:
             return CalendarPage(
                 theme,
                 self._calendar,
                 self._todo,
-                on_add=self._add_on_day,
+                on_form=self._open_todo_form,
                 accounts=self._agenda_accounts,
             )
         if self._active_screen == SCREEN_WRITING_COACH_DETAIL and self._writing_coach is not None:
@@ -1287,8 +1279,8 @@ class HomeWindow(QMainWindow):
             )
         return self._build_home_screen(theme)
 
-    def _add_on_day(self, day: date) -> None:
-        self._todo_day = day
+    def _open_todo_form(self, start: date | TodoItem) -> None:
+        self._todo_start = start
         self._navigate(SCREEN_TODO)
 
     def _build_home_screen(self, theme: Theme) -> QWidget:

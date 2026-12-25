@@ -27,6 +27,7 @@ _PILL_PX = 44
 _PILL_LOGO_PX = 26
 _ROW_SPACING_PX = 14
 _BUTTONS_PER_ROW = 2
+_LINK_SPACING_PX = 18
 _MAX_TITLE_CHARS = 60
 
 
@@ -118,13 +119,36 @@ class CornerCard(FloatingWidget):
         for index, section in enumerate(content.sections):
             column.addLayout(self._build_section(section, is_first=index == 0))
         if content.links:
-            links = QHBoxLayout()
-            links.setSpacing(18)
-            links.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-            for action in content.links:
-                links.addWidget(link_button(tr(action.label), partial(self._use, action)))
-            column.addLayout(links)
+            column.addLayout(self._build_links(content.links))
         return body
+
+    def _build_links(self, links: tuple[CardAction, ...]) -> QVBoxLayout:
+        """Tous sur une ligne s'ils y tiennent, sinon par deux : leur texte serait coupé."""
+        buttons = [link_button(tr(link.label), partial(self._use, link)) for link in links]
+        widths = [button.sizeHint().width() + _LINK_SPACING_PX for button in buttons]
+        room = _CARD_WIDTH_PX - 2 * _CARD_PADDING_PX + _LINK_SPACING_PX
+        # Une police plus large, sur un autre système, peut demander une ligne par lien.
+        per_row = next(
+            (
+                count
+                for count in (len(buttons), _BUTTONS_PER_ROW)
+                if all(
+                    sum(widths[first : first + count]) <= room
+                    for first in range(0, len(widths), count)
+                )
+            ),
+            1,
+        )
+        rows = QVBoxLayout()
+        rows.setSpacing(6)
+        for first in range(0, len(buttons), per_row):
+            row = QHBoxLayout()
+            row.setSpacing(_LINK_SPACING_PX)
+            row.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            for button in buttons[first : first + per_row]:
+                row.addWidget(button)
+            rows.addLayout(row)
+        return rows
 
     def _build_section(self, section: CardSection, *, is_first: bool) -> QVBoxLayout:
         rows = QVBoxLayout()

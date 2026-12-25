@@ -8,9 +8,10 @@ from datetime import datetime
 
 import pytest
 from PySide6.QtCore import QObject
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.launcher import article_reader_screen
 from shared.launcher.article_reader_screen import (
     READING_AI_TITLE,
     build_article_reader_screen,
@@ -165,9 +166,7 @@ def test_the_kept_notes_are_listed_and_open(reader: FakeReader) -> None:
 def test_a_note_is_deleted_only_after_a_confirmation(
     qt_app: QApplication, reader: FakeReader, monkeypatch: pytest.MonkeyPatch, agreed: bool
 ) -> None:
-    buttons = QMessageBox.StandardButton
-    answer = buttons.Yes if agreed else buttons.No
-    monkeypatch.setattr(QMessageBox, "question", lambda *_args: answer)
+    monkeypatch.setattr(article_reader_screen, "confirm", lambda *_, **__: agreed)
     reader.notes = [FakeNote(1, "La marge baisse.")]
     window = _notes_screen(reader)
     _click(window, "Supprimer")

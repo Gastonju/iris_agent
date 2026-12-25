@@ -204,6 +204,21 @@ def test_a_help_may_have_quieter_choices(screen: _Screen) -> None:
     assert screen.clicked == ["Expliquer une image"]
 
 
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_no_link_is_cut(screen: _Screen, language: str) -> None:
+    translator.set_language(language)
+    links = (screen._action("Expliquer une image"),)
+    read = replace(screen.read, links=links)
+    for study in (None, screen.on_request, screen.study, screen.offer):
+        screen.show(read=read, study=study)
+        screen.corner.pill.clicked.emit()
+        buttons = screen.corner.card.findChildren(QPushButton)
+        # Les grands boutons ont une hauteur fixe, pas les liens.
+        shown = [b for b in buttons if b.isVisible() and b.minimumHeight() == 0]
+        assert len(shown) >= 2
+        assert [b.text() for b in shown if b.width() < b.sizeHint().width()] == []
+
+
 def test_two_pages_are_never_mixed(screen: _Screen) -> None:
     """Un module remarque le changement de page avant l'autre."""
     screen.show(read=screen.read)

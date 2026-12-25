@@ -1,20 +1,20 @@
 """Synchronise un compte en ligne : ses évènements vers Iris, les tâches datées vers lui.
 
-Iris n'écrit que dans un agenda à part, « Iris », et n'y change que ce qu'il y a mis lui-même :
-les évènements de l'utilisateur ne peuvent être ni modifiés ni effacés.
+Seule, Iris n'écrit que dans un agenda à part, « Iris », et n'y change que ce qu'elle y a mis. Elle
+ne touche à un évènement de l'utilisateur que quand il le demande (`OnlineAgenda.change`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Protocol
 
 from modules.planner.sync_memory import SentTask, SyncMemory
 from modules.planner.task_list import Task
 from modules.planner.task_title import title_elsewhere
-from shared.agenda import Agenda, Event
+from shared.agenda import Agenda, Event, EventKey
 
 IRIS_CALENDAR = "Iris"
 # Même période que les agendas importés d'un fichier.
@@ -32,6 +32,10 @@ class SignedOutError(AgendaError):
     """L'accès a été retiré ou a expiré : l'utilisateur doit se reconnecter."""
 
 
+class MissingAccessError(AgendaError):
+    """L'utilisateur n'a pas donné tous les accès dont Iris a besoin."""
+
+
 class AlreadyConnectedError(AgendaError):
     """Ce compte est déjà connecté à une autre place."""
 
@@ -46,7 +50,10 @@ class NotFoundError(AgendaError):
 
 @dataclass(frozen=True)
 class OnlineCalendar:
-    """Un agenda du compte. `is_iris` : c'est celui qu'Iris y a créé."""
+    """Un agenda du compte. `is_iris` : c'est celui qu'Iris y a créé.
+
+    `can_edit` : l'utilisateur a le droit d'en changer les évènements.
+    """
 
     id: str = field(repr=False)
     name: str = field(repr=False)
@@ -54,6 +61,7 @@ class OnlineCalendar:
     is_main: bool
     is_shown: bool
     is_iris: bool
+    can_edit: bool = False
 
 
 class OnlineAgenda(Protocol):
@@ -66,7 +74,10 @@ class OnlineAgenda(Protocol):
     def events(
         self, calendar_id: str, first: date, last: date, without: Collection[str]
     ) -> Sequence[Event]:
-        """Évènements de la période, chaque séance à part, sauf ceux de `without`."""
+        """Évènements de la période, chaque séance à part, sauf ceux de `without`.
+
+        Sans `key` : ceux qu'Iris ne doit pas changer.
+        """
         ...
 
     def create_calendar(self, name: str) -> str:
@@ -85,8 +96,30 @@ class OnlineAgenda(Protocol):
         """
         ...
 
-    def delete(self, calendar_id: str, event_id: str) -> None:
-        """Efface un évènement. S'il n'existe plus, ne fait rien."""
+    def change(self, key: EventKey, before: Event, after: Event) -> str:
+        """Change un évènement de l'utilisateur, à sa demande. Une séance ne change pas les autres.
+
+        Si `before.tells_guests`, les invités reçoivent un mail.
+
+        Args:
+            key: Évènement.
+            before: Tel que l'utilisateur l'a vu. Seul ce qui diffère est envoyé : le reste a pu
+                changer entre-temps, ou être plus long que ce qu'Iris en montre.
+            after: Tel qu'il le veut.
+
+        Returns:
+            L'identifiant de l'évènement, qui peut avoir changé.
+        """
+        ...
+
+    def delete(self, calendar_id: str, event_id: str, *, tells_guests: bool = False) -> None:
+        """Efface un évènement. S'il n'existe plus, ne fait rien.
+
+        Args:
+            calendar_id: Agenda.
+            event_id: Évènement.
+            tells_guests: C'est une réunion de l'utilisateur : ses invités reçoivent un mail.
+        """
         ...
 
 
@@ -149,6 +182,8 @@ def sync(
         except NotFoundError:
             # Un agenda partagé puis supprimé par son auteur : les autres passent quand même.
             continue
+        if not calendar.can_edit:
+            events = [replace(event, key=None) for event in events]
         if events:
             agendas.append(Agenda(calendar.name, tuple(events)))
     if sum(len(agenda.events) for agenda in agendas) > _MAX_EVENTS:

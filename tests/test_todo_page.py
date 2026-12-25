@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QWidget,
@@ -249,18 +248,16 @@ def test_a_ticked_task_goes_to_the_finished_ones_and_back() -> None:
     assert not todo.items[0].is_done
 
 
-@pytest.mark.parametrize("answer", ["Yes", "No"])
-def test_deleting_asks_first(answer: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        QMessageBox, "question", lambda *_: getattr(QMessageBox.StandardButton, answer)
-    )
+@pytest.mark.parametrize("agreed", [True, False])
+def test_deleting_asks_first(agreed: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(todo_page, "confirm", lambda *_, **__: agreed)
     todo = FakeTodo(Item(1, "Lire {title}"))
     page = _page(todo)
     _click(page, "Modifier")
     _click(page, "Supprimer")
-    assert bool(todo.items) is (answer == "No")
+    assert bool(todo.items) is not agreed
     # La tâche supprimée ne reste pas dans le formulaire.
-    assert _is_shown(page._cancel, page) is (answer == "No")
+    assert _is_shown(page._cancel, page) is not agreed
 
 
 def test_a_full_disk_is_explained_and_the_text_is_kept() -> None:

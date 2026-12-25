@@ -1,4 +1,4 @@
-"""Le calendrier d'Iris : agendas importés, et export des tâches."""
+"""Le calendrier d'Iris : agendas importés ou lus en ligne, et export des tâches."""
 
 from __future__ import annotations
 
@@ -9,10 +9,35 @@ from pathlib import Path
 
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
-from shared.agenda import Agenda, Event
+from shared.agenda import FILE_ACCOUNT, Agenda, Event, EventKey
 
 # « Compte » des agendas importés d'un fichier.
 _FILES = ""
+# Un seul exemplaire de chaque évènement : un agenda partagé entre deux comptes arrive deux fois.
+# `MAX` garde celui dont le changement va le plus loin : la réunion que l'utilisateur organise avant
+# l'invitation reçue sur un autre de ses comptes, puis un compte avant un fichier importé.
+_READ_ONLY, _IN_FILE, _IN_ACCOUNT, _TELLS_GUESTS = range(4)
+_EVENTS_SQL = """
+    SELECT title, place, starts, ends, is_all_day, account, calendar_id, event_id, MAX(reach)
+    FROM (
+        SELECT title, place, starts, ends, is_all_day,
+            ? AS account, agenda AS calendar_id, '' AS event_id, ? AS reach
+        FROM events WHERE account = ?
+        UNION ALL
+        SELECT title, place, starts, ends, is_all_day,
+            account, calendar_id, event_id,
+            CASE
+                WHEN event_id = '' THEN ?
+                WHEN (account, calendar_id, event_id) IN
+                    (SELECT account, calendar_id, event_id FROM online_meetings) THEN ?
+                ELSE ?
+            END AS reach
+        FROM online_events
+    )
+    WHERE starts < ? AND ends >= ?
+    GROUP BY title, place, starts, ends, is_all_day
+    ORDER BY starts, ends, title
+"""
 
 
 class PlannerCalendar:
@@ -28,17 +53,22 @@ class PlannerCalendar:
         self._db, self._tasks = db, tasks
 
     def events(self, first: date, last: date) -> tuple[Event, ...]:
-        """Évènements qui touchent la période, du premier au dernier jour compris.
-
-        Un seul exemplaire de chacun : un agenda partagé entre deux comptes arrive deux fois.
-        """
+        """Évènements qui touchent la période, du premier au dernier jour compris."""
         if not self._db.exists:
             return ()
         with self._db.connection() as connection:
             rows = connection.execute(
-                "SELECT DISTINCT title, place, starts, ends, is_all_day FROM events"
-                " WHERE starts < ? AND ends >= ? ORDER BY starts, ends, title",
-                ((last + timedelta(days=1)).isoformat(), first.isoformat()),
+                _EVENTS_SQL,
+                (
+                    FILE_ACCOUNT,
+                    _IN_FILE,
+                    _FILES,
+                    _READ_ONLY,
+                    _TELLS_GUESTS,
+                    _IN_ACCOUNT,
+                    (last + timedelta(days=1)).isoformat(),
+                    first.isoformat(),
+                ),
             ).fetchall()
         return tuple(
             Event(
@@ -47,8 +77,20 @@ class PlannerCalendar:
                 datetime.fromisoformat(starts),
                 datetime.fromisoformat(ends),
                 bool(is_all_day),
+                None if reach == _READ_ONLY else EventKey(calendar_id, event_id, account),
+                reach == _TELLS_GUESTS,
             )
-            for title, place, starts, ends, is_all_day in rows
+            for (
+                title,
+                place,
+                starts,
+                ends,
+                is_all_day,
+                account,
+                calendar_id,
+                event_id,
+                reach,
+            ) in rows
         )
 
     def agendas(self) -> tuple[tuple[str, int], ...]:
@@ -80,7 +122,7 @@ class PlannerCalendar:
         """Enregistre un agenda lu dans un fichier, à la place de celui du même nom."""
         with self._db.connection() as connection:
             _delete_file(connection, agenda.name)
-            _insert(connection, _FILES, agenda)
+            _insert_file(connection, agenda.name, agenda.events)
 
     def remove(self, name: str) -> None:
         """Retire un agenda importé d'un fichier. À n'appeler qu'après confirmation."""
@@ -92,9 +134,55 @@ class PlannerCalendar:
         if not agendas and not self._db.exists:
             return
         with self._db.connection() as connection:
+            connection.execute("DELETE FROM online_events WHERE account = ?", (account,))
+            connection.execute("DELETE FROM online_meetings WHERE account = ?", (account,))
+            # Leur place avant qu'Iris sache les changer.
             connection.execute("DELETE FROM events WHERE account = ?", (account,))
-            for agenda in agendas:
-                _insert(connection, account, agenda)
+            connection.executemany(
+                "INSERT INTO online_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (account, *_key_columns(event), *_columns(event))
+                    for agenda in agendas
+                    for event in agenda.events
+                ],
+            )
+            connection.executemany(
+                "INSERT OR IGNORE INTO online_meetings VALUES (?, ?, ?)",
+                [
+                    (account, *_key_columns(event))
+                    for agenda in agendas
+                    for event in agenda.events
+                    if event.key is not None and event.tells_guests
+                ],
+            )
+
+    def replace_event(self, before: Event, after: Event | None) -> None:
+        """Change un évènement dans Iris, ou l'en retire si `after` est `None`.
+
+        Un compte en ligne n'en sait rien : voir `AgendaSync.change_event`.
+        """
+        key = before.key
+        if key is None:
+            raise ValueError("évènement en lecture seule")
+        with self._db.connection() as connection:
+            if key.account == FILE_ACCOUNT:
+                # Sans numéro, par son contenu : ses doubles, montrés une seule fois, partent aussi.
+                connection.execute(
+                    "DELETE FROM events WHERE account = ? AND title = ? AND place = ?"
+                    " AND starts = ? AND ends = ? AND is_all_day = ?",
+                    (_FILES, *_columns(before)),
+                )
+                _insert_file(connection, key.calendar_id, [] if after is None else [after])
+                return
+            connection.execute(
+                "DELETE FROM online_events WHERE account = ? AND calendar_id = ? AND event_id = ?",
+                (key.account, key.calendar_id, key.event_id),
+            )
+            if after is not None:
+                connection.execute(
+                    "INSERT INTO online_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (key.account, *_key_columns(after), *_columns(after)),
+                )
 
     def export(self, path: Path) -> int:
         """Écrit les tâches datées qui restent à faire dans un fichier .ics.
@@ -114,19 +202,22 @@ def _delete_file(connection: sqlite3.Connection, name: str) -> None:
     connection.execute("DELETE FROM events WHERE account = ? AND agenda = ?", (_FILES, name))
 
 
-def _insert(connection: sqlite3.Connection, account: str, agenda: Agenda) -> None:
+def _insert_file(connection: sqlite3.Connection, name: str, events: Sequence[Event]) -> None:
     connection.executemany(
         "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [
-            (
-                account,
-                agenda.name,
-                event.title,
-                event.place,
-                event.starts.isoformat(),
-                event.ends.isoformat(),
-                event.is_all_day,
-            )
-            for event in agenda.events
-        ],
+        [(_FILES, name, *_columns(event)) for event in events],
+    )
+
+
+def _key_columns(event: Event) -> tuple[str, str]:
+    return ("", "") if event.key is None else (event.key.calendar_id, event.key.event_id)
+
+
+def _columns(event: Event) -> tuple[str, str, str, str, bool]:
+    return (
+        event.title,
+        event.place,
+        event.starts.isoformat(),
+        event.ends.isoformat(),
+        event.is_all_day,
     )

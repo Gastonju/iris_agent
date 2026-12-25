@@ -21,8 +21,12 @@ from modules.planner.adapters import provider as provider_file
 from modules.planner.adapters import sign_in as sign_in_file
 from modules.planner.adapters.account_access import AccountAccess, Grant
 from modules.planner.adapters.provider import GOOGLE, OUTLOOK, Identity, Provider, read_identities
-from modules.planner.adapters.sign_in import MissingAccessError, SignInRefusedError, sign_in
-from modules.planner.use_cases.sync_agenda import SignedOutError, UnavailableError
+from modules.planner.adapters.sign_in import SignInRefusedError, sign_in
+from modules.planner.use_cases.sync_agenda import (
+    MissingAccessError,
+    SignedOutError,
+    UnavailableError,
+)
 from shared.security import keyring_manager
 from tests._fake_agendas import FakeServer
 
@@ -215,6 +219,28 @@ def test_an_access_removed_at_google_is_forgotten(safe: dict[str, str]) -> None:
     with pytest.raises(SignedOutError):
         access.token()
     assert not access.is_signed_in and safe == {}
+
+
+def test_an_account_connected_before_a_new_permission_must_sign_in_again(
+    safe: dict[str, str],
+) -> None:
+    server = FakeServer()
+    access = _access(server)
+    access.accept(Grant("a", "durable", SCOPES, 0))
+    access._expires_at = 0.0
+    server.answer(GRANTING, body=_granted(scope=SCOPES.replace("events", "events.readonly")))
+    with pytest.raises(MissingAccessError):
+        access.token()
+    assert not access.is_signed_in and safe == {}
+
+
+def test_a_renewal_that_does_not_name_its_permissions_is_accepted(safe: dict[str, str]) -> None:
+    server = FakeServer()
+    access = _access(server)
+    access.accept(Grant("a", "durable", SCOPES, 0))
+    access._expires_at = 0.0
+    server.answer(GRANTING, body=_granted(access_token="neuf", scope=""))  # noqa: S106 - factice
+    assert access.token() == "neuf"
 
 
 def test_a_breakdown_does_not_sign_out(safe: dict[str, str]) -> None:

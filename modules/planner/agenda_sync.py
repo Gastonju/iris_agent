@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from itertools import groupby
@@ -22,7 +22,7 @@ from modules.planner.adapters.account_access import AccountAccess, Grant
 from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
 from modules.planner.adapters.provider import GOOGLE, OUTLOOK, Identity, Provider, read_identities
-from modules.planner.adapters.sign_in import MissingAccessError, SignInRefusedError, sign_in
+from modules.planner.adapters.sign_in import SignInRefusedError, sign_in
 from modules.planner.adapters.web_api import WebApi, network
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
@@ -30,12 +30,14 @@ from modules.planner.sync_memory import SyncMemory
 from modules.planner.task_list import TaskList
 from modules.planner.use_cases.sync_agenda import (
     AlreadyConnectedError,
+    MissingAccessError,
+    NotFoundError,
     OnlineAgenda,
     SignedOutError,
     SyncResult,
     sync,
 )
-from shared.agenda import Account, AccountStatus
+from shared.agenda import Account, AccountStatus, Event, EventProblem
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +79,8 @@ class AgendaSync(QObject):
     """Les comptes en ligne, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
+    # Fin d'un `change_event` : `None`, ou l'`EventProblem` qui l'a empêché.
+    event_changed = Signal(object)
     # Suite à exécuter sur le fil Qt, envoyée par un autre fil.
     _next = Signal(object)
 
@@ -175,6 +179,61 @@ class AgendaSync(QObject):
         # Un autre compte reçoit peut-être les tâches à sa place.
         self._sync_all()
 
+    def change_event(self, before: Event, after: Event | None) -> None:
+        """Change un évènement dans son compte, puis émet `event_changed`.
+
+        À n'appeler que si l'utilisateur vient de le demander. Si `before.tells_guests`, il doit
+        savoir que ses invités recevront un mail.
+
+        Args:
+            before: Évènement tel qu'il a été montré, avec sa `key`.
+            after: Ce qu'il devient, `None` pour le supprimer.
+
+        Raises:
+            ValueError: Iris ne peut pas changer cet évènement.
+        """
+        key = before.key
+        if key is None:
+            raise ValueError("évènement en lecture seule")
+        link = self._links[key.account]
+        turn = link.turn
+
+        def _work() -> None:
+            problem, kept = None, None
+            try:
+                if after is None:
+                    link.online.delete(
+                        key.calendar_id, key.event_id, tells_guests=before.tells_guests
+                    )
+                else:
+                    event_id = link.online.change(key, before, after)
+                    kept = replace(after, key=replace(key, event_id=event_id))
+            except NotFoundError:
+                problem = EventProblem.GONE
+            except Exception as error:
+                logger.warning("Évènement %s non changé : %s.", link.key, _name(error))
+                problem = EventProblem.FAILED
+            self._next.emit(partial(self._event_sent, link, turn, before, kept, problem))
+
+        self._run(_work)
+
+    def _event_sent(
+        self,
+        link: Link,
+        turn: int,
+        before: Event,
+        kept: Event | None,
+        problem: EventProblem | None,
+    ) -> None:
+        if link.turn == turn and problem is not EventProblem.FAILED:
+            try:
+                self._calendar.replace_event(before, kept)
+            except sqlite3.Error as error:
+                logger.warning("Évènement changé non enregistré : %s.", type(error).__name__)
+        self.event_changed.emit(problem)
+        # Un autre compte montre peut-être le même agenda, et l'accès est peut-être perdu.
+        self._soon.start(_AFTER_TASK_MS)
+
     def _begin(self, link: Link, status: AccountStatus) -> int:
         link.turn += 1
         link.status, link.synced_at = status, None
@@ -229,6 +288,8 @@ class AgendaSync(QObject):
                 outcome = sync(link.online, link.memory_of, tasks, date.today(), others)
             except SignedOutError:
                 outcome = AccountStatus.EXPIRED
+            except MissingAccessError:
+                outcome = AccountStatus.INCOMPLETE
             except AlreadyConnectedError:
                 outcome = AccountStatus.DUPLICATE
             except Exception as error:

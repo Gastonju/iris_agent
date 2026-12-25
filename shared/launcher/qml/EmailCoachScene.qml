@@ -1,15 +1,19 @@
 import QtQuick
 
 // Scène du module Email Coach (écran "Les modules", étape 3 de la
-// passation) : un mail qui annonce une pièce jointe absente, avec l'alerte
-// qui propose de la joindre.
+// passation) : un « Salut » à une prof remplacé par « Bonjour », puis un
+// fichier annoncé sans être joint, même si le mail ne dit pas « pièce jointe ».
 Item {
     id: root
     objectName: "emailCoachScene"
 
     property bool animationsEnabled: true
-    readonly property real endClock: 2.1
+    readonly property real endClock: 3.8
     property real clock: animationsEnabled ? 0 : endClock
+
+    readonly property bool polite: root.clock >= 2.4
+    readonly property real toneShown: Theme.easeOut(Theme.progress(root.clock, 0.8, 0.4))
+    readonly property real attachmentShown: Theme.easeOut(Theme.progress(root.clock, 3.2, 0.4))
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -28,9 +32,9 @@ Item {
 
     Rectangle {
         x: 44
-        y: 24
+        y: 22
         width: 526
-        height: 252
+        height: 256
         radius: 16
         color: Theme.card
         border.width: 1
@@ -38,90 +42,120 @@ Item {
 
         Column {
             x: 22
-            y: 18
+            y: 16
             width: parent.width - 44
             spacing: 9
 
             AppText {
-                width: parent.width
-                text: Tr.translate("À : camille@exemple.fr")
+                text: Tr.translate("À : Madame Durand")
                 font.pixelSize: 13
                 color: Theme.sub
             }
             Rectangle { width: parent.width; height: 1; color: Theme.line }
 
             AppText {
-                width: parent.width
-                text: Tr.translate("Objet : Rapport du mois")
+                text: Tr.translate("Objet : Rapport de stage")
                 font.pixelSize: 13
                 color: Theme.sub
             }
             Rectangle { width: parent.width; height: 1; color: Theme.line }
 
-            Flow {
-                width: parent.width
-                topPadding: 7
+            // Le mail reste en français dans les deux langues d'Iris : le ton n'est
+            // vérifié qu'en français pour l'instant.
+            Row {
+                topPadding: 8
 
                 AppText {
-                    text: Tr.translate("Salut Camille, voici le rapport en ")
-                    font.pixelSize: 16
+                    text: root.polite ? "Bonjour" : "Salut"
+                    font.pixelSize: 17
+                    font.weight: Font.Bold
+                    color: root.polite ? Theme.accent : Theme.amberText
+
+                    Rectangle {
+                        z: -1
+                        anchors.fill: parent
+                        color: Theme.amberBg
+                        visible: !root.polite
+                    }
                 }
+                AppText { text: " madame, voici mon rapport de stage."; font.pixelSize: 17 }
+            }
+        }
+
+        Rectangle {
+            x: 22
+            y: 158
+            width: 418
+            height: 76
+            radius: 14
+            color: Theme.soft
+            opacity: Math.max(root.toneShown, root.attachmentShown)
+
+            Item {
+                anchors.fill: parent
+                anchors.margins: 16
+                visible: root.attachmentShown === 0
+
                 AppText {
-                    text: Tr.translate("pièce jointe")
-                    font.pixelSize: 16
+                    anchors.left: parent.left
+                    anchors.right: applyButton.left
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    wrapMode: Text.WordWrap
+                    text: Tr.translateFormat(
+                        "{words} : trop familier pour {recipient}.",
+                        {
+                            "words": Tr.translateFormat("« {words} »", { "words": "Salut" }),
+                            "recipient": "Madame Durand",
+                        })
+                }
+
+                Rectangle {
+                    id: applyButton
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: applyLabel.implicitWidth + 28
+                    height: 34
+                    radius: 17
+                    color: Theme.accent
+
+                    AppText {
+                        id: applyLabel
+                        anchors.centerIn: parent
+                        text: root.polite ? Tr.translate("Corrigé") : Tr.translate("Appliquer")
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                        color: Theme.accentText
+                    }
+                }
+            }
+
+            Column {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 16
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                opacity: root.attachmentShown
+
+                AppText {
+                    text: Tr.translate("Pièce jointe absente")
                     font.weight: Font.Bold
                     color: Theme.amberText
                 }
-                AppText { text: "."; font.pixelSize: 16 }
-            }
-        }
-    }
-
-    Rectangle {
-        anchors.left: parent.left
-        anchors.leftMargin: 66
-        anchors.right: parent.right
-        anchors.rightMargin: 66
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 40
-        height: attachmentRow.implicitHeight + 28
-        radius: 18
-        color: Theme.card
-        border.width: 2
-        border.color: Theme.amber
-        opacity: Theme.easeOut(Theme.progress(root.clock, 1.7, 0.4))
-
-        Row {
-            id: attachmentRow
-            anchors.verticalCenter: parent.verticalCenter
-            x: 16
-            width: parent.width - 32
-            spacing: 14
-
-            AppText {
-                width: parent.width - attachButton.width - 14
-                wrapMode: Text.WordWrap
-                text: Tr.translate("Aucun fichier n'est joint à ce mail.")
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-            }
-
-            Rectangle {
-                id: attachButton
-                width: attachLabel.implicitWidth + 28
-                height: 34
-                radius: 17
-                color: Theme.amber
-
                 AppText {
-                    id: attachLabel
-                    anchors.centerIn: parent
-                    text: Tr.translate("Joindre")
-                    font.pixelSize: 13
-                    font.weight: Font.Bold
-                    color: Theme.accentText
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: Tr.translate("Ton message l'annonce, mais il n'y en a pas encore.")
                 }
             }
+        }
+
+        IrisBadge {
+            x: 464
+            y: 194
+            lacksAttachment: root.attachmentShown > 0
+            opacity: root.toneShown
         }
     }
 }

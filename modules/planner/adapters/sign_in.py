@@ -21,7 +21,7 @@ import httpx
 
 from modules.planner.adapters.account_access import Grant, ask_for_grant
 from modules.planner.adapters.provider import Identity, Provider
-from modules.planner.use_cases.sync_agenda import AgendaError
+from modules.planner.use_cases.sync_agenda import AgendaError, MissingAccessError
 from shared.i18n import tr
 
 _TIME_LIMIT_S = 300
@@ -31,10 +31,6 @@ _SECRET_BYTES = 48
 
 class SignInRefusedError(AgendaError):
     """L'utilisateur a refusé, a annulé, ou n'a pas répondu."""
-
-
-class MissingAccessError(AgendaError):
-    """L'utilisateur a décoché un des accès, dont Iris a besoin."""
 
 
 def sign_in(
@@ -88,7 +84,7 @@ def sign_in(
             "code_verifier": verifier,
         },
     )
-    if not grant.refresh_token or not _has_every_scope(provider, grant.scope):
+    if not grant.refresh_token or not provider.has_every_scope(grant.scope):
         raise MissingAccessError("accès incomplet")
     return grant
 
@@ -145,10 +141,3 @@ def _wait_for_code(server: _ReturnServer, is_cancelled: Callable[[], bool]) -> s
 def _challenge(verifier: str) -> str:
     digest = hashlib.sha256(verifier.encode()).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
-
-
-def _has_every_scope(provider: Provider, granted: str) -> bool:
-    # Microsoft rend parfois l'accès avec son adresse devant, et ne cite pas « offline_access ».
-    names = {scope.rpartition("/")[2] for scope in granted.split()}
-    wanted = {scope.rpartition("/")[2] for scope in provider.scopes} - {"offline_access"}
-    return wanted <= names

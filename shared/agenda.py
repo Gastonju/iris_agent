@@ -11,11 +11,37 @@ MAX_TITLE_CHARS = 200
 MAX_NAME_CHARS = 80
 
 
+# `EventKey.account` d'un évènement importé d'un fichier : il n'existe que dans Iris.
+FILE_ACCOUNT = "file"
+
+
+@dataclass(frozen=True)
+class EventKey:
+    """Où retrouver un évènement que l'utilisateur peut changer.
+
+    `account` est la place du compte (`Account.key`), connue une fois l'évènement rangé. Dans un
+    fichier importé, `calendar_id` est le nom de l'agenda, et les évènements n'ont pas de numéro.
+    """
+
+    calendar_id: str = field(repr=False)
+    event_id: str = field(repr=False)
+    account: str = ""
+
+
+class EventProblem(StrEnum):
+    """Pourquoi un évènement en ligne n'a pas été changé."""
+
+    GONE = "gone"
+    FAILED = "failed"
+
+
 @dataclass(frozen=True)
 class Event:
     """Un moment d'un agenda, à l'heure de l'ordinateur.
 
-    Une journée entière va de minuit au minuit suivant.
+    Une journée entière va de minuit au minuit suivant. `key` manque quand Iris ne doit pas le
+    changer, comme dans un agenda en lecture seule. `tells_guests` : l'utilisateur l'organise, et
+    ses invités reçoivent un mail à chaque changement.
     """
 
     title: str = field(repr=False)
@@ -23,6 +49,13 @@ class Event:
     starts: datetime
     ends: datetime
     is_all_day: bool
+    key: EventKey | None = None
+    tells_guests: bool = False
+
+    @property
+    def span(self) -> tuple[datetime, datetime, bool]:
+        """Quand il a lieu."""
+        return self.starts, self.ends, self.is_all_day
 
 
 @dataclass(frozen=True)

@@ -119,6 +119,7 @@ Item {
             spacing: 14
 
             AppText {
+                anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - ignoreLabel.implicitWidth - resumeButton.width - 28
                 text: Tr.translate("12 min sur YouTube. On reprend ?")
                 font.pixelSize: 14

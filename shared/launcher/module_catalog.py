@@ -132,8 +132,9 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             name="Writing Coach",
             tagline="Reformule et corrige tes textes à la volée.",
             long_description=(
-                "Corrige et reformule tes textes pendant que tu écris, et "
-                "t'explique la règle pour ne plus refaire la faute."
+                "Souligne tes fautes pendant que tu écris, en français et en anglais : "
+                "dans tes mails, tes messages, Word ou PowerPoint. Un clic les corrige, "
+                "t'explique la règle ou reformule ton texte."
             ),
             icon="writing",
             state=_state(WRITING_COACH_KEY),
@@ -148,8 +149,8 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             tagline="Vérifie le ton et la pièce jointe avant l'envoi.",
             long_description=(
                 "Relit ton mail avant l'envoi : un ton trop familier pour un "
-                "prof ou un employeur, une pièce jointe annoncée mais oubliée. "
-                "C'est toujours toi qui envoies."
+                "prof ou un employeur, un fichier annoncé mais oublié, même sans "
+                "les mots « pièce jointe ». C'est toujours toi qui envoies."
             ),
             icon="email",
             state=_state(EMAIL_COACH_KEY),
@@ -161,8 +162,9 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             name="Tutor",
             tagline="Un précepteur IA sur n'importe quel sujet.",
             long_description=(
-                "Explique ce que tu étudies, t'interroge et crée des fiches de "
-                "révision à partir de ce que tu lis."
+                "Bloqué sur un exercice ? Il te donne un indice, pas la réponse. À partir "
+                "de ton cours, schémas compris, il t'explique, t'interroge et prépare des "
+                "fiches qui reviennent au bon moment. Il lit aussi les PDF scannés."
             ),
             icon="tutor",
             state=_state(TUTOR_KEY),
@@ -174,9 +176,9 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             name="Article Reader",
             tagline="Résume, explique et te lit tes textes, PDF compris.",
             long_description=(
-                "Sélectionne un passage, ou ouvre un article ou un PDF : Iris le "
-                "résume ou l'explique, te montre la phrase d'origine, répond à "
-                "tes questions et te le lit à voix haute."
+                "Sélectionne un passage, ouvre un article ou un PDF, ou entoure une image "
+                "n'importe où à l'écran : Iris le résume ou l'explique, schémas compris. Il "
+                "te montre la phrase d'origine, répond à tes questions et lit à voix haute."
             ),
             icon="article",
             state=_state(ARTICLE_READER_KEY),
