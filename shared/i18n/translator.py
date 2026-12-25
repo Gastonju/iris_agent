@@ -780,6 +780,46 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte.": (
         "This PDF is made of images, and Iris can't make out any text in it."
     ),
+    # Page « À faire » (shared/launcher/todo_page.py)
+    "À faire": "To do",
+    "Tes tâches, tes devoirs et tes examens. Tout reste sur ton ordinateur.": (
+        "Your tasks, homework and exams. Everything stays on your computer."
+    ),
+    "Ex. : rendre le devoir de macro": "E.g. hand in the macro homework",
+    "Tâche": "Task",
+    "Devoir": "Homework",
+    "Examen": "Exam",
+    "Sans date": "No date",
+    "Demain": "Tomorrow",
+    "Autre date": "Another date",
+    "Ajouter": "Add",
+    "Enregistrer": "Save",
+    "En retard": "Late",
+    "Les 7 prochains jours": "Next 7 days",
+    "Plus tard": "Later",
+    "Terminé": "Done",
+    "hier": "yesterday",
+    "aujourd'hui": "today",
+    "demain": "tomorrow",
+    "dans {n} jours": "in {n} days",
+    "il y a {n} jours": "{n} days ago",
+    "Rien pour l'instant. Note ton prochain devoir ou ton prochain examen.": (
+        "Nothing yet. Write down your next homework or your next exam."
+    ),
+    "Iris n'arrive pas à lire ta liste. Redémarre Iris pour réessayer.": (
+        "Iris can't read your list. Restart Iris to try again."
+    ),
+    "Iris n'a pas pu enregistrer ta liste. Vérifie qu'il reste de la place sur ton disque.": (
+        "Iris couldn't save your list. Check that there is some room left on your disk."
+    ),
+    "Modifier": "Edit",
+    "Supprimer la tâche": "Delete the task",
+    "Supprimer « {title} » ? Tu ne pourras pas la retrouver.": (
+        "Delete “{title}”? You won't be able to get it back."
+    ),
+    "À faire bientôt": "Coming up",
+    "Tout voir": "See all",
+    "et {n} de plus": "and {n} more",
     # Pastille commune (shared/page_corner)
     "Réviser": "Study",
     "Lire": "Read",

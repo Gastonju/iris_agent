@@ -40,6 +40,7 @@ from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.popups import PopupPresenter
 from modules.focus_guard.window_watcher import get_active_window
+from modules.planner.task_list import TaskList
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
@@ -549,6 +550,7 @@ def _start_app(
         article_reader=article_reader,
         tutor=tutor,
         email_coach=email_coach if writing_coach is not None else None,
+        todo=TaskList(),
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
     # popup) : affichés tout de suite, pas 15 s plus tard.
