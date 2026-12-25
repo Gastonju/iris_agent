@@ -52,17 +52,13 @@ _SYSTEM_PROMPT = (
 class GroqActivityClassifier:
     """Arbitre une activité ambiguë via un appel Groq texte (niveau 2)."""
 
-    def __init__(self, api_key: str) -> None:
-        """Initialise le client Groq.
+    def __init__(self, client: Groq) -> None:
+        """Garde le client Groq.
 
         Args:
-            api_key: Clé API Groq, lue depuis le trousseau (jamais loggée).
+            client: Accès à l'IA (voir `shared/ai_client.py`).
         """
-        self._client = Groq(
-            api_key=api_key,
-            timeout=constants.GROQ_TIMEOUT_S,
-            max_retries=constants.GROQ_MAX_RETRIES,
-        )
+        self._client = client
 
     def is_distracting(self, context: str) -> bool | None:
         """Tranche si l'activité décrite par `context` est distrayante.

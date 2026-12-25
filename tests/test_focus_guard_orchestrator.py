@@ -776,7 +776,7 @@ def test_launching_iris_gives_back_notifications_cut_before_a_crash(
     monkeypatch.setattr(focus_guard, "SqliteActivityRepository", lambda: activity)
     monkeypatch.setattr(focus_guard, "SqliteConsentRepository", lambda: consent)
     monkeypatch.setattr(focus_guard, "SqliteWorkListRepository", lambda: work_list)
-    monkeypatch.setattr(focus_guard, "get_api_key", lambda name: None)
+    monkeypatch.setattr(focus_guard, "connect_to_ai", lambda _timeout_s: None)
 
     focus_guard.build_focus_guard()
 

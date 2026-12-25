@@ -11,7 +11,7 @@ import groq
 import httpx
 import pytest
 
-from shared import ask_ai as module
+from shared import ai_client
 from shared.ask_ai import AiError, AiProblem, ask_ai, json_object
 
 _PRIVATE_TEXT = "mon texte privé"
@@ -55,8 +55,8 @@ def _use(
         transport = httpx.MockTransport(handle)
         return real_client(**options, http_client=httpx.Client(transport=transport))
 
-    monkeypatch.setattr(module.groq, "Groq", make_client)
-    monkeypatch.setattr(module, "get_api_key", lambda _name: key)
+    monkeypatch.setattr(groq, "Groq", make_client)
+    monkeypatch.setattr(ai_client, "get_api_key", lambda _name: key)
     return received
 
 

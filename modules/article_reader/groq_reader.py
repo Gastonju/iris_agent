@@ -15,7 +15,7 @@ from groq import Groq
 
 from modules.article_reader.formulas import FORMULA_RULE, repair_formulas
 from modules.article_reader.groq_answers import answer_question
-from modules.article_reader.groq_client import GroqSession, groq_client, json_object
+from modules.article_reader.groq_client import GroqSession, json_object
 from modules.article_reader.passages import split_text
 from modules.article_reader.reading import (
     Answer,
@@ -87,13 +87,13 @@ class Progress:
 class GroqReader:
     """Lit un texte avec Groq et répond aux questions. Bloquant : jamais sur le fil Qt."""
 
-    def __init__(self, api_key: str) -> None:
-        """Prépare le client.
+    def __init__(self, client: Groq) -> None:
+        """Garde le client.
 
         Args:
-            api_key: Clé Groq, lue dans le trousseau (jamais loggée).
+            client: Accès à l'IA (voir `shared/ai_client.py`).
         """
-        self._client = groq_client(api_key)
+        self._client = client
 
     def read(
         self,

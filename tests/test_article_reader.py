@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import groq
 import httpx
@@ -204,16 +204,14 @@ def _status_error(kind: type[groq.APIStatusError], status: int, **headers: str) 
 
 
 def _read(
-    monkeypatch: pytest.MonkeyPatch,
     source: SourceText,
     *answers: object,
     mode: ReadingMode = ReadingMode.SUMMARY,
     cancelled: Event | None = None,
 ) -> tuple[Reading, FakeGroq, list[Progress]]:
     client = FakeGroq(*answers)
-    monkeypatch.setattr(groq, "Groq", lambda **_options: client)
     progress: list[Progress] = []
-    reading = GroqReader("clé").read(
+    reading = GroqReader(cast(groq.Groq, client)).read(
         source,
         mode,
         language="fr",
@@ -223,12 +221,12 @@ def _read(
     return reading, client, progress
 
 
-def test_a_short_text_is_summarized_in_one_request(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_short_text_is_summarized_in_one_request() -> None:
     answer = _answer(
         ("fait", "Le titre perd 4,2 %.", "Le titre ACME a perdu −4,2 % ce matin."),
         ("avis", "Un analyste juge la baisse exagérée.", "phrase inventée par l'IA"),
     )
-    reading, client, _ = _read(monkeypatch, SourceText((ARTICLE,)), answer)
+    reading, client, _ = _read(SourceText((ARTICLE,)), answer)
     assert len(client.requests) == 1
     assert reading.headline == "ACME baisse."
     assert [p.kind for p in reading.points] == [PointKind.FACT, PointKind.OPINION]
@@ -236,29 +234,25 @@ def test_a_short_text_is_summarized_in_one_request(monkeypatch: pytest.MonkeyPat
     assert reading.points[1].quote == ""
 
 
-def test_formulas_are_asked_for_and_survive_the_trip(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_formulas_are_asked_for_and_survive_the_trip() -> None:
     point = ("fait", "On a $\frac{K}{Y}$.", "Le titre ACME a perdu")
-    reading, client, _ = _read(
-        monkeypatch, SourceText((ARTICLE,)), _answer(point, headline="Ici $\\alpha$.")
-    )
+    reading, client, _ = _read(SourceText((ARTICLE,)), _answer(point, headline="Ici $\\alpha$."))
     assert "LaTeX entre deux signes $" in client.requests[0]["messages"][0]["content"]
     assert reading.headline == r"Ici $\alpha$."
     assert reading.points[0].text == r"On a $\frac{K}{Y}$."
 
 
-def test_malformed_points_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_malformed_points_are_ignored() -> None:
     answer = _answer(("fait", "Bon point.", ""), ("rumeur", "Type inconnu.", ""), ("fait", " ", ""))
     answer["points"].append("pas un objet")
-    reading, _, _ = _read(monkeypatch, SourceText((ARTICLE,)), answer)
+    reading, _, _ = _read(SourceText((ARTICLE,)), answer)
     assert [p.text for p in reading.points] == ["Bon point."]
 
 
 @pytest.mark.parametrize("answer", ["pas du json", "[1, 2]", "", {"headline": "", "points": []}])
-def test_an_unusable_answer_is_a_clear_failure(
-    monkeypatch: pytest.MonkeyPatch, answer: object
-) -> None:
+def test_an_unusable_answer_is_a_clear_failure(answer: object) -> None:
     with pytest.raises(ReadingError) as error:
-        _read(monkeypatch, SourceText((ARTICLE,)), answer)
+        _read(SourceText((ARTICLE,)), answer)
     assert error.value.problem is Problem.FAILED
 
 
@@ -273,26 +267,22 @@ def test_an_unusable_answer_is_a_clear_failure(
     ],
 )
 def test_errors_are_explained_without_leaking_the_text(
-    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     failure: Exception,
     problem: Problem,
 ) -> None:
     caplog.set_level(logging.DEBUG)
     with pytest.raises(ReadingError) as error:
-        _read(monkeypatch, SourceText((ARTICLE,)), failure)
+        _read(SourceText((ARTICLE,)), failure)
     assert error.value.problem is problem
     assert "secret" not in caplog.text
     assert "ACME" not in caplog.text
 
 
-def test_a_short_pause_asked_by_groq_is_respected_then_resumed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_short_pause_asked_by_groq_is_respected_then_resumed() -> None:
     pause = _status_error(groq.RateLimitError, 429, retry_after="12")
     cancelled = NoWait()
     reading, client, progress = _read(
-        monkeypatch,
         SourceText((ARTICLE,)),
         pause,
         _answer(("fait", "Un point.", "")),
@@ -304,30 +294,29 @@ def test_a_short_pause_asked_by_groq_is_respected_then_resumed(
     assert reading.points
 
 
-def test_a_reading_survives_another_module_using_the_ai(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_reading_survives_another_module_using_the_ai() -> None:
     """La place libérée est reprise par l'autre : il faut attendre plusieurs fois de suite."""
     pauses = [_status_error(groq.RateLimitError, 429, retry_after="30") for _ in range(5)]
     answer = _answer(("fait", "Un point.", ""))
-    reading, client, _ = _read(monkeypatch, SourceText((ARTICLE,)), *pauses, answer)
+    reading, client, _ = _read(SourceText((ARTICLE,)), *pauses, answer)
     assert len(client.requests) == 6
     assert reading.points
 
 
-def test_an_answer_missed_by_the_ai_is_asked_once_more(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_answer_missed_by_the_ai_is_asked_once_more() -> None:
     missed = _status_error(groq.BadRequestError, 400)
     answer = _answer(("fait", "Un point.", ""))
-    reading, client, _ = _read(monkeypatch, SourceText((ARTICLE,)), missed, answer)
+    reading, client, _ = _read(SourceText((ARTICLE,)), missed, answer)
     assert len(client.requests) == 2
     assert reading.points
 
 
-def test_a_cancelled_reading_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_cancelled_reading_sends_nothing() -> None:
     cancelled = NoWait()
     cancelled.set()
     client = FakeGroq(_answer())
-    monkeypatch.setattr(groq, "Groq", lambda **_options: client)
     with pytest.raises(ReadingError) as error:
-        GroqReader("clé").read(
+        GroqReader(cast(groq.Groq, client)).read(
             SourceText((ARTICLE,)),
             ReadingMode.SUMMARY,
             language="fr",
@@ -346,7 +335,7 @@ def _long_source(pages: int = 6) -> SourceText:
     )
 
 
-def test_a_long_document_is_read_in_parts_then_reduced(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_long_document_is_read_in_parts_then_reduced() -> None:
     source = _long_source()
     parts = list(split_text(source.text, groq_reader._CHUNK_CHARS))
     assert len(parts) > 2
@@ -355,7 +344,7 @@ def test_a_long_document_is_read_in_parts_then_reduced(monkeypatch: pytest.Monke
         for i in range(1, len(parts) + 1)
     ]
     choice = {"headline": "Le rapport en bref.", "keep": [2, 1, 99, "x"]}
-    reading, client, progress = _read(monkeypatch, source, *notes, choice)
+    reading, client, progress = _read(source, *notes, choice)
     assert reading.headline == "Le rapport en bref."
     assert [p.text for p in reading.points] == ["Note 1.", "Note 2."]
     assert [p.page for p in reading.points] == [1, 2]
@@ -371,10 +360,10 @@ def test_the_parts_cover_the_whole_text_once() -> None:
     assert all(end - start <= groq_reader._CHUNK_CHARS for start, end in parts)
 
 
-def test_the_daily_limit_keeps_what_was_read_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_daily_limit_keeps_what_was_read_and_says_so() -> None:
     limit = _status_error(groq.RateLimitError, 429, retry_after="7200")
     first = _answer(("fait", "Note 1.", ""))
-    reading, _, _ = _read(monkeypatch, _long_source(), first, limit)
+    reading, _, _ = _read(_long_source(), first, limit)
     assert [p.text for p in reading.points] == ["Note 1."]
     assert not reading.complete
     assert reading.last_page == 2
@@ -384,15 +373,14 @@ def test_a_huge_document_is_never_presented_as_fully_read(monkeypatch: pytest.Mo
     monkeypatch.setattr(groq_reader, "_MAX_CHUNKS", 2)
     note = _answer(("fait", "Note.", ""))
     choice = {"headline": "Début du rapport.", "keep": [1]}
-    reading, client, _ = _read(monkeypatch, _long_source(), note, note, choice)
+    reading, client, _ = _read(_long_source(), note, note, choice)
     assert len(client.requests) == 3
     assert not reading.complete
     assert reading.last_page > 0
 
 
-def test_the_text_is_sent_as_data_with_the_right_language(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_text_is_sent_as_data_with_the_right_language() -> None:
     _, client, _ = _read(
-        monkeypatch,
         SourceText((ARTICLE,)),
         _answer(("mot", "Marge : bénéfice.", "")),
         mode=ReadingMode.EXPLANATION,
@@ -1082,16 +1070,14 @@ QUESTION = "Pourquoi le titre baisse ?"
 
 
 def _ask(
-    monkeypatch: pytest.MonkeyPatch,
     source: SourceText,
     *answers: object,
     question: str = QUESTION,
     history: Sequence[Exchange] = (),
 ) -> tuple[Answer, FakeGroq]:
     client = FakeGroq(*answers)
-    monkeypatch.setattr(groq, "Groq", lambda **_options: client)
     reading = Reading("ACME baisse.", (ReadingPoint(PointKind.FACT, "Le titre perd 4,2 %."),))
-    answer = GroqReader("clé").answer(
+    answer = GroqReader(cast(groq.Groq, client)).answer(
         source, reading, history, question, cancelled=NoWait(), on_pause=lambda _seconds: None
     )
     return answer, client
@@ -1101,9 +1087,9 @@ def _reply(text: str, quote: str = "", *, in_text: bool = True) -> dict[str, obj
     return {"answer": text, "in_text": in_text, "quote": quote}
 
 
-def test_an_answer_shows_the_sentence_that_proves_it(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_answer_shows_the_sentence_that_proves_it() -> None:
     reply = _reply("Les **ventes** déçoivent.", "le titre acme a perdu -4,2 % ce matin")
-    answer, client = _ask(monkeypatch, SourceText((ARTICLE,)), reply)
+    answer, client = _ask(SourceText((ARTICLE,)), reply)
     assert answer == Answer(
         "Les ventes déçoivent.", "Le titre ACME a perdu −4,2 % ce matin.", 0, in_text=True
     )
@@ -1114,31 +1100,29 @@ def test_an_answer_shows_the_sentence_that_proves_it(monkeypatch: pytest.MonkeyP
     assert question == {"role": "user", "content": QUESTION}
 
 
-def test_an_answer_keeps_its_formulas_and_paragraphs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_answer_keeps_its_formulas_and_paragraphs() -> None:
     reply = _reply("D'abord $\\alpha$.\n\nPuis $\frac{1}{2}$.")
-    answer, client = _ask(monkeypatch, SourceText((ARTICLE,)), reply)
+    answer, client = _ask(SourceText((ARTICLE,)), reply)
     assert answer.text == "D'abord $\\alpha$.\nPuis $\\frac{1}{2}$."
     assert "LaTeX entre deux signes $" in client.requests[0]["messages"][0]["content"]
 
 
-def test_an_answer_from_general_knowledge_is_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_answer_from_general_knowledge_is_flagged() -> None:
     reply = _reply("Une action est une part.", "phrase inventée par l'IA", in_text=False)
-    answer, _ = _ask(monkeypatch, SourceText((ARTICLE,)), reply)
+    answer, _ = _ask(SourceText((ARTICLE,)), reply)
     assert not answer.in_text
     assert answer.quote == ""
 
 
-def test_an_empty_answer_is_a_clear_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_empty_answer_is_a_clear_failure() -> None:
     with pytest.raises(ReadingError) as error:
-        _ask(monkeypatch, SourceText((ARTICLE,)), _reply("  "))
+        _ask(SourceText((ARTICLE,)), _reply("  "))
     assert error.value.problem is Problem.FAILED
 
 
-def test_previous_questions_are_remembered_but_not_forever(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_previous_questions_are_remembered_but_not_forever() -> None:
     history = [Exchange(f"Question {n}", Answer(f"Réponse {n}")) for n in range(1, 6)]
-    _, client = _ask(monkeypatch, SourceText((ARTICLE,)), _reply("Oui."), history=history)
+    _, client = _ask(SourceText((ARTICLE,)), _reply("Oui."), history=history)
     contents = [message["content"] for message in client.requests[0]["messages"][2:]]
     expected = [text for n in (3, 4, 5) for text in (f"Question {n}", f"Réponse {n}")]
     assert contents == [*expected, QUESTION]
@@ -1151,13 +1135,11 @@ def _english_report() -> SourceText:
     return SourceText(tuple(pages), numbered=True)
 
 
-def test_a_long_document_is_searched_in_its_own_language(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_long_document_is_searched_in_its_own_language() -> None:
     source = _english_report()
     search = {"language": "anglais", "words": ["margin", "shipping", 3]}
     reply = _reply("Le transport coûte plus cher.", "shipping costs doubled")
-    answer, client = _ask(
-        monkeypatch, source, search, reply, question="Pourquoi la marge a baissé ?"
-    )
+    answer, client = _ask(source, search, reply, question="Pourquoi la marge a baissé ?")
     assert answer.page == 31
     context = client.requests[1]["messages"][1]["content"]
     assert "[page 31]" in context
@@ -1710,10 +1692,10 @@ def test_without_the_voice_there_is_no_audio_bar(make_bench: Callable[..., Bench
 
 
 @pytest.mark.parametrize("language", ["fr", "en"])
-def test_a_reading_remembers_its_language(monkeypatch: pytest.MonkeyPatch, language: str) -> None:
+def test_a_reading_remembers_its_language(language: str) -> None:
     """La voix doit parler la langue de la lecture, pas celle d'Iris au moment d'écouter."""
-    monkeypatch.setattr(groq, "Groq", lambda **_options: FakeGroq(_answer()))
-    reading = GroqReader("clé").read(
+    client = cast(groq.Groq, FakeGroq(_answer()))
+    reading = GroqReader(client).read(
         SourceText((ARTICLE,)),
         ReadingMode.SUMMARY,
         language=language,

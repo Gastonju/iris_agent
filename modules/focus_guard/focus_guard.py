@@ -60,9 +60,9 @@ from modules.focus_guard.window_actions import (
     minimize_all_distracting_windows,
 )
 from modules.focus_guard.window_watcher import ActiveWindow, get_active_window
+from shared.ai_client import connect_to_ai
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.security.keyring_manager import get_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -900,26 +900,26 @@ def _build_classification_context(window: ActiveWindow | None, label: str) -> st
 def build_focus_guard(*, parent: QObject | None = None) -> FocusGuard:
     """Construit un `FocusGuard` prêt à l'emploi, avec ses adapters réels.
 
-    Racine de composition (lit le trousseau Windows pour la clé Groq
-    optionnelle, instancie les adapters SQLite) — à appeler depuis `main.py`
+    Racine de composition (ouvre l'accès optionnel à l'IA, instancie les
+    adapters SQLite) — à appeler depuis `main.py`
     ou un script de test manuel, jamais depuis un autre module métier
     (Dependency Inversion : seule la racine de composition connaît les
     adapters concrets).
 
     Returns:
         Un `FocusGuard` prêt à être démarré (`start()`). La classification IA
-        niveau 2 reste disponible même sans clé Groq configurée : elle
+        niveau 2 reste disponible même sans accès à l'IA : elle
         retombe alors silencieusement sur le niveau 1 (fail-open).
     """
     activity_repository = SqliteActivityRepository()
     consent_manager = ConsentManager(SqliteConsentRepository())
 
     classifier: ActivityClassifier | None = None
-    api_key = get_api_key("groq")
-    if api_key:
-        classifier = GroqActivityClassifier(api_key)
+    client = connect_to_ai(constants.GROQ_TIMEOUT_S)
+    if client is not None:
+        classifier = GroqActivityClassifier(client)
     else:
-        logger.info("Aucune clé Groq configurée — classification IA niveau 2 indisponible.")
+        logger.info("Aucun accès à l'IA — classification IA niveau 2 indisponible.")
 
     notifications = system_notifications_gateway()
     # Un arrêt brutal en Deep Work a pu les laisser coupées.

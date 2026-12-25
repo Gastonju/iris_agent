@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import groq
 import pytest
 
 from modules.focus_guard.adapters.groq_activity_classifier import (
@@ -149,7 +150,7 @@ def test_parse_verdict(content: str | None, expected: bool | None) -> None:
 
 
 def test_is_distracting_returns_none_on_network_error() -> None:
-    classifier = GroqActivityClassifier(api_key="sk-fake")
+    classifier = GroqActivityClassifier(groq.Groq(api_key="sk-fake"))
 
     def _raise(*args: object, **kwargs: object) -> None:
         raise ConnectionError("simulated network failure")
