@@ -94,7 +94,7 @@ class OutlookAgenda:
         path = f"me/calendars/{quote(calendar_id, safe='')}/events"
         return identifier(self._api.call("POST", path, body=body))
 
-    def change(self, key: EventKey, before: Event, after: Event) -> None:
+    def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Change ce qui diffère entre `before` et `after`."""
         body: dict[str, object] = {}
         if after.title != before.title:
@@ -105,6 +105,7 @@ class OutlookAgenda:
             body["isAllDay"] = after.is_all_day
             body["start"], body["end"] = self._side(after.starts), self._side(after.ends)
         self._api.call("PATCH", f"me/events/{quote(key.event_id, safe='')}", body=body)
+        return key.event_id
 
     def delete(self, calendar_id: str, event_id: str) -> None:
         """Efface un évènement, s'il existe encore."""
@@ -147,8 +148,12 @@ def _is_wanted(item: Mapping[str, Any]) -> bool:
 
 
 def _key(calendar_id: str, item: Mapping[str, Any]) -> EventKey | None:
-    """`None` pour une réunion avec des invités : Outlook leur écrit à chaque changement."""
-    if item.get("isOrganizer") is not True or item.get("attendees") or not item.get("id"):
+    """`None` pour une réunion de l'utilisateur : Outlook écrit aux invités à chaque changement.
+
+    Une invitation reçue est une copie : elle ne change que chez l'utilisateur.
+    """
+    is_mine = item.get("isOrganizer") is not False
+    if (is_mine and item.get("attendees")) or not item.get("id"):
         return None
     return EventKey(calendar_id, str(item["id"]))
 

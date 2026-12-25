@@ -9,20 +9,21 @@ from pathlib import Path
 
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
-from shared.agenda import Agenda, Event, EventKey
+from shared.agenda import FILE_ACCOUNT, Agenda, Event, EventKey
 
 # « Compte » des agendas importés d'un fichier.
 _FILES = ""
 # Un seul exemplaire de chaque évènement : un agenda partagé entre deux comptes arrive deux fois.
-# `MAX` garde alors celui que l'utilisateur peut changer.
+# `MAX` garde le plus facile à changer : d'abord dans un compte, sinon dans un fichier importé.
 _EVENTS_SQL = """
-    SELECT title, place, starts, ends, is_all_day, account, calendar_id, MAX(event_id)
+    SELECT title, place, starts, ends, is_all_day, account, calendar_id, event_id, MAX(ease)
     FROM (
         SELECT title, place, starts, ends, is_all_day,
-            account, '' AS calendar_id, '' AS event_id
+            ? AS account, agenda AS calendar_id, '' AS event_id, 1 AS ease
         FROM events WHERE account = ?
         UNION ALL
-        SELECT title, place, starts, ends, is_all_day, account, calendar_id, event_id
+        SELECT title, place, starts, ends, is_all_day,
+            account, calendar_id, event_id, 2 * (event_id <> '') AS ease
         FROM online_events
     )
     WHERE starts < ? AND ends >= ?
@@ -50,7 +51,12 @@ class PlannerCalendar:
         with self._db.connection() as connection:
             rows = connection.execute(
                 _EVENTS_SQL,
-                (_FILES, (last + timedelta(days=1)).isoformat(), first.isoformat()),
+                (
+                    FILE_ACCOUNT,
+                    _FILES,
+                    (last + timedelta(days=1)).isoformat(),
+                    first.isoformat(),
+                ),
             ).fetchall()
         return tuple(
             Event(
@@ -59,9 +65,19 @@ class PlannerCalendar:
                 datetime.fromisoformat(starts),
                 datetime.fromisoformat(ends),
                 bool(is_all_day),
-                EventKey(calendar_id, event_id, account) if event_id else None,
+                EventKey(calendar_id, event_id, account) if ease else None,
             )
-            for title, place, starts, ends, is_all_day, account, calendar_id, event_id in rows
+            for (
+                title,
+                place,
+                starts,
+                ends,
+                is_all_day,
+                account,
+                calendar_id,
+                event_id,
+                ease,
+            ) in rows
         )
 
     def agendas(self) -> tuple[tuple[str, int], ...]:
@@ -93,10 +109,7 @@ class PlannerCalendar:
         """Enregistre un agenda lu dans un fichier, à la place de celui du même nom."""
         with self._db.connection() as connection:
             _delete_file(connection, agenda.name)
-            connection.executemany(
-                "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [(_FILES, agenda.name, *_columns(event)) for event in agenda.events],
-            )
+            _insert_file(connection, agenda.name, agenda.events)
 
     def remove(self, name: str) -> None:
         """Retire un agenda importé d'un fichier. À n'appeler qu'après confirmation."""
@@ -120,18 +133,32 @@ class PlannerCalendar:
                 ],
             )
 
-    def replace_event(self, key: EventKey, event: Event | None) -> None:
-        """Change un évènement en ligne, ou le retire si `event` est `None`."""
-        place = (key.account, key.calendar_id, key.event_id)
+    def replace_event(self, before: Event, after: Event | None) -> None:
+        """Change un évènement dans Iris, ou l'en retire si `after` est `None`.
+
+        Un compte en ligne n'en sait rien : voir `AgendaSync.change_event`.
+        """
+        key = before.key
+        if key is None:
+            raise ValueError("évènement en lecture seule")
         with self._db.connection() as connection:
+            if key.account == FILE_ACCOUNT:
+                # Sans numéro, par son contenu : ses doubles, montrés une seule fois, partent aussi.
+                connection.execute(
+                    "DELETE FROM events WHERE account = ? AND title = ? AND place = ?"
+                    " AND starts = ? AND ends = ? AND is_all_day = ?",
+                    (_FILES, *_columns(before)),
+                )
+                _insert_file(connection, key.calendar_id, [] if after is None else [after])
+                return
             connection.execute(
                 "DELETE FROM online_events WHERE account = ? AND calendar_id = ? AND event_id = ?",
-                place,
+                (key.account, key.calendar_id, key.event_id),
             )
-            if event is not None:
+            if after is not None:
                 connection.execute(
                     "INSERT INTO online_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (*place, *_columns(event)),
+                    (key.account, *_key_columns(after), *_columns(after)),
                 )
 
     def export(self, path: Path) -> int:
@@ -150,6 +177,13 @@ class PlannerCalendar:
 
 def _delete_file(connection: sqlite3.Connection, name: str) -> None:
     connection.execute("DELETE FROM events WHERE account = ? AND agenda = ?", (_FILES, name))
+
+
+def _insert_file(connection: sqlite3.Connection, name: str, events: Sequence[Event]) -> None:
+    connection.executemany(
+        "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(_FILES, name, *_columns(event)) for event in events],
+    )
 
 
 def _key_columns(event: Event) -> tuple[str, str]:

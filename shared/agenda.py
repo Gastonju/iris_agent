@@ -11,11 +11,16 @@ MAX_TITLE_CHARS = 200
 MAX_NAME_CHARS = 80
 
 
+# `EventKey.account` d'un évènement importé d'un fichier : il n'existe que dans Iris.
+FILE_ACCOUNT = "file"
+
+
 @dataclass(frozen=True)
 class EventKey:
-    """Où retrouver un évènement dans un compte en ligne.
+    """Où retrouver un évènement que l'utilisateur peut changer.
 
-    `account` est la place du compte (`Account.key`), connue une fois l'évènement rangé.
+    `account` est la place du compte (`Account.key`), connue une fois l'évènement rangé. Dans un
+    fichier importé, `calendar_id` est le nom de l'agenda, et les évènements n'ont pas de numéro.
     """
 
     calendar_id: str = field(repr=False)
@@ -34,8 +39,8 @@ class EventProblem(StrEnum):
 class Event:
     """Un moment d'un agenda, à l'heure de l'ordinateur.
 
-    Une journée entière va de minuit au minuit suivant. `key` manque quand Iris ne peut pas le
-    changer : fichier importé, agenda en lecture seule, réunion avec des invités.
+    Une journée entière va de minuit au minuit suivant. `key` manque quand Iris ne doit pas le
+    changer : agenda en lecture seule, réunion que l'utilisateur organise.
     """
 
     title: str = field(repr=False)

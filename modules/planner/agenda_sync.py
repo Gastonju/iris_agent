@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from itertools import groupby
@@ -37,7 +37,7 @@ from modules.planner.use_cases.sync_agenda import (
     SyncResult,
     sync,
 )
-from shared.agenda import Account, AccountStatus, Event, EventKey, EventProblem
+from shared.agenda import Account, AccountStatus, Event, EventProblem
 
 logger = logging.getLogger(__name__)
 
@@ -198,18 +198,19 @@ class AgendaSync(QObject):
         turn = link.turn
 
         def _work() -> None:
-            problem = None
+            problem, kept = None, None
             try:
                 if after is None:
                     link.online.delete(key.calendar_id, key.event_id)
                 else:
-                    link.online.change(key, before, after)
+                    event_id = link.online.change(key, before, after)
+                    kept = replace(after, key=replace(key, event_id=event_id))
             except NotFoundError:
                 problem = EventProblem.GONE
             except Exception as error:
                 logger.warning("Évènement %s non changé : %s.", link.key, _name(error))
                 problem = EventProblem.FAILED
-            self._next.emit(partial(self._event_sent, link, turn, key, after, problem))
+            self._next.emit(partial(self._event_sent, link, turn, before, kept, problem))
 
         self._run(_work)
 
@@ -217,13 +218,13 @@ class AgendaSync(QObject):
         self,
         link: Link,
         turn: int,
-        key: EventKey,
-        after: Event | None,
+        before: Event,
+        kept: Event | None,
         problem: EventProblem | None,
     ) -> None:
         if link.turn == turn and problem is not EventProblem.FAILED:
             try:
-                self._calendar.replace_event(key, None if problem else after)
+                self._calendar.replace_event(before, kept)
             except sqlite3.Error as error:
                 logger.warning("Évènement changé non enregistré : %s.", type(error).__name__)
         self.event_changed.emit(problem)

@@ -126,6 +126,9 @@ def test_google_events(server: FakeServer, google: GoogleAgenda) -> None:
 
 
 MINE: dict[str, Any] = {"organizer": {"self": True}}
+NOW: dict[str, Any] = {"id": KEY.event_id, "status": "confirmed", **MINE}
+OTHERS = [{"self": True}, {"responseStatus": "accepted"}]
+PATH = f"{G}/calendars/{KEY.calendar_id}/events/{KEY.event_id}"
 
 
 @pytest.mark.parametrize(
@@ -134,13 +137,16 @@ MINE: dict[str, Any] = {"organizer": {"self": True}}
         (MINE, True),
         ({**MINE, "attendees": [{"self": True, "responseStatus": "accepted"}]}, True),
         ({**MINE, "eventType": "default"}, True),
-        # Le changer écrirait à quelqu'un, ou ne changerait que la copie de l'utilisateur.
-        ({**MINE, "attendees": [{"self": True}, {"responseStatus": "accepted"}]}, False),
-        ({"organizer": {}}, False),
-        ({}, False),
+        # Importé, copié, invitation, ou vol lu dans un mail : c'est la copie de l'utilisateur.
+        ({"organizer": {}}, True),
+        ({}, True),
+        ({"attendees": OTHERS}, True),
+        ({"eventType": "fromGmail"}, True),
+        # D'autres personnes le verraient.
+        ({**MINE, "attendees": OTHERS}, False),
+        ({"guestsCanModify": True, "attendees": OTHERS}, False),
         # Google le refuse.
         ({**MINE, "eventType": "birthday"}, False),
-        ({**MINE, "eventType": "fromGmail"}, False),
         ({**MINE, "locked": True}, False),
     ],
 )
@@ -168,8 +174,8 @@ def test_google_calendars_that_can_be_edited(
 
 
 def test_google_changes_only_what_differs(server: FakeServer, google: GoogleAgenda) -> None:
-    path = f"{G}/calendars/{KEY.calendar_id}/events/{KEY.event_id}"
-    server.answer(f"PATCH {path}")
+    server.answer(f"GET {PATH}", body=NOW)
+    server.answer(f"PATCH {PATH}")
     later = {"starts": datetime(2027, 1, 19, 14), "ends": datetime(2027, 1, 19, 15, 30)}
     all_day = {
         "starts": datetime(2027, 1, 18),
@@ -177,7 +183,8 @@ def test_google_changes_only_what_differs(server: FakeServer, google: GoogleAgen
         "is_all_day": True,
     }
     for changes in ({"title": "Micro"}, {"place": ""}, later, all_day):
-        google.change(KEY, COURSE, replace(COURSE, **changes))  # type: ignore[arg-type]
+        after = replace(COURSE, **changes)  # type: ignore[arg-type]
+        assert google.change(KEY, COURSE, after) == KEY.event_id
     title, place, moved, whole = server.bodies("PATCH")
     assert title == {"summary": "Micro"} and place == {"location": ""}
     assert set(moved) == {"start", "end"} and moved["start"]["date"] is None
@@ -189,12 +196,70 @@ def test_google_changes_only_what_differs(server: FakeServer, google: GoogleAgen
 
 
 def test_google_never_writes_to_guests(server: FakeServer, google: GoogleAgenda) -> None:
-    path = f"{G}/calendars/{KEY.calendar_id}/events/{KEY.event_id}"
-    server.answer(f"PATCH {path}")
-    server.answer(f"DELETE {path}", 204)
+    server.answer(f"GET {PATH}", body=NOW)
+    server.answer(f"PATCH {PATH}")
+    server.answer(f"DELETE {PATH}", 204)
     google.change(KEY, COURSE, replace(COURSE, title="Micro"))
     google.delete(KEY.calendar_id, KEY.event_id)
-    assert [request.url.params["sendUpdates"] for request in server.asked] == ["none", "none"]
+    sent = [r.url.params["sendUpdates"] for r in server.asked if r.method != "GET"]
+    assert sent == ["none", "none"]
+
+
+@pytest.mark.parametrize(
+    ("now", "problem"),
+    [
+        ({**NOW, "status": "cancelled"}, NotFoundError),
+        ({**NOW, "attendees": OTHERS}, UnavailableError),
+    ],
+)
+def test_google_looks_again_before_changing(
+    server: FakeServer, google: GoogleAgenda, now: dict[str, Any], problem: type[Exception]
+) -> None:
+    """Effacé depuis la dernière lecture, il reviendrait. Partagé, d'autres le verraient."""
+    server.answer(f"GET {PATH}", body=now)
+    with pytest.raises(problem):
+        google.change(KEY, COURSE, replace(COURSE, title="Micro"))
+    assert [request.method for request in server.asked] == ["GET"]
+
+
+def _flight(server: FakeServer) -> None:
+    server.answer(f"GET {PATH}", body={"id": KEY.event_id, "eventType": "fromGmail"})
+    details = {
+        "summary": "Vol pour Tallinn",
+        "description": "Référence du billet",
+        "start": {"dateTime": "2027-01-18T09:00:00+01:00", "timeZone": "Europe/Paris"},
+        "end": {"dateTime": "2027-01-18T10:30:00+01:00", "timeZone": "Europe/Paris"},
+    }
+    server.answer(f"GET {PATH}", body=details)
+
+
+def test_a_flight_read_in_a_mail_becomes_an_ordinary_event(
+    server: FakeServer, google: GoogleAgenda
+) -> None:
+    """Google refuse d'en changer le titre et les dates."""
+    _flight(server)
+    server.answer(f"POST {G}/calendars/{KEY.calendar_id}/events", body={"id": "copie"})
+    server.answer(f"DELETE {PATH}", 204)
+    day = {"starts": datetime(2027, 1, 18), "ends": datetime(2027, 1, 19), "is_all_day": True}
+    after = replace(COURSE, title="Vol annulé", **day)  # type: ignore[arg-type]
+    assert google.change(KEY, COURSE, after) == "copie"
+    assert [request.method for request in server.asked] == ["GET", "GET", "POST", "DELETE"]
+    assert server.bodies("POST") == [
+        {
+            "summary": "Vol annulé",
+            "description": "Référence du billet",
+            "start": {"date": "2027-01-18"},
+            "end": {"date": "2027-01-19"},
+        }
+    ]
+
+
+def test_a_flight_is_never_lost_by_a_breakdown(server: FakeServer, google: GoogleAgenda) -> None:
+    _flight(server)
+    server.answer(f"POST {G}/calendars/{KEY.calendar_id}/events", 503)
+    with pytest.raises(UnavailableError):
+        google.change(KEY, COURSE, replace(COURSE, title="Micro"))
+    assert [request.method for request in server.asked] == ["GET", "GET", "POST"]
 
 
 def test_google_saves_without_ever_making_a_double(
@@ -288,8 +353,9 @@ def test_outlook_events(server: FakeServer, outlook: OutlookAgenda) -> None:
     [
         ({"isOrganizer": True, "attendees": []}, True),
         ({"isOrganizer": True, "attendees": [{"type": "required"}]}, False),
-        ({"isOrganizer": False, "attendees": []}, False),
-        ({}, False),
+        ({"isOrganizer": False, "attendees": []}, True),
+        ({"isOrganizer": False, "attendees": [{"type": "required"}]}, True),
+        ({"attendees": [{"type": "required"}]}, False),
     ],
 )
 def test_outlook_events_that_can_be_changed(
@@ -307,7 +373,7 @@ def test_outlook_changes_only_what_differs(server: FakeServer, outlook: OutlookA
     server.answer(f"PATCH {M}/events/{KEY.event_id}")
     moved = replace(COURSE, starts=datetime(2027, 1, 18, 8))
     for after in (replace(COURSE, title="Micro"), replace(COURSE, place="Salle 3"), moved):
-        outlook.change(KEY, COURSE, after)
+        assert outlook.change(KEY, COURSE, after) == KEY.event_id
     title, place, dates = server.bodies("PATCH")
     assert title == {"subject": "Micro"}
     assert place == {"location": {"displayName": "Salle 3"}}

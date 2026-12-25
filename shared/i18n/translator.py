@@ -894,11 +894,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         " without going through us."
     ),
     "Iris ne change un de tes évènements que si tu cliques sur « Modifier » ou « Supprimer », et"
-    " le change aussi dans ton compte. Une réunion avec des invités se change dans Google Agenda"
-    " ou Outlook. Un agenda en lecture seule, comme les jours fériés, ne se change pas.": (
+    " le change aussi dans ton compte. Une réunion que tu organises avec des invités se change"
+    " dans Google Agenda ou Outlook. Un agenda que tu ne fais que suivre, comme les jours fériés,"
+    " ne se change pas.": (
         "Iris only changes one of your events if you click “Edit” or “Delete”, and changes it in"
-        " your account too. A meeting with guests is changed in Google Calendar or Outlook. A"
-        " read-only calendar, such as public holidays, cannot be changed."
+        " your account too. A meeting you organise with guests is changed in Google Calendar or"
+        " Outlook. A calendar you only follow, such as public holidays, cannot be changed."
     ),
     "Envoi à {name}…": "Sending to {name}…",
     "Cet évènement n'existe plus dans ton compte.": "This event is no longer in your account.",
@@ -908,10 +909,20 @@ _EN_TRANSLATIONS: dict[str, str] = {
         " moment."
     ),
     "Supprimer l'évènement": "Delete the event",
-    "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette"
-    " fois-ci est supprimée.": (
+    "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette fois-ci"
+    " est supprimée.": (
         "Delete “{title}”? It will disappear from {name} too. If it repeats, only this one is"
         " deleted."
+    ),
+    "Supprimer « {title} » ? Il disparaîtra seulement d'Iris. S'il se répète, seule cette fois-ci"
+    " est supprimée.": (
+        "Delete “{title}”? It will only disappear from Iris. If it repeats, only this one is"
+        " deleted."
+    ),
+    "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci"
+    " change.": "It changes in {name} too. If the event repeats, only this one changes.",
+    "Le changement reste dans Iris : ton agenda d'origine ne change pas.": (
+        "The change stays in Iris: your original calendar does not change."
     ),
     # Fenêtre « Modifier l'évènement » (shared/launcher/event_form.py)
     "Modifier l'évènement": "Edit the event",
@@ -920,8 +931,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Début": "Start",
     "Fin": "End",
     "La fin est avant le début.": "The end is before the start.",
-    "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci"
-    " change.": "It changes in {name} too. If the event repeats, only this one changes.",
     "Avec plusieurs comptes du même service, tes devoirs vont seulement dans le premier : tu ne"
     " les verras pas en double sur ton téléphone.": (
         "With several accounts of the same service, your homework only goes to the first one: you"

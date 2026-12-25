@@ -14,7 +14,7 @@ import pytest
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
-from shared.agenda import Agenda, Event, EventKey
+from shared.agenda import FILE_ACCOUNT, Agenda, Event, EventKey
 from shared.task_kind import TaskKind
 
 
@@ -37,7 +37,8 @@ def test_events_of_a_period_come_back_in_order(calendar: PlannerCalendar) -> Non
     night = _event(4, 23, "Nuit", hours=3)
     late, early, after = _event(7, 14), _event(7, 8), _event(8, 0)
     calendar.keep(Agenda("Cours", (late, after, night, early)))
-    assert calendar.events(date(2027, 1, 5), date(2027, 1, 7)) == (night, early, late)
+    shown = calendar.events(date(2027, 1, 5), date(2027, 1, 7))
+    assert [replace(event, key=None) for event in shown] == [night, early, late]
 
 
 def test_importing_again_replaces_only_the_same_agenda(calendar: PlannerCalendar) -> None:
@@ -61,7 +62,7 @@ def test_an_online_event_remembers_where_it_comes_from(calendar: PlannerCalendar
     calendar.keep(Agenda("Fichier", (_event(4),)))
     calendar.keep_account("google", [Agenda("Cours", (_online(_event(5), "e5"), _event(6)))])
     from_file, mine, read_only = _all(calendar)
-    assert from_file.key is None and read_only.key is None
+    assert from_file.key == EventKey("Fichier", "", FILE_ACCOUNT) and read_only.key is None
     assert mine.key == EventKey("a", "e5", "google")
     assert calendar.agendas() == (("Fichier", 1),)
 
@@ -78,12 +79,34 @@ def test_changing_one_online_event_leaves_the_others(calendar: PlannerCalendar) 
     same_number = _online(_event(6, title="Stats"), "e5", "b")
     calendar.keep_account("google", [Agenda("Cours", (_online(_event(5), "e5"), same_number))])
     before = _all(calendar)[0]
-    assert before.key is not None
-    calendar.replace_event(before.key, replace(before, title="Micro"))
+    calendar.replace_event(before, replace(before, title="Micro"))
     assert [event.title for event in _all(calendar)] == ["Micro", "Stats"]
     assert _all(calendar)[0].key == before.key
-    calendar.replace_event(before.key, None)
+    calendar.replace_event(_all(calendar)[0], None)
     assert [event.title for event in _all(calendar)] == ["Stats"]
+
+
+def test_an_event_of_a_file_is_changed_in_iris(calendar: PlannerCalendar) -> None:
+    calendar.keep(Agenda("Cours", (_event(4), _event(4), _event(5))))
+    calendar.keep(Agenda("Copie", (_event(4),)))
+    # Trois fois le même, montré une seule fois : il part en une seule fois.
+    first, second = _all(calendar)
+    calendar.replace_event(first, None)
+    assert _all(calendar) == (second,)
+    moved = _event(20, title="Micro")
+    calendar.replace_event(second, replace(moved, key=second.key))
+    assert _all(calendar) == (replace(moved, key=second.key),)
+    # Il reste dans son agenda, et part avec lui.
+    assert calendar.agendas() == (("Cours", 1),)
+    calendar.remove("Cours")
+    assert _all(calendar) == ()
+
+
+def test_a_read_only_event_stays(calendar: PlannerCalendar) -> None:
+    calendar.keep_account("google", [Agenda("Fériés", (_event(5),))])
+    with pytest.raises(ValueError, match="lecture seule"):
+        calendar.replace_event(_all(calendar)[0], None)
+    assert len(_all(calendar)) == 1
 
 
 def test_events_kept_by_an_older_iris_are_replaced(

@@ -375,6 +375,14 @@ def test_the_user_changes_an_event_of_the_account(scene: Scene) -> None:
     assert scene.online.changed == [(before.key, before, after)] and scene.titles == ["Micro"]
 
 
+def test_a_changed_event_may_get_another_number(scene: Scene) -> None:
+    _connect(scene)
+    before = _shown(scene)
+    scene.online.new_id = "copie"
+    _change(scene, before, replace(before, title="Micro"))
+    assert _shown(scene).key == EventKey("a", "copie", "google") and scene.titles == ["Micro"]
+
+
 def test_the_user_deletes_an_event_of_the_account(scene: Scene) -> None:
     _connect(scene)
     assert _change(scene, _shown(scene), None) == [None]

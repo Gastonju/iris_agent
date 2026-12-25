@@ -26,7 +26,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.agenda import Account, AccountStatus, Agenda, Event, EventProblem
+from shared.agenda import (
+    FILE_ACCOUNT,
+    Account,
+    AccountStatus,
+    Agenda,
+    Event,
+    EventProblem,
+)
 from shared.i18n import tr, translator
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.event_form import ask_event
@@ -89,8 +96,21 @@ _WHAT_IT_DOES = (
 )
 _WHAT_CAN_CHANGE = (
     "Iris ne change un de tes évènements que si tu cliques sur « Modifier » ou « Supprimer », et"
-    " le change aussi dans ton compte. Une réunion avec des invités se change dans Google Agenda"
-    " ou Outlook. Un agenda en lecture seule, comme les jours fériés, ne se change pas."
+    " le change aussi dans ton compte. Une réunion que tu organises avec des invités se change"
+    " dans Google Agenda ou Outlook. Un agenda que tu ne fais que suivre, comme les jours fériés,"
+    " ne se change pas."
+)
+_ALSO_ONLINE = (
+    "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci change."
+)
+_ONLY_IN_IRIS = "Le changement reste dans Iris : ton agenda d'origine ne change pas."
+_REMOVE_ONLINE = (
+    "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette fois-ci"
+    " est supprimée."
+)
+_REMOVE_FROM_IRIS = (
+    "Supprimer « {title} » ? Il disparaîtra seulement d'Iris. S'il se répète, seule cette fois-ci"
+    " est supprimée."
 )
 _PROBLEM_TEXTS = {
     EventProblem.GONE: "Cet évènement n'existe plus dans ton compte.",
@@ -137,6 +157,10 @@ class CalendarControls(Protocol):
 
     def remove(self, name: str) -> None:
         """Retire un agenda importé."""
+        ...
+
+    def replace_event(self, before: Event, after: Event | None) -> None:
+        """Change un évènement importé d'un fichier. Sans `after`, le supprime."""
         ...
 
     def export(self, path: Path) -> int:
@@ -248,7 +272,7 @@ class CalendarPage(QWidget):
         self._month = self._day.replace(day=1)
         self._tasks: Sequence[TodoItem] = ()
         self._events: Sequence[Event] = ()
-        # Nom du service de chaque compte connecté.
+        # Nom du service de chaque compte où un évènement peut changer, vide pour un fichier.
         self._services: dict[str, str] = {}
         # Où en est le changement d'un évènement en ligne, et sa couleur.
         self._progress = ("", theme.slate_500)
@@ -388,6 +412,7 @@ class CalendarPage(QWidget):
         controls = self._accounts
         accounts = controls.accounts() if controls is not None else ()
         self._services = {a.key: tr(a.name) for a in accounts if a.is_connected}
+        self._services[FILE_ACCOUNT] = ""
         detail, offer = QWidget(), QWidget()
         layout = _column(detail)
         layout.addWidget(self._build_day())
@@ -484,20 +509,22 @@ class CalendarPage(QWidget):
         rows.addLayout(buttons, row, 2)
 
     def _change_event(self, event: Event, service: str) -> None:
-        wanted = ask_event(self, event, service)
+        consequence = tr(_ALSO_ONLINE if service else _ONLY_IN_IRIS).format(name=service)
+        wanted = ask_event(self, event, consequence)
         if wanted is not None and wanted != event:
             self._send(event, wanted, service)
 
     def _remove_event(self, event: Event, service: str) -> None:
-        question = tr(
-            "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette"
-            " fois-ci est supprimée."
-        ).format(title=event.title or tr("Sans titre"), name=service)
+        question = tr(_REMOVE_ONLINE if service else _REMOVE_FROM_IRIS).format(
+            title=event.title or tr("Sans titre"), name=service
+        )
         if confirm(self, tr("Supprimer l'évènement"), question, tr("Supprimer"), is_final=True):
             self._send(event, None, service)
 
     def _send(self, event: Event, wanted: Event | None, service: str) -> None:
-        if self._accounts is not None:
+        if not service:
+            self._save(lambda: self._calendar.replace_event(event, wanted))
+        elif self._accounts is not None:
             self._say_progress(tr("Envoi à {name}…").format(name=service))
             self._accounts.change_event(event, wanted)
 

@@ -1,4 +1,4 @@
-"""Fenêtre qui modifie un évènement venu de Google Agenda ou d'Outlook."""
+"""Fenêtre qui modifie un évènement du calendrier."""
 
 from __future__ import annotations
 
@@ -21,23 +21,23 @@ _ONE_DAY = timedelta(days=1)
 _USUAL_START, _USUAL_END = day_time(9), day_time(10)
 
 
-def ask_event(parent: QWidget, event: Event, service: str) -> Event | None:
+def ask_event(parent: QWidget, event: Event, consequence: str) -> Event | None:
     """Laisse l'utilisateur modifier un évènement, et attend sa réponse.
 
     Args:
         parent: Élément de la fenêtre d'Iris qui la demande.
         event: Évènement à modifier.
-        service: Où il sera changé, comme « Google Agenda ».
+        consequence: Ce que le changement touche, déjà traduit.
 
     Returns:
         L'évènement voulu, `None` si l'utilisateur renonce.
     """
-    form = _EventForm(parent, event, service)
+    form = _EventForm(parent, event, consequence)
     return form.wanted if form.ask() else None
 
 
 class _EventForm(IrisDialog):
-    def __init__(self, parent: QWidget, event: Event, service: str) -> None:
+    def __init__(self, parent: QWidget, event: Event, consequence: str) -> None:
         super().__init__(parent, tr("Modifier l'évènement"))
         theme = theme_manager.current
         self._event = self.wanted = event
@@ -84,11 +84,7 @@ class _EventForm(IrisDialog):
         self._problem = make_label(tr("La fin est avant le début."), color=theme.red, size=12)
         self._problem.hide()
         self.body.addWidget(self._problem)
-        note = tr(
-            "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci"
-            " change."
-        )
-        label = make_label(note.format(name=service), color=theme.slate_500, size=12)
+        label = make_label(consequence, color=theme.slate_500, size=12)
         label.setWordWrap(True)
         self.body.addSpacing(4)
         self.body.addWidget(label)

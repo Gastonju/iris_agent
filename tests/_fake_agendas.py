@@ -60,6 +60,7 @@ class FakeOnline:
         self.saved: dict[str, tuple[str, date]] = {}
         self.deleted: list[str] = []
         self.changed: list[tuple[EventKey, Event, Event]] = []
+        self.new_id = ""
         self.gone: set[str] = set()
         self.created: list[str] = []
         self.problem: AgendaError | None = None
@@ -97,11 +98,12 @@ class FakeOnline:
         self.saved[event_id] = (title, day)
         return event_id
 
-    def change(self, key: EventKey, before: Event, after: Event) -> None:
+    def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Voir `OnlineAgenda`."""
         if self.problem is not None:
             raise self.problem
         self.changed.append((key, before, after))
+        return self.new_id or key.event_id
 
     def delete(self, calendar_id: str, event_id: str) -> None:
         """Voir `OnlineAgenda`."""

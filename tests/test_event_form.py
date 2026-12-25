@@ -50,7 +50,7 @@ def _ask(window: QWidget, event: Event, act: Callable[[_EventForm], None]) -> Ev
                 form.reject()
 
     QTimer.singleShot(0, _act)
-    return ask_event(window, event, "Google Agenda")
+    return ask_event(window, event, "Le changement se fait aussi dans Google Agenda.")
 
 
 def _click(form: _EventForm, text: str) -> None:

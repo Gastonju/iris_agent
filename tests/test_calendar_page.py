@@ -22,7 +22,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.agenda import Account, AccountStatus, Agenda, Event, EventKey, EventProblem
+from shared.agenda import (
+    FILE_ACCOUNT,
+    Account,
+    AccountStatus,
+    Agenda,
+    Event,
+    EventKey,
+    EventProblem,
+)
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import calendar_page, todo_page
@@ -67,6 +75,12 @@ class FakeCalendar:
     def remove(self, name: str) -> None:
         self._check()
         del self.kept[name]
+
+    def replace_event(self, before: Event, after: Event | None) -> None:
+        self._check()
+        for name, events in self.kept.items():
+            changed = [after if event == before else event for event in events]
+            self.kept[name] = tuple(event for event in changed if event is not None)
 
     def export(self, path: Path) -> int:
         if path.name == "refuse.ics":
@@ -311,7 +325,7 @@ def _buttons(page: CalendarPage) -> set[str]:
 @pytest.mark.parametrize(
     ("event", "account"),
     [
-        # Fichier importé, réunion avec des invités ou agenda en lecture seule.
+        # Réunion de l'utilisateur avec des invités, ou agenda en lecture seule.
         (replace(COURSE, key=None), CONNECTED),
         # Accès perdu : il ne passerait pas.
         (COURSE, replace(CONNECTED, status=AccountStatus.EXPIRED)),
@@ -355,6 +369,35 @@ def test_an_online_event_is_changed_from_its_day(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(calendar_page, "ask_event", lambda *_: wanted)
     _click(page, "Modifier")
     assert accounts.sent == [(COURSE, wanted)]
+
+
+def test_an_event_of_a_file_changes_only_in_iris(monkeypatch: pytest.MonkeyPatch) -> None:
+    course = replace(COURSE, key=EventKey("Cours", "", FILE_ACCOUNT))
+    accounts, calendar = FakeAccounts(CONNECTED), FakeCalendar(Agenda("Cours", (course,)))
+    page = _page(calendar, accounts=accounts)
+    said: list[str] = []
+
+    def _ask(_page: object, event: Event, consequence: str) -> Event:
+        said.append(consequence)
+        return replace(event, title="Micro")
+
+    monkeypatch.setattr(calendar_page, "ask_event", _ask)
+    _click(page, "Modifier")
+    assert said == [calendar_page._ONLY_IN_IRIS] and _lines(page, TODAY) == ["09:00 Micro"]
+    asked = _answer(monkeypatch, True)
+    _click(page, "Supprimer")
+    assert "seulement d'Iris" in asked[0]
+    assert _lines(page, TODAY) == [] and accounts.sent == []
+
+
+def test_a_full_disk_while_changing_an_event_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    course = replace(COURSE, key=EventKey("Cours", "", FILE_ACCOUNT))
+    calendar = FakeCalendar(Agenda("Cours", (course,)))
+    page = _page(calendar)
+    _answer(monkeypatch, True)
+    monkeypatch.setattr(calendar, "replace_event", _full_disk)
+    _click(page, "Supprimer")
+    assert calendar_page._NOT_SAVED in _texts(page) and "Macro" in _texts(page)
 
 
 @pytest.mark.parametrize("problem", EventProblem)
@@ -564,7 +607,7 @@ def test_a_full_disk_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calendar_page._NOT_SAVED in _texts(page) and "Cours" in _texts(page)
 
 
-def _full_disk(_name: str) -> None:
+def _full_disk(*_: object) -> None:
     raise sqlite3.OperationalError("database or disk is full")
 
 
@@ -640,7 +683,9 @@ def test_every_text_of_the_page_is_translated() -> None:
     texts |= {
         value
         for name, value in vars(calendar_page).items()
-        if name.isupper() and isinstance(value, str) and name != "_EXPORT_NAME"
+        if name.isupper()
+        and isinstance(value, str)
+        and name not in ("_EXPORT_NAME", "FILE_ACCOUNT")
     }
     texts |= set(calendar_page._STATUS_TEXTS.values())
     texts |= set(calendar_page._PROBLEM_TEXTS.values())
