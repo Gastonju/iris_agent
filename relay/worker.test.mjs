@@ -1,8 +1,15 @@
 // Lancé par tests/test_ai_relay.py (`node --test`). Groq est simulé, la clé est inventée.
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import { afterEach, test } from "node:test";
 
-import worker from "./worker.mjs";
+// Ce module n'existe que chez Cloudflare : on en donne ici la partie utile.
+const cloudflare = "export class DurableObject { constructor(ctx) { this.ctx = ctx; } }";
+const resolve = `export const resolve = (name, context, next) => name === "cloudflare:workers"
+  ? { url: ${JSON.stringify(`data:text/javascript,${cloudflare}`)}, shortCircuit: true }
+  : next(name, context);`;
+register(`data:text/javascript,${encodeURIComponent(resolve)}`);
+const { default: worker, DailyCount } = await import("./worker.mjs");
 
 const KEY = "gsk_" + "k".repeat(40);
 const ADDRESS = "https://relay.example/openai/v1/chat/completions";
@@ -14,10 +21,33 @@ const ASKED = {
   include_reasoning: false,
   response_format: { type: "json_schema" },
 };
+const DAILY_LIMIT = 50;
 const realFetch = globalThis.fetch;
-afterEach(() => {
+let counts = new Map();
+afterEach((context) => {
   globalThis.fetch = realFetch;
+  counts = new Map();
+  context.mock.timers.reset();
 });
+
+/** Les compteurs de Cloudflare, gardés en mémoire. */
+const DAILY_COUNT = {
+  idFromName: (name) => name,
+  get(name) {
+    if (!counts.has(name)) {
+      const saved = new Map();
+      const storage = {
+        get: async (key) => saved.get(key),
+        put: async (key, value) => void saved.set(key, value),
+        setAlarm: async (time) => void saved.set("alarm", time),
+        deleteAll: async () => saved.clear(),
+      };
+      counts.set(name, Object.assign(new DailyCount({ storage }), { saved }));
+    }
+    return counts.get(name);
+  },
+};
+const from = (address) => ({ headers: { "CF-Connecting-IP": address } });
 
 /** Remplace Groq. Rend la liste des demandes qu'il reçoit. */
 function fakeGroq(answer) {
@@ -41,7 +71,8 @@ function send(body, { success = true, url = ADDRESS, method = "POST", headers = 
     seen.push(key);
     return { success };
   };
-  return worker.fetch(request, { GROQ_API_KEY: KEY, LIMITER: { limit } }).then((answer) => {
+  const env = { GROQ_API_KEY: KEY, LIMITER: { limit }, DAILY_COUNT };
+  return worker.fetch(request, env).then((answer) => {
     answer.visitors = seen;
     return answer;
   });
@@ -125,6 +156,72 @@ test("someone who asks too often waits, without costing anything", async () => {
   assert.equal(answer.headers.get("Retry-After"), "60");
   assert.deepEqual(answer.visitors, ["192.0.2.7"]);
   assert.equal(calls.length, 0);
+});
+
+test("each person has a number of requests a day, and only for themselves", async () => {
+  const calls = fakeGroq(() => Response.json({}));
+  for (let i = 0; i < DAILY_LIMIT; i++) {
+    assert.equal((await send(ASKED, from("192.0.2.7"))).status, 200);
+  }
+  const answer = await send(ASKED, from("192.0.2.7"));
+  assert.equal(answer.status, 429);
+  assert.equal(calls.length, DAILY_LIMIT);
+  assert.equal((await send(ASKED, from("192.0.2.8"))).status, 200);
+});
+
+test("the count starts again at midnight, and nothing is kept", async (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 31, 23, 59, 0) });
+  fakeGroq(() => Response.json({}));
+  for (let i = 0; i < DAILY_LIMIT; i++) {
+    await send(ASKED, from("192.0.2.7"));
+  }
+  const answer = await send(ASKED, from("192.0.2.7"));
+  assert.equal(answer.headers.get("Retry-After"), "60");
+  const [yesterday] = counts.values();
+  assert.equal(yesterday.saved.get("alarm"), Date.UTC(2027, 0, 1));
+  context.mock.timers.setTime(Date.UTC(2027, 0, 1));
+  assert.equal((await send(ASKED, from("192.0.2.7"))).status, 200);
+  await yesterday.alarm();
+  assert.equal(yesterday.saved.size, 0);
+});
+
+test("a request that Groq did not take is not counted", async () => {
+  for (const answer of [() => new Response("{}", { status: 429 }), () => Promise.reject(new Error())]) {
+    fakeGroq(answer);
+    for (let i = 0; i <= DAILY_LIMIT; i++) {
+      await send(ASKED, from("192.0.2.7"));
+    }
+  }
+  assert.equal([...counts.values()][0].saved.get("count"), 0);
+});
+
+test("a refused request is not counted", async () => {
+  fakeGroq(() => Response.json({}));
+  await send({ ...ASKED, model: "other" });
+  await send(ASKED, { success: false });
+  assert.equal(counts.size, 0);
+});
+
+test("a computer that changes its IPv6 address is still the same person", async () => {
+  fakeGroq(() => Response.json({}));
+  const seen = [];
+  for (const address of [
+    "2001:db8:12:34:aaaa:bbbb:cccc:dddd",
+    "2001:db8:12:34::1",
+    "2001:db8:12:35::1",
+    "2001:db8::1",
+    "192.0.2.7",
+  ]) {
+    seen.push(...(await send(ASKED, from(address))).visitors);
+  }
+  assert.deepEqual(seen, [
+    "2001:db8:12:34",
+    "2001:db8:12:34",
+    "2001:db8:12:35",
+    "2001:db8:0:0",
+    "192.0.2.7",
+  ]);
+  assert.equal(counts.size, 4);
 });
 
 test("Groq out of reach is an error, not a crash", async () => {
