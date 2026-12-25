@@ -160,9 +160,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Corrigé": "Fixed",
     "À : Madame Durand": "To: Madame Durand",
     "Objet : Rapport de stage": "Subject: Internship report",
-    "Devoir de macro": "Macro homework",
-    "Partiel de statistiques": "Statistics midterm",
-    "Rendre les livres": "Return the books",
     "Exercice 2": "Exercise 2",
     "Dérive f(x) = x² + 3x.": "Differentiate f(x) = x² + 3x.",
     "Dérive chaque terme, l'un après l'autre.": "Differentiate each term, one after the other.",
@@ -207,15 +204,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Underlines your mistakes as you write, in French and in English: in your emails, your "
         "messages, Word or PowerPoint. One click fixes them, explains the rule or rewrites your "
         "text."
-    ),
-    "À faire et calendrier": "To do and calendar",
-    (
-        "Note tes devoirs, tes examens et tes tâches : Iris te rappelle ce qui approche. "
-        "Connecte tes comptes Google et Outlook pour voir tes agendas à côté, toujours à jour."
-    ): (
-        "Write down your homework, exams and tasks: Iris reminds you of what is coming up. "
-        "Connect your Google and Outlook accounts to see your calendars alongside, always up to "
-        "date."
     ),
     (
         "Relit ton mail avant l'envoi : un ton trop familier pour un prof ou un employeur, un "
@@ -949,7 +937,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "jusqu'à {time}": "until {time}",
     "à partir de {time}": "from {time}",
     "Sans titre": "Untitled",
-    "Ajouter ce jour-là": "Add on this day",
+    "Ajouter une tâche": "Add a task",
+    "Remplacer": "Replace",
     "Rien ce jour-là.": "Nothing on this day.",
     "Agendas importés": "Imported calendars",
     "Évènements : {n}": "Events: {n}",

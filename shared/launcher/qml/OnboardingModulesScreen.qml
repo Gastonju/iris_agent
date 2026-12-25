@@ -21,7 +21,6 @@ Item {
     readonly property var scenesByKey: ({
         "focus_guard": focusGuardScene,
         "writing_coach": writingCoachScene,
-        "planner": plannerScene,
         "email_coach": emailCoachScene,
         "tutor": tutorScene,
         "article_reader": articleReaderScene,
@@ -92,7 +91,7 @@ Item {
                         readonly property bool active: root.selectedIndex === pill.modelData.index
 
                         width: moduleList.width
-                        height: 36
+                        height: 40
                         radius: 13
                         // Changement instantané, jamais animé : un fondu ici
                         // désynchronisait la boîte (200 ms) du texte (gras/
@@ -211,11 +210,6 @@ Item {
     Component {
         id: writingCoachScene
         WritingCoachScene { animationsEnabled: root.animationsEnabled }
-    }
-
-    Component {
-        id: plannerScene
-        PlannerScene { animationsEnabled: root.animationsEnabled }
     }
 
     Component {

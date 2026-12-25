@@ -25,7 +25,6 @@ from shared.launcher.ai_uses import AI_USES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
-    PLANNER,
     TUTOR_KEY,
     WRITING_COACH_KEY,
     build_catalog,
@@ -111,24 +110,17 @@ class TestModulesPayload:
 
         flat_modules = payload["modules"]
         assert isinstance(flat_modules, list)
-        assert len(flat_modules) == 11
-        assert [module["index"] for module in flat_modules] == list(range(11))
+        assert len(flat_modules) == 10
+        assert [module["index"] for module in flat_modules] == list(range(10))
 
     @pytest.mark.parametrize(
         ("supported", "expected"),
         [
             (
                 _EVERY_MODULE,
-                [
-                    "focus_guard",
-                    "writing_coach",
-                    "planner",
-                    "email_coach",
-                    "tutor",
-                    "article_reader",
-                ],
+                ["focus_guard", "writing_coach", "email_coach", "tutor", "article_reader"],
             ),
-            (frozenset(), ["focus_guard", "planner"]),
+            (frozenset(), ["focus_guard"]),
         ],
     )
     def test_only_the_modules_of_this_system_are_ready(
@@ -445,15 +437,14 @@ class TestModulesScreen:
 _SCENE_OBJECT_NAME_BY_INDEX = {
     0: "focusGuardScene",
     1: "writingCoachScene",
-    2: "plannerScene",
-    3: "emailCoachScene",
-    4: "tutorScene",
-    5: "articleReaderScene",
-    6: "portfolioScene",
-    7: "financeTrackerScene",
-    8: "autonomousActionsScene",
-    9: "meetingPrepScene",
-    10: "callAssistantScene",
+    2: "emailCoachScene",
+    3: "tutorScene",
+    4: "articleReaderScene",
+    5: "portfolioScene",
+    6: "financeTrackerScene",
+    7: "autonomousActionsScene",
+    8: "meetingPrepScene",
+    9: "callAssistantScene",
 }
 
 
@@ -468,7 +459,7 @@ def test_every_text_of_the_presentation_exists_in_english() -> None:
     shown |= {
         text
         for section in build_catalog(_EVERY_MODULE)
-        for module in (*section.modules, PLANNER)
+        for module in section.modules
         for text in (module.tagline, module.long_description)
     }
 

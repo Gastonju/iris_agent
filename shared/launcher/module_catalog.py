@@ -89,22 +89,6 @@ class PlanSection:
     modules: tuple[ModuleInfo, ...]
 
 
-# Montré par la présentation seulement : dans l'app, « À faire » et « Calendrier » sont des
-# pages de la barre latérale, pas une tuile de l'accueil.
-PLANNER = ModuleInfo(
-    key="planner",
-    name="À faire et calendrier",
-    tagline="Tes devoirs, tes examens et tes agendas au même endroit.",
-    long_description=(
-        "Note tes devoirs, tes examens et tes tâches : Iris te rappelle ce qui approche. "
-        "Connecte tes comptes Google et Outlook pour voir tes agendas à côté, toujours à jour."
-    ),
-    icon="todo",
-    state=ModuleState.ACTIVE,
-    plan=Plan.FREE,
-)
-
-
 def supported_modules() -> frozenset[str]:
     """Modules déjà faits qui marchent sur ce système (hors Focus Guard, présent partout).
 

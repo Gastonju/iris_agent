@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from datetime import time as day_time
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -20,7 +21,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
-    QMessageBox,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -28,12 +28,14 @@ from PySide6.QtWidgets import (
 
 from shared.agenda import Account, AccountStatus, Agenda, Event
 from shared.i18n import tr, translator
+from shared.launcher.confirm_dialog import confirm
 from shared.launcher.todo_page import (
     TodoControls,
     TodoItem,
+    build_task_row,
+    confirms_removal,
     is_over,
     kind_colors,
-    kind_pill,
     read_tasks,
 )
 from shared.launcher.widgets import (
@@ -200,7 +202,7 @@ class CalendarPage(QWidget):
         theme: Theme,
         calendar: CalendarControls,
         todo: TodoControls,
-        on_add: Callable[[date], None],
+        on_form: Callable[[date | TodoItem], None],
         today: Callable[[], date] = date.today,
         accounts: AccountControls | None = None,
     ) -> None:
@@ -210,14 +212,15 @@ class CalendarPage(QWidget):
             theme: Thème actif.
             calendar: Les agendas importés.
             todo: Les tâches.
-            on_add: Appelé avec le jour choisi pour y ajouter une tâche.
+            on_form: Ouvre le formulaire d'une tâche, avec celle à modifier ou le jour d'une
+                nouvelle.
             today: Date du jour.
             accounts: Comptes en ligne, `None` si cette version d'Iris n'en propose pas.
         """
         super().__init__()
         self._theme, self._calendar, self._todo = theme, calendar, todo
         self._accounts = accounts
-        self._on_add, self._today = on_add, today
+        self._on_form, self._today = on_form, today
         self._locale = QLocale(translator.language)
         self._day = today()
         self._month = self._day.replace(day=1)
@@ -388,39 +391,61 @@ class CalendarPage(QWidget):
         name = self._locale.toString(_qdate(day), "dddd d MMMM yyyy")
         title = make_label(name[:1].upper() + name[1:], color=theme.slate_900, size=14, bold=True)
         top.addWidget(title, 1)
-        add = make_button(tr("Ajouter ce jour-là"), bg=theme.teal, fg=theme.white)
-        add.clicked.connect(lambda: self._on_add(day))
+        add = self._plain_button(tr("Ajouter une tâche"))
+        add.clicked.connect(lambda: self._on_form(day))
         top.addWidget(add)
         layout.addLayout(top)
+        tasks, events = self._tasks_on(day), self._events_on(day)
+        task_rows = QVBoxLayout()
+        # Chaque ligne a déjà ses marges.
+        task_rows.setSpacing(0)
+        for item in tasks:
+            task_rows.addWidget(
+                build_task_row(
+                    theme,
+                    item,
+                    self._today(),
+                    on_done=partial(self._set_done, item.id),
+                    on_change=partial(self._on_form, item),
+                    on_remove=partial(self._remove_task, item),
+                    shows_due=False,
+                )
+            )
+        layout.addLayout(task_rows)
         rows = QGridLayout()
         rows.setHorizontalSpacing(14)
         rows.setVerticalSpacing(10)
         rows.setColumnStretch(1, 1)
-        for item in self._tasks_on(day):
-            color = theme.slate_400 if is_over(item, self._today()) else theme.slate_900
-            self._add_row(rows, kind_pill(theme, item.kind), item.title, color)
-        for event in self._events_on(day):
-            hours = make_label(hours_text(event, day), color=theme.slate_500, size=12, bold=True)
-            title_text = event.title or tr("Sans titre")
-            self._add_row(rows, hours, title_text, theme.slate_900, event.place)
+        for event in events:
+            self._add_event(rows, event)
         layout.addLayout(rows)
-        if not rows.count():
+        if not tasks and not events:
             layout.addWidget(make_label(tr("Rien ce jour-là."), color=theme.slate_500, size=13))
         return card
 
-    def _add_row(
-        self, rows: QGridLayout, first: QWidget, title: str, color: str, place: str = ""
-    ) -> None:
+    def _add_event(self, rows: QGridLayout, event: Event) -> None:
+        theme, row = self._theme, rows.rowCount()
+        hours = hours_text(event, self._day)
+        rows.addWidget(make_label(hours, color=theme.slate_500, size=12, bold=True), row, 0)
         texts = QVBoxLayout()
         texts.setSpacing(1)
-        for text, size, text_color in ((title, 13, color), (place, 12, self._theme.slate_500)):
+        title = event.title or tr("Sans titre")
+        for text, size, color in (
+            (title, 13, theme.slate_900),
+            (event.place, 12, theme.slate_500),
+        ):
             if text:
-                label = make_label(text, color=text_color, size=size)
+                label = make_label(text, color=color, size=size)
                 label.setWordWrap(True)
                 texts.addWidget(label)
-        row = rows.rowCount()
-        rows.addWidget(first, row, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         rows.addLayout(texts, row, 1)
+
+    def _set_done(self, task_id: int, is_done: bool) -> None:
+        self._save(lambda: self._todo.set_done(task_id, is_done))
+
+    def _remove_task(self, item: TodoItem) -> None:
+        if confirms_removal(self, item):
+            self._save(lambda: self._todo.remove(item.id))
 
     # ─── Comptes en ligne ─────────────────────────────────────────────────────
 
@@ -463,7 +488,8 @@ class CalendarPage(QWidget):
         ).format(
             name=f"{tr(account.name)} ({account.owner})" if account.owner else tr(account.name)
         )
-        if self._confirms(tr("Se déconnecter"), question):
+        title = tr("Se déconnecter")
+        if confirm(self, title, question, title):
             self._save(lambda: controls.disconnect_account(account.key))
 
     # ─── Agendas venus d'un fichier ───────────────────────────────────────────
@@ -475,7 +501,7 @@ class CalendarPage(QWidget):
 
     def _remove(self, name: str) -> None:
         question = tr("Retirer « {name} » du calendrier ? Tu pourras le réimporter.")
-        if self._confirms(tr("Retirer l'agenda"), question.format(name=name)):
+        if confirm(self, tr("Retirer l'agenda"), question.format(name=name), tr("Retirer")):
             self._message.hide()
             self._save(lambda: self._calendar.remove(name))
 
@@ -531,7 +557,7 @@ class CalendarPage(QWidget):
         known = {name for name, _count in self._calendar.agendas()}
         replaced = ", ".join(f"« {agenda.name} »" for agenda in agendas if agenda.name in known)
         question = tr("Déjà importé : {names}. Remplacer par ce fichier ?").format(names=replaced)
-        if replaced and not self._confirms(tr("Importer un agenda"), question):
+        if replaced and not confirm(self, tr("Importer un agenda"), question, tr("Remplacer")):
             return
         for agenda in agendas:
             self._calendar.keep(agenda)
@@ -567,10 +593,6 @@ class CalendarPage(QWidget):
     def _say(self, text: str, count: int = 0) -> None:
         self._message.setText(tr(text).format(n=count))
         self._message.show()
-
-    def _confirms(self, title: str, question: str) -> bool:
-        answer = QMessageBox.question(self.window(), title, question)
-        return answer == QMessageBox.StandardButton.Yes
 
     def _plain_button(self, text: str) -> QAbstractButton:
         theme = self._theme

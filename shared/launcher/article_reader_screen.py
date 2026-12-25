@@ -6,9 +6,10 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Protocol
 
-from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
+from shared.launcher.confirm_dialog import confirm
 from shared.launcher.module_screen import (
     ModuleControls,
     build_ai_consent_row,
@@ -158,8 +159,8 @@ def _note_row(
 
     def forget() -> None:
         question = tr("Supprimer cette note ? Tu ne pourras pas la retrouver.")
-        answer = QMessageBox.question(buttons.window(), tr("Supprimer la note"), question)
-        if answer == QMessageBox.StandardButton.Yes:
+        title = tr("Supprimer la note")
+        if confirm(buttons, title, question, tr("Supprimer"), is_final=True):
             reader.forget_note(note.id)
             on_changed()
 

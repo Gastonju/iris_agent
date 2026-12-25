@@ -21,9 +21,9 @@ Item {
     // Poussé depuis Python, voir `onboarding_wizard._build_modules_payload()`.
     required property var modulesData
 
-    // Ces modules n'existent que sous Windows : ne pas les promettre ailleurs.
+    // Ailleurs que sous Windows, seul Focus Guard marche : ne pas promettre le reste.
     readonly property bool helpsOnThePage: modulesData.modules.some(
-        module => module.ready && !["focus_guard", "planner"].includes(module.key))
+        module => module.ready && module.key !== "focus_guard")
 
     readonly property var lines: [
         {
