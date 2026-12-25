@@ -16,6 +16,8 @@ import keyring.errors
 logger = logging.getLogger(__name__)
 
 _KEYRING_NAMESPACE = "iris_agent"
+# Le trousseau de Windows refuse plus de 1 280 caractères ; un accès Microsoft peut en avoir plus.
+_PART_CHARS = 1000
 
 
 def shared_service(service: str) -> str:
@@ -83,3 +85,44 @@ def delete_api_key(service: str) -> bool:
         logger.warning("Impossible de supprimer la clé API du service '%s' du trousseau", service)
         return False
     return True
+
+
+def get_long_secret(name: str) -> str | None:
+    """Lit un secret rangé par `set_long_secret`, `None` s'il n'y en a pas."""
+    parts: list[str] = []
+    while (part := _read(_part_name(name, len(parts)))) is not None:
+        parts.append(part)
+    return "".join(parts) or None
+
+
+def set_long_secret(name: str, value: str) -> bool:
+    """Range un secret de n'importe quelle longueur, en plusieurs morceaux.
+
+    Args:
+        name: Nom du secret.
+        value: Sa valeur. Jamais loggée.
+
+    Returns:
+        `False` si le trousseau refuse : rien n'est gardé.
+    """
+    parts = [value[start : start + _PART_CHARS] for start in range(0, len(value), _PART_CHARS)]
+    if not all(set_api_key(_part_name(name, index), part) for index, part in enumerate(parts)):
+        delete_long_secret(name)
+        return False
+    # L'ancien secret pouvait être plus long.
+    _delete_parts(name, len(parts))
+    return True
+
+
+def delete_long_secret(name: str) -> None:
+    """Efface un secret rangé par `set_long_secret`, s'il existe."""
+    _delete_parts(name, 0)
+
+
+def _delete_parts(name: str, index: int) -> None:
+    while _read(_part_name(name, index)) is not None and delete_api_key(_part_name(name, index)):
+        index += 1
+
+
+def _part_name(name: str, index: int) -> str:
+    return f"{name}_{index}"

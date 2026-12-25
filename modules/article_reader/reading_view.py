@@ -43,7 +43,7 @@ _PROBLEM_MESSAGES = {
     Problem.PAGE_LEFT: "L'article n'est plus affiché. Reviens sur sa page, puis réessaie.",
     Problem.PROTECTED: "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.",
     Problem.NOT_ALLOWED: "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.",
-    Problem.SCANNED: "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.",
+    Problem.SCANNED: "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte.",
 }
 _EXCERPT = "Le site ne montre que le début de cet article : la suite n'est pas prise en compte."
 # Réessayer donnerait le même résultat.

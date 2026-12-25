@@ -161,8 +161,6 @@ def make_pill(
         Le widget pilule assemblé.
     """
     pill = QFrame()
-    border_rule = f"border: 1px solid {border};" if border else "border: none;"
-    style_frame(pill, "ui-pill", f"background-color: {bg}; border-radius: 20px; {border_rule}")
     layout = QHBoxLayout(pill)
     layout.setContentsMargins(11, 5, 11, 5)
     layout.setSpacing(6)
@@ -174,6 +172,13 @@ def make_pill(
     layout.addWidget(make_label(text, color=fg, size=size, bold=bold))
     if trailing is not None:
         layout.addWidget(trailing)
+    border_rule = f"border: 1px solid {border};" if border else "border: none;"
+    # Qt dessine des coins carrés dès que l'arrondi dépasse la moitié de la hauteur.
+    radius = pill.sizeHint().height() // 2
+    style_frame(
+        pill, "ui-pill", f"background-color: {bg}; border-radius: {radius}px; {border_rule}"
+    )
+    pill.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
     return pill
 
 

@@ -777,8 +777,143 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.": (
         "This PDF is password-protected. Iris can't read it."
     ),
-    "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.": (
-        "This PDF contains images, not text. Iris can't read it yet."
+    "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte.": (
+        "This PDF is made of images, and Iris can't make out any text in it."
+    ),
+    # Page « À faire » (shared/launcher/todo_page.py)
+    "À faire": "To do",
+    "Tes tâches, tes devoirs et tes examens.": "Your tasks, homework and exams.",
+    "Ex. : rendre le devoir de macro": "E.g. hand in the macro homework",
+    "Tâche": "Task",
+    "Devoir": "Homework",
+    "Examen": "Exam",
+    "Sans date": "No date",
+    "Demain": "Tomorrow",
+    "Autre date": "Another date",
+    "Ajouter": "Add",
+    "Enregistrer": "Save",
+    "En retard": "Late",
+    "Les 7 prochains jours": "Next 7 days",
+    "Plus tard": "Later",
+    "Terminé": "Done",
+    "hier": "yesterday",
+    "aujourd'hui": "today",
+    "demain": "tomorrow",
+    "dans {n} jours": "in {n} days",
+    "il y a {n} jours": "{n} days ago",
+    "Rien pour l'instant. Note ton prochain devoir ou ton prochain examen.": (
+        "Nothing yet. Write down your next homework or your next exam."
+    ),
+    "Iris n'arrive pas à lire ta liste. Redémarre Iris pour réessayer.": (
+        "Iris can't read your list. Restart Iris to try again."
+    ),
+    "Iris n'a pas pu enregistrer ta liste. Vérifie qu'il reste de la place sur ton disque.": (
+        "Iris couldn't save your list. Check that there is some room left on your disk."
+    ),
+    "Modifier": "Edit",
+    "Supprimer la tâche": "Delete the task",
+    "Supprimer « {title} » ? Tu ne pourras pas la retrouver.": (
+        "Delete “{title}”? You won't be able to get it back."
+    ),
+    "À faire bientôt": "Coming up",
+    "Tout voir": "See all",
+    "et {n} de plus": "and {n} more",
+    # Page « Calendrier » (shared/launcher/calendar_page.py)
+    "Tes devoirs, tes examens et tes agendas au même endroit.": (
+        "Your homework, exams and calendars in one place."
+    ),
+    "Mes comptes": "My accounts",
+    "Google Agenda": "Google Calendar",
+    "Se connecter": "Sign in",
+    "Se déconnecter": "Sign out",
+    "À jour à {time}": "Up to date at {time}",
+    "Iris montre tes agendas ici, et ajoute dans ton compte un agenda « Iris » avec tes devoirs,"
+    " tes examens et tes tâches datées. Iris ne modifie rien d'autre. Ton ordinateur parle"
+    " directement à Google ou à Outlook, sans passer par nous.": (
+        "Iris shows your calendars here, and adds an “Iris” calendar to your account with your"
+        " homework, exams and dated tasks. Iris changes nothing else. Your computer talks directly"
+        " to Google or Outlook, without going through us."
+    ),
+    "Pas connecté": "Not signed in",
+    "La connexion n'a pas été acceptée.": "The sign-in was not accepted.",
+    "Il manque un accès : recommence, et coche toutes les cases.": (
+        "One permission is missing: try again and tick every box."
+    ),
+    "La connexion a échoué. Vérifie ta connexion Internet, puis recommence.": (
+        "The sign-in failed. Check your Internet connection, then try again."
+    ),
+    "L'accès a expiré ou a été retiré. Reconnecte-toi.": (
+        "The access has expired or was removed. Sign in again."
+    ),
+    "Termine la connexion dans ton navigateur.": "Finish in your browser.",
+    "Connecté, mise à jour en cours": "Signed in, updating",
+    "Pas à jour pour l'instant. Iris réessaie toute seule.": (
+        "Not up to date right now. Iris will try again on its own."
+    ),
+    "Déconnecter {name} ? Ses évènements quittent Iris. L'agenda « Iris » reste dans ton"
+    " compte : tu peux l'y supprimer.": (
+        "Sign out of {name}? Its events leave Iris. The “Iris” calendar stays in your account:"
+        " you can delete it there."
+    ),
+    # Page vue dans le navigateur à la fin de la connexion (modules/planner/adapters/sign_in.py)
+    "C'est fait. Tu peux fermer cette page et revenir dans Iris.": (
+        "All done. You can close this page and go back to Iris."
+    ),
+    "Iris n'est pas connectée. Tu peux fermer cette page.": (
+        "Iris is not signed in. You can close this page."
+    ),
+    "Mois précédent": "Previous month",
+    "Mois suivant": "Next month",
+    "Toute la journée": "All day",
+    "jusqu'à {time}": "until {time}",
+    "à partir de {time}": "from {time}",
+    "Sans titre": "Untitled",
+    "Ajouter ce jour-là": "Add on this day",
+    "Rien ce jour-là.": "Nothing on this day.",
+    "Agendas importés": "Imported calendars",
+    "Évènements : {n}": "Events: {n}",
+    "Retirer l'agenda": "Remove the calendar",
+    "Retirer « {name} » du calendrier ? Tu pourras le réimporter.": (
+        "Remove “{name}” from the calendar? You can import it again."
+    ),
+    "Importer un agenda": "Import a calendar",
+    "Exporter mes dates": "Export my dates",
+    "Lecture de ton agenda…": "Reading your calendar…",
+    "Déjà importé : {names}. Remplacer par ce fichier ?": (
+        "Already imported: {names}. Replace with this file?"
+    ),
+    "Évènements importés : {n}.": "Events imported: {n}.",
+    "Aucune date à exporter : note d'abord un devoir.": (
+        "No date to export: write down some homework first."
+    ),
+    "Iris n'a pas pu lire ce fichier. Choisis un agenda .ics, ou le .zip téléchargé depuis"
+    " Google Agenda, de moins de 10 Mo.": (
+        "Iris couldn't read this file. Choose an .ics calendar, or the .zip downloaded from"
+        " Google Calendar, smaller than 10 MB."
+    ),
+    "Rien à ajouter. Iris garde les évènements d'il y a moins d'un an, et des deux ans à venir.": (
+        "Nothing to add. Iris keeps the events of the past year and of the next two years."
+    ),
+    "Dates exportées : {n}. Dans Google Agenda, ouvre Paramètres, puis Importer et exporter,"
+    " et choisis ce fichier.": (
+        "Dates exported: {n}. In Google Calendar, open Settings, then Import & export, and choose"
+        " this file."
+    ),
+    "Pour récupérer ton agenda Google : sur ordinateur, ouvre Google Agenda, puis Paramètres,"
+    " Importer et exporter, Exporter. Importe ensuite ici le fichier téléchargé. Pour le mettre"
+    " à jour plus tard, recommence : le nouveau remplace l'ancien.": (
+        "To get your Google calendar: on a computer, open Google Calendar, then Settings,"
+        " Import & export, Export. Then import the downloaded file here. To update it later, do it"
+        " again: the new one replaces the old one."
+    ),
+    "Iris n'a pas pu enregistrer le calendrier. Vérifie qu'il reste de la place sur ton disque.": (
+        "Iris couldn't save the calendar. Check that there is some room left on your disk."
+    ),
+    "Iris n'a pas pu écrire ce fichier. Choisis un autre dossier.": (
+        "Iris couldn't write this file. Choose another folder."
+    ),
+    "Iris n'arrive pas à lire ton calendrier. Redémarre Iris pour réessayer.": (
+        "Iris can't read your calendar. Restart Iris to try again."
     ),
     # Pastille commune (shared/page_corner)
     "Réviser": "Study",
@@ -895,8 +1030,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce PDF est protégé par un mot de passe. Colle plutôt le texte du cours.": (
         "This PDF is protected by a password. Paste the text of the course instead."
     ),
-    "Ce PDF est fait d'images : Iris ne peut pas le lire. Colle plutôt le texte du cours.": (
-        "This PDF is made of images: Iris can't read it. Paste the text of the course instead."
+    "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte. Colle plutôt le texte du "
+    "cours.": (
+        "This PDF is made of images, and Iris can't make out any text in it. Paste the text of the "
+        "course instead."
     ),
     "Iris lit ton cours et prépare tes fiches…": (
         "Iris is reading your course and making your flashcards…"

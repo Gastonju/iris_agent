@@ -50,6 +50,7 @@ from shared.launcher.article_reader_screen import (
     ArticleReaderControls,
     build_article_reader_screen,
 )
+from shared.launcher.calendar_page import AccountControls, CalendarControls, CalendarPage
 from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
@@ -80,6 +81,7 @@ from shared.launcher.time_format import (
     bar_tooltip,
     format_hour_label,
 )
+from shared.launcher.todo_page import TodoControls, TodoPage, build_soon_card
 from shared.launcher.tutor_screen import (
     TUTOR_AI_DESCRIPTION,
     TUTOR_AI_TITLE,
@@ -156,6 +158,8 @@ OVERVIEW_PERIOD_MONTH = "month"
 OVERVIEW_DAY_START_HOUR = 9
 OVERVIEW_DAY_END_HOUR = 20
 SCREEN_CONSENTS = "consents"
+SCREEN_TODO = "todo"
+SCREEN_CALENDAR = "calendar"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
 SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
@@ -481,6 +485,9 @@ class HomeWindow(QMainWindow):
         article_reader: ArticleReaderControls | None = None,
         tutor: TutorControls | None = None,
         email_coach: ModuleControls | None = None,
+        todo: TodoControls | None = None,
+        calendar: CalendarControls | None = None,
+        agenda_accounts: AccountControls | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -591,6 +598,9 @@ class HomeWindow(QMainWindow):
             article_reader: Module Article Reader, idem.
             tutor: Module Tutor, idem.
             email_coach: Module Email Coach, idem.
+            todo: Tâches, devoirs et examens. `None` : pas de page « À faire ».
+            calendar: Agendas importés. `None`, ou pas de `todo` : pas de page « Calendrier ».
+            agenda_accounts: Comptes Google et Outlook, `None` s'il n'y en a pas.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -693,6 +703,11 @@ class HomeWindow(QMainWindow):
             else True
         )
         self._writing_coach, self._email_coach = writing_coach, email_coach
+        self._todo = todo
+        self._calendar = calendar
+        self._agenda_accounts = agenda_accounts
+        # Jour choisi dans le calendrier pour la prochaine tâche.
+        self._todo_day: date | None = None
         self._article_reader, self._tutor = article_reader, tutor
         self._modules: dict[str, ModuleControls] = {}
         if writing_coach is not None:
@@ -806,7 +821,10 @@ class HomeWindow(QMainWindow):
             self._pomodoro_cycles = self._pomodoro_cycles_provider()
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
-        self._rebuild()
+        # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
+        # choisi, seraient perdus.
+        if self._active_screen not in (SCREEN_TODO, SCREEN_CALENDAR):
+            self._rebuild()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
         """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
@@ -1228,6 +1246,17 @@ class HomeWindow(QMainWindow):
             return self._build_consents_screen(theme)
         if self._active_screen == SCREEN_FOCUS_GUARD_DETAIL:
             return self._build_focus_guard_detail_screen(theme)
+        if self._active_screen == SCREEN_TODO and self._todo is not None:
+            first_due, self._todo_day = self._todo_day, None
+            return TodoPage(theme, self._todo, first_due=first_due)
+        if self._active_screen == SCREEN_CALENDAR and self._todo and self._calendar:
+            return CalendarPage(
+                theme,
+                self._calendar,
+                self._todo,
+                on_add=self._add_on_day,
+                accounts=self._agenda_accounts,
+            )
         if self._active_screen == SCREEN_WRITING_COACH_DETAIL and self._writing_coach is not None:
             return build_writing_coach_screen(
                 theme,
@@ -1258,6 +1287,10 @@ class HomeWindow(QMainWindow):
             )
         return self._build_home_screen(theme)
 
+    def _add_on_day(self, day: date) -> None:
+        self._todo_day = day
+        self._navigate(SCREEN_TODO)
+
     def _build_home_screen(self, theme: Theme) -> QWidget:
         """Construit l'écran "Accueil" (salutation + bilan + catalogue)."""
         content = QWidget()
@@ -1271,14 +1304,26 @@ class HomeWindow(QMainWindow):
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(26, 22, 26, 28)
         body_layout.setSpacing(16)
+        if self._todo is not None:
+            soon = build_soon_card(
+                theme, self._todo, lambda: self._navigate(SCREEN_TODO), date.today()
+            )
+            if soon is not None:
+                body_layout.addWidget(soon)
         body_layout.addWidget(self._build_hero_qml(theme))
         layout.addWidget(body)
         return content
 
     def _build_sidebar(self) -> SidebarQmlWidget:
         """Construit la barre latérale de navigation (direction "Cockpit")."""
+        planner_entries = []
+        if self._todo is not None:
+            planner_entries.append(("todo", tr("À faire"), SCREEN_TODO))
+            if self._calendar is not None:
+                planner_entries.append(("meeting", tr("Calendrier"), SCREEN_CALENDAR))
         nav_entries: list[tuple[str, str, str]] = [
             ("home", tr("Accueil"), SCREEN_HOME),
+            *planner_entries,
             ("chart", tr("Bilan"), SCREEN_OVERVIEW),
             ("grid", tr("Modules"), SCREEN_MODULES),
             ("shield", tr("Consentements"), SCREEN_CONSENTS),

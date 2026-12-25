@@ -400,7 +400,7 @@ def test_a_pdf_file_is_read_page_by_page(tmp_path: Path) -> None:
         sentence("Première page du rapport annuel du groupe."),
         sentence("La marge : 18 %."),
     )
-    source = read_pdf_file(path)
+    source = read_pdf_file(path, Event())
     assert source.find_quote("La marge : 18 %.")[1] == 2
 
 
@@ -416,7 +416,7 @@ def test_an_unreadable_pdf_is_explained(
     else:
         path.write_bytes(content)
     with pytest.raises(ReadingError) as error:
-        read_pdf_file(path)
+        read_pdf_file(path, Event())
     assert error.value.problem is problem
 
 

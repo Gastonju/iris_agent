@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from PySide6.QtWidgets import QApplication
 
@@ -21,6 +23,7 @@ from main import (
     _hourly_bars,
     _hours_around,
     _restore_settings,
+    _start_logging,
 )
 from modules.focus_guard.background import run_in_thread
 from modules.focus_guard.detector import ActivityCategory
@@ -217,3 +220,13 @@ def test_run_in_thread_returns_the_answer_or_none_on_failure() -> None:
 
     assert run_in_thread(lambda: True).result(timeout=5) is True
     assert run_in_thread(_fail).result(timeout=5) is None
+
+
+def test_the_address_of_a_request_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    """Elle contient le code d'accès du relais, ou l'adresse e-mail de l'utilisateur."""
+    caplog.set_level(logging.INFO)
+    _start_logging()
+    answer = httpx.MockTransport(lambda _: httpx.Response(200))
+    with httpx.Client(transport=answer) as client:
+        client.get("https://relais.example/code-secret/moi@example.com")
+    assert "example" not in caplog.text

@@ -1,6 +1,7 @@
 """Lit un fichier PDF, page par page.
 
-Bloquant (6 secondes pour 70 pages pleines de formules) : jamais sur le fil Qt.
+Bloquant (6 secondes pour 70 pages pleines de formules, autant pour 40 pages scannées) :
+jamais sur le fil Qt.
 """
 
 from __future__ import annotations
@@ -9,19 +10,25 @@ import logging
 import re
 from enum import StrEnum
 from pathlib import Path
+from threading import Event
 from urllib.parse import unquote, urlsplit
 
 from PySide6.QtPdf import QPdfDocument
 
 from shared.pdf_text.pdf_formulas import ordered_text
+from shared.pdf_text.scanned_pages import read_scanned_pages
 
 logger = logging.getLogger(__name__)
 
 _LOCAL_DRIVE = re.compile(r"^/[A-Za-z]:/")
 # Au-delà, c'est un livre entier : le lire prendrait des minutes.
 _MAX_PAGES = 300
-# Sans une seule page au-dessus de ce nombre de caractères, c'est un scan.
+# En dessous, la page est une image, peut-être numérotée.
 _MIN_PAGE_CHARS = 20
+# Un scan porte parfois un petit texte sur chaque page, comme « Scanné avec… ».
+_MAX_CAPTION_CHARS = 100
+# L'image d'un titre redonne le titre, avec des fautes : elle doit en dire bien plus.
+_MIN_GAIN = 2
 # Tiret en fin de ligne, que Qt donne sous un numéro sans signe : « cross\ufffe\ncountry ».
 _END_OF_LINE_HYPHEN = re.compile("[\x02\ufffe]\\s*")
 _CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\uffff]")
@@ -44,15 +51,23 @@ class PdfError(Exception):
         self.problem = problem
 
 
-def read_pdf(path: Path, *, with_formulas: bool = True) -> tuple[str, ...]:
-    """Lit le texte de chaque page. Vide pour une image.
+def read_pdf(
+    path: Path,
+    *,
+    with_formulas: bool = True,
+    max_pages: int | None = _MAX_PAGES,
+    cancelled: Event | None = None,
+) -> tuple[str, ...]:
+    """Lit le texte de chaque page, même scannée. Vide pour une page sans texte.
 
     Args:
         path: Fichier à lire.
         with_formulas: Remet les formules dans l'ordre, ce qui prend presque tout le temps.
+        max_pages: Pages lues au plus, `None` pour toutes.
+        cancelled: Laisse vides les pages scannées qui restent à lire.
 
     Raises:
-        PdfError: Fichier absent, abîmé, protégé, ou fait seulement d'images.
+        PdfError: Fichier absent, abîmé, protégé, ou sans aucun texte lisible.
     """
     document = QPdfDocument()
     error = document.load(str(path))
@@ -61,15 +76,21 @@ def read_pdf(path: Path, *, with_formulas: bool = True) -> tuple[str, ...]:
     if error is not QPdfDocument.Error.None_:
         logger.info("PDF illisible : %s.", error.name)
         raise PdfError(PdfProblem.UNREADABLE)
-    count = min(document.pageCount(), _MAX_PAGES)
-    pages = tuple(
+    count = document.pageCount()
+    pages = [
         _clean(ordered_text(document, page) if with_formulas else document.getAllText(page).text())
-        for page in range(count)
-    )
+        for page in range(count if max_pages is None else min(count, max_pages))
+    ]
+    is_scan = all(len(text) < _MAX_CAPTION_CHARS for text in pages)
+    enough = _MAX_CAPTION_CHARS if is_scan else _MIN_PAGE_CHARS
+    pictures = [page for page, text in enumerate(pages) if len(text) < enough]
+    for page, text in read_scanned_pages(document, pictures, cancelled).items():
+        if len(text) > _MIN_GAIN * len(pages[page]):
+            pages[page] = _clean(text)
     document.close()
     if all(len(page) < _MIN_PAGE_CHARS for page in pages):
         raise PdfError(PdfProblem.SCANNED)
-    return pages
+    return tuple(pages)
 
 
 def local_pdf(address: str) -> Path | None:

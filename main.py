@@ -40,6 +40,10 @@ from modules.focus_guard.focus_guard import FocusGuard, build_focus_guard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.popups import PopupPresenter
 from modules.focus_guard.window_watcher import get_active_window
+from modules.planner.agenda_sync import create_agenda_sync
+from modules.planner.planner_calendar import PlannerCalendar
+from modules.planner.planner_db import PlannerDb
+from modules.planner.task_list import TaskList
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
@@ -507,6 +511,10 @@ def _start_app(
         wizard.completed.connect(lambda: replay_wizards.remove(wizard))
         wizard.show()
 
+    planner_db = PlannerDb()
+    tasks = TaskList(planner_db)
+    calendar = PlannerCalendar(planner_db, tasks)
+    agenda_sync = create_agenda_sync(planner_db, calendar, tasks)
     window = HomeWindow(
         summary_provider=lambda: _build_summary_view(guard),
         weekly_summary_provider=lambda: _build_range_summary_view(guard.weekly_summary()),
@@ -549,6 +557,9 @@ def _start_app(
         article_reader=article_reader,
         tutor=tutor,
         email_coach=email_coach if writing_coach is not None else None,
+        todo=tasks,
+        calendar=calendar,
+        agenda_accounts=agenda_sync,
     )
     # Changements venus d'ailleurs que de la fenêtre (minuteur, bouton d'une
     # popup) : affichés tout de suite, pas 15 s plus tard.
@@ -565,6 +576,7 @@ def _start_app(
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()
     window.showMaximized()
+    agenda_sync.start()
 
     def _restore_window() -> None:
         window.show()
@@ -650,6 +662,13 @@ def main() -> None:
     sys.exit(app.exec())
 
 
-if __name__ == "__main__":
+def _start_logging() -> None:
     logging.basicConfig(level=logging.INFO)
+    # `httpx` note l'adresse de chaque demande : elle contient le code d'accès du relais de l'IA,
+    # ou l'adresse e-mail de l'utilisateur quand il s'agit de son agenda.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+if __name__ == "__main__":
+    _start_logging()
     main()

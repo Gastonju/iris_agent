@@ -7,8 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from modules.tutor import study_page
 from modules.tutor.page import FIELD_MARK, AnswerField, Page
 from modules.tutor.study_page import as_written_in_pdf, exercises_of, page_title
+from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from tests._pdf_files import sentence, write_pdf
 from tests._tutor_scene import bond_page, exercise_on
 
@@ -163,3 +165,19 @@ def test_a_file_that_disappeared_leaves_the_statement_of_the_screen(tmp_path: Pa
         replace(_page("TD.pdf", "Exercice 1\nPrix ?"), pdf=tmp_path / "TD.pdf")
     )
     assert as_written_in_pdf(exercise) == exercise
+
+
+def test_an_unreadable_scan_is_not_read_again_and_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    readings: list[Path] = []
+
+    def read(path: Path, *, with_formulas: bool) -> tuple[str, ...]:
+        readings.append(path)
+        raise PdfError(PdfProblem.SCANNED)
+
+    monkeypatch.setattr(study_page, "read_pdf", read)
+    page = replace(_page("TD.pdf", ""), pdf=write_pdf(tmp_path / "TD.pdf", ""))
+    for _ in range(3):
+        exercises_of(page)
+    assert len(readings) == 1

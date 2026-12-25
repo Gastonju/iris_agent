@@ -165,7 +165,7 @@ def _text_of(pdf: Path) -> str:
     """Texte d'un PDF, vide s'il n'est pas lisible."""
     try:
         return _text_of_version(pdf, pdf.stat().st_mtime_ns)
-    except (OSError, PdfError):
+    except OSError:
         return ""
 
 
@@ -173,7 +173,10 @@ def _text_of(pdf: Path) -> str:
 def _text_of_version(pdf: Path, version: int) -> str:
     """Gardé en mémoire : les exercices de la page sont cherchés deux fois par seconde."""
     del version
-    return "\n".join(read_pdf(pdf, with_formulas=False))
+    try:
+        return "\n".join(read_pdf(pdf, with_formulas=False))
+    except PdfError:
+        return ""
 
 
 def _exercise(page: Page, name: str, start: int, end: int, intro: str) -> Exercise:
