@@ -15,7 +15,7 @@ Clean Architecture en modular monolith (un seul utilisateur, app desktop locale 
 ```
 iris_agent/
 ├── modules/
-│   ├── portfolio/              # Plan Pro
+│   ├── portfolio/              # Plan Pro — en construction : lit les comptes annuels européens (format ESEF, le même dans toute l'Union européenne) et les contrôle ; pas encore d'écran
 │   ├── finance_tracker/        # Plan Premium
 │   ├── autonomous_actions/     # Plan Premium
 │   ├── article_reader/         # Plan Pro — résume ou explique un passage sélectionné, un article web ou un PDF entier (Groq), puis répond aux questions dans le panneau à droite, phrase d'origine à l'appui, formules de maths dessinées (`ziamath`), lecture à voix haute (Pocket TTS, sur le PC), notes gardées (SQLite)
@@ -53,6 +53,7 @@ iris_agent/
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
 ├── relay/                      # Relais de l'IA (Cloudflare Workers) : garde la clé Groq hors de l'application
 ├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
+│   └── market_data/             # Tâche de nuit du Portfolio : cours d'Euronext et comptes français, en fichiers communs à tous (pas dans l'app installée)
 ├── tests/
 └── main.py                     # Racine de composition : démarre Focus Guard, Writing Coach, l'Aide à la lecture, Tutor et l'écran d'accueil
 ```
@@ -113,6 +114,7 @@ pytest                   # tests
 
 - **`.github/workflows/ci.yml`** : `ruff format --check` / `ruff check` / `mypy --strict` / `pytest` sur Windows/macOS/Linux à chaque push et PR (roadmap multi-plateforme).
 - **`.github/workflows/pr-review.yml`** : revue de PR automatique avec orchestrateur petites/grosses corrections (retour de Gaston, 2026-12-16). `gemini-3.5-flash-lite` relit le diff à la lumière de `.github/pr-review-rules.md` (résumé condensé de `.claude/CLAUDE.md`, gitignored donc invisible en CI) et poste un commentaire, ou une remarque à résoudre s'il trouve un vrai problème. Dans ce cas, une décision **déterministe** (`review_pr._route`, jamais laissée au jugement du modèle) choisit qui corrige : diff court et aucun chemin sensible (Portfolio/Finance Tracker/Autonomous Actions/Billing/sécurité) touché → Gemini génère et pousse lui-même un correctif (cascade de modèles gratuits, le plus capable d'abord), mais seulement s'il repasse `ruff format`/`ruff check` en local, sinon rien n'est poussé ; diff large ou chemin sensible → `anthropics/claude-code-action` prend le relais avec l'abonnement Claude Pro de Gaston. Secrets requis : `GEMINI_API_KEY` (sinon le job échoue immédiatement) et `CLAUDE_CODE_OAUTH_TOKEN` (généré via `claude setup-token`, nécessaire seulement pour la route Claude). `pull_request` (pas `pull_request_target`) : une PR venant d'un fork ne reçoit jamais ces secrets. Tout échec Gemini (réseau/quota/réponse inexploitable) est best-effort — ne fait jamais échouer le job.
+- **`.github/workflows/market-data.yml`** : chaque nuit, prépare les cours de clôture des sept bourses d'Euronext (Paris, Amsterdam, Bruxelles, Lisbonne, Dublin, Oslo, Milan) et les comptes des sociétés cotées en France, puis les dépose dans la version GitHub `market-data`. Une exécution sert à tout le monde, sans clé. Première fois : la lancer à la main avec `accounts_since`. Les cours ne peuvent être redistribués que gratuitement, avec la mention du fichier `NOTICE.txt`.
 - **Fusion d'une PR** (`.github/master-ruleset.json`, à importer dans *Settings > Rules > Rulesets*, avec *Settings > General > Allow auto-merge* coché) : une PR fusionne toute seule dans `master` quand `pipeline` (les 3 OS) et `review` sont au vert **et** que toutes les remarques sont résolues (« Resolve conversation »). Plus de push direct sur `master`. Un brouillon attend « Ready for review ». Un correctif poussé par Gemini ne relance pas la pipeline (limite de GitHub) : fermer puis rouvrir la PR la relance.
 
 ## Lancement
@@ -127,6 +129,7 @@ python scripts/dev_article_reader.py                   # Aide à la lecture seul
 python scripts/dev_writing_coach.py                    # Writing Coach seul, avec les réglages, le thème et l'accord IA d'Iris (fermer Iris avant)
 python -m scripts.check_writing_coach                  # essaie Writing Coach dans les vrais Word, PowerPoint, Chrome, Edge et Firefox (Windows, moins d'une minute) : bureaux invisibles, rien d'enregistré ; fermer Word et PowerPoint avant
 python scripts/dev_tutor.py [--demo]                   # Tutor seul (fermer Iris avant) ; --demo : page d'exemple, réponses d'IA écrites d'avance, rien n'est envoyé ni ajouté à ton carnet
+python -m scripts.market_data dossier                  # prépare les fichiers communs du Portfolio (moins d'une minute, aucune clé) ; --accounts-since 2026-01-01 pour tous les comptes de l'année (plusieurs Go)
 python scripts/grant_consent.py cloud_activity_classification --grant   # réactive la classification IA niveau 2 (--revoke pour la couper)
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
@@ -281,6 +284,7 @@ Règles non négociables : secrets uniquement via `keyring`, aucune clé dans l'
 - [~] Phase 1 (suite) — **Synchronisation avec Google Agenda et Outlook** : faite, dans les deux sens, et vérifiée contre de faux serveurs ; restent l'inscription d'Iris chez Google et Microsoft (voir Packaging) et l'essai avec de vrais comptes
 - [~] Phase 2 — Plan Pro : **Aide à la lecture** (Windows) faite et branchée dans l'app (sélection, article web, PDF entier, questions, écoute, notes, réglages, accord) ; **Email Coach** (Windows : pièce jointe oubliée et ton selon le destinataire faits, vérifiés dans Chrome, Firefox et Thunderbird, essayés par Gaston) ; Portfolio ; Iris Memory long terme
 - [~] Phase 2 — **Tutor** (Windows) : détection de l'envie de réviser, pastille commune avec l'Aide à la lecture, offre d'aide, indices, relecture des réponses, cours en PDF ou en texte, fiches, explications, questions, points faibles, réglages et branchement dans l'app faits ; parcours vérifié dans Chrome, Edge et Firefox, page web et PDF (réponses d'IA simulées) ; qualité des fiches, explications et corrections relue sur un vrai cours avec de vrais appels ; indices par exercice, relus sur de vraies feuilles (22 documents de cours et d'exercices, vrais appels) ; restent Word, PowerPoint et les lecteurs PDF comme Acrobat, l'oral blanc à voix haute
+- [~] Phase 2 — **Portfolio** : tâche de nuit faite (cours d'Euronext, comptes français), vérifiée sur de vraies données ; restent les autres bourses, l'import depuis n'importe quel courtier, le risque, les fiches d'entreprise, les idées et les plug-ins
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
 - [ ] Phase 4 — **Publier Iris en téléchargement libre** (l'installeur actuel, avec le code du relais partagé, est réservé à des proches) :
   - [ ] Un compte par personne : le relais compte les demandes de chacun et peut couper un compte ; plus de code commun dans l'installeur. Même système que les entitlements Pro/Premium

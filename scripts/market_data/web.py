@@ -1,0 +1,70 @@
+"""Téléchargement borné, pour les sources de la tâche de nuit."""
+
+from __future__ import annotations
+
+import http.client
+import logging
+import time
+import urllib.error
+import urllib.request
+from io import BytesIO
+from urllib.parse import urlsplit
+
+logger = logging.getLogger(__name__)
+
+_TIMEOUT_S = 60
+_ATTEMPTS = 3
+_WAIT_S = 5
+_CHUNK_BYTES = 1 << 20
+_USER_AGENT = "market-data-job/1.0"
+
+
+class DownloadError(Exception):
+    """La source n'a pas donné le fichier attendu."""
+
+
+def download(url: str, host: str, max_bytes: int) -> BytesIO:
+    """Télécharge un fichier en mémoire, avec quelques essais.
+
+    Args:
+        url: Adresse du fichier. Elle peut venir d'une réponse, donc elle est contrôlée.
+        host: Seul site accepté, y compris après une redirection.
+        max_bytes: Taille au-delà de laquelle le fichier est refusé.
+
+    Raises:
+        DownloadError: Adresse refusée, fichier trop gros ou source injoignable.
+    """
+    _check_address(url, host)
+    for attempt in range(1, _ATTEMPTS + 1):
+        try:
+            return _download_once(url, host, max_bytes)
+        except urllib.error.HTTPError as error:
+            # Une demande refusée le sera encore : seule une panne mérite un autre essai.
+            if error.code < http.client.INTERNAL_SERVER_ERROR:
+                raise DownloadError(f"réponse {error.code} de {host}") from error
+            reason = f"réponse {error.code}"
+        except (OSError, http.client.HTTPException) as error:
+            reason = type(error).__name__
+        logger.warning("%s : %s (essai %d sur %d)", host, reason, attempt, _ATTEMPTS)
+        if attempt < _ATTEMPTS:
+            time.sleep(_WAIT_S)
+    raise DownloadError(f"{host} injoignable")
+
+
+def _check_address(url: str, host: str) -> None:
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname != host:
+        raise DownloadError(f"adresse refusée, {host} attendu")
+
+
+def _download_once(url: str, host: str, max_bytes: int) -> BytesIO:
+    request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})  # noqa: S310
+    content = BytesIO()
+    with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as answer:  # noqa: S310  # nosec B310
+        _check_address(answer.url, host)
+        while chunk := answer.read(_CHUNK_BYTES):
+            content.write(chunk)
+            if content.tell() > max_bytes:
+                raise DownloadError(f"fichier trop gros sur {host}")
+    content.seek(0)
+    return content

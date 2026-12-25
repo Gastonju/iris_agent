@@ -1,1 +1,1 @@
-"""Adapters vers brokers/données de marché : IBKRGateway, BinanceGateway, FakeMarketData (tests)."""
+"""Adapters : lecture des rapports annuels européens (ESEF)."""

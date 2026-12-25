@@ -1,0 +1,74 @@
+name: Market data
+
+# Prépare chaque nuit les fichiers communs du Portfolio (`scripts/market_data/`) :
+# cours d'Euronext et comptes des sociétés cotées en France. Une exécution sert
+# à tout le monde, quel que soit le nombre d'utilisateurs. Aucune clé.
+# GitHub coupe une tâche planifiée après 60 jours sans activité dans le dépôt.
+
+on:
+  schedule:
+    # Après minuit UTC : la séance de la veille est finie partout.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      accounts_since:
+        description: "Lire les comptes publiés depuis (AAAA-MM-JJ), vide = 10 derniers jours"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: market-data
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASE: market-data
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Échec ici = rien n'est publié : sinon les comptes des nuits passées seraient perdus.
+      - name: Get the files of past nights
+        id: past
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir out
+          gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" \
+            --latest=false --title "Market data" --notes "Fichiers du module Portfolio, refaits chaque nuit."
+          gh release view "$RELEASE" --json assets --jq '.assets[].name' > names.txt
+          { grep -x accounts.json.gz names.txt || true; grep '^prices-' names.txt | sort | tail -n 5 || true; } > wanted.txt
+          while read -r name; do
+            gh release download "$RELEASE" --dir out --pattern "$name"
+          done < wanted.txt
+
+      - name: Prepare the files
+        env:
+          ACCOUNTS_SINCE: ${{ inputs.accounts_since }}
+        run: |
+          options=(out)
+          if [ -n "$ACCOUNTS_SINCE" ]; then options+=(--accounts-since "$ACCOUNTS_SINCE"); fi
+          python -m scripts.market_data "${options[@]}"
+
+      # Même si une source a manqué : ce qui a été lu est publié, et la tâche reste en rouge.
+      - name: Publish
+        if: ${{ !cancelled() && steps.past.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$RELEASE" out/* --clobber

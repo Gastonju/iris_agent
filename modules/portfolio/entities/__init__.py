@@ -1,1 +1,1 @@
-"""Entités métier : Position, Portfolio, Strategy."""
+"""Entités métier : code ISIN, cours, comptes d'une entreprise."""
