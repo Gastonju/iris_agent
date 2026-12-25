@@ -98,7 +98,8 @@ _CREATE_TABLES_SQL = (
         PRIMARY KEY (course_id, number)
     )
     """,
-    # PDF d'un cours, pour regarder ses schémas. À part, comme `card_sources`.
+    # PDF d'un cours (fichier ou adresse web), pour regarder ses schémas. À part, comme
+    # `card_sources`.
     """
     CREATE TABLE IF NOT EXISTS course_files (
         course_id INTEGER PRIMARY KEY,
@@ -241,7 +242,7 @@ class Notebook:
             "SELECT text FROM course_pages WHERE course_id = ? ORDER BY number", course_id
         )
         texts = tuple(page[0] for page in pages)
-        course = Course(key, title, texts, bool(is_numbered), Path(path) if path else None)
+        course = Course(key, title, texts, bool(is_numbered), path or "")
         return StudiedCourse(course_id, course, first)
 
     def weak_point(self, subject_id: int) -> str:
@@ -292,9 +293,9 @@ class Notebook:
                 "INSERT INTO course_pages VALUES (?, ?, ?)",
                 [(course_id, number, text) for number, text in enumerate(course.pages, start=1)],
             )
-            if course.file is not None:
+            if course.pdf:
                 connection.execute(
-                    "INSERT INTO course_files VALUES (?, ?)", (course_id, str(course.file))
+                    "INSERT INTO course_files VALUES (?, ?)", (course_id, course.pdf)
                 )
             self._insert_cards(connection, subject_id, cards, course_id)
             self._note_activity(connection)

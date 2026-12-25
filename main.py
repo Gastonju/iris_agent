@@ -603,6 +603,7 @@ def _start_app(
         on_quit=app.quit,
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
+        on_show_picture=None if article_reader is None else article_reader.show_picture,
     )
     tray_icon.show()
 

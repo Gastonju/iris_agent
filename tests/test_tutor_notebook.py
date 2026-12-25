@@ -163,10 +163,8 @@ def test_the_next_part_adds_its_cards_and_is_remembered(notebook: Notebook) -> N
     ]
 
 
-def test_the_file_of_a_course_and_its_explained_figures_are_kept(
-    notebook: Notebook, tmp_path: Path
-) -> None:
-    course = replace(_COURSE, file=tmp_path / "bonds.pdf")
+def test_the_file_of_a_course_and_its_explained_figures_are_kept(notebook: Notebook) -> None:
+    course = replace(_COURSE, pdf="https://cours.test/bonds.pdf")
     subject = notebook.add_course("Obligations", course, [_CARD])
     studied = notebook.last_course(subject)
     assert studied is not None and studied.course == course
@@ -194,7 +192,7 @@ def test_the_cards_of_the_last_course_come_first(notebook: Notebook) -> None:
 
 def test_a_forgotten_subject_leaves_nothing_behind(notebook: Notebook, tmp_path: Path) -> None:
     kept = notebook.add_cards("Options", [_CARD])
-    course = replace(_COURSE, file=tmp_path / "bonds.pdf")
+    course = replace(_COURSE, pdf="https://cours.test/bonds.pdf")
     subject = notebook.add_course("Obligations", course, [_CARD, _OTHER])
     notebook.record_answer("Obligations", "Coupons", is_right=False, weak_point="Une erreur.")
     notebook.forget_subject(subject)

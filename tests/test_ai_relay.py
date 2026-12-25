@@ -13,7 +13,7 @@ from modules.tutor import teacher
 from modules.writing_coach import ai_review
 from modules.writing_coach.text_field import PASSAGE_CHARS
 from shared.ai_models import GROQ_TEXT_MODEL, GROQ_VISION_MODEL, MAX_PICTURES
-from shared.pdf_text.figure_sheets import _MAX_JPEG_BYTES
+from shared.figure_sheets import _MAX_JPEG_BYTES
 
 _RELAY = Path(__file__).resolve().parent.parent / "relay"
 _WORKER = (_RELAY / "worker.mjs").read_text(encoding="utf-8")

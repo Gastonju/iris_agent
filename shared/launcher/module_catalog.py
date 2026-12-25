@@ -185,11 +185,12 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
         ModuleInfo(
             key="portfolio",
             name="Portfolio",
-            tagline="Surveille et analyse ton portefeuille.",
+            tagline="Montre d'où vient le risque de ton portefeuille.",
             long_description=(
-                "Suit tes positions, trie les actualités qui les touchent et "
-                "signale les fortes variations. Ce n'est pas un conseil "
-                "d'investissement."
+                "Importe ton portefeuille depuis n'importe quel courtier : Iris "
+                "montre d'où vient ton risque, si tu es vraiment diversifié, et "
+                "explique les comptes des entreprises. Iris n'est pas un "
+                "conseiller financier."
             ),
             icon="portfolio",
             state=ModuleState.LOCKED,

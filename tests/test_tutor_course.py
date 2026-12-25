@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from modules.tutor.course import (
     Course,
     course_from_pdf,
     course_from_text,
+    course_from_web,
     pages_around,
     part_about,
     part_from,
@@ -19,6 +21,7 @@ from modules.tutor.course import (
 )
 from tests._figure_ai import use_figure_ai
 from tests._pdf_files import curve, sentence, write_pdf
+from tests._web_site import diagram_png, use_web_site
 
 # Le numéro de page est écrit sur l'image d'un schéma.
 pytestmark = pytest.mark.usefixtures("qt_app")
@@ -81,12 +84,54 @@ def test_a_course_keeps_its_text_when_its_figures_cannot_be_seen(
     # Sans réponse de l'IA.
     assert with_figures(course, 2) == course
     ai = use_figure_ai(monkeypatch)
-    assert course.file is not None
-    write_pdf(course.file, curve())
+    path = Path(course.pdf)
+    write_pdf(path, curve())
     assert with_figures(course, 2) == course
-    course.file.unlink()
+    path.unlink()
     assert with_figures(course, 2) == course
     assert with_figures(_course("Un texte"), 1) == _course("Un texte")
+    assert ai.asked == []
+
+
+_WEB_COURSE = "https://cours.test/chapitre-4"
+
+
+def test_a_pdf_open_in_the_browser_is_read_from_its_site(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ai = use_figure_ai(monkeypatch)
+    data = Path(_course_with_figures(tmp_path).pdf).read_bytes()
+    requests = use_web_site(monkeypatch, {_WEB_COURSE: data})
+    course = course_from_web("Chapitre 4", "Le texte du navigateur", _WEB_COURSE)
+    assert course.is_numbered and len(course.pages) == 3
+    assert (course.key, course.pdf) == ("Chapitre 4", _WEB_COURSE)
+    explained = with_figures(course, 2)
+    assert ai.asked == [[2, 3]]
+    assert "La courbe 2 monte" in explained.pages[1]
+    # Le texte puis les schémas : un seul téléchargement.
+    assert len(requests) == 1
+
+
+def test_a_lesson_on_a_web_page_gets_its_diagrams(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_figure_ai(monkeypatch)
+    image = "https://cours.test/a.png"
+    use_web_site(monkeypatch, {_WEB_COURSE: b'<img src="/a.png">', image: diagram_png()})
+    course = course_from_web("Chapitre 4", "Le texte de la page.", _WEB_COURSE)
+    note = "⟦Schéma : La courbe 1 monte puis redescend.⟧"
+    assert course.pages == (f"Le texte de la page.\n{note}",)
+    assert not course.is_numbered and course.pdf == ""
+
+
+def test_a_lesson_behind_a_password_keeps_the_text_of_the_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ai = use_figure_ai(monkeypatch)
+    use_web_site(monkeypatch, {})
+    course = course_from_web("Chapitre 4", "Le texte de la page.", _WEB_COURSE)
+    assert course == course_from_text("Chapitre 4", "Chapitre 4", "Le texte de la page.")
+    # Le site ne donne plus un PDF déjà étudié.
+    studied = replace(_course("Un texte"), pdf=_WEB_COURSE)
+    assert with_figures(studied, 1) == studied
     assert ai.asked == []
 
 

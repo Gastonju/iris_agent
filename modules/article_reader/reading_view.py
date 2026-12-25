@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from modules.article_reader.formula_text import text_with_formulas
 from modules.article_reader.groq_reader import Progress
-from modules.article_reader.reading import PointKind, Problem, Reading, ReadingPoint
+from modules.article_reader.reading import Answer, PointKind, Problem, Reading, ReadingPoint
 from shared.i18n.translator import tr
 from shared.side_panel.parts import panel_button, panel_label
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX
@@ -45,12 +45,18 @@ _PROBLEM_MESSAGES = {
     Problem.NOT_ALLOWED: "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.",
     Problem.SCANNED: "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte.",
 }
-_FIGURES_UNSEEN = (
-    "Iris n'a pas pu regarder les images de ce PDF : seul son texte est pris en compte."
+_FROM_PAGE_FIGURE = (
+    "D'après un schéma de la page {page}. Vérifie-le : Iris peut mal lire un dessin."
 )
+_FROM_FIGURE = "D'après une image. Vérifie-la : Iris peut mal lire un dessin."
+_FIGURES_UNSEEN = "Iris n'a pas pu regarder les schémas : seul le texte est pris en compte."
 _SOME_FIGURES_SEEN = (
-    "Iris a regardé {seen} des {count} images de ce PDF, les plus utiles d'abord. Pour une autre, "
-    "pose une question avec le numéro de sa page."
+    "Iris a regardé {seen} des {count} schémas, les plus utiles d'abord. Pour un autre, pose une "
+    "question dessus, avec le numéro de sa page dans un PDF."
+)
+_FIGURES_MISSING = (
+    "Ce site ne donne pas ses images à Iris : seul le texte est pris en compte. Pour un schéma, "
+    "clique sur la fleur, puis « Expliquer une image »."
 )
 _EXCERPT = "Le site ne montre que le début de cet article : la suite n'est pas prise en compte."
 # Réessayer donnerait le même résultat.
@@ -166,7 +172,9 @@ class ReadingView(ThemedView):
         if reading.points:
             hint = tr("Clique sur un point pour voir la phrase d'origine.")
             column.addWidget(panel_label(hint, theme.slate_500, 11))
-        if reading.figures_seen < reading.figures:
+        if reading.figures_missing:
+            column.addWidget(panel_label(tr(_FIGURES_MISSING), theme.slate_500, 11))
+        elif reading.figures_seen < reading.figures:
             text = tr(_SOME_FIGURES_SEEN if reading.figures_seen else _FIGURES_UNSEEN)
             text = text.format(seen=reading.figures_seen, count=reading.figures)
             column.addWidget(panel_label(text, theme.slate_500, 11))
@@ -198,8 +206,8 @@ class _PointRow(QFrame):
         texts.setSpacing(5)
         texts.addWidget(text_with_formulas(point.text, theme.slate_700, 13, _POINT_WIDTH_PX))
         self.quote = (
-            origin_view(point.quote, point.page, _POINT_WIDTH_PX)
-            if point.quote or point.page
+            origin_view(point, _POINT_WIDTH_PX)
+            if point.quote or point.from_figure
             else _missing_label()
         )
         self.quote.setVisible(False)
@@ -277,11 +285,12 @@ def _missing_label() -> QLabel:
     return panel_label(text, theme_manager.current.amber_dark, 12)
 
 
-def origin_view(quote: str, page: int, width_px: int) -> QWidget:
-    """Phrase d'origine en italique, avec sa page si elle est connue. Sans phrase : un schéma."""
-    if not quote:
-        text = tr("D'après un schéma de la page {page}. Vérifie-le : Iris peut mal lire un dessin.")
-        return panel_label(text.format(page=page), theme_manager.current.slate_500, 12)
+def origin_view(found: ReadingPoint | Answer, width_px: int) -> QWidget:
+    """Phrase d'origine en italique, ou le schéma d'où vient un point, avec sa page connue."""
+    page = found.page
+    if found.from_figure:
+        text = tr(_FROM_PAGE_FIGURE if page else _FROM_FIGURE).format(page=page)
+        return panel_label(text, theme_manager.current.slate_500, 12)
     where = tr(" (page {page})").format(page=page) if page else ""
-    text = f"«{_NBSP}{quote}{_NBSP}»{where}"
+    text = f"«{_NBSP}{found.quote}{_NBSP}»{where}"
     return text_with_formulas(text, theme_manager.current.slate_500, 12, width_px, italic=True)

@@ -46,7 +46,7 @@ class Page:
     visible: tuple[int, int] = (0, 0)
     # PDF de cet ordinateur affiché par la page : son texte y est entier et numéroté.
     pdf: Path | None = field(default=None, repr=False)
-    # Vide hors d'un navigateur. Ne quitte jamais l'ordinateur.
+    # Vide hors d'un navigateur. N'est donnée qu'au site lui-même.
     address: str = field(default="", repr=False)
 
 

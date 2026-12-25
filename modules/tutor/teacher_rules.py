@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from modules.tutor.answer_check import FORMULA_FUNCTIONS
-from shared.pdf_figures import FIGURE_RULE
+from shared.figure_explainer import FIGURE_RULE
 from shared.pdf_text.pdf_formulas import UNREADABLE_FORMULA
 
 MAX_STEPS = 5
