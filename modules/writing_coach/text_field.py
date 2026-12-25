@@ -14,6 +14,9 @@ from typing import Protocol
 from modules.writing_coach.faults import Fault, Severity
 from shared.screen_area import ScreenBox
 
+# Dans un long document, seul ce qui entoure la frappe est relu.
+PASSAGE_CHARS = 3000
+
 
 @dataclass(frozen=True)
 class Mark:
@@ -28,11 +31,14 @@ class TextField(Protocol):
 
     @property
     def key(self) -> Hashable:
-        """Identifie le champ : la même valeur tant qu'il existe."""
+        """Identifie le champ, et la partie lue d'un long document."""
         ...
 
     def text(self) -> str | None:
-        """Tout le texte du champ, `None` si l'application ne répond pas."""
+        """Texte du champ, ou ce qui entoure le curseur dans un long document.
+
+        `None` si l'application ne répond pas.
+        """
         ...
 
     def cursor(self) -> int:

@@ -20,15 +20,13 @@ from modules.writing_coach.faults import (
     own_text,
     with_ai_faults,
 )
-from modules.writing_coach.text_field import Mark, TextField, TextFieldReader
+from modules.writing_coach.text_field import PASSAGE_CHARS, Mark, TextField, TextFieldReader
 from shared.mail_advice import CheckMail, MailAdvice
 from shared.screen_area import ScreenBox
 
 _PAUSE_S = 0.7
 # Un nom, une ville, une recherche : trop court pour être de la rédaction.
 _MIN_WORDS = 3
-# Dans un long document, seul ce qui entoure la frappe est relu.
-_PASSAGE_CHARS = 3000
 _MAX_REMEMBERED_FIELDS = 20
 # Clé du bouton « Ignorer », comme celle d'une faute (voir `Fault.key`).
 ATTACHMENT_KEY = "IRIS:pièce jointe oubliée"
@@ -187,6 +185,7 @@ class DraftWatcher:
         if active is None or draft is None or draft.text != original:
             return False
         text = original
+        cursor = active.cursor()
         done = True
         # De la fin vers le début : les positions des fautes restantes restent justes.
         for fault in reversed(changes):
@@ -194,7 +193,9 @@ class DraftWatcher:
             if not done:
                 break
             text = corrected(text, (fault,))
-        active.put_cursor(text, len(own_text(text).rstrip()))
+            cursor = _moved(cursor, fault)
+        # Le curseur revient où il était. Place inconnue : après notre texte.
+        active.put_cursor(text, cursor or len(own_text(text).rstrip()))
         self._on_change(draft, active, active.text() or text)
         return done
 
@@ -258,6 +259,13 @@ class DraftWatcher:
             draft.field.locate(draft.text, self._shown_faults(draft))
 
 
+def _moved(cursor: int, fault: Fault) -> int:
+    """Place du curseur une fois `fault` corrigée."""
+    if cursor <= fault.start:
+        return cursor
+    return max(cursor, fault.end) + len(fault.fix) - len(fault.wrong)
+
+
 def _familiar_faults(mail: MailAdvice, offset: int) -> tuple[Fault, ...]:
     key = f"{TONE_KEY_START}:{mail.recipient}"
     return tuple(
@@ -270,9 +278,9 @@ def _passage(text: str, position: int) -> tuple[int, int]:
     """Lignes entières autour de `position`, sans le mail cité en dessous."""
     end = len(own_text(text))
     start = 0
-    if position > _PASSAGE_CHARS:
-        start = text.rfind("\n", 0, position - _PASSAGE_CHARS) + 1
-    if end > position + _PASSAGE_CHARS:
-        line_end = text.find("\n", position + _PASSAGE_CHARS, end)
+    if position > PASSAGE_CHARS:
+        start = text.rfind("\n", 0, position - PASSAGE_CHARS) + 1
+    if end > position + PASSAGE_CHARS:
+        line_end = text.find("\n", position + PASSAGE_CHARS, end)
         end = line_end if line_end >= 0 else end
     return min(start, end), end

@@ -295,6 +295,29 @@ def test_apply_corrects_everything_and_puts_the_cursor_after_our_text(scene: Sce
     assert review.faults == ()
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("je", "je"),
+        ("je vous envoi", "je vous envoie "),
+        ("je vous envoi ça, dis", "je vous envoie ça, dis"),
+        ("je vous envoi ça, dis moi si", "je vous envoie ça, dis moi s'il y a"),
+        ("je vous envoi ça, dis moi si ya un", "je vous envoie ça, dis moi s'il y a un"),
+    ],
+    ids=["avant", "dans la première faute", "entre", "dans la seconde", "après"],
+)
+def test_the_cursor_stays_where_the_person_was_writing(
+    scene: Scene, before: str, after: str
+) -> None:
+    """Corriger page 12 ne doit pas renvoyer au bout du rapport."""
+    review = scene.write("je vous envoi ça, dis moi si ya un souci")
+    assert review is not None
+    assert scene.active is not None
+    scene.active.cursor_at = len(before)
+    assert scene.watcher.apply(review.text, review.faults)
+    assert (scene.active.content or "")[: scene.active.cursor_at] == after
+
+
 def test_the_quoted_mail_is_never_sent_to_the_corrector(scene: Scene) -> None:
     scene.write("merci pour tout.\nLe mar. 3 mars 2026, Paul a écrit :\nje vous envoi ça")
     assert scene.asked == ["merci pour tout.\n"]

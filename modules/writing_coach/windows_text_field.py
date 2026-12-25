@@ -9,17 +9,18 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from functools import lru_cache
-from itertools import islice
 from typing import Any
 
 import comtypes
 import psutil
 import win32gui
 
-from modules.writing_coach.faults import Fault, Severity, corrected
-from modules.writing_coach.text_field import Mark
+from modules.writing_coach.app_text import end_of_letter, letters, same, unified, until, was_typed
+from modules.writing_coach.faults import Fault, Severity
+from modules.writing_coach.powerpoint_text_field import PowerPointReader, is_powerpoint
+from modules.writing_coach.text_field import PASSAGE_CHARS, Mark, TextField
 from modules.writing_coach.windows_typing import type_text
 from shared import ui_automation
 from shared.screen_area import ScreenBox
@@ -49,16 +50,19 @@ _FOCUS_PROPERTIES = (
     _FRAMEWORK_ID,
     _ARIA_ROLE,
 )
-_EDIT, _GROUP, _DOCUMENT = 50004, 50026, 50030
+_EDIT, _GROUP, _CUSTOM, _DOCUMENT = 50004, 50026, 50025, 50030
+_TABLE_CELL, _TABLE = 50029, 50036
 _DESCENDANTS = 4
 _START, _END = 0, 1
-_CHARACTER = 0
+_CHARACTER, _PARAGRAPH = 0, 4
 
 _CHROMIUM = "Chrome"
 _CHROMIUM_CLASS_START = "Chrome_"
 _ADDRESS_BAR_CLASS_START = "Omnibox"
 _ADDRESS_BAR_ID = "urlbar-input"
 _SEARCH_ROLE = "searchbox"
+_WORD_CLASS = "_WwG"
+_WORD_PAGE_ID_START = "UIA_AutomationId_Word_Page_"
 # Du code, des commandes ou des secrets : ni du français, ni l'affaire d'Iris.
 _EXCLUDED_APPS = frozenset(
     {
@@ -86,9 +90,10 @@ _EXCLUDED_APPS = frozenset(
     }
 )
 
+# Au-delà, seul ce qui entoure le curseur est lu. Word ne rend jamais plus de 65 000
+# caractères, et Chrome met une seconde à retrouver un mot au bout de 40 000.
+_LONG_TEXT_CHARS = 10_000
 _MAX_CHARS = 100_000
-# Un navigateur rend certaines espaces insécables, Word courbe les apostrophes.
-_AUTO_CHANGES = str.maketrans({"\xa0": " ", "\u202f": " ", "’": "'"})
 # Un retour à la ligne pris dans la mesure donne un trait d'un pixel, pas un mot.
 _MIN_BOX_WIDTH_PX = 4
 # Firefox y ajoute parfois le bout de la ligne d'avant : bien plus étroit qu'une lettre.
@@ -100,9 +105,6 @@ _COUNT_ATTEMPTS = 3
 # Une appli confirme sa sélection après coup, et parfois en deux fois.
 _SELECT_TIMEOUT_S = 0.35
 _CONFIRM_DELAY_S = 0.08
-_TYPE_TIMEOUT_S = 1.5
-_TYPE_TIMEOUT_PER_CHAR_S = 0.02
-_POLL_DELAY_S = 0.02
 
 # `ValueError` : comtypes la lève quand l'application répond par un objet vide.
 _APP_ERRORS = (comtypes.COMError, OSError, ValueError)
@@ -120,17 +122,24 @@ class WindowsTextFieldReader:
         for property_id in _FOCUS_PROPERTIES:
             self._request.AddProperty(property_id)
         self._field: WindowsTextField | None = None
+        self._parts_followed = 0
+        self._slides = PowerPointReader()
         self._woken_window = 0
 
-    def focused(self) -> WindowsTextField | None:
+    def focused(self) -> TextField | None:
         """Champ actif, `None` si ce n'est pas un endroit où l'on rédige du texte."""
+        window = win32gui.GetForegroundWindow()
+        if is_powerpoint(window):
+            return self._slides.focused(window)
+        self._slides.release()
+        if not window:
+            return None
         try:
-            window = win32gui.GetForegroundWindow()
             element = self._focused_element()
-            if not window or not element or not self._may_be_written_in(element, window):
+            if not element or not self._may_be_written_in(element, window):
                 return None
-            key = (window, tuple(element.GetCachedPropertyValue(_RUNTIME_ID)))
-            if self._field is not None and self._field.key == key:
+            place = (window, tuple(element.GetCachedPropertyValue(_RUNTIME_ID)))
+            if self._field is not None and self._field.is_still(place):
                 return self._field
             raw = element.GetCurrentPattern(_TEXT_PATTERN)
             if not raw:
@@ -139,10 +148,25 @@ class WindowsTextFieldReader:
             if not _is_writable(pattern):
                 return None
             is_chromium = element.GetCachedPropertyValue(_FRAMEWORK_ID) == _CHROMIUM
-            self._field = WindowsTextField(element, pattern, key, is_chromium=is_chromium)
+            is_word = element.GetCachedPropertyValue(_CLASS_NAME) == _WORD_CLASS
+            self._field = WindowsTextField(
+                element,
+                pattern,
+                place,
+                is_chromium=is_chromium,
+                is_word=is_word,
+                part=self._next_part(pattern) if is_chromium or is_word else None,
+            )
             return self._field
         except _APP_ERRORS:
             return None
+
+    def _next_part(self, pattern: Any) -> tuple[int, Any] | None:
+        """Partie d'un long document à suivre, numérotée. `None` : le texte entier."""
+        if len(pattern.DocumentRange.GetText(_LONG_TEXT_CHARS + 1)) <= _LONG_TEXT_CHARS:
+            return None
+        self._parts_followed += 1
+        return self._parts_followed, _around_cursor(pattern)
 
     def _focused_element(self) -> Any:
         return self._automation.GetFocusedElementBuildCache(self._request)
@@ -178,37 +202,75 @@ class WindowsTextField:
     Chrome décale d'un caractère par ligne ce qu'il trouve par recherche : il faut
     y compter les caractères. Firefox et Word oublient des retours à la ligne dans
     le texte qu'ils rendent : il faut y chercher les mots.
+
+    D'un long document Word ou Chrome, seuls les paragraphes autour du curseur sont
+    lus. Si le curseur en sort, le lecteur ouvre un autre champ, autour de sa nouvelle
+    place. Ailleurs tout est lu : c'est rapide, et Firefox laisse la fin d'une partie à
+    la même place quand on y ajoute des lettres.
     """
 
     def __init__(
-        self, element: Any, pattern: Any, key: tuple[int, tuple[int, ...]], *, is_chromium: bool
+        self,
+        element: Any,
+        pattern: Any,
+        place: tuple[int, tuple[int, ...]],
+        *,
+        is_chromium: bool,
+        is_word: bool = False,
+        part: tuple[int, Any] | None = None,
     ) -> None:
         """Relie un champ déjà reconnu comme modifiable.
 
         Args:
             element: Élément UI Automation du champ.
             pattern: Son accès au texte.
-            key: Fenêtre et identifiant du champ.
+            place: Fenêtre et identifiant du champ.
             is_chromium: Champ d'une page Chrome, Edge, Electron…
+            is_word: Texte de Word ou d'Outlook, qui peut contenir des équations.
+            part: Numéro et étendue de la partie à lire, `None` pour le texte entier.
         """
         self._element = element
         self._pattern = pattern
-        self._key = key
+        self._place = place
+        self._part_number = 0 if part is None else part[0]
+        self._part: Any = None if part is None else part[1]
+        self._reads_parts = is_chromium or is_word
+        self._is_too_long = False
+        self._is_word = is_word
+        self._raw = ""
+        self._equations: list[tuple[int, int]] = []
         self._find: Callable[[str, int, int], Any] = self._count if is_chromium else self._search
         self._find_otherwise = self._search if is_chromium else self._count
         self._ranges: list[tuple[Any, Severity]] = []
 
     @property
-    def key(self) -> tuple[int, tuple[int, ...]]:
-        """Fenêtre et identifiant du champ."""
-        return self._key
+    def key(self) -> Hashable:
+        """Fenêtre, identifiant du champ et partie lue."""
+        return *self._place, self._part_number
+
+    def is_still(self, place: tuple[int, tuple[int, ...]]) -> bool:
+        """Même champ, et le curseur est toujours dans la partie lue."""
+        if self._place != place:
+            return False
+        if self._part is None:
+            return not self._is_too_long
+        cursor = self._pattern.GetSelection().GetElement(0)
+        return bool(
+            self._part.CompareEndpoints(_START, cursor, _START) <= 0
+            and self._part.CompareEndpoints(_END, cursor, _START) >= 0
+        )
 
     def text(self) -> str | None:
-        """Tout le texte du champ, `None` si l'application ne répond pas."""
+        """Texte du champ, ou de la partie lue. `None` si l'application ne répond pas."""
         try:
-            return _unified(self._pattern.DocumentRange.GetText(_MAX_CHARS))
+            raw = unified(self._whole().GetText(_MAX_CHARS))
+            if raw != self._raw:
+                self._equations = self._find_equations() if self._is_word else []
+                self._raw = raw
         except _APP_ERRORS:
             return None
+        self._is_too_long = self._reads_parts and self._part is None and len(raw) > _LONG_TEXT_CHARS
+        return self._without_equations(raw)
 
     def cursor(self) -> int:
         """Position du curseur dans `text`, à quelques caractères près. 0 si elle est inconnue."""
@@ -221,7 +283,7 @@ class WindowsTextField:
         """Partie visible du champ, `None` s'il a disparu."""
         try:
             field = self._element.CurrentBoundingRectangle
-            window = win32gui.GetWindowRect(self._key[0])
+            window = win32gui.GetWindowRect(self._place[0])
         except (*_APP_ERRORS, win32gui.error):
             return None
         visible = _box(field.left, field.top, field.right, field.bottom).clipped_to(_box(*window))
@@ -262,31 +324,27 @@ class WindowsTextField:
         """Sélectionne la faute, vérifie que c'est bien elle, puis tape la correction."""
         current = self.text()
         try:
-            if current is None or _letters(current) != _letters(text):
+            if current is None or letters(current) != letters(text):
                 return False
             if not self._select(current, fault):
                 return False
         except _APP_ERRORS:
             return False
-        window = self._key[0]
-        if not type_text(fault.fix, window):
+        if not type_text(fault.fix, self._place[0]):
             return False
         logger.info("Correction tapée dans %s.", _process_name(self._element.CachedProcessId))
-        expected = corrected(text, (fault,))
-        timeout_s = _TYPE_TIMEOUT_S + len(fault.fix) * _TYPE_TIMEOUT_PER_CHAR_S
-        # Lettres seules : Firefox oublie un retour à la ligne quand toute une ligne change.
-        if not _until(lambda: _letters(self.text()) == _letters(expected), timeout_s):
-            return False
-        # Une espace finale peut encore être en route.
-        _until(lambda: _same(self.text(), expected), _CONFIRM_DELAY_S)
-        return True
+        return was_typed(self.text, text, fault)
 
     def put_cursor(self, text: str, position: int) -> None:
         """Place le curseur après la dernière lettre de `text[:position]`."""
         current = self.text()
-        if current is None or _letters(current) != _letters(text):
+        if current is None or letters(current) != letters(text):
             return
-        text, position = current, _end_of_letter(current, len(_letters(text[:position])))
+        before = text[:position]
+        spaces = len(before) - len(before.rstrip(" "))
+        text, position = current, end_of_letter(current, len(letters(before)))
+        if not text[position : position + spaces].strip(" \xa0"):
+            position += spaces
         line_start = text.rfind("\n", 0, position) + 1
         if line_start == position:
             return
@@ -301,7 +359,7 @@ class WindowsTextField:
     def _select(self, text: str, fault: Fault) -> bool:
         for candidate in self._candidates(text, fault):
             candidate.Select()
-            if _until(lambda: self._is_selected(text, fault), _SELECT_TIMEOUT_S):
+            if until(lambda: self._is_selected(text, fault), _SELECT_TIMEOUT_S):
                 time.sleep(_CONFIRM_DELAY_S)
                 if self._is_selected(text, fault):
                     return True
@@ -319,31 +377,61 @@ class WindowsTextField:
         if not selection or not selection.Length:
             return False
         selected = selection.GetElement(0)
-        if not _same(_unified(selected.GetText(_MAX_CHARS)), fault.wrong):
+        if not same(unified(selected.GetText(_MAX_CHARS)), fault.wrong):
             return False
-        return _letters(self._text_before(selected)) == _letters(text[: fault.start])
+        return letters(self._text_before(selected)) == letters(text[: fault.start])
+
+    def _whole(self) -> Any:
+        """Étendue lue : une copie, que l'on peut réduire."""
+        return self._pattern.DocumentRange if self._part is None else self._part.Clone()
 
     def _text_before(self, text_range: Any) -> str:
-        before = self._pattern.DocumentRange
+        return self._without_equations(self._raw_before(text_range))
+
+    def _raw_before(self, text_range: Any) -> str:
+        before = self._whole()
         before.MoveEndpointByRange(_END, text_range, _START)
-        return _unified(before.GetText(_MAX_CHARS))
+        return unified(before.GetText(_MAX_CHARS))
+
+    def _find_equations(self) -> list[tuple[int, int]]:
+        """Place des équations, que Word lit à voix haute (« k equals s over n »)."""
+        places = list(self._equations_in(self._whole()))
+        starts = [(len(self._raw_before(place)), place) for place in places]
+        return [(start, start + len(place.GetText(_MAX_CHARS))) for start, place in starts]
+
+    def _equations_in(self, text_range: Any) -> Iterator[Any]:
+        inside = text_range.GetChildren()
+        for index in range(inside.Length):
+            child = inside.GetElement(index)
+            kind, place = child.CurrentControlType, self._pattern.RangeFromChild(child)
+            is_page = str(child.CurrentAutomationId).startswith(_WORD_PAGE_ID_START)
+            if kind == _CUSTOM and not is_page:
+                yield place
+            elif is_page or kind in (_TABLE, _TABLE_CELL):
+                yield from self._equations_in(place)
+
+    def _without_equations(self, raw: str) -> str:
+        """Même longueur, mais une équation coupe la phrase au lieu d'y ajouter des mots."""
+        for start, end in self._equations:
+            raw = raw[:start] + "\n" * len(raw[start:end]) + raw[end:]
+        return raw
 
     def _count(self, text: str, start: int, end: int) -> Any:
         """Trouve `text[start:end]` en comptant les caractères depuis le début."""
         wanted = text[start:end]
         skipped = start
         for _ in range(_COUNT_ATTEMPTS):
-            piece = self._pattern.DocumentRange
+            piece = self._whole()
             piece.MoveEndpointByRange(_END, piece, _START)
             piece.MoveEndpointByUnit(_END, _CHARACTER, skipped + len(wanted))
             piece.MoveEndpointByUnit(_START, _CHARACTER, skipped)
-            found = _unified(piece.GetText(_MAX_CHARS))
+            found = unified(piece.GetText(_MAX_CHARS))
             if found == wanted:
                 return piece
             extra_lines = len(found) - len(found.lstrip("\n"))
             if found[extra_lines:] == wanted:
                 piece.MoveEndpointByUnit(_START, _CHARACTER, extra_lines)
-                if _unified(piece.GetText(_MAX_CHARS)) != wanted:
+                if unified(piece.GetText(_MAX_CHARS)) != wanted:
                     # Après une ligne vide, Chrome compte le retour et la lettre ensemble.
                     # Reculer d'un cran s'arrête entre les deux.
                     piece.MoveEndpointByUnit(_START, _CHARACTER, -1)
@@ -371,12 +459,12 @@ class WindowsTextField:
                 continue
             found.MoveEndpointByUnit(_START, _CHARACTER, start - left)
             found.MoveEndpointByUnit(_END, _CHARACTER, end - right)
-            if _unified(found.GetText(_MAX_CHARS)) == wanted:
+            if unified(found.GetText(_MAX_CHARS)) == wanted:
                 return found
         return None
 
     def _nth(self, words: str, skipped: int) -> Any:
-        rest = self._pattern.DocumentRange
+        rest = self._whole()
         for remaining in range(skipped, -1, -1):
             found = rest.FindText(words, False, False)
             if not found or not remaining:
@@ -394,33 +482,23 @@ def _is_writable(pattern: Any) -> bool:
     return selection.GetElement(0).GetAttributeValue(_IS_READ_ONLY) is False
 
 
+def _around_cursor(pattern: Any) -> Any:
+    """Paragraphes entiers autour du curseur, de quoi relire ce que l'on écrit."""
+    first = pattern.GetSelection().GetElement(0).Clone()
+    first.MoveEndpointByRange(_END, first, _START)
+    last = first.Clone()
+    first.MoveEndpointByUnit(_START, _CHARACTER, -PASSAGE_CHARS)
+    first.MoveEndpointByRange(_END, first, _START)
+    last.MoveEndpointByUnit(_END, _CHARACTER, PASSAGE_CHARS)
+    last.MoveEndpointByRange(_START, last, _END)
+    first.ExpandToEnclosingUnit(_PARAGRAPH)
+    last.ExpandToEnclosingUnit(_PARAGRAPH)
+    first.MoveEndpointByRange(_END, last, _END)
+    return first
+
+
 def _box(left: int, top: int, right: int, bottom: int) -> ScreenBox:
     return ScreenBox(left, top, right - left, bottom - top)
-
-
-def _unified(text: str | None) -> str:
-    """Un seul caractère de fin de ligne, quelle que soit l'application.
-
-    Une image ou un paragraphe vide (`\\ufffc`) coupe aussi la phrase.
-    """
-    text = (text or "").replace("\r\n", "\n")
-    return text.translate({ord("\r"): "\n", ord("\x0b"): "\n", ord("\ufffc"): "\n"})
-
-
-def _same(first: str | None, second: str) -> bool:
-    """Même texte, aux retouches près que l'application fait seule pendant la frappe."""
-    return first is not None and first.translate(_AUTO_CHANGES) == second.translate(_AUTO_CHANGES)
-
-
-def _letters(text: str | None) -> str:
-    """Texte sans espaces ni retours à la ligne, que chaque application rend à sa façon."""
-    return "".join(_unified(text).translate(_AUTO_CHANGES).split())
-
-
-def _end_of_letter(text: str, rank: int) -> int:
-    """Position juste après la lettre numéro `rank`, espaces non comptées."""
-    letters = (index for index, char in enumerate(text) if not char.isspace())
-    return next(islice(letters, rank - 1, None)) + 1 if rank else 0
 
 
 @lru_cache(maxsize=64)
@@ -429,12 +507,3 @@ def _process_name(process_id: int) -> str:
         return str(psutil.Process(process_id).name()).lower()
     except psutil.Error:
         return ""
-
-
-def _until(condition: Callable[[], bool], timeout_s: float) -> bool:
-    deadline = time.monotonic() + timeout_s
-    while not condition():
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(_POLL_DELAY_S)
-    return True
