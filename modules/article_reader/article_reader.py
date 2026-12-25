@@ -47,6 +47,7 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import MessageView, WaitingView
+from shared.ai_client import connect_to_ai
 from shared.app_settings import SettingsStore
 from shared.i18n.translator import long_date, tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -55,7 +56,6 @@ from shared.module_status import ModuleStatus
 from shared.page_corner.corner_card import CardAction
 from shared.page_corner.page_corner import PageCorner, PageHelp, Presence, Section
 from shared.screen_area import ScreenBox
-from shared.security.keyring_manager import get_api_key
 from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import SidePanel
 from shared.text_selection.assistant import SelectionAssistant
@@ -80,6 +80,7 @@ _SUMMARIZE, _EXPLAIN = "Résumer", "Expliquer"
 _COPY_ALL_TIMEOUT_MS = 15_000
 # Un titre plus long sortirait du panneau et de la fenêtre d'Iris.
 _MAX_TITLE_CHARS = 50
+_AI_TIMEOUT_S = 45
 _APP_NAME_RE = re.compile(r"\s[-–—]\s(?:(?!\s[-–—]\s).)*$")
 
 
@@ -521,7 +522,7 @@ def _nothing_to_load(_cancelled: Event) -> SourceText:
 
 
 def _groq_reader() -> TextReader:
-    api_key = get_api_key("groq")
-    if not api_key:
+    client = connect_to_ai(_AI_TIMEOUT_S)
+    if client is None:
         raise ReadingError(Problem.NO_KEY)
-    return GroqReader(api_key)
+    return GroqReader(client)

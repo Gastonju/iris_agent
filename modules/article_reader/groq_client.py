@@ -17,7 +17,6 @@ from shared.ai_models import GROQ_TEXT_MODEL
 
 logger = logging.getLogger(__name__)
 
-_TIMEOUT_S = 45
 # Raisonnement caché compris (voir `GROQ_MAX_RESPONSE_TOKENS` de Focus Guard).
 _MAX_RESPONSE_TOKENS = 2000
 # Groq indique combien de temps attendre. Au-delà, c'est la limite du jour.
@@ -25,11 +24,6 @@ _MAX_WAIT_S = 90.0
 # Un autre module qui utilise l'IA au même moment prend parfois la place libérée.
 _MAX_WAITS_PER_REQUEST = 8
 _DEFAULT_WAIT_S = 30.0
-
-
-def groq_client(api_key: str) -> groq.Groq:
-    """Client Groq. Aucun nouvel essai automatique : il viderait la limite d'utilisation."""
-    return groq.Groq(api_key=api_key, timeout=_TIMEOUT_S, max_retries=0)
 
 
 class GroqSession:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -611,7 +612,8 @@ def test_nothing_is_sent_after_a_pause_if_the_consent_is_withdrawn(
         pausing.set()
         assert done.wait(5)
 
-    monkeypatch.setattr(writing_coach.time, "sleep", sleep)
+    # Seulement pour ce module : sous Linux, `subprocess` attend aussi avec `time.sleep`.
+    monkeypatch.setattr(writing_coach, "time", SimpleNamespace(sleep=sleep))
     _open(coach)
     assert pausing.wait(5)
     coach.set_ai_consent(False)

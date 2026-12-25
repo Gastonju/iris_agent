@@ -35,6 +35,7 @@ iris_agent/
 │   ├── app_settings.py          # Réglages conservés d'un lancement à l'autre (`settings.json`)
 │   ├── appearance.py            # Thème et langue retrouvés au lancement
 │   ├── ai_models.py             # Modèles Groq utilisés, à un seul endroit
+│   ├── ai_client.py             # Accès à Groq : clé personnelle du trousseau, sinon relais (`relay/`)
 │   ├── ask_ai.py                # Une demande à Groq, une réponse JSON (à n'appeler qu'après accord)
 │   ├── mail_advice.py           # Ce qu'Email Coach remarque dans un mail, sous une forme que Writing Coach sait afficher
 │   ├── module_status.py         # État d'un module affiché dans l'app (en pause, démarrage, en cours, indisponible)
@@ -48,6 +49,7 @@ iris_agent/
 │   ├── web_address.py          # Genre d'une page web d'après son adresse : accueil, messagerie, vidéo, recherche
 │   ├── screen_area.py           # Rectangles à l'écran : pixels de Windows vers pixels de Qt
 │   └── i18n/                    # Traduction FR/EN de l'interface, à bascule dynamique
+├── relay/                      # Relais de l'IA (Cloudflare Workers) : garde la clé Groq hors de l'application
 ├── scripts/                    # dev_home_window, dev_onboarding_wizard, dev_focus_guard, grant_consent...
 ├── tests/
 └── main.py                     # Racine de composition : démarre Focus Guard, Writing Coach, l'Aide à la lecture, Tutor et l'écran d'accueil
@@ -65,7 +67,7 @@ Détail complet : `.claude/projet.md`.
 
 ## Stack
 
-Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · LanguageTool (correcteur local) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · ziamath (formules de maths) · Porcupine · faster-whisper · Pocket TTS (voix de Kyutai, sur le PC : programme MIT, modèles CC BY 4.0) · Stripe · Twilio · keyring (Windows Credential Manager)
+Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · LanguageTool (correcteur local) · SQLite/SQLCipher · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md`) · ziamath (formules de maths) · Porcupine · faster-whisper · Pocket TTS (voix de Kyutai, sur le PC : programme MIT, modèles CC BY 4.0) · Stripe · Twilio · Cloudflare Workers (relais de l'IA, JavaScript) · keyring (Windows Credential Manager)
 
 ## Installation
 
@@ -127,7 +129,7 @@ python scripts/grant_consent.py cloud_activity_classification --grant   # réact
 python scripts/import_api_key_from_env.py --service groq --env-var GROQ_API_KEY   # importe la clé Groq dans le trousseau
 ```
 
-La classification IA (niveau 2) est **activée par défaut** : le titre des fenêtres inconnues est envoyé à Groq tant que l'utilisateur ne l'a pas refusée (présentation de premier lancement ou écran Consentements) — un refus est toujours respecté. L'Aide à la lecture a son propre accord (`cloud_reading`), **refusé par défaut** : le texte choisi et les questions ne partent à Groq qu'à la demande de l'utilisateur, après un accord donné dans la présentation du premier lancement ou les réglages du module, jamais dans le panneau. Sans clé Groq dans le trousseau ou après un refus, Focus Guard continue de fonctionner normalement avec ses seules règles locales.
+La classification IA (niveau 2) est **activée par défaut** : le titre des fenêtres inconnues est envoyé à Groq tant que l'utilisateur ne l'a pas refusée (présentation de premier lancement ou écran Consentements) — un refus est toujours respecté. L'Aide à la lecture a son propre accord (`cloud_reading`), **refusé par défaut** : le texte choisi et les questions ne partent à Groq qu'à la demande de l'utilisateur, après un accord donné dans la présentation du premier lancement ou les réglages du module, jamais dans le panneau. Sans accès à l'IA (ni clé Groq dans le trousseau, ni relais) ou après un refus, Focus Guard continue de fonctionner normalement avec ses seules règles locales.
 
 Les sites et applications connus sont reconnus localement, sans IA : distractions (réseaux sociaux, streaming, jeux, achats) à leur nom dans le titre de fenêtre, outils de travail (développement, bureautique, finance, communication) au nom du logiciel ou du site. Les listes sont dans `modules/focus_guard/constants.py`. Discord, WhatsApp et les vidéos YouTube, Twitch ou Vimeo, à double usage, sont laissés à l'IA ; l'accueil et les fils de ces trois sites (abonnements, Shorts, tendances) comptent directement comme distraction. Une fenêtre inconnue restée quelques secondes à l'écran est envoyée à l'IA (sauf refus) en arrière-plan, sans figer l'interface ; le temps vu avant la réponse est rattrapé dans le bilan, et le verdict est gardé pour ne pas redemander.
 
@@ -214,19 +216,30 @@ Prépare d'abord le correcteur de Writing Coach (`scripts/build_language_tool.py
 
 Si Iris est ouvert, l'installeur et la désinstallation demandent de le quitter, sans jamais le fermer de force. Une mise à jour efface les fichiers de la version précédente. La désinstallation n'efface que ce qu'Iris a installé, jamais le reste du dossier choisi ; les réglages et l'historique restent dans `%APPDATA%/iris_agent`.
 
-L'IA demande une clé Groq. Cet installeur n'en contient aucune : les fautes, le ton et les pièces jointes marchent, pas la reformulation. Pour quelques proches, qui n'ont alors aucune clé à entrer :
+**L'IA, sans clé dans l'application.** Une clé mise dans un exécutable peut toujours en être extraite, même chiffrée : cet installeur n'en contient aucune. Ceux qui reçoivent Iris n'ont pourtant rien à entrer : l'application parle à un relais (`relay/worker.mjs`, Cloudflare Workers, offre gratuite), seul à connaître la clé. Il n'accepte que les demandes d'Iris (un modèle, taille limitée, 20 par minute et 50 par jour pour une même connexion Internet) et ne garde ni texte ni réponse, seulement le nombre de demandes du jour, effacé à minuit. Sans relais, les fautes, le ton et les pièces jointes marchent quand même. Mise en ligne, avec Node.js et un compte Cloudflare :
+
+```powershell
+cd relay
+npx wrangler login                      # ouvre le navigateur
+npx wrangler deploy                     # affiche l'adresse du relais (quelques minutes avant qu'elle réponde, la première fois)
+npx wrangler secret put GROQ_API_KEY    # demande la clé ; personne ne peut la relire ensuite
+```
+
+Écrire ensuite cette adresse (`https://…`) dans `relay/address.txt`, puis fabriquer l'installeur : il l'embarque. Ce fichier n'est jamais envoyé dans git, qui est public. Changer de clé : relancer la dernière commande, sans refaire l'installeur. Une clé personnelle dans le trousseau passe toujours avant le relais. Les limites de Groq se comptent par compte : tout le monde partage les mêmes demandes par jour.
+
+Ancienne méthode, à éviter, avec la clé dans l'installeur :
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\windows\build_installer.ps1 -WithSharedKey
 ```
 
-La clé est demandée sans s'afficher, gardée dans le trousseau à part de la clé personnelle, et livrée dans `dist\Iris-Agent-Setup-<version>-prive.exe`. Au premier lancement, Iris la range dans le trousseau de la personne et efface le fichier (`shared/security/shared_key.py`) ; une clé personnelle passe toujours avant. **Ne jamais publier cet installeur** : la clé peut en être extraite. Utiliser une clé réservée à cet usage, pour pouvoir la supprimer chez Groq sans couper la sienne. Les limites de Groq se comptent par compte, pas par clé : tout le monde partage les mêmes demandes par jour.
+La clé est demandée sans s'afficher, gardée dans le trousseau à part de la clé personnelle, et livrée dans `dist\Iris-Agent-Setup-<version>-prive.exe`. Au premier lancement, Iris la range dans le trousseau de la personne et efface le fichier (`shared/security/shared_key.py`) ; une clé personnelle passe toujours avant. **Ne jamais publier cet installeur** : la clé peut en être extraite. Utiliser une clé réservée à cet usage, pour pouvoir la supprimer chez Groq sans couper la sienne.
 
 Installeur par utilisateur (`$LOCALAPPDATA\Programs\IrisAgent`, pas de prompt UAC, cohérent avec le lancement au démarrage déjà en `HKEY_CURRENT_USER`). Environ 480 Mo à télécharger, 830 Mo installés, dont 450 pour la voix ; compter une vingtaine de minutes pour le construire. Contenu vérifié depuis un paquet construit avec cette recette : voix, son, formules, présentation. Installation et désinstallation, avant l'ajout de la voix, vérifiées pour de vrai sur une vraie machine Windows, sans Python et avec un dossier de données vide : correcteur prêt en 20 s, installation silencieuse (`/S`), lancement de l'exécutable installé (reste bien en vie), raccourcis Menu Démarrer + Bureau créés (y compris quand le Bureau est redirigé vers OneDrive), entrée dans "Applications" (registre `Uninstall\IrisAgent`), puis désinstallation silencieuse — dossier d'installation, raccourcis, entrée registre et entrée de lancement au démarrage (si active) tous correctement supprimés.
 
 ## Sécurité
 
-Règles non négociables : secrets uniquement via `keyring`, installeur `-prive` (clé Groq incluse) jamais publié, jamais de carte bancaire brute (tokenisation Stripe), audio 100% local, screenshots en RAM uniquement, confirmation explicite avant tout paiement, entitlements vérifiés côté serveur. Détail : `.claude/security.md`.
+Règles non négociables : secrets uniquement via `keyring`, aucune clé dans l'application (relais), adresse du relais jamais dans git, installeur `-prive` (clé Groq incluse) jamais publié, jamais de carte bancaire brute (tokenisation Stripe), audio 100% local, screenshots en RAM uniquement, confirmation explicite avant tout paiement, entitlements vérifiés côté serveur. Détail : `.claude/security.md`.
 
 ## Roadmap
 
@@ -237,6 +250,6 @@ Règles non négociables : secrets uniquement via `keyring`, installeur `-prive`
 - [~] Phase 2 — Plan Pro : **Aide à la lecture** (Windows) faite et branchée dans l'app (sélection, article web, PDF entier, questions, écoute, notes, réglages, accord) ; **Email Coach** (Windows : pièce jointe oubliée et ton selon le destinataire faits, vérifiés dans Chrome, Firefox et Thunderbird, essayés par Gaston) ; Portfolio ; Iris Memory long terme
 - [~] Phase 2 — **Tutor** (Windows) : détection de l'envie de réviser, pastille commune avec l'Aide à la lecture, offre d'aide, indices, relecture des réponses, cours en PDF ou en texte, fiches, explications, questions, points faibles, réglages et branchement dans l'app faits ; parcours vérifié dans Chrome, Edge et Firefox, page web et PDF (réponses d'IA simulées) ; qualité des fiches, explications et corrections relue sur un vrai cours avec de vrais appels ; indices par exercice, relus sur de vraies feuilles (22 documents de cours et d'exercices, vrais appels) ; restent Word, PowerPoint et les lecteurs PDF comme Acrobat, l'oral blanc à voix haute
 - [ ] Phase 3 — Plan Premium : Autonomous Actions, Finance Tracker, backend entitlements
-- [~] Packaging — **Linux (AppImage + .deb) et Windows (NSIS, correcteur compris) faits et vérifiés pour de vrai** ; voix ajoutée au paquet Windows, installation à revérifier avec elle (voir section Packaging ci-dessus) ; installeur privé avec clé Groq incluse pour quelques proches ; restent, avant une vraie diffusion, un serveur qui garde la clé (à terme celui de Gaston, avec ses propres modèles) et la signature de l'installeur Windows ; macOS reste à faire
+- [~] Packaging — **Linux (AppImage + .deb) et Windows (NSIS, correcteur compris) faits et vérifiés pour de vrai** ; voix ajoutée au paquet Windows, installation à revérifier avec elle (voir section Packaging ci-dessus) ; relais qui garde la clé Groq hors de l'application en ligne (à terme le serveur de Gaston, avec ses propres modèles) ; reste, avant une vraie diffusion, la signature de l'installeur Windows ; macOS reste à faire
 - [~] Support multi-plateforme (Windows/macOS/Linux) — démarré le 2026-12-15 (demande de Gaston) : CI GitHub Actions sur les 3 OS (`.github/workflows/ci.yml`) en place, vraiment verte sur les 3 ; `shared/app_autostart.py`, `modules/focus_guard/window_watcher.py`/`window_actions.py` et `modules/focus_guard/adapters/*_notifications_gateway.py` abstraits en Strategy (`Protocol` + implémentation réelle Windows/Linux — X11/EWMH pour la détection/action sur les fenêtres via `python-xlib`, `gsettings`/GNOME pour couper les notifications — macOS en no-op volontaire tant qu'aucun Mac n'est disponible pour le tester) : **Focus Guard est désormais fonctionnel de bout en bout sur Linux** (détection, actions, notifications, popups d'alerte — rendu visuel vérifié par capture d'écran réelle sous X11/Xvfb, pas seulement en mode offscreen), mots-clés de catégorisation niveau 1 complétés côté Linux (Steam, Zoom, terminaux, gestionnaires de fichiers) ; reste à faire : implémentation macOS réelle (dès qu'un Mac est disponible pour tester) — détail dans `.claude/projet.md`
 - [x] Agent IA de revue de PR en CI — démarré le 2026-12-16 (demande de Gaston, gratuit) : **revue + orchestrateur faits** (`.github/workflows/pr-review.yml`, voir section CI ci-dessus) ; **les deux routes dry-run réelles pour de vrai** sur des PR jetables. Route Gemini : a révélé un bug réel (le marqueur `ISSUES:` n'était pas toujours émis par le modèle, corrigé en le répétant juste après le diff dans le prompt), re-vérifié après correction : routage et auto-fix corrects, correctif poussé par `iris-agent-pr-bot` après passage du vrai lint `ruff`. Route Claude : a d'abord révélé qu'`anthropics/claude-code-action@v1` a besoin, en plus de `CLAUDE_CODE_OAUTH_TOKEN`, que la GitHub App "Claude Code" soit installée sur le dépôt (`https://github.com/apps/claude`) pour l'échange de jeton côté GitHub — une fois l'app installée par Gaston, correctif complet poussé par `claude[bot]` (logger, type hints, docstring), relu et conforme — détail dans `.claude/registry.md`

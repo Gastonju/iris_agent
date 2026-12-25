@@ -6,6 +6,10 @@ __pycache__/
 .env
 *.key
 
+# Relais de l'IA : son adresse et les fichiers de Wrangler
+relay/address.txt
+.wrangler/
+
 # Mémoire agent IA
 .claudeignore.md
 .claude/

@@ -1,0 +1,25 @@
+# Mise en ligne : voir « Relais de l'IA » dans README.md.
+name = "iris-relay"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# Aucun journal : les textes des utilisateurs passent par ici.
+[observability]
+enabled = false
+
+# Par adresse Internet. Groq a en plus sa propre limite, commune à tous.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+# Compte les demandes de chaque personne dans la journée.
+[[durable_objects.bindings]]
+name = "DAILY_COUNT"
+class_name = "DailyCount"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DailyCount"]

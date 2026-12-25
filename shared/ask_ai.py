@@ -12,8 +12,8 @@ from typing import Any
 
 import groq
 
+from shared.ai_client import connect_to_ai
 from shared.ai_models import GROQ_TEXT_MODEL
-from shared.security.keyring_manager import get_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +63,13 @@ def ask_ai(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) ->
         max_tokens: Longueur maximale de la réponse, raisonnement caché compris.
 
     Raises:
-        AiError: Pas de clé, pas de réseau, limite atteinte ou réponse illisible.
+        AiError: Pas d'accès à l'IA, pas de réseau, limite atteinte ou réponse illisible.
     """
-    api_key = get_api_key("groq")
-    if not api_key:
+    connection = connect_to_ai(_TIMEOUT_S)
+    if connection is None:
         raise AiError(AiProblem.NO_KEY)
     try:
-        # Aucun nouvel essai : il consommerait la limite d'utilisation pour rien.
-        with groq.Groq(api_key=api_key, timeout=_TIMEOUT_S, max_retries=0) as client:
+        with connection as client:
             completion = client.chat.completions.create(
                 model=GROQ_TEXT_MODEL,
                 messages=[

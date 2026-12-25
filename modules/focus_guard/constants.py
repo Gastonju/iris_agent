@@ -119,7 +119,6 @@ BREAK_REMINDER_INTERVAL_S = BREAK_REMINDER_INTERVAL_MIN * 60
 AI_CLASSIFICATION_DELAY_S = 4
 GROQ_TEXT_MODEL = ai_models.GROQ_TEXT_MODEL
 GROQ_TIMEOUT_S = 10
-GROQ_MAX_RETRIES = 0
 # Les modèles GPT-OSS n'ont pas de `reasoning_effort="none"` (contrairement à
 # Qwen) : même au minimum ("low"), ils consomment un nombre variable de
 # tokens de raisonnement caché (observé entre 3 et 23 sur ce modèle) avant
