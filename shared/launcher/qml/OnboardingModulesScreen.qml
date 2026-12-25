@@ -1,6 +1,6 @@
 import QtQuick
 
-// Écran 2 ("Les modules") : liste des 10 modules par plan à gauche, scène
+// Écran 2 ("Les modules") : liste des modules par plan à gauche, scène
 // du module sélectionné à droite, avec nom/état/plan/explication en
 // dessous. Passage automatique toutes les 8 s, sans pause au survol ni au
 // focus clavier (retour de Gaston, 2026-12-17 : le compte à rebours
@@ -21,6 +21,7 @@ Item {
     readonly property var scenesByKey: ({
         "focus_guard": focusGuardScene,
         "writing_coach": writingCoachScene,
+        "planner": plannerScene,
         "email_coach": emailCoachScene,
         "tutor": tutorScene,
         "article_reader": articleReaderScene,
@@ -46,7 +47,13 @@ Item {
         root.selectedIndex = index
     }
 
+    // Un clic donne ses 8 s entières au module choisi, sinon le précédent
+    // compte à rebours coupait son animation.
+    onSelectedIndexChanged: advanceTimer.restart()
+
     Timer {
+        id: advanceTimer
+        objectName: "advanceTimer"
         interval: 8000
         running: true
         repeat: true
@@ -85,7 +92,7 @@ Item {
                         readonly property bool active: root.selectedIndex === pill.modelData.index
 
                         width: moduleList.width
-                        height: 40
+                        height: 36
                         radius: 13
                         // Changement instantané, jamais animé : un fondu ici
                         // désynchronisait la boîte (200 ms) du texte (gras/
@@ -204,6 +211,11 @@ Item {
     Component {
         id: writingCoachScene
         WritingCoachScene { animationsEnabled: root.animationsEnabled }
+    }
+
+    Component {
+        id: plannerScene
+        PlannerScene { animationsEnabled: root.animationsEnabled }
     }
 
     Component {

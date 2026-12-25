@@ -1,16 +1,33 @@
 import QtQuick
 
 // Scène du module Writing Coach (écran "Les modules", étape 3 de la
-// passation) : une faute corrigée dans un compte rendu, avec la règle
-// expliquée et un bouton qui passe de "Corriger" à "Corrigé".
+// passation) : dans Word, une faute en français et une en anglais, soulignées
+// et comptées par la pastille, puis corrigées d'un clic sur "Appliquer".
 Item {
     id: root
     objectName: "writingCoachScene"
 
     property bool animationsEnabled: true
-    readonly property real endClock: 1.6
-    property bool corrected: !animationsEnabled
+    readonly property real endClock: 3.2
     property real clock: animationsEnabled ? 0 : endClock
+
+    readonly property real underlined: Theme.easeOut(Theme.progress(root.clock, 0.5, 0.4))
+    readonly property bool corrected: root.clock >= 2.8
+
+    readonly property var sentences: [
+        {
+            before: Tr.translate("Les "),
+            wrong: Tr.translate("résultat"),
+            right: Tr.translate("résultats"),
+            after: Tr.translate(" sont très bons."),
+        },
+        // En anglais dans les deux langues d'Iris : le module corrige les deux.
+        { before: "She ", wrong: "work", right: "works", after: " in Paris." },
+    ]
+    readonly property var rules: [
+        Tr.translate("Après « Les », le nom prend un s."),
+        Tr.translate("Après « She », le verbe prend un s."),
+    ]
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -25,83 +42,131 @@ Item {
         from: 0
         to: root.endClock
         duration: root.endClock * 1000
-        onFinished: root.corrected = true
     }
 
     Rectangle {
-        x: 56
-        y: 34
-        width: 502
-        height: 232
+        x: 44
+        y: 22
+        width: 526
+        height: 256
         radius: 16
         color: Theme.card
         border.width: 1
         border.color: Theme.line
 
-        Column {
-            x: 30
-            y: 24
-            width: parent.width - 60
-            spacing: 14
+        Row {
+            x: 14
+            height: 36
+            spacing: 6
 
-            AppText {
-                text: Tr.translate("Compte rendu")
-                font.pixelSize: 14
-                font.weight: Font.Bold
-                color: Theme.sub
+            Repeater {
+                model: 3
+                delegate: Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: Theme.mute
+                }
             }
 
-            Flow {
-                width: parent.width
+            AppText {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 8
+                text: Tr.translate("Compte rendu") + " - Word"
+                font.pixelSize: 12
+                color: Theme.sub
+            }
+        }
 
-                AppText { text: Tr.translate("Les "); font.pixelSize: 20 }
-                AppText {
-                    text: Tr.translate("résultats")
-                    font.pixelSize: 20
-                    font.weight: Font.Bold
-                    color: Theme.accent
+        Rectangle { y: 36; width: parent.width; height: 1; color: Theme.line }
+
+        Column {
+            x: 26
+            y: 52
+            spacing: 10
+
+            Repeater {
+                model: root.sentences
+
+                delegate: Row {
+                    id: sentence
+                    required property var modelData
+
+                    AppText { text: sentence.modelData.before; font.pixelSize: 19 }
+                    AppText {
+                        text: root.corrected ? sentence.modelData.right : sentence.modelData.wrong
+                        font.pixelSize: 19
+                        font.weight: root.corrected ? Font.Bold : Font.Normal
+                        color: root.corrected ? Theme.accent : Theme.ink
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            width: parent.width * root.underlined
+                            height: 2
+                            color: Theme.red
+                            visible: !root.corrected
+                        }
+                    }
+                    AppText { text: sentence.modelData.after; font.pixelSize: 19 }
                 }
-                AppText { text: Tr.translate(" sont très bons."); font.pixelSize: 20 }
+            }
+        }
+
+        Rectangle {
+            x: 22
+            y: 142
+            width: 418
+            height: 92
+            radius: 14
+            color: Theme.soft
+            opacity: Theme.easeOut(Theme.progress(root.clock, 1.2, 0.4))
+
+            Column {
+                anchors.left: parent.left
+                anchors.leftMargin: 16
+                anchors.right: applyButton.left
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+
+                Repeater {
+                    model: root.rules
+                    delegate: AppText {
+                        required property string modelData
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: modelData
+                    }
+                }
             }
 
             Rectangle {
-                width: parent.width
-                height: ruleRow.implicitHeight + 28
-                radius: 14
-                color: Theme.soft
+                id: applyButton
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                width: applyLabel.implicitWidth + 28
+                height: 34
+                radius: 17
+                color: Theme.accent
 
-                Row {
-                    id: ruleRow
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: 16
-                    width: parent.width - 32
-                    spacing: 14
-
-                    AppText {
-                        width: parent.width - fixButton.width - 14
-                        wrapMode: Text.WordWrap
-                        text: Tr.translate("Après « Les », le nom prend un s.")
-                        font.pixelSize: 14
-                    }
-
-                    Rectangle {
-                        id: fixButton
-                        width: fixLabel.implicitWidth + 28
-                        height: 34
-                        radius: 18
-                        color: Theme.accent
-
-                        AppText {
-                            id: fixLabel
-                            anchors.centerIn: parent
-                            text: root.corrected ? Tr.translate("Corrigé") : Tr.translate("Corriger")
-                            font.pixelSize: 13
-                            font.weight: Font.Bold
-                            color: Theme.accentText
-                        }
-                    }
+                AppText {
+                    id: applyLabel
+                    anchors.centerIn: parent
+                    text: root.corrected ? Tr.translate("Corrigé") : Tr.translate("Appliquer")
+                    font.pixelSize: 13
+                    font.weight: Font.Bold
+                    color: Theme.accentText
                 }
             }
+        }
+
+        IrisBadge {
+            x: 464
+            y: 194
+            count: root.corrected ? 0 : root.sentences.length
+            opacity: root.underlined
         }
     }
 }

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 
 // Écran 1 ("Découvrir") : l'iris s'ouvre (60 traits, 16 ms d'écart), puis
-// trois lignes arrivent — voir la passation, étape 3. Timing piloté par
+// les lignes arrivent — voir la passation, étape 3. Timing piloté par
 // `clock` (même mécanique que `IrisRing.qml`/`AccueilContent.qml`, via
 // `Theme.progress`/`Theme.easeOut`), pour rester cohérent avec le reste de
 // la fenêtre principale.
@@ -15,15 +15,15 @@ Item {
     // désactivé les animations, l'écran apparaît directement dans son état
     // final, sans défilement (passation, section "Technique").
     property bool animationsEnabled: true
-    readonly property real endClock: 2.6
+    readonly property real endClock: 3.1
     property real clock: animationsEnabled ? 0 : endClock
 
     // Poussé depuis Python, voir `onboarding_wizard._build_modules_payload()`.
     required property var modulesData
 
-    // Ailleurs que sous Windows, seul Focus Guard marche : ne pas promettre le reste.
+    // Ces modules n'existent que sous Windows : ne pas les promettre ailleurs.
     readonly property bool helpsOnThePage: modulesData.modules.some(
-        module => module.ready && module.key !== "focus_guard")
+        module => module.ready && !["focus_guard", "planner"].includes(module.key))
 
     readonly property var lines: [
         {
@@ -35,7 +35,14 @@ Item {
             shown: root.helpsOnThePage,
             title: Tr.translate("Il t'aide là où tu travailles"),
             text: Tr.translate(
-                "Corriger un texte ou un mail, résumer un article ou un PDF, réviser un cours."
+                "Corriger un texte ou un mail, résumer un PDF, expliquer une image, réviser un cours."
+            ),
+        },
+        {
+            shown: true,
+            title: Tr.translate("Il garde tes échéances en vue"),
+            text: Tr.translate(
+                "Tes devoirs, tes examens et tes agendas Google et Outlook au même endroit."
             ),
         },
         {

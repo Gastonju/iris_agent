@@ -30,6 +30,7 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.ai_uses import AiUse, ai_uses_of
 from shared.launcher.module_catalog import (
+    PLANNER,
     ModuleInfo,
     PlanSection,
     build_catalog,
@@ -143,11 +144,12 @@ def _build_modules_payload() -> dict[str, object]:
     index = 0
     for section in _catalog():
         group_modules: list[dict[str, object]] = []
-        for module in section.modules:
+        planner = (PLANNER,) if section.plan is PLANNER.plan else ()
+        for module in (*section.modules, *planner):
             entry: dict[str, object] = {
                 "index": index,
                 "key": module.key,
-                "name": module.name,
+                "name": tr(module.name),
                 "icon": module.icon,
                 "ready": module.is_active,
                 "stateLabel": _module_state_label(module),
