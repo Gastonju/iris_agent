@@ -24,6 +24,8 @@ from PySide6.QtPdf import QPdfDocument
 
 from modules.article_reader.reading import Problem, ReadingError, SourceText
 from shared import ui_automation
+from shared.ask_ai import AiError
+from shared.pdf_figures import figures_of
 from shared.pdf_text.pdf_file import PdfError, read_pdf
 from shared.pdf_text.pdf_formulas import ordered_passage, without_shuffled_formulas
 from shared.text_selection.pdf_readers import CHROMIUM_PDF_VIEWER_URL, is_pdf_window
@@ -223,16 +225,23 @@ def pdf_windows() -> PdfWindows:
 
 
 def read_pdf_file(path: Path, cancelled: Event) -> SourceText:
-    """Lit le texte d'un PDF, page par page, formules remises dans l'ordre.
+    """Lit un PDF page par page : texte, formules remises dans l'ordre, schémas expliqués par l'IA.
 
     Raises:
         ReadingError: Fichier protégé, abîmé, ou sans texte lisible.
     """
     try:
         pages = read_pdf(path, max_pages=None, cancelled=cancelled)
+        source = SourceText(pages, numbered=True, figures=figures_of(path))
     except PdfError as error:
         raise ReadingError(Problem(error.problem.value)) from None
-    return SourceText(pages, numbered=True)
+    except OSError:
+        raise ReadingError(Problem.UNREADABLE) from None
+    try:
+        return source.with_figures(None, cancelled)
+    except AiError as error:
+        logger.info("Schémas non regardés : %s.", error.problem)
+        return source
 
 
 def read_passage(passage: str, path: Path | None) -> SourceText:

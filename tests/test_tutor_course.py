@@ -15,8 +15,13 @@ from modules.tutor.course import (
     part_from,
     pdf_key,
     text_key,
+    with_figures,
 )
-from tests._pdf_files import sentence, write_pdf
+from tests._figure_ai import use_figure_ai
+from tests._pdf_files import curve, sentence, write_pdf
+
+# Le numéro de page est écrit sur l'image d'un schéma.
+pytestmark = pytest.mark.usefixtures("qt_app")
 
 _FILLER = "Un paragraphe ordinaire du cours. "
 
@@ -43,6 +48,46 @@ def test_the_same_file_is_recognized_and_a_new_version_is_not(tmp_path: Path) ->
     assert pdf_key(path) == key
     write_pdf(path, sentence("Version 2, plus longue"))
     assert pdf_key(path) != key
+
+
+def _course_with_figures(tmp_path: Path) -> Course:
+    """Trois pages : la première remplit une partie, les deux autres portent une courbe."""
+    text = sentence("The Solow model explains growth. " * 220)
+    path = write_pdf(tmp_path / "cours.pdf", text, curve(), f"{sentence('Fin')}\n{curve()}")
+    return course_from_pdf(pdf_key(path), path)
+
+
+def test_only_the_figures_of_the_studied_part_are_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ai = use_figure_ai(monkeypatch)
+    course = _course_with_figures(tmp_path)
+    part = part_from(course, 1)
+    assert part is not None and part.last == 1
+    assert with_figures(course, 1).pages == course.pages
+    assert ai.asked == []
+    explained = with_figures(course, 2)
+    assert ai.asked == [[2, 3]]
+    following = part_from(explained, 2)
+    # Une page faite d'un seul dessin fait maintenant partie du cours.
+    assert following is not None and following.first == 2
+    assert "[Page 2]\n⟦Schéma : La courbe 2 monte puis redescend.⟧" in following.text
+
+
+def test_a_course_keeps_its_text_when_its_figures_cannot_be_seen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    course = _course_with_figures(tmp_path)
+    # Sans réponse de l'IA.
+    assert with_figures(course, 2) == course
+    ai = use_figure_ai(monkeypatch)
+    assert course.file is not None
+    write_pdf(course.file, curve())
+    assert with_figures(course, 2) == course
+    course.file.unlink()
+    assert with_figures(course, 2) == course
+    assert with_figures(_course("Un texte"), 1) == _course("Un texte")
+    assert ai.asked == []
 
 
 def test_a_pasted_text_is_cut_between_two_lines() -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from modules.tutor.answer_check import FORMULA_FUNCTIONS
+from shared.pdf_figures import FIGURE_RULE
 from shared.pdf_text.pdf_formulas import UNREADABLE_FORMULA
 
 MAX_STEPS = 5
@@ -106,7 +107,8 @@ augmente » n'est pas « augmente en proportion ».
 Les formules des pages sont en LaTeX, entre deux signes $. Réécris-les en texte simple, sans rien \
 changer d'autre : « k* = (s/(n+g+δ))^(1/(1-α)) ». N'en reconstruis jamais une de mémoire : « \
 {UNREADABLE_FORMULA} » en remplace une qui n'a pas pu être lue, dis alors avec des mots ce que le \
-cours en explique. Des mots ou des signes isolés viennent d'un graphique : ne les cite pas."""
+cours en explique. Des mots ou des signes isolés viennent d'un graphique : ne les cite pas.
+{FIGURE_RULE}"""
 
 CARDS_RULES = f"""\
 Prépare des fiches de révision sur les idées les plus importantes de ces pages, comme un \

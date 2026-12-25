@@ -113,7 +113,31 @@ test("anything Iris does not send is removed", async () => {
   assert.deepEqual(calls[0].body, ASKED);
 });
 
+/** Demande qui montre des images : `chars` caractères au total, ou presque. */
+const showing = (chars, model = "qwen/qwen3.8-27b") => ({
+  ...ASKED,
+  model,
+  messages: [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Page 1 : La cellule" },
+        { type: "image_url", image_url: { url: `data:image/jpeg;base64,${"A".repeat(chars)}` } },
+      ],
+    },
+  ],
+});
+
+test("the diagrams of a PDF go through, to the model that can see", async () => {
+  const calls = fakeGroq(() => Response.json({ choices: ["ok"] }));
+  const asked = showing(650_000);
+  assert.equal((await send(asked)).status, 200);
+  assert.deepEqual(calls[0].body, asked);
+});
+
 const refused = {
+  "pictures for the model that only reads": showing(650_000, "openai/gpt-oss-120b"),
+  "too heavy pictures": showing(700_000),
   "another model": { ...ASKED, model: "openai/gpt-oss-20b" },
   "no model": { ...ASKED, model: undefined },
   "too long an answer": { ...ASKED, max_completion_tokens: 8001 },

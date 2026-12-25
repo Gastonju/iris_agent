@@ -23,9 +23,9 @@ from shared.ui_theme.theme import Theme
 TUTOR_AI_TITLE = "Indices, fiches et explications par l'IA"
 TUTOR_AI_DESCRIPTION = (
     "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice ou les "
-    "pages étudiées de ton cours et tes réponses sont envoyés à l'IA (Groq). Pendant un exercice "
-    "où tu as demandé de l'aide, tes réponses suivantes sont relues de la même façon, jusqu'à ce "
-    "que tu fermes le panneau."
+    "pages étudiées de ton cours, avec leurs schémas, et tes réponses sont envoyés à l'IA (Groq). "
+    "Pendant un exercice où tu as demandé de l'aide, tes réponses suivantes sont relues de la même "
+    "façon, jusqu'à ce que tu fermes le panneau."
 )
 
 

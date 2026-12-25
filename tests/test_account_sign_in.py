@@ -160,7 +160,7 @@ def test_an_unticked_box_is_noticed(missing: dict[str, object]) -> None:
 
 
 def _access(server: FakeServer) -> AccountAccess:
-    return AccountAccess(GOOGLE, IDENTITY, server.client)
+    return AccountAccess(GOOGLE, IDENTITY, server.client, "google")
 
 
 def test_the_access_survives_a_restart(safe: dict[str, str]) -> None:
@@ -175,6 +175,18 @@ def test_the_access_survives_a_restart(safe: dict[str, str]) -> None:
     again = _access(server)
     assert again.is_signed_in and again.token() == again.token() == "neuf"
     assert [form["grant_type"] for form in server.forms()] == ["refresh_token"]
+
+
+def test_each_account_has_its_own_access(safe: dict[str, str]) -> None:
+    client = FakeServer().client
+    first, second = (
+        AccountAccess(GOOGLE, IDENTITY, client, account) for account in ("google", "google-2")
+    )
+    first.accept(Grant("a", "durable-1", "", 3600))
+    second.accept(Grant("b", "durable-2", "", 3600))
+    assert first.forget() == "durable-1"
+    assert AccountAccess(GOOGLE, IDENTITY, client, "google-2").forget() == "durable-2"
+    assert safe == {}
 
 
 def test_a_refused_access_is_renewed_before_its_time(safe: dict[str, str]) -> None:
@@ -224,7 +236,7 @@ def test_signing_out_during_a_renewal_wins(safe: dict[str, str]) -> None:
         return httpx.Response(200, json=_granted())
 
     transport = httpx.MockTransport(_slow)
-    access = AccountAccess(GOOGLE, IDENTITY, lambda: httpx.Client(transport=transport))
+    access = AccountAccess(GOOGLE, IDENTITY, lambda: httpx.Client(transport=transport), "google")
     access.accept(Grant("a", "durable", SCOPES, 0))
     access._expires_at = 0.0
     with pytest.raises(SignedOutError):

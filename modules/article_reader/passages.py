@@ -41,6 +41,11 @@ def split_text(text: str, max_chars: int) -> Iterator[tuple[int, int]]:
     yield start, len(text)
 
 
+def asked_pages(question: str) -> set[int]:
+    """Pages nommées dans une question : « page 12 », « p. 12 »."""
+    return {int(number) for number in _PAGE_RE.findall(question)}
+
+
 def relevant_passages(source: SourceText, query: str, max_chars: int) -> list[Passage]:
     """Choisit les passages qui partagent le plus de mots rares avec `query`.
 
@@ -61,7 +66,7 @@ def relevant_passages(source: SourceText, query: str, max_chars: int) -> list[Pa
     ]
     if sum(len(passage.text) for passage in passages) <= max_chars:
         return passages
-    asked_pages = {int(number) for number in _PAGE_RE.findall(query)} if source.numbered else set()
+    pages = asked_pages(query) if source.numbered else set()
     wanted = set(_stems(query))
     counts = [Counter(_stems(passage.text)) for passage in passages]
     rarity = {
@@ -71,7 +76,7 @@ def relevant_passages(source: SourceText, query: str, max_chars: int) -> list[Pa
     }
 
     def _score(index: int) -> float:
-        if passages[index].page in asked_pages:
+        if passages[index].page in pages:
             return math.inf
         count = counts[index]
         return sum(value * count[stem] / (count[stem] + 1) for stem, value in rarity.items())

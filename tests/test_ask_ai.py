@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from collections.abc import Callable
@@ -12,6 +13,7 @@ import httpx
 import pytest
 
 from shared import ai_client
+from shared.ai_models import GROQ_VISION_MODEL
 from shared.ask_ai import AiError, AiProblem, ask_ai, json_object
 
 _PRIVATE_TEXT = "mon texte privé"
@@ -67,6 +69,21 @@ def test_the_text_travels_as_data_next_to_the_rules(monkeypatch: pytest.MonkeyPa
     assert [message["content"] for message in sent["messages"]] == ["Consignes.", _PRIVATE_TEXT]
     assert sent["max_completion_tokens"] == 50
     assert sent["response_format"]["json_schema"]["schema"]["required"] == ["answer"]
+
+
+def test_pictures_go_to_the_model_that_can_see(monkeypatch: pytest.MonkeyPatch) -> None:
+    received = _use(monkeypatch, _answer('{"answer": "oui"}'))
+    ask_ai("Consignes.", "Page 1", _SCHEMA, max_tokens=50, pictures=[b"une image", b"deux"])
+    sent = json.loads(received[0].content)
+    assert sent["model"] == GROQ_VISION_MODEL
+    text, *pictures = sent["messages"][1]["content"]
+    assert text == {"type": "text", "text": "Page 1"}
+    addresses = [picture["image_url"]["url"] for picture in pictures]
+    assert [base64.b64decode(address.partition(",")[2]) for address in addresses] == [
+        b"une image",
+        b"deux",
+    ]
+    assert all(address.startswith("data:image/jpeg;base64,") for address in addresses)
 
 
 @pytest.mark.parametrize(

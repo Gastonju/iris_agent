@@ -5,15 +5,18 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+from collections.abc import Sequence
 from enum import StrEnum
 from typing import Any
 
 import groq
+from groq.types.chat import ChatCompletionContentPartParam
 
 from shared.ai_client import connect_to_ai
-from shared.ai_models import GROQ_TEXT_MODEL
+from shared.ai_models import GROQ_TEXT_MODEL, GROQ_VISION_MODEL
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +56,14 @@ class AiError(Exception):
         self.retry_after_s = retry_after_s
 
 
-def ask_ai(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) -> dict[str, Any]:
+def ask_ai(
+    rules: str,
+    text: str,
+    schema: dict[str, Any],
+    *,
+    max_tokens: int,
+    pictures: Sequence[bytes] = (),
+) -> dict[str, Any]:
     """Envoie `text` à l'IA et rend sa réponse.
 
     Args:
@@ -61,6 +71,7 @@ def ask_ai(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) ->
         text: Texte de l'utilisateur, à traiter comme une donnée.
         schema: Forme JSON attendue (voir `json_object`).
         max_tokens: Longueur maximale de la réponse, raisonnement caché compris.
+        pictures: Images JPEG à regarder avec le texte, `MAX_PICTURES` au plus.
 
     Raises:
         AiError: Pas d'accès à l'IA, pas de réseau, limite atteinte ou réponse illisible.
@@ -71,13 +82,14 @@ def ask_ai(rules: str, text: str, schema: dict[str, Any], *, max_tokens: int) ->
     try:
         with connection as client:
             completion = client.chat.completions.create(
-                model=GROQ_TEXT_MODEL,
+                model=GROQ_VISION_MODEL if pictures else GROQ_TEXT_MODEL,
                 messages=[
                     {"role": "system", "content": rules},
-                    {"role": "user", "content": text},
+                    {"role": "user", "content": _with_pictures(text, pictures)},
                 ],
                 max_completion_tokens=max_tokens,
-                reasoning_effort="medium",
+                # Le modèle qui voit ne sait pas réfléchir en restant dans la forme demandée.
+                reasoning_effort="none" if pictures else "medium",
                 include_reasoning=False,
                 response_format={
                     "type": "json_schema",
@@ -105,6 +117,18 @@ def json_object(**properties: dict[str, Any]) -> dict[str, Any]:
         "required": list(properties),
         "additionalProperties": False,
     }
+
+
+def _with_pictures(
+    text: str, pictures: Sequence[bytes]
+) -> str | list[ChatCompletionContentPartParam]:
+    if not pictures:
+        return text
+    parts: list[ChatCompletionContentPartParam] = [{"type": "text", "text": text}]
+    for picture in pictures:
+        address = f"data:image/jpeg;base64,{base64.b64encode(picture).decode('ascii')}"
+        parts.append({"type": "image_url", "image_url": {"url": address}})
+    return parts
 
 
 def _failure(problem: AiProblem, error: groq.GroqError) -> AiError:

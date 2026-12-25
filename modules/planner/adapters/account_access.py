@@ -40,7 +40,11 @@ class AccountAccess:
     """L'accès à un compte. Seul `refresh_token` est gardé, dans le trousseau."""
 
     def __init__(
-        self, provider: Provider, identity: Identity, client: Callable[[], httpx.Client]
+        self,
+        provider: Provider,
+        identity: Identity,
+        client: Callable[[], httpx.Client],
+        account: str,
     ) -> None:
         """Retrouve l'accès gardé, s'il y en a un.
 
@@ -48,9 +52,10 @@ class AccountAccess:
             provider: Service.
             identity: Iris auprès de ce service.
             client: Donne le client réseau.
+            account: Place du compte (« google », « google-2 »).
         """
         self._provider, self._identity, self._client = provider, identity, client
-        self._secret_name = f"agenda_{provider.key}"
+        self._secret_name = f"agenda_{account}"
         # La lecture des agendas et le bouton « Se déconnecter » sont sur deux fils.
         self._lock = threading.Lock()
         self._refresh_token = get_long_secret(self._secret_name)

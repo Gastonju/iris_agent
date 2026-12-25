@@ -57,7 +57,8 @@ from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX, SidePanel
 from shared.text_selection.selection import Selection, SelectionAction
 from shared.ui_theme.theme import THEMES, theme_manager
-from tests._pdf_files import sentence, signs, write_pdf
+from tests._figure_ai import use_figure_ai
+from tests._pdf_files import curve, sentence, signs, write_pdf
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
@@ -917,6 +918,66 @@ def _choose_on_page(bench: Bench, label: str) -> None:
     _choose_on_card(bench, label)
 
 
+def _figure_pdf(tmp_path: Path, figures: int = 1) -> Path:
+    """Une page de texte, puis des pages qui portent chacune une courbe."""
+    curves = [f"{sentence('La croissance')}\n{curve(end=190 - 15 * n)}" for n in range(figures)]
+    return write_pdf(tmp_path / "Cours.pdf", sentence("Première page du cours."), *curves)
+
+
+def test_the_figures_of_a_pdf_are_read_with_its_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ai = use_figure_ai(monkeypatch)
+    source = read_pdf_file(_figure_pdf(tmp_path), Event())
+    assert ai.asked == [[2]]
+    assert source.pages[1] == "La croissance\n⟦Schéma : La courbe 2 monte puis redescend.⟧"
+    # L'explication d'un schéma vient de l'IA : jamais montrée comme une phrase du document.
+    assert source.find_quote("La courbe 2 monte puis redescend.") == ("", 2)
+    assert source.find_quote("Première page du cours.") == ("Première page du cours.", 1)
+
+
+def test_without_the_ai_of_the_figures_the_text_is_still_read(tmp_path: Path) -> None:
+    source = read_pdf_file(_figure_pdf(tmp_path), Event())
+    assert source.pages == ("Première page du cours.", "La croissance")
+    assert source.figure_counts == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("question", "asked"),
+    [("Explique la page {}", 1), ("Que montre la courbe ?", 2), ("Qui a écrit ?", 0)],
+)
+def test_a_question_looks_at_the_figures_it_is_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, question: str, asked: int
+) -> None:
+    ai = use_figure_ai(monkeypatch)
+    source = read_pdf_file(_figure_pdf(tmp_path, 8), Event())
+    [first] = ai.asked
+    assert (len(first), source.figure_counts) == (6, (8, 6))
+    left = sorted({*range(2, 10)} - {*first})
+    note = f"La courbe {left[0]} monte puis redescend."
+    answer, client = _ask(source, _reply("Elle monte.", note), question=question.format(left[0]))
+    assert ai.asked[1:] == ([left[:asked]] if asked else [])
+    assert (note in client.requests[0]["messages"][1]["content"]) == bool(asked)
+    if asked:
+        assert (answer.quote, answer.page, answer.in_text) == ("", left[0], True)
+
+
+def test_the_panel_says_what_was_not_looked_at() -> None:
+    for seen, expected in ((0, "n'a pas pu regarder"), (6, "a regardé 6 des 35"), (35, "")):
+        view = ReadingView(Reading("Titre", (), figures=35, figures_seen=seen))
+        notices = [
+            text for label in view.findChildren(QLabel) if "images" in (text := label.text())
+        ]
+        assert len(notices) == bool(expected)
+        assert expected in "".join(notices)
+
+
+def test_a_point_taken_from_a_figure_says_so() -> None:
+    view = ReadingView(Reading("Titre", (ReadingPoint(PointKind.FACT, "Elle monte.", "", 4),)))
+    view.rows[0].toggle()
+    assert "D'après un schéma de la page 4" in view.rows[0].quote.text()
+
+
 def _open_card(bench: Bench) -> None:
     bench.module.watcher.poll()
     assert bench.corner.pill.isVisible()
@@ -937,7 +998,8 @@ def test_a_local_pdf_is_read_from_its_file(
     bench = make_bench(pdf=OpenPdf(7, path=path))
     _choose_on_page(bench, "Résumer")
     assert bench.ai.received[0][0].startswith("Première page")
-    assert "Le texte du PDF et tes questions sont envoyés à l'IA." in bench.texts()
+    footer = "Le texte et les images du PDF, et tes questions, sont envoyés à l'IA."
+    assert footer in bench.texts()
     assert bench.copier.calls == 0
 
 

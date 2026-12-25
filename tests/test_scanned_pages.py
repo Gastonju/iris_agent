@@ -8,11 +8,12 @@ from pathlib import Path
 from threading import Event
 
 import pytest
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
 
 from shared.pdf_text import scanned_pages
-from shared.pdf_text.scanned_pages import picture_reader, read_scanned_pages
+from shared.pdf_text.scanned_pages import PrintedText, picture_reader, read_scanned_pages
 from tests._pdf_files import sentence, write_pdf
 
 
@@ -22,10 +23,11 @@ class _FakeReader:
     def __init__(self, cancelled: Event | None = None) -> None:
         self._cancelled = cancelled
 
-    def read(self, picture: QImage) -> str:
+    def read(self, picture: QImage) -> PrintedText:
         if self._cancelled is not None:
             self._cancelled.set()
-        return f"{picture.width()} x {picture.height()}"
+        word = QRectF(0, 0, picture.width(), 14)
+        return PrintedText(f"{picture.width()} x {picture.height()}", (word,))
 
 
 def _opened(path: Path) -> QPdfDocument:
@@ -37,11 +39,12 @@ def _opened(path: Path) -> QPdfDocument:
 def test_every_page_gets_its_own_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scanned_pages, "picture_reader", _FakeReader)
     monkeypatch.setattr(
-        scanned_pages, "_picture_of", lambda _, page: QImage(page, 1, QImage.Format.Format_Mono)
+        scanned_pages, "drawn_page", lambda _, page, __: QImage(page, 1, QImage.Format.Format_Mono)
     )
     document = _opened(write_pdf(tmp_path / "scan.pdf", ""))
     pages = [2, 3, 5, 7, 8, 9]
-    assert read_scanned_pages(document, pages) == {page: f"{page} x 1" for page in pages}
+    texts = {page: read.text for page, read in read_scanned_pages(document, pages).items()}
+    assert texts == {page: f"{page} x 1" for page in pages}
 
 
 def test_a_huge_page_is_drawn_small(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -49,7 +52,11 @@ def test_a_huge_page_is_drawn_small(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(scanned_pages, "_MAX_SIDE_PX", 421)
     document = _opened(write_pdf(tmp_path / "scan.pdf", ""))
     # Une page A4 fait 595 x 842 points.
-    assert read_scanned_pages(document, [0]) == {0: "298 x 421"}
+    read = read_scanned_pages(document, [0])[0]
+    assert read.text == "298 x 421"
+    # Le mot fait toute la largeur : sa place est rendue en points, comme celle de la page.
+    [word] = read.areas
+    assert (round(word.width()), round(word.height())) == (596, 28)
 
 
 def test_reading_stops_when_cancelled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -79,7 +86,7 @@ def test_windows_reads_several_pages_at_once(
     monkeypatch.setattr(scanned_pages, "picture_reader", picture_reader)
     path = write_pdf(tmp_path / "scan.pdf", *[sentence("The Solow model explains growth.")] * 6)
 
-    def read() -> dict[int, str]:
+    def read() -> dict[int, PrintedText]:
         # Le fil de l'Aide à la lecture : Windows y refuse les appels qui attendent.
         pythoncom.CoInitialize()
         try:
@@ -88,7 +95,11 @@ def test_windows_reads_several_pages_at_once(
             pythoncom.CoUninitialize()
 
     with ThreadPoolExecutor(1) as thread:
-        texts = thread.submit(read).result()
-    if not texts:
+        pages = thread.submit(read).result()
+    if not pages:
         pytest.skip("Aucune langue de lecture installée sur ce Windows")
-    assert texts == dict.fromkeys(range(6), "The Solow model explains growth.")
+    assert {read.text for read in pages.values()} == {"The Solow model explains growth."}
+    assert len(pages) == 6
+    # La phrase est écrite à 142 points du haut de la page, et commence à 50 points de la gauche.
+    first = pages[0].areas[0]
+    assert abs(first.left() - 50) < 5 and abs(first.bottom() - 142) < 5

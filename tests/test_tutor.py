@@ -33,7 +33,8 @@ from shared.page_corner.page_corner import PageCorner
 from shared.pdf_text.pdf_file import PdfProblem
 from shared.side_panel.parts import text_label
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager
-from tests._pdf_files import sentence, write_pdf
+from tests._figure_ai import use_figure_ai
+from tests._pdf_files import curve, sentence, write_pdf
 from tests._tutor_scene import (
     STATEMENT,
     TITLE,
@@ -722,6 +723,29 @@ def test_the_course_continues_once_its_cards_are_reviewed(
     shown = [b.text() for b in room.findChildren(QPushButton) if b.isVisibleTo(room)]
     assert "Ajouter un cours" in shown
     assert not any(label.startswith("Continuer le cours") for label in shown)
+
+
+def test_the_figures_of_a_course_become_cards(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures = use_figure_ai(monkeypatch)
+    ai = FakeAi(deck(), deck(main_idea=card("Et la courbe ?", "Elle monte.", "Suite", 3)))
+    tutor = make_tutor(ai)
+    tutor.open_window()
+    room = tutor.room.window
+    long_page = f"{sentence(_LONG_PAGE)}\n{curve()}"
+    pages = (long_page, sentence("Second page."), long_page)
+    tutor.room.add_pdf(write_pdf(tmp_path / "Solow.pdf", *pages))
+    _wait_text(qt_app, room, "Que verse un coupon ?")
+    assert "⟦Schéma : La courbe 1 monte puis redescend.⟧" in ai.texts[0]
+    _click(room, "Voir la réponse")
+    _click(room, "Je savais")
+    _wait_text(qt_app, room, "Rien à revoir aujourd'hui")
+    # La suite du cours, plus tard : seuls ses propres schémas sont regardés.
+    _click(room, "Continuer le cours : page 3")
+    _wait_text(qt_app, room, "Et la courbe ?")
+    assert "⟦Schéma : La courbe 3 monte puis redescend.⟧" in ai.texts[1]
+    assert figures.asked == [[1], [3]]
 
 
 def test_a_card_that_is_not_understood_is_explained(
