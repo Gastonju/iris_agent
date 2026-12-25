@@ -18,6 +18,12 @@ faster-whisper
 # ─── IA ───────────────────────────────────────────────────────────────────────
 groq            # LLM + vision via API Groq (gratuit, llama-3.3-70b + llama-3.2-11b-vision)
 
+# ─── Calendrier ───────────────────────────────────────────────────────────────
+# Lecture et écriture des agendas .ics (`modules/planner/calendar_file.py`). BSD ; amène `tzdata`,
+# les fuseaux horaires, que Windows n'a pas. `python-dateutil` calcule les cours répétés.
+icalendar==7.3.3
+python-dateutil==4.0.0
+
 # ─── Intégrations Google ──────────────────────────────────────────────────────
 google-api-python-client
 google-auth-oauthlib

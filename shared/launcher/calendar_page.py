@@ -1,0 +1,563 @@
+"""Page « Calendrier » de la fenêtre d'Iris : tâches datées et agendas importés."""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from datetime import time as day_time
+from pathlib import Path
+from typing import Protocol
+
+from PySide6.QtCore import QDate, QLocale, QRectF, QStandardPaths, Qt, QTime, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPaintEvent, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QButtonGroup,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QMessageBox,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from shared.agenda import Agenda, Event
+from shared.i18n import tr, translator
+from shared.launcher.todo_page import (
+    TodoControls,
+    TodoItem,
+    is_over,
+    kind_colors,
+    kind_pill,
+    read_tasks,
+)
+from shared.launcher.widgets import (
+    Card,
+    build_page_header,
+    build_settings_row,
+    build_settings_section,
+    make_button,
+    make_label,
+    style_frame,
+)
+from shared.ui_theme.theme import Theme
+
+logger = logging.getLogger(__name__)
+
+_WEEK_DAYS = 7
+_WEEKS_SHOWN = 6
+_CELL_HEIGHT_PX = 92
+_LINE_HEIGHT_PX = 18
+_NUMBER_PX = 22
+_MAX_LINES = 3
+_EXPORT_NAME = "Iris.ics"
+_EVENT_TINT_ALPHA = 36
+
+# Textes sources en français, à traduire avec `tr()`.
+_UNREADABLE_FILE = (
+    "Iris n'a pas pu lire ce fichier. Choisis un agenda .ics, ou le .zip téléchargé depuis"
+    " Google Agenda, de moins de 10 Mo."
+)
+_NOTHING_IN_FILE = (
+    "Rien à ajouter. Iris garde les évènements d'il y a moins d'un an, et des deux ans à venir."
+)
+_EXPORTED = (
+    "Dates exportées : {n}. Dans Google Agenda, ouvre Paramètres, puis Importer et exporter,"
+    " et choisis ce fichier."
+)
+_HOW_TO = (
+    "Pour récupérer ton agenda Google : sur ordinateur, ouvre Google Agenda, puis Paramètres,"
+    " Importer et exporter, Exporter. Importe ensuite ici le fichier téléchargé. Pour le mettre"
+    " à jour plus tard, recommence : le nouveau remplace l'ancien."
+)
+_NOT_SAVED = (
+    "Iris n'a pas pu enregistrer le calendrier. Vérifie qu'il reste de la place sur ton disque."
+)
+_NOT_EXPORTED = "Iris n'a pas pu écrire ce fichier. Choisis un autre dossier."
+
+
+class CalendarControls(Protocol):
+    """Ce que la page peut lire et changer. Tout peut lever `sqlite3.Error`."""
+
+    def events(self, first: date, last: date) -> Sequence[Event]:
+        """Évènements importés qui touchent la période, dans l'ordre."""
+        ...
+
+    def agendas(self) -> Sequence[tuple[str, int]]:
+        """Nom et nombre d'évènements de chaque agenda importé."""
+        ...
+
+    def read_file(self, path: Path) -> Sequence[Agenda]:
+        """Lit un fichier d'agenda sans rien enregistrer. Lent, appelé hors du fil Qt."""
+        ...
+
+    def keep(self, agenda: Agenda) -> None:
+        """Enregistre un agenda, à la place de celui du même nom."""
+        ...
+
+    def remove(self, name: str) -> None:
+        """Retire un agenda importé."""
+        ...
+
+    def export(self, path: Path) -> int:
+        """Écrit les tâches datées dans un fichier .ics. Peut lever `OSError`."""
+        ...
+
+
+@dataclass(frozen=True)
+class _Line:
+    """Une ligne dans la case d'un jour."""
+
+    text: str = field(repr=False)
+    fg: QColor
+    bg: QColor
+
+
+def is_on(event: Event, day: date) -> bool:
+    """L'évènement a lieu ce jour-là, en entier ou en partie."""
+    first = event.starts.date()
+    return first == day or (first < day and event.ends > datetime.combine(day, day_time.min))
+
+
+def hours_text(event: Event, day: date) -> str:
+    """Heures de l'évènement ce jour-là, comme « 09:00 – 10:30 »."""
+    midnight = datetime.combine(day, day_time.min)
+    is_from_before = event.starts < midnight
+    is_until_later = event.ends >= midnight + timedelta(days=1)
+    if event.is_all_day or (is_from_before and is_until_later):
+        return tr("Toute la journée")
+    if is_from_before:
+        return tr("jusqu'à {time}").format(time=_clock(event.ends))
+    if is_until_later:
+        return tr("à partir de {time}").format(time=_clock(event.starts))
+    if event.ends == event.starts:
+        return _clock(event.starts)
+    return f"{_clock(event.starts)} – {_clock(event.ends)}"
+
+
+class CalendarPage(QWidget):
+    """Le mois, le détail du jour choisi, et les agendas importés."""
+
+    # Agendas lus, ou `None` si le fichier est illisible. Émis hors du fil Qt.
+    _file_read = Signal(object)
+
+    def __init__(
+        self,
+        theme: Theme,
+        calendar: CalendarControls,
+        todo: TodoControls,
+        on_add: Callable[[date], None],
+        today: Callable[[], date] = date.today,
+    ) -> None:
+        """Construit la page, sur le mois en cours.
+
+        Args:
+            theme: Thème actif.
+            calendar: Les agendas importés.
+            todo: Les tâches.
+            on_add: Appelé avec le jour choisi pour y ajouter une tâche.
+            today: Date du jour.
+        """
+        super().__init__()
+        self._theme, self._calendar, self._todo = theme, calendar, todo
+        self._on_add, self._today = on_add, today
+        self._locale = QLocale(translator.language)
+        self._day = today()
+        self._month = self._day.replace(day=1)
+        self._tasks: Sequence[TodoItem] = ()
+        self._events: Sequence[Event] = ()
+        style_frame(self, "ui-calendar-page", f"background-color: {theme.bg_app};")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(32, 28, 32, 32)
+        layout.setSpacing(18)
+        subtitle = tr("Tes dates et les agendas que tu importes. Tout reste sur ton ordinateur.")
+        layout.addWidget(
+            build_page_header(
+                theme, tr("Calendrier"), subtitle, trailing=self._build_file_buttons()
+            )
+        )
+        self._message = make_label("", color=theme.slate_700, size=13)
+        self._message.setWordWrap(True)
+        self._message.hide()
+        layout.addWidget(self._message)
+        layout.addWidget(self._build_month())
+        self._details = QVBoxLayout()
+        layout.addLayout(self._details)
+        layout.addStretch(1)
+        self._detail = QWidget()
+        self._details.addWidget(self._detail)
+        self._file_read.connect(self._on_file_read)
+        self._show()
+
+    # ─── Mois ─────────────────────────────────────────────────────────────────
+
+    def _build_month(self) -> QWidget:
+        theme = self._theme
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 14, 18, 18)
+        layout.setSpacing(10)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        self._month_title = make_label("", color=theme.slate_900, size=16, bold=True)
+        top.addWidget(self._month_title, 1)
+        for text, name, action in (
+            ("‹", "Mois précédent", lambda: self._go_to(self._month - timedelta(days=1))),
+            ("Aujourd'hui", "Aujourd'hui", lambda: self._go_to(self._today())),
+            ("›", "Mois suivant", lambda: self._go_to(self._month + timedelta(days=31))),
+        ):
+            button = self._plain_button(tr(text))
+            button.setAccessibleName(tr(name))
+            button.clicked.connect(lambda _=False, action=action: action())
+            top.addWidget(button)
+        layout.addLayout(top)
+        grid = QGridLayout()
+        grid.setSpacing(4)
+        for column in range(_WEEK_DAYS):
+            name = self._locale.dayName(column + 1, QLocale.FormatType.ShortFormat)
+            label = make_label(name, color=theme.slate_500, size=11, bold=True)
+            grid.addWidget(label, 0, column, Qt.AlignmentFlag.AlignHCenter)
+            grid.setColumnStretch(column, 1)
+        self._cells = [_DayCell(theme) for _ in range(_WEEKS_SHOWN * _WEEK_DAYS)]
+        self._group = QButtonGroup(self)
+        for index, cell in enumerate(self._cells):
+            self._group.addButton(cell, index)
+            grid.addWidget(cell, 1 + index // _WEEK_DAYS, index % _WEEK_DAYS)
+        self._group.idClicked.connect(self._choose_day)
+        layout.addLayout(grid)
+        return card
+
+    def _go_to(self, day: date) -> None:
+        """Montre le mois de `day`. Le jour choisi est aujourd'hui, ou le premier du mois."""
+        today = self._today()
+        self._month = day.replace(day=1)
+        self._day = today if today.replace(day=1) == self._month else self._month
+        self._show()
+
+    def _choose_day(self, index: int) -> None:
+        self._day = self._first_shown + timedelta(days=index)
+        self._show()
+
+    @property
+    def _first_shown(self) -> date:
+        """Le lundi de la première semaine montrée."""
+        return self._month - timedelta(days=self._month.weekday())
+
+    def _show(self) -> None:
+        """Relit les dates et remet la page à jour."""
+        first = self._first_shown
+        self._tasks = read_tasks(self._todo) or ()
+        try:
+            self._events = self._calendar.events(first, first + timedelta(days=len(self._cells)))
+            agendas = self._calendar.agendas()
+        except sqlite3.Error as error:
+            logger.warning("Calendrier illisible : %s.", type(error).__name__)
+            self._events, agendas = (), ()
+            self._say("Iris n'arrive pas à lire ton calendrier. Redémarre Iris pour réessayer.")
+        title = self._locale.toString(_qdate(self._month), "MMMM yyyy")
+        self._month_title.setText(title[:1].upper() + title[1:])
+        for index, cell in enumerate(self._cells):
+            day = first + timedelta(days=index)
+            name = self._locale.toString(_qdate(day), "dddd d MMMM")
+            cell.show_day(day, name, self._lines(day), is_in_month=day.month == self._month.month)
+            cell.is_today = day == self._today()
+            cell.setChecked(day == self._day)
+        self._show_details(agendas)
+
+    def _lines(self, day: date) -> list[_Line]:
+        theme = self._theme
+        lines = []
+        for item in self._tasks_on(day):
+            fg, bg = kind_colors(theme, item.kind)
+            if is_over(item, self._today()):
+                fg, bg = theme.slate_400, theme.slate_50
+            lines.append(_Line(item.title, QColor(fg), QColor(bg)))
+        tint = QColor(theme.blue)
+        tint.setAlpha(_EVENT_TINT_ALPHA)
+        for event in self._events_on(day):
+            title = event.title or tr("Sans titre")
+            is_timed = not event.is_all_day and event.starts.date() == day
+            text = f"{_clock(event.starts)} {title}" if is_timed else title
+            lines.append(_Line(text, QColor(theme.slate_700), tint))
+        return lines
+
+    def _tasks_on(self, day: date) -> list[TodoItem]:
+        return [item for item in self._tasks if item.due == day]
+
+    def _events_on(self, day: date) -> list[Event]:
+        """Évènements du jour, ceux qui durent toute la journée d'abord."""
+        events = [event for event in self._events if is_on(event, day)]
+        return sorted(events, key=lambda event: not event.is_all_day)
+
+    # ─── Jour choisi et agendas ───────────────────────────────────────────────
+
+    def _show_details(self, agendas: Sequence[tuple[str, int]]) -> None:
+        detail = QWidget()
+        layout = QVBoxLayout(detail)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(18)
+        layout.addWidget(self._build_day())
+        rows = [self._agenda_row(name, count) for name, count in agendas]
+        help_text = make_label(tr(_HOW_TO), color=self._theme.slate_500, size=12)
+        help_text.setWordWrap(True)
+        help_text.setContentsMargins(0, 12, 0, 12)
+        layout.addWidget(
+            build_settings_section(self._theme, tr("Agendas importés"), [*rows, help_text])
+        )
+        self._details.replaceWidget(self._detail, detail)
+        self._detail.hide()
+        # Plus tard : le clic qui a demandé ce changement vient d'un de ses boutons.
+        self._detail.deleteLater()
+        self._detail = detail
+
+    def _build_day(self) -> QWidget:
+        theme, day = self._theme, self._day
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(10)
+        top = QHBoxLayout()
+        name = self._locale.toString(_qdate(day), "dddd d MMMM yyyy")
+        title = make_label(name[:1].upper() + name[1:], color=theme.slate_900, size=14, bold=True)
+        top.addWidget(title, 1)
+        add = make_button(tr("Ajouter ce jour-là"), bg=theme.teal, fg=theme.white)
+        add.clicked.connect(lambda: self._on_add(day))
+        top.addWidget(add)
+        layout.addLayout(top)
+        rows = QGridLayout()
+        rows.setHorizontalSpacing(14)
+        rows.setVerticalSpacing(10)
+        rows.setColumnStretch(1, 1)
+        for item in self._tasks_on(day):
+            color = theme.slate_400 if is_over(item, self._today()) else theme.slate_900
+            self._add_row(rows, kind_pill(theme, item.kind), item.title, color)
+        for event in self._events_on(day):
+            hours = make_label(hours_text(event, day), color=theme.slate_500, size=12, bold=True)
+            title_text = event.title or tr("Sans titre")
+            self._add_row(rows, hours, title_text, theme.slate_900, event.place)
+        layout.addLayout(rows)
+        if not rows.count():
+            layout.addWidget(make_label(tr("Rien ce jour-là."), color=theme.slate_500, size=13))
+        return card
+
+    def _add_row(
+        self, rows: QGridLayout, first: QWidget, title: str, color: str, place: str = ""
+    ) -> None:
+        texts = QVBoxLayout()
+        texts.setSpacing(1)
+        for text, size, text_color in ((title, 13, color), (place, 12, self._theme.slate_500)):
+            if text:
+                label = make_label(text, color=text_color, size=size)
+                label.setWordWrap(True)
+                texts.addWidget(label)
+        row = rows.rowCount()
+        rows.addWidget(first, row, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        rows.addLayout(texts, row, 1)
+
+    def _agenda_row(self, name: str, count: int) -> QWidget:
+        remove = self._plain_button(tr("Retirer"))
+        remove.clicked.connect(lambda: self._remove(name))
+        return build_settings_row(self._theme, name, tr("Évènements : {n}").format(n=count), remove)
+
+    def _remove(self, name: str) -> None:
+        question = tr("Retirer « {name} » du calendrier ? Tu pourras le réimporter.")
+        if self._confirms(tr("Retirer l'agenda"), question.format(name=name)):
+            self._message.hide()
+            self._save(lambda: self._calendar.remove(name))
+
+    # ─── Fichiers ─────────────────────────────────────────────────────────────
+
+    def _build_file_buttons(self) -> QWidget:
+        buttons = QWidget()
+        layout = QHBoxLayout(buttons)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self._import_button = self._plain_button(tr("Importer un agenda"))
+        self._import_button.clicked.connect(self._choose_import)
+        layout.addWidget(self._import_button)
+        export = self._plain_button(tr("Exporter mes dates"))
+        export.clicked.connect(self._choose_export)
+        layout.addWidget(export)
+        return buttons
+
+    def _choose_import(self) -> None:
+        name, _filter = QFileDialog.getOpenFileName(
+            self.window(), tr("Importer un agenda"), _downloads(), "Agenda (*.ics *.zip)"
+        )
+        if not name:
+            return
+        self._import_button.setEnabled(False)
+        self._say("Lecture de ton agenda…")
+        # Fil `daemon` : un gros agenda prend quelques secondes, quitter Iris ne les attend pas.
+        threading.Thread(
+            target=self._read_file, args=(Path(name),), name="iris-agenda", daemon=True
+        ).start()
+
+    def _read_file(self, path: Path) -> None:
+        agendas = None
+        try:
+            agendas = self._calendar.read_file(path)
+        except Exception as error:
+            # Jamais la trace : elle peut contenir une ligne de l'agenda.
+            logger.warning("Agenda illisible : %s.", type(error).__name__)
+        try:
+            self._file_read.emit(agendas)
+        except RuntimeError:
+            logger.info("Import d'un agenda abandonné : la page est fermée.")
+
+    def _on_file_read(self, agendas: Sequence[Agenda] | None) -> None:
+        self._import_button.setEnabled(True)
+        if not agendas:
+            self._say(_UNREADABLE_FILE if agendas is None else _NOTHING_IN_FILE)
+            return
+        self._message.hide()
+        self._save(lambda: self._keep(agendas))
+
+    def _keep(self, agendas: Sequence[Agenda]) -> None:
+        known = {name for name, _count in self._calendar.agendas()}
+        replaced = ", ".join(f"« {agenda.name} »" for agenda in agendas if agenda.name in known)
+        question = tr("Déjà importé : {names}. Remplacer par ce fichier ?").format(names=replaced)
+        if replaced and not self._confirms(tr("Importer un agenda"), question):
+            return
+        for agenda in agendas:
+            self._calendar.keep(agenda)
+        self._say("Évènements importés : {n}.", sum(len(agenda.events) for agenda in agendas))
+
+    def _choose_export(self) -> None:
+        name, _filter = QFileDialog.getSaveFileName(
+            self.window(),
+            tr("Exporter mes dates"),
+            str(Path(_downloads()) / _EXPORT_NAME),
+            "Agenda (*.ics)",
+        )
+        if not name:
+            return
+        try:
+            count = self._calendar.export(Path(name))
+        except (OSError, sqlite3.Error) as error:
+            logger.warning("Dates non exportées : %s.", type(error).__name__)
+            self._say(_NOT_EXPORTED)
+            return
+        self._say(_EXPORTED if count else "Aucune date à exporter : note d'abord un devoir.", count)
+
+    # ─── Outils ───────────────────────────────────────────────────────────────
+
+    def _save(self, change: Callable[[], None]) -> None:
+        try:
+            change()
+        except sqlite3.Error as error:
+            logger.warning("Calendrier non enregistré : %s.", type(error).__name__)
+            self._say(_NOT_SAVED)
+        self._show()
+
+    def _say(self, text: str, count: int = 0) -> None:
+        self._message.setText(tr(text).format(n=count))
+        self._message.show()
+
+    def _confirms(self, title: str, question: str) -> bool:
+        answer = QMessageBox.question(self.window(), title, question)
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _plain_button(self, text: str) -> QAbstractButton:
+        theme = self._theme
+        return make_button(text, bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200)
+
+
+class _DayCell(QAbstractButton):
+    """Case d'un jour, dessinée à la main : 42 cases de libellés seraient lentes à refaire."""
+
+    def __init__(self, theme: Theme) -> None:
+        super().__init__()
+        self._theme = theme
+        self._day = date.min
+        self._lines: Sequence[_Line] = ()
+        self._is_in_month = True
+        self.is_today = False
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setFixedHeight(_CELL_HEIGHT_PX)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def show_day(self, day: date, name: str, lines: Sequence[_Line], *, is_in_month: bool) -> None:
+        """Change le contenu de la case.
+
+        Args:
+            day: Jour montré.
+            name: Le même en toutes lettres, pour les lecteurs d'écran.
+            lines: Ce qu'il y a ce jour-là.
+            is_in_month: Faux pour les jours du mois d'avant ou d'après.
+        """
+        self._day, self._lines, self._is_in_month = day, lines, is_in_month
+        self.setAccessibleName(", ".join([name, *(line.text for line in lines)]))
+        self.update()
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802 - convention Qt
+        """Dessine le numéro du jour et les premières lignes."""
+        theme = self._theme
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        is_marked = self.isChecked() or self.hasFocus()
+        painter.setPen(QPen(QColor(theme.teal if is_marked else theme.slate_200), 1 + is_marked))
+        is_plain = self._is_in_month and not self.underMouse()
+        painter.setBrush(QColor(theme.bg_card if is_plain else theme.slate_50))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 8, 8)
+
+        number = QRectF(5, 5, _NUMBER_PX, _NUMBER_PX)
+        color = theme.slate_700 if self._is_in_month else theme.slate_400
+        if self.is_today:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(theme.teal))
+            painter.drawEllipse(number)
+            color = theme.white
+        painter.setFont(self._font(12, is_bold=True))
+        painter.setPen(QColor(color))
+        painter.drawText(number, Qt.AlignmentFlag.AlignCenter, str(self._day.day))
+
+        painter.setFont(self._font(11))
+        # La dernière ligne laisse sa place au compte quand tout ne tient pas.
+        shown = _MAX_LINES if len(self._lines) <= _MAX_LINES else _MAX_LINES - 1
+        for index, line in enumerate(self._lines[:shown]):
+            self._draw_line(painter, index, line)
+        if len(self._lines) > shown:
+            more = _Line(
+                f"+ {len(self._lines) - shown}", QColor(theme.slate_500), QColor(0, 0, 0, 0)
+            )
+            self._draw_line(painter, shown, more)
+
+    def _draw_line(self, painter: QPainter, index: int, line: _Line) -> None:
+        top = 5 + _NUMBER_PX + 2 + index * (_LINE_HEIGHT_PX + 1)
+        box = QRectF(5, top, self.width() - 10, _LINE_HEIGHT_PX)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(line.bg)
+        painter.drawRoundedRect(box, 4, 4)
+        inside = box.adjusted(5, 0, -4, 0)
+        text = QFontMetrics(painter.font()).elidedText(
+            line.text, Qt.TextElideMode.ElideRight, int(inside.width())
+        )
+        painter.setPen(line.fg)
+        painter.drawText(inside, Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextSingleLine, text)
+
+    def _font(self, size_px: int, *, is_bold: bool = False) -> QFont:
+        weight = QFont.Weight.DemiBold if is_bold else QFont.Weight.Normal
+        font = QFont(self._theme.font_family, -1, weight)
+        font.setPixelSize(size_px)
+        return font
+
+
+def _clock(moment: datetime) -> str:
+    time = QTime(moment.hour, moment.minute)
+    return QLocale(translator.language).toString(time, QLocale.FormatType.ShortFormat)
+
+
+def _qdate(day: date) -> QDate:
+    return QDate(day.year, day.month, day.day)
+
+
+def _downloads() -> str:
+    return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)

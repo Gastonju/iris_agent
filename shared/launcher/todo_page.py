@@ -179,7 +179,7 @@ def build_soon_card(
         on_open: Appelé au clic sur « Tout voir ».
         today: Date du jour.
     """
-    soon = [item for item in _read(todo) or () if _is_soon(item, today)]
+    soon = [item for item in read_tasks(todo) or () if _is_soon(item, today)]
     if not soon:
         return None
     card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
@@ -206,7 +206,12 @@ class TodoPage(QWidget):
     """Un formulaire, et la liste rangée par urgence. Se met à jour sans reconstruire la fenêtre."""
 
     def __init__(
-        self, theme: Theme, todo: TodoControls, today: Callable[[], date] = date.today
+        self,
+        theme: Theme,
+        todo: TodoControls,
+        today: Callable[[], date] = date.today,
+        *,
+        first_due: date | None = None,
     ) -> None:
         """Construit la page.
 
@@ -214,6 +219,7 @@ class TodoPage(QWidget):
             theme: Thème actif.
             todo: Les tâches.
             today: Date du jour.
+            first_due: Date déjà choisie dans le formulaire (jour cliqué dans le calendrier).
         """
         super().__init__()
         self._theme, self._todo, self._today = theme, todo, today
@@ -226,6 +232,8 @@ class TodoPage(QWidget):
         subtitle = tr("Tes tâches, tes devoirs et tes examens. Tout reste sur ton ordinateur.")
         layout.addWidget(build_page_header(theme, tr("À faire"), subtitle))
         self._form = self._build_form()
+        if first_due is not None:
+            self._fill_form(None, "", TaskKind.TASK, first_due)
         layout.addWidget(self._form)
         self._problem = make_label(tr(_NOT_SAVED), color=theme.red, size=12)
         self._problem.setWordWrap(True)
@@ -335,7 +343,7 @@ class TodoPage(QWidget):
         return is_saved
 
     def _show_tasks(self) -> None:
-        items = _read(self._todo)
+        items = read_tasks(self._todo)
         groups = QWidget()
         layout = QVBoxLayout(groups)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -381,7 +389,7 @@ class TodoPage(QWidget):
         if item.due is not None:
             texts.addWidget(_due_label(theme, item, item.due, today))
         layout.addLayout(texts, 1)
-        layout.addWidget(_kind_pill(theme, item.kind))
+        layout.addWidget(kind_pill(theme, item.kind))
         for text, action in (("Modifier", self._change), ("Supprimer", self._remove)):
             button = make_button(
                 tr(text), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
@@ -528,7 +536,7 @@ def _calendar(theme: Theme, locale: QLocale) -> QCalendarWidget:
     return calendar
 
 
-def _read(todo: TodoControls) -> Sequence[TodoItem] | None:
+def read_tasks(todo: TodoControls) -> Sequence[TodoItem] | None:
     """Les tâches, `None` si le fichier est illisible."""
     try:
         return todo.all()
@@ -547,7 +555,7 @@ def _is_soon(item: TodoItem, today: date) -> bool:
 def _summary_row(theme: Theme, item: TodoItem, today: date) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setSpacing(10)
-    row.addWidget(_kind_pill(theme, item.kind))
+    row.addWidget(kind_pill(theme, item.kind))
     title = make_label(item.title, color=theme.slate_900, size=13)
     title.setWordWrap(True)
     row.addWidget(title, 1)
@@ -562,12 +570,18 @@ def _due_label(theme: Theme, item: TodoItem, due: date, today: date) -> QLabel:
     return make_label(due_text(due, today), color=color, size=12, bold=is_late)
 
 
-def _kind_pill(theme: Theme, kind: TaskKind) -> QWidget:
-    fg, bg = {
+def kind_colors(theme: Theme, kind: TaskKind) -> tuple[str, str]:
+    """Couleurs du texte et du fond d'une sorte de tâche."""
+    return {
         TaskKind.TASK: (theme.slate_600, theme.slate_100),
         TaskKind.HOMEWORK: (theme.teal, theme.teal_tint_active),
         TaskKind.EXAM: (theme.amber_dark, theme.amber_badge_bg),
     }[kind]
+
+
+def kind_pill(theme: Theme, kind: TaskKind) -> QWidget:
+    """Badge « Tâche », « Devoir » ou « Examen »."""
+    fg, bg = kind_colors(theme, kind)
     return make_pill(tr(_KIND_LABELS[kind]), fg=fg, bg=bg, size=11)
 
 

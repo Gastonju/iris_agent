@@ -25,6 +25,18 @@ PyWinRT (Windows)
   Licence: MIT
   Source: https://github.com/pywinrt/pywinrt
 
+icalendar
+  Licence: BSD-2-Clause
+  Source: https://github.com/collective/icalendar
+
+python-dateutil
+  Licence: Apache-2.0 and BSD-3-Clause
+  Source: https://github.com/dateutil/dateutil
+
+tzdata
+  Licence: Apache-2.0
+  Source: https://github.com/python/tzdata
+
 Qt 6 and PySide6
   Licence: GNU LGPL 3 - https://www.gnu.org/licenses/lgpl-3.0.html
   Source: https://code.qt.io

@@ -820,6 +820,63 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "À faire bientôt": "Coming up",
     "Tout voir": "See all",
     "et {n} de plus": "and {n} more",
+    # Page « Calendrier » (shared/launcher/calendar_page.py)
+    "Tes dates et les agendas que tu importes. Tout reste sur ton ordinateur.": (
+        "Your dates and the calendars you import. Everything stays on your computer."
+    ),
+    "Mois précédent": "Previous month",
+    "Mois suivant": "Next month",
+    "Toute la journée": "All day",
+    "jusqu'à {time}": "until {time}",
+    "à partir de {time}": "from {time}",
+    "Sans titre": "Untitled",
+    "Ajouter ce jour-là": "Add on this day",
+    "Rien ce jour-là.": "Nothing on this day.",
+    "Agendas importés": "Imported calendars",
+    "Évènements : {n}": "Events: {n}",
+    "Retirer l'agenda": "Remove the calendar",
+    "Retirer « {name} » du calendrier ? Tu pourras le réimporter.": (
+        "Remove “{name}” from the calendar? You can import it again."
+    ),
+    "Importer un agenda": "Import a calendar",
+    "Exporter mes dates": "Export my dates",
+    "Lecture de ton agenda…": "Reading your calendar…",
+    "Déjà importé : {names}. Remplacer par ce fichier ?": (
+        "Already imported: {names}. Replace with this file?"
+    ),
+    "Évènements importés : {n}.": "Events imported: {n}.",
+    "Aucune date à exporter : note d'abord un devoir.": (
+        "No date to export: write down some homework first."
+    ),
+    "Iris n'a pas pu lire ce fichier. Choisis un agenda .ics, ou le .zip téléchargé depuis"
+    " Google Agenda, de moins de 10 Mo.": (
+        "Iris couldn't read this file. Choose an .ics calendar, or the .zip downloaded from"
+        " Google Calendar, smaller than 10 MB."
+    ),
+    "Rien à ajouter. Iris garde les évènements d'il y a moins d'un an, et des deux ans à venir.": (
+        "Nothing to add. Iris keeps the events of the past year and of the next two years."
+    ),
+    "Dates exportées : {n}. Dans Google Agenda, ouvre Paramètres, puis Importer et exporter,"
+    " et choisis ce fichier.": (
+        "Dates exported: {n}. In Google Calendar, open Settings, then Import & export, and choose"
+        " this file."
+    ),
+    "Pour récupérer ton agenda Google : sur ordinateur, ouvre Google Agenda, puis Paramètres,"
+    " Importer et exporter, Exporter. Importe ensuite ici le fichier téléchargé. Pour le mettre"
+    " à jour plus tard, recommence : le nouveau remplace l'ancien.": (
+        "To get your Google calendar: on a computer, open Google Calendar, then Settings,"
+        " Import & export, Export. Then import the downloaded file here. To update it later, do it"
+        " again: the new one replaces the old one."
+    ),
+    "Iris n'a pas pu enregistrer le calendrier. Vérifie qu'il reste de la place sur ton disque.": (
+        "Iris couldn't save the calendar. Check that there is some room left on your disk."
+    ),
+    "Iris n'a pas pu écrire ce fichier. Choisis un autre dossier.": (
+        "Iris couldn't write this file. Choose another folder."
+    ),
+    "Iris n'arrive pas à lire ton calendrier. Redémarre Iris pour réessayer.": (
+        "Iris can't read your calendar. Restart Iris to try again."
+    ),
     # Pastille commune (shared/page_corner)
     "Réviser": "Study",
     "Lire": "Read",

@@ -8,16 +8,19 @@ from pathlib import Path
 
 import pytest
 
+from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import Task, TaskList
 from shared.task_kind import TaskKind
 
 
 def test_tasks_come_back_the_most_urgent_first(tmp_path: Path) -> None:
     path = tmp_path / "planner.db"
-    TaskList(path).add("Sans date", TaskKind.TASK, None)
-    TaskList(path).add("Partiel d'été ; DROP TABLE tasks", TaskKind.EXAM, date(2027, 1, 18))
-    TaskList(path).add("Devoir", TaskKind.HOMEWORK, date(2026, 12, 28))
-    assert TaskList(path).all() == (
+    TaskList(PlannerDb(path)).add("Sans date", TaskKind.TASK, None)
+    TaskList(PlannerDb(path)).add(
+        "Partiel d'été ; DROP TABLE tasks", TaskKind.EXAM, date(2027, 1, 18)
+    )
+    TaskList(PlannerDb(path)).add("Devoir", TaskKind.HOMEWORK, date(2026, 12, 28))
+    assert TaskList(PlannerDb(path)).all() == (
         Task(3, "Devoir", TaskKind.HOMEWORK, date(2026, 12, 28), False),
         Task(2, "Partiel d'été ; DROP TABLE tasks", TaskKind.EXAM, date(2027, 1, 18), False),
         Task(1, "Sans date", TaskKind.TASK, None, False),
@@ -25,7 +28,7 @@ def test_tasks_come_back_the_most_urgent_first(tmp_path: Path) -> None:
 
 
 def test_a_task_is_changed_ticked_and_removed(tmp_path: Path) -> None:
-    tasks = TaskList(tmp_path / "planner.db")
+    tasks = TaskList(PlannerDb(tmp_path / "planner.db"))
     tasks.add("Partiel", TaskKind.TASK, date(2027, 1, 18))
     tasks.add("Autre", TaskKind.TASK, None)
     tasks.change(1, "Partiel de stats", TaskKind.EXAM, None)
@@ -39,7 +42,7 @@ def test_a_task_is_changed_ticked_and_removed(tmp_path: Path) -> None:
 
 def test_reading_an_empty_list_creates_no_file(tmp_path: Path) -> None:
     path = tmp_path / "planner.db"
-    assert TaskList(path).all() == ()
+    assert TaskList(PlannerDb(path)).all() == ()
     assert not path.exists()
 
 
@@ -47,7 +50,7 @@ def test_a_damaged_file_is_reported(tmp_path: Path) -> None:
     path = tmp_path / "planner.db"
     path.write_bytes(b"pas une base de donnees" * 100)
     with pytest.raises(sqlite3.Error):
-        TaskList(path).all()
+        TaskList(PlannerDb(path)).all()
 
 
 def test_a_title_never_reaches_a_log() -> None:
