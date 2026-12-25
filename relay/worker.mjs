@@ -1,9 +1,9 @@
 // Relais entre Iris et Groq (Cloudflare Workers) : le seul endroit qui connaît la clé.
 // Iris n'en contient aucune, donc personne ne peut la sortir de l'application.
 //
-// L'adresse du relais, elle, se trouve dans Iris : il ne laisse passer que les demandes
-// d'Iris (un seul modèle, taille limitée, tant de demandes par personne), et ne garde ni
-// texte ni réponse.
+// L'adresse du relais et son code d'accès se trouvent, eux, dans Iris. Le code arrête ceux qui
+// parcourent les sites au hasard. Contre qui l'extrairait d'Iris, le relais ne laisse passer que
+// ses demandes : un seul modèle, taille limitée, tant par personne. Il ne garde ni texte ni réponse.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -28,7 +28,10 @@ const ALLOWED_FIELDS = [
 
 export default {
   async fetch(request, env) {
-    if (request.method !== "POST" || new URL(request.url).pathname !== PATH) {
+    // Sans le code, rien ne dit même qu'il y a un relais ici.
+    const isAllowed =
+      env.ACCESS_CODE && new URL(request.url).pathname === `/${env.ACCESS_CODE}${PATH}`;
+    if (request.method !== "POST" || !isAllowed) {
       return refusal(404, "Not found.");
     }
     const person = connection(request.headers.get("CF-Connecting-IP") ?? "unknown");

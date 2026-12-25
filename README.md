@@ -216,16 +216,17 @@ Prépare d'abord le correcteur de Writing Coach (`scripts/build_language_tool.py
 
 Si Iris est ouvert, l'installeur et la désinstallation demandent de le quitter, sans jamais le fermer de force. Une mise à jour efface les fichiers de la version précédente. La désinstallation n'efface que ce qu'Iris a installé, jamais le reste du dossier choisi ; les réglages et l'historique restent dans `%APPDATA%/iris_agent`.
 
-**L'IA, sans clé dans l'application.** Une clé mise dans un exécutable peut toujours en être extraite, même chiffrée : cet installeur n'en contient aucune. Ceux qui reçoivent Iris n'ont pourtant rien à entrer : l'application parle à un relais (`relay/worker.mjs`, Cloudflare Workers, offre gratuite), seul à connaître la clé. Il n'accepte que les demandes d'Iris (un modèle, taille limitée, 20 par minute et 50 par jour pour une même connexion Internet) et ne garde ni texte ni réponse, seulement le nombre de demandes du jour, effacé à minuit. Sans relais, les fautes, le ton et les pièces jointes marchent quand même. Mise en ligne, avec Node.js et un compte Cloudflare :
+**L'IA, sans clé dans l'application.** Une clé mise dans un exécutable peut toujours en être extraite, même chiffrée : cet installeur n'en contient aucune. Ceux qui reçoivent Iris n'ont pourtant rien à entrer : l'application parle à un relais (`relay/worker.mjs`, Cloudflare Workers, offre gratuite), seul à connaître la clé. Il se cache derrière un code d'accès et n'accepte que les demandes d'Iris (un modèle, taille limitée, 20 par minute et 50 par jour pour une même connexion Internet) et ne garde ni texte ni réponse, seulement le nombre de demandes du jour, effacé à minuit. Sans relais, les fautes, le ton et les pièces jointes marchent quand même. Mise en ligne, avec Node.js et un compte Cloudflare :
 
 ```powershell
 cd relay
 npx wrangler login                      # ouvre le navigateur
 npx wrangler deploy                     # affiche l'adresse du relais (quelques minutes avant qu'elle réponde, la première fois)
 npx wrangler secret put GROQ_API_KEY    # demande la clé ; personne ne peut la relire ensuite
+npx wrangler secret put ACCESS_CODE     # un code au hasard : python -c "import secrets; print(secrets.token_urlsafe(24))"
 ```
 
-Écrire ensuite cette adresse (`https://…`) dans `relay/address.txt`, puis fabriquer l'installeur : il l'embarque. Ce fichier n'est jamais envoyé dans git, qui est public. Changer de clé : relancer la dernière commande, sans refaire l'installeur. Une clé personnelle dans le trousseau passe toujours avant le relais. Les limites de Groq se comptent par compte : tout le monde partage les mêmes demandes par jour.
+Écrire ensuite l'adresse suivie du code (`https://…workers.dev/<code>`) dans `relay/address.txt`, puis fabriquer l'installeur : il l'embarque. Ce fichier n'est jamais envoyé dans git, qui est public. Changer de clé : relancer `secret put GROQ_API_KEY`, sans refaire l'installeur. Quelqu'un abuse du relais : changer le code, puis redonner un installeur. Une clé personnelle dans le trousseau passe toujours avant le relais. Les limites de Groq se comptent par compte : tout le monde partage les mêmes demandes par jour.
 
 Ancienne méthode, à éviter, avec la clé dans l'installeur :
 

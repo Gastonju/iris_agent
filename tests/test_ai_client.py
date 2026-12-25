@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import groq
+import httpx
 import pytest
 
 from shared import ai_client
 from shared.ai_client import connect_to_ai
 
 _KEY = "gsk_" + "p" * 40
-_RELAY = "https://relay.example"
+_RELAY = "https://relay.example/access-code"
 
 
 @pytest.fixture
@@ -41,9 +43,31 @@ def test_without_a_key_everything_goes_through_the_relay(relay_file: Path) -> No
     relay_file.write_text(f"{_RELAY}\r\n", encoding="ascii")
     client = connect_to_ai(12)
     assert client is not None
-    assert client.base_url.host == "relay.example"
+    assert client.base_url == f"{_RELAY}/"
     assert not client.api_key.startswith("gsk_")
     assert client.max_retries == 0
+
+
+def test_the_access_code_is_part_of_every_request(
+    relay_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    relay_file.write_text(_RELAY, encoding="ascii")
+    asked: list[str] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(404)
+
+    real_client = groq.Groq
+    http_client = httpx.Client(transport=httpx.MockTransport(refuse))
+    monkeypatch.setattr(
+        groq, "Groq", lambda **options: real_client(**options, http_client=http_client)
+    )
+    client = connect_to_ai(12)
+    assert client is not None
+    with pytest.raises(groq.NotFoundError):
+        client.chat.completions.create(model="m", messages=[])
+    assert asked == [f"{_RELAY}/openai/v1/chat/completions"]
 
 
 def test_no_key_and_no_relay_means_no_ai(relay_file: Path) -> None:
