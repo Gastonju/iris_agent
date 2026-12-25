@@ -45,10 +45,10 @@ module = [
 ]
 ignore_missing_imports = true
 
-# Bindings COM générés à l'exécution, à moitié typés, et absents hors Windows :
+# Accès à Windows, à moitié typés pour certains, et absents hors Windows :
 # traités comme `Any` partout, pour un résultat identique sur les 3 OS de la CI.
 [[tool.mypy.overrides]]
-module = ["comtypes.*"]
+module = ["comtypes.*", "winrt.*"]
 follow_imports = "skip"
 ignore_missing_imports = true
 

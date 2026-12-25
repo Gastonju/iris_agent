@@ -23,8 +23,8 @@ PDF_PROBLEM_MESSAGES = {
     PdfProblem.UNREADABLE: "Iris n'arrive pas à ouvrir ce PDF. Essaie un autre fichier, ou colle "
     "le texte du cours.",
     PdfProblem.PROTECTED: "Ce PDF est protégé par un mot de passe. Colle plutôt le texte du cours.",
-    PdfProblem.SCANNED: "Ce PDF est fait d'images : Iris ne peut pas le lire. Colle plutôt le "
-    "texte du cours.",
+    PdfProblem.SCANNED: "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte. Colle "
+    "plutôt le texte du cours.",
 }
 NO_VIDEO_TEXT = (
     "Iris ne peut pas écouter une vidéo. Sur YouTube, clique sur « Afficher la transcription » "

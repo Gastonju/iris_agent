@@ -777,8 +777,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce PDF est protégé par un mot de passe. Iris ne peut pas le lire.": (
         "This PDF is password-protected. Iris can't read it."
     ),
-    "Ce PDF contient des images, pas du texte. Iris ne sait pas encore le lire.": (
-        "This PDF contains images, not text. Iris can't read it yet."
+    "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte.": (
+        "This PDF is made of images, and Iris can't make out any text in it."
     ),
     # Pastille commune (shared/page_corner)
     "Réviser": "Study",
@@ -895,8 +895,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce PDF est protégé par un mot de passe. Colle plutôt le texte du cours.": (
         "This PDF is protected by a password. Paste the text of the course instead."
     ),
-    "Ce PDF est fait d'images : Iris ne peut pas le lire. Colle plutôt le texte du cours.": (
-        "This PDF is made of images: Iris can't read it. Paste the text of the course instead."
+    "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte. Colle plutôt le texte du "
+    "cours.": (
+        "This PDF is made of images, and Iris can't make out any text in it. Paste the text of the "
+        "course instead."
     ),
     "Iris lit ton cours et prépare tes fiches…": (
         "Iris is reading your course and making your flashcards…"

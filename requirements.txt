@@ -6,10 +6,9 @@
 # de ce fichier) — mettre à jour explicitement, en testant en local d'abord.
 pyside6==6.12.1
 
-# ─── Capture écran & OCR ──────────────────────────────────────────────────────
+# ─── Capture écran ────────────────────────────────────────────────────────────
 mss
 Pillow          # conversion mss → PIL pour resize + encode JPEG
-pytesseract
 
 # ─── Audio ────────────────────────────────────────────────────────────────────
 pvporcupine
@@ -33,6 +32,13 @@ pywin32; sys_platform == "win32"
 # UI Automation (texte sélectionné dans les autres applis, voir
 # `shared/text_selection/reader.py`) : pywin32 ne sait pas appeler cette API.
 comtypes==1.5.1; sys_platform == "win32"
+# Lecture des PDF scannés (`shared/pdf_text/scanned_pages.py`) avec le lecteur de texte
+# fourni par Windows : 2 Mo, rien à télécharger, rien n'est envoyé. MIT.
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-Windows.Media.Ocr==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Globalization==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.3231; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.3231; sys_platform == "win32"
 pyautogui
 psutil          # détection process actif (context_engine)
 

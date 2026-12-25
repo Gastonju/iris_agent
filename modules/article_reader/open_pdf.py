@@ -24,11 +24,8 @@ from PySide6.QtPdf import QPdfDocument
 
 from modules.article_reader.reading import Problem, ReadingError, SourceText
 from shared import ui_automation
-from shared.pdf_text.pdf_formulas import (
-    ordered_passage,
-    ordered_text,
-    without_shuffled_formulas,
-)
+from shared.pdf_text.pdf_file import PdfError, read_pdf
+from shared.pdf_text.pdf_formulas import ordered_passage, without_shuffled_formulas
 from shared.text_selection.pdf_readers import CHROMIUM_PDF_VIEWER_URL, is_pdf_window
 
 logger = logging.getLogger(__name__)
@@ -225,15 +222,17 @@ def pdf_windows() -> PdfWindows:
     return _UnsupportedPdfWindows()
 
 
-def read_pdf_file(path: Path) -> SourceText:
+def read_pdf_file(path: Path, cancelled: Event) -> SourceText:
     """Lit le texte d'un PDF, page par page, formules remises dans l'ordre.
 
     Raises:
-        ReadingError: Fichier protégé, abîmé, ou composé seulement d'images.
+        ReadingError: Fichier protégé, abîmé, ou sans texte lisible.
     """
-    with _opened(path) as document:
-        pages = tuple(ordered_text(document, page) for page in range(document.pageCount()))
-    return checked_source(SourceText(pages, numbered=True))
+    try:
+        pages = read_pdf(path, max_pages=None, cancelled=cancelled)
+    except PdfError as error:
+        raise ReadingError(Problem(error.problem.value)) from None
+    return SourceText(pages, numbered=True)
 
 
 def read_passage(passage: str, path: Path | None) -> SourceText:

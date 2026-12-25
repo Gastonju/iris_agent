@@ -322,7 +322,7 @@ class ArticleReader(QObject):
         path = pdf.path
         title = path.name if path is not None else _page_title(self._document_window)
         if path is not None:
-            request = _Request(mode, _PDF_FOOTER, lambda _cancelled: read_pdf_file(path), title)
+            request = _Request(mode, _PDF_FOOTER, partial(read_pdf_file, path), title)
         elif pdf.address:
             load = partial(self._load_from_browser, pdf)
             request = _Request(mode, _PDF_FOOTER, load, title, waiting=_PDF_LOADING)

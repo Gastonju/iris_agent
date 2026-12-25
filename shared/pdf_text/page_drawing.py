@@ -48,13 +48,7 @@ class PageDrawing:
     @classmethod
     def of(cls, document: QPdfDocument, page: int) -> PageDrawing:
         """Dessine une page, sur fond blanc."""
-        size = (document.pagePointSize(page) * _SCALE).toSize().expandedTo(QSize(1, 1))
-        image = QImage(size, QImage.Format.Format_Grayscale8)
-        image.fill(255)
-        painter = QPainter(image)
-        painter.drawImage(0, 0, document.render(page, size))
-        painter.end()
-        return cls(image)
+        return cls(drawn_page(document, page, _SCALE))
 
     @cached_property
     def bars(self) -> list[Bar]:
@@ -83,6 +77,17 @@ class PageDrawing:
 
     def _row(self, y: int) -> bytes:
         return self._pixels[y * self._stride : y * self._stride + self._width]
+
+
+def drawn_page(document: QPdfDocument, page: int, scale: float) -> QImage:
+    """Image d'une page en niveaux de gris, sur fond blanc, à `scale` pixels par point."""
+    size = (document.pagePointSize(page) * scale).toSize().expandedTo(QSize(1, 1))
+    image = QImage(size, QImage.Format.Format_Grayscale8)
+    image.fill(255)
+    painter = QPainter(image)
+    painter.drawImage(0, 0, document.render(page, size))
+    painter.end()
+    return image
 
 
 def _slides_left(rows: list[bytes]) -> bool:

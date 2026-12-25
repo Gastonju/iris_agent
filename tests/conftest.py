@@ -49,6 +49,7 @@ from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import HomeWindow
 from shared.module_status import ModuleStatus
+from shared.pdf_text import scanned_pages
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
@@ -58,6 +59,12 @@ from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
 def _no_real_relay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Aucun test n'appelle le vrai relais de l'IA, même quand son adresse est sur ce PC."""
     monkeypatch.setattr(ai_client, "_RELAY_FILE", tmp_path / "no_relay.txt")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_picture_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Une page scannée reste vide : ce que lit Windows dépend des langues du PC."""
+    monkeypatch.setattr(scanned_pages, "picture_reader", lambda: None)
 
 
 @pytest.fixture(scope="session")
