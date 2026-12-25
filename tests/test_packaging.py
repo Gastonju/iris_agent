@@ -101,6 +101,21 @@ def test_every_file_next_to_the_code_is_packaged_at_the_same_place() -> None:
     assert all(source.exists() for source in places)
 
 
+@pytest.mark.usefixtures("data_dir")
+@pytest.mark.parametrize("name", ["relay/address.txt", "accounts/identity.json"])
+def test_a_private_file_is_packaged_where_iris_looks_for_it(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Il n'est jamais dans git, où ce test le verrait manquer : sa présence est simulée."""
+    is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda path: path == _ROOT / name or is_file(path))
+    tools = FakeTools()
+    tools.run_spec()
+    assert (str(_ROOT / name), name.rpartition("/")[0]) in tools.data
+    asked = ["git", "check-ignore", "--quiet", name]
+    assert subprocess.run(asked, cwd=_ROOT, timeout=30, check=False).returncode == 0
+
+
 def test_every_qml_module_used_by_the_screens_is_packaged() -> None:
     packaged = _QML_HOOK.read_text(encoding="utf-8")
     used = {

@@ -782,9 +782,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     # Page « À faire » (shared/launcher/todo_page.py)
     "À faire": "To do",
-    "Tes tâches, tes devoirs et tes examens. Tout reste sur ton ordinateur.": (
-        "Your tasks, homework and exams. Everything stays on your computer."
-    ),
+    "Tes tâches, tes devoirs et tes examens.": "Your tasks, homework and exams.",
     "Ex. : rendre le devoir de macro": "E.g. hand in the macro homework",
     "Tâche": "Task",
     "Devoir": "Homework",
@@ -821,8 +819,48 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Tout voir": "See all",
     "et {n} de plus": "and {n} more",
     # Page « Calendrier » (shared/launcher/calendar_page.py)
-    "Tes dates et les agendas que tu importes. Tout reste sur ton ordinateur.": (
-        "Your dates and the calendars you import. Everything stays on your computer."
+    "Tes devoirs, tes examens et tes agendas au même endroit.": (
+        "Your homework, exams and calendars in one place."
+    ),
+    "Mes comptes": "My accounts",
+    "Google Agenda": "Google Calendar",
+    "Se connecter": "Sign in",
+    "Se déconnecter": "Sign out",
+    "À jour à {time}": "Up to date at {time}",
+    "Iris montre tes agendas ici, et ajoute dans ton compte un agenda « Iris » avec tes devoirs,"
+    " tes examens et tes tâches datées. Iris ne modifie rien d'autre. Ton ordinateur parle"
+    " directement à Google ou à Outlook, sans passer par nous.": (
+        "Iris shows your calendars here, and adds an “Iris” calendar to your account with your"
+        " homework, exams and dated tasks. Iris changes nothing else. Your computer talks directly"
+        " to Google or Outlook, without going through us."
+    ),
+    "Pas connecté": "Not signed in",
+    "La connexion n'a pas été acceptée.": "The sign-in was not accepted.",
+    "Il manque un accès : recommence, et coche toutes les cases.": (
+        "One permission is missing: try again and tick every box."
+    ),
+    "La connexion a échoué. Vérifie ta connexion Internet, puis recommence.": (
+        "The sign-in failed. Check your Internet connection, then try again."
+    ),
+    "L'accès a expiré ou a été retiré. Reconnecte-toi.": (
+        "The access has expired or was removed. Sign in again."
+    ),
+    "Termine la connexion dans ton navigateur.": "Finish in your browser.",
+    "Connecté, mise à jour en cours": "Signed in, updating",
+    "Pas à jour pour l'instant. Iris réessaie toute seule.": (
+        "Not up to date right now. Iris will try again on its own."
+    ),
+    "Déconnecter {name} ? Ses évènements quittent Iris. L'agenda « Iris » reste dans ton"
+    " compte : tu peux l'y supprimer.": (
+        "Sign out of {name}? Its events leave Iris. The “Iris” calendar stays in your account:"
+        " you can delete it there."
+    ),
+    # Page vue dans le navigateur à la fin de la connexion (modules/planner/adapters/sign_in.py)
+    "C'est fait. Tu peux fermer cette page et revenir dans Iris.": (
+        "All done. You can close this page and go back to Iris."
+    ),
+    "Iris n'est pas connectée. Tu peux fermer cette page.": (
+        "Iris is not signed in. You can close this page."
     ),
     "Mois précédent": "Previous month",
     "Mois suivant": "Next month",

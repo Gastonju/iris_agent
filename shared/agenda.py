@@ -1,9 +1,14 @@
-"""Agenda importé, partagé par le module Planner et la fenêtre d'Iris."""
+"""Agendas et comptes en ligne, partagés par le module Planner et la fenêtre d'Iris."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
+
+# Un titre ou un nom reçu d'ailleurs n'a pas de limite.
+MAX_TITLE_CHARS = 200
+MAX_NAME_CHARS = 80
 
 
 @dataclass(frozen=True)
@@ -26,3 +31,33 @@ class Agenda:
 
     name: str = field(repr=False)
     events: tuple[Event, ...] = field(repr=False)
+
+
+class AccountStatus(StrEnum):
+    """Où en est un compte en ligne."""
+
+    SIGNED_OUT = "signed_out"
+    # Déconnecté aussi, après un essai : l'utilisateur doit savoir pourquoi.
+    REFUSED = "refused"
+    INCOMPLETE = "incomplete"
+    FAILED = "failed"
+    EXPIRED = "expired"
+    SIGNING_IN = "signing_in"
+    READY = "ready"
+    LATE = "late"
+
+
+@dataclass(frozen=True)
+class Account:
+    """Un compte Google ou Outlook, connecté ou non."""
+
+    key: str
+    name: str
+    status: AccountStatus
+    owner: str = field(default="", repr=False)
+    synced_at: datetime | None = None
+
+    @property
+    def is_connected(self) -> bool:
+        """Ses agendas sont dans Iris."""
+        return self.status in (AccountStatus.READY, AccountStatus.LATE)

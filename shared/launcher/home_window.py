@@ -50,7 +50,7 @@ from shared.launcher.article_reader_screen import (
     ArticleReaderControls,
     build_article_reader_screen,
 )
-from shared.launcher.calendar_page import CalendarControls, CalendarPage
+from shared.launcher.calendar_page import AccountControls, CalendarControls, CalendarPage
 from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
@@ -487,6 +487,7 @@ class HomeWindow(QMainWindow):
         email_coach: ModuleControls | None = None,
         todo: TodoControls | None = None,
         calendar: CalendarControls | None = None,
+        agenda_accounts: AccountControls | None = None,
     ) -> None:
         """Construit la fenêtre et son contenu.
 
@@ -599,6 +600,7 @@ class HomeWindow(QMainWindow):
             email_coach: Module Email Coach, idem.
             todo: Tâches, devoirs et examens. `None` : pas de page « À faire ».
             calendar: Agendas importés. `None`, ou pas de `todo` : pas de page « Calendrier ».
+            agenda_accounts: Comptes Google et Outlook, `None` s'il n'y en a pas.
         """
         super().__init__(parent)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -703,6 +705,7 @@ class HomeWindow(QMainWindow):
         self._writing_coach, self._email_coach = writing_coach, email_coach
         self._todo = todo
         self._calendar = calendar
+        self._agenda_accounts = agenda_accounts
         # Jour choisi dans le calendrier pour la prochaine tâche.
         self._todo_day: date | None = None
         self._article_reader, self._tutor = article_reader, tutor
@@ -1247,7 +1250,13 @@ class HomeWindow(QMainWindow):
             first_due, self._todo_day = self._todo_day, None
             return TodoPage(theme, self._todo, first_due=first_due)
         if self._active_screen == SCREEN_CALENDAR and self._todo and self._calendar:
-            return CalendarPage(theme, self._calendar, self._todo, on_add=self._add_on_day)
+            return CalendarPage(
+                theme,
+                self._calendar,
+                self._todo,
+                on_add=self._add_on_day,
+                accounts=self._agenda_accounts,
+            )
         if self._active_screen == SCREEN_WRITING_COACH_DETAIL and self._writing_coach is not None:
             return build_writing_coach_screen(
                 theme,

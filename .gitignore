@@ -10,6 +10,9 @@ __pycache__/
 relay/address.txt
 .wrangler/
 
+# Identité d'Iris chez Google et Microsoft
+accounts/identity.json
+
 # Mémoire agent IA
 .claudeignore.md
 .claude/

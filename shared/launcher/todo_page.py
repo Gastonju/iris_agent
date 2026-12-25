@@ -229,7 +229,7 @@ class TodoPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 32)
         layout.setSpacing(18)
-        subtitle = tr("Tes tâches, tes devoirs et tes examens. Tout reste sur ton ordinateur.")
+        subtitle = tr("Tes tâches, tes devoirs et tes examens.")
         layout.addWidget(build_page_header(theme, tr("À faire"), subtitle))
         self._form = self._build_form()
         if first_due is not None:

@@ -23,6 +23,7 @@ from modules.email_coach.email_coach import EmailCoach
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
+from modules.planner.planner_db import PlannerDb
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
@@ -92,6 +93,7 @@ def launch(
     coaches: list[WritingCoach | Tutor] = []
     readers: list[ArticleReader] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
+    monkeypatch.setattr(main, "PlannerDb", lambda: PlannerDb(tmp_path / "planner.db"))
     monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
     monkeypatch.setattr(main, "ensure_autostart_default_on_first_run", lambda: None)
     monkeypatch.setattr(main, "is_autostart_enabled", lambda: False)

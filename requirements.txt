@@ -24,10 +24,9 @@ groq            # LLM + vision via API Groq (gratuit, llama-3.3-70b + llama-3.2-
 icalendar==7.3.3
 python-dateutil==4.0.0
 
-# ─── Intégrations Google ──────────────────────────────────────────────────────
-google-api-python-client
-google-auth-oauthlib
-google-auth-httplib2
+# Google Agenda et Outlook (`modules/planner/adapters/`) : leurs adresses sont appelées directement,
+# sans leurs bibliothèques. Déjà amené par `groq`. BSD.
+httpx
 
 # ─── Windows ──────────────────────────────────────────────────────────────────
 # `sys_platform == "win32"` : `pywin32` n'existe que pour Windows, `pip install`

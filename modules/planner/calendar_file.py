@@ -22,9 +22,8 @@ from icalendar import Event as FileEvent
 from icalendar.prop import vRecur
 
 from modules.planner.task_list import Task
-from shared.agenda import Agenda, Event
-from shared.i18n import tr
-from shared.task_kind import TaskKind
+from modules.planner.task_title import title_elsewhere
+from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Agenda, Event
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +34,6 @@ _TIME_LIMIT_S = 60
 # Un cours « chaque lundi » n'a souvent pas de fin : seules ces années sont gardées.
 _PAST = timedelta(days=365)
 _FUTURE = timedelta(days=730)
-_MAX_TITLE_CHARS = 200
-_MAX_NAME_CHARS = 80
 _ONE_DAY = timedelta(days=1)
 # Une répétition plus serrée n'est pas celle d'un agenda, et peut occuper le PC sans fin.
 _REPEATS = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
@@ -45,8 +42,6 @@ _COPY_NUMBER = re.compile(r"\s*\(\d+\)$")
 # Au 1er janvier 2020 : le numéro de version doit tenir dans un petit nombre, et grandir.
 _VERSION_START = datetime(2020, 1, 1, tzinfo=UTC)
 _PRODUCT = "-//Iris Agent//Planner//FR"
-# Textes sources en français : dans un autre agenda, rien d'autre ne dit que c'est un examen.
-_KIND_PREFIXES = {TaskKind.HOMEWORK: "Devoir", TaskKind.EXAM: "Examen"}
 
 
 class _TooBigError(ValueError):
@@ -72,7 +67,7 @@ def read_agendas(path: Path, today: date, own_uids: Collection[str] = ()) -> tup
     found: dict[str, list[Event]] = defaultdict(list)
     for file_name, text in _calendar_texts(path):
         for calendar in Calendar.from_ical(text, multiple=True):
-            name = _clean(calendar.get("X-WR-CALNAME"), _MAX_NAME_CHARS) or file_name
+            name = _clean(calendar.get("X-WR-CALNAME"), MAX_NAME_CHARS) or file_name
             for event in _events(calendar, window, own_uids):
                 found[name].append(event)
                 if sum(map(len, found.values())) > _MAX_EVENTS:
@@ -109,7 +104,7 @@ def write_tasks(path: Path, tasks: Iterable[Task], now: datetime) -> int:
         event.add("dtstamp", now)
         # Un export plus récent remplace le précédent au lieu de faire un doublon.
         event.add("sequence", int((now - _VERSION_START).total_seconds() // 60))
-        event.add("summary", _exported_title(task))
+        event.add("summary", title_elsewhere(task))
         event.add("dtstart", task.due)
         event.add("dtend", task.due + _ONE_DAY)
         event.add("transp", "TRANSPARENT")
@@ -118,13 +113,6 @@ def write_tasks(path: Path, tasks: Iterable[Task], now: datetime) -> int:
     if count:
         path.write_bytes(calendar.to_ical())
     return count
-
-
-def _exported_title(task: Task) -> str:
-    prefix = tr(_KIND_PREFIXES[task.kind]) if task.kind in _KIND_PREFIXES else ""
-    if prefix.casefold() in task.title.casefold():
-        return task.title
-    return f"{prefix} : {task.title}"
 
 
 def _calendar_texts(path: Path) -> Iterator[tuple[str, str]]:
@@ -153,7 +141,7 @@ def _calendar_texts(path: Path) -> Iterator[tuple[str, str]]:
 
 
 def _name_from(path: PurePath) -> str:
-    return _COPY_NUMBER.sub("", path.stem)[:_MAX_NAME_CHARS] or path.stem
+    return _COPY_NUMBER.sub("", path.stem)[:MAX_NAME_CHARS] or path.stem
 
 
 def _decoded(content: bytes) -> str:
@@ -209,8 +197,8 @@ def _occurrences(
     is_all_day = not isinstance(start, datetime)
     zone = start.tzinfo if isinstance(start, datetime) else None
     duration = max(end - start, timedelta(0))
-    title = _clean(file_event.get("SUMMARY"), _MAX_TITLE_CHARS)
-    place = _clean(file_event.get("LOCATION"), _MAX_TITLE_CHARS)
+    title = _clean(file_event.get("SUMMARY"), MAX_TITLE_CHARS)
+    place = _clean(file_event.get("LOCATION"), MAX_TITLE_CHARS)
     absent = {_wall_time(day, zone) for day in (*file_event.exdates, *moved)}
     for wall in sorted(_starts(file_event, _wall_time(start, zone), zone, window) - absent):
         if wall + duration < window.first or wall > window.last:

@@ -1,7 +1,7 @@
-"""Fichier SQLite du module Planner : les tâches, et les agendas importés.
+"""Fichier SQLite du module Planner : les tâches, les agendas, et ce qui a été envoyé en ligne.
 
-Créé au premier ajout. Pas encore chiffré, comme les autres bases d'Iris.
-Rien ne quitte l'ordinateur.
+Créé au premier ajout. Pas encore chiffré, comme les autres bases d'Iris. Les accès aux comptes
+n'y sont jamais : ils vont dans le trousseau du système.
 """
 
 from __future__ import annotations
@@ -27,12 +27,29 @@ _CREATE_TABLES_SQL = (
     """,
     """
     CREATE TABLE IF NOT EXISTS events (
+        account TEXT NOT NULL,
         agenda TEXT NOT NULL,
         title TEXT NOT NULL,
         place TEXT NOT NULL,
         starts TEXT NOT NULL,
         ends TEXT NOT NULL,
         is_all_day INTEGER NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS iris_calendars (
+        account TEXT PRIMARY KEY,
+        calendar_id TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS sent_tasks (
+        account TEXT NOT NULL,
+        uid TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        due TEXT NOT NULL,
+        PRIMARY KEY (account, uid)
     )
     """,
 )

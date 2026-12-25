@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.agenda import Agenda, Event
+from shared.agenda import Account, AccountStatus, Agenda, Event
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import calendar_page
@@ -79,6 +80,53 @@ class FakeCalendar:
             raise sqlite3.OperationalError("database or disk is full")
 
 
+class FakeAccounts(QObject):
+    """Comptes en ligne, sans Internet."""
+
+    changed = Signal()
+
+    def __init__(self, *accounts: Account) -> None:
+        super().__init__()
+        self.known = {account.key: account for account in accounts}
+        self.asked: list[str] = []
+        self.is_broken = False
+
+    def accounts(self) -> list[Account]:
+        return list(self.known.values())
+
+    def refresh(self) -> None:
+        self.asked.append("refresh")
+
+    def connect_account(self, key: str) -> None:
+        self.asked.append(f"connect {key}")
+        self.become(key, AccountStatus.SIGNING_IN)
+
+    def cancel(self, key: str) -> None:
+        self.asked.append(f"cancel {key}")
+        self.become(key, AccountStatus.SIGNED_OUT)
+
+    def disconnect_account(self, key: str) -> None:
+        if self.is_broken:
+            raise sqlite3.OperationalError("database or disk is full")
+        self.asked.append(f"disconnect {key}")
+        self.become(key, AccountStatus.SIGNED_OUT)
+
+    def become(self, key: str, status: AccountStatus) -> None:
+        """Change l'état d'un compte, et prévient la page."""
+        self.known[key] = Account(key, self.known[key].name, status)
+        self.changed.emit()
+
+
+GOOGLE = Account("google", "Google Agenda", AccountStatus.SIGNED_OUT)
+OUTLOOK = Account("outlook", "Outlook", AccountStatus.SIGNED_OUT)
+CONNECTED = Account(
+    "google",
+    "Google Agenda",
+    AccountStatus.READY,
+    "lea@example.com",
+    datetime(2026, 12, 25, 14, 5),
+)
+
 _windows: list[QScrollArea] = []
 
 
@@ -101,11 +149,13 @@ def _days(first: date, count: int, title: str) -> Event:
 
 
 def _page(
-    calendar: FakeCalendar, todo: FakeTodo | None = None, on_add: Callable[[date], None] = print
+    calendar: FakeCalendar,
+    todo: FakeTodo | None = None,
+    on_add: Callable[[date], None] = print,
+    accounts: FakeAccounts | None = None,
 ) -> CalendarPage:
-    page = CalendarPage(
-        theme_manager.current, calendar, todo or FakeTodo(), on_add, today=lambda: TODAY
-    )
+    theme, tasks = theme_manager.current, todo or FakeTodo()
+    page = CalendarPage(theme, calendar, tasks, on_add, today=lambda: TODAY, accounts=accounts)
     window = QScrollArea()
     window.setWidget(page)
     _windows.append(window)
@@ -307,6 +357,89 @@ def test_exporting_says_what_to_do_next(monkeypatch: pytest.MonkeyPatch) -> None
     assert calendar_page._NOT_EXPORTED in _texts(page)
 
 
+# ─── Comptes en ligne ───
+
+
+def _height_of(page: CalendarPage, text: str) -> int:
+    page.resize(900, 1_400)
+    layout = page.layout()
+    assert layout is not None
+    layout.activate()
+    label = next(x for x in page.findChildren(QLabel) if x.text() == text and x.isVisibleTo(page))
+    return label.mapTo(page, label.rect().topLeft()).y()
+
+
+def test_connecting_an_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts, calendar = FakeAccounts(GOOGLE, OUTLOOK), FakeCalendar()
+    page = _page(calendar, accounts=accounts)
+    # Rien à lire encore : la proposition passe avant le mois.
+    assert _height_of(page, "MES COMPTES") < _height_of(page, "Décembre 2026")
+    assert accounts.asked == ["refresh"]
+    _click(page, "Se connecter")
+    assert accounts.asked[-1] == "connect google"
+    assert "Termine la connexion dans ton navigateur." in _texts(page)
+    _click(page, "Annuler")
+    assert accounts.asked[-1] == "cancel google"
+    calendar.kept["En ligne"] = (_event(datetime(2026, 12, 25, 9)),)
+    accounts.known["google"] = CONNECTED
+    accounts.changed.emit()
+    assert _lines(page, TODAY) == ["09:00 Macro"]
+    assert "lea@example.com · À jour à 14:05" in _texts(page)
+    assert _height_of(page, "MES COMPTES") > _height_of(page, "Décembre 2026")
+    # Outlook reste proposé.
+    _click(page, "Se connecter")
+    assert accounts.asked[-1] == "connect outlook"
+
+
+@pytest.mark.parametrize("answer", [YES, NO])
+def test_disconnecting_asks_first(
+    monkeypatch: pytest.MonkeyPatch, answer: QMessageBox.StandardButton
+) -> None:
+    accounts = FakeAccounts(CONNECTED)
+    page = _page(FakeCalendar(), accounts=accounts)
+    asked = _answer(monkeypatch, answer)
+    _click(page, "Se déconnecter")
+    assert len(asked) == 1 and "Google Agenda" in asked[0] and "{" not in asked[0]
+    assert ("disconnect google" in accounts.asked) is (answer is YES)
+    assert ("Pas connecté" in _texts(page)) is (answer is YES)
+
+
+def test_a_full_disk_while_disconnecting_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = FakeAccounts(CONNECTED)
+    accounts.is_broken = True
+    page = _page(FakeCalendar(), accounts=accounts)
+    _answer(monkeypatch, YES)
+    _click(page, "Se déconnecter")
+    assert calendar_page._NOT_SAVED in _texts(page)
+
+
+@pytest.mark.parametrize("status", AccountStatus)
+def test_every_state_is_said_with_a_way_out(status: AccountStatus) -> None:
+    accounts = FakeAccounts(GOOGLE)
+    page = _page(FakeCalendar(), accounts=accounts)
+    accounts.become("google", status)
+    assert calendar_page._STATUS_TEXTS[status] in _texts(page)
+    buttons = {b.text() for b in page.findChildren(QPushButton) if b.isVisibleTo(page)}
+    assert len(buttons & {"Se connecter", "Annuler", "Se déconnecter"}) == 1
+
+
+def test_without_any_service_nothing_is_offered() -> None:
+    page = _page(FakeCalendar(), accounts=FakeAccounts())
+    assert "MES COMPTES" not in _texts(page) and "Mes comptes" not in _texts(_page(FakeCalendar()))
+
+
+def test_an_account_can_change_after_leaving_the_page() -> None:
+    accounts = FakeAccounts(GOOGLE)
+    window = HomeWindow(todo=FakeTodo(), calendar=FakeCalendar(), agenda_accounts=accounts)
+    window._navigate(SCREEN_CALENDAR)
+    assert "MES COMPTES" in _texts(window.findChildren(CalendarPage)[-1])
+    window._navigate(SCREEN_HOME)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert window.findChildren(CalendarPage) == []
+    accounts.become("google", AccountStatus.LATE)
+    assert accounts.asked == ["refresh"]
+
+
 # ─── Pannes ───
 
 
@@ -358,8 +491,16 @@ def test_without_a_calendar_the_window_has_no_such_page() -> None:
 def test_the_page_opens_in_every_theme(theme: object) -> None:
     calendar = FakeCalendar(Agenda("Cours", (_event(datetime(2026, 12, 25, 9)),)))
     todo = FakeTodo(Item(1, "Devoir", TaskKind.HOMEWORK, TODAY))
-    page = CalendarPage(theme, calendar, todo, print, today=lambda: TODAY)  # type: ignore[arg-type]
-    assert not page.grab().isNull()
+    for accounts in (FakeAccounts(GOOGLE), FakeAccounts(CONNECTED, OUTLOOK)):
+        page = CalendarPage(
+            theme,  # type: ignore[arg-type]
+            calendar,
+            todo,
+            print,
+            today=lambda: TODAY,
+            accounts=accounts,
+        )
+        assert not page.grab().isNull()
 
 
 def test_every_text_of_the_page_is_translated() -> None:
@@ -376,6 +517,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         for name, value in vars(calendar_page).items()
         if name.isupper() and isinstance(value, str) and name != "_EXPORT_NAME"
     }
+    texts |= set(calendar_page._STATUS_TEXTS.values())
     texts |= {"Mois précédent", "Mois suivant", "Aujourd'hui"}
     texts |= {"Aucune date à exporter : note d'abord un devoir."}
     assert len(texts) > 20

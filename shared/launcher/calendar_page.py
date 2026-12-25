@@ -1,4 +1,4 @@
-"""Page « Calendrier » de la fenêtre d'Iris : tâches datées et agendas importés."""
+"""Page « Calendrier » de la fenêtre d'Iris : tâches datées, comptes en ligne et fichiers."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from datetime import time as day_time
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from PySide6.QtCore import QDate, QLocale, QRectF, QStandardPaths, Qt, QTime, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPaintEvent, QPen
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.agenda import Agenda, Event
+from shared.agenda import Account, AccountStatus, Agenda, Event
 from shared.i18n import tr, translator
 from shared.launcher.todo_page import (
     TodoControls,
@@ -79,6 +79,21 @@ _NOT_SAVED = (
     "Iris n'a pas pu enregistrer le calendrier. Vérifie qu'il reste de la place sur ton disque."
 )
 _NOT_EXPORTED = "Iris n'a pas pu écrire ce fichier. Choisis un autre dossier."
+_WHAT_IT_DOES = (
+    "Iris montre tes agendas ici, et ajoute dans ton compte un agenda « Iris » avec tes devoirs,"
+    " tes examens et tes tâches datées. Iris ne modifie rien d'autre. Ton ordinateur parle"
+    " directement à Google ou à Outlook, sans passer par nous."
+)
+_STATUS_TEXTS = {
+    AccountStatus.SIGNED_OUT: "Pas connecté",
+    AccountStatus.REFUSED: "La connexion n'a pas été acceptée.",
+    AccountStatus.INCOMPLETE: "Il manque un accès : recommence, et coche toutes les cases.",
+    AccountStatus.FAILED: "La connexion a échoué. Vérifie ta connexion Internet, puis recommence.",
+    AccountStatus.EXPIRED: "L'accès a expiré ou a été retiré. Reconnecte-toi.",
+    AccountStatus.SIGNING_IN: "Termine la connexion dans ton navigateur.",
+    AccountStatus.READY: "Connecté, mise à jour en cours",
+    AccountStatus.LATE: "Pas à jour pour l'instant. Iris réessaie toute seule.",
+}
 
 
 class CalendarControls(Protocol):
@@ -106,6 +121,35 @@ class CalendarControls(Protocol):
 
     def export(self, path: Path) -> int:
         """Écrit les tâches datées dans un fichier .ics. Peut lever `OSError`."""
+        ...
+
+
+class AccountControls(Protocol):
+    """Comptes en ligne. Un signal prévient quand l'un d'eux change."""
+
+    @property
+    def changed(self) -> Any:
+        """Signal Qt sans argument."""
+        ...
+
+    def accounts(self) -> Sequence[Account]:
+        """Les comptes possibles, connectés ou non."""
+        ...
+
+    def refresh(self) -> None:
+        """Relit les comptes connectés, sans attendre."""
+        ...
+
+    def connect_account(self, key: str) -> None:
+        """Ouvre la page de connexion dans le navigateur."""
+        ...
+
+    def cancel(self, key: str) -> None:
+        """N'attend plus la réponse du navigateur."""
+        ...
+
+    def disconnect_account(self, key: str) -> None:
+        """Retire un compte et ses évènements. Peut lever `sqlite3.Error`."""
         ...
 
 
@@ -153,6 +197,7 @@ class CalendarPage(QWidget):
         todo: TodoControls,
         on_add: Callable[[date], None],
         today: Callable[[], date] = date.today,
+        accounts: AccountControls | None = None,
     ) -> None:
         """Construit la page, sur le mois en cours.
 
@@ -162,9 +207,11 @@ class CalendarPage(QWidget):
             todo: Les tâches.
             on_add: Appelé avec le jour choisi pour y ajouter une tâche.
             today: Date du jour.
+            accounts: Comptes en ligne, `None` si cette version d'Iris n'en propose pas.
         """
         super().__init__()
         self._theme, self._calendar, self._todo = theme, calendar, todo
+        self._accounts = accounts
         self._on_add, self._today = on_add, today
         self._locale = QLocale(translator.language)
         self._day = today()
@@ -175,7 +222,7 @@ class CalendarPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 32)
         layout.setSpacing(18)
-        subtitle = tr("Tes dates et les agendas que tu importes. Tout reste sur ton ordinateur.")
+        subtitle = tr("Tes devoirs, tes examens et tes agendas au même endroit.")
         layout.addWidget(
             build_page_header(
                 theme, tr("Calendrier"), subtitle, trailing=self._build_file_buttons()
@@ -185,14 +232,20 @@ class CalendarPage(QWidget):
         self._message.setWordWrap(True)
         self._message.hide()
         layout.addWidget(self._message)
+        self._invitation = QVBoxLayout()
+        layout.addLayout(self._invitation)
         layout.addWidget(self._build_month())
         self._details = QVBoxLayout()
         layout.addLayout(self._details)
         layout.addStretch(1)
-        self._detail = QWidget()
+        self._detail, self._offer = QWidget(), QWidget()
         self._details.addWidget(self._detail)
+        self._invitation.addWidget(self._offer)
         self._file_read.connect(self._on_file_read)
         self._show()
+        if accounts is not None:
+            accounts.changed.connect(self._show)
+            accounts.refresh()
 
     # ─── Mois ─────────────────────────────────────────────────────────────────
 
@@ -297,23 +350,28 @@ class CalendarPage(QWidget):
     # ─── Jour choisi et agendas ───────────────────────────────────────────────
 
     def _show_details(self, agendas: Sequence[tuple[str, int]]) -> None:
-        detail = QWidget()
-        layout = QVBoxLayout(detail)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(18)
+        controls = self._accounts
+        accounts = controls.accounts() if controls is not None else ()
+        detail, offer = QWidget(), QWidget()
+        layout = _column(detail)
         layout.addWidget(self._build_day())
+        if controls is not None and accounts:
+            # En haut tant qu'il n'y a rien à montrer, puis hors du chemin.
+            is_connected = any(account.is_connected for account in accounts)
+            place = layout if is_connected else _column(offer)
+            place.addWidget(self._build_accounts(controls, accounts))
         rows = [self._agenda_row(name, count) for name, count in agendas]
-        help_text = make_label(tr(_HOW_TO), color=self._theme.slate_500, size=12)
-        help_text.setWordWrap(True)
-        help_text.setContentsMargins(0, 12, 0, 12)
-        layout.addWidget(
-            build_settings_section(self._theme, tr("Agendas importés"), [*rows, help_text])
-        )
-        self._details.replaceWidget(self._detail, detail)
-        self._detail.hide()
-        # Plus tard : le clic qui a demandé ce changement vient d'un de ses boutons.
-        self._detail.deleteLater()
-        self._detail = detail
+        rows.append(self._note(_HOW_TO))
+        layout.addWidget(build_settings_section(self._theme, tr("Agendas importés"), rows))
+        offer.setVisible(offer.layout() is not None)
+        self._detail = _swap(self._details, self._detail, detail)
+        self._offer = _swap(self._invitation, self._offer, offer)
+
+    def _note(self, text: str) -> QWidget:
+        note = make_label(tr(text), color=self._theme.slate_500, size=12)
+        note.setWordWrap(True)
+        note.setContentsMargins(0, 12, 0, 12)
+        return note
 
     def _build_day(self) -> QWidget:
         theme, day = self._theme, self._day
@@ -358,6 +416,37 @@ class CalendarPage(QWidget):
         row = rows.rowCount()
         rows.addWidget(first, row, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         rows.addLayout(texts, row, 1)
+
+    # ─── Comptes en ligne ─────────────────────────────────────────────────────
+
+    def _build_accounts(self, controls: AccountControls, accounts: Sequence[Account]) -> QWidget:
+        rows = [self._account_row(controls, account) for account in accounts]
+        return build_settings_section(
+            self._theme, tr("Mes comptes"), [*rows, self._note(_WHAT_IT_DOES)]
+        )
+
+    def _account_row(self, controls: AccountControls, account: Account) -> QWidget:
+        key = account.key
+        if account.is_connected:
+            button = self._plain_button(tr("Se déconnecter"))
+            button.clicked.connect(lambda: self._disconnect(controls, account))
+        elif account.status is AccountStatus.SIGNING_IN:
+            button = self._plain_button(tr("Annuler"))
+            button.clicked.connect(lambda: controls.cancel(key))
+        else:
+            button = make_button(tr("Se connecter"), bg=self._theme.teal, fg=self._theme.white)
+            button.clicked.connect(lambda: controls.connect_account(key))
+        return build_settings_row(self._theme, tr(account.name), _account_text(account), button)
+
+    def _disconnect(self, controls: AccountControls, account: Account) -> None:
+        question = tr(
+            "Déconnecter {name} ? Ses évènements quittent Iris. L'agenda « Iris » reste dans ton"
+            " compte : tu peux l'y supprimer."
+        ).format(name=tr(account.name))
+        if self._confirms(tr("Se déconnecter"), question):
+            self._save(lambda: controls.disconnect_account(account.key))
+
+    # ─── Agendas venus d'un fichier ───────────────────────────────────────────
 
     def _agenda_row(self, name: str, count: int) -> QWidget:
         remove = self._plain_button(tr("Retirer"))
@@ -548,6 +637,29 @@ class _DayCell(QAbstractButton):
         font = QFont(self._theme.font_family, -1, weight)
         font.setPixelSize(size_px)
         return font
+
+
+def _account_text(account: Account) -> str:
+    if account.status is not AccountStatus.READY or account.synced_at is None:
+        return tr(_STATUS_TEXTS[account.status])
+    updated = tr("À jour à {time}").format(time=_clock(account.synced_at))
+    return f"{account.owner} · {updated}" if account.owner else updated
+
+
+def _column(parent: QWidget) -> QVBoxLayout:
+    layout = QVBoxLayout(parent)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(18)
+    return layout
+
+
+def _swap(place: QVBoxLayout, old: QWidget, new: QWidget) -> QWidget:
+    """Met `new` à la place de `old`."""
+    place.replaceWidget(old, new)
+    old.hide()
+    # Plus tard : le clic qui a demandé ce changement vient peut-être d'un de ses boutons.
+    old.deleteLater()
+    return new
 
 
 def _clock(moment: datetime) -> str:

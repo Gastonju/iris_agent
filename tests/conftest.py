@@ -39,6 +39,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
+from modules.planner.adapters import provider
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
 from shared import ai_client
@@ -59,6 +60,12 @@ from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
 def _no_real_relay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Aucun test n'appelle le vrai relais de l'IA, même quand son adresse est sur ce PC."""
     monkeypatch.setattr(ai_client, "_RELAY_FILE", tmp_path / "no_relay.txt")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Aucun test ne parle à Google ou Outlook, même quand Iris y est connectée sur ce PC."""
+    monkeypatch.setattr(provider, "_IDENTITY_FILE", tmp_path / "no_identity.json")
 
 
 @pytest.fixture(autouse=True)

@@ -37,9 +37,14 @@ if sys.platform == "win32":
         # `Tree` copie tel quel : dans `datas`, PyInstaller analyserait les programmes livrés.
         prepared.append(Tree(str(folder), prefix=place))
 
-# Adresse du relais de l'IA, absente de git : sans elle, l'IA demande une clé personnelle.
-relay_address = PROJECT_ROOT / "relay" / "address.txt"
-relay_datas = [(str(relay_address), "relay")] if relay_address.is_file() else []
+# Absents de git, qui est public. Sans l'adresse du relais, l'IA demande une clé personnelle ;
+# sans l'identité d'Iris chez Google et Microsoft, le calendrier ne propose pas de s'y connecter.
+PRIVATE_FILES = ("relay/address.txt", "accounts/identity.json")
+private_datas = [
+    (str(PROJECT_ROOT / name), name.rpartition("/")[0])
+    for name in PRIVATE_FILES
+    if (PROJECT_ROOT / name).is_file()
+]
 
 if sys.platform == "win32":
     # PyInstaller cherche les DLL dans le PATH : avec celui du PC, il embarquerait celles d'un
@@ -63,7 +68,7 @@ a = Analysis(
         (str(PROJECT_ROOT / "assets" / "icon" / "icon.png"), "assets/icon"),
         (str(PROJECT_ROOT / "shared" / "launcher" / "qml"), "shared/launcher/qml"),
         (str(PROJECT_ROOT / "packaging" / "THIRD_PARTY_NOTICES.txt"), "."),
-        *relay_datas,
+        *private_datas,
     ],
     hiddenimports=[],
     hookspath=[str(PROJECT_ROOT / "packaging" / "hooks")],
