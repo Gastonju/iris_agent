@@ -75,6 +75,34 @@ def test_a_shared_event_is_shown_once_and_can_still_be_changed(calendar: Planner
     assert shown.key == EventKey("a", "e5", "google-2")
 
 
+def test_a_meeting_remembers_that_its_guests_are_told(
+    db: PlannerDb, calendar: PlannerCalendar
+) -> None:
+    meeting = replace(_online(_event(5), "e5"), tells_guests=True)
+    course, read_only = _online(_event(6), "e6"), replace(_event(7), tells_guests=True)
+    calendar.keep_account("google", [Agenda("Perso", (meeting, course, read_only))])
+    assert [event.tells_guests for event in _all(calendar)] == [True, False, False]
+    # Le changer n'enlève pas ses invités.
+    before = _all(calendar)[0]
+    calendar.replace_event(before, replace(before, title="Projet"))
+    assert _all(calendar)[0].title == "Projet" and _all(calendar)[0].tells_guests
+    # Ses invités partis, la lecture suivante l'oublie.
+    calendar.keep_account("google", [Agenda("Perso", (_online(_event(5), "e5"),))])
+    assert [event.tells_guests for event in _all(calendar)] == [False]
+
+
+@pytest.mark.parametrize("organizer", ["google", "google-2"])
+def test_a_meeting_is_changed_from_the_account_that_organises_it(
+    calendar: PlannerCalendar, organizer: str
+) -> None:
+    """L'utilisateur s'est invité avec son adresse de l'école : une copie ne changerait qu'elle."""
+    for account in ("google", "google-2"):
+        event = replace(_online(_event(5), "e5"), tells_guests=account == organizer)
+        calendar.keep_account(account, [Agenda("Perso", (event,))])
+    (shown,) = _all(calendar)
+    assert shown.tells_guests and shown.key == EventKey("a", "e5", organizer)
+
+
 def test_changing_one_online_event_leaves_the_others(calendar: PlannerCalendar) -> None:
     same_number = _online(_event(6, title="Stats"), "e5", "b")
     calendar.keep_account("google", [Agenda("Cours", (_online(_event(5), "e5"), same_number))])

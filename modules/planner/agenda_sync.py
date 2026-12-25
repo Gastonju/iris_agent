@@ -182,7 +182,8 @@ class AgendaSync(QObject):
     def change_event(self, before: Event, after: Event | None) -> None:
         """Change un évènement dans son compte, puis émet `event_changed`.
 
-        À n'appeler que si l'utilisateur vient de le demander.
+        À n'appeler que si l'utilisateur vient de le demander. Si `before.tells_guests`, il doit
+        savoir que ses invités recevront un mail.
 
         Args:
             before: Évènement tel qu'il a été montré, avec sa `key`.
@@ -201,7 +202,9 @@ class AgendaSync(QObject):
             problem, kept = None, None
             try:
                 if after is None:
-                    link.online.delete(key.calendar_id, key.event_id)
+                    link.online.delete(
+                        key.calendar_id, key.event_id, tells_guests=before.tells_guests
+                    )
                 else:
                     event_id = link.online.change(key, before, after)
                     kept = replace(after, key=replace(key, event_id=event_id))

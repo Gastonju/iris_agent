@@ -14,16 +14,24 @@ from shared.agenda import FILE_ACCOUNT, Agenda, Event, EventKey
 # « Compte » des agendas importés d'un fichier.
 _FILES = ""
 # Un seul exemplaire de chaque évènement : un agenda partagé entre deux comptes arrive deux fois.
-# `MAX` garde le plus facile à changer : d'abord dans un compte, sinon dans un fichier importé.
+# `MAX` garde celui dont le changement va le plus loin : la réunion que l'utilisateur organise avant
+# l'invitation reçue sur un autre de ses comptes, puis un compte avant un fichier importé.
+_READ_ONLY, _IN_FILE, _IN_ACCOUNT, _TELLS_GUESTS = range(4)
 _EVENTS_SQL = """
-    SELECT title, place, starts, ends, is_all_day, account, calendar_id, event_id, MAX(ease)
+    SELECT title, place, starts, ends, is_all_day, account, calendar_id, event_id, MAX(reach)
     FROM (
         SELECT title, place, starts, ends, is_all_day,
-            ? AS account, agenda AS calendar_id, '' AS event_id, 1 AS ease
+            ? AS account, agenda AS calendar_id, '' AS event_id, ? AS reach
         FROM events WHERE account = ?
         UNION ALL
         SELECT title, place, starts, ends, is_all_day,
-            account, calendar_id, event_id, 2 * (event_id <> '') AS ease
+            account, calendar_id, event_id,
+            CASE
+                WHEN event_id = '' THEN ?
+                WHEN (account, calendar_id, event_id) IN
+                    (SELECT account, calendar_id, event_id FROM online_meetings) THEN ?
+                ELSE ?
+            END AS reach
         FROM online_events
     )
     WHERE starts < ? AND ends >= ?
@@ -53,7 +61,11 @@ class PlannerCalendar:
                 _EVENTS_SQL,
                 (
                     FILE_ACCOUNT,
+                    _IN_FILE,
                     _FILES,
+                    _READ_ONLY,
+                    _TELLS_GUESTS,
+                    _IN_ACCOUNT,
                     (last + timedelta(days=1)).isoformat(),
                     first.isoformat(),
                 ),
@@ -65,7 +77,8 @@ class PlannerCalendar:
                 datetime.fromisoformat(starts),
                 datetime.fromisoformat(ends),
                 bool(is_all_day),
-                EventKey(calendar_id, event_id, account) if ease else None,
+                None if reach == _READ_ONLY else EventKey(calendar_id, event_id, account),
+                reach == _TELLS_GUESTS,
             )
             for (
                 title,
@@ -76,7 +89,7 @@ class PlannerCalendar:
                 account,
                 calendar_id,
                 event_id,
-                ease,
+                reach,
             ) in rows
         )
 
@@ -122,6 +135,7 @@ class PlannerCalendar:
             return
         with self._db.connection() as connection:
             connection.execute("DELETE FROM online_events WHERE account = ?", (account,))
+            connection.execute("DELETE FROM online_meetings WHERE account = ?", (account,))
             # Leur place avant qu'Iris sache les changer.
             connection.execute("DELETE FROM events WHERE account = ?", (account,))
             connection.executemany(
@@ -130,6 +144,15 @@ class PlannerCalendar:
                     (account, *_key_columns(event), *_columns(event))
                     for agenda in agendas
                     for event in agenda.events
+                ],
+            )
+            connection.executemany(
+                "INSERT OR IGNORE INTO online_meetings VALUES (?, ?, ?)",
+                [
+                    (account, *_key_columns(event))
+                    for agenda in agendas
+                    for event in agenda.events
+                    if event.key is not None and event.tells_guests
                 ],
             )
 

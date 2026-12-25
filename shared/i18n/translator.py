@@ -894,12 +894,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         " without going through us."
     ),
     "Iris ne change un de tes évènements que si tu cliques sur « Modifier » ou « Supprimer », et"
-    " le change aussi dans ton compte. Une réunion que tu organises avec des invités se change"
-    " dans Google Agenda ou Outlook. Un agenda que tu ne fais que suivre, comme les jours fériés,"
-    " ne se change pas.": (
+    " le change aussi dans ton compte. Pour une réunion que tu organises, tes invités voient le"
+    " changement et reçoivent un mail : Iris te le dit avant. Un agenda que tu ne fais que suivre,"
+    " comme les jours fériés, ne se change pas.": (
         "Iris only changes one of your events if you click “Edit” or “Delete”, and changes it in"
-        " your account too. A meeting you organise with guests is changed in Google Calendar or"
-        " Outlook. A calendar you only follow, such as public holidays, cannot be changed."
+        " your account too. For a meeting you organise, your guests see the change and get an"
+        " email: Iris tells you first. A calendar you only follow, such as public holidays, cannot"
+        " be changed."
     ),
     "Envoi à {name}…": "Sending to {name}…",
     "Cet évènement n'existe plus dans ton compte.": "This event is no longer in your account.",
@@ -921,6 +922,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci"
     " change.": "It changes in {name} too. If the event repeats, only this one changes.",
+    "Tes invités verront le changement, et recevront un mail de {name}. Si la réunion se répète,"
+    " seule cette fois-ci change.": (
+        "Your guests will see the change, and get an email from {name}. If the meeting repeats,"
+        " only this one changes."
+    ),
+    "Supprimer « {title} » ? La réunion sera annulée pour tous tes invités, et ils recevront un"
+    " mail de {name}. Si elle se répète, seule cette fois-ci est annulée.": (
+        "Delete “{title}”? The meeting will be cancelled for all your guests, and they will get an"
+        " email from {name}. If it repeats, only this one is cancelled."
+    ),
+    "Supprimer et prévenir": "Delete and tell them",
+    "Enregistrer et prévenir": "Save and tell them",
     "Le changement reste dans Iris : ton agenda d'origine ne change pas.": (
         "The change stays in Iris: your original calendar does not change."
     ),

@@ -28,6 +28,7 @@ KEY = EventKey("cours#1@group.calendar.google.com", "seance_20270118T080000Z")
 COURSE = Event(
     "Macro", "Amphi B", datetime(2027, 1, 18, 9), datetime(2027, 1, 18, 10, 30), False, KEY
 )
+MEETING = replace(COURSE, title="Projet de groupe", tells_guests=True)
 
 
 @pytest.fixture
@@ -132,31 +133,40 @@ PATH = f"{G}/calendars/{KEY.calendar_id}/events/{KEY.event_id}"
 
 
 @pytest.mark.parametrize(
-    ("details", "can_change"),
+    ("details", "can_change", "tells_guests"),
     [
-        (MINE, True),
-        ({**MINE, "attendees": [{"self": True, "responseStatus": "accepted"}]}, True),
-        ({**MINE, "eventType": "default"}, True),
+        (MINE, True, False),
+        ({**MINE, "attendees": [{"self": True, "responseStatus": "accepted"}]}, True, False),
+        ({**MINE, "eventType": "default"}, True, False),
         # Importé, copié, invitation, ou vol lu dans un mail : c'est la copie de l'utilisateur.
-        ({"organizer": {}}, True),
-        ({}, True),
-        ({"attendees": OTHERS}, True),
-        ({"eventType": "fromGmail"}, True),
-        # D'autres personnes le verraient.
-        ({**MINE, "attendees": OTHERS}, False),
-        ({"guestsCanModify": True, "attendees": OTHERS}, False),
+        ({"organizer": {}}, True, False),
+        ({}, True, False),
+        ({"attendees": OTHERS}, True, False),
+        ({"eventType": "fromGmail"}, True, False),
+        # Sa réunion : les invités sont prévenus.
+        ({**MINE, "attendees": OTHERS}, True, True),
+        ({**MINE, "attendees": OTHERS, "guestsCanModify": True}, True, True),
+        # La réunion d'un autre, qui changerait pour tout le monde.
+        ({"guestsCanModify": True, "attendees": OTHERS}, False, False),
+        # Sa copie n'aurait plus d'invités.
+        ({**MINE, "attendees": OTHERS, "eventType": "fromGmail"}, False, True),
         # Google le refuse.
-        ({**MINE, "eventType": "birthday"}, False),
-        ({**MINE, "locked": True}, False),
+        ({**MINE, "eventType": "birthday"}, False, False),
+        ({**MINE, "locked": True}, False, False),
     ],
 )
 def test_google_events_that_can_be_changed(
-    server: FakeServer, google: GoogleAgenda, details: dict[str, Any], can_change: bool
+    server: FakeServer,
+    google: GoogleAgenda,
+    details: dict[str, Any],
+    can_change: bool,
+    tells_guests: bool,
 ) -> None:
     days = {"start": {"date": "2026-12-19"}, "end": {"date": "2026-12-20"}}
     server.answer(f"GET {G}/calendars/a/events", body={"items": [{"id": "1", **days, **details}]})
     (event,) = google.events("a", FIRST, LAST, ())
     assert event.key == (EventKey("a", "1") if can_change else None)
+    assert event.tells_guests is tells_guests
     fields = server.asked[0].url.params["fields"]
     assert "organizer(self)" in fields and "email" not in fields
 
@@ -195,14 +205,41 @@ def test_google_changes_only_what_differs(server: FakeServer, google: GoogleAgen
     assert whole["end"]["date"] == "2027-01-19"
 
 
-def test_google_never_writes_to_guests(server: FakeServer, google: GoogleAgenda) -> None:
-    server.answer(f"GET {PATH}", body=NOW)
+@pytest.mark.parametrize(
+    ("event", "guests", "mail"),
+    [
+        (COURSE, [], "none"),
+        # Une invitation reçue : l'organisateur ne reçoit rien.
+        (COURSE, None, "none"),
+        (MEETING, OTHERS, "all"),
+        # Plus d'invités depuis la dernière lecture.
+        (MEETING, [], "none"),
+    ],
+)
+def test_google_writes_to_guests_of_the_users_own_meetings_only(
+    server: FakeServer,
+    google: GoogleAgenda,
+    event: Event,
+    guests: list[dict[str, Any]] | None,
+    mail: str,
+) -> None:
+    received = {"id": KEY.event_id, "attendees": OTHERS}
+    now = received if guests is None else {**NOW, "attendees": guests}
+    server.answer(f"GET {PATH}", body=now)
     server.answer(f"PATCH {PATH}")
+    google.change(KEY, event, replace(event, title="Micro"))
+    assert server.asked[-1].url.params["sendUpdates"] == mail
+    # Les invités restent invités : Google garde ce qui n'est pas envoyé.
+    assert server.bodies("PATCH") == [{"summary": "Micro"}]
+
+
+@pytest.mark.parametrize(("tells_guests", "mail"), [(True, "all"), (False, "none")])
+def test_google_tells_guests_when_a_meeting_is_deleted(
+    server: FakeServer, google: GoogleAgenda, tells_guests: bool, mail: str
+) -> None:
     server.answer(f"DELETE {PATH}", 204)
-    google.change(KEY, COURSE, replace(COURSE, title="Micro"))
-    google.delete(KEY.calendar_id, KEY.event_id)
-    sent = [r.url.params["sendUpdates"] for r in server.asked if r.method != "GET"]
-    assert sent == ["none", "none"]
+    google.delete(KEY.calendar_id, KEY.event_id, tells_guests=tells_guests)
+    assert server.asked[0].url.params["sendUpdates"] == mail
 
 
 @pytest.mark.parametrize(
@@ -215,7 +252,7 @@ def test_google_never_writes_to_guests(server: FakeServer, google: GoogleAgenda)
 def test_google_looks_again_before_changing(
     server: FakeServer, google: GoogleAgenda, now: dict[str, Any], problem: type[Exception]
 ) -> None:
-    """Effacé depuis la dernière lecture, il reviendrait. Partagé, d'autres le verraient."""
+    """Effacé depuis, il reviendrait. Partagé depuis, l'utilisateur ne sait pas qui il prévient."""
     server.answer(f"GET {PATH}", body=now)
     with pytest.raises(problem):
         google.change(KEY, COURSE, replace(COURSE, title="Micro"))
@@ -349,24 +386,25 @@ def test_outlook_events(server: FakeServer, outlook: OutlookAgenda) -> None:
 
 
 @pytest.mark.parametrize(
-    ("details", "can_change"),
+    ("details", "tells_guests"),
     [
-        ({"isOrganizer": True, "attendees": []}, True),
-        ({"isOrganizer": True, "attendees": [{"type": "required"}]}, False),
-        ({"isOrganizer": False, "attendees": []}, True),
-        ({"isOrganizer": False, "attendees": [{"type": "required"}]}, True),
-        ({"attendees": [{"type": "required"}]}, False),
+        ({"isOrganizer": True, "attendees": []}, False),
+        ({"isOrganizer": True, "attendees": [{"type": "required"}]}, True),
+        ({"isOrganizer": False, "attendees": []}, False),
+        ({"isOrganizer": False, "attendees": [{"type": "required"}]}, False),
+        # Dans le doute, l'utilisateur est averti.
+        ({"attendees": [{"type": "required"}]}, True),
     ],
 )
-def test_outlook_events_that_can_be_changed(
-    server: FakeServer, outlook: OutlookAgenda, details: dict[str, object], can_change: bool
+def test_outlook_events_whose_guests_are_told(
+    server: FakeServer, outlook: OutlookAgenda, details: dict[str, object], tells_guests: bool
 ) -> None:
     when = {side: {"dateTime": "2027-01-18T08:00:00.0000000"} for side in ("start", "end")}
     server.answer(
         f"GET {M}/calendars/a/calendarView", body={"value": [{"id": "1", **when, **details}]}
     )
     (event,) = outlook.events("a", FIRST, LAST, ())
-    assert event.key == (EventKey("a", "1") if can_change else None)
+    assert event.key == EventKey("a", "1") and event.tells_guests is tells_guests
 
 
 def test_outlook_changes_only_what_differs(server: FakeServer, outlook: OutlookAgenda) -> None:

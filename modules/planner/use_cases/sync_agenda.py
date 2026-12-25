@@ -76,7 +76,7 @@ class OnlineAgenda(Protocol):
     ) -> Sequence[Event]:
         """Évènements de la période, chaque séance à part, sauf ceux de `without`.
 
-        Sans `key` : ceux qu'Iris ne doit pas changer, car d'autres personnes le verraient.
+        Sans `key` : ceux qu'Iris ne doit pas changer.
         """
         ...
 
@@ -99,6 +99,8 @@ class OnlineAgenda(Protocol):
     def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Change un évènement de l'utilisateur, à sa demande. Une séance ne change pas les autres.
 
+        Si `before.tells_guests`, les invités reçoivent un mail.
+
         Args:
             key: Évènement.
             before: Tel que l'utilisateur l'a vu. Seul ce qui diffère est envoyé : le reste a pu
@@ -110,8 +112,14 @@ class OnlineAgenda(Protocol):
         """
         ...
 
-    def delete(self, calendar_id: str, event_id: str) -> None:
-        """Efface un évènement. S'il n'existe plus, ne fait rien."""
+    def delete(self, calendar_id: str, event_id: str, *, tells_guests: bool = False) -> None:
+        """Efface un évènement. S'il n'existe plus, ne fait rien.
+
+        Args:
+            calendar_id: Agenda.
+            event_id: Évènement.
+            tells_guests: C'est une réunion de l'utilisateur : ses invités reçoivent un mail.
+        """
         ...
 
 

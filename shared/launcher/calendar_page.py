@@ -96,17 +96,25 @@ _WHAT_IT_DOES = (
 )
 _WHAT_CAN_CHANGE = (
     "Iris ne change un de tes évènements que si tu cliques sur « Modifier » ou « Supprimer », et"
-    " le change aussi dans ton compte. Une réunion que tu organises avec des invités se change"
-    " dans Google Agenda ou Outlook. Un agenda que tu ne fais que suivre, comme les jours fériés,"
-    " ne se change pas."
+    " le change aussi dans ton compte. Pour une réunion que tu organises, tes invités voient le"
+    " changement et reçoivent un mail : Iris te le dit avant. Un agenda que tu ne fais que suivre,"
+    " comme les jours fériés, ne se change pas."
 )
 _ALSO_ONLINE = (
     "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci change."
+)
+_GUESTS_SEE_IT = (
+    "Tes invités verront le changement, et recevront un mail de {name}. Si la réunion se répète,"
+    " seule cette fois-ci change."
 )
 _ONLY_IN_IRIS = "Le changement reste dans Iris : ton agenda d'origine ne change pas."
 _REMOVE_ONLINE = (
     "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette fois-ci"
     " est supprimée."
+)
+_REMOVE_FOR_GUESTS = (
+    "Supprimer « {title} » ? La réunion sera annulée pour tous tes invités, et ils recevront un"
+    " mail de {name}. Si elle se répète, seule cette fois-ci est annulée."
 )
 _REMOVE_FROM_IRIS = (
     "Supprimer « {title} » ? Il disparaîtra seulement d'Iris. S'il se répète, seule cette fois-ci"
@@ -509,16 +517,19 @@ class CalendarPage(QWidget):
         rows.addLayout(buttons, row, 2)
 
     def _change_event(self, event: Event, service: str) -> None:
-        consequence = tr(_ALSO_ONLINE if service else _ONLY_IN_IRIS).format(name=service)
-        wanted = ask_event(self, event, consequence)
+        text = _ALSO_ONLINE if service else _ONLY_IN_IRIS
+        if event.tells_guests:
+            text = _GUESTS_SEE_IT
+        wanted = ask_event(self, event, tr(text).format(name=service))
         if wanted is not None and wanted != event:
             self._send(event, wanted, service)
 
     def _remove_event(self, event: Event, service: str) -> None:
-        question = tr(_REMOVE_ONLINE if service else _REMOVE_FROM_IRIS).format(
-            title=event.title or tr("Sans titre"), name=service
-        )
-        if confirm(self, tr("Supprimer l'évènement"), question, tr("Supprimer"), is_final=True):
+        text, action = _REMOVE_ONLINE if service else _REMOVE_FROM_IRIS, "Supprimer"
+        if event.tells_guests:
+            text, action = _REMOVE_FOR_GUESTS, "Supprimer et prévenir"
+        question = tr(text).format(title=event.title or tr("Sans titre"), name=service)
+        if confirm(self, tr("Supprimer l'évènement"), question, tr(action), is_final=True):
             self._send(event, None, service)
 
     def _send(self, event: Event, wanted: Event | None, service: str) -> None:

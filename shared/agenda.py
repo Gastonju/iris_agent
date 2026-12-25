@@ -40,7 +40,8 @@ class Event:
     """Un moment d'un agenda, à l'heure de l'ordinateur.
 
     Une journée entière va de minuit au minuit suivant. `key` manque quand Iris ne doit pas le
-    changer : agenda en lecture seule, réunion que l'utilisateur organise.
+    changer, comme dans un agenda en lecture seule. `tells_guests` : l'utilisateur l'organise, et
+    ses invités reçoivent un mail à chaque changement.
     """
 
     title: str = field(repr=False)
@@ -49,6 +50,7 @@ class Event:
     ends: datetime
     is_all_day: bool
     key: EventKey | None = None
+    tells_guests: bool = False
 
     @property
     def span(self) -> tuple[datetime, datetime, bool]:

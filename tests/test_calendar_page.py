@@ -325,7 +325,7 @@ def _buttons(page: CalendarPage) -> set[str]:
 @pytest.mark.parametrize(
     ("event", "account"),
     [
-        # Réunion de l'utilisateur avec des invités, ou agenda en lecture seule.
+        # Agenda en lecture seule.
         (replace(COURSE, key=None), CONNECTED),
         # Accès perdu : il ne passerait pas.
         (COURSE, replace(CONNECTED, status=AccountStatus.EXPIRED)),
@@ -369,6 +369,24 @@ def test_an_online_event_is_changed_from_its_day(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(calendar_page, "ask_event", lambda *_: wanted)
     _click(page, "Modifier")
     assert accounts.sent == [(COURSE, wanted)]
+
+
+def test_the_user_knows_that_guests_will_get_a_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    meeting = replace(COURSE, title="Projet", tells_guests=True)
+    accounts = FakeAccounts(CONNECTED)
+    page = _page(FakeCalendar(Agenda("Perso", (meeting,))), accounts=accounts)
+    said: list[str] = []
+    monkeypatch.setattr(
+        calendar_page, "ask_event", lambda _page, _event, consequence: said.append(consequence)
+    )
+    _click(page, "Modifier")
+    asked = _answer(monkeypatch, False)
+    _click(page, "Supprimer")
+    for text in said + asked:
+        assert "invités" in text and "un mail de Google Agenda" in text and "{" not in text
+    assert len(said + asked) == 2 and "« Projet »" in asked[0]
+    # Rien ne part sans son accord.
+    assert accounts.sent == []
 
 
 def test_an_event_of_a_file_changes_only_in_iris(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -680,6 +698,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         and (getattr(call.func, "id", "") == "tr" or getattr(call.func, "attr", "") == "_say")
         and isinstance(call.args[0], ast.Constant)
     }
+    texts |= {"Supprimer et prévenir"}
     texts |= {
         value
         for name, value in vars(calendar_page).items()

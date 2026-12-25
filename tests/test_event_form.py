@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import inspect
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -72,6 +73,17 @@ def test_saving_without_a_change_gives_the_same_event(window: QWidget) -> None:
     odd = Event("🎓" * 150, "  A  ", *COURSE.span, KEY)
     for event in (COURSE, HOLIDAYS, odd):
         assert _ask(window, event, lambda form: _click(form, "Enregistrer")) == event
+
+
+def test_the_button_says_that_guests_are_told(window: QWidget) -> None:
+    meeting = replace(COURSE, tells_guests=True)
+
+    def _act(form: _EventForm) -> None:
+        assert "Enregistrer" not in {button.text() for button in form.findChildren(QPushButton)}
+        _write(form._place, "Salle 3")
+        _click(form, "Enregistrer et prévenir")
+
+    assert _ask(window, meeting, _act) == replace(meeting, place="Salle 3")
 
 
 def test_giving_up_gives_nothing(window: QWidget) -> None:

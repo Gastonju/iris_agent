@@ -62,7 +62,7 @@ class OutlookAgenda:
         for page in self._api.pages(path, params, _next):
             for item in items(page, "value"):
                 if item.get("id") not in without and _is_wanted(item):
-                    event = _event(item, _key(calendar_id, item))
+                    event = _event(calendar_id, item)
                     if event is not None:
                         found.append(event)
         return found
@@ -95,7 +95,7 @@ class OutlookAgenda:
         return identifier(self._api.call("POST", path, body=body))
 
     def change(self, key: EventKey, before: Event, after: Event) -> str:
-        """Change ce qui diffère entre `before` et `after`."""
+        """Change ce qui diffère entre `before` et `after`. Outlook prévient seul les invités."""
         body: dict[str, object] = {}
         if after.title != before.title:
             body["subject"] = after.title
@@ -107,8 +107,8 @@ class OutlookAgenda:
         self._api.call("PATCH", f"me/events/{quote(key.event_id, safe='')}", body=body)
         return key.event_id
 
-    def delete(self, calendar_id: str, event_id: str) -> None:
-        """Efface un évènement, s'il existe encore."""
+    def delete(self, calendar_id: str, event_id: str, *, tells_guests: bool = False) -> None:
+        """Efface un évènement, s'il existe encore. Outlook prévient seul les invités."""
         try:
             self._api.call("DELETE", f"me/events/{quote(event_id, safe='')}")
         except NotFoundError:
@@ -147,18 +147,12 @@ def _is_wanted(item: Mapping[str, Any]) -> bool:
     return item.get("isCancelled") is not True and not is_declined
 
 
-def _key(calendar_id: str, item: Mapping[str, Any]) -> EventKey | None:
-    """`None` pour une réunion de l'utilisateur : Outlook écrit aux invités à chaque changement.
-
-    Une invitation reçue est une copie : elle ne change que chez l'utilisateur.
-    """
-    is_mine = item.get("isOrganizer") is not False
-    if (is_mine and item.get("attendees")) or not item.get("id"):
-        return None
-    return EventKey(calendar_id, str(item["id"]))
+def _tells_guests(item: Mapping[str, Any]) -> bool:
+    """Une réunion de l'utilisateur. Une invitation reçue, elle, ne change que chez lui."""
+    return item.get("isOrganizer") is not False and bool(item.get("attendees"))
 
 
-def _event(item: Mapping[str, Any], key: EventKey | None) -> Event | None:
+def _event(calendar_id: str, item: Mapping[str, Any]) -> Event | None:
     """L'évènement, `None` si ses dates sont illisibles."""
     is_all_day = item.get("isAllDay") is True
     try:
@@ -180,7 +174,8 @@ def _event(item: Mapping[str, Any], key: EventKey | None) -> Event | None:
         starts,
         max(starts, ends),
         is_all_day,
-        key,
+        EventKey(calendar_id, str(item["id"])) if item.get("id") else None,
+        _tells_guests(item),
     )
 
 

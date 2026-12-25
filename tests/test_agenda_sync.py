@@ -387,6 +387,18 @@ def test_the_user_deletes_an_event_of_the_account(scene: Scene) -> None:
     _connect(scene)
     assert _change(scene, _shown(scene), None) == [None]
     assert scene.online.deleted == ["1"] and scene.titles == []
+    assert scene.online.told == []
+
+
+def test_guests_are_told_when_the_user_changes_a_meeting(scene: Scene) -> None:
+    number, course = scene.online.shown["a"][0]
+    scene.online.shown["a"][0] = (number, replace(course, tells_guests=True))
+    _connect(scene)
+    before = _shown(scene)
+    _change(scene, before, replace(before, title="Micro"))
+    assert scene.online.changed[0][1].tells_guests and _shown(scene).tells_guests
+    _change(scene, _shown(scene), None)
+    assert scene.online.deleted == scene.online.told == ["1"]
 
 
 def test_a_change_goes_to_the_account_of_the_event(scene: Scene) -> None:

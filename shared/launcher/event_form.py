@@ -88,7 +88,10 @@ class _EventForm(IrisDialog):
         label.setWordWrap(True)
         self.body.addSpacing(4)
         self.body.addWidget(label)
-        save, _cancel = self.add_buttons(tr("Enregistrer"))
+        # Un mail part vers d'autres personnes : le bouton le dit aussi.
+        save, _cancel = self.add_buttons(
+            tr("Enregistrer et prévenir") if event.tells_guests else tr("Enregistrer")
+        )
         save.setDefault(True)
         self._show_times()
 
