@@ -12,12 +12,13 @@ import pytest
 
 from modules.writing_coach import language_tool
 from modules.writing_coach.language_tool import LanguageTool
+from modules.writing_coach.text_language import Language
 from scripts.build_language_tool import is_needed
 
 
 def test_a_missing_corrector_is_not_an_error(tmp_path: Path) -> None:
     assert not LanguageTool(tmp_path).start()
-    assert LanguageTool(tmp_path).ask("un texte") is None
+    assert LanguageTool(tmp_path).ask("un texte", Language.FRENCH) is None
 
 
 @pytest.mark.parametrize(("still_alive", "ready"), [(True, True), (False, False)])
@@ -70,9 +71,10 @@ def test_strange_answers_of_the_corrector(status: int, body: bytes, expected: ob
         threading.Thread(target=server.serve_forever, daemon=True).start()
         tool = LanguageTool(Path("absent"))
         tool._port = server.server_port
-        assert tool.ask("ça & là") == expected
+        assert tool.ask("ça & là", Language.FRENCH) == expected
+        assert tool.ask("this", Language.ENGLISH) == expected
         server.shutdown()
-    assert received == [b"language=fr&text=%C3%A7a+%26+l%C3%A0"]
+    assert received == [b"language=fr&text=%C3%A7a+%26+l%C3%A0", b"language=en-US&text=this"]
 
 
 @pytest.mark.parametrize(
@@ -82,10 +84,13 @@ def test_strange_answers_of_the_corrector(status: int, body: bytes, expected: ob
         ("languagetool.jar", False),
         ("libs/german-pos-dict.jar", False),
         ("libs/english-pos-dict.jar", True),
+        ("libs/opennlp-postag-models.jar", True),
         ("org/languagetool/resource/fr/french.dict", True),
+        ("org/languagetool/rules/en/grammar.xml", True),
+        ("org/languagetool/rules/de/grammar.xml", False),
         ("org/languagetool/resource/de/german.dict", False),
         ("org/languagetool/rules/de/German.class", True),
     ],
 )
-def test_only_the_files_french_needs_are_kept(path: str, kept: bool) -> None:
+def test_only_the_files_french_and_english_need_are_kept(path: str, kept: bool) -> None:
     assert is_needed(PurePosixPath(path)) is kept

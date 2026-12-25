@@ -1,8 +1,8 @@
 """Prépare le correcteur local de Writing Coach dans le dossier de données d'Iris.
 
 Télécharge LanguageTool (LGPL 2.1) et un Java Temurin (GPL 2 + exception de
-classpath), vérifie leur empreinte, ne garde que ce que le français utilise et
-réduit Java aux modules nécessaires : environ 140 Mo au lieu de 700.
+classpath), vérifie leur empreinte, ne garde que ce que le français et
+l'anglais utilisent, et réduit Java aux modules nécessaires : environ 160 Mo au lieu de 700.
 
 Hors du dépôt, donc commun à toutes les copies de travail. L'installeur Windows
 l'embarque (`packaging/iris_agent.spec`) : l'utilisateur n'a rien à installer.
@@ -60,10 +60,9 @@ _JAVA_MODULES = (
     "jdk.unsupported",
 )
 
-_LANGUAGE = "fr"
+_LANGUAGES = ("fr", "en")
 _TOP_LEVEL = frozenset({"languagetool-server.jar", "COPYING.txt", "README.md"})
 # Dictionnaires des autres langues, et outils que le serveur n'utilise pas.
-# `english-pos-dict.jar` reste : le français s'en sert pour les anglicismes.
 _UNUSED_LIBS = frozenset(
     {
         "asturian-pos-dict.jar",
@@ -82,9 +81,6 @@ _UNUSED_LIBS = frozenset(
         "morfologik-crh-lt.jar",
         "morfologik-ukrainian-lt.jar",
         "morphology-el.jar",
-        "opennlp-chunk-models.jar",
-        "opennlp-postag-models.jar",
-        "opennlp-tokenize-models.jar",
         "portuguese-pos-dict.jar",
         "spanish-pos-dict.jar",
     }
@@ -92,7 +88,7 @@ _UNUSED_LIBS = frozenset(
 
 
 def is_needed(path: PurePosixPath) -> bool:
-    """Indique si un fichier de LanguageTool sert au français.
+    """Indique si un fichier de LanguageTool sert au français ou à l'anglais.
 
     Args:
         path: Chemin dans l'archive, sans le dossier racine.
@@ -107,7 +103,7 @@ def is_needed(path: PurePosixPath) -> bool:
     if parts[0] != "org":
         return False
     is_language_file = len(parts) > 4 and parts[2] in ("resource", "rules")
-    if not is_language_file or parts[3] == _LANGUAGE:
+    if not is_language_file or parts[3] in _LANGUAGES:
         return True
     # Le serveur charge la liste des langues au démarrage : il lui faut leurs
     # classes et leurs mots courants, pas leurs dictionnaires.

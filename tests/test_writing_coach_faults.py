@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from modules.writing_coach.faults import (
+    Ask,
     Fault,
     Severity,
     corrected,
@@ -15,6 +16,7 @@ from modules.writing_coach.faults import (
     parse_answer,
     with_ai_faults,
 )
+from modules.writing_coach.text_language import Language
 
 
 def _match(text: str, wrong: str, *fixes: str, **rule: str) -> dict[str, Any]:
@@ -36,6 +38,10 @@ def _answer(*matches: dict[str, Any], code: str = "fr", confidence: float = 0.99
         "language": {"detectedLanguage": {"code": code, "confidence": confidence}},
         "matches": list(matches),
     }
+
+
+def _from(answers: dict[str, dict[str, Any]]) -> Ask:
+    return lambda text, _language: answers[text]
 
 
 def _pairs(faults: tuple[Fault, ...]) -> list[tuple[str, str]]:
@@ -212,14 +218,14 @@ def test_a_fault_right_after_another_waits_for_the_second_reading() -> None:
         first: _answer(_match(first, "les", "l'ai"), _match(first, "vu", "vis")),
         second: _answer(),
     }
-    assert corrected(first, find_faults(first, answers.__getitem__)) == second
+    assert corrected(first, find_faults(first, _from(answers))) == second
 
 
 def test_the_second_reading_never_undoes_a_rule_of_iris() -> None:
     """« si je viens, t'as vu » devenait « t'aie vu »."""
     first, second = "si je viens, ta vu le match", "si je viens, t'as vu le match"
     answers = {first: _answer(), second: _answer(_match(second, "as", "aie"))}
-    assert corrected(first, find_faults(first, answers.__getitem__)) == second
+    assert corrected(first, find_faults(first, _from(answers))) == second
 
 
 def test_a_number_never_changes() -> None:
@@ -239,7 +245,7 @@ def test_the_second_reading_can_make_a_fault_more_serious() -> None:
         first: _answer(_match(first, "ca", "ça", category="TYPOS")),
         second: _answer(_match(second, "ça ma", "ça m'a", category="CAT_HOMONYMES_PARONYMES")),
     }
-    (fault,) = find_faults(first, answers.__getitem__)
+    (fault,) = find_faults(first, _from(answers))
     assert (fault.wrong, fault.fix, fault.severity) == ("ca ma", "ça m'a", Severity.SERIOUS)
 
 
@@ -256,7 +262,7 @@ def test_the_second_reading_can_make_a_fault_more_serious() -> None:
 def test_an_unfinished_greeting_is_completed(text: str, expected: str) -> None:
     """Retour de Gaston : « Bonj » devenait « Bon », et « Cordial, » restait."""
 
-    def ask(asked: str) -> object:
+    def ask(asked: str, _language: Language) -> object:
         if "Bonj," not in asked:
             return _answer()
         spelling = {"rule_id": "FR_SPELLING_RULE", "category": "TYPOS"}
@@ -300,21 +306,21 @@ def test_a_work_word_can_take_its_plural() -> None:
 )
 def test_ci_joint_is_recognised(text: str, expected: str, severity: Severity) -> None:
     """Retour de Gaston : l'IA proposait « si joint »."""
-    (fault,) = find_faults(text, lambda _text: _answer())
+    (fault,) = find_faults(text, lambda _text, _language: _answer())
     assert corrected(text, (fault,)) == expected
     assert fault.severity is severity
 
 
 @pytest.mark.parametrize("text", ["Ci-joint mon rapport", "CI-JOINT", "si Joinville", "ci-jointes"])
 def test_a_right_ci_joint_is_left_alone(text: str) -> None:
-    assert find_faults(text, lambda _text: _answer()) == ()
+    assert find_faults(text, lambda _text, _language: _answer()) == ()
 
 
 def test_a_lost_apostrophe_is_put_back() -> None:
     """« quil » : le correcteur propose « kil » et « cil », jamais « qu'il »."""
     text = "Je pense quil vient, puisquon part. Quils viennent. La quille."
 
-    def ask(asked: str) -> object:
+    def ask(asked: str, _language: Language) -> object:
         return _answer(*([_match(asked, "quil", "kil")] if "quil vient" in asked else []))
 
     found = find_faults(text, ask)
@@ -340,14 +346,14 @@ def test_a_fault_hidden_by_another_is_found_at_once() -> None:
         first: _answer(_match(first, "vius", "vous"), _match(first, "a ", "à ")),
         second: _answer(_match(second, "contact", "contacte")),
     }
-    faults = find_faults(first, answers.__getitem__)
+    faults = find_faults(first, _from(answers))
     assert corrected(first, faults) == "oui, je vous contacte, à demain"
     longer, fixed = "si ya du monde, on contact Paul", "si il y a du monde, on contact Paul"
     answers = {
         longer: _answer(_match(longer, "ya", "il y a")),
         fixed: _answer(_match(fixed, "si il", "s'il"), _match(fixed, "contact", "contacte")),
     }
-    faults = find_faults(longer, answers.__getitem__)
+    faults = find_faults(longer, _from(answers))
     assert corrected(longer, faults) == "s'il y a du monde, on contacte Paul"
 
 
@@ -409,7 +415,7 @@ def test_the_second_reading_completes_the_first() -> None:
         ),
         second: _answer(_match(second, "si il", "s'il")),
     }
-    faults = find_faults(first, answers.__getitem__)
+    faults = find_faults(first, _from(answers))
     assert _pairs(faults) == [("Dites moi", "Dites-moi"), ("si ya", "s'il y a")]
     assert corrected(first, faults) == "Dites-moi s'il y a des trucs"
 
@@ -445,7 +451,7 @@ def test_an_explanation_without_its_word_stays_readable() -> None:
 def test_no_second_reading_without_fault() -> None:
     asked: list[str] = []
 
-    def ask(text: str) -> object:
+    def ask(text: str, _language: Language) -> object:
         asked.append(text)
         return _answer()
 
@@ -475,3 +481,108 @@ def test_ordinary_text_is_kept_whole() -> None:
 
 def test_a_fault_never_shows_its_text_in_logs() -> None:
     assert "secret" not in repr(Fault(0, "secret", "secrets", "secret", "R:secret"))
+
+
+# ─── Anglais ──────────────────────────────────────────────────────────────────
+
+_ENGLISH_SPELLING = {"rule_id": "MORFOLOGIK_RULE_EN_US", "category": "TYPOS"}
+
+
+def _in_english(text: str, *matches: dict[str, Any]) -> tuple[Fault, ...]:
+    return parse_answer(text, _answer(*matches, code="en-US", confidence=1.0), Language.ENGLISH)
+
+
+def test_an_english_mail_is_never_read_as_french() -> None:
+    """Retour de Lucas : « Dear Sir » devenait « Der Sir »."""
+    asked: list[Language] = []
+
+    def ask(text: str, language: Language) -> object:
+        asked.append(language)
+        if language is Language.FRENCH:
+            return _answer(_match(text, "Dear", "Der", rule_id="FR_SPELLING_RULE"))
+        if "writting" not in text:
+            return _answer(code="en-US", confidence=1.0)
+        match = _match(text, "writting", "writing", **_ENGLISH_SPELLING)
+        return _answer(match, code="en-US", confidence=1.0)
+
+    assert _pairs(find_faults("Dear Sir, I am writting", ask)) == [("writting", "writing")]
+    assert set(asked) == {Language.ENGLISH}
+
+
+@pytest.mark.parametrize(
+    ("code", "confidence", "expected"),
+    [
+        ("en-US", 1.0, Language.ENGLISH),
+        ("en-US", 0.7, Language.FRENCH),
+        ("it", 1.0, Language.FRENCH),
+    ],
+)
+def test_the_corrector_decides_when_the_words_say_nothing(
+    code: str, confidence: float, expected: Language
+) -> None:
+    asked: list[Language] = []
+
+    def ask(_text: str, language: Language) -> object:
+        asked.append(language)
+        return _answer(code=code, confidence=confidence)
+
+    find_faults("Hello Mr Smith", ask)
+    assert asked == [Language.FRENCH, expected]
+
+
+def test_the_rules_of_iris_are_only_for_french() -> None:
+    """« join » devient « ci-joint » en français, pas dans « Let me know si join »."""
+    text = "You will find the file si join"
+    assert find_faults(text, lambda _text, _language: _answer(code="en-US")) == ()
+
+
+def test_english_spelling_is_explained_in_english() -> None:
+    text = "I have recieved it"
+    (fault,) = _in_english(text, _match(text, "recieved", "received", **_ENGLISH_SPELLING))
+    assert (fault.fix, fault.severity) == ("received", Severity.MEDIUM)
+    assert fault.rule == "This word is not in the dictionary."
+
+
+def test_the_first_english_proposal_is_the_right_one() -> None:
+    """« Alot » devenait « Lot », avec le tri prévu pour le français."""
+    text = "Alot of people"
+    match = _match(text, "Alot", "A lot", "Lot", "Plot", **_ENGLISH_SPELLING)
+    assert _pairs(_in_english(text, match)) == [("Alot", "A lot")]
+
+
+@pytest.mark.parametrize(
+    ("text", "wrong", "fix", "rule"),
+    [
+        (
+            "I like this colour",
+            "colour",
+            "color",
+            {
+                **_ENGLISH_SPELLING,
+                "message": "Possible spelling mistake. ‘colour’ is British English.",
+            },
+        ),
+        ("I came and I left", " and", ", and", {"category": "PUNCTUATION"}),
+        ("we r late", "we r", "we are", {"rule_id": "YOU_R"}),
+        ("the backtest works", "backtest", "backrest", _ENGLISH_SPELLING),
+        ("I met Kowalczik there", "Kowalczik", "Kowalczyk", _ENGLISH_SPELLING),
+    ],
+)
+def test_what_is_right_in_english_is_left_alone(
+    text: str, wrong: str, fix: str, rule: dict[str, str]
+) -> None:
+    assert _in_english(text, _match(text, wrong, fix, **rule)) == ()
+
+
+def test_a_work_word_can_be_conjugated_in_english() -> None:
+    text = "he fund the project"
+    assert _pairs(_in_english(text, _match(text, "fund", "funds"))) == [("fund", "funds")]
+    text = "it was fund by them"
+    assert _pairs(_in_english(text, _match(text, "fund", "funded"))) == [("fund", "funded")]
+
+
+def test_an_english_greeting_stays_in_a_french_mail() -> None:
+    text = "Dear Paul, voici le dossier"
+    assert (
+        parse_answer(text, _answer(_match(text, "Dear", "Der", rule_id="FR_SPELLING_RULE"))) == ()
+    )

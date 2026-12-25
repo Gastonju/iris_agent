@@ -14,6 +14,7 @@ from modules.writing_coach.ai_review import AiReview
 from modules.writing_coach.faults import Fault
 from modules.writing_coach.language_tool import LanguageTool
 from modules.writing_coach.text_field import TextFieldReader
+from modules.writing_coach.text_language import Language
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
@@ -50,7 +51,7 @@ class FakeTool(LanguageTool):
     def is_alive(self) -> bool:
         return self.alive
 
-    def ask(self, text: str) -> object:
+    def ask(self, text: str, _language: Language) -> object:
         if "envoi " not in text:
             return {"matches": []}
         category = {"id": "CAT_GRAMMAIRE"}
