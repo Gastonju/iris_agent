@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from datetime import time as day_time
+from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -20,20 +21,29 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
-    QMessageBox,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from shared.agenda import Account, AccountStatus, Agenda, Event
+from shared.agenda import (
+    FILE_ACCOUNT,
+    Account,
+    AccountStatus,
+    Agenda,
+    Event,
+    EventProblem,
+)
 from shared.i18n import tr, translator
+from shared.launcher.confirm_dialog import confirm
+from shared.launcher.event_form import ask_event
 from shared.launcher.todo_page import (
     TodoControls,
     TodoItem,
+    build_task_row,
+    confirms_removal,
     is_over,
     kind_colors,
-    kind_pill,
     read_tasks,
 )
 from shared.launcher.widgets import (
@@ -81,9 +91,42 @@ _NOT_SAVED = (
 _NOT_EXPORTED = "Iris n'a pas pu écrire ce fichier. Choisis un autre dossier."
 _WHAT_IT_DOES = (
     "Iris montre tes agendas ici, et ajoute dans ton compte un agenda « Iris » avec tes devoirs,"
-    " tes examens et tes tâches datées. Iris ne modifie rien d'autre. Ton ordinateur parle"
-    " directement à Google ou à Outlook, sans passer par nous."
+    " tes examens et tes tâches datées. Ton ordinateur parle directement à Google ou à Outlook,"
+    " sans passer par nous."
 )
+_WHAT_CAN_CHANGE = (
+    "Iris ne change un de tes évènements que si tu cliques sur « Modifier » ou « Supprimer », et"
+    " le change aussi dans ton compte. Pour une réunion que tu organises, tes invités voient le"
+    " changement et reçoivent un mail : Iris te le dit avant. Un agenda que tu ne fais que suivre,"
+    " comme les jours fériés, ne se change pas."
+)
+_ALSO_ONLINE = (
+    "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci change."
+)
+_GUESTS_SEE_IT = (
+    "Tes invités verront le changement, et recevront un mail de {name}. Si la réunion se répète,"
+    " seule cette fois-ci change."
+)
+_ONLY_IN_IRIS = "Le changement reste dans Iris : ton agenda d'origine ne change pas."
+_REMOVE_ONLINE = (
+    "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette fois-ci"
+    " est supprimée."
+)
+_REMOVE_FOR_GUESTS = (
+    "Supprimer « {title} » ? La réunion sera annulée pour tous tes invités, et ils recevront un"
+    " mail de {name}. Si elle se répète, seule cette fois-ci est annulée."
+)
+_REMOVE_FROM_IRIS = (
+    "Supprimer « {title} » ? Il disparaîtra seulement d'Iris. S'il se répète, seule cette fois-ci"
+    " est supprimée."
+)
+_PROBLEM_TEXTS = {
+    EventProblem.GONE: "Cet évènement n'existe plus dans ton compte.",
+    EventProblem.FAILED: (
+        "Le changement n'est pas passé : pas d'Internet, ou ton compte l'a refusé. Recommence"
+        " dans un moment."
+    ),
+}
 _ONE_GETS_TASKS = (
     "Avec plusieurs comptes du même service, tes devoirs vont seulement dans le premier : tu ne"
     " les verras pas en double sur ton téléphone."
@@ -124,6 +167,10 @@ class CalendarControls(Protocol):
         """Retire un agenda importé."""
         ...
 
+    def replace_event(self, before: Event, after: Event | None) -> None:
+        """Change un évènement importé d'un fichier. Sans `after`, le supprime."""
+        ...
+
     def export(self, path: Path) -> int:
         """Écrit les tâches datées dans un fichier .ics. Peut lever `OSError`."""
         ...
@@ -135,6 +182,11 @@ class AccountControls(Protocol):
     @property
     def changed(self) -> Any:
         """Signal Qt sans argument."""
+        ...
+
+    @property
+    def event_changed(self) -> Any:
+        """Signal Qt : fin d'un `change_event`, avec `None` ou un `EventProblem`."""
         ...
 
     def accounts(self) -> Sequence[Account]:
@@ -155,6 +207,10 @@ class AccountControls(Protocol):
 
     def disconnect_account(self, key: str) -> None:
         """Retire un compte et ses évènements. Peut lever `sqlite3.Error`."""
+        ...
+
+    def change_event(self, before: Event, after: Event | None) -> None:
+        """Change un évènement dans son compte, sans attendre. Sans `after`, le supprime."""
         ...
 
 
@@ -200,7 +256,7 @@ class CalendarPage(QWidget):
         theme: Theme,
         calendar: CalendarControls,
         todo: TodoControls,
-        on_add: Callable[[date], None],
+        on_form: Callable[[date | TodoItem], None],
         today: Callable[[], date] = date.today,
         accounts: AccountControls | None = None,
     ) -> None:
@@ -210,19 +266,24 @@ class CalendarPage(QWidget):
             theme: Thème actif.
             calendar: Les agendas importés.
             todo: Les tâches.
-            on_add: Appelé avec le jour choisi pour y ajouter une tâche.
+            on_form: Ouvre le formulaire d'une tâche, avec celle à modifier ou le jour d'une
+                nouvelle.
             today: Date du jour.
             accounts: Comptes en ligne, `None` si cette version d'Iris n'en propose pas.
         """
         super().__init__()
         self._theme, self._calendar, self._todo = theme, calendar, todo
         self._accounts = accounts
-        self._on_add, self._today = on_add, today
+        self._on_form, self._today = on_form, today
         self._locale = QLocale(translator.language)
         self._day = today()
         self._month = self._day.replace(day=1)
         self._tasks: Sequence[TodoItem] = ()
         self._events: Sequence[Event] = ()
+        # Nom du service de chaque compte où un évènement peut changer, vide pour un fichier.
+        self._services: dict[str, str] = {}
+        # Où en est le changement d'un évènement en ligne, et sa couleur.
+        self._progress = ("", theme.slate_500)
         style_frame(self, "ui-calendar-page", f"background-color: {theme.bg_app};")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(32, 28, 32, 32)
@@ -250,6 +311,7 @@ class CalendarPage(QWidget):
         self._show()
         if accounts is not None:
             accounts.changed.connect(self._show)
+            accounts.event_changed.connect(self._on_event_changed)
             accounts.refresh()
 
     # ─── Mois ─────────────────────────────────────────────────────────────────
@@ -295,11 +357,11 @@ class CalendarPage(QWidget):
         today = self._today()
         self._month = day.replace(day=1)
         self._day = today if today.replace(day=1) == self._month else self._month
-        self._show()
+        self._say_progress("")
 
     def _choose_day(self, index: int) -> None:
         self._day = self._first_shown + timedelta(days=index)
-        self._show()
+        self._say_progress("")
 
     @property
     def _first_shown(self) -> date:
@@ -357,6 +419,8 @@ class CalendarPage(QWidget):
     def _show_details(self, agendas: Sequence[tuple[str, int]]) -> None:
         controls = self._accounts
         accounts = controls.accounts() if controls is not None else ()
+        self._services = {a.key: tr(a.name) for a in accounts if a.is_connected}
+        self._services[FILE_ACCOUNT] = ""
         detail, offer = QWidget(), QWidget()
         layout = _column(detail)
         layout.addWidget(self._build_day())
@@ -388,39 +452,107 @@ class CalendarPage(QWidget):
         name = self._locale.toString(_qdate(day), "dddd d MMMM yyyy")
         title = make_label(name[:1].upper() + name[1:], color=theme.slate_900, size=14, bold=True)
         top.addWidget(title, 1)
-        add = make_button(tr("Ajouter ce jour-là"), bg=theme.teal, fg=theme.white)
-        add.clicked.connect(lambda: self._on_add(day))
+        add = self._plain_button(tr("Ajouter une tâche"))
+        add.clicked.connect(lambda: self._on_form(day))
         top.addWidget(add)
         layout.addLayout(top)
+        tasks, events = self._tasks_on(day), self._events_on(day)
+        task_rows = QVBoxLayout()
+        # Chaque ligne a déjà ses marges.
+        task_rows.setSpacing(0)
+        for item in tasks:
+            task_rows.addWidget(
+                build_task_row(
+                    theme,
+                    item,
+                    self._today(),
+                    on_done=partial(self._set_done, item.id),
+                    on_change=partial(self._on_form, item),
+                    on_remove=partial(self._remove_task, item),
+                    shows_due=False,
+                )
+            )
+        layout.addLayout(task_rows)
         rows = QGridLayout()
         rows.setHorizontalSpacing(14)
         rows.setVerticalSpacing(10)
         rows.setColumnStretch(1, 1)
-        for item in self._tasks_on(day):
-            color = theme.slate_400 if is_over(item, self._today()) else theme.slate_900
-            self._add_row(rows, kind_pill(theme, item.kind), item.title, color)
-        for event in self._events_on(day):
-            hours = make_label(hours_text(event, day), color=theme.slate_500, size=12, bold=True)
-            title_text = event.title or tr("Sans titre")
-            self._add_row(rows, hours, title_text, theme.slate_900, event.place)
+        for event in events:
+            self._add_event(rows, event)
         layout.addLayout(rows)
-        if not rows.count():
+        progress, color = self._progress
+        if progress:
+            label = make_label(progress, color=color, size=12, bold=True)
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        if not tasks and not events:
             layout.addWidget(make_label(tr("Rien ce jour-là."), color=theme.slate_500, size=13))
         return card
 
-    def _add_row(
-        self, rows: QGridLayout, first: QWidget, title: str, color: str, place: str = ""
-    ) -> None:
+    def _add_event(self, rows: QGridLayout, event: Event) -> None:
+        theme, row = self._theme, rows.rowCount()
+        hours = hours_text(event, self._day)
+        rows.addWidget(make_label(hours, color=theme.slate_500, size=12, bold=True), row, 0)
         texts = QVBoxLayout()
         texts.setSpacing(1)
-        for text, size, text_color in ((title, 13, color), (place, 12, self._theme.slate_500)):
+        title = event.title or tr("Sans titre")
+        for text, size, color in (
+            (title, 13, theme.slate_900),
+            (event.place, 12, theme.slate_500),
+        ):
             if text:
-                label = make_label(text, color=text_color, size=size)
+                label = make_label(text, color=color, size=size)
                 label.setWordWrap(True)
                 texts.addWidget(label)
-        row = rows.rowCount()
-        rows.addWidget(first, row, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         rows.addLayout(texts, row, 1)
+        service = self._services.get(event.key.account) if event.key is not None else None
+        if service is None:
+            return
+        buttons = QHBoxLayout()
+        buttons.setSpacing(12)
+        for name, action in (("Modifier", self._change_event), ("Supprimer", self._remove_event)):
+            button = self._plain_button(tr(name))
+            button.clicked.connect(lambda _=False, action=action: action(event, service))
+            buttons.addWidget(button)
+        rows.addLayout(buttons, row, 2)
+
+    def _change_event(self, event: Event, service: str) -> None:
+        text = _ALSO_ONLINE if service else _ONLY_IN_IRIS
+        if event.tells_guests:
+            text = _GUESTS_SEE_IT
+        wanted = ask_event(self, event, tr(text).format(name=service))
+        if wanted is not None and wanted != event:
+            self._send(event, wanted, service)
+
+    def _remove_event(self, event: Event, service: str) -> None:
+        text, action = _REMOVE_ONLINE if service else _REMOVE_FROM_IRIS, "Supprimer"
+        if event.tells_guests:
+            text, action = _REMOVE_FOR_GUESTS, "Supprimer et prévenir"
+        question = tr(text).format(title=event.title or tr("Sans titre"), name=service)
+        if confirm(self, tr("Supprimer l'évènement"), question, tr(action), is_final=True):
+            self._send(event, None, service)
+
+    def _send(self, event: Event, wanted: Event | None, service: str) -> None:
+        if not service:
+            self._save(lambda: self._calendar.replace_event(event, wanted))
+        elif self._accounts is not None:
+            self._say_progress(tr("Envoi à {name}…").format(name=service))
+            self._accounts.change_event(event, wanted)
+
+    def _on_event_changed(self, problem: EventProblem | None) -> None:
+        text = "" if problem is None else tr(_PROBLEM_TEXTS[problem])
+        self._say_progress(text, self._theme.red)
+
+    def _say_progress(self, text: str, color: str | None = None) -> None:
+        self._progress = (text, color or self._theme.slate_500)
+        self._show()
+
+    def _set_done(self, task_id: int, is_done: bool) -> None:
+        self._save(lambda: self._todo.set_done(task_id, is_done))
+
+    def _remove_task(self, item: TodoItem) -> None:
+        if confirms_removal(self, item):
+            self._save(lambda: self._todo.remove(item.id))
 
     # ─── Comptes en ligne ─────────────────────────────────────────────────────
 
@@ -432,7 +564,7 @@ class CalendarPage(QWidget):
             else self._account_row(controls, account)
             for account in accounts
         ]
-        rows.append(self._note(_WHAT_IT_DOES))
+        rows += [self._note(_WHAT_IT_DOES), self._note(_WHAT_CAN_CHANGE)]
         if len(connected) > len(set(connected)):
             rows.append(self._note(_ONE_GETS_TASKS))
         return build_settings_section(self._theme, tr("Mes comptes"), rows)
@@ -463,7 +595,8 @@ class CalendarPage(QWidget):
         ).format(
             name=f"{tr(account.name)} ({account.owner})" if account.owner else tr(account.name)
         )
-        if self._confirms(tr("Se déconnecter"), question):
+        title = tr("Se déconnecter")
+        if confirm(self, title, question, title):
             self._save(lambda: controls.disconnect_account(account.key))
 
     # ─── Agendas venus d'un fichier ───────────────────────────────────────────
@@ -475,7 +608,7 @@ class CalendarPage(QWidget):
 
     def _remove(self, name: str) -> None:
         question = tr("Retirer « {name} » du calendrier ? Tu pourras le réimporter.")
-        if self._confirms(tr("Retirer l'agenda"), question.format(name=name)):
+        if confirm(self, tr("Retirer l'agenda"), question.format(name=name), tr("Retirer")):
             self._message.hide()
             self._save(lambda: self._calendar.remove(name))
 
@@ -531,7 +664,7 @@ class CalendarPage(QWidget):
         known = {name for name, _count in self._calendar.agendas()}
         replaced = ", ".join(f"« {agenda.name} »" for agenda in agendas if agenda.name in known)
         question = tr("Déjà importé : {names}. Remplacer par ce fichier ?").format(names=replaced)
-        if replaced and not self._confirms(tr("Importer un agenda"), question):
+        if replaced and not confirm(self, tr("Importer un agenda"), question, tr("Remplacer")):
             return
         for agenda in agendas:
             self._calendar.keep(agenda)
@@ -567,10 +700,6 @@ class CalendarPage(QWidget):
     def _say(self, text: str, count: int = 0) -> None:
         self._message.setText(tr(text).format(n=count))
         self._message.show()
-
-    def _confirms(self, title: str, question: str) -> bool:
-        answer = QMessageBox.question(self.window(), title, question)
-        return answer == QMessageBox.StandardButton.Yes
 
     def _plain_button(self, text: str) -> QAbstractButton:
         theme = self._theme

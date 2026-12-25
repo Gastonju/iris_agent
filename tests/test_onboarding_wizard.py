@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 from modules.focus_guard.constants import WORK_HOURS_END_H, WORK_HOURS_START_H
 from shared import app_autostart
 from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -25,6 +27,7 @@ from shared.launcher.module_catalog import (
     EMAIL_COACH_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
+    build_catalog,
 )
 from shared.launcher.onboarding_wizard import (
     AI_STEP,
@@ -49,6 +52,10 @@ class TestOnboardingMarker:
         assert has_seen_onboarding(marker_path=marker_path) is True
 
 
+_QML_DIR = Path(onboarding_wizard.__file__).parent / "qml"
+_TRANSLATED = re.compile(r'Tr\.translate(?:Format)?\(\s*"([^"]+)"')
+# Une longue phrase est écrite en morceaux : "début " + "fin".
+_CUT_TEXT = re.compile(r'"\s*\+\s*"')
 _EVERY_MODULE = frozenset({WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY})
 
 
@@ -357,6 +364,7 @@ def test_the_welcome_screen_only_promises_what_works_here(
     titles = [line["title"] for line in lines]
     assert ("Il t'aide là où tu travailles" in titles) is shown
     assert titles[0] == "Il veille sur ta concentration"
+    assert "Il garde tes échéances en vue" in titles
 
 
 def _find_modules_screen(root: QQuickItem) -> QObject:
@@ -397,11 +405,23 @@ class TestModulesScreen:
     def test_advance_selection_wraps_around_after_the_last_module(self, root: QQuickItem) -> None:
         getattr(root, "goToStep")(1)
         screen = _find_modules_screen(root)
-        getattr(screen, "selectModule")(9)
+        getattr(screen, "selectModule")(max(_SCENE_OBJECT_NAME_BY_INDEX))
 
         getattr(screen, "advanceSelection")()
 
         assert screen.property("selectedIndex") == 0
+
+    def test_a_chosen_module_gets_its_full_time(self, root: QQuickItem) -> None:
+        """Le compte à rebours du module d'avant coupait son animation."""
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+        timer = screen.findChild(QObject, "advanceTimer")
+        assert timer is not None
+        timer.setProperty("running", False)
+
+        getattr(screen, "selectModule")(3)
+
+        assert timer.property("running") is True
 
     def test_current_reflects_the_selected_module(self, root: QQuickItem) -> None:
         getattr(root, "goToStep")(1)
@@ -426,6 +446,25 @@ _SCENE_OBJECT_NAME_BY_INDEX = {
     8: "meetingPrepScene",
     9: "callAssistantScene",
 }
+
+
+def test_every_text_of_the_presentation_exists_in_english() -> None:
+    """Une phrase oubliée s'afficherait en français au milieu de l'anglais."""
+    shown = {
+        text
+        for screen in _QML_DIR.glob("*.qml")
+        if screen.name.endswith("Scene.qml") or screen.name.startswith("Onboarding")
+        for text in _TRANSLATED.findall(_CUT_TEXT.sub("", screen.read_text(encoding="utf-8")))
+    }
+    shown |= {
+        text
+        for section in build_catalog(_EVERY_MODULE)
+        for module in section.modules
+        for text in (module.tagline, module.long_description)
+    }
+
+    assert len(shown) > 100
+    assert sorted(shown - set(_EN_TRANSLATIONS)) == []
 
 
 class TestModuleScenes:

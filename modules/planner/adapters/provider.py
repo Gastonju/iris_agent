@@ -24,11 +24,19 @@ class Provider:
     authorize_url: str
     token_url: str
     revoke_url: str | None
-    # Accès demandés. Le strict minimum : Google n'en laisse écrire que dans l'agenda d'Iris.
+    # Accès demandés, le strict minimum. Chez Google, `events` permet de changer un évènement à la
+    # demande de l'utilisateur, et `app.created` de créer l'agenda d'Iris.
     scopes: tuple[str, ...]
     # Nom de cet ordinateur dans l'adresse de retour : chaque service n'en accepte qu'un.
     return_host: str
     extra: dict[str, str]
+
+    def has_every_scope(self, granted: str) -> bool:
+        """`granted`, l'accès donné, contient tout ce qu'Iris demande."""
+        # Microsoft met parfois une adresse devant, et ne cite pas « offline_access ».
+        names = {scope.rpartition("/")[2] for scope in granted.split()}
+        wanted = {scope.rpartition("/")[2] for scope in self.scopes} - {"offline_access"}
+        return wanted <= names
 
 
 @dataclass(frozen=True)
@@ -48,7 +56,7 @@ GOOGLE = Provider(
     revoke_url="https://oauth2.googleapis.com/revoke",
     scopes=(
         f"{_GOOGLE_SCOPE}calendarlist.readonly",
-        f"{_GOOGLE_SCOPE}events.readonly",
+        f"{_GOOGLE_SCOPE}events",
         f"{_GOOGLE_SCOPE}app.created",
     ),
     return_host="127.0.0.1",

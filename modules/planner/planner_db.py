@@ -36,6 +36,28 @@ _CREATE_TABLES_SQL = (
         is_all_day INTEGER NOT NULL
     )
     """,
+    # À part des agendas importés : ce qui vient d'un compte est relu et remplacé en entier.
+    """
+    CREATE TABLE IF NOT EXISTS online_events (
+        account TEXT NOT NULL,
+        calendar_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        place TEXT NOT NULL,
+        starts TEXT NOT NULL,
+        ends TEXT NOT NULL,
+        is_all_day INTEGER NOT NULL
+    )
+    """,
+    # Ceux d'`online_events` dont les invités reçoivent un mail à chaque changement.
+    """
+    CREATE TABLE IF NOT EXISTS online_meetings (
+        account TEXT NOT NULL,
+        calendar_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        PRIMARY KEY (account, calendar_id, event_id)
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS iris_calendars (
         account TEXT PRIMARY KEY,

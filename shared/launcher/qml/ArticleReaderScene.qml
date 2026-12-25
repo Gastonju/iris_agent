@@ -1,26 +1,35 @@
 import QtQuick
 
 // Scène du module Article Reader (écran "Les modules", étape 3 de la
-// passation) : un article résumé en trois points clés, puis le bouton pour
-// l'écouter et la zone où poser ses questions.
+// passation) : un article résumé en points clés, son graphique entouré puis
+// expliqué, enfin le bouton pour l'écouter et la zone où poser ses questions.
 Item {
     id: root
     objectName: "articleReaderScene"
 
     property bool animationsEnabled: true
-    readonly property real endClock: 2.6
+    readonly property real endClock: 4.0
     property real clock: animationsEnabled ? 0 : endClock
 
-    readonly property var skeletonLines: [0.95, 0.8, 0.9, 0.6, 0.85, 0.7, 0.9, 0.5]
+    readonly property var skeletonLines: [0.95, 0.8, 0.9, 0.6, 0.85]
+    readonly property var bars: [58, 50, 44, 34, 28]
+    // L'utilisateur tire un cadre autour du graphique.
+    readonly property real framed: Theme.easeOut(Theme.progress(root.clock, 1.7, 0.8))
     readonly property var takeaways: [
-        { title: Tr.translate("Thèse"), text: Tr.translate("Les taux vont rester hauts.") },
+        {
+            title: Tr.translate("Thèse"),
+            text: Tr.translate("Les taux vont rester hauts."),
+            delay: 0.5,
+        },
         {
             title: Tr.translate("Chiffre clé"),
             text: Tr.translate("Inflation à 3,1 % (exemple)."),
+            delay: 1.0,
         },
         {
-            title: Tr.translate("Conclusion"),
-            text: Tr.translate("Pas de baisse attendue bientôt."),
+            title: Tr.translate("L'image entourée"),
+            text: Tr.translate("Les prix montent moins vite depuis juin."),
+            delay: 2.7,
         },
     ]
 
@@ -73,6 +82,37 @@ Item {
                 }
             }
         }
+
+        Row {
+            x: 30
+            y: 148
+            height: 64
+            spacing: 12
+
+            Repeater {
+                model: root.bars
+                delegate: Rectangle {
+                    required property real modelData
+                    anchors.bottom: parent.bottom
+                    width: 18
+                    height: modelData
+                    radius: 4
+                    color: Theme.tealLight
+                }
+            }
+        }
+
+        Rectangle {
+            x: 18
+            y: 136
+            width: (parent.width - 36) * root.framed
+            height: 88 * root.framed
+            radius: 10
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+            visible: root.framed > 0
+        }
     }
 
     AppText {
@@ -95,13 +135,12 @@ Item {
             delegate: Rectangle {
                 id: takeawayDelegate
                 required property var modelData
-                required property int index
                 width: parent.width
                 height: takeawayColumn.implicitHeight + 22
                 radius: 14
                 color: Theme.tint
                 opacity: Theme.easeOut(
-                    Theme.progress(root.clock, 0.5 + takeawayDelegate.index * 0.5, 0.4))
+                    Theme.progress(root.clock, takeawayDelegate.modelData.delay, 0.4))
 
                 Column {
                     id: takeawayColumn
@@ -130,7 +169,7 @@ Item {
         Row {
             width: parent.width
             spacing: 8
-            opacity: Theme.easeOut(Theme.progress(root.clock, 2.2, 0.4))
+            opacity: Theme.easeOut(Theme.progress(root.clock, 3.5, 0.4))
 
             Rectangle {
                 id: playButton

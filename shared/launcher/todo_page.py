@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from enum import StrEnum
+from functools import partial
 from typing import Protocol
 
 from PySide6.QtCore import QDate, QLocale, Qt, Signal
@@ -16,9 +17,7 @@ from PySide6.QtWidgets import (
     QCalendarWidget,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QToolButton,
@@ -28,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import tr, translator
+from shared.launcher.confirm_dialog import confirm
 from shared.launcher.widgets import (
     Card,
     build_page_header,
@@ -35,6 +35,7 @@ from shared.launcher.widgets import (
     make_button,
     make_label,
     make_pill,
+    make_text_field,
     style_frame,
 )
 from shared.task_kind import TaskKind
@@ -211,7 +212,7 @@ class TodoPage(QWidget):
         todo: TodoControls,
         today: Callable[[], date] = date.today,
         *,
-        first_due: date | None = None,
+        start: date | TodoItem | None = None,
     ) -> None:
         """Construit la page.
 
@@ -219,7 +220,8 @@ class TodoPage(QWidget):
             theme: Thème actif.
             todo: Les tâches.
             today: Date du jour.
-            first_due: Date déjà choisie dans le formulaire (jour cliqué dans le calendrier).
+            start: Ce que le calendrier demande au formulaire : une tâche à modifier, ou le jour
+                d'une nouvelle.
         """
         super().__init__()
         self._theme, self._todo, self._today = theme, todo, today
@@ -232,8 +234,10 @@ class TodoPage(QWidget):
         subtitle = tr("Tes tâches, tes devoirs et tes examens.")
         layout.addWidget(build_page_header(theme, tr("À faire"), subtitle))
         self._form = self._build_form()
-        if first_due is not None:
-            self._fill_form(None, "", TaskKind.TASK, first_due)
+        if isinstance(start, date):
+            self._fill_form(None, "", TaskKind.TASK, start)
+        elif start is not None:
+            self._fill_form(start.id, start.title, start.kind, start.due)
         layout.addWidget(self._form)
         self._problem = make_label(tr(_NOT_SAVED), color=theme.red, size=12)
         self._problem.setWordWrap(True)
@@ -254,15 +258,8 @@ class TodoPage(QWidget):
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
-        self._title = QLineEdit()
-        self._title.setMaxLength(_MAX_TITLE_CHARS)
+        self._title = make_text_field(theme, _MAX_TITLE_CHARS)
         self._title.setPlaceholderText(tr("Ex. : rendre le devoir de macro"))
-        self._title.setStyleSheet(
-            f"QLineEdit {{ background-color: {theme.slate_50}; color: {theme.slate_900};"
-            f" border: 1px solid {theme.slate_200}; border-radius: 9px; padding: 8px 12px;"
-            " font-size: 13px; }"
-            f"QLineEdit:focus {{ border: 1px solid {theme.teal}; }}"
-        )
         self._title.returnPressed.connect(self._save)
         layout.addWidget(self._title)
 
@@ -270,7 +267,7 @@ class TodoPage(QWidget):
         layout.addWidget(self._kind)
 
         self._when = _Choice(theme, [tr(when.value) for when in _When])
-        self._date = _DateButton(theme)
+        self._date = DateButton(theme)
         self._when.changed.connect(self._show_date_field)
         dates = QHBoxLayout()
         dates.setSpacing(8)
@@ -350,7 +347,17 @@ class TodoPage(QWidget):
         layout.setSpacing(18)
         today = self._today()
         for name, tasks in sections_of(items or (), today):
-            rows = [self._row(item, today) for item in tasks]
+            rows = [
+                build_task_row(
+                    self._theme,
+                    item,
+                    today,
+                    on_done=partial(self._set_done, item.id),
+                    on_change=partial(self._change, item),
+                    on_remove=partial(self._remove, item),
+                )
+                for item in tasks
+            ]
             layout.addWidget(build_settings_section(self._theme, tr(name), rows))
         if not items:
             layout.addWidget(self._empty_text(is_unreadable=items is None))
@@ -368,35 +375,8 @@ class TodoPage(QWidget):
         label.setWordWrap(True)
         return label
 
-    def _row(self, item: TodoItem, today: date) -> QWidget:
-        theme, task_id, over = self._theme, item.id, is_over(item, today)
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 12, 0, 12)
-        layout.setSpacing(12)
-        check = _check_box(theme, item)
-        check.clicked.connect(
-            lambda is_done: self._apply(lambda: self._todo.set_done(task_id, is_done))
-        )
-        layout.addWidget(check, 0, Qt.AlignmentFlag.AlignVCenter)
-        texts = QVBoxLayout()
-        texts.setSpacing(2)
-        title = make_label(
-            item.title, color=theme.slate_400 if over else theme.slate_900, size=14, bold=not over
-        )
-        title.setWordWrap(True)
-        texts.addWidget(title)
-        if item.due is not None:
-            texts.addWidget(_due_label(theme, item, item.due, today))
-        layout.addLayout(texts, 1)
-        layout.addWidget(kind_pill(theme, item.kind))
-        for text, action in (("Modifier", self._change), ("Supprimer", self._remove)):
-            button = make_button(
-                tr(text), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
-            )
-            button.clicked.connect(lambda _=False, action=action: action(item))
-            layout.addWidget(button)
-        return row
+    def _set_done(self, task_id: int, is_done: bool) -> None:
+        self._apply(lambda: self._todo.set_done(task_id, is_done))
 
     def _change(self, item: TodoItem) -> None:
         self._fill_form(item.id, item.title, item.kind, item.due)
@@ -409,11 +389,7 @@ class TodoPage(QWidget):
         self._title.setFocus()
 
     def _remove(self, item: TodoItem) -> None:
-        question = tr("Supprimer « {title} » ? Tu ne pourras pas la retrouver.")
-        answer = QMessageBox.question(
-            self.window(), tr("Supprimer la tâche"), question.format(title=item.title)
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        if not confirms_removal(self, item):
             return
         if self._apply(lambda: self._todo.remove(item.id)) and self._changed_id == item.id:
             self._clear_form()
@@ -458,10 +434,11 @@ class _Choice(QWidget):
         self._buttons.button(index).setChecked(True)
 
 
-class _DateButton(QPushButton):
+class DateButton(QPushButton):
     """Montre une date, et un calendrier pour en changer."""
 
     def __init__(self, theme: Theme) -> None:
+        """Crée le bouton, sur aujourd'hui."""
         super().__init__()
         self._locale = QLocale(translator.language)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -534,6 +511,65 @@ def _calendar(theme: Theme, locale: QLocale) -> QCalendarWidget:
         f"QAbstractItemView:disabled {{ color: {theme.slate_300}; }}"
     )
     return calendar
+
+
+def build_task_row(
+    theme: Theme,
+    item: TodoItem,
+    today: date,
+    *,
+    on_done: Callable[[bool], None],
+    on_change: Callable[[], None],
+    on_remove: Callable[[], None],
+    shows_due: bool = True,
+) -> QWidget:
+    """Une tâche avec sa case à cocher et ses boutons.
+
+    Args:
+        theme: Thème actif.
+        item: La tâche.
+        today: Date du jour.
+        on_done: Appelé quand la case change, vrai si la tâche est faite.
+        on_change: Appelé au clic sur « Modifier ».
+        on_remove: Appelé au clic sur « Supprimer ».
+        shows_due: Écrit la date sous le titre.
+    """
+    over = is_over(item, today)
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 12, 0, 12)
+    layout.setSpacing(12)
+    check = _check_box(theme, item)
+    check.clicked.connect(lambda is_done: on_done(is_done))
+    layout.addWidget(check, 0, Qt.AlignmentFlag.AlignVCenter)
+    texts = QVBoxLayout()
+    texts.setSpacing(2)
+    title = make_label(
+        item.title, color=theme.slate_400 if over else theme.slate_900, size=14, bold=not over
+    )
+    title.setWordWrap(True)
+    texts.addWidget(title)
+    if shows_due and item.due is not None:
+        texts.addWidget(_due_label(theme, item, item.due, today))
+    layout.addLayout(texts, 1)
+    layout.addWidget(kind_pill(theme, item.kind))
+    for text, action in (("Modifier", on_change), ("Supprimer", on_remove)):
+        button = make_button(tr(text), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200)
+        button.clicked.connect(lambda _=False, action=action: action())
+        layout.addWidget(button)
+    return row
+
+
+def confirms_removal(parent: QWidget, item: TodoItem) -> bool:
+    """Demande s'il faut vraiment supprimer `item`."""
+    question = tr("Supprimer « {title} » ? Tu ne pourras pas la retrouver.")
+    return confirm(
+        parent,
+        tr("Supprimer la tâche"),
+        question.format(title=item.title),
+        tr("Supprimer"),
+        is_final=True,
+    )
 
 
 def read_tasks(todo: TodoControls) -> Sequence[TodoItem] | None:

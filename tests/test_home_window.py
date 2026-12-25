@@ -11,7 +11,6 @@ from PySide6.QtGui import QCloseEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
     QLabel,
-    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -19,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.launcher import home_window
 from shared.launcher.home_window import (
     FOCUS_MODE_DEEP_WORK,
     FOCUS_MODE_MONITORING,
@@ -370,7 +370,7 @@ def test_clear_cache_row_is_hidden_without_a_callback(qt_app: QApplication) -> N
 def test_clearing_the_cache_calls_the_callback_once_confirmed(
     qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(home_window, "confirm", lambda *_: True)
     calls = 0
 
     def _on_clear_cache() -> None:
@@ -389,7 +389,7 @@ def test_clearing_the_cache_calls_the_callback_once_confirmed(
 def test_clearing_the_cache_does_nothing_if_not_confirmed(
     qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(home_window, "confirm", lambda *_: False)
     calls = 0
 
     def _on_clear_cache() -> None:

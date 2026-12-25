@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSizePolicy,
     QToolTip,
@@ -235,6 +236,24 @@ def make_button(text: str, *, bg: str, fg: str, border: str | None = None) -> QP
         f"QPushButton:pressed {{ background-color: {hover_bg}; border-radius: 9px; {border_rule} }}"
     )
     return button
+
+
+def make_text_field(theme: Theme, max_chars: int) -> QLineEdit:
+    """Crée un champ de texte d'une ligne.
+
+    Args:
+        theme: Thème actif.
+        max_chars: Longueur la plus grande.
+    """
+    field = QLineEdit()
+    field.setMaxLength(max_chars)
+    field.setStyleSheet(
+        f"QLineEdit {{ background-color: {theme.slate_50}; color: {theme.slate_900};"
+        f" border: 1px solid {theme.slate_200}; border-radius: 9px; padding: 8px 12px;"
+        " font-size: 13px; }"
+        f"QLineEdit:focus {{ border: 1px solid {theme.teal}; }}"
+    )
+    return field
 
 
 def build_page_header(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from modules.planner import agenda_sync
 from modules.planner.adapters import provider as provider_file
 from modules.planner.adapters.account_access import Grant
 from modules.planner.adapters.provider import GOOGLE
-from modules.planner.adapters.sign_in import MissingAccessError, SignInRefusedError
+from modules.planner.adapters.sign_in import SignInRefusedError
 from modules.planner.agenda_sync import AgendaSync, Link, create_agenda_sync
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
@@ -23,17 +23,19 @@ from modules.planner.sync_memory import SyncMemory
 from modules.planner.task_list import TaskList
 from modules.planner.use_cases.sync_agenda import (
     AgendaError,
+    MissingAccessError,
+    NotFoundError,
     OnlineCalendar,
     SignedOutError,
     UnavailableError,
 )
-from shared.agenda import AccountStatus, Agenda, Event
+from shared.agenda import AccountStatus, Agenda, Event, EventKey, EventProblem
 from shared.task_kind import TaskKind
 from tests._fake_agendas import FakeOnline
 
 NOW = datetime(2027, 1, 4, 9)
-COURSE = Event("Macro", "", NOW, NOW.replace(hour=10), False)
-MAIN = OnlineCalendar("a", "Perso", "moi@example.com", True, True, False)
+COURSE = Event("Macro", "", NOW, NOW.replace(hour=10), False, EventKey("a", "1"))
+MAIN = OnlineCalendar("a", "Perso", "moi@example.com", True, True, False, can_edit=True)
 SCHOOL = OnlineCalendar("b", "École", "moi@ecole.example", True, True, False)
 LAB = Event("Labo", "", NOW.replace(hour=14), NOW.replace(hour=16), False)
 
@@ -186,6 +188,7 @@ def test_an_answer_that_comes_after_disconnecting_is_dropped(scene: Scene) -> No
     [
         (UnavailableError("réponse 503"), AccountStatus.LATE),
         (SignedOutError(), AccountStatus.EXPIRED),
+        (MissingAccessError(), AccountStatus.INCOMPLETE),
     ],
 )
 def test_a_breakdown_keeps_the_last_events(
@@ -344,6 +347,105 @@ def test_a_calendar_shared_by_two_accounts_is_shown_once(scene: Scene) -> None:
     _connect(scene)
     _connect(scene, "google-2")
     assert scene.titles == ["Macro", "Labo"]
+
+
+def _shown(scene: Scene) -> Event:
+    return scene.calendar.events(NOW.date(), NOW.date())[0]
+
+
+def _change(scene: Scene, before: Event, after: Event | None) -> list[EventProblem | None]:
+    """Demande un changement, et rend ce que la page en apprend."""
+    told: list[EventProblem | None] = []
+    scene.sync.event_changed.connect(told.append)
+    scene.sync.change_event(before, after)
+    assert told == []
+    scene.work()
+    scene.sync.event_changed.disconnect()
+    # Les autres comptes sont relus un peu après.
+    assert scene.sync._soon.isActive()
+    return told
+
+
+def test_the_user_changes_an_event_of_the_account(scene: Scene) -> None:
+    _connect(scene)
+    before = _shown(scene)
+    assert before.key == EventKey("a", "1", "google")
+    after = replace(before, title="Micro")
+    assert _change(scene, before, after) == [None]
+    assert scene.online.changed == [(before.key, before, after)] and scene.titles == ["Micro"]
+
+
+def test_a_changed_event_may_get_another_number(scene: Scene) -> None:
+    _connect(scene)
+    before = _shown(scene)
+    scene.online.new_id = "copie"
+    _change(scene, before, replace(before, title="Micro"))
+    assert _shown(scene).key == EventKey("a", "copie", "google") and scene.titles == ["Micro"]
+
+
+def test_the_user_deletes_an_event_of_the_account(scene: Scene) -> None:
+    _connect(scene)
+    assert _change(scene, _shown(scene), None) == [None]
+    assert scene.online.deleted == ["1"] and scene.titles == []
+    assert scene.online.told == []
+
+
+def test_guests_are_told_when_the_user_changes_a_meeting(scene: Scene) -> None:
+    number, course = scene.online.shown["a"][0]
+    scene.online.shown["a"][0] = (number, replace(course, tells_guests=True))
+    _connect(scene)
+    before = _shown(scene)
+    _change(scene, before, replace(before, title="Micro"))
+    assert scene.online.changed[0][1].tells_guests and _shown(scene).tells_guests
+    _change(scene, _shown(scene), None)
+    assert scene.online.deleted == scene.online.told == ["1"]
+
+
+def test_a_change_goes_to_the_account_of_the_event(scene: Scene) -> None:
+    scene.school.known = [replace(SCHOOL, can_edit=True)]
+    scene.school.shown["b"] = [("1", replace(LAB, key=EventKey("b", "1")))]
+    _connect(scene)
+    _connect(scene, "google-2")
+    _course, lab = scene.calendar.events(NOW.date(), NOW.date())
+    _change(scene, lab, None)
+    assert scene.school.deleted == ["1"] and scene.online.deleted == []
+    assert scene.titles == ["Macro"]
+
+
+@pytest.mark.parametrize("is_deletion", [True, False])
+def test_a_change_that_fails_is_said_and_keeps_the_event(
+    scene: Scene, caplog: pytest.LogCaptureFixture, is_deletion: bool
+) -> None:
+    _connect(scene)
+    before = _shown(scene)
+    scene.online.problem = UnavailableError("réponse 403")
+    after = None if is_deletion else replace(before, title="Rendez-vous médical")
+    assert _change(scene, before, after) == [EventProblem.FAILED]
+    assert scene.titles == ["Macro"]
+    assert "403" in caplog.text and "médical" not in caplog.text
+
+
+def test_an_event_deleted_elsewhere_leaves_the_calendar(scene: Scene) -> None:
+    _connect(scene)
+    before = _shown(scene)
+    scene.online.problem = NotFoundError()
+    assert _change(scene, before, replace(before, title="Micro")) == [EventProblem.GONE]
+    assert scene.titles == []
+
+
+def test_a_change_that_ends_after_disconnecting_brings_nothing_back(scene: Scene) -> None:
+    _connect(scene)
+    before = _shown(scene)
+    scene.sync.change_event(before, replace(before, title="Micro"))
+    scene.sync.disconnect_account("google")
+    scene.work()
+    assert scene.titles == []
+
+
+def test_an_event_that_is_read_only_is_never_changed(scene: Scene) -> None:
+    with pytest.raises(ValueError, match="lecture seule"):
+        scene.sync.change_event(LAB, None)
+    assert scene.waiting == []
 
 
 def test_only_registered_services_are_offered(

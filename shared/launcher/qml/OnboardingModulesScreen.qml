@@ -1,6 +1,6 @@
 import QtQuick
 
-// Écran 2 ("Les modules") : liste des 10 modules par plan à gauche, scène
+// Écran 2 ("Les modules") : liste des modules par plan à gauche, scène
 // du module sélectionné à droite, avec nom/état/plan/explication en
 // dessous. Passage automatique toutes les 8 s, sans pause au survol ni au
 // focus clavier (retour de Gaston, 2026-12-17 : le compte à rebours
@@ -46,7 +46,13 @@ Item {
         root.selectedIndex = index
     }
 
+    // Un clic donne ses 8 s entières au module choisi, sinon le précédent
+    // compte à rebours coupait son animation.
+    onSelectedIndexChanged: advanceTimer.restart()
+
     Timer {
+        id: advanceTimer
+        objectName: "advanceTimer"
         interval: 8000
         running: true
         repeat: true

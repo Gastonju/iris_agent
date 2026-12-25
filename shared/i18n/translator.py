@@ -100,8 +100,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "It tracks your time and lets you know when you drift off."
     ),
     "Il t'aide là où tu travailles": "It helps right where you work",
-    "Corriger un texte ou un mail, résumer un article ou un PDF, réviser un cours.": (
-        "Fix a text or an email, summarize an article or a PDF, review a course."
+    "Corriger un texte ou un mail, résumer un PDF, expliquer une image, réviser un cours.": (
+        "Fix a text or an email, summarize a PDF, explain a picture, review a course."
+    ),
+    "Il garde tes échéances en vue": "It keeps your deadlines in sight",
+    "Tes devoirs, tes examens et tes agendas Google et Outlook au même endroit.": (
+        "Your homework, your exams and your Google and Outlook calendars in one place."
     ),
     "Il travaille sur ton PC": "It works on your PC",
     (
@@ -120,8 +124,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Pas encore disponible : l'animation montre ce qu'il fera.": (
         "Not available yet: the animation shows what it will do."
     ),
-    # Scènes par module, écran "Les modules" (FinanceTrackerScene.qml,
-    # AutonomousActionsScene.qml, MeetingPrepScene.qml)
+    # Scènes par module, écran "Les modules" (shared/launcher/qml/*Scene.qml)
     "Exemple fictif": "Fictional example",
     "Budget de décembre": "December budget",
     "Courses": "Groceries",
@@ -151,17 +154,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Je reprends": "Back to work",
     "Compte rendu": "Report",
     "Les ": "The ",
+    "résultat": "result",
     "résultats": "results",
     " sont très bons.": " are very good.",
     "Après « Les », le nom prend un s.": "Plural nouns take an s.",
-    "Corriger": "Fix",
+    "Après « She », le verbe prend un s.": "After “She”, the verb takes an s.",
     "Corrigé": "Fixed",
-    "À : camille@exemple.fr": "To: camille@example.com",
-    "Objet : Rapport du mois": "Subject: Monthly report",
-    "Salut Camille, voici le rapport en ": "Hi Camille, here's the report, ",
-    "pièce jointe": "attached",
-    "Aucun fichier n'est joint à ce mail.": "No file is attached to this email.",
-    "Joindre": "Attach",
+    "À : Madame Durand": "To: Madame Durand",
+    "Objet : Rapport de stage": "Subject: Internship report",
+    "Exercice 2": "Exercise 2",
+    "Dérive f(x) = x² + 3x.": "Differentiate f(x) = x² + 3x.",
+    "Dérive chaque terme, l'un après l'autre.": "Differentiate each term, one after the other.",
     "Question": "Question",
     "À quoi sert une dérivée ?": "What's a derivative for?",
     "À mesurer à quelle vitesse une quantité change.": "To measure how fast a quantity changes.",
@@ -172,8 +175,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Les taux vont rester hauts.": "Rates will stay high.",
     "Chiffre clé": "Key figure",
     "Inflation à 3,1 % (exemple).": "Inflation at 3.1% (example).",
-    "Conclusion": "Conclusion",
-    "Pas de baisse attendue bientôt.": "No cut expected soon.",
+    "L'image entourée": "The circled picture",
+    "Les prix montent moins vite depuis juin.": "Prices have been rising more slowly since June.",
     "D'où vient ton risque ?": "Where does your risk come from?",
     "Ton argent": "Your money",
     "Ton risque": "Your risk",
@@ -200,34 +203,40 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "reminders, and an evening summary."
     ),
     (
-        "Corrige et reformule tes textes pendant que tu écris, et t'explique "
-        "la règle pour ne plus refaire la faute."
+        "Souligne tes fautes pendant que tu écris, en français et en anglais : dans tes mails, "
+        "tes messages, Word ou PowerPoint. Un clic les corrige, t'explique la règle ou "
+        "reformule ton texte."
     ): (
-        "Corrects and rewrites your text as you write, and explains the rule "
-        "so you don't make the mistake again."
+        "Underlines your mistakes as you write, in French and in English: in your emails, your "
+        "messages, Word or PowerPoint. One click fixes them, explains the rule or rewrites your "
+        "text."
     ),
     (
-        "Relit ton mail avant l'envoi : un ton trop familier pour un prof ou un "
-        "employeur, une pièce jointe annoncée mais oubliée. C'est toujours toi "
+        "Relit ton mail avant l'envoi : un ton trop familier pour un prof ou un employeur, un "
+        "fichier annoncé mais oublié, même sans les mots « pièce jointe ». C'est toujours toi "
         "qui envoies."
     ): (
-        "Reviews your email before sending: a tone too casual for a teacher or an "
-        "employer, an attachment you mentioned but forgot. You're always the one "
-        "who sends it."
+        "Reviews your email before sending: a tone too casual for a teacher or an employer (in "
+        "French), a file you mentioned but forgot, even without the word “attached”. You're "
+        "always the one who sends it."
     ),
     (
-        "Explique ce que tu étudies, t'interroge et crée des fiches de "
-        "révision à partir de ce que tu lis."
+        "Bloqué sur un exercice ? Il te donne un indice, pas la réponse. À partir de ton cours, "
+        "schémas compris, il t'explique, t'interroge et prépare des fiches qui reviennent au bon "
+        "moment. Il lit aussi les PDF scannés."
     ): (
-        "Explains what you're studying, quizzes you, and builds revision "
-        "flashcards from what you read."
+        "Stuck on an exercise? It gives you a hint, not the answer. From your course, diagrams "
+        "included, it explains, quizzes you and makes flashcards that come back at the right "
+        "time. It also reads scanned PDFs."
     ),
     (
-        "Sélectionne un passage, ou ouvre un article ou un PDF : Iris le résume ou l'explique, "
-        "te montre la phrase d'origine, répond à tes questions et te le lit à voix haute."
+        "Sélectionne un passage, ouvre un article ou un PDF, ou entoure une image n'importe où à "
+        "l'écran : Iris le résume ou l'explique, schémas compris. Il te montre la phrase "
+        "d'origine, répond à tes questions et lit à voix haute."
     ): (
-        "Select a passage, or open an article or a PDF: Iris summarizes or explains it, shows "
-        "you the original sentence, answers your questions and reads it aloud."
+        "Select a passage, open an article or a PDF, or circle a picture anywhere on your "
+        "screen: Iris summarizes or explains it, diagrams included. It shows you the original "
+        "sentence, answers your questions and reads aloud."
     ),
     (
         "Importe ton portefeuille depuis n'importe quel courtier : Iris montre d'où vient ton "
@@ -886,12 +895,63 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Se déconnecter": "Sign out",
     "À jour à {time}": "Up to date at {time}",
     "Iris montre tes agendas ici, et ajoute dans ton compte un agenda « Iris » avec tes devoirs,"
-    " tes examens et tes tâches datées. Iris ne modifie rien d'autre. Ton ordinateur parle"
-    " directement à Google ou à Outlook, sans passer par nous.": (
+    " tes examens et tes tâches datées. Ton ordinateur parle directement à Google ou à Outlook,"
+    " sans passer par nous.": (
         "Iris shows your calendars here, and adds an “Iris” calendar to your account with your"
-        " homework, exams and dated tasks. Iris changes nothing else. Your computer talks directly"
-        " to Google or Outlook, without going through us."
+        " homework, exams and dated tasks. Your computer talks directly to Google or Outlook,"
+        " without going through us."
     ),
+    "Iris ne change un de tes évènements que si tu cliques sur « Modifier » ou « Supprimer », et"
+    " le change aussi dans ton compte. Pour une réunion que tu organises, tes invités voient le"
+    " changement et reçoivent un mail : Iris te le dit avant. Un agenda que tu ne fais que suivre,"
+    " comme les jours fériés, ne se change pas.": (
+        "Iris only changes one of your events if you click “Edit” or “Delete”, and changes it in"
+        " your account too. For a meeting you organise, your guests see the change and get an"
+        " email: Iris tells you first. A calendar you only follow, such as public holidays, cannot"
+        " be changed."
+    ),
+    "Envoi à {name}…": "Sending to {name}…",
+    "Cet évènement n'existe plus dans ton compte.": "This event is no longer in your account.",
+    "Le changement n'est pas passé : pas d'Internet, ou ton compte l'a refusé. Recommence"
+    " dans un moment.": (
+        "The change did not go through: no Internet, or your account refused it. Try again in a"
+        " moment."
+    ),
+    "Supprimer l'évènement": "Delete the event",
+    "Supprimer « {title} » ? Il disparaîtra aussi de {name}. S'il se répète, seule cette fois-ci"
+    " est supprimée.": (
+        "Delete “{title}”? It will disappear from {name} too. If it repeats, only this one is"
+        " deleted."
+    ),
+    "Supprimer « {title} » ? Il disparaîtra seulement d'Iris. S'il se répète, seule cette fois-ci"
+    " est supprimée.": (
+        "Delete “{title}”? It will only disappear from Iris. If it repeats, only this one is"
+        " deleted."
+    ),
+    "Le changement se fait aussi dans {name}. Si l'évènement se répète, seule cette fois-ci"
+    " change.": "It changes in {name} too. If the event repeats, only this one changes.",
+    "Tes invités verront le changement, et recevront un mail de {name}. Si la réunion se répète,"
+    " seule cette fois-ci change.": (
+        "Your guests will see the change, and get an email from {name}. If the meeting repeats,"
+        " only this one changes."
+    ),
+    "Supprimer « {title} » ? La réunion sera annulée pour tous tes invités, et ils recevront un"
+    " mail de {name}. Si elle se répète, seule cette fois-ci est annulée.": (
+        "Delete “{title}”? The meeting will be cancelled for all your guests, and they will get an"
+        " email from {name}. If it repeats, only this one is cancelled."
+    ),
+    "Supprimer et prévenir": "Delete and tell them",
+    "Enregistrer et prévenir": "Save and tell them",
+    "Le changement reste dans Iris : ton agenda d'origine ne change pas.": (
+        "The change stays in Iris: your original calendar does not change."
+    ),
+    # Fenêtre « Modifier l'évènement » (shared/launcher/event_form.py)
+    "Modifier l'évènement": "Edit the event",
+    "Titre": "Title",
+    "Lieu": "Place",
+    "Début": "Start",
+    "Fin": "End",
+    "La fin est avant le début.": "The end is before the start.",
     "Avec plusieurs comptes du même service, tes devoirs vont seulement dans le premier : tu ne"
     " les verras pas en double sur ton téléphone.": (
         "With several accounts of the same service, your homework only goes to the first one: you"
@@ -936,7 +996,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "jusqu'à {time}": "until {time}",
     "à partir de {time}": "from {time}",
     "Sans titre": "Untitled",
-    "Ajouter ce jour-là": "Add on this day",
+    "Ajouter une tâche": "Add a task",
+    "Remplacer": "Replace",
     "Rien ce jour-là.": "Nothing on this day.",
     "Agendas importés": "Imported calendars",
     "Évènements : {n}": "Events: {n}",
