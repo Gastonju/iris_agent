@@ -836,6 +836,8 @@ class FramelessWindowBody(QWidget):
 
         inner = QWidget()
         style_frame(inner, "ui-frameless-body-content", f"background-color: {bg};")
+        # Sans curseur à lui, tout le contenu prendrait celui du bord, qui y resterait.
+        inner.setCursor(Qt.CursorShape.ArrowCursor)
         self.content_layout = QVBoxLayout(inner)
         self.content_layout.setContentsMargins(0, 0, 0, 0)
         self.content_layout.setSpacing(0)

@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
-from shared.launcher.widgets import HourlyBars, build_settings_row, make_label
+from shared.launcher.widgets import (
+    FramelessWindowBody,
+    HourlyBars,
+    build_settings_row,
+    make_label,
+)
 from shared.ui_theme.theme import LIGHT
 
 # 3 barres, écart de 8px (`HourlyBars._BAR_GAP_PX`) : largeur choisie pour
@@ -68,3 +74,28 @@ def test_a_settings_row_without_description_has_no_empty_line(qt_app: QApplicati
     del qt_app
     row = build_settings_row(LIGHT, "discord", "", QWidget())
     assert [label.text() for label in row.findChildren(QLabel)] == ["discord"]
+
+
+def test_the_resize_cursor_stays_on_the_window_edge(qt_app: QApplication) -> None:
+    """La double flèche du bord restait sur la barre de défilement, puis dans la page."""
+    del qt_app
+    body = FramelessWindowBody(bg="#ffffff", border="#ffffff")
+    page = QScrollArea()
+    page.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+    body.content_layout.addWidget(page)
+    body.resize(400, 300)
+    body.show()
+    window = body.windowHandle()
+    scroll_bar = page.verticalScrollBar()
+    on_scroll_bar = scroll_bar.mapTo(body, scroll_bar.rect().center())
+
+    def cursor_at(point: QPoint) -> Qt.CursorShape:
+        QTest.mouseMove(window, point)
+        return window.cursor().shape()
+
+    # Deux fois : la première fait entrer la souris, la seconde la fait bouger sur le bord.
+    cursor_at(QPoint(397, 150))
+    assert cursor_at(QPoint(397, 151)) == Qt.CursorShape.SizeHorCursor
+    assert cursor_at(on_scroll_bar) == Qt.CursorShape.ArrowCursor
+    assert cursor_at(QPoint(200, 150)) == Qt.CursorShape.ArrowCursor
+    body.close()
