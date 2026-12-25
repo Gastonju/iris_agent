@@ -45,14 +45,14 @@ AI_USES: tuple[AiUse, ...] = (
     AiUse(
         ConsentFeature.CLOUD_TUTORING,
         TUTOR_KEY,
-        "Quand tu demandes un indice, une fiche ou une explication : l'exercice ou le cours, et "
-        "tes réponses, relues tant que le panneau est ouvert.",
+        "Quand tu demandes un indice, une fiche ou une explication : l'exercice ou le cours avec "
+        "ses schémas, et tes réponses, relues tant que le panneau est ouvert.",
     ),
     AiUse(
         ConsentFeature.CLOUD_READING,
         ARTICLE_READER_KEY,
         "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
-        "l'article ou le PDF entier.",
+        "l'article, ou le PDF entier avec ses images.",
     ),
 )
 

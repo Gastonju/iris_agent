@@ -45,6 +45,13 @@ _PROBLEM_MESSAGES = {
     Problem.NOT_ALLOWED: "Tu as retiré ton accord : Iris n'envoie plus rien à l'IA.",
     Problem.SCANNED: "Ce PDF est fait d'images, et Iris n'arrive pas à y lire de texte.",
 }
+_FIGURES_UNSEEN = (
+    "Iris n'a pas pu regarder les images de ce PDF : seul son texte est pris en compte."
+)
+_SOME_FIGURES_SEEN = (
+    "Iris a regardé {seen} des {count} images de ce PDF, les plus utiles d'abord. Pour une autre, "
+    "pose une question avec le numéro de sa page."
+)
 _EXCERPT = "Le site ne montre que le début de cet article : la suite n'est pas prise en compte."
 # Réessayer donnerait le même résultat.
 _FINAL_PROBLEMS = frozenset({Problem.PROTECTED, Problem.SCANNED})
@@ -159,6 +166,10 @@ class ReadingView(ThemedView):
         if reading.points:
             hint = tr("Clique sur un point pour voir la phrase d'origine.")
             column.addWidget(panel_label(hint, theme.slate_500, 11))
+        if reading.figures_seen < reading.figures:
+            text = tr(_SOME_FIGURES_SEEN if reading.figures_seen else _FIGURES_UNSEEN)
+            text = text.format(seen=reading.figures_seen, count=reading.figures)
+            column.addWidget(panel_label(text, theme.slate_500, 11))
 
     def _on_toggled(self, index: int) -> None:
         self._opened = None if self.rows[index].quote.isHidden() else index
@@ -188,7 +199,7 @@ class _PointRow(QFrame):
         texts.addWidget(text_with_formulas(point.text, theme.slate_700, 13, _POINT_WIDTH_PX))
         self.quote = (
             origin_view(point.quote, point.page, _POINT_WIDTH_PX)
-            if point.quote
+            if point.quote or point.page
             else _missing_label()
         )
         self.quote.setVisible(False)
@@ -267,7 +278,10 @@ def _missing_label() -> QLabel:
 
 
 def origin_view(quote: str, page: int, width_px: int) -> QWidget:
-    """Phrase d'origine en italique, avec sa page si elle est connue."""
+    """Phrase d'origine en italique, avec sa page si elle est connue. Sans phrase : un schéma."""
+    if not quote:
+        text = tr("D'après un schéma de la page {page}. Vérifie-le : Iris peut mal lire un dessin.")
+        return panel_label(text.format(page=page), theme_manager.current.slate_500, 12)
     where = tr(" (page {page})").format(page=page) if page else ""
     text = f"«{_NBSP}{quote}{_NBSP}»{where}"
     return text_with_formulas(text, theme_manager.current.slate_500, 12, width_px, italic=True)

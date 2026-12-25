@@ -11,6 +11,7 @@ from PySide6.QtPdf import QPdfDocument
 
 from shared.pdf_text import pdf_file
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, local_pdf, read_pdf
+from shared.pdf_text.scanned_pages import PrintedText
 from tests._pdf_files import sentence, write_pdf
 
 
@@ -37,9 +38,11 @@ def _read_as_pictures(monkeypatch: pytest.MonkeyPatch, text: str) -> list[int]:
     """Donne `text` à chaque page lue comme une image, et note lesquelles le sont."""
     read: list[int] = []
 
-    def read_scanned(_: QPdfDocument, pages: Sequence[int], __: Event | None) -> dict[int, str]:
+    def read_scanned(
+        _: QPdfDocument, pages: Sequence[int], __: Event | None
+    ) -> dict[int, PrintedText]:
         read.extend(pages)
-        return dict.fromkeys(pages, text)
+        return dict.fromkeys(pages, PrintedText(text))
 
     monkeypatch.setattr(pdf_file, "read_scanned_pages", read_scanned)
     return read

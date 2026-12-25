@@ -12,7 +12,8 @@ import pytest
 from modules.tutor import teacher
 from modules.writing_coach import ai_review
 from modules.writing_coach.text_field import PASSAGE_CHARS
-from shared.ai_models import GROQ_TEXT_MODEL
+from shared.ai_models import GROQ_TEXT_MODEL, GROQ_VISION_MODEL, MAX_PICTURES
+from shared.pdf_text.figure_sheets import _MAX_JPEG_BYTES
 
 _RELAY = Path(__file__).resolve().parent.parent / "relay"
 _WORKER = (_RELAY / "worker.mjs").read_text(encoding="utf-8")
@@ -38,8 +39,20 @@ def test_the_relay_behaves() -> None:
     assert result.returncode == 0, result.stdout
 
 
-def test_the_relay_accepts_the_model_of_iris() -> None:
-    assert _constant("MODEL") == GROQ_TEXT_MODEL
+def _max_body_chars() -> dict[str, int]:
+    """Modèles acceptés, et la plus grande demande de chacun."""
+    found = re.findall(r'^  \["([^"]+)", ([\d_]+)\],$', _WORKER, re.MULTILINE)
+    return {model: int(size.replace("_", "")) for model, size in found}
+
+
+def test_the_relay_accepts_the_models_of_iris_and_no_other() -> None:
+    assert set(_max_body_chars()) == {GROQ_TEXT_MODEL, GROQ_VISION_MODEL}
+
+
+def test_the_relay_accepts_the_heaviest_pictures_iris_sends() -> None:
+    # Une image devient du texte un tiers plus long. Le reste : consignes et début des pages.
+    pictures = MAX_PICTURES * _MAX_JPEG_BYTES * 4 // 3
+    assert _max_body_chars()[GROQ_VISION_MODEL] >= pictures + 20_000
 
 
 def test_the_relay_accepts_the_longest_answers_iris_asks_for() -> None:

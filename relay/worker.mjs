@@ -3,20 +3,24 @@
 //
 // L'adresse du relais et son code d'accès se trouvent, eux, dans Iris. Le code arrête ceux qui
 // parcourent les sites au hasard. Contre qui l'extrairait d'Iris, le relais ne laisse passer que
-// ses demandes : un seul modèle, taille limitée, tant par personne. Il ne garde ni texte ni réponse.
+// ses demandes : deux modèles, taille limitée, tant par personne. Il ne garde ni texte ni réponse.
 
 import { DurableObject } from "cloudflare:workers";
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const PATH = "/openai/v1/chat/completions";
-// À garder égal à `GROQ_TEXT_MODEL` (shared/ai_models.py).
-const MODEL = "openai/gpt-oss-120b";
-const MAX_BODY_CHARS = 200_000;
+// Modèles d'Iris (shared/ai_models.py), et la taille de demande que chacun accepte : le second
+// regarde les schémas d'un PDF, et trois images pèsent bien plus lourd qu'un texte.
+const MAX_BODY_CHARS = new Map([
+  ["openai/gpt-oss-120b", 200_000],
+  ["qwen/qwen3.8-27b", 700_000],
+]);
+const MAX_ANY_BODY_CHARS = Math.max(...MAX_BODY_CHARS.values());
 // Au-delà, Groq refuse de toute façon : c'est sa limite gratuite par minute.
 const MAX_ANSWER_TOKENS = 8000;
 const GROQ_TIMEOUT_MS = 60_000;
 const MINUTE_S = 60;
-// Groq donne 100 demandes par jour à toutes les personnes réunies.
+// Groq donne 100 demandes par jour et par modèle, à toutes les personnes réunies.
 const DAILY_REQUESTS_PER_PERSON = 50;
 // Tout le reste est retiré : Groq facture à part certains outils, comme la recherche sur le web.
 const ALLOWED_FIELDS = [
@@ -103,11 +107,11 @@ function connection(address) {
 /** Lit la demande et n'en garde que ce qu'Iris envoie. `null` si elle ne lui ressemble pas. */
 async function irisRequest(request) {
   // Taille annoncée d'abord : inutile de lire un envoi énorme pour le refuser.
-  if (Number(request.headers.get("Content-Length")) > MAX_BODY_CHARS) {
+  if (Number(request.headers.get("Content-Length")) > MAX_ANY_BODY_CHARS) {
     return null;
   }
   const text = await request.text();
-  if (text.length > MAX_BODY_CHARS) {
+  if (text.length > MAX_ANY_BODY_CHARS) {
     return null;
   }
   let sent;
@@ -118,7 +122,8 @@ async function irisRequest(request) {
   }
   const tokens = sent?.max_completion_tokens;
   const isFromIris =
-    sent?.model === MODEL &&
+    MAX_BODY_CHARS.has(sent?.model) &&
+    text.length <= MAX_BODY_CHARS.get(sent.model) &&
     Array.isArray(sent.messages) &&
     Number.isInteger(tokens) &&
     tokens > 0 &&
@@ -127,7 +132,7 @@ async function irisRequest(request) {
     return null;
   }
   const kept = ALLOWED_FIELDS.filter((name) => name in sent).map((name) => [name, sent[name]]);
-  return { model: MODEL, max_completion_tokens: tokens, ...Object.fromEntries(kept) };
+  return { model: sent.model, max_completion_tokens: tokens, ...Object.fromEntries(kept) };
 }
 
 async function askGroq(body, key) {

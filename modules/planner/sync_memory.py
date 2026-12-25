@@ -25,7 +25,7 @@ class SyncMemory:
 
         Args:
             db: Fichier du module.
-            account: Compte concerné (« google », « outlook »).
+            account: Compte concerné, le même après une déconnexion puis une reconnexion.
         """
         self._db, self._account = db, account
 

@@ -42,8 +42,9 @@ from PySide6.QtWidgets import QApplication
 from modules.planner.adapters import provider
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
-from shared import ai_client
+from shared import ai_client, pdf_figures
 from shared.app_settings import SettingsStore
+from shared.ask_ai import AiError, AiProblem
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -72,6 +73,16 @@ def _no_real_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _no_real_picture_reader(monkeypatch: pytest.MonkeyPatch) -> None:
     """Une page scannée reste vide : ce que lit Windows dépend des langues du PC."""
     monkeypatch.setattr(scanned_pages, "picture_reader", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_look_at_figures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test n'envoie d'image à l'IA, même avec une vraie clé dans le trousseau de ce PC."""
+
+    def ask(*_: object, **__: object) -> dict[str, Any]:
+        raise AiError(AiProblem.NO_KEY)
+
+    monkeypatch.setattr(pdf_figures, "ask_ai", ask)
 
 
 @pytest.fixture(scope="session")

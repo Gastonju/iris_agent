@@ -84,9 +84,9 @@ def read_pdf(
     is_scan = all(len(text) < _MAX_CAPTION_CHARS for text in pages)
     enough = _MAX_CAPTION_CHARS if is_scan else _MIN_PAGE_CHARS
     pictures = [page for page, text in enumerate(pages) if len(text) < enough]
-    for page, text in read_scanned_pages(document, pictures, cancelled).items():
-        if len(text) > _MIN_GAIN * len(pages[page]):
-            pages[page] = _clean(text)
+    for page, printed in read_scanned_pages(document, pictures, cancelled).items():
+        if len(printed.text) > _MIN_GAIN * len(pages[page]):
+            pages[page] = _clean(printed.text)
     document.close()
     if all(len(page) < _MIN_PAGE_CHARS for page in pages):
         raise PdfError(PdfProblem.SCANNED)

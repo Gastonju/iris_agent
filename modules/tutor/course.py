@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from shared.ask_ai import AiError
+from shared.pdf_figures import figures_of
 from shared.pdf_text.pdf_file import read_pdf
 from shared.pdf_text.pdf_formulas import without_shuffled_formulas
 from shared.plain_text import plain
+
+logger = logging.getLogger(__name__)
 
 # Ce que l'IA lit en une fois. Avec les consignes et sa réponse, plus long dépasserait
 # ce que Groq accepte par minute (8 000 jetons).
@@ -41,6 +46,8 @@ class Course:
     pages: tuple[str, ...] = field(repr=False)
     # Vrai si ce sont les pages du document, faux pour des morceaux découpés par Iris.
     is_numbered: bool = False
+    # Son PDF, où regarder ses schémas. `None` pour un texte.
+    file: Path | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -73,7 +80,7 @@ def course_from_pdf(key: str, path: Path) -> Course:
         PdfError: PDF illisible, protégé ou scanné.
     """
     title = " ".join(path.stem.replace("_", " ").split())
-    return Course(key, title[:_MAX_TITLE_CHARS], read_pdf(path), is_numbered=True)
+    return Course(key, title[:_MAX_TITLE_CHARS], read_pdf(path), is_numbered=True, file=path)
 
 
 def course_from_text(key: str, title: str, text: str) -> Course:
@@ -103,6 +110,27 @@ def part_from(course: Course, first: int) -> CoursePart | None:
     if not chosen:
         return None
     return CoursePart(chosen[0][0], chosen[-1][0], _marked(chosen))
+
+
+def with_figures(course: Course, first: int) -> Course:
+    """Le même cours, où l'IA a expliqué les schémas de la partie qui commence page `first`.
+
+    Bloquant. Sans PDF ou sans réponse de l'IA, le cours reste tel quel : son texte suffit pour
+    réviser.
+    """
+    part = part_from(course, first)
+    if part is None or course.file is None:
+        return course
+    try:
+        if pdf_key(course.file) != course.key:
+            # Le fichier a changé : ses pages ne sont plus celles du cours.
+            return course
+        figures = figures_of(course.file)
+        figures.explain(range(first, part.last + 1))
+    except (AiError, OSError) as error:
+        logger.info("Schémas du cours non regardés : %s.", type(error).__name__)
+        return course
+    return replace(course, pages=figures.added_to(course.pages))
 
 
 def pages_around(course: Course, page: int) -> CoursePart | None:

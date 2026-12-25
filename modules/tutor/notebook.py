@@ -98,6 +98,13 @@ _CREATE_TABLES_SQL = (
         PRIMARY KEY (course_id, number)
     )
     """,
+    # PDF d'un cours, pour regarder ses schémas. À part, comme `card_sources`.
+    """
+    CREATE TABLE IF NOT EXISTS course_files (
+        course_id INTEGER PRIMARY KEY,
+        path TEXT NOT NULL
+    )
+    """,
     # Page d'où vient une fiche. À part : les premiers carnets ont une table `cards` sans page.
     """
     CREATE TABLE IF NOT EXISTS card_sources (
@@ -111,6 +118,7 @@ _CREATE_TABLES_SQL = (
 _FORGET_SUBJECT_SQL = (
     "DELETE FROM card_sources WHERE card_id IN (SELECT id FROM cards WHERE subject_id = ?)",
     "DELETE FROM course_pages WHERE course_id IN (SELECT id FROM courses WHERE subject_id = ?)",
+    "DELETE FROM course_files WHERE course_id IN (SELECT id FROM courses WHERE subject_id = ?)",
     "DELETE FROM cards WHERE subject_id = ?",
     "DELETE FROM courses WHERE subject_id = ?",
     "DELETE FROM notions WHERE subject_id = ?",
@@ -222,15 +230,18 @@ class Notebook:
     def course(self, course_id: int) -> StudiedCourse | None:
         """Un cours et toutes ses pages, `None` s'il a été supprimé."""
         rows = self._rows(
-            "SELECT key, title, is_numbered, first_page FROM courses WHERE id = ?", course_id
+            "SELECT key, title, is_numbered, first_page, path FROM courses"
+            " LEFT JOIN course_files ON course_id = id WHERE id = ?",
+            course_id,
         )
         if not rows:
             return None
-        key, title, is_numbered, first = rows[0]
+        key, title, is_numbered, first, path = rows[0]
         pages = self._rows(
             "SELECT text FROM course_pages WHERE course_id = ? ORDER BY number", course_id
         )
-        course = Course(key, title, tuple(page[0] for page in pages), bool(is_numbered))
+        texts = tuple(page[0] for page in pages)
+        course = Course(key, title, texts, bool(is_numbered), Path(path) if path else None)
         return StudiedCourse(course_id, course, first)
 
     def weak_point(self, subject_id: int) -> str:
@@ -281,13 +292,30 @@ class Notebook:
                 "INSERT INTO course_pages VALUES (?, ?, ?)",
                 [(course_id, number, text) for number, text in enumerate(course.pages, start=1)],
             )
+            if course.file is not None:
+                connection.execute(
+                    "INSERT INTO course_files VALUES (?, ?)", (course_id, str(course.file))
+                )
             self._insert_cards(connection, subject_id, cards, course_id)
             self._note_activity(connection)
         return subject_id
 
-    def continue_course(self, course_id: int, first: int, cards: Sequence[NewCard]) -> None:
-        """Passe à la partie du cours qui commence page `first`, et ajoute ses fiches."""
+    def continue_course(
+        self, course_id: int, course: Course, first: int, cards: Sequence[NewCard]
+    ) -> None:
+        """Passe à la partie du cours qui commence page `first`, et ajoute ses fiches.
+
+        Args:
+            course_id: Numéro du cours.
+            course: Le cours, avec les schémas expliqués depuis.
+            first: Première page de la partie.
+            cards: Fiches de la partie.
+        """
         with self._open() as connection:
+            connection.executemany(
+                "UPDATE course_pages SET text = ? WHERE course_id = ? AND number = ?",
+                [(text, course_id, number) for number, text in enumerate(course.pages, start=1)],
+            )
             connection.execute(
                 "UPDATE courses SET first_page = ?, used_at = ? WHERE id = ?",
                 (first, self._now().isoformat(), course_id),
