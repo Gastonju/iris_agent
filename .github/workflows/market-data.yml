@@ -1,8 +1,10 @@
 name: Market data
 
 # Prépare chaque nuit les fichiers communs du Portfolio (`scripts/market_data/`) :
-# cours d'Euronext et comptes des sociétés cotées en France. Une exécution sert
-# à tout le monde, quel que soit le nombre d'utilisateurs. Aucune clé.
+# cours d'Euronext, comptes des sociétés cotées en France et aux États-Unis. Une exécution
+# sert à tout le monde, quel que soit le nombre d'utilisateurs. Aucune clé.
+# Secret `SEC_CONTACT` : l'adresse e-mail que la SEC exige de tout programme. Ce n'est pas
+# une clé, mais les journaux de ce dépôt sont publics : un secret y est masqué.
 # GitHub coupe une tâche planifiée après 60 jours sans activité dans le dépôt.
 
 on:
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       accounts_since:
-        description: "Lire les comptes publiés depuis (AAAA-MM-JJ), vide = 10 derniers jours"
+        description: "Lire les comptes français publiés depuis (AAAA-MM-JJ), vide = 10 derniers jours"
         required: false
 
 permissions:
@@ -52,7 +54,7 @@ jobs:
           gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" \
             --latest=false --title "Market data" --notes "Fichiers du module Portfolio, refaits chaque nuit."
           gh release view "$RELEASE" --json assets --jq '.assets[].name' > names.txt
-          { grep -x accounts.json.gz names.txt || true; grep '^prices-' names.txt | sort | tail -n 5 || true; } > wanted.txt
+          { grep -xE 'accounts(-us)?\.json\.gz' names.txt || true; grep '^prices-' names.txt | sort | tail -n 5 || true; } > wanted.txt
           while read -r name; do
             gh release download "$RELEASE" --dir out --pattern "$name"
           done < wanted.txt
@@ -60,6 +62,7 @@ jobs:
       - name: Prepare the files
         env:
           ACCOUNTS_SINCE: ${{ inputs.accounts_since }}
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
         run: |
           options=(out)
           if [ -n "$ACCOUNTS_SINCE" ]; then options+=(--accounts-since "$ACCOUNTS_SINCE"); fi

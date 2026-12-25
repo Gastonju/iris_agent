@@ -13,7 +13,7 @@ import logging
 import math
 import zipfile
 from datetime import UTC, date, datetime
-from typing import BinaryIO
+from typing import IO
 
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.isin import is_valid_isin
@@ -93,7 +93,7 @@ def download_closing_prices(today: date) -> tuple[list[DailyPrice], list[str]]:
     return prices, missing
 
 
-def read_trades_file(archive: BinaryIO) -> list[DailyPrice]:
+def read_trades_file(archive: IO[bytes]) -> list[DailyPrice]:
     """Calcule les cours de clôture à partir de toutes les transactions, jour par jour.
 
     Args:

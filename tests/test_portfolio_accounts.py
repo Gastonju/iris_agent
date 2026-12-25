@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 
-from modules.portfolio.adapters.esef_reader import EsefError, read_esef
+from modules.portfolio.adapters.report_reader import ReportError, read_report
 from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalYear
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.use_cases.check_accounts import find_problems
@@ -55,14 +55,14 @@ _PROFIT = _fact("ifrs-full:ProfitLoss", "10", scale="6", decimals="-6")
 
 
 def _figures(*facts: str) -> dict[Figure, float]:
-    return dict(read_esef(_page(_PROFIT, *facts)).years[0].figures)
+    return dict(read_report(_page(_PROFIT, *facts)).years[0].figures)
 
 
 class TestReadEsef:
     """Un chiffre est lu juste, ou pas du tout."""
 
     def test_two_years_with_units_scales_and_signs(self) -> None:
-        accounts = read_esef(
+        accounts = read_report(
             _page(
                 _fact(
                     "ifrs-full:Revenue", "1&#xa0;234,5", scale="6", format="ixt:num-comma-decimal"
@@ -96,8 +96,16 @@ class TestReadEsef:
         assert Figure.REVENUE not in _figures(_fact("own:Revenue", "5"))
 
     def test_official_tags_are_known_by_address_not_by_prefix(self) -> None:
-        accounts = read_esef(_page(_fact("std:ProfitLoss", "3"), prefix="std"))
+        accounts = read_report(_page(_fact("std:ProfitLoss", "3"), prefix="std"))
         assert accounts.years[0].figures == {Figure.NET_INCOME: 3}
+
+    def test_american_page_is_read_with_american_tags(self) -> None:
+        page = _page(_fact("ifrs-full:NetIncomeLoss", "4"), _fact("ifrs-full:ProfitLoss", "5"))
+        american = page.read().replace(
+            b"https://xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full", b"http://fasb.org/us-gaap/2025"
+        )
+        figures = read_report(io.BytesIO(american)).years[0].figures
+        assert figures == {Figure.NET_INCOME_GROUP: 4, Figure.NET_INCOME: 5}
 
     def test_most_precise_value_wins(self) -> None:
         figures = _figures(
@@ -143,17 +151,17 @@ class TestReadEsef:
             files.writestr("co/reports/annex.xhtml", "<html/>")
             files.writestr("co/reports/report.xhtml", _page(_PROFIT).read())
             files.writestr("co/META-INF/taxonomy.xml", "<x/>")
-        assert read_esef(archive).years[0].figures[Figure.NET_INCOME] == 10_000_000
+        assert read_report(archive).years[0].figures[Figure.NET_INCOME] == 10_000_000
 
     @pytest.mark.parametrize("content", [b"", b"%PDF-1.7", b"<html><p>coupe", b"<html/>"])
     def test_document_without_accounts_is_refused(self, content: bytes) -> None:
-        with pytest.raises(EsefError):
-            read_esef(io.BytesIO(content))
+        with pytest.raises(ReportError):
+            read_report(io.BytesIO(content))
 
     def test_home_made_entity_is_refused(self) -> None:
         page = _page(_PROFIT, doctype='<!DOCTYPE html [<!ENTITY a "aaaa">]>')
-        with pytest.raises(EsefError):
-            read_esef(page)
+        with pytest.raises(ReportError):
+            read_report(page)
 
 
 def _year(end: date = date(2025, 12, 31), **figures: float) -> CompanyAccounts:
@@ -168,6 +176,10 @@ class TestFindProblems:
         accounts = _year(assets=100, equity_and_liabilities=100, net_income_group=-1, eps_basic=-2)
         assert find_problems(accounts, _TODAY) == []
 
+    def test_loss_of_the_group_can_be_a_profit_for_common_shares(self) -> None:
+        accounts = _year(net_income_group=-10, net_income_common=22, eps_basic=4)
+        assert find_problems(accounts, _TODAY) == []
+
     @pytest.mark.parametrize(
         ("accounts", "expected"),
         [
@@ -175,6 +187,7 @@ class TestFindProblems:
             (_year(assets=100, equity_and_liabilities=90), "déséquilibré"),
             (_year(assets=-5), "négatif"),
             (_year(net_income_group=5, eps_basic=-1), "signes contraires"),
+            (_year(net_income_group=-5, net_income_common=5, eps_basic=1), "deux signes"),
             (_year(end=date(2025, 3, 31)), "durée anormale"),
             (_year(end=date(2026, 12, 31)), "pas encore terminé"),
         ],

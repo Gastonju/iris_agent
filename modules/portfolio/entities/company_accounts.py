@@ -15,6 +15,8 @@ class Figure(StrEnum):
     OPERATING_PROFIT = "operating_profit"
     NET_INCOME = "net_income"
     NET_INCOME_GROUP = "net_income_group"
+    # Ce qui reste aux actions ordinaires, une fois servis les actionnaires prioritaires.
+    NET_INCOME_COMMON = "net_income_common"
     EPS_BASIC = "eps_basic"
     EPS_DILUTED = "eps_diluted"
     OPERATING_CASH_FLOW = "operating_cash_flow"

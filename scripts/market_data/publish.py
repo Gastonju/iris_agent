@@ -12,10 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from modules.portfolio.entities.daily_price import DailyPrice, most_active
-from scripts.market_data.french_accounts import CompanyReport
+from scripts.market_data.company_report import CompanyReport
 
 _PRICE_COLUMNS = ("isin", "close", "currency", "venue", "turnover")
-ACCOUNTS_FILE = "accounts.json.gz"
+FRENCH_ACCOUNTS_FILE = "accounts.json.gz"
+AMERICAN_ACCOUNTS_FILE = "accounts-us.json.gz"
 NOTICE_FILE = "NOTICE.txt"
 
 
@@ -64,29 +65,43 @@ def _read_prices(path: Path, day: date) -> list[DailyPrice]:
     ]
 
 
-def write_accounts(reports: Iterable[CompanyReport], directory: Path) -> Path:
+def write_accounts(reports: Iterable[CompanyReport], path: Path) -> Path:
     """Ajoute les nouveaux comptes au fichier existant, sans perdre ceux des nuits passées.
 
     Args:
         reports: Comptes lus cette nuit.
-        directory: Dossier de sortie, avec le fichier de la veille s'il existe.
+        path: Fichier à écrire, avec le contenu de la veille s'il existe.
     """
-    path = directory / ACCOUNTS_FILE
-    companies: dict[str, Any] = {}
-    if path.exists():
-        companies = json.loads(gzip.decompress(path.read_bytes()))
+    companies = _read_accounts(path)
     for report in reports:
-        known = companies.get(report.filing.isin)
-        if known is None or report.filing.published.isoformat() >= known["published"]:
-            companies[report.filing.isin] = _company(report)
+        known = companies.get(report.company)
+        if known is None or report.published.isoformat() >= known["published"]:
+            companies[report.company] = _company(report)
     return _write(path, json.dumps(companies, ensure_ascii=False, sort_keys=True, indent=0))
+
+
+def published_sources(path: Path) -> set[str]:
+    """Adresses des rapports dont les comptes sont déjà dans ce fichier.
+
+    Args:
+        path: Fichier de comptes des nuits passées, présent ou non.
+    """
+    return {company["source"] for company in _read_accounts(path).values()}
+
+
+def _read_accounts(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    companies: dict[str, Any] = json.loads(gzip.decompress(path.read_bytes()))
+    return companies
 
 
 def _company(report: CompanyReport) -> dict[str, Any]:
     return {
-        "name": report.filing.name,
-        "published": report.filing.published.isoformat(),
-        "source": report.filing.url,
+        "name": report.name,
+        "tickers": report.tickers,
+        "published": report.published.isoformat(),
+        "source": report.source,
         "currency": report.accounts.currency,
         "years": [
             {

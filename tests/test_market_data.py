@@ -14,13 +14,14 @@ from typing import Any
 
 import pytest
 
-from modules.portfolio.adapters.esef_reader import EsefError
+from modules.portfolio.adapters.report_reader import ReportError
 from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalYear
 from modules.portfolio.entities.daily_price import DailyPrice, most_active
 from scripts.market_data import __main__ as job
-from scripts.market_data import euronext_prices, french_accounts, web
-from scripts.market_data.french_accounts import CompanyReport, Filing
-from scripts.market_data.publish import write_accounts, write_prices
+from scripts.market_data import american_accounts, euronext_prices, french_accounts, web
+from scripts.market_data.company_report import CompanyReport
+from scripts.market_data.french_accounts import Filing
+from scripts.market_data.publish import published_sources, write_accounts, write_prices
 
 _TODAY = date(2026, 12, 25)
 _TOTAL, _EQUINOR = "FR0000120271", "NO0010096985"
@@ -185,15 +186,15 @@ class TestFrenchAccounts:
         def fake_read(content: io.BytesIO) -> CompanyAccounts:
             text = content.getvalue().decode()
             if "2026-06" in text:
-                raise EsefError("traduction sans étiquettes")
+                raise ReportError("traduction sans étiquettes")
             # Exercice pas encore fini : le contrôle doit le refuser.
             return _accounts(1, date(2026, 12, 31)) if "2026-05" in text else _accounts(7)
 
         monkeypatch.setattr(french_accounts, "download", lambda url, *_: io.BytesIO(url.encode()))
-        monkeypatch.setattr(french_accounts, "read_esef", fake_read)
+        monkeypatch.setattr(french_accounts, "read_report", fake_read)
         filings = [_filing(date(2026, month, 1)) for month in (6, 5, 4)]
         (report,) = french_accounts.read_companies(filings, _TODAY)
-        assert report.filing.published == date(2026, 4, 1)
+        assert (report.company, report.published) == (_TOTAL, date(2026, 4, 1))
         assert report.accounts == _accounts(7)
 
 
@@ -228,8 +229,10 @@ class TestPublishedFiles:
 
     def test_accounts_of_past_nights_are_kept_and_never_go_back(self, tmp_path: Path) -> None:
         def write(isin: str, published: date, net_income: float) -> dict[str, Any]:
-            report = CompanyReport(_filing(published, isin), _accounts(net_income))
-            path = write_accounts([report], tmp_path)
+            report = CompanyReport(
+                isin, "Société", published, "https://a.fr", _accounts(net_income)
+            )
+            path = write_accounts([report], tmp_path / "accounts.json.gz")
             return json.loads(gzip.decompress(path.read_bytes()))  # type: ignore[no-any-return]
 
         write(_TOTAL, date(2026, 4, 1), 1)
@@ -238,6 +241,14 @@ class TestPublishedFiles:
         companies = write(_TOTAL, date(2026, 3, 1), 4)
         assert companies[_TOTAL]["years"][0]["figures"] == {"net_income": 3}
         assert companies[_EQUINOR]["years"][0]["figures"] == {"net_income": 2}
+
+    def test_reports_of_past_nights_are_recognised(self, tmp_path: Path) -> None:
+        path = tmp_path / "accounts-us.json.gz"
+        assert published_sources(path) == set()
+        for source in ("https://a.fr/1", "https://a.fr/2"):
+            day = date(2026, 4, 1)
+            write_accounts([CompanyReport(_TOTAL, "Société", day, source, _accounts(1))], path)
+        assert published_sources(path) == {"https://a.fr/2"}
 
 
 class TestDownload:
@@ -282,6 +293,21 @@ class TestDownload:
             web.download("https://a.fr/x", "a.fr", 100)
         assert len(calls) == attempts
 
+    def test_contact_is_given_only_when_asked_for(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        agents: list[str] = []
+
+        class Answer(io.BytesIO):
+            url = "https://a.fr/x"
+
+        def answer(request: Any, **_: Any) -> Answer:
+            agents.append(request.get_header("User-agent"))
+            return Answer(b"contenu")
+
+        monkeypatch.setattr(web.urllib.request, "urlopen", answer)
+        web.download("https://a.fr/x", "a.fr", 100)
+        web.download("https://a.fr/x", "a.fr", 100, "iris@example.com")
+        assert agents == ["market-data-job/1.0", "market-data-job/1.0 iris@example.com"]
+
     @staticmethod
     def _answer(monkeypatch: pytest.MonkeyPatch, final_url: str) -> None:
         class Answer(io.BytesIO):
@@ -294,12 +320,13 @@ class TestJob:
     """Une source en panne se voit, sans effacer ce que l'autre a donné."""
 
     @pytest.mark.parametrize(
-        ("prices_ok", "missing", "accounts_ok", "code"),
+        ("prices_ok", "missing", "french_ok", "contact", "code"),
         [
-            (True, [], True, 0),
-            (True, ["OSL EQUITIES"], True, 1),
-            (True, [], False, 1),
-            (False, [], True, 1),
+            (True, [], True, "iris@example.com", 0),
+            (True, ["OSL EQUITIES"], True, "iris@example.com", 1),
+            (True, [], False, "iris@example.com", 1),
+            (False, [], True, "iris@example.com", 1),
+            (True, [], True, "", 1),
         ],
     )
     def test_exit_code(
@@ -308,16 +335,18 @@ class TestJob:
         tmp_path: Path,
         prices_ok: bool,
         missing: list[str],
-        accounts_ok: bool,
+        french_ok: bool,
+        contact: str,
         code: int,
     ) -> None:
+        published = date(2026, 4, 1)
         price = DailyPrice(_TOTAL, date(2026, 12, 23), 50.0, "EUR", "XPAR", 1_000)
-        report = CompanyReport(_filing(date(2026, 4, 1)), _accounts(7))
+        report = CompanyReport(_TOTAL, "Société", published, "https://a.fr", _accounts(7))
 
         def list_filings(_: date) -> list[Filing]:
-            if not accounts_ok:
+            if not french_ok:
                 raise web.DownloadError("panne")
-            return [report.filing]
+            return [_filing(published)]
 
         monkeypatch.setattr(
             euronext_prices,
@@ -326,11 +355,15 @@ class TestJob:
         )
         monkeypatch.setattr(french_accounts, "list_filings", list_filings)
         monkeypatch.setattr(french_accounts, "read_companies", lambda *_: [report])
+        monkeypatch.setattr(american_accounts, "download_accounts", lambda *_: [report])
+        monkeypatch.setenv("SEC_CONTACT", contact)
         monkeypatch.setattr("sys.argv", ["market_data", str(tmp_path / "out")])
         assert job.main() == code
         files = {path.name for path in (tmp_path / "out").iterdir()}
-        assert ("prices-2026-12-23.csv.gz" in files, "accounts.json.gz" in files) == (
-            prices_ok,
-            accounts_ok,
-        )
+        assert files == {
+            "NOTICE.txt",
+            *(["prices-2026-12-23.csv.gz"] if prices_ok else []),
+            *(["accounts.json.gz"] if french_ok else []),
+            *(["accounts-us.json.gz"] if contact else []),
+        }
         assert "Euronext N.V." in (tmp_path / "out" / "NOTICE.txt").read_text(encoding="utf-8")

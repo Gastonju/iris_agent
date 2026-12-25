@@ -13,10 +13,10 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
-from modules.portfolio.adapters.esef_reader import EsefError, read_esef
-from modules.portfolio.entities.company_accounts import CompanyAccounts
+from modules.portfolio.adapters.report_reader import ReportError, read_report
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.use_cases.check_accounts import find_problems
+from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.web import DownloadError, download
 
 logger = logging.getLogger(__name__)
@@ -48,14 +48,6 @@ class Filing:
     name: str
     published: date
     url: str
-
-
-@dataclass(frozen=True)
-class CompanyReport:
-    """Comptes lus et contrôlés, avec le rapport d'où ils viennent."""
-
-    filing: Filing
-    accounts: CompanyAccounts
 
 
 def list_filings(since: date) -> list[Filing]:
@@ -115,12 +107,12 @@ def read_companies(filings: list[Filing], today: date) -> list[CompanyReport]:
 def _read_company(filings: list[Filing], today: date) -> CompanyReport | None:
     for filing in filings:
         try:
-            accounts = read_esef(download(filing.url, _FILE_HOST, _MAX_REPORT_BYTES))
-        except (DownloadError, EsefError) as error:
+            accounts = read_report(download(filing.url, _FILE_HOST, _MAX_REPORT_BYTES))
+        except (DownloadError, ReportError) as error:
             logger.warning("%s, rapport du %s ignoré : %s", filing.name, filing.published, error)
             continue
         if problems := find_problems(accounts, today):
             logger.warning("%s refusé : %s", filing.name, " ; ".join(problems))
             continue
-        return CompanyReport(filing, accounts)
+        return CompanyReport(filing.isin, filing.name, filing.published, filing.url, accounts)
     return None

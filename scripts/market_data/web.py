@@ -7,7 +7,8 @@ import logging
 import time
 import urllib.error
 import urllib.request
-from io import BytesIO
+from tempfile import SpooledTemporaryFile
+from typing import IO
 from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,8 @@ _TIMEOUT_S = 60
 _ATTEMPTS = 3
 _WAIT_S = 5
 _CHUNK_BYTES = 1 << 20
+# Au-delà, le fichier passe sur le disque : celui de la SEC dépasse le gigaoctet.
+_MEMORY_BYTES = 200_000_000
 _USER_AGENT = "market-data-job/1.0"
 
 
@@ -23,13 +26,17 @@ class DownloadError(Exception):
     """La source n'a pas donné le fichier attendu."""
 
 
-def download(url: str, host: str, max_bytes: int) -> BytesIO:
-    """Télécharge un fichier en mémoire, avec quelques essais.
+def download(url: str, host: str, max_bytes: int, contact: str = "") -> IO[bytes]:
+    """Télécharge un fichier, avec quelques essais.
 
     Args:
         url: Adresse du fichier. Elle peut venir d'une réponse, donc elle est contrôlée.
         host: Seul site accepté, y compris après une redirection.
         max_bytes: Taille au-delà de laquelle le fichier est refusé.
+        contact: Adresse e-mail à donner aux sites qui l'exigent d'un programme.
+
+    Returns:
+        Le fichier, effacé tout seul une fois fermé.
 
     Raises:
         DownloadError: Adresse refusée, fichier trop gros ou source injoignable.
@@ -37,7 +44,7 @@ def download(url: str, host: str, max_bytes: int) -> BytesIO:
     _check_address(url, host)
     for attempt in range(1, _ATTEMPTS + 1):
         try:
-            return _download_once(url, host, max_bytes)
+            return _download_once(url, host, max_bytes, contact)
         except urllib.error.HTTPError as error:
             # Une demande refusée le sera encore : seule une panne mérite un autre essai.
             if error.code < http.client.INTERNAL_SERVER_ERROR:
@@ -57,9 +64,10 @@ def _check_address(url: str, host: str) -> None:
         raise DownloadError(f"adresse refusée, {host} attendu")
 
 
-def _download_once(url: str, host: str, max_bytes: int) -> BytesIO:
-    request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})  # noqa: S310
-    content = BytesIO()
+def _download_once(url: str, host: str, max_bytes: int, contact: str) -> IO[bytes]:
+    headers = {"User-Agent": f"{_USER_AGENT} {contact}".strip()}
+    request = urllib.request.Request(url, headers=headers)  # noqa: S310
+    content = SpooledTemporaryFile(_MEMORY_BYTES)
     with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as answer:  # noqa: S310  # nosec B310
         _check_address(answer.url, host)
         while chunk := answer.read(_CHUNK_BYTES):
