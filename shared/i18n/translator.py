@@ -73,7 +73,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
     "Suit tes dépenses et tient ton budget.": "Tracks your spending and keeps your budget.",
-    "Surveille et analyse ton portefeuille.": "Monitors and analyzes your portfolio.",
+    "Montre d'où vient le risque de ton portefeuille.": (
+        "Shows where the risk in your portfolio comes from."
+    ),
     "Réserve ou envoie pour toi, avec ta confirmation.": (
         "Books or sends for you, with your confirmation."
     ),
@@ -172,9 +174,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Inflation à 3,1 % (exemple).": "Inflation at 3.1% (example).",
     "Conclusion": "Conclusion",
     "Pas de baisse attendue bientôt.": "No cut expected soon.",
-    "ACME perd 4,2 % aujourd'hui": "ACME is down 4.2% today",
-    "Résultats publiés ce matin, sous les attentes.": (
-        "Results published this morning, below expectations."
+    "D'où vient ton risque ?": "Where does your risk come from?",
+    "Ton argent": "Your money",
+    "Ton risque": "Your risk",
+    "Deux actions : %1 %": "Two stocks: %1%",
+    "6 lignes, mais 2 vrais paris": "6 holdings, but only 2 real bets",
+    "Deux actions qui bougent ensemble portent plus de la moitié du risque.": (
+        "Two stocks that move together carry more than half of the risk."
     ),
     "Micro actif, avec ton accord": "Mic active, with your consent",
     "« Vous pouvez livrer avant la fin du mois ? »": (
@@ -224,11 +230,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "you the original sentence, answers your questions and reads it aloud."
     ),
     (
-        "Suit tes positions, trie les actualités qui les touchent et signale "
-        "les fortes variations. Ce n'est pas un conseil d'investissement."
+        "Importe ton portefeuille depuis n'importe quel courtier : Iris montre d'où vient ton "
+        "risque, si tu es vraiment diversifié, et explique les comptes des entreprises. "
+        "Iris n'est pas un conseiller financier."
     ): (
-        "Tracks your positions, filters the news that affects them, and "
-        "flags sharp moves. Not investment advice."
+        "Import your portfolio from any broker: Iris shows where your risk comes from, whether "
+        "you are truly diversified, and explains company accounts. Iris is not a financial "
+        "adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
