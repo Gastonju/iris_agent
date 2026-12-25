@@ -9,6 +9,12 @@ preview_urls = false
 [observability]
 enabled = false
 
+[observability.logs]
+enabled = false
+
+[observability.traces]
+enabled = false
+
 # Par adresse Internet. Groq a en plus sa propre limite, commune à tous.
 [[ratelimits]]
 name = "LIMITER"

@@ -12,7 +12,8 @@ register(`data:text/javascript,${encodeURIComponent(resolve)}`);
 const { default: worker, DailyCount } = await import("./worker.mjs");
 
 const KEY = "gsk_" + "k".repeat(40);
-const ADDRESS = "https://relay.example/openai/v1/chat/completions";
+const CODE = "code-invente";
+const ADDRESS = `https://relay.example/${CODE}/openai/v1/chat/completions`;
 const ASKED = {
   model: "openai/gpt-oss-120b",
   messages: [{ role: "user", content: "Bonjour" }],
@@ -59,7 +60,7 @@ function fakeGroq(answer) {
   return calls;
 }
 
-function send(body, { success = true, url = ADDRESS, method = "POST", headers = {} } = {}) {
+function send(body, { success = true, url = ADDRESS, method = "POST", headers = {}, code = CODE } = {}) {
   const seen = [];
   const text = typeof body === "string" ? body : JSON.stringify(body);
   const request = new Request(url, {
@@ -71,7 +72,7 @@ function send(body, { success = true, url = ADDRESS, method = "POST", headers = 
     seen.push(key);
     return { success };
   };
-  const env = { GROQ_API_KEY: KEY, LIMITER: { limit }, DAILY_COUNT };
+  const env = { GROQ_API_KEY: KEY, ACCESS_CODE: code, LIMITER: { limit }, DAILY_COUNT };
   return worker.fetch(request, env).then((answer) => {
     answer.visitors = seen;
     return answer;
@@ -143,9 +144,30 @@ test("an announced huge text is refused without being read", async () => {
 
 test("another page or method does not exist", async () => {
   const calls = fakeGroq(() => Response.json({}));
-  assert.equal((await send(ASKED, { url: "https://relay.example/openai/v1/models" })).status, 404);
+  assert.equal((await send(ASKED, { url: ADDRESS.replace("chat/completions", "models") })).status, 404);
   assert.equal((await send(ASKED, { url: "https://relay.example/" })).status, 404);
   assert.equal((await send("", { method: "GET" })).status, 404);
+  assert.equal(calls.length, 0);
+});
+
+test("without the right code, the relay does not even seem to exist", async () => {
+  const calls = fakeGroq(() => Response.json({}));
+  for (const start of ["", "/", "/wrong", `/${CODE}x`, `/${CODE.toUpperCase()}`, `/x/${CODE}`]) {
+    const answer = await send(ASKED, { url: `https://relay.example${start}/openai/v1/chat/completions` });
+    assert.equal(answer.status, 404);
+    assert.deepEqual(answer.visitors, []);
+  }
+  assert.equal(calls.length + counts.size, 0);
+});
+
+test("a relay put online without its code lets nobody in", async () => {
+  const calls = fakeGroq(() => Response.json({}));
+  for (const code of [undefined, ""]) {
+    for (const start of ["", "/", "/undefined"]) {
+      const url = `https://relay.example${start}/openai/v1/chat/completions`;
+      assert.equal((await send(ASKED, { url, code: code ?? null })).status, 404);
+    }
+  }
   assert.equal(calls.length, 0);
 });
 
