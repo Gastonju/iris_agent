@@ -18,6 +18,7 @@ import httpx
 import pytest
 import shiboken6
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QWidget
@@ -37,6 +38,7 @@ from modules.article_reader.passages import relevant_passages, split_text
 from modules.article_reader.reading import (
     Answer,
     Exchange,
+    Origin,
     PointKind,
     Problem,
     Reading,
@@ -46,7 +48,9 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import MessageView, ReadingView, WaitingView
+from shared import figure_explainer
 from shared.app_settings import SettingsStore
+from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -59,6 +63,7 @@ from shared.text_selection.selection import Selection, SelectionAction
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._figure_ai import use_figure_ai
 from tests._pdf_files import curve, sentence, signs, write_pdf
+from tests._web_site import diagram_png, use_web_site
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
@@ -73,19 +78,19 @@ ARTICLE = (
 
 def test_a_quote_is_found_despite_layout_and_accents_and_shown_as_written() -> None:
     source = SourceText((ARTICLE,))
-    quote, page = source.find_quote("le groupe annonce un chiffre d’affaires de 1,8 milliard")
+    quote, page, _ = source.find_quote("le groupe annonce un chiffre d’affaires de 1,8 milliard")
     assert quote == "Le groupe annonce un chiffre d'affaires de 1,8 milliard"
     assert page == 0
 
 
 def test_a_quote_keeps_its_minus_sign() -> None:
-    quote, _ = SourceText((ARTICLE,)).find_quote("4,2 % ce matin")
-    assert quote == "−4,2 % ce matin."
+    found = SourceText((ARTICLE,)).find_quote("4,2 % ce matin")
+    assert found.quote == "−4,2 % ce matin."
 
 
 @pytest.mark.parametrize("invented", ["ACME va être racheté par un concurrent", "ACME", ""])
 def test_an_invented_or_tiny_quote_is_dropped(invented: str) -> None:
-    assert SourceText((ARTICLE,)).find_quote(invented) == ("", 0)
+    assert SourceText((ARTICLE,)).find_quote(invented) == Origin("", 0)
 
 
 MODEL = """Output at time t is given by
@@ -115,7 +120,7 @@ The ratio of physical capital to effective services is constant in the long run.
     ],
 )
 def test_a_quote_with_a_formula_is_found_and_shown_as_written(given: str, written: str) -> None:
-    assert SourceText((MODEL,)).find_quote(given) == (written, 0)
+    assert SourceText((MODEL,)).find_quote(given) == Origin(written, 0)
 
 
 @pytest.mark.parametrize(
@@ -128,7 +133,7 @@ def test_a_quote_with_a_formula_is_found_and_shown_as_written(given: str, writte
     ],
 )
 def test_a_close_search_never_accepts_an_invented_sentence(invented: str) -> None:
-    assert SourceText((MODEL,)).find_quote(invented) == ("", 0)
+    assert SourceText((MODEL,)).find_quote(invented) == Origin("", 0)
 
 
 REWRITTEN = (
@@ -152,12 +157,12 @@ REWRITTEN = (
     ],
 )
 def test_a_quote_never_cuts_a_formula(given: str, written: str) -> None:
-    assert SourceText((REWRITTEN,)).find_quote(given) == (written, 0)
+    assert SourceText((REWRITTEN,)).find_quote(given) == Origin(written, 0)
 
 
 def test_a_quote_gives_its_page_number() -> None:
     source = SourceText(("Première page du rapport.", "", "La marge atteint 18 %."), numbered=True)
-    assert source.find_quote("La marge atteint 18 %") == ("La marge atteint 18 %.", 3)
+    assert source.find_quote("La marge atteint 18 %") == Origin("La marge atteint 18 %.", 3)
 
 
 # ─── IA simulée ───
@@ -932,8 +937,9 @@ def test_the_figures_of_a_pdf_are_read_with_its_text(
     assert ai.asked == [[2]]
     assert source.pages[1] == "La croissance\n⟦Schéma : La courbe 2 monte puis redescend.⟧"
     # L'explication d'un schéma vient de l'IA : jamais montrée comme une phrase du document.
-    assert source.find_quote("La courbe 2 monte puis redescend.") == ("", 2)
-    assert source.find_quote("Première page du cours.") == ("Première page du cours.", 1)
+    assert source.find_quote("La courbe 2 monte puis redescend.") == Origin("", 2, True)
+    first = Origin("Première page du cours.", 1)
+    assert source.find_quote("Première page du cours.") == first
 
 
 def test_without_the_ai_of_the_figures_the_text_is_still_read(tmp_path: Path) -> None:
@@ -960,22 +966,27 @@ def test_a_question_looks_at_the_figures_it_is_about(
     assert (note in client.requests[0]["messages"][1]["content"]) == bool(asked)
     if asked:
         assert (answer.quote, answer.page, answer.in_text) == ("", left[0], True)
+        assert answer.from_figure
 
 
 def test_the_panel_says_what_was_not_looked_at() -> None:
     for seen, expected in ((0, "n'a pas pu regarder"), (6, "a regardé 6 des 35"), (35, "")):
         view = ReadingView(Reading("Titre", (), figures=35, figures_seen=seen))
         notices = [
-            text for label in view.findChildren(QLabel) if "images" in (text := label.text())
+            text for label in view.findChildren(QLabel) if "schéma" in (text := label.text())
         ]
         assert len(notices) == bool(expected)
         assert expected in "".join(notices)
+    view = ReadingView(Reading("Titre", (), figures_missing=True))
+    assert any("Expliquer une image" in label.text() for label in view.findChildren(QLabel))
 
 
 def test_a_point_taken_from_a_figure_says_so() -> None:
-    view = ReadingView(Reading("Titre", (ReadingPoint(PointKind.FACT, "Elle monte.", "", 4),)))
-    view.rows[0].toggle()
-    assert "D'après un schéma de la page 4" in view.rows[0].quote.text()
+    for page, expected in ((4, "D'après un schéma de la page 4"), (0, "D'après une image")):
+        point = ReadingPoint(PointKind.FACT, "Elle monte.", page=page, from_figure=True)
+        view = ReadingView(Reading("Titre", (point,)))
+        view.rows[0].toggle()
+        assert expected in view.rows[0].quote.text()
 
 
 def _open_card(bench: Bench) -> None:
@@ -1028,11 +1039,39 @@ def test_a_formula_selected_in_an_open_pdf_is_read_in_order(
     assert r"$Y(t) = \frac{K(t)}{L}$" in bench.ai.received[0][0]
 
 
-def test_a_web_pdf_is_read_from_the_browser(make_bench: Callable[..., Bench]) -> None:
-    bench = make_bench(pdf=OpenPdf(7, address="https://example.test/a.pdf"))
+_WEB_PDF = "https://example.test/a.pdf"
+
+
+def test_a_web_pdf_is_read_like_a_file(
+    make_bench: Callable[..., Bench], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ai = use_figure_ai(monkeypatch)
+    use_web_site(monkeypatch, {_WEB_PDF: _figure_pdf(tmp_path).read_bytes()})
+    bench = make_bench(pdf=OpenPdf(7, address=_WEB_PDF))
+    _choose_on_page(bench, "Expliquer")
+    [(text, mode)] = bench.ai.received
+    assert mode is ReadingMode.EXPLANATION and ai.asked == [[2]]
+    assert text.startswith("Première page du cours.") and "⟦Schéma : La courbe 2" in text
+    assert "ne donne pas ses images" not in bench.texts()
+
+
+def test_a_web_pdf_behind_a_password_is_read_from_the_browser(
+    make_bench: Callable[..., Bench],
+) -> None:
+    bench = make_bench(pdf=OpenPdf(7, address=_WEB_PDF))
     _choose_on_page(bench, "Expliquer")
     assert bench.ai.received == [(bench.windows.text, ReadingMode.EXPLANATION)]
+    assert "Ce site ne donne pas ses images à Iris" in bench.texts()
     assert bench.copier.calls == 0
+
+
+def test_a_web_pdf_iris_cannot_open_is_read_from_the_browser(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_web_site(monkeypatch, {_WEB_PDF: b"%PDF-1.7 mais la suite est coupee"})
+    bench = make_bench(pdf=OpenPdf(7, address=_WEB_PDF))
+    _choose_on_page(bench, "Résumer")
+    assert bench.ai.received == [(bench.windows.text, ReadingMode.SUMMARY)]
 
 
 def test_a_pdf_without_known_file_is_copied(make_bench: Callable[..., Bench]) -> None:
@@ -1075,17 +1114,40 @@ def test_an_article_is_read_without_selecting_anything(make_bench: Callable[...,
     assert bench.articles.reads == 0
     _choose_on_page(bench, "Résumer")
     assert bench.ai.received == [("Texte complet de l'article affiché.", ReadingMode.SUMMARY)]
-    assert "Le texte de l'article et tes questions sont envoyés à l'IA." in bench.texts()
+    footer = "Le texte et les images de l'article, et tes questions, sont envoyés à l'IA."
+    assert footer in bench.texts()
+    # Ce faux site refuse tout.
+    assert "Ce site ne donne pas ses images à Iris" in bench.texts()
     assert "le début de cet article" not in bench.texts()
     assert bench.copier.calls == 0
 
 
-def test_an_article_is_not_read_before_the_agreement(make_bench: Callable[..., Bench]) -> None:
+def test_the_diagrams_of_an_article_are_read_with_its_text(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_figure_ai(monkeypatch)
+    image = "https://journal.test/carte.png"
+    html = b'<article><img src="/carte.png"></article>'
+    requests = use_web_site(monkeypatch, {WEB_ARTICLE.address: html, image: diagram_png()})
+    bench = make_bench(article=WEB_ARTICLE)
+    for label in ("Résumer", "Expliquer"):
+        _choose_on_page(bench, label)
+        bench.module.panel.dismiss()
+    note = "⟦Schéma : La courbe 1 monte puis redescend.⟧"
+    expected = f"Texte complet de l'article affiché.\n{note}"
+    assert [text for text, _ in bench.ai.received] == [expected, expected]
+    # La page n'est demandée qu'une fois à son site.
+    assert len(requests) == 2
+
+
+def test_an_article_is_not_read_before_the_agreement(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = use_web_site(monkeypatch, {})
     bench = make_bench(consent=False, article=WEB_ARTICLE)
     _choose_on_page(bench, "Expliquer")
     assert bench.view(AiOffView) is not None
-    assert bench.articles.reads == 0
-    assert bench.ai.received == []
+    assert (bench.articles.reads, requests, bench.ai.received) == (0, [], [])
 
 
 def test_the_beginning_of_an_article_is_never_shown_as_the_whole(
@@ -1123,6 +1185,89 @@ def test_a_page_that_is_a_pdf_is_never_taken_for_an_article(
     _choose_on_page(bench, "Résumer")
     assert bench.articles.reads == 0
     assert bench.ai.received[0][0] == bench.windows.text
+
+
+# ─── Image entourée ───
+
+
+def _describe(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | AiError) -> list[bytes]:
+    """Fait répondre l'IA des images. Renvoie celles qu'elle a reçues."""
+    received: list[bytes] = []
+
+    def ask(*_: object, pictures: Sequence[bytes], **__: object) -> dict[str, Any]:
+        received.extend(pictures)
+        if isinstance(answer, AiError):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(figure_explainer, "ask_ai", ask)
+    return received
+
+
+def _circle_an_image(bench: Bench) -> None:
+    bench.module._zone_picker.picked.emit(QImage(300, 200, QImage.Format.Format_RGB32))
+    bench.executor.run_all()
+
+
+def test_a_circled_image_is_explained(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received = _describe(monkeypatch, {"sentences": ["Une cellule", "⟦et son noyau."]})
+    bench = make_bench()
+    _circle_an_image(bench)
+    assert [QImage.fromData(jpeg).width() for jpeg in received] == [300]
+    assert bench.ai.received == [
+        ("⟦Schéma : Une cellule et son noyau.⟧", ReadingMode.EXPLANATION),
+    ]
+    assert "L'image entourée et tes questions sont envoyées à l'IA." in bench.texts()
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        (AiError(AiProblem.OFFLINE), "connexion"),
+        (AiError(AiProblem.LIMIT_REACHED), "limite"),
+        ({"sentences": [" "]}, "pas donné de réponse"),
+        ({}, "pas donné de réponse"),
+    ],
+)
+def test_an_image_the_ai_cannot_explain(
+    make_bench: Callable[..., Bench],
+    monkeypatch: pytest.MonkeyPatch,
+    answer: dict[str, Any] | AiError,
+    message: str,
+) -> None:
+    _describe(monkeypatch, answer)
+    bench = make_bench()
+    _circle_an_image(bench)
+    assert bench.ai.received == []
+    assert message in bench.texts()
+
+
+def test_the_card_of_a_page_lets_the_user_circle_an_image(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[bool] = []
+    bench = make_bench(article=WEB_ARTICLE)
+    monkeypatch.setattr(bench.module._zone_picker, "start", lambda: started.append(True))
+    _choose_on_page(bench, "Expliquer une image")
+    assert started == [True]
+    assert not bench.corner.card.isVisible() and not bench.module.panel.isVisible()
+
+
+@pytest.mark.parametrize("is_allowed", [True, False])
+def test_no_picture_is_taken_when_the_module_or_its_ai_is_off(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch, is_allowed: bool
+) -> None:
+    started: list[bool] = []
+    bench = make_bench(consent=is_allowed)
+    if is_allowed:
+        bench.module.set_enabled(False)
+    monkeypatch.setattr(bench.module._zone_picker, "start", lambda: started.append(True))
+    asked: list[bool] = []
+    bench.module.settings_requested.connect(lambda: asked.append(True))
+    bench.module.show_picture()
+    assert (started, asked) == ([], [True])
 
 
 # ─── Questions ───

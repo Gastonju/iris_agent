@@ -49,6 +49,7 @@ class AppTrayIcon(QSystemTrayIcon):
         on_quit: Callable[[], None],
         autostart_enabled_provider: Callable[[], bool],
         on_autostart_toggled: Callable[[bool], None],
+        on_show_picture: Callable[[], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         """Construit l'icône et son menu contextuel.
@@ -62,6 +63,8 @@ class AppTrayIcon(QSystemTrayIcon):
                 démarrage de Windows, lu une fois à la construction.
             on_autostart_toggled: Appelé avec le nouvel état quand
                 l'utilisateur coche/décoche l'option depuis le menu.
+            on_show_picture: Appelé pour entourer une image à l'écran et la
+                faire expliquer, `None` là où ce module n'existe pas.
             parent: Parent Qt, le cas échéant.
         """
         super().__init__(icon, parent)
@@ -74,6 +77,10 @@ class AppTrayIcon(QSystemTrayIcon):
         self._menu = QMenu()
         open_action = _require_action(self._menu.addAction(tr("Ouvrir Iris")))
         open_action.triggered.connect(on_open)
+
+        if on_show_picture is not None:
+            picture_action = _require_action(self._menu.addAction(tr("Expliquer une image")))
+            picture_action.triggered.connect(on_show_picture)
 
         autostart_action = _require_action(
             self._menu.addAction(tr("Lancer au démarrage de Windows"))

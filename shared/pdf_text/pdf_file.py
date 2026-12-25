@@ -13,6 +13,7 @@ from pathlib import Path
 from threading import Event
 from urllib.parse import unquote, urlsplit
 
+from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtPdf import QPdfDocument
 
 from shared.pdf_text.pdf_formulas import ordered_text
@@ -51,8 +52,20 @@ class PdfError(Exception):
         self.problem = problem
 
 
+def load_pdf(document: QPdfDocument, pdf: Path | bytes) -> QPdfDocument.Error:
+    """Ouvre un PDF, fichier ou contenu, dans `document`."""
+    if isinstance(pdf, Path):
+        return document.load(str(pdf))
+    # Le document lit dedans tant qu'il est ouvert : il le garde.
+    buffer = QBuffer(document)
+    buffer.setData(pdf)
+    buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+    document.load(buffer)
+    return document.error()
+
+
 def read_pdf(
-    path: Path,
+    pdf: Path | bytes,
     *,
     with_formulas: bool = True,
     max_pages: int | None = _MAX_PAGES,
@@ -61,7 +74,7 @@ def read_pdf(
     """Lit le texte de chaque page, même scannée. Vide pour une page sans texte.
 
     Args:
-        path: Fichier à lire.
+        pdf: Fichier à lire, ou son contenu.
         with_formulas: Remet les formules dans l'ordre, ce qui prend presque tout le temps.
         max_pages: Pages lues au plus, `None` pour toutes.
         cancelled: Laisse vides les pages scannées qui restent à lire.
@@ -70,7 +83,7 @@ def read_pdf(
         PdfError: Fichier absent, abîmé, protégé, ou sans aucun texte lisible.
     """
     document = QPdfDocument()
-    error = document.load(str(path))
+    error = load_pdf(document, pdf)
     if error is QPdfDocument.Error.IncorrectPassword:
         raise PdfError(PdfProblem.PROTECTED)
     if error is not QPdfDocument.Error.None_:

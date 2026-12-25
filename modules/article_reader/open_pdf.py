@@ -24,11 +24,11 @@ from PySide6.QtPdf import QPdfDocument
 
 from modules.article_reader.reading import Problem, ReadingError, SourceText
 from shared import ui_automation
-from shared.ask_ai import AiError
 from shared.pdf_figures import figures_of
 from shared.pdf_text.pdf_file import PdfError, read_pdf
 from shared.pdf_text.pdf_formulas import ordered_passage, without_shuffled_formulas
 from shared.text_selection.pdf_readers import CHROMIUM_PDF_VIEWER_URL, is_pdf_window
+from shared.web_file import web_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -224,24 +224,40 @@ def pdf_windows() -> PdfWindows:
     return _UnsupportedPdfWindows()
 
 
-def read_pdf_file(path: Path, cancelled: Event) -> SourceText:
+def read_pdf_file(pdf: Path | bytes, cancelled: Event) -> SourceText:
     """Lit un PDF page par page : texte, formules remises dans l'ordre, schémas expliqués par l'IA.
+
+    Args:
+        pdf: Fichier, ou son contenu.
+        cancelled: Arrête la lecture des pages scannées et des schémas.
 
     Raises:
         ReadingError: Fichier protégé, abîmé, ou sans texte lisible.
     """
     try:
-        pages = read_pdf(path, max_pages=None, cancelled=cancelled)
-        source = SourceText(pages, numbered=True, figures=figures_of(path))
+        pages = read_pdf(pdf, max_pages=None, cancelled=cancelled)
+        source = SourceText(pages, numbered=True, figures=figures_of(pdf))
     except PdfError as error:
         raise ReadingError(Problem(error.problem.value)) from None
     except OSError:
         raise ReadingError(Problem.UNREADABLE) from None
+    return source.with_figures(None, cancelled)
+
+
+def read_web_pdf(address: str, cancelled: Event) -> SourceText | None:
+    """Va chercher un PDF sur son site, et le lit comme un fichier.
+
+    Returns:
+        `None` si le site ne le donne pas, souvent parce qu'il demande un compte.
+    """
+    pdf = web_pdf(address, cancelled)
+    if pdf is None:
+        return None
     try:
-        return source.with_figures(None, cancelled)
-    except AiError as error:
-        logger.info("Schémas non regardés : %s.", error.problem)
-        return source
+        return read_pdf_file(pdf, cancelled)
+    except ReadingError as error:
+        logger.info("PDF du site illisible : %s.", error.problem)
+        return None
 
 
 def read_passage(passage: str, path: Path | None) -> SourceText:

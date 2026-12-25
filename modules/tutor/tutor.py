@@ -324,7 +324,7 @@ class Tutor(QObject):
             self.room.open_with_pdf(page.pdf, screen)
         else:
             text = page.text.replace(FIELD_MARK, "")
-            self.room.open_with_page(page_title(window.title), text, screen)
+            self.room.open_with_page(page_title(window.title), text, page.address, screen)
 
     def _stop_reading_answers(self) -> None:
         if self._helped is not None:

@@ -62,6 +62,8 @@ class PageHelp:
     topic: str = ""
     # Ce que dit la pastille quand la souris s'arrête dessus.
     hint: str = ""
+    # Autres choix, plus discrets.
+    links: tuple[CardAction, ...] = ()
     # Fait disparaître cette proposition : « Masquer », « Pas maintenant ».
     dismiss: CardAction | None = None
 
@@ -138,6 +140,8 @@ class PageCorner(QObject):
             return None
         visible = [pair for pair in helps if pair[1].presence is not Presence.ON_REQUEST]
         discreet = [page_help.actions[0] for _, page_help in helps[len(visible) :]]
+        for _, page_help in visible:
+            discreet.extend(page_help.links)
         if not is_offer:
             discreet.append(CardAction("Fermer", self._close_menu))
         is_alone = len(visible) == 1

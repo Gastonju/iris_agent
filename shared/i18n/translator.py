@@ -102,8 +102,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Fix a text or an email, summarize an article or a PDF, review a course."
     ),
     "Il travaille sur ton PC": "It works on your PC",
-    "Jamais d'image de ton écran. L'IA ne sert que si tu l'acceptes, module par module.": (
-        "Never a picture of your screen. The AI is used only if you agree, module by module."
+    (
+        "Aucune image de ton écran sans ton geste. L'IA ne sert que si tu l'acceptes, module par "
+        "module."
+    ): (
+        "No picture of your screen unless you take one. The AI is used only if you agree, module "
+        "by module."
     ),
     # Présentation de première ouverture — écran "Les modules"
     # (shared/launcher/qml/OnboardingModulesScreen.qml)
@@ -514,10 +518,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
-        "l'article, ou le PDF entier avec ses images."
+        "l'article ou le PDF entier avec ses images, ou l'image que tu entoures à l'écran."
     ): (
         "When you ask for a summary, an explanation or an answer: the text you selected, the "
-        "article, or the whole PDF with its pictures."
+        "whole article or PDF with its pictures, or the picture you circle on screen."
     ),
     "Oui": "Yes",
     "Non": "No",
@@ -578,19 +582,39 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "D'après un schéma de la page {page}. Vérifie-le : Iris peut mal lire un dessin.": (
         "From a diagram on page {page}. Check it: Iris can misread a drawing."
     ),
-    "Iris n'a pas pu regarder les images de ce PDF : seul son texte est pris en compte.": (
-        "Iris could not look at this PDF's pictures: only its text is taken into account."
+    "D'après une image. Vérifie-la : Iris peut mal lire un dessin.": (
+        "From a picture. Check it: Iris can misread a drawing."
     ),
-    "Iris a regardé {seen} des {count} images de ce PDF, les plus utiles d'abord. Pour une "
-    "autre, pose une question avec le numéro de sa page.": (
-        "Iris looked at {seen} of this PDF's {count} pictures, the most useful first. For another "
-        "one, ask a question with its page number."
+    "Iris n'a pas pu regarder les schémas : seul le texte est pris en compte.": (
+        "Iris could not look at the diagrams: only the text is taken into account."
+    ),
+    "Iris a regardé {seen} des {count} schémas, les plus utiles d'abord. Pour un autre, pose une "
+    "question dessus, avec le numéro de sa page dans un PDF.": (
+        "Iris looked at {seen} of the {count} diagrams, the most useful first. For another one, "
+        "ask a question about it, with its page number in a PDF."
+    ),
+    "Ce site ne donne pas ses images à Iris : seul le texte est pris en compte. Pour un schéma, "
+    "clique sur la fleur, puis « Expliquer une image ».": (
+        "This site does not give its pictures to Iris: only the text is taken into account. For a "
+        "diagram, click the flower, then “Explain a picture”."
+    ),
+    "Expliquer une image": "Explain a picture",
+    "Entoure l'image à expliquer. Échap ou clic droit pour annuler.": (
+        "Circle the picture to explain. Esc or right-click to cancel."
+    ),
+    "Iris lit le PDF et regarde ses schémas. Laisse-le affiché.": (
+        "Iris is reading the PDF and its diagrams. Leave it on screen."
+    ),
+    "Iris lit l'article et regarde ses schémas…": "Iris is reading the article and its diagrams…",
+    "Iris regarde l'image…": "Iris is looking at the picture…",
+    "L'image entourée et tes questions sont envoyées à l'IA.": (
+        "The circled picture and your questions are sent to the AI."
     ),
     "Le texte du PDF et tes questions sont envoyés à l'IA.": (
         "The PDF's text and your questions are sent to the AI."
     ),
-    "Le texte de l'article et tes questions sont envoyés à l'IA.": (
-        "The article's text and your questions are sent to the AI."
+    "Le texte et les images de l'article, et tes questions, sont envoyés à l'IA.": (
+        "The article's text and pictures, and your questions, are sent to the AI."
     ),
     "Réessayer": "Try again",
     "Fait": "Fact",
@@ -605,12 +629,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Click a point to see the original sentence."
     ),
     "Résumés, explications et réponses par l'IA": "AI summaries, explanations and answers",
-    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, l'article ou le "
-    "PDF affiché, avec ses images, est envoyé à l'IA (Groq), puis tes questions. Jamais sans "
-    "clic. Évite les documents confidentiels.": (
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, ou l'article ou le "
+    "PDF affiché avec ses images, est envoyé à l'IA (Groq), puis tes questions. Une image que tu "
+    "entoures à l'écran l'est aussi, et rien autour. Jamais sans clic. Évite les documents "
+    "confidentiels.": (
         "When you click “Summarize” or “Explain”, the selected text, or the article or PDF on "
-        "screen, with its pictures, is sent to the AI (Groq), then your questions. Never without "
-        "a click. Avoid confidential documents."
+        "screen with its pictures, is sent to the AI (Groq), then your questions. So is a picture "
+        "you circle on screen, and nothing around it. Never without a click. Avoid confidential "
+        "documents."
     ),
     "Comment t'en servir": "How to use it",
     "Accord pour l'IA": "AI consent",
@@ -622,19 +648,26 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Un article du web": "A web article",
     "Ouvre un article dans ton navigateur : la fleur d'Iris apparaît en bas à droite de sa "
-    "fenêtre. Clique dessus, sans rien sélectionner. Si l'article est réservé aux abonnés, "
-    "Iris ne lit que ce que la page affiche.": (
+    "fenêtre. Clique dessus, sans rien sélectionner. Iris regarde aussi les schémas de la "
+    "page. Si l'article est réservé aux abonnés, Iris ne lit que ce que la page affiche.": (
         "Open an article in your browser: the Iris flower appears at the bottom right of its "
-        "window. Click it, no need to select anything. If the article is for subscribers only, "
-        "Iris reads only what the page shows."
+        "window. Click it, no need to select anything. Iris looks at the diagrams of the page too. "
+        "If the article is for subscribers only, Iris reads only what the page shows."
     ),
     "Un PDF entier": "A whole PDF",
     "Ouvre un PDF : la même fleur apparaît en bas à droite de sa fenêtre. Clique dessus. "
-    "Si c'est un cours, elle te propose aussi de le réviser. Iris regarde aussi ses schémas "
-    "s'il est enregistré sur ton ordinateur, pas s'il est ouvert depuis un site.": (
+    "Si c'est un cours, elle te propose aussi de le réviser. Iris regarde aussi ses schémas. "
+    "Sur un site qui demande un mot de passe, enregistre d'abord le PDF sur ton ordinateur.": (
         "Open a PDF: the same flower appears at the bottom right of its window. Click it. "
-        "If it's a lesson, it also offers to help you study it. Iris looks at its diagrams too "
-        "if it is saved on your computer, not if it is open from a website."
+        "If it's a lesson, it also offers to help you study it. Iris looks at its diagrams too. "
+        "On a site that asks for a password, save the PDF on your computer first."
+    ),
+    "Une image, n'importe où": "A picture, anywhere",
+    "Fais un clic droit sur l'icône d'Iris, près de l'heure, puis « Expliquer une "
+    "image » : entoure un schéma avec la souris, dans Word, PowerPoint, une vidéo ou un "
+    "site, et Iris te l'explique.": (
+        "Right-click the Iris icon, near the clock, then “Explain a picture”: circle a "
+        "diagram with the mouse, in Word, PowerPoint, a video or a website, and Iris explains it."
     ),
     "À voix haute": "Out loud",
     (

@@ -32,6 +32,26 @@ def test_menu_has_the_three_expected_actions(qt_app: QApplication) -> None:
     assert labels == ["Ouvrir Iris", "Lancer au démarrage de Windows", "Quitter"]
 
 
+def test_the_menu_lets_the_user_have_an_image_explained(qt_app: QApplication) -> None:
+    """Seul chemin dans Word ou PowerPoint, où Iris n'affiche pas de pastille."""
+    del qt_app
+    asked: list[bool] = []
+    tray = AppTrayIcon(
+        QIcon(),
+        on_open=lambda: None,
+        on_quit=lambda: None,
+        autostart_enabled_provider=lambda: False,
+        on_autostart_toggled=lambda _: None,
+        on_show_picture=lambda: asked.append(True),
+    )
+    menu = tray.contextMenu()
+    assert menu is not None
+    action = menu.actions()[1]
+    assert action.text() == "Expliquer une image"
+    action.trigger()
+    assert asked == [True]
+
+
 def test_autostart_action_checked_state_reflects_the_provider(qt_app: QApplication) -> None:
     tray, _ = _build_tray(qt_app, autostart_enabled=False)
     menu = tray.contextMenu()

@@ -1,4 +1,4 @@
-"""Fausse IA qui regarde les schémas d'un PDF."""
+"""Fausse IA qui regarde les schémas d'un PDF ou d'une page web."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from shared import pdf_figures
+from shared import figure_explainer
 from shared.ai_models import MAX_PICTURES
 from shared.ask_ai import AiError
 
@@ -40,7 +40,7 @@ class FigureAi:
                 {
                     "page": page,
                     "kind": self.kinds.get(page, "schema"),
-                    "explanation": f"La courbe  {page}\nmonte puis redescend.",
+                    "sentences": [f"La courbe  {page}\nmonte", "puis redescend."],
                 }
                 for page in pages
             ]
@@ -50,5 +50,5 @@ class FigureAi:
 def use_figure_ai(monkeypatch: pytest.MonkeyPatch, *failures: AiError) -> FigureAi:
     """Remplace l'IA des schémas par une fausse."""
     ai = FigureAi(*failures)
-    monkeypatch.setattr(pdf_figures, "ask_ai", ai)
+    monkeypatch.setattr(figure_explainer, "ask_ai", ai)
     return ai

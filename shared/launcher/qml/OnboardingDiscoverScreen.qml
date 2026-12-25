@@ -42,7 +42,7 @@ Item {
             shown: true,
             title: Tr.translate("Il travaille sur ton PC"),
             text: Tr.translate(
-                "Jamais d'image de ton écran. L'IA ne sert que si tu l'acceptes, module par module."
+                "Aucune image de ton écran sans ton geste. L'IA ne sert que si tu l'acceptes, module par module."
             ),
         },
     ].filter(line => line.shown)
