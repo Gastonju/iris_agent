@@ -20,6 +20,9 @@ from shared.web_address import split_address
 logger = logging.getLogger(__name__)
 
 _USER_AGENT = "Iris/1.0"
+# Wikipédia refuse un programme qui ne dit pas où joindre son auteur (https://w.wiki/4wJS).
+_CONTACT_USER_AGENT = "Iris/1.0 (https://github.com/Gastonju/iris_agent)"
+_CONTACT_SITES = ("wikipedia.org", "wikimedia.org")
 _TIMEOUT_S = 10.0
 # Un site lent, morceau par morceau, ne doit pas retenir Iris.
 _DEADLINE_S = 30.0
@@ -70,7 +73,7 @@ def web_file(
             for _ in range(_MAX_REDIRECTS + 1):
                 if cancelled.is_set() or not _is_public(address):
                     return None
-                with client.stream("GET", address) as answer:
+                with client.stream("GET", address, headers=_introduction(address)) as answer:
                     if answer.next_request is not None:
                         address = str(answer.next_request.url)
                         continue
@@ -92,7 +95,14 @@ def web_file(
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(timeout=_TIMEOUT_S, headers={"User-Agent": _USER_AGENT})
+    return httpx.Client(timeout=_TIMEOUT_S)
+
+
+def _introduction(address: str) -> dict[str, str]:
+    """Comment Iris se présente à un site. Jamais rien sur l'utilisateur."""
+    host = split_address(address).hostname or ""
+    wants_contact = any(host == site or host.endswith(f".{site}") for site in _CONTACT_SITES)
+    return {"User-Agent": _CONTACT_USER_AGENT if wants_contact else _USER_AGENT}
 
 
 def _is_public(address: str) -> bool:

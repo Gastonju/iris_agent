@@ -152,8 +152,30 @@ def test_a_site_that_does_not_answer_is_not_an_error(
     assert caplog.text and "cours.test" not in caplog.text
 
 
-def test_iris_says_who_it_is_and_nothing_of_its_user() -> None:
+_WITH_CONTACT = "Iris/1.0 (https://github.com/Gastonju/iris_agent)"
+
+
+@pytest.mark.parametrize(
+    ("address", "introduction"),
+    [
+        (_ADDRESS, "Iris/1.0"),
+        ("https://fr.wikipedia.org/wiki/Mitose", _WITH_CONTACT),
+        ("https://upload.wikimedia.org/a.png", _WITH_CONTACT),
+        ("https://wikipedia.org/", _WITH_CONTACT),
+        ("https://fauxwikipedia.org/", "Iris/1.0"),
+        ("https://wikipedia.org.piege.test/", "Iris/1.0"),
+    ],
+)
+def test_only_wikipedia_is_told_how_to_reach_the_author(
+    monkeypatch: pytest.MonkeyPatch, address: str, introduction: str
+) -> None:
+    requests = use_web_site(monkeypatch, {})
+    web_file(address, _LIMIT)
+    [request] = requests
+    assert request.headers["User-Agent"] == introduction
+
+
+def test_a_request_never_waits_forever_nor_follows_a_site_blindly() -> None:
     with _client() as client:
-        assert client.headers["User-Agent"] == "Iris/1.0"
         assert client.timeout.read is not None
         assert not client.follow_redirects

@@ -179,7 +179,7 @@ Un cours arrive dans la fenêtre Tutor de trois façons : la page ouverte (« Ou
 
 - **PDF ouvert depuis un site** (`shared/web_file.py`) : au clic, Iris va chercher le même fichier sur le site, le garde en mémoire seulement, et le lit comme un fichier de l'ordinateur (schémas, vrais numéros de page, formules).
 - **Article ou page de cours** (`shared/web_figures.py`) : au clic, Iris récupère les images de la page et n'envoie à l'IA que celles qui ressemblent à des schémas, c'est-à-dire dessinées sur un fond uni. Une photo n'est regardée que si une question parle d'une image. Les dessins au format SVG et les graphiques interactifs ne sont pas récupérés.
-- **Site qui refuse** (mot de passe, abonnement, robots interdits comme Wikipédia) : Iris n'a ni les cookies ni le compte de l'utilisateur. Elle garde le texte lu par le navigateur et le dit.
+- **Site qui refuse** (mot de passe, abonnement, robots interdits) : Iris n'a ni les cookies ni le compte de l'utilisateur. Elle garde le texte lu par le navigateur et le dit. Wikipédia exige un contact : Iris lui donne, et à lui seul, l'adresse de ce dépôt.
 - **Partout ailleurs** (`modules/article_reader/zone_picker.py`) : « Expliquer une image », sur la carte de la page ou au clic droit sur l'icône d'Iris. L'utilisateur entoure une zone de l'écran, dans n'importe quelle application (Word, PowerPoint, vidéo), et seule cette zone part à l'IA. La photo de l'écran est prise à ce moment-là, reste en mémoire et disparaît aussitôt.
 
 L'envie de réviser se reconnaît à plusieurs signes (`study_sites.py`, `study_signs.py`), sans rien envoyer :
