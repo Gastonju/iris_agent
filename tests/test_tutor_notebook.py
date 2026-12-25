@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -153,13 +154,36 @@ def test_the_next_part_adds_its_cards_and_is_remembered(notebook: Notebook) -> N
     subject = notebook.add_course("Obligations", _COURSE, [_CARD])
     studied = notebook.last_course(subject)
     assert studied is not None
-    notebook.continue_course(studied.id, 3, [_OTHER])
+    notebook.continue_course(studied.id, _COURSE, 3, [_OTHER])
     continued = notebook.last_course(subject)
     assert continued is not None and continued.first == 3
     assert [card.question for card in notebook.due_cards(subject)] == [
         _CARD.question,
         _OTHER.question,
     ]
+
+
+def test_the_file_of_a_course_and_its_explained_figures_are_kept(
+    notebook: Notebook, tmp_path: Path
+) -> None:
+    course = replace(_COURSE, file=tmp_path / "bonds.pdf")
+    subject = notebook.add_course("Obligations", course, [_CARD])
+    studied = notebook.last_course(subject)
+    assert studied is not None and studied.course == course
+    explained = replace(course, pages=("Coupons", "", "Nominal\n⟦Schéma : Une courbe.⟧"))
+    notebook.continue_course(studied.id, explained, 3, [_OTHER])
+    continued = notebook.last_course(subject)
+    assert continued is not None and continued.course == explained
+
+
+def test_a_course_from_before_the_figures_has_no_file(
+    notebook: Notebook, clock: _Clock, tmp_path: Path
+) -> None:
+    subject = notebook.add_course("Obligations", _COURSE, [_CARD])
+    with closing(sqlite3.connect(tmp_path / "tutor.db")) as connection, connection:
+        connection.execute("DROP TABLE course_files")
+    studied = Notebook(tmp_path / "tutor.db", clock).last_course(subject)
+    assert studied is not None and studied.course == _COURSE
 
 
 def test_the_cards_of_the_last_course_come_first(notebook: Notebook) -> None:
@@ -170,7 +194,8 @@ def test_the_cards_of_the_last_course_come_first(notebook: Notebook) -> None:
 
 def test_a_forgotten_subject_leaves_nothing_behind(notebook: Notebook, tmp_path: Path) -> None:
     kept = notebook.add_cards("Options", [_CARD])
-    subject = notebook.add_course("Obligations", _COURSE, [_CARD, _OTHER])
+    course = replace(_COURSE, file=tmp_path / "bonds.pdf")
+    subject = notebook.add_course("Obligations", course, [_CARD, _OTHER])
     notebook.record_answer("Obligations", "Coupons", is_right=False, weak_point="Une erreur.")
     notebook.forget_subject(subject)
     assert [found.id for found in notebook.subjects()] == [kept]
@@ -180,6 +205,7 @@ def test_a_forgotten_subject_leaves_nothing_behind(notebook: Notebook, tmp_path:
         for count in (
             "SELECT COUNT(*) FROM courses",
             "SELECT COUNT(*) FROM course_pages",
+            "SELECT COUNT(*) FROM course_files",
             "SELECT COUNT(*) FROM card_sources",
             "SELECT COUNT(*) FROM mistakes",
         ):
@@ -192,6 +218,7 @@ def test_a_notebook_from_before_the_courses_still_opens(clock: _Clock, tmp_path:
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("DROP TABLE courses")
         connection.execute("DROP TABLE course_pages")
+        connection.execute("DROP TABLE course_files")
         connection.execute("DROP TABLE card_sources")
     notebook = Notebook(path, clock)
     [card] = notebook.due_cards(subject)

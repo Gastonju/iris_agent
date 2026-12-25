@@ -506,18 +506,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "it. Never while you type."
     ),
     (
-        "Quand tu demandes un indice, une fiche ou une explication : l'exercice ou le cours, et "
-        "tes réponses, relues tant que le panneau est ouvert."
+        "Quand tu demandes un indice, une fiche ou une explication : l'exercice ou le cours avec "
+        "ses schémas, et tes réponses, relues tant que le panneau est ouvert."
     ): (
-        "When you ask for a hint, a card or an explanation: the exercise or the lesson, and your "
-        "answers, checked as long as the panel is open."
+        "When you ask for a hint, a card or an explanation: the exercise or the lesson with its "
+        "diagrams, and your answers, checked as long as the panel is open."
     ),
     (
         "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
-        "l'article ou le PDF entier."
+        "l'article, ou le PDF entier avec ses images."
     ): (
         "When you ask for a summary, an explanation or an answer: the text you selected, the "
-        "article or the whole PDF."
+        "article, or the whole PDF with its pictures."
     ),
     "Oui": "Yes",
     "Non": "No",
@@ -571,6 +571,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Seuls le texte sélectionné et tes questions sont envoyés à l'IA.": (
         "Only the selected text and your questions are sent to the AI."
     ),
+    "Le texte et les images du PDF, et tes questions, sont envoyés à l'IA.": (
+        "The PDF's text and pictures, and your questions, are sent to the AI."
+    ),
+    "Iris lit le PDF et regarde ses schémas…": "Iris is reading the PDF and its diagrams…",
+    "D'après un schéma de la page {page}. Vérifie-le : Iris peut mal lire un dessin.": (
+        "From a diagram on page {page}. Check it: Iris can misread a drawing."
+    ),
+    "Iris n'a pas pu regarder les images de ce PDF : seul son texte est pris en compte.": (
+        "Iris could not look at this PDF's pictures: only its text is taken into account."
+    ),
+    "Iris a regardé {seen} des {count} images de ce PDF, les plus utiles d'abord. Pour une "
+    "autre, pose une question avec le numéro de sa page.": (
+        "Iris looked at {seen} of this PDF's {count} pictures, the most useful first. For another "
+        "one, ask a question with its page number."
+    ),
     "Le texte du PDF et tes questions sont envoyés à l'IA.": (
         "The PDF's text and your questions are sent to the AI."
     ),
@@ -591,11 +606,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Résumés, explications et réponses par l'IA": "AI summaries, explanations and answers",
     "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, l'article ou le "
-    "PDF affiché est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. Évite les "
-    "documents confidentiels.": (
+    "PDF affiché, avec ses images, est envoyé à l'IA (Groq), puis tes questions. Jamais sans "
+    "clic. Évite les documents confidentiels.": (
         "When you click “Summarize” or “Explain”, the selected text, or the article or PDF on "
-        "screen, is sent to the AI (Groq), then your questions. Never without a click. Avoid "
-        "confidential documents."
+        "screen, with its pictures, is sent to the AI (Groq), then your questions. Never without "
+        "a click. Avoid confidential documents."
     ),
     "Comment t'en servir": "How to use it",
     "Accord pour l'IA": "AI consent",
@@ -615,9 +630,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Un PDF entier": "A whole PDF",
     "Ouvre un PDF : la même fleur apparaît en bas à droite de sa fenêtre. Clique dessus. "
-    "Si c'est un cours, elle te propose aussi de le réviser.": (
+    "Si c'est un cours, elle te propose aussi de le réviser. Iris regarde aussi ses schémas "
+    "s'il est enregistré sur ton ordinateur, pas s'il est ouvert depuis un site.": (
         "Open a PDF: the same flower appears at the bottom right of its window. Click it. "
-        "If it's a lesson, it also offers to help you study it."
+        "If it's a lesson, it also offers to help you study it. Iris looks at its diagrams too "
+        "if it is saved on your computer, not if it is open from a website."
     ),
     "À voix haute": "Out loud",
     (
@@ -1112,13 +1129,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Indices, fiches et explications par l'IA": "AI hints, flashcards and explanations",
     "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice "
-    "ou les pages étudiées de ton cours et tes réponses sont envoyés à l'IA (Groq). Pendant "
-    "un exercice où tu as demandé de l'aide, tes réponses suivantes sont relues de la même "
-    "façon, jusqu'à ce que tu fermes le panneau.": (
+    "ou les pages étudiées de ton cours, avec leurs schémas, et tes réponses sont envoyés à "
+    "l'IA (Groq). Pendant un exercice où tu as demandé de l'aide, tes réponses suivantes sont "
+    "relues de la même façon, jusqu'à ce que tu fermes le panneau.": (
         "When you ask for a hint, flashcards, an explanation or questions, the exercise or the "
-        "pages you study in your course and your answers are sent to the AI (Groq). During an "
-        "exercise where you asked for help, your next answers are checked the same way, until "
-        "you close the panel."
+        "pages you study in your course, with their diagrams, and your answers are sent to the "
+        "AI (Groq). During an exercise where you asked for help, your next answers are checked "
+        "the same way, until you close the panel."
     ),
     "Révisions": "Reviews",
     "Cours, fiches et points faibles": "Courses, flashcards and weak spots",

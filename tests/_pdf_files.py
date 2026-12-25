@@ -17,6 +17,19 @@ def signs(*placed: tuple[str, float, float], size: float = 12) -> str:
     )
 
 
+def curve(x: float = 100, y: float = 400, *, end: float = 190) -> str:
+    """Une courbe qui finit à la hauteur `end`, et ses axes : 200 x 200 points, coin en `(x, y)`."""
+    return (
+        f"2 w {x} {y + 200} m {x} {y} l {x + 200} {y} l S "
+        f"{x + 10} {y + 10} m {x + 70} {y + 120} l {x + 130} {y + 90} l {x + 190} {y + end} l S"
+    )
+
+
+def photo(x: float = 100, y: float = 400, *, gray: float = 0.4) -> str:
+    """Rectangle plein de 200 x 200 points : pour Iris, une photo."""
+    return f"{gray} g {x} {y} 200 200 re f 0 g"
+
+
 def write_pdf(path: Path, *drawings: str) -> Path:
     """Écrit un PDF, un dessin par page."""
     kids = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(drawings)))

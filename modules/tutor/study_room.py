@@ -24,6 +24,7 @@ from modules.tutor.course import (
     part_from,
     pdf_key,
     text_key,
+    with_figures,
 )
 from modules.tutor.explain_view import ExplainView
 from modules.tutor.flash_card import CARD_WIDTH_PX
@@ -313,7 +314,7 @@ class StudyRoom(QObject):
             teacher: Teacher, subjects: list[str], notions: tuple[str, ...]
         ) -> _Prepared | PdfProblem:
             try:
-                course = load()
+                course = with_figures(load(), 1)
             except PdfError as error:
                 return error.problem
             part = part_from(course, 1)
@@ -334,11 +335,14 @@ class StudyRoom(QObject):
     def _continue(self, studied: StudiedCourse, part: CoursePart) -> None:
         """Prépare les fiches de la partie suivante du cours."""
 
-        def make(teacher: Teacher, subjects: list[str], notions: tuple[str, ...]) -> Deck:
-            return teacher.make_cards(studied.course.title, part, subjects, notions)
+        def make(teacher: Teacher, subjects: list[str], notions: tuple[str, ...]) -> _Prepared:
+            course = with_figures(studied.course, part.first)
+            pages = part_from(course, part.first) or part
+            return course, teacher.make_cards(course.title, pages, subjects, notions)
 
-        def on_done(deck: Deck) -> None:
-            self._notebook.continue_course(studied.id, part.first, deck.cards)
+        def on_done(prepared: _Prepared) -> None:
+            course, deck = prepared
+            self._notebook.continue_course(studied.id, course, part.first, deck.cards)
             self._show(self._revision)
 
         self._ask_for_cards("Iris prépare la suite de tes fiches…", make, on_done)

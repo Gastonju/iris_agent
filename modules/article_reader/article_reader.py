@@ -67,13 +67,16 @@ logger = logging.getLogger(__name__)
 _TITLE = "Aide à la lecture"
 _ENABLED_SETTING = "article_reader_enabled"
 _SELECTION_FOOTER = "Seuls le texte sélectionné et tes questions sont envoyés à l'IA."
-_PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
+_PDF_FOOTER = "Le texte et les images du PDF, et tes questions, sont envoyés à l'IA."
+# Ouvert depuis un site, le PDF n'est pas sur l'ordinateur : Iris n'en a que le texte.
+_WEB_PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
 _ARTICLE_FOOTER = "Le texte de l'article et tes questions sont envoyés à l'IA."
 _AI_OFF_TEXTS = (
     "L'IA est coupée pour Article Reader",
     "Les résumés, les explications et les réponses viennent de l'IA. Rien n'est envoyé tant "
     "que tu ne l'as pas allumée dans les réglages d'Article Reader.",
 )
+_PDF_READING = "Iris lit le PDF et regarde ses schémas…"
 _PDF_LOADING = "Iris attend que le PDF ait fini de charger. Laisse-le affiché."
 _SUMMARIZE, _EXPLAIN = "Résumer", "Expliquer"
 # Un lecteur PDF met plusieurs secondes à copier un gros document.
@@ -322,12 +325,15 @@ class ArticleReader(QObject):
         path = pdf.path
         title = path.name if path is not None else _page_title(self._document_window)
         if path is not None:
-            request = _Request(mode, _PDF_FOOTER, partial(read_pdf_file, path), title)
+            load = partial(read_pdf_file, path)
+            request = _Request(mode, _PDF_FOOTER, load, title, waiting=_PDF_READING)
         elif pdf.address:
             load = partial(self._load_from_browser, pdf)
-            request = _Request(mode, _PDF_FOOTER, load, title, waiting=_PDF_LOADING)
+            request = _Request(mode, _WEB_PDF_FOOTER, load, title, waiting=_PDF_LOADING)
         else:
-            request = _Request(mode, _PDF_FOOTER, _nothing_to_load, title, copy_from=pdf.window_id)
+            request = _Request(
+                mode, _WEB_PDF_FOOTER, _nothing_to_load, title, copy_from=pdf.window_id
+            )
         self._ask(request)
 
     def _load_from_browser(self, pdf: OpenPdf, cancelled: Event) -> SourceText:

@@ -131,7 +131,8 @@ class Chat(QObject):
             audio_bar: Barre d'écoute de `reading`, le cas échéant.
         """
         self.close()
-        reading = replace(reading, is_excerpt=source.is_excerpt)
+        figures, seen = source.figure_counts
+        reading = replace(reading, is_excerpt=source.is_excerpt, figures=figures, figures_seen=seen)
         reading_view = ReadingView(reading)
         reading_view.resized.connect(self._panel.refit)
         bottom = BottomBar(audio_bar)
