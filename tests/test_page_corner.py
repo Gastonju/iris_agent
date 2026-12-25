@@ -151,9 +151,12 @@ def test_the_offer_to_study_opens_by_itself_and_keeps_the_reading_help(screen: _
 
 
 def test_a_question_about_an_exercise_is_asked_alone(screen: _Screen) -> None:
-    question = replace(screen.study, presence=Presence.QUESTION, title="Tu bloques ?")
+    question = replace(screen.study, presence=Presence.QUESTION, title="Tu bloques ?", dismiss=None)
     screen.show(read=screen.read, study=question)
     assert screen.buttons == ["Un indice", "Ouvrir le Tutor"]
+    # Une liste de choix a son refus à part.
+    screen.show(study=replace(question, dismiss=screen.offer.dismiss))
+    assert screen.buttons == ["Un indice", "Ouvrir le Tutor", "Pas maintenant"]
 
 
 def test_a_help_on_request_never_shows_anything_alone(screen: _Screen) -> None:

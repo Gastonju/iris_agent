@@ -54,7 +54,7 @@ class PageHelp:
     window: tuple[int, str]
     area: ScreenBox
     presence: Presence
-    # Un ou deux boutons. `ON_REQUEST` : un seul, écrit comme un lien.
+    # Deux boutons par ligne. `ON_REQUEST` : un seul, écrit comme un lien.
     actions: tuple[CardAction, ...]
     title: str = "Besoin d'aide ?"
     text: str = ""
@@ -130,21 +130,22 @@ class PageCorner(QObject):
         """Contenu de la carte, `None` si la pastille suffit."""
         first = helps[0][1]
         if first.presence is Presence.QUESTION:
-            section = CardSection(first.actions)
-            return CardContent(first.title, first.text, (section,), topic=first.topic)
+            section, refusal = CardSection(first.actions), first.dismiss
+            links = () if refusal is None else (refusal,)
+            return CardContent(first.title, first.text, (section,), links, first.topic)
         is_offer = first.presence is Presence.OFFER
         if not is_offer and not self._menu_timer.isActive():
             return None
         visible = [pair for pair in helps if pair[1].presence is not Presence.ON_REQUEST]
-        links = [page_help.actions[0] for _, page_help in helps[len(visible) :]]
+        discreet = [page_help.actions[0] for _, page_help in helps[len(visible) :]]
         if not is_offer:
-            links.append(CardAction("Fermer", self._close_menu))
+            discreet.append(CardAction("Fermer", self._close_menu))
         is_alone = len(visible) == 1
         dismiss = first.dismiss
         if not is_offer and not is_alone:
             dismiss = CardAction("Masquer", self._dismiss_all)
         if dismiss is not None:
-            links.append(dismiss)
+            discreet.append(dismiss)
         return CardContent(
             title=first.title,
             text=first.text if is_offer or is_alone else _BOTH_TEXT,
@@ -152,7 +153,7 @@ class PageCorner(QObject):
                 CardSection(page_help.actions, "" if is_alone else section.value)
                 for section, page_help in visible
             ),
-            links=tuple(links),
+            links=tuple(discreet),
             topic=first.topic,
         )
 

@@ -18,7 +18,7 @@ from modules.tutor.lesson import Exchange, Explanation, ExplanationStep, NewCard
 from modules.tutor.notebook import Notebook
 from modules.tutor.page import FIELD_MARK, Page, PageWindow
 from modules.tutor.panel_views import AnswerBox
-from modules.tutor.study_page import current_exercise
+from modules.tutor.study_page import exercises_of
 from modules.tutor.teacher import Teacher
 from modules.tutor.tutor import Tutor
 from scripts.dev_tutor import demo_ask
@@ -45,6 +45,7 @@ from tests._tutor_scene import (
     bond_page,
     card,
     deck,
+    exercise_on,
     explanation,
     first_hint,
     right_review,
@@ -104,7 +105,7 @@ def make_tutor(
 def _see(tutor: Tutor, showing: Showing, page: Page | None = None, attempt: str = "") -> None:
     """Donne une observation au module, comme le ferait sa session en cours."""
     page = page or bond_page()
-    sight = Sight(showing, WINDOW, page, current_exercise(page), attempt or None)
+    sight = Sight(showing, WINDOW, page, exercises_of(page), exercise_on(page), attempt or None)
     tutor._on_sight(tutor._session_id, sight)
 
 
@@ -123,6 +124,11 @@ def _buttons(widget: QWidget) -> list[QPushButton]:
 
 def _click(widget: QWidget, text: str) -> None:
     next(button for button in _buttons(widget) if button.text() == text).click()
+
+
+def _choose(widget: QWidget, start: str) -> None:
+    """Choisit un exercice de la liste : son bouton peut être coupé, pas son nom complet."""
+    next(b for b in _buttons(widget) if b.accessibleName().startswith(start)).click()
 
 
 def _wait_text(qt_app: QApplication, widget: QWidget, text: str) -> None:
@@ -171,6 +177,124 @@ def test_a_lesson_without_exercise_only_offers_cards(make_tutor: MakeTutor) -> N
     labels = {button.text() for button in tutor.corner.card.findChildren(QPushButton)}
     assert "Un indice" not in labels
     assert "Ouvrir le Tutor" in labels
+
+
+def _sheet(count: int, statement: str = "Quelle probabilité ?") -> Page:
+    """Feuille d'exercices en PDF : rien n'y est à remplir."""
+    text = "\n".join(f"Exercice {number}\n{statement}" for number in range(1, count + 1))
+    return Page("TD 1.pdf", f"TD 1\n{text}", (), (0, 10_000))
+
+
+def test_each_exercise_of_a_sheet_has_its_own_hint(
+    make_tutor: MakeTutor, qt_app: QApplication
+) -> None:
+    ai = FakeAi(first_hint("Compte les cas."), first_hint("Dessine un arbre."))
+    tutor = make_tutor(ai)
+    _see(tutor, Showing.PILL, _sheet(3))
+    tutor.corner.pill.clicked.emit()
+    shown = [button.text() for button in _buttons(tutor.corner.card)]
+    assert shown[:4] == ["Exercice 1", "Exercice 2", "Exercice 3", "Ouvrir le Tutor"]
+    assert "Un indice" not in shown
+
+    panel = tutor.panel.window
+    _click(tutor.corner.card, "Exercice 2")
+    _wait_text(qt_app, panel, "Compte les cas.")
+    assert "Exercice 2" in ai.texts[0] and "Exercice 3" not in ai.texts[0]
+    assert "Exercice 2" in _texts(panel)
+
+    # D'un exercice à l'autre sans fermer le panneau.
+    _click(panel, "Un autre exercice")
+    assert "Sur quel exercice veux-tu un indice ?" in _texts(panel)
+    _choose(panel, "Exercice 3")
+    _wait_text(qt_app, panel, "Dessine un arbre.")
+    assert "Indice 1" in _texts(panel)
+
+    # De retour sur le premier, sa piste est toujours là.
+    _click(panel, "Un autre exercice")
+    _choose(panel, "Exercice 2")
+    assert "Compte les cas." in _texts(panel)
+    assert len(ai.texts) == 2
+
+
+def test_a_long_sheet_opens_the_list_in_the_panel(
+    make_tutor: MakeTutor, qt_app: QApplication
+) -> None:
+    tutor = make_tutor(FakeAi(first_hint()))
+    _see(tutor, Showing.STUCK, _sheet(11))
+    shown = [button.text() for button in _buttons(tutor.corner.card)]
+    assert shown == ["Choisir l'exercice", "Pas maintenant"]
+    _click(tutor.corner.card, "Choisir l'exercice")
+    listed = [button.accessibleName() for button in _buttons(tutor.panel.window)]
+    assert sum(text.startswith("Exercice ") for text in listed) == 11
+    # L'élève regarde un autre document avant de choisir.
+    _see(tutor, Showing.PILL, bond_page())
+    _choose(tutor.panel.window, "Exercice 11")
+    _wait_text(qt_app, tutor.panel.window, "Indice 1")
+
+
+def test_a_sheet_asks_which_exercise_is_hard(make_tutor: MakeTutor) -> None:
+    tutor = make_tutor()
+    _see(tutor, Showing.STUCK, _sheet(2))
+    card = tutor.corner.card
+    assert "Tu bloques sur un exercice ?" in _texts(card)
+    assert [b.text() for b in _buttons(card)] == ["Exercice 1", "Exercice 2", "Pas maintenant"]
+    _click(card, "Pas maintenant")
+    assert tutor.corner.pill.isVisible()
+
+
+def test_a_list_without_consent_points_to_the_settings(make_tutor: MakeTutor) -> None:
+    ai = FakeAi()
+    tutor = make_tutor(ai, ai_allowed=False)
+    _see(tutor, Showing.STUCK, _sheet(11))
+    _click(tutor.corner.card, "Choisir l'exercice")
+    assert "L'IA est coupée pour le Tutor" in _texts(tutor.panel.window)
+    assert ai.texts == []
+
+
+def test_an_exercise_goes_on_until_its_last_question(
+    make_tutor: MakeTutor, qt_app: QApplication
+) -> None:
+    ai = FakeAi(first_hint(), right_review(), first_hint("Question b) : pars de K."))
+    # La piste suivante n'a ni formule ni matière.
+    ai.answers[2] = {name: ai.answers[2][name] for name in ("hint", "points")}  # type: ignore[index]
+    tutor = make_tutor(ai)
+    _see(tutor, Showing.PILL, _sheet(1, "a) Le capital ?\nb) Le produit ?"))
+    tutor.corner.pill.clicked.emit()
+    _click(tutor.corner.card, "Un indice")
+    panel = tutor.panel.window
+    _wait_text(qt_app, panel, "Indice 1")
+    box = panel.findChild(AnswerBox)
+    assert box is not None
+    box.setText("il baisse")
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    _wait_text(qt_app, panel, "Tu y es")
+    qt_app.processEvents()
+    assert panel.findChild(AnswerBox) is not None
+    _click(panel, "Question suivante")
+    _wait_text(qt_app, panel, "Question b) : pars de K.")
+    assert "Indice 2" in _texts(panel)
+    assert ai.rules[2].count("L'élève en a fini avec la question") == 1
+
+
+def test_the_statement_comes_from_the_file(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path
+) -> None:
+    """À l'écran, le navigateur mélange les formules."""
+    file = tmp_path / "TD 1.pdf"
+    write_pdf(
+        file,
+        sentence("Exercice 1") + sentence("Calculer le prix exact.", 680),
+        sentence("Exercice 2"),
+    )
+    shown = replace(_sheet(2, "clacluer el pirx"), pdf=file)
+    ai = FakeAi(first_hint())
+    tutor = make_tutor(ai)
+    _see(tutor, Showing.PILL, shown)
+    tutor.corner.pill.clicked.emit()
+    _click(tutor.corner.card, "Exercice 1")
+    _wait_text(qt_app, tutor.panel.window, "Indice 1")
+    assert "Calculer le prix exact." in ai.texts[0]
+    assert "clacluer" not in ai.texts[0]
 
 
 def test_the_corner_never_takes_the_focus(make_tutor: MakeTutor) -> None:
@@ -779,7 +903,7 @@ def test_a_stopped_session_no_longer_shows_anything(make_tutor: MakeTutor) -> No
     old = tutor._session_id
     tutor.stop()
     page = bond_page()
-    tutor._on_sight(old, Sight(Showing.OFFER, WINDOW, page, current_exercise(page)))
+    tutor._on_sight(old, Sight(Showing.OFFER, WINDOW, page, exercises_of(page), exercise_on(page)))
     assert not tutor.corner.card.isVisible()
 
 

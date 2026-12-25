@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import os
 import sys
+import weakref
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,6 +17,7 @@ import pytest
 if sys.platform != "win32":
     pytest.skip("UI Automation n'existe que sous Windows.", allow_module_level=True)
 
+from modules.writing_coach import app_text
 from modules.writing_coach import windows_text_field as module
 from modules.writing_coach.faults import Fault
 from modules.writing_coach.windows_text_field import WindowsTextField, WindowsTextFieldReader
@@ -22,6 +25,18 @@ from shared.screen_area import ScreenBox
 
 _WINDOW = 42
 _START, _END = 0, 1
+
+
+@dataclass
+class FakeChild:
+    """Élément rangé dans le texte de Word."""
+
+    CurrentControlType: int
+    place: list[int]
+    CurrentAutomationId: str = ""
+
+    def fits(self, ends: list[int]) -> bool:
+        return ends[0] <= self.place[0] and self.place[1] <= ends[1]
 
 
 class FakeApp:
@@ -37,6 +52,13 @@ class FakeApp:
         self.retouch = lambda text: text
         # Position à laquelle l'application sélectionne vraiment, quand elle se trompe.
         self.shift = 0
+        # Word et Chrome décalent les étendues quand on tape avant leur fin, pas Firefox.
+        self.ranges_follow = True
+        self.ranges: weakref.WeakSet[FakeRange] = weakref.WeakSet()
+        # Word ne rend jamais plus de 65 000 caractères, quoi qu'on lui demande.
+        self.most_read = 1_000_000
+        # Éléments que Word range dans son texte : pages, tableaux, équations.
+        self.children: list[FakeChild] = []
 
     @property
     def DocumentRange(self) -> FakeRange:  # noqa: N802
@@ -54,7 +76,16 @@ class FakeApp:
         start, end = self.selection
         self.content = self.retouch(self.content[:start] + text + self.content[end:])
         self.selection = (start + len(text),) * 2
+        if self.ranges_follow:
+            for known in self.ranges:
+                known.ends = [
+                    at + len(text) - (end - start) * (at >= end) if at >= end else at
+                    for at in known.ends
+                ]
         return True
+
+    def RangeFromChild(self, child: FakeChild) -> FakeRange:  # noqa: N802
+        return FakeRange(self, *child.place)
 
 
 class FakeRange:
@@ -62,9 +93,28 @@ class FakeRange:
 
     def __init__(self, app: FakeApp, start: int, end: int) -> None:
         self.app, self.ends = app, [start, end]
+        app.ranges.add(self)
 
-    def GetText(self, _limit: int) -> str:  # noqa: N802
-        return self.app.content[self.ends[0] : self.ends[1]]
+    def GetText(self, limit: int) -> str:  # noqa: N802
+        most = self.app.most_read if limit < 0 else min(limit, self.app.most_read)
+        return self.app.content[self.ends[0] : self.ends[1]][:most]
+
+    def CompareEndpoints(self, mine: int, other: FakeRange, its: int) -> int:  # noqa: N802
+        return self.ends[mine] - other.ends[its]
+
+    def ExpandToEnclosingUnit(self, unit: int) -> None:  # noqa: N802
+        assert unit == module._PARAGRAPH
+        end = self.app.content.find("\n", self.ends[0])
+        self.ends = [
+            self.app.content.rfind("\n", 0, self.ends[0]) + 1,
+            len(self.app.content) if end < 0 else end + 1,
+        ]
+
+    def GetChildren(self) -> SimpleNamespace:  # noqa: N802
+        """Enfants directs : ceux d'une page ou d'un tableau se demandent à leur étendue."""
+        inside = [c for c in self.app.children if c.fits(self.ends) and c.place != self.ends]
+        direct = [c for c in inside if not any(o is not c and c.fits(o.place) for o in inside)]
+        return SimpleNamespace(Length=len(direct), GetElement=direct.__getitem__)
 
     def Clone(self) -> FakeRange:  # noqa: N802
         return FakeRange(self.app, *self.ends)
@@ -93,20 +143,25 @@ class FakeRange:
 @pytest.fixture(autouse=True)
 def _fast_and_isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(module, "_CONFIRM_DELAY_S", 0)
+    monkeypatch.setattr(app_text, "_CONFIRM_DELAY_S", 0)
     monkeypatch.setattr(module, "_SELECT_TIMEOUT_S", 0)
-    monkeypatch.setattr(module, "_TYPE_TIMEOUT_S", 0)
+    monkeypatch.setattr(app_text, "_TYPE_TIMEOUT_S", 0)
     monkeypatch.setattr(module.win32gui, "GetForegroundWindow", lambda: _WINDOW)
     monkeypatch.setattr(module.win32gui, "GetWindowRect", lambda _window: (0, 0, 400, 300))
     monkeypatch.setattr(module, "_process_name", lambda _process_id: "mail.exe")
 
 
 def _field(
-    app: FakeApp, monkeypatch: pytest.MonkeyPatch, *, is_chromium: bool = True
+    app: FakeApp,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    is_chromium: bool = True,
+    is_word: bool = False,
 ) -> WindowsTextField:
     monkeypatch.setattr(module, "type_text", app.type_text)
     place = SimpleNamespace(left=10, top=10, right=390, bottom=290)
     element = SimpleNamespace(CurrentBoundingRectangle=place, CachedProcessId=1)
-    return WindowsTextField(element, app, (_WINDOW, (1,)), is_chromium=is_chromium)
+    return WindowsTextField(element, app, (_WINDOW, (1,)), is_chromium=is_chromium, is_word=is_word)
 
 
 def _fault(text: str, wrong: str, fix: str, nth: int = 0) -> Fault:
@@ -310,6 +365,7 @@ def _reader(
     values.update({getattr(module, name): value for name, value in properties.items()})
     element = SimpleNamespace(
         GetCachedPropertyValue=values.__getitem__,
+        CachedProcessId=1,
         GetCurrentPattern=lambda _pattern: SimpleNamespace(QueryInterface=lambda _api: app),
     )
     monkeypatch.setattr(
@@ -365,3 +421,135 @@ def test_code_terminals_and_password_managers_are_never_read(
 ) -> None:
     monkeypatch.setattr(module, "_process_name", lambda _process_id: name)
     assert _reader(monkeypatch, FakeApp("secret")).focused() is None
+
+
+# ─── Longs documents ──────────────────────────────────────────────────────────
+
+_LINE = "Le modèle suppose que le capital augmente peu à peu.\n"
+_WORD = {"_FRAMEWORK_ID": "Win32", "_CLASS_NAME": "_WwG", "_CONTROL_TYPE": module._DOCUMENT}
+_FIREFOX = {"_FRAMEWORK_ID": "Gecko"}
+_APPS = pytest.mark.parametrize(
+    "properties", [_WORD, _FIREFOX, {}], ids=["word", "firefox", "chrome"]
+)
+
+
+def _report(monkeypatch: pytest.MonkeyPatch, properties: dict[str, object]) -> FakeApp:
+    """Rapport de 90 000 caractères, une faute au milieu et une à la fin."""
+    lines = [_LINE] * 1700
+    lines[850] = "MILIEU je vous envoi mon rapport.\n"
+    app = FakeApp("".join(lines) + "FIN je vous envoi mon rapport.")
+    if properties is _WORD:
+        app.most_read = 65_000
+    app.ranges_follow = properties is not _FIREFOX
+    monkeypatch.setattr(module, "type_text", app.type_text)
+    return app
+
+
+@_APPS
+@pytest.mark.parametrize("place", ["MILIEU", "FIN"])
+def test_a_long_report_is_corrected_where_the_cursor_is(
+    monkeypatch: pytest.MonkeyPatch, properties: dict[str, object], place: str
+) -> None:
+    app = _report(monkeypatch, properties)
+    app.selection = (app.content.index(place) + 3,) * 2
+    field = _reader(monkeypatch, app, **properties).focused()
+    assert field is not None
+    text = field.text() or ""
+    line = f"{place} je vous envoi mon rapport."
+    assert text.count(line) == 1
+    assert text[field.cursor() - 3 :].startswith(place)
+    start = text.index(line) + line.index("envoi")
+    before = app.content
+    assert field.replace(text, Fault(start, "envoi", "envoie", "", ""))
+    assert app.content == before.replace(line, line.replace("envoi", "envoie"))
+    assert field.text() == text.replace(line, line.replace("envoi", "envoie"))
+
+
+@_APPS
+def test_typing_in_a_long_report_stays_in_the_same_field(
+    monkeypatch: pytest.MonkeyPatch, properties: dict[str, object]
+) -> None:
+    """Sinon Iris croirait à chaque lettre découvrir un nouveau texte, et ne dirait rien."""
+    app = _report(monkeypatch, properties)
+    reader = _reader(monkeypatch, app, **properties)
+    field = reader.focused()
+    assert field is not None
+    for typed in (" Merci", " de", " votre", " réponse."):
+        app.type_text(typed, _WINDOW)
+        assert reader.focused() is field
+        assert (field.text() or "").endswith(typed)
+
+
+@pytest.mark.parametrize(("here", "there"), [("FIN", "MILIEU"), ("MILIEU", "FIN")])
+def test_going_to_another_page_opens_another_part(
+    monkeypatch: pytest.MonkeyPatch, here: str, there: str
+) -> None:
+    app = _report(monkeypatch, _WORD)
+    reader = _reader(monkeypatch, app, **_WORD)
+    app.selection = (app.content.index(here),) * 2
+    first = reader.focused()
+    app.selection = (app.content.index(there),) * 2
+    second = reader.focused()
+    assert first is not None and second is not None
+    assert second.key != first.key
+    assert there in (second.text() or "")
+    assert here not in (second.text() or "")
+
+
+@pytest.mark.parametrize(("properties", "is_cut"), [(_WORD, True), (_FIREFOX, False)])
+def test_a_text_that_becomes_long_is_then_read_by_parts(
+    monkeypatch: pytest.MonkeyPatch, properties: dict[str, object], is_cut: bool
+) -> None:
+    app = FakeApp("Court.\n")
+    reader = _reader(monkeypatch, app, **properties)
+    before = reader.focused()
+    assert before is not None and before.text() == app.content
+    app.type_text(_LINE * 400, _WINDOW)
+    # Le relevé en cours lit encore tout, le suivant ouvre une partie.
+    assert before.text() == app.content
+    after = reader.focused()
+    assert after is not None
+    assert (after.key != before.key) is is_cut
+    assert (len(after.text() or "") < len(app.content)) is is_cut
+
+
+# ─── Équations de Word ────────────────────────────────────────────────────────
+
+
+def _with_equation(content: str, spoken: str, *around: tuple[int, str]) -> FakeApp:
+    """Texte dont l'équation, lue à voix haute, est rangée dans chaque élément `around`."""
+    app = FakeApp(content)
+    at = content.index(spoken)
+    app.children = [FakeChild(kind, [0, len(content)], name) for kind, name in around]
+    app.children.append(FakeChild(module._CUSTOM, [at, at + len(spoken)]))
+    return app
+
+
+@pytest.mark.parametrize(
+    "around",
+    [
+        [],
+        [(module._CUSTOM, "UIA_AutomationId_Word_Page_3")],
+        [(module._TABLE, "")],
+        [(module._TABLE_CELL, "")],
+    ],
+    ids=["texte", "page", "tableau", "case"],
+)
+def test_an_equation_is_never_read_as_words(
+    monkeypatch: pytest.MonkeyPatch, around: list[tuple[int, str]]
+) -> None:
+    content = "On pose k equals s over n puis on envoi le tout"
+    app = _with_equation(content, "k equals s over n", *around)
+    field = _field(app, monkeypatch, is_chromium=False, is_word=True)
+    text = field.text()
+    assert text is not None
+    assert text.split() == ["On", "pose", "puis", "on", "envoi", "le", "tout"]
+    # Même longueur : la faute qui suit est corrigée au bon endroit.
+    assert text.index("envoi") == content.index("envoi")
+    assert field.replace(text, _fault(text, "envoi", "envoie"))
+    assert app.content == content.replace("envoi", "envoie")
+
+
+def test_equations_are_not_looked_for_outside_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _with_equation("On pose k equals s", "k equals s")
+    assert _field(app, monkeypatch, is_word=False).text() == app.content

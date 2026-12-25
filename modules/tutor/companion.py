@@ -5,14 +5,13 @@ Ne sait rien de Windows, de Qt ni de l'IA : la page et l'horloge lui sont fourni
 
 from __future__ import annotations
 
-import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from modules.tutor.page import AnswerField, Page, PageReader, PageWindow
-from modules.tutor.study_page import Exercise, current_exercise
+from modules.tutor.page import AnswerField, Page, PageReader, PageWindow, shows_pdf
+from modules.tutor.study_page import Exercise, current_exercise, exercises_of
 from modules.tutor.study_signs import (
     Evidence,
     evidence_in,
@@ -44,7 +43,6 @@ _REST_PER_READING_S = 4
 # Au-delà, l'ordinateur était en veille : ce temps ne compte pas.
 _MAX_TICK_S = 5
 _MAX_REMEMBERED_PAGES = 200
-_PDF_NAME = re.compile(r"\.pdf\b", re.IGNORECASE)
 # La page a réagi pendant la frappe : c'est peut-être Entrée, ou un compteur de caractères.
 _ANSWER_PAUSE_S = 2.5
 
@@ -67,6 +65,9 @@ class Sight:
     showing: Showing
     window: PageWindow | None = None
     page: Page | None = None
+    # Exercices de la page, ou la page entière s'il n'y en a pas de numéroté.
+    exercises: tuple[Exercise, ...] = ()
+    # Celui où se trouve l'élève, ou celui de sa réponse.
     exercise: Exercise | None = None
     # Réponse terminée, à relire. Seulement si l'élève a demandé de l'aide sur l'exercice.
     attempt: str | None = None
@@ -169,9 +170,10 @@ class Companion:
         self._known(window).declined = True
         self._no_offer_before = self._clock() + pause_s
 
-    def leave_alone(self, window: PageWindow, exercise: Exercise) -> None:
-        """L'élève veut chercher seul : cet exercice ne sera plus proposé."""
-        self._work(window, exercise).asked = True
+    def leave_alone(self, window: PageWindow, exercises: Iterable[Exercise]) -> None:
+        """L'élève veut chercher seul : plus de question sur ces exercices."""
+        for exercise in exercises:
+            self._work(window, exercise).asked = True
 
     def help_with(self, window: PageWindow, exercise: Exercise) -> None:
         """L'élève a demandé de l'aide : ses prochaines réponses seront relues."""
@@ -238,15 +240,20 @@ class Companion:
         if page is None or is_video(page.address):
             # Le texte d'une page de vidéos est celui des commentaires et des autres vidéos.
             return Sight(Showing.PILL, window, page)
-        exercise = current_exercise(page)
-        work = self._work(window, exercise)
-        self._watch_typing(work, exercise, elapsed)
-        attempt = _finished_answer(work, exercise) if work.helped else None
-        if attempt is not None:
-            work.judged = _values(exercise.fields)
+        exercises = exercises_of(page)
+        current = current_exercise(page, exercises)
+        for exercise in exercises:
+            work = self._work(window, exercise)
+            self._watch_typing(work, exercise, elapsed)
+            attempt = _finished_answer(work, exercise) if work.helped else None
+            if attempt is not None:
+                work.judged = _values(exercise.fields)
+                return Sight(Showing.PILL, window, page, exercises, exercise, attempt)
+        work = self._work(window, current)
+        work.stuck_s += elapsed if current.is_solvable else 0
         is_stuck = work.stuck_s >= STUCK_AFTER_S and not work.asked
         showing = Showing.STUCK if is_stuck else Showing.PILL
-        return Sight(showing, window, page, exercise, attempt)
+        return Sight(showing, window, page, exercises, current)
 
     @staticmethod
     def _watch_typing(work: _Work, exercise: Exercise, elapsed: float) -> None:
@@ -258,7 +265,6 @@ class Companion:
             work.page_reacted, work.page_reacted_while_typing = False, page_changed
         else:
             work.idle_s += elapsed
-            work.stuck_s += elapsed if exercise.is_solvable else 0
             work.page_reacted = work.page_reacted or page_changed
         work.fields, work.statement = exercise.fields, statement
 
@@ -267,7 +273,7 @@ def _is_document(page: Page | None) -> bool:
     """Un PDF, même sans rapport avec un cours : on peut toujours vouloir l'apprendre."""
     if page is None:
         return False
-    return page.pdf is not None or _PDF_NAME.search(f"{page.title}\n{page.address}") is not None
+    return page.pdf is not None or shows_pdf(page.title, page.address)
 
 
 def _finished_answer(work: _Work, exercise: Exercise) -> str | None:

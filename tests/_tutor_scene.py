@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from modules.tutor.page import FIELD_MARK, AnswerField, Page, PageWindow
+from modules.tutor.study_page import Exercise, current_exercise, exercises_of
 from modules.tutor.teacher_rules import CARD_KINDS
 from modules.tutor.tutor import Tutor
 from shared.screen_area import ScreenBox
@@ -28,6 +29,11 @@ def bond_page(answer: str = "", *, has_focus: bool = False, verdict: str = "") -
     )
     field = AnswerField("Ta réponse", answer, has_focus)
     return Page(TITLE, text, (field,), (0, len(text)))
+
+
+def exercise_on(page: Page) -> Exercise:
+    """Exercice où se trouve l'élève."""
+    return current_exercise(page, exercises_of(page))
 
 
 class FakeReader:
@@ -104,10 +110,11 @@ def first_hint(hint: str = "Place les flux dans le temps.") -> dict[str, Any]:
     }
 
 
-def wrong_review(text: str = "Tu as additionné 5 et 105. Par combien diviser ?") -> dict[str, Any]:
+def wrong_review(text: str = "Tu as additionné 5 et 105.") -> dict[str, Any]:
     return {
         "is_right": False,
         "text": text,
+        "question": "Par combien diviser ?",
         "points": points(note="÷ ?"),
         "weak_point": "Tu as additionné les flux sans les actualiser.",
         "card_question": "",
@@ -119,6 +126,7 @@ def right_review() -> dict[str, Any]:
     return {
         "is_right": True,
         "text": "Le coupon dépasse le taux du marché.",
+        "question": "",
         "points": points("101,89 €", "÷ 1,04 = 4,81"),
         "weak_point": "",
         "card_question": "Pourquoi une obligation cote-t-elle au-dessus de 100 € ?",

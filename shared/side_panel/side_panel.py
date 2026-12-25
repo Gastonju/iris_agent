@@ -96,6 +96,8 @@ class SidePanel(FloatingWidget):
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # Sinon Qt réserve la place d'une barre de défilement, plus haute qu'un court message.
+        self._scroll.setMinimumHeight(1)
         self._footer = QLabel()
         self._footer.setWordWrap(True)
         # Peut contenir le titre d'une page : jamais interprété comme du HTML.

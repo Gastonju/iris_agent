@@ -10,6 +10,7 @@ from modules.tutor.study_signs import (
     evidence_in,
     is_course_file,
     is_exam,
+    is_exercise_file,
     is_study_search,
 )
 
@@ -205,6 +206,11 @@ def test_iris_never_helps_with_a_quiz_of_the_school(address: str, expected: bool
         "TP2.ipynb - Colab - Google Chrome",
         "Chapitre 3 - Coffre - Obsidian v1.6.7",
         "Bac blanc maths.pdf - Google Chrome",
+        "Lab1_2019.pdf - Google Chrome",
+        "3-TD-algebre-Relationnelle_version-feuille.pdf - Google Chrome",
+        "QEMACRO2026Fall_problemset2.pdf - Google Chrome",
+        "Livret-dexercices.pdf - Google Chrome",
+        "HW03_Take_Home_Assignment_2026.pdf - Google Chrome",
     ],
 )
 def test_the_name_of_a_document_is_enough(window_title: str) -> None:
@@ -224,7 +230,25 @@ def test_the_name_of_a_document_is_enough(window_title: str) -> None:
         "exam results - Google Chrome",
         "Document1 - Word",
         "Révision des prix.docx - Word",
+        "2024 TD Ameritrade.pdf - Google Chrome",
+        "lab results.pdf - Google Chrome",
+        "Assignment agreement.pdf - Google Chrome",
     ],
 )
 def test_an_ordinary_file_or_a_web_page_must_be_read_first(window_title: str) -> None:
     assert not is_course_file(window_title)
+
+
+@pytest.mark.parametrize(
+    ("window_title", "expected"),
+    [
+        ("Lab1_2019.pdf - Google Chrome", True),
+        ("18-SQL3-Exercices-2024.pdf - Google Chrome", True),
+        ("TD3 - Word", True),
+        ("Macro_Lecture_chapter4_2026.pdf - Google Chrome", False),
+        ("Rapport_exercice_2024.pdf - Google Chrome", False),
+        ("Lab 1 - Google Chrome", False),
+    ],
+)
+def test_a_sheet_of_exercises_is_told_from_a_lesson(window_title: str, expected: bool) -> None:
+    assert is_exercise_file(window_title) is expected

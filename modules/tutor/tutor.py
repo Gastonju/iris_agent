@@ -7,7 +7,7 @@ et jamais sans l'accord de l'élève (voir `AiDesk`).
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 
 from PySide6.QtCore import QObject, Signal
@@ -32,6 +32,19 @@ from shared.screen_area import screen_of
 from shared.web_address import is_video
 
 _ENABLED_SETTING = "tutor_enabled"
+# Au-delà, la carte prendrait trop de place : la liste s'ouvre dans le panneau.
+_MAX_EXERCISES_ON_CARD = 6
+
+
+@dataclass(frozen=True)
+class _HintOn:
+    """Clic sur le bouton d'un exercice. Deux cartes identiques doivent rester égales."""
+
+    give_hint: Callable[[str], None]
+    exercise: str
+
+    def __call__(self) -> None:
+        self.give_hint(self.exercise)
 
 
 class Tutor(QObject):
@@ -76,6 +89,9 @@ class Tutor(QObject):
         self._sight = NOTHING
         # Page et exercice où l'élève a demandé de l'aide.
         self._helped: tuple[PageWindow, Exercise] | None = None
+        # Page sur laquelle le panneau s'est ouvert, et ses exercices : l'élève peut en regarder
+        # une autre pendant ce temps.
+        self._panel_page: tuple[PageWindow, tuple[Exercise, ...]] | None = None
         # Un accès par fenêtre : une demande de l'une n'annule pas celle de l'autre.
         self._panel_desk = AiDesk(consents, create_teacher, self)
         self._room_desk = AiDesk(consents, create_teacher, self)
@@ -86,6 +102,7 @@ class Tutor(QObject):
         self.panel = HintPanel(
             self._notebook,
             self._panel_desk,
+            on_choose=self._help_with,
             on_solved=self._stop_reading_answers,
             on_open_room=lambda subject_id: self.room.open(subject_id=subject_id),
             on_open_settings=self.settings_requested.emit,
@@ -203,17 +220,8 @@ class Tutor(QObject):
             text = "Je peux t'accompagner sur cette page, ou dans le Tutor."
             accompany = CardAction("Ici, sur la page", self._accompany)
             return replace(offer, text=text, actions=(accompany, open_room))
-        if sight.showing is Showing.STUCK:
-            return replace(
-                base,
-                presence=Presence.QUESTION,
-                title="Tu bloques sur cette question ?",
-                text="Je peux te donner un indice.",
-                actions=(
-                    CardAction("Un indice", self._give_hint),
-                    CardAction("Pas maintenant", self._leave_alone),
-                ),
-            )
+        if sight.showing is Showing.STUCK and sight.exercise is not None:
+            return self._stuck_question(replace(base, presence=Presence.QUESTION), sight)
         if sight.showing is not Showing.PILL:
             return base
         pill = replace(
@@ -225,12 +233,37 @@ class Tutor(QObject):
         if sight.exercise is None or not sight.exercise.is_solvable:
             text = "Je peux t'expliquer cette page et préparer des fiches."
             return replace(pill, text=text, actions=(open_room,))
+        text = "Un indice sur « {topic} », ou des fiches sur toute la page."
+        if len(sight.exercises) > 1:
+            text = "Un indice sur un exercice, ou des fiches sur toute la page."
+        actions = (*self._hint_buttons(sight.exercises), open_room)
+        return replace(pill, text=text, topic=sight.exercise.name, actions=actions)
+
+    def _stuck_question(self, question: PageHelp, sight: Sight) -> PageHelp:
+        exercise, not_now = sight.exercise, CardAction("Pas maintenant", self._leave_alone)
+        if exercise is not None and (exercise.fields or len(sight.exercises) == 1):
+            return replace(
+                question,
+                title="Tu bloques sur cette question ?",
+                text="Je peux te donner un indice.",
+                actions=(*self._hint_buttons((exercise,)), not_now),
+            )
+        # Sur un PDF, rien ne dit lequel il cherche.
         return replace(
-            pill,
-            text="Un indice sur « {topic} », ou des fiches sur toute la page.",
-            topic=sight.exercise.name,
-            actions=(CardAction("Un indice", self._give_hint), open_room),
+            question,
+            title="Tu bloques sur un exercice ?",
+            text="Dis-moi lequel, je te donne un indice.",
+            actions=self._hint_buttons(sight.exercises),
+            dismiss=not_now,
         )
+
+    def _hint_buttons(self, exercises: tuple[Exercise, ...]) -> tuple[CardAction, ...]:
+        if len(exercises) == 1:
+            return (CardAction("Un indice", _HintOn(self._give_hint, exercises[0].name)),)
+        if len(exercises) > _MAX_EXERCISES_ON_CARD:
+            return (CardAction("Choisir l'exercice", self._choose_exercise),)
+        names = [exercise.name for exercise in exercises]
+        return tuple(CardAction(name, _HintOn(self._give_hint, name)) for name in names)
 
     # ─── Choix de l'élève ─────────────────────────────────────────────────────
 
@@ -245,18 +278,35 @@ class Tutor(QObject):
         self._show_now(Showing.ON_REQUEST)
 
     def _leave_alone(self) -> None:
-        window, exercise = self._sight.window, self._sight.exercise
-        if window is not None and exercise is not None:
-            self._post(lambda companion: companion.leave_alone(window, exercise))
+        window, exercises = self._sight.window, self._sight.exercises
+        if window is not None:
+            self._post(lambda companion: companion.leave_alone(window, exercises))
         self._show_now(Showing.PILL)
 
-    def _give_hint(self) -> None:
-        window, exercise = self._sight.window, self._sight.exercise
-        if window is None or exercise is None:
+    def _choose_exercise(self) -> None:
+        window, exercises = self._sight.window, self._sight.exercises
+        if window is not None:
+            self._panel_page = window, exercises
+            self.panel.choose_among(exercises, screen_of(window.area))
+
+    def _give_hint(self, name: str) -> None:
+        window, exercises = self._sight.window, self._sight.exercises
+        exercise = next((one for one in exercises if one.name == name), None)
+        if window is not None and exercise is not None:
+            self._panel_page = window, exercises
+            self._help_with(exercise)
+
+    def _help_with(self, exercise: Exercise) -> None:
+        if self._panel_page is None:
             return
+        window, exercises = self._panel_page
+        self._stop_reading_answers()
         self._helped = (window, exercise)
+        # Il sait où demander un indice : inutile de lui reposer la question sur cette feuille.
+        self._post(lambda companion: companion.leave_alone(window, exercises))
         self._post(lambda companion: companion.help_with(window, exercise))
-        self.panel.help_with((window.key, exercise.name), exercise, screen_of(window.area))
+        screen = screen_of(window.area)
+        self.panel.help_with((window.key, exercise.name), exercise, screen, exercises)
 
     def _open_room_for_page(self) -> None:
         window, page = self._sight.window, self._sight.page

@@ -199,6 +199,40 @@ def test_a_pdf_of_this_computer_is_found_by_its_address(tmp_path: Path) -> None:
     assert page.pdf == file
 
 
+def test_the_boxes_of_the_pdf_viewer_are_not_answers(tmp_path: Path) -> None:
+    """« Numéro de page » et « Zoom » faisaient passer tous les cours pour des exercices."""
+    file = tmp_path / "Lecture 4.pdf"
+    file.touch()
+    text = "1 / 73\r\nChapter 4"
+    shown = _document(text, _field("1", label="Page number", place=0, focus=True))
+    shown.properties["value"] = file.as_uri()
+    page = _read(shown)
+    assert page is not None
+    assert page.fields == ()
+    assert FIELD_MARK not in page.text
+
+
+@pytest.mark.parametrize(
+    ("label", "is_answer"),
+    [
+        ("Votre e-mail *", False),
+        ("Nom", False),
+        ("Laisser un commentaire", False),
+        ("Add a comment…", False),
+        ("Page number", False),
+        ("Nom de la molécule", True),
+        ("Comment évolue le prix ?", True),
+        ("", True),
+    ],
+)
+def test_what_is_asked_to_a_visitor_is_not_an_exercise(label: str, is_answer: bool) -> None:
+    page = _read(_document(_PAGE, _field("110", label=label)))
+    assert page is not None
+    assert bool(page.fields) is is_answer
+    # Ce que la personne a tapé dans un tel champ n'est jamais gardé.
+    assert "110" not in page.text
+
+
 def test_a_web_page_has_no_file() -> None:
     document = _document(_PAGE)
     document.properties["value"] = "https://example.org/cours.pdf"
@@ -273,7 +307,7 @@ def test_an_application_that_stops_answering_gives_nothing_then_recovers() -> No
             raise comtypes.COMError(-2147220991, "", (None,) * 5)
 
     fake: Any = reader
-    fake._document = module._Document(WINDOW, document, _Broken(), False, None, None)
+    fake._document = module._Document(WINDOW, document, _Broken(), False, None, True, None)
     assert reader.read(WINDOW) is None
     document.pattern = working
     assert reader.read(WINDOW) is not None

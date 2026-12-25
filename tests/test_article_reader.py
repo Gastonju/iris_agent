@@ -1404,6 +1404,19 @@ def test_the_scrollbar_never_narrows_the_text(qt_app: QApplication) -> None:
     panel.hide()
 
 
+def test_the_panel_shrinks_to_a_very_short_message(qt_app: QApplication) -> None:
+    """Sinon Windows refuse la taille demandée, et laisse un vide sous le message."""
+    message = QLabel("Fini.")
+    message.setFixedHeight(20)
+    panel = SidePanel("Writing Coach")
+    panel.set_content(message)
+    panel.open_on()
+    qt_app.processEvents()
+    assert panel.findChild(QScrollArea).height() == 20
+    assert panel.layout().minimumSize().height() <= panel.height()
+    panel.hide()
+
+
 def test_the_formula_of_an_original_sentence_is_drawn() -> None:
     point = ReadingPoint(PointKind.FACT, "Une règle.", r"On a $\frac{K}{L} = 2$ ici.", 7)
     view = ReadingView(Reading("Titre", (point,)))

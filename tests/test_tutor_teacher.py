@@ -6,7 +6,7 @@ import pytest
 
 from modules.tutor.course import CoursePart
 from modules.tutor.lesson import Exchange, Explanation, Hint, StudyMode, Turn
-from modules.tutor.study_page import Exercise, current_exercise
+from modules.tutor.study_page import Exercise
 from modules.tutor.teacher import PRACTICE_QUESTIONS, Teacher
 from modules.tutor.teacher_rules import TRY_AGAIN
 from shared.ask_ai import AiError, AiProblem
@@ -16,6 +16,7 @@ from tests._tutor_scene import (
     bond_page,
     card,
     deck,
+    exercise_on,
     explanation,
     first_hint,
     right_review,
@@ -28,7 +29,7 @@ _PART = CoursePart(4, 6, "[Page 4]\nThe coupon rate C(t) pays the lender.\n\n[Pa
 
 @pytest.fixture
 def exercise() -> Exercise:
-    return current_exercise(bond_page("110"))
+    return exercise_on(bond_page("110"))
 
 
 def test_the_first_hint_comes_with_the_calculated_result(exercise: Exercise) -> None:
@@ -69,6 +70,16 @@ def test_the_next_hint_knows_the_previous_ones(exercise: Exercise) -> None:
     hint = Teacher("fr", ai).next_hint(exercise, _HINTS, EXPECTED)
     assert hint.points == ()
     assert _HINTS[0].text in ai.texts[0]
+
+
+def test_another_hint_stays_on_the_same_question(exercise: Exercise) -> None:
+    answer = {"solution": "k monte", "hint": "Question a) : dessine la droite.", "points": []}
+    ai = FakeAi(answer, answer)
+    teacher, hints = Teacher("fr", ai), (Hint("Question a) : quelle lettre change ?"),)
+    teacher.next_hint(exercise, hints, None)
+    assert "Question visée, et aucune autre : Question a)" in ai.texts[0]
+    teacher.next_hint(exercise, hints, None, next_question=True)
+    assert "Question visée" not in ai.texts[1]
 
 
 def test_a_wrong_answer_gets_an_explanation_and_no_card(exercise: Exercise) -> None:
