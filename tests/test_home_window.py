@@ -53,6 +53,7 @@ _NO_APPS = (("", "0 min", 0.0), ("", "0 min", 0.0), ("", "0 min", 0.0))
 _CUSTOM_SUMMARY = DailySummaryView(
     focus_percent=42,
     focused_time_label="1 h 05",
+    yesterday_focused_label="48 min",
     distracted_time_label="12 min",
     focused_seconds=65 * 60,
     distracted_seconds=12 * 60,
@@ -67,6 +68,7 @@ _CUSTOM_SUMMARY = DailySummaryView(
 _OTHER_CUSTOM_SUMMARY = DailySummaryView(
     focus_percent=90,
     focused_time_label="4 h 00",
+    yesterday_focused_label="48 min",
     distracted_time_label="5 min",
     focused_seconds=4 * 3600,
     distracted_seconds=5 * 60,
@@ -81,6 +83,7 @@ _OTHER_CUSTOM_SUMMARY = DailySummaryView(
 _SUMMARY_WITH_EVENTS = DailySummaryView(
     focus_percent=42,
     focused_time_label="1 h 05",
+    yesterday_focused_label="48 min",
     distracted_time_label="12 min",
     focused_seconds=65 * 60,
     distracted_seconds=12 * 60,
@@ -483,6 +486,7 @@ def test_overview_screen_reflects_real_data_not_fabricated_categories(
     summary = DailySummaryView(
         focus_percent=100,
         focused_time_label="17 min",
+        yesterday_focused_label="48 min",
         distracted_time_label="0 min",
         focused_seconds=17 * 60,
         distracted_seconds=0,
@@ -499,6 +503,7 @@ def test_overview_screen_reflects_real_data_not_fabricated_categories(
     window._navigate(SCREEN_OVERVIEW)
 
     labels = [label.text() for label in window.findChildren(QLabel)]
+    assert "Hier : 48 min" in labels
     assert "VS Code" in labels
     assert "Développement" not in labels
     assert "Stream gaming · 12 min" not in labels
@@ -585,6 +590,7 @@ def test_event_journal_sends_the_full_untruncated_title_to_qml(qt_app: QApplicat
     summary = DailySummaryView(
         focus_percent=42,
         focused_time_label="1 h 05",
+        yesterday_focused_label="48 min",
         distracted_time_label="12 min",
         focused_seconds=65 * 60,
         distracted_seconds=12 * 60,

@@ -10,13 +10,13 @@ from enum import IntEnum
 from typing import Any
 
 from modules.writing_coach.own_rules import OwnCorrection, own_corrections
+from modules.writing_coach.text_language import Language, is_english_word, written_language
 from modules.writing_coach.work_words import harms_work_word
 from shared.plain_text import plain
 
-_LANGUAGE = "fr"
 # Il prend une phrase française sur dix pour du breton, sans le moindre doute
-# (« Vous avez vu le match de hier soir »).
-_READ_AS_FRENCH = (_LANGUAGE, "br")
+# (« Vous avez vu le match de hier soir »), et parfois une anglaise.
+_READ_AS = {Language.FRENCH: ("fr", "br"), Language.ENGLISH: ("en", "br")}
 # En dessous, la langue d'un texte ne se devine pas de façon fiable
 # (« Salut ca va » est pris pour du catalan).
 _MIN_CHARS_TO_KNOW_LANGUAGE = 25
@@ -27,10 +27,16 @@ _SURE_CONFIDENCE = 0.99
 _NOISE_ISSUE_TYPES = frozenset(
     {"typographical", "whitespace", "style", "register", "locale-violation"}
 )
-_NOISE_CATEGORY_PREFIXES = ("PONCTUATION", "CAT_TYPOGRAPHIE", "TYPOGRAPHY", "CASING")
+_NOISE_CATEGORY_PREFIXES = (
+    "PONCTUATION",
+    "PUNCTUATION",
+    "CAT_TYPOGRAPHIE",
+    "TYPOGRAPHY",
+    "CASING",
+)
 # « j'ai pas » pour « je n'ai pas », « t'es » pour « tu es », « y a pas » : du langage parlé.
 # Les dernières se trompent : « quand vous seriez libre » et « c'est de ma faute » sont
-# justes, et « 3 à 0 » y perdrait son zéro.
+# justes, et « 3 à 0 » y perdrait son zéro. `YOU_R` : « u r late », voulu lui aussi.
 _NOISE_RULES = frozenset(
     {
         "FRENCH_WHITESPACE",
@@ -40,6 +46,7 @@ _NOISE_RULES = frozenset(
         "CONFUSION_FUTUR_CON",
         "DETERMINER_SENT_END",
         "DE_MA_FAUTE",
+        "YOU_R",
     }
 )
 _APOSTROPHES = "'’"
@@ -56,9 +63,15 @@ _DISPUTED_CATEGORY = "CAT_TOURS_CRITIQUES"
 # Un seul accent y change le mot (« a » et « à »), donc le sens.
 _CONFUSED_WORDS_CATEGORIES = frozenset({"CAT_HOMONYMES_PARONYMES", "AGREEMENT"})
 
-_UNKNOWN_WORD_RULE = "FR_SPELLING_RULE"
+_UNKNOWN_WORD_RULES = ("FR_SPELLING_RULE", "MORFOLOGIK_RULE_EN_US")
 _OWN_KEY = "IRIS"
-_UNKNOWN_WORD_EXPLANATION = "Ce mot n'est pas dans le dictionnaire."
+# Dans la langue du texte, comme les explications du correcteur.
+_UNKNOWN_WORD_EXPLANATIONS = {
+    Language.FRENCH: "Ce mot n'est pas dans le dictionnaire.",
+    Language.ENGLISH: "This word is not in the dictionary.",
+}
+# « colour », « centre » : justes, même si le correcteur préfère l'anglais américain.
+_BRITISH_SPELLING = "is British English"
 # « Le verbe «  » devrait être… » : le correcteur oublie parfois de citer le mot.
 _EMPTY_QUOTES = re.compile(r"\s*«\s*»")
 # Mots inconnus de 3 lettres ou moins : surtout des abréviations (« stp », « tt »).
@@ -104,7 +117,8 @@ _QUOTE_START = re.compile(
     r"|(?:^|\n)>"
 )
 
-Ask = Callable[[str], object]
+# (texte, langue) -> réponse JSON du correcteur.
+Ask = Callable[[str, Language], object]
 
 
 class Severity(IntEnum):
@@ -206,12 +220,14 @@ def find_faults(text: str, ask: Ask) -> tuple[Fault, ...]:
         text: Texte à relire.
         ask: Interroge le correcteur, rend sa réponse JSON.
     """
-    found = merged(map(_own_fault, own_corrections(text)), parse_answer(text, ask(text)))
+    language = written_language(text) or _detected_language(ask(text, Language.FRENCH))
+    own = own_corrections(text) if language is Language.FRENCH else ()
+    found = merged(map(_own_fault, own), parse_answer(text, ask(text, language), language))
     first = _without_doubtful(text, found)
     if not first:
         return ()
     once = corrected(text, first)
-    return _merge(text, first, once, parse_answer(once, ask(once)))
+    return _merge(text, first, once, parse_answer(once, ask(once, language), language))
 
 
 def _without_doubtful(text: str, faults: Sequence[Fault]) -> tuple[Fault, ...]:
@@ -223,7 +239,7 @@ def _without_doubtful(text: str, faults: Sequence[Fault]) -> tuple[Fault, ...]:
     kept: list[Fault] = []
     for fault in faults:
         follows = bool(kept) and text[kept[-1].end : fault.start].isspace()
-        if not follows or fault.key.startswith((_UNKNOWN_WORD_RULE, _OWN_KEY)):
+        if not follows or fault.key.startswith((*_UNKNOWN_WORD_RULES, _OWN_KEY)):
             kept.append(fault)
     return tuple(kept)
 
@@ -235,31 +251,49 @@ def _own_fault(found: OwnCorrection) -> Fault:
     return Fault(found.start, found.wrong, found.fix, found.explanation, key, severity)
 
 
-def parse_answer(text: str, answer: object) -> tuple[Fault, ...]:
-    """Traduit la réponse du correcteur, sans rien supposer de sa forme."""
-    if not isinstance(answer, dict) or _is_foreign(text, answer.get("language")):
+def parse_answer(
+    text: str, answer: object, language: Language = Language.FRENCH
+) -> tuple[Fault, ...]:
+    """Traduit la réponse du correcteur, sans rien supposer de sa forme.
+
+    Args:
+        text: Texte relu.
+        answer: Réponse JSON.
+        language: Langue dans laquelle il a relu `text`.
+    """
+    if not isinstance(answer, dict) or _is_foreign(text, answer, language):
         return ()
     matches = answer.get("matches")
     index = _utf16_index(text)
     faults: list[Fault] = []
     for match in matches if isinstance(matches, list) else []:
-        fault = _parse_match(text, index, match)
+        fault = _parse_match(text, index, match, language)
         if fault is not None and (not faults or fault.start >= faults[-1].end):
             faults.append(fault)
     return tuple(faults)
 
 
-def _is_foreign(text: str, language: object) -> bool:
+def _is_foreign(text: str, answer: dict[str, Any], language: Language) -> bool:
+    code = _sure_language_code(answer)
+    is_long_enough = len(text) >= _MIN_CHARS_TO_KNOW_LANGUAGE
+    return is_long_enough and bool(code) and not code.startswith(_READ_AS[language])
+
+
+def _detected_language(answer: object) -> Language:
+    """Langue selon le correcteur, pour un texte sans petit mot courant : le français au doute."""
+    is_english = isinstance(answer, dict) and _sure_language_code(answer).startswith("en")
+    return Language.ENGLISH if is_english else Language.FRENCH
+
+
+def _sure_language_code(answer: dict[str, Any]) -> str:
+    """Langue dont le correcteur est sûr, vide sinon."""
+    language = answer.get("language")
     detected = language.get("detectedLanguage") if isinstance(language, dict) else None
-    if not isinstance(detected, dict) or len(text) < _MIN_CHARS_TO_KNOW_LANGUAGE:
-        return False
+    if not isinstance(detected, dict):
+        return ""
     code, confidence = detected.get("code"), detected.get("confidence")
-    return (
-        isinstance(code, str)
-        and isinstance(confidence, float)
-        and not code.startswith(_READ_AS_FRENCH)
-        and confidence >= _SURE_CONFIDENCE
-    )
+    is_sure = isinstance(confidence, float) and confidence >= _SURE_CONFIDENCE
+    return code if is_sure and isinstance(code, str) else ""
 
 
 def _utf16_index(text: str) -> list[int]:
@@ -271,7 +305,7 @@ def _utf16_index(text: str) -> list[int]:
     return index
 
 
-def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
+def _parse_match(text: str, index: list[int], match: Any, language: Language) -> Fault | None:
     try:
         first, length = match["offset"], match["length"]
         rule_id, issue_type = match["rule"]["id"], match["rule"]["issueType"]
@@ -289,7 +323,10 @@ def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
         return None
     start = index[first]
     wrong = text[start : index[first + length]]
-    fix = _best_fix(wrong, fixes, rule_id)
+    is_french = language is Language.FRENCH
+    is_unknown_word = rule_id in _UNKNOWN_WORD_RULES
+    # En anglais, sa première proposition est la bonne.
+    fix = _best_fix(wrong, fixes, rule_id) if is_french else fixes[0]
     is_presentation = issue_type in _NOISE_ISSUE_TYPES or category.startswith(
         _NOISE_CATEGORY_PREFIXES
     )
@@ -304,16 +341,19 @@ def _parse_match(text: str, index: list[int], match: Any) -> Fault | None:
         or (rule_id in _VERB_RULES and plain(fix)[:1] != plain(wrong)[:1])
         # « voir le match » : il préfère « regarder ». C'est un choix, pas une faute.
         or (category == _DISPUTED_CATEGORY and _likeness(wrong, fix) < _SAME_WORDS_LIKENESS)
-        or harms_work_word(wrong, fix)
+        # En anglais, « he trade » doit pouvoir devenir « he trades ».
+        or ((is_french or is_unknown_word) and harms_work_word(wrong, fix))
+        or _BRITISH_SPELLING in message
         or _DIGITS.findall(wrong) != _DIGITS.findall(fix)
     )
     if is_noise:
         return None
-    if rule_id == _UNKNOWN_WORD_RULE:
+    if is_unknown_word:
         is_name = fix.lower() not in _TITLES and _is_name_or_shorthand(text, start, wrong)
-        if is_name or not _looks_like(wrong, fix):
+        is_borrowed = is_french and is_english_word(wrong)
+        if is_name or is_borrowed or not _looks_like(wrong, fix):
             return None
-        message = _UNKNOWN_WORD_EXPLANATION
+        message = _UNKNOWN_WORD_EXPLANATIONS[language]
     message = _EMPTY_QUOTES.sub("", message)
     severity = _severity(wrong, fix, category)
     return Fault(start, wrong, fix, message, f"{rule_id}:{wrong.lower()}", severity)
@@ -341,13 +381,14 @@ def _best_fix(wrong: str, fixes: Sequence[str], rule_id: str) -> str:
         fixes = [fix.replace("(", "").replace(")", "") for fix in fixes]
     # « decalé » : « décalé », pas « d'écalé ».
     only_accents = (fix for fix in fixes if bare(fix) == bare(wrong) and not _CUT.search(fix))
-    if rule_id == _UNKNOWN_WORD_RULE and (accented := next(only_accents, "")):
+    is_unknown_word = rule_id in _UNKNOWN_WORD_RULES
+    if is_unknown_word and (accented := next(only_accents, "")):
         return accented
     for fix in fixes:
         # « ma plu » : « m'a plu » vient après « me plaire ».
         if any(sign in fix for sign in _APOSTROPHES) and bare(fix) == bare(wrong):
             return fix
-    if rule_id == _UNKNOWN_WORD_RULE:
+    if is_unknown_word:
         return _with_apostrophe(wrong, fixes) or _first_likely(wrong, fixes)
     return _likely_group(wrong, fixes) if " " in wrong else _likely_word(wrong, fixes, rule_id)
 

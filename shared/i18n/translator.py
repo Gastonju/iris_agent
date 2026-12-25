@@ -330,7 +330,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Mois": "Month",
     "Exporter": "Export",
     "Temps concentré": "Focused time",
-    "+{minutes} min vs hier": "+{minutes} min vs yesterday",
+    "Hier : {duration}": "Yesterday: {duration}",
     "Temps distrait": "Distracted time",
     "{n} distractions": "{n} distractions",
     "Concentration": "Focus",

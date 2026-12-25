@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QApplication
 
 from main import (
     _EMPTY_BAR_HEIGHT,
     _app_slots,
     _apply_and_save,
     _bar_value,
+    _build_summary_view,
     _day_bars,
     _event_rows,
     _format_duration_label,
@@ -21,6 +23,7 @@ from main import (
     _restore_settings,
 )
 from modules.focus_guard.background import run_in_thread
+from modules.focus_guard.detector import ActivityCategory
 from modules.focus_guard.entities.activity_summary import (
     AppTime,
     DailySummary,
@@ -29,6 +32,7 @@ from modules.focus_guard.entities.activity_summary import (
 )
 from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
 from shared.app_settings import SettingsStore
+from tests._iris_simulation import IrisSimulation
 
 
 def test_app_slots_does_not_pad_with_empty_entries_below_three_apps() -> None:
@@ -71,6 +75,25 @@ def test_event_rows_formats_time_kind_and_label() -> None:
 
 def test_event_rows_returns_empty_tuple_when_no_events() -> None:
     assert _event_rows(()) == ()
+
+
+def test_the_time_of_yesterday_is_the_real_one(qt_app: QApplication, tmp_path: Path) -> None:
+    """« +22 min vs hier » s'affichait pour tout le monde (retour de Lucas, 2026-12-25)."""
+    del qt_app
+    iris = IrisSimulation(tmp_path)
+    today = datetime.now().date()
+    yesterday = today - timedelta(days=1)
+
+    def work(day: date, minutes: int) -> None:
+        iris.repository.add_activity_seconds(
+            day, 10, ActivityCategory.PRODUCTIVE, "Word", minutes * 60
+        )
+
+    work(today, 2)
+    assert _build_summary_view(iris.guard).yesterday_focused_label == "0 min"
+    work(yesterday, 80)
+    view = _build_summary_view(iris.guard)
+    assert (view.focused_time_label, view.yesterday_focused_label) == ("2 min", "1 h 20")
 
 
 def test_day_bars_marks_empty_days_with_the_empty_kind() -> None:

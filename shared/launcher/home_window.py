@@ -252,6 +252,8 @@ class DailySummaryView:
 
     focus_percent: int
     focused_time_label: str
+    # Total de la veille, à côté de celui du jour (écran "Bilan").
+    yesterday_focused_label: str
     distracted_time_label: str
     focused_seconds: int
     distracted_seconds: int
@@ -278,6 +280,7 @@ class DailySummaryView:
 _PLACEHOLDER_SUMMARY = DailySummaryView(
     focus_percent=85,
     focused_time_label="3 h 48",
+    yesterday_focused_label="3 h 26",
     distracted_time_label="41 min",
     focused_seconds=3 * 3600 + 48 * 60,
     distracted_seconds=41 * 60,
@@ -2045,14 +2048,16 @@ class HomeWindow(QMainWindow):
         return card, layout
 
     def _build_overview_stat_time(self, theme: Theme) -> QWidget:
-        """Construit la carte "Temps concentré" (+ delta vs la veille, "Aujourd'hui" seulement)."""
+        """Construit la carte "Temps concentré" (+ total de la veille, "Aujourd'hui" seulement)."""
         data = self._overview_summary()
         card, layout = self._build_overview_stat_card(
             theme, tr("Temps concentré"), data.focused_time_label, value_color=theme.teal
         )
         if self._overview_period == OVERVIEW_PERIOD_TODAY:
-            delta = tr("+{minutes} min vs hier").format(minutes=22)
-            layout.addWidget(make_label(delta, color=theme.green_dark, size=11, bold=True))
+            yesterday = tr("Hier : {duration}").format(
+                duration=self._summary.yesterday_focused_label
+            )
+            layout.addWidget(make_label(yesterday, color=theme.slate_500, size=11))
         return card
 
     def _build_overview_stat_distracted(self, theme: Theme) -> QWidget:

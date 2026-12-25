@@ -17,11 +17,12 @@ momentum notional opex orderbook pricer pricers pricing put puts quants reversio
 scalping scalp sharpe skew slippage smile sofr sortino spread spreads stoploss swaption
 swaptions tenor theta tick ticks trade trades trailing vega volatility wacc yield yields ytm
 
-apis bash bootstrap branch bugfix checkbox dataframe dataset datasets debug deploy download
-downloads dropdown embedding embeddings endpoint endpoints fix fixes hotfix install kernel
-layout learning logout merge notebook notebooks password pip pipeline pipelines popup popups
-pull query readme rebase refacto refactoring release releases repo repos request requests
-staging tensor tooltip upload uploads username
+apis bash bootstrap branch bugfix cgroup cgroups checkbox dataframe dataset datasets
+debug deploy download downloads dropdown embedding embeddings endpoint endpoints fix
+fixes hotfix install kernel layout learning logout merge mutex namespace namespaces
+notebook notebooks password pip pipeline pipelines pod pods popup popups pull query
+readme rebase refacto refactoring release releases repo repos request requests staging
+tensor thread threads tooltip upload uploads username
 
 asap deck desk feature features follow review reviews scrum weekly
 

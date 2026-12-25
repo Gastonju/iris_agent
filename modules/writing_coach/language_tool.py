@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlencode
 
+from modules.writing_coach.text_language import Language
 from shared.app_paths import app_data_dir
 
 logger = logging.getLogger(__name__)
@@ -32,11 +33,13 @@ _CONFIG = (
     "pipelineCaching=true\nmaxPipelinePoolSize=2\npipelineExpireTimeInSeconds=86400\n"
     "cacheSize=2000\ncacheTTLSeconds=3600\n"
 )
-# Environ 360 Mo en tout. En dessous de 300, le correcteur sature sur les noms propres.
-_JAVA_OPTIONS = ("-Xmx320m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1")
+# Environ 400 Mo en tout, 550 une fois l'anglais chargé. Avec les deux langues, 400 au lieu
+# de 512 ici le font saturer sur les noms propres : 25 s pour relire un cours de biologie.
+_JAVA_OPTIONS = ("-Xmx512m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1")
 
 _HOST = "127.0.0.1"
-_CHECK_TIMEOUT_S = 20
+# Large : le premier texte en anglais attend que ses règles soient chargées (10 s ou plus).
+_CHECK_TIMEOUT_S = 60
 # Large : ouvert avec Windows ou sur un PC chargé, il peut mettre plusieurs minutes.
 _START_TIMEOUT_S = 600
 _WARM_UP_TIMEOUT_S = 90
@@ -108,7 +111,8 @@ class LanguageTool:
         if not self._wait_until_ready(started_at + _START_TIMEOUT_S):
             self.stop()
             return False
-        self._request(_WARM_UP_TEXT, _WARM_UP_TIMEOUT_S)
+        # Le français seulement : l'anglais prend 150 Mo de plus, que tout le monde paierait.
+        self._request(_WARM_UP_TEXT, Language.FRENCH, _WARM_UP_TIMEOUT_S)
         if self._stopping.is_set():
             return False
         logger.info("Correcteur prêt en %.0f s.", time.monotonic() - started_at)
@@ -119,13 +123,13 @@ class LanguageTool:
         process = self._process
         return process is not None and process.poll() is None
 
-    def ask(self, text: str) -> object:
+    def ask(self, text: str, language: Language) -> object:
         """Fait relire `text`. Utilisable depuis plusieurs fils.
 
         Returns:
             La réponse JSON du correcteur, ou `None` s'il n'a pas répondu.
         """
-        return self._request(text, _CHECK_TIMEOUT_S)
+        return self._request(text, language, _CHECK_TIMEOUT_S)
 
     def stop(self) -> None:
         """Arrête le correcteur."""
@@ -155,14 +159,14 @@ class LanguageTool:
             logger.warning("Le correcteur n'a pas répondu à temps.")
         return False
 
-    def _request(self, text: str, timeout_s: float) -> object:
+    def _request(self, text: str, language: Language, timeout_s: float) -> object:
         # `http.client` et pas `urllib` : jamais de proxy, la demande reste locale.
         connection = http.client.HTTPConnection(_HOST, self._port, timeout=timeout_s)
         try:
             connection.request(
                 "POST",
                 "/v2/check",
-                urlencode({"language": "fr", "text": text}),
+                urlencode({"language": language, "text": text}),
                 {"Content-Type": "application/x-www-form-urlencoded"},
             )
             answer = connection.getresponse()
