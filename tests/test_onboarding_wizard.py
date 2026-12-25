@@ -492,6 +492,23 @@ class TestModuleScenes:
 
         assert previous_scene.parentItem() is None
 
+    def test_portfolio_compares_the_same_holdings_in_money_and_in_risk(
+        self, root: QQuickItem
+    ) -> None:
+        getattr(root, "goToStep")(1)
+        screen = _find_modules_screen(root)
+        getattr(screen, "selectModule")(5)
+        scene = screen.findChild(QObject, "portfolioScene")
+        assert scene is not None
+
+        money, risk, colors = (
+            scene.property(name).toVariant()
+            for name in ("moneyShares", "riskShares", "shareColors")
+        )
+        assert sum(money) == sum(risk) == 100
+        assert len(money) == len(risk) == len(colors)
+        assert getattr(scene, "pairLabel")(risk) == "Deux actions : 57 %"
+
 
 def _visible_item(parent: QQuickItem, name: str) -> QQuickItem:
     """Élément affiché sous `parent`. `findChild` ne voit pas les lignes d'un `Repeater`."""

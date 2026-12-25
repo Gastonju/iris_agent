@@ -1,7 +1,8 @@
 import QtQuick
 
 // Scène du module Portfolio (écran "Les modules", étape 3 de la
-// passation) : cours fictif qui monte puis chute, avec l'alerte de baisse.
+// passation) : la même répartition vue en argent, puis en risque. Deux
+// actions qui bougent ensemble y prennent soudain beaucoup plus de place.
 // Données fictives, signalées comme telles ("Exemple fictif") — voir la
 // passation, règle sur Portfolio et Finance Tracker.
 Item {
@@ -9,14 +10,26 @@ Item {
     objectName: "portfolioScene"
 
     property bool animationsEnabled: true
-    readonly property real endClock: 2.5
+    readonly property real endClock: 3.7
     property real clock: animationsEnabled ? 0 : endClock
 
-    readonly property var points: [
-        [0, 110], [50, 96], [90, 102], [140, 78], [190, 84], [240, 58],
-        [290, 64], [340, 40], [390, 46], [420, 38], [450, 92], [485, 116],
-        [520, 108], [540, 120],
+    // Une part par ligne, en % ; les `pairSize` premières bougent ensemble.
+    readonly property var moneyShares: [10, 10, 30, 20, 15, 15]
+    readonly property var riskShares: [30, 27, 17, 11, 8, 7]
+    readonly property int pairSize: 2
+    readonly property var shareColors: [
+        Theme.amber, Theme.amber, Theme.accent, Theme.tealLight, Theme.tealLighter, Theme.tealPale,
     ]
+
+    // 0 : la barre du risque copie celle de l'argent ; 1 : elle montre le vrai risque.
+    readonly property real reveal: Theme.easeOut(Theme.progress(root.clock, 1.8, 1.2))
+    readonly property var shownRiskShares: root.moneyShares.map(
+        (money, i) => money + (root.riskShares[i] - money) * root.reveal)
+
+    function pairLabel(shares) {
+        const share = shares.slice(0, root.pairSize).reduce((sum, part) => sum + part, 0)
+        return Tr.translate("Deux actions : %1 %").arg(Math.round(share))
+    }
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -35,8 +48,8 @@ Item {
 
     AppText {
         x: 36
-        y: 24
-        text: "ACME"
+        y: 22
+        text: Tr.translate("D'où vient ton risque ?")
         font.pixelSize: 16
         font.weight: Font.Bold
     }
@@ -44,92 +57,106 @@ Item {
     AppText {
         anchors.right: parent.right
         anchors.rightMargin: 36
-        y: 27
+        y: 25
         text: Tr.translate("Exemple fictif")
         font.pixelSize: 13
         color: Theme.sub
     }
 
-    Item {
-        id: chart
-        x: 36
-        y: 58
-        width: 542
-        height: 150
-        opacity: Theme.easeOut(Theme.progress(root.clock, 0.3, 0.9))
+    component ShareBar: Item {
+        id: bar
+        required property string label
+        required property string pairLabel
+        required property var shares
+        required property var colors
+        // Largeur visible, de 0 à 1 : la barre se déroule de gauche à droite.
+        property real unrolled: 1
+        readonly property real gap: 3
 
-        Repeater {
-            model: [20, 75, 130]
-            delegate: Rectangle {
-                required property real modelData
-                y: modelData
-                width: parent.width
-                height: 1
-                color: Theme.line
-            }
+        x: 36
+        width: 542
+        height: 58
+
+        AppText {
+            text: bar.label
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
         }
 
-        Repeater {
-            model: root.points.length - 1
+        AppText {
+            anchors.right: parent.right
+            text: bar.pairLabel
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
+            color: Theme.amberText
+        }
 
-            delegate: Rectangle {
-                id: segment
-                required property int index
+        Item {
+            y: 26
+            width: bar.width * bar.unrolled
+            height: 32
+            clip: true
 
-                readonly property real x1: root.points[segment.index][0]
-                readonly property real y1: root.points[segment.index][1]
-                readonly property real x2: root.points[segment.index + 1][0]
-                readonly property real y2: root.points[segment.index + 1][1]
-                readonly property real dx: segment.x2 - segment.x1
-                readonly property real dy: segment.y2 - segment.y1
+            Row {
+                spacing: bar.gap
 
-                x: segment.x1
-                y: segment.y1 - height / 2
-                width: Math.sqrt(segment.dx * segment.dx + segment.dy * segment.dy)
-                height: 3
-                radius: 1.5
-                color: Theme.accent
-                transform: Rotation {
-                    origin.x: 0
-                    origin.y: segment.height / 2
-                    angle: Math.atan2(segment.dy, segment.dx) * 180 / Math.PI
+                Repeater {
+                    model: bar.colors.length
+
+                    delegate: Rectangle {
+                        required property int index
+                        width: (bar.width - bar.gap * (bar.colors.length - 1))
+                            * bar.shares[index] / 100
+                        height: 32
+                        radius: 7
+                        color: bar.colors[index]
+                    }
                 }
             }
         }
+    }
 
-        Rectangle {
-            x: root.points[11][0] - 7
-            y: root.points[11][1] - 7
-            width: 14
-            height: 14
-            radius: 7
-            color: Theme.amber
-            opacity: Theme.easeOut(Theme.progress(root.clock, 1.8, 0.4))
-        }
+    ShareBar {
+        y: 58
+        label: Tr.translate("Ton argent")
+        pairLabel: root.pairLabel(root.moneyShares)
+        shares: root.moneyShares
+        colors: root.shareColors
+        opacity: Theme.easeOut(Theme.progress(root.clock, 0.1, 0.4))
+        unrolled: Theme.easeOut(Theme.progress(root.clock, 0.2, 0.9))
+    }
+
+    ShareBar {
+        y: 134
+        label: Tr.translate("Ton risque")
+        pairLabel: root.pairLabel(root.shownRiskShares)
+        shares: root.shownRiskShares
+        colors: root.shareColors
+        opacity: Theme.easeOut(Theme.progress(root.clock, 1.2, 0.4))
     }
 
     Rectangle {
         anchors.left: parent.left
-        anchors.leftMargin: 232
+        anchors.leftMargin: 36
         anchors.right: parent.right
         anchors.rightMargin: 36
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 22
-        height: alertColumn.implicitHeight + 26
+        anchors.bottomMargin: 20
+        height: verdict.implicitHeight + 24
         radius: 18
         color: Theme.card
         border.width: 2
         border.color: Theme.amber
-        opacity: Theme.easeOut(Theme.progress(root.clock, 2.1, 0.4))
+        opacity: Theme.easeOut(Theme.progress(root.clock, 3.2, 0.5))
 
         Column {
-            id: alertColumn
+            id: verdict
             anchors.centerIn: parent
             width: parent.width - 36
             spacing: 3
 
             AppText {
-                text: Tr.translate("ACME perd 4,2 % aujourd'hui")
+                text: Tr.translate("6 lignes, mais 2 vrais paris")
                 font.pixelSize: 15
                 font.weight: Font.Bold
             }
@@ -137,7 +164,7 @@ Item {
             AppText {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: Tr.translate("Résultats publiés ce matin, sous les attentes.")
+                text: Tr.translate("Deux actions qui bougent ensemble portent plus de la moitié du risque.")
                 font.pixelSize: 13
                 color: Theme.sub
             }
