@@ -35,14 +35,16 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
 from modules.planner.adapters import provider
+from modules.tutor import course
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
-from shared import ai_client, pdf_figures
+from shared import ai_client, figure_explainer, web_figures, web_file
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n import DEFAULT_LANGUAGE, translator
@@ -82,7 +84,20 @@ def _no_real_look_at_figures(monkeypatch: pytest.MonkeyPatch) -> None:
     def ask(*_: object, **__: object) -> dict[str, Any]:
         raise AiError(AiProblem.NO_KEY)
 
-    monkeypatch.setattr(pdf_figures, "ask_ai", ask)
+    monkeypatch.setattr(figure_explainer, "ask_ai", ask)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_web_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test ne va chercher un fichier sur un vrai site."""
+
+    def connect() -> httpx.Client:
+        return httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(404)))
+
+    monkeypatch.setattr(web_file, "_client", connect)
+    monkeypatch.setattr(web_file, "_is_public", lambda _: True)
+    web_figures.web_figures.cache_clear()
+    course._web_pdf.cache_clear()
 
 
 @pytest.fixture(scope="session")

@@ -1,4 +1,4 @@
-"""Aide à la lecture : résume ou explique un passage sélectionné, un PDF ou un article web.
+"""Aide à la lecture : résume ou explique un passage, un PDF, un article web ou une image.
 
 Relie la barre de sélection, la pastille des PDF et des articles, l'IA et le panneau de
 droite, où l'utilisateur peut ensuite poser ses questions. Rien n'est envoyé sans un geste
@@ -12,14 +12,14 @@ import re
 import sqlite3
 from collections.abc import Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from threading import Event
 from typing import Protocol
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtWidgets import QWidget
 
 from modules.article_reader.audio_bar import AudioBar
@@ -38,6 +38,7 @@ from modules.article_reader.open_pdf import (
     pdf_windows,
     read_passage,
     read_pdf_file,
+    read_web_pdf,
 )
 from modules.article_reader.reading import (
     Problem,
@@ -47,8 +48,12 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import MessageView, WaitingView
+from modules.article_reader.zone_picker import ZonePicker
 from shared.ai_client import connect_to_ai
 from shared.app_settings import SettingsStore
+from shared.ask_ai import AiError, AiProblem
+from shared.figure_explainer import describe_picture, figure_note
+from shared.figure_sheets import fitted, light_jpeg
 from shared.i18n.translator import long_date, tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -61,6 +66,7 @@ from shared.side_panel.side_panel import SidePanel
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.clipboard_copy import SelectionCopier, send_select_all_and_copy
 from shared.text_selection.selection import Selection, SelectionAction
+from shared.web_figures import web_figures
 
 logger = logging.getLogger(__name__)
 
@@ -68,17 +74,25 @@ _TITLE = "Aide à la lecture"
 _ENABLED_SETTING = "article_reader_enabled"
 _SELECTION_FOOTER = "Seuls le texte sélectionné et tes questions sont envoyés à l'IA."
 _PDF_FOOTER = "Le texte et les images du PDF, et tes questions, sont envoyés à l'IA."
-# Ouvert depuis un site, le PDF n'est pas sur l'ordinateur : Iris n'en a que le texte.
-_WEB_PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
-_ARTICLE_FOOTER = "Le texte de l'article et tes questions sont envoyés à l'IA."
+# Fichier introuvable : Iris copie le texte, sans les images.
+_COPIED_PDF_FOOTER = "Le texte du PDF et tes questions sont envoyés à l'IA."
+_ARTICLE_FOOTER = "Le texte et les images de l'article, et tes questions, sont envoyés à l'IA."
+_PICTURE_FOOTER = "L'image entourée et tes questions sont envoyées à l'IA."
 _AI_OFF_TEXTS = (
     "L'IA est coupée pour Article Reader",
     "Les résumés, les explications et les réponses viennent de l'IA. Rien n'est envoyé tant "
     "que tu ne l'as pas allumée dans les réglages d'Article Reader.",
 )
 _PDF_READING = "Iris lit le PDF et regarde ses schémas…"
-_PDF_LOADING = "Iris attend que le PDF ait fini de charger. Laisse-le affiché."
-_SUMMARIZE, _EXPLAIN = "Résumer", "Expliquer"
+_WEB_PDF_READING = "Iris lit le PDF et regarde ses schémas. Laisse-le affiché."
+_ARTICLE_READING = "Iris lit l'article et regarde ses schémas…"
+_PICTURE_READING = "Iris regarde l'image…"
+_SUMMARIZE, _EXPLAIN, _EXPLAIN_PICTURE = "Résumer", "Expliquer", "Expliquer une image"
+_PICTURE_PROBLEMS = {
+    AiProblem.NO_KEY: Problem.NO_KEY,
+    AiProblem.OFFLINE: Problem.OFFLINE,
+    AiProblem.LIMIT_REACHED: Problem.LIMIT_REACHED,
+}
 # Un lecteur PDF met plusieurs secondes à copier un gros document.
 _COPY_ALL_TIMEOUT_MS = 15_000
 # Un titre plus long sortirait du panneau et de la fenêtre d'Iris.
@@ -214,6 +228,8 @@ class ArticleReader(QObject):
         self._document_window: ReaderWindow | None = None
         self._hidden: set[tuple[int, str]] = set()
         self.corner = corner
+        self._zone_picker = ZonePicker(self)
+        self._zone_picker.picked.connect(self._on_picture)
         self.watcher = DocumentWatcher(
             self._windows.foreground, self._find_document, self._window_executor, self
         )
@@ -234,6 +250,7 @@ class ArticleReader(QObject):
 
     def stop(self) -> None:
         """Retire tout de l'écran, sans attendre l'IA. Le réglage de l'utilisateur ne change pas."""
+        self._zone_picker.stop()
         # Même éteint : une note gardée peut être ouverte, et en train d'être lue.
         self._close_panel()
         if not self._is_on:
@@ -319,7 +336,8 @@ class ArticleReader(QObject):
             self._read_pdf(mode, document)
         elif document is not None:
             load = partial(self._load_article, document)
-            self._ask(_Request(mode, _ARTICLE_FOOTER, load, document.title))
+            title = document.title
+            self._ask(_Request(mode, _ARTICLE_FOOTER, load, title, waiting=_ARTICLE_READING))
 
     def _read_pdf(self, mode: ReadingMode, pdf: OpenPdf) -> None:
         path = pdf.path
@@ -329,19 +347,40 @@ class ArticleReader(QObject):
             request = _Request(mode, _PDF_FOOTER, load, title, waiting=_PDF_READING)
         elif pdf.address:
             load = partial(self._load_from_browser, pdf)
-            request = _Request(mode, _WEB_PDF_FOOTER, load, title, waiting=_PDF_LOADING)
+            request = _Request(mode, _PDF_FOOTER, load, title, waiting=_WEB_PDF_READING)
         else:
             request = _Request(
-                mode, _WEB_PDF_FOOTER, _nothing_to_load, title, copy_from=pdf.window_id
+                mode, _COPIED_PDF_FOOTER, _nothing_to_load, title, copy_from=pdf.window_id
             )
         self._ask(request)
 
     def _load_from_browser(self, pdf: OpenPdf, cancelled: Event) -> SourceText:
+        source = read_web_pdf(pdf.address, cancelled)
+        if source is not None:
+            return source
+        # Le site ne le donne qu'au navigateur : son texte suffit, sans les images.
         future = self._window_executor.submit(self._windows.read_text, pdf, cancelled)
-        return checked_source(read_passage(future.result(), None))
+        source = checked_source(read_passage(future.result(), None))
+        return replace(source, figures_missing=True)
 
-    def _load_article(self, article: OpenArticle, _cancelled: Event) -> SourceText:
-        return self._window_executor.submit(self._articles.read, article).result()
+    def _load_article(self, article: OpenArticle, cancelled: Event) -> SourceText:
+        source = self._window_executor.submit(self._articles.read, article).result()
+        figures = web_figures(article.address)
+        source = replace(source, figures=figures).with_figures(None, cancelled)
+        return replace(source, figures_missing=figures.is_missing)
+
+    def show_picture(self) -> None:
+        """Laisse entourer une image à l'écran, puis l'explique. Marche dans toute application."""
+        if not (self._is_on and self._is_allowed()):
+            self._open_settings()
+            return
+        self._close_panel()
+        self._zone_picker.start()
+
+    def _on_picture(self, image: QImage) -> None:
+        load = partial(_load_picture, light_jpeg(fitted(image)))
+        mode = ReadingMode.EXPLANATION
+        self._ask(_Request(mode, _PICTURE_FOOTER, load, waiting=_PICTURE_READING))
 
     def _ask(self, request: _Request) -> None:
         self._cancel()
@@ -485,6 +524,7 @@ class ArticleReader(QObject):
             ),
             text=text,
             hint=hint,
+            links=(CardAction(_EXPLAIN_PICTURE, self.show_picture),),
             dismiss=CardAction("Masquer", self._hide_document),
         )
         self.corner.show_help(Section.READ, page_help)
@@ -520,6 +560,16 @@ def _shortened(title: str) -> str:
 
 def _load_passage(passage: str, path: Path | None, _cancelled: Event) -> SourceText:
     return read_passage(passage, path)
+
+
+def _load_picture(jpeg: bytes, cancelled: Event) -> SourceText:
+    try:
+        description = describe_picture(jpeg, cancelled)
+    except AiError as error:
+        raise ReadingError(_PICTURE_PROBLEMS.get(error.problem, Problem.FAILED)) from None
+    if not description:
+        raise ReadingError(Problem.FAILED)
+    return SourceText((figure_note(description),))
 
 
 def _nothing_to_load(_cancelled: Event) -> SourceText:

@@ -187,6 +187,23 @@ def test_the_card_closes_by_itself_when_nothing_is_chosen(screen: _Screen) -> No
     assert screen.shown == "pastille"
 
 
+def test_a_help_may_have_quieter_choices(screen: _Screen) -> None:
+    links = (screen._action("Expliquer une image"),)
+    screen.show(read=replace(screen.read, links=links))
+    screen.corner.pill.clicked.emit()
+    assert screen.shown == "carte"
+    buttons = screen.corner.card.findChildren(QPushButton)
+    assert [button.text() for button in buttons] == [
+        "Résumer",
+        "Expliquer",
+        "Expliquer une image",
+        "Fermer",
+        "Masquer",
+    ]
+    buttons[2].click()
+    assert screen.clicked == ["Expliquer une image"]
+
+
 def test_two_pages_are_never_mixed(screen: _Screen) -> None:
     """Un module remarque le changement de page avant l'autre."""
     screen.show(read=screen.read)

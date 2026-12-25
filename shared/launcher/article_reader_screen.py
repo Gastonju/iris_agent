@@ -19,9 +19,10 @@ from shared.ui_theme.theme import Theme
 
 READING_AI_TITLE = "Résumés, explications et réponses par l'IA"
 READING_AI_DESCRIPTION = (
-    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, l'article ou le PDF "
-    "affiché, avec ses images, est envoyé à l'IA (Groq), puis tes questions. Jamais sans clic. "
-    "Évite les documents confidentiels."
+    "Quand tu cliques sur « Résumer » ou « Expliquer », le texte sélectionné, ou l'article ou le "
+    "PDF affiché avec ses images, est envoyé à l'IA (Groq), puis tes questions. Une image que tu "
+    "entoures à l'écran l'est aussi, et rien autour. Jamais sans clic. Évite les documents "
+    "confidentiels."
 )
 _HOW_TO = (
     (
@@ -32,14 +33,20 @@ _HOW_TO = (
     (
         "Un article du web",
         "Ouvre un article dans ton navigateur : la fleur d'Iris apparaît en bas à droite de sa "
-        "fenêtre. Clique dessus, sans rien sélectionner. Si l'article est réservé aux abonnés, "
-        "Iris ne lit que ce que la page affiche.",
+        "fenêtre. Clique dessus, sans rien sélectionner. Iris regarde aussi les schémas de la "
+        "page. Si l'article est réservé aux abonnés, Iris ne lit que ce que la page affiche.",
     ),
     (
         "Un PDF entier",
         "Ouvre un PDF : la même fleur apparaît en bas à droite de sa fenêtre. Clique dessus. "
-        "Si c'est un cours, elle te propose aussi de le réviser. Iris regarde aussi ses schémas "
-        "s'il est enregistré sur ton ordinateur, pas s'il est ouvert depuis un site.",
+        "Si c'est un cours, elle te propose aussi de le réviser. Iris regarde aussi ses schémas. "
+        "Sur un site qui demande un mot de passe, enregistre d'abord le PDF sur ton ordinateur.",
+    ),
+    (
+        "Une image, n'importe où",
+        "Fais un clic droit sur l'icône d'Iris, près de l'heure, puis « Expliquer une "
+        "image » : entoure un schéma avec la souris, dans Word, PowerPoint, une vidéo ou un "
+        "site, et Iris te l'explique.",
     ),
     (
         "À voix haute",

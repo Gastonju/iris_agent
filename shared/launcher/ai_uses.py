@@ -52,7 +52,7 @@ AI_USES: tuple[AiUse, ...] = (
         ConsentFeature.CLOUD_READING,
         ARTICLE_READER_KEY,
         "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
-        "l'article, ou le PDF entier avec ses images.",
+        "l'article ou le PDF entier avec ses images, ou l'image que tu entoures à l'écran.",
     ),
 )
 

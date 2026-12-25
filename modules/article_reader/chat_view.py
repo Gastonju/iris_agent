@@ -233,8 +233,8 @@ def _answer_view(answer: Answer) -> QWidget:
     if isinstance(text, QLabel):
         text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     column.addWidget(text)
-    if answer.quote or answer.page:
-        column.addWidget(origin_view(answer.quote, answer.page, CONTENT_WIDTH_PX))
+    if answer.quote or answer.from_figure:
+        column.addWidget(origin_view(answer, CONTENT_WIDTH_PX))
     elif not answer.in_text:
         notice = tr("Pas trouvé dans le texte : Iris répond avec ses connaissances.")
         column.addWidget(panel_label(notice, theme.amber_dark, 11))

@@ -7,15 +7,20 @@ doit jamais finir dans un log (voir `security.md`).
 from __future__ import annotations
 
 import bisect
+import logging
 import re
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cached_property
 from threading import Event
+from typing import NamedTuple
 
 from modules.article_reader.quotes import QuoteFinder
-from shared.pdf_figures import FIGURE_NOTE, PdfFigures
+from shared.ask_ai import AiError
+from shared.figure_explainer import FIGURE_NOTE, Figures
+
+logger = logging.getLogger(__name__)
 
 _PAGE_SEPARATOR = "\n"
 
@@ -65,14 +70,15 @@ class ReadingPoint:
     """Un point du résumé ou de l'explication.
 
     `quote` est la phrase du texte source qui le justifie, vide si l'IA n'en a
-    pas donné une qui existe vraiment. `page` vaut 0 si elle est inconnue. Une
-    page sans phrase : le point vient d'un schéma de cette page.
+    pas donné une qui existe vraiment. `page` vaut 0 si elle est inconnue.
+    `from_figure` : le point vient d'une image, que l'IA a pu mal lire.
     """
 
     kind: PointKind
     text: str = field(repr=False)
     quote: str = field(default="", repr=False)
     page: int = 0
+    from_figure: bool = False
 
 
 @dataclass(frozen=True)
@@ -82,7 +88,8 @@ class Reading:
     `complete` est faux si la lecture s'est arrêtée avant la fin ; `last_page`
     est alors la dernière page lue, 0 si les pages sont inconnues. `language` est la
     langue dans laquelle il est écrit. `is_excerpt` : voir `SourceText`. `figures`
-    et `figures_seen` : schémas du document, et ceux dont il tient compte.
+    et `figures_seen` : schémas du document, et ceux dont il tient compte ;
+    `figures_missing` : voir `SourceText`.
     """
 
     headline: str = field(repr=False)
@@ -93,19 +100,29 @@ class Reading:
     is_excerpt: bool = False
     figures: int = 0
     figures_seen: int = 0
+    figures_missing: bool = False
 
 
 @dataclass(frozen=True)
 class Answer:
     """Réponse à une question. `in_text` est faux si l'IA a répondu avec ses connaissances.
 
-    `quote` et `page` : voir `ReadingPoint`.
+    `quote`, `page` et `from_figure` : voir `ReadingPoint`.
     """
 
     text: str = field(repr=False)
     quote: str = field(default="", repr=False)
     page: int = 0
     in_text: bool = True
+    from_figure: bool = False
+
+
+class Origin(NamedTuple):
+    """D'où vient une phrase donnée par l'IA (voir `ReadingPoint`)."""
+
+    quote: str
+    page: int
+    from_figure: bool = False
 
 
 @dataclass(frozen=True)
@@ -121,23 +138,27 @@ class SourceText:
     """Texte à lire, page par page. `numbered` si les pages sont celles du document.
 
     `is_excerpt` si le site ne montre que le début d'un article réservé à ses abonnés.
-    `figures` : schémas du PDF, à faire expliquer par l'IA.
+    `figures` : schémas du document, à faire expliquer par l'IA. `figures_missing` : le site
+    ne les a pas donnés.
     """
 
     pages: tuple[str, ...] = field(repr=False)
     numbered: bool = False
     is_excerpt: bool = False
-    figures: PdfFigures | None = None
+    figures: Figures | None = None
+    figures_missing: bool = False
 
     def with_figures(self, pages: Collection[int] | None, cancelled: Event) -> SourceText:
         """Le même texte, où l'IA a expliqué les schémas de `pages` (tout le document : `None`).
 
-        Raises:
-            AiError: L'IA n'a pas répondu.
+        Bloquant. Sans réponse de l'IA, le texte reste tel quel.
         """
         if self.figures is None:
             return self
-        self.figures.explain(pages, cancelled=cancelled)
+        try:
+            self.figures.explain(pages, cancelled=cancelled)
+        except AiError as error:
+            logger.info("Schémas non regardés : %s.", error.problem)
         return replace(self, pages=self.figures.added_to(self.pages))
 
     @cached_property
@@ -162,7 +183,7 @@ class SourceText:
 
     @property
     def figure_counts(self) -> tuple[int, int]:
-        """Figures repérées dans le PDF, et celles que l'IA a regardées."""
+        """Figures repérées dans le document, et celles que l'IA a regardées."""
         if self.figures is None:
             return 0, 0
         return len(self.figures.pages), len(self.figures.seen)
@@ -171,20 +192,20 @@ class SourceText:
         """Numéro de la page contenant ce caractère, 0 si les pages sont inconnues."""
         return bisect.bisect_right(self._page_starts, offset) if self.numbered else 0
 
-    def find_quote(self, quote: str) -> tuple[str, int]:
+    def find_quote(self, quote: object) -> Origin:
         """Retrouve une citation, même si la mise en page ou les symboles diffèrent.
 
         Args:
             quote: Phrase donnée par l'IA.
 
         Returns:
-            La phrase telle qu'elle est écrite dans le texte et sa page, `("", page)`
-            si elle vient de l'explication d'un schéma, ou `("", 0)` si elle n'y est pas.
+            La phrase telle qu'elle est écrite dans le texte. Vide si elle n'y est pas,
+            ou si elle vient de l'explication d'un schéma.
         """
-        span = self._quotes.find(quote)
+        span = self._quotes.find(quote) if isinstance(quote, str) else None
         if span is None:
-            return "", 0
+            return Origin("", 0)
         start, end = span
         if any(note.start() < end and start < note.end() for note in self._figure_notes):
-            return "", self.page_at(start)
-        return " ".join(self.text[start:end].split()), self.page_at(start)
+            return Origin("", self.page_at(start), from_figure=True)
+        return Origin(" ".join(self.text[start:end].split()), self.page_at(start))

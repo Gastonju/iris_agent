@@ -132,7 +132,13 @@ class Chat(QObject):
         """
         self.close()
         figures, seen = source.figure_counts
-        reading = replace(reading, is_excerpt=source.is_excerpt, figures=figures, figures_seen=seen)
+        reading = replace(
+            reading,
+            is_excerpt=source.is_excerpt,
+            figures=figures,
+            figures_seen=seen,
+            figures_missing=source.figures_missing,
+        )
         reading_view = ReadingView(reading)
         reading_view.resized.connect(self._panel.refit)
         bottom = BottomBar(audio_bar)

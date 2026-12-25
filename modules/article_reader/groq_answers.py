@@ -7,7 +7,6 @@ retrouve ainsi le bon passage d'un PDF en anglais.
 
 from __future__ import annotations
 
-import logging
 import re
 from collections.abc import Sequence
 from threading import Event
@@ -25,10 +24,7 @@ from modules.article_reader.reading import (
     ReadingError,
     SourceText,
 )
-from shared.ask_ai import AiError
-from shared.pdf_figures import FIGURE_RULE
-
-logger = logging.getLogger(__name__)
+from shared.figure_explainer import FIGURE_RULE
 
 # ~3 000 tokens : deux questions par minute tiennent dans la plus petite offre de Groq.
 _MAX_CONTEXT_CHARS = 10_000
@@ -79,18 +75,13 @@ _SEARCH_SCHEMA = json_object(language=_TEXT, words={"type": "array", "items": _T
 def with_asked_figures(source: SourceText, question: str, cancelled: Event) -> SourceText:
     """Le même texte, où l'IA a expliqué les schémas dont parle `question`.
 
-    Un long document en a trop pour tous les regarder d'avance. Sans réponse de l'IA, la question
-    est traitée avec le texte seul.
+    Un long document en a trop pour tous les regarder d'avance.
     """
     pages = asked_pages(question)
     if not pages and _FIGURE_WORDS.search(question):
         passages = relevant_passages(source, question, _FIGURE_PASSAGES_CHARS)
         pages = {passage.page for passage in passages}
-    try:
-        return source.with_figures(pages, cancelled)
-    except AiError as error:
-        logger.info("Schémas non regardés : %s.", error.problem)
-        return source
+    return source.with_figures(pages, cancelled)
 
 
 def answer_question(
@@ -129,11 +120,10 @@ def answer_question(
     text = _clean(raw.get("answer"))
     if not text:
         raise ReadingError(Problem.FAILED)
-    raw_quote = raw.get("quote")
-    quote, page = source.find_quote(raw_quote) if isinstance(raw_quote, str) else ("", 0)
+    quote, page, from_figure = source.find_quote(raw.get("quote"))
     # Une phrase retrouvée dans le texte, ou dans un schéma, prouve d'où vient la réponse.
-    found = bool(quote) or page > 0
-    return Answer(text, quote, page, in_text=found or raw.get("in_text") is True)
+    in_text = bool(quote) or from_figure or raw.get("in_text") is True
+    return Answer(text, quote, page, in_text, from_figure)
 
 
 def _search_words(

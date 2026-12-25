@@ -28,7 +28,7 @@ from modules.article_reader.reading import (
     ReadingPoint,
     SourceText,
 )
-from shared.pdf_figures import FIGURE_RULE
+from shared.figure_explainer import FIGURE_RULE
 
 # ~4 500 tokens : avec la réponse, un morceau tient sous les 8 000 tokens par
 # minute de la plus petite offre décrite par Groq.
@@ -250,9 +250,7 @@ def _parse_point(
     text = _clean(item.get("text"))
     if not text or item.get("kind") not in kinds:
         return None
-    raw_quote = item.get("quote")
-    quote, page = source.find_quote(raw_quote) if isinstance(raw_quote, str) else ("", 0)
-    return ReadingPoint(PointKind(item["kind"]), text, quote, page)
+    return ReadingPoint(PointKind(item["kind"]), text, *source.find_quote(item.get("quote")))
 
 
 def _dicts(value: object) -> list[dict[str, Any]]:

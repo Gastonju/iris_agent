@@ -9,13 +9,16 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 
 from shared.ask_ai import AiError
 from shared.pdf_figures import figures_of
-from shared.pdf_text.pdf_file import read_pdf
+from shared.pdf_text.pdf_file import PdfError, read_pdf
 from shared.pdf_text.pdf_formulas import without_shuffled_formulas
 from shared.plain_text import plain
+from shared.web_figures import web_figures
+from shared.web_file import web_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +30,7 @@ _MAX_ANSWER_PAGES_CHARS = 4000
 # Un texte collé n'a pas de pages : on en fait des morceaux de cette taille.
 _CHUNK_CHARS = 2500
 _MAX_TITLE_CHARS = 80
+_WEB_ADDRESS = re.compile(r"https?://", re.IGNORECASE)
 _MIN_WORD_CHARS = 4
 # « modèle » et « model », « technologie » et « technology » : même début, même mot.
 _STEM_CHARS = 5
@@ -46,8 +50,8 @@ class Course:
     pages: tuple[str, ...] = field(repr=False)
     # Vrai si ce sont les pages du document, faux pour des morceaux découpés par Iris.
     is_numbered: bool = False
-    # Son PDF, où regarder ses schémas. `None` pour un texte.
-    file: Path | None = field(default=None, repr=False)
+    # Son PDF, où regarder ses schémas : un fichier ou une adresse web. Vide pour un texte.
+    pdf: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -80,7 +84,28 @@ def course_from_pdf(key: str, path: Path) -> Course:
         PdfError: PDF illisible, protégé ou scanné.
     """
     title = " ".join(path.stem.replace("_", " ").split())
-    return Course(key, title[:_MAX_TITLE_CHARS], read_pdf(path), is_numbered=True, file=path)
+    return Course(key, title[:_MAX_TITLE_CHARS], read_pdf(path), is_numbered=True, pdf=str(path))
+
+
+def course_from_web(title: str, text: str, address: str) -> Course:
+    """Cours affiché par un navigateur, avec ses schémas si son site les donne. Bloquant.
+
+    Args:
+        title: Titre de la page.
+        text: Son texte, tel que le navigateur le donne.
+        address: Son adresse.
+    """
+    try:
+        pages = read_pdf(_web_pdf(address))
+    except (OSError, PdfError):
+        # Une page ordinaire, ou un PDF que le site ne donne qu'au navigateur.
+        figures = web_figures(address)
+        try:
+            figures.explain()
+        except AiError as error:
+            logger.info("Schémas de la page non regardés : %s.", error.problem)
+        return course_from_text(title, title, *figures.added_to([text]))
+    return Course(title, title[:_MAX_TITLE_CHARS], pages, is_numbered=True, pdf=address)
 
 
 def course_from_text(key: str, title: str, text: str) -> Course:
@@ -119,18 +144,44 @@ def with_figures(course: Course, first: int) -> Course:
     réviser.
     """
     part = part_from(course, first)
-    if part is None or course.file is None:
+    if part is None or not course.pdf:
         return course
     try:
-        if pdf_key(course.file) != course.key:
-            # Le fichier a changé : ses pages ne sont plus celles du cours.
+        pdf = _pdf_of(course)
+        if pdf is None:
             return course
-        figures = figures_of(course.file)
+        figures = figures_of(pdf)
         figures.explain(range(first, part.last + 1))
     except (AiError, OSError) as error:
         logger.info("Schémas du cours non regardés : %s.", type(error).__name__)
         return course
     return replace(course, pages=figures.added_to(course.pages))
+
+
+@lru_cache(maxsize=1)
+def _web_pdf(address: str) -> bytes:
+    """PDF d'un site, retenu : son texte est lu d'abord, puis ses schémas.
+
+    Raises:
+        OSError: Le site ne donne pas de PDF.
+    """
+    pdf = web_pdf(address)
+    if pdf is None:
+        raise FileNotFoundError
+    return pdf
+
+
+def _pdf_of(course: Course) -> Path | bytes | None:
+    """PDF du cours, `None` si le fichier a changé.
+
+    Raises:
+        OSError: Fichier disparu, ou site qui ne le donne plus.
+    """
+    if _WEB_ADDRESS.match(course.pdf):
+        return _web_pdf(course.pdf)
+    path = Path(course.pdf)
+    # Un fichier qui a changé n'a plus les pages du cours.
+    return path if pdf_key(path) == course.key else None
 
 
 def pages_around(course: Course, page: int) -> CoursePart | None:

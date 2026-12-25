@@ -19,6 +19,7 @@ from modules.tutor.course import (
     CoursePart,
     course_from_pdf,
     course_from_text,
+    course_from_web,
     pages_around,
     part_about,
     part_from,
@@ -113,9 +114,9 @@ class StudyRoom(QObject):
             self.choose_subject(subject_id)
         self.window.open_on(screen or self.window.screen() or QGuiApplication.primaryScreen())
 
-    def open_with_page(self, title: str, text: str, screen: QScreen) -> None:
+    def open_with_page(self, title: str, text: str, address: str, screen: QScreen) -> None:
         """Ouvre la fenêtre sur les fiches d'une page web, préparées si elles ne le sont pas."""
-        self._study(title, lambda: course_from_text(title, title, text))
+        self._study(title, lambda: course_from_web(title, text, address))
         self.window.open_on(screen)
 
     def open_with_pdf(self, path: Path, screen: QScreen) -> None:
