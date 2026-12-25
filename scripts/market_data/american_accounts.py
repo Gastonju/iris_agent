@@ -1,8 +1,9 @@
-"""Comptes annuels des sociétés cotées aux États-Unis, groupes étrangers compris.
+"""Comptes des sociétés cotées aux États-Unis, groupes étrangers compris.
 
 Source : la SEC, le gendarme de la bourse américaine. Un seul fichier par nuit contient les
 chiffres étiquetés de presque toutes les sociétés. Des centaines de rapports, surtout
 étrangers, y manquent : ils sont repérés dans le registre des dépôts, puis lus un par un.
+Les trimestres ne viennent que du grand fichier : les groupes étrangers n'en étiquettent pas.
 """
 
 from __future__ import annotations
@@ -14,7 +15,6 @@ import re
 import zipfile
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping
-from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import IO, Any
 
@@ -23,19 +23,22 @@ from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, Accoun
 from modules.portfolio.entities.company_accounts import CompanyAccounts
 from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accounts
 from modules.portfolio.use_cases.check_accounts import find_problems
+from scripts.market_data.american_quarters import read_quarters
 from scripts.market_data.company_report import CompanyReport
+from scripts.market_data.sec import (
+    ARCHIVES,
+    HOST,
+    MAX_LIST_BYTES,
+    Deposit,
+    read_register,
+    tagged_amount,
+)
 from scripts.market_data.web import DownloadError, download
 
 logger = logging.getLogger(__name__)
 
-NOTICE = "Source: U.S. Securities and Exchange Commission (EDGAR)."
-
-_HOST = "www.sec.gov"
-_ARCHIVES = f"https://{_HOST}/Archives/edgar"
-_LIST_URL = f"https://{_HOST}/files/company_tickers_exchange.json"
-_ACCOUNTS_URL = f"{_ARCHIVES}/daily-index/xbrl/companyfacts.zip"
-_REGISTER_URL = f"{_ARCHIVES}/full-index/{{year}}/QTR{{quarter}}/master.gz"
-_MAX_LIST_BYTES = 20_000_000
+_ACCOUNTS_URL = f"{ARCHIVES}/daily-index/xbrl/companyfacts.zip"
+_REGISTER_URL = f"{ARCHIVES}/full-index/{{year}}/QTR{{quarter}}/master.gz"
 _MAX_ARCHIVE_BYTES = 5_000_000_000
 _MAX_COMPANY_BYTES = 200_000_000
 _MAX_REPORT_BYTES = 200_000_000
@@ -49,48 +52,33 @@ _DEAD_DAYS = 800
 _REGISTER_DAYS = 400
 # Un rapport tout neuf arrive souvent dans le grand fichier un ou deux jours plus tard.
 _USUAL_DELAY_DAYS = 3
-_REPORT_PATH = re.compile(r"edgar/data/\d+/(\d{10}-\d\d-\d{6})\.txt")
 _FIGURES_FILE = re.compile(r"[\w.-]+_htm\.xml")
 
 
-@dataclass(frozen=True)
-class Deposit:
-    """Rapport annuel déposé à la SEC, reconnu par son numéro."""
-
-    cik: int
-    name: str
-    number: str
-    published: date
-
-    @property
-    def folder(self) -> str:
-        """Dossier du rapport sur le site de la SEC."""
-        return f"{_ARCHIVES}/data/{self.cik}/{self.number.replace('-', '')}"
-
-    @property
-    def page(self) -> str:
-        """Page lisible par tous, avec tous les documents du rapport."""
-        return f"{self.folder}/{self.number}-index.htm"
-
-
 def download_accounts(
-    contact: str, today: date, known_pages: Collection[str]
-) -> list[CompanyReport]:
+    contact: str,
+    companies: Mapping[int, tuple[str, ...]],
+    today: date,
+    known_pages: Collection[str],
+) -> tuple[list[CompanyReport], list[CompanyReport]]:
     """Lit les comptes de toutes les sociétés cotées aux États-Unis.
 
     Args:
         contact: Adresse e-mail que la SEC exige de tout programme.
+        companies: Codes en bourse par numéro de la SEC.
         today: Date du jour, pour le contrôle des exercices.
         known_pages: Rapports déjà publiés les nuits passées, à ne pas relire un par un.
+
+    Returns:
+        Les comptes par exercice, puis les comptes par trimestre.
 
     Raises:
         DownloadError: La SEC ne répond pas ou refuse.
         ValueError: Un de ses fichiers n'a pas le format attendu.
     """
-    companies = read_company_list(json.load(download(_LIST_URL, _HOST, _MAX_LIST_BYTES, contact)))
-    with download(_ACCOUNTS_URL, _HOST, _MAX_ARCHIVE_BYTES, contact) as archive:
-        reports, seen = read_companies(archive, companies, today)
-    logger.info("SEC : %d sociétés lues dans le grand fichier", len(reports))
+    with download(_ACCOUNTS_URL, HOST, _MAX_ARCHIVE_BYTES, contact) as archive:
+        reports, quarters, seen = read_companies(archive, companies, today)
+    logger.info("SEC : %d sociétés, %d avec leurs trimestres", len(reports), len(quarters))
     missing = [
         deposit
         for deposit in _latest_deposits(contact, companies, today)
@@ -98,31 +86,12 @@ def download_accounts(
     ]
     found = [r for d in missing if (r := _read_deposit(d, companies[d.cik], contact, today))]
     logger.info("SEC : %d rapports lus à part, sur %d manquants", len(found), len(missing))
-    return reports + found
-
-
-def read_company_list(content: Any) -> dict[int, tuple[str, ...]]:
-    """Codes en bourse de chaque société, par numéro de la SEC (CIK).
-
-    Args:
-        content: Liste officielle, un tableau avec le nom des colonnes à part.
-
-    Raises:
-        ValueError: Le tableau n'a pas les colonnes attendues.
-    """
-    try:
-        cik, ticker = content["fields"].index("cik"), content["fields"].index("ticker")
-        tickers: dict[int, tuple[str, ...]] = defaultdict(tuple)
-        for row in content["data"]:
-            tickers[int(row[cik])] += (str(row[ticker]),)
-    except (KeyError, TypeError, IndexError) as error:
-        raise ValueError("liste des sociétés américaines illisible") from error
-    return dict(tickers)
+    return reports + found, quarters
 
 
 def read_companies(
     archive: IO[bytes], companies: Mapping[int, tuple[str, ...]], today: date
-) -> tuple[list[CompanyReport], set[str]]:
+) -> tuple[list[CompanyReport], list[CompanyReport], set[str]]:
     """Lit les comptes de chaque société cotée présente dans le grand fichier.
 
     Args:
@@ -131,12 +100,14 @@ def read_companies(
         today: Date du jour, pour le contrôle des exercices.
 
     Returns:
-        Les comptes, puis le numéro de tous les rapports annuels vus, même refusés.
+        Les comptes par exercice, les comptes par trimestre, puis le numéro de tous les
+        rapports annuels vus, même refusés.
 
     Raises:
         ValueError: L'archive est abîmée.
     """
     reports: list[CompanyReport] = []
+    quarters: list[CompanyReport] = []
     seen: set[str] = set()
     try:
         with zipfile.ZipFile(archive) as files:
@@ -149,15 +120,18 @@ def read_companies(
                     company = json.loads(files.read(name))
                     # Une société sans aucun chiffre n'a pas de rubrique `facts`.
                     deposits = _annual_deposits(cik, company.get("facts", {}), company)
+                    latest = read_quarters(cik, company, tickers, today)
                 except (KeyError, TypeError, ValueError, AttributeError) as error:
                     logger.warning("Société %d illisible : %s", cik, type(error).__name__)
                     continue
                 seen |= {deposit.number for deposit, _ in deposits}
                 if report := _best_report(deposits, tickers, today):
                     reports.append(report)
+                if latest:
+                    quarters.append(latest)
     except zipfile.BadZipFile as error:
         raise ValueError("archive de la SEC abîmée") from error
-    return reports, seen
+    return reports, quarters, seen
 
 
 def _annual_deposits(
@@ -172,18 +146,11 @@ def _annual_deposits(
             for unit, rows in tagged[tag]["units"].items():
                 for row in rows:
                     if row["form"].removesuffix(_AMENDED) in _ANNUAL_FORMS:
-                        amounts[row["accn"], row["filed"]].append(_tagged_amount(tag, unit, row))
+                        amounts[row["accn"], row["filed"]].append(tagged_amount(tag, unit, row))
         for (number, filed), found in amounts.items():
             deposit = Deposit(cik, str(company["entityName"]), number, date.fromisoformat(filed))
             deposits.append((deposit, build_accounts(found, standard)))
     return deposits
-
-
-def _tagged_amount(tag: str, unit: str, row: Mapping[str, Any]) -> TaggedAmount:
-    start = date.fromisoformat(row["start"]) if "start" in row else None
-    # Bénéfice par action : la devise d'abord, les actions ensuite.
-    currency = unit.partition("/")[0]
-    return TaggedAmount(tag, currency, start, date.fromisoformat(row["end"]), float(row["val"]))
 
 
 def _best_report(
@@ -194,7 +161,7 @@ def _best_report(
     """Rapport le plus récent dont les comptes tiennent, ou `None`."""
     usable = [(accounts, deposit) for deposit, accounts in deposits if accounts]
     # Un rapport corrigé peut sortir après celui de l'exercice suivant : l'exercice d'abord.
-    usable.sort(key=lambda pair: (pair[0].years[0].end, pair[1].published), reverse=True)
+    usable.sort(key=lambda pair: (pair[0].periods[0].end, pair[1].published), reverse=True)
     for accounts, deposit in usable:
         if report := _checked_report(deposit, accounts, tickers, today):
             return report
@@ -205,7 +172,7 @@ def _checked_report(
     deposit: Deposit, accounts: CompanyAccounts, tickers: tuple[str, ...], today: date
 ) -> CompanyReport | None:
     problems = find_problems(accounts, today)
-    if (today - accounts.years[0].end).days > _DEAD_DAYS:
+    if (today - accounts.periods[0].end).days > _DEAD_DAYS:
         problems.append("trop ancien")
     if problems:
         logger.debug("%s refusé : %s", deposit.name, " ; ".join(problems))
@@ -222,12 +189,12 @@ def _latest_deposits(contact: str, companies: Collection[int], today: date) -> I
     year, quarter = since.year, (since.month + 2) // 3
     while (year, quarter) <= (until.year, (until.month + 2) // 3):
         url = _REGISTER_URL.format(year=year, quarter=quarter)
-        register = download(url, _HOST, _MAX_LIST_BYTES, contact)
+        register = download(url, HOST, MAX_LIST_BYTES, contact)
         try:
             text = gzip.decompress(register.read()).decode("latin-1")
         except (OSError, EOFError) as error:
             raise ValueError("registre de la SEC illisible") from error
-        for deposit in _read_register(text):
+        for deposit in read_register(text, _ANNUAL_FORMS):
             known = latest.get(deposit.cik)
             if (
                 deposit.cik in companies
@@ -239,17 +206,6 @@ def _latest_deposits(contact: str, companies: Collection[int], today: date) -> I
     yield from latest.values()
 
 
-def _read_register(text: str) -> Iterator[Deposit]:
-    """Rapports annuels d'un trimestre : une ligne par dépôt, cinq colonnes."""
-    for line in text.splitlines():
-        columns = line.split("|")
-        if len(columns) != 5 or columns[2] not in _ANNUAL_FORMS:
-            continue
-        cik, name, _, filed, path = columns
-        if place := _REPORT_PATH.fullmatch(path):
-            yield Deposit(int(cik), name, place[1], date.fromisoformat(filed))
-
-
 def _read_deposit(
     deposit: Deposit, tickers: tuple[str, ...], contact: str, today: date
 ) -> CompanyReport | None:
@@ -258,16 +214,14 @@ def _read_deposit(
     Un rapport à la fois : la SEC refuse au-delà de dix demandes par seconde.
     """
     try:
-        listing = json.load(
-            download(f"{deposit.folder}/index.json", _HOST, _MAX_LIST_BYTES, contact)
-        )
+        listing = json.load(download(f"{deposit.folder}/index.json", HOST, MAX_LIST_BYTES, contact))
         names = [str(item["name"]) for item in listing["directory"]["item"]]
         figures = next((name for name in names if _FIGURES_FILE.fullmatch(name)), None)
         if figures is None:
             logger.debug("%s : aucun chiffre étiqueté", deposit.name)
             return None
         url = f"{deposit.folder}/{figures}"
-        with download(url, _HOST, _MAX_REPORT_BYTES, contact) as content:
+        with download(url, HOST, _MAX_REPORT_BYTES, contact) as content:
             accounts = read_report(content)
     except (DownloadError, ReportError, KeyError, TypeError, ValueError) as error:
         logger.debug("%s, rapport du %s ignoré : %s", deposit.name, deposit.published, error)

@@ -1,0 +1,96 @@
+"""Ce que toutes les lectures de la SEC ont en commun : société, dépôt, registre, chiffre."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from modules.portfolio.use_cases.build_accounts import TaggedAmount
+from scripts.market_data.web import download
+
+NOTICE = "Source: U.S. Securities and Exchange Commission (EDGAR)."
+HOST = "www.sec.gov"
+ARCHIVES = f"https://{HOST}/Archives/edgar"
+MAX_LIST_BYTES = 20_000_000
+
+_COMPANIES_URL = f"https://{HOST}/files/company_tickers_exchange.json"
+_REPORT_PATH = re.compile(r"edgar/data/\d+/(\d{10}-\d\d-\d{6})\.txt")
+_REGISTER_COLUMNS = 5
+
+
+@dataclass(frozen=True)
+class Deposit:
+    """Document déposé à la SEC par une société, reconnu par son numéro."""
+
+    cik: int
+    name: str
+    number: str
+    published: date
+
+    @property
+    def folder(self) -> str:
+        """Dossier du dépôt sur le site de la SEC."""
+        return f"{ARCHIVES}/data/{self.cik}/{self.number.replace('-', '')}"
+
+    @property
+    def page(self) -> str:
+        """Page lisible par tous, avec tous les documents du dépôt."""
+        return f"{self.folder}/{self.number}-index.htm"
+
+
+def download_companies(contact: str) -> dict[int, tuple[str, ...]]:
+    """Codes en bourse de chaque société cotée, par numéro de la SEC (CIK).
+
+    Args:
+        contact: Adresse e-mail que la SEC exige de tout programme.
+
+    Raises:
+        DownloadError: La SEC ne répond pas ou refuse.
+        ValueError: La liste n'a pas le format attendu.
+    """
+    return read_companies(json.load(download(_COMPANIES_URL, HOST, MAX_LIST_BYTES, contact)))
+
+
+def read_companies(content: Any) -> dict[int, tuple[str, ...]]:
+    """Range la liste officielle, un tableau avec le nom des colonnes à part.
+
+    Raises:
+        ValueError: Le tableau n'a pas les colonnes attendues.
+    """
+    try:
+        cik, ticker = content["fields"].index("cik"), content["fields"].index("ticker")
+        tickers: dict[int, tuple[str, ...]] = defaultdict(tuple)
+        for row in content["data"]:
+            tickers[int(row[cik])] += (str(row[ticker]),)
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError("liste des sociétés américaines illisible") from error
+    return dict(tickers)
+
+
+def read_register(text: str, forms: Collection[str]) -> Iterator[Deposit]:
+    """Dépôts d'un registre, un par ligne : numéro, nom, formulaire, date, chemin.
+
+    Args:
+        text: Registre d'un jour ou d'un trimestre.
+        forms: Formulaires voulus.
+    """
+    for line in text.splitlines():
+        columns = line.split("|")
+        if len(columns) != _REGISTER_COLUMNS or columns[2] not in forms:
+            continue
+        cik, name, _, filed, path = columns
+        if place := _REPORT_PATH.fullmatch(path):
+            yield Deposit(int(cik), name, place[1], date.fromisoformat(filed))
+
+
+def tagged_amount(tag: str, unit: str, row: Mapping[str, Any]) -> TaggedAmount:
+    """Chiffre étiqueté, tel que le grand fichier de la SEC l'écrit."""
+    start = date.fromisoformat(row["start"]) if "start" in row else None
+    # Bénéfice par action : la devise d'abord, les actions ensuite.
+    currency = unit.partition("/")[0]
+    return TaggedAmount(tag, currency, start, date.fromisoformat(row["end"]), float(row["val"]))

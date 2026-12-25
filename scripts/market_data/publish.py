@@ -6,17 +6,22 @@ import csv
 import gzip
 import io
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from modules.portfolio.entities.daily_price import DailyPrice, most_active
+from scripts.market_data.american_prices import TickerPrice
+from scripts.market_data.american_results import EarningsRelease
 from scripts.market_data.company_report import CompanyReport
 
 _PRICE_COLUMNS = ("isin", "close", "currency", "venue", "turnover")
 FRENCH_ACCOUNTS_FILE = "accounts.json.gz"
 AMERICAN_ACCOUNTS_FILE = "accounts-us.json.gz"
+AMERICAN_QUARTERS_FILE = "quarters-us.json.gz"
+AMERICAN_TICKERS_FILE = "tickers-us.csv.gz"
+_RESULTS_FILE = "results-us-{day}.json.gz"
 NOTICE_FILE = "NOTICE.txt"
 
 
@@ -46,6 +51,71 @@ def write_prices(prices: Iterable[DailyPrice], directory: Path) -> list[Path]:
         table.writerows((p.isin, p.close, p.currency, p.venue, round(p.turnover)) for p in rows)
         written.append(_write(path, text.getvalue()))
     return written
+
+
+def write_american_prices(label: str, prices: Iterable[TickerPrice], directory: Path) -> Path:
+    """Écrit les cours américains d'une moitié de mois.
+
+    Args:
+        label: Moitié de mois, comme `2026-11b`.
+        prices: Ses cours.
+        directory: Dossier de sortie.
+    """
+    rows = sorted((p.ticker, p.day.isoformat(), p.close) for p in prices)
+    text = io.StringIO()
+    table = csv.writer(text, lineterminator="\n")
+    table.writerow(("ticker", "day", "close"))
+    table.writerows(rows)
+    return _write(directory / f"prices-us-{label}.csv.gz", text.getvalue())
+
+
+def write_american_tickers(tickers: Mapping[str, str], path: Path) -> Path:
+    """Écrit le code en bourse de chaque code ISIN : il relie les cours en euros aux comptes.
+
+    Args:
+        tickers: Code en bourse par code ISIN, pour les titres qui ont un cours en Europe.
+        path: Fichier à écrire.
+    """
+    text = io.StringIO()
+    table = csv.writer(text, lineterminator="\n")
+    table.writerow(("isin", "ticker"))
+    table.writerows(sorted(tickers.items()))
+    return _write(path, text.getvalue())
+
+
+def write_releases(day: date, releases: Iterable[EarningsRelease], directory: Path) -> Path:
+    """Écrit les annonces de résultats d'un jour, même s'il n'y en a aucune : le jour est lu.
+
+    Args:
+        day: Jour de dépôt.
+        releases: Ses annonces.
+        directory: Dossier de sortie.
+    """
+    rows = [
+        {
+            "company": str(release.deposit.cik),
+            "name": release.deposit.name,
+            "tickers": release.tickers,
+            "accepted": release.accepted,
+            "sector": release.sector,
+            "source": release.deposit.page,
+            "headline": release.text.headline,
+            "highlights": release.text.highlights,
+            "outlook": release.text.outlook,
+        }
+        for release in releases
+    ]
+    path = directory / _RESULTS_FILE.format(day=day.isoformat())
+    return _write(path, json.dumps(rows, ensure_ascii=False, indent=0))
+
+
+def published_result_days(directory: Path) -> set[date]:
+    """Jours dont les annonces sont déjà dans ce dossier."""
+    prefix, suffix = _RESULTS_FILE.split("{day}")
+    return {
+        date.fromisoformat(path.name.removeprefix(prefix).removesuffix(suffix))
+        for path in directory.glob(_RESULTS_FILE.format(day="*"))
+    }
 
 
 def _read_prices(path: Path, day: date) -> list[DailyPrice]:
@@ -96,6 +166,17 @@ def _read_accounts(path: Path) -> dict[str, Any]:
     return companies
 
 
+def write_quarters(reports: Iterable[CompanyReport], path: Path) -> Path:
+    """Écrit les comptes trimestriels, relus en entier chaque nuit : rien à garder d'avant.
+
+    Args:
+        reports: Trimestres de chaque société.
+        path: Fichier à écrire.
+    """
+    companies = {report.company: _company(report) for report in reports}
+    return _write(path, json.dumps(companies, ensure_ascii=False, sort_keys=True, indent=0))
+
+
 def _company(report: CompanyReport) -> dict[str, Any]:
     return {
         "name": report.name,
@@ -103,13 +184,13 @@ def _company(report: CompanyReport) -> dict[str, Any]:
         "published": report.published.isoformat(),
         "source": report.source,
         "currency": report.accounts.currency,
-        "years": [
+        "periods": [
             {
-                "start": year.start.isoformat(),
-                "end": year.end.isoformat(),
-                "figures": dict(year.figures),
+                "start": period.start.isoformat(),
+                "end": period.end.isoformat(),
+                "figures": dict(period.figures),
             }
-            for year in report.accounts.years
+            for period in report.accounts.periods
         ],
     }
 

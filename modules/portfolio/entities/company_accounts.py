@@ -1,4 +1,4 @@
-"""Comptes annuels d'une entreprise, tels qu'elle les a publiés."""
+"""Comptes d'une entreprise, par an ou par trimestre, tels qu'elle les a publiés."""
 
 from __future__ import annotations
 
@@ -19,6 +19,8 @@ class Figure(StrEnum):
     NET_INCOME_COMMON = "net_income_common"
     EPS_BASIC = "eps_basic"
     EPS_DILUTED = "eps_diluted"
+    # Moyenne de la période, en comptant les actions promises aux salariés et aux créanciers.
+    DILUTED_SHARES = "diluted_shares"
     OPERATING_CASH_FLOW = "operating_cash_flow"
     INVESTING_CASH_FLOW = "investing_cash_flow"
     FINANCING_CASH_FLOW = "financing_cash_flow"
@@ -27,11 +29,15 @@ class Figure(StrEnum):
     EQUITY = "equity"
     EQUITY_GROUP = "equity_group"
     CASH = "cash"
+    # Ventes déjà signées, pas encore livrées.
+    ORDER_BACKLOG = "order_backlog"
+    # Prix payé pour des sociétés rachetées : s'il bondit, la croissance a été achetée.
+    GOODWILL = "goodwill"
 
 
 @dataclass(frozen=True)
-class FiscalYear:
-    """Un exercice. Un chiffre absent des comptes est absent d'ici, jamais remplacé par zéro."""
+class FiscalPeriod:
+    """Un exercice ou un trimestre. Un chiffre absent des comptes est absent d'ici, jamais zéro."""
 
     start: date
     end: date
@@ -40,7 +46,7 @@ class FiscalYear:
 
 @dataclass(frozen=True)
 class CompanyAccounts:
-    """Exercices trouvés dans un rapport annuel, du plus récent au plus ancien."""
+    """Exercices ou trimestres, jamais mélangés, du plus récent au plus ancien."""
 
     currency: str
-    years: tuple[FiscalYear, ...]
+    periods: tuple[FiscalPeriod, ...]

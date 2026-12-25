@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalYear
+from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
 from modules.portfolio.use_cases.fiscal_years import LONGEST_YEAR_DAYS, SHORTEST_YEAR_DAYS
 
 # Deux totaux arrondis chacun de leur côté peuvent différer un peu.
@@ -21,13 +21,13 @@ def find_problems(accounts: CompanyAccounts, today: date) -> list[str]:
     Returns:
         Une phrase par problème, vide si tout est cohérent.
     """
-    problems = [] if accounts.years else ["aucun exercice"]
-    for year in accounts.years:
+    problems = [] if accounts.periods else ["aucun exercice"]
+    for year in accounts.periods:
         problems += [f"exercice {year.end} : {text}" for text in _year_problems(year, today)]
     return problems
 
 
-def _year_problems(year: FiscalYear, today: date) -> list[str]:
+def _year_problems(year: FiscalPeriod, today: date) -> list[str]:
     figures = year.figures
     problems = []
     if year.end > today:

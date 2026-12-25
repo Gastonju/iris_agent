@@ -11,8 +11,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
-from modules.portfolio.entities.accounting_standard import AccountingStandard
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalYear
+from modules.portfolio.entities.accounting_standard import AccountingStandard, is_contradicted
+from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
 from modules.portfolio.use_cases.fiscal_years import consecutive_years
 
 logger = logging.getLogger(__name__)
@@ -51,7 +51,11 @@ def build_accounts(
     """
     found: dict[_Key, list[TaggedAmount]] = defaultdict(list)
     periods: dict[str, set[tuple[date, date]]] = defaultdict(set)
+    amounts = list(amounts)
+    misleading = standard.misleading({item.tag for item in amounts})
     for item in amounts:
+        if item.tag in misleading:
+            continue
         found[item.tag, item.currency, item.start, item.end].append(item)
         if item.start is not None and item.tag in standard.profit_tags:
             periods[item.currency].add((item.start, item.end))
@@ -65,7 +69,7 @@ def build_accounts(
     return CompanyAccounts(
         currency,
         tuple(
-            FiscalYear(start, end, _figures(found, standard, currency, start, end))
+            FiscalPeriod(start, end, _figures(found, standard, currency, start, end))
             for start, end in years[currency]
         ),
     )
@@ -82,15 +86,22 @@ def _figures(
     for names, first_day in ((standard.flows, start), (standard.balances, None)):
         for figure, tags in names.items():
             candidates = (found.get((tag, currency, first_day, end)) for tag in tags)
-            same = next((items for items in candidates if items), None)
-            if same and (amount := _agreed_amount(same)) is not None:
+            if not (known := [items for items in candidates if items]):
+                continue
+            amount = _agreed_amount(known[0])
+            others = (_most_precise(items).amount for items in known[1:])
+            if amount is not None and not is_contradicted(figure, amount, others):
                 figures[figure] = amount
     return figures
 
 
+def _most_precise(same: list[TaggedAmount]) -> TaggedAmount:
+    return min(same, key=lambda item: item.precision)
+
+
 def _agreed_amount(same: list[TaggedAmount]) -> float | None:
     """Chiffre le plus précis, ou `None` si le rapport se contredit au-delà des arrondis."""
-    best = min(same, key=lambda item: item.precision)
+    best = _most_precise(same)
     if all(abs(i.amount - best.amount) <= i.precision + best.precision for i in same):
         return best.amount
     logger.debug("Chiffre contradictoire ignoré : %s au %s", best.tag, best.end)

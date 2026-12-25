@@ -15,10 +15,20 @@ from typing import Any
 import pytest
 
 from modules.portfolio.adapters.report_reader import ReportError
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalYear
+from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
 from modules.portfolio.entities.daily_price import DailyPrice, most_active
 from scripts.market_data import __main__ as job
-from scripts.market_data import american_accounts, euronext_prices, french_accounts, web
+from scripts.market_data import (
+    american_accounts,
+    american_prices,
+    american_results,
+    euronext_prices,
+    french_accounts,
+    sec,
+    sparcero_prices,
+    web,
+)
+from scripts.market_data.american_prices import AmericanPrices, TickerPrice
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.french_accounts import Filing
 from scripts.market_data.publish import published_sources, write_accounts, write_prices
@@ -151,7 +161,7 @@ def _filing(published: date, isin: str = _TOTAL) -> Filing:
 
 def _accounts(net_income: float, end: date = date(2025, 12, 31)) -> CompanyAccounts:
     figures = {Figure.NET_INCOME: net_income}
-    return CompanyAccounts("EUR", (FiscalYear(date(2025, 1, 1), end, figures),))
+    return CompanyAccounts("EUR", (FiscalPeriod(date(2025, 1, 1), end, figures),))
 
 
 class TestFrenchAccounts:
@@ -239,8 +249,8 @@ class TestPublishedFiles:
         write(_EQUINOR, date(2026, 4, 2), 2)
         write(_TOTAL, date(2026, 5, 1), 3)
         companies = write(_TOTAL, date(2026, 3, 1), 4)
-        assert companies[_TOTAL]["years"][0]["figures"] == {"net_income": 3}
-        assert companies[_EQUINOR]["years"][0]["figures"] == {"net_income": 2}
+        assert companies[_TOTAL]["periods"][0]["figures"] == {"net_income": 3}
+        assert companies[_EQUINOR]["periods"][0]["figures"] == {"net_income": 2}
 
     def test_reports_of_past_nights_are_recognised(self, tmp_path: Path) -> None:
         path = tmp_path / "accounts-us.json.gz"
@@ -316,17 +326,32 @@ class TestDownload:
         monkeypatch.setattr(web.urllib.request, "urlopen", lambda *_, **__: Answer(b"contenu"))
 
 
+_AMERICAN_FILES = (
+    "accounts-us.json.gz",
+    "quarters-us.json.gz",
+    "prices-us-2026-11b.csv.gz",
+    "results-us-2026-12-24.json.gz",
+)
+
+
+_APPLE = "US0378331005"
+_AMERICAN_PRICES = AmericanPrices(
+    {"2026-11b": [TickerPrice("CMP", date(2026, 11, 16), 6.5)]}, {_APPLE: "CMP"}, True
+)
+
+
 class TestJob:
     """Une source en panne se voit, sans effacer ce que l'autre a donné."""
 
     @pytest.mark.parametrize(
-        ("prices_ok", "missing", "french_ok", "contact", "code"),
+        ("prices_ok", "missing", "french_ok", "contact", "key", "code"),
         [
-            (True, [], True, "iris@example.com", 0),
-            (True, ["OSL EQUITIES"], True, "iris@example.com", 1),
-            (True, [], False, "iris@example.com", 1),
-            (False, [], True, "iris@example.com", 1),
-            (True, [], True, "", 1),
+            (True, [], True, "iris@example.com", "cle", 0),
+            (True, ["OSL EQUITIES"], True, "iris@example.com", "cle", 1),
+            (True, [], False, "iris@example.com", "cle", 1),
+            (False, [], True, "iris@example.com", "cle", 1),
+            (True, [], True, "", "cle", 1),
+            (True, [], True, "iris@example.com", "", 1),
         ],
     )
     def test_exit_code(
@@ -337,6 +362,7 @@ class TestJob:
         missing: list[str],
         french_ok: bool,
         contact: str,
+        key: str,
         code: int,
     ) -> None:
         published = date(2026, 4, 1)
@@ -355,15 +381,45 @@ class TestJob:
         )
         monkeypatch.setattr(french_accounts, "list_filings", list_filings)
         monkeypatch.setattr(french_accounts, "read_companies", lambda *_: [report])
-        monkeypatch.setattr(american_accounts, "download_accounts", lambda *_: [report])
+        monkeypatch.setattr(sec, "download_companies", lambda _: {1: ("CMP",)})
+        monkeypatch.setattr(american_accounts, "download_accounts", lambda *_: ([report], [report]))
+        monkeypatch.setattr(american_prices, "download_prices", lambda *_: _AMERICAN_PRICES)
+        fresh = DailyPrice(_APPLE, date(2026, 12, 23), 321.0, "EUR", "XETR", 9_000)
+        monkeypatch.setattr(sparcero_prices, "download_prices", lambda *_: [fresh])
+        monkeypatch.setenv("SPARCERO_API_KEY", key)
+        monkeypatch.setattr(
+            american_results, "download_releases", lambda *_: iter([(date(2026, 12, 24), [])])
+        )
         monkeypatch.setenv("SEC_CONTACT", contact)
         monkeypatch.setattr("sys.argv", ["market_data", str(tmp_path / "out")])
         assert job.main() == code
         files = {path.name for path in (tmp_path / "out").iterdir()}
         assert files == {
             "NOTICE.txt",
-            *(["prices-2026-12-23.csv.gz"] if prices_ok else []),
+            *(["prices-2026-12-23.csv.gz"] if prices_ok or (contact and key) else []),
+            *(["tickers-us.csv.gz"] if contact and key else []),
             *(["accounts.json.gz"] if french_ok else []),
-            *(["accounts-us.json.gz"] if contact else []),
+            *(_AMERICAN_FILES if contact else []),
         }
         assert "Euronext N.V." in (tmp_path / "out" / "NOTICE.txt").read_text(encoding="utf-8")
+
+    def test_one_american_source_down_does_not_stop_the_others(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        def down(*_: Any) -> None:
+            raise web.DownloadError("panne")
+
+        price = DailyPrice(_TOTAL, date(2026, 12, 23), 50.0, "EUR", "XPAR", 1_000)
+        monkeypatch.setattr(euronext_prices, "download_closing_prices", lambda _: ([price], []))
+        monkeypatch.setattr(french_accounts, "list_filings", lambda _: [])
+        monkeypatch.setattr(sec, "download_companies", lambda _: {1: ("CMP",)})
+        monkeypatch.setattr(american_accounts, "download_accounts", down)
+        monkeypatch.setattr(american_prices, "download_prices", lambda *_: _AMERICAN_PRICES)
+        monkeypatch.setattr(sparcero_prices, "download_prices", down)
+        monkeypatch.setenv("SPARCERO_API_KEY", "cle")
+        monkeypatch.setattr(american_results, "download_releases", down)
+        monkeypatch.setenv("SEC_CONTACT", "iris@example.com")
+        monkeypatch.setattr("sys.argv", ["market_data", str(tmp_path)])
+        assert job.main() == 1
+        assert (tmp_path / "prices-us-2026-11b.csv.gz").exists()
+        assert not (tmp_path / "accounts-us.json.gz").exists()

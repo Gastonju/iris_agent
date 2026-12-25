@@ -9,8 +9,8 @@ from datetime import date
 import pytest
 
 from modules.portfolio.adapters.report_reader import ReportError, read_report
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalYear
-from modules.portfolio.entities.isin import is_valid_isin
+from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
+from modules.portfolio.entities.isin import is_valid_isin, isin_from_national_code
 from modules.portfolio.use_cases.check_accounts import find_problems
 
 _TODAY = date(2026, 12, 25)
@@ -55,7 +55,7 @@ _PROFIT = _fact("ifrs-full:ProfitLoss", "10", scale="6", decimals="-6")
 
 
 def _figures(*facts: str) -> dict[Figure, float]:
-    return dict(read_report(_page(_PROFIT, *facts)).years[0].figures)
+    return dict(read_report(_page(_PROFIT, *facts)).periods[0].figures)
 
 
 class TestReadEsef:
@@ -75,7 +75,7 @@ class TestReadEsef:
                 _fact("ifrs-full:BasicEarningsLossPerShare", "0.36", unit="each"),
             )
         )
-        latest, previous = accounts.years
+        latest, previous = accounts.periods
         assert accounts.currency == "EUR"
         assert (latest.start, latest.end) == (date(2025, 1, 1), date(2025, 12, 31))
         assert latest.figures == pytest.approx(
@@ -97,14 +97,14 @@ class TestReadEsef:
 
     def test_official_tags_are_known_by_address_not_by_prefix(self) -> None:
         accounts = read_report(_page(_fact("std:ProfitLoss", "3"), prefix="std"))
-        assert accounts.years[0].figures == {Figure.NET_INCOME: 3}
+        assert accounts.periods[0].figures == {Figure.NET_INCOME: 3}
 
     def test_american_page_is_read_with_american_tags(self) -> None:
         page = _page(_fact("ifrs-full:NetIncomeLoss", "4"), _fact("ifrs-full:ProfitLoss", "5"))
         american = page.read().replace(
             b"https://xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full", b"http://fasb.org/us-gaap/2025"
         )
-        figures = read_report(io.BytesIO(american)).years[0].figures
+        figures = read_report(io.BytesIO(american)).periods[0].figures
         assert figures == {Figure.NET_INCOME_GROUP: 4, Figure.NET_INCOME: 5}
 
     def test_most_precise_value_wins(self) -> None:
@@ -151,7 +151,7 @@ class TestReadEsef:
             files.writestr("co/reports/annex.xhtml", "<html/>")
             files.writestr("co/reports/report.xhtml", _page(_PROFIT).read())
             files.writestr("co/META-INF/taxonomy.xml", "<x/>")
-        assert read_report(archive).years[0].figures[Figure.NET_INCOME] == 10_000_000
+        assert read_report(archive).periods[0].figures[Figure.NET_INCOME] == 10_000_000
 
     @pytest.mark.parametrize("content", [b"", b"%PDF-1.7", b"<html><p>coupe", b"<html/>"])
     def test_document_without_accounts_is_refused(self, content: bytes) -> None:
@@ -166,7 +166,7 @@ class TestReadEsef:
 
 def _year(end: date = date(2025, 12, 31), **figures: float) -> CompanyAccounts:
     named = {Figure(name): value for name, value in figures.items()}
-    return CompanyAccounts("EUR", (FiscalYear(date(2025, 1, 1), end, named),))
+    return CompanyAccounts("EUR", (FiscalPeriod(date(2025, 1, 1), end, named),))
 
 
 class TestFindProblems:
@@ -199,6 +199,11 @@ class TestFindProblems:
 @pytest.mark.parametrize("isin", ["FR0000120271", "US0378331005", "NO0010096985", "JP3633400001"])
 def test_real_isin_is_accepted(isin: str) -> None:
     assert is_valid_isin(isin)
+
+
+@pytest.mark.parametrize("isin", ["US0378331005", "US5949181045", "CA82509L1076"])
+def test_isin_is_completed_from_the_national_code(isin: str) -> None:
+    assert isin_from_national_code(isin[:2], isin[2:11]) == isin
 
 
 @pytest.mark.parametrize("isin", ["FR0000120272", "FR000012027", "fr0000120271", "", "9" * 12])

@@ -7,8 +7,9 @@ import logging
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from tempfile import SpooledTemporaryFile
-from typing import IO
+from typing import IO, Any
 from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,14 @@ class DownloadError(Exception):
     """La source n'a pas donné le fichier attendu."""
 
 
-def download(url: str, host: str, max_bytes: int, contact: str = "") -> IO[bytes]:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse toute redirection : une clé ne doit jamais suivre la demande sur un autre site."""
+
+    def redirect_request(self, *_: Any) -> None:
+        """Laisse la redirection sans suite : elle devient une réponse refusée."""
+
+
+def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = "") -> IO[bytes]:
     """Télécharge un fichier, avec quelques essais.
 
     Args:
@@ -34,6 +42,8 @@ def download(url: str, host: str, max_bytes: int, contact: str = "") -> IO[bytes
         host: Seul site accepté, y compris après une redirection.
         max_bytes: Taille au-delà de laquelle le fichier est refusé.
         contact: Adresse e-mail à donner aux sites qui l'exigent d'un programme.
+        key: Clé d'accès, envoyée dans l'en-tête et jamais dans l'adresse, qui finit dans les
+            journaux.
 
     Returns:
         Le fichier, effacé tout seul une fois fermé.
@@ -44,7 +54,7 @@ def download(url: str, host: str, max_bytes: int, contact: str = "") -> IO[bytes
     _check_address(url, host)
     for attempt in range(1, _ATTEMPTS + 1):
         try:
-            return _download_once(url, host, max_bytes, contact)
+            return _download_once(url, host, max_bytes, contact, key)
         except urllib.error.HTTPError as error:
             # Une demande refusée le sera encore : seule une panne mérite un autre essai.
             if error.code < http.client.INTERNAL_SERVER_ERROR:
@@ -64,11 +74,15 @@ def _check_address(url: str, host: str) -> None:
         raise DownloadError(f"adresse refusée, {host} attendu")
 
 
-def _download_once(url: str, host: str, max_bytes: int, contact: str) -> IO[bytes]:
+def _download_once(url: str, host: str, max_bytes: int, contact: str, key: str) -> IO[bytes]:
     headers = {"User-Agent": f"{_USER_AGENT} {contact}".strip()}
+    ask: Callable[..., Any] = urllib.request.urlopen
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+        ask = urllib.request.build_opener(_NoRedirect).open
     request = urllib.request.Request(url, headers=headers)  # noqa: S310
     content = SpooledTemporaryFile(_MEMORY_BYTES)
-    with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as answer:  # noqa: S310  # nosec B310
+    with ask(request, timeout=_TIMEOUT_S) as answer:
         _check_address(answer.url, host)
         while chunk := answer.read(_CHUNK_BYTES):
             content.write(chunk)

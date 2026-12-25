@@ -13,8 +13,8 @@ import pytest
 
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.use_cases.fiscal_years import consecutive_years
-from scripts.market_data import american_accounts
-from scripts.market_data.american_accounts import read_companies, read_company_list
+from scripts.market_data import american_accounts, sec
+from scripts.market_data.american_accounts import read_companies
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.web import DownloadError
 
@@ -75,14 +75,14 @@ def _archive(facts: dict[str, Any]) -> io.BytesIO:
 
 
 def _read(facts: dict[str, Any]) -> CompanyReport | None:
-    reports, _ = read_companies(_archive(facts), {_CIK: ("CMP",), 99: ("GONE",)}, _TODAY)
+    reports, _, _ = read_companies(_archive(facts), {_CIK: ("CMP",), 99: ("GONE",)}, _TODAY)
     return reports[0] if reports else None
 
 
 def _income(facts: dict[str, Any]) -> list[float | None]:
     report = _read(facts)
     assert report is not None
-    return [year.figures.get(Figure.NET_INCOME_GROUP) for year in report.accounts.years]
+    return [year.figures.get(Figure.NET_INCOME_GROUP) for year in report.accounts.periods]
 
 
 class TestReading:
@@ -108,7 +108,7 @@ class TestReading:
             "https://www.sec.gov/Archives/edgar/data/1234/000000123426000001/"
             "0000001234-26-000001-index.htm"
         )
-        latest, before = report.accounts.years
+        latest, before = report.accounts.periods
         assert latest.figures == {
             Figure.REVENUE: 100,
             Figure.NET_INCOME_GROUP: 10,
@@ -133,7 +133,7 @@ class TestReading:
         )
         assert report is not None
         assert report.accounts.currency == "TWD"
-        assert report.accounts.years[0].figures[Figure.REVENUE] == 270
+        assert report.accounts.periods[0].figures[Figure.REVENUE] == 270
 
     def test_quarters_and_other_forms_are_ignored(self) -> None:
         rows = [
@@ -144,13 +144,33 @@ class TestReading:
         ]
         assert _income({"us-gaap": _tags(NetIncomeLoss={"USD": rows})}) == [10]
 
+    def test_fees_of_a_bank_are_not_taken_for_its_revenue(self) -> None:
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10)]},
+            InterestAndDividendIncomeOperating={"USD": [_row(80)]},
+            RevenueFromContractWithCustomerExcludingAssessedTax={"USD": [_row(5)]},
+        )
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
+
+    def test_total_sales_far_below_customer_sales_are_left_out(self) -> None:
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10)]},
+            Revenues={"USD": [_row(1)]},
+            RevenueFromContractWithCustomerExcludingAssessedTax={"USD": [_row(95)]},
+        )
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert Figure.REVENUE not in report.accounts.periods[0].figures
+
     def test_contradictory_figure_is_left_out(self) -> None:
         facts = _tags(
             NetIncomeLoss={"USD": [_row(10)]}, OperatingIncomeLoss={"USD": [_row(12), _row(13)]}
         )
         report = _read({"us-gaap": facts})
         assert report is not None
-        assert Figure.OPERATING_PROFIT not in report.accounts.years[0].figures
+        assert Figure.OPERATING_PROFIT not in report.accounts.periods[0].figures
 
 
 class TestChoiceOfTheReport:
@@ -176,7 +196,7 @@ class TestChoiceOfTheReport:
         facts = _tags(NetIncomeLossAvailableToCommonStockholdersBasic={"USD": [_row(10)]})
         report = _read({"us-gaap": facts})
         assert report is not None
-        assert report.accounts.years[0].figures == {Figure.NET_INCOME_COMMON: 10}
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_COMMON: 10}
 
     def test_preferred_shareholders_can_take_more_than_the_profit(self) -> None:
         facts = _tags(
@@ -201,6 +221,27 @@ class TestChoiceOfTheReport:
         assert _read(facts) is None
 
 
+class TestQuarters:
+    """Les trimestres, tirés de la même page que les comptes annuels."""
+
+    def _quarters(self, *rows: dict[str, Any]) -> list[CompanyReport]:
+        facts = {"us-gaap": _tags(NetIncomeLoss={"USD": list(rows)})}
+        return read_companies(_archive(facts), {_CIK: ("CMP",)}, _TODAY)[1]
+
+    def test_source_is_the_report_that_announced_the_quarter(self) -> None:
+        summer = ("2026-07-01", "2026-09-30")
+        first = _row(5, summer, form="10-Q", accn="0000001234-26-000007", filed="2026-11-05")
+        again = _row(5, summer, form="8-K", accn="0000001234-26-000008", filed="2026-12-05")
+        (report,) = self._quarters(_row(10), again, first)
+        assert report.published == date(2026, 11, 5)
+        assert report.source.endswith("0000001234-26-000007-index.htm")
+        assert [p.figures for p in report.accounts.periods] == [{Figure.NET_INCOME_GROUP: 5}]
+
+    def test_company_that_stopped_publishing_is_left_out(self) -> None:
+        old = _row(5, ("2026-01-01", "2026-03-31"), form="10-Q", filed="2026-05-05")
+        assert self._quarters(old) == []
+
+
 class TestFiles:
     """Les deux fichiers de la SEC."""
 
@@ -209,12 +250,12 @@ class TestFiles:
             "fields": ["cik", "name", "ticker", "exchange"],
             "data": [[7, "A", "AA", "NYSE"], [8, "B", "BB", None], [7, "A", "AAB", "NYSE"]],
         }
-        assert read_company_list(content) == {7: ("AA", "AAB"), 8: ("BB",)}
+        assert sec.read_companies(content) == {7: ("AA", "AAB"), 8: ("BB",)}
 
     @pytest.mark.parametrize("content", [[], {}, {"fields": ["cik"], "data": []}, None])
     def test_unexpected_list_is_refused(self, content: Any) -> None:
         with pytest.raises(ValueError, match="is not in list|illisible"):
-            read_company_list(content)
+            sec.read_companies(content)
 
     def test_broken_archive_is_refused(self) -> None:
         with pytest.raises(ValueError, match="abîmée"):
@@ -254,10 +295,12 @@ class TestMissingReports:
                 if not listing:
                     raise DownloadError("panne")
                 return io.BytesIO(listing.encode())
-            return io.BytesIO(b'{"fields": ["cik", "ticker"], "data": [[1234, "CMP"]]}')
+            raise AssertionError(name)
 
         monkeypatch.setattr(american_accounts, "download", download)
-        reports = american_accounts.download_accounts(self._CONTACT, _TODAY, known or set())
+        reports, _ = american_accounts.download_accounts(
+            self._CONTACT, {_CIK: ("CMP",)}, _TODAY, known or set()
+        )
         return reports, asked
 
     @staticmethod
@@ -275,7 +318,7 @@ class TestMissingReports:
         late = reports[1]
         assert (late.company, late.tickers, late.source) == ("1234", ("CMP",), self._PAGE)
         assert late.accounts.currency == "JPY"
-        assert late.accounts.years[0].figures == {
+        assert late.accounts.periods[0].figures == {
             Figure.NET_INCOME_GROUP: -300_000_000,
             Figure.EPS_BASIC: -54.7,
             Figure.ASSETS: 15_683_490_000_000,
