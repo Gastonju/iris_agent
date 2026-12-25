@@ -1,0 +1,144 @@
+"""Tests des cours frais : bonne bourse, bons jours, et une clé qui ne fuit pas."""
+
+from __future__ import annotations
+
+import gzip
+import io
+import json
+import urllib.error
+import urllib.request
+from datetime import UTC, date, datetime
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from modules.portfolio.entities.daily_price import DailyPrice
+from scripts.market_data import sparcero_prices, web
+
+_KEY = "cle-de-test"
+_APPLE, _OTHER = "US0378331005", "US5949181045"
+_SINCE, _TODAY = date(2026, 12, 21), date(2026, 12, 24)
+
+
+def _moment(day: str) -> int:
+    return int(datetime.fromisoformat(day).replace(tzinfo=UTC).timestamp())
+
+
+def _history(*candles: list[Any], venue: str = "XETR", currency: str = "EUR") -> dict[str, Any]:
+    return {
+        "operatingVenue": venue,
+        "isin": _APPLE,
+        "currency": currency,
+        "candles": [[_moment(day), *rest] for day, *rest in candles],
+    }
+
+
+class TestPrices:
+    """Un seul cours par jour : celui de la bourse où il s'échange le plus d'argent."""
+
+    def _run(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        *series: dict[str, Any],
+        venues: tuple[str, ...] = ("XETR", "TGAT"),
+        fields: tuple[str, ...] = ("t", "c", "v"),
+    ) -> list[DailyPrice]:
+        self.asked: list[list[str]] = []
+        last = {
+            _APPLE: {venue: {"EUR": {"p": 1, "t": 1}} for venue in venues},
+            "DE0007164600": {"XETR": {"EUR": {"p": 1, "t": 1}}},
+        }
+
+        def download(url: str, host: str, _size: int, *, key: str) -> io.BytesIO:
+            assert (host, key) == ("mifid.sparcero.com", _KEY)
+            assert _KEY not in url
+            if url.endswith("last-prices.json.gz"):
+                return io.BytesIO(gzip.compress(json.dumps(last).encode()))
+            question = parse_qs(urlsplit(url).query)
+            assert (question["from"], question["to"]) == (["2026-12-21"], ["2026-12-23"])
+            self.asked.append(question["pairs"][0].split(","))
+            return io.BytesIO(json.dumps({"fields": fields, "series": series}).encode())
+
+        monkeypatch.setattr(sparcero_prices, "download", download)
+        return sparcero_prices.download_prices(_KEY, [_APPLE, _OTHER], _SINCE, _TODAY)
+
+    def test_most_active_exchange_wins_each_day(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        prices = self._run(
+            monkeypatch,
+            _history(["2026-12-22", 320.5, 10], ["2026-12-23", 321.0, 50]),
+            _history(["2026-12-22", 320.7, 90], ["2026-12-23", 321.4, 20], venue="TGAT"),
+        )
+        assert [(p.day.day, p.close, p.venue, p.turnover) for p in prices] == [
+            (22, 320.7, "TGAT", 28863.0),
+            (23, 321.0, "XETR", 16050.0),
+        ]
+        assert self.asked == [[f"TGAT:{_APPLE}", f"XETR:{_APPLE}"]]
+
+    def test_only_real_trading_days_are_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        candles = (
+            ["2026-12-19", 1, 5],  # samedi
+            ["2026-12-21", 2, 0],  # aucun échange
+            ["2026-12-22", None, None],
+            ["2026-12-23", 3, 5],
+            ["2026-12-24", 4, 5],  # séance en cours
+        )
+        assert [p.close for p in self._run(monkeypatch, _history(*candles))] == [3]
+
+    def test_other_currency_and_private_deals_are_left_out(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        dollars = _history(["2026-12-22", 350, 5], currency="USD")
+        assert self._run(monkeypatch, dollars, venues=("XETR", "XOFF", "SINT")) == []
+        assert self.asked == [[f"XETR:{_APPLE}"]]
+
+    def test_long_list_is_asked_in_several_parts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._run(monkeypatch, venues=tuple(f"V{n:03d}" for n in range(150)))
+        assert [len(pairs) for pairs in self.asked] == [100, 50]
+
+    def test_unexpected_answer_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with pytest.raises(ValueError, match="inattendues"):
+            self._run(monkeypatch, fields=("t", "o", "v"))
+        with pytest.raises(ValueError, match="illisible"):
+            self._run(monkeypatch, {"currency": "EUR"})
+        monkeypatch.setattr(sparcero_prices, "download", lambda *_, **__: io.BytesIO(b"<html>"))
+        with pytest.raises(ValueError, match="illisibles"):
+            sparcero_prices.download_prices(_KEY, [_APPLE], _SINCE, _TODAY)
+
+
+class TestKey:
+    """La clé part dans l'en-tête, vers un seul site."""
+
+    def test_key_is_in_the_header_and_redirections_are_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        requests: list[urllib.request.Request] = []
+
+        class Answer(io.BytesIO):
+            url = "https://a.fr/x"
+
+        class Opener:
+            def open(self, request: urllib.request.Request, **_: Any) -> Answer:
+                requests.append(request)
+                return Answer(b"contenu")
+
+        def build_opener(*handlers: Any) -> Opener:
+            (handler,) = handlers
+            assert handler().redirect_request(None, None, 302, "", {}, "https://b.fr") is None
+            return Opener()
+
+        monkeypatch.setattr(web.urllib.request, "build_opener", build_opener)
+        assert web.download("https://a.fr/x", "a.fr", 100, key=_KEY).read() == b"contenu"
+        (request,) = requests
+        assert request.get_header("Authorization") == f"Bearer {_KEY}"
+        assert _KEY not in request.full_url
+
+    def test_refused_key_never_appears_in_the_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        class Opener:
+            def open(self, request: urllib.request.Request, **_: Any) -> None:
+                raise urllib.error.HTTPError(request.full_url, 401, "", None, None)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(web.urllib.request, "build_opener", lambda *_: Opener())
+        with pytest.raises(web.DownloadError) as caught:
+            web.download("https://a.fr/x", "a.fr", 100, key=_KEY)
+        assert _KEY not in f"{caught.value!r} {caught.value.__cause__!r}"

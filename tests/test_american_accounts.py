@@ -1,0 +1,386 @@
+"""Tests des comptes américains : grand fichier de la SEC, registre, rapports lus à part."""
+
+from __future__ import annotations
+
+import gzip
+import io
+import json
+import zipfile
+from datetime import date
+from typing import Any
+
+import pytest
+
+from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.use_cases.fiscal_years import consecutive_years
+from scripts.market_data import american_accounts, sec
+from scripts.market_data.american_accounts import read_companies
+from scripts.market_data.company_report import CompanyReport
+from scripts.market_data.web import DownloadError
+
+_TODAY = date(2026, 12, 25)
+_CIK = 1234
+_Y2025, _Y2024 = ("2025-01-01", "2025-12-31"), ("2024-01-01", "2024-12-31")
+_REPORT = "0000001234-26-000001"
+
+
+# Ce que la SEC tire d'un rapport : les chiffres seuls, sans mise en page.
+_FIGURES = """<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:ifrs-full="https://xbrl.ifrs.org/taxonomy/2025-03-27/ifrs-full"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <context id="year"><period>
+    <startDate>2025-04-01</startDate><endDate>2026-03-31</endDate></period></context>
+  <context id="part"><entity><segment><explicitMember>Asia</explicitMember></segment></entity>
+    <period><startDate>2025-04-01</startDate><endDate>2026-03-31</endDate></period></context>
+  <context id="close"><period><instant>2026-03-31</instant></period></context>
+  <unit id="yen"><measure>iso4217:JPY</measure></unit>
+  <unit id="each"><divide><unitNumerator><measure>iso4217:JPY</measure></unitNumerator>
+    <unitDenominator><measure>shares</measure></unitDenominator></divide></unit>
+  <ifrs-full:ProfitLossAttributableToOwnersOfParent contextRef="year" unitRef="yen"
+    decimals="-6">-3E8</ifrs-full:ProfitLossAttributableToOwnersOfParent>
+  <ifrs-full:ProfitLossAttributableToOwnersOfParent contextRef="part" unitRef="yen"
+    decimals="-6">5</ifrs-full:ProfitLossAttributableToOwnersOfParent>
+  <ifrs-full:BasicEarningsLossPerShare contextRef="year" unitRef="each"
+    decimals="2">-54.70</ifrs-full:BasicEarningsLossPerShare>
+  <ifrs-full:Revenue contextRef="year" unitRef="yen" xsi:nil="true"/>
+  <ifrs-full:Assets contextRef="close" unitRef="yen"
+    decimals="-6">15683490000000</ifrs-full:Assets>
+</xbrl>"""
+
+
+def _row(value: float, period: tuple[str | None, str] = _Y2025, **changes: Any) -> dict[str, Any]:
+    start, end = period
+    row = {
+        "end": end,
+        "val": value,
+        "accn": _REPORT,
+        "form": "10-K",
+        "filed": "2026-02-20",
+        **changes,
+    }
+    return row if start is None else {"start": start, **row}
+
+
+def _tags(**units: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    return {tag: {"units": rows} for tag, rows in units.items()}
+
+
+def _archive(facts: dict[str, Any]) -> io.BytesIO:
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as files:
+        content = {"cik": _CIK, "entityName": "Company Inc.", "facts": facts}
+        files.writestr(f"CIK{_CIK:010d}.json", json.dumps(content))
+    return archive
+
+
+def _read(facts: dict[str, Any]) -> CompanyReport | None:
+    reports, _, _ = read_companies(_archive(facts), {_CIK: ("CMP",), 99: ("GONE",)}, _TODAY)
+    return reports[0] if reports else None
+
+
+def _income(facts: dict[str, Any]) -> list[float | None]:
+    report = _read(facts)
+    assert report is not None
+    return [year.figures.get(Figure.NET_INCOME_GROUP) for year in report.accounts.periods]
+
+
+class TestReading:
+    """Du fichier de la SEC aux comptes."""
+
+    def test_figures_of_the_year_and_link_to_the_report(self) -> None:
+        report = _read(
+            {
+                "us-gaap": _tags(
+                    NetIncomeLoss={"USD": [_row(10), _row(8, _Y2024)]},
+                    RevenueFromContractWithCustomerExcludingAssessedTax={"USD": [_row(90)]},
+                    Revenues={"USD": [_row(100)]},
+                    EarningsPerShareBasic={"USD/shares": [_row(1.5)]},
+                    Assets={"USD": [_row(500, (None, "2025-12-31"))]},
+                    LiabilitiesAndStockholdersEquity={"USD": [_row(500, (None, "2025-12-31"))]},
+                )
+            }
+        )
+        assert report is not None
+        assert (report.company, report.name, report.tickers) == ("1234", "Company Inc.", ("CMP",))
+        assert report.published == date(2026, 2, 20)
+        assert report.source == (
+            "https://www.sec.gov/Archives/edgar/data/1234/000000123426000001/"
+            "0000001234-26-000001-index.htm"
+        )
+        latest, before = report.accounts.periods
+        assert latest.figures == {
+            Figure.REVENUE: 100,
+            Figure.NET_INCOME_GROUP: 10,
+            Figure.EPS_BASIC: 1.5,
+            Figure.ASSETS: 500,
+            Figure.EQUITY_AND_LIABILITIES: 500,
+        }
+        assert before.figures == {Figure.NET_INCOME_GROUP: 8}
+
+    def test_foreign_group_keeps_its_own_currency(self) -> None:
+        # Le dernier exercice est aussi traduit en dollars, pour la commodité du lecteur.
+        report = _read(
+            {
+                "ifrs-full": _tags(
+                    ProfitLossAttributableToOwnersOfParent={
+                        "USD": [_row(3, form="20-F")],
+                        "TWD": [_row(90, form="20-F"), _row(80, _Y2024, form="20-F")],
+                    },
+                    Revenue={"USD": [_row(9, form="20-F")], "TWD": [_row(270, form="20-F")]},
+                )
+            }
+        )
+        assert report is not None
+        assert report.accounts.currency == "TWD"
+        assert report.accounts.periods[0].figures[Figure.REVENUE] == 270
+
+    def test_quarters_and_other_forms_are_ignored(self) -> None:
+        rows = [
+            _row(10),
+            _row(3, ("2025-10-01", "2025-12-31")),
+            _row(7, ("2025-01-01", "2025-09-30")),
+            _row(99, ("2025-10-01", "2026-09-30"), form="10-Q", accn="0000001234-26-000009"),
+        ]
+        assert _income({"us-gaap": _tags(NetIncomeLoss={"USD": rows})}) == [10]
+
+    def test_fees_of_a_bank_are_not_taken_for_its_revenue(self) -> None:
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10)]},
+            InterestAndDividendIncomeOperating={"USD": [_row(80)]},
+            RevenueFromContractWithCustomerExcludingAssessedTax={"USD": [_row(5)]},
+        )
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
+
+    def test_total_sales_far_below_customer_sales_are_left_out(self) -> None:
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10)]},
+            Revenues={"USD": [_row(1)]},
+            RevenueFromContractWithCustomerExcludingAssessedTax={"USD": [_row(95)]},
+        )
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert Figure.REVENUE not in report.accounts.periods[0].figures
+
+    def test_contradictory_figure_is_left_out(self) -> None:
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10)]}, OperatingIncomeLoss={"USD": [_row(12), _row(13)]}
+        )
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert Figure.OPERATING_PROFIT not in report.accounts.periods[0].figures
+
+
+class TestChoiceOfTheReport:
+    """Le rapport le plus récent dont les comptes tiennent."""
+
+    def test_corrected_report_replaces_the_first_one(self) -> None:
+        fixed = _row(11, accn="0000001234-26-000002", form="10-K/A", filed="2026-05-01")
+        assert _income({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10), fixed]})}) == [11]
+
+    def test_late_correction_of_an_older_year_does_not_win(self) -> None:
+        old = _row(8, _Y2024, accn="0000001234-26-000002", form="10-K/A", filed="2026-05-01")
+        assert _income({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10), old]})}) == [10]
+
+    def test_incoherent_report_gives_way_to_the_one_before(self) -> None:
+        before = {"accn": "0000001234-25-000001", "filed": "2025-02-20"}
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10), _row(8, _Y2024, **before)]},
+            EarningsPerShareBasic={"USD/shares": [_row(-1)]},
+        )
+        assert _income({"us-gaap": facts}) == [8]
+
+    def test_profit_of_common_shares_is_enough_to_know_the_year(self) -> None:
+        facts = _tags(NetIncomeLossAvailableToCommonStockholdersBasic={"USD": [_row(10)]})
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_COMMON: 10}
+
+    def test_preferred_shareholders_can_take_more_than_the_profit(self) -> None:
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10)]},
+            NetIncomeLossAvailableToCommonStockholdersBasic={"USD": [_row(-2)]},
+            EarningsPerShareBasic={"USD/shares": [_row(-0.1)]},
+        )
+        assert _income({"us-gaap": facts}) == [10]
+
+    @pytest.mark.parametrize(
+        "facts",
+        [
+            {},
+            {"dei": {}},
+            {"us-gaap": {"NetIncomeLoss": {}}},
+            {"us-gaap": _tags(NetIncomeLoss={"USD": [{"form": "10-K"}]})},
+            {"us-gaap": _tags(NetIncomeLoss={"USD": [_row(1, ("2020-01-01", "2020-12-31"))]})},
+        ],
+        ids=["vide", "sans comptes", "sans unités", "ligne incomplète", "société disparue"],
+    )
+    def test_unusable_company_is_skipped(self, facts: dict[str, Any]) -> None:
+        assert _read(facts) is None
+
+
+class TestQuarters:
+    """Les trimestres, tirés de la même page que les comptes annuels."""
+
+    def _quarters(self, *rows: dict[str, Any]) -> list[CompanyReport]:
+        facts = {"us-gaap": _tags(NetIncomeLoss={"USD": list(rows)})}
+        return read_companies(_archive(facts), {_CIK: ("CMP",)}, _TODAY)[1]
+
+    def test_source_is_the_report_that_announced_the_quarter(self) -> None:
+        summer = ("2026-07-01", "2026-09-30")
+        first = _row(5, summer, form="10-Q", accn="0000001234-26-000007", filed="2026-11-05")
+        again = _row(5, summer, form="8-K", accn="0000001234-26-000008", filed="2026-12-05")
+        (report,) = self._quarters(_row(10), again, first)
+        assert report.published == date(2026, 11, 5)
+        assert report.source.endswith("0000001234-26-000007-index.htm")
+        assert [p.figures for p in report.accounts.periods] == [{Figure.NET_INCOME_GROUP: 5}]
+
+    def test_company_that_stopped_publishing_is_left_out(self) -> None:
+        old = _row(5, ("2026-01-01", "2026-03-31"), form="10-Q", filed="2026-05-05")
+        assert self._quarters(old) == []
+
+
+class TestFiles:
+    """Les deux fichiers de la SEC."""
+
+    def test_list_groups_the_tickers_of_a_company(self) -> None:
+        content = {
+            "fields": ["cik", "name", "ticker", "exchange"],
+            "data": [[7, "A", "AA", "NYSE"], [8, "B", "BB", None], [7, "A", "AAB", "NYSE"]],
+        }
+        assert sec.read_companies(content) == {7: ("AA", "AAB"), 8: ("BB",)}
+
+    @pytest.mark.parametrize("content", [[], {}, {"fields": ["cik"], "data": []}, None])
+    def test_unexpected_list_is_refused(self, content: Any) -> None:
+        with pytest.raises(ValueError, match="is not in list|illisible"):
+            sec.read_companies(content)
+
+    def test_broken_archive_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="abîmée"):
+            read_companies(io.BytesIO(b"<html>refus</html>"), {}, _TODAY)
+
+
+class TestMissingReports:
+    """Les rapports absents du grand fichier, retrouvés dans le registre des dépôts."""
+
+    _CONTACT = "iris@example.com"
+    _LATE = "0000001234-26-000007"
+    _PAGE = f"https://www.sec.gov/Archives/edgar/data/1234/000000123426000007/{_LATE}-index.htm"
+
+    def _run(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        register: list[str],
+        known: set[str] | None = None,
+        listing: str = '{"directory": {"item": [{"name": "a.htm"}, {"name": "a_htm.xml"}]}}',
+    ) -> tuple[list[CompanyReport], list[str]]:
+        """Lance la lecture complète devant une fausse SEC. Rend aussi ce qui a été demandé."""
+        asked: list[str] = []
+
+        def download(url: str, host: str, _size: int, contact: str) -> io.BytesIO:
+            assert (host, contact) == ("www.sec.gov", self._CONTACT)
+            name = url.rsplit("/", 1)[1]
+            asked.append(name)
+            if name == "master.gz":
+                quarter = "|".join(url.split("/")[-3:-1])
+                lines = [line for line in register if self._quarter(line) == quarter]
+                return io.BytesIO(gzip.compress("\n".join(("CIK|...", *lines)).encode()))
+            if name.endswith(".zip"):
+                return _archive({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]})})
+            if name == "a_htm.xml":
+                return io.BytesIO(_FIGURES.encode())
+            if name == "index.json":
+                if not listing:
+                    raise DownloadError("panne")
+                return io.BytesIO(listing.encode())
+            raise AssertionError(name)
+
+        monkeypatch.setattr(american_accounts, "download", download)
+        reports, _ = american_accounts.download_accounts(
+            self._CONTACT, {_CIK: ("CMP",)}, _TODAY, known or set()
+        )
+        return reports, asked
+
+    @staticmethod
+    def _quarter(line: str) -> str:
+        year, month, _ = line.split("|")[3].split("-")
+        return f"{year}|QTR{(int(month) + 2) // 3}"
+
+    def _line(self, number: str = _LATE, form: str = "20-F", filed: str = "2026-06-10") -> str:
+        return f"1234|COMPANY INC|{form}|{filed}|edgar/data/1234/{number}.txt"
+
+    def test_missing_report_is_read_on_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        reports, asked = self._run(monkeypatch, [self._line()])
+        assert asked.count("master.gz") == 5
+        assert [report.published for report in reports] == [date(2026, 2, 20), date(2026, 6, 10)]
+        late = reports[1]
+        assert (late.company, late.tickers, late.source) == ("1234", ("CMP",), self._PAGE)
+        assert late.accounts.currency == "JPY"
+        assert late.accounts.periods[0].figures == {
+            Figure.NET_INCOME_GROUP: -300_000_000,
+            Figure.EPS_BASIC: -54.7,
+            Figure.ASSETS: 15_683_490_000_000,
+        }
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"number": _REPORT},
+            {"form": "10-Q"},
+            {"form": "20-F/A"},
+            {"filed": "2026-12-24"},
+            {"filed": "2025-10-01"},
+            {"number": "../../x"},
+        ],
+        ids=["déjà dans le fichier", "trimestre", "correction", "trop neuf", "trop vieux", "piège"],
+    )
+    def test_other_deposits_are_not_downloaded(
+        self, monkeypatch: pytest.MonkeyPatch, changes: dict[str, str]
+    ) -> None:
+        reports, asked = self._run(monkeypatch, [self._line(**changes)])
+        assert len(reports) == 1
+        assert "index.json" not in asked
+
+    def test_only_the_latest_report_is_read_and_only_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        older = self._line("0000001234-26-000005", filed="2026-01-15")
+        _, asked = self._run(monkeypatch, [self._line(), older])
+        assert asked.count("index.json") == 1
+        _, asked = self._run(monkeypatch, [self._line(), older], known={self._PAGE})
+        assert "index.json" not in asked
+
+    @pytest.mark.parametrize(
+        "listing",
+        ["", "{}", "[]", '{"directory": {"item": [{"name": "a.htm"}, {"name": "../b_htm.xml"}]}}'],
+        ids=["panne", "sans dossier", "autre format", "sans chiffres"],
+    )
+    def test_unreadable_report_does_not_stop_the_others(
+        self, monkeypatch: pytest.MonkeyPatch, listing: str
+    ) -> None:
+        reports, asked = self._run(monkeypatch, [self._line()], listing=listing)
+        assert len(reports) == 1
+        assert "a_htm.xml" not in asked
+
+
+class TestFiscalYears:
+    """Reconnaître les exercices parmi toutes les périodes d'un rapport."""
+
+    def test_only_years_that_follow_each_other_are_kept(self) -> None:
+        def day(text: str) -> date:
+            return date.fromisoformat(text)
+
+        years = [
+            (day("2024-12-29"), day("2026-01-03")),
+            (day("2023-12-31"), day("2024-12-28")),
+        ]
+        others = [
+            (day("2025-04-01"), day("2026-01-03")),  # neuf mois, même fin
+            (day("2025-01-01"), day("2025-06-30")),  # premier semestre
+            (day("2020-05-05"), day("2026-01-03")),  # depuis la création
+            (day("2021-01-01"), day("2021-12-31")),  # exercice isolé
+        ]
+        assert consecutive_years([*others, *years]) == years
+        assert consecutive_years([]) == []

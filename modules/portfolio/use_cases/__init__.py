@@ -1,1 +1,1 @@
-"""Cas d'usage : BacktestStrategy, DetectPriceAlert, CalculateRisk."""
+"""Cas d'usage : contrôle des comptes lus."""

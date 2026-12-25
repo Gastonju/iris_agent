@@ -1,0 +1,97 @@
+name: Market data
+
+# Prépare chaque nuit les fichiers communs du Portfolio (`scripts/market_data/`) :
+# cours d'Euronext, comptes français, puis comptes, cours et annonces de résultats américains.
+# Une exécution sert à tout le monde, quel que soit le nombre d'utilisateurs.
+# Secret `SPARCERO_API_KEY` : clé d'un compte gratuit, pour les cours frais des actions
+# américaines. Elle ne sert qu'ici : jamais dans l'application, ni dans le relais.
+# Secret `SEC_CONTACT` : l'adresse e-mail que la SEC exige de tout programme. Ce n'est pas
+# une clé, mais les journaux de ce dépôt sont publics : un secret y est masqué.
+# GitHub coupe une tâche planifiée après 60 jours sans activité dans le dépôt.
+
+on:
+  schedule:
+    # Après minuit UTC : la séance de la veille est finie partout.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Rattraper ce qui a été publié depuis (AAAA-MM-JJ), vide = 10 derniers jours"
+        required: false
+      prices_since:
+        description: "Pareil pour les cours américains (historique depuis 2025-09-10), vide = comme au-dessus"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: market-data
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASE: market-data
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Une nuit normale prend une quinzaine de minutes ; rattraper des mois, des heures.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Échec ici = rien n'est publié : sinon les comptes des nuits passées seraient perdus.
+      - name: Get the files of past nights
+        id: past
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SINCE: ${{ inputs.since }}
+          PRICES_SINCE: ${{ inputs.prices_since }}
+        run: |
+          mkdir out
+          # Un peu plus que les dix jours relus : un fichier absent d'ici serait refait sans
+          # les cours des autres bourses.
+          recent=$(date -u -d '15 days ago' +%F)
+          results_from=$(date -u -d "${SINCE:-$recent}" +%F)
+          prices_from=$(date -u -d "${PRICES_SINCE:-$results_from}" +%F)
+          gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" \
+            --latest=false --title "Market data" --notes "Fichiers du module Portfolio, refaits chaque nuit."
+          gh release view "$RELEASE" --json assets --jq '.assets[].name' > names.txt
+          {
+            grep -xE 'accounts(-us)?\.json\.gz' names.txt || true
+            awk -v from="prices-$prices_from" '/^prices-[0-9]/ && $0 >= from' names.txt
+            awk -v from="results-us-$results_from" '/^results-us-/ && $0 >= from' names.txt
+          } > wanted.txt
+          while read -r name; do
+            gh release download "$RELEASE" --dir out --pattern "$name"
+          done < wanted.txt
+
+      - name: Prepare the files
+        env:
+          SINCE: ${{ inputs.since }}
+          PRICES_SINCE: ${{ inputs.prices_since }}
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          SPARCERO_API_KEY: ${{ secrets.SPARCERO_API_KEY }}
+        run: |
+          options=(out)
+          if [ -n "$SINCE" ]; then options+=(--since "$SINCE"); fi
+          if [ -n "$PRICES_SINCE" ]; then options+=(--prices-since "$PRICES_SINCE"); fi
+          python -m scripts.market_data "${options[@]}"
+
+      # Même si une source a manqué : ce qui a été lu est publié, et la tâche reste en rouge.
+      - name: Publish
+        if: ${{ !cancelled() && steps.past.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$RELEASE" out/* --clobber
