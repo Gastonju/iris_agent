@@ -289,3 +289,68 @@ CAVEATS = {
     ),
     Caveat.PER_SHARE_NOT_CONFIRMED: "Aucun autre chiffre ne confirme ce montant par action.",
 }
+
+# Ce que veut dire une hausse, puis une baisse. Jamais pourquoi : les comptes ne le disent pas.
+READINGS = {
+    "gross_margin": (
+        "Il reste plus d'argent de chaque vente une fois payé ce qui a été vendu.",
+        "Il reste moins d'argent de chaque vente une fois payé ce qui a été vendu.",
+    ),
+    "operating_margin": (
+        "L'activité rapporte plus pour chaque euro vendu.",
+        "L'activité rapporte moins pour chaque euro vendu.",
+    ),
+    "net_margin": (
+        "Il reste plus de bénéfice pour chaque euro vendu, tout payé.",
+        "Il reste moins de bénéfice pour chaque euro vendu, tout payé.",
+    ),
+    "return_on_assets": (
+        "La société tire plus de bénéfice de ce qu'elle possède.",
+        "La société tire moins de bénéfice de ce qu'elle possède.",
+    ),
+    "return_on_equity": (
+        "Chaque euro des actionnaires rapporte plus. Une hausse de la dette a le même effet : voir "
+        "le multiplicateur de capitaux propres.",
+        "Chaque euro des actionnaires rapporte moins.",
+    ),
+    "return_on_invested_capital": (
+        "L'argent placé dans l'activité, dette comprise, rapporte plus.",
+        "L'argent placé dans l'activité, dette comprise, rapporte moins.",
+    ),
+    "asset_turnover": (
+        "La société vend plus pour chaque euro qu'elle possède.",
+        "La société vend moins pour chaque euro qu'elle possède.",
+    ),
+    "revenue_growth": (
+        "Les ventes ont évolué plus favorablement que l'année d'avant.",
+        "Les ventes ont évolué moins favorablement que l'année d'avant.",
+    ),
+    "current_ratio": (
+        "La société couvre mieux ce qu'elle doit payer dans l'année.",
+        "La société couvre moins bien ce qu'elle doit payer dans l'année.",
+    ),
+    "debt_to_assets": (
+        "Une plus grande part de ce que possède la société est payée par des emprunts.",
+        "Une plus petite part de ce que possède la société est payée par des emprunts.",
+    ),
+    "net_debt_to_ebitda": (
+        "Il faudrait plus d'années d'EBITDA pour rembourser la dette.",
+        "Il faudrait moins d'années d'EBITDA pour rembourser la dette.",
+    ),
+    "interest_coverage": (
+        "L'activité paie plus facilement les intérêts.",
+        "L'activité paie moins facilement les intérêts.",
+    ),
+    "free_cash_flow_margin": (
+        "Il reste plus d'argent encaissé pour chaque euro vendu, investissements payés.",
+        "Il reste moins d'argent encaissé pour chaque euro vendu, investissements payés.",
+    ),
+    "cash_conversion": (
+        "Une plus grande part du bénéfice s'est transformée en argent encaissé.",
+        "Une plus petite part du bénéfice s'est transformée en argent encaissé.",
+    ),
+    "capex_intensity": (
+        "La société investit une plus grande part de ses ventes.",
+        "La société investit une plus petite part de ses ventes.",
+    ),
+}

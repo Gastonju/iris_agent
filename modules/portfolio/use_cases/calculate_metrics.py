@@ -20,6 +20,7 @@ from modules.portfolio.entities.metric import (
     MetricDefinition,
     QuarterlyGrowth,
     Ratio,
+    RatioChange,
     Status,
     Unit,
 )
@@ -126,6 +127,8 @@ def _calculate(
             return _change(quantity, statement, before) if before else _too_short()
         case Acceleration(quantity):
             return _acceleration(quantity, statement, others)
+        case RatioChange(ratio):
+            return _ratio_change(ratio, statement, others)
 
 
 def _nothing(gap: Gap) -> _Result:
@@ -227,6 +230,53 @@ def _acceleration(quantity: Quantity, statement: Statement, others: Sequence[Sta
         latest.inputs + previous.inputs,
         caveats=latest.caveats | previous.caveats,
     )
+
+
+def _ratio_change(ratio: Ratio, statement: Statement, others: Sequence[Statement]) -> _Result:
+    latest = _ratio(ratio, statement)
+    if latest.value is None:
+        return latest
+    before = _years_before(statement, others, 1)
+    if before is None:
+        return _too_short()
+    previous = _ratio(ratio, before)
+    if previous.value is None:
+        return previous
+    inputs = latest.inputs + previous.inputs
+    if not same_contents(latest.inputs, previous.inputs):
+        return _Result(inputs=inputs, reason=Reason.DIFFERENT_CONTENTS)
+    other_tag = any(
+        tags_of(now) != tags_of(base)
+        for now, base in zip(latest.inputs, previous.inputs, strict=True)
+    )
+    return _Result(
+        latest.value - previous.value,
+        "{0} / {1} - {2} / {3}",
+        inputs,
+        caveats=frozenset({Caveat.OTHER_TAG} if other_tag else ()),
+    )
+
+
+def same_contents(first: Sequence[Amount], second: Sequence[Amount]) -> bool:
+    """Vrai si deux calculs sont faits des mêmes chiffres, à des dates différentes.
+
+    Une dette publiée avec une ligne de plus que l'année d'avant semblerait avoir bondi.
+
+    Args:
+        first: Montants d'un indicateur.
+        second: Montants du même indicateur, pour une autre période.
+    """
+    return list(map(contents, first)) == list(map(contents, second))
+
+
+def year_before(statement: Statement, others: Sequence[Statement]) -> Statement | None:
+    """Relevé auquel une croissance sur un an compare celui-ci.
+
+    Args:
+        statement: Relevé récent.
+        others: Relevés de même durée de la société.
+    """
+    return _years_before(statement, others, 1)
 
 
 def _years_before(

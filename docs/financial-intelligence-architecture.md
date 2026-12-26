@@ -44,7 +44,7 @@ fichiers communs ──► adapters ──► use_cases ──► profil de la s
 |---|---|
 | A. Données | `adapters/published_accounts.py` relit les fichiers communs ; `use_cases/prepare_statements.py` en fait des relevés (exercice, trimestre, douze derniers mois) |
 | B. Calculs | `use_cases/metric_catalog.py` définit chaque indicateur ; `derive_amounts.py` et `calculate_metrics.py` calculent ; `value_statement.py` ajoute à un relevé ce qui dépend d'un cours |
-| C. Interprétation | `use_cases/detect_anomalies.py`, `interpret_metrics.py`, `compare_companies.py` |
+| C. Interprétation | `use_cases/anomaly_catalog.py` définit les anomalies, `detect_anomalies.py` les cherche ; `find_trends.py`, `interpret_metrics.py`, `compare_companies.py` |
 | D. Profil | `use_cases/build_financial_profile.py`, `adapters/profile_export.py` |
 | E. Écran | Rien pour l'instant. L'écran lira le profil et n'y ajoutera aucun calcul |
 
@@ -145,6 +145,24 @@ près. Sinon le périmètre ou la règle a changé : l'historique de ce chiffre 
 viennent, la formule et la version du moteur. Il se recalcule sans autre fichier, même si la société a
 corrigé ses comptes depuis.
 
+## Tendances, anomalies et constats
+
+Trois lectures des mêmes indicateurs, toutes à règles fixes : les mêmes comptes donnent toujours les
+mêmes phrases, sans aucune IA.
+
+| Lecture | Question | Garde-fou |
+|---|---|---|
+| Tendance (`Trend`) | Dans quel sens, depuis combien de périodes ? | Trois périodes qui se suivent au moins. Un trou, ou un montant fait d'autres lignes, arrête la série. Moins d'un demi-point, ou de 2 % d'un montant, compte pour stable |
+| Anomalie (`AnomalyCheck`) | Deux indicateurs se contredisent-ils ? | Seuils fixes, écrits dans le [catalogue](financial-metrics-catalog.md#anomalies). « Pas vérifiable » n'est jamais rendu comme « rien à signaler » |
+| Constat (`Insight`) | Qu'est-ce qui a changé, et qu'est-ce que cela veut dire ? | Deux valeurs, les montants dont elles viennent, les limites. Jamais de cause |
+
+La **gravité** mesure la taille de l'écart, pas le danger. La **confiance** est celle du moins solide des
+montants utilisés. Un trimestre se compare au même trimestre un an plus tôt, sinon une saison passerait
+pour une tendance.
+
+Les seuils ont été choisis en regardant les écarts de 6 239 exercices réels, pour que chaque règle
+signale une minorité de sociétés (de 7 à 34 %). Ce sont des choix, pas des lois.
+
 ## Les métiers
 
 Le métier change les calculs, pas seulement leur lecture. Il vient du code SIC de la SEC, ou à défaut
@@ -180,7 +198,7 @@ sont dans le document de validation.
 | 2 | Rentabilité et croissance | fait |
 | 3 | Liquidité, solvabilité, qualité de la trésorerie | fait |
 | 4 | Valorisation | fait |
-| 5 | Tendances et anomalies | à faire |
+| 5 | Tendances, anomalies et constats rédigés | fait |
 | 6 | Comparaisons et métiers | à faire |
 | 7 | Validation sur de vraies sociétés | à faire |
 | 8 | Profil exporté et documentation | à faire |

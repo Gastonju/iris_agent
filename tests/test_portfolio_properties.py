@@ -13,6 +13,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from modules.portfolio.entities.accounting_standard import US_GAAP
+from modules.portfolio.entities.anomaly import Outcome
 from modules.portfolio.entities.company_accounts import (
     COUNTED_IN_SHARES,
     NEVER_NEGATIVE,
@@ -30,6 +31,8 @@ from modules.portfolio.entities.statement import (
 )
 from modules.portfolio.use_cases.calculate_metrics import calculate_metric
 from modules.portfolio.use_cases.derive_amounts import find_amount
+from modules.portfolio.use_cases.detect_anomalies import detect_anomalies
+from modules.portfolio.use_cases.interpret_metrics import interpret
 from modules.portfolio.use_cases.metric_catalog import CATALOG, definitions_for
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from tests._statements import TODAY, filed_years, quoted, replay, valued
@@ -201,6 +204,24 @@ def test_a_valuation_is_rebuilt_from_a_price_and_published_figures(
             "enterprise_value"
         ):
             assert metric.value >= 0
+
+
+@_thorough
+@given(_COMPANIES)
+def test_every_finding_comes_with_its_evidence(years: list[dict[str, float]]) -> None:
+    statements = _history(years).years
+    for check in detect_anomalies(statements):
+        assert (check.outcome is Outcome.NOT_CHECKED) == (check.reason is not None)
+        assert (check.outcome is Outcome.FOUND) == (check.gap is not None)
+        if check.gap is not None:
+            assert check.gap.is_finite()
+            assert check.gap >= check.rule.levels[0]
+            assert check.severity and check.compared_to
+            assert check.evidence and all(m.value is not None for m in check.evidence)
+    for insight in interpret(statements):
+        assert insight.current.value != insight.previous.value
+        assert "nan" not in insight.observation.lower()
+        assert insight.evidence == insight.current.inputs + insight.previous.inputs
 
 
 def test_per_share_figures_are_the_only_ones_with_a_compound_unit() -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+from modules.portfolio.entities.anomaly import AnomalyRule
 from modules.portfolio.entities.business import EVERY_BUSINESS
 from modules.portfolio.entities.metric import (
     ENGINE_VERSION,
@@ -22,6 +23,7 @@ from modules.portfolio.entities.metric import (
     MetricDefinition,
     QuarterlyGrowth,
     Ratio,
+    RatioChange,
     Status,
     Unit,
 )
@@ -33,6 +35,7 @@ from modules.portfolio.entities.wording import (
     QUANTITY_NAMES,
     REASONS,
 )
+from modules.portfolio.use_cases.anomaly_catalog import ANOMALIES
 from modules.portfolio.use_cases.metric_catalog import CATALOG
 
 PAGE = Path(__file__).resolve().parent.parent / "docs" / "financial-metrics-catalog.md"
@@ -57,6 +60,15 @@ d'acheter, ni de vendre.
 - Deux montants d'unités différentes, dont deux devises, ne sont jamais combinés.
 - Tous les chiffres sont ceux du groupe entier, dans la devise de ses comptes.
 - « Douze derniers mois » : somme de quatre trimestres qui se suivent, avec le bilan du dernier.
+"""
+
+_ANOMALIES = """\
+## Anomalies
+
+Un écart entre deux indicateurs qui devraient aller ensemble, ou une situation qui dure. Une
+anomalie est une question à poser, pas une réponse : elle ne dit jamais pourquoi. Sa gravité mesure
+la taille de l'écart, pas le danger pour la société. Une règle impossible à vérifier est signalée
+comme telle (`not_checked`) : elle n'est jamais confondue avec « rien à signaler » (`clear`).
 """
 
 _CATEGORIES = {
@@ -95,6 +107,8 @@ def catalog_page() -> str:
         found = [definition for definition in CATALOG if definition.category is category]
         sections.append(f"## {title}\n")
         sections.extend(map(_metric, found))
+    sections.append(_ANOMALIES)
+    sections.extend(map(_anomaly, ANOMALIES))
     sections.append("## Montants calculés\n")
     sections.append(
         _table(
@@ -139,6 +153,20 @@ def _metric(definition: MetricDefinition) -> str:
 """
 
 
+def _anomaly(rule: AnomalyRule) -> str:
+    kinds = ", ".join(text for kind, text in _KINDS.items() if kind in rule.kinds)
+    return f"""\
+### {rule.name}
+
+`{rule.id}` · {kinds}
+
+{rule.explanation}
+
+- **Règle** : {rule.rule}
+- **Limites** : {rule.limits}
+"""
+
+
 def _inputs(definition: MetricDefinition) -> str:
     match definition.rule:
         case Ratio(top, bottom):
@@ -149,6 +177,9 @@ def _inputs(definition: MetricDefinition) -> str:
             return f"{_input(quantity)}, deux trimestres qui se suivent"
         case Acceleration(quantity):
             return f"{_input(quantity)}, deux croissances sur un an qui se suivent"
+        case RatioChange(ratio):
+            both = " ; ".join(map(_input, (ratio.numerator, ratio.denominator)))
+            return f"{both}, à 1 an d'écart"
         case Level(quantity):
             wanted = [quantity]
     return " ; ".join(map(_input, wanted))

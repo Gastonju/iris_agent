@@ -19,6 +19,7 @@ from modules.portfolio.entities.metric import (
     MetricDefinition,
     QuarterlyGrowth,
     Ratio,
+    RatioChange,
     Unit,
 )
 from modules.portfolio.entities.statement import Measure, StatementKind
@@ -27,6 +28,8 @@ _FROM_LOSS = (
     "Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le "
     "dit, et les deux montants restent visibles."
 )
+_BALANCE_GROWTH = "Compare deux dates, pas ce qui s'est passé entre les deux."
+_BOUGHT = "Un rachat de société suffit à le faire bondir."
 _SAME_LENGTH = "Deux périodes de durées différentes ne sont pas comparées."
 
 PROFITABILITY = (
@@ -320,6 +323,87 @@ GROWTH = (
         "Période d'avant : le trimestre précédent pour un trimestre, l'année précédente sinon. En "
         "points de pourcentage.",
         kinds=EVERY_KIND,
+    ),
+    MetricDefinition(
+        "operating_margin_change",
+        "Variation de la marge opérationnelle",
+        Category.GROWTH,
+        Unit.POINTS,
+        RatioChange(Ratio(Figure.OPERATING_PROFIT, Figure.REVENUE)),
+        "marge opérationnelle − celle de la même période un an plus tôt",
+        "Si chaque euro vendu rapporte plus ou moins qu'avant.",
+        "Une charge exceptionnelle suffit à la faire bouger. Un trimestre est comparé au même "
+        "trimestre de l'année d'avant, pour ne pas confondre une saison et une tendance.",
+        kinds=EVERY_KIND,
+    ),
+    MetricDefinition(
+        "ebitda_growth",
+        "Croissance de l'EBITDA",
+        Category.GROWTH,
+        Unit.PERCENT,
+        Growth(Measure.EBITDA),
+        "EBITDA / celui d'un an plus tôt − 1",
+        "Si l'activité rapporte plus qu'avant, sans l'effet des amortissements.",
+        _FROM_LOSS,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "assets_growth",
+        "Croissance de l'actif",
+        Category.GROWTH,
+        Unit.PERCENT,
+        Growth(Figure.ASSETS),
+        "total de l'actif / celui d'un an plus tôt − 1",
+        "Si la société possède plus qu'avant.",
+        _BALANCE_GROWTH,
+        kinds=EVERY_KIND,
+    ),
+    MetricDefinition(
+        "goodwill_growth",
+        "Croissance du goodwill",
+        Category.GROWTH,
+        Unit.PERCENT,
+        Growth(Figure.GOODWILL),
+        "goodwill / celui d'un an plus tôt − 1",
+        "Si la société a payé des rachats plus cher que ce qu'ils possédaient.",
+        f"{_BALANCE_GROWTH} Une dépréciation le fait baisser d'un coup.",
+        kinds=EVERY_KIND,
+    ),
+    MetricDefinition(
+        "debt_growth",
+        "Croissance de la dette",
+        Category.GROWTH,
+        Unit.PERCENT,
+        Growth(Measure.TOTAL_DEBT),
+        "emprunts / ceux d'un an plus tôt − 1",
+        "Si la société doit plus à ses prêteurs qu'avant.",
+        f"{_BALANCE_GROWTH} Loyers non compris.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "receivables_growth",
+        "Croissance des créances clients",
+        Category.GROWTH,
+        Unit.PERCENT,
+        Growth(Figure.RECEIVABLES),
+        "créances clients / celles d'un an plus tôt − 1",
+        "Si les clients doivent plus d'argent à la société qu'avant.",
+        f"{_BALANCE_GROWTH} {_BOUGHT}",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "inventory_growth",
+        "Croissance des stocks",
+        Category.GROWTH,
+        Unit.PERCENT,
+        Growth(Figure.INVENTORY),
+        "stocks / ceux d'un an plus tôt − 1",
+        "Si la société garde plus de marchandises qu'avant.",
+        f"{_BALANCE_GROWTH} {_BOUGHT} Suit aussi le prix des matières premières.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
     ),
 )
 

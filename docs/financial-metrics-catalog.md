@@ -286,6 +286,83 @@ Si la croissance va plus vite ou ralentit.
 - **Métiers** : tous
 - **Limites** : Période d'avant : le trimestre précédent pour un trimestre, l'année précédente sinon. En points de pourcentage.
 
+### Variation de la marge opérationnelle
+
+`operating_margin_change` · points de pourcentage (0,02 se lit 2 points) · exercice, douze derniers mois, trimestre
+
+Si chaque euro vendu rapporte plus ou moins qu'avant.
+
+- **Formule** : marge opérationnelle − celle de la même période un an plus tôt
+- **Chiffres nécessaires** : résultat opérationnel ; ventes, à 1 an d'écart
+- **Métiers** : tous
+- **Limites** : Une charge exceptionnelle suffit à la faire bouger. Un trimestre est comparé au même trimestre de l'année d'avant, pour ne pas confondre une saison et une tendance.
+
+### Croissance de l'EBITDA
+
+`ebitda_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Si l'activité rapporte plus qu'avant, sans l'effet des amortissements.
+
+- **Formule** : EBITDA / celui d'un an plus tôt − 1
+- **Chiffres nécessaires** : [EBITDA](#montants-calculés), à 1 an d'écart
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
+
+### Croissance de l'actif
+
+`assets_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si la société possède plus qu'avant.
+
+- **Formule** : total de l'actif / celui d'un an plus tôt − 1
+- **Chiffres nécessaires** : total de l'actif, à 1 an d'écart
+- **Métiers** : tous
+- **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux.
+
+### Croissance du goodwill
+
+`goodwill_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si la société a payé des rachats plus cher que ce qu'ils possédaient.
+
+- **Formule** : goodwill / celui d'un an plus tôt − 1
+- **Chiffres nécessaires** : goodwill, à 1 an d'écart
+- **Métiers** : tous
+- **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux. Une dépréciation le fait baisser d'un coup.
+
+### Croissance de la dette
+
+`debt_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si la société doit plus à ses prêteurs qu'avant.
+
+- **Formule** : emprunts / ceux d'un an plus tôt − 1
+- **Chiffres nécessaires** : [dette totale](#montants-calculés), à 1 an d'écart
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux. Loyers non compris.
+
+### Croissance des créances clients
+
+`receivables_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si les clients doivent plus d'argent à la société qu'avant.
+
+- **Formule** : créances clients / celles d'un an plus tôt − 1
+- **Chiffres nécessaires** : créances clients, à 1 an d'écart
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux. Un rachat de société suffit à le faire bondir.
+
+### Croissance des stocks
+
+`inventory_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si la société garde plus de marchandises qu'avant.
+
+- **Formule** : stocks / ceux d'un an plus tôt − 1
+- **Chiffres nécessaires** : stocks, à 1 an d'écart
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux. Un rachat de société suffit à le faire bondir. Suit aussi le prix des matières premières.
+
 ## Liquidité
 
 ### Liquidité générale
@@ -568,6 +645,94 @@ Dividende déjà versé ou décidé, pour chaque euro placé.
 - **Chiffres nécessaires** : [dividende par action retenu](#montants-calculés) ; [cours](#montants-calculés)
 - **Métiers** : tous
 - **Limites** : Dividende passé, qui peut baisser. Sans dividende publié, l'indicateur manque : cela ne veut pas dire qu'il n'y en a pas. Une division d'actions prouvée depuis les comptes est corrigée ; un doute annule tout.
+
+## Anomalies
+
+Un écart entre deux indicateurs qui devraient aller ensemble, ou une situation qui dure. Une
+anomalie est une question à poser, pas une réponse : elle ne dit jamais pourquoi. Sa gravité mesure
+la taille de l'écart, pas le danger pour la société. Une règle impossible à vérifier est signalée
+comme telle (`not_checked`) : elle n'est jamais confondue avec « rien à signaler » (`clear`).
+
+### Les ventes montent, la marge opérationnelle baisse
+
+`revenue_up_margin_down` · exercice, douze derniers mois
+
+Peut indiquer des coûts qui montent plus vite que les prix, des remises, ou des dépenses faites pour grandir. À vérifier dans le rapport.
+
+- **Règle** : Ventes en hausse d'au moins 2 % et marge en baisse d'au moins 1 point (moyenne à partir de 3, forte à partir de 6).
+- **Limites** : Une charge exceptionnelle ou le rachat d'une activité moins rentable donnent le même constat.
+
+### Le bénéfice monte, l'argent encaissé baisse
+
+`income_up_cash_down` · exercice, douze derniers mois
+
+Peut indiquer des ventes pas encore payées, des stocks qui gonflent, ou un bénéfice tiré d'éléments sans encaissement. À vérifier dans le rapport.
+
+- **Règle** : Bénéfice en hausse d'au moins 5 % et trésorerie d'exploitation en baisse d'au moins 10 % (moyenne à partir de 25 %, forte à partir de 50 %).
+- **Limites** : Un gros client qui paie quelques jours après la clôture suffit. Un an ne fait pas une tendance.
+
+### La dette grandit plus vite que l'EBITDA
+
+`debt_faster_than_ebitda` · exercice, douze derniers mois
+
+Est compatible avec un remboursement plus long qu'avant. Peut aussi financer un investissement qui n'a pas encore rapporté. À vérifier dans le rapport.
+
+- **Règle** : Dette en hausse, d'au moins 10 points de plus que l'EBITDA (moyenne à partir de 25, forte à partir de 50). Seulement si la dette dépasse six mois d'EBITDA.
+- **Limites** : Quand l'EBITDA passe en perte, la règle ne peut pas calculer d'écart : le constat est absent alors que la situation est pire.
+
+### Le goodwill grandit bien plus vite que l'actif
+
+`goodwill_faster_than_assets` · exercice, douze derniers mois
+
+Est compatible avec un ou plusieurs rachats de sociétés, payés plus que ce qu'elles possédaient. Une dépréciation future est possible si elles rapportent moins que prévu.
+
+- **Règle** : Goodwill en hausse, d'au moins 10 points de plus que l'actif (moyenne à partir de 25, forte à partir de 50). Seulement s'il pèse au moins 5 % de l'actif.
+- **Limites** : Un goodwill qui monte ne veut pas dire que le rachat était mauvais.
+
+### Les créances clients grandissent plus vite que les ventes
+
+`receivables_faster_than_revenue` · exercice, douze derniers mois
+
+Peut indiquer des clients qui paient plus tard, ou des ventes faites juste avant la clôture. À vérifier dans le rapport.
+
+- **Règle** : Créances en hausse, d'au moins 10 points de plus que les ventes (moyenne à partir de 25, forte à partir de 50). Seulement si elles pèsent au moins 5 % des ventes.
+- **Limites** : Une société rachetée en fin d'année apporte toutes ses créances mais peu de ventes.
+
+### Les stocks grandissent plus vite que les ventes
+
+`inventory_faster_than_revenue` · exercice, douze derniers mois
+
+Peut indiquer des produits qui se vendent moins bien que prévu, ou au contraire une préparation à une forte demande. À vérifier dans le rapport.
+
+- **Règle** : Stocks en hausse, d'au moins 10 points de plus que les ventes (moyenne à partir de 25, forte à partir de 50). Seulement s'ils pèsent au moins 5 % des ventes.
+- **Limites** : La hausse du prix des matières premières gonfle les stocks sans qu'il y ait plus de marchandises.
+
+### Le bénéfice par action n'évolue pas comme le bénéfice
+
+`eps_differs_from_income` · exercice
+
+Est compatible avec un nombre d'actions qui a changé : rachats d'actions si le bénéfice par action va plus vite, création d'actions s'il va moins vite.
+
+- **Règle** : Au moins 5 points d'écart entre les deux croissances (moyen à partir de 15, fort à partir de 30).
+- **Limites** : Un bénéfice par action très petit est arrondi au centime : l'écart peut n'être qu'un arrondi.
+
+### La trésorerie libre est négative depuis plusieurs exercices
+
+`negative_free_cash_flow` · exercice
+
+La société dépense plus qu'elle n'encaisse. Elle devra sans doute puiser dans sa trésorerie, emprunter ou créer des actions si cela continue.
+
+- **Règle** : Trésorerie libre négative deux exercices de suite (moyenne à partir de trois, forte à partir de cinq).
+- **Limites** : Courant chez une jeune société ou pendant un grand chantier.
+
+### La marge opérationnelle baisse depuis plusieurs trimestres
+
+`margin_keeps_falling` · trimestre
+
+Peut indiquer une dégradation durable plutôt qu'un accident. Requiert un examen des causes données par la société.
+
+- **Règle** : Marge inférieure d'au moins un demi-point à celle du même trimestre un an plus tôt, trois trimestres de suite (moyenne à partir de quatre, forte à partir de six).
+- **Limites** : Le même trimestre exceptionnel de l'année d'avant peut servir de base trop haute.
 
 ## Montants calculés
 

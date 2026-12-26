@@ -228,6 +228,25 @@ d'entreprise, c'est la dette, introuvable dans une société sur trois.
 Les valeurs médianes sont celles qu'on attend d'un marché : 19 fois le bénéfice aux États-Unis et 17 en
 France ; 1,9 et 1,4 fois les capitaux propres.
 
+## Ce que trouvent les anomalies
+
+Dernier exercice de 6 239 sociétés, et derniers trimestres de 5 099.
+
+| Règle | Vérifiable | Signalées, parmi les vérifiables |
+|---|---|---|
+| Les ventes montent, la marge baisse | 65 % | 17 % |
+| Le bénéfice monte, l'argent encaissé baisse | 37 % | 10 % |
+| La dette grandit plus vite que l'EBITDA | 19 % | 26 % |
+| Le goodwill grandit bien plus vite que l'actif | 47 % | 9 % |
+| Les créances grandissent plus vite que les ventes | 58 % | 24 % |
+| Les stocks grandissent plus vite que les ventes | 43 % | 17 % |
+| Le bénéfice par action n'évolue pas comme le bénéfice | 38 % | 27 % |
+| Trésorerie libre négative depuis plusieurs exercices | 67 % | 34 % |
+| La marge baisse depuis plusieurs trimestres | 56 % | 13 % |
+
+« Le bénéfice monte » et « bénéfice par action » ne se vérifient pas pour une société en perte : quatre
+sociétés américaines sur dix le sont. La dette manque dans une société sur deux.
+
 ## Points d'attention entre les deux normes
 
 - **Loyers.** En IFRS, un loyer devient un amortissement et un intérêt ; en US GAAP, un loyer

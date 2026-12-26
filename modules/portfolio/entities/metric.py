@@ -138,7 +138,14 @@ class Acceleration:
     quantity: Quantity
 
 
-Rule = Ratio | Level | Growth | QuarterlyGrowth | Acceleration
+@dataclass(frozen=True)
+class RatioChange:
+    """Écart entre un rapport et le même, un an plus tôt."""
+
+    ratio: Ratio
+
+
+Rule = Ratio | Level | Growth | QuarterlyGrowth | Acceleration | RatioChange
 
 
 @dataclass(frozen=True)
