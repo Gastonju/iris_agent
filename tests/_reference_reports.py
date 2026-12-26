@@ -10,8 +10,21 @@ conditions.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from modules.portfolio.adapters.published_accounts import read_company
+from modules.portfolio.entities.daily_price import PriceKind
+from modules.portfolio.entities.profile import CompanyRecord
+from modules.portfolio.entities.quote import Quote
+from modules.portfolio.use_cases.prepare_statements import prepare_history
+
+_SAMPLE = Path(__file__).parent / "data" / "reference_accounts.json"
 
 
 @dataclass(frozen=True)
@@ -35,6 +48,33 @@ class Report:
     def value(self, figure: str, years_ago: int = 0) -> Decimal:
         """Montant imprimé."""
         return Decimal(self.figures[figure][years_ago])
+
+
+@cache
+def reference_entries() -> dict[str, dict[str, Any]]:
+    """Fiches publiées, code d'activité et cours de chaque société."""
+    loaded: dict[str, dict[str, Any]] = json.loads(_SAMPLE.read_text(encoding="utf-8"))
+    return loaded
+
+
+def reference_record(company: str, day: date) -> CompanyRecord:
+    """Une société de référence, telle que l'application la connaîtrait ce jour-là."""
+    row = reference_entries()[company]
+    published = read_company(company, row["entry"])
+    history = prepare_history(published.filed, None, day)
+    return CompanyRecord(company, published.name, history, row["industry"], _quote(row["quote"]))
+
+
+def _quote(row: dict[str, Any]) -> Quote:
+    return Quote(
+        Decimal(row["price"]),
+        row["currency"],
+        date.fromisoformat(row["day"]),
+        PriceKind(row["kind"]),
+        row["source"],
+        None if row["jumps"] is None else (),
+        row["one_share"],
+    )
 
 
 # `income` et `common_equity` : la part des actions ordinaires, sans les actions préférentielles.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import replace
 from datetime import date
@@ -211,6 +212,19 @@ class TestProfitability:
         figures = {name: value for name, value in _YEAR_2025.items() if name != figure}
         found = measure("operating_margin", filed_years(figures, rejected=[figure]))
         _check(found, Status.UNAVAILABLE, Reason.REJECTED_FIGURE)
+
+    @pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
+    def test_a_number_that_is_not_one_is_a_missing_figure(self, value: float) -> None:
+        _check(
+            measure("net_margin", _company(revenue=value)),
+            Status.UNAVAILABLE,
+            Reason.MISSING_FIGURE,
+        )
+
+    @pytest.mark.parametrize("scale", [1e-6, 1e12])
+    def test_size_changes_nothing(self, scale: float) -> None:
+        filed = _company(revenue=1_000.0 * scale, net_income_group=125.0 * scale)
+        assert measure("net_margin", filed).value == Decimal("0.125")
 
     def test_a_loss_gives_a_negative_margin(self) -> None:
         found = measure("net_margin", _company(net_income_group=-50.0))

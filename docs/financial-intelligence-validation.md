@@ -325,6 +325,125 @@ Pour le nombre d'actions, la limite d'un quart vient d'une mesure sur toutes les
 nombres sont connus. Si la moyenne a grandi de moins de 10 %, elle est fausse de plus de 20 % dans 3 % des
 cas. Entre un quart et la moitié de hausse, dans 28 %. Au-delà du double, dans 71 %.
 
+## Ce que couvrent les tests
+
+| Demande | Où | Portée |
+|---|---|---|
+| Chaque formule, cas normal | `test_portfolio_metrics`, `test_portfolio_balance`, `test_portfolio_valuation` | Les 65 indicateurs : une valeur attendue calculée de tête, et chaque formule écrite est refaite par un autre calculateur |
+| Diviseur nul ou négatif, perte, capitaux négatifs | Les mêmes | Une raison nommée à la place du résultat |
+| Chiffre absent, infini ou refusé | Les mêmes, `test_portfolio_published` | Jamais zéro |
+| Valeurs extrêmes | `test_portfolio_properties` | Montants tirés au hasard, du millième à mille milliards |
+| Devises, périodes, durées différentes | `test_portfolio_metrics`, `test_portfolio_valuation` | Refus, ou taux donné et cité |
+| Identités comptables | `test_portfolio_properties` | DuPont, trésorerie libre, capitalisation = prix × actions, croissance, sur des comptes tirés au hasard |
+| Douze mois et exercice | `test_portfolio_metrics` | Les trimestres retombent sur l'année, sinon le chiffre est retiré |
+| Rien de publié après la date demandée | `test_portfolio_metrics`, `test_portfolio_valuation`, `test_portfolio_profile` | Comptes et cours |
+| Métiers, comparaisons, anomalies, constats | `test_portfolio_sectors`, `test_portfolio_comparison`, `test_portfolio_insights` | Chaque constat porte ses montants |
+| Vraies sociétés | `test_portfolio_reference` | 17 rapports : IFRS et US GAAP, banque, assureur, foncière, industrie, technologie, pertes, capitaux négatifs, historique d'un seul exercice |
+| Fiche exportée | `test_portfolio_profile` | Les indicateurs des 17 sociétés sont refaits à partir du seul document |
+
+## Ce que le moteur sait calculer, sur toutes les vraies sociétés
+
+Part des sociétés qui obtiennent une valeur, parmi celles dont le métier admet l'indicateur. Mesure du
+26 décembre 2026 sur 6 300 fiches : 5 481 sociétés en norme américaine, 539 aux normes IFRS cotées aux
+États-Unis, 280 françaises. Une part basse vient surtout des chiffres que les sociétés n'étiquettent pas,
+et pour les croissances du bénéfice, des sociétés en perte. Les coquilles sans activité sont comptées.
+
+| Famille | Indicateur | Norme américaine | IFRS, États-Unis | France |
+|---|---|---:|---:|---:|
+| Rentabilité | Marge brute | 46 % | 66 % | 28 % |
+|  | Marge opérationnelle | 59 % | 61 % | 71 % |
+|  | EBITDA (résultat opérationnel + amortissements) | 52 % | 56 % | 53 % |
+|  | Marge d'EBITDA | 47 % | 51 % | 47 % |
+|  | Marge nette | 69 % | 82 % | 79 % |
+|  | Rentabilité de l'actif (ROA) | 96 % | 99 % | 100 % |
+|  | Rentabilité des capitaux propres (ROE) | 77 % | 90 % | 90 % |
+|  | Rentabilité du capital investi (ROIC) | 25 % | 39 % | 32 % |
+|  | Rotation de l'actif | 71 % | 82 % | 81 % |
+|  | Rotation des stocks | 35 % | 50 % | 22 % |
+|  | Rotation des créances | 60 % | 78 % | 72 % |
+|  | Poids de la recherche | 29 % | 36 % | 17 % |
+|  | Poids des salaires en actions | 56 % | 52 % | 35 % |
+|  | Coefficient d'exploitation | 71 % | 0 % | — |
+|  | Marge d'intérêt sur l'actif | 78 % | 60 % | — |
+|  | Sinistres sur primes | 34 % | 0 % | — |
+|  | Levier financier | 77 % | 89 % | 90 % |
+|  | Poids de l'impôt | 41 % | 56 % | 47 % |
+|  | Poids des intérêts | 33 % | 46 % | 37 % |
+| Croissance | Croissance des ventes sur un an | 64 % | 81 % | 80 % |
+|  | Croissance du résultat opérationnel | 28 % | 40 % | 60 % |
+|  | Croissance du bénéfice | 39 % | 49 % | 65 % |
+|  | Croissance du bénéfice par action | 37 % | 43 % | 55 % |
+|  | Croissance de la trésorerie d'exploitation | 36 % | 57 % | 76 % |
+|  | Croissance de la trésorerie libre | 20 % | 36 % | 26 % |
+|  | Croissance annuelle moyenne des ventes sur trois ans | 62 % | 60 % | 0 % |
+|  | Croissance annuelle moyenne des ventes sur cinq ans | 48 % | 43 % | 0 % |
+|  | Croissance annuelle moyenne du bénéfice sur trois ans | 34 % | 37 % | 0 % |
+|  | Croissance annuelle moyenne du bénéfice sur cinq ans | 26 % | 25 % | 0 % |
+|  | Accélération des ventes | 55 % | 75 % | 2 % |
+|  | Variation de la marge opérationnelle | 53 % | 60 % | 71 % |
+|  | Croissance de l'EBITDA | 27 % | 38 % | 42 % |
+|  | Croissance de l'actif | 92 % | 99 % | 100 % |
+|  | Croissance du goodwill | 44 % | 39 % | 70 % |
+|  | Croissance de la dette | 34 % | 57 % | 58 % |
+|  | Croissance des créances clients | 62 % | 85 % | 81 % |
+|  | Croissance des stocks | 45 % | 65 % | 71 % |
+| Liquidité | Liquidité générale | 92 % | 94 % | 80 % |
+|  | Liquidité réduite | 59 % | 82 % | 67 % |
+|  | Liquidité immédiate | 77 % | 94 % | 82 % |
+|  | Fonds de roulement | 92 % | 94 % | 80 % |
+|  | Prêts sur dépôts | 53 % | 35 % | — |
+| Solvabilité | Dette / capitaux propres | 40 % | 60 % | 54 % |
+|  | Dette / actif | 46 % | 62 % | 58 % |
+|  | Dette / capital | 44 % | 62 % | 56 % |
+|  | Dette nette | 41 % | 62 % | 58 % |
+|  | Dette nette / EBITDA | 19 % | 31 % | 25 % |
+|  | Couverture des intérêts | 41 % | 68 % | 41 % |
+|  | Prêts en difficulté | 45 % | 0 % | — |
+| Trésorerie | Trésorerie libre | 50 % | 81 % | 42 % |
+|  | Marge de trésorerie libre | 45 % | 70 % | 35 % |
+|  | Bénéfice encaissé | 39 % | 53 % | 66 % |
+|  | Bénéfice transformé en trésorerie libre | 27 % | 45 % | 28 % |
+|  | Poids des investissements | 50 % | 73 % | 38 % |
+|  | Bénéfice non encaissé | 82 % | 95 % | 95 % |
+| Valorisation | Capitalisation | 67 % | 19 % | 70 % |
+|  | Valeur d'entreprise | 32 % | 13 % | 42 % |
+|  | Cours / bénéfice (PER) | 40 % | 16 % | 58 % |
+|  | Cours / capitaux propres (P/B) | 60 % | 18 % | 65 % |
+|  | Cours / ventes (P/S) | 53 % | 18 % | 63 % |
+|  | Valeur d'entreprise / EBITDA | 16 % | 7 % | 16 % |
+|  | Valeur d'entreprise / ventes | 28 % | 13 % | 36 % |
+|  | Rendement de la trésorerie libre | 37 % | 17 % | 33 % |
+|  | Rendement du dividende | 25 % | 10 % | 64 % |
+
+Les indicateurs réservés aux banques et aux assureurs ne sont pas donnés pour la France, où le métier de
+la plupart des sociétés est inconnu. La croissance depuis le trimestre précédent n'existe que sur un
+trimestre : elle n'est pas dans ce tableau.
+
+## Vitesse et mémoire
+
+Mesurées sur le PC de développement, avec les vrais fichiers.
+
+| Mesure | Valeur |
+|---|---|
+| Lire les comptes d'une société, déjà téléchargés | 4 ms (5 ms pour les plus longues) |
+| Calculer sa fiche | 11 ms (17 ms) |
+| L'écrire en document | 8 ms (13 ms) |
+| Comparer à ses semblables | De 0,1 à 0,9 seconde, pour lire et mesurer jusqu'à 88 sociétés |
+| Mémoire d'une fiche | 2,2 Mo |
+| Taille du document | 370 Ko, 860 Ko au plus |
+| Toutes les sociétés, sur huit cœurs | 38 secondes |
+| Indicateurs avec une valeur, par société américaine | 43, dont 5 estimés ; 27 de confiance forte |
+| Indicateurs sans valeur, par société américaine | 56 : 32 indisponibles, 15 sans objet pour le métier, 8 sans signification, 1 faute d'historique |
+
+Les indicateurs sont comptés deux fois : sur douze mois et sur le dernier trimestre.
+
+**Aucun cache.** Une fiche se refait en un quarantième de seconde : la garder ferait courir le risque de
+montrer un ancien chiffre, sans rien accélérer de visible. Il n'y a donc ni règle d'effacement à écrire,
+ni taux de réussite à mesurer. Le calcul est déjà par société : une nouvelle édition des fichiers ne fait
+rien recalculer tant qu'une fiche n'est pas ouverte.
+
+**Aucun coût.** Ni service payant, ni serveur, ni bibliothèque de plus pour l'application.
+
 ## Limites
 
 - Le quatrième contrôle ne voit rien si l'exercice et les trimestres portent deux étiquettes différentes.

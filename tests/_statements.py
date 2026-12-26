@@ -141,6 +141,11 @@ def replay(formula: str, parts: Sequence[Amount]) -> Decimal:
     résultats diffèrent.
     """
     values = [replay(part.formula, part.parts) if part.parts else part.value for part in parts]
+    return evaluate(formula, values)
+
+
+def evaluate(formula: str, values: Sequence[Decimal]) -> Decimal:
+    """Calcule une formule écrite, où `{0}` est la première des valeurs."""
     text = formula.format(*(f"v{index}" for index in range(len(values))))
     return _evaluate(ast.parse(text, mode="eval").body, values)
 

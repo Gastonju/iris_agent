@@ -6,31 +6,30 @@ et ses propres tests se trompaient ensemble, cette comparaison le montrerait.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from functools import cache
-from pathlib import Path
-from typing import Any
 
 import pytest
 
-from modules.portfolio.adapters.published_accounts import read_company
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
-from modules.portfolio.entities.daily_price import PriceKind
 from modules.portfolio.entities.metric import Metric, Status
-from modules.portfolio.entities.quote import Quote
+from modules.portfolio.entities.profile import CompanyRecord
 from modules.portfolio.entities.statement import Amount, Measure, StatementHistory
+from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
 from modules.portfolio.use_cases.derive_amounts import find_amount
-from modules.portfolio.use_cases.identify_business import identify_business
-from modules.portfolio.use_cases.measure_company import measure_company
-from modules.portfolio.use_cases.prepare_statements import prepare_history
-from modules.portfolio.use_cases.value_statement import value_statement
-from tests._reference_reports import ABSENT, EXPLAINED, REPORTS, Report
+from tests._reference_reports import (
+    ABSENT,
+    EXPLAINED,
+    REPORTS,
+    Report,
+    reference_entries,
+    reference_record,
+)
 
-_SAMPLE = Path(__file__).parent / "data" / "reference_accounts.json"
 _READ_ON = date(2026, 12, 26)
 _MILLION = 1_000_000
 # Les chiffres imprimés sont arrondis au million, et le bénéfice par action au centime.
@@ -39,37 +38,22 @@ _SHOWN = {Status.CALCULATED, Status.ESTIMATED}
 
 
 @cache
-def _entries() -> dict[str, dict[str, Any]]:
-    loaded: dict[str, dict[str, Any]] = json.loads(_SAMPLE.read_text(encoding="utf-8"))
-    return loaded
-
-
-def _history(report: Report) -> StatementHistory:
-    entry = _entries()[report.company]["entry"]
-    return prepare_history(read_company(report.company, entry).filed, None, _READ_ON)
-
-
-def _quote(report: Report) -> Quote:
-    row = _entries()[report.company]["quote"]
-    return Quote(
-        Decimal(row["price"]),
-        row["currency"],
-        date.fromisoformat(row["day"]),
-        PriceKind(row["kind"]),
-        row["source"],
-        None if row["jumps"] is None else (),
-        row["one_share"],
-    )
+def _record(company: str) -> CompanyRecord:
+    return reference_record(company, _READ_ON)
 
 
 @cache
 def _measured(company: str) -> dict[str, Metric]:
-    report = next(report for report in REPORTS if report.company == company)
-    history = _history(report)
-    latest = history.years[0]
-    business = identify_business(latest, _entries()[company]["industry"])
-    valued = value_statement(latest, _quote(report), _READ_ON, None, history.years)
-    return measure_company(latest, history.years, business, valued)
+    # La période mesurée ici est l'exercice : l'échantillon n'a pas de trimestres.
+    profile = build_financial_profile(_record(company), _READ_ON)
+    assert profile is not None
+    return {metric.definition.id: metric for metric in profile.metrics}
+
+
+def _price(report: Report) -> Decimal:
+    quote = _record(report.company).quote
+    assert quote is not None
+    return quote.price
 
 
 def _growth(report: Report, figure: str) -> Decimal:
@@ -83,7 +67,7 @@ def _return_on_equity(report: Report) -> Decimal:
 
 def _market_cap(report: Report) -> Decimal:
     assert report.shares is not None
-    return _quote(report).price * Decimal(report.shares) * _MILLION
+    return _price(report) * Decimal(report.shares) * _MILLION
 
 
 _RECALCULATED: dict[str, Callable[[Report], Decimal]] = {
@@ -96,7 +80,7 @@ _RECALCULATED: dict[str, Callable[[Report], Decimal]] = {
         (report.value("operating_cash") - report.value("investment")) * _MILLION
     ),
     "market_cap": _market_cap,
-    "price_to_earnings": lambda report: _quote(report).price / report.value("eps"),
+    "price_to_earnings": lambda report: _price(report) / report.value("eps"),
     "price_to_book": lambda report: (
         _market_cap(report) / (report.value("common_equity") * _MILLION)
     ),
@@ -125,7 +109,7 @@ def _gap(found: Decimal, expected: Decimal) -> Decimal:
 
 @pytest.mark.parametrize("report", REPORTS, ids=lambda report: report.name)
 def test_figures_are_the_printed_ones(report: Report) -> None:
-    statements = _history(report).years[:2]
+    statements = _record(report.company).history.years[:2]
     assert statements[0].end == date.fromisoformat(report.end)
     for figure, wanted in _PRINTED.items():
         if figure not in report.figures:
@@ -167,12 +151,10 @@ def test_every_known_gap_is_really_used() -> None:
 
 
 def test_the_sample_covers_very_different_companies() -> None:
-    standards = {_entries()[report.company]["entry"]["standard"] for report in REPORTS}
+    standards = {reference_entries()[report.company]["entry"]["standard"] for report in REPORTS}
     assert standards == {"us-gaap", "ifrs-full"}
-    businesses = {
-        identify_business(_history(report).years[0], _entries()[report.company]["industry"])
-        for report in REPORTS
-    }
+    profiles = [build_financial_profile(_record(r.company), _READ_ON) for r in REPORTS]
+    businesses = {profile.company.business for profile in profiles if profile}
     assert businesses >= {
         BusinessType.BANK,
         BusinessType.INSURER,
@@ -203,10 +185,10 @@ def test_ratios_printed_by_the_companies_themselves() -> None:
 
 
 def test_a_company_with_a_single_year_has_no_growth() -> None:
-    report = REPORTS[0]
-    entry = dict(_entries()[report.company]["entry"])
-    entry["periods"] = entry["periods"][:1]
-    history = prepare_history(read_company(report.company, entry).filed, None, _READ_ON)
-    measured = measure_company(history.years[0], history.years, BusinessType.TECHNOLOGY, None)
+    record = _record(REPORTS[0].company)
+    history = StatementHistory(years=record.history.years[:1])
+    profile = build_financial_profile(replace(record, history=history), _READ_ON)
+    assert profile is not None
+    measured = {metric.definition.id: metric for metric in profile.metrics}
     assert measured["revenue_growth"].value is None
     assert measured["net_margin"].value is not None

@@ -35,7 +35,7 @@ Rien n'a encore été publié avec ce format : aucun lecteur existant ne peut ê
 ## Les couches
 
 ```
-fichiers communs ──► adapters ──► use_cases ──► profil de la société ──► écran (plus tard)
+fichiers communs ──► adapters ──► use_cases ──► fiche de la société ───► écran (plus tard)
   (tâche de nuit)     lecture      calculs           données                aucun calcul
                                       │
                                    entities : ce qu'est un relevé, un montant, un indicateur, un constat
@@ -47,7 +47,7 @@ fichiers communs ──► adapters ──► use_cases ──► profil de la s
 | B. Calculs | `use_cases/metric_catalog.py` définit chaque indicateur ; `derive_amounts.py` et `calculate_metrics.py` calculent ; `value_statement.py` ajoute à un relevé ce qui dépend d'un cours |
 | C. Interprétation | `use_cases/anomaly_catalog.py` définit les anomalies, `detect_anomalies.py` les cherche ; `find_trends.py`, `interpret_metrics.py` ; `identify_business.py`, `sector_catalog.py`, `compare_companies.py` |
 | D. Profil | `use_cases/build_financial_profile.py`, `adapters/profile_export.py` |
-| E. Écran | Rien pour l'instant. L'écran lira le profil et n'y ajoutera aucun calcul |
+| E. Écran | Rien pour l'instant. L'écran lira la fiche et n'y ajoutera aucun calcul : voir [Contrat avec l'écran](#contrat-avec-lécran) |
 
 Les noms proposés dans le cahier des charges sont adaptés sur un point : **pas un fichier par famille de
 ratios**. Marge, rentabilité, liquidité et solvabilité sont toutes « un montant divisé par un autre »,
@@ -212,6 +212,64 @@ bien, et **un multiple plus bas que celui des autres ne prouve pas qu'une action
 **Avec son propre passé** (`compare_with_past`). Même résumé, sur les exercices précédents, trois au
 moins. Une année calculée avec d'autres lignes de comptes est laissée de côté.
 
+## La fiche d'une société
+
+Une seule porte d'entrée, `build_financial_profile`, puis `export_profile` pour en faire un document.
+
+```python
+# Une société des fichiers communs, sans rien de ce qui est sorti après `today`.
+published = read_company(code, entry)
+history = prepare_history(published.filed, quarters, today)
+record = CompanyRecord(code, published.name, history, sic, quote)
+document = export_profile(build_financial_profile(record, today, others))
+```
+
+`others` sert aux comparaisons : donner les sociétés du même code SIC suffit. Sans aucun compte de douze
+mois, `build_financial_profile` répond `None`.
+
+Le document a toujours ces onze parties, dans cet ordre :
+
+| Clé | Contenu |
+|---|---|
+| `company_overview` | Nom, métier, norme, devise, période mesurée, cours, indicateurs à regarder d'abord dans ce métier, et ceux qu'aucune donnée publique ne permet |
+| `financial_statements` | `years`, `quarters`, `trailing_year` : chaque chiffre lu, et chaque chiffre refusé avec sa raison |
+| `profitability`, `growth`, `liquidity`, `solvency`, `cash_flow`, `valuation` | `metrics` sur douze mois, `latest_quarter` sur le dernier trimestre |
+| `historical_trends` | Exercices qui se suivent, sens, et place dans le passé de la société |
+| `financial_insights` | `observations`, `anomalies`, `peers` |
+| `data_quality` | Quatre dates, rapports lus, nombre d'indicateurs par statut et par confiance, chiffres manquants et ce qu'ils empêchent, réserves |
+
+S'y ajoutent `format_version`, `engine_version`, `calculated_on` et `disclaimer`.
+
+**Preuve.** Chaque montant dit s'il est `reported` (écrit dans un rapport, ou cours d'une bourse) ou
+`derived` (calculé), et `estimated` s'il est approché. Un montant calculé contient sa formule et ses
+morceaux, jusqu'aux chiffres publiés, qui portent leur étiquette, la date et l'adresse du rapport. La
+fiche se recalcule donc seule, sans autre fichier : un test le fait pour dix-sept vraies sociétés.
+
+**Nombres.** Ce sont des textes, à convertir en `Decimal` : un nombre à virgule perdrait leur valeur
+exacte.
+
+## Contrat avec l'écran
+
+L'interface d'Iris (`shared/launcher/`) n'importe jamais un module. Chaque module a son fichier
+`<module>_screen.py`, qui décrit dans un `Protocol` ce qu'il lit et demande ; `main.py` fait le lien.
+L'écran du portefeuille suivra ce modèle : il recevra le document de `export_profile`, fait de textes,
+d'entiers, de listes et de dictionnaires, et n'importera rien de `modules/portfolio/`.
+
+| Règle pour l'écran | Raison |
+|---|---|
+| Aucun calcul, sauf la mise en forme (`percent` : fois cent ; `points`, `times`, `money`) | Un seul endroit calcule |
+| Afficher `estimated` avec un signe visible et ses réserves | Approché n'est pas exact |
+| Sans valeur : un tiret et `reason_text`, jamais zéro ni case vide | Une absence a toujours une raison |
+| Un graphique seulement pour une série présente dans `historical_trends` | Elle a au moins trois exercices qui se suivent. Les autres n'y sont pas |
+| Afficher la source et la date de publication, en petit | Chaque chiffre publié les porte |
+| Toujours montrer `disclaimer` | Iris n'est pas un conseiller financier |
+| Demander la fiche hors du fil de l'interface | Avec les comparaisons, le calcul prend jusqu'à une seconde |
+| Refuser un `format_version` inconnu | Une clé ajoutée ne change pas ce numéro ; une clé changée, si |
+
+**Reste à faire avec l'écran** : aller chercher l'édition en ligne et la garder sur le PC, brancher des
+taux de change, et l'anglais. Les noms et les phrases fixes passeront par `tr` ; les constats contiennent
+des nombres, et devront être refaits à partir de `metric`, `direction`, `previous` et `current`.
+
 ## Devises
 
 Aucune conversion implicite. Un cours et des comptes dans deux devises donnent `unavailable`, sauf si un
@@ -223,13 +281,12 @@ taux est fourni avec sa date et sa source ; il figure alors dans la preuve.
 - Aucune prévision, aucun multiple sur bénéfice futur.
 - Aucune explication causale : « peut indiquer », « à vérifier ».
 - Aucun appel à une IA. Une IA pourra plus tard reformuler les constats, jamais changer un chiffre.
-- Aucun téléchargement : lire l'édition en ligne sera le travail de l'écran.
+- Aucun téléchargement : lire l'édition en ligne sera fait avec l'écran.
 
 ## Coût et vitesse
 
 Bibliothèque standard seule : ni NumPy ni Pandas, le calcul porte sur quelques dizaines de nombres par
-société. Aucun service payant. Pas de cache tant que les mesures n'en montrent pas le besoin ; elles
-sont dans le document de validation.
+société. Aucun service payant. Pas de cache : une fiche se refait en 23 millisecondes ([mesures](financial-intelligence-validation.md#vitesse-et-mémoire)).
 
 ## Phases
 
@@ -243,4 +300,4 @@ sont dans le document de validation.
 | 5 | Tendances, anomalies et constats rédigés | fait |
 | 6 | Comparaisons et métiers | fait |
 | 7 | [Validation sur de vraies sociétés](financial-intelligence-validation.md) | fait |
-| 8 | Profil exporté et documentation | à faire |
+| 8 | Fiche exportée, contrat avec l'écran et documentation | fait |

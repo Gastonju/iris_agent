@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from modules.portfolio.entities.business import BusinessType
-from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.entities.company_accounts import Figure, Rejection
 from modules.portfolio.entities.comparison import PeerCaveat
 from modules.portfolio.entities.statement import Caveat, Measure, Quantity, Reason
 
@@ -225,6 +225,18 @@ REASONS = {
         "Ce montant par action dépasse le prix de l'action, et rien ne le confirme : c'est sans "
         "doute une erreur d'unité dans les comptes."
     ),
+}
+
+# Pourquoi un chiffre trouvé dans les comptes n'est pas montré.
+REJECTIONS = {
+    Rejection.SELF_CONTRADICTED: "Le rapport donne deux valeurs différentes du même chiffre.",
+    Rejection.BELOW_PART: "Ce total est plus petit qu'une de ses parties.",
+    Rejection.YEAR_MISMATCH: "Les trimestres ne retombent pas sur l'exercice publié.",
+    Rejection.SCOPE_CHANGED: "La société a changé de périmètre ou de méthode entre deux rapports.",
+    Rejection.PARTS_MISMATCH: "Les trimestres publiés ne retombent pas sur leur cumul.",
+    Rejection.UNLIKELY_SIZE: "Ce montant est bien trop grand à côté des autres trimestres.",
+    Rejection.NEGATIVE_SALES: "Des ventes négatives n'existent pas.",
+    Rejection.UNEXPECTED_SIGN: "Ce montant a le mauvais signe.",
 }
 
 CAVEATS = {
