@@ -12,8 +12,9 @@ from collections.abc import Collection, Mapping
 _SHORTEST_NAME = 5
 _LEGAL_WORDS = frozenset(
     """
-    ab ag as asa bhd bv class co common company corp corporation de group gmbh holding holdings inc
-    incorporated kgaa limited llc ltd nv ojsc oyj pcl plc psc pt sa sab se spa stock tbk the
+    ab ag aps as asa bhd bv class co common company corp corporation de group gmbh holding holdings
+    inc incorporated kgaa lda limited llc ltd nv ojsc oy oyj pcl plc psc pt sa sab sarl sas se sl
+    slu spa srl stock tbk the uab
     """.split()
 )
 

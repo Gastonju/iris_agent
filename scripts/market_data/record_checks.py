@@ -25,6 +25,7 @@ from modules.portfolio.adapters.published_news import UnreadableNews, read_news
 from modules.portfolio.adapters.published_quotes import UnreadableDirectory, read_directory
 from modules.portfolio.adapters.published_rates import UnreadableRates, read_rates
 from modules.portfolio.adapters.published_trends import UnreadableTrends, read_trends
+from modules.portfolio.adapters.published_young import UnreadableYoungCompanies, read_young
 from modules.portfolio.entities.accounting_standard import (
     IFRS,
     US_GAAP,
@@ -202,6 +203,15 @@ def check_economy(content: Mapping[str, Any], today: date) -> dict[str, str]:
         read_economy(content, today)
     except UnreadableEconomy as error:
         return {"economy": str(error)}
+    return {}
+
+
+def check_young_companies(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les jeunes sociétés, en les relisant comme le fera l'application."""
+    try:
+        read_young(content, today)
+    except UnreadableYoungCompanies as error:
+        return {"young": str(error)}
     return {}
 
 

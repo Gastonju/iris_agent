@@ -192,7 +192,8 @@ class PublishedFile:
             raise UnreadableFile("mention d'une source absente") from error
         if not all(isinstance(text, str) and 0 < len(text) <= _LONGEST_NOTICE for text in notices):
             raise UnreadableFile("mention d'une source inattendue")
-        return notices
+        # Deux fichiers d'un même fournisseur ont souvent la même mention.
+        return tuple(dict.fromkeys(notices))
 
 
 def _replace(path: Path, content: bytes) -> None:

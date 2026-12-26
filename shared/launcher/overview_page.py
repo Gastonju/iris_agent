@@ -53,7 +53,7 @@ from shared.ui_theme.theme import Theme
 
 # Titres des autres onglets (textes sources en français, à traduire avec `tr()`).
 IDEAS, TRENDS, NEWS = "Idées", "Tendances", "Actualité"
-ECONOMY, SECURITIES = "Économie", "Actions et ETF"
+ECONOMY, YOUNG, SECURITIES = "Économie", "Jeunes sociétés", "Actions et ETF"
 HOLDINGS = "Ton portefeuille"
 _IDEAS_SHARE, _TRENDS_SHARE = 3, 2
 _EVENTS_SHOWN = 3

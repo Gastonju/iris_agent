@@ -109,11 +109,6 @@ def gather_company(
         UnreadableCompany: Ses comptes manquent, ou ceux d'une semblable sont abîmés.
     """
 
-    def with_quote(record: CompanyRecord, quote: Quote | None) -> CompanyRecord:
-        if quote is None:
-            return record
-        return replace(record, quote=quote, rate=_rate(record, quote, directory.rates))
-
     def favourite(other: str) -> Quote | None:
         known = directory.companies.get(other)
         return next(iter(known.quotes.values()), None) if known else None
@@ -122,11 +117,28 @@ def gather_company(
     try:
         record = read(company.company, accounts, today)
         names = _others(company, accounts)
-        others = tuple(with_quote(read(name, accounts, today), favourite(name)) for name in names)
+        others = tuple(
+            with_quote(read(name, accounts, today), favourite(name), directory) for name in names
+        )
     except (UnreadableGroup, UnreadableAccounts) as error:
         raise UnreadableCompany(str(error)) from error
     quote = company.quotes.get(code) or favourite(company.company)
-    return CompanyFile(with_quote(record, quote), others)
+    return CompanyFile(with_quote(record, quote, directory), others)
+
+
+def with_quote(
+    record: CompanyRecord, quote: Quote | None, directory: CompanyDirectory
+) -> CompanyRecord:
+    """Ajoute son cours à une société, et le taux de change qui le ramène à ses comptes.
+
+    Args:
+        record: La société.
+        quote: Le cours d'un de ses titres, `None` s'il n'y en a pas.
+        directory: Répertoire d'où il vient.
+    """
+    if quote is None:
+        return record
+    return replace(record, quote=quote, rate=_rate(record, quote, directory.rates))
 
 
 def _others(company: ListedCompany, accounts: Accounts) -> tuple[str, ...]:

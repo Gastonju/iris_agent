@@ -5,7 +5,7 @@ prix de référence, divisions d'actions, métiers, cours frais en euros, annonc
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
 tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
 les chiffres officiels de l'économie, la liste des titres échangés en Europe, leurs cours de chaque
-semaine, et de quoi faire la fiche d'une société.
+semaine, de quoi faire la fiche d'une société, et les jeunes sociétés à surveiller.
 
 Usage :
     python -m scripts.market_data dossier
@@ -35,6 +35,7 @@ from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import Candidate
 from modules.portfolio.entities.trend import Caveat
+from modules.portfolio.entities.young_company import PrivateCompany
 from modules.portfolio.use_cases.find_splits import (
     SplitEvidence,
     confirmed_by_main_security,
@@ -50,6 +51,7 @@ from scripts.market_data import (
     ecb_rates,
     economy,
     euronext_prices,
+    european_startups,
     french_accounts,
     futures_positions,
     gas_storage,
@@ -59,14 +61,17 @@ from scripts.market_data import (
     living_costs,
     news,
     press,
+    private_raises,
     sec,
     sources,
     sparcero_etfs,
     sparcero_prices,
     state_rates,
+    stock_debuts,
     trends,
     web,
     world_companies,
+    young_companies,
 )
 from scripts.market_data.american_prices import ReferencePrice
 from scripts.market_data.manifest import (
@@ -227,6 +232,7 @@ def main() -> int:
         sources.HISTORIES,
         lambda report: histories.prepare_histories(_sparcero_key(), directory, today, report),
     )
+    _update_young_companies(night)
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
         return 1
@@ -473,6 +479,55 @@ def _update_economy(night: _Night) -> None:
         sources.ECONOMY,
         lambda report: economy.prepare_economy(night.directory, today, report, fresh),
     )
+
+
+def _update_young_companies(night: _Night) -> None:
+    """Cherche les jeunes sociétés. Chaque liste dont la source a manqué reste celle d'avant."""
+    directory, today = night.directory, night.today
+    contact = os.environ.get("SEC_CONTACT", "").strip()
+    known = young_companies.known_companies(directory, today)
+    registers: list[stock_debuts.Registers] = []
+    raises: list[private_raises.Raises] = []
+    aided: list[PrivateCompany] = []
+
+    def read_registers(report: SourceReport) -> None:
+        if not contact:
+            raise ValueError(_NO_CONTACT)
+        registers.append(stock_debuts.read_registers(contact, today, report))
+
+    def read_startups(report: SourceReport) -> None:
+        if not young_companies.must_read_startups(known, today):
+            report.measure(read_on=str(known.aided_read_on))
+            return
+        names = young_companies.listed_names(directory)
+        aided.extend(european_startups.read_startups(names, today, report))
+
+    def prepare(report: SourceReport) -> None:
+        # Sans le répertoire de cette nuit, les cours seraient ceux de la veille.
+        absent = night.absent([sources.COMPANY_DIRECTORY])
+        debuts = registers[0].debuts if registers and not absent else ()
+        arrivals = young_companies.measure_arrivals(directory, debuts, today) if debuts else ()
+        if registers and not arrivals:
+            report.miss(f"entrées en bourse non mesurées : {absent or 'aucune'}")
+        young_companies.prepare_young_companies(
+            directory, today, report, known, arrivals, raises[0] if raises else None, tuple(aided)
+        )
+
+    night.attempt(sources.SEC_REGISTERS, read_registers)
+    if registers:
+        reporting = registers[0].reporting
+        night.attempt(
+            sources.SEC_RAISES,
+            lambda report: raises.append(private_raises.read_raises(contact, reporting, report)),
+        )
+    else:
+        night.reports[sources.SEC_RAISES.name].skip("registre de la SEC absent")
+    if night.absent([sources.ESMA_SECURITIES]):
+        # Sans elle, une société cotée passerait pour une société qui ne l'est pas.
+        night.reports[sources.CORDIS.name].skip("liste des titres échangés en Europe absente")
+    else:
+        night.attempt(sources.CORDIS, read_startups)
+    night.attempt(sources.YOUNG_COMPANIES, prepare)
 
 
 def _collect(

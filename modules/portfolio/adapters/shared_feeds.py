@@ -20,16 +20,19 @@ from modules.portfolio.adapters.published_file import (
 )
 from modules.portfolio.adapters.published_news import read_news
 from modules.portfolio.adapters.published_trends import read_trends
+from modules.portfolio.adapters.published_young import read_young
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import TrendBook
+from modules.portfolio.entities.young_company import YoungBook
 from shared.web_file import web_file
 
 _T = TypeVar("_T")
 # Mentions que ces fournisseurs demandent partout où leurs données sont montrées.
 _PRICES = ("sparcero_prices", "euronext_prices", "ecb_rates")
 _STATISTICS = ("ecb_yields", "us_treasury", "eurostat", "bls", "world_bank", "cftc", "eia")
+_YOUNG = ("sec_registers", "sec_accounts", "sec_raises", "cordis", *_PRICES)
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,7 @@ class SharedFeeds:
         trends: Tendances, dans chaque devise.
         news: Ce dont parle la presse.
         economy: Chiffres officiels de l'économie.
+        young: Jeunes sociétés à surveiller.
     """
 
     def __init__(self, directory: Path | None = None, download: Download = web_file) -> None:
@@ -103,3 +107,4 @@ class SharedFeeds:
         self.economy: SharedFeed[EconomyBook] = SharedFeed(
             file("economy", _STATISTICS), read_economy
         )
+        self.young: SharedFeed[YoungBook] = SharedFeed(file("young-companies", _YOUNG), read_young)

@@ -12,6 +12,7 @@ from shared.launcher.holdings_controls import HoldingsControls
 from shared.launcher.ideas_controls import IdeasControls
 from shared.launcher.news_controls import NewsBookItem
 from shared.launcher.trends_controls import TrendBookItem
+from shared.launcher.young_controls import YoungBookItem
 from shared.module_status import ModuleStatus
 
 
@@ -155,5 +156,15 @@ class PortfolioControls(IdeasControls, Protocol):
 
     @property
     def economy_notices(self) -> Sequence[str]:
+        """Mentions demandées par les fournisseurs de ces données."""
+        ...
+
+    @property
+    def young(self) -> YoungBookItem | None:
+        """Jeunes sociétés à surveiller, `None` si rien n'est encore arrivé."""
+        ...
+
+    @property
+    def young_notices(self) -> Sequence[str]:
         """Mentions demandées par les fournisseurs de ces données."""
         ...

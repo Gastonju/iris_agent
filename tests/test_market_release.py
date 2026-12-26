@@ -38,6 +38,7 @@ from scripts.market_data import (
     ecb_rates,
     economy,
     euronext_prices,
+    european_startups,
     french_accounts,
     futures_positions,
     gas_storage,
@@ -49,15 +50,18 @@ from scripts.market_data import (
     manifest,
     news,
     press,
+    private_raises,
     release,
     sec,
     sources,
     sparcero_etfs,
     sparcero_prices,
     state_rates,
+    stock_debuts,
     trends,
     web,
     world_companies,
+    young_companies,
 )
 from scripts.market_data.american_accounts import AmericanAccounts
 from scripts.market_data.american_companies import CompanyProfile
@@ -66,6 +70,7 @@ from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import InvalidDataset, check_dataset, family_of
 from scripts.market_data.manifest import ManifestError, files_of, read_manifest
+from scripts.market_data.private_raises import Raises
 from scripts.market_data.publish import (
     write_accounts,
     write_american_tickers,
@@ -76,9 +81,11 @@ from scripts.market_data.publish import (
 from scripts.market_data.release import ReleaseError
 from scripts.market_data.run_report import SourceReport, Status, overall_status
 from scripts.market_data.sources import Licence
+from scripts.market_data.stock_debuts import Registers
 from tests._economy import euro_rates
 from tests._economy import rates as dollar_rates
 from tests._market_samples import american_quarters, american_years, french_years, release_row
+from tests._young import DEBUT, aided, arrival, raised
 
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
 _DAY = date(2026, 12, 23)
@@ -681,6 +688,8 @@ class TestLicences:
             "economy",
             "histories",
             "company_directory",
+            "cordis",
+            "young_companies",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -1094,6 +1103,7 @@ class TestJob:
             report.accounts.periods[0].figures[Figure.ASSETS] = -1  # type: ignore[index]
         accounts = AmericanAccounts(years, [american_quarters("1")], {1: proof})
         fresh = DailyPrice(_APPLE, _DAY, 321.0, "EUR", "TGAT", 9_000)
+        registers = Registers((DEBUT,), frozenset({1}))
         fakes = (
             (euronext_prices, "download_closing_prices", source("euronext", [_price()])),
             (french_accounts, "list_filings", source("france", [])),
@@ -1121,6 +1131,11 @@ class TestJob:
             (economy, "prepare_economy", source("economy", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
             (histories, "prepare_histories", source("histories", None)),
+            (stock_debuts, "read_registers", source("registers", registers)),
+            (private_raises, "read_raises", source("raises", Raises((raised(),), _DAY))),
+            (european_startups, "read_startups", source("startups", (aided(),))),
+            (young_companies, "measure_arrivals", source("arrivals", (arrival(),))),
+            (young_companies, "prepare_young_companies", source("young", None)),
         )
         for module, name, fake in fakes:
             monkeypatch.setattr(module, name, fake)
@@ -1188,7 +1203,8 @@ class TestJob:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
         everything = (
             "euronext france companies accounts prices sparcero releases rates press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories".split()
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
+            "registers raises startups young".split()
         )
         blocked = {
             "down": (*everything, "securities"),
@@ -1198,7 +1214,7 @@ class TestJob:
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
         # Les cours frais, les fiches, les idées, les tendances et ce qui ne sert qu'à elles
         # dépendent des autres : ils sont laissés de côté avant.
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 7
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 9
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_uncertain_source_is_not_even_read(
@@ -1281,7 +1297,12 @@ class TestJob:
             # Sans les frais, les tendances sortent quand même.
             (("fees",), {"sparcero_etfs"}, set()),
             (("trends",), {"trends"}, set()),
-            (("securities",), {"esma_securities"}, set()),
+            # Sans elle, une société cotée passerait pour une société qui ne l'est pas.
+            (("securities",), {"esma_securities"}, {"cordis"}),
+            (("registers",), {"sec_registers"}, {"sec_raises"}),
+            (("raises",), {"sec_raises"}, set()),
+            (("startups",), {"cordis"}, set()),
+            (("young",), {"young_companies"}, set()),
             (
                 ("sec", "france"),
                 {"french_accounts", "sec_accounts", "sec_reference_prices", "sec_releases"},
@@ -1326,7 +1347,8 @@ class TestJob:
     ) -> None:
         everything = (
             "euronext france companies sec rates securities press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories".split()
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
+            "registers young".split()
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
@@ -1347,7 +1369,13 @@ class TestJob:
             (
                 {"contact": ""},
                 "secret SEC_CONTACT absent",
-                {"sec_companies", "sec_accounts", "sec_reference_prices", "sec_releases"},
+                {
+                    "sec_companies",
+                    "sec_accounts",
+                    "sec_reference_prices",
+                    "sec_releases",
+                    "sec_registers",
+                },
             ),
             (
                 {"key": ""},

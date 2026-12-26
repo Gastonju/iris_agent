@@ -14,6 +14,7 @@ from modules.portfolio.entities.daily_price import PriceKind
 from scripts.market_data import (
     ecb_rates,
     euronext_prices,
+    european_startups,
     french_accounts,
     futures_positions,
     gas_storage,
@@ -386,6 +387,50 @@ COMPANY_DIRECTORY = Source(
     caveat="Prices are delayed closing prices in euros on European venues, not the prices of the"
     " company's home market.",
 )
+SEC_REGISTERS = Source(
+    "sec_registers",
+    _SEC,
+    "https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 26),
+    sec.NOTICE,
+)
+# Le catalogue de la SEC range ces fichiers dans les données publiques ouvertes.
+SEC_RAISES = Source(
+    "sec_raises",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/form-d-data-sets",
+    Licence.VERIFIED,
+    "https://www.sec.gov/data.json",
+    date(2026, 12, 26),
+    sec.NOTICE,
+    caveat="Form D notices are written by the companies themselves. The SEC does not check them.",
+)
+# Les faits sont libres de réutilisation. Le titre et la description des projets restent aux
+# sociétés : ils ne sont ni gardés, ni publiés.
+CORDIS = Source(
+    "cordis",
+    "Publications Office of the European Union",
+    "https://data.europa.eu/data/datasets/"
+    "cordis-eu-research-projects-under-horizon-europe-2021-2027",
+    Licence.RESTRICTED,
+    "https://cordis.europa.eu/about/legal",
+    date(2026, 12, 26),
+    european_startups.NOTICE,
+)
+YOUNG_INPUTS = (SEC_REGISTERS, SEC_RAISES, CORDIS)
+YOUNG_COMPANIES = Source(
+    "young_companies",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/scripts/market_data/young_companies.py",
+    max((source.licence for source in (*YOUNG_INPUTS, COMPANY_DIRECTORY)), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in (*YOUNG_INPUTS, COMPANY_DIRECTORY)),
+    "Young companies gathered by Iris from official documents. Not investment advice.",
+    caveat="Companies that are not listed cannot be bought on a stock exchange. Raising money is"
+    " no proof of success.",
+)
 SOURCES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -406,4 +451,6 @@ SOURCES = (
     ECONOMY,
     HISTORIES,
     COMPANY_DIRECTORY,
+    *YOUNG_INPUTS,
+    YOUNG_COMPANIES,
 )

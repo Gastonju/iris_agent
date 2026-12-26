@@ -550,6 +550,14 @@ class TestNight:
         assert states.pop("eia") == "failed"
         assert set(states.values()) == {"success"}
 
+    def test_a_damaged_file_does_not_stop_every_night_to_come(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        path = tmp_path / ECONOMY.file_name()
+        write_json(path, {"version": 0})
+        self._run(monkeypatch, tmp_path)
+        assert read_economy(read_json(path), TODAY) == economy_book()
+
     def test_nothing_at_all_is_a_failure(self, tmp_path: Path, report: SourceReport) -> None:
         with pytest.raises(ValueError, match="aucun chiffre récent"):
             economy.prepare_economy(tmp_path, TODAY, report, ())

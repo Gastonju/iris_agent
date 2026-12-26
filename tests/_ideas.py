@@ -16,6 +16,7 @@ from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.adapters.published_news import write_news
 from modules.portfolio.adapters.published_rates import write_rates
 from modules.portfolio.adapters.published_trends import write_trends
+from modules.portfolio.adapters.published_young import write_young
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
     Figure,
@@ -48,6 +49,7 @@ from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.statement import StatementHistory, StatementKind
 from modules.portfolio.entities.trend import TrendBook
+from modules.portfolio.entities.young_company import YoungBook
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from scripts.market_data.datasets import (
     ECONOMY,
@@ -56,6 +58,7 @@ from scripts.market_data.datasets import (
     IDEAS,
     NEWS,
     TRENDS,
+    YOUNG_COMPANIES,
 )
 from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
@@ -272,6 +275,7 @@ def edition(
     prices: HistoryBook | None = None,
     rates: Mapping[date, Mapping[str, float]] | None = None,
     companies: Iterable[ListedCompany] | None = None,
+    young: YoungBook | None = None,
 ) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et les fichiers qu'il cite."""
     books = {Currency.EURO: content}
@@ -292,6 +296,8 @@ def edition(
         write_json(prepared / EXCHANGE_RATES.file_name(), write_rates(rates))
     if companies is not None:
         write_companies(prepared, companies)
+    if young is not None:
+        write_json(prepared / YOUNG_COMPANIES.file_name(), write_young(young))
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})
