@@ -25,7 +25,6 @@ from scripts.market_data import (
     french_accounts,
     web,
 )
-from scripts.market_data.american_prices import AmericanPrices, ReferencePrice
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import EURONEXT_PRICES, SPARCERO_PRICES
 from scripts.market_data.french_accounts import Filing
@@ -411,13 +410,22 @@ class TestPublishedFiles:
             write_accounts([CompanyReport(_TOTAL, "Société", day, source, accounts)], path)
         assert published_sources(path) == {"https://a.fr/2"}
 
-    def test_reports_written_before_the_standard_was_kept_are_read_again(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("missing", [("reading", "standard"), ("reading",), ()])
+    def test_reports_read_by_an_older_version_are_read_again(
+        self, tmp_path: Path, missing: tuple[str, ...]
     ) -> None:
         path = tmp_path / "accounts-us.json.gz"
         old = CompanyReport(_TOTAL, "Société", date(2026, 4, 1), "https://a.fr/1", _accounts(1))
         write_accounts([old], path)
+        content = json.loads(gzip.decompress(path.read_bytes()))
+        content[_TOTAL]["reading"] -= 1
+        for field in missing:
+            del content[_TOTAL][field]
+        path.write_bytes(gzip.compress(json.dumps(content).encode()))
         assert published_sources(path) == set()
+        # Relu, même s'il n'est pas plus récent, il remplace l'ancien.
+        write_accounts([old], path)
+        assert published_sources(path) == {"https://a.fr/1"}
 
 
 class TestDownload:
@@ -492,17 +500,3 @@ def _use_opener(monkeypatch: pytest.MonkeyPatch, answer: Callable[..., Any]) -> 
     """Remplace le réseau par cette réponse."""
     opener = SimpleNamespace(open=answer)
     monkeypatch.setattr(web.urllib.request, "build_opener", lambda *_: opener)
-
-
-_AMERICAN_FILES = (
-    "accounts-us.json.gz",
-    "quarters-us.json.gz",
-    "sec-ftd-prices-2026-11b.csv.gz",
-    "results-us-2026-12.json.gz",
-)
-
-
-_APPLE = "US0378331005"
-_AMERICAN_PRICES = AmericanPrices(
-    {"2026-11b": [ReferencePrice("CMP", date(2026, 11, 16), 6.5)]}, {_APPLE: "CMP"}
-)

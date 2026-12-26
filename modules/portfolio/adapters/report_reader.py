@@ -21,7 +21,7 @@ from typing import IO
 from xml.parsers import expat
 
 from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, AccountingStandard
-from modules.portfolio.entities.company_accounts import CompanyAccounts
+from modules.portfolio.entities.company_accounts import SHARES, CompanyAccounts
 from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accounts
 
 logger = logging.getLogger(__name__)
@@ -239,9 +239,10 @@ class _TaggedPage:
                 self._context.dates[kind] = date.fromisoformat(self._take_text()[:10])
             case "measure":
                 measure = self._take_text()
+                name_only = measure.rpartition(":")[2]
                 # Bénéfice par action : la devise d'abord, les actions ensuite.
-                if ":" in measure and "iso4217" in measure:
-                    self._units.setdefault(self._unit, measure.rpartition(":")[2])
+                if (":" in measure and "iso4217" in measure) or name_only == SHARES:
+                    self._units.setdefault(self._unit, name_only)
 
     def _take_text(self) -> str:
         text = "".join(self._text or ()).strip()

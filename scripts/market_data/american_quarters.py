@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from modules.portfolio.entities.accounting_standard import US_GAAP_QUARTERS
+from modules.portfolio.entities.company_accounts import SHARES
 from modules.portfolio.use_cases.build_quarters import DatedAmount, build_quarters
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.sec import Deposit, tagged_amount
@@ -19,7 +20,6 @@ _LATE_DAYS = 200
 # Documents d'assemblée générale (DEF 14A, PRE 14C...). Leur tableau des salaires des dirigeants
 # recopie le bénéfice de l'année, parfois mille fois trop grand, et souvent le jour même du rapport.
 _PROXY_FORM = re.compile(r"14[AC]\b")
-_SHARES = "shares"
 
 
 def read_quarters(
@@ -45,9 +45,11 @@ def read_quarters(
                 amount = tagged_amount(tag, unit, row)
                 if amount is None or not oldest <= amount.end <= today:
                     continue
-                if amount.currency == _SHARES and amount.amount <= 0:
+                if amount.currency == SHARES and amount.amount <= 0:
                     continue  # Société pas encore constituée : aucune action, donc aucune moyenne.
                 published = date.fromisoformat(row["filed"])
+                if published < amount.end:
+                    continue  # Échéance ou faute de frappe : personne ne connaît encore ce chiffre.
                 amounts.append(DatedAmount(amount, published))
                 reports.setdefault(amount.end, {})[published] = row["accn"]
     accounts = build_quarters(amounts, US_GAAP_QUARTERS)

@@ -1,7 +1,7 @@
 """Prépare les fichiers communs du Portfolio, les vérifie, et met de côté l'édition à publier.
 
 Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et par trimestre,
-prix de référence, divisions d'actions, cours frais en euros, annonces de résultats.
+prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats.
 
 Usage :
     python -m scripts.market_data dossier
@@ -33,6 +33,7 @@ from modules.portfolio.use_cases.find_splits import (
 )
 from scripts.market_data import (
     american_accounts,
+    american_companies,
     american_prices,
     american_results,
     datasets,
@@ -56,16 +57,19 @@ from scripts.market_data.manifest import (
 )
 from scripts.market_data.publish import (
     only_valid,
+    published_companies_day,
     published_result_days,
     published_sources,
     read_json,
     write_accounts,
+    write_american_companies,
     write_american_tickers,
     write_price_jumps,
     write_prices,
     write_quarters,
     write_reference_prices,
     write_releases,
+    write_share_kinds,
     write_text,
 )
 from scripts.market_data.run_report import (
@@ -97,6 +101,7 @@ _SUNDAY = 6
 _REFERENCE_PRICES_DAYS = 170
 # Un exercice et quatre mois pour le publier, le délai légal en France.
 _OUTDATED_DAYS = 490
+_NO_CONTACT = "secret SEC_CONTACT absent"
 
 _Companies = Mapping[int, tuple[str, ...]]
 
@@ -247,9 +252,10 @@ def _update_french_accounts(night: _Night, report: SourceReport) -> None:
 def _update_america(night: _Night) -> None:
     """Lit la SEC, puis Sparcero, qui a besoin de la liste des titres donnée par la SEC."""
     contact = os.environ.get("SEC_CONTACT", "").strip()
+    night.attempt(sources.SEC_COMPANIES, lambda report: _update_companies(night, contact, report))
     try:
         if not contact:
-            raise ValueError("secret SEC_CONTACT absent")
+            raise ValueError(_NO_CONTACT)
         companies = sec.download_companies(contact)
     except (DownloadError, ValueError) as error:
         for source in (
@@ -282,6 +288,17 @@ def _update_america(night: _Night) -> None:
         sources.SEC_RELEASES,
         lambda report: _update_american_results(night, contact, companies, report),
     )
+
+
+def _update_companies(night: _Night, contact: str, report: SourceReport) -> None:
+    if not contact:
+        raise ValueError(_NO_CONTACT)
+    last_day = published_companies_day(night.directory)
+    found = american_companies.download_profiles(contact, last_day, night.today, report)
+    if found:
+        write_american_companies(found, night.directory)
+    elif last_day is None:
+        raise ValueError("aucune fiche")
 
 
 def _update_american_accounts(
@@ -320,6 +337,7 @@ def _update_reference_prices(
         raise ValueError("aucun prix")
     for label, rows in found.by_half.items():
         write_reference_prices(label, rows, night.directory)
+    write_share_kinds(found.kinds, night.directory)
     if evidence:
         prices = [price for rows in found.by_half.values() for price in rows]
         _update_price_jumps(night, companies, evidence, prices, report)

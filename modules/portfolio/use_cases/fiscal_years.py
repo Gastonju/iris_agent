@@ -34,6 +34,16 @@ def consecutive_years(periods: Iterable[tuple[date, date]]) -> list[tuple[date, 
             starts[end] = start
     years: list[tuple[date, date]] = []
     for end in sorted(starts, reverse=True):
-        if not years or abs((years[-1][0] - end).days - 1) <= _GAP_DAYS:
+        if not years or follows(end, years[-1][0]):
             years.append((starts[end], end))
     return years
+
+
+def follows(end: date, next_start: date) -> bool:
+    """Vrai si une période commence juste après la fin d'une autre, à quelques jours près.
+
+    Args:
+        end: Dernier jour de la plus ancienne.
+        next_start: Premier jour de la suivante.
+    """
+    return abs((next_start - end).days - 1) <= _GAP_DAYS

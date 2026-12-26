@@ -21,18 +21,22 @@ from modules.portfolio.entities.company_accounts import (
 )
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.daily_price import DailyPrice, replace_prices
+from modules.portfolio.entities.quote import ShareKind
+from scripts.market_data.american_companies import CompanyProfile
 from scripts.market_data.american_prices import ReferencePrice
 from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import (
+    AMERICAN_COMPANIES,
     AMERICAN_JUMPS,
     AMERICAN_QUARTERS,
     AMERICAN_RELEASES,
+    AMERICAN_SHARE_KINDS,
     AMERICAN_TICKERS,
     SEC_REFERENCE_PRICES,
     Family,
 )
-from scripts.market_data.record_checks import SCOPE, check_release, filing_number
+from scripts.market_data.record_checks import READING, SCOPE, check_release, filing_number
 from scripts.market_data.run_report import SourceReport
 
 logger = logging.getLogger(__name__)
@@ -150,6 +154,41 @@ def write_american_tickers(
     return _write_table(path, AMERICAN_TICKERS, sorted(rows))
 
 
+def write_share_kinds(kinds: Mapping[str, tuple[ShareKind, date]], directory: Path) -> Path:
+    """Complète la liste qui dit si un titre est une action ou un certificat.
+
+    Args:
+        kinds: Ce qu'est chaque titre vu cette nuit, et le dernier jour où il l'a été.
+        directory: Dossier de sortie.
+    """
+    path = directory / AMERICAN_SHARE_KINDS.file_name()
+    rows = {row[0]: row for row in _read_table(path)}
+    rows |= {ticker: [ticker, kind, day.isoformat()] for ticker, (kind, day) in kinds.items()}
+    return _write_table(path, AMERICAN_SHARE_KINDS, (rows[key] for key in sorted(rows)))
+
+
+def write_american_companies(profiles: Iterable[CompanyProfile], directory: Path) -> Path:
+    """Complète la liste des métiers et des pays, en gardant la fiche la plus récente.
+
+    Args:
+        profiles: Fiches des trimestres lus cette nuit.
+        directory: Dossier de sortie.
+    """
+    path = directory / AMERICAN_COMPANIES.file_name()
+    rows = {int(row[0]): row for row in _read_table(path)}
+    for profile in profiles:
+        filed = profile.filed.isoformat()
+        if profile.cik not in rows or filed >= rows[profile.cik][3]:
+            rows[profile.cik] = [str(profile.cik), profile.sic, profile.country, filed]
+    return _write_table(path, AMERICAN_COMPANIES, (rows[cik] for cik in sorted(rows)))
+
+
+def published_companies_day(directory: Path) -> date | None:
+    """Dépôt le plus récent parmi les fiches déjà publiées, `None` s'il n'y en a pas."""
+    rows = _read_table(directory / AMERICAN_COMPANIES.file_name())
+    return max((date.fromisoformat(row[3]) for row in rows), default=None)
+
+
 def write_releases(found: ReleaseDay, directory: Path) -> Path:
     """Ajoute les annonces d'un jour à celles du mois, même s'il n'y en a aucune : il est lu.
 
@@ -245,12 +284,13 @@ def write_accounts(reports: Iterable[CompanyReport], path: Path) -> Path:
 def published_sources(path: Path) -> set[str]:
     """Adresses des rapports dont les comptes sont déjà dans ce fichier.
 
-    Ceux écrits avant que la norme comptable y figure n'y sont pas : ils sont à relire.
+    Ceux lus par une version plus ancienne du programme n'y sont pas : elle cherchait moins de
+    chiffres, ils sont à relire.
 
     Args:
         path: Fichier de comptes des nuits passées, présent ou non.
     """
-    return {row["source"] for row in read_json(path).values() if row.get("standard")}
+    return {row["source"] for row in read_json(path).values() if row.get("reading") == READING}
 
 
 def write_quarters(reports: Iterable[CompanyReport], path: Path) -> Path:
@@ -267,9 +307,11 @@ def _company(report: CompanyReport, *, annual: bool) -> dict[str, Any]:
     tags = _usual_tags(report.accounts)
     periods = [_period(period, tags) for period in report.accounts.periods]
     if annual:
-        # Les exercices d'avant sont redonnés par le même rapport, pour comparer.
+        # Les exercices d'avant sont redonnés par le même rapport, pour comparer. Les plus anciens
+        # viennent de rapports précédents, et disent lesquels.
         for period in periods[1:]:
-            period["comparative"] = True
+            if "source" not in period:
+                period["comparative"] = True
     return {
         "name": report.name,
         "tickers": list(report.tickers),
@@ -278,6 +320,7 @@ def _company(report: CompanyReport, *, annual: bool) -> dict[str, Any]:
         "currency": report.accounts.currency,
         "standard": report.accounts.standard,
         "scope": SCOPE,
+        "reading": READING,
         "tags": tags,
         "periods": periods,
     }
@@ -300,6 +343,8 @@ def _period(period: FiscalPeriod, usual_tags: Mapping[str, str]) -> dict[str, An
         "derived": _calculations(origins),
         "restated": [figure for figure, origin in origins.items() if origin.restated],
         "rejected": dict(period.rejected),
+        "source": period.filing.source if period.filing else "",
+        "published": period.filing.published.isoformat() if period.filing else "",
     }
     return {
         "start": period.start.isoformat(),

@@ -121,6 +121,15 @@ SEC_ACCOUNTS = Source(
     date(2026, 12, 26),
     sec.NOTICE,
 )
+SEC_COMPANIES = Source(
+    "sec_companies",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets",
+    Licence.VERIFIED,
+    "https://www.sec.gov/data.json",
+    date(2026, 12, 26),
+    sec.NOTICE,
+)
 # La SEC dit ce contenu libre de réutilisation, mais le texte est écrit par la société, et le
 # catalogue de la SEC ne tranche pas pour ces formulaires.
 SEC_RELEASES = Source(
@@ -146,6 +155,7 @@ SOURCES = (
     SPARCERO_PRICES,
     SEC_REFERENCE_PRICES,
     SEC_ACCOUNTS,
+    SEC_COMPANIES,
     SEC_RELEASES,
     FRENCH_ACCOUNTS,
 )

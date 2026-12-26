@@ -122,6 +122,21 @@ AMERICAN_TICKERS = Family(
     days=("first_seen",),
     completed=True,
 )
+AMERICAN_SHARE_KINDS = Family(
+    "share-kinds-us.csv.gz",
+    sources.SEC_REFERENCE_PRICES,
+    ("ticker", "kind", "last_seen"),
+    days=("last_seen",),
+    completed=True,
+)
+AMERICAN_COMPANIES = Family(
+    "companies-us.csv.gz",
+    sources.SEC_COMPANIES,
+    ("company", "sic", "country", "filed"),
+    numbers=("company",),
+    days=("filed",),
+    completed=True,
+)
 FRENCH_ACCOUNTS = Family(
     "accounts.json.gz", sources.FRENCH_ACCOUNTS, completed=True, check=check_french_years
 )
@@ -140,6 +155,8 @@ FAMILIES = (
     SEC_REFERENCE_PRICES,
     AMERICAN_JUMPS,
     AMERICAN_TICKERS,
+    AMERICAN_SHARE_KINDS,
+    AMERICAN_COMPANIES,
     FRENCH_ACCOUNTS,
     AMERICAN_ACCOUNTS,
     AMERICAN_QUARTERS,
