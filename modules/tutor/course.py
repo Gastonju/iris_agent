@@ -11,10 +11,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 from modules.tutor.abbreviations import abbreviations
 from modules.tutor.course_text import taught_pages
 from shared.ask_ai import AiError
+from shared.figure_explainer import MAX_WAIT_S
 from shared.pdf_figures import figures_of
 from shared.pdf_text.pdf_file import PdfError, read_pdf
 from shared.pdf_text.pdf_formulas import without_shuffled_formulas
@@ -26,18 +28,21 @@ logger = logging.getLogger(__name__)
 
 # Ce que l'IA lit en une fois. Avec les consignes et sa réponse, plus long dépasserait
 # ce que Groq accepte par minute (8 000 jetons).
-_MAX_PART_CHARS = 7000
+MAX_PART_CHARS = 7000
 # Pour une question précise, quelques pages bien choisies valent mieux que beaucoup.
 _MAX_ANSWER_PAGES_CHARS = 4000
 # Un texte collé n'a pas de pages : on en fait des morceaux de cette taille.
 _CHUNK_CHARS = 2500
 _MAX_TITLE_CHARS = 80
+# Entre la clé d'un PDF et l'empreinte des documents ajoutés à côté (voir `CourseDocuments.key`).
+COMBINED_KEY_MARK = "|+"
 _WEB_ADDRESS = re.compile(r"https?://", re.IGNORECASE)
 _MIN_WORD_CHARS = 4
 # « modèle » et « model », « technologie » et « technology » : même début, même mot.
 _STEM_CHARS = 5
 # À mots égaux, la page que l'élève étudie l'emporte.
 _CURRENT_PART_WEIGHT = 1.5
+_PDF_LOCK = Lock()
 # « k* », « G(E) », ou un sigle.
 _NOTATION = re.compile(r"\b[^\W\d_]\*|\b[A-Z]\([A-Z]\)|\b[A-Z0-9]*[A-Z][A-Z0-9]+\b")
 
@@ -86,9 +91,29 @@ def course_from_pdf(key: str, path: Path) -> Course:
 
     Raises:
         PdfError: PDF illisible, protégé ou scanné.
+        OSError: Fichier disparu.
     """
     title = " ".join(path.stem.replace("_", " ").split())
-    return Course(key, title[:_MAX_TITLE_CHARS], read_pdf(path), is_numbered=True, pdf=str(path))
+    return Course(key, title[:_MAX_TITLE_CHARS], pdf_pages(path), is_numbered=True, pdf=str(path))
+
+
+def pdf_pages(path: Path) -> tuple[str, ...]:
+    """Texte d'un PDF, page par page. Retenu : Iris le lit dès que l'élève l'ajoute. Bloquant.
+
+    Raises:
+        PdfError: PDF illisible, protégé ou scanné.
+        OSError: Fichier disparu.
+    """
+    state = path.stat()
+    # L'élève crée son cours pendant qu'Iris lit encore : la seconde demande attend la première.
+    with _PDF_LOCK:
+        return _pages_of(path, state.st_mtime_ns, state.st_size)
+
+
+@lru_cache(maxsize=1)
+def _pages_of(path: Path, *state: int) -> tuple[str, ...]:
+    del state
+    return read_pdf(path)
 
 
 def course_from_web(title: str, text: str, address: str) -> Course:
@@ -138,15 +163,20 @@ def part_from(course: Course, first: int) -> CoursePart | None:
     """
     pages = list(enumerate(taught_pages(course.pages), start=1))[first - 1 :]
     pages = [(number, text) for number, text in pages if text]
-    chosen = _fitting(pages, _MAX_PART_CHARS)
+    chosen = _fitting(pages, MAX_PART_CHARS)
     return _part(course, chosen)
 
 
-def with_figures(course: Course, first: int) -> Course:
+def with_figures(course: Course, first: int, patience_s: float = MAX_WAIT_S) -> Course:
     """Le même cours, où l'IA a expliqué les schémas de la partie qui commence page `first`.
 
     Bloquant. Sans PDF ou sans réponse de l'IA, le cours reste tel quel : son texte suffit pour
     réviser.
+
+    Args:
+        course: Cours.
+        first: Première page de la partie.
+        patience_s: Temps à attendre que l'IA puisse regarder des images, au plus.
     """
     part = part_from(course, first)
     if part is None or not course.pdf:
@@ -156,7 +186,7 @@ def with_figures(course: Course, first: int) -> Course:
         if pdf is None:
             return course
         figures = figures_of(pdf)
-        figures.explain(range(first, part.last + 1))
+        figures.explain(range(first, part.last + 1), patience_s=patience_s)
     except (AiError, OSError) as error:
         logger.info("Schémas du cours non regardés : %s.", type(error).__name__)
         return course
@@ -186,7 +216,7 @@ def _pdf_of(course: Course) -> Path | bytes | None:
         return _web_pdf(course.pdf)
     path = Path(course.pdf)
     # Un fichier qui a changé n'a plus les pages du cours.
-    return path if pdf_key(path) == course.key else None
+    return path if pdf_key(path) == course.key.partition(COMBINED_KEY_MARK)[0] else None
 
 
 def pages_with(course: Course, numbers: Iterable[int]) -> CoursePart | None:
@@ -224,8 +254,8 @@ def part_about(course: Course, first: int, question: str) -> CoursePart | None:
 
 
 def _page_about(course: Course, question: str, current: CoursePart | None) -> int | None:
-    asked = set(_terms(question))
-    found = [Counter(term for term in _terms(text) if term in asked) for text in course.pages]
+    asked = set(terms_of(question))
+    found = [Counter(term for term in terms_of(text) if term in asked) for text in course.pages]
     pages_with = Counter(term for terms in found for term in terms)
     # Un mot rare désigne la page. Écrit une seule fois, il n'y est peut-être que cité.
     scores = [
@@ -263,7 +293,7 @@ def _marked(pages: Sequence[tuple[int, str]]) -> str:
     return "\n\n".join(f"[Page {number}]\n{text}" for number, text in pages)
 
 
-def _terms(text: str) -> list[str]:
+def terms_of(text: str) -> list[str]:
     """Mots de `text`, réduits à leur début, et ses notations : « k* », « G(E) », « IV »."""
     text = text.replace("^{*}", "*")
     words = re.findall(r"[^\W_]+", plain(text))

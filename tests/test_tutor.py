@@ -14,6 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton, QWidget
 
 from modules.tutor import add_course_view, companion, flash_card, revision_view, session
+from modules.tutor import tutor as tutor_module
 from modules.tutor.companion import Showing, Sight
 from modules.tutor.course import Course, CoursePart
 from modules.tutor.course_reading import ReadingState
@@ -325,18 +326,32 @@ def test_the_corner_never_takes_the_focus(make_tutor: MakeTutor) -> None:
 # ─── Accord ───────────────────────────────────────────────────────────────────
 
 
-def test_a_video_leads_to_its_transcript(make_tutor: MakeTutor) -> None:
-    """Iris n'entend pas la vidéo : seul le Tutor, avec un texte collé, peut servir."""
+@pytest.mark.parametrize(
+    ("can_listen", "label", "shown"),
+    [
+        (True, "Écouter la vidéo", "Iris a besoin de son oreille"),
+        (False, "Ouvrir le Tutor", "Choisis le fichier de la vidéo"),
+    ],
+)
+def test_a_video_is_listened_to_where_iris_can(
+    make_tutor: MakeTutor,
+    monkeypatch: pytest.MonkeyPatch,
+    can_listen: bool,
+    label: str,
+    shown: str,
+) -> None:
+    monkeypatch.setattr(tutor_module, "can_listen_to_computer", lambda: can_listen)
     tutor = make_tutor()
     title = "Obligations : cours complet - YouTube - Google Chrome"
     window = replace(WINDOW, key=(1, title), title=title)
     video = Page(title, "Commentaires", address="https://www.youtube.com/watch?v=x")
     tutor._on_sight(tutor._session_id, Sight(Showing.OFFER, window, video))
     card = tutor.corner.card
-    assert [b.text() for b in _buttons(card)] == ["Ouvrir le Tutor", "Pas maintenant"]
-    _click(card, "Ouvrir le Tutor")
+    assert [b.text() for b in _buttons(card)] == [label, "Pas maintenant"]
+    _click(card, label)
+    # L'oreille d'Iris n'est pas installée : la fenêtre s'ouvre pour le proposer.
     assert tutor.room.window.isVisible()
-    assert any("Afficher la transcription" in text for text in _texts(tutor.room.window))
+    assert any(shown in text for text in _texts(tutor.room.window))
 
 
 @pytest.mark.parametrize("answer", [None, False])
@@ -625,10 +640,14 @@ def _pdf(tmp_path: Path, *pages: str) -> Path:
     return write_pdf(tmp_path / "Bonds_chapter4.pdf", *drawings)
 
 
+def _choose_files(room: QWidget) -> None:
+    _click(room, "Choisir des fichiers")
+
+
 def _paste(room: QWidget, text: str) -> None:
     field = next(field for field in room.findChildren(QPlainTextEdit) if field.isVisibleTo(room))
     field.setPlainText(text)
-    _click(room, "Utiliser ce texte")
+    _click(room, "Créer mon cours")
 
 
 def test_the_pdf_open_in_the_browser_becomes_cards_with_their_page(
@@ -667,18 +686,20 @@ def test_a_pdf_is_chosen_from_the_window(
 ) -> None:
     path = _pdf(tmp_path)
     monkeypatch.setattr(
-        add_course_view.QFileDialog, "getOpenFileName", lambda *_args: (str(path), "")
+        add_course_view.QFileDialog, "getOpenFileNames", lambda *_args: ([str(path)], "")
     )
     tutor = make_tutor(FakeAi(deck()))
     tutor.open_window()
     room = tutor.room.window
     assert "Ajoute ton cours" in _texts(room)
-    _click(room, "Choisir un PDF")
+    _choose_files(room)
+    _click(room, "Créer mon cours")
     _wait_text(qt_app, room, "Que verse un coupon ?")
 
     # Le même fichier, plus tard : ses fiches sont déjà là, l'IA n'est pas redemandée.
     _click(room, "+ Ajouter un cours")
-    _click(room, "Choisir un PDF")
+    _choose_files(room)
+    _click(room, "Créer mon cours")
     assert "Que verse un coupon ?" in _texts(room)
 
 
@@ -688,7 +709,7 @@ def test_a_pasted_course_must_be_long_enough(make_tutor: MakeTutor, qt_app: QApp
     tutor.open_window()
     room = tutor.room.window
     _paste(room, "Les obligations")
-    assert any("Colle un passage plus long" in text for text in _texts(room))
+    assert any("pas encore assez de texte" in text for text in _texts(room))
     assert ai.texts == []
     _paste(room, f"Les obligations\n{STATEMENT}\n{STATEMENT}")
     _wait_text(qt_app, room, "Que verse un coupon ?")

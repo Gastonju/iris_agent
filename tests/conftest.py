@@ -42,7 +42,7 @@ from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
 from modules.planner.adapters import provider
-from modules.tutor import course
+from modules.tutor import course, ear
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
 from shared import ai_client, figure_explainer, web_figures, web_file
@@ -86,6 +86,12 @@ def _no_real_look_at_figures(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AiError(AiProblem.NO_KEY)
 
     monkeypatch.setattr(figure_explainer, "ask_ai", ask)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ear(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Un test commence sans l'oreille d'Iris, même quand elle est installée sur ce PC."""
+    monkeypatch.setattr(ear, "ear_dir", lambda: tmp_path / "ear")
 
 
 @pytest.fixture(autouse=True)

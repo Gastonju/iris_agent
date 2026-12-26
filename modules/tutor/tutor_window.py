@@ -155,8 +155,10 @@ class TutorWindow(QWidget):
         body.addWidget(self._center_column(summary, content, mode), 1)
         self._bars = {}
         self._weak_points = None
-        # Pour comprendre, il faut de la place : rien n'y est noté. Le plan dit déjà tout.
-        if mode is not StudyMode.PLAN and mode not in _UNDERSTAND_MODES:
+        # Pour comprendre, il faut de la place : rien n'y est noté. Le plan dit déjà tout. Sans
+        # matière, la colonne serait vide.
+        has_weak_points = mode is not StudyMode.PLAN and mode not in _UNDERSTAND_MODES
+        if has_weak_points and summary.subject_id is not None:
             self._weak_points = self._weak_points_column(summary)
             body.addWidget(self._weak_points)
         column.addLayout(body, 1)

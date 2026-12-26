@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from datetime import date
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import TypeVar
@@ -12,22 +13,28 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import QWidget
 
-from modules.tutor.add_course_view import PDF_PROBLEM_MESSAGES, AddCourseView
+from modules.tutor.add_course_view import (
+    MISSING_FILE_TEXT,
+    PDF_PROBLEM_MESSAGES,
+    TOO_SHORT_TEXT,
+    AddCourseView,
+    DraftActions,
+)
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.course import (
     Course,
     CoursePart,
     course_from_pdf,
-    course_from_text,
     course_from_web,
     pages_around,
     pages_with,
     part_about,
     part_from,
     pdf_key,
-    text_key,
     with_figures,
 )
+from modules.tutor.course_documents import DocumentError, course_from_documents
+from modules.tutor.course_draft import CourseDraft
 from modules.tutor.course_reading import CourseReading
 from modules.tutor.explain_view import ExplainView, Topic
 from modules.tutor.flash_card import CARD_WIDTH_PX
@@ -42,6 +49,7 @@ from modules.tutor.lesson import (
     Turn,
 )
 from modules.tutor.lesson_view import LessonView
+from modules.tutor.listening_panel import ListeningPanel
 from modules.tutor.mind_map import MapChoices, MindMap
 from modules.tutor.notebook import Card, Notebook, StudiedCourse, Subject
 from modules.tutor.outline import Idea, Theme
@@ -66,7 +74,7 @@ from modules.tutor.study_guide import StudyGuide
 from modules.tutor.teacher import PRACTICE_QUESTIONS, Teacher
 from modules.tutor.tutor_window import RoomSummary, TutorWindow, WindowActions
 from shared.ask_ai import AiError, AiProblem
-from shared.i18n.translator import tr, translator
+from shared.i18n.translator import long_date, tr, translator
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.side_panel.ai_off_view import AiOffView
 from shared.ui_theme.theme import theme_manager
@@ -104,6 +112,7 @@ class StudyRoom(QObject):
         notebook: Notebook,
         desk: AiDesk,
         reading: CourseReading,
+        draft: CourseDraft,
         *,
         on_open_settings: Callable[[], None],
     ) -> None:
@@ -113,6 +122,7 @@ class StudyRoom(QObject):
             notebook: Carnet de l'élève.
             desk: Accès à l'IA, réservé à cette fenêtre.
             reading: Lecture des cours entiers, qui continue fenêtre fermée.
+            draft: Cours en préparation, qui continue fenêtre fermée.
             on_open_settings: Montre les réglages du module dans Iris.
         """
         super().__init__()
@@ -120,6 +130,10 @@ class StudyRoom(QObject):
         self._path = LearningPath(notebook)
         self._desk = desk
         self._reading = reading
+        self._draft = draft
+        self.listening = ListeningPanel(draft, lambda: self._open_draft(self.listening.window))
+        # L'élève ajoute un cours, ou attend ses premières fiches.
+        self._is_adding = False
         self._on_open_settings = on_open_settings
         # Demande arrêtée parce que l'IA est coupée.
         self._waiting_for_ai: Callable[[], None] | None = None
@@ -140,6 +154,8 @@ class StudyRoom(QObject):
         self._exchanges: list[Exchange] = []
         # Plan, carte ou guide affiché, `None` ailleurs. Par cours, ce qui est ouvert sur la carte.
         self._outline_view: OutlineView | None = None
+        # Écran « Ajoute ton cours » affiché, `None` ailleurs.
+        self._draft_view: AddCourseView | None = None
         self._map_choices: dict[int, MapChoices] = {}
         # Construit le contenu du milieu, à chaque fois que la fenêtre se redessine.
         self._make_center: Callable[[], QWidget] = self._add_course_view
@@ -153,6 +169,7 @@ class StudyRoom(QObject):
         )
         desk.paused.connect(self._on_paused)
         reading.changed.connect(self._refresh_outline)
+        draft.changed.connect(self._create_if_wanted)
         theme_manager.theme_changed.connect(self._on_appearance_changed)
         translator.language_changed.connect(self._on_appearance_changed)
 
@@ -170,7 +187,8 @@ class StudyRoom(QObject):
             subject_id = subjects[0].id
         if subject_id is None:
             self.ask_for_course()
-        else:
+        elif not self._is_adding or self._draft.is_empty:
+            # Sinon l'élève retrouve le cours qu'il préparait, là où il en était.
             self.choose_subject(subject_id)
         self.window.open_on(screen or self.window.screen() or QGuiApplication.primaryScreen())
 
@@ -184,6 +202,22 @@ class StudyRoom(QObject):
         self.add_pdf(path)
         self.window.open_on(screen)
 
+    def listen(self, title: str, screen: QScreen) -> None:
+        """Écoute la vidéo que joue l'ordinateur, et laisse la place pour la regarder.
+
+        Args:
+            title: Titre de la vidéo, vide s'il n'est pas connu.
+            screen: Écran où elle se trouve.
+        """
+        if not self._draft.has_ear:
+            self._draft.video_title = title
+            self.ask_for_course()
+            self.window.open_on(screen)
+            return
+        self.window.close()
+        self._draft.listen(title or tr("Vidéo, {day}").format(day=long_date(date.today())))
+        self.listening.open(screen)
+
     def resume(self) -> None:
         """Reprend la demande arrêtée, une fois l'IA allumée dans les réglages."""
         ask = self._waiting_for_ai
@@ -191,7 +225,8 @@ class StudyRoom(QObject):
             ask()
 
     def stop(self) -> None:
-        """Le Tutor s'éteint : le podcast se tait, et sa voix ne se prépare plus."""
+        """Le Tutor s'éteint : le podcast se tait, et plus rien n'est écouté."""
+        self._draft.stop()
         if self._heard is not None and self._mode is StudyMode.PODCAST:
             # L'épisode affiché commanderait une écoute qui n'existe plus.
             self._choose_episode()
@@ -203,7 +238,7 @@ class StudyRoom(QObject):
         """Montre une matière : son plan, ou ses fiches si Iris n'a pas encore lu le cours."""
         if subject_id != self._subject_id:
             self._forget_session()
-        self._subject_id = subject_id
+        self._subject_id, self._is_adding = subject_id, False
         if self._themes():
             self.choose_mode(StudyMode.PLAN)
         else:
@@ -217,15 +252,17 @@ class StudyRoom(QObject):
             self.choose_mode(mode)
 
     def ask_for_course(self, warning: str = "") -> None:
-        """Propose de choisir un PDF ou de coller un texte.
+        """Montre le cours en préparation, vide ou déjà commencé.
 
         Args:
             warning: Pourquoi le cours n'a pas pu être lu (texte source en français).
         """
         self._desk.forget()
-        self._subject_id = None
+        self._subject_id, self._is_adding = None, True
         self._mode = StudyMode.CARDS
         self._show(lambda: self._add_course_view(warning))
+        # Des enregistrements attendaient peut-être depuis le dernier lancement.
+        self._draft.resume()
 
     def add_pdf(self, path: Path) -> None:
         """Prépare les fiches d'un fichier PDF."""
@@ -236,10 +273,36 @@ class StudyRoom(QObject):
             return
         self._study(key, lambda: course_from_pdf(key, path))
 
-    def add_text(self, text: str) -> None:
-        """Prépare les fiches d'un texte collé."""
-        key = text_key(text)
-        self._study(key, lambda: course_from_text(key, "", text))
+    def create_course(self) -> None:
+        """Fait un cours de tout ce que l'élève a réuni, dès que tout est écrit."""
+        self._draft.stop_listening()
+        self._draft.is_wanted = True
+        self._create_if_wanted()
+
+    def _create_if_wanted(self) -> None:
+        view = self._draft_view
+        if not self._draft.is_wanted or view is None:
+            # L'élève fait autre chose : le cours attend qu'il revienne ici.
+            return
+        if self._draft.is_writing:
+            view.refresh()
+            return
+        self._draft.is_wanted = False
+        if self._draft.is_too_short:
+            self.ask_for_course(TOO_SHORT_TEXT)
+            return
+        documents = self._draft.course_documents()
+        try:
+            key = documents.key
+        except OSError:
+            self.ask_for_course(MISSING_FILE_TEXT)
+            return
+        self._study(key, lambda: course_from_documents(documents), self._draft.clear)
+
+    def _open_draft(self, near: QWidget) -> None:
+        """Ouvre la fenêtre sur le cours en préparation, sur l'écran de `near`."""
+        self.ask_for_course()
+        self.window.open_on(near.screen())
 
     def choose_mode(self, mode: StudyMode) -> None:
         """Change de façon de travailler."""
@@ -300,7 +363,12 @@ class StudyRoom(QObject):
         self._show(lambda: self._revision(theme))
 
     def _add_course_view(self, warning: str = "") -> QWidget:
-        return AddCourseView(self.add_pdf, self.add_text, warning)
+        actions = DraftActions(create=self.create_course, listen=self._listen_to_video)
+        self._draft_view = AddCourseView(self._draft, actions, warning)
+        return self._draft_view
+
+    def _listen_to_video(self) -> None:
+        self.listen(self._draft.video_title or "", self.window.screen())
 
     def _revision(self, theme: Theme | None = None) -> QWidget:
         if self._subject_id is None:
@@ -376,10 +444,10 @@ class StudyRoom(QObject):
             notions=() if subject_id is None else self._notebook.notions(subject_id),
             weak_point="" if subject_id is None else self._notebook.weak_point(subject_id),
         )
-        self._outline_view = None
+        self._outline_view = self._draft_view = None
         center = self._make_center()
         # Ceux-là prennent toute la largeur, et défilent eux-mêmes.
-        is_wide = isinstance(center, OutlineView | LessonView | EpisodeView)
+        is_wide = isinstance(center, OutlineView | LessonView | EpisodeView | AddCourseView)
         if not is_wide:
             center.setContentsMargins(_SHADOW_ROOM_PX, 0, _SHADOW_ROOM_PX, _SHADOW_ROOM_PX)
             center.setFixedWidth(CARD_WIDTH_PX + 2 * _SHADOW_ROOM_PX)
@@ -526,15 +594,24 @@ class StudyRoom(QObject):
 
     # ─── Fiches ───────────────────────────────────────────────────────────────
 
-    def _study(self, key: str, load: Callable[[], Course]) -> None:
-        """Montre les fiches d'un cours, préparées avec sa première partie s'il est nouveau."""
+    def _study(
+        self, key: str, load: Callable[[], Course], on_added: Callable[[], None] = lambda: None
+    ) -> None:
+        """Montre les fiches d'un cours, préparées avec sa première partie s'il est nouveau.
+
+        Args:
+            key: Voir `Course.key`.
+            load: Lit le cours. Exécuté hors du fil Qt.
+            on_added: Appelé une fois le cours dans le carnet.
+        """
         known = self._notebook.subject_with_course(key)
         if known is not None:
+            on_added()
             self._notebook.choose_course(key)
             self.choose_subject(known)
             return
         self._desk.forget()
-        self._subject_id = None
+        self._subject_id, self._is_adding = None, True
         self._mode = StudyMode.CARDS
         self._forget_session()
         # L'IA peut demander d'attendre : le cours n'est lu qu'une fois.
@@ -542,22 +619,30 @@ class StudyRoom(QObject):
 
         def make(
             teacher: Teacher, subjects: list[str], notions: tuple[str, ...]
-        ) -> _Prepared | PdfProblem:
+        ) -> _Prepared | str:
             try:
-                course = with_figures(load(), 1)
+                # L'élève attend. Si l'IA ne peut pas regarder les schémas tout de suite, la
+                # lecture du cours entier s'en chargera.
+                course = with_figures(load(), 1, patience_s=0)
             except PdfError as error:
-                return error.problem
+                return PDF_PROBLEM_MESSAGES[error.problem]
+            except DocumentError as error:
+                return error.text
+            except OSError:
+                return MISSING_FILE_TEXT
             part = part_from(course, 1)
             if part is None:
                 raise AiError(AiProblem.FAILED)
             return course, teacher.make_cards(course.title, part, subjects, notions)
 
-        def on_done(prepared: _Prepared | PdfProblem) -> None:
-            if isinstance(prepared, PdfProblem):
-                self.ask_for_course(PDF_PROBLEM_MESSAGES[prepared])
+        def on_done(prepared: _Prepared | str) -> None:
+            if isinstance(prepared, str):
+                self.ask_for_course(prepared)
                 return
             course, deck = prepared
             self._subject_id = self._notebook.add_course(deck.subject, course, deck.cards)
+            self._is_adding = False
+            on_added()
             self._show(self._revision)
 
         self._ask_for_cards("Iris lit ton cours et prépare tes fiches…", make, on_done)
@@ -566,7 +651,7 @@ class StudyRoom(QObject):
         """Prépare les fiches de la partie suivante du cours."""
 
         def make(teacher: Teacher, subjects: list[str], notions: tuple[str, ...]) -> _Prepared:
-            course = with_figures(studied.course, part.first)
+            course = with_figures(studied.course, part.first, patience_s=0)
             pages = part_from(course, part.first) or part
             return course, teacher.make_cards(course.title, pages, subjects, notions)
 
