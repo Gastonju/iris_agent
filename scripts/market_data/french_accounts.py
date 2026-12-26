@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Collection
+import re
+from collections.abc import Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
@@ -16,7 +17,7 @@ from urllib.parse import urlencode
 
 from modules.portfolio.adapters.report_reader import ReportError, read_report
 from modules.portfolio.entities.isin import is_valid_isin
-from modules.portfolio.use_cases.check_accounts import find_problems
+from modules.portfolio.use_cases.check_accounts import find_problems, without_wrong_signs
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import DownloadError, download
@@ -29,6 +30,8 @@ _LIST_HOST = "www.info-financiere.gouv.fr"
 _LIST_URL = f"https://{_LIST_HOST}/api/explore/v2.1/catalog/datasets/flux-amf-new-prod/records?"
 FILE_HOST = "fr.ftp.opendatasoft.com"
 _REPORT_KINDS = ("Rapports financiers et d'audit annuels", "Document de référence")
+HALF_YEAR_REPORTS = ("Rapports financiers et d'audit semestriels/examens réduits", *_REPORT_KINDS)
+ANNOUNCEMENTS = ("Informations privilégiées", "Information financière trimestrielle")
 _READABLE_SUFFIXES = (".zip", ".xbri", ".xhtml")
 _PAGE_SIZE = 100
 _MAX_LIST_BYTES = 5_000_000
@@ -40,11 +43,14 @@ _NAME = "identificationsociete_iso_nom_soc"
 _PUBLISHED = "informationdeposee_inf_dat_emt"
 _KIND = "sous_type_d_information"
 _URL = "url_de_recuperation"
+_LANGUAGE = "informationdeposee_inf_lng_inf"
+# Une adresse à montrer dans l'application : rien d'inattendu ne doit pouvoir s'y glisser.
+_DOCUMENT = re.compile(rf"https://{re.escape(FILE_HOST)}/datadila/[\w./-]+")
 
 
 @dataclass(frozen=True)
 class Filing:
-    """Rapport annuel déposé par une société."""
+    """Rapport ou annonce déposé par une société."""
 
     isin: str
     name: str
@@ -62,14 +68,40 @@ def list_filings(since: date) -> list[Filing]:
         DownloadError: Le site ne répond pas.
         ValueError: Sa réponse n'a pas le format attendu.
     """
-    kinds = " or ".join(f'{_KIND}="{kind}"' for kind in _REPORT_KINDS)
+    found = _list(_REPORT_KINDS, since)
+    return [filing for filing in found if filing.url.lower().endswith(_READABLE_SUFFIXES)]
+
+
+def list_documents(isins: Collection[str], kinds: Collection[str], since: date) -> list[Filing]:
+    """Documents officiels de quelques sociétés, à montrer en lien : aucun n'est ouvert.
+
+    Args:
+        isins: Sociétés voulues.
+        kinds: `HALF_YEAR_REPORTS` ou `ANNOUNCEMENTS`.
+        since: Premier jour de publication à regarder.
+
+    Returns:
+        Du plus récent au plus ancien, la version française avant l'anglaise.
+
+    Raises:
+        DownloadError: Le site ne répond pas.
+        ValueError: Sa réponse n'a pas le format attendu.
+    """
+    if not isins:
+        return []
+    wanted = " or ".join(f'{_ISIN}="{isin}"' for isin in sorted(isins))
+    found = _list(kinds, since, f" and ({wanted})")
+    return [filing for filing in found if _DOCUMENT.fullmatch(filing.url)]
+
+
+def _list(kinds: Collection[str], since: date, more: str = "") -> Iterator[Filing]:
+    wanted = " or ".join(f'{_KIND}="{kind}"' for kind in kinds)
     question = {
         "select": ",".join((_ISIN, _NAME, _PUBLISHED, _URL)),
-        "where": f"{_PUBLISHED}>=date'{since.isoformat()}' and ({kinds})",
-        "order_by": f"{_PUBLISHED} desc",
+        "where": f"{_PUBLISHED}>=date'{since.isoformat()}' and ({wanted}){more}",
+        "order_by": f"{_PUBLISHED} desc,{_LANGUAGE} desc",
         "limit": _PAGE_SIZE,
     }
-    filings: list[Filing] = []
     offset, total = 0, 1
     while offset < total:
         url = _LIST_URL + urlencode({**question, "offset": offset})
@@ -77,15 +109,14 @@ def list_filings(since: date) -> list[Filing]:
         if not isinstance(page, dict) or not isinstance(page.get("results"), list):
             raise ValueError("liste des rapports illisible")
         total = int(page.get("total_count", 0))
-        filings += [filing for row in page["results"] if (filing := _filing(row))]
+        yield from (filing for row in page["results"] if (filing := _filing(row)))
         offset += _PAGE_SIZE
-    return filings
 
 
 def _filing(row: dict[str, Any]) -> Filing | None:
-    """Rapport décrit par une ligne, ou `None` s'il est inutilisable (PDF, code absent...)."""
+    """Document décrit par une ligne, ou `None` si le code de la société manque."""
     isin, url = str(row.get(_ISIN) or ""), str(row.get(_URL) or "")
-    if not is_valid_isin(isin) or not url.lower().endswith(_READABLE_SUFFIXES):
+    if not is_valid_isin(isin):
         return None
     published = date.fromisoformat(str(row.get(_PUBLISHED))[:10])
     return Filing(isin, str(row.get(_NAME) or "").strip(), published, url)
@@ -130,7 +161,8 @@ def _read_company(
         if filing.url in known_sources:
             return None
         try:
-            accounts = read_report(download(filing.url, FILE_HOST, _MAX_REPORT_BYTES))
+            report_file = download(filing.url, FILE_HOST, _MAX_REPORT_BYTES)
+            accounts = without_wrong_signs(read_report(report_file))
         except (DownloadError, ReportError) as error:
             logger.warning("%s, rapport du %s ignoré : %s", filing.name, filing.published, error)
             report.reject(filing.isin, f"rapport du {filing.published} : {error}")

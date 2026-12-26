@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from tempfile import SpooledTemporaryFile
 from typing import IO, Any
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +94,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         """Laisse la redirection sans suite."""
 
 
-def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = "") -> IO[bytes]:
+def download(
+    url: str,
+    host: str,
+    max_bytes: int,
+    contact: str = "",
+    key: str = "",
+    key_parameter: str = "",
+) -> IO[bytes]:
     """Télécharge un fichier, avec quelques essais de plus en plus espacés.
 
     Args:
@@ -103,8 +110,11 @@ def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = 
             réponse. Aucune redirection n'est suivie, même vers lui.
         max_bytes: Taille au-delà de laquelle le fichier est refusé.
         contact: Adresse e-mail à donner aux sites qui l'exigent d'un programme.
-        key: Clé d'accès, envoyée dans l'en-tête et jamais dans l'adresse, qui finit dans les
+        key: Clé d'accès, envoyée dans l'en-tête et non dans l'adresse, qui finit dans les
             journaux.
+        key_parameter: Pour un site qui n'accepte la clé que dans l'adresse, nom sous lequel il
+            l'attend. Elle y est ajoutée au dernier moment : ni les journaux ni les erreurs de ce
+            programme ne la contiennent.
 
     Returns:
         Le fichier, effacé tout seul une fois fermé.
@@ -117,7 +127,7 @@ def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = 
     for attempt in range(1, _ATTEMPTS + 1):
         asked_wait = None
         try:
-            return _download_once(url, host, max_bytes, contact, key)
+            return _download_once(url, host, max_bytes, contact, key, key_parameter)
         except urllib.error.HTTPError as error:
             # Une demande refusée le sera encore : seule une panne, ou un site qui demande de
             # ralentir, mérite un autre essai.
@@ -175,9 +185,13 @@ def _check_address(url: str, host: str) -> None:
         raise DownloadError(f"adresse refusée, {host} attendu")
 
 
-def _download_once(url: str, host: str, max_bytes: int, contact: str, key: str) -> IO[bytes]:
+def _download_once(
+    url: str, host: str, max_bytes: int, contact: str, key: str, key_parameter: str
+) -> IO[bytes]:
     headers = {"User-Agent": f"{_USER_AGENT} {contact}".strip()}
-    if key:
+    if key_parameter:
+        url += f"{'&' if urlsplit(url).query else '?'}{urlencode({key_parameter: key})}"
+    elif key:
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)  # noqa: S310
     opener = urllib.request.build_opener(_NoRedirect)

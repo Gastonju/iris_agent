@@ -32,6 +32,7 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Figure.DEPRECIATION_AMORTIZATION: "amortissements",
     Figure.INTEREST_EXPENSE: "charges d'intérêts",
     Figure.PRETAX_INCOME: "résultat avant impôt",
+    Figure.ACQUISITIONS: "rachats de sociétés",
     Figure.INCOME_TAX: "impôt sur les bénéfices",
     Figure.DISCONTINUED_INCOME: "résultat des activités abandonnées",
     Figure.CAPEX: "investissements publiés",

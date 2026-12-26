@@ -10,9 +10,19 @@ from datetime import date, timedelta
 from functools import cache
 from pathlib import Path
 
-from modules.portfolio.adapters.published_ideas import write_book
+from modules.portfolio.adapters.published_ideas import write_books
+from modules.portfolio.entities.company_accounts import (
+    CompanyAccounts,
+    Figure,
+    FiledAccounts,
+    Filing,
+    FiscalPeriod,
+    Origin,
+)
 from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
+    Abroad,
     Announcement,
     Argument,
     Candidate,
@@ -20,11 +30,14 @@ from modules.portfolio.entities.idea import (
     Idea,
     IdeaBook,
     Listing,
+    Market,
+    Region,
     SearchSteps,
+    Theme,
     TrackedIdea,
     TradedPrice,
 )
-from modules.portfolio.entities.statement import StatementHistory
+from modules.portfolio.entities.statement import StatementHistory, StatementKind
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from scripts.market_data.datasets import IDEAS
 from scripts.market_data.manifest import stage, write_manifest
@@ -36,6 +49,7 @@ from tests._statements import TODAY, filed_quarters
 LAST_DAY = date(2026, 12, 24)
 FILING = "https://www.sec.gov/Archives/edgar/data/1/000000000126000001-index.htm"
 APPLE, MICROSOFT, NVIDIA = "US0378331005", "US5949181045", "US67066G1040"
+FRENCH_DOCUMENT = "https://fr.ftp.opendatasoft.com/datadila/INFOFI/rapport-2026.pdf"
 _MILLION = 1e6
 # Ventes des neuf derniers trimestres, en millions : +60 % sur un an, contre +50 % juste avant.
 _SALES = (160, 150, 140, 130, 100, 100, 100, 100, 80)
@@ -44,6 +58,21 @@ _STEADY = {
     "diluted_shares": 10 * _MILLION,
     "assets": 1_000 * _MILLION,
     "goodwill": 50 * _MILLION,
+}
+_HALF_ENDS = (
+    date(2026, 6, 30),
+    date(2025, 12, 31),
+    date(2025, 6, 30),
+    date(2024, 12, 31),
+    date(2024, 6, 30),
+)
+# Ventes des cinq derniers semestres, en millions : +60 % sur un an, contre +45 % juste avant.
+_HALF_SALES = (320, 290, 200, 200, 160)
+_STEADY_ABROAD = {
+    Figure.OPERATING_CASH_FLOW: 40 * _MILLION,
+    Figure.SHARES_OUTSTANDING: 10 * _MILLION,
+    Figure.ASSETS: 1_000 * _MILLION,
+    Figure.ACQUISITIONS: 0.0,
 }
 
 
@@ -60,6 +89,29 @@ def quarters(
         figures = {**_STEADY, "revenue": revenue, "operating_profit": revenue * 0.2, **changes}
         rows.append({name: value for name, value in figures.items() if value is not None})
     return prepare_history(None, filed_quarters(*rows), TODAY)
+
+
+def half_years(
+    now: Mapping[Figure, float | None] | None = None,
+    before: Mapping[Figure, float | None] | None = None,
+    year_ago: Mapping[Figure, float | None] | None = None,
+    sales: Sequence[float] = _HALF_SALES,
+    currency: str = "EUR",
+    filing: Filing | None = None,
+) -> StatementHistory:
+    """Comptes sans défaut d'une société connue par semestre, sauf pour ce qui est changé."""
+    periods = []
+    for rank, (end, amount) in enumerate(zip(_HALF_ENDS, sales, strict=False)):
+        revenue = amount * _MILLION
+        profits = {Figure.OPERATING_PROFIT: revenue * 0.2, Figure.PRETAX_INCOME: revenue * 0.18}
+        changes = {0: now, 1: before, 2: year_ago}.get(rank) or {}
+        known = {Figure.REVENUE: revenue, **profits, **_STEADY_ABROAD, **changes}
+        figures = {figure: value for figure, value in known.items() if value is not None}
+        start = date(end.year, 1 if end.month == 6 else 7, 1)
+        periods.append(FiscalPeriod(start, end, figures, {name: Origin(name) for name in figures}))
+    accounts = CompanyAccounts(currency, tuple(periods), "sparcero")
+    filed = FiledAccounts(accounts, filing or Filing(TODAY, ""))
+    return prepare_history(None, filed, TODAY, StatementKind.HALF_YEAR)
 
 
 @cache
@@ -92,6 +144,13 @@ def candidate(company: str = "1", seed: int = 1, **changes: object) -> Candidate
     return replace(base, **changes)  # type: ignore[arg-type]
 
 
+def foreign(company: str = "1", seed: int = 1, **changes: object) -> Candidate:
+    """Société allemande qui passe le tri, sauf pour ce qui est changé."""
+    abroad = Abroad(Region.EUROPE, "Germany", "Machinery", Theme.INDUSTRY)
+    base = candidate(company, seed, sic="", history=half_years(), announcements=(), abroad=abroad)
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
 def listing(
     isin: str = APPLE, seed: int = 1, last: float = 60.0, jumps: tuple[PriceJump, ...] = ()
 ) -> Listing:
@@ -106,8 +165,11 @@ def idea(company: str = "1", **changes: object) -> Idea:
         name="Company Inc.",
         ticker="ABC",
         isin=APPLE,
-        sic="3674",
-        quarter_end=date(2026, 9, 30),
+        market=Market.AMERICAN,
+        region=Region.UNITED_STATES,
+        country="",
+        theme=Theme.ELECTRONICS,
+        period_end=date(2026, 9, 30),
         accounts_day=date(2026, 11, 5),
         accounts_source=FILING,
         announcement_day=date(2026, 11, 4),
@@ -130,6 +192,25 @@ def idea(company: str = "1", **changes: object) -> Idea:
     return replace(base, **changes)  # type: ignore[arg-type]
 
 
+def foreign_idea(company: str = "1", **changes: object) -> Idea:
+    """Idée hors des États-Unis, sans document officiel connu, telle que le tri la donne."""
+    base = idea(
+        company,
+        market=Market.WORLD,
+        region=Region.EUROPE,
+        country="Germany",
+        theme=Theme.INDUSTRY,
+        period_end=date(2026, 6, 30),
+        accounts_day=None,
+        accounts_source="",
+        announcement_day=None,
+        announcement_source="",
+        currency="EUR",
+        arguments=(Argument(Doubt.MAYBE_BOUGHT), Argument(Doubt.UNREAD_NEWS)),
+    )
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
 def tracked(company: str = "1", **changes: object) -> TrackedIdea:
     """Idée suivie depuis un mois."""
     base = TrackedIdea(
@@ -138,7 +219,7 @@ def tracked(company: str = "1", **changes: object) -> TrackedIdea:
         ticker="ABC",
         isin=APPLE,
         found_on=date(2026, 11, 26),
-        quarter_end=date(2026, 9, 30),
+        period_end=date(2026, 9, 30),
         growth=0.6,
         among_first=True,
         price_day=date(2026, 11, 25),
@@ -155,18 +236,26 @@ def book(**changes: object) -> IdeaBook:
     base = IdeaBook(
         searched_on=TODAY,
         prices_until=LAST_DAY,
-        steps=SearchSteps(1_005, 263, 98),
+        steps={Market.AMERICAN: SearchSteps(1_005, 263, 98)},
         ideas=(idea(),),
         tracked=(tracked(),),
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 
 
-def edition(directory: Path, content: IdeaBook, generation: str = "20261226T041755Z") -> Path:
+def edition(
+    directory: Path,
+    content: IdeaBook,
+    generation: str = "20261226T041755Z",
+    in_dollars: IdeaBook | None = None,
+) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et le fichier qu'il cite."""
+    books = {Currency.EURO: content}
+    if in_dollars is not None:
+        books[Currency.DOLLAR] = in_dollars
     prepared, staged = directory / "prepared", directory / generation
     prepared.mkdir(parents=True, exist_ok=True)
-    write_json(prepared / IDEAS.file_name(), write_book(content))
+    write_json(prepared / IDEAS.file_name(), write_books(books))
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})

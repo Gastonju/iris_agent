@@ -70,6 +70,7 @@ class PublishedFile:
         credited: tuple[str, ...],
         directory: Path,
         download: Download = web_file,
+        credited_if_cited: tuple[str, ...] = (),
     ) -> None:
         """Prépare la lecture. Ne télécharge rien.
 
@@ -78,8 +79,11 @@ class PublishedFile:
             credited: Sources dont la mention est obligatoire partout où il est montré.
             directory: Où garder la copie. Deux fichiers ne partagent pas le même dossier.
             download: Va chercher une adresse, sans dépasser une taille.
+            credited_if_cited: Sources dont la mention suit les autres quand le manifeste les
+                cite. Une édition d'avant leur arrivée ne les connaît pas.
         """
         self._dataset, self._credited = dataset, credited
+        self._credited_if_cited = credited_if_cited
         self._directory, self._download = directory, download
         # Le nom vient d'un fichier téléchargé : il ne doit pas pouvoir désigner un autre dossier.
         self._file_name = re.compile(rf"{re.escape(dataset)}\.[0-9a-f]{{12}}\.(?:json|csv)\.gz")
@@ -181,7 +185,9 @@ class PublishedFile:
     def _notices(self, manifest: Any) -> tuple[str, ...]:
         """Mentions obligatoires. Sans elles, les données ne peuvent pas être montrées."""
         try:
-            notices = tuple(manifest["sources"][name]["attribution"] for name in self._credited)
+            sources = manifest["sources"]
+            others = (name for name in self._credited_if_cited if name in sources)
+            notices = tuple(sources[n]["attribution"] for n in (*self._credited, *others))
         except (KeyError, TypeError) as error:
             raise UnreadableFile("mention d'une source absente") from error
         if not all(isinstance(text, str) and 0 < len(text) <= _LONGEST_NOTICE for text in notices):
