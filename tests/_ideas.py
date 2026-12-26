@@ -8,7 +8,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import cache
+from pathlib import Path
 
+from modules.portfolio.adapters.published_ideas import write_book
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.idea import (
     Announcement,
@@ -24,6 +26,11 @@ from modules.portfolio.entities.idea import (
 )
 from modules.portfolio.entities.statement import StatementHistory
 from modules.portfolio.use_cases.prepare_statements import prepare_history
+from scripts.market_data.datasets import IDEAS
+from scripts.market_data.manifest import stage, write_manifest
+from scripts.market_data.publish import write_json
+from scripts.market_data.run_report import SourceReport
+from scripts.market_data.sources import SOURCES
 from tests._statements import TODAY, filed_quarters
 
 LAST_DAY = date(2026, 12, 24)
@@ -153,3 +160,14 @@ def book(**changes: object) -> IdeaBook:
         tracked=(tracked(),),
     )
     return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def edition(directory: Path, content: IdeaBook, generation: str = "20261226T041755Z") -> Path:
+    """Prépare une édition comme la tâche de nuit : le manifeste et le fichier qu'il cite."""
+    prepared, staged = directory / "prepared", directory / generation
+    prepared.mkdir(parents=True, exist_ok=True)
+    write_json(prepared / IDEAS.file_name(), write_book(content))
+    reports = {source.name: SourceReport() for source in SOURCES}
+    datasets = stage(prepared, staged, generation, reports, None)
+    write_manifest(staged, generation, datasets, reports, None, {})
+    return staged

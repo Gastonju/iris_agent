@@ -14,7 +14,7 @@ et les noms propres (VS Code, Instagram...) ne sont jamais traduits.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date
 
 from PySide6.QtCore import QDate, QLocale, QObject, Signal
 
@@ -73,8 +73,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
     "Suit tes dépenses et tient ton budget.": "Tracks your spending and keeps your budget.",
-    "Montre d'où vient le risque de ton portefeuille.": (
-        "Shows where the risk in your portfolio comes from."
+    "Te trouve des sociétés à étudier, sources comprises.": (
+        "Finds companies for you to look into, sources included."
     ),
     "Réserve ou envoie pour toi, avec ta confirmation.": (
         "Books or sends for you, with your confirmation."
@@ -177,14 +177,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Inflation à 3,1 % (exemple).": "Inflation at 3.1% (example).",
     "L'image entourée": "The circled picture",
     "Les prix montent moins vite depuis juin.": "Prices have been rising more slowly since June.",
-    "D'où vient ton risque ?": "Where does your risk come from?",
-    "Ton argent": "Your money",
-    "Ton risque": "Your risk",
-    "Deux actions : %1 %": "Two stocks: %1%",
-    "6 lignes, mais 2 vrais paris": "6 holdings, but only 2 real bets",
-    "Deux actions qui bougent ensemble portent plus de la moitié du risque.": (
-        "Two stocks that move together carry more than half of the risk."
-    ),
+    "Une société à étudier": "A company to look into",
+    "Ses ventes": "Its sales",
+    "+79 % en un an": "+79% in a year",
+    "Son action": "Its share price",
+    "−40 % depuis son plus haut": "−40% from its high",
     "Micro actif, avec ton accord": "Mic active, with your consent",
     "« Vous pouvez livrer avant la fin du mois ? »": (
         '"Can you deliver before the end of the month?"'
@@ -239,13 +236,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "sentence, answers your questions and reads aloud."
     ),
     (
-        "Importe ton portefeuille depuis n'importe quel courtier : Iris montre d'où vient ton "
-        "risque, si tu es vraiment diversifié, et explique les comptes des entreprises. "
-        "Iris n'est pas un conseiller financier."
+        "Cherche pour toi des sociétés dont les ventes montent fort et dont l'action a beaucoup "
+        "baissé sans raison visible. Tu vois les chiffres, leurs sources, ce qui contredit l'idée "
+        "et le bilan des anciennes. Iris n'est pas un conseiller financier."
     ): (
-        "Import your portfolio from any broker: Iris shows where your risk comes from, whether "
-        "you are truly diversified, and explains company accounts. Iris is not a financial "
-        "adviser."
+        "Looks for companies whose sales are rising fast and whose share price has fallen a lot "
+        "for no visible reason. You see the figures, their sources, what speaks against the idea "
+        "and how past ones turned out. Iris is not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -1246,6 +1243,225 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Add a course (PDF or text) in the Tutor window: Iris turns it into flashcards and "
         "explains it to you. Your courses, flashcards and weak spots stay on your computer."
     ),
+    # Page « Idées » (shared/launcher/ideas_page.py)
+    "Idées": "Ideas",
+    (
+        "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
+        "raison visible. À étudier, pas à acheter les yeux fermés."
+    ): (
+        "Companies whose sales are rising fast and whose share price has fallen a lot, for no "
+        "visible reason. To look into, not to buy blindly."
+    ),
+    (
+        "Iris n'est pas un conseiller financier. Ces informations sont générales, identiques pour "
+        "tous, et ne tiennent pas compte de ta situation. La décision t'appartient."
+    ): (
+        "Iris is not a financial adviser. This information is general, the same for everyone, and "
+        "does not take your situation into account. The decision is yours."
+    ),
+    "Électronique": "Electronics",
+    "Logiciels": "Software",
+    "Santé": "Health",
+    "Énergie": "Energy",
+    "Industrie": "Industry",
+    "Matériaux": "Materials",
+    "Consommation": "Consumer",
+    "Médias": "Media",
+    "Autres": "Other",
+    "beaucoup de nouvelles actions créées": "many new shares issued",
+    "plus d'argent qui sort que d'argent qui rentre": "more cash going out than coming in",
+    "une perte dans leur activité": "an operating loss",
+    "des ventes qui ralentissent": "slowing sales",
+    "une croissance achetée, en rachetant d'autres sociétés": (
+        "growth bought by taking over other companies"
+    ),
+    "une marge qui baisse": "a shrinking margin",
+    "moins de commandes à livrer": "fewer orders to deliver",
+    "des prévisions abaissées par la direction": "a forecast lowered by management",
+    "une banque, un assureur ou une foncière": "a bank, an insurer or a property company",
+    "des comptes qu'Iris ne lit pas avec certitude": "accounts Iris cannot read with certainty",
+    "aucune annonce de résultats retrouvée": "no earnings announcement found",
+    "une annonce plus récente que les comptes": "an announcement more recent than the accounts",
+    (
+        "Ses ventes ne font peut-être que revenir à leur niveau d'il y a deux ans : {percent} "
+        "depuis."
+    ): (
+        "Its sales may only be getting back to where they were two years ago: {percent} since then."
+    ),
+    (
+        "Ce que ses clients lui doivent monte plus vite que ses ventes : {percent} sur un an. Une "
+        "partie de ces ventes n'est pas encore payée."
+    ): (
+        "What its customers owe is rising faster than its sales: {percent} in a year. Some of "
+        "those sales have not been paid yet."
+    ),
+    (
+        "Ses stocks montent plus vite que ses ventes : {percent} sur un an. Elle a peut-être trop "
+        "produit."
+    ): (
+        "Its stocks are rising faster than its sales: {percent} in a year. It may have produced "
+        "too much."
+    ),
+    (
+        "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus. La "
+        "raison ne vient peut-être pas d'elle."
+    ): (
+        "Companies in the same business are all falling: half of them have lost {fall} or more. "
+        "The reason may not be the company itself."
+    ),
+    "Sa dette est lourde : il faudrait {years} ans de résultats pour la rembourser.": (
+        "Its debt is heavy: it would take {years} years of earnings to pay it back."
+    ),
+    "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.": (
+        "Iris could not find why the share price fell; someone else may know."
+    ),
+    "Elle a des dettes, et aucun résultat pour les rembourser.": (
+        "It has debts, and no earnings to pay them back."
+    ),
+    "idée à étudier": "idea to look into",
+    "idées à étudier": "ideas to look into",
+    "Une nouvelle idée à étudier": "One new idea to look into",
+    "{n} nouvelles idées à étudier": "{n} new ideas to look into",
+    "Avec leurs sources et ce qui les contredit.": (
+        "With their sources and what speaks against them."
+    ),
+    "Voir": "View",
+    "{n}\u202f%": "{n}%",
+    "{n} Md {currency}": "{n}bn {currency}",
+    "{n} M {currency}": "{n}m {currency}",
+    "Portfolio est en pause": "Portfolio is paused",
+    "Iris ne va plus chercher d'idées.": "Iris no longer looks for ideas.",
+    "Iris va chercher les idées…": "Iris is fetching the ideas…",
+    "Pas encore d'idées": "No ideas yet",
+    (
+        "Iris n'a rien reçu pour l'instant. Il réessaiera tout seul dans quelques heures, si ton "
+        "ordinateur est connecté à Internet."
+    ): (
+        "Iris has not received anything yet. It will try again by itself in a few hours, if your "
+        "computer is connected to the Internet."
+    ),
+    "Rien de solide cette semaine": "Nothing solid this week",
+    "Aucune idée dans tes thèmes en ce moment. C'est normal : Iris préfère se taire.": (
+        "No idea in your themes right now. That's normal: Iris would rather stay quiet."
+    ),
+    "Aucune société n'a passé le tri. C'est normal : Iris préfère se taire.": (
+        "No company made it through the checks. That's normal: Iris would rather stay quiet."
+    ),
+    "Des cours trop vieux": "Prices are too old",
+    (
+        "Les derniers cours reçus datent du {day}. Les idées reviendront avec des cours plus "
+        "récents."
+    ): ("The latest prices received date from {day}. Ideas will be back with more recent prices."),
+    "Iris ne propose plus d'idées": "Iris no longer suggests ideas",
+    (
+        "Suivies pendant un an, elles n'ont pas fait mieux qu'un simple fonds qui achète le monde "
+        "entier. Le bilan complet reste affiché ici."
+    ): (
+        "Followed for a year, they did no better than a simple fund that buys the whole world. "
+        "The full record stays here."
+    ),
+    "Ventes": "Sales",
+    (
+        "{amount} au trimestre fini le {day}, soit {growth} sur un an, après {before} au "
+        "trimestre d'avant."
+    ): (
+        "{amount} in the quarter ended {day}: {growth} in a year, after {before} the quarter "
+        "before."
+    ),
+    "Action": "Share price",
+    "{price} le {day}, soit {fall} depuis les {high} du {high_day}.": (
+        "{price} on {day}: {fall} since the {high} of {high_day}."
+    ),
+    "Marge": "Margin",
+    "{margin} des ventes, contre {before} un an plus tôt.": (
+        "{margin} of sales, against {before} a year earlier."
+    ),
+    "{growth} sur un an pour celles qui restent à livrer.": (
+        "{growth} in a year for those still to deliver."
+    ),
+    "Commandes": "Orders",
+    "Direction": "Management",
+    "Elle dit avoir relevé ses prévisions.": "It says it has raised its forecast.",
+    "Ce qui contredit cette idée": "What speaks against this idea",
+    "Ce qui prouverait qu'elle est fausse": "What would prove it wrong",
+    (
+        "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
+        "doivent sortir au plus tard le {day}."
+    ): (
+        "Sales rising by less than {growth} next quarter. Those accounts are due by {day} at the "
+        "latest."
+    ),
+    "{names} et {n} autres": "{names} and {n} others",
+    (
+        "Même pari que {names} : ces actions bougent en partie ensemble, ou manquent de passé "
+        "commun pour le savoir."
+    ): (
+        "Same bet as {names}: these shares partly move together, or lack enough shared history "
+        "to tell."
+    ),
+    "D'après {accounts} et {announcement}. Cours : Sparcero.": (
+        "Based on {accounts} and {announcement}. Prices: Sparcero."
+    ),
+    "ses comptes du {day}": "its accounts of {day}",
+    "son annonce du {day}": "its announcement of {day}",
+    "Tes thèmes": "Your themes",
+    "Choisis ce qui t'intéresse. Sans choix, Iris montre tout.": (
+        "Pick what interests you. If you pick nothing, Iris shows everything."
+    ),
+    "Comment Iris a cherché": "How Iris searched",
+    "Tri du {day}, avec les cours jusqu'au {prices}.": (
+        "Checks run on {day}, with prices up to {prices}."
+    ),
+    "sociétés lues": "companies read",
+    "dont les ventes montent fort": "with fast-rising sales",
+    "dont l'action a en plus beaucoup baissé": "whose share price has also fallen a lot",
+    "sans raison visible": "for no visible reason",
+    "Ce qui a écarté les autres (parfois plusieurs raisons à la fois) :": (
+        "What ruled out the others (sometimes several reasons at once):"
+    ),
+    (
+        "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque trimestre "
+        "et dont l'action s'échange aussi en Europe. Les cours sont en euros."
+    ): (
+        "Iris reads companies listed in the United States that publish accounts every quarter and "
+        "whose shares also trade in Europe. Prices are in euros."
+    ),
+    "Ce que les idées sont devenues": "What became of the ideas",
+    "Voir les {n} idées": "View all {n} ideas",
+    (
+        "Toutes les idées du tri sont suivies un an, pas seulement les trois affichées. Le fonds "
+        "Monde achète plus de mille grandes sociétés. L'action est comptée sans ses dividendes."
+    ): (
+        "Every idea on the list is followed for a year, not just the three shown. The World fund "
+        "buys more than a thousand large companies. Share price changes leave out dividends."
+    ),
+    "Société": "Company",
+    "Trouvée le": "Found on",
+    "Trimestre suivant": "Next quarter",
+    "Fonds Monde": "World fund",
+    "pas encore sorti": "not out yet",
+    "pas calculable": "cannot be computed",
+    "{growth}, tenu": "{growth}, held",
+    "{growth}, raté": "{growth}, missed",
+    "Aucune idée n'est encore sortie.": "No idea has come out yet.",
+    "Idées trouvées depuis le début : {n}.": "Ideas found since the start: {n}.",
+    "Trimestre suivant connu pour {n} : la croissance a tenu {held} fois.": (
+        "Next quarter known for {n}: growth held {held} times."
+    ),
+    "Aucune société n'a encore publié son trimestre suivant.": (
+        "No company has published its next quarter yet."
+    ),
+    "Aucune n'a encore été suivie un an.": "None has been followed for a year yet.",
+    (
+        "Suivies un an : {n}, dont {ahead} qui ont fait mieux que le fonds Monde. Écart moyen "
+        "avec lui : {points} points."
+    ): (
+        "Followed for a year: {n}, of which {ahead} did better than the World fund. Average gap "
+        "with it: {points} points."
+    ),
+    "C'est encore trop peu pour conclure : la chance peut tout expliquer.": (
+        "That is still too few to conclude: luck may explain everything."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}
@@ -1302,7 +1518,7 @@ translator = Translator()
 tr = translator.translate
 
 
-def long_date(moment: datetime) -> str:
+def long_date(moment: date) -> str:
     """Date en toutes lettres dans la langue de l'interface : « 24 décembre 2026 »."""
-    date = QDate(moment.year, moment.month, moment.day)
-    return QLocale(translator.language).toString(date, "d MMMM yyyy")
+    day = QDate(moment.year, moment.month, moment.day)
+    return QLocale(translator.language).toString(day, "d MMMM yyyy")

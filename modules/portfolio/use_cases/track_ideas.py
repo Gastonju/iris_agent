@@ -29,7 +29,7 @@ from modules.portfolio.use_cases.follow_prices import measure_gain
 WORLD_FUND = "IE00B4L5Y983"
 FOLLOWED = timedelta(days=365)
 # En dessous, une bonne ou une mauvaise moyenne peut n'être que du hasard.
-_FEWEST_JUDGED = 20
+FEWEST_JUDGED = 20
 
 
 @dataclass(frozen=True)
@@ -53,9 +53,14 @@ class TrackRecord:
     ahead: int
 
     @property
+    def is_conclusive(self) -> bool:
+        """Vrai si assez d'idées ont un an pour que leur moyenne dise quelque chose."""
+        return self.judged >= FEWEST_JUDGED
+
+    @property
     def failed(self) -> bool:
         """Vrai si assez d'idées ont un an, et qu'elles ne battent pas le fonds Monde."""
-        return self.judged >= _FEWEST_JUDGED and self.lead is not None and self.lead <= 0
+        return self.is_conclusive and self.lead is not None and self.lead <= 0
 
 
 def update_book(

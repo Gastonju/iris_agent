@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget
 from shared.i18n import long_date, tr
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.module_screen import (
-    ModuleControls,
+    AiModuleControls,
     build_ai_consent_row,
     build_module_screen,
 )
@@ -81,7 +81,7 @@ class KeptNote(Protocol):
         ...
 
 
-class ArticleReaderControls(ModuleControls, Protocol):
+class ArticleReaderControls(AiModuleControls, Protocol):
     """Ce que la fenêtre d'Iris peut lire et changer du module."""
 
     @property

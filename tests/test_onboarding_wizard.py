@@ -25,6 +25,7 @@ from shared.launcher.ai_uses import AI_USES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
+    PORTFOLIO_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
     build_catalog,
@@ -56,7 +57,9 @@ _QML_DIR = Path(onboarding_wizard.__file__).parent / "qml"
 _TRANSLATED = re.compile(r'Tr\.translate(?:Format)?\(\s*"([^"]+)"')
 # Une longue phrase est écrite en morceaux : "début " + "fin".
 _CUT_TEXT = re.compile(r'"\s*\+\s*"')
-_EVERY_MODULE = frozenset({WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY})
+_EVERY_MODULE = frozenset(
+    {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+)
 
 
 @pytest.fixture(autouse=True)
@@ -118,7 +121,14 @@ class TestModulesPayload:
         [
             (
                 _EVERY_MODULE,
-                ["focus_guard", "writing_coach", "email_coach", "tutor", "article_reader"],
+                [
+                    "focus_guard",
+                    "writing_coach",
+                    "email_coach",
+                    "tutor",
+                    "article_reader",
+                    "portfolio",
+                ],
             ),
             (frozenset(), ["focus_guard"]),
         ],
@@ -492,22 +502,29 @@ class TestModuleScenes:
 
         assert previous_scene.parentItem() is None
 
-    def test_portfolio_compares_the_same_holdings_in_money_and_in_risk(
+    def test_portfolio_shows_the_figures_it_draws_and_what_speaks_against_them(
         self, root: QQuickItem
     ) -> None:
+        """Les pourcentages écrits sont ceux des barres, et l'idée n'est jamais montrée seule."""
         getattr(root, "goToStep")(1)
         screen = _find_modules_screen(root)
         getattr(screen, "selectModule")(5)
         scene = screen.findChild(QObject, "portfolioScene")
         assert scene is not None
 
-        money, risk, colors = (
-            scene.property(name).toVariant()
-            for name in ("moneyShares", "riskShares", "shareColors")
-        )
-        assert sum(money) == sum(risk) == 100
-        assert len(money) == len(risk) == len(colors)
-        assert getattr(scene, "pairLabel")(risk) == "Deux actions : 57 %"
+        sales, prices = (scene.property(name).toVariant() for name in ("sales", "prices"))
+        said = _said(scene)
+        assert f"+{sales[-1] / sales[0] - 1:.0%}".replace("%", " % en un an") in said
+        fall = 1 - prices[-1] / max(prices)
+        assert f"−{fall:.0%}".replace("%", " % depuis son plus haut") in said
+        assert {"Exemple fictif", "Ce qui contredit cette idée"} <= said
+
+
+def _said(parent: QObject) -> set[str]:
+    """Tous les textes affichés sous `parent`."""
+    return {
+        str(text) for item in parent.findChildren(QQuickItem) if (text := item.property("text"))
+    }
 
 
 def _visible_item(parent: QQuickItem, name: str) -> QQuickItem:

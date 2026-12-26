@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QWidget
 
 from shared.i18n import tr
 from shared.launcher.module_screen import (
-    ModuleControls,
+    AiModuleControls,
     build_ai_consent_row,
     build_module_screen,
     build_open_button,
@@ -29,7 +29,7 @@ TUTOR_AI_DESCRIPTION = (
 )
 
 
-class TutorControls(ModuleControls, Protocol):
+class TutorControls(AiModuleControls, Protocol):
     """Ce que la fenêtre d'Iris peut lire et demander au Tutor."""
 
     @property

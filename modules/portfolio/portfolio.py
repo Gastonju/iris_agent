@@ -1,0 +1,220 @@
+"""Module Portfolio : des sociétés à étudier, les mêmes pour tout le monde.
+
+Rien n'est demandé et rien n'est envoyé : Iris va chercher un fichier public plusieurs fois par
+jour. Les seuls choix de la personne sont les thèmes qui l'intéressent. Ils cachent des idées, sans
+en changer aucune.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from datetime import date, timedelta
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
+from modules.portfolio.entities.idea import Idea, IdeaBook
+from modules.portfolio.use_cases.find_ideas import choose_ideas
+from modules.portfolio.use_cases.identify_theme import Theme, identify_theme
+from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
+from shared.app_settings import SettingsStore
+from shared.module_status import ModuleStatus
+
+_ENABLED_SETTING = "portfolio_enabled"
+_THEMES_SETTING = "portfolio_themes"
+_SEEN_SETTING = "portfolio_seen_ideas"
+# Le fichier change une fois par jour de bourse ; un PC est souvent rallumé entre-temps.
+_EVERY_MS = 4 * 60 * 60 * 1000
+# Le démarrage d'Iris passe d'abord.
+_FIRST_MS = 10_000
+# Au démarrage du PC, le Wi-Fi n'est souvent pas encore prêt.
+_RETRY_MS = 10 * 60 * 1000
+# Les bourses ferment quatre jours de suite au plus. Au-delà, un cours ne dit plus rien.
+_OLDEST_PRICES = timedelta(days=10)
+_MOST_REMEMBERED = 200
+
+Run = Callable[[Callable[[], None]], None]
+
+
+class Portfolio(QObject):
+    """Les idées, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
+
+    changed = Signal()
+    # Édition reçue, ou `None`. Émis par un autre fil.
+    _received = Signal(object)
+
+    def __init__(
+        self,
+        settings: SettingsStore,
+        feed: IdeasFeed | None = None,
+        run: Run | None = None,
+        today: Callable[[], date] = date.today,
+    ) -> None:
+        """Prépare le module, éteint (voir `start`).
+
+        Args:
+            settings: Réglages de l'utilisateur.
+            feed: Où lire les idées.
+            run: Exécute un travail lent (un fil à part par défaut).
+            today: Date du jour.
+        """
+        super().__init__()
+        self._settings, self._today = settings, today
+        self._feed = feed or IdeasFeed()
+        self._run = run or _in_thread
+        self._edition: Edition | None = None
+        self._is_on = self._is_asking = self._has_asked = False
+        self._received.connect(self._on_received)
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._ask)
+        # Première demande, et nouvel essai après un échec.
+        self._soon = QTimer(self)
+        self._soon.setSingleShot(True)
+        self._soon.timeout.connect(self._ask)
+
+    def start(self) -> None:
+        """Montre la dernière copie, puis va chercher la suivante, sauf si le module est éteint."""
+        if self._settings.get(_ENABLED_SETTING) is not False:
+            self._switch_on(_FIRST_MS)
+
+    def stop(self) -> None:
+        """Ne va plus rien chercher."""
+        self._is_on = False
+        self._timer.stop()
+        self._soon.stop()
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Allume ou éteint le module, et s'en souvient."""
+        self._settings.set(_ENABLED_SETTING, enabled)
+        if enabled:
+            self._switch_on(0)
+        else:
+            self.stop()
+        self.changed.emit()
+
+    @property
+    def status(self) -> ModuleStatus:
+        """Ce que fait le module en ce moment."""
+        if not self._is_on:
+            return ModuleStatus.PAUSED
+        if self._edition is not None:
+            return ModuleStatus.RUNNING
+        return ModuleStatus.UNAVAILABLE if self._has_asked else ModuleStatus.STARTING
+
+    @property
+    def book(self) -> IdeaBook | None:
+        """Tout ce qui est publié sur les idées, `None` si Iris n'a encore rien reçu."""
+        return None if self._edition is None else self._edition.book
+
+    @property
+    def notices(self) -> tuple[str, ...]:
+        """Mentions demandées par les fournisseurs des données."""
+        return () if self._edition is None else self._edition.notices
+
+    @property
+    def record(self) -> TrackRecord:
+        """Bilan de toutes les idées sorties, ratés compris."""
+        return judge(self.book.tracked if self.book else (), self._today())
+
+    @property
+    def is_outdated(self) -> bool:
+        """Vrai si les derniers cours reçus sont trop vieux pour montrer des idées."""
+        return self.book is not None and self._today() - self.book.prices_until > _OLDEST_PRICES
+
+    @property
+    def ideas(self) -> tuple[Idea, ...]:
+        """Idées à montrer : trois au plus, dans les thèmes choisis, et jamais le même pari.
+
+        Aucune si les cours sont trop vieux, ou si un an de suivi a montré qu'elles ne valent rien.
+        """
+        if not self._is_on or self.book is None or self.is_outdated or self.record.failed:
+            return ()
+        chosen = self.chosen_themes
+        wanted = [i for i in self.book.ideas if not chosen or identify_theme(i.sic) in chosen]
+        return choose_ideas(wanted)
+
+    @property
+    def themes(self) -> tuple[Theme, ...]:
+        """Thèmes proposés, dans l'ordre où ils sont affichés."""
+        return tuple(Theme)
+
+    @property
+    def chosen_themes(self) -> frozenset[Theme]:
+        """Thèmes qui intéressent la personne. Aucun : tous."""
+        saved = self._settings.get(_THEMES_SETTING)
+        return frozenset(t for t in Theme if isinstance(saved, list) and t in saved)
+
+    def choose_theme(self, theme: str, is_chosen: bool) -> None:
+        """Ajoute ou retire un thème.
+
+        Args:
+            theme: L'un de `themes`.
+            is_chosen: Faux pour le retirer.
+        """
+        others = self.chosen_themes - {theme}
+        chosen = others | {Theme(theme)} if is_chosen else others
+        self._settings.set(_THEMES_SETTING, sorted(chosen))
+        self.changed.emit()
+
+    def theme_of(self, sic: str) -> Theme:
+        """Thème d'une société, d'après le code de son métier."""
+        return identify_theme(sic)
+
+    @property
+    def new_ideas(self) -> int:
+        """Nombre d'idées montrées que la personne n'a pas encore vues."""
+        seen = self._seen()
+        return sum(_key(idea) not in seen for idea in self.ideas)
+
+    def mark_seen(self) -> None:
+        """Retient que les idées montrées ont été vues."""
+        seen = self._seen()
+        fresh = [key for idea in self.ideas if (key := _key(idea)) not in seen]
+        if fresh:
+            self._settings.set(_SEEN_SETTING, [*seen, *fresh][-_MOST_REMEMBERED:])
+
+    def _seen(self) -> list[str]:
+        saved = self._settings.get(_SEEN_SETTING)
+        return [key for key in saved if isinstance(key, str)] if isinstance(saved, list) else []
+
+    def _switch_on(self, delay_ms: int) -> None:
+        self._is_on = True
+        if self._edition is None:
+            self._edition = self._feed.saved(self._today())
+        self._timer.start(_EVERY_MS)
+        self._soon.start(delay_ms)
+
+    def _ask(self) -> None:
+        """Va chercher la dernière édition, une demande à la fois."""
+        if self._is_asking:
+            return
+        self._is_asking = True
+        today = self._today()
+        self._run(lambda: self._fetch(today))
+
+    def _fetch(self, today: date) -> None:
+        edition: Edition | None = None
+        try:
+            edition = self._feed.refresh(today)
+        finally:
+            # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
+            self._received.emit(edition)
+
+    def _on_received(self, edition: Edition | None) -> None:
+        self._is_asking, self._has_asked = False, True
+        if edition is not None:
+            self._edition = edition
+        elif self._is_on:
+            self._soon.start(_RETRY_MS)
+        self.changed.emit()
+
+
+def _key(idea: Idea) -> str:
+    """Une société revient avec de nouveaux comptes : c'est une nouvelle idée."""
+    return f"{idea.company}:{idea.quarter_end}"
+
+
+def _in_thread(work: Callable[[], None]) -> None:
+    # Fil `daemon` : quitter Iris n'attend pas la réponse.
+    threading.Thread(target=work, name="iris-idees", daemon=True).start()
