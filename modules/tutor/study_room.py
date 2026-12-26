@@ -1,4 +1,4 @@
-"""Fait vivre la fenêtre du Tutor : plan, carte, guide, fiches, leçons, quiz et questions."""
+"""Fait vivre la fenêtre du Tutor : plan, carte, guide, fiches, leçons, podcast, quiz, oral."""
 
 from __future__ import annotations
 
@@ -54,6 +54,8 @@ from modules.tutor.panel_views import (
     WaitingView,
 )
 from modules.tutor.plan_view import PlanView
+from modules.tutor.podcast import Episode, episodes_of, has_voices, listening_to
+from modules.tutor.podcast_view import EpisodeActions, EpisodesView, EpisodeView
 from modules.tutor.practice_choice import PracticeChoice
 from modules.tutor.practice_view import PracticeView
 from modules.tutor.progress import Step, StepKind, ThemeProgress, weakest_theme
@@ -68,10 +70,13 @@ from shared.i18n.translator import tr, translator
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.side_panel.ai_off_view import AiOffView
 from shared.ui_theme.theme import theme_manager
+from shared.voice.listening import Listening
 
 T = TypeVar("T")
 # Un cours lu, et les fiches de sa première partie.
 _Prepared = tuple[Course, Deck]
+# Un cours, et l'un de ses thèmes (ou une partie d'un long).
+_Part = tuple[int, Theme]
 
 # De chaque côté du contenu et dessous : l'ombre de la fiche y tient sans être coupée.
 _SHADOW_ROOM_PX = 30
@@ -128,7 +133,10 @@ class StudyRoom(QObject):
         self._series: QuizSeries | None = None
         self._quiz_theme: Theme | None = None
         # Leçons déjà reçues, par cours et par thème : les relire ne redemande rien à l'IA.
-        self._lessons: dict[tuple[int, Theme], Lesson] = {}
+        self._lessons: dict[_Part, Lesson] = {}
+        # De même pour les épisodes. Un seul garde son écoute : le son prend de la place.
+        self._episodes: dict[_Part, Episode] = {}
+        self._heard: tuple[_Part, Listening] | None = None
         self._exchanges: list[Exchange] = []
         # Plan, carte ou guide affiché, `None` ailleurs. Par cours, ce qui est ouvert sur la carte.
         self._outline_view: OutlineView | None = None
@@ -181,6 +189,13 @@ class StudyRoom(QObject):
         ask = self._waiting_for_ai
         if ask is not None and self.window.isVisible():
             ask()
+
+    def stop(self) -> None:
+        """Le Tutor s'éteint : le podcast se tait, et sa voix ne se prépare plus."""
+        if self._heard is not None and self._mode is StudyMode.PODCAST:
+            # L'épisode affiché commanderait une écoute qui n'existe plus.
+            self._choose_episode()
+        self._stop_listening()
 
     # ─── Choix de l'élève ─────────────────────────────────────────────────────
 
@@ -241,6 +256,9 @@ class StudyRoom(QObject):
         if mode is StudyMode.EXPLAIN:
             self._with_ai(lambda: self._show(self._explain_view))
             return
+        if mode is StudyMode.PODCAST:
+            self._choose_episode()
+            return
         if mode is StudyMode.PRACTICE:
             self._show(lambda: PracticeChoice(self.choose_mode))
             return
@@ -268,9 +286,10 @@ class StudyRoom(QObject):
         self.open(self.window.screen())
 
     def _forget_session(self) -> None:
-        """Un autre cours commence : ni quiz ni explications de celui d'avant."""
+        """Un autre cours commence : ni quiz, ni explications, ni podcast de celui d'avant."""
         self._exchanges = []
         self._series = None
+        self._stop_listening()
 
     # ─── Contenu du milieu ────────────────────────────────────────────────────
 
@@ -360,7 +379,7 @@ class StudyRoom(QObject):
         self._outline_view = None
         center = self._make_center()
         # Ceux-là prennent toute la largeur, et défilent eux-mêmes.
-        is_wide = isinstance(center, OutlineView | LessonView)
+        is_wide = isinstance(center, OutlineView | LessonView | EpisodeView)
         if not is_wide:
             center.setContentsMargins(_SHADOW_ROOM_PX, 0, _SHADOW_ROOM_PX, _SHADOW_ROOM_PX)
             center.setFixedWidth(CARD_WIDTH_PX + 2 * _SHADOW_ROOM_PX)
@@ -498,6 +517,8 @@ class StudyRoom(QObject):
             self._show_cards(theme)
         elif step.kind is StepKind.LESSON and theme is not None:
             self._teach(theme)
+        elif step.kind is StepKind.PODCAST and theme is not None:
+            self._tell(episodes_of([theme])[0])
         elif step.kind is StepKind.QUIZ:
             self._start_quiz(theme)
         else:
@@ -676,6 +697,80 @@ class StudyRoom(QObject):
             lambda teacher: teacher.teach(theme, mistakes, pages_with(course, pages)),
             on_done,
         )
+
+    # ─── Podcast ──────────────────────────────────────────────────────────────
+
+    def _stop_listening(self) -> None:
+        """Coupe le podcast et oublie son son. Le texte est gardé."""
+        if self._heard is not None:
+            _, listening = self._heard
+            self._heard = None
+            listening.stop()
+            listening.deleteLater()
+
+    def _choose_episode(self) -> None:
+        episodes = episodes_of(self._themes())
+        if not episodes:
+            # Le podcast suit les thèmes du cours : il faut d'abord l'avoir lu.
+            self._show_plan()
+            return
+        self._show(
+            lambda: EpisodesView(
+                [episode.title for episode in episodes],
+                lambda rank: self._tell(episodes[rank]),
+                can_speak=has_voices(translator.language),
+            )
+        )
+
+    def _tell(self, part: Theme) -> None:
+        """Fait écouter un épisode. L'IA ne l'écrit qu'une fois."""
+        studied, subject_id = self._studied(), self._subject_id
+        if studied is None or subject_id is None:
+            return
+        self._desk.forget()
+        self._mode = StudyMode.PODCAST
+        if not has_voices(translator.language):
+            self._choose_episode()
+            return
+        course, key = studied.course, (studied.id, part)
+
+        def on_done(episode: Episode) -> None:
+            self._episodes[key] = episode
+            self._show(lambda: self._episode(key))
+
+        if key in self._episodes:
+            on_done(self._episodes[key])
+            return
+        mistakes = mistakes_in(self._path.progress(subject_id, [part]))
+        pages = [idea.page for idea in part.ideas if idea.page]
+        self._ask(
+            "Iris écrit ton épisode…",
+            lambda teacher: teacher.podcast(part, mistakes, pages_with(course, pages)),
+            on_done,
+        )
+
+    def _episode(self, key: _Part) -> QWidget:
+        part = key[1]
+        episodes = episodes_of(self._themes())
+        rank = episodes.index(part) if part in episodes else len(episodes)
+        following = episodes[rank + 1 : rank + 2]
+        actions = EpisodeActions(
+            on_back=partial(self.choose_mode, StudyMode.PODCAST),
+            on_quiz=partial(self._start_quiz, part),
+            on_next=partial(self._tell, following[0]) if following else None,
+        )
+        return EpisodeView(part.title, self._episodes[key], self._listening(key), actions)
+
+    def _listening(self, key: _Part) -> Listening:
+        """Écoute de cet épisode, reprise là où l'élève l'a laissée si c'était la dernière."""
+        if self._heard is None or self._heard[0] != key:
+            self._stop_listening()
+            listening = listening_to(self._episodes[key])
+            listening.setParent(self)
+            # Le temps de lire le titre, les premières phrases sont prêtes.
+            listening.prepare()
+            self._heard = (key, listening)
+        return self._heard[1]
 
     # ─── Quiz ─────────────────────────────────────────────────────────────────
 

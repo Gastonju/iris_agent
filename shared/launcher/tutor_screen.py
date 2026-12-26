@@ -22,10 +22,10 @@ from shared.ui_theme.theme import Theme
 
 TUTOR_AI_TITLE = "Indices, fiches et explications par l'IA"
 TUTOR_AI_DESCRIPTION = (
-    "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice ou les "
-    "pages étudiées de ton cours, avec leurs schémas, tes réponses et tes erreurs d'avant sont "
-    "envoyés à l'IA (Groq). Pour ton plan de révision, la carte mentale et le guide d'étude, c'est "
-    "tout le cours. "
+    "Quand tu demandes un indice, des fiches, une explication, un podcast ou des questions, "
+    "l'exercice ou les pages étudiées de ton cours, avec leurs schémas, tes réponses et tes "
+    "erreurs d'avant sont envoyés à l'IA (Groq). Pour ton plan de révision, la carte mentale et le "
+    "guide d'étude, c'est tout le cours. "
     "Pendant un exercice où tu as demandé de l'aide, tes réponses suivantes sont relues de la même "
     "façon, jusqu'à ce que tu fermes le panneau."
 )
@@ -96,8 +96,8 @@ def build_tutor_screen(
     )
     stored = tr(
         "Ajoute un cours (PDF ou texte) dans la fenêtre du Tutor : Iris en tire un plan de "
-        "révision, une carte mentale, des quiz et des fiches, et te l'explique. Tes cours, tes "
-        "fiches et tes points faibles restent sur ton ordinateur."
+        "révision, une carte mentale, un podcast, des quiz et des fiches, et te l'explique. Tes "
+        "cours, tes fiches et tes points faibles restent sur ton ordinateur."
     )
     revision = build_settings_row(
         theme,

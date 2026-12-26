@@ -137,6 +137,7 @@ class Tutor(QObject):
         self._status = ModuleStatus.PAUSED
         self._panel_desk.forget()
         self._reading.stop()
+        self.room.stop()
         self._sight = NOTHING
         self.panel.close()
         self._show_corner()

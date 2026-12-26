@@ -32,7 +32,8 @@ _READING_SIZES = ((110, 20), (220, 17))
 _SMALLEST_READING_PX = 14
 _BAR_HEIGHT_PX = 6
 # Largeur où un long texte se lit bien.
-_PAGE_WIDTH_PX = 660
+PAGE_WIDTH_PX = 660
+SCROLLBAR_WIDTH_PX = 6
 
 
 def tinted_card(background: str, border: str | None = None) -> tuple[QFrame, QVBoxLayout]:
@@ -112,8 +113,10 @@ def scrolling(content: QWidget) -> QScrollArea:
     area.setWidget(content)
     area.setStyleSheet(
         "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
-        "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; }"
-        "QScrollBar:horizontal { background: transparent; height: 6px; margin: 0; }"
+        f"QScrollBar:vertical {{ background: transparent; width: {SCROLLBAR_WIDTH_PX}px;"
+        " margin: 0; }"
+        f"QScrollBar:horizontal {{ background: transparent; height: {SCROLLBAR_WIDTH_PX}px;"
+        " margin: 0; }"
         f"QScrollBar::handle {{ background: {theme_manager.current.scrollbar_thumb};"
         " border-radius: 3px; min-height: 24px; min-width: 24px; }"
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
@@ -133,7 +136,7 @@ def scroll_to(widget: QWidget) -> None:
 
 def reading_page(page: QWidget) -> QScrollArea:
     """Zone où `page` se lit d'un trait, au milieu, sur une largeur confortable."""
-    page.setFixedWidth(_PAGE_WIDTH_PX)
+    page.setFixedWidth(PAGE_WIDTH_PX)
     content = QWidget()
     around = QVBoxLayout(content)
     around.setContentsMargins(0, 0, 0, 0)

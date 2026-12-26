@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import wave
+from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event
 
@@ -25,6 +26,7 @@ MODEL_FILE = "model.safetensors"
 TOKENIZER_FILE = "tokenizer.json"
 CONFIG_FILE = "config.yaml"
 SPEAKER_FILE = "speaker.safetensors"
+SECOND_SPEAKER_FILE = "second_speaker.safetensors"
 _NEEDED_FILES = (MODEL_FILE, TOKENIZER_FILE, CONFIG_FILE, SPEAKER_FILE)
 
 # Son rendu : un canal, 16 bits.
@@ -35,6 +37,18 @@ _SOUND_FORMAT = (1, SAMPLE_BYTES, SAMPLE_RATE)
 # Une phrase prend 2 à 7 s, bien plus sur un PC chargé.
 _TIMEOUT_S = 120
 _CANCEL_CHECK_S = 0.1
+_PAUSE_S = 0.35
+
+
+@dataclass(frozen=True)
+class Line:
+    """Ce que dit une voix d'un trait, déjà écrit comme cela se prononce."""
+
+    text: str = field(repr=False)
+    # L'autre voix, quand on parle à deux.
+    is_second: bool = False
+    # Silence avant la suite.
+    pause_s: float = _PAUSE_S
 
 
 class VoiceError(Exception):
@@ -62,16 +76,17 @@ class Voice:
         """
         self._directory = directory or voice_dir()
 
-    def speaks(self, language: str) -> bool:
-        """Indique si la voix de cette langue est installée."""
-        files = [self._directory / language / name for name in _NEEDED_FILES]
+    def speaks(self, language: str, *, with_second: bool = False) -> bool:
+        """Indique si la voix de cette langue est installée, ou les deux avec `with_second`."""
+        names = (*_NEEDED_FILES, SECOND_SPEAKER_FILE) if with_second else _NEEDED_FILES
+        files = [self._directory / language / name for name in names]
         return all(file.is_file() for file in [self._directory / PROGRAM_NAME, *files])
 
-    def say(self, sentence: str, language: str, cancelled: Event) -> bytes:
-        """Fabrique le son d'une phrase. Long (quelques secondes) : jamais sur le fil Qt.
+    def say(self, line: Line, language: str, cancelled: Event) -> bytes:
+        """Fabrique le son d'une réplique. Long (quelques secondes) : jamais sur le fil Qt.
 
         Args:
-            sentence: Phrase déjà écrite comme elle se dit.
+            line: Ce qu'il faut dire. Le silence qui suit n'y est pas ajouté.
             language: Langue installée (voir `speaks`).
             cancelled: Levé pour arrêter le programme en cours.
 
@@ -86,13 +101,14 @@ class Voice:
         ) as folder:
             sound = Path(folder) / "sentence.wav"
             try:
-                is_done = self._run(sentence, language, sound, cancelled)
+                is_done = self._run(line, language, sound, cancelled)
                 return _samples(sound) if is_done else b""
             except (OSError, EOFError, wave.Error, subprocess.SubprocessError) as error:
                 # Le type seul : le message contient la ligne de commande, donc le texte.
                 raise VoiceError(type(error).__name__) from None
 
-    def _run(self, sentence: str, language: str, sound: Path, cancelled: Event) -> bool:
+    def _run(self, line: Line, language: str, sound: Path, cancelled: Event) -> bool:
+        speaker = SECOND_SPEAKER_FILE if line.is_second else SPEAKER_FILE
         # Chemins relatifs, comme dans `config.yaml` : le dossier peut être déplacé.
         command = [
             str(self._directory / PROGRAM_NAME),
@@ -101,9 +117,9 @@ class Voice:
             "--config",
             f"{language}/{CONFIG_FILE}",
             "--voice",
-            f"{language}/{SPEAKER_FILE}",
+            f"{language}/{speaker}",
             # Collé : une phrase qui commence par un tiret passerait pour une option.
-            f"--text={sentence}",
+            f"--text={line.text}",
             "--output-path",
             str(sound),
         ]
@@ -140,6 +156,17 @@ def _quiet_flags() -> int:
     if sys.platform != "win32":
         return 0
     return subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+
+
+def save_sound(path: Path, sound: bytes) -> None:
+    """Écrit un son dans un fichier WAV, à la demande de l'utilisateur.
+
+    Raises:
+        OSError: Le fichier ne peut pas être écrit.
+    """
+    with path.open("wb") as target, wave.open(target, "wb") as file:
+        file.setparams((*_SOUND_FORMAT, 0, "NONE", "not compressed"))
+        file.writeframes(sound)
 
 
 def _samples(sound: Path) -> bytes:

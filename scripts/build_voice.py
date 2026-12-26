@@ -1,4 +1,4 @@
-"""Prépare la voix de l'Aide à la lecture dans le dossier de données d'Iris (Windows).
+"""Prépare les voix d'Iris (lecture, podcast) dans le dossier de données d'Iris (Windows).
 
 Télécharge Pocket TTS (Kyutai, programme MIT, modèles CC BY 4.0) et vérifie chaque
 empreinte : environ 450 Mo pour le français et l'anglais. La voix française
@@ -28,15 +28,16 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from modules.article_reader.voice import (  # noqa: E402
+from scripts.downloads import Download, fetch  # noqa: E402
+from shared.voice.voice import (  # noqa: E402
     CONFIG_FILE,
     MODEL_FILE,
     PROGRAM_NAME,
+    SECOND_SPEAKER_FILE,
     SPEAKER_FILE,
     TOKENIZER_FILE,
     voice_dir,
 )
-from scripts.downloads import Download, fetch  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,17 @@ _ENGLISH_SPEAKER = Download(
     f"{_MODELS_URL}/english/embeddings/michael.safetensors",
     "9f6538650ed3b664ab847d05244f51f04db22ce7ea00e2b285f51d91d6308ce0",
 )
+# L'autre voix du podcast. En anglais, le même accent américain que la première.
+_FRENCH_SECOND = Download(
+    "french/estelle.safetensors",
+    f"{_MODELS_URL}/french/embeddings/estelle.safetensors",
+    "d9efd55657f74ba9483caec23f9fd1d155e121b058feef86af3760d54ea8aa15",
+)
+_ENGLISH_SECOND = Download(
+    "english/eve.safetensors",
+    f"{_MODELS_URL}/english/embeddings/eve.safetensors",
+    "4444e6c2671a068ce385bba95fa6dd079e6432e51979ad1bfccd48d618363412",
+)
 
 
 def _install_program(downloads: Path, output: Path) -> None:
@@ -96,7 +108,9 @@ def _install_program(downloads: Path, output: Path) -> None:
                 (output / name).write_bytes(archive.read(item))
 
 
-def _install_language(language: _Language, speaker: Path, downloads: Path, output: Path) -> None:
+def _install_language(
+    language: _Language, speaker: Path, second: Download, downloads: Path, output: Path
+) -> None:
     folder = output / language.code
     folder.mkdir()
     remote = f"{_MODELS_URL}/{language.name}"
@@ -112,6 +126,7 @@ def _install_language(language: _Language, speaker: Path, downloads: Path, outpu
     text = _REMOTE_FILE_RE.sub(rf"{language.code}/\1", config.read_text(encoding="utf-8"))
     config.write_text(text, encoding="utf-8")
     shutil.copyfile(speaker, folder / SPEAKER_FILE)
+    shutil.copyfile(fetch(second, downloads), folder / SECOND_SPEAKER_FILE)
 
 
 def main() -> None:
@@ -126,8 +141,9 @@ def main() -> None:
         ready = Path(temporary) / "ready"
         ready.mkdir()
         _install_program(downloads, ready)
-        _install_language(_FRENCH, _FRENCH_SPEAKER, downloads, ready)
-        _install_language(_ENGLISH, fetch(_ENGLISH_SPEAKER, downloads), downloads, ready)
+        _install_language(_FRENCH, _FRENCH_SPEAKER, _FRENCH_SECOND, downloads, ready)
+        english = fetch(_ENGLISH_SPEAKER, downloads)
+        _install_language(_ENGLISH, english, _ENGLISH_SECOND, downloads, ready)
         shutil.copyfile(_CREDITS / "CREDITS.txt", ready / "CREDITS.txt")
         shutil.rmtree(output, ignore_errors=True)
         shutil.copytree(ready, output)

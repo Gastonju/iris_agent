@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+import wave
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
 from pathlib import Path
@@ -15,23 +16,27 @@ import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
-from modules.article_reader import listening as listening_module
-from modules.article_reader import voice as voice_module
-from modules.article_reader.audio_bar import AudioBar
-from modules.article_reader.listening import Listening, listening_to
+from modules.article_reader import read_aloud
+from modules.article_reader.read_aloud import listening_to
 from modules.article_reader.reading import Reading
-from modules.article_reader.voice import (
+from shared.i18n.translator import translator
+from shared.voice import voice as voice_module
+from shared.voice.audio_bar import AudioBar
+from shared.voice.listening import Listening
+from shared.voice.voice import (
     CONFIG_FILE,
     MODEL_FILE,
     PROGRAM_NAME,
     SAMPLE_BYTES,
     SAMPLE_RATE,
+    SECOND_SPEAKER_FILE,
     SPEAKER_FILE,
     TOKENIZER_FILE,
+    Line,
     Voice,
     VoiceError,
+    save_sound,
 )
-from shared.i18n.translator import translator
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
@@ -85,7 +90,10 @@ def make_voice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
 
 def test_a_sentence_becomes_a_sound(make_voice: Callable[[str], Voice]) -> None:
     """Une phrase qui commence par un tiret n'est pas prise pour une option."""
-    assert make_voice("speak").say(PRIVATE_TEXT, "fr", Event()).decode("utf-16-le") == PRIVATE_TEXT
+    assert (
+        make_voice("speak").say(Line(PRIVATE_TEXT), "fr", Event()).decode("utf-16-le")
+        == PRIVATE_TEXT
+    )
 
 
 def test_a_language_is_spoken_only_when_all_its_files_are_there(tmp_path: Path) -> None:
@@ -96,12 +104,41 @@ def test_a_language_is_spoken_only_when_all_its_files_are_there(tmp_path: Path) 
     assert not voice.speaks("fr")
 
 
+def test_two_voices_need_the_file_of_the_second_one(tmp_path: Path) -> None:
+    voice = Voice(_install(tmp_path, "fr"))
+    assert not voice.speaks("fr", with_second=True)
+    (tmp_path / "fr" / SECOND_SPEAKER_FILE).touch()
+    assert voice.speaks("fr", with_second=True)
+
+
+def test_each_line_is_said_by_its_own_voice(
+    make_voice: Callable[[str], Voice], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    voice = make_voice("speak")
+    start, voices = voice_module.subprocess.Popen, []
+
+    def _start(command: list[str], **options: Any) -> subprocess.Popen[bytes]:
+        voices.append(command[command.index("--voice") + 1])
+        return start(command, **options)
+
+    monkeypatch.setattr(voice_module.subprocess, "Popen", _start)
+    for is_second in (False, True):
+        voice.say(Line("Bonjour.", is_second), "fr", Event())
+    assert voices == [f"fr/{SPEAKER_FILE}", f"fr/{SECOND_SPEAKER_FILE}"]
+
+
+def test_a_saved_sound_is_the_one_that_was_heard(tmp_path: Path) -> None:
+    save_sound(tmp_path / "Épisode.wav", ONE_SECOND)
+    with wave.open(str(tmp_path / "Épisode.wav"), "rb") as file:
+        assert (file.getnframes(), file.getframerate()) == (SAMPLE_RATE, SAMPLE_RATE)
+
+
 @pytest.mark.parametrize("behaviour", ["fail", "silent", "wrong"])
 def test_a_failure_never_reveals_the_text(
     make_voice: Callable[[str], Voice], behaviour: str
 ) -> None:
     with pytest.raises(VoiceError) as failure:
-        make_voice(behaviour).say(PRIVATE_TEXT, "fr", Event())
+        make_voice(behaviour).say(Line(PRIVATE_TEXT), "fr", Event())
     assert "confidentielle" not in str(failure.value)
     # L'erreur d'origine contient la ligne de commande : elle ne doit pas s'afficher avec.
     assert failure.value.__suppress_context__
@@ -109,7 +146,7 @@ def test_a_failure_never_reveals_the_text(
 
 def test_a_missing_program_is_a_clear_failure(tmp_path: Path) -> None:
     with pytest.raises(VoiceError):
-        Voice(_install(tmp_path, "fr")).say(PRIVATE_TEXT, "fr", Event())
+        Voice(_install(tmp_path, "fr")).say(Line(PRIVATE_TEXT), "fr", Event())
 
 
 def test_a_program_that_hangs_is_stopped(
@@ -117,18 +154,18 @@ def test_a_program_that_hangs_is_stopped(
 ) -> None:
     monkeypatch.setattr(voice_module, "_TIMEOUT_S", 0.3)
     with pytest.raises(VoiceError):
-        make_voice("hang").say(PRIVATE_TEXT, "fr", Event())
+        make_voice("hang").say(Line(PRIVATE_TEXT), "fr", Event())
 
 
 def test_a_cancelled_sentence_stops_the_program(make_voice: Callable[[str], Voice]) -> None:
     cancelled = Event()
     Timer(0.3, cancelled.set).start()
-    assert make_voice("hang").say(PRIVATE_TEXT, "fr", cancelled) == b""
+    assert make_voice("hang").say(Line(PRIVATE_TEXT), "fr", cancelled) == b""
 
 
 @pytest.mark.skipif(not Voice().speaks("fr"), reason="voix absente (scripts/build_voice.py)")
 def test_the_real_voice_says_a_sentence() -> None:
-    sound = Voice().say("Bonjour.", "fr", Event())
+    sound = Voice().say(Line("Bonjour."), "fr", Event())
     assert 0.3 < len(sound) / len(ONE_SECOND) < 5
 
 
@@ -143,13 +180,13 @@ class FakeSpeaker:
         self.failures = 0
         self.on_say: Callable[[], None] = lambda: None
 
-    def say(self, sentence: str, language: str, cancelled: Event) -> bytes:
+    def say(self, line: Line, language: str, cancelled: Event) -> bytes:
         del cancelled
         self.on_say()
         if self.failures:
             self.failures -= 1
             raise VoiceError("OSError")
-        self.said.append((sentence, language))
+        self.said.append((line.text, language))
         return ONE_SECOND
 
 
@@ -199,10 +236,10 @@ class LaterExecutor(Executor):
 
 
 class Player:
-    def __init__(self, *sentences: str) -> None:
+    def __init__(self, *lines: str | Line) -> None:
         self.speaker, self.output, self.executor = FakeSpeaker(), FakeOutput(), LaterExecutor()
         self.listening = Listening(
-            sentences or ("Un.", "Deux."),
+            [Line(one) if isinstance(one, str) else one for one in lines or ("Un.", "Deux.")],
             "fr",
             self.speaker,
             output=self.output,  # type: ignore[arg-type]
@@ -315,6 +352,31 @@ def test_a_failure_is_shown_and_a_new_click_starts_from_there(
     assert [sentence for sentence, _ in player.speaker.said] == ["Un.", "Deux."]
 
 
+def test_the_player_says_which_line_is_heard() -> None:
+    player = Player(Line("Et toi ?", pause_s=3), "La réponse.")
+    assert player.listening.current is None
+    player.listening.toggle()
+    player.executor.run_all()
+    heard = []
+    # Une seconde de voix, trois de silence, puis la suite.
+    for _ in range(5):
+        heard.append(player.listening.current)
+        player.hear(1)
+    assert heard == [0, 0, 0, 0, 1]
+    player.hear(2)
+    assert player.listening.current is None
+
+
+def test_everything_can_be_made_without_being_played() -> None:
+    player = Player()
+    player.listening.prepare()
+    player.listening.prepare()
+    assert len(player.executor.jobs) == 1
+    player.executor.run_all()
+    assert player.listening.is_complete and not player.output.is_open
+    assert player.listening.sound.startswith(ONE_SECOND)
+
+
 def test_without_speakers_nothing_is_made() -> None:
     player = Player()
     player.output.is_plugged = False
@@ -345,7 +407,7 @@ def test_a_reading_is_heard_only_when_its_voice_is_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     voice = Voice(_install(tmp_path, "fr"))
-    monkeypatch.setattr(listening_module, "Voice", lambda: voice)
+    monkeypatch.setattr(read_aloud, "Voice", lambda: voice)
     assert listening_to(Reading("Les ventes baissent.", (), language="en")) is None
     assert listening_to(Reading("", ())) is None
     ready = listening_to(Reading("Les ventes baissent.", ()))

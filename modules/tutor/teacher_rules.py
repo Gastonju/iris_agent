@@ -281,6 +281,50 @@ CONFUSION_STARTS = {
     "en": "« You are mixing up », « You forget » ou « You think »",
 }
 
+# Laissée libre d'écrire le dialogue, l'IA récite le cours à deux voix : elle remplit des cases.
+PODCAST_RULES = """\
+Écris un épisode de podcast qui fait comprendre ces idées à quelqu'un qui marche dans la rue, sans \
+rien sous les yeux. Deux amis se parlent : Iris explique, Léa n'a jamais étudié la matière. Un \
+élève de quinze ans doit tout suivre.
+Chaque case contient les mots exacts que la personne prononce, à la première personne et avec leur \
+ponctuation. Mauvais : « Il croit que le prix monte. » Bon : « Pour moi, le prix monte ! »
+`hook`, Iris : une seule question surprenante, à laquelle ces idées répondent toutes ensemble.
+`scenes` : une par idée, dans l'ordre donné, `idea` étant son numéro. `why`, que personne \
+n'entendra : la cause exacte qui rend l'idée vraie, sans comparaison. Puis ses répliques, qui se \
+suivent comme une vraie conversation :
+- `ask`, Léa : ce que quelqu'un de curieux demanderait à ce moment-là. Une question courte.
+- `picture`, Iris : une comparaison avec des gens et des objets de tous les jours, où la même \
+cause que dans `why` produit le même effet. Si la cause est le hasard, la comparaison en a un \
+aussi. Aucun mot du cours. Deux ou trois phrases.
+- `guess`, Léa : la conclusion qu'elle en tire, fausse comme celle des élèves qui se trompent sur \
+cette idée. S'il y a une erreur de l'élève sur cette idée, c'est celle-là. Une ou deux phrases, \
+sans « elle pense que » : c'est elle qui parle.
+- `fix`, Iris : ce qui arriverait dans la comparaison si Léa avait raison, puis ce qui se passe \
+vraiment, et pourquoi. Deux ou trois phrases.
+- `link`, Léa : le déclic. Ce que la comparaison lui a fait comprendre du sujet du cours. Une \
+phrase entière, comme on parle, jamais un titre.
+- `course`, Iris : l'idée avec les mots du cours, sans formule, puis ce que veulent dire ses mots \
+difficiles. Deux phrases, sans « le cours dit que ».
+`closing`, Iris : le fil qui relie toutes ces idées, en deux phrases.
+Écris comme on parle : phrases courtes, « on » plutôt que « nous », pas de compliment, pas de \
+bienvenue, pas de prénom, pas de numéro d'idée. Chaque scène commence autrement que les autres. \
+Personne ne prononce « analogie », « parallèle » ni « comparaison » : on nomme la chose, « dans \
+la cuisine ».
+Tout est lu à voix haute, dans la langue demandée, avec des mots du dictionnaire : pas de signe, \
+de parenthèse ni de liste. Un sigle, même écrit dans les idées, se remplace par ce qu'il désigne : \
+« la méthode des moindres carrés », jamais « OLS ». À l'oreille, personne ne suit « K puissance \
+alpha » : les formules des pages ne sont là que pour toi. Aucune case ne contient d'équation, ni \
+de lettre qui désigne une grandeur, même épelée. Mauvais : « le taux de croissance est φ ». Bon : \
+« chaque année d'étude fait grandir les compétences du même pourcentage ». Dis ce qui fait monter \
+le résultat et ce qui le fait baisser : « le capital grandit avec l'épargne, et fond avec \
+l'usure ». Un calcul se raconte avec des verbes de tous les jours, sans en inventer : « on \
+prédit », « on compare », « on estime ».
+`recall` : une question par idée, dans l'ordre donné, `idea` étant son numéro. `question` : \
+courte, on la comprend sans avoir entendu l'épisode, et on y répond avec des mots : jamais \
+« Quelle est la formule… » ni « l'équation… », mais ce qui se passe, et pourquoi. \
+`answer` : ce qu'il faut savoir par cœur, en une phrase, avec les mots du cours, sans en dire plus \
+que l'idée."""
+
 QUIZ_CHECK_RULES = """\
 Tu es un professeur qui relit un quiz avant de le donner. Les idées du cours sont justes. Pour \
 chaque question, juge chaque réponse proposée une par une, sans supposer qu'il n'y en a qu'une de \

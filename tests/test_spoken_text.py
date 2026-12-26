@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from modules.article_reader.french_numbers import in_words, ordinal_in_words, with_numbers_in_words
+from modules.article_reader.read_aloud import spoken_lines
 from modules.article_reader.reading import PointKind, Reading, ReadingPoint
-from modules.article_reader.spoken_formula import spoken_formula
-from modules.article_reader.spoken_text import spoken_sentences
+from shared.voice.french_numbers import in_words, ordinal_in_words, with_numbers_in_words
+from shared.voice.spoken_formula import spoken_formula
+
+
+def _said(reading: Reading) -> tuple[str, ...]:
+    return tuple(line.text for line in spoken_lines(reading))
 
 
 @pytest.mark.parametrize(
@@ -126,7 +130,7 @@ def test_the_main_idea_is_said_first_then_each_point() -> None:
     reading = _reading(
         "ACME (hors Asie) baisse : c'est rare", r"Le « taux » vaut $x^2$.", "**Fin** !"
     )
-    assert spoken_sentences(reading) == (
+    assert _said(reading) == (
         "ACME, hors Asie, baisse, c'est rare.",
         "Le taux vaut x au carré.",
         "Fin !",
@@ -134,10 +138,10 @@ def test_the_main_idea_is_said_first_then_each_point() -> None:
 
 
 def test_english_keeps_its_figures() -> None:
-    assert spoken_sentences(_reading("Sales rise by 3% in 2026", language="en")) == (
+    assert _said(_reading("Sales rise by 3% in 2026", language="en")) == (
         "Sales rise by 3% in 2026.",
     )
 
 
 def test_a_text_without_words_is_skipped() -> None:
-    assert spoken_sentences(_reading("", "« »", "( )")) == ()
+    assert _said(_reading("", "« »", "( )")) == ()
