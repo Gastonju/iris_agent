@@ -41,6 +41,7 @@ from scripts.market_data import (
 )
 from scripts.market_data.american_accounts import AmericanAccounts
 from scripts.market_data.american_prices import AmericanPrices, ReferencePrice
+from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import InvalidDataset, check_dataset, family_of
 from scripts.market_data.manifest import ManifestError, files_of, read_manifest
@@ -579,6 +580,7 @@ class TestLegacy:
             gzip.decompress((tmp_path / "results-us-2026-12.json.gz").read_bytes())
         )
         assert list(releases) == ["2026-12-23", "2026-12-24"]
+        assert releases["2026-12-24"]["releases"] == [{"company": "1", "day": "2026-12-24"}]
 
     def test_new_names_are_not_old_ones(self) -> None:
         for name in ("prices-euronext-2026-12.csv.gz", "accounts.0123456789ab.json.gz"):
@@ -635,7 +637,7 @@ class TestJob:
             (american_accounts, "download_accounts", source("accounts", accounts)),
             (american_prices, "download_prices", source("prices", prices)),
             (sparcero_prices, "download_prices", source("sparcero", [fresh])),
-            (american_results, "download_releases", source("releases", [(_DAY, [])])),
+            (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
         )
         for module, name, fake in fakes:
             monkeypatch.setattr(module, name, fake)

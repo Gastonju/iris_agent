@@ -21,7 +21,7 @@ from modules.portfolio.entities.company_accounts import (
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.daily_price import DailyPrice, replace_prices
 from scripts.market_data.american_prices import ReferencePrice
-from scripts.market_data.american_results import EarningsRelease
+from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import (
     AMERICAN_JUMPS,
@@ -144,12 +144,11 @@ def write_american_tickers(
     return _write_table(path, AMERICAN_TICKERS, sorted(rows))
 
 
-def write_releases(day: date, releases: Iterable[EarningsRelease], directory: Path) -> Path:
+def write_releases(found: ReleaseDay, directory: Path) -> Path:
     """Ajoute les annonces d'un jour à celles du mois, même s'il n'y en a aucune : il est lu.
 
     Args:
-        day: Jour de dépôt.
-        releases: Ses annonces.
+        found: Annonces d'un jour. Elles ne remplacent jamais une lecture plus complète.
         directory: Dossier de sortie.
     """
     rows = [
@@ -164,18 +163,22 @@ def write_releases(day: date, releases: Iterable[EarningsRelease], directory: Pa
             "highlights": release.text.highlights,
             "outlook": release.text.outlook,
         }
-        for release in releases
+        for release in found.releases
     ]
-    path = directory / AMERICAN_RELEASES.file_name(day.strftime("%Y-%m"))
-    return write_json(path, read_json(path) | {day.isoformat(): rows})
+    path = directory / AMERICAN_RELEASES.file_name(found.day.strftime("%Y-%m"))
+    days, day = read_json(path), found.day.isoformat()
+    if day not in days or len(found.missed) <= len(days[day]["missed"]):
+        days[day] = {"missed": found.missed, "releases": rows}
+    return write_json(path, days)
 
 
 def published_result_days(directory: Path) -> set[date]:
-    """Jours dont les annonces sont déjà dans ce dossier."""
+    """Jours dont toutes les annonces sont déjà dans ce dossier."""
     return {
         date.fromisoformat(day)
         for path in directory.glob(AMERICAN_RELEASES.file_name("*"))
-        for day in read_json(path)
+        for day, found in read_json(path).items()
+        if not found["missed"]
     }
 
 

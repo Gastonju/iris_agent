@@ -10,7 +10,7 @@ import html
 import json
 import logging
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 
@@ -55,6 +55,15 @@ class EarningsRelease:
     text: Announcement
 
 
+@dataclass(frozen=True)
+class ReleaseDay:
+    """Annonces d'un jour. `missed` : numéro des dépôts illisibles, à relire la nuit suivante."""
+
+    day: date
+    releases: tuple[EarningsRelease, ...]
+    missed: tuple[str, ...] = ()
+
+
 def download_releases(
     contact: str,
     companies: Mapping[int, tuple[str, ...]],
@@ -62,7 +71,7 @@ def download_releases(
     today: date,
     known_days: Collection[date],
     report: SourceReport,
-) -> Iterator[tuple[date, list[EarningsRelease]]]:
+) -> Iterator[ReleaseDay]:
     """Lit les annonces de chaque jour encore inconnu, du plus ancien au plus récent.
 
     Args:
@@ -70,7 +79,7 @@ def download_releases(
         companies: Codes en bourse par numéro de la SEC.
         since: Premier jour voulu.
         today: Date du jour.
-        known_days: Jours déjà lus.
+        known_days: Jours déjà lus en entier.
         report: Compte rendu à remplir.
 
     Yields:
@@ -88,25 +97,18 @@ def download_releases(
         register = download(url, HOST, MAX_LIST_BYTES, contact).read().decode("latin-1")
         # Un même dépôt est cité une fois par société concernée.
         deposits = {d.number: d for d in read_register(register, _FORMS) if d.cik in companies}
-        releases, missed = [], 0
-        for deposit in deposits.values():
-            try:
-                release = _read_deposit(deposit, companies[deposit.cik], contact)
-            except DownloadError as error:
-                missed += 1
-                logger.warning("%s, annonce ignorée : %s", deposit.name, error)
-                if missed > _MAX_MISSED:
-                    raise
-                continue
-            if release:
-                releases.append(release)
+        releases, missed = _read_deposits(deposits.values(), companies, contact)
+        if missed:
+            # Souvent une panne d'une minute : le temps de lire les autres, elle est passée.
+            again, missed = _read_deposits(missed, companies, contact)
+            releases += again
         logger.info("%s : %d annonces sur %d dépôts", day, len(releases), len(deposits))
-        for name, count in zip(totals, (1, len(deposits), len(releases), missed), strict=True):
+        for name, count in zip(totals, (1, len(deposits), len(releases), len(missed)), strict=True):
             totals[name] += count
         report.measure(**totals, last_day=day.isoformat())
         if missed:
-            report.miss(f"{day} : {missed} dépôts illisibles")
-        yield day, releases
+            report.miss(f"{day} : {len(missed)} dépôts illisibles")
+        yield ReleaseDay(day, tuple(releases), tuple(deposit.number for deposit in missed))
 
 
 def _registers(contact: str, since: date, today: date) -> Iterator[tuple[date, str]]:
@@ -125,6 +127,30 @@ def _registers(contact: str, since: date, today: date) -> Iterator[tuple[date, s
             ) >= since:
                 yield day, f"{folder}/{name}"
         year, quarter = (year + 1, 1) if quarter == 4 else (year, quarter + 1)
+
+
+def _read_deposits(
+    deposits: Iterable[Deposit], companies: Mapping[int, tuple[str, ...]], contact: str
+) -> tuple[list[EarningsRelease], list[Deposit]]:
+    """Lit des dépôts l'un après l'autre : les annonces, puis les dépôts illisibles.
+
+    Raises:
+        DownloadError: Trop de dépôts illisibles, c'est la SEC qui ne répond plus.
+    """
+    releases: list[EarningsRelease] = []
+    missed: list[Deposit] = []
+    for deposit in deposits:
+        try:
+            release = _read_deposit(deposit, companies[deposit.cik], contact)
+        except DownloadError as error:
+            missed.append(deposit)
+            logger.warning("%s, dépôt illisible : %s", deposit.name, error)
+            if len(missed) > _MAX_MISSED:
+                raise
+            continue
+        if release:
+            releases.append(release)
+    return releases, missed
 
 
 def _read_deposit(

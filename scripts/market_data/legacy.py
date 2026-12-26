@@ -55,7 +55,7 @@ def convert(directory: Path) -> None:
         elif found := _RELEASES.fullmatch(path.name):
             month = directory / AMERICAN_RELEASES.file_name(found[1][:7])
             releases = json.loads(gzip.decompress(path.read_bytes()))
-            write_json(month, read_json(month) | {found[1]: releases})
+            write_json(month, read_json(month) | {found[1]: {"missed": [], "releases": releases}})
         else:
             continue
         path.unlink()

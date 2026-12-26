@@ -324,10 +324,10 @@ def _update_american_results(
     night: _Night, contact: str, companies: _Companies, report: SourceReport
 ) -> None:
     known = published_result_days(night.directory)
-    for day, releases in american_results.download_releases(
+    for found in american_results.download_releases(
         contact, companies, night.since, night.today, known, report
     ):
-        write_releases(day, releases, night.directory)
+        write_releases(found, night.directory)
 
 
 if __name__ == "__main__":

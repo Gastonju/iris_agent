@@ -14,7 +14,7 @@ import pytest
 
 from scripts.market_data import american_prices, american_results
 from scripts.market_data.american_prices import ReferencePrice
-from scripts.market_data.american_results import EarningsRelease
+from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.announcement import read_announcement
 from scripts.market_data.publish import (
     published_result_days,
@@ -229,7 +229,7 @@ class TestResults:
         numbers: tuple[int, ...] = (1,),
         known: frozenset[date] = frozenset(),
         days: tuple[str, ...] = ("20261105",),
-    ) -> list[tuple[date, list[EarningsRelease]]]:
+    ) -> list[ReleaseDay]:
         self.asked: list[str] = []
 
         def download(url: str, host: str, _size: int, contact: str) -> io.BytesIO:
@@ -263,8 +263,9 @@ class TestResults:
 
     def test_release_with_its_source_hour_and_sector(self, monkeypatch: pytest.MonkeyPatch) -> None:
         header = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
-        ((day, (release,)),) = self._run(monkeypatch, lambda _: header)
-        assert day == date(2026, 11, 5)
+        (found,) = self._run(monkeypatch, lambda _: header)
+        (release,) = found.releases
+        assert (found.day, found.missed) == (date(2026, 11, 5), ())
         assert (release.tickers, release.sector) == (("CMP", "CMP-B"), "3674")
         assert release.accepted == "20261105160512"
         assert release.deposit.page.endswith(
@@ -287,7 +288,7 @@ class TestResults:
         self, monkeypatch: pytest.MonkeyPatch, item: str, kind: str, file: str
     ) -> None:
         header = _HEADER.format(item=item, kind=kind, file=file)
-        assert self._run(monkeypatch, lambda _: header) == [(date(2026, 11, 5), [])]
+        assert self._run(monkeypatch, lambda _: header) == [ReleaseDay(date(2026, 11, 5), ())]
         assert "release.htm" not in self.asked
 
     def test_known_or_older_days_are_not_read_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -297,7 +298,7 @@ class TestResults:
             known=frozenset({date(2026, 11, 5)}),
             days=("20261030", "20261105", "20261106"),
         )
-        assert found == [(date(2026, 11, 6), [])]
+        assert found == [ReleaseDay(date(2026, 11, 6), ())]
 
     def test_some_broken_pages_are_skipped_but_not_a_whole_day(
         self, monkeypatch: pytest.MonkeyPatch
@@ -309,24 +310,50 @@ class TestResults:
                 return good
             raise DownloadError("réponse 403")
 
-        ((_, releases),) = self._run(monkeypatch, header, numbers=(1, 2, 3, 4, 5, 9))
-        assert len(releases) == 1
+        (found,) = self._run(monkeypatch, header, numbers=(1, 2, 3, 4, 5, 9))
+        assert len(found.releases) == 1
+        assert found.missed == tuple(f"0000001234-26-{n:06d}" for n in range(1, 6))
+        assert self.report.problems == ["2026-11-05 : 5 dépôts illisibles"]
         with pytest.raises(DownloadError):
             self._run(monkeypatch, header, numbers=(1, 2, 3, 4, 5, 6, 9))
+
+    def test_short_failure_is_tried_again_after_the_others(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        good = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
+
+        def header(name: str) -> str:
+            if "000001" in name and sum("headers" in asked for asked in self.asked) == 1:
+                raise DownloadError("réponse 502")
+            return good
+
+        (found,) = self._run(monkeypatch, header, numbers=(1, 2, 3))
+        assert (len(found.releases), found.missed) == (3, ())
+        assert self.report.problems == []
+
+    def test_day_with_a_missing_release_is_read_again_the_next_night(self, tmp_path: Path) -> None:
+        day = date(2026, 11, 5)
+        path = write_releases(ReleaseDay(day, (), ("a",)), tmp_path)
+        assert published_result_days(tmp_path) == set()
+        # Une lecture moins complète ne remplace pas la première.
+        write_releases(ReleaseDay(day, (), ("a", "b")), tmp_path)
+        assert json.loads(gzip.decompress(path.read_bytes()))["2026-11-05"]["missed"] == ["a"]
+        write_releases(ReleaseDay(day, ()), tmp_path)
+        assert published_result_days(tmp_path) == {day}
 
     def test_published_file_marks_the_day_as_read(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         header = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
-        ((day, releases),) = self._run(monkeypatch, lambda _: header)
+        (found,) = self._run(monkeypatch, lambda _: header)
         assert published_result_days(tmp_path) == set()
-        path = write_releases(day, releases, tmp_path)
-        write_releases(date(2026, 11, 6), [], tmp_path)
+        path = write_releases(found, tmp_path)
+        write_releases(ReleaseDay(date(2026, 11, 6), ()), tmp_path)
         assert path.name == "results-us-2026-11.json.gz"
-        assert published_result_days(tmp_path) == {day, date(2026, 11, 6)}
+        assert published_result_days(tmp_path) == {found.day, date(2026, 11, 6)}
         content = json.loads(gzip.decompress(path.read_bytes()))
-        assert content["2026-11-06"] == []
-        (row,) = content["2026-11-05"]
+        assert content["2026-11-06"] == {"missed": [], "releases": []}
+        (row,) = content["2026-11-05"]["releases"]
         assert row["company"] == "1234"
         assert row["outlook"].startswith("Revenue between")
         assert row["source"].startswith("https://www.sec.gov/Archives/edgar/data/1234/")
