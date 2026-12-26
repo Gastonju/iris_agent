@@ -8,8 +8,9 @@ name: Market data
 # `prepare` lit les sources et vérifie tout, sans aucun droit d'écriture. `publish` est seul à
 # pouvoir écrire, et ne voit aucun secret. Détails : docs/portfolio-market-data-hardening.md
 #
-# Secret `SPARCERO_API_KEY` : clé d'un compte gratuit, pour les cours frais des actions
-# américaines. Elle ne sert qu'ici : jamais dans l'application, ni dans le relais.
+# Secret `SPARCERO_API_KEY` : clé d'un compte gratuit, pour les cours frais en euros et les comptes
+# des sociétés hors des États-Unis (cinq demandes par jour pour ces comptes : la tâche en fait
+# quatre). Elle ne sert qu'ici : jamais dans l'application, ni dans le relais.
 # Secret `SEC_CONTACT` : l'adresse e-mail que la SEC exige de tout programme. Ce n'est pas
 # une clé, mais les journaux de ce dépôt sont publics : un secret y est masqué.
 # GitHub coupe une tâche planifiée après 60 jours sans activité dans le dépôt.

@@ -2,7 +2,9 @@
 
 Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et par trimestre,
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
-avec tout cela, les idées à étudier et leur bilan. À part, la liste des titres échangés en Europe.
+avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
+tendances des matières premières, des secteurs, des pays et des devises, et la liste des titres
+échangés en Europe.
 
 Usage :
     python -m scripts.market_data dossier
@@ -11,8 +13,8 @@ Usage :
 La seconde forme sert la première fois, pour rattraper l'historique. `dossier` peut contenir
 l'édition en ligne, rapportée par `scripts.market_data.release` : elle est alors complétée. La
 nouvelle édition va dans `dossier/release`. Variables d'environnement : `SEC_CONTACT`, l'adresse
-e-mail que la SEC exige, et `SPARCERO_API_KEY`, la clé du compte gratuit qui donne les cours frais
-des actions américaines.
+e-mail que la SEC exige, et `SPARCERO_API_KEY`, la clé du compte gratuit qui donne les cours frais,
+les comptes des sociétés hors des États-Unis et les frais des ETF.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.idea import Candidate
 from modules.portfolio.use_cases.find_splits import (
     SplitEvidence,
     confirmed_by_main_security,
@@ -38,14 +42,18 @@ from scripts.market_data import (
     american_prices,
     american_results,
     datasets,
+    ecb_rates,
     euronext_prices,
     french_accounts,
     ideas,
     listed_securities,
     sec,
     sources,
+    sparcero_etfs,
     sparcero_prices,
+    trends,
     web,
+    world_companies,
 )
 from scripts.market_data.american_prices import ReferencePrice
 from scripts.market_data.manifest import (
@@ -107,8 +115,11 @@ _REFERENCE_PRICES_DAYS = 170
 # Un exercice et quatre mois pour le publier, le délai légal en France.
 _OUTDATED_DAYS = 490
 _NO_CONTACT = "secret SEC_CONTACT absent"
+_NO_KEY = "secret SPARCERO_API_KEY absent"
+_NO_RATES = "taux de change absents"
 
 _Companies = Mapping[int, tuple[str, ...]]
+_Rates = Mapping[date, Mapping[str, float]]
 
 
 class _Night:
@@ -183,7 +194,9 @@ def main() -> int:
     night.attempt(sources.EURONEXT_PRICES, lambda report: _update_euronext(night, report))
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
-    _update_ideas(night)
+    rates = _read_rates(night)
+    _update_ideas(night, rates)
+    _update_trends(night, rates)
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
@@ -297,7 +310,17 @@ def _update_america(night: _Night) -> None:
     )
 
 
-def _update_ideas(night: _Night) -> None:
+def _read_rates(night: _Night) -> _Rates:
+    """Taux de change de chaque jour, vides si leur source a manqué."""
+    rates: dict[date, dict[str, float]] = {}
+    night.attempt(
+        sources.ECB_RATES,
+        lambda report: rates.update(ecb_rates.download_rates(night.today, report)),
+    )
+    return rates
+
+
+def _update_ideas(night: _Night, rates: _Rates) -> None:
     """Cherche les idées du jour. Sans toutes ses sources, le tri d'hier reste en ligne."""
     absent = [
         source.name
@@ -305,11 +328,57 @@ def _update_ideas(night: _Night) -> None:
         if night.reports[source.name].status in (Status.FAILED, Status.SKIPPED)
     ]
     if absent:
-        night.reports[sources.IDEAS.name].skip(f"sources absentes : {', '.join(absent)}")
+        for source in (sources.SPARCERO_ACCOUNTS, sources.IDEAS):
+            night.reports[source.name].skip(f"sources absentes : {', '.join(absent)}")
         return
+    abroad: list[Candidate] = []
+    if rates:
+        night.attempt(
+            sources.SPARCERO_ACCOUNTS,
+            lambda report: abroad.extend(
+                world_companies.read_candidates(
+                    _sparcero_key(),
+                    night.directory,
+                    night.today,
+                    report,
+                    {day: known[Currency.DOLLAR] for day, known in rates.items()},
+                )
+            ),
+        )
+    else:
+        night.reports[sources.SPARCERO_ACCOUNTS.name].skip(_NO_RATES)
     night.attempt(
-        sources.IDEAS, lambda report: ideas.prepare_ideas(night.directory, night.today, report)
+        sources.IDEAS,
+        lambda report: ideas.prepare_ideas(night.directory, night.today, report, abroad, rates),
     )
+
+
+def _update_trends(night: _Night, rates: _Rates) -> None:
+    """Mesure les tendances. Sans taux de change, celles d'hier restent en ligne."""
+    if not rates:
+        for source in (sources.SPARCERO_ETFS, sources.TRENDS):
+            night.reports[source.name].skip(_NO_RATES)
+        return
+    fees: dict[str, float] = {}
+    night.attempt(
+        sources.SPARCERO_ETFS,
+        lambda report: fees.update(
+            sparcero_etfs.download_fees(_sparcero_key(), trends.PRODUCTS, report)
+        ),
+    )
+    night.attempt(
+        sources.TRENDS,
+        lambda report: trends.prepare_trends(
+            _sparcero_key(), night.directory, night.today, report, rates, fees
+        ),
+    )
+
+
+def _sparcero_key() -> str:
+    key = os.environ.get("SPARCERO_API_KEY", "").strip()
+    if not key:
+        raise ValueError(_NO_KEY)
+    return key
 
 
 def _update_securities(night: _Night, report: SourceReport) -> None:
@@ -402,10 +471,9 @@ def _update_price_jumps(
 def _update_fresh_prices(
     night: _Night, companies: _Companies, codes: Mapping[str, str], report: SourceReport
 ) -> None:
-    key = os.environ.get("SPARCERO_API_KEY", "").strip()
-    if not key:
-        raise ValueError("secret SPARCERO_API_KEY absent")
-    prices = sparcero_prices.download_prices(key, codes, night.prices_since, night.today, report)
+    prices = sparcero_prices.download_prices(
+        _sparcero_key(), codes, night.prices_since, night.today, report
+    )
     if not prices:
         raise ValueError("aucun cours")
     write_prices(prices, datasets.SPARCERO_PRICES, night.directory)

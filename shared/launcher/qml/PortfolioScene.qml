@@ -2,7 +2,8 @@ import QtQuick
 
 // Scène du module Portfolio (écran "Les modules", étape 3 de la
 // passation) : une société dont les ventes montent et dont l'action baisse,
-// puis ce qui contredit l'idée, montré aussi gros que l'idée elle-même.
+// les tendances que le module suit aussi, puis ce qui contredit l'idée,
+// montré aussi gros que l'idée elle-même.
 // Données fictives, signalées comme telles ("Exemple fictif") — voir la
 // passation, règle sur Portfolio et Finance Tracker.
 Item {
@@ -10,7 +11,7 @@ Item {
     objectName: "portfolioScene"
 
     property bool animationsEnabled: true
-    readonly property real endClock: 3.7
+    readonly property real endClock: 4.1
     property real clock: animationsEnabled ? 0 : endClock
 
     // Un trimestre par barre, du plus ancien au plus récent ; 1 : la plus haute.
@@ -117,6 +118,16 @@ Item {
         start: 1.2
     }
 
+    AppText {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 184
+        text: Tr.translate("Et les tendances : matières premières, secteurs, pays, obligations, devises.")
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+        color: Theme.sub
+        opacity: Theme.easeOut(Theme.progress(root.clock, 2.4, 0.5))
+    }
+
     Rectangle {
         anchors.left: parent.left
         anchors.leftMargin: 36
@@ -129,7 +140,7 @@ Item {
         color: Theme.card
         border.width: 2
         border.color: Theme.amber
-        opacity: Theme.easeOut(Theme.progress(root.clock, 3.0, 0.5))
+        opacity: Theme.easeOut(Theme.progress(root.clock, 3.4, 0.5))
 
         Column {
             id: against

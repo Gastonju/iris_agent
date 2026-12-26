@@ -10,14 +10,18 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Source (`nom` dans le manifeste) | Statut | Relue le | Republier gratuitement | Dans une offre payante |
 |---|---|---|---|---|
 | Euronext (`euronext_prices`) | `restricted` | 2026-12-26 | Oui, écrit noir sur blanc | **Non, sans contrat** |
-| Sparcero (`sparcero_prices`) | `restricted` | 2026-12-26 | Oui, pour trois bourses | **Non, sans licence** |
+| Sparcero, cours (`sparcero_prices`) | `restricted` | 2026-12-26 | Oui, pour six bourses | **Non, sans licence** |
+| Sparcero, comptes (`sparcero_accounts`) | `restricted` | 2026-12-26 | Affichage seulement, dans un petit projet | **Non, sans leur offre Business** |
 | SEC, prix de référence (`sec_reference_prices`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, comptes (`sec_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, métiers et pays (`sec_companies`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, annonces de résultats (`sec_releases`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | info-financiere.gouv.fr (`french_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
+| Banque centrale européenne (`ecb_rates`) | `verified` | 2026-12-26 | Oui | Oui |
 | ESMA, liste des titres (`esma_securities`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Idées calculées par Iris (`ideas`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
+| Sparcero, frais des ETF (`sparcero_etfs`) | `restricted` | 2026-12-26 | Affichage seulement, dans un petit projet | **Non, sans leur offre Business** |
+| Tendances calculées par Iris (`trends`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 
 Ce que veut dire chaque statut :
 
@@ -88,16 +92,17 @@ Quatre usages à ne pas confondre :
   2. Une application gratuite qui vend aussi une offre Pro sans ces cours « tire-t-elle un
      avantage commercial » de leur distribution (art. 7) ? À demander avant de lancer l'offre Pro.
 
-## Sparcero : `sparcero_prices`
+## Sparcero, cours : `sparcero_prices`
 
 - **Statut** : `restricted`, relu le 2026-12-26.
 - **Preuve** : [documentation de Sparcero, « License and attribution »](https://sparcero.com/documentation/mifid-ii-api/#licence).
   Voir aussi leur page sur [la licence des données MiFID II](https://sparcero.com/mifid-ii-data-licence/)
   et leurs [conditions générales](https://sparcero.com/terms-and-conditions/).
 - **Fournisseur** : Sparcero, qui rassemble les transactions différées de bourses européennes.
-- **Données** : clôture du jour en euros des actions américaines échangées en Europe, depuis
-  septembre 2025, **sur trois bourses seulement** (tableau plus bas). Prix non corrigés des
-  divisions ni des dividendes.
+- **Données** : clôture du jour en euros des actions échangées en Europe, **sur six bourses
+  seulement** (tableau plus bas). Prix non corrigés des divisions ni des dividendes. Ceux des
+  actions américaines sont publiés, depuis septembre 2025. Ceux des autres pays ne servent qu'à
+  chercher des idées : seuls le dernier cours et le plus haut d'une idée sont publiés.
 - **Adresses** : `https://mifid.sparcero.com/api/1.0/files/last-prices.json.gz` et
   `https://mifid.sparcero.com/api/1.0/cgi/candles/`
 - **Republier** : permis. « *You may Redistribute the data, as long as you redistribute it free of
@@ -122,7 +127,7 @@ d'où vient la donnée, puis les siennes. Les conditions des bourses ont donc é
 |---|---|---|---|
 | Tradegate | `TGAT` | [Tarif 16.1 de Deutsche Börse](https://mds.deutsche-boerse.com/resource/blob/5353328/480628e5e12c9126a6a67030377d2a6e/data/MDDA_Price_List_16_1.pdf) : transactions « *no charge until further notice* », et « *The Onward Dissemination is permitted within Open User Groups* » | Oui |
 | Milan | `XMIL` | Groupe Euronext : [mêmes conditions que plus haut](https://www.euronext.com/sites/default/files/stld/terms_and_conditions_for_delayed_data.pdf) | Oui |
-| Amsterdam | `XAMS` | Groupe Euronext : mêmes conditions | Oui |
+| Amsterdam, Paris, Bruxelles, Lisbonne | `XAMS`, `XPAR`, `XBRU`, `XLIS` | Groupe Euronext : mêmes conditions | Oui |
 | gettex (Munich) | `XMUN` | [Conditions](https://www.gettex.de/en/trading/delayed-data/) : « *The User may not disclose the delayed data to third parties* » | **Non** |
 | Xetra, Francfort | `XETR`, `XFRA` | Même tarif 16.1 : redistribuer les transactions différées coûte 743 € et 372 € par mois | **Non** |
 | Düsseldorf, Munich, Hambourg, Hanovre | `XDUS`, `XMUN`… | Même tarif 16.1 : 96 € par mois et par bourse | **Non** |
@@ -130,7 +135,8 @@ d'où vient la donnée, puis les siennes. Les conditions des bourses ont donc é
 | Cboe Europe | `CEUX`… | [Page des données](https://www.cboe.com/markets/eu/equities/transparency-data) : rien sur la redistribution | **Non** |
 | Stuttgart, Vienne | `XSTU`, `XWBO` | Conditions illisibles : leurs sites refusent la lecture par un programme | **Non** |
 
-Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en euros au lieu de 3 502.
+Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en euros au lieu de 3 502
+(compté avec Tradegate, Milan et Amsterdam).
 
 **Questions ouvertes**
 
@@ -150,6 +156,37 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
    l'ISIN d'une action américaine à partir de fichiers de la SEC. En attendant une réponse, le
    programme ne publie que les ISIN présents dans les données de Sparcero, et **jamais de numéro
    CUSIP**, dont la base est protégée.
+
+## Sparcero, comptes : `sparcero_accounts`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : [conditions générales de Sparcero](https://sparcero.com/terms-and-conditions/). Voir aussi la
+  [documentation des comptes](https://sparcero.com/documentation/company-fundamentals/).
+- **Données** : comptes semestriels des sociétés cotées hors des États-Unis, relevés par Sparcero dans leurs
+  rapports, pour 300 sociétés par nuit au plus : celles dont l'action a beaucoup baissé.
+- **Adresses** : `https://fundamentals.sparcero.com/api/1.0/files/company-list.json.gz` et
+  `https://fundamentals.sparcero.com/api/1.0/cgi/…`
+- **Afficher** : permis dans un petit projet. « *Personal plans (Free, Starter and Growth) allow you to
+  display Sparcero data in small projects only.* » Un petit projet « *is run by a single individual, not by a
+  company* » et « *makes less than $500 USD per month in sales or revenue* ».
+- **Redonner les données** : interdit de les transmettre « *as a competing data service* ». Iris ne publie
+  donc **jamais les comptes reçus** : ni dans un fichier, ni dans ceux qu'une exécution GitHub garde.
+  Seuls quelques chiffres de chaque idée le sont : ventes, hausse, marge, et le chiffre d'un argument.
+- **Mention** : « *you must add a visible credit to Sparcero as text* ». Texte de cette documentation :
+  « Company fundamentals by Sparcero ». Il est affiché sous les idées.
+- **Limite commerciale** : une société, ou 500 dollars de ventes par mois, et il faut leur offre
+  Business. À revoir **avant** la première offre payante ou la création d'une société.
+- **Nombre de demandes** : cinq par jour dans l'offre gratuite, présentée comme un essai. Iris en
+  fait quatre. Une panne ou un quota épuisé n'arrête que la recherche hors des États-Unis.
+- **Clé** : la même que pour les cours, réservée elle aussi à la tâche de nuit. Ce service ne
+  l'accepte que dans l'adresse : elle y est ajoutée au dernier moment, et n'est jamais écrite dans
+  un journal ni dans une erreur.
+- **Exactitude** : « *Values are as first reported, not restated* », et « *Data may be incomplete or
+  incorrect* ». Iris les compare au dernier exercice officiel quand elle l'a (France et SEC) : un
+  écart de plus de 2 % entre les ventes, et la société est écartée.
+- **Question ouverte** : une application gratuite installée par des milliers de personnes reste-t-elle un
+  « petit projet » ? La définition ne parle que de qui la gère et de ce qu'elle rapporte, donc oui
+  à la lettre. À demander à Sparcero avant une diffusion à grande échelle.
 
 ## SEC, prix de référence : `sec_reference_prices`
 
@@ -221,7 +258,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   [Licence Ouverte 2.0](https://github.com/etalab/licence-ouverte/blob/master/LO.md).
 - **Fournisseur** : Direction de l'information légale et administrative (DILA).
 - **Données** : chiffres des rapports annuels étiquetés (format européen ESEF) des sociétés cotées en
-  France.
+  France. Pour les idées françaises, aussi l'adresse et la date de leur dernier rapport et de leur
+  dernière annonce, sans les ouvrir.
 - **Adresses** : `https://www.info-financiere.gouv.fr/api/explore/v2.1/…`, puis les fichiers sur
   `https://fr.ftp.opendatasoft.com`
 - **Republier** : permis, « à des fins commerciales ou non ».
@@ -231,6 +269,21 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   au plus, et ne relit pas un rapport déjà lu.
 - **Question ouverte** : la fiche du jeu de données lui-même laisse le champ « licence » vide. C'est la
   phrase valable pour tout le site qui fonde la publication.
+
+## Banque centrale européenne : `ecb_rates`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : [politique de réutilisation des statistiques](https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html) :
+  « *All publicly available ESCB statistics may be reused free of charge on the condition that the source
+  is quoted […] and that the statistics (including metadata) are not modified* », « *irrespective of any
+  subsequent commercial or non-commercial use* ».
+- **Données** : [taux de change de référence du jour](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
+  Ils servent à comparer la taille des sociétés, et à passer les cours en dollars, chacun au taux de
+  son jour, pour la liste d'idées en dollars. **Aucun taux n'est publié tel quel.**
+- **Mention** : « Source: ECB statistics. »
+- **Exactitude** : ces taux sont publiés « *for information purposes only* ». La BCE déconseille fortement
+  de s'en servir pour une transaction, ce qu'Iris ne fait pas.
+- **Limite commerciale** : aucune trouvée.
 
 ## ESMA, liste des titres : `esma_securities`
 
@@ -262,14 +315,49 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
 - **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
 - **Données** : la liste du jour et le bilan des idées passées (`ideas.json.gz`). Rien n'est
-  téléchargé : tout est calculé avec les cours d'Euronext et de Sparcero et les données de la SEC. Le
-  fichier cite quelques cours par société, l'adresse des documents officiels, et aucun texte des
-  annonces.
-- **Republier** : aux conditions des sources, avec leurs mentions. Tant que des cours d'Euronext et de
-  Sparcero servent au calcul, **pas dans une offre payante sans leur accord**.
+  téléchargé pour elles seules : tout est calculé avec les sources de ce registre. Le fichier cite
+  quelques cours et quelques chiffres par société, l'adresse des documents officiels quand elle est
+  publique, et aucun texte des annonces.
+- **Republier** : aux conditions des sources, avec leurs mentions. Tant que des cours d'Euronext, ou
+  des cours et des comptes de Sparcero, servent au calcul, **pas dans une offre payante sans leur
+  accord**.
 - **Question ouverte, avant de les montrer à beaucoup de monde** : publier des idées sur des actions
   est encadré en Europe, même quand elles sont les mêmes pour tous et gratuites. L'avis de l'AMF ou
   d'un juriste est à demander. Ce registre ne le remplace pas.
+
+## Sparcero, frais des ETF : `sparcero_etfs`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : [conditions générales de Sparcero](https://sparcero.com/terms-and-conditions/). Voir aussi la
+  [documentation des ETF](https://sparcero.com/documentation/etf-details/).
+- **Données** : les frais annuels des 79 ETF et produits cotés que suivent les tendances. La liste
+  entière en compte plus de 16 000.
+- **Adresse** : `https://etfs.sparcero.com/api/1.0/files/etf-list.json`
+- **Afficher** : comme leurs comptes, permis dans un petit projet, avec la mention « ETF data by
+  Sparcero ».
+- **Redonner les données** : interdit « *as a competing data service* ». Iris ne publie **jamais la
+  liste** : seulement ces quelques frais. Elle contient aussi des codes CUSIP et SEDOL, protégés, qui
+  ne sont ni lus ni publiés.
+- **Nombre de demandes** : cinq par jour dans l'offre gratuite. Iris en fait une. En panne, les
+  tendances sortent quand même, et la page dit que les frais sont à vérifier.
+- **Clé** : la même que pour les comptes, avec les mêmes précautions.
+- **Exactitude** : « *Data may be incomplete or incorrect* ». Seul un total des frais est montré ;
+  quand le gérant ne donne que ses frais de gestion, plus bas que le total, Iris le dit inconnu.
+- **Limite commerciale** : la même que pour les comptes.
+- **Question ouverte** : les conditions ne nomment pas les données d'ETF à part. Iris leur applique la
+  règle la plus stricte de ce fournisseur.
+
+## Tendances calculées par Iris : `trends`
+
+- **Statut** : `restricted`, comme la plus stricte de leurs sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : pour chaque matière première, secteur, pays, emprunt d'État et devise, l'évolution de
+  son prix en pourcentage, et la force de ses liens avec les autres (`trends.json.gz`). Les cours de
+  Sparcero et les taux de la BCE servent au calcul : **aucun n'est publié**.
+- **Republier** : aux conditions des sources, avec leurs mentions, donc **pas dans une offre payante
+  sans l'accord de Sparcero et d'Euronext**.
+- **Question ouverte** : la même que pour les idées. L'avis de l'AMF ou d'un juriste est à demander
+  avant de les montrer à beaucoup de monde.
 
 ---
 
@@ -280,7 +368,18 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 | Yahoo Finance, par programme | Pas d'accès officiel ni de droit de republier |
 | Euronext Live | Accès protégé, réservé à l'affichage sur leur site |
 | [Alpha Vantage](https://www.alphavantage.co/realtime_data_policy/), [EODData](https://eoddata.com/products/Default.aspx), [EODHD](https://eodhd.com/pricing), [Marketstack](https://marketstack.com/pricing), [Intrinio](https://intrinio.com/guides/stock-prices-bronze) | Aucun droit de republier gratuitement trouvé. Conditions pas étudiées en détail |
+| Inde, [NSE](https://www.nseindia.com/nse-terms-of-use) | Republier demande leur accord écrit |
 | [IEX, historique](https://iextrading.com/trading/market-data/) | Gratuit, mais une seule bourse américaine et des conditions propres, pas encore lues |
+
+Étudiées pour compléter Sparcero hors des États-Unis, et gardées en réserve :
+
+| Source | Ce qu'elle permet | Pourquoi pas maintenant |
+|---|---|---|
+| Japon, [EDINET](https://disclosure2dl.edinet-fsa.go.jp/guide/static/submit/WZEK0030.html) | Rapports officiels, réutilisables avec la mention | Demande une clé de plus ; Sparcero couvre déjà ces sociétés |
+| Taïwan, [bourse TWSE](https://data.gov.tw/en/license) | Comptes officiels et [clôtures du jour](https://data.gov.tw/en/datasets/11549), licence ouverte, sans clé | Peu de ces actions ont un cours en euros. Les clôtures ne donnent que le dernier jour : il faudrait six mois de relevés avant de mesurer une baisse |
+| Corée du Sud, [OpenDART](https://opendart.fss.or.kr/intro/terms.do) | Rapports officiels, avec une clé | Rien sur le droit de redonner les données |
+| Corée du Sud, [cours sur data.go.kr](https://www.data.go.kr/en/data/15094808/openapi.do) | Cours officiels, gratuits | Demande une clé de plus, et impose de republier aux mêmes conditions |
+| Europe, [point d'accès unique ESAP](https://www.esma.europa.eu/node/223341) | Tous les rapports de l'Union | N'ouvre qu'en juillet 2027 |
 
 **Conséquence** : il n'y a pas aujourd'hui de source gratuite, complète et republiable des cours de
 clôture américains en dollars. Iris publie donc deux jeux incomplets et présentés comme tels : les
@@ -292,7 +391,7 @@ européennes.
 À refaire tous les six mois, avant d'ajouter une source, et avant toute offre payante. Sans cela, le
 programme cesse de publier du neuf au bout de 180 jours. **Une source à la fois** :
 
-1. relire sa page de preuve, et pour Sparcero les conditions des trois bourses gardées ;
+1. relire sa page de preuve, et pour les cours de Sparcero les conditions de Tradegate et d'Euronext ;
 2. mettre à jour sa section dans ce fichier, et son `checked` dans `scripts/market_data/sources.py` ;
 3. si le texte a changé, corriger aussi `licence` ; en cas de doute, mettre `Licence.UNCERTAIN` : la
    source n'est plus publiée, et l'édition suivante ne cite plus ses fichiers.

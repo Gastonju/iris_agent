@@ -1,8 +1,8 @@
-"""Module Portfolio : des sociétés à étudier, les mêmes pour tout le monde.
+"""Module Portfolio : des sociétés à étudier et des tendances, les mêmes pour tout le monde.
 
-Rien n'est demandé et rien n'est envoyé : Iris va chercher un fichier public plusieurs fois par
-jour. Les seuls choix de la personne sont les thèmes qui l'intéressent. Ils cachent des idées, sans
-en changer aucune.
+Rien n'est demandé et rien n'est envoyé : Iris va chercher deux fichiers publics plusieurs fois par
+jour. La personne choisit la devise des listes, et les parties du monde et les thèmes qui
+l'intéressent. Ces choix cachent des idées, sans en changer aucune.
 """
 
 from __future__ import annotations
@@ -10,20 +10,25 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
-from modules.portfolio.entities.idea import Idea, IdeaBook
+from modules.portfolio.adapters.trends_feed import TrendsEdition, TrendsFeed
+from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
+from modules.portfolio.entities.trend import TrendBook
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
-from modules.portfolio.use_cases.identify_theme import Theme, identify_theme
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 
 _ENABLED_SETTING = "portfolio_enabled"
 _THEMES_SETTING = "portfolio_themes"
+_REGIONS_SETTING = "portfolio_regions"
+_CURRENCY_SETTING = "portfolio_currency"
 _SEEN_SETTING = "portfolio_seen_ideas"
 # Le fichier change une fois par jour de bourse ; un PC est souvent rallumé entre-temps.
 _EVERY_MS = 4 * 60 * 60 * 1000
@@ -48,10 +53,10 @@ def _today() -> date:
 
 
 class Portfolio(QObject):
-    """Les idées, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
+    """Les idées et les tendances, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
-    # Édition reçue, ou `None`. Émis par un autre fil.
+    # Idées puis tendances reçues, `None` pour ce qui a manqué. Émis par un autre fil.
     _received = Signal(object)
 
     def __init__(
@@ -61,6 +66,7 @@ class Portfolio(QObject):
         run: Run | None = None,
         today: Callable[[], date] = _today,
         securities: SecurityCatalog | None = None,
+        trends_feed: TrendsFeed | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -70,13 +76,15 @@ class Portfolio(QObject):
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour, à l'heure universelle.
             securities: Recherche d'une action ou d'un ETF.
+            trends_feed: Où lire les tendances.
         """
         super().__init__()
         self._settings, self._today = settings, today
-        self._feed = feed or IdeasFeed()
+        self._feed, self._trends_feed = feed or IdeasFeed(), trends_feed or TrendsFeed()
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
         self._edition: Edition | None = None
+        self._trends: TrendsEdition | None = None
         self._is_on = self._is_asking = self._has_asked = False
         self._received.connect(self._on_received)
         self._timer = QTimer(self)
@@ -121,9 +129,53 @@ class Portfolio(QObject):
         return self._securities
 
     @property
+    def trends(self) -> TrendBook | None:
+        """Tendances mesurées dans la devise choisie, `None` si Iris n'en a encore reçu aucune."""
+        return None if self._trends is None else self._trends.books[self.chosen_currency]
+
+    @property
+    def are_trends_outdated(self) -> bool:
+        """Vrai si leurs cours sont trop vieux pour dire quoi que ce soit."""
+        return self.trends is not None and self._is_too_old(self.trends.prices_until)
+
+    @property
+    def trend_notices(self) -> tuple[str, ...]:
+        """Mentions demandées par les fournisseurs de ces données."""
+        return () if self._trends is None else self._trends.notices
+
+    @property
     def book(self) -> IdeaBook | None:
-        """Tout ce qui est publié sur les idées, `None` si Iris n'a encore rien reçu."""
-        return None if self._edition is None else self._edition.book
+        """Tout ce qui est publié sur les idées, `None` si Iris n'a encore rien reçu.
+
+        Chaque devise a sa liste et son bilan, les mêmes pour tous ceux qui la choisissent.
+        """
+        return None if self._edition is None else self._edition.books[self.currency]
+
+    @property
+    def currencies(self) -> tuple[Currency, ...]:
+        """Devises proposées."""
+        return tuple(Currency)
+
+    @property
+    def chosen_currency(self) -> Currency:
+        """Devise choisie. Sans choix : l'euro, celle des bourses où les cours sont lus."""
+        saved = self._settings.get(_CURRENCY_SETTING)
+        return Currency.DOLLAR if saved == Currency.DOLLAR else Currency.EURO
+
+    @property
+    def currency(self) -> Currency:
+        """Devise de `book` : l'euro tant qu'il n'y a pas de liste dans la devise choisie."""
+        books = {} if self._edition is None else self._edition.books
+        return self.chosen_currency if self.chosen_currency in books else Currency.EURO
+
+    def choose_currency(self, currency: str) -> None:
+        """Passe à la liste et au bilan d'une autre devise.
+
+        Args:
+            currency: L'une de `currencies`.
+        """
+        self._settings.set(_CURRENCY_SETTING, Currency(currency).value)
+        self.changed.emit()
 
     @property
     def notices(self) -> tuple[str, ...]:
@@ -138,19 +190,47 @@ class Portfolio(QObject):
     @property
     def is_outdated(self) -> bool:
         """Vrai si les derniers cours reçus sont trop vieux pour montrer des idées."""
-        return self.book is not None and self._today() - self.book.prices_until > _OLDEST_PRICES
+        return self.book is not None and self._is_too_old(self.book.prices_until)
+
+    def _is_too_old(self, last_prices: date) -> bool:
+        return self._today() - last_prices > _OLDEST_PRICES
 
     @property
     def ideas(self) -> tuple[Idea, ...]:
-        """Idées à montrer : trois au plus, dans les thèmes choisis, et jamais le même pari.
+        """Idées à montrer : trois au plus, parmi ce qui est choisi, et jamais le même pari.
 
         Aucune si les cours sont trop vieux, ou si un an de suivi a montré qu'elles ne valent rien.
         """
         if not self._is_on or self.book is None or self.is_outdated or self.record.failed:
             return ()
-        chosen = self.chosen_themes
-        wanted = [i for i in self.book.ideas if not chosen or identify_theme(i.sic) in chosen]
-        return choose_ideas(wanted)
+        themes, regions = self.chosen_themes, self.chosen_regions
+        return choose_ideas(
+            [
+                idea
+                for idea in self.book.ideas
+                if (not themes or idea.theme in themes) and (not regions or idea.region in regions)
+            ]
+        )
+
+    @property
+    def regions(self) -> tuple[Region, ...]:
+        """Parties du monde proposées, dans l'ordre où elles sont affichées."""
+        return tuple(Region)
+
+    @property
+    def chosen_regions(self) -> frozenset[Region]:
+        """Parties du monde qui intéressent la personne. Aucune : toutes."""
+        saved = self._settings.get(_REGIONS_SETTING)
+        return frozenset(r for r in Region if isinstance(saved, list) and r in saved)
+
+    def choose_region(self, region: str, is_chosen: bool) -> None:
+        """Ajoute ou retire une partie du monde.
+
+        Args:
+            region: L'une de `regions`.
+            is_chosen: Faux pour la retirer.
+        """
+        self._choose(_REGIONS_SETTING, self.chosen_regions, Region(region), is_chosen)
 
     @property
     def themes(self) -> tuple[Theme, ...]:
@@ -170,14 +250,14 @@ class Portfolio(QObject):
             theme: L'un de `themes`.
             is_chosen: Faux pour le retirer.
         """
-        others = self.chosen_themes - {theme}
-        chosen = others | {Theme(theme)} if is_chosen else others
-        self._settings.set(_THEMES_SETTING, sorted(chosen))
-        self.changed.emit()
+        self._choose(_THEMES_SETTING, self.chosen_themes, Theme(theme), is_chosen)
 
-    def theme_of(self, sic: str) -> Theme:
-        """Thème d'une société, d'après le code de son métier."""
-        return identify_theme(sic)
+    def _choose(
+        self, setting: str, chosen: frozenset[StrEnum], choice: StrEnum, is_chosen: bool
+    ) -> None:
+        kept = chosen | {choice} if is_chosen else chosen - {choice}
+        self._settings.set(setting, sorted(kept))
+        self.changed.emit()
 
     @property
     def new_ideas(self) -> int:
@@ -200,11 +280,13 @@ class Portfolio(QObject):
         self._is_on = True
         if self._edition is None:
             self._edition = self._feed.saved(self._today())
+        if self._trends is None:
+            self._trends = self._trends_feed.saved(self._today())
         self._timer.start(_EVERY_MS)
         self._soon.start(delay_ms)
 
     def _ask(self) -> None:
-        """Va chercher la dernière édition, une demande à la fois."""
+        """Va chercher les dernières éditions, une demande à la fois."""
         if self._is_asking:
             return
         self._is_asking = True
@@ -212,15 +294,17 @@ class Portfolio(QObject):
         self._run(lambda: self._fetch(today))
 
     def _fetch(self, today: date) -> None:
-        edition: Edition | None = None
+        found: tuple[Edition | None, TrendsEdition | None] = None, None
         try:
-            edition = self._feed.refresh(today)
+            found = self._feed.refresh(today), self._trends_feed.refresh(today)
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
-            self._received.emit(edition)
+            self._received.emit(found)
 
-    def _on_received(self, edition: Edition | None) -> None:
+    def _on_received(self, found: tuple[Edition | None, TrendsEdition | None]) -> None:
         self._is_asking, self._has_asked = False, True
+        edition, trends = found
+        self._trends = trends or self._trends
         if edition is not None:
             self._edition = edition
         elif self._is_on:
@@ -230,7 +314,7 @@ class Portfolio(QObject):
 
 def _key(idea: Idea) -> str:
     """Une société revient avec de nouveaux comptes : c'est une nouvelle idée."""
-    return f"{idea.company}:{idea.quarter_end}"
+    return f"{idea.company}:{idea.period_end}"
 
 
 def _in_thread(work: Callable[[], None]) -> None:

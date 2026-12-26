@@ -100,7 +100,7 @@ def measure_gain(
     Returns:
         L'évolution, `None` si un des deux cours manque.
     """
-    first, last = (_known_day(prices, day) for day in (start, end))
+    first, last = (known_day(prices, day) for day in (start, end))
     if first is None or last is None:
         return None
     known = [
@@ -116,6 +116,17 @@ def measure_gain(
             is_worst_case = True
             growth /= max(new / old, 1.0)
     return Gain(known[-1][0], growth - 1, is_worst_case)
+
+
+def known_day(prices: Mapping[date, float], day: date) -> date | None:
+    """Dernier jour connu à cette date, `None` s'il est trop ancien.
+
+    Args:
+        prices: Cours, ou taux de change, par jour.
+        day: Le jour voulu.
+    """
+    recent = (day - timedelta(back) for back in range(OLDEST_NEIGHBOUR.days + 1))
+    return next((known for known in recent if known in prices), None)
 
 
 def moves_together(
@@ -134,13 +145,7 @@ def moves_together(
     left, right = (_comparable(*listing, _BET_WINDOW) for listing in (first, second))
     if left is None or right is None:
         return None
-    ours, theirs = dict(left), dict(right)
-    days = sorted(ours.keys() & theirs.keys())[::-1][::_STEP_DAYS][::-1]
-    steps = [
-        (math.log(ours[after] / ours[before]), math.log(theirs[after] / theirs[before]))
-        for before, after in zip(days, days[1:], strict=False)
-        if after - before <= _LONGEST_STEP
-    ]
+    steps = common_steps((dict(left), dict(right)))
     if len(steps) < _FEWEST_STEPS:
         return None
     try:
@@ -149,9 +154,21 @@ def moves_together(
         return None
 
 
-def _known_day(prices: Mapping[date, float], day: date) -> date | None:
-    """Dernier jour connu à cette date, `None` s'il est trop ancien."""
-    return max((known for known in prices if day - OLDEST_NEIGHBOUR <= known <= day), default=None)
+def common_steps(series: Sequence[Mapping[date, float]]) -> list[tuple[float, ...]]:
+    """Variations de plusieurs prix entre les mêmes jours, du plus ancien au plus récent.
+
+    Args:
+        series: Prix comparables d'un bout à l'autre, par jour.
+
+    Returns:
+        Pour chaque pas de trois jours connus de tous, la variation de chacun.
+    """
+    days = sorted(set.intersection(*(set(prices) for prices in series)))[::-1][::_STEP_DAYS][::-1]
+    return [
+        tuple(math.log(prices[after] / prices[before]) for prices in series)
+        for before, after in zip(days, days[1:], strict=False)
+        if after - before <= _LONGEST_STEP
+    ]
 
 
 def _comparable(

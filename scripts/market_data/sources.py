@@ -12,10 +12,13 @@ from enum import StrEnum
 
 from modules.portfolio.entities.daily_price import PriceKind
 from scripts.market_data import (
+    ecb_rates,
     euronext_prices,
     french_accounts,
     listed_securities,
     sec,
+    sparcero_accounts,
+    sparcero_etfs,
     sparcero_prices,
 )
 
@@ -157,6 +160,38 @@ FRENCH_ACCOUNTS = Source(
     date(2026, 12, 26),
     french_accounts.NOTICE,
 )
+# Affichage permis à une personne seule, pour un petit projet, avec la mention : rien de payant.
+SPARCERO_ACCOUNTS = Source(
+    "sparcero_accounts",
+    "Sparcero",
+    "https://sparcero.com/documentation/company-fundamentals/",
+    Licence.RESTRICTED,
+    "https://sparcero.com/terms-and-conditions/",
+    date(2026, 12, 26),
+    sparcero_accounts.NOTICE,
+    caveat="Company fundamentals are as first reported and are not restated.",
+)
+SPARCERO_ETFS = Source(
+    "sparcero_etfs",
+    "Sparcero",
+    "https://sparcero.com/documentation/etf-details/",
+    Licence.RESTRICTED,
+    "https://sparcero.com/terms-and-conditions/",
+    date(2026, 12, 26),
+    sparcero_etfs.NOTICE,
+    caveat="ETF fees may be incomplete or out of date. Check the fund's own documents.",
+)
+ECB_RATES = Source(
+    "ecb_rates",
+    "European Central Bank",
+    "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/"
+    "html/index.en.html",
+    Licence.VERIFIED,
+    "https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/"
+    "html/usage_policy.en.html",
+    date(2026, 12, 26),
+    ecb_rates.NOTICE,
+)
 # Reproduire ce registre est permis en citant la source, sauf les droits d'autrui : ceux qui portent
 # sur les codes américains, contenus dans leur code ISIN, restent une question ouverte.
 ESMA_SECURITIES = Source(
@@ -168,8 +203,7 @@ ESMA_SECURITIES = Source(
     date(2026, 12, 26),
     listed_securities.NOTICE,
 )
-# Les idées sont calculées avec ces sources : elles gardent les conditions de la plus stricte, et
-# sont à relire en même temps que la plus ancienne.
+# Sans l'une de ces sources, aucune idée n'est cherchée.
 IDEA_INPUTS = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -178,17 +212,35 @@ IDEA_INPUTS = (
     SEC_COMPANIES,
     SEC_RELEASES,
 )
+# Sans l'une de celles-ci, les idées ne sont cherchées qu'aux États-Unis.
+WORLD_IDEA_INPUTS = (SPARCERO_ACCOUNTS, ECB_RATES, FRENCH_ACCOUNTS)
+# Les idées sont calculées avec ces sources : elles gardent les conditions de la plus stricte, et
+# sont à relire en même temps que la plus ancienne.
+_ALL_IDEA_INPUTS = IDEA_INPUTS + WORLD_IDEA_INPUTS
 _FREEST_FIRST = tuple(Licence)
 IDEAS = Source(
     "ideas",
     "Iris",
     f"{_REPOSITORY}/blob/master/modules/portfolio/use_cases/find_ideas.py",
-    max((source.licence for source in IDEA_INPUTS), key=_FREEST_FIRST.index),
+    max((source.licence for source in _ALL_IDEA_INPUTS), key=_FREEST_FIRST.index),
     f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
-    min(source.checked for source in IDEA_INPUTS),
+    min(source.checked for source in _ALL_IDEA_INPUTS),
     "Ideas computed by Iris. Not investment advice.",
     caveat="The same list for everyone. The absence of a visible reason for a fall does not mean"
     " that there is none.",
+)
+# Sans les frais, les tendances sortent quand même : la page dit alors qu'ils sont à vérifier.
+TREND_INPUTS = (EURONEXT_PRICES, SPARCERO_PRICES, ECB_RATES, SPARCERO_ETFS)
+TRENDS = Source(
+    "trends",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/modules/portfolio/use_cases/measure_trends.py",
+    max((source.licence for source in TREND_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in TREND_INPUTS),
+    "Trends computed by Iris. Not investment advice.",
+    caveat="The same list for everyone. Two prices that move together do not explain each other,"
+    " and the link can disappear.",
 )
 SOURCES = (
     EURONEXT_PRICES,
@@ -198,6 +250,10 @@ SOURCES = (
     SEC_COMPANIES,
     SEC_RELEASES,
     FRENCH_ACCOUNTS,
+    SPARCERO_ACCOUNTS,
+    ECB_RATES,
     ESMA_SECURITIES,
     IDEAS,
+    SPARCERO_ETFS,
+    TRENDS,
 )

@@ -16,13 +16,17 @@ from PySide6.QtWidgets import QApplication
 from modules.portfolio import portfolio
 from modules.portfolio.adapters import published_file
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
+from modules.portfolio.adapters.trends_feed import TrendsFeed
+from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.idea import IdeaBook, Market, Region, SearchSteps, Theme
+from modules.portfolio.entities.trend import Gains, TrendBook
 from modules.portfolio.portfolio import Portfolio
-from modules.portfolio.use_cases.identify_theme import Theme
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 from shared.web_file import WebFile
-from tests._ideas import LAST_DAY, book, edition, idea, tracked
+from tests._ideas import LAST_DAY, book, edition, foreign_idea, idea, tracked
 from tests._statements import TODAY
+from tests._trends import trend_book
 
 _RELEASE = "https://github.com/Gastonju/iris_agent/releases/download/market-data/"
 
@@ -76,11 +80,34 @@ class TestFeed:
     def test_the_file_of_the_night_job_is_read(self, feed: IdeasFeed) -> None:
         received = feed.refresh(TODAY)
         assert received is not None
-        assert received.book == book()
+        assert received.books == {Currency.EURO: book()}
         # Les mentions que Sparcero et Euronext demandent partout où leurs cours sont montrés.
         assert "Market data by Sparcero" in received.notices[0]
         assert "© 2026 Euronext N.V." in received.notices[1]
         assert "U.S. Securities and Exchange Commission" in received.notices[2]
+        assert {"Company fundamentals by Sparcero.", "Source: ECB statistics."} < {
+            *received.notices
+        }
+
+    def test_dollars_never_go_without_their_credit(self, tmp_path: Path) -> None:
+        found = _Site(edition(tmp_path / "robot", book(), in_dollars=book()))
+        content = found.manifest
+        del content["sources"]["ecb_rates"]
+        found.manifest = content
+        assert IdeasFeed(tmp_path / "pc", found).refresh(TODAY) is None
+
+    @pytest.mark.parametrize("is_worldwide", [True, False])
+    def test_an_edition_without_the_credits_from_abroad(
+        self, tmp_path: Path, is_worldwide: bool
+    ) -> None:
+        """Une ancienne édition ne les connaît pas. Une nouvelle ne peut pas les oublier."""
+        steps = {Market.WORLD if is_worldwide else Market.AMERICAN: SearchSteps(1, 1, 1)}
+        found = _Site(edition(tmp_path / "robot", book(steps=steps, ideas=())))
+        content = found.manifest
+        del content["sources"]["sparcero_accounts"]
+        found.manifest = content
+        received = IdeasFeed(tmp_path / "pc", found).refresh(TODAY)
+        assert (received is None) is is_worldwide
 
     def test_the_last_edition_is_kept_on_the_computer(
         self, feed: IdeasFeed, tmp_path: Path
@@ -102,7 +129,7 @@ class TestFeed:
         feed.refresh(TODAY)
         site.put(edition(tmp_path / "next", book(ideas=()), "20261228T041755Z"))
         received = feed.refresh(TODAY)
-        assert received is not None and received.book.ideas == ()
+        assert received is not None and received.books[Currency.EURO].ideas == ()
         names = {path.name for path in (tmp_path / "pc").iterdir()}
         assert names == {"manifest.json", site.data_name}
 
@@ -113,7 +140,7 @@ class TestFeed:
         (tmp_path / "pc" / site.data_name).write_bytes(b"cut")
         assert feed.saved(TODAY) is None
         received = feed.refresh(TODAY)
-        assert received is not None and received.book == book()
+        assert received is not None and received.books == {Currency.EURO: book()}
 
     def test_a_full_disk_does_not_hide_the_ideas(self, site: _Site, tmp_path: Path) -> None:
         (tmp_path / "pc").write_text("un fichier à la place du dossier", encoding="utf-8")
@@ -235,7 +262,11 @@ class _Bench:
     def restart(self) -> Portfolio:
         feed = IdeasFeed(self._folder / "pc", self.site)
         self.module = Portfolio(
-            self.settings, feed, run=self.waiting.append, today=lambda: self.today
+            self.settings,
+            feed,
+            run=self.waiting.append,
+            today=lambda: self.today,
+            trends_feed=TrendsFeed(self._folder / "trends", self.site),
         )
         self.module.changed.connect(self._count)
         return self.module
@@ -243,12 +274,12 @@ class _Bench:
     def _count(self) -> None:
         self.changes += 1
 
-    def publish(self, **changes: object) -> None:
-        self.site.put(edition(self._folder / "robot", book(**changes)))
+    def publish(self, *, in_dollars: IdeaBook | None = None, **changes: object) -> None:
+        self.site.put(edition(self._folder / "robot", book(**changes), in_dollars=in_dollars))
 
-    def receive(self, **changes: object) -> Portfolio:
+    def receive(self, *, in_dollars: IdeaBook | None = None, **changes: object) -> Portfolio:
         """Démarre le module et lui donne une édition."""
-        self.publish(**changes)
+        self.publish(in_dollars=in_dollars, **changes)
         self.module.start()
         self.work()
         return self.module
@@ -293,7 +324,8 @@ class TestModule:
         monkeypatch.setattr(portfolio, "datetime", InNewYork)
         assert InNewYork.now().date() == TODAY - timedelta(1)
         settings, feed = SettingsStore(tmp_path / "settings.json"), IdeasFeed(tmp_path / "pc", site)
-        module = Portfolio(settings, feed, run=lambda work: work())
+        trends = TrendsFeed(tmp_path / "trends", site)
+        module = Portfolio(settings, feed, run=lambda work: work(), trends_feed=trends)
         module._ask()
         assert module.book == book()
 
@@ -381,7 +413,8 @@ class TestShownIdeas:
         assert [shown.company for shown in module.ideas] == ["1", "3", "4"]
 
     def test_themes_hide_ideas_without_changing_them(self, bench: _Bench) -> None:
-        chip, drug, mine = idea("1"), idea("2", sic="2834"), idea("3", sic="1040")
+        chip, drug = idea("1"), idea("2", theme=Theme.HEALTH)
+        mine = idea("3", theme=Theme.MATERIALS)
         module = bench.receive(ideas=(chip, drug, mine))
         assert module.ideas == (chip, drug, mine)
         module.choose_theme("health", True)
@@ -397,9 +430,26 @@ class TestShownIdeas:
         module.choose_theme("materials", False)
         assert module.ideas == (chip, drug, mine)
 
+    def test_parts_of_the_world_hide_ideas_too(self, bench: _Bench) -> None:
+        american, german = idea("1"), foreign_idea("2")
+        french = foreign_idea("3", region=Region.FRANCE, theme=Theme.HEALTH)
+        module = bench.receive(ideas=(american, german, french))
+        assert module.ideas == (american, german, french)
+        module.choose_region("france", True)
+        assert module.ideas == (french,)
+        module.choose_theme("industry", True)
+        assert module.ideas == ()
+        module.choose_region("europe", True)
+        assert module.ideas == (german,)
+        restarted = bench.restart()
+        restarted.start()
+        assert restarted.chosen_regions == {Region.FRANCE, Region.EUROPE}
+        assert restarted.ideas == (german,)
+
+    @pytest.mark.parametrize("setting", ["portfolio_themes", "portfolio_regions"])
     @pytest.mark.parametrize("saved", ["health", 3, ["unknown", 4, None], {"health": 1}])
-    def test_damaged_themes_are_ignored(self, bench: _Bench, saved: object) -> None:
-        bench.settings.set("portfolio_themes", saved)
+    def test_damaged_choices_are_ignored(self, bench: _Bench, setting: str, saved: object) -> None:
+        bench.settings.set(setting, saved)
         assert bench.receive().ideas == book().ideas
 
     def test_nothing_is_shown_with_old_prices(self, bench: _Bench) -> None:
@@ -424,6 +474,110 @@ class TestShownIdeas:
         assert len(module.ideas) == shown
 
 
+class TestCurrency:
+    """Une liste et un bilan par devise, les mêmes pour tous ceux qui la choisissent."""
+
+    def test_the_choice_brings_its_own_list_and_is_kept(self, bench: _Bench) -> None:
+        year_ago = TODAY - timedelta(days=365)
+        failed = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
+        in_dollars = book(ideas=(idea("7", price=63.0, high=120.0),), tracked=failed[:3])
+        module = bench.receive(in_dollars=in_dollars)
+        changes = bench.changes
+        assert module.currency == module.chosen_currency == Currency.EURO
+        assert (module.book, module.record.issued) == (book(), 1)
+        module.choose_currency("USD")
+        assert bench.changes == changes + 1
+        assert module.currency == module.chosen_currency == Currency.DOLLAR
+        assert (module.book, module.record.issued) == (in_dollars, 3)
+        assert module.ideas == in_dollars.ideas
+        restarted = bench.restart()
+        restarted.start()
+        assert restarted.book == in_dollars
+        restarted.choose_currency("EUR")
+        assert restarted.book == book()
+
+    def test_a_failure_in_one_currency_does_not_hide_the_other(self, bench: _Bench) -> None:
+        year_ago = TODAY - timedelta(days=365)
+        failed = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
+        module = bench.receive(in_dollars=book(tracked=failed))
+        assert module.ideas
+        module.choose_currency("USD")
+        assert module.record.failed and not module.ideas
+
+    def test_euros_until_the_other_list_arrives(self, bench: _Bench) -> None:
+        module = bench.receive()
+        module.choose_currency("USD")
+        assert (module.chosen_currency, module.currency) == (Currency.DOLLAR, Currency.EURO)
+        assert module.book == book()
+        bench.publish(in_dollars=book(ideas=()))
+        bench.work()
+        assert module.currency is Currency.DOLLAR
+
+    @pytest.mark.parametrize("saved", ["GBP", 3, ["USD"], None])
+    def test_a_damaged_choice_means_euros(self, bench: _Bench, saved: object) -> None:
+        bench.settings.set("portfolio_currency", saved)
+        assert bench.receive(in_dollars=book(ideas=())).currency is Currency.EURO
+
+
+class TestTrends:
+    """Un second fichier, qui peut manquer sans gêner les idées, et l'inverse."""
+
+    @staticmethod
+    def _publish(bench: _Bench, in_dollars: TrendBook | None = None) -> None:
+        books = {Currency.EURO: trend_book(), Currency.DOLLAR: in_dollars or trend_book()}
+        bench.site.put(edition(bench._folder / "robot", book(), trends=books))
+
+    def test_they_come_with_the_ideas_and_say_their_sources(self, bench: _Bench) -> None:
+        self._publish(bench)
+        bench.module.start()
+        assert (bench.module.trends, bench.module.trend_notices) == (None, ())
+        assert not bench.module.are_trends_outdated
+        bench.work()
+        assert bench.module.trends == trend_book()
+        assert "ETF data by Sparcero" in "\n".join(bench.module.trend_notices)
+        assert bench.changes == 1
+
+    def test_they_are_measured_again_in_the_chosen_currency(self, bench: _Bench) -> None:
+        dollars = trend_book(world=Gains(0.04, 0.06, 0.31))
+        self._publish(bench, dollars)
+        bench.module.start()
+        bench.work()
+        bench.module.choose_currency("USD")
+        assert bench.module.trends == dollars
+
+    def test_ideas_do_without_them(self, bench: _Bench) -> None:
+        module = bench.receive()
+        assert module.trends is None
+        assert module.ideas == book().ideas
+        assert module.status is ModuleStatus.RUNNING
+
+    def test_they_do_without_new_ideas(self, bench: _Bench) -> None:
+        self._publish(bench)
+        del bench.site.files[bench.site.data_name]
+        bench.module.start()
+        bench.work()
+        assert bench.module.trends == trend_book()
+        assert bench.module.book is None
+
+    def test_the_last_ones_stay_when_the_internet_is_gone(self, bench: _Bench) -> None:
+        self._publish(bench)
+        bench.module.start()
+        bench.work()
+        bench.site.files.clear()
+        bench.work()
+        assert bench.module.trends == trend_book()
+        bench.restart().start()
+        assert bench.module.trends == trend_book()
+
+    def test_old_prices_say_nothing_any_more(self, bench: _Bench) -> None:
+        self._publish(bench)
+        bench.module.start()
+        bench.work()
+        assert not bench.module.are_trends_outdated
+        bench.today = TODAY + timedelta(days=15)
+        assert bench.module.are_trends_outdated
+
+
 class TestNewIdeas:
     """L'Accueil prévient une fois, pas tous les jours."""
 
@@ -438,13 +592,13 @@ class TestNewIdeas:
 
     def test_new_accounts_make_a_new_idea(self, bench: _Bench) -> None:
         bench.receive().mark_seen()
-        later = idea(quarter_end=date(2026, 10, 31))
+        later = idea(period_end=date(2026, 10, 31))
         bench.publish(ideas=(later, idea("2")))
         bench.work()
         assert bench.module.new_ideas == 2
 
     def test_a_hidden_idea_is_not_seen(self, bench: _Bench) -> None:
-        module = bench.receive(ideas=(idea("1"), idea("2", sic="2834")))
+        module = bench.receive(ideas=(idea("1"), idea("2", theme=Theme.HEALTH)))
         module.choose_theme("health", True)
         module.mark_seen()
         module.choose_theme("health", False)

@@ -221,7 +221,9 @@ class StatementKind(StrEnum):
 
     YEAR = "year"
     QUARTER = "quarter"
-    # Les quatre derniers trimestres, qui débordent souvent sur deux exercices.
+    HALF_YEAR = "half_year"
+    # Les quatre derniers trimestres ou les deux derniers semestres, qui débordent souvent sur
+    # deux exercices.
     TRAILING_YEAR = "trailing_year"
 
 
@@ -261,7 +263,10 @@ class Statement:
 
 @dataclass(frozen=True)
 class StatementHistory:
-    """Relevés d'une société, du plus récent au plus ancien, rangés par durée."""
+    """Relevés d'une société, du plus récent au plus ancien, rangés par durée.
+
+    `quarters` contient des semestres quand la société n'est connue que par ceux-là.
+    """
 
     years: tuple[Statement, ...] = ()
     quarters: tuple[Statement, ...] = ()
@@ -272,7 +277,7 @@ class StatementHistory:
         match kind:
             case StatementKind.YEAR:
                 return self.years
-            case StatementKind.QUARTER:
+            case StatementKind.QUARTER | StatementKind.HALF_YEAR:
                 return self.quarters
             case StatementKind.TRAILING_YEAR:
                 return self.trailing_years

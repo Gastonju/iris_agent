@@ -15,6 +15,40 @@ from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.statement import StatementHistory
 
 
+class Market(StrEnum):
+    """Où Iris lit les comptes d'une société, donc ce qu'elle a pu vérifier."""
+
+    # Chaque trimestre, dans les documents officiels de la SEC, annonces de résultats comprises.
+    AMERICAN = "american"
+    # Chaque semestre, dans les chiffres relevés par Sparcero. Aucune annonce n'est lue.
+    WORLD = "world"
+
+
+class Region(StrEnum):
+    """Partie du monde d'une société, dans l'ordre où elles sont proposées."""
+
+    UNITED_STATES = "united_states"
+    FRANCE = "france"
+    EUROPE = "europe"
+    ASIA = "asia"
+    ELSEWHERE = "elsewhere"
+
+
+class Theme(StrEnum):
+    """Grand thème d'une société, dans l'ordre où ils sont proposés."""
+
+    ELECTRONICS = "electronics"
+    SOFTWARE = "software"
+    HEALTH = "health"
+    ENERGY = "energy"
+    INDUSTRY = "industry"
+    MATERIALS = "materials"
+    CONSUMER = "consumer"
+    TRANSPORT = "transport"
+    MEDIA = "media"
+    OTHER = "other"
+
+
 class Obstacle(StrEnum):
     """Ce qui écarte une société : une raison visible à sa chute, ou un fait incertain."""
 
@@ -43,8 +77,12 @@ class Doubt(StrEnum):
     PILING_STOCKS = "piling_stocks"
     WHOLE_SECTOR = "whole_sector"
     HEAVY_DEBT = "heavy_debt"
+    # Les chiffres reçus ne disent pas si elle a racheté d'autres sociétés.
+    MAYBE_BOUGHT = "maybe_bought"
     # Toujours vrai : ne pas avoir trouvé la raison ne veut pas dire qu'il n'y en a pas.
     UNKNOWN_CAUSE = "unknown_cause"
+    # Plus fort que le précédent : Iris n'a même pas pu lire ce que la société a annoncé.
+    UNREAD_NEWS = "unread_news"
 
 
 @dataclass(frozen=True)
@@ -68,9 +106,9 @@ class Listing:
     """Un titre coté d'une société.
 
     Attributes:
-        ticker: Son code en bourse aux États-Unis.
+        ticker: Son code en bourse, dans son pays.
         isin: Son code international.
-        prices: Ses cours bruts en euros, par jour de bourse.
+        prices: Ses cours bruts, par jour de bourse, tous dans la même devise.
         jumps: Ses sauts de prix, expliqués ou non.
     """
 
@@ -90,8 +128,35 @@ class Announcement:
 
 
 @dataclass(frozen=True)
+class Abroad:
+    """Ce qui remplace le code SIC pour une société dont les comptes ne sont pas à la SEC.
+
+    Attributes:
+        region: Sa partie du monde.
+        country: Son pays, en anglais, comme l'écrit la source.
+        sector: Son métier, pour la comparer à ses voisines. Jamais publié.
+        theme: Son grand thème.
+    """
+
+    region: Region
+    country: str
+    sector: str
+    theme: Theme
+
+
+@dataclass(frozen=True)
 class Candidate:
-    """Ce qu'il faut savoir d'une société pour chercher si elle est une idée."""
+    """Ce qu'il faut savoir d'une société pour chercher si elle est une idée.
+
+    Attributes:
+        company: Son numéro à la SEC, ou le code ISIN de son action hors des États-Unis.
+        name: Son nom.
+        sic: Code de son métier à la SEC, vide s'il est inconnu.
+        history: Ses comptes, par trimestre, ou par semestre hors des États-Unis.
+        listings: Ses titres cotés.
+        announcements: Ses annonces de résultats.
+        abroad: Ce qu'on sait d'elle si ses comptes ne sont pas à la SEC.
+    """
 
     company: str
     name: str
@@ -99,6 +164,12 @@ class Candidate:
     history: StatementHistory
     listings: tuple[Listing, ...]
     announcements: tuple[Announcement, ...] = ()
+    abroad: Abroad | None = None
+
+    @property
+    def market(self) -> Market:
+        """Où ses comptes sont lus."""
+        return Market.WORLD if self.abroad else Market.AMERICAN
 
 
 @dataclass(frozen=True)
@@ -106,28 +177,33 @@ class Idea:
     """Une société qui passe le tri, telle qu'elle est ce jour-là.
 
     Attributes:
-        company: Numéro de la société à la SEC.
+        company: Numéro de la société à la SEC, ou code ISIN de son action hors des États-Unis.
         name: Son nom.
         ticker: Son code en bourse.
         isin: Code du titre dont vient le cours.
-        sic: Code de son métier, vide s'il est inconnu.
-        quarter_end: Dernier jour du trimestre comparé au même, un an plus tôt.
-        accounts_day: Jour où ses comptes sont sortis.
-        accounts_source: Page officielle de ces comptes.
-        announcement_day: Jour de l'annonce de résultats.
-        announcement_source: Page officielle de cette annonce.
+        market: Où ses comptes ont été lus.
+        region: Sa partie du monde.
+        country: Son pays, en anglais, vide si ses comptes sont à la SEC.
+        theme: Son grand thème.
+        period_end: Dernier jour de la période comparée à la même, un an plus tôt : un trimestre,
+            ou un semestre hors des États-Unis.
+        accounts_day: Jour où ses comptes sont sortis, `None` s'il est inconnu.
+        accounts_source: Page officielle de ces comptes, vide s'il n'y en a pas de publique.
+        announcement_day: Jour de sa dernière annonce, `None` si Iris n'en connaît aucune.
+        announcement_source: Page officielle de cette annonce, vide si Iris n'en connaît aucune.
         currency: Devise des ventes.
-        revenue: Ventes du trimestre.
+        revenue: Ventes de la période.
         growth: Leur hausse sur un an.
-        growth_before: La même, un trimestre plus tôt.
-        margin: Marge opérationnelle du trimestre.
+        growth_before: La même, une période plus tôt.
+        margin: Marge opérationnelle de la période ; hors des États-Unis, résultat avant intérêts
+            et impôt, gains exceptionnels compris.
         margin_before: La même, un an plus tôt.
         backlog_growth: Variation sur un an des commandes à livrer, `None` si elle n'en publie pas.
         guidance_raised: Vrai si la direction dit relever ses prévisions.
         price_day: Jour du dernier cours.
-        price: Ce cours, en euros.
+        price: Ce cours, dans la devise de la liste.
         high_day: Jour du plus haut des six derniers mois.
-        high: Ce plus haut, en euros, corrigé des divisions d'actions.
+        high: Ce plus haut, dans la même devise, corrigé des divisions d'actions.
         arguments: Ce qui contredit l'idée, le plus fort en premier. Jamais vide.
         next_accounts_by: Jour où ses prochains comptes doivent être sortis, d'après la loi.
         moves_with: Autres idées du jour dont l'action bouge comme la sienne : un seul pari.
@@ -137,11 +213,14 @@ class Idea:
     name: str
     ticker: str
     isin: str
-    sic: str
-    quarter_end: date
-    accounts_day: date
+    market: Market
+    region: Region
+    country: str
+    theme: Theme
+    period_end: date
+    accounts_day: date | None
     accounts_source: str
-    announcement_day: date
+    announcement_day: date | None
     announcement_source: str
     currency: str
     revenue: float
@@ -166,18 +245,24 @@ class Idea:
 
     @property
     def least_growth(self) -> float:
-        """Hausse des ventes sous laquelle, au prochain trimestre, l'idée est fausse."""
+        """Hausse des ventes sous laquelle, à la prochaine période, l'idée est fausse."""
         return self.growth / 2
 
 
 @dataclass(frozen=True)
 class SearchSteps:
-    """Sociétés restantes après chaque étape du tri.
+    """Sociétés restantes après chaque étape du tri, pour un marché.
+
+    Aux États-Unis, la croissance est cherchée avant la chute. Ailleurs c'est l'inverse : seuls les
+    comptes des sociétés dont l'action a chuté sont demandés.
 
     Attributes:
-        examined: Celles dont les comptes et le cours sont récents et lisibles.
-        growing: Parmi elles, celles dont les ventes montent fort.
-        fallen: Parmi elles, celles dont l'action a beaucoup baissé.
+        examined: Celles dont les comptes et le cours sont récents et lisibles. Hors des
+            États-Unis, le cours suffit.
+        growing: Aux États-Unis, celles dont les ventes montent fort ; ailleurs, celles dont
+            l'action a en plus beaucoup baissé.
+        fallen: Aux États-Unis, celles dont l'action a en plus beaucoup baissé ; ailleurs, toutes
+            celles dont l'action a beaucoup baissé et dont les comptes sont récents et lisibles.
         obstacles: Ce qui a écarté les autres. Une même société peut avoir plusieurs obstacles.
     """
 
@@ -189,10 +274,13 @@ class SearchSteps:
 
 @dataclass(frozen=True)
 class IdeaSearch:
-    """Résultat d'un tri : les idées du jour, la plus appuyée en premier, et leur compte."""
+    """Résultat d'un tri : les idées du jour, la plus appuyée en premier, et leur compte.
+
+    Un marché dont les données manquent ce jour-là n'est pas dans `steps`.
+    """
 
     ideas: tuple[Idea, ...]
-    steps: SearchSteps
+    steps: Mapping[Market, SearchSteps]
 
 
 @dataclass(frozen=True)
@@ -200,21 +288,21 @@ class TrackedIdea:
     """Une idée figée le jour de sa sortie, et ce qu'elle est devenue. Jamais effacée.
 
     Attributes:
-        company: Numéro de la société à la SEC.
+        company: Numéro de la société à la SEC, ou code ISIN de son action hors des États-Unis.
         name: Son nom.
         ticker: Son code en bourse.
         isin: Code du titre suivi.
         found_on: Jour où l'idée est sortie.
-        quarter_end: Trimestre qui l'a fait sortir.
-        growth: Hausse des ventes ce trimestre-là.
+        period_end: Trimestre ou semestre qui l'a fait sortir.
+        growth: Hausse des ventes cette période-là.
         among_first: Vrai si elle faisait partie des trois affichées d'office ce jour-là.
         price_day: Jour du cours de départ.
-        price: Cours de départ, en euros.
+        price: Cours de départ, dans la devise de la liste.
         measured_on: Jour du dernier cours qui a servi à la mesurer.
         gain: Variation de l'action entre ces deux jours, sans les dividendes.
         fund_gain: Variation du fonds Monde entre les mêmes jours, `None` s'il est inconnu.
-        next_quarter_end: Trimestre qui a donné la réponse, `None` tant qu'elle n'est pas connue.
-        next_growth: Hausse des ventes à ce trimestre, `None` si elle n'est pas calculable.
+        next_period_end: Période qui a donné la réponse, `None` tant qu'elle n'est pas connue.
+        next_growth: Hausse des ventes de cette période, `None` si elle n'est pas calculable.
         is_worst_case: Vrai si l'action a sauté sans explication : `gain` est alors le moins
             favorable des résultats possibles.
         is_stale: Vrai si plus aucun cours n'est arrivé depuis `measured_on`.
@@ -225,7 +313,7 @@ class TrackedIdea:
     ticker: str
     isin: str
     found_on: date
-    quarter_end: date
+    period_end: date
     growth: float
     among_first: bool
     price_day: date
@@ -233,7 +321,7 @@ class TrackedIdea:
     measured_on: date
     gain: float = 0.0
     fund_gain: float | None = None
-    next_quarter_end: date | None = None
+    next_period_end: date | None = None
     next_growth: float | None = None
     is_worst_case: bool = False
     is_stale: bool = False
@@ -244,6 +332,11 @@ class TrackedIdea:
         return None if self.next_growth is None else self.next_growth >= self.growth / 2
 
     @property
+    def is_too_early(self) -> bool:
+        """Aucun cours n'est sorti depuis le cours de départ : `gain` ne dit encore rien."""
+        return self.measured_on <= self.price_day and not self.is_stale
+
+    @property
     def lead(self) -> float | None:
         """Avance de l'action sur le fonds Monde, `None` si l'un des deux est inconnu."""
         return None if self.fund_gain is None else self.gain - self.fund_gain
@@ -251,18 +344,20 @@ class TrackedIdea:
 
 @dataclass(frozen=True)
 class IdeaBook:
-    """Tout ce qui est publié sur les idées.
+    """Tout ce qui est publié sur les idées cherchées dans une devise.
+
+    Tous ses cours et tous ses gains sont dans cette devise.
 
     Attributes:
         searched_on: Jour du dernier tri.
         prices_until: Dernier jour de cours connu.
-        steps: Compte des étapes de ce tri.
+        steps: Compte des étapes de ce tri, pour chaque marché cherché ce jour-là.
         ideas: Idées du jour, la plus appuyée en premier.
         tracked: Toutes les idées sorties depuis le début, de la plus ancienne à la plus récente.
     """
 
     searched_on: date
     prices_until: date
-    steps: SearchSteps
+    steps: Mapping[Market, SearchSteps]
     ideas: tuple[Idea, ...] = ()
     tracked: tuple[TrackedIdea, ...] = ()

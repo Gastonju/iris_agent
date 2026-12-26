@@ -5,23 +5,7 @@ C'est le seul réglage : il cache des idées, il n'en change aucune et n'en ajou
 
 from __future__ import annotations
 
-from enum import StrEnum
-
-
-class Theme(StrEnum):
-    """Thèmes proposés, dans l'ordre où ils sont affichés."""
-
-    ELECTRONICS = "electronics"
-    SOFTWARE = "software"
-    HEALTH = "health"
-    ENERGY = "energy"
-    INDUSTRY = "industry"
-    MATERIALS = "materials"
-    CONSUMER = "consumer"
-    TRANSPORT = "transport"
-    MEDIA = "media"
-    OTHER = "other"
-
+from modules.portfolio.entities.idea import Theme
 
 # Codes SIC de chaque thème. Le premier intervalle qui convient l'emporte.
 _THEME_OF_CODES = (
