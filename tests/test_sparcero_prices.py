@@ -45,11 +45,11 @@ class TestPrices:
         *series: dict[str, Any],
         venues: tuple[str, ...] = ("XMIL", "TGAT"),
         fields: tuple[str, ...] = ("t", "c", "v"),
+        isins: tuple[str, ...] = (_APPLE,),
     ) -> list[DailyPrice]:
         self.asked: list[list[str]] = []
-        last = {
-            _APPLE: {venue: {"EUR": {"p": 1, "t": 1}} for venue in venues},
-            "DE0007164600": {"XMIL": {"EUR": {"p": 1, "t": 1}}},
+        last = {isin: {venue: {"EUR": {"p": 1, "t": 1}} for venue in venues} for isin in isins} | {
+            "DE0007164600": {"XMIL": {"EUR": {"p": 1, "t": 1}}}
         }
 
         def download(url: str, host: str, _size: int, *, key: str) -> io.BytesIO:
@@ -64,7 +64,7 @@ class TestPrices:
 
         monkeypatch.setattr(sparcero_prices, "download", download)
         self.report = SourceReport()
-        return sparcero_prices.download_prices(_KEY, [_APPLE, _OTHER], _SINCE, _TODAY, self.report)
+        return sparcero_prices.download_prices(_KEY, [*isins, _OTHER], _SINCE, _TODAY, self.report)
 
     def test_most_active_exchange_wins_each_day(self, monkeypatch: pytest.MonkeyPatch) -> None:
         prices = self._run(
@@ -194,10 +194,15 @@ class TestPrices:
         assert all(f"`{venue}`" in licences for venue in sparcero_prices.ALLOWED_VENUES)
 
     def test_long_list_is_asked_in_several_parts(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        venues = tuple(f"V{n:03d}" for n in range(150))
-        monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset(venues))
-        self._run(monkeypatch, venues=venues)
-        assert [len(pairs) for pairs in self.asked] == [100, 50]
+        venues = ("XMIL", "TGAT", "XAMS")
+        isins = tuple(f"US{n:010d}" for n in range(50))
+        self._run(monkeypatch, venues=venues, isins=isins)
+        assert [len(pairs) for pairs in self.asked] == [99, 51]
+        # Les bourses d'un titre restent ensemble : la plus active se choisit dans une réponse.
+        shared = {pair.split(":")[1] for pair in self.asked[0]}
+        assert shared.isdisjoint(pair.split(":")[1] for pair in self.asked[1])
+        wanted = {f"{venue}:{isin}" for venue in venues for isin in isins}
+        assert sorted(pair for pairs in self.asked for pair in pairs) == sorted(wanted)
 
     def test_unexpected_answer_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with pytest.raises(ValueError, match="inattendues"):

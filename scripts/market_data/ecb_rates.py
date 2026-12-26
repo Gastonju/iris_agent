@@ -1,7 +1,8 @@
 """Taux de change officiels, publiés par la Banque centrale européenne.
 
-Ils servent à comparer la taille de sociétés qui comptent en devises différentes, et à passer les
-cours en dollars, chacun au taux de son jour. Aucun taux n'est publié tel quel.
+Ils servent à comparer la taille de sociétés qui comptent en devises différentes, à passer les cours
+dans une autre devise, chacun au taux de son jour, et à séparer dans un portefeuille ce qui vient du
+titre de ce qui vient de sa monnaie. Ils sont republiés sans aucun changement.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ _FILE = "eurofxref-hist.csv"
 _MAX_BYTES = 5_000_000
 _MAX_FILE_BYTES = 20_000_000
 # Les cours que le projet connaît commencent le 10 septembre 2025.
-_FIRST_DAY = date(2025, 9, 1)
+FIRST_PRICES = date(2025, 9, 1)
 # La BCE suit une trentaine de devises. Nettement moins, et le fichier est coupé.
 _FEWEST_CURRENCIES = 20
 _UNKNOWN = "N/A"
@@ -35,7 +36,7 @@ _OLDEST = timedelta(days=7)
 
 
 def download_rates(today: date, report: SourceReport) -> dict[date, dict[str, float]]:
-    """Lit les taux de chaque jour depuis septembre 2025.
+    """Lit les taux de chaque jour depuis la naissance de l'euro, en 1999.
 
     Args:
         today: Jour en cours.
@@ -74,7 +75,7 @@ def _read_file() -> str:
 def _read_days(rows: Iterable[dict[str, str]]) -> Iterable[tuple[date, dict[str, float]]]:
     for row in rows:
         day = date.fromisoformat(row["Date"]) if row.get("Date") else None
-        if day is None or day < _FIRST_DAY:
+        if day is None:
             continue
         # La ligne finit par une virgule : sa dernière colonne n'a ni nom ni valeur.
         known = {

@@ -1,0 +1,594 @@
+"""Ce que la fenêtre d'Iris peut lire et changer du portefeuille de la personne."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from typing import Any, Protocol
+
+
+class PurchaseItem(Protocol):
+    """Un achat."""
+
+    @property
+    def key(self) -> str:
+        """Son numéro sur ce PC."""
+        ...
+
+    @property
+    def isin(self) -> str:
+        """Code du titre."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Nom du titre."""
+        ...
+
+    @property
+    def kind(self) -> str:
+        """Nature du titre, parmi `securities_page.KIND_LABELS`."""
+        ...
+
+    @property
+    def quantity(self) -> float:
+        """Nombre de titres."""
+        ...
+
+    @property
+    def price(self) -> float:
+        """Prix payé pour un titre."""
+        ...
+
+    @property
+    def currency(self) -> str:
+        """Devise payée."""
+        ...
+
+    @property
+    def day(self) -> date | None:
+        """Jour de l'achat, `None` s'il est inconnu."""
+        ...
+
+
+class GainItem(Protocol):
+    """Ce qu'une ligne a gagné ou perdu."""
+
+    @property
+    def amount(self) -> float:
+        """Gain."""
+        ...
+
+    @property
+    def share(self) -> float:
+        """Le même, en part de ce qui a été payé."""
+        ...
+
+    @property
+    def currency(self) -> str:
+        """Devise du calcul : celle payée si une date d'achat manque."""
+        ...
+
+    @property
+    def from_price(self) -> float | None:
+        """Part du gain venue du titre lui-même."""
+        ...
+
+    @property
+    def from_exchange(self) -> float | None:
+        """Part venue du mouvement de sa monnaie."""
+        ...
+
+
+class ExposureItem(Protocol):
+    """De quoi dépend un titre."""
+
+    @property
+    def currency(self) -> str | None:
+        """Monnaie, `None` s'il y en a plusieurs ou si Iris ne sait pas."""
+        ...
+
+    @property
+    def is_hedged(self) -> bool:
+        """Le fonds annule les mouvements des autres monnaies."""
+        ...
+
+
+class LineItem(Protocol):
+    """Tous les achats d'un même titre."""
+
+    @property
+    def isin(self) -> str:
+        """Code du titre."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Son nom."""
+        ...
+
+    @property
+    def kind(self) -> str:
+        """Sa nature."""
+        ...
+
+    @property
+    def purchases(self) -> Sequence[PurchaseItem]:
+        """Ses achats."""
+        ...
+
+    @property
+    def quantity(self) -> float:
+        """Nombre de titres."""
+        ...
+
+    @property
+    def exposure(self) -> ExposureItem:
+        """De quelle monnaie il dépend."""
+        ...
+
+    @property
+    def value(self) -> float | None:
+        """Sa valeur, `None` sans cours récent."""
+        ...
+
+    @property
+    def price_day(self) -> date | None:
+        """Jour de ce cours."""
+        ...
+
+    @property
+    def weight(self) -> float | None:
+        """Sa part de l'argent."""
+        ...
+
+    @property
+    def gain(self) -> GainItem | None:
+        """Gain ou perte depuis l'achat."""
+        ...
+
+    @property
+    def week_change(self) -> float | None:
+        """Évolution cette semaine."""
+        ...
+
+    @property
+    def split_ratio(self) -> float:
+        """Division d'actions sans doute pas comptée dans la quantité, 1 s'il n'y en a pas."""
+        ...
+
+    @property
+    def broken_on(self) -> date | None:
+        """Jour d'un saut de prix inexpliqué depuis l'achat."""
+        ...
+
+
+class WorldItem(Protocol):
+    """Les mêmes sommes placées dans un fonds Monde."""
+
+    @property
+    def cost(self) -> float:
+        """Somme comparée."""
+        ...
+
+    @property
+    def value(self) -> float:
+        """Ce qu'elle vaut aujourd'hui."""
+        ...
+
+    @property
+    def world_value(self) -> float:
+        """Ce que le fonds Monde en aurait fait."""
+        ...
+
+    @property
+    def since(self) -> date:
+        """Premier achat comparé."""
+        ...
+
+
+class SliceItem(Protocol):
+    """Une part du portefeuille."""
+
+    @property
+    def code(self) -> str:
+        """Une devise ou un endroit. Vide : plusieurs monnaies, ou inconnue."""
+        ...
+
+    @property
+    def share(self) -> float:
+        """Ce qu'elle pèse."""
+        ...
+
+
+class ValuationItem(Protocol):
+    """Ce que vaut le portefeuille."""
+
+    @property
+    def currency(self) -> str:
+        """Devise des montants."""
+        ...
+
+    @property
+    def until(self) -> date:
+        """Dernière séance connue."""
+        ...
+
+    @property
+    def lines(self) -> Sequence[LineItem]:
+        """Les titres, le plus gros en premier."""
+        ...
+
+    @property
+    def value(self) -> float:
+        """Valeur totale."""
+        ...
+
+    @property
+    def cost(self) -> float:
+        """Ce qu'ont coûté les lignes dont le gain est connu dans cette devise."""
+        ...
+
+    @property
+    def gain(self) -> float:
+        """Leur gain."""
+        ...
+
+    @property
+    def world(self) -> WorldItem | None:
+        """Comparaison avec un fonds Monde."""
+        ...
+
+    @property
+    def currencies(self) -> Sequence[SliceItem]:
+        """Part de chaque monnaie."""
+        ...
+
+    @property
+    def places(self) -> Sequence[SliceItem]:
+        """Part de chaque endroit."""
+        ...
+
+
+class RiskLineItem(Protocol):
+    """Ce qu'une ligne apporte au risque."""
+
+    @property
+    def isin(self) -> str:
+        """Code du titre."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Son nom."""
+        ...
+
+    @property
+    def share(self) -> float:
+        """Sa part dans les mouvements."""
+        ...
+
+
+class FallItem(Protocol):
+    """Pire baisse."""
+
+    @property
+    def share(self) -> float:
+        """Sa taille."""
+        ...
+
+    @property
+    def start(self) -> date:
+        """Semaine du plus haut."""
+        ...
+
+    @property
+    def end(self) -> date:
+        """Semaine du plus bas."""
+        ...
+
+    @property
+    def recovered_on(self) -> date | None:
+        """Semaine où le plus haut a été retrouvé."""
+        ...
+
+
+class RewardItem(Protocol):
+    """Rendement comparé au risque (ratio de Sharpe)."""
+
+    @property
+    def value(self) -> float:
+        """Le ratio."""
+        ...
+
+    @property
+    def low(self) -> float:
+        """Bas de sa fourchette."""
+        ...
+
+    @property
+    def high(self) -> float:
+        """Haut de sa fourchette."""
+        ...
+
+    @property
+    def world(self) -> float:
+        """Celui d'un fonds Monde."""
+        ...
+
+
+class RiskItem(Protocol):
+    """Risque du portefeuille."""
+
+    @property
+    def since(self) -> date:
+        """Début des mesures."""
+        ...
+
+    @property
+    def until(self) -> date:
+        """Fin des mesures."""
+        ...
+
+    @property
+    def weeks(self) -> int:
+        """Nombre de semaines mesurées."""
+        ...
+
+    @property
+    def covered(self) -> float:
+        """Part de l'argent mesurée."""
+        ...
+
+    @property
+    def left_out(self) -> Sequence[str]:
+        """Lignes non mesurées."""
+        ...
+
+    @property
+    def lines(self) -> Sequence[RiskLineItem]:
+        """La plus risquée en premier."""
+        ...
+
+    @property
+    def bets(self) -> float:
+        """Nombre de paris vraiment différents."""
+        ...
+
+    @property
+    def volatility(self) -> float:
+        """Ampleur habituelle des mouvements sur un an."""
+        ...
+
+    @property
+    def bad_week(self) -> float:
+        """Perte dépassée une semaine sur vingt."""
+        ...
+
+    @property
+    def awful_week(self) -> float:
+        """Perte moyenne de ces semaines-là."""
+        ...
+
+    @property
+    def fall(self) -> FallItem | None:
+        """Pire baisse."""
+        ...
+
+    @property
+    def beta(self) -> float:
+        """Mouvement quand un fonds Monde bouge de 1."""
+        ...
+
+    @property
+    def world_share(self) -> float:
+        """Part des mouvements expliquée par ce fonds."""
+        ...
+
+    @property
+    def reward(self) -> RewardItem | None:
+        """Rendement comparé au risque."""
+        ...
+
+    @property
+    def concentration(self) -> str:
+        """Voyant, parmi `holdings_page.LIGHT_COLORS`."""
+        ...
+
+    @property
+    def diversification(self) -> str:
+        """Voyant."""
+        ...
+
+    @property
+    def movement(self) -> str:
+        """Voyant."""
+        ...
+
+
+class ShockItem(Protocol):
+    """Mauvaise nouvelle imaginée."""
+
+    @property
+    def kind(self) -> str:
+        """Laquelle, parmi `holdings_page.SHOCK_TEXTS`."""
+        ...
+
+    @property
+    def fall(self) -> float:
+        """Baisse imaginée."""
+        ...
+
+    @property
+    def about(self) -> str:
+        """Devise ou société qui baisse."""
+        ...
+
+    @property
+    def loss(self) -> float:
+        """Ce qu'elle coûterait."""
+        ...
+
+
+class ReviewItem(Protocol):
+    """Un portefeuille vu sous tous ses angles."""
+
+    @property
+    def valuation(self) -> ValuationItem:
+        """Ce qu'il vaut."""
+        ...
+
+    @property
+    def risk(self) -> RiskItem | None:
+        """Son risque, `None` s'il y a trop peu de recul."""
+        ...
+
+    @property
+    def shocks(self) -> Sequence[ShockItem]:
+        """Ce que coûteraient de mauvaises nouvelles."""
+        ...
+
+
+class FoundLineItem(Protocol):
+    """Un achat lu dans un relevé."""
+
+    @property
+    def isin(self) -> str:
+        """Code du titre."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Son nom dans le relevé, parfois vide."""
+        ...
+
+    @property
+    def quantity(self) -> float | None:
+        """Nombre de titres."""
+        ...
+
+    @property
+    def price(self) -> float | None:
+        """Prix payé."""
+        ...
+
+    @property
+    def currency(self) -> str | None:
+        """Devise payée."""
+        ...
+
+    @property
+    def day(self) -> date | None:
+        """Jour de l'achat."""
+        ...
+
+    @property
+    def is_sure(self) -> bool:
+        """Faux si un nombre est peut-être mal lu."""
+        ...
+
+
+class StatementItem(Protocol):
+    """Un relevé."""
+
+    @property
+    def lines(self) -> Sequence[FoundLineItem]:
+        """Ce qui est encore détenu."""
+        ...
+
+    @property
+    def sold(self) -> int:
+        """Titres entièrement revendus."""
+        ...
+
+    @property
+    def unclear(self) -> Sequence[str]:
+        """Titres vendus sans que l'achat soit dans le relevé."""
+        ...
+
+
+class HoldingsControls(Protocol):
+    """Le portefeuille de la personne."""
+
+    @property
+    def changed(self) -> Any:
+        """Signal Qt sans argument."""
+        ...
+
+    @property
+    def state(self) -> str:
+        """Où il en est, parmi `holdings_page.STATE_TEXTS`, ou « empty » ou « ready »."""
+        ...
+
+    @property
+    def purchases(self) -> Sequence[PurchaseItem]:
+        """Tous les achats."""
+        ...
+
+    @property
+    def currencies(self) -> Sequence[str]:
+        """Devises dans lesquelles un achat peut être entré."""
+        ...
+
+    @property
+    def notices(self) -> Sequence[str]:
+        """Mentions demandées par les fournisseurs des données."""
+        ...
+
+    @property
+    def review(self) -> ReviewItem | None:
+        """Le portefeuille chiffré."""
+        ...
+
+    @property
+    def statement(self) -> StatementItem | None:
+        """Relevé lu, à valider."""
+        ...
+
+    @property
+    def file_problem(self) -> str | None:
+        """Pourquoi un fichier ne donne rien, parmi `holdings_import.PROBLEM_TEXTS`."""
+        ...
+
+    @property
+    def is_reading_file(self) -> bool:
+        """Un relevé est en train d'être lu."""
+        ...
+
+    def new_purchase(
+        self,
+        isin: str,
+        name: str,
+        kind: str,
+        quantity: float,
+        price: float,
+        currency: str,
+        day: date | None,
+    ) -> Any:
+        """Prépare un achat sans l'enregistrer. Lève `ValueError` s'il est impossible."""
+        ...
+
+    def simulate(self, purchase: Any) -> ReviewItem | None:
+        """Le portefeuille avec un achat de plus. Rien n'est enregistré."""
+        ...
+
+    def add(self, purchases: Sequence[Any], replacing: str = "") -> bool:
+        """Enregistre des achats. Faux si le PC a refusé."""
+        ...
+
+    def remove(self, key: str) -> bool:
+        """Retire un achat. Faux si le PC a refusé."""
+        ...
+
+    def start_over(self) -> bool:
+        """Repart d'un portefeuille vide, sans effacer l'ancien fichier."""
+        ...
+
+    def read_file(self, path: Path) -> None:
+        """Lit le relevé d'un courtier, sans rien enregistrer."""
+        ...
+
+    def forget_file(self) -> None:
+        """Oublie le relevé lu."""
+        ...

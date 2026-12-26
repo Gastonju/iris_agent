@@ -44,6 +44,7 @@ from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
 from modules.planner.adapters import provider
+from modules.portfolio.adapters import holdings_file
 from modules.tutor import course, ear
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
@@ -59,6 +60,7 @@ from shared.module_status import ModuleStatus
 from shared.pdf_text import scanned_pages
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
+from tests._holdings import FakeVault
 from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
 
 
@@ -72,6 +74,13 @@ def _no_real_relay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _no_real_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Aucun test ne parle à Google ou Outlook, même quand Iris y est connectée sur ce PC."""
     monkeypatch.setattr(provider, "_IDENTITY_FILE", tmp_path / "no_identity.json")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_portfolio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Aucun test ne lit ni ne remplace le portefeuille entré dans Iris sur ce PC, ni sa clé."""
+    monkeypatch.setattr(holdings_file, "portfolio_dir", lambda: tmp_path / "holdings")
+    monkeypatch.setattr(holdings_file, "_SystemVault", FakeVault)
 
 
 @pytest.fixture(autouse=True)

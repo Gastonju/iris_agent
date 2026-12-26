@@ -13,8 +13,9 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QWidget
 
 from modules.portfolio.portfolio import Portfolio
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import overview_page, portfolio_screen
+from shared.launcher import holdings_page, overview_page, portfolio_screen
 from shared.launcher.economy_page import EconomyPage
+from shared.launcher.holdings_page import HoldingsPage
 from shared.launcher.home_window import SCREEN_MODULES, SCREEN_PORTFOLIO_DETAIL, HomeWindow
 from shared.launcher.ideas_page import DISCLAIMER, IdeasPage
 from shared.launcher.module_catalog import PORTFOLIO_KEY
@@ -77,12 +78,24 @@ class TestTabs:
     def test_each_tab_shows_its_page_under_the_disclaimer(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)
         assert _shown(screen, OverviewPage) and not _shown(screen, SecuritiesPage)
-        pages = (OverviewPage, IdeasPage, TrendsPage, NewsPage, EconomyPage, SecuritiesPage)
+        pages = (
+            OverviewPage,
+            HoldingsPage,
+            IdeasPage,
+            TrendsPage,
+            NewsPage,
+            EconomyPage,
+            SecuritiesPage,
+        )
         for title, page in zip(TABS, pages, strict=True):
             shown_button(screen, title).click()
             assert shown_button(screen, title).isChecked()
             assert [other for other in pages if _shown(screen, other)] == [page]
-            assert DISCLAIMER in shown_text(screen)
+            said = shown_text(screen)
+            # Le portefeuille parle de la personne : il a sa propre phrase, et jamais l'autre.
+            own = page is HoldingsPage
+            assert (DISCLAIMER in said, holdings_page.DISCLAIMER in said) == (not own, own)
+            assert "Iris n'est pas un conseiller financier." in said
 
     def test_the_overview_leads_to_each_page(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)
@@ -92,11 +105,12 @@ class TestTabs:
             if found.text() == "Tout voir" and found.isVisibleTo(screen)
         ]
         assert [button.accessibleName() for button in see_all] == [
+            "Tout voir : Ton portefeuille",
             "Tout voir : Idées",
             "Tout voir : Tendances",
             "Tout voir : Actualité",
         ]
-        see_all[1].click()
+        see_all[2].click()
         assert _shown(screen, TrendsPage) and shown_button(screen, "Tendances").isChecked()
 
     def test_a_search_continues_where_the_securities_are(self, module: Portfolio) -> None:
@@ -132,8 +146,10 @@ class TestTabs:
         said = shown_text(screen)
         assert "En pause" in said and "Actif" not in said
         assert said.count("Portfolio est en pause") == 1
-        assert "Euro" not in {
-            found.text() for found in screen.findChildren(QPushButton) if found.isVisibleTo(screen)
+        assert "Devise" not in {
+            found.accessibleName()
+            for found in screen.findChildren(QPushButton)
+            if found.isVisibleTo(screen)
         }
         shown_button(screen, "Activer").click()
         assert "Actif" in shown_text(screen)

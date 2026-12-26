@@ -39,7 +39,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
         received: bool = True,
         **changes: object,
     ) -> Portfolio:
-        every = trends or {Currency.EURO: trend_book(), Currency.DOLLAR: trend_book()}
+        every = trends or dict.fromkeys(Currency, trend_book())
         files = edition(tmp_path / f"robot{len(made)}", book(**changes), trends=every)
         folder = tmp_path / f"pc{len(made)}"
         module = started_portfolio(folder, files if received else None, today)
@@ -92,7 +92,7 @@ class TestTrends:
             Topic.CHINA, kind=TrendKind.COUNTRY, gains=Gains(-0.09, -0.1, 0.5), links=()
         )
         same = trend_book(trend(), gold, falling, currency_trend())
-        said = shown_text(_page(make({Currency.EURO: same, Currency.DOLLAR: same})))
+        said = shown_text(_page(make(dict.fromkeys(Currency, same))))
         for text in ("Pétrole", "+6 %", "Chine", "−9 %", "Dollar canadien", "face à l'euro"):
             assert text in said, text
         assert "Or" not in said.splitlines()

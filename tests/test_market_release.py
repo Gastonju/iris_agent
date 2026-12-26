@@ -22,6 +22,7 @@ from modules.portfolio.entities.company_accounts import (
     Rejection,
 )
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Income, Security, SecurityKind
@@ -39,6 +40,7 @@ from scripts.market_data import (
     french_accounts,
     futures_positions,
     gas_storage,
+    histories,
     ideas,
     legacy,
     listed_securities,
@@ -674,6 +676,7 @@ class TestLicences:
             "bls",
             "eia",
             "economy",
+            "histories",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -1097,7 +1100,7 @@ class TestJob:
             (american_prices, "download_prices", source("prices", prices)),
             (sparcero_prices, "download_prices", source("sparcero", [fresh])),
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
-            (ecb_rates, "download_rates", source("rates", {_DAY: {"EUR": 1.0, "USD": 1.05}})),
+            (ecb_rates, "download_rates", source("rates", {_DAY: dict.fromkeys(Currency, 1.05)})),
             (world_companies, "read_candidates", source("world", [])),
             (ideas, "prepare_ideas", source("ideas", None)),
             (sparcero_etfs, "download_fees", source("fees", {})),
@@ -1113,6 +1116,7 @@ class TestJob:
             (gas_storage, "read_gas_storage", source("eia", None)),
             (economy, "prepare_economy", source("economy", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
+            (histories, "prepare_histories", source("histories", None)),
         )
         for module, name, fake in fakes:
             monkeypatch.setattr(module, name, fake)
@@ -1137,6 +1141,7 @@ class TestJob:
             "accounts",
             "accounts-us",
             "companies-us",
+            "exchange-rates",
             "price-jumps-us",
             "prices-euronext-2026-12",
             "prices-sparcero-2026-12",
@@ -1176,7 +1181,7 @@ class TestJob:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
         everything = (
             "euronext france companies accounts prices sparcero releases rates press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy".split()
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories".split()
         )
         blocked = {
             "down": (*everything, "securities"),
@@ -1309,7 +1314,7 @@ class TestJob:
     ) -> None:
         everything = (
             "euronext france companies sec rates securities press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy".split()
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories".split()
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
@@ -1335,7 +1340,7 @@ class TestJob:
             (
                 {"key": ""},
                 "secret SPARCERO_API_KEY absent",
-                {"sparcero_prices", "sparcero_etfs", "trends"},
+                {"sparcero_prices", "sparcero_etfs", "trends", "histories"},
             ),
         ],
     )

@@ -2,7 +2,8 @@
 
 Rien n'est demandé et rien n'est envoyé : Iris va chercher des fichiers publics plusieurs fois par
 jour. La personne choisit la devise des listes, et les parties du monde et les thèmes qui
-l'intéressent. Ces choix cachent des idées, sans en changer aucune.
+l'intéressent. Ces choix cachent des idées, sans en changer aucune. Son portefeuille, si elle en
+entre un, reste sur son PC et ne change rien aux idées non plus.
 """
 
 from __future__ import annotations
@@ -19,10 +20,11 @@ from modules.portfolio.adapters.ideas_feed import Edition as IdeasEdition
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.shared_feeds import Edition, SharedFeeds
 from modules.portfolio.entities.currency import Currency
-from modules.portfolio.entities.economy import EconomyBook
+from modules.portfolio.entities.economy import EconomyBook, Zone
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
 from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import TrendBook
+from modules.portfolio.holdings import Holdings
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
@@ -43,6 +45,8 @@ _RETRY_MS = 10 * 60 * 1000
 # Les bourses ferment quatre jours de suite au plus. Au-delà, un cours ne dit plus rien.
 _OLDEST_PRICES = timedelta(days=10)
 _MOST_REMEMBERED = 200
+# Zones dont Iris suit les taux : ailleurs, elle ne sait pas ce que rapporte l'argent sans risque.
+_ZONES = {Currency.EURO: Zone.EURO_AREA, Currency.DOLLAR: Zone.UNITED_STATES}
 
 Run = Callable[[Callable[[], None]], None]
 
@@ -90,6 +94,7 @@ class Portfolio(QObject):
         today: Callable[[], date] = _today,
         securities: SecurityCatalog | None = None,
         shared_feeds: SharedFeeds | None = None,
+        holdings: Holdings | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -100,12 +105,15 @@ class Portfolio(QObject):
             today: Date du jour, à l'heure universelle.
             securities: Recherche d'une action ou d'un ETF.
             shared_feeds: Où lire les tendances, l'actualité et l'économie.
+            holdings: Portefeuille de la personne.
         """
         super().__init__()
         self._settings, self._today = settings, today
         self._feed, self._shared = feed or IdeasFeed(), shared_feeds or SharedFeeds()
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
+        self._holdings = holdings or Holdings(run=self._run, today=today)
+        self._holdings.use_basis(self._basis)
         self._known = _Received()
         self._is_on = self._is_asking = self._has_asked = False
         self._received.connect(self._on_received)
@@ -149,6 +157,22 @@ class Portfolio(QObject):
     def securities(self) -> SecurityCatalog:
         """Recherche d'une action ou d'un ETF."""
         return self._securities
+
+    @property
+    def holdings(self) -> Holdings:
+        """Portefeuille de la personne."""
+        return self._holdings
+
+    def _basis(self) -> tuple[Currency, float | None]:
+        """Devise choisie, et ce que l'argent sans risque y a rapporté depuis un an."""
+        currency = self.chosen_currency
+        zone = _ZONES.get(currency)
+        rates = self.economy.rates if self.economy else ()
+        short = next((known.short for known in rates if known.zone is zone), None)
+        if short is None:
+            return currency, None
+        start = short.value if short.year_ago is None else short.year_ago
+        return currency, (start + short.value) / 2
 
     @property
     def trends(self) -> TrendBook | None:
@@ -206,7 +230,7 @@ class Portfolio(QObject):
     def chosen_currency(self) -> Currency:
         """Devise choisie. Sans choix : l'euro, celle des bourses où les cours sont lus."""
         saved = self._settings.get(_CURRENCY_SETTING)
-        return Currency.DOLLAR if saved == Currency.DOLLAR else Currency.EURO
+        return next((known for known in Currency if known == saved), Currency.EURO)
 
     @property
     def currency(self) -> Currency:
@@ -333,11 +357,13 @@ class Portfolio(QObject):
         )
         # Ce qui est déjà en mémoire est au moins aussi récent que la copie.
         self._known = saved.updated(self._known)
+        self._holdings.open()
         self._timer.start(_EVERY_MS)
         self._soon.start(delay_ms)
 
     def _ask(self) -> None:
         """Va chercher les dernières éditions, une demande à la fois."""
+        self._holdings.open()
         if self._is_asking:
             return
         self._is_asking = True

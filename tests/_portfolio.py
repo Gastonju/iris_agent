@@ -3,26 +3,41 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtWidgets import QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QWidget
 
+from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
+from modules.portfolio.adapters.holdings_file import HoldingsFile
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
+from modules.portfolio.adapters.securities_feed import SecuritiesFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
+from modules.portfolio.holdings import Holdings
 from modules.portfolio.portfolio import Portfolio
+from modules.portfolio.security_catalog import SecurityCatalog
 from shared.app_settings import SettingsStore
 from shared.web_file import WebFile
+from tests._holdings import FakeVault
 from tests._statements import TODAY
 
 
-def started_portfolio(folder: Path, files: Path | None, today: date = TODAY) -> Portfolio:
+def started_portfolio(
+    folder: Path,
+    files: Path | None,
+    today: date = TODAY,
+    vault: FakeVault | None = None,
+    securities: Mapping[str, bytes] | None = None,
+) -> Portfolio:
     """Démarre un module qui a déjà demandé la dernière édition.
 
     Args:
         folder: Dossier vide, pour ses copies et ses réglages.
         files: Édition en ligne, `None` si Internet ne répond pas.
         today: Date du jour.
+        vault: Coffre où est la clé du portefeuille (un vide par défaut).
+        securities: Liste des titres en ligne (voir `securities_edition`), aucune par défaut.
     """
 
     def download(address: str, max_bytes: int) -> WebFile | None:
@@ -30,12 +45,28 @@ def started_portfolio(folder: Path, files: Path | None, today: date = TODAY) -> 
         name = address.rpartition("/")[2]
         return None if files is None else WebFile(address, (files / name).read_bytes())
 
+    def download_list(address: str, max_bytes: int) -> WebFile | None:
+        del max_bytes
+        content = (securities or {}).get(address.rpartition("/")[2])
+        return None if content is None else WebFile(address, content)
+
     module = Portfolio(
         SettingsStore(folder / "settings.json"),
         IdeasFeed(folder / "pc", download),
         run=lambda work: work(),
         today=lambda: today,
+        securities=SecurityCatalog(
+            SecuritiesFeed(folder / "securities", download_list),
+            run=lambda work: work(),
+            today=lambda: today,
+        ),
         shared_feeds=SharedFeeds(folder / "shared", download),
+        holdings=Holdings(
+            HoldingsFile(folder / "holdings", vault or FakeVault()),
+            HoldingsFeeds(folder / "shared", download),
+            run=lambda work: work(),
+            today=lambda: today,
+        ),
     )
     module.start()
     module._ask()
@@ -56,3 +87,14 @@ def shown_button(widget: QWidget, text: str) -> QPushButton:
         for found in widget.findChildren(QPushButton)
         if found.text() == text and found.isVisibleTo(widget)
     )
+
+
+def pick(widget: QWidget, name: str, choice: str) -> None:
+    """Prend un choix dans le bouton déroulant affiché qui porte ce nom accessible."""
+    button = next(
+        found
+        for found in widget.findChildren(QPushButton)
+        if found.accessibleName() == name and found.isVisibleTo(widget)
+    )
+    (menu,) = button.findChildren(QMenu)
+    next(action for action in menu.actions() if action.text() == choice).trigger()

@@ -83,8 +83,18 @@ THEME_LABELS = {
     "other": "Autres",
 }
 _EURO, _DOLLAR = "EUR", "USD"
-CURRENCY_LABELS = {_EURO: "Euro", _DOLLAR: "Dollar"}
-_SYMBOLS = {_EURO: "€", _DOLLAR: "$"}
+CURRENCY_LABELS = {
+    _EURO: "Euro",
+    _DOLLAR: "Dollar américain",
+    "GBP": "Livre sterling",
+    "CHF": "Franc suisse",
+    "JPY": "Yen",
+    "CAD": "Dollar canadien",
+    "AUD": "Dollar australien",
+    "CNY": "Yuan",
+}
+# Les autres monnaies s'écrivent avec leur code : « $ » désigne déjà le dollar américain.
+_SYMBOLS = {_EURO: "€", _DOLLAR: "$", "GBP": "£"}
 OBSTACLE_LABELS = {
     "dilution": "beaucoup de nouvelles actions créées",
     "cash_goes_out": "plus d'argent qui sort que d'argent qui rentre",
@@ -274,8 +284,19 @@ def number(value: float, decimals: int, *, signed: bool = False) -> str:
     return f"{sign}{digits}"
 
 
-def _price(amount: float, currency: str) -> str:
-    return QLocale(translator.language).toCurrencyString(amount, _SYMBOLS[currency], 2)
+def money(amount: float, currency: str, decimals: int = 2, *, signed: bool = False) -> str:
+    """Somme écrite comme dans la langue de la personne, avec sa devise.
+
+    Args:
+        amount: La somme.
+        currency: Sa devise, en trois lettres.
+        decimals: Chiffres après la virgule.
+        signed: Écrit aussi le signe d'un gain.
+    """
+    rounded, symbol = round(amount, decimals), _SYMBOLS.get(currency, f"{currency} ")
+    text = QLocale(translator.language).toCurrencyString(float(abs(rounded)), symbol, decimals)
+    sign = "−" if rounded < 0 else "+" if signed and rounded > 0 else ""
+    return f"{sign}{text}".strip()
 
 
 def _sales(amount: float, currency: str) -> str:
@@ -417,7 +438,9 @@ class IdeasPage(QWidget):
         if self._shows_choices:
             top.append(self._choices())
         if self._ideas.currency != self._ideas.chosen_currency:
-            missing = tr("Pas encore de liste en dollars : voici celle en euros.")
+            missing = tr(
+                "Les idées sont cherchées en euros et en dollars. Voici la liste en euros."
+            )
             top.append(make_paragraph(missing, theme.amber_dark, bold=True))
         return [*top, *shown, self._search(book), self._record(book, record), self._notices()]
 
@@ -471,10 +494,10 @@ class IdeasPage(QWidget):
             (
                 tr("Action"),
                 tr("{price} le {day}, soit {fall} depuis les {high} du {high_day}.").format(
-                    price=_price(idea.price, self._ideas.currency),
+                    price=money(idea.price, self._ideas.currency),
                     day=long_date(idea.price_day),
                     fall=percent(idea.fall),
-                    high=_price(idea.high, self._ideas.currency),
+                    high=money(idea.high, self._ideas.currency),
                     high_day=long_date(idea.high_day),
                 ),
             ),

@@ -353,6 +353,18 @@ ECONOMY = Source(
     "Economic figures gathered by Iris from official sources. Not investment advice.",
     caveat="Official figures are often revised after their first release.",
 )
+HISTORY_INPUTS = (SPARCERO_PRICES, EURONEXT_PRICES, SEC_REFERENCE_PRICES)
+HISTORIES = Source(
+    "histories",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/scripts/market_data/histories.py",
+    max((source.licence for source in HISTORY_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in HISTORY_INPUTS),
+    "Weekly closing prices gathered by Iris from delayed market data.",
+    caveat="Prices in euros on six European venues, without dividends. Splits are corrected only"
+    " when proven.",
+)
 SOURCES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -371,4 +383,5 @@ SOURCES = (
     NEWS,
     *ECONOMY_INPUTS,
     ECONOMY,
+    HISTORIES,
 )

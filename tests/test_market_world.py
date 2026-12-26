@@ -73,10 +73,11 @@ class TestRates:
     def test_units_for_one_euro_each_day(self, monkeypatch: pytest.MonkeyPatch) -> None:
         days = ("2026-12-24", "2026-12-23", "2025-09-01", "2025-08-29", "1999-01-04")
         rates, report = self._read(monkeypatch, self._archive(*days))
-        assert set(rates) == {date(2026, 12, 24), date(2026, 12, 23), date(2025, 9, 1)}
+        # Un achat peut dater de plusieurs années : tout est gardé, depuis la naissance de l'euro.
+        assert set(rates) == set(map(date.fromisoformat, days))
         last = rates[date(2026, 12, 24)]
         assert (last["EUR"], last["USD"], len(last)) == (1.0, 1.1723, 31)
-        assert report.coverage == {"days": 3, "currencies": 30, "last_day": "2026-12-24"}
+        assert report.coverage == {"days": 5, "currencies": 30, "last_day": "2026-12-24"}
 
     @pytest.mark.parametrize(
         ("days", "count", "rate"),

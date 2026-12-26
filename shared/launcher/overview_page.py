@@ -11,11 +11,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
+from shared.launcher.holdings_page import make_light_pill, why_no_holdings
 from shared.launcher.ideas_controls import IdeaItem
 from shared.launcher.ideas_page import (
     doubt_text,
     idea_country,
     make_sources,
+    money,
     one_line,
     percent,
     why_no_idea,
@@ -52,12 +54,13 @@ from shared.ui_theme.theme import Theme
 # Titres des autres onglets (textes sources en français, à traduire avec `tr()`).
 IDEAS, TRENDS, NEWS = "Idées", "Tendances", "Actualité"
 ECONOMY, SECURITIES = "Économie", "Actions et ETF"
+HOLDINGS = "Ton portefeuille"
 _IDEAS_SHARE, _TRENDS_SHARE = 3, 2
 _EVENTS_SHOWN = 3
 
 
 class OverviewPage(QWidget):
-    """Une recherche, les idées du moment, ce qui bouge, et l'actualité."""
+    """Une recherche, ton portefeuille, les idées du moment, ce qui bouge, et l'actualité."""
 
     def __init__(
         self,
@@ -86,6 +89,7 @@ class OverviewPage(QWidget):
         self._layout.addWidget(self._body)
         self._show()
         portfolio.changed.connect(self._show)
+        portfolio.holdings.changed.connect(self._show)
 
     def _build_search(self, on_search: Callable[[str], None]) -> QWidget:
         search = QWidget()
@@ -113,6 +117,7 @@ class OverviewPage(QWidget):
             text = tr("Iris ne va plus chercher ni idées, ni tendances.")
             layout.addWidget(build_paused_card(self._theme, self._portfolio, text))
         else:
+            layout.addWidget(self._holdings())
             columns = QHBoxLayout()
             columns.setSpacing(14)
             columns.addWidget(self._ideas(), _IDEAS_SHARE)
@@ -144,6 +149,36 @@ class OverviewPage(QWidget):
         layout.addWidget(make_paragraph(title, self._theme.slate_700, bold=True))
         if text:
             layout.addWidget(make_paragraph(text, self._theme.slate_600))
+
+    # ─── Portefeuille ─────────────────────────────────────────────────────────
+
+    def _holdings(self) -> QWidget:
+        """Sa valeur et ses voyants. Jamais une idée : elles n'en dépendent pas."""
+        theme, holdings = self._theme, self._portfolio.holdings
+        card, layout = self._card(tr(HOLDINGS), HOLDINGS)
+        why, review = why_no_holdings(self._portfolio), holdings.review
+        if why or review is None:
+            self._add_reason(layout, why or ("", ""))
+            return card
+        valuation, row = review.valuation, QHBoxLayout()
+        row.setSpacing(12)
+        value = money(valuation.value, valuation.currency, 0)
+        row.addWidget(make_label(value, color=theme.slate_900, size=20, bold=True))
+        if valuation.cost:
+            gain = tr("{gain} depuis tes achats").format(
+                gain=money(valuation.gain, valuation.currency, 0, signed=True)
+            )
+            row.addWidget(make_label(gain, color=theme.slate_600, size=13))
+        row.addStretch(1)
+        if review.risk is not None:
+            for name, light in (
+                (tr("Poids des sociétés"), review.risk.concentration),
+                (tr("Diversification"), review.risk.diversification),
+                (tr("Mouvements"), review.risk.movement),
+            ):
+                row.addWidget(make_light_pill(theme, str(light), name))
+        layout.addLayout(row)
+        return card
 
     # ─── Idées ────────────────────────────────────────────────────────────────
 
@@ -259,6 +294,11 @@ class OverviewPage(QWidget):
         """Mentions des fournisseurs, mot pour mot, une seule fois chacune."""
         portfolio = self._portfolio
         every = dict.fromkeys(
-            (*portfolio.notices, *portfolio.trend_notices, *portfolio.news_notices)
+            (
+                *portfolio.notices,
+                *portfolio.trend_notices,
+                *portfolio.news_notices,
+                *portfolio.holdings.notices,
+            )
         )
         return make_paragraph("\n".join(every), self._theme.slate_500, size=10)

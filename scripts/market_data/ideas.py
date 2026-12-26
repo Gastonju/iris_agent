@@ -10,11 +10,8 @@ liste et son bilan.
 
 from __future__ import annotations
 
-import csv
-import gzip
-import io
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -52,14 +49,13 @@ from scripts.market_data.datasets import (
     SPARCERO_PRICES,
     Family,
 )
-from scripts.market_data.publish import read_json, write_json
+from scripts.market_data.publish import family_files, read_json, read_rows, write_json
 from scripts.market_data.run_report import SourceReport
 
 # Un millier de sociétés américaines passent les premiers contrôles. Bien moins, et il manque un
 # fichier : « rien de solide » serait alors une panne déguisée.
 _FEWEST_EXAMINED = 300
 
-_Row = Mapping[str, str]
 _Prices = Mapping[str, Mapping[date, TradedPrice]]
 
 
@@ -133,10 +129,10 @@ def _read_candidates(directory: Path, today: date) -> Iterator[Candidate]:
     years = read_json(directory / AMERICAN_ACCOUNTS.file_name())
     if not quarters or not years:
         raise ValueError("comptes américains absents")
-    origins = read_origins(_rows(directory, AMERICAN_COMPANIES))
-    jumps = read_jumps(_rows(directory, AMERICAN_JUMPS))
+    origins = read_origins(read_rows(directory, AMERICAN_COMPANIES))
+    jumps = read_jumps(read_rows(directory, AMERICAN_JUMPS))
     # Un titre remplacé par un autre n'est plus celui de la société.
-    current = [row for row in _rows(directory, AMERICAN_TICKERS) if not row["replaced_on"]]
+    current = [row for row in read_rows(directory, AMERICAN_TICKERS) if not row["replaced_on"]]
     prices = _read_prices(directory, SPARCERO_PRICES, {row["isin"] for row in current})
     listings = defaultdict(list)
     for row in current:
@@ -163,7 +159,7 @@ def _read_candidates(directory: Path, today: date) -> Iterator[Candidate]:
 def _read_prices(directory: Path, family: Family, wanted: Collection[str]) -> _Prices:
     """Cours en euros des titres voulus, dans tous les fichiers de cette famille."""
     found: dict[str, dict[date, TradedPrice]] = defaultdict(dict)
-    for row in _rows(directory, family):
+    for row in read_rows(directory, family):
         if row["isin"] in wanted and row["currency"] == Currency.EURO:
             price = TradedPrice(float(row["close"]), float(row["turnover"]))
             found[row["isin"]][date.fromisoformat(row["day"])] = price
@@ -172,23 +168,10 @@ def _read_prices(directory: Path, family: Family, wanted: Collection[str]) -> _P
 
 def _read_announcements(directory: Path) -> Mapping[str, list[Announcement]]:
     found = defaultdict(list)
-    for path in _files(directory, AMERICAN_RELEASES):
+    for path in family_files(directory, AMERICAN_RELEASES):
         for day, content in read_json(path).items():
             for row in content["releases"]:
                 text = "\n".join((row["headline"], row["highlights"], row["outlook"]))
                 said = Announcement(date.fromisoformat(day), text, row["source"])
                 found[row["company"]].append(said)
     return found
-
-
-def _files(directory: Path, family: Family) -> list[Path]:
-    return [path for path in sorted(directory.iterdir()) if family.part_of(path.name) is not None]
-
-
-def _rows(directory: Path, family: Family) -> Iterable[_Row]:
-    paths = _files(directory, family)
-    if not paths:
-        raise ValueError(f"{family.file_name()} absent")
-    for path in paths:
-        text = gzip.decompress(path.read_bytes()).decode("utf-8")
-        yield from csv.DictReader(io.StringIO(text))

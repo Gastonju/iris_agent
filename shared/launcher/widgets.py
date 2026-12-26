@@ -6,7 +6,7 @@ graphique en barres, interrupteur) utilisés par `home_window.py`.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
+    QMenu,
     QPushButton,
     QSizePolicy,
     QToolTip,
@@ -332,6 +333,41 @@ def make_chip(theme: Theme, text: str, is_chosen: bool) -> QPushButton:
     chip.setCheckable(True)
     chip.setChecked(is_chosen)
     return chip
+
+
+def make_choice_button(
+    theme: Theme, choices: Mapping[str, str], chosen: str, on_choose: Callable[[str], None]
+) -> QPushButton:
+    """Crée un bouton qui montre le choix fait, et déroule les autres.
+
+    Args:
+        theme: Thème actif.
+        choices: Texte de chaque choix, déjà traduit.
+        chosen: Le choix fait.
+        on_choose: Appelé avec le nouveau choix. Le bouton le montre déjà.
+    """
+    button = make_button("", bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200)
+    menu = QMenu(button)
+    menu.setStyleSheet(
+        f"QMenu {{ background: {theme.bg_card}; color: {theme.slate_900};"
+        f" border: 1px solid {theme.slate_200}; padding: 6px; font-size: 13px; }}"
+        "QMenu::item { padding: 7px 14px; border-radius: 8px; }"
+        f"QMenu::item:selected {{ background: {theme.slate_100}; }}"
+    )
+
+    def show(choice: str) -> None:
+        button.setText(f"{choices[choice]}  ▾")
+
+    def choose(choice: str) -> None:
+        show(choice)
+        on_choose(choice)
+
+    for choice, text in choices.items():
+        action = menu.addAction(text)
+        action.triggered.connect(lambda _checked=False, choice=choice: choose(choice))
+    button.clicked.connect(lambda: menu.popup(button.mapToGlobal(button.rect().bottomLeft())))
+    show(chosen)
+    return button
 
 
 def swap_widget(layout: QLayout, old: QWidget, new: QWidget) -> QWidget:

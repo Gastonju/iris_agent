@@ -17,8 +17,10 @@ from itertools import pairwise
 from typing import Any
 
 from modules.portfolio.adapters.published_economy import UnreadableEconomy, read_economy
+from modules.portfolio.adapters.published_histories import UnreadableHistories, read_histories
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
 from modules.portfolio.adapters.published_news import UnreadableNews, read_news
+from modules.portfolio.adapters.published_rates import UnreadableRates, read_rates
 from modules.portfolio.adapters.published_trends import UnreadableTrends, read_trends
 from modules.portfolio.entities.accounting_standard import (
     IFRS,
@@ -177,6 +179,24 @@ def check_economy(content: Mapping[str, Any], today: date) -> dict[str, str]:
         read_economy(content, today)
     except UnreadableEconomy as error:
         return {"economy": str(error)}
+    return {}
+
+
+def check_rates(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les taux de change, en les relisant comme le fera l'application."""
+    try:
+        read_rates(content, today)
+    except UnreadableRates as error:
+        return {"rates": str(error)}
+    return {}
+
+
+def check_histories(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les cours de chaque semaine, en les relisant comme le fera l'application."""
+    try:
+        read_histories(content, today)
+    except UnreadableHistories as error:
+        return {"histories": str(error)}
     return {}
 
 

@@ -17,9 +17,11 @@ import gzip
 import json
 import logging
 import math
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from itertools import groupby
+from operator import itemgetter
 from typing import Any
 from urllib.parse import urlencode
 
@@ -56,6 +58,13 @@ _MAX_MISSING_SHARE = 0.01
 def download_prices(
     key: str, isins: Collection[str], since: date, today: date, report: SourceReport
 ) -> list[DailyPrice]:
+    """Lit d'un coup les cours de quelques titres (voir `stream_prices`)."""
+    return [price for batch in stream_prices(key, isins, since, today, report) for price in batch]
+
+
+def stream_prices(
+    key: str, isins: Collection[str], since: date, today: date, report: SourceReport
+) -> Iterator[list[DailyPrice]]:
     """Lit les cours de clôture en euros, sur la bourse où chaque titre s'échange le plus.
 
     Args:
@@ -63,7 +72,10 @@ def download_prices(
         isins: Titres voulus ; ceux qui ne s'échangent pas en Europe sont laissés de côté.
         since: Premier jour voulu.
         today: Jour en cours, laissé de côté : sa séance n'est peut-être pas finie.
-        report: Compte rendu à remplir.
+        report: Compte rendu, rempli une fois tout lu.
+
+    Yields:
+        Tous les cours d'un groupe de titres, rangés par titre puis par jour.
 
     Raises:
         DownloadError: Sparcero ne répond pas ou refuse la clé.
@@ -74,10 +86,9 @@ def download_prices(
         series = sorted(_series(json.loads(gzip.decompress(content)), isins))
     except (OSError, EOFError, TypeError, AttributeError) as error:
         raise ValueError("derniers cours de Sparcero illisibles") from error
-    prices: list[DailyPrice] = []
     seen = _Observations()
-    for index in range(0, len(series), _SERIES_AT_ONCE):
-        asked = series[index:][:_SERIES_AT_ONCE]
+    priced, last_day = 0, ""
+    for asked in _batches(series):
         question = {
             "pairs": ",".join(f"{venue}:{isin}" for isin, venue in asked),
             "interval": "1d",
@@ -87,26 +98,27 @@ def download_prices(
         }
         url = f"{_HISTORY_URL}?{urlencode(question)}"
         answer = json.load(download(url, _HOST, _MAX_BYTES, key=key))
-        # Tri au fur et à mesure : un an d'historique sur toutes les bourses serait énorme.
         found = _read_history(answer, asked, seen)
-        prices += most_active([price for price in found if since <= price.day < today])
+        prices = most_active([price for price in found if since <= price.day < today])
+        priced += len({price.isin for price in prices})
+        last_day = max((last_day, *(price.day.isoformat() for price in prices)))
+        yield prices
     if seen.impossible > _MAX_IMPOSSIBLE_SHARE * seen.total:
         raise ValueError(f"{seen.impossible} cours impossibles sur {seen.total}")
     report.measure(
         securities_expected=len({isin for isin, _ in series}),
-        securities_priced=len({price.isin for price in prices}),
+        securities_priced=priced,
         series_expected=len(series),
         series_received=seen.series,
         days_without_trade=seen.without_trade,
         days_incomplete=seen.incomplete,
         observations_rejected=seen.impossible,
-        last_day=max((price.day.isoformat() for price in prices), default=""),
+        last_day=last_day,
     )
     missing = len(series) - seen.series
     if missing > _MAX_MISSING_SHARE * len(series):
         report.miss(f"{missing} séries absentes de la réponse")
     logger.info("Sparcero : %d séries sur %d", seen.series, len(series))
-    return most_active(prices)
 
 
 @dataclass
@@ -126,6 +138,19 @@ def _series(last_prices: dict[str, Any], isins: Collection[str]) -> Iterator[tup
         for venue, currencies in last_prices.get(isin, {}).items():
             if venue in ALLOWED_VENUES and _CURRENCY in currencies:
                 yield isin, venue
+
+
+def _batches(series: Sequence[tuple[str, str]]) -> Iterator[list[tuple[str, str]]]:
+    """Groupes à demander en une fois. Les bourses d'un même titre restent ensemble."""
+    batch: list[tuple[str, str]] = []
+    for _, places in groupby(series, key=itemgetter(0)):
+        together = list(places)
+        if batch and len(batch) + len(together) > _SERIES_AT_ONCE:
+            yield batch
+            batch = []
+        batch += together
+    if batch:
+        yield batch
 
 
 def _read_history(
