@@ -318,8 +318,9 @@ def _agree(first: Amount, second: Amount) -> bool:
 
 
 def _agree_within(factor: Decimal, first: Decimal, second: Decimal) -> bool:
+    # Deux zéros ne se confirment pas : une société cotée a des actions.
     low, high = sorted((abs(first), abs(second)))
-    return high <= low * factor
+    return 0 < low and high <= low * factor
 
 
 def _other_claims(statement: Statement) -> Found:

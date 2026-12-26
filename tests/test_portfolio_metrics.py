@@ -571,8 +571,17 @@ class TestProof:
                 "capex_intangible": 5.0,
                 "shares_outstanding": 100.0,
                 "dividend_per_share": 0.4,
+                "goodwill": 300.0,
+                "inventory": 90.0,
             },
-            {**_YEAR_2024, "capex_intangible": 4.0},
+            {
+                **_YEAR_2024,
+                "capex_intangible": 4.0,
+                "depreciation_amortization": 40.0,
+                "receivables": 80.0,
+                "goodwill": 200.0,
+                "inventory": 60.0,
+            },
             *({"revenue": 700.0 - 50 * n, "net_income_group": 50.0 - n} for n in range(4)),
         )
         history = prepare_history(years, None, TODAY)

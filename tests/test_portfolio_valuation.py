@@ -175,6 +175,11 @@ class TestShareCount:
         assert _refusal(alone) is Reason.UNCONFIRMED_SHARE_COUNT
         assert measure_on(alone, "market_cap").status is Status.UNAVAILABLE
 
+    def test_two_zeros_do_not_confirm_each_other(self) -> None:
+        empty = _statement(shares_outstanding=0.0, diluted_shares=0.0, eps_diluted=None)
+        assert _refusal(empty) is Reason.UNCONFIRMED_SHARE_COUNT
+        assert measure_on(empty, "price_to_earnings").value is None
+
     def test_deduced_from_earnings_per_share(self) -> None:
         count, caveats = _shares(_statement(shares_outstanding=None, diluted_shares=None))
         assert count == 100
