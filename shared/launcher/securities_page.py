@@ -1,0 +1,305 @@
+"""Page « Actions et ETF » : retrouver un titre par quelques lettres de son nom, ou par son code.
+
+Deux ETF aux noms presque identiques n'ont ni le même prix, ni les mêmes dividendes. La page montre
+donc toujours le code ISIN, seul à ne désigner qu'un titre, et ce que l'ETF fait des dividendes.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+from PySide6.QtCore import QLocale, Qt, QTimer
+from PySide6.QtGui import QGuiApplication, QShowEvent
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+
+from shared.i18n import long_date, tr, translator
+from shared.launcher.securities_controls import (
+    PortfolioControls,
+    SearchResultItem,
+    SecurityItem,
+)
+from shared.launcher.widgets import (
+    Card,
+    build_message_card,
+    build_page_header,
+    fill_card,
+    make_button,
+    make_label,
+    make_paragraph,
+    make_text_field,
+    style_frame,
+)
+from shared.module_status import ModuleStatus
+from shared.ui_theme.theme import Theme
+
+_LONGEST_TEXT = 80
+# Le temps de taper la lettre suivante : la page ne clignote pas à chaque touche.
+_DELAY_MS = 150
+# ETF qui multiplient les mouvements de la bourse, ou qui parient sur sa baisse.
+_RISKY_FUND = re.compile(r"\b(?:-?[2-9]x|leveraged?|inverse)\b", re.IGNORECASE)
+
+# Textes sources en français, à traduire avec `tr()`.
+KIND_LABELS = {
+    "share": "Action d'une société",
+    "receipt": "Certificat qui représente une action",
+    "fund": "ETF",
+}
+INCOME_LABELS = {
+    "kept": "garde ses dividendes",
+    "paid": "verse ses dividendes",
+    "unknown": "dividendes à vérifier",
+}
+
+
+class SecuritiesPage(QWidget):
+    """Un champ, et les titres qui correspondent."""
+
+    def __init__(self, theme: Theme, portfolio: PortfolioControls) -> None:
+        """Construit la page, et demande la liste au module.
+
+        Args:
+            theme: Thème actif.
+            portfolio: Le module.
+        """
+        super().__init__()
+        self._theme, self._portfolio = theme, portfolio
+        self._securities = portfolio.securities
+        style_frame(self, "ui-securities-page", f"background-color: {theme.bg_app};")
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(32, 28, 32, 32)
+        self._layout.setSpacing(18)
+        subtitle = tr(
+            "Retrouve une action ou un ETF avec une partie de son nom, ou avec son code ISIN."
+        )
+        self._layout.addWidget(build_page_header(theme, tr("Actions et ETF"), subtitle))
+        self._field = make_text_field(theme, _LONGEST_TEXT)
+        self._field.setPlaceholderText(tr("Par exemple : total, msci world, FR0000120271"))
+        self._layout.addWidget(self._field)
+        self._body = QWidget()
+        self._layout.addWidget(self._body)
+        self._layout.addStretch(1)
+        self._delay = QTimer(self)
+        self._delay.setSingleShot(True)
+        self._delay.setInterval(_DELAY_MS)
+        self._delay.timeout.connect(self._show)
+        self._field.textChanged.connect(lambda: self._delay.start())
+        self._field.returnPressed.connect(self._show)
+        self._securities.changed.connect(self._show)
+        portfolio.changed.connect(self._open)
+        self._open()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (nom imposé par Qt)
+        """Place le curseur dans le champ : il n'y a rien d'autre à faire sur cette page."""
+        super().showEvent(event)
+        self._field.setFocus()
+
+    def _open(self) -> None:
+        if self._portfolio.status is not ModuleStatus.PAUSED:
+            self._securities.open()
+        self._show()
+
+    def _show(self) -> None:
+        """Remplace tout ce qui est sous le champ."""
+        self._delay.stop()
+        is_paused = self._portfolio.status is ModuleStatus.PAUSED
+        self._field.setVisible(not is_paused)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(18)
+        if is_paused:
+            layout.addWidget(self._paused())
+        elif self._securities.status is not ModuleStatus.RUNNING:
+            layout.addWidget(self._no_list())
+        else:
+            for widget in (*self._found(self._field.text()), self._small_print()):
+                layout.addWidget(widget)
+        self._layout.replaceWidget(self._body, body)
+        # `replaceWidget` ne détruit pas l'ancien contenu, qui resterait affiché par-dessus.
+        self._body.hide()
+        self._body.deleteLater()
+        self._body = body
+
+    # ─── Sans liste ───────────────────────────────────────────────────────────
+
+    def _paused(self) -> QWidget:
+        button = make_button(tr("Activer"), bg=self._theme.teal, fg=self._theme.white)
+        button.clicked.connect(lambda: self._portfolio.set_enabled(True))
+        return build_message_card(
+            self._theme,
+            tr("Portfolio est en pause"),
+            tr("Active-le pour chercher une action ou un ETF."),
+            button,
+        )
+
+    def _no_list(self) -> QWidget:
+        if self._securities.status is ModuleStatus.STARTING:
+            return build_message_card(
+                self._theme,
+                tr("Iris prépare la liste…"),
+                tr("La première fois, il la télécharge : cela prend quelques secondes."),
+            )
+        button = make_button(tr("Réessayer"), bg=self._theme.teal, fg=self._theme.white)
+        button.clicked.connect(self._open)
+        return build_message_card(
+            self._theme,
+            tr("La liste n'est pas arrivée"),
+            tr("Vérifie que ton ordinateur est connecté à Internet, puis réessaie."),
+            button,
+        )
+
+    # ─── Résultats ────────────────────────────────────────────────────────────
+
+    def _found(self, text: str) -> list[QWidget]:
+        result = self._securities.find(text)
+        if result.securities:
+            return [self._results(result)]
+        if result.is_mistyped_isin:
+            title = tr("Il y a une erreur dans ce code")
+            advice = tr(
+                "Un code ISIN se vérifie par un calcul, et celui-ci ne tombe pas juste. Relis "
+                "chaque signe, surtout les zéros et les lettres O."
+            )
+        elif result.is_unknown_isin:
+            title = tr("Ce titre n'est pas dans la liste")
+            advice = tr(
+                "Le code est correct, mais Iris ne connaît que les actions et les ETF échangés en "
+                "Europe : ni les fonds des banques, ni les obligations, ni les cryptomonnaies."
+            )
+        elif len(text.strip()) > 1:
+            title = tr("Rien trouvé")
+            advice = tr(
+                "Essaie avec moins de mots, ou avec le nom de la société plutôt que celui de sa "
+                "marque : Google, par exemple, appartient à Alphabet. Le plus sûr est le code "
+                "ISIN, écrit sur le relevé de ton courtier."
+            )
+        else:
+            return [self._help()]
+        return [build_message_card(self._theme, title, advice)]
+
+    def _help(self) -> QWidget:
+        """Ce qu'il faut savoir avant de choisir, tant que rien n'est cherché."""
+        theme = self._theme
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = fill_card(card)
+        for title, text in (
+            (
+                tr("Le code ISIN"),
+                tr(
+                    "Chaque action et chaque ETF a un code de 12 signes, unique au monde. Deux "
+                    "ETF peuvent avoir presque le même nom : c'est leur code qui les distingue. "
+                    "Compare toujours celui d'Iris avec celui de ton courtier."
+                ),
+            ),
+            (
+                tr("Les dividendes d'un ETF"),
+                tr(
+                    "Certains les gardent et les réinvestissent tout seuls : leur nom contient "
+                    "souvent « Acc ». D'autres te les versent : « Dist ». Ajoute « acc » ou "
+                    "« dist » à ta recherche pour ne voir que les uns ou les autres."
+                ),
+            ),
+        ):
+            layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
+            layout.addWidget(make_paragraph(text, theme.slate_600))
+        return card
+
+    def _results(self, result: SearchResultItem) -> QWidget:
+        theme, shown = self._theme, result.securities
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = fill_card(card)
+        layout.addWidget(make_paragraph(_summary(result), theme.slate_500, size=12))
+        for position, security in enumerate(shown):
+            if position:
+                layout.addWidget(self._line())
+            layout.addLayout(self._row(security))
+        for note in _notes(shown):
+            layout.addWidget(make_paragraph(note, theme.slate_500, size=12))
+        return card
+
+    def _row(self, security: SecurityItem) -> QHBoxLayout:
+        theme = self._theme
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(make_paragraph(security.name, theme.slate_900, size=14, bold=True))
+        nature = tr(KIND_LABELS[security.kind])
+        if security.income is not None:
+            nature = f"{nature} · {tr(INCOME_LABELS[security.income])}"
+        texts.addWidget(make_paragraph(nature, theme.slate_600, size=12))
+        row.addLayout(texts, 1)
+        code = make_label(security.isin, color=theme.slate_700, size=13)
+        code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        row.addWidget(code)
+        copy = make_button(
+            tr("Copier"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+        )
+        copy.setAccessibleName(tr("Copier le code de {name}").format(name=security.name))
+        copy.clicked.connect(lambda: _copy(security.isin, copy))
+        row.addWidget(copy)
+        return row
+
+    def _line(self) -> QWidget:
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background-color: {self._theme.slate_200}; border: none;")
+        return line
+
+    def _small_print(self) -> QWidget:
+        """D'où vient la liste, et ce qu'elle n'est pas."""
+        day = self._securities.listed_on
+        listed = tr("Liste du {day} : {n} titres échangés en Europe.").format(
+            day=long_date(day) if day else "",
+            n=QLocale(translator.language).toString(self._securities.count),
+        )
+        advice = tr(
+            "Iris n'est pas un conseiller financier : l'ordre des résultats n'est pas un conseil."
+        )
+        text = "\n".join((advice, listed, self._securities.notice))
+        return make_paragraph(text, self._theme.slate_500, size=10)
+
+
+def _summary(result: SearchResultItem) -> str:
+    """Ce que montrent les lignes : tout, le début, ou des noms qui ressemblent."""
+    shown = len(result.securities)
+    if result.is_guess:
+        return tr("Rien ne s'écrit exactement comme ça. Tu cherchais peut-être :")
+    if shown < result.total:
+        return tr("Les {shown} premiers sur {total}. Ajoute un mot pour préciser.").format(
+            shown=shown, total=QLocale(translator.language).toString(result.total)
+        )
+    return tr("1 titre trouvé") if shown == 1 else tr("{n} titres trouvés").format(n=shown)
+
+
+def _notes(shown: Sequence[SecurityItem]) -> list[str]:
+    """Pièges à signaler, seulement s'ils sont à l'écran."""
+    notes = []
+    if len({security.name for security in shown}) < len(shown):
+        notes.append(
+            tr(
+                "Plusieurs titres portent le même nom, sans être le même titre. Compare leur code "
+                "avec celui de ton courtier."
+            )
+        )
+    if any(security.kind == "fund" and _RISKY_FUND.search(security.name) for security in shown):
+        notes.append(
+            tr(
+                "« 2x », « Leveraged » ou « Inverse » : ces ETF multiplient les hausses et les "
+                "pertes, ou parient sur la baisse. Ils sont faits pour un jour, pas pour épargner."
+            )
+        )
+    if any(security.income == "unknown" for security in shown):
+        notes.append(
+            tr(
+                "« À vérifier » : la liste officielle ne dit pas clairement ce que l'ETF fait de "
+                "ses dividendes."
+            )
+        )
+    return notes
+
+
+def _copy(isin: str, button: QPushButton) -> None:
+    QGuiApplication.clipboard().setText(isin)
+    button.setText(tr("Copié"))

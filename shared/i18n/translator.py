@@ -240,11 +240,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     (
         "Cherche pour toi des sociétés dont les ventes montent fort et dont l'action a beaucoup "
         "baissé sans raison visible. Tu vois les chiffres, leurs sources, ce qui contredit l'idée "
-        "et le bilan des anciennes. Iris n'est pas un conseiller financier."
+        "et le bilan des anciennes. Retrouve aussi une action ou un ETF avec quelques lettres de "
+        "son nom. Iris n'est pas un conseiller financier."
     ): (
         "Looks for companies whose sales are rising fast and whose share price has fallen a lot "
         "for no visible reason. You see the figures, their sources, what speaks against the idea "
-        "and how past ones turned out. Iris is not a financial adviser."
+        "and how past ones turned out. Also finds a share or an ETF from a few letters of its "
+        "name. Iris is not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -1709,6 +1711,109 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "C'est encore trop peu pour conclure : la chance peut tout expliquer.": (
         "That is still too few to conclude: luck may explain everything."
+    ),
+    # Page « Actions et ETF ».
+    "Actions et ETF": "Shares and ETFs",
+    "Retrouve une action ou un ETF avec une partie de son nom, ou avec son code ISIN.": (
+        "Find a share or an ETF with part of its name, or with its ISIN code."
+    ),
+    "Par exemple : total, msci world, FR0000120271": (
+        "For example: total, msci world, FR0000120271"
+    ),
+    "Active-le pour chercher une action ou un ETF.": ("Turn it on to look up a share or an ETF."),
+    "Iris prépare la liste…": "Iris is preparing the list…",
+    "La première fois, il la télécharge : cela prend quelques secondes.": (
+        "The first time, it downloads it: this takes a few seconds."
+    ),
+    "La liste n'est pas arrivée": "The list has not arrived",
+    "Vérifie que ton ordinateur est connecté à Internet, puis réessaie.": (
+        "Check that your computer is connected to the Internet, then try again."
+    ),
+    "Il y a une erreur dans ce code": "There is a mistake in this code",
+    (
+        "Un code ISIN se vérifie par un calcul, et celui-ci ne tombe pas juste. Relis chaque "
+        "signe, surtout les zéros et les lettres O."
+    ): (
+        "An ISIN code can be checked with a calculation, and this one does not add up. Read each "
+        "character again, especially zeros and letter Os."
+    ),
+    "Ce titre n'est pas dans la liste": "This security is not on the list",
+    (
+        "Le code est correct, mais Iris ne connaît que les actions et les ETF échangés en Europe : "
+        "ni les fonds des banques, ni les obligations, ni les cryptomonnaies."
+    ): (
+        "The code is correct, but Iris only knows shares and ETFs traded in Europe: no bank funds, "
+        "no bonds, no cryptocurrencies."
+    ),
+    "Rien trouvé": "Nothing found",
+    (
+        "Essaie avec moins de mots, ou avec le nom de la société plutôt que celui de sa marque : "
+        "Google, par exemple, appartient à Alphabet. Le plus sûr est le code ISIN, écrit sur le "
+        "relevé de ton courtier."
+    ): (
+        "Try fewer words, or the name of the company rather than its brand: Google, for instance, "
+        "belongs to Alphabet. The safest way is the ISIN code, written on your broker's statement."
+    ),
+    "Le code ISIN": "The ISIN code",
+    (
+        "Chaque action et chaque ETF a un code de 12 signes, unique au monde. Deux ETF peuvent "
+        "avoir presque le même nom : c'est leur code qui les distingue. Compare toujours celui "
+        "d'Iris avec celui de ton courtier."
+    ): (
+        "Every share and every ETF has a 12-character code, unique in the world. Two ETFs can have "
+        "almost the same name: their code tells them apart. Always compare the one in Iris with "
+        "your broker's."
+    ),
+    "Les dividendes d'un ETF": "An ETF's dividends",
+    (
+        "Certains les gardent et les réinvestissent tout seuls : leur nom contient souvent "
+        "« Acc ». D'autres te les versent : « Dist ». Ajoute « acc » ou « dist » à ta recherche "
+        "pour ne voir que les uns ou les autres."
+    ): (
+        "Some keep them and reinvest them on their own: their name often contains “Acc”. Others "
+        "pay them out to you: “Dist”. Add “acc” or “dist” to your search to see only one kind."
+    ),
+    "Action d'une société": "Company share",
+    "Certificat qui représente une action": "Certificate that stands for a share",
+    "ETF": "ETF",
+    "garde ses dividendes": "keeps its dividends",
+    "verse ses dividendes": "pays out its dividends",
+    "dividendes à vérifier": "dividends to be checked",
+    "Copier le code de {name}": "Copy the code of {name}",
+    "Liste du {day} : {n} titres échangés en Europe.": (
+        "List of {day}: {n} securities traded in Europe."
+    ),
+    "Iris n'est pas un conseiller financier : l'ordre des résultats n'est pas un conseil.": (
+        "Iris is not a financial adviser: the order of the results is not advice."
+    ),
+    "Rien ne s'écrit exactement comme ça. Tu cherchais peut-être :": (
+        "Nothing is spelled exactly like that. You may have been looking for:"
+    ),
+    "Les {shown} premiers sur {total}. Ajoute un mot pour préciser.": (
+        "The first {shown} of {total}. Add a word to narrow it down."
+    ),
+    "1 titre trouvé": "1 security found",
+    "{n} titres trouvés": "{n} securities found",
+    (
+        "Plusieurs titres portent le même nom, sans être le même titre. Compare leur code avec "
+        "celui de ton courtier."
+    ): (
+        "Several securities share the same name without being the same one. Compare their code "
+        "with your broker's."
+    ),
+    (
+        "« À vérifier » : la liste officielle ne dit pas clairement ce que l'ETF fait de ses "
+        "dividendes."
+    ): (
+        "“To be checked”: the official list is not clear about what the ETF does with its "
+        "dividends."
+    ),
+    (
+        "« 2x », « Leveraged » ou « Inverse » : ces ETF multiplient les hausses et les pertes, ou "
+        "parient sur la baisse. Ils sont faits pour un jour, pas pour épargner."
+    ): (
+        "“2x”, “Leveraged” or “Inverse”: these ETFs multiply gains and losses, or bet on a fall. "
+        "They are made for a single day, not for saving."
     ),
 }
 

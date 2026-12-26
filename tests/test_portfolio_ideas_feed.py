@@ -14,7 +14,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from modules.portfolio import portfolio
-from modules.portfolio.adapters import ideas_feed
+from modules.portfolio.adapters import published_file
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import IdeaBook, Market, Region, SearchSteps, Theme
@@ -238,9 +238,9 @@ def test_a_file_that_grows_too_much_is_refused(
     feed: IdeasFeed, site: _Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     size = len(gzip.decompress(site.files[site.data_name]))
-    monkeypatch.setattr(ideas_feed, "_LARGEST_CONTENT", size - 1)
+    monkeypatch.setattr(published_file, "_LARGEST_CONTENT", size - 1)
     assert feed.refresh(TODAY) is None
-    monkeypatch.setattr(ideas_feed, "_LARGEST_CONTENT", size)
+    monkeypatch.setattr(published_file, "_LARGEST_CONTENT", size)
     assert feed.refresh(TODAY) is not None
 
 

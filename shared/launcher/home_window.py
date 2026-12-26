@@ -52,7 +52,6 @@ from shared.launcher.article_reader_screen import (
 from shared.launcher.calendar_page import AccountControls, CalendarControls, CalendarPage
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.email_coach_screen import build_email_coach_screen
-from shared.launcher.ideas_controls import IdeasControls
 from shared.launcher.ideas_page import IdeasPage, build_new_ideas_card, ideas_tile
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
@@ -83,6 +82,8 @@ from shared.launcher.qml_data_adapter import (
 from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.qml_title_bar_widget import TitleBarQmlWidget
+from shared.launcher.securities_controls import PortfolioControls
+from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.time_format import (
     SURVEILLANCE_END_HOUR,
     SURVEILLANCE_START_HOUR,
@@ -169,6 +170,7 @@ SCREEN_CONSENTS = "consents"
 SCREEN_TODO = "todo"
 SCREEN_CALENDAR = "calendar"
 SCREEN_IDEAS = "ideas"
+SCREEN_SECURITIES = "securities"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
 SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
@@ -495,7 +497,7 @@ class HomeWindow(QMainWindow):
         article_reader: ArticleReaderControls | None = None,
         tutor: TutorControls | None = None,
         email_coach: AiModuleControls | None = None,
-        portfolio: IdeasControls | None = None,
+        portfolio: PortfolioControls | None = None,
         todo: TodoControls | None = None,
         calendar: CalendarControls | None = None,
         agenda_accounts: AccountControls | None = None,
@@ -609,7 +611,8 @@ class HomeWindow(QMainWindow):
             article_reader: Module Article Reader, idem.
             tutor: Module Tutor, idem.
             email_coach: Module Email Coach, idem.
-            portfolio: Module Portfolio, idem. Sans lui, pas de page « Idées ».
+            portfolio: Module Portfolio, idem. Sans lui, pas de pages « Idées » et « Actions et
+                ETF ».
             todo: Tâches, devoirs et examens. `None` : pas de page « À faire ».
             calendar: Agendas importés. `None`, ou pas de `todo` : pas de page « Calendrier ».
             agenda_accounts: Comptes Google et Outlook, `None` s'il n'y en a pas.
@@ -838,8 +841,9 @@ class HomeWindow(QMainWindow):
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
         # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
-        # choisi, seraient perdus. Celle des idées se met à jour seule.
-        if self._active_screen not in (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_IDEAS):
+        # choisi, seraient perdus. Celles du Portfolio se mettent à jour seules.
+        kept = (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_IDEAS, SCREEN_SECURITIES)
+        if self._active_screen not in kept:
             self._rebuild()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
@@ -1267,6 +1271,8 @@ class HomeWindow(QMainWindow):
             )
         if self._active_screen == SCREEN_IDEAS and self._portfolio is not None:
             return IdeasPage(theme, self._portfolio)
+        if self._active_screen == SCREEN_SECURITIES and self._portfolio is not None:
+            return SecuritiesPage(theme, self._portfolio)
         if self._active_screen == SCREEN_WRITING_COACH_DETAIL and self._writing_coach is not None:
             return build_writing_coach_screen(
                 theme,
@@ -1337,13 +1343,14 @@ class HomeWindow(QMainWindow):
             planner_entries.append(("todo", tr("À faire"), SCREEN_TODO))
             if self._calendar is not None:
                 planner_entries.append(("meeting", tr("Calendrier"), SCREEN_CALENDAR))
-        ideas_entries = []
+        portfolio_entries = []
         if self._portfolio is not None:
-            ideas_entries.append(("portfolio", tr("Idées"), SCREEN_IDEAS))
+            portfolio_entries.append(("portfolio", tr("Idées"), SCREEN_IDEAS))
+            portfolio_entries.append(("search", tr("Actions et ETF"), SCREEN_SECURITIES))
         nav_entries: list[tuple[str, str, str]] = [
             ("home", tr("Accueil"), SCREEN_HOME),
             *planner_entries,
-            *ideas_entries,
+            *portfolio_entries,
             ("chart", tr("Bilan"), SCREEN_OVERVIEW),
             ("grid", tr("Modules"), SCREEN_MODULES),
             ("shield", tr("Consentements"), SCREEN_CONSENTS),

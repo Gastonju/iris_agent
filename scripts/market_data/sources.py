@@ -15,6 +15,7 @@ from scripts.market_data import (
     ecb_rates,
     euronext_prices,
     french_accounts,
+    listed_securities,
     sec,
     sparcero_accounts,
     sparcero_prices,
@@ -180,6 +181,17 @@ ECB_RATES = Source(
     date(2026, 12, 26),
     ecb_rates.NOTICE,
 )
+# Reproduire ce registre est permis en citant la source, sauf les droits d'autrui : ceux qui portent
+# sur les codes américains, contenus dans leur code ISIN, restent une question ouverte.
+ESMA_SECURITIES = Source(
+    "esma_securities",
+    "European Securities and Markets Authority (ESMA)",
+    "https://registers.esma.europa.eu/publication/searchRegister?core=esma_registers_firds",
+    Licence.RESTRICTED,
+    "https://registers.esma.europa.eu/publication/legalNoticePage",
+    date(2026, 12, 26),
+    listed_securities.NOTICE,
+)
 # Sans l'une de ces sources, aucune idée n'est cherchée.
 IDEA_INPUTS = (
     EURONEXT_PRICES,
@@ -216,5 +228,6 @@ SOURCES = (
     FRENCH_ACCOUNTS,
     SPARCERO_ACCOUNTS,
     ECB_RATES,
+    ESMA_SECURITIES,
     IDEAS,
 )

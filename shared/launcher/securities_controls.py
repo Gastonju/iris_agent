@@ -1,0 +1,109 @@
+"""Ce que la fenêtre d'Iris peut lire de la recherche d'actions et d'ETF."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+from typing import Any, Protocol
+
+from shared.launcher.ideas_controls import IdeasControls
+from shared.module_status import ModuleStatus
+
+
+class SecurityItem(Protocol):
+    """Ce que la page montre d'un titre."""
+
+    @property
+    def isin(self) -> str:
+        """Son code, unique au monde."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Son nom."""
+        ...
+
+    @property
+    def kind(self) -> str:
+        """Sa nature, parmi `securities_page.KIND_LABELS`."""
+        ...
+
+    @property
+    def income(self) -> str | None:
+        """Ce qu'un ETF fait des dividendes, parmi `securities_page.INCOME_LABELS`."""
+        ...
+
+
+class SearchResultItem(Protocol):
+    """Ce que la recherche a trouvé."""
+
+    @property
+    def securities(self) -> Sequence[SecurityItem]:
+        """Les meilleurs titres, le plus probable en premier."""
+        ...
+
+    @property
+    def total(self) -> int:
+        """Nombre de titres trouvés, y compris ceux qui ne sont pas montrés."""
+        ...
+
+    @property
+    def is_guess(self) -> bool:
+        """Rien ne correspond exactement : ces noms y ressemblent."""
+        ...
+
+    @property
+    def is_mistyped_isin(self) -> bool:
+        """Le texte est un code ISIN qui contient une erreur."""
+        ...
+
+    @property
+    def is_unknown_isin(self) -> bool:
+        """C'est un code ISIN correct, d'un titre absent de la liste."""
+        ...
+
+
+class SecuritiesControls(Protocol):
+    """La liste des titres échangés en Europe."""
+
+    @property
+    def changed(self) -> Any:
+        """Signal Qt sans argument."""
+        ...
+
+    @property
+    def status(self) -> ModuleStatus:
+        """Prête, en préparation, ou absente."""
+        ...
+
+    @property
+    def count(self) -> int:
+        """Nombre de titres."""
+        ...
+
+    @property
+    def listed_on(self) -> date | None:
+        """Jour de la liste."""
+        ...
+
+    @property
+    def notice(self) -> str:
+        """Mention demandée par son fournisseur."""
+        ...
+
+    def open(self) -> None:
+        """Prépare la liste, et en cherche une plus récente."""
+        ...
+
+    def find(self, text: str) -> SearchResultItem:
+        """Cherche un titre par son nom ou son code."""
+        ...
+
+
+class PortfolioControls(IdeasControls, Protocol):
+    """Tout ce que la fenêtre d'Iris peut lire et changer du Portfolio."""
+
+    @property
+    def securities(self) -> SecuritiesControls:
+        """Recherche d'une action ou d'un ETF."""
+        ...

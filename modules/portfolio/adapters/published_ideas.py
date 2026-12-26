@@ -31,7 +31,7 @@ _OFFICIAL_PAGE = {
 }
 
 
-class UnreadableIdeas(Exception):
+class UnreadableIdeas(ValueError):
     """Le fichier d'idées n'a pas la forme attendue."""
 
 
