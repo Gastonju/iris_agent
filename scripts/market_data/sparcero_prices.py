@@ -2,7 +2,13 @@
 
 Sparcero rassemble les transactions que les bourses européennes doivent publier gratuitement
 après 15 minutes (MiFIR, art. 13). Les redistribuer est permis si personne ne paie pour elles,
-avec la mention `NOTICE`. Un compte gratuit suffit ; sa clé est réservée à cette tâche.
+avec la mention `NOTICE`, mais les conditions de chaque bourse passent avant celles de Sparcero :
+seules sont lues celles de `ALLOWED_VENUES`. Un compte gratuit suffit ; sa clé est réservée à
+cette tâche.
+
+Ces cours sont ceux de la séance officielle, enchère de clôture comprise. Ils ne sont corrigés ni
+des divisions ni des dividendes. Un jour sans échange, ou dont des échanges manquent, n'a pas de
+cours : le dernier prix connu n'est jamais répété à sa place.
 """
 
 from __future__ import annotations
@@ -12,11 +18,13 @@ import json
 import logging
 import math
 from collections.abc import Collection, Iterator
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
 from modules.portfolio.entities.daily_price import DailyPrice, most_active
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import download
 
 logger = logging.getLogger(__name__)
@@ -31,13 +39,23 @@ _MAX_BYTES = 200_000_000
 _SERIES_AT_ONCE = 100
 _FIELDS = ("t", "c", "v")
 _CURRENCY = "EUR"
-# Transactions négociées hors des bourses : leur prix peut s'écarter du marché.
-_OFF_EXCHANGE = {"XOFF", "SINT"}
+# Bourses dont les conditions, lues une par une, permettent elles aussi de redistribuer sans frais :
+# Tradegate, Milan et Amsterdam. Les autres l'interdisent, le font payer, ou n'en disent rien :
+# voir `DATA_LICENSES.md`. Les transactions hors bourse (XOFF, SINT) n'y ont pas leur place non
+# plus : leur prix peut s'écarter du marché.
+ALLOWED_VENUES = frozenset(("TGAT", "XMIL", "XAMS"))
 # Une bourse allemande cote aussi le week-end, sans les autres : ces prix ne valent pas clôture.
 _SATURDAY = 5
+_DAY_S = 86_400
+# Au-delà, le format a sans doute changé : mieux vaut ne rien publier.
+_MAX_IMPOSSIBLE_SHARE = 0.01
+# Sparcero saute sans le dire un titre sans aucun cours sur la période : quelques-uns chaque nuit.
+_MAX_MISSING_SHARE = 0.01
 
 
-def download_prices(key: str, isins: Collection[str], since: date, today: date) -> list[DailyPrice]:
+def download_prices(
+    key: str, isins: Collection[str], since: date, today: date, report: SourceReport
+) -> list[DailyPrice]:
     """Lit les cours de clôture en euros, sur la bourse où chaque titre s'échange le plus.
 
     Args:
@@ -45,6 +63,7 @@ def download_prices(key: str, isins: Collection[str], since: date, today: date) 
         isins: Titres voulus ; ceux qui ne s'échangent pas en Europe sont laissés de côté.
         since: Premier jour voulu.
         today: Jour en cours, laissé de côté : sa séance n'est peut-être pas finie.
+        report: Compte rendu à remplir.
 
     Raises:
         DownloadError: Sparcero ne répond pas ou refuse la clé.
@@ -56,6 +75,7 @@ def download_prices(key: str, isins: Collection[str], since: date, today: date) 
     except (OSError, EOFError, TypeError, AttributeError) as error:
         raise ValueError("derniers cours de Sparcero illisibles") from error
     prices: list[DailyPrice] = []
+    seen = _Observations()
     for index in range(0, len(series), _SERIES_AT_ONCE):
         question = {
             "pairs": ",".join(
@@ -69,23 +89,51 @@ def download_prices(key: str, isins: Collection[str], since: date, today: date) 
         url = f"{_HISTORY_URL}?{urlencode(question)}"
         answer = json.load(download(url, _HOST, _MAX_BYTES, key=key))
         # Tri au fur et à mesure : un an d'historique sur toutes les bourses serait énorme.
-        prices += most_active([p for p in _read_history(answer) if since <= p.day < today])
-    logger.info(
-        "Sparcero : %d séries lues pour %d titres", len(series), len({i for i, _ in series})
+        prices += most_active([p for p in _read_history(answer, seen) if since <= p.day < today])
+    if seen.impossible > _MAX_IMPOSSIBLE_SHARE * seen.total:
+        raise ValueError(f"{seen.impossible} cours impossibles sur {seen.total}")
+    report.measure(
+        securities_expected=len({isin for isin, _ in series}),
+        securities_priced=len({price.isin for price in prices}),
+        series_expected=len(series),
+        series_received=seen.series,
+        days_without_trade=seen.without_trade,
+        days_incomplete=seen.incomplete,
+        observations_rejected=seen.impossible,
+        last_day=max((price.day.isoformat() for price in prices), default=""),
     )
+    missing = len(series) - seen.series
+    if missing > _MAX_MISSING_SHARE * len(series):
+        report.miss(f"{missing} séries absentes de la réponse")
+    logger.info("Sparcero : %d séries sur %d", seen.series, len(series))
     return most_active(prices)
+
+
+@dataclass
+class _Observations:
+    """Ce que contenaient les réponses : un cours absent, sans échange ou impossible se compte."""
+
+    series: int = 0
+    total: int = 0
+    without_trade: int = 0
+    incomplete: int = 0
+    impossible: int = 0
 
 
 def _series(last_prices: dict[str, Any], isins: Collection[str]) -> Iterator[tuple[str, str]]:
     """Titres voulus et bourses où ils se sont échangés ces derniers jours."""
     for isin in isins:
         for venue, currencies in last_prices.get(isin, {}).items():
-            if venue not in _OFF_EXCHANGE and _CURRENCY in currencies:
+            if venue in ALLOWED_VENUES and _CURRENCY in currencies:
                 yield isin, venue
 
 
-def _read_history(answer: Any) -> Iterator[DailyPrice]:
+def _read_history(answer: Any, seen: _Observations) -> Iterator[DailyPrice]:
     """Un cours par jour où le titre s'est vraiment échangé.
+
+    Le prix et la quantité se contrôlent chacun de leur côté : un prix sans échange est celui
+    d'un autre jour, une quantité sans prix ne dit rien. Un jour où Sparcero sait qu'il lui manque
+    des échanges est laissé de côté : le dernier échange du jour peut être un de ceux-là.
 
     Raises:
         ValueError: Les colonnes ne sont pas celles demandées.
@@ -96,13 +144,30 @@ def _read_history(answer: Any) -> Iterator[DailyPrice]:
         for series in answer["series"]:
             if series["currency"] != _CURRENCY:
                 continue
+            seen.series += 1
+            isin, venue = str(series["isin"]), str(series["operatingVenue"])
+            incomplete = {date.fromisoformat(day) for day in series.get("incomplete_days", ())}
             for moment, close, volume in series["candles"]:
-                turnover = float(close or 0) * float(volume or 0)
+                seen.total += 1
+                if not volume:
+                    seen.without_trade += 1
+                    continue
+                if not (_is_positive(close) and _is_positive(volume) and _is_midnight(moment)):
+                    seen.impossible += 1
+                    continue
                 day = datetime.fromtimestamp(moment, UTC).date()
-                if math.isfinite(turnover) and turnover > 0 and day.weekday() < _SATURDAY:
-                    venue = str(series["operatingVenue"])
-                    yield DailyPrice(
-                        str(series["isin"]), day, float(close), _CURRENCY, venue, turnover
-                    )
-    except (KeyError, TypeError) as error:
+                if day in incomplete:
+                    seen.incomplete += 1
+                elif day.weekday() < _SATURDAY:
+                    yield DailyPrice(isin, day, float(close), _CURRENCY, venue, close * volume)
+    except (AttributeError, KeyError, TypeError) as error:
         raise ValueError("historique de Sparcero illisible") from error
+
+
+def _is_positive(value: Any) -> bool:
+    return type(value) in (int, float) and 0 < value < math.inf
+
+
+def _is_midnight(moment: Any) -> bool:
+    """Vrai pour une date de séance : Sparcero la donne à minuit, heure universelle."""
+    return _is_positive(moment) and moment % _DAY_S == 0

@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from modules.portfolio.entities.accounting_standard import US_GAAP_QUARTERS
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure
+from modules.portfolio.entities.company_accounts import (
+    CompanyAccounts,
+    Figure,
+    FiscalPeriod,
+    Rejection,
+)
 from modules.portfolio.use_cases.build_accounts import TaggedAmount
 from modules.portfolio.use_cases.build_quarters import DatedAmount, build_quarters
 
 _REVENUE, _CONTRACTS = "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"
 _PROFIT = "NetIncomeLoss"
-_ENDS = {3: 31, 6: 30, 9: 30, 12: 31}
+_ENDS = {3: 31, 4: 30, 6: 30, 7: 31, 9: 30, 12: 31}
 
 
 def _amount(
@@ -93,6 +98,29 @@ class TestLastQuarter:
         found = _values(build_quarters(amounts, US_GAAP_QUARTERS), Figure.REVENUE)
         assert found["2025-12"] is None
         assert found["2025-09"] == 30
+
+
+class TestOverlap:
+    """Les mêmes jours ne comptent jamais dans deux trimestres."""
+
+    def test_quarters_of_a_bought_company_do_not_displace_the_others(self) -> None:
+        # Un rapport cite aussi une période de quatre mois, et des trimestres décalés d'un mois.
+        others = (_amount(99, 6, 9), _amount(88, 5, 7), _amount(77, 2, 4))
+        found = _profits(*_year(), *others)
+        assert found == {"2025-12": 40, "2025-09": 30, "2025-06": 20, "2025-03": 10}
+
+    def test_quarters_counted_in_weeks_may_touch(self) -> None:
+        def quarter(value: float, start: date, end: date) -> DatedAmount:
+            return DatedAmount(TaggedAmount(_PROFIT, "USD", start, end, value), end + timedelta(30))
+
+        accounts = build_quarters(
+            [
+                quarter(1, date(2025, 1, 1), date(2025, 4, 1)),
+                quarter(2, date(2025, 3, 30), date(2025, 6, 28)),
+            ],
+            US_GAAP_QUARTERS,
+        )
+        assert _values(accounts, Figure.NET_INCOME_GROUP) == {"2025-06": 2, "2025-04": 1}
 
 
 class TestPublishedQuarters:
@@ -189,3 +217,121 @@ class TestPublishedQuarters:
     def test_company_without_quarters_is_skipped(self) -> None:
         assert build_quarters([_amount(100, 1, 12)], US_GAAP_QUARTERS) is None
         assert build_quarters([], US_GAAP_QUARTERS) is None
+
+
+def _periods(*amounts: DatedAmount) -> dict[str, FiscalPeriod]:
+    accounts = build_quarters(amounts, US_GAAP_QUARTERS)
+    assert accounts is not None
+    return {f"{period.end:%Y-%m}": period for period in accounts.periods}
+
+
+def _dated(value: float, start: str, end: str, published: str) -> DatedAmount:
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    return DatedAmount(
+        TaggedAmount(_PROFIT, "USD", first, last, value), date.fromisoformat(published)
+    )
+
+
+class TestOrigin:
+    """Chaque chiffre dit s'il a été publié, calculé, corrigé ou refusé."""
+
+    def test_last_quarter_keeps_the_two_periods_it_comes_from(self) -> None:
+        found = _periods(*_year())
+        last = found["2025-12"].origins[Figure.NET_INCOME_GROUP]
+        assert last.derived
+        assert last.whole == (date(2025, 1, 1), date(2025, 12, 31))
+        assert last.part == (date(2025, 1, 1), date(2025, 9, 30))
+        assert last.verified  # 10 + 20 + 30 font bien les 60 des neuf mois.
+        assert last.tag == _PROFIT
+        summer = found["2025-09"].origins[Figure.NET_INCOME_GROUP]
+        assert (summer.derived, summer.whole, summer.restated) == (False, None, False)
+
+    def test_calculation_without_all_the_quarters_is_not_verified(self) -> None:
+        without_spring = [_year()[0], *_year()[2:]]
+        found = _periods(*without_spring)
+        assert found["2025-12"].figures[Figure.NET_INCOME_GROUP] == 40
+        assert not found["2025-12"].origins[Figure.NET_INCOME_GROUP].verified
+
+    @pytest.mark.parametrize("missing", [0, 1, 2], ids=["T1", "T2", "T3"])
+    def test_a_missing_quarter_is_never_invented(self, missing: int) -> None:
+        amounts = _year()
+        gone = amounts.pop(missing).amount.end
+        found = _periods(*amounts)
+        assert found["2025-12"].figures[Figure.NET_INCOME_GROUP] == 40
+        # Seul le cumul des neuf mois finit le même jour que l'été : il ne le remplace pas.
+        assert f"{gone:%Y-%m}" not in found
+
+    def test_without_nine_months_the_last_quarter_stays_missing(self) -> None:
+        amounts = [item for item in _year() if item.amount.amount != 60]
+        assert "2025-12" not in _periods(*amounts)
+
+    def test_corrected_figure_is_the_latest_and_says_so(self) -> None:
+        fixed = _amount(33, 7, 9, published="2026-03-01")
+        origin = _periods(*_year(), fixed)["2025-09"]
+        assert origin.figures[Figure.NET_INCOME_GROUP] == 33
+        assert origin.origins[Figure.NET_INCOME_GROUP].restated
+
+    def test_other_rounding_is_not_a_correction(self) -> None:
+        same = _amount(30.01, 7, 9, published="2026-03-01")
+        origin = _periods(*_year(), same)["2025-09"].origins[Figure.NET_INCOME_GROUP]
+        assert not origin.restated
+
+    def test_refused_figure_says_why(self) -> None:
+        revenue = [
+            _amount(100, 1, 3, _REVENUE),
+            _amount(100, 4, 6, _REVENUE),
+            _amount(100, 7, 9, _REVENUE),
+            _amount(300, 1, 9, _REVENUE),
+            _amount(250, 1, 12, _REVENUE),
+        ]
+        last = _periods(*_year(), *revenue)["2025-12"]
+        assert Figure.REVENUE not in last.figures
+        assert last.rejected == {Figure.REVENUE: Rejection.NEGATIVE_SALES}
+
+    def test_scope_change_says_why(self) -> None:
+        both = [
+            *_year(_REVENUE, year=2024),
+            *_year(_REVENUE, last=10),
+            _amount(70, 1, 12, _REVENUE, year=2024, published="2026-02-01"),
+        ]
+        last = _periods(*_year(year=2024), *_year(), *both)["2025-12"]
+        assert last.rejected[Figure.REVENUE] == Rejection.SCOPE_CHANGED
+
+
+class TestOtherCalendars:
+    """Un exercice ne finit pas toujours en décembre, et ne fait pas toujours douze mois ronds."""
+
+    def test_year_that_ends_in_january(self) -> None:
+        found = _periods(
+            _dated(10, "2025-02-02", "2025-05-03", "2025-06-01"),
+            _dated(20, "2025-05-04", "2025-08-02", "2025-09-01"),
+            _dated(30, "2025-08-03", "2025-11-01", "2025-12-01"),
+            _dated(60, "2025-02-02", "2025-11-01", "2025-12-01"),
+            _dated(100, "2025-02-02", "2026-01-31", "2026-03-20"),
+        )
+        last = found["2026-01"]
+        assert (last.start, last.end) == (date(2025, 11, 2), date(2026, 1, 31))
+        assert last.figures[Figure.NET_INCOME_GROUP] == 40
+        assert last.origins[Figure.NET_INCOME_GROUP].verified
+
+    def test_year_of_fifty_three_weeks(self) -> None:
+        # Quatorze semaines au dernier trimestre : 371 jours en tout.
+        found = _periods(
+            _dated(10, "2024-12-29", "2025-03-29", "2025-05-01"),
+            _dated(20, "2025-03-30", "2025-06-28", "2025-08-01"),
+            _dated(30, "2025-06-29", "2025-09-27", "2025-11-01"),
+            _dated(60, "2024-12-29", "2025-09-27", "2025-11-01"),
+            _dated(104, "2024-12-29", "2026-01-03", "2026-02-20"),
+        )
+        last = found["2026-01"]
+        assert (last.end - last.start).days + 1 == 98
+        assert last.figures[Figure.NET_INCOME_GROUP] == 44
+
+    def test_periods_that_do_not_start_together_are_never_subtracted(self) -> None:
+        # Changement de date de clôture : les neuf mois ne sont pas le début de cette année-là.
+        found = _periods(
+            _dated(30, "2025-07-01", "2025-09-30", "2025-11-01"),
+            _dated(60, "2025-02-01", "2025-09-30", "2025-11-01"),
+            _dated(100, "2025-01-01", "2025-12-31", "2026-02-20"),
+        )
+        assert list(found) == ["2025-09"]

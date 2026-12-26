@@ -6,21 +6,25 @@ import gzip
 import io
 import json
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from datetime import date
 from pathlib import Path
 
 import pytest
 
 from scripts.market_data import american_prices, american_results
-from scripts.market_data.american_prices import TickerPrice
-from scripts.market_data.american_results import EarningsRelease
-from scripts.market_data.announcement import read_announcement
+from scripts.market_data.american_prices import ReferencePrice
+from scripts.market_data.american_results import EarningsRelease, ReleaseDay
+from scripts.market_data.announcement import Announcement, read_announcement
+from scripts.market_data.datasets import AMERICAN_RELEASES, check_dataset
 from scripts.market_data.publish import (
     published_result_days,
-    write_american_prices,
+    write_reference_prices,
     write_releases,
 )
+from scripts.market_data.record_checks import filing_number
+from scripts.market_data.run_report import SourceReport, Status
+from scripts.market_data.sec import Deposit
 from scripts.market_data.web import DownloadError
 
 _CONTACT = "iris@example.com"
@@ -51,12 +55,15 @@ class TestPrices:
             return io.BytesIO(files[url.rsplit("cnsfails", 1)[1].removesuffix("_0.zip")])
 
         monkeypatch.setattr(american_prices, "download", download)
-        found = american_prices.download_prices(_CONTACT, since, _TODAY, ["CMP", "CMP-B", "OTH"])
+        self.report = SourceReport()
+        found = american_prices.download_prices(
+            _CONTACT, since, _TODAY, ["CMP", "CMP-B", "OTH"], self.report
+        )
         self.tickers = found.tickers
         return {
-            half: [(p.ticker, p.day.isoformat(), p.close) for p in prices]
+            half: [(p.ticker, p.day.isoformat(), p.price) for p in prices]
             for half, prices in found.by_half.items()
-        }, found.complete
+        }, self.report.status is Status.SUCCESS
 
     def test_price_belongs_to_the_trading_day_before(self, monkeypatch: pytest.MonkeyPatch) -> None:
         files = {
@@ -73,6 +80,55 @@ class TestPrices:
         assert found == {
             "2026-10b": [("CMP", "2026-10-14", 10.5), ("CMP-B", "2026-10-15", 20.0)],
         }
+
+    def test_coverage_is_measured_over_every_expected_security(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        files = {
+            "202611a": _half("20261113|X|CMP|5|COMPANY|9"),
+            "202611b": _half(
+                "20261116|X|CMP|5|COMPANY|10",
+                "20261117|X|CMP|5|COMPANY|11",
+                "20261117|X|CMPB|5|COMPANY B|20",
+                "20261118|X|UNKNOWN|5|OTHER|3",
+            ),
+        }
+        self._run(monkeypatch, files, date(2026, 11, 20))
+        # Trois titres sur trois séances ; le troisième, sans aucun prix, compte aussi.
+        assert self.report.coverage == {
+            "securities_expected": 3,
+            "securities_observed": 2,
+            "halves_read": 1,
+            "sessions": 3,
+            "security_sessions_observed": 3,
+            "security_sessions_possible": 9,
+            "security_sessions_ambiguous": 0,
+            "coverage_of_expected_universe": 0.333,
+            "last_day": "2026-11-16",
+        }
+
+    def test_nothing_read_is_a_coverage_of_zero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._run(monkeypatch, {"202611b": b"<html>"}, date(2026, 11, 20))
+        coverage = self.report.coverage
+        assert coverage["coverage_of_expected_universe"] == 0
+        assert (coverage["securities_expected"], coverage["securities_observed"]) == (3, 0)
+
+    def test_two_prices_for_the_same_day_leave_it_empty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Le jour d'une division, l'ancien et le nouveau titre portent le même code.
+        files = {
+            "202611a": _half("20261113|X|CMP|5|COMPANY|9"),
+            "202611b": _half(
+                "20261116|X|CMP|5|COMPANY|10",
+                "20261116|Y|CMP|5|COMPANY NEW|100",
+                "20261117|X|CMP|5|COMPANY|101",
+                "20261117|Y|CMP|5|COMPANY NEW|101",
+            ),
+        }
+        found, _ = self._run(monkeypatch, files, date(2026, 11, 20))
+        assert found == {"2026-11b": [("CMP", "2026-11-16", 101.0)]}
+        assert self.report.coverage["security_sessions_ambiguous"] == 1
 
     def test_two_days_a_year_banks_close_but_not_the_exchange(
         self, monkeypatch: pytest.MonkeyPatch
@@ -132,15 +188,15 @@ class TestPrices:
 
     def test_published_file(self, tmp_path: Path) -> None:
         prices = [
-            TickerPrice("CMP", date(2026, 11, 16), 6.5),
-            TickerPrice("CMP", date(2026, 11, 13), 6.0),
+            ReferencePrice("CMP", date(2026, 11, 16), 6.5),
+            ReferencePrice("CMP", date(2026, 11, 13), 6.0),
         ]
-        path = write_american_prices("2026-11b", prices, tmp_path)
-        assert path.name == "prices-us-2026-11b.csv.gz"
+        path = write_reference_prices("2026-11b", prices, tmp_path)
+        assert path.name == "sec-ftd-prices-2026-11b.csv.gz"
         assert gzip.decompress(path.read_bytes()).decode().splitlines() == [
-            "ticker,day,close",
-            "CMP,2026-11-13,6.0",
-            "CMP,2026-11-16,6.5",
+            "ticker,day,price,source,kind",
+            "CMP,2026-11-13,6.0,sec_reference_prices,sec_reference",
+            "CMP,2026-11-16,6.5,sec_reference_prices,sec_reference",
         ]
 
 
@@ -223,9 +279,9 @@ class TestResults:
         monkeypatch: pytest.MonkeyPatch,
         header: Callable[[str], str],
         numbers: tuple[int, ...] = (1,),
-        known: frozenset[date] = frozenset(),
+        known: Mapping[date, Collection[str]] | None = None,
         days: tuple[str, ...] = ("20261105",),
-    ) -> list[tuple[date, list[EarningsRelease]]]:
+    ) -> list[ReleaseDay]:
         self.asked: list[str] = []
 
         def download(url: str, host: str, _size: int, contact: str) -> io.BytesIO:
@@ -250,12 +306,18 @@ class TestResults:
 
         monkeypatch.setattr(american_results, "download", download)
         since = date(2026, 11, 1)
-        return list(american_results.download_releases(_CONTACT, _COMPANIES, since, _TODAY, known))
+        self.report = SourceReport()
+        return list(
+            american_results.download_releases(
+                _CONTACT, _COMPANIES, since, _TODAY, known or {}, self.report
+            )
+        )
 
     def test_release_with_its_source_hour_and_sector(self, monkeypatch: pytest.MonkeyPatch) -> None:
         header = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
-        ((day, (release,)),) = self._run(monkeypatch, lambda _: header)
-        assert day == date(2026, 11, 5)
+        (found,) = self._run(monkeypatch, lambda _: header)
+        (release,) = found.releases
+        assert (found.day, found.missed) == (date(2026, 11, 5), ())
         assert (release.tickers, release.sector) == (("CMP", "CMP-B"), "3674")
         assert release.accepted == "20261105160512"
         assert release.deposit.page.endswith(
@@ -278,17 +340,17 @@ class TestResults:
         self, monkeypatch: pytest.MonkeyPatch, item: str, kind: str, file: str
     ) -> None:
         header = _HEADER.format(item=item, kind=kind, file=file)
-        assert self._run(monkeypatch, lambda _: header) == [(date(2026, 11, 5), [])]
+        assert self._run(monkeypatch, lambda _: header) == [ReleaseDay(date(2026, 11, 5), ())]
         assert "release.htm" not in self.asked
 
     def test_known_or_older_days_are_not_read_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         found = self._run(
             monkeypatch,
             lambda _: "",
-            known=frozenset({date(2026, 11, 5)}),
+            known={date(2026, 11, 5): ()},
             days=("20261030", "20261105", "20261106"),
         )
-        assert found == [(date(2026, 11, 6), [])]
+        assert found == [ReleaseDay(date(2026, 11, 6), ())]
 
     def test_some_broken_pages_are_skipped_but_not_a_whole_day(
         self, monkeypatch: pytest.MonkeyPatch
@@ -300,22 +362,128 @@ class TestResults:
                 return good
             raise DownloadError("réponse 403")
 
-        ((_, releases),) = self._run(monkeypatch, header, numbers=(1, 2, 3, 4, 5, 9))
-        assert len(releases) == 1
+        (found,) = self._run(monkeypatch, header, numbers=(1, 2, 3, 4, 5, 9))
+        assert len(found.releases) == 1
+        assert found.missed == tuple(f"0000001234-26-{n:06d}" for n in range(1, 6))
+        assert self.report.problems == ["2026-11-05 : 5 dépôts illisibles"]
         with pytest.raises(DownloadError):
             self._run(monkeypatch, header, numbers=(1, 2, 3, 4, 5, 6, 9))
+
+    def test_short_failure_is_tried_again_after_the_others(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        good = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
+
+        def header(name: str) -> str:
+            if "000001" in name and sum("headers" in asked for asked in self.asked) == 1:
+                raise DownloadError("réponse 502")
+            return good
+
+        (found,) = self._run(monkeypatch, header, numbers=(1, 2, 3))
+        assert (len(found.releases), found.missed) == (3, ())
+        assert self.report.problems == []
+
+    def test_only_the_unread_filings_of_a_known_day_are_read_again(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        good = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
+        second, gone = "0000001234-26-000002", "0000001234-26-000099"
+        (found,) = self._run(
+            monkeypatch,
+            lambda _: good,
+            numbers=(1, 2, 3),
+            known={date(2026, 11, 5): (second, gone)},
+        )
+        assert [release.deposit.number for release in found.releases] == [second]
+        assert [name for name in self.asked if "headers" in name] == [
+            f"{second}-index-headers.html"
+        ]
+        # Un dépôt que le registre ne cite plus reste à retrouver : il n'est pas oublié.
+        assert found.missed == (gone,)
+        assert self.report.problems == ["2026-11-05 : 1 dépôts illisibles"]
 
     def test_published_file_marks_the_day_as_read(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         header = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
-        ((day, releases),) = self._run(monkeypatch, lambda _: header)
-        assert published_result_days(tmp_path) == set()
-        path = write_releases(day, releases, tmp_path)
-        write_releases(date(2026, 11, 6), [], tmp_path)
-        assert path.name == "results-us-2026-11-05.json.gz"
-        assert published_result_days(tmp_path) == {day, date(2026, 11, 6)}
-        (row,) = json.loads(gzip.decompress(path.read_bytes()))
+        (found,) = self._run(monkeypatch, lambda _: header)
+        assert published_result_days(tmp_path) == {}
+        path = write_releases(found, tmp_path)
+        write_releases(ReleaseDay(date(2026, 11, 6), ()), tmp_path)
+        assert path.name == "results-us-2026-11.json.gz"
+        assert published_result_days(tmp_path) == {found.day: (), date(2026, 11, 6): ()}
+        content = json.loads(gzip.decompress(path.read_bytes()))
+        assert content["2026-11-06"] == {"missed": [], "releases": []}
+        (row,) = content["2026-11-05"]["releases"]
         assert row["company"] == "1234"
         assert row["outlook"].startswith("Revenue between")
         assert row["source"].startswith("https://www.sec.gov/Archives/edgar/data/1234/")
+
+
+class TestRecovery:
+    """Nuit après nuit, chaque dépôt se suit séparément."""
+
+    _DAY = date(2026, 11, 5)
+
+    @staticmethod
+    def _number(filing: int) -> str:
+        return f"0000001234-26-{filing:06d}"
+
+    def _release(self, filing: int, headline: str = "Results") -> EarningsRelease:
+        deposit = Deposit(1234, "COMPANY", self._number(filing), self._DAY)
+        text = Announcement(headline, "Revenue increased 25%", "")
+        return EarningsRelease(deposit, ("CMP",), "20261105160512", "3674", text)
+
+    def _night(
+        self, directory: Path, read: Collection[int] = (), missed: Collection[int] = ()
+    ) -> tuple[list[int], list[int]]:
+        """Écrit une nuit, puis rend les dépôts publiés et ceux qui restent à lire."""
+        found = ReleaseDay(
+            self._DAY, tuple(map(self._release, read)), tuple(map(self._number, missed))
+        )
+        path = write_releases(found, directory)
+        assert check_dataset(path, AMERICAN_RELEASES, _TODAY).records == 1
+        day = json.loads(gzip.decompress(path.read_bytes()))[self._DAY.isoformat()]
+        assert published_result_days(directory) == {self._DAY: tuple(day["missed"])}
+        numbers = [filing_number(row["source"]) for row in day["releases"]]
+        assert numbers == sorted(set(numbers))
+        return [int(number[-6:]) for number in numbers], [int(n[-6:]) for n in day["missed"]]
+
+    def test_successive_nights_recover_different_filings(self, tmp_path: Path) -> None:
+        assert self._night(tmp_path, read=(3,), missed=(1, 2, 4)) == ([3], [1, 2, 4])
+        assert self._night(tmp_path, read=(2,), missed=(1, 4)) == ([2, 3], [1, 4])
+        # Cette nuit-ci, un autre dépôt réussit ; ceux d'avant restent.
+        assert self._night(tmp_path, read=(4,), missed=(1,)) == ([2, 3, 4], [1])
+        assert self._night(tmp_path, missed=(1,)) == ([2, 3, 4], [1])
+        assert self._night(tmp_path, read=(1,)) == ([1, 2, 3, 4], [])
+
+    def test_filing_already_read_is_never_lost_nor_asked_again(self, tmp_path: Path) -> None:
+        self._night(tmp_path, read=(1, 2), missed=(3,))
+        # Une nuit bien pire que la première ne lui enlève rien.
+        assert self._night(tmp_path, missed=(1, 2, 3)) == ([1, 2], [3])
+        assert self._night(tmp_path, read=(3,), missed=(1, 2)) == ([1, 2, 3], [])
+
+    def test_filing_without_any_release_is_settled(self, tmp_path: Path) -> None:
+        self._night(tmp_path, read=(1,), missed=(2, 3))
+        # Le deuxième a été lu : il n'annonçait aucun résultat. Seul le troisième manque encore.
+        assert self._night(tmp_path, missed=(3,)) == ([1], [3])
+
+    def test_refused_release_stays_to_be_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        sound = self._release
+        with monkeypatch.context() as patch:
+            patch.setattr(self, "_release", lambda n: sound(n, "" if n == 2 else "Results"))
+            assert self._night(tmp_path, read=(1, 2)) == ([1], [2])
+        assert self._night(tmp_path, read=(2,)) == ([1, 2], [])
+
+    def test_other_days_of_the_month_are_left_alone(self, tmp_path: Path) -> None:
+        self._night(tmp_path, read=(1,), missed=(2,))
+        other = date(2026, 11, 6)
+        path = write_releases(ReleaseDay(other, (), (self._number(7),)), tmp_path)
+        days = json.loads(gzip.decompress(path.read_bytes()))
+        assert len(days[self._DAY.isoformat()]["releases"]) == 1
+        assert published_result_days(tmp_path) == {
+            self._DAY: (self._number(2),),
+            other: (self._number(7),),
+        }

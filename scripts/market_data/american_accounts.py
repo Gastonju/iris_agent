@@ -15,6 +15,7 @@ import re
 import zipfile
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import IO, Any
 
@@ -23,8 +24,11 @@ from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, Accoun
 from modules.portfolio.entities.company_accounts import CompanyAccounts
 from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accounts
 from modules.portfolio.use_cases.check_accounts import find_problems
+from modules.portfolio.use_cases.find_splits import SplitEvidence
 from scripts.market_data.american_quarters import read_quarters
+from scripts.market_data.american_splits import read_split_evidence
 from scripts.market_data.company_report import CompanyReport
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import (
     ARCHIVES,
     HOST,
@@ -48,6 +52,8 @@ _AMENDED = "/A"
 _STANDARDS: dict[str, AccountingStandard] = {"us-gaap": US_GAAP, "ifrs-full": IFRS}
 # Dernière clôture trop ancienne : la société ne publie plus.
 _DEAD_DAYS = 800
+# Un exercice et trois mois pour le publier : au-delà, le rapport suivant est en retard.
+_OUTDATED_DAYS = 460
 # Un rapport par an : au-delà, le registre n'apprend plus rien.
 _REGISTER_DAYS = 400
 # Un rapport tout neuf arrive souvent dans le grand fichier un ou deux jours plus tard.
@@ -55,12 +61,30 @@ _USUAL_DELAY_DAYS = 3
 _FIGURES_FILE = re.compile(r"[\w.-]+_htm\.xml")
 
 
+@dataclass
+class AmericanAccounts:
+    """Ce que les rapports déposés à la SEC apprennent.
+
+    Attributes:
+        years: Comptes par exercice.
+        quarters: Comptes par trimestre.
+        splits: De quoi reconnaître une division d'actions, par numéro de la SEC.
+        seen: Numéro de tous les rapports annuels vus, même refusés.
+    """
+
+    years: list[CompanyReport] = field(default_factory=list)
+    quarters: list[CompanyReport] = field(default_factory=list)
+    splits: dict[int, SplitEvidence] = field(default_factory=dict)
+    seen: set[str] = field(default_factory=set)
+
+
 def download_accounts(
     contact: str,
     companies: Mapping[int, tuple[str, ...]],
     today: date,
     known_pages: Collection[str],
-) -> tuple[list[CompanyReport], list[CompanyReport]]:
+    report: SourceReport,
+) -> AmericanAccounts:
     """Lit les comptes de toutes les sociétés cotées aux États-Unis.
 
     Args:
@@ -68,70 +92,107 @@ def download_accounts(
         companies: Codes en bourse par numéro de la SEC.
         today: Date du jour, pour le contrôle des exercices.
         known_pages: Rapports déjà publiés les nuits passées, à ne pas relire un par un.
-
-    Returns:
-        Les comptes par exercice, puis les comptes par trimestre.
+        report: Compte rendu à remplir.
 
     Raises:
         DownloadError: La SEC ne répond pas ou refuse.
         ValueError: Un de ses fichiers n'a pas le format attendu.
     """
     with download(_ACCOUNTS_URL, HOST, _MAX_ARCHIVE_BYTES, contact) as archive:
-        reports, quarters, seen = read_companies(archive, companies, today)
-    logger.info("SEC : %d sociétés, %d avec leurs trimestres", len(reports), len(quarters))
+        accounts = read_companies(archive, companies, today, report)
+    logger.info("SEC : %d sociétés lues", len(accounts.years))
     missing = [
         deposit
         for deposit in _latest_deposits(contact, companies, today)
-        if deposit.number not in seen and deposit.page not in known_pages
+        if deposit.number not in accounts.seen and deposit.page not in known_pages
     ]
-    found = [r for d in missing if (r := _read_deposit(d, companies[d.cik], contact, today))]
+    found = [
+        company
+        for deposit in missing
+        if (company := _read_deposit(deposit, companies[deposit.cik], contact, today, report))
+    ]
     logger.info("SEC : %d rapports lus à part, sur %d manquants", len(found), len(missing))
-    return reports + found, quarters
+    accounts.years += found
+    # Un rapport lu à part peut remplacer celui que le grand fichier a fait refuser.
+    for company in accounts.years:
+        report.rejected.pop(company.company, None)
+    report.measure(
+        annual_extracted=len({company.company for company in accounts.years}),
+        annual_outdated=sum(
+            (today - company.accounts.periods[0].end).days > _OUTDATED_DAYS
+            for company in accounts.years
+        ),
+        quarterly_extracted=len(accounts.quarters),
+        read_one_by_one=len(found),
+        read_one_by_one_expected=len(missing),
+    )
+    return accounts
 
 
 def read_companies(
-    archive: IO[bytes], companies: Mapping[int, tuple[str, ...]], today: date
-) -> tuple[list[CompanyReport], list[CompanyReport], set[str]]:
+    archive: IO[bytes],
+    companies: Mapping[int, tuple[str, ...]],
+    today: date,
+    report: SourceReport,
+) -> AmericanAccounts:
     """Lit les comptes de chaque société cotée présente dans le grand fichier.
 
     Args:
         archive: Fichier zip de la SEC, une page de chiffres par société.
         companies: Codes en bourse par numéro de la SEC.
         today: Date du jour, pour le contrôle des exercices.
-
-    Returns:
-        Les comptes par exercice, les comptes par trimestre, puis le numéro de tous les
-        rapports annuels vus, même refusés.
+        report: Compte rendu à remplir.
 
     Raises:
         ValueError: L'archive est abîmée.
     """
-    reports: list[CompanyReport] = []
-    quarters: list[CompanyReport] = []
-    seen: set[str] = set()
+    accounts = AmericanAccounts()
+    processed = 0
+    not_in_file: list[str] = []
+    without_annual: list[str] = []
+    without_quarterly: list[str] = []
     try:
         with zipfile.ZipFile(archive) as files:
             names = set(files.namelist())
             for cik, tickers in companies.items():
                 name = f"CIK{cik:010d}.json"
                 if name not in names or files.getinfo(name).file_size > _MAX_COMPANY_BYTES:
+                    not_in_file.append(str(cik))
                     continue
+                processed += 1
                 try:
                     company = json.loads(files.read(name))
                     # Une société sans aucun chiffre n'a pas de rubrique `facts`.
                     deposits = _annual_deposits(cik, company.get("facts", {}), company)
                     latest = read_quarters(cik, company, tickers, today)
+                    accounts.splits[cik] = read_split_evidence(company)
                 except (KeyError, TypeError, ValueError, AttributeError) as error:
                     logger.warning("Société %d illisible : %s", cik, type(error).__name__)
+                    report.reject(str(cik), f"page illisible ({type(error).__name__})")
                     continue
-                seen |= {deposit.number for deposit, _ in deposits}
-                if report := _best_report(deposits, tickers, today):
-                    reports.append(report)
+                accounts.seen |= {deposit.number for deposit, _ in deposits}
+                if not deposits:
+                    without_annual.append(str(cik))
+                if best := _best_report(deposits, tickers, today, report):
+                    accounts.years.append(best)
                 if latest:
-                    quarters.append(latest)
+                    accounts.quarters.append(latest)
+                else:
+                    without_quarterly.append(str(cik))
     except zipfile.BadZipFile as error:
         raise ValueError("archive de la SEC abîmée") from error
-    return reports, quarters, seen
+    report.measure(
+        companies_expected=len(companies),
+        companies_processed=processed,
+        companies_without_annual_report=len(without_annual),
+        companies_without_quarterly_report=len(without_quarterly),
+    )
+    report.absent.update(
+        not_in_sec_file=not_in_file,
+        without_annual_report=without_annual,
+        without_quarterly_report=without_quarterly,
+    )
+    return accounts
 
 
 def _annual_deposits(
@@ -145,8 +206,10 @@ def _annual_deposits(
         for tag in standard.tags & tagged.keys():
             for unit, rows in tagged[tag]["units"].items():
                 for row in rows:
-                    if row["form"].removesuffix(_AMENDED) in _ANNUAL_FORMS:
-                        amounts[row["accn"], row["filed"]].append(tagged_amount(tag, unit, row))
+                    if row["form"].removesuffix(_AMENDED) in _ANNUAL_FORMS and (
+                        amount := tagged_amount(tag, unit, row)
+                    ):
+                        amounts[row["accn"], row["filed"]].append(amount)
         for (number, filed), found in amounts.items():
             deposit = Deposit(cik, str(company["entityName"]), number, date.fromisoformat(filed))
             deposits.append((deposit, build_accounts(found, standard)))
@@ -157,26 +220,33 @@ def _best_report(
     deposits: list[tuple[Deposit, CompanyAccounts | None]],
     tickers: tuple[str, ...],
     today: date,
+    report: SourceReport,
 ) -> CompanyReport | None:
     """Rapport le plus récent dont les comptes tiennent, ou `None`."""
     usable = [(accounts, deposit) for deposit, accounts in deposits if accounts]
     # Un rapport corrigé peut sortir après celui de l'exercice suivant : l'exercice d'abord.
     usable.sort(key=lambda pair: (pair[0].periods[0].end, pair[1].published), reverse=True)
+    reasons = []
     for accounts, deposit in usable:
-        if report := _checked_report(deposit, accounts, tickers, today):
-            return report
+        if not (problems := _problems(accounts, today)):
+            return _company_report(deposit, accounts, tickers)
+        reasons.append(" ; ".join(problems))
+    if deposits:
+        # La raison qui compte est celle du rapport le plus récent.
+        report.reject(str(deposits[0][0].cik), (reasons or ["aucun exercice reconnu"])[0])
     return None
 
 
-def _checked_report(
-    deposit: Deposit, accounts: CompanyAccounts, tickers: tuple[str, ...], today: date
-) -> CompanyReport | None:
+def _problems(accounts: CompanyAccounts, today: date) -> list[str]:
     problems = find_problems(accounts, today)
     if (today - accounts.periods[0].end).days > _DEAD_DAYS:
         problems.append("trop ancien")
-    if problems:
-        logger.debug("%s refusé : %s", deposit.name, " ; ".join(problems))
-        return None
+    return problems
+
+
+def _company_report(
+    deposit: Deposit, accounts: CompanyAccounts, tickers: tuple[str, ...]
+) -> CompanyReport:
     return CompanyReport(
         str(deposit.cik), deposit.name.strip(), deposit.published, deposit.page, accounts, tickers
     )
@@ -207,7 +277,11 @@ def _latest_deposits(contact: str, companies: Collection[int], today: date) -> I
 
 
 def _read_deposit(
-    deposit: Deposit, tickers: tuple[str, ...], contact: str, today: date
+    deposit: Deposit,
+    tickers: tuple[str, ...],
+    contact: str,
+    today: date,
+    report: SourceReport,
 ) -> CompanyReport | None:
     """Lit un rapport à part, dans le fichier de chiffres que la SEC en a tiré.
 
@@ -218,12 +292,15 @@ def _read_deposit(
         names = [str(item["name"]) for item in listing["directory"]["item"]]
         figures = next((name for name in names if _FIGURES_FILE.fullmatch(name)), None)
         if figures is None:
-            logger.debug("%s : aucun chiffre étiqueté", deposit.name)
+            report.reject(str(deposit.cik), "aucun chiffre étiqueté")
             return None
         url = f"{deposit.folder}/{figures}"
         with download(url, HOST, _MAX_REPORT_BYTES, contact) as content:
             accounts = read_report(content)
     except (DownloadError, ReportError, KeyError, TypeError, ValueError) as error:
-        logger.debug("%s, rapport du %s ignoré : %s", deposit.name, deposit.published, error)
+        report.reject(str(deposit.cik), f"rapport du {deposit.published} : {error}")
         return None
-    return _checked_report(deposit, accounts, tickers, today)
+    if problems := _problems(accounts, today):
+        report.reject(str(deposit.cik), " ; ".join(problems))
+        return None
+    return _company_report(deposit, accounts, tickers)

@@ -1,196 +1,383 @@
-"""Prépare les fichiers communs du Portfolio.
+"""Prépare les fichiers communs du Portfolio, les vérifie, et met de côté l'édition à publier.
 
 Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et par trimestre,
-cours, annonces de résultats.
+prix de référence, divisions d'actions, cours frais en euros, annonces de résultats.
 
 Usage :
-    python -m scripts.market_data dossier_de_sortie
-    python -m scripts.market_data dossier_de_sortie --since 2026-10-01 --prices-since 2025-09-10
+    python -m scripts.market_data dossier
+    python -m scripts.market_data dossier --since 2026-10-01 --prices-since 2025-09-10
 
-La seconde forme sert la première fois, pour rattraper l'historique. Variables d'environnement :
-`SEC_CONTACT`, l'adresse e-mail que la SEC exige, et `SPARCERO_API_KEY`, la clé du compte gratuit
-qui donne les cours frais des actions américaines.
+La seconde forme sert la première fois, pour rattraper l'historique. `dossier` peut contenir
+l'édition en ligne, rapportée par `scripts.market_data.release` : elle est alors complétée. La
+nouvelle édition va dans `dossier/release`. Variables d'environnement : `SEC_CONTACT`, l'adresse
+e-mail que la SEC exige, et `SPARCERO_API_KEY`, la clé du compte gratuit qui donne les cours frais
+des actions américaines.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
+import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.use_cases.find_splits import (
+    SplitEvidence,
+    confirmed_by_main_security,
+    explain_jumps,
+)
 from scripts.market_data import (
     american_accounts,
     american_prices,
     american_results,
+    datasets,
     euronext_prices,
     french_accounts,
     sec,
+    sources,
     sparcero_prices,
+    web,
+)
+from scripts.market_data.american_prices import ReferencePrice
+from scripts.market_data.manifest import (
+    MANIFEST_FILE,
+    NOTICE_FILE,
+    QUALITY_FILE,
+    ManifestError,
+    generation_name,
+    read_manifest,
+    stage,
+    write_manifest,
 )
 from scripts.market_data.publish import (
-    AMERICAN_ACCOUNTS_FILE,
-    AMERICAN_QUARTERS_FILE,
-    AMERICAN_TICKERS_FILE,
-    FRENCH_ACCOUNTS_FILE,
+    only_valid,
     published_result_days,
     published_sources,
+    read_json,
     write_accounts,
-    write_american_prices,
     write_american_tickers,
-    write_notice,
+    write_price_jumps,
     write_prices,
     write_quarters,
+    write_reference_prices,
     write_releases,
+    write_text,
 )
+from scripts.market_data.run_report import (
+    SourceReport,
+    Status,
+    as_table,
+    overall_status,
+    quality_report,
+)
+from scripts.market_data.sources import LICENCE_MAX_AGE_DAYS, Source
 from scripts.market_data.web import DownloadError
 
 logger = logging.getLogger(__name__)
 
+RELEASE_DIRECTORY = "release"
+# L'édition est publiable, mais il y manque quelque chose. Différent de 1 et 2, que Python donne
+# à un programme qui plante ou à une commande mal écrite.
+INCOMPLETE = 3
+
 # Plus d'un jour : une nuit ratée se rattrape toute seule.
 _CATCH_UP_DAYS = 10
-# La SEC publie les cours par moitié de mois, avec deux à quatre semaines de retard.
-_AMERICAN_PRICES_DAYS = 60
+# Des sociétés déposent leur rapport en retard, et l'État le met parfois en ligne plus tard encore.
+_FRENCH_CATCH_UP_DAYS = 60
+# Presque tous les rapports sortent au printemps : une fois par semaine, et la première nuit,
+# l'année entière est revue. Ceux déjà lus ne sont pas téléchargés, ceux refusés le sont.
+_FRENCH_YEAR_DAYS = 400
+_SUNDAY = 6
+# Une division se confirme avec le rapport trimestriel suivant, jusqu'à cinq mois après.
+_REFERENCE_PRICES_DAYS = 170
+# Un exercice et quatre mois pour le publier, le délai légal en France.
+_OUTDATED_DAYS = 490
 
 _Companies = Mapping[int, tuple[str, ...]]
+
+
+class _Night:
+    """Ce que partagent les lectures d'une nuit : dates, dossier et compte rendu de chacune."""
+
+    def __init__(
+        self,
+        today: date,
+        since: date,
+        prices_since: date,
+        directory: Path,
+        licence_max_age: int = LICENCE_MAX_AGE_DAYS,
+    ) -> None:
+        self.today = today
+        self.since = since
+        self.prices_since = prices_since
+        self.directory = directory
+        self.licence_max_age = licence_max_age
+        self.reports = {source.name: SourceReport() for source in sources.SOURCES}
+
+    def attempt(self, source: Source, update: Callable[[SourceReport], None]) -> None:
+        """Lit une source : en panne, elle n'empêche pas de lire les autres.
+
+        Une source impossible à publier n'est pas lue. Une erreur imprévue, elle, arrête tout :
+        rien n'est alors publié.
+        """
+        report = self.reports[source.name]
+        try:
+            if refusal := source.refusal(self.today, self.licence_max_age):
+                raise ValueError(refusal)
+            update(report)
+        except (DownloadError, ValueError) as error:
+            report.fail(str(error))
+        for problem in report.problems:
+            logger.error("%s : %s", source.name, problem)
+        logger.info("%s : %s %s", source.name, report.status, report.summary()["coverage"])
 
 
 def main() -> int:
     """Lance la tâche.
 
     Returns:
-        0 si tout est à jour, 1 si une source a manqué : l'échec se voit alors dans GitHub.
+        0 si tout est à jour, `INCOMPLETE` si une source a manqué, 1 s'il n'y a rien à publier.
     """
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    today = datetime.now(UTC).date()
+    started, clock = datetime.now(UTC), time.monotonic()
+    today = started.date()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument(
         "--since", type=date.fromisoformat, default=today - timedelta(_CATCH_UP_DAYS)
     )
     parser.add_argument("--prices-since", type=date.fromisoformat, help="défaut : comme --since")
-    options = parser.parse_args()
-    since, directory = options.since, options.directory
-    prices_since = options.prices_since or since
-    directory.mkdir(parents=True, exist_ok=True)
-    complete = [
-        _attempt("Cours d'Euronext", lambda: _update_euronext(today, directory)),
-        _attempt("Comptes français", lambda: _update_french_accounts(since, today, directory)),
-        _attempt("États-Unis", lambda: _update_america(since, prices_since, today, directory)),
-    ]
-    notices = (
-        euronext_prices.NOTICE.format(year=today.year),
-        sparcero_prices.NOTICE,
-        french_accounts.NOTICE,
-        sec.NOTICE,
+    parser.add_argument(
+        "--licence-max-age",
+        type=int,
+        default=LICENCE_MAX_AGE_DAYS,
+        help="jours au-delà desquels une licence est à relire (défaut : %(default)s)",
     )
-    write_notice(notices, directory)
-    return 0 if all(complete) else 1
-
-
-def _attempt(name: str, update: Callable[[], bool]) -> bool:
-    """Lance une mise à jour : une source en panne n'empêche pas de lire les autres."""
+    options = parser.parse_args()
+    directory = options.directory
+    directory.mkdir(parents=True, exist_ok=True)
+    # Un reste d'une autre préparation ne doit jamais passer pour l'édition de cette nuit.
+    (directory / RELEASE_DIRECTORY / MANIFEST_FILE).unlink(missing_ok=True)
+    night = _Night(
+        today,
+        options.since,
+        options.prices_since or options.since,
+        directory,
+        options.licence_max_age,
+    )
+    night.attempt(sources.EURONEXT_PRICES, lambda report: _update_euronext(night, report))
+    night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
+    _update_america(night)
+    if overall_status(night.reports) is Status.FAILED:
+        logger.error("Aucune source n'a répondu : rien à publier")
+        return 1
     try:
-        return update()
-    except (DownloadError, ValueError) as error:
-        logger.error("%s : pas à jour, %s", name, error)
-        return False
+        _prepare_release(night, generation_name(started), clock)
+    except ManifestError as error:
+        logger.error("Édition en ligne illisible, rien à publier : %s", error)
+        return 1
+    return 0 if overall_status(night.reports) is Status.SUCCESS else INCOMPLETE
 
 
-def _update_euronext(today: date, directory: Path) -> bool:
-    prices, missing = euronext_prices.download_closing_prices(today)
-    for path in write_prices(prices, directory):
-        _log_size(path)
-    return bool(prices) and not missing
+def _prepare_release(night: _Night, generation: str, clock: float) -> None:
+    """Vérifie tous les fichiers et prépare l'édition, manifeste en dernier.
+
+    Raises:
+        ManifestError: Le manifeste en ligne n'est pas lisible.
+    """
+    online = night.directory / MANIFEST_FILE
+    previous = read_manifest(online) if online.exists() else None
+    staged = night.directory / RELEASE_DIRECTORY
+    entries = stage(
+        night.directory, staged, generation, night.reports, previous, night.licence_max_age
+    )
+    size = sum(entry["bytes"] for entry in entries.values())
+    quality = quality_report(generation, night.reports, web.usage(), time.monotonic() - clock, size)
+    notices = dict.fromkeys(
+        text
+        for source in sources.SOURCES
+        for text in (source.notice(str(night.today.year)), source.caveat)
+        if text
+    )
+    documents = {
+        "quality": write_text(
+            night.directory / QUALITY_FILE,
+            json.dumps(quality, ensure_ascii=False, indent=1) + "\n",
+        ),
+        "notice": write_text(
+            night.directory / NOTICE_FILE,
+            "\n\n".join(notices) + "\n",
+        ),
+    }
+    write_manifest(staged, generation, entries, night.reports, previous, documents)
+    table = as_table(night.reports)
+    logger.info("Édition %s, %d fichiers, %d octets\n%s", generation, len(entries), size, table)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a", encoding="utf-8") as page:
+            page.write(table)
 
 
-def _update_french_accounts(since: date, today: date, directory: Path) -> bool:
-    reports = french_accounts.read_companies(french_accounts.list_filings(since), today)
-    path = write_accounts(reports, directory / FRENCH_ACCOUNTS_FILE)
-    logger.info("%s : %d sociétés ajoutées ou mises à jour", path.name, len(reports))
-    return True
+def _update_euronext(night: _Night, report: SourceReport) -> None:
+    prices = euronext_prices.download_closing_prices(night.today, report)
+    if not prices:
+        raise ValueError("aucun cours")
+    write_prices(prices, datasets.EURONEXT_PRICES, night.directory)
 
 
-def _update_america(since: date, prices_since: date, today: date, directory: Path) -> bool:
+def _update_french_accounts(night: _Night, report: SourceReport) -> None:
+    family = datasets.FRENCH_ACCOUNTS
+    path = night.directory / family.file_name()
+    whole_year = not path.exists() or night.today.weekday() == _SUNDAY
+    days = _FRENCH_YEAR_DAYS if whole_year else _FRENCH_CATCH_UP_DAYS
+    filings = french_accounts.list_filings(min(night.since, night.today - timedelta(days)))
+    found = french_accounts.read_companies(filings, night.today, published_sources(path), report)
+    write_accounts(only_valid(found, family, night.today, report), path)
+    closings = [company["periods"][0]["end"] for company in read_json(path).values()]
+    oldest = (night.today - timedelta(_OUTDATED_DAYS)).isoformat()
+    report.measure(
+        companies_published=len(closings), companies_outdated=sum(c < oldest for c in closings)
+    )
+
+
+def _update_america(night: _Night) -> None:
+    """Lit la SEC, puis Sparcero, qui a besoin de la liste des titres donnée par la SEC."""
     contact = os.environ.get("SEC_CONTACT", "").strip()
-    if not contact:
-        raise ValueError("adresse SEC_CONTACT absente")
-    companies = sec.download_companies(contact)
-    return all(
-        [
-            _attempt(
-                "Comptes américains",
-                lambda: _update_american_accounts(contact, companies, today, directory),
-            ),
-            _attempt(
-                "Cours américains",
-                lambda: _update_american_prices(contact, companies, prices_since, today, directory),
-            ),
-            _attempt(
-                "Annonces de résultats",
-                lambda: _update_american_results(contact, companies, since, today, directory),
-            ),
-        ]
+    try:
+        if not contact:
+            raise ValueError("secret SEC_CONTACT absent")
+        companies = sec.download_companies(contact)
+    except (DownloadError, ValueError) as error:
+        for source in (
+            sources.SEC_ACCOUNTS,
+            sources.SEC_REFERENCE_PRICES,
+            sources.SEC_RELEASES,
+        ):
+            night.reports[source.name].fail(str(error))
+        night.reports[sources.SPARCERO_PRICES.name].skip("liste des titres de la SEC absente")
+        logger.error("SEC : %s", error)
+        return
+    evidence: dict[int, SplitEvidence] = {}
+    codes: dict[str, str] = {}
+    night.attempt(
+        sources.SEC_ACCOUNTS,
+        lambda report: _update_american_accounts(night, contact, companies, evidence, report),
+    )
+    night.attempt(
+        sources.SEC_REFERENCE_PRICES,
+        lambda report: _update_reference_prices(night, contact, companies, evidence, codes, report),
+    )
+    if codes:
+        night.attempt(
+            sources.SPARCERO_PRICES,
+            lambda report: _update_fresh_prices(night, companies, codes, report),
+        )
+    else:
+        night.reports[sources.SPARCERO_PRICES.name].skip("liste des titres de la SEC absente")
+    night.attempt(
+        sources.SEC_RELEASES,
+        lambda report: _update_american_results(night, contact, companies, report),
     )
 
 
 def _update_american_accounts(
-    contact: str, companies: _Companies, today: date, directory: Path
-) -> bool:
-    path = directory / AMERICAN_ACCOUNTS_FILE
-    known = published_sources(path)
-    years, quarters = american_accounts.download_accounts(contact, companies, today, known)
-    _log_size(write_accounts(years, path))
-    if quarters:
-        _log_size(write_quarters(quarters, directory / AMERICAN_QUARTERS_FILE))
-    return bool(years and quarters)
-
-
-def _update_american_prices(
-    contact: str, companies: _Companies, since: date, today: date, directory: Path
-) -> bool:
-    tickers = {ticker for codes in companies.values() for ticker in codes}
-    first = min(since, today - timedelta(_AMERICAN_PRICES_DAYS))
-    found = american_prices.download_prices(contact, first, today, tickers)
-    for label, rows in found.by_half.items():
-        _log_size(write_american_prices(label, rows, directory))
-    fresh = _attempt(
-        "Cours frais des actions américaines",
-        lambda: _update_fresh_prices(found.tickers, since, today, directory),
+    night: _Night,
+    contact: str,
+    companies: _Companies,
+    evidence: dict[int, SplitEvidence],
+    report: SourceReport,
+) -> None:
+    path = night.directory / datasets.AMERICAN_ACCOUNTS.file_name()
+    accounts = american_accounts.download_accounts(
+        contact, companies, night.today, published_sources(path), report
     )
-    return bool(found.by_half) and found.complete and fresh
+    evidence.update(accounts.splits)
+    years = only_valid(accounts.years, datasets.AMERICAN_ACCOUNTS, night.today, report)
+    quarters = only_valid(accounts.quarters, datasets.AMERICAN_QUARTERS, night.today, report)
+    if not years or not quarters:
+        raise ValueError("aucun compte lisible")
+    write_accounts(years, path)
+    write_quarters(quarters, night.directory / datasets.AMERICAN_QUARTERS.file_name())
+
+
+def _update_reference_prices(
+    night: _Night,
+    contact: str,
+    companies: _Companies,
+    evidence: Mapping[int, SplitEvidence],
+    codes: dict[str, str],
+    report: SourceReport,
+) -> None:
+    tickers = {ticker for all_tickers in companies.values() for ticker in all_tickers}
+    since = min(night.prices_since, night.today - timedelta(_REFERENCE_PRICES_DAYS))
+    found = american_prices.download_prices(contact, since, night.today, tickers, report)
+    codes.update(found.tickers)
+    if not found.by_half:
+        raise ValueError("aucun prix")
+    for label, rows in found.by_half.items():
+        write_reference_prices(label, rows, night.directory)
+    if evidence:
+        prices = [price for rows in found.by_half.values() for price in rows]
+        _update_price_jumps(night, companies, evidence, prices, report)
+
+
+def _update_price_jumps(
+    night: _Night,
+    companies: _Companies,
+    evidence: Mapping[int, SplitEvidence],
+    prices: list[ReferencePrice],
+    report: SourceReport,
+) -> None:
+    """Cherche les divisions d'actions dans les prix de référence."""
+    series: dict[str, dict[date, float]] = {}
+    for price in prices:
+        series.setdefault(price.ticker, {})[price.day] = price.price
+    jumps: dict[str, tuple[str, list[PriceJump]]] = {}
+    for cik, all_tickers in companies.items():
+        proofs = evidence.get(cik, SplitEvidence())
+        found = [explain_jumps(series.get(ticker, {}), proofs) for ticker in all_tickers]
+        # Les rapports parlent de l'action ordinaire, que la SEC cite en premier : mesuré le
+        # 26 décembre 2026, sauf pour trois sociétés sur 7 935.
+        others = [confirmed_by_main_security(other, found[0]) for other in found[1:]]
+        for ticker, explained in zip(all_tickers, (found[0], *others), strict=True):
+            if ticker in series:
+                jumps[ticker] = str(cik), explained
+    if not any(found for _, found in jumps.values()):
+        return
+    write_price_jumps(jumps, night.directory)
+    verdicts = [jump.verdict for _, found in jumps.values() for jump in found]
+    report.measure(**{f"jumps_{verdict}": verdicts.count(verdict) for verdict in set(verdicts)})
 
 
 def _update_fresh_prices(
-    tickers: Mapping[str, str], since: date, today: date, directory: Path
-) -> bool:
+    night: _Night, companies: _Companies, codes: Mapping[str, str], report: SourceReport
+) -> None:
     key = os.environ.get("SPARCERO_API_KEY", "").strip()
     if not key:
-        raise ValueError("clé SPARCERO_API_KEY absente")
-    prices = sparcero_prices.download_prices(key, tickers, since, today)
-    for path in write_prices(prices, directory):
-        _log_size(path)
-    traded = {price.isin: tickers[price.isin] for price in prices}
-    if traded:
-        _log_size(write_american_tickers(traded, directory / AMERICAN_TICKERS_FILE))
-    return bool(traded)
+        raise ValueError("secret SPARCERO_API_KEY absent")
+    prices = sparcero_prices.download_prices(key, codes, night.prices_since, night.today, report)
+    if not prices:
+        raise ValueError("aucun cours")
+    write_prices(prices, datasets.SPARCERO_PRICES, night.directory)
+    company = {ticker: str(cik) for cik, tickers in companies.items() for ticker in tickers}
+    traded = {price.isin: (codes[price.isin], company[codes[price.isin]]) for price in prices}
+    write_american_tickers(traded, night.today, night.directory)
 
 
 def _update_american_results(
-    contact: str, companies: _Companies, since: date, today: date, directory: Path
-) -> bool:
-    known = published_result_days(directory)
-    for day, releases in american_results.download_releases(
-        contact, companies, since, today, known
+    night: _Night, contact: str, companies: _Companies, report: SourceReport
+) -> None:
+    known = published_result_days(night.directory)
+    for found in american_results.download_releases(
+        contact, companies, night.since, night.today, known, report
     ):
-        _log_size(write_releases(day, releases, directory))
-    return True
-
-
-def _log_size(path: Path) -> None:
-    logger.info("%s : %d octets", path.name, path.stat().st_size)
+        write_releases(found, night.directory)
+    unresolved = published_result_days(night.directory).values()
+    report.measure(filings_unresolved=sum(map(len, unresolved)))
 
 
 if __name__ == "__main__":

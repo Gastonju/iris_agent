@@ -8,6 +8,7 @@ import json
 import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -15,6 +16,7 @@ import pytest
 
 from modules.portfolio.entities.daily_price import DailyPrice
 from scripts.market_data import sparcero_prices, web
+from scripts.market_data.run_report import SourceReport, Status
 
 _KEY = "cle-de-test"
 _APPLE, _OTHER = "US0378331005", "US5949181045"
@@ -25,7 +27,7 @@ def _moment(day: str) -> int:
     return int(datetime.fromisoformat(day).replace(tzinfo=UTC).timestamp())
 
 
-def _history(*candles: list[Any], venue: str = "XETR", currency: str = "EUR") -> dict[str, Any]:
+def _history(*candles: list[Any], venue: str = "XMIL", currency: str = "EUR") -> dict[str, Any]:
     return {
         "operatingVenue": venue,
         "isin": _APPLE,
@@ -41,13 +43,13 @@ class TestPrices:
         self,
         monkeypatch: pytest.MonkeyPatch,
         *series: dict[str, Any],
-        venues: tuple[str, ...] = ("XETR", "TGAT"),
+        venues: tuple[str, ...] = ("XMIL", "TGAT"),
         fields: tuple[str, ...] = ("t", "c", "v"),
     ) -> list[DailyPrice]:
         self.asked: list[list[str]] = []
         last = {
             _APPLE: {venue: {"EUR": {"p": 1, "t": 1}} for venue in venues},
-            "DE0007164600": {"XETR": {"EUR": {"p": 1, "t": 1}}},
+            "DE0007164600": {"XMIL": {"EUR": {"p": 1, "t": 1}}},
         }
 
         def download(url: str, host: str, _size: int, *, key: str) -> io.BytesIO:
@@ -61,7 +63,8 @@ class TestPrices:
             return io.BytesIO(json.dumps({"fields": fields, "series": series}).encode())
 
         monkeypatch.setattr(sparcero_prices, "download", download)
-        return sparcero_prices.download_prices(_KEY, [_APPLE, _OTHER], _SINCE, _TODAY)
+        self.report = SourceReport()
+        return sparcero_prices.download_prices(_KEY, [_APPLE, _OTHER], _SINCE, _TODAY, self.report)
 
     def test_most_active_exchange_wins_each_day(self, monkeypatch: pytest.MonkeyPatch) -> None:
         prices = self._run(
@@ -71,9 +74,9 @@ class TestPrices:
         )
         assert [(p.day.day, p.close, p.venue, p.turnover) for p in prices] == [
             (22, 320.7, "TGAT", 28863.0),
-            (23, 321.0, "XETR", 16050.0),
+            (23, 321.0, "XMIL", 16050.0),
         ]
-        assert self.asked == [[f"TGAT:{_APPLE}", f"XETR:{_APPLE}"]]
+        assert self.asked == [[f"TGAT:{_APPLE}", f"XMIL:{_APPLE}"]]
 
     def test_only_real_trading_days_are_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         candles = (
@@ -85,15 +88,104 @@ class TestPrices:
         )
         assert [p.close for p in self._run(monkeypatch, _history(*candles))] == [3]
 
+    def test_day_without_a_trade_never_gets_the_price_of_another_day(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        candles = (["2026-12-21", 320.5, 10], ["2026-12-22", 320.5, 0], ["2026-12-23", None, 0])
+        prices = self._run(monkeypatch, _history(*candles), venues=("XMIL",))
+        assert [p.day.day for p in prices] == [21]
+        assert self.report.coverage["days_without_trade"] == 2
+        assert self.report.coverage["observations_rejected"] == 0
+
+    @pytest.mark.parametrize(
+        "wrong",
+        [[0, 5], [-3, 5], [None, 5], ["3", 5], [True, 5], [3, -5], [3, "5"], [float("inf"), 5]],
+        ids=str,
+    )
+    def test_price_and_volume_are_checked_separately(
+        self, monkeypatch: pytest.MonkeyPatch, wrong: list[Any]
+    ) -> None:
+        good = [["2026-12-22", 3, 5]] * 200
+        prices = self._run(monkeypatch, _history(["2026-12-21", *wrong], *good), venues=("XMIL",))
+        assert {p.day.day for p in prices} == {22}
+        assert self.report.coverage["observations_rejected"] == 1
+
+    def test_many_impossible_prices_stop_everything(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with pytest.raises(ValueError, match="impossibles"):
+            self._run(monkeypatch, _history(["2026-12-21", -1, 5], ["2026-12-22", 3, 5]))
+
+    def test_moment_that_is_not_a_session_day_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        series = _history(*[["2026-12-22", 3, 5]] * 200)
+        series["candles"].append([_moment("2026-12-23") + 3_600, 4, 5])
+        assert {p.close for p in self._run(monkeypatch, series, venues=("XMIL",))} == {3}
+
+    def test_incomplete_answer_is_used_but_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        prices = self._run(monkeypatch, _history(["2026-12-22", 3, 5]))
+        assert len(prices) == 1
+        assert self.report.status is Status.PARTIAL
+        assert self.report.problems == ["1 séries absentes de la réponse"]
+        assert self.report.coverage["series_expected"] == 2
+        assert self.report.coverage["last_day"] == "2026-12-22"
+
+    def test_day_with_missing_trades_comes_from_another_exchange(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        busy = _history(["2026-12-22", 320.7, 90], ["2026-12-23", 321.4, 90], venue="TGAT")
+        quiet = _history(["2026-12-22", 320.5, 10])
+        marked = {"incomplete_days": ["2026-12-22", "2026-12-23"]}
+        assert self._run(monkeypatch, busy | marked, quiet) == [
+            DailyPrice(_APPLE, date(2026, 12, 22), 320.5, "EUR", "XMIL", 3205.0)
+        ]
+        assert self.report.coverage["days_incomplete"] == 2
+
+    @pytest.mark.parametrize("days", [None, ["22/12/2026"], [20_261_222]], ids=str)
+    def test_unreadable_list_of_missing_days_stops_everything(
+        self, monkeypatch: pytest.MonkeyPatch, days: Any
+    ) -> None:
+        series = _history(["2026-12-22", 3, 5]) | {"incomplete_days": days}
+        with pytest.raises(ValueError, match=r"illisible|isoformat"):
+            self._run(monkeypatch, series)
+
+    @pytest.mark.parametrize(("missing", "status"), [(2, Status.SUCCESS), (3, Status.PARTIAL)])
+    def test_a_few_silent_securities_are_not_a_failure(
+        self, monkeypatch: pytest.MonkeyPatch, missing: int, status: Status
+    ) -> None:
+        venues = tuple(f"V{n:03d}" for n in range(200))
+        answer = [_history(["2026-12-22", 3, 5])] * (200 - missing)
+        monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset(venues))
+        monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 200)
+        self._run(monkeypatch, *answer, venues=venues)
+        assert self.report.coverage["series_received"] == 200 - missing
+        assert self.report.status is status
+
     def test_other_currency_and_private_deals_are_left_out(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         dollars = _history(["2026-12-22", 350, 5], currency="USD")
-        assert self._run(monkeypatch, dollars, venues=("XETR", "XOFF", "SINT")) == []
-        assert self.asked == [[f"XETR:{_APPLE}"]]
+        assert self._run(monkeypatch, dollars, venues=("XMIL", "XOFF", "SINT")) == []
+        assert self.asked == [[f"XMIL:{_APPLE}"]]
+
+    def test_exchange_that_forbids_or_charges_redistribution_is_never_asked(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # gettex, Xetra, Francfort, Stuttgart, Vienne, Lang & Schwarz, Cboe : voir DATA_LICENSES.md.
+        others = ("XMUN", "XETR", "XFRA", "XSTU", "XWBO", "LSSI", "CEUX")
+        prices = self._run(monkeypatch, _history(["2026-12-22", 3, 5]), venues=(*others, "XAMS"))
+        assert self.asked == [[f"XAMS:{_APPLE}"]]
+        assert len(prices) == 1
+        assert not sparcero_prices.ALLOWED_VENUES & set(others)
+
+    def test_every_exchange_read_has_its_terms_in_the_documentation(self) -> None:
+        page = Path(__file__).parent.parent / "DATA_LICENSES.md"
+        licences = page.read_text(encoding="utf-8")
+        assert all(f"`{venue}`" in licences for venue in sparcero_prices.ALLOWED_VENUES)
 
     def test_long_list_is_asked_in_several_parts(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self._run(monkeypatch, venues=tuple(f"V{n:03d}" for n in range(150)))
+        venues = tuple(f"V{n:03d}" for n in range(150))
+        monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset(venues))
+        self._run(monkeypatch, venues=venues)
         assert [len(pairs) for pairs in self.asked] == [100, 50]
 
     def test_unexpected_answer_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,7 +195,7 @@ class TestPrices:
             self._run(monkeypatch, {"currency": "EUR"})
         monkeypatch.setattr(sparcero_prices, "download", lambda *_, **__: io.BytesIO(b"<html>"))
         with pytest.raises(ValueError, match="illisibles"):
-            sparcero_prices.download_prices(_KEY, [_APPLE], _SINCE, _TODAY)
+            sparcero_prices.download_prices(_KEY, [_APPLE], _SINCE, _TODAY, SourceReport())
 
 
 class TestKey:
@@ -116,6 +208,7 @@ class TestKey:
 
         class Answer(io.BytesIO):
             url = "https://a.fr/x"
+            headers: dict[str, str] = {}
 
         class Opener:
             def open(self, request: urllib.request.Request, **_: Any) -> Answer:
@@ -123,10 +216,12 @@ class TestKey:
                 return Answer(b"contenu")
 
         def build_opener(*handlers: Any) -> Opener:
-            (handler,) = handlers
-            assert handler().redirect_request(None, None, 302, "", {}, "https://b.fr") is None
+            (handler,) = (handler() for handler in handlers)
+            for address in ("https://b.fr", "https://a.fr/y"):
+                assert handler.redirect_request(request, None, 302, "", {}, address) is None
             return Opener()
 
+        request = urllib.request.Request("https://a.fr/x")
         monkeypatch.setattr(web.urllib.request, "build_opener", build_opener)
         assert web.download("https://a.fr/x", "a.fr", 100, key=_KEY).read() == b"contenu"
         (request,) = requests

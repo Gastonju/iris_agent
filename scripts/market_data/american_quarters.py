@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
@@ -15,6 +16,10 @@ from scripts.market_data.sec import Deposit, tagged_amount
 _HISTORY_DAYS = 1_700
 # Un rapport annuel peut sortir trois mois après la clôture, et un quart de plus en retard.
 _LATE_DAYS = 200
+# Documents d'assemblée générale (DEF 14A, PRE 14C...). Leur tableau des salaires des dirigeants
+# recopie le bénéfice de l'année, parfois mille fois trop grand, et souvent le jour même du rapport.
+_PROXY_FORM = re.compile(r"14[AC]\b")
+_SHARES = "shares"
 
 
 def read_quarters(
@@ -35,9 +40,13 @@ def read_quarters(
     for tag in US_GAAP_QUARTERS.tags & tagged.keys():
         for unit, rows in tagged[tag]["units"].items():
             for row in rows:
-                amount = tagged_amount(tag, unit, row)
-                if not oldest <= amount.end <= today:
+                if _PROXY_FORM.search(row["form"]):
                     continue
+                amount = tagged_amount(tag, unit, row)
+                if amount is None or not oldest <= amount.end <= today:
+                    continue
+                if amount.currency == _SHARES and amount.amount <= 0:
+                    continue  # Société pas encore constituée : aucune action, donc aucune moyenne.
                 published = date.fromisoformat(row["filed"])
                 amounts.append(DatedAmount(amount, published))
                 reports.setdefault(amount.end, {})[published] = row["accn"]

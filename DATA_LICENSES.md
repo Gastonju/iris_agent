@@ -1,0 +1,242 @@
+# Licences des données du Portfolio
+
+Registre des sources lues chaque nuit par `scripts/market_data/`, et de ce que chacune permet.
+
+Ce document rapporte ce que disent les textes publiés par chaque fournisseur. **Ce n'est pas un avis
+juridique.** Les questions ouvertes sont listées, et chacune a une solution d'attente prudente.
+
+## En bref
+
+| Source (`nom` dans le manifeste) | Statut | Relue le | Republier gratuitement | Dans une offre payante |
+|---|---|---|---|---|
+| Euronext (`euronext_prices`) | `restricted` | 2026-12-26 | Oui, écrit noir sur blanc | **Non, sans contrat** |
+| Sparcero (`sparcero_prices`) | `restricted` | 2026-12-26 | Oui, pour trois bourses | **Non, sans licence** |
+| SEC, prix de référence (`sec_reference_prices`) | `verified` | 2026-12-26 | Oui | Oui |
+| SEC, comptes (`sec_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
+| SEC, annonces de résultats (`sec_releases`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| info-financiere.gouv.fr (`french_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
+
+Ce que veut dire chaque statut :
+
+- `verified` : le fournisseur permet par écrit de redistribuer, et aucune limite n'a été trouvée ;
+- `restricted` : permis par écrit, mais seulement si personne ne paie, ou avec une question ouverte ;
+- `uncertain` : aucun texte trouvé, ou des textes qui se contredisent. **Rien n'est publié.** Aucune
+  source n'est dans ce cas aujourd'hui.
+
+> **Blocage avant toute offre payante.** Le Portfolio est prévu dans l'offre Pro. Les cours
+> d'Euronext et de Sparcero sont gratuits tant que personne ne paie, même « un droit d'accès général »
+> à un service. Avant de faire payer l'accès au Portfolio, il faut donc un accord écrit avec les
+> deux, laisser ces cours hors de l'offre payante, ou les remplacer.
+
+## Règles appliquées par le programme
+
+- Chaque source est déclarée dans `scripts/market_data/sources.py` avec son statut, **sa propre** page
+  de preuve et **son propre** jour de vérification.
+- **Statut `uncertain`** : la source n'est pas lue, et ses fichiers précédents sont retirés de
+  l'édition suivante.
+- **Vérification trop vieille** (180 jours, réglable avec `--licence-max-age`) : la source n'est plus
+  lue et rien de neuf n'est publié. Ses derniers fichiers, publiés quand la vérification était
+  valable, restent en ligne. La nuit finit en rouge, donc GitHub prévient par e-mail.
+- Le manifeste publié (`manifest.json`) donne pour chaque source `licence`, `licence_evidence`,
+  `licence_checked`, la mention à afficher et `free_use_only`. Ce dernier est vrai pour tout ce qui
+  n'est pas `verified` : l'application sait ainsi ce qu'elle ne peut pas mettre derrière un paiement.
+- `NOTICE.txt` accompagne chaque édition et reprend toutes les mentions.
+- Aucun fichier de données n'est rangé dans l'historique du dépôt.
+- Les données gardent les conditions de leur source, quelles que soient celles du code.
+
+Quatre usages à ne pas confondre :
+
+| Usage | Exemple | `restricted` | `verified` |
+|---|---|---|---|
+| Interne | La tâche de nuit lit les fichiers | Permis | Permis |
+| Affichage | Un cours sur l'écran d'Iris | Permis si gratuit, avec la mention | Permis |
+| Redistribution gratuite | Les fichiers de la version GitHub | Permis, avec la mention | Permis |
+| Redistribution payante | Iris Pro | **Interdit sans accord** | Permis |
+
+---
+
+## Euronext : `euronext_prices`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : [Terms and Conditions for Delayed Trade Data](https://www.euronext.com/sites/default/files/stld/terms_and_conditions_for_delayed_data.pdf) (2019)
+- **Fournisseur** : Euronext N.V.
+- **Données** : transactions différées de 15 minutes, publiées au titre du règlement européen MiFIR
+  (art. 13). Iris n'en garde qu'un cours par jour et par titre : la dernière transaction du carnet
+  d'ordres. Ce n'est pas le « cours de clôture officiel ».
+- **Adresse** : `https://marketdata.euronext.com/data-reporting-service/trades-file/download/…`
+- **Republier** : permis. L'article 1 dit : « *The right to Use the Data is free of charge and these
+  Terms do not impose any restrictions on the Use, except in the event of distribution* ». Le mot
+  *Use* comprend « *distributing and/or otherwise providing access* ».
+- **Mention** (art. 5) : citer Euronext et reproduire un avertissement mot pour mot. Il est dans
+  `NOTICE.txt`, avec l'année en cours.
+- **Limite commerciale** (art. 6) : « *the Data may not be further distributed or otherwise made
+  available to third parties subject to a fee, including but not limited to a general fee for
+  accessing the Data through a service* ». Les articles 7 et 8 demandent un contrat (EMDA) à qui
+  « *otherwise intends to commercially benefit from the distribution* ».
+  Contact : databyeuronext@euronext.com.
+- **Nombre de demandes** : aucune limite écrite. Iris fait treize téléchargements par nuit.
+- **Exactitude** : « *Euronext does not warrant that the Data is complete, accurate and timely
+  received* ».
+- **Questions ouvertes** :
+  1. L'avertissement imposé dit aussi que les données « *may not be copied or further disseminated
+     […] except as specifically authorized by Euronext* ». Iris comprend que les articles 1 et 5
+     sont cette autorisation, puisqu'ils règlent la distribution. À confirmer par écrit avant une
+     diffusion à grande échelle.
+  2. Une application gratuite qui vend aussi une offre Pro sans ces cours « tire-t-elle un
+     avantage commercial » de leur distribution (art. 7) ? À demander avant de lancer l'offre Pro.
+
+## Sparcero : `sparcero_prices`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : [documentation de Sparcero, « License and attribution »](https://sparcero.com/documentation/mifid-ii-api/#licence).
+  Voir aussi leur page sur [la licence des données MiFID II](https://sparcero.com/mifid-ii-data-licence/)
+  et leurs [conditions générales](https://sparcero.com/terms-and-conditions/).
+- **Fournisseur** : Sparcero, qui rassemble les transactions différées de bourses européennes.
+- **Données** : clôture du jour en euros des actions américaines échangées en Europe, depuis
+  septembre 2025, **sur trois bourses seulement** (tableau plus bas). Prix non corrigés des
+  divisions ni des dividendes.
+- **Adresses** : `https://mifid.sparcero.com/api/1.0/files/last-prices.json.gz` et
+  `https://mifid.sparcero.com/api/1.0/cgi/candles/`
+- **Republier** : permis. « *You may Redistribute the data, as long as you redistribute it free of
+  charge.* »
+- **Mention** : « *Wherever you show this data, in an app, on a website or in a report, add a visible
+  credit to Sparcero as text.* » Texte demandé : « Market data by Sparcero ».
+- **Limite commerciale** : « *You may not Resell the data.* » Cela comprend un droit d'accès général,
+  ou un paiement pour l'afficher.
+- **Nombre de demandes** : 50 000 par jour et 2 Go par jour. Au-delà, réponse 429 avec
+  `Retry-After`, que le programme respecte.
+- **Clé** : un compte gratuit par personne, clé jamais partagée ni publiée. Elle ne sert donc qu'à
+  la tâche de nuit : ni dans l'application, ni dans le relais, ni dans un fichier publié.
+- **Exactitude** : non garantie. Les jours que Sparcero marque incomplets ne sont pas publiés.
+
+### Les conditions de chaque bourse
+
+Sparcero écrit que les règles s'appliquent dans cet ordre : la loi, puis les conditions de la bourse
+d'où vient la donnée, puis les siennes. Les conditions des bourses ont donc été lues une par une.
+**Le programme ne garde que celles qui permettent elles-mêmes de redistribuer sans frais.**
+
+| Bourse | Code | Ce que disent ses conditions | Gardée |
+|---|---|---|---|
+| Tradegate | `TGAT` | [Tarif 16.1 de Deutsche Börse](https://mds.deutsche-boerse.com/resource/blob/5353328/480628e5e12c9126a6a67030377d2a6e/data/MDDA_Price_List_16_1.pdf) : transactions « *no charge until further notice* », et « *The Onward Dissemination is permitted within Open User Groups* » | Oui |
+| Milan | `XMIL` | Groupe Euronext : [mêmes conditions que plus haut](https://www.euronext.com/sites/default/files/stld/terms_and_conditions_for_delayed_data.pdf) | Oui |
+| Amsterdam | `XAMS` | Groupe Euronext : mêmes conditions | Oui |
+| gettex (Munich) | `XMUN` | [Conditions](https://www.gettex.de/en/trading/delayed-data/) : « *The User may not disclose the delayed data to third parties* » | **Non** |
+| Xetra, Francfort | `XETR`, `XFRA` | Même tarif 16.1 : redistribuer les transactions différées coûte 743 € et 372 € par mois | **Non** |
+| Düsseldorf, Munich, Hambourg, Hanovre | `XDUS`, `XMUN`… | Même tarif 16.1 : 96 € par mois et par bourse | **Non** |
+| Lang & Schwarz | `LSSI` | [Publication des tarifs](https://www.ls-tc.de/media/site/service/wissen/OffenlegungMarktdaten20250101.pdf) : 0 €, mais rien sur la redistribution | **Non** |
+| Cboe Europe | `CEUX`… | [Page des données](https://www.cboe.com/markets/eu/equities/transparency-data) : rien sur la redistribution | **Non** |
+| Stuttgart, Vienne | `XSTU`, `XWBO` | Conditions illisibles : leurs sites refusent la lecture par un programme | **Non** |
+
+Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en euros au lieu de 3 502.
+
+**Questions ouvertes**
+
+1. **L'avis du régulateur européen.** Sparcero rapporte que l'ESMA lui « *has confirmed […] that venues may
+   not charge for redistributing market data delayed by 15 minutes when it is redistributed free of
+   charge* », et en conclut : « *A venue's terms therefore cannot take away a right that the law gives
+   you* ». Si c'est exact, toutes les bourses de l'Union redeviennent utilisables. Mais cette réponse
+   est privée, et rapportée par Sparcero seul. En attendant une copie écrite, le tableau ci-dessus
+   s'applique.
+2. **Tradegate et la redistribution par les utilisateurs.** Un « *Open User Group* » est un groupe
+   d'utilisateurs « *granted access to Information […] without registration being required* » : c'est le cas
+   d'Iris. Mais les conditions générales de Deutsche Börse demandent de signaler aux utilisateurs
+   qu'ils ne doivent pas redistribuer à leur tour. Elles visent les clients sous contrat, ce qu'Iris
+   n'est pas. Que des fichiers publics soient permis au même titre qu'un affichage reste à confirmer.
+3. **Codes ISIN.** L'ESMA, toujours selon Sparcero, couvre les ISIN « *distributed within the delayed
+   pre-trade and post-trade data* », mais pas ceux « *obtained from other sources* ». Iris retrouve
+   l'ISIN d'une action américaine à partir de fichiers de la SEC. En attendant une réponse, le
+   programme ne publie que les ISIN présents dans les données de Sparcero, et **jamais de numéro
+   CUSIP**, dont la base est protégée.
+
+## SEC, prix de référence : `sec_reference_prices`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : le [catalogue officiel des données de la SEC](https://www.sec.gov/data.json) range
+  « *Fails-to-Deliver Data* » dans les données publiques ouvertes de l'État américain, avec pour licence
+  [usa.gov/government-copyright](https://www.usa.gov/government-copyright).
+- **Fournisseur** : U.S. Securities and Exchange Commission, l'autorité boursière américaine.
+- **Données** : [titres non livrés à temps](https://www.sec.gov/data-research/sec-markets-data/fails-deliver-data).
+  Chaque ligne porte le prix de clôture de la veille, seulement les jours où des titres n'ont pas été
+  livrés. **C'est un jeu de référence à trous, jamais un historique quotidien complet.** Cet
+  avertissement est écrit dans le manifeste (`caveat`) et dans `NOTICE.txt`.
+- **Mention** : « *Please consider appropriate citation to the SEC as the source.* » Ni logo ni sceau.
+- **Exactitude** : « *We cannot guarantee the accuracy of the data* », et « *we cannot guarantee that this
+  price matches closing prices available from other sources* ».
+- **Question ouverte** : la SEC tient ces prix d'autres organismes, sans dire lesquels. Son catalogue n'en
+  fait pas une exception.
+
+## SEC, comptes : `sec_accounts`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions)
+  (mises à jour le 20 novembre 2026) : « *All Government-created content on sec.gov and EDGAR public
+  filing content are free to access and reuse.* »
+- **Données** : chiffres étiquetés de toutes les sociétés (`companyfacts.zip`) et rapports annuels des
+  groupes étrangers. Iris publie des chiffres et leur source, jamais le texte des rapports.
+- **Limite commerciale** : aucune trouvée.
+- **Nombre de demandes**, pour toute la SEC : dix par seconde au plus, avec un contact déclaré dans
+  chaque demande. Iris se limite à **cinq par seconde**, toutes tâches confondues.
+- **À l'appui** : le [catalogue de la SEC](https://www.sec.gov/data.json) range ses propres fichiers de
+  chiffres étiquetés (« *Financial Statement Data Sets* ») dans les données publiques ouvertes.
+- **Question ouverte** : le même catalogue note, pour les formulaires 10-K, 10-Q et 20-F, que « *the
+  agency has not yet determined if the data asset is subject to open license requirements* ». Ce n'est ni un
+  refus ni une autorisation. C'est la phrase citée en preuve, qui vise ces dépôts, qui fonde la
+  publication.
+
+## SEC, annonces de résultats : `sec_releases`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : la même page, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions).
+- **Données** : titre, points forts et prévisions des annonces jointes aux formulaires 8-K, **dans les
+  mots de la société**, avec le lien vers l'original.
+- **Question ouverte** : une annonce est un texte écrit par l'entreprise, qui peut garder des droits
+  dessus. La SEC dit ce contenu libre de réutilisation, mais son catalogue ne tranche pas pour les
+  formulaires 8-K. Par prudence, ces textes restent hors de toute offre payante, et l'application
+  affichera des extraits courts plutôt que le texte entier.
+
+## Comptes français : `french_accounts`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : [mentions légales d'info-financiere.gouv.fr](https://www.info-financiere.gouv.fr/pages/mentions-legales/) :
+  « Sauf mention contraire, tous les contenus de ce site sont sous licence etalab-2.0 », soit la
+  [Licence Ouverte 2.0](https://github.com/etalab/licence-ouverte/blob/master/LO.md).
+- **Fournisseur** : Direction de l'information légale et administrative (DILA).
+- **Données** : chiffres des rapports annuels étiquetés (format européen ESEF) des sociétés cotées en
+  France.
+- **Adresses** : `https://www.info-financiere.gouv.fr/api/explore/v2.1/…`, puis les fichiers sur
+  `https://fr.ftp.opendatasoft.com`
+- **Republier** : permis, « à des fins commerciales ou non ».
+- **Mention** : la source et « la date de la dernière mise à jour ». Chaque société publiée porte la
+  date et l'adresse de son rapport.
+- **Nombre de demandes** : aucune limite écrite trouvée. Iris fait quatre téléchargements à la fois
+  au plus, et ne relit pas un rapport déjà lu.
+- **Question ouverte** : la fiche du jeu de données lui-même laisse le champ « licence » vide. C'est la
+  phrase valable pour tout le site qui fonde la publication.
+
+---
+
+## Sources écartées
+
+| Source | Pourquoi |
+|---|---|
+| Yahoo Finance, par programme | Pas d'accès officiel ni de droit de republier |
+| Euronext Live | Accès protégé, réservé à l'affichage sur leur site |
+| [Alpha Vantage](https://www.alphavantage.co/realtime_data_policy/), [EODData](https://eoddata.com/products/Default.aspx), [EODHD](https://eodhd.com/pricing), [Marketstack](https://marketstack.com/pricing), [Intrinio](https://intrinio.com/guides/stock-prices-bronze) | Aucun droit de republier gratuitement trouvé. Conditions pas étudiées en détail |
+| [IEX, historique](https://iextrading.com/trading/market-data/) | Gratuit, mais une seule bourse américaine et des conditions propres, pas encore lues |
+
+**Conséquence** : il n'y a pas aujourd'hui de source gratuite, complète et republiable des cours de
+clôture américains en dollars. Iris publie donc deux jeux incomplets et présentés comme tels : les
+prix de référence de la SEC, en dollars et à trous, et la clôture en euros sur les bourses
+européennes.
+
+## Refaire cette vérification
+
+À refaire tous les six mois, avant d'ajouter une source, et avant toute offre payante. Sans cela, le
+programme cesse de publier du neuf au bout de 180 jours. **Une source à la fois** :
+
+1. relire sa page de preuve, et pour Sparcero les conditions des trois bourses gardées ;
+2. mettre à jour sa section dans ce fichier, et son `checked` dans `scripts/market_data/sources.py` ;
+3. si le texte a changé, corriger aussi `licence` ; en cas de doute, mettre `Licence.UNCERTAIN` : la
+   source n'est plus publiée, et l'édition suivante ne cite plus ses fichiers.
+
+Un test vérifie que ce registre et le programme disent la même chose pour chaque source.

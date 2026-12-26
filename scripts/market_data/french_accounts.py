@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
@@ -17,6 +18,7 @@ from modules.portfolio.adapters.report_reader import ReportError, read_report
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.use_cases.check_accounts import find_problems
 from scripts.market_data.company_report import CompanyReport
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import DownloadError, download
 
 logger = logging.getLogger(__name__)
@@ -25,7 +27,7 @@ NOTICE = "Source : info-financiere.gouv.fr (DILA), Licence Ouverte Etalab 2.0."
 
 _LIST_HOST = "www.info-financiere.gouv.fr"
 _LIST_URL = f"https://{_LIST_HOST}/api/explore/v2.1/catalog/datasets/flux-amf-new-prod/records?"
-_FILE_HOST = "fr.ftp.opendatasoft.com"
+FILE_HOST = "fr.ftp.opendatasoft.com"
 _REPORT_KINDS = ("Rapports financiers et d'audit annuels", "Document de référence")
 _READABLE_SUFFIXES = (".zip", ".xbri", ".xhtml")
 _PAGE_SIZE = 100
@@ -89,30 +91,53 @@ def _filing(row: dict[str, Any]) -> Filing | None:
     return Filing(isin, str(row.get(_NAME) or "").strip(), published, url)
 
 
-def read_companies(filings: list[Filing], today: date) -> list[CompanyReport]:
+def read_companies(
+    filings: list[Filing], today: date, known_sources: Collection[str], report: SourceReport
+) -> list[CompanyReport]:
     """Lit le meilleur rapport de chaque société : le plus récent dont les comptes tiennent.
 
     Args:
         filings: Rapports, du plus récent au plus ancien.
         today: Date du jour, pour le contrôle des exercices.
+        known_sources: Rapports déjà publiés les nuits passées, à ne pas relire.
+        report: Compte rendu à remplir.
     """
     by_company: dict[str, list[Filing]] = {}
     for filing in filings:
         by_company.setdefault(filing.isin, []).append(filing)
     with ThreadPoolExecutor(_DOWNLOADS_AT_ONCE, thread_name_prefix="filing") as executor:
-        reports = executor.map(lambda group: _read_company(group, today), by_company.values())
-        return [report for report in reports if report is not None]
+        found = executor.map(
+            lambda group: _read_company(group, today, known_sources, report),
+            by_company.values(),
+        )
+        companies = [company for company in found if company is not None]
+    report.measure(
+        filings=len(filings),
+        companies_expected=len(by_company),
+        companies_already_known=sum(
+            any(filing.url in known_sources for filing in group) for group in by_company.values()
+        ),
+        companies_extracted=len(companies),
+    )
+    return companies
 
 
-def _read_company(filings: list[Filing], today: date) -> CompanyReport | None:
+def _read_company(
+    filings: list[Filing], today: date, known_sources: Collection[str], report: SourceReport
+) -> CompanyReport | None:
+    """Lit les rapports d'une société jusqu'au premier qui convient, ou qui est déjà publié."""
     for filing in filings:
+        if filing.url in known_sources:
+            return None
         try:
-            accounts = read_report(download(filing.url, _FILE_HOST, _MAX_REPORT_BYTES))
+            accounts = read_report(download(filing.url, FILE_HOST, _MAX_REPORT_BYTES))
         except (DownloadError, ReportError) as error:
             logger.warning("%s, rapport du %s ignoré : %s", filing.name, filing.published, error)
+            report.reject(filing.isin, f"rapport du {filing.published} : {error}")
             continue
         if problems := find_problems(accounts, today):
             logger.warning("%s refusé : %s", filing.name, " ; ".join(problems))
+            report.reject(filing.isin, f"rapport du {filing.published} : {' ; '.join(problems)}")
             continue
         return CompanyReport(filing.isin, filing.name, filing.published, filing.url, accounts)
     return None

@@ -1,0 +1,242 @@
+"""Familles de fichiers publiés : leur nom, leur forme, et ce qu'il faut vérifier avant l'envoi."""
+
+from __future__ import annotations
+
+import csv
+import gzip
+import io
+import json
+import math
+import re
+import zlib
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any, NoReturn
+
+from scripts.market_data import sources
+from scripts.market_data.record_checks import (
+    Check,
+    check_american_quarters,
+    check_american_years,
+    check_french_years,
+    check_releases,
+)
+from scripts.market_data.sources import Source
+
+_PART = "{part}"
+_PART_SHAPE = r"\d{4}-\d\d[ab]?"
+_MAX_TEXT_BYTES = 1_000_000_000
+
+
+class InvalidDataset(Exception):
+    """Le fichier n'est pas publiable."""
+
+
+@dataclass(frozen=True)
+class Family:
+    """Fichiers de même forme, un seul ou un par période.
+
+    Attributes:
+        pattern: Nom du fichier, avec `{part}` à la place de la période.
+        source: D'où viennent les données.
+        columns: Colonnes d'un tableau CSV ; vide pour un fichier JSON.
+        check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
+        numbers: Colonnes qui contiennent toujours un nombre positif.
+        days: Colonnes qui contiennent toujours une date.
+        completed: Vrai si chaque nuit complète le fichier de la veille au lieu de le refaire.
+    """
+
+    pattern: str
+    source: Source
+    columns: tuple[str, ...] = ()
+    numbers: tuple[str, ...] = ()
+    days: tuple[str, ...] = ()
+    completed: bool = False
+    check: Check | None = None
+
+    @property
+    def split_by_period(self) -> bool:
+        """Vrai s'il y a un fichier par période."""
+        return _PART in self.pattern
+
+    def file_name(self, part: str = "") -> str:
+        """Nom du fichier d'une période, comme `2026-12`."""
+        return self.pattern.replace(_PART, part)
+
+    def part_of(self, file_name: str) -> str | None:
+        """Période d'un fichier de cette famille, vide s'il n'y en a pas, ou `None` ailleurs."""
+        before, _, after = self.pattern.partition(_PART)
+        shape = _PART_SHAPE if self.split_by_period else ""
+        found = re.fullmatch(f"{re.escape(before)}({shape}){re.escape(after)}", file_name)
+        return found[1] if found else None
+
+
+_PRICE_COLUMNS = (
+    "isin",
+    "day",
+    "close",
+    "currency",
+    "venue",
+    "turnover",
+    "traded_at",
+    "source",
+    "kind",
+)
+EURONEXT_PRICES = Family(
+    "prices-euronext-{part}.csv.gz",
+    sources.EURONEXT_PRICES,
+    _PRICE_COLUMNS,
+    numbers=("close",),
+    days=("day",),
+    completed=True,
+)
+SPARCERO_PRICES = Family(
+    "prices-sparcero-{part}.csv.gz",
+    sources.SPARCERO_PRICES,
+    _PRICE_COLUMNS,
+    numbers=("close",),
+    days=("day",),
+    completed=True,
+)
+SEC_REFERENCE_PRICES = Family(
+    "sec-ftd-prices-{part}.csv.gz",
+    sources.SEC_REFERENCE_PRICES,
+    ("ticker", "day", "price", "source", "kind"),
+    numbers=("price",),
+    days=("day",),
+)
+AMERICAN_JUMPS = Family(
+    "price-jumps-us.csv.gz",
+    sources.SEC_REFERENCE_PRICES,
+    ("ticker", "company", "last_old_day", "first_new_day", "verdict", "ratio", "evidence"),
+    numbers=("ratio",),
+    days=("last_old_day", "first_new_day"),
+    completed=True,
+)
+AMERICAN_TICKERS = Family(
+    "tickers-us.csv.gz",
+    sources.SPARCERO_PRICES,
+    ("isin", "ticker", "company", "first_seen", "replaced_on"),
+    days=("first_seen",),
+    completed=True,
+)
+FRENCH_ACCOUNTS = Family(
+    "accounts.json.gz", sources.FRENCH_ACCOUNTS, completed=True, check=check_french_years
+)
+AMERICAN_ACCOUNTS = Family(
+    "accounts-us.json.gz", sources.SEC_ACCOUNTS, completed=True, check=check_american_years
+)
+AMERICAN_QUARTERS = Family(
+    "quarters-us.json.gz", sources.SEC_ACCOUNTS, check=check_american_quarters
+)
+AMERICAN_RELEASES = Family(
+    "results-us-{part}.json.gz", sources.SEC_RELEASES, completed=True, check=check_releases
+)
+FAMILIES = (
+    EURONEXT_PRICES,
+    SPARCERO_PRICES,
+    SEC_REFERENCE_PRICES,
+    AMERICAN_JUMPS,
+    AMERICAN_TICKERS,
+    FRENCH_ACCOUNTS,
+    AMERICAN_ACCOUNTS,
+    AMERICAN_QUARTERS,
+    AMERICAN_RELEASES,
+)
+
+
+@dataclass(frozen=True)
+class Content:
+    """Ce qu'un fichier contient, une fois vérifié."""
+
+    records: int
+    first_day: str = ""
+    last_day: str = ""
+
+
+def family_of(file_name: str) -> Family | None:
+    """Famille d'un fichier d'après son nom, `None` s'il n'est pas à publier."""
+    return next((family for family in FAMILIES if family.part_of(file_name) is not None), None)
+
+
+def check_dataset(path: Path, family: Family, today: date) -> Content:
+    """Relit un fichier en entier, comme le fera l'application.
+
+    Args:
+        path: Fichier à vérifier.
+        family: Sa famille.
+        today: Jour de l'édition : rien ne peut être daté d'après.
+
+    Raises:
+        InvalidDataset: Fichier abîmé, vide, ou avec une valeur impossible.
+    """
+    try:
+        with gzip.open(path) as file:
+            text = file.read(_MAX_TEXT_BYTES + 1)
+        if len(text) > _MAX_TEXT_BYTES:
+            raise InvalidDataset("fichier trop gros")
+        decoded = text.decode("utf-8")
+    except (OSError, EOFError, zlib.error, UnicodeDecodeError) as error:
+        raise InvalidDataset(f"fichier illisible ({type(error).__name__})") from error
+    if family.columns:
+        return _check_table(decoded, family)
+    return _check_json(decoded, family, today)
+
+
+def _check_table(text: str, family: Family) -> Content:
+    table = csv.DictReader(io.StringIO(text))
+    if tuple(table.fieldnames or ()) != family.columns:
+        raise InvalidDataset("colonnes inattendues")
+    records = 0
+    days: set[str] = set()
+    for row in table:
+        records += 1
+        try:
+            if None in row:
+                raise ValueError("trop de colonnes")
+            days.update(row[column] for column in family.days)
+            correct = all(0 < float(row[column]) < math.inf for column in family.numbers)
+        except (TypeError, ValueError) as error:
+            raise InvalidDataset(f"ligne {records} illisible") from error
+        if not correct:
+            raise InvalidDataset(f"ligne {records} : nombre impossible")
+    if not records:
+        raise InvalidDataset("fichier vide")
+    try:
+        for day in days:
+            date.fromisoformat(day)
+    except (TypeError, ValueError) as error:
+        raise InvalidDataset("date illisible") from error
+    return Content(records, min(days, default=""), max(days, default=""))
+
+
+def _check_json(text: str, family: Family, today: date) -> Content:
+    if family.check is None:
+        raise InvalidDataset("aucun contrôle prévu pour ce contenu")
+    try:
+        content: Any = json.loads(
+            text, parse_constant=_refuse_constant, object_pairs_hook=_refuse_duplicates
+        )
+    except (ValueError, RecursionError) as error:
+        raise InvalidDataset(f"fichier illisible (JSON) : {error}") from error
+    if not isinstance(content, dict) or not content:
+        raise InvalidDataset("fichier vide")
+    if wrong := family.check(content, today):
+        key, reason = next(iter(wrong.items()))
+        raise InvalidDataset(f"{len(wrong)} contenus refusés, dont {key} : {reason}")
+    return Content(len(content))
+
+
+def _refuse_constant(name: str) -> NoReturn:
+    raise ValueError(f"nombre impossible : {name}")
+
+
+def _refuse_duplicates(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
+    """Un nom écrit deux fois est permis en JSON, et la première valeur disparaît sans bruit."""
+    pairs = list(pairs)
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("même nom écrit deux fois")
+    return found

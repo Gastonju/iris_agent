@@ -8,8 +8,15 @@ from datetime import date
 
 import pytest
 
+from modules.portfolio.adapters import report_reader
 from modules.portfolio.adapters.report_reader import ReportError, read_report
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
+from modules.portfolio.entities.company_accounts import (
+    CompanyAccounts,
+    Figure,
+    FiscalPeriod,
+    Origin,
+    Rejection,
+)
 from modules.portfolio.entities.isin import is_valid_isin, isin_from_national_code
 from modules.portfolio.use_cases.check_accounts import find_problems
 
@@ -163,6 +170,90 @@ class TestReadEsef:
         with pytest.raises(ReportError):
             read_report(page)
 
+    @pytest.mark.parametrize(
+        "doctype",
+        [
+            '<!DOCTYPE html [<!ENTITY a "aa"><!ENTITY b "&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;">]>',
+            '<!DOCTYPE html [<!ENTITY file SYSTEM "file:///etc/passwd">]>',
+            '<!DOCTYPE html [<!ENTITY % far SYSTEM "http://127.0.0.1/x.dtd"> %far;]>',
+            "<!DOCTYPE html [<!ELEMENT html ANY>]>",
+        ],
+        ids=["entités en cascade", "fichier de la machine", "règles d'un autre site", "règles"],
+    )
+    def test_page_with_its_own_rules_is_refused(self, doctype: str) -> None:
+        with pytest.raises(ReportError, match="mal formée"):
+            read_report(_page(_PROFIT, doctype=doctype))
+
+    def test_ordinary_doctype_is_accepted_and_never_fetched(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def no_network(*_: object, **__: object) -> None:
+            raise AssertionError("aucun accès au réseau")
+
+        monkeypatch.setattr("socket.socket.connect", no_network)
+        doctype = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0//EN" "http://www.w3.org/x.dtd">'
+        assert read_report(_page(_PROFIT, doctype=doctype)).periods
+
+    def test_too_deep_or_too_big_document_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with pytest.raises(ReportError, match="mal formée"):
+            read_report(_page(_PROFIT, "<p>" * 5_000 + "</p>" * 5_000))
+        monkeypatch.setattr(report_reader, "_MAX_REPORT_BYTES", 1_000)
+        with pytest.raises(ReportError, match="trop gros"):
+            read_report(_page(_PROFIT))
+
+    def test_broken_archive_is_refused_without_a_crash(self) -> None:
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as files:
+            files.writestr("report.xhtml", _page(_PROFIT).read())
+        whole = archive.getvalue()
+        directory = whole.rindex(b"PK\x01\x02")
+        damaged = {
+            "données": whole[:60] + bytes(40) + whole[100:],
+            "chiffré": whole[: directory + 8] + b"\x01" + whole[directory + 9 :],
+            "compression inconnue": whole[: directory + 10] + b"\x63" + whole[directory + 11 :],
+        }
+        assert read_report(io.BytesIO(whole)).periods
+        for content in damaged.values():
+            with pytest.raises(ReportError):
+                read_report(io.BytesIO(content))
+
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "https://own.example/ifrs-full",
+            "https://own.example/xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full",
+            "https://xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full/own",
+            "https://xbrl.ifrs.org.example/taxonomy/2024-03-27/ifrs-full",
+        ],
+    )
+    def test_only_the_official_address_makes_an_official_tag(self, address: str) -> None:
+        page = _page(_PROFIT).read().decode()
+        official = "https://xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full"
+        assert official in page
+        with pytest.raises(ReportError, match="aucun exercice"):
+            read_report(io.BytesIO(page.replace(official, address).encode()))
+
+    def test_origin_of_each_figure_is_kept(self) -> None:
+        accounts = read_report(
+            _page(
+                _PROFIT,
+                _fact("ifrs-full:RevenueFromContractsWithCustomers", "5"),
+                _fact("ifrs-full:Assets", "42", "e25"),
+                _fact("ifrs-full:Assets", "43", "e25"),
+            )
+        )
+        year = accounts.periods[0]
+        assert accounts.standard == "ifrs-full"
+        assert year.origins[Figure.REVENUE] == Origin("RevenueFromContractsWithCustomers")
+        assert not year.origins[Figure.REVENUE].derived
+        assert year.rejected == {Figure.ASSETS: Rejection.SELF_CONTRADICTED}
+        assert year.origins.keys() == year.figures.keys()
+
+    def test_two_roundings_of_the_same_figure_are_not_a_contradiction(self) -> None:
+        exact = _fact("ifrs-full:Revenue", "4279271600", decimals="0")
+        rounded = _fact("ifrs-full:Revenue", "4.3", scale="9", decimals="-8")
+        assert _figures(rounded, exact)[Figure.REVENUE] == 4_279_271_600
+
 
 def _year(end: date = date(2025, 12, 31), **figures: float) -> CompanyAccounts:
     named = {Figure(name): value for name, value in figures.items()}
@@ -173,7 +264,7 @@ class TestFindProblems:
     """Une mauvaise lecture se voit avant d'être montrée."""
 
     def test_sound_accounts(self) -> None:
-        accounts = _year(assets=100, equity_and_liabilities=100, net_income_group=-1, eps_basic=-2)
+        accounts = _year(assets=100, equity_and_liabilities=100, net_income_group=-10, eps_basic=-2)
         assert find_problems(accounts, _TODAY) == []
 
     def test_loss_of_the_group_can_be_a_profit_for_common_shares(self) -> None:
@@ -188,6 +279,8 @@ class TestFindProblems:
             (_year(assets=-5), "négatif"),
             (_year(net_income_group=5, eps_basic=-1), "signes contraires"),
             (_year(net_income_group=-5, net_income_common=5, eps_basic=1), "deux signes"),
+            (_year(net_income_group=5, eps_basic=5_000), "plus grand que le bénéfice"),
+            (_year(net_income_group=-5, eps_diluted=-6), "plus grand que le bénéfice"),
             (_year(end=date(2025, 3, 31)), "durée anormale"),
             (_year(end=date(2026, 12, 31)), "pas encore terminé"),
         ],
