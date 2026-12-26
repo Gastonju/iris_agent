@@ -446,6 +446,17 @@ class TestPrices:
         assert measure_decline(self._series(*[100.0] * 60), ()) is not None
         assert measure_decline({}, ()) is None
 
+    def test_a_fall_across_an_unexplained_jump_is_not_an_idea(self) -> None:
+        # Une division non prouvée, ou un vrai krach : dans le doute, aucune chute n'est annoncée.
+        series = self._series(*[100.0] * 70, *[50.0] * 70)
+        assert measure_decline(series, ()) is None
+        days = sorted(series)
+        crash = PriceJump(days[69], days[70], Verdict.MARKET_MOVE)
+        found = measure_decline(series, (crash,))
+        assert found is not None
+        assert found.fall == pytest.approx(-0.5)
+        assert moves_together((series, (crash,)), (series, ())) is None
+
     def test_older_high_is_forgotten(self) -> None:
         found = measure_decline(self._series(*[130.0] * 20, *[100.0] * 184), ())
         assert found is not None
@@ -472,8 +483,50 @@ class TestPrices:
         split = PriceJump(days[1], days[2], Verdict.SPLIT, 2.0)
         found = measure_gain(series, (split,), days[0], days[2])
         assert found is not None
-        assert found.value == pytest.approx(0.1)
-        assert measure_gain(series, (), days[0], days[2]) is None
+        assert (found.value, found.is_worst_case) == (pytest.approx(0.1), False)
+
+    def test_a_collapse_nobody_explains_still_counts(self) -> None:
+        # +10 %, puis −60 % en un jour : se taire laisserait croire à +10 %.
+        series = self._series(100.0, 110.0, 44.0, 45.0)
+        days = sorted(series)
+        found = measure_gain(series, (), days[0], days[3])
+        assert found is not None
+        assert (found.day, found.value) == (days[3], pytest.approx(-0.55))
+        assert found.is_worst_case
+        proven = PriceJump(days[1], days[2], Verdict.MARKET_MOVE)
+        sure = measure_gain(series, (proven,), days[0], days[3])
+        assert sure is not None
+        assert (sure.value, sure.is_worst_case) == (pytest.approx(-0.55), False)
+        unknown = PriceJump(days[1], days[2], Verdict.UNKNOWN)
+        assert measure_gain(series, (unknown,), days[0], days[3]) == found
+
+    def test_a_leap_nobody_explains_does_not_count(self) -> None:
+        # +10 %, puis +60 % en un jour (peut-être un regroupement d'actions), puis +5 %.
+        series = self._series(100.0, 110.0, 176.0, 184.8)
+        days = sorted(series)
+        found = measure_gain(series, (), days[0], days[3])
+        assert found is not None
+        assert (found.value, found.is_worst_case) == (pytest.approx(0.155), True)
+        proven = PriceJump(days[1], days[2], Verdict.MARKET_MOVE)
+        sure = measure_gain(series, (proven,), days[0], days[3])
+        assert sure is not None
+        assert (sure.value, sure.is_worst_case) == (pytest.approx(0.848), False)
+
+    def test_a_large_move_that_is_not_a_jump_is_sure(self) -> None:
+        series = self._series(100.0, 72.0, 53.0)
+        found = measure_gain(series, (), min(series), max(series))
+        assert found is not None
+        assert (found.value, found.is_worst_case) == (pytest.approx(-0.47), False)
+
+    def test_a_day_in_the_middle_of_a_split_is_skipped(self) -> None:
+        # La division est prouvée, mais pas son jour exact : le cours du milieu ne se lit pas.
+        series = self._series(100.0, 50.0, 55.0)
+        days = sorted(series)
+        split = PriceJump(days[0], days[2], Verdict.SPLIT, 2.0)
+        found = measure_gain(series, (split,), days[0], days[2])
+        assert found is not None
+        assert (found.value, found.is_worst_case) == (pytest.approx(0.1), False)
+        assert measure_gain(series, (split,), days[1], days[2]) is None
 
     def test_two_months_without_prices_are_not_one_step(self) -> None:
         # Les deux actions ont pris 30 % pendant le trou : un hasard, pas un lien.
@@ -548,10 +601,110 @@ class TestGuidance:
             "has suspended its full year 2026 financial guidance.",
             # Les deux à la fois : la mauvaise nouvelle l'emporte.
             "Raises 2026 margin outlook. The Company is reducing its revenue outlook.",
+            "The Company revised its full-year outlook downward",
+            "no longer expects to achieve its previously issued full-year 2026 guidance",
+            "is no longer expecting growth and no longer expects to meet that target",
         ],
     )
     def test_lowered(self, text: str) -> None:
         assert read_guidance(["Raises guidance", text]) is Guidance.LOWERED
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Adjusted EPS guidance updated to $21.00 to $21.50 compared to the prior range of "
+            "$23.00 to $24.00.",
+            "is updating its guidance for full-year 2026 revenue to $3.09 billion from the "
+            "previous range of $3.18 billion to $3.22 billion, representing 5.1% growth",
+            "adjusted its EBITDA forecast to $603 million to $607 million, down from the previous "
+            "$615 million to $625 million.",
+            "now expects revenue of $4.0 billion, down from its prior expectation of $4.5 billion",
+            "Net sales are estimated between $950 million and $1.0 billion (previously $1.1 to "
+            "$1.2 billion).",
+            "expects 2026 revenue of $590 million, or 14% growth, compared to prior guidance of "
+            "$620 million",
+            "Free cash flow of $460 million (previous outlook $600 million)",
+            "organic growth is now expected to be 1.6% to 2.0%, down from the prior range of 2.0% "
+            "to 4.0%",
+            "Gross margin is expected to move 170 to 220 basis points versus the prior expectation "
+            "of 220 to 270 basis points",
+        ],
+    )
+    def test_lowered_in_figures(self, text: str) -> None:
+        assert read_guidance(["Raises guidance", text]) is Guidance.LOWERED
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "expects revenue to be at the low end of the range of $35 million to $38 million.",
+            "earnings likely to land toward the lower end of our initial ranges",
+            "services growth expected to be at or below the low end of that range",
+            "now expects adjusted EBITDA to finish in the lower half of the prior guidance range",
+        ],
+    )
+    def test_low_end_of_the_range(self, text: str) -> None:
+        assert read_guidance(["Raises guidance", text]) is Guidance.LOWERED
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Reports Third Quarter Results and Revises Full-Year 2026 Guidance",
+            "Full-Year 2026 Outlook Revised Across Railcar Deliveries",
+            "resulting in a revision to our full-year 2026 revenue outlook",
+            "the company is revising its guidance for the fiscal year",
+        ],
+    )
+    def test_revised_without_saying_it_goes_up(self, text: str) -> None:
+        assert read_guidance([text]) is Guidance.LOWERED
+        assert read_guidance([text, "Raises full-year guidance"]) is Guidance.RAISED
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # Plus haut, inchangé, ou à peine resserré.
+            "Revenue guidance of $43.0 billion to $43.3 billion, compared to prior guidance of "
+            "$42.3 billion to $42.8 billion",
+            "Revising 2026 revenue guidance to $48.0 - $48.5 million, compared to the previous "
+            "guidance range of $47.5 - $48.5 million",
+            "narrowing EPS guidance to $3.10-$3.16, the midpoint of the original $3.08-$3.18 range",
+            "revenue up from prior guidance of $1,818 million by $37 million to $1,855 million",
+            "sales of $1.4 billion in 2025, and above the previous guidance range of $1.5 billion",
+            "revenue expected at $2.32-2.35 billion, versus prior expectations of $2.31-2.37 "
+            "billion",
+            "increasing expected revenue by $37 million to $1,855 million, compared to prior "
+            "guidance of $1,818 million",
+            "expects EBITDA of $300 million and revenue of $590 million, versus prior revenue "
+            "guidance of $585 million",
+            # Moins de dépenses, moins de pertes : ce n'est pas une mauvaise nouvelle.
+            "Operating expenses expected at $92 million, compared to prior guidance of $95 million",
+            "Tax rate of approximately 18% versus prior guidance of approximately 18.5%",
+            "expects a loss of $1.0 million, from the prior range of $3.0 million",
+            "expects EBITDA of $(10.0) million, compared to prior guidance of $(14.5) million",
+            "expects EBITDA of ($10.0 million), compared to prior guidance of ($14.5 million)",
+            "sales expected to be down 1%, versus prior guidance of down 2%",
+            "expects leverage at the low end of the range",
+            # Le passé, une date, un renvoi, ou deux choses sans rapport.
+            "expects sales of $10 million, down from $12 million in the previous quarter",
+            "Expected sales of $10 million, versus the previous year's $12 million",
+            "Expects data in 2026 and gives its initial 2027 outlook",
+            "expects cash of $12 million, prior to the $15 million range announced",
+            "expects a $4 million deal under the previous $90 million range",
+            "Spring sales were $9 million. We still expect our original $10 million",
+            "won a $20 million contract after an initial $25 million award",
+            # Le bas de la fourchette, mais pas comme prévision.
+            "expects to be profitable even at the lower end of its revenue guidance",
+            "not expected to be at the low end or high end of the range",
+            "raising the low end of our range",
+            # « Révisé », mais pas à la baisse, ou pas une prévision.
+            "revises upwards 2026 guidance",
+            "guidance revised: net sales guidance increased",
+            "undertakes no obligation to update or revise this outlook",
+            "an outlook revision to Stable from Negative by Fitch",
+            "guidance reflects the revised definition of Adjusted EBITDA",
+        ],
+    )
+    def test_not_a_bad_news(self, text: str) -> None:
+        assert read_guidance([text]) is Guidance.UNSAID
 
     def test_table_below_is_not_a_bad_news(self) -> None:
         text = "See the table below for our guidance. Raises full-year guidance."

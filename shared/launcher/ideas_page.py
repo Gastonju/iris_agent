@@ -74,7 +74,7 @@ OBSTACLE_LABELS = {
     "bought_growth": "une croissance achetée, en rachetant d'autres sociétés",
     "falling_margin": "une marge qui baisse",
     "falling_backlog": "moins de commandes à livrer",
-    "lowered_guidance": "des prévisions abaissées par la direction",
+    "lowered_guidance": "des prévisions abaissées, ou revues sans dire qu'elles montent",
     "other_business": "une banque, un assureur ou une foncière",
     "unclear_accounts": "des comptes qu'Iris ne lit pas avec certitude",
     "no_announcement": "aucune annonce de résultats retrouvée",
@@ -565,7 +565,19 @@ class IdeasPage(QWidget):
             "fonds Monde achète plus de mille grandes sociétés. L'action est comptée sans ses "
             "dividendes."
         )
-        layout.addWidget(_text(note, theme.slate_500, size=11))
+        notes = [note]
+        if any(idea.is_worst_case for idea in shown):
+            notes.append(
+                tr(
+                    "« Au pire » : le cours a sauté sans qu'Iris sache pourquoi. Dans le doute, "
+                    "une chute est comptée, une hausse ne l'est pas."
+                )
+            )
+        if any(idea.is_stale for idea in shown):
+            notes.append(
+                tr("Avec une date : Iris n'a plus reçu de cours de cette action depuis ce jour-là.")
+            )
+        layout.addWidget(_text("\n".join(notes), theme.slate_500, size=11))
         return card
 
     def _show_all_tracked(self) -> None:
@@ -592,7 +604,7 @@ class IdeasPage(QWidget):
                     (long_date(idea.found_on), theme.slate_600),
                     (percent(idea.growth, signed=True), theme.slate_900),
                     (answer, color),
-                    (percent(idea.gain, signed=True), theme.slate_900),
+                    (gain_text(idea), theme.slate_900),
                     (fund, theme.slate_900),
                 ),
                 start=1,
@@ -617,6 +629,16 @@ class IdeasPage(QWidget):
         return _text("\n".join(self._ideas.notices), self._theme.slate_500, size=10)
 
 
+def gain_text(idea: TrackedItem) -> str:
+    """Résultat d'une idée passée, avec ce qui le rend incertain."""
+    text = percent(idea.gain, signed=True)
+    if idea.is_worst_case:
+        text = tr("{gain} au pire").format(gain=text)
+    if idea.is_stale:
+        text = tr("{gain}, au {day}").format(gain=text, day=long_date(idea.measured_on))
+    return text
+
+
 def record_text(record: RecordItem) -> str:
     """Résume le bilan, sans jamais conclure trop tôt."""
     if not record.issued:
@@ -638,9 +660,14 @@ def record_text(record: RecordItem) -> str:
         ).format(
             n=record.judged, ahead=record.ahead, points=_number(record.lead * 100, 1, signed=True)
         )
+    uncertain = (
+        tr("Résultat incertain pour {n}, compté quand même.").format(n=record.uncertain)
+        if record.uncertain
+        else ""
+    )
     chance = (
         ""
         if record.is_conclusive
         else tr("C'est encore trop peu pour conclure : la chance peut tout expliquer.")
     )
-    return " ".join(filter(None, (found, answered, judged, chance)))
+    return " ".join(filter(None, (found, answered, judged, uncertain, chance)))

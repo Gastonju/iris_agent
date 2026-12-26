@@ -15,12 +15,14 @@ from typing import Any
 import pytest
 
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book, write_book
+from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.idea import (
     Candidate,
     IdeaBook,
     IdeaSearch,
     SearchSteps,
     TrackedIdea,
+    TradedPrice,
 )
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
@@ -118,6 +120,60 @@ class TestTracking:
         after = update_book(book(tracked=(before,)), search, [candidate()], {}, TODAY)
         assert after.tracked == (before,)
 
+    @staticmethod
+    def _after_a_jump(factor: float, *jumps: PriceJump, stop: bool = False) -> Candidate:
+        """Cours stables à 100 jusqu'au 10 décembre, multipliés ce jour-là, ou arrêtés."""
+        crash = date(2026, 12, 10)
+        series = {
+            day: TradedPrice(100.0 * (factor if day >= crash else 1.0), 5_000.0)
+            for day in candidate().listings[0].prices
+            if not (stop and day >= crash)
+        }
+        return candidate(listings=(replace(listing(jumps=jumps), prices=series),))
+
+    @pytest.mark.parametrize(("factor", "gain"), [(0.4, -0.6), (1.6, 0.0)])
+    def test_unexplained_jump_is_read_at_worst(self, factor: float, gain: float) -> None:
+        """Une action qui perd 60 % en un jour ne garde pas son ancien résultat."""
+        before = tracked(gain=0.1, price=100.0, measured_on=date(2026, 12, 9))
+        found = _followed(before, self._after_a_jump(factor))
+        assert (found.gain, found.measured_on) == (pytest.approx(gain), LAST_DAY)
+        assert (found.is_worst_case, found.is_stale) == (True, False)
+        assert found.fund_gain == pytest.approx(_FUND[LAST_DAY] / _FUND[before.price_day] - 1)
+
+    def test_proof_found_later_corrects_the_result(self) -> None:
+        doubtful = _followed(tracked(), self._after_a_jump(0.5))
+        assert (doubtful.gain, doubtful.is_worst_case) == (pytest.approx(-0.5), True)
+        split = PriceJump(date(2026, 12, 9), date(2026, 12, 10), Verdict.SPLIT, 2.0)
+        corrected = _followed(doubtful, self._after_a_jump(0.5, split))
+        assert (corrected.gain, corrected.is_worst_case) == (pytest.approx(0.0), False)
+
+    def test_prices_that_stopped_are_said(self) -> None:
+        before = tracked(gain=0.3, measured_on=date(2026, 12, 9))
+        stopped = self._after_a_jump(1.0, stop=True)
+        for found in (_followed(before, stopped), _followed(before, candidate(listings=()))):
+            assert (found.gain, found.measured_on) == (0.3, date(2026, 12, 9))
+            assert found.is_stale
+        # Une semaine sans cours arrive avec les jours fériés : ce n'est pas encore un arrêt.
+        assert not _followed(before, stopped, date(2026, 12, 16)).is_stale
+        assert _followed(before, stopped, date(2026, 12, 17)).is_stale
+        assert not _followed(replace(before, is_stale=True)).is_stale
+
+    def test_share_gone_after_its_year_has_a_full_result(self) -> None:
+        start = TODAY - timedelta(400)
+        ended = tracked(found_on=start, price_day=start, measured_on=start + timedelta(364))
+        assert not _followed(ended, candidate(listings=())).is_stale
+        early = replace(ended, measured_on=start + timedelta(300))
+        assert _followed(early, candidate(listings=())).is_stale
+
+    def test_split_of_the_fund_is_not_a_crash(self) -> None:
+        # Lue comme une chute, elle donnerait 50 points d'avance à toutes les idées.
+        halved = {
+            day: price / (2 if day >= date(2026, 12, 10) else 1) for day, price in _FUND.items()
+        }
+        before = tracked()
+        after = update_book(book(tracked=(before,)), _NOTHING, [candidate()], halved, TODAY)
+        assert after.tracked == (before,)
+
     def test_answer_comes_from_the_very_next_quarter(self) -> None:
         # Le tri portait sur le trimestre d'il y a six mois : la réponse est celui d'après.
         history = quarters()
@@ -166,6 +222,15 @@ class TestRecord:
         assert (found.judged, found.ahead) == (2, 1)
         assert found.lead == pytest.approx((0.2 - 0.1) / 2)
 
+    def test_uncertain_results_count_and_are_said(self) -> None:
+        # Les retirer cacherait surtout des ratés.
+        sure, *others = self._old(3, -0.5)
+        doubtful = [replace(others[0], is_worst_case=True), replace(others[1], is_stale=True)]
+        found = judge([sure, *doubtful, tracked(is_stale=True)], TODAY)
+        assert (found.judged, found.uncertain) == (3, 2)
+        assert found.lead == pytest.approx(-0.6)
+        assert judge([sure], TODAY).uncertain == 0
+
     def test_empty(self) -> None:
         found = judge((), TODAY)
         assert (found.issued, found.judged, found.lead, found.failed) == (0, 0, None, False)
@@ -187,7 +252,8 @@ class TestFile:
         return content
 
     def test_round_trip(self) -> None:
-        full = book(tracked=(tracked(), tracked("2", next_growth=0.2, fund_gain=None)))
+        uncertain = tracked("3", is_worst_case=True, is_stale=True)
+        full = book(tracked=(tracked(), tracked("2", next_growth=0.2, fund_gain=None), uncertain))
         assert read_book(self._content(full), TODAY) == full
         found = _update(None, candidate())
         official = replace(found, ideas=(replace(found.ideas[0], accounts_source=FILING),))
@@ -258,6 +324,8 @@ class TestFile:
             ("gain", -1.5),
             ("measured_on", "2026-11-01"),
             ("found_on", "2027-01-01"),
+            ("is_stale", None),
+            ("is_worst_case", 1),
         ],
     )
     def test_tracked_idea(self, field: str, value: object) -> None:

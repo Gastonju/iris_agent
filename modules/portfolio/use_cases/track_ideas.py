@@ -18,12 +18,13 @@ from modules.portfolio.entities.idea import (
     Idea,
     IdeaBook,
     IdeaSearch,
+    Listing,
     TrackedIdea,
 )
 from modules.portfolio.entities.statement import Statement
 from modules.portfolio.use_cases.calculate_metrics import yearly_growth
 from modules.portfolio.use_cases.find_ideas import choose_ideas, closes
-from modules.portfolio.use_cases.follow_prices import measure_gain
+from modules.portfolio.use_cases.follow_prices import OLDEST_NEIGHBOUR, measure_gain
 
 # iShares Core MSCI World, à Amsterdam, en euros : 1 300 sociétés de 23 pays, dividendes gardés.
 WORLD_FUND = "IE00B4L5Y983"
@@ -43,6 +44,9 @@ class TrackRecord:
         judged: Idées suivies un an entier, et comparables au fonds Monde.
         lead: Leur avance moyenne sur ce fonds, `None` s'il n'y en a aucune.
         ahead: Nombre de celles qui ont fait mieux que lui.
+        uncertain: Nombre de celles dont le résultat est incertain : un saut de prix inexpliqué,
+            ou des cours qui se sont arrêtés. Elles comptent quand même : les retirer cacherait
+            surtout des ratés.
     """
 
     issued: int
@@ -51,6 +55,7 @@ class TrackRecord:
     judged: int
     lead: float | None
     ahead: int
+    uncertain: int
 
     @property
     def is_conclusive(self) -> bool:
@@ -106,9 +111,8 @@ def judge(tracked: Sequence[TrackedIdea], today: date) -> TrackRecord:
         today: Jour du bilan.
     """
     answers = [idea.held for idea in tracked if idea.held is not None]
-    leads = [
-        idea.lead for idea in tracked if today - idea.found_on >= FOLLOWED and idea.lead is not None
-    ]
+    old = [idea for idea in tracked if today - idea.found_on >= FOLLOWED and idea.lead is not None]
+    leads = [idea.lead for idea in old if idea.lead is not None]
     return TrackRecord(
         issued=len(tracked),
         answered=len(answers),
@@ -116,6 +120,7 @@ def judge(tracked: Sequence[TrackedIdea], today: date) -> TrackRecord:
         judged=len(leads),
         lead=statistics.fmean(leads) if leads else None,
         ahead=sum(lead > 0 for lead in leads),
+        uncertain=sum(idea.is_worst_case or idea.is_stale for idea in old),
     )
 
 
@@ -145,19 +150,28 @@ def _follow(
     world_fund: Mapping[date, float],
     today: date,
 ) -> TrackedIdea:
-    """Met à jour une idée. Une action qui n'est plus cotée garde son dernier résultat."""
-    if candidate is None:
-        return idea
-    if idea.next_quarter_end is None:
+    """Met à jour une idée. Sans cours récent, elle garde son dernier résultat, et le dit."""
+    if candidate is not None and idea.next_quarter_end is None:
         idea = _check_growth(idea, candidate.history.quarters)
-    listing = next((known for known in candidate.listings if known.isin == idea.isin), None)
-    if listing is None:
-        return idea
+    listings = candidate.listings if candidate is not None else ()
+    listing = next((known for known in listings if known.isin == idea.isin), None)
     end = min(today, idea.found_on + FOLLOWED)
+    if listing is not None:
+        idea = _measure(idea, listing, world_fund, end)
+    return replace(idea, is_stale=end - idea.measured_on > OLDEST_NEIGHBOUR)
+
+
+def _measure(
+    idea: TrackedIdea, listing: Listing, world_fund: Mapping[date, float], end: date
+) -> TrackedIdea:
+    """Compare l'action et le fonds Monde entre les mêmes jours, si les deux sont connus."""
     gain = measure_gain(closes(listing), listing.jumps, idea.price_day, end)
     if gain is None:
         return idea
     fund = measure_gain(world_fund, (), idea.price_day, gain.day)
+    if fund is not None and fund.is_worst_case:
+        # Mille sociétés ne perdent pas un tiers en un jour : les parts du fonds ont été divisées.
+        fund = None
     if fund is None and idea.fund_gain is not None:
         # Une nuit sans cours du fonds ne doit pas effacer la dernière comparaison juste.
         return idea
@@ -166,6 +180,7 @@ def _follow(
         measured_on=gain.day,
         gain=gain.value,
         fund_gain=fund.value if fund else None,
+        is_worst_case=gain.is_worst_case,
     )
 
 

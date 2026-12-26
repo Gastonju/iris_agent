@@ -6,13 +6,14 @@ import gzip
 import hashlib
 import json
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from modules.portfolio import portfolio
 from modules.portfolio.adapters import ideas_feed
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
 from modules.portfolio.portfolio import Portfolio
@@ -276,6 +277,25 @@ class TestModule:
         assert bench.module.status is ModuleStatus.RUNNING
         assert bench.module.ideas == book().ideas
         assert bench.changes == 1
+
+    def test_the_file_of_the_night_is_read_where_it_is_still_yesterday(
+        self, qt_app: QApplication, tmp_path: Path, site: _Site, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Il est 5 h 30 à Paris et 23 h 30 la veille à New York : l'édition du jour s'y lit."""
+        del qt_app
+
+        class InNewYork(datetime):
+            @classmethod
+            def now(cls, tz: tzinfo | None = None) -> datetime:
+                moment = datetime(2026, 12, 26, 4, 30, tzinfo=UTC)
+                return moment.astimezone(tz or timezone(timedelta(hours=-5)))
+
+        monkeypatch.setattr(portfolio, "datetime", InNewYork)
+        assert InNewYork.now().date() == TODAY - timedelta(1)
+        settings, feed = SettingsStore(tmp_path / "settings.json"), IdeasFeed(tmp_path / "pc", site)
+        module = Portfolio(settings, feed, run=lambda work: work())
+        module._ask()
+        assert module.book == book()
 
     def test_says_when_nothing_could_be_received(self, bench: _Bench) -> None:
         bench.module.start()

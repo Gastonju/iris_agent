@@ -6,6 +6,7 @@ import ast
 import inspect
 import re
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -255,6 +256,22 @@ class TestRecord:
             assert text in said, text
         assert "26 novembre 2026" in said and "–" in said
 
+    def test_an_uncertain_result_is_never_shown_as_a_sure_one(self, make: Make) -> None:
+        worst = tracked("1", gain=-0.56, is_worst_case=True)
+        old = tracked("2", gain=0.1, is_stale=True, measured_on=date(2026, 12, 2))
+        both = replace(worst, is_stale=True, measured_on=date(2026, 12, 2))
+        said = _said(_page(make(tracked=(worst, old, both))))
+        for text in (
+            "−56 % au pire\n",
+            "+10 %, au 2 décembre 2026",
+            "−56 % au pire, au 2 décembre 2026",
+            "une chute est comptée, une hausse ne l'est pas",
+            "n'a plus reçu de cours",
+        ):
+            assert text in said, text
+        plain = _said(_page(make()))
+        assert "au pire" not in plain and "Avec une date" not in plain
+
     def test_a_long_record_opens_in_one_click(self, make: Make) -> None:
         many = tuple(tracked(str(n), ticker=f"T{n}") for n in range(30))
         module = make(tracked=many)
@@ -281,6 +298,10 @@ class TestRecord:
             "Idées trouvées depuis le début : 20. Trimestre suivant connu pour 20 : la croissance "
             "a tenu 20 fois. Suivies un an : 20, dont 20 qui ont fait mieux que le fonds Monde. "
             "Écart moyen avec lui : +8,0 points."
+        )
+        doubtful = (replace(good, is_stale=True), *(good,) * 19)
+        assert record_text(make(tracked=doubtful).record).endswith(
+            "+8,0 points. Résultat incertain pour 1, compté quand même."
         )
 
 

@@ -1277,7 +1277,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "une marge qui baisse": "a shrinking margin",
     "moins de commandes à livrer": "fewer orders to deliver",
-    "des prévisions abaissées par la direction": "a forecast lowered by management",
+    "des prévisions abaissées, ou revues sans dire qu'elles montent": (
+        "a forecast lowered, or revised without saying it went up"
+    ),
     "une banque, un assureur ou une foncière": "a bank, an insurer or a property company",
     "des comptes qu'Iris ne lit pas avec certitude": "accounts Iris cannot read with certainty",
     "aucune annonce de résultats retrouvée": "no earnings announcement found",
@@ -1443,6 +1445,19 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "pas calculable": "cannot be computed",
     "{growth}, tenu": "{growth}, held",
     "{growth}, raté": "{growth}, missed",
+    "{gain} au pire": "{gain} at worst",
+    "{gain}, au {day}": "{gain}, as of {day}",
+    (
+        "« Au pire » : le cours a sauté sans qu'Iris sache pourquoi. Dans le doute, une chute est "
+        "comptée, une hausse ne l'est pas."
+    ): (
+        '"At worst": the share price jumped and Iris does not know why. When in doubt, a fall '
+        "counts and a rise does not."
+    ),
+    "Avec une date : Iris n'a plus reçu de cours de cette action depuis ce jour-là.": (
+        "With a date: Iris has received no price for this share since that day."
+    ),
+    "Résultat incertain pour {n}, compté quand même.": "Uncertain result for {n}, still counted.",
     "Aucune idée n'est encore sortie.": "No idea has come out yet.",
     "Idées trouvées depuis le début : {n}.": "Ideas found since the start: {n}.",
     "Trimestre suivant connu pour {n} : la croissance a tenu {held} fois.": (

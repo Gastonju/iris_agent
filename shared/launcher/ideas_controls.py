@@ -191,6 +191,21 @@ class TrackedItem(Protocol):
         ...
 
     @property
+    def measured_on(self) -> date:
+        """Jour du dernier cours qui a servi à la mesurer."""
+        ...
+
+    @property
+    def is_worst_case(self) -> bool:
+        """L'action a sauté sans explication : `gain` est le moins favorable des résultats."""
+        ...
+
+    @property
+    def is_stale(self) -> bool:
+        """Plus aucun cours n'est arrivé depuis `measured_on`."""
+        ...
+
+    @property
     def next_quarter_end(self) -> date | None:
         """Trimestre qui a donné la réponse, `None` tant qu'elle n'est pas connue."""
         ...
@@ -290,6 +305,11 @@ class RecordItem(Protocol):
     @property
     def lead(self) -> float | None:
         """Leur avance moyenne sur ce fonds."""
+        ...
+
+    @property
+    def uncertain(self) -> int:
+        """Celles, parmi les idées suivies un an, dont le résultat est incertain."""
         ...
 
     @property

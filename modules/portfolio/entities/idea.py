@@ -215,6 +215,9 @@ class TrackedIdea:
         fund_gain: Variation du fonds Monde entre les mêmes jours, `None` s'il est inconnu.
         next_quarter_end: Trimestre qui a donné la réponse, `None` tant qu'elle n'est pas connue.
         next_growth: Hausse des ventes à ce trimestre, `None` si elle n'est pas calculable.
+        is_worst_case: Vrai si l'action a sauté sans explication : `gain` est alors le moins
+            favorable des résultats possibles.
+        is_stale: Vrai si plus aucun cours n'est arrivé depuis `measured_on`.
     """
 
     company: str
@@ -232,6 +235,8 @@ class TrackedIdea:
     fund_gain: float | None = None
     next_quarter_end: date | None = None
     next_growth: float | None = None
+    is_worst_case: bool = False
+    is_stale: bool = False
 
     @property
     def held(self) -> bool | None:

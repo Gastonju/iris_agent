@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -37,6 +37,15 @@ _MOST_REMEMBERED = 200
 Run = Callable[[Callable[[], None]], None]
 
 
+def _today() -> date:
+    """Date du jour à l'heure universelle, celle des fichiers publiés.
+
+    Quand ils sortent, vers 5 h à Paris, il est encore la veille à New York : avec la date locale,
+    Iris y refuserait une édition qui semble venir du lendemain.
+    """
+    return datetime.now(UTC).date()
+
+
 class Portfolio(QObject):
     """Les idées, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
@@ -49,7 +58,7 @@ class Portfolio(QObject):
         settings: SettingsStore,
         feed: IdeasFeed | None = None,
         run: Run | None = None,
-        today: Callable[[], date] = date.today,
+        today: Callable[[], date] = _today,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -57,7 +66,7 @@ class Portfolio(QObject):
             settings: Réglages de l'utilisateur.
             feed: Où lire les idées.
             run: Exécute un travail lent (un fil à part par défaut).
-            today: Date du jour.
+            today: Date du jour, à l'heure universelle.
         """
         super().__init__()
         self._settings, self._today = settings, today

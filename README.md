@@ -232,6 +232,8 @@ La page « Idées » (`modules/portfolio`, `shared/launcher/ideas_page.py`) mont
 - **Chaque fiche montre sans clic** l'argument le plus fort contre l'idée, ce qui prouverait qu'elle est fausse, la date du cours, celle des comptes et leurs sources. S'il en manque un, l'idée n'est pas publiée.
 - **Écartées** : beaucoup d'actions créées, croissance achetée en rachetant d'autres sociétés, marge en baisse, ventes qui ralentissent, plus d'argent qui sort que d'argent qui rentre, perte dans l'activité, prévisions ou commandes en baisse, banques, assureurs et foncières, comptes qu'Iris ne lit pas avec certitude. La page dit combien de sociétés sont tombées à chaque étape.
 - **Suivi public** : toutes les idées du tri sont suivies un an, ratées comprises, et comparées à un fonds Monde. Si, sur au moins 20 idées d'un an, elles ne font pas mieux que lui, Iris le dit et n'en montre plus.
+- **Résultats incertains** : quand une action saute en un jour sans explication, son résultat est compté au pire et le dit ; quand ses cours s'arrêtent, il est daté. Les deux restent dans la moyenne.
+- **Prévisions de la direction** : abaissées, annoncées vers le bas de la fourchette, plus petites que les précédentes, ou « révisées » sans dire qu'elles montent, elles écartent la société.
 - **Thèmes** : on choisit ce qui intéresse (santé, énergie…). Cela cache des idées, sans en changer aucune.
 - **Limite** : seulement des sociétés cotées aux États-Unis qui publient chaque trimestre et dont l'action s'échange aussi en Europe ; les cours sont en euros.
 
