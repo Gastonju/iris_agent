@@ -15,6 +15,7 @@ from modules.tutor import flash_card, podcast_view, revision_view
 from modules.tutor import podcast as podcast_module
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.course import Course, CoursePart
+from modules.tutor.course_draft import CourseDraft
 from modules.tutor.course_reading import CourseReading
 from modules.tutor.lesson import StudyMode
 from modules.tutor.notebook import Notebook
@@ -85,7 +86,13 @@ class _Scene:
             return AiDesk(consents, lambda language: Teacher(language, self.ai))
 
         reading = CourseReading(self.notebook, desk(), lambda: False)
-        self.room = StudyRoom(self.notebook, desk(), reading, on_open_settings=lambda: None)
+        self.room = StudyRoom(
+            self.notebook,
+            desk(),
+            reading,
+            CourseDraft(self.notebook.directory),
+            on_open_settings=lambda: None,
+        )
         self.window = self.room.window
         self.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         self.subject_id = self.notebook.add_course(_SUBJECT, _COURSE, [])

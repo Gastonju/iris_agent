@@ -6,6 +6,7 @@ et jamais sans l'accord de l'élève (voir `AiDesk`).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
@@ -15,11 +16,13 @@ from PySide6.QtCore import QObject, Signal
 from modules.tutor.add_course_view import NO_DOCUMENT_TEXT, NO_VIDEO_TEXT
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.companion import NOTHING, Companion, Showing, Sight
+from modules.tutor.computer_sound import can_listen_to_computer
+from modules.tutor.course_draft import CourseDraft
 from modules.tutor.course_reading import READING_PAUSES, CourseReading
 from modules.tutor.hint_panel import HintPanel
 from modules.tutor.lesson import StudyMode
 from modules.tutor.notebook import Notebook
-from modules.tutor.page import FIELD_MARK, PageWindow, create_page_reader
+from modules.tutor.page import FIELD_MARK, Page, PageWindow, create_page_reader
 from modules.tutor.session import CreateReader, TutorSession
 from modules.tutor.study_page import Exercise, page_title
 from modules.tutor.study_room import StudyRoom
@@ -35,6 +38,9 @@ from shared.web_address import is_video
 _ENABLED_SETTING = "tutor_enabled"
 # Au-delà, la carte prendrait trop de place : la liste s'ouvre dans le panneau.
 _MAX_EXERCISES_ON_CARD = 6
+_VIDEO_SITE_SUFFIX = re.compile(
+    r"\s+[-–—|•]\s+(?:YouTube|Vimeo|Dailymotion|Twitch)$", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +75,7 @@ class Tutor(QObject):
         create_reader: CreateReader = create_page_reader,
         create_teacher: Callable[[str], Teacher] = Teacher,
         notebook: Notebook | None = None,
+        draft: CourseDraft | None = None,
     ) -> None:
         """Prépare le module, arrêté jusqu'à `start`.
 
@@ -79,6 +86,7 @@ class Tutor(QObject):
             create_reader: Construit l'accès aux pages, dans le fil qui s'en servira.
             create_teacher: Construit le précepteur (Groq par défaut).
             notebook: Carnet de l'élève (fichier local par défaut).
+            draft: Cours en préparation (gardé à côté du carnet par défaut).
         """
         super().__init__()
         self._settings = settings
@@ -107,6 +115,7 @@ class Tutor(QObject):
             self._notebook,
             self._room_desk,
             self._reading,
+            draft if draft is not None else CourseDraft(self._notebook.directory),
             on_open_settings=self.settings_requested.emit,
         )
         self.panel = HintPanel(
@@ -211,12 +220,10 @@ class Tutor(QObject):
         window, page = sight.window, sight.page
         if window is None:
             return None
-        base = PageHelp(
-            window.key,
-            window.area,
-            Presence.ON_REQUEST,
-            (CardAction("Réviser avec le Tutor", self._open_room_for_page),),
-        )
+        on_request = CardAction("Réviser avec le Tutor", self._open_room_for_page)
+        if _is_playable(page):
+            on_request = CardAction("Écouter la vidéo", self._listen_to_page)
+        base = PageHelp(window.key, window.area, Presence.ON_REQUEST, (on_request,))
         open_room = CardAction("Ouvrir le Tutor", self._open_room_for_page)
         if sight.showing is Showing.OFFER:
             offer = replace(
@@ -226,6 +233,10 @@ class Tutor(QObject):
                 topic=page_title(window.title),
                 dismiss=CardAction("Pas maintenant", self._decline_offer),
             )
+            if _is_playable(page):
+                text = "Iris écrit ce qui est dit pendant que tu regardes, puis en fait un cours."
+                listen = CardAction("Écouter la vidéo", self._listen_to_page)
+                return replace(offer, text=text, actions=(listen,))
             if page is None or is_video(page.address):
                 # Rien à lire sur place : il faudra un fichier ou un texte collé.
                 text = "Je peux en tirer des fiches et te l'expliquer, dans le Tutor."
@@ -321,15 +332,25 @@ class Tutor(QObject):
         screen = screen_of(window.area)
         self.panel.help_with((window.key, exercise.name), exercise, screen, exercises)
 
+    def _listen_to_page(self) -> None:
+        window = self._sight.window
+        if window is not None:
+            self._close_offer(window)
+            title = _VIDEO_SITE_SUFFIX.sub("", page_title(window.title))
+            self.room.listen(title, screen_of(window.area))
+
+    def _close_offer(self, window: PageWindow) -> None:
+        if self._sight.showing is Showing.OFFER:
+            # Un autre cours ouvert juste après doit encore avoir son offre.
+            self._post(lambda companion: companion.close_offer(window))
+            self._show_now(Showing.ON_REQUEST)
+
     def _open_room_for_page(self) -> None:
         window, page = self._sight.window, self._sight.page
         if window is None:
             return
         screen = screen_of(window.area)
-        if self._sight.showing is Showing.OFFER:
-            # Un autre cours ouvert juste après doit encore avoir son offre.
-            self._post(lambda companion: companion.close_offer(window))
-            self._show_now(Showing.ON_REQUEST)
+        self._close_offer(window)
         if page is None or is_video(page.address):
             self.room.ask_for_course(NO_DOCUMENT_TEXT if page is None else NO_VIDEO_TEXT)
             self.room.window.open_on(screen)
@@ -356,3 +377,8 @@ class Tutor(QObject):
     def _post(self, command: Callable[[Companion], None]) -> None:
         if self._session is not None:
             self._session.post(command)
+
+
+def _is_playable(page: Page | None) -> bool:
+    """Page d'une vidéo, qu'Iris peut écouter avec l'élève."""
+    return page is not None and is_video(page.address) and can_listen_to_computer()

@@ -113,6 +113,13 @@ def scrolling(content: QWidget) -> QScrollArea:
     area.setWidget(content)
     area.setStyleSheet(
         "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
+        + _scroll_bar_style()
+    )
+    return area
+
+
+def _scroll_bar_style() -> str:
+    return (
         f"QScrollBar:vertical {{ background: transparent; width: {SCROLLBAR_WIDTH_PX}px;"
         " margin: 0; }"
         f"QScrollBar:horizontal {{ background: transparent; height: {SCROLLBAR_WIDTH_PX}px;"
@@ -122,7 +129,6 @@ def scrolling(content: QWidget) -> QScrollArea:
         "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
         "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }"
     )
-    return area
 
 
 def scroll_to(widget: QWidget) -> None:
@@ -157,6 +163,12 @@ class ProgressBar(QWidget):
         super().__init__()
         self._value = value
         self.setFixedHeight(_BAR_HEIGHT_PX)
+
+    def set_value(self, value: float) -> None:
+        """Change la part remplie, de 0 à 1."""
+        if value != self._value:
+            self._value = value
+            self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
         """Fond gris, puis la part remplie. Rien n'est rempli à zéro."""
@@ -195,9 +207,9 @@ class WritingBox(QPlainTextEdit):
         self.setFixedHeight(height_px)
         self.setTabChangesFocus(True)
         self.setStyleSheet(
-            f"color: {theme.slate_900}; background: {theme.bg_card};"
+            f"QPlainTextEdit {{ color: {theme.slate_900}; background: {theme.bg_card};"
             f" border: 1px solid {theme.slate_200}; border-radius: 12px; padding: 8px;"
-            f" font-size: 13px; font-family: {theme.font_family};"
+            f" font-size: 13px; font-family: {theme.font_family}; }}" + _scroll_bar_style()
         )
 
     def keyPressEvent(self, event: QKeyEvent) -> None:

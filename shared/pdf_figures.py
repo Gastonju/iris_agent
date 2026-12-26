@@ -16,7 +16,7 @@ from PySide6.QtCore import QRectF, QSizeF
 from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
 
-from shared.figure_explainer import MAX_FIGURES, explain_figures, with_note
+from shared.figure_explainer import MAX_FIGURES, MAX_WAIT_S, explain_figures, with_note
 from shared.figure_sheets import FigureDrawing
 from shared.pdf_text.figures import Figure, find_figures
 from shared.pdf_text.pdf_file import load_pdf
@@ -53,9 +53,13 @@ class PdfFigures:
         return frozenset(self._explanations)
 
     def explain(
-        self, pages: Collection[int] | None = None, *, cancelled: Event | None = None
+        self,
+        pages: Collection[int] | None = None,
+        *,
+        cancelled: Event | None = None,
+        patience_s: float = MAX_WAIT_S,
     ) -> None:
-        """Voir `Figures.explain`."""
+        """Voir `Figures.explain`, et `explain_figures` pour `patience_s`."""
         cancelled = cancelled or Event()
         with self._lock, closing(QPdfDocument()) as document:
             if load_pdf(document, self._pdf) is not QPdfDocument.Error.None_:
@@ -69,7 +73,7 @@ class PdfFigures:
                 found = found[:MAX_FIGURES]
             new = [page for page in found if page not in self._explanations][:MAX_FIGURES]
             if new and not cancelled.is_set():
-                self._ask(document, sorted(new), cancelled)
+                self._ask(document, sorted(new), cancelled, patience_s)
 
     def added_to(self, texts: Sequence[str]) -> tuple[str, ...]:
         """Voir `Figures.added_to`."""
@@ -88,12 +92,14 @@ class PdfFigures:
             self._searched.update(page + 1 for page in new)
             self._figures |= {figure.page + 1: figure for figure in figures}
 
-    def _ask(self, document: QPdfDocument, pages: Sequence[int], cancelled: Event) -> None:
+    def _ask(
+        self, document: QPdfDocument, pages: Sequence[int], cancelled: Event, patience_s: float
+    ) -> None:
         drawings = [
             FigureDrawing(page, partial(_draw, document, self._figures[page])) for page in pages
         ]
         context = [document.getAllText(page - 1).text() for page in pages]
-        self._explanations |= explain_figures(drawings, context, cancelled)
+        self._explanations |= explain_figures(drawings, context, cancelled, patience_s)
 
 
 def figures_of(pdf: Path | bytes) -> PdfFigures:

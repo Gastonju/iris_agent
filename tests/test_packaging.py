@@ -24,6 +24,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 _SPEC = _ROOT / "packaging" / "iris_agent.spec"
 _QML_HOOK = _ROOT / "packaging" / "hooks" / "hook-PySide6.QtQml.py"
 _FORMULA_HOOK = _ROOT / "packaging" / "hooks" / "hook-ziamath.py"
+_EAR_HOOK = _ROOT / "packaging" / "hooks" / "hook-onnx_asr.py"
 
 
 class FakeTools:
@@ -133,6 +134,12 @@ def test_every_qml_module_used_by_the_screens_is_packaged() -> None:
 def test_the_fonts_that_draw_formulas_are_packaged() -> None:
     names = {Path(source).name for source, _target in runpy.run_path(str(_FORMULA_HOOK))["datas"]}
     assert {"STIXTwoMath-Regular.ttf", "DejaVuSans.ttf", "unimathsymbols.txt"} <= names
+
+
+def test_the_ear_is_packaged_with_what_it_reads_when_it_starts() -> None:
+    files = [Path(source) for source, _target in runpy.run_path(str(_EAR_HOOK))["datas"]]
+    assert any(file.suffix == ".onnx" for file in files)
+    assert any("onnx_asr" in file.name and file.name.endswith(".dist-info") for file in files)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Les DLL n'existent que sous Windows.")

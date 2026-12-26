@@ -218,15 +218,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "always the one who sends it."
     ),
     (
-        "Bloqué sur un exercice ? Il te donne un indice, pas la réponse. À partir de ton cours, "
-        "schémas compris, il fait un plan de révision, une carte mentale, un podcast et des quiz, "
-        "t'explique chaque thème et prépare des fiches qui reviennent au bon moment. Tes erreurs "
-        "décident de la suite. Il lit aussi les PDF scannés."
+        "Bloqué sur un exercice ? Il te donne un indice, pas la réponse. À partir de ton cours "
+        "(PDF, vidéo, enregistrement, photos), il fait un plan de révision, une carte mentale, un "
+        "podcast et des quiz, t'explique chaque thème et prépare des fiches qui reviennent au bon "
+        "moment. Tes erreurs décident de la suite."
     ): (
-        "Stuck on an exercise? It gives you a hint, not the answer. From your course, diagrams "
-        "included, it makes a study plan, a mind map, a podcast and quizzes, explains each topic "
-        "and makes flashcards that come back at the right time. Your mistakes decide what comes "
-        "next. It also reads scanned PDFs."
+        "Stuck on an exercise? It gives you a hint, not the answer. From your course (PDF, video, "
+        "recording, photos), it makes a study plan, a mind map, a podcast and quizzes, explains "
+        "each topic and makes flashcards that come back at the right time. Your mistakes decide "
+        "what comes next."
     ),
     (
         "Sélectionne un passage, ouvre un article ou un PDF, ou entoure une image n'importe où à "
@@ -623,6 +623,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Iris lit l'article et regarde ses schémas…": "Iris is reading the article and its diagrams…",
     "Iris regarde l'image…": "Iris is looking at the picture…",
+    "C'est une image d'illustration : rien à apprendre dessus.": (
+        "This picture is only an illustration: nothing to learn from it."
+    ),
     "L'image entourée et tes questions sont envoyées à l'IA.": (
         "The circled picture and your questions are sent to the AI."
     ),
@@ -1051,14 +1054,138 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "I can help you study this page, or read it."
     ),
     # Tutor (modules/tutor)
+    "Écouter la vidéo": "Listen to the video",
+    "Iris écrit ce qui est dit pendant que tu regardes, puis en fait un cours.": (
+        "Iris writes down what is said while you watch, then turns it into a course."
+    ),
+    "Iris ne peut pas encore écouter une vidéo en direct sur cet ordinateur. Choisis le fichier "
+    "de la vidéo, ou colle sa transcription ici.": (
+        "Iris can't listen to a video live on this computer yet. Choose the video file, or paste "
+        "its transcript here."
+    ),
+    "Un de tes fichiers a été déplacé ou supprimé. Retire-le de la liste, puis ajoute-le de "
+    "nouveau.": (
+        "One of your files was moved or deleted. Remove it from the list, then add it again."
+    ),
+    "Il n'y a pas encore assez de texte pour un cours, au moins un paragraphe : sans lui, les "
+    "fiches n'auraient pas de sens.": (
+        "There isn't enough text for a course yet, at least a paragraph: without it, the "
+        "flashcards would make no sense."
+    ),
+    "Ajoute d'abord ton cours : un fichier, une vidéo à écouter ou un texte.": (
+        "Add your course first: a file, a video to listen to, or some text."
+    ),
+    "Installe d'abord l'oreille d'Iris, ou retire l'enregistrement de la liste.": (
+        "Install Iris's ear first, or remove the recording from the list."
+    ),
+    "Un seul document ou plusieurs ensemble : Iris en fait un seul cours.": (
+        "One document or several together: Iris makes a single course out of them."
+    ),
+    "Choisir des fichiers": "Choose files",
+    "PDF, vidéo, audio, photos. Tu peux aussi les glisser ici.": (
+        "PDF, video, audio, photos. You can also drop them here."
+    ),
+    "Écouter une vidéo": "Listen to a video",
+    "Elle joue, Iris écrit ce qui est dit": "It plays, Iris writes what is said",
+    "Cours": "Course",
+    "Ou colle ici le texte de ton cours": "Or paste the text of your course here",
+    "Créer mon cours": "Create my course",
+    "C'est noté : ton cours se crée tout seul dès qu'Iris a fini d'écrire. Tu peux fermer cette "
+    "fenêtre.": (
+        "Got it: your course will be created as soon as Iris has finished writing. You can close "
+        "this window."
+    ),
+    "Attendre, je veux encore ajouter": "Wait, I want to add more",
+    "Iris écrit encore, mais tu peux déjà cliquer : le cours se créera à la fin.": (
+        "Iris is still writing, but you can already click: the course will be created at the end."
+    ),
+    "Le cours reste sur ton ordinateur. L'IA ne reçoit que les pages étudiées et les photos, ou "
+    "tout le texte si tu lui demandes de lire le cours en entier.": (
+        "The course stays on your computer. The AI only gets the pages you study and the photos, "
+        "or the whole text if you ask it to read the full course."
+    ),
+    "Iris a besoin de son oreille": "Iris needs its ear",
+    "C'est elle qui écrit ce qui est dit, sur ton ordinateur et sans Internet : le son ne part "
+    "nulle part. Elle s'installe une seule fois.": (
+        "It writes down what is said, on your computer and without the Internet: the sound goes "
+        "nowhere. It only installs once."
+    ),
+    "Installer ({size} Mo)": "Install ({size} MB)",
+    "Installation de l'oreille d'Iris : {share} %": "Installing Iris's ear: {share}%",
+    "Tu peux fermer cette fenêtre : elle continue.": "You can close this window: it carries on.",
+    "L'installation s'est arrêtée": "The installation stopped",
+    "Vérifie ta connexion. Iris reprendra là où elle s'était arrêtée.": (
+        "Check your connection. Iris will pick up where it stopped."
+    ),
+    "Reprendre": "Resume",
+    "L'oreille d'Iris est prête": "Iris's ear is ready",
+    "Prépare ta vidéo, puis clique ici.": "Get your video ready, then click here.",
+    "Commencer à écouter": "Start listening",
+    "Un cours n'a qu'un PDF : ses pages servent de repère au reste. Retire celui qui est là pour "
+    "en mettre un autre, ou fais-en un second cours.": (
+        "A course has only one PDF: its pages are the reference for everything else. Remove the "
+        "current one to use another, or make a second course."
+    ),
+    "Iris regarde {count} photos par cours, pas plus. Garde les plus utiles.": (
+        "Iris looks at {count} photos per course, no more. Keep the most useful ones."
+    ),
+    "Iris ne sait pas lire ce genre de fichier. Choisis un PDF, un enregistrement, une vidéo ou "
+    "une photo en JPEG ou en PNG.": (
+        "Iris can't read this kind of file. Choose a PDF, a recording, a video, or a JPEG or PNG "
+        "photo."
+    ),
+    "Photos de cours": "Course photos",
+    "Iris n'arrive pas à ouvrir une de tes photos. Enregistre-la en JPEG ou en PNG, puis "
+    "ajoute-la de nouveau.": (
+        "Iris can't open one of your photos. Save it as a JPEG or PNG, then add it again."
+    ),
+    "Iris ne trouve rien à apprendre sur ces photos. Essaie une photo plus nette, ou ajoute un "
+    "autre document.": (
+        "Iris finds nothing to learn in these photos. Try a sharper photo, or add another document."
+    ),
+    "Attend son tour": "Waiting its turn",
+    "Attend l'oreille d'Iris": "Waiting for Iris's ear",
+    "Iris commence à écouter…": "Iris is starting to listen…",
+    "Iris écrit · {share} % · moins d'une minute": (
+        "Iris is writing · {share}% · less than a minute"
+    ),
+    "Iris écrit · {share} % · encore {minutes} min environ": (
+        "Iris is writing · {share}% · about {minutes} min left"
+    ),
+    "Iris finit d'écrire…": "Iris is finishing writing…",
+    "Écrit : {count} mots": "Written: {count} words",
+    "Iris n'a entendu personne parler.": "Iris didn't hear anyone speak.",
+    "Le son s'est arrêté avant la fin : le début est gardé.": (
+        "The sound stopped before the end: the beginning is kept."
+    ),
+    "Iris n'arrive pas à lire le son de ce fichier.": "Iris can't read the sound of this file.",
+    "Iris n'arrive pas à entendre cet ordinateur.": "Iris can't hear this computer.",
+    "Terminer l'écoute": "Finish listening",
+    "Voir le texte": "Show the text",
+    "Cacher le texte": "Hide the text",
+    "Retirer {title}": "Remove {title}",
+    "Notes de cours": "Course notes",
+    "Le son n'est pas gardé, seulement le texte. Rien n'est envoyé avant que tu crées ton cours.": (
+        "The sound isn't kept, only the text. Nothing is sent before you create your course."
+    ),
+    "Lance ta vidéo": "Play your video",
+    "Iris entend tout ce que joue ton ordinateur : coupe ta musique.": (
+        "Iris hears everything your computer plays: turn off your music."
+    ),
+    "Le texte arrive ici, quelques secondes après ce qui est dit.": (
+        "The text comes here, a few seconds after it is said."
+    ),
+    "Iris écoute": "Iris is listening",
+    "Iris écoute · {time}": "Iris is listening · {time}",
+    "Elle écrit au fur et à mesure. Clique sur « Terminer » à la fin.": (
+        "It writes as it goes. Click “Finish” at the end."
+    ),
+    "Iris reprend dès que ta vidéo reprend.": "Iris carries on as soon as your video does.",
+    "Terminer": "Finish",
+    "Vidéo, {day}": "Video, {day}",
     "Réviser avec le Tutor": "Study with the Tutor",
     "Je peux en tirer des fiches et te l'expliquer, dans le Tutor.": (
         "I can turn it into flashcards and explain it to you, in the Tutor."
-    ),
-    "Iris ne peut pas écouter une vidéo. Sur YouTube, clique sur « Afficher la transcription » "
-    "sous la vidéo, puis colle le texte ici.": (
-        "Iris can't listen to a video. On YouTube, click “Show transcript” below the video, "
-        "then paste the text here."
     ),
     "Iris n'arrive pas à lire ce document. Enregistre-le en PDF, ou colle son texte ici.": (
         "Iris can't read this document. Save it as a PDF, or paste its text here."
@@ -1138,13 +1265,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Questions progressives": "Step-by-step questions",
     "Oral blanc": "Mock oral",
     "Ajoute ton cours": "Add your course",
-    "Iris en tire un plan de révision, une carte mentale, un podcast, des quiz, des fiches et "
-    "des explications. Le cours reste sur ton ordinateur. L'IA ne reçoit que les pages étudiées, "
-    "ou tout le texte si tu lui demandes de lire le cours en entier.": (
-        "Iris turns it into a study plan, a mind map, a podcast, quizzes, flashcards and "
-        "explanations. The course stays on your computer. The AI only gets the pages you study, "
-        "or the whole text if you ask it to read the full course."
-    ),
     "Mon plan": "My plan",
     "Comprendre": "Understand",
     "S'entraîner": "Practise",
@@ -1285,15 +1405,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris joue l'examinateur : il te demande d'expliquer et rebondit sur tes réponses.": (
         "Iris plays the examiner: it asks you to explain and follows up on your answers."
     ),
-    "Choisir un PDF": "Choose a PDF",
-    "ou colle le texte de ton cours": "or paste the text of your course",
-    "Colle ton cours ici": "Paste your course here",
-    "Utiliser ce texte": "Use this text",
-    "Colle un passage plus long, au moins un paragraphe : sans le cours, les fiches "
-    "n'auraient pas de sens.": (
-        "Paste a longer passage, at least a paragraph: without the course, the flashcards "
-        "would make no sense."
-    ),
     "Iris n'arrive pas à ouvrir ce PDF. Essaie un autre fichier, ou colle le texte du cours.": (
         "Iris can't open this PDF. Try another file, or paste the text of the course."
     ),
@@ -1374,24 +1485,25 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Indices, fiches et explications par l'IA": "AI hints, flashcards and explanations",
     "Quand tu demandes un indice, des fiches, une explication, un podcast ou des questions, "
-    "l'exercice ou les pages étudiées de ton cours, avec leurs schémas, tes réponses et tes "
-    "erreurs d'avant sont envoyés à l'IA (Groq). Pour ton plan de révision, la carte mentale et "
-    "le guide d'étude, c'est tout le cours. Pendant un exercice où tu as demandé de l'aide, tes "
-    "réponses suivantes sont relues de la même façon, jusqu'à ce que tu fermes le panneau.": (
+    "l'exercice ou les pages étudiées de ton cours, avec leurs schémas et tes photos, tes réponses "
+    "et tes erreurs d'avant sont envoyés à l'IA (Groq). Pour ton plan de révision, la carte "
+    "mentale et le guide d'étude, c'est tout le cours. Pendant un exercice où tu as demandé de "
+    "l'aide, tes réponses suivantes sont relues de la même façon, jusqu'à ce que tu fermes le "
+    "panneau.": (
         "When you ask for a hint, flashcards, an explanation, a podcast or questions, the "
-        "exercise or the pages you study in your course, with their diagrams, your answers and "
-        "your past mistakes are sent to the AI (Groq). For your study plan, the mind map and the "
-        "study guide, it is the whole course. During an exercise where you asked for help, your "
-        "next answers are checked the same way, until you close the panel."
+        "exercise or the pages you study in your course, with their diagrams and your photos, "
+        "your answers and your past mistakes are sent to the AI (Groq). For your study plan, the "
+        "mind map and the study guide, it is the whole course. During an exercise where you asked "
+        "for help, your next answers are checked the same way, until you close the panel."
     ),
     "Révisions": "Reviews",
     "Cours, fiches et points faibles": "Courses, flashcards and weak spots",
-    "Ajoute un cours (PDF ou texte) dans la fenêtre du Tutor : Iris en tire un plan de "
-    "révision, une carte mentale, un podcast, des quiz et des fiches, et te l'explique. Tes "
-    "cours, tes fiches et tes points faibles restent sur ton ordinateur.": (
-        "Add a course (PDF or text) in the Tutor window: Iris turns it into a study plan, a mind "
-        "map, a podcast, quizzes and flashcards, and explains it to you. Your courses, flashcards "
-        "and weak spots stay on your computer."
+    "Ajoute un cours (PDF, vidéo, enregistrement, photos) dans la fenêtre du Tutor : Iris en tire "
+    "un plan de révision, une carte mentale, un podcast, des quiz et des fiches, et te l'explique. "
+    "Tes cours, tes fiches et tes points faibles restent sur ton ordinateur.": (
+        "Add a course (PDF, video, recording, photos) in the Tutor window: Iris turns it into a "
+        "study plan, a mind map, a podcast, quizzes and flashcards, and explains it to you. Your "
+        "courses, flashcards and weak spots stay on your computer."
     ),
     # Page « Idées » (shared/launcher/ideas_page.py)
     "Idées": "Ideas",

@@ -55,10 +55,12 @@ from modules.tutor.teacher_rules import (
     QUIZ_RULES,
     REVIEW_RULES,
     SEVERAL_QUESTIONS_RULES,
+    SPOKEN_MARK,
+    SPOKEN_RULES,
     TRY_AGAIN,
     TURN_RULES,
 )
-from shared.ask_ai import AiError, AiProblem, Effort, ask_ai, json_object
+from shared.ask_ai import LANGUAGE_NAMES, AiError, AiProblem, Effort, ask_ai, json_object
 from shared.plain_text import plain
 from shared.quotes import QuoteFinder
 
@@ -122,7 +124,6 @@ _TERM = re.compile(r"[^\W\d_]{4}")
 # Début d'une piste sur un exercice à plusieurs questions : « Question a) : … ».
 _QUESTION_NAME = re.compile(r"Question \w{1,4}\b", re.IGNORECASE)
 
-_LANGUAGES = {"fr": "français", "en": "anglais"}
 _TEXT: dict[str, Any] = {"type": "string"}
 _TEXTS: dict[str, Any] = {"type": "array", "items": _TEXT}
 _YES_NO: dict[str, Any] = {"type": "boolean"}
@@ -159,8 +160,8 @@ class Teacher:
             language: Code de la langue d'Iris (`fr` ou `en`).
             ask: Accès à l'IA (Groq par défaut).
         """
-        self._code = language if language in _LANGUAGES else "fr"
-        self._language = _LANGUAGES[self._code]
+        self._code = language if language in LANGUAGE_NAMES else "fr"
+        self._language = LANGUAGE_NAMES[self._code]
         self._confusion_starts = CONFUSION_STARTS.get(language, CONFUSION_STARTS["fr"])
         self._ask_ai = ask
 
@@ -621,7 +622,8 @@ class Teacher:
     def _ask(
         self, rules: str, text: str, schema: dict[str, Any], *, effort: Effort = "medium"
     ) -> dict[str, Any]:
-        rules = f"{COMMON_RULES.format(language=self._language)}\n\n{rules}"
+        spoken = [SPOKEN_RULES] if SPOKEN_MARK in text else []
+        rules = "\n\n".join([COMMON_RULES.format(language=self._language), *spoken, rules])
         return self._ask_ai(rules, text, schema, max_tokens=_MAX_TOKENS, effort=effort)
 
 

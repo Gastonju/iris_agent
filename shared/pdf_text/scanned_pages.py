@@ -1,4 +1,4 @@
-"""Lit les pages scannées d'un PDF : des photos de pages, sans texte à copier.
+"""Lit le texte d'images : pages scannées d'un PDF, photos d'un cours.
 
 Windows : son propre lecteur de texte imprimé, sur l'ordinateur et sans Internet.
 Linux et macOS : pas encore implémenté.
@@ -47,7 +47,7 @@ class PictureReader(Protocol):
 
 
 class _WindowsPictureReader:
-    """À n'utiliser que depuis les fils de `read_scanned_pages` (règle COM)."""
+    """À n'utiliser que depuis les fils de ce fichier (voir `_allow_blocking_calls`)."""
 
     def __init__(self, language: Any) -> None:
         self._language = language
@@ -130,6 +130,18 @@ def read_scanned_pages(
             ):
                 texts[page] = PrintedText(read.text, tuple(_in_points(read.areas, scale)))
     return texts
+
+
+def read_pictures(pictures: Sequence[QImage]) -> list[str]:
+    """Texte imprimé sur chaque image, vide s'il n'y en a pas. Bloquant : jamais sur le fil Qt."""
+    if not pictures:
+        return []
+    grays = [picture.convertToFormat(QImage.Format.Format_Grayscale8) for picture in pictures]
+    with ThreadPoolExecutor(_AT_ONCE, "pictures", _allow_blocking_calls) as pool:
+        reader = pool.submit(picture_reader).result()
+        if reader is None:
+            return [""] * len(grays)
+        return [read.text for read in pool.map(reader.read, grays)]
 
 
 def _scale_of(document: QPdfDocument, page: int) -> float:

@@ -217,6 +217,11 @@ class Notebook:
             for statement in _CREATE_TABLES_SQL:
                 connection.execute(statement)
 
+    @property
+    def directory(self) -> Path:
+        """Dossier du carnet : ce que le Tutor garde d'autre se range à côté."""
+        return self._path.parent
+
     # ─── Lecture ──────────────────────────────────────────────────────────────
 
     def subjects(self) -> tuple[Subject, ...]:
