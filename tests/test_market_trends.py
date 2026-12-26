@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from modules.portfolio.adapters.published_trends import read_trends
-from modules.portfolio.adapters.trends_feed import TrendsFeed
+from modules.portfolio.adapters.shared_feeds import SharedFeed, SharedFeeds
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.trend import Topic
@@ -155,18 +155,18 @@ class TestFeed:
         return {path.name: path.read_bytes() for path in staged.iterdir()}
 
     @staticmethod
-    def _feed(directory: Path, site: Mapping[str, bytes]) -> TrendsFeed:
+    def _feed(directory: Path, site: Mapping[str, bytes]) -> SharedFeed[Any]:
         def download(address: str, _max_bytes: int) -> WebFile | None:
             data = site.get(address.rpartition("/")[2])
             return None if data is None else WebFile(address, data)
 
-        return TrendsFeed(directory, download)
+        return SharedFeeds(directory, download).trends
 
     def test_the_file_is_read_and_kept(self, tmp_path: Path) -> None:
         site = self._site(tmp_path / "robot")
         received = self._feed(tmp_path / "pc", site).refresh(TODAY)
         assert received is not None
-        assert received.books == dict.fromkeys(Currency, trend_book())
+        assert received.content == dict.fromkeys(Currency, trend_book())
         assert "Market data by Sparcero" in received.notices[0]
         assert "© 2026 Euronext N.V." in received.notices[1]
         assert received.notices[2:] == ("Source: ECB statistics.", "ETF data by Sparcero.")

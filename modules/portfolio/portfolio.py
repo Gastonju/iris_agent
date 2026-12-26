@@ -1,6 +1,6 @@
-"""Module Portfolio : des sociétés à étudier et des tendances, les mêmes pour tout le monde.
+"""Module Portfolio : des idées, des tendances et l'actualité, les mêmes pour tout le monde.
 
-Rien n'est demandé et rien n'est envoyé : Iris va chercher deux fichiers publics plusieurs fois par
+Rien n'est demandé et rien n'est envoyé : Iris va chercher des fichiers publics plusieurs fois par
 jour. La personne choisit la devise des listes, et les parties du monde et les thèmes qui
 l'intéressent. Ces choix cachent des idées, sans en changer aucune.
 """
@@ -8,16 +8,19 @@ l'intéressent. Ces choix cachent des idées, sans en changer aucune.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
-from modules.portfolio.adapters.trends_feed import TrendsEdition, TrendsFeed
+from modules.portfolio.adapters.ideas_feed import Edition as IdeasEdition
+from modules.portfolio.adapters.ideas_feed import IdeasFeed
+from modules.portfolio.adapters.shared_feeds import Edition, SharedFeeds
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
+from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import TrendBook
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
@@ -52,11 +55,26 @@ def _today() -> date:
     return datetime.now(UTC).date()
 
 
+@dataclass(frozen=True)
+class _Received:
+    """Dernière édition de chaque fichier, `None` pour ce qui n'est jamais arrivé."""
+
+    ideas: IdeasEdition | None = None
+    trends: Edition[Mapping[Currency, TrendBook]] | None = None
+    news: Edition[NewsBook] | None = None
+
+    def updated(self, fresh: _Received) -> _Received:
+        """Garde l'ancienne édition de ce qui a manqué cette fois."""
+        return _Received(
+            fresh.ideas or self.ideas, fresh.trends or self.trends, fresh.news or self.news
+        )
+
+
 class Portfolio(QObject):
-    """Les idées et les tendances, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
+    """Tout ce que le module montre, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
-    # Idées puis tendances reçues, `None` pour ce qui a manqué. Émis par un autre fil.
+    # Un `_Received`, émis par un autre fil.
     _received = Signal(object)
 
     def __init__(
@@ -66,7 +84,7 @@ class Portfolio(QObject):
         run: Run | None = None,
         today: Callable[[], date] = _today,
         securities: SecurityCatalog | None = None,
-        trends_feed: TrendsFeed | None = None,
+        shared_feeds: SharedFeeds | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -76,15 +94,14 @@ class Portfolio(QObject):
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour, à l'heure universelle.
             securities: Recherche d'une action ou d'un ETF.
-            trends_feed: Où lire les tendances.
+            shared_feeds: Où lire les tendances et l'actualité.
         """
         super().__init__()
         self._settings, self._today = settings, today
-        self._feed, self._trends_feed = feed or IdeasFeed(), trends_feed or TrendsFeed()
+        self._feed, self._shared = feed or IdeasFeed(), shared_feeds or SharedFeeds()
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
-        self._edition: Edition | None = None
-        self._trends: TrendsEdition | None = None
+        self._known = _Received()
         self._is_on = self._is_asking = self._has_asked = False
         self._received.connect(self._on_received)
         self._timer = QTimer(self)
@@ -119,7 +136,7 @@ class Portfolio(QObject):
         """Ce que fait le module en ce moment."""
         if not self._is_on:
             return ModuleStatus.PAUSED
-        if self._edition is not None:
+        if self._known.ideas is not None:
             return ModuleStatus.RUNNING
         return ModuleStatus.UNAVAILABLE if self._has_asked else ModuleStatus.STARTING
 
@@ -131,7 +148,8 @@ class Portfolio(QObject):
     @property
     def trends(self) -> TrendBook | None:
         """Tendances mesurées dans la devise choisie, `None` si Iris n'en a encore reçu aucune."""
-        return None if self._trends is None else self._trends.books[self.chosen_currency]
+        known = self._known.trends
+        return None if known is None else known.content[self.chosen_currency]
 
     @property
     def are_trends_outdated(self) -> bool:
@@ -141,7 +159,20 @@ class Portfolio(QObject):
     @property
     def trend_notices(self) -> tuple[str, ...]:
         """Mentions demandées par les fournisseurs de ces données."""
-        return () if self._trends is None else self._trends.notices
+        return () if self._known.trends is None else self._known.trends.notices
+
+    @property
+    def news(self) -> NewsBook | None:
+        """Ce dont parle la presse, `None` si Iris n'a encore rien reçu ou si c'est trop vieux."""
+        known = self._known.news
+        return (
+            None if known is None or self._is_too_old(known.content.read_until) else known.content
+        )
+
+    @property
+    def news_notices(self) -> tuple[str, ...]:
+        """Mentions demandées par les fournisseurs de ces données."""
+        return () if self._known.news is None else self._known.news.notices
 
     @property
     def book(self) -> IdeaBook | None:
@@ -149,7 +180,7 @@ class Portfolio(QObject):
 
         Chaque devise a sa liste et son bilan, les mêmes pour tous ceux qui la choisissent.
         """
-        return None if self._edition is None else self._edition.books[self.currency]
+        return None if self._known.ideas is None else self._known.ideas.books[self.currency]
 
     @property
     def currencies(self) -> tuple[Currency, ...]:
@@ -165,7 +196,7 @@ class Portfolio(QObject):
     @property
     def currency(self) -> Currency:
         """Devise de `book` : l'euro tant qu'il n'y a pas de liste dans la devise choisie."""
-        books = {} if self._edition is None else self._edition.books
+        books = {} if self._known.ideas is None else self._known.ideas.books
         return self.chosen_currency if self.chosen_currency in books else Currency.EURO
 
     def choose_currency(self, currency: str) -> None:
@@ -180,7 +211,7 @@ class Portfolio(QObject):
     @property
     def notices(self) -> tuple[str, ...]:
         """Mentions demandées par les fournisseurs des données."""
-        return () if self._edition is None else self._edition.notices
+        return () if self._known.ideas is None else self._known.ideas.notices
 
     @property
     def record(self) -> TrackRecord:
@@ -278,10 +309,14 @@ class Portfolio(QObject):
 
     def _switch_on(self, delay_ms: int) -> None:
         self._is_on = True
-        if self._edition is None:
-            self._edition = self._feed.saved(self._today())
-        if self._trends is None:
-            self._trends = self._trends_feed.saved(self._today())
+        today = self._today()
+        saved = _Received(
+            self._feed.saved(today),
+            self._shared.trends.saved(today),
+            self._shared.news.saved(today),
+        )
+        # Ce qui est déjà en mémoire est au moins aussi récent que la copie.
+        self._known = saved.updated(self._known)
         self._timer.start(_EVERY_MS)
         self._soon.start(delay_ms)
 
@@ -294,20 +329,21 @@ class Portfolio(QObject):
         self._run(lambda: self._fetch(today))
 
     def _fetch(self, today: date) -> None:
-        found: tuple[Edition | None, TrendsEdition | None] = None, None
+        found = _Received()
         try:
-            found = self._feed.refresh(today), self._trends_feed.refresh(today)
+            found = _Received(
+                self._feed.refresh(today),
+                self._shared.trends.refresh(today),
+                self._shared.news.refresh(today),
+            )
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
             self._received.emit(found)
 
-    def _on_received(self, found: tuple[Edition | None, TrendsEdition | None]) -> None:
+    def _on_received(self, found: _Received) -> None:
         self._is_asking, self._has_asked = False, True
-        edition, trends = found
-        self._trends = trends or self._trends
-        if edition is not None:
-            self._edition = edition
-        elif self._is_on:
+        self._known = self._known.updated(found)
+        if found.ideas is None and self._is_on:
             self._soon.start(_RETRY_MS)
         self.changed.emit()
 

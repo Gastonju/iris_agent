@@ -131,7 +131,7 @@ class TestIdeaCard:
     def test_the_official_documents_are_one_click_away(self, make: Make) -> None:
         announcement = FILING.replace("0001-index", "0002-index")
         page = _page(make(ideas=(idea(announcement_source=announcement),)))
-        (sources,) = (label for label in page.findChildren(QLabel) if "<a " in label.text())
+        *_, sources = (label for label in page.findChildren(QLabel) if "<a " in label.text())
         assert sources.openExternalLinks()
         assert f'href="{FILING}"' in sources.text()
         assert f'href="{announcement}"' in sources.text()
@@ -206,7 +206,7 @@ class TestIdeaFromAbroad:
             "Document officiel : ses comptes du 15 septembre 2026. À lire aussi, car Iris ne l'a "
             "pas lue : son annonce du 20 octobre 2026."
         ) in shown_text(page)
-        (sources,) = (label for label in page.findChildren(QLabel) if "<a " in label.text())
+        *_, sources = (label for label in page.findChildren(QLabel) if "<a " in label.text())
         assert f'href="{FRENCH_DOCUMENT}"' in sources.text()
         assert f'href="{news}"' in sources.text()
 

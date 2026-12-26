@@ -200,7 +200,8 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
                 "contredit l'idée et le bilan des anciennes. Montre aussi les tendances des "
                 "matières premières, des secteurs, des pays, des obligations d'État et des "
                 "devises : ce qui bouge avec, de quoi se méfier, et les ETF à étudier avec leurs "
-                "frais. Tu choisis l'euro ou le dollar. Retrouve une action ou un ETF avec "
+                "frais. Dit de quels événements parle la presse, et ce que les prix ont fait "
+                "depuis. Tu choisis l'euro ou le dollar. Retrouve une action ou un ETF avec "
                 "quelques lettres de son nom. Iris n'est pas un conseiller financier."
             ),
             icon="portfolio",

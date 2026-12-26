@@ -17,6 +17,7 @@ from shared.launcher import overview_page, portfolio_screen
 from shared.launcher.home_window import SCREEN_MODULES, SCREEN_PORTFOLIO_DETAIL, HomeWindow
 from shared.launcher.ideas_page import DISCLAIMER, IdeasPage
 from shared.launcher.module_catalog import PORTFOLIO_KEY
+from shared.launcher.news_page import NewsPage
 from shared.launcher.overview_page import SECURITIES, OverviewPage
 from shared.launcher.portfolio_screen import TABS, PortfolioScreen
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
@@ -75,7 +76,7 @@ class TestTabs:
     def test_each_tab_shows_its_page_under_the_disclaimer(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)
         assert _shown(screen, OverviewPage) and not _shown(screen, SecuritiesPage)
-        pages = (OverviewPage, IdeasPage, TrendsPage, SecuritiesPage)
+        pages = (OverviewPage, IdeasPage, TrendsPage, NewsPage, SecuritiesPage)
         for title, page in zip(TABS, pages, strict=True):
             shown_button(screen, title).click()
             assert shown_button(screen, title).isChecked()
@@ -92,6 +93,7 @@ class TestTabs:
         assert [button.accessibleName() for button in see_all] == [
             "Tout voir : Idées",
             "Tout voir : Tendances",
+            "Tout voir : Actualité",
         ]
         see_all[1].click()
         assert _shown(screen, TrendsPage) and shown_button(screen, "Tendances").isChecked()

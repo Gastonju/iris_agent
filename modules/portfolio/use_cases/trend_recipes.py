@@ -149,6 +149,7 @@ RECIPES: Mapping[Topic, Recipe] = {
             "LU1861132840": "Amundi MSCI Robotics & AI UCITS ETF Acc",
         }
     ),
+    Topic.ROBOTICS: _fashion({"IE00BMW3QX54": "L&G ROBO Global Robotics and Automation UCITS ETF"}),
     Topic.CYBERSECURITY: _fashion(
         {
             "IE00BYPLS672": "L&G Cyber Security UCITS ETF",

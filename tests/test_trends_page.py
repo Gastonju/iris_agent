@@ -256,7 +256,7 @@ class TestNothingToShow:
 def test_the_limits_and_the_sources_are_always_there(make: Make) -> None:
     said = shown_text(_page(make()))
     for text in (
-        "Iris ne lit pas encore la presse",
+        "Iris ne sait pas pourquoi un prix bouge",
         "Un lien mesuré n'est pas une cause",
         "aucun n'est retiré quand il baisse",
         "Market data by Sparcero",

@@ -245,15 +245,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "beaucoup baissé sans raison visible, avec leurs sources, ce qui contredit l'idée et le "
         "bilan des anciennes. Montre aussi les tendances des matières premières, des secteurs, des "
         "pays, des obligations d'État et des devises : ce qui bouge avec, de quoi se méfier, et "
-        "les ETF à étudier avec leurs frais. Tu choisis l'euro ou le dollar. Retrouve une action "
-        "ou un ETF avec quelques lettres de son nom. Iris n'est pas un conseiller financier."
+        "les ETF à étudier avec leurs frais. Dit de quels événements parle la presse, et ce que "
+        "les prix ont fait depuis. Tu choisis l'euro ou le dollar. Retrouve une action ou un ETF "
+        "avec quelques lettres de son nom. Iris n'est pas un conseiller financier."
     ): (
         "Looks all over the world for companies whose sales are rising fast and whose share price "
         "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
         "and how past ones turned out. Also shows the trends of raw materials, sectors, countries, "
         "government bonds and currencies: what moves with them, what to be wary of, and the ETFs "
-        "to study with their fees. You choose euros or dollars. Finds a share or an ETF from a few "
-        "letters of its name. Iris is not a financial adviser."
+        "to study with their fees. Tells which events the press covers, and what prices have done "
+        "since. You choose euros or dollars. Finds a share or an ETF from a few letters of its "
+        "name. Iris is not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -1773,13 +1775,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "have fallen a lot, 300 at most. Sparcero takes these figures from the reports, every "
         "half-year. Iris reads no announcements there."
     ),
-    (
-        "Iris ne lit ni la presse, ni les décisions de justice ou des autorités : la raison "
-        "d'une baisse peut s'y trouver."
-    ): (
-        "Iris reads neither the press nor the decisions of courts or "
-        "authorities: the reason for a fall may lie there."
-    ),
     "Ce que les idées sont devenues": "What became of the ideas",
     "Voir les {n} idées": "View all {n} ideas",
     (
@@ -1884,15 +1879,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "{fee} de frais par an": "{fee} in fees a year",
     "étude du NBER, 2021": "NBER study, 2021",
     "Sur les thèmes à la mode : {study}.": "On fashionable themes: {study}.",
-    (
-        "Cours jusqu'au {day}. Iris ne lit pas encore la presse, et ne dit donc pas pourquoi un "
-        "prix bouge. Un lien mesuré n'est pas une cause, et il peut se défaire. Les sujets sont "
-        "les mêmes pour tous, et aucun n'est retiré quand il baisse."
-    ): (
-        "Prices up to {day}. Iris does not read the press yet, so it does not say why a price "
-        "moves. A measured link is not a cause, and it can come undone. The topics are the same "
-        "for everyone, and none is removed when it falls."
-    ),
     "Dans le même sens : {topics}.": "In the same direction: {topics}.",
     "En sens inverse : {topics}.": "In the opposite direction: {topics}.",
     (
@@ -2119,6 +2105,195 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ): (
         "“2x”, “Leveraged” or “Inverse”: these ETFs multiply gains and losses, or bet on a fall. "
         "They are made for a single day, not for saving."
+    ),
+    # Onglet « Actualité » (shared/launcher/news_page.py) et liens vers la presse
+    "Robotique": "Robotics",
+    (
+        "Iris lit des titres de presse, mais ni les articles, ni les décisions de justice ou des "
+        "autorités : la raison d'une baisse peut s'y trouver."
+    ): (
+        "Iris reads press headlines, but neither the articles nor the decisions of courts or "
+        "regulators: the reason for a fall may be there."
+    ),
+    (
+        "Cours jusqu'au {day}. Iris ne sait pas pourquoi un prix bouge : l'onglet « Actualité » "
+        "donne des pistes, pas des preuves. Un lien mesuré n'est pas une cause, et il peut se "
+        "défaire. Les sujets sont les mêmes pour tous, et aucun n'est retiré quand il baisse."
+    ): (
+        'Prices up to {day}. Iris does not know why a price moves: the "News" tab gives leads, not '
+        "proof. A measured link is not a cause, and it can break. The topics are the same for "
+        "everyone, and none is removed when it falls."
+    ),
+    "Actualité": "News",
+    "Dans l'actualité": "In the news",
+    "Dans la presse": "In the press",
+    "Dans la presse cette semaine": "In the press this week",
+    "Chercher des articles sur {name}": "Search for articles about {name}",
+    "Articles": "Articles",
+    "Iris ne va plus chercher l'actualité.": "Iris no longer fetches the news.",
+    "Iris va chercher l'actualité…": "Iris is fetching the news…",
+    "Pas d'actualité récente": "No recent news",
+    (
+        "Iris n'a rien reçu ces derniers jours. Il réessaiera tout seul dans quelques heures, si "
+        "ton ordinateur est connecté à Internet."
+    ): (
+        "Iris has received nothing these past few days. It will try again by itself in a few "
+        "hours, if your computer is online."
+    ),
+    (
+        "Un sujet dont on parle n'est pas un sujet qui rapporte. Iris sépare ce que la presse "
+        "rapporte, ce qu'on peut en supposer, et ce que les prix ont vraiment fait."
+    ): (
+        "A topic people talk about is not a topic that pays. Iris keeps apart what the press "
+        "reports, what can be assumed from it, and what prices really did."
+    ),
+    "Événements en cours": "Events under way",
+    "Les sujets dont on parle": "What people talk about",
+    "Aucun des événements suivis ne revient dans la presse cette semaine.": (
+        "None of the events followed comes up in the press this week."
+    ),
+    "Rien de net": "Nothing clear",
+    "{sites} sites en ont parlé cette semaine, {since}.": (
+        "{sites} sites covered it this week, {since}."
+    ),
+    "depuis un an au moins": "for at least a year",
+    "depuis le {day}": "since {day}",
+    "Ce que la presse rapporte": "What the press reports",
+    "Ce qu'on peut en supposer": "What can be assumed from it",
+    "Ce que les prix ont fait depuis": "What prices have done since",
+    (
+        "« Comme prévu » ou « À l'inverse » : le mouvement dépasse ce que ce prix fait d'habitude, "
+        "une fois retiré celui de toute la bourse. Même « Comme prévu » ne prouve pas que "
+        "l'événement en est la cause."
+    ): (
+        '"As expected" or "Opposite": the move is bigger than what this price usually does, once '
+        'the whole market\'s move is removed. Even "As expected" does not prove that the event is '
+        "the cause."
+    ),
+    "Ce qui rendrait ces suppositions fausses": "What would make these assumptions wrong",
+    "Attendu": "Expected",
+    "Prix": "Price",
+    "Fonds Monde": "World fund",
+    "hausse": "up",
+    "baisse": "down",
+    "pas mesurable": "not measurable",
+    "Titres, sur un an": "Headlines, 1 year",
+    "Prix, 1 an": "Price, 1 year",
+    "{share} titres sur 1 000 ce mois-ci, contre {usual} d'habitude.": (
+        "{share} headlines in 1,000 this month, against {usual} usually."
+    ),
+    "Aucun article à proposer cette semaine parmi les sites qu'Iris reconnaît.": (
+        "No article to offer this week among the sites Iris recognises."
+    ),
+    (
+        "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au {day}. "
+        "Iris compte les titres et ne lit pas les articles : un titre peut se tromper, et un même "
+        "texte repris par plusieurs sites n'est compté qu'une fois. La liste des événements et des "
+        "suppositions est écrite d'avance, la même pour tous."
+    ): (
+        "Based on {titles} headlines in English, read on {sites} sites around the world up to "
+        "{day}. Iris counts headlines and does not read the articles: a headline can be wrong, and "
+        "the same text carried by several sites is counted once. The list of events and "
+        "assumptions is written in advance, the same for everyone."
+    ),
+    "On commence à en parler": "Starting to be noticed",
+    "On en parle de plus en plus": "More and more talked about",
+    "Emballement": "Overheated",
+    "Tout le monde en parle": "Everyone talks about it",
+    "Comme d'habitude": "As usual",
+    "On en parle moins": "Less talked about",
+    "Encore peu de titres, mais deux fois plus que d'habitude. Cela peut retomber aussi vite.": (
+        "Still few headlines, but twice as many as usual. It can fade just as fast."
+    ),
+    "Deux fois plus de titres que d'habitude. Cela ne dit pas si le sujet rapporte.": (
+        "Twice as many headlines as usual. That does not say whether the topic pays."
+    ),
+    (
+        "On n'en a jamais autant parlé cette année, et le prix a déjà beaucoup monté : le risque "
+        "d'acheter trop cher est grand."
+    ): (
+        "Never so much talked about this year, and the price has already risen a lot: the risk of "
+        "paying too much is high."
+    ),
+    (
+        "Beaucoup de titres, comme d'habitude : ce que tout le monde sait est sans doute déjà dans "
+        "le prix."
+    ): ("Many headlines, as usual: what everyone knows is probably already in the price."),
+    "Ni plus ni moins de titres que d'habitude.": "Neither more nor fewer headlines than usual.",
+    "Deux fois moins de titres que d'habitude : l'attention est partie ailleurs.": (
+        "Half as many headlines as usual: attention has moved elsewhere."
+    ),
+    "Comme prévu": "As expected",
+    "À l'inverse": "Opposite",
+    "Pas net": "Unclear",
+    "Attaques sur la route du pétrole": "Attacks on the oil route",
+    (
+        "Une grande partie du pétrole et du gaz du monde passe par le détroit d'Ormuz. Si les "
+        "bateaux y passent moins, il en arrive moins, et les pays qui l'achètent paient plus cher."
+    ): (
+        "A large part of the world's oil and gas goes through the Strait of Hormuz. If fewer ships "
+        "get through, less arrives, and the countries that buy it pay more."
+    ),
+    "Les bateaux repassent normalement, ou d'autres pays produisent assez pour compenser.": (
+        "Ships get through normally again, or other countries produce enough to make up for it."
+    ),
+    "Dépenses géantes dans l'intelligence artificielle": "Huge spending on artificial intelligence",
+    (
+        "Les géants d'Internet achètent des puces et construisent des centres de calcul, qui "
+        "demandent beaucoup d'électricité et de cuivre."
+    ): (
+        "Internet giants buy chips and build data centres, which need a lot of electricity and "
+        "copper."
+    ),
+    "Un de ces géants réduit ses achats, ou ces dépenses ne rapportent pas assez.": (
+        "One of these giants cuts its purchases, or the spending does not bring in enough."
+    ),
+    "Baisse des taux d'intérêt": "Interest rate cuts",
+    (
+        "Emprunter coûte moins cher. Les obligations déjà émises valent plus, et les banques "
+        "gagnent moins sur leurs prêts."
+    ): ("Borrowing costs less. Existing bonds are worth more, and banks earn less on their loans."),
+    "Les prix à la consommation repartent, et les banques centrales arrêtent de baisser.": (
+        "Consumer prices pick up again, and central banks stop cutting."
+    ),
+    "Hausse des taux d'intérêt": "Interest rate hikes",
+    (
+        "Emprunter coûte plus cher. Les obligations déjà émises valent moins, et les secteurs qui "
+        "empruntent beaucoup souffrent."
+    ): (
+        "Borrowing costs more. Existing bonds are worth less, and sectors that borrow a lot suffer."
+    ),
+    "Les prix à la consommation se calment, et les banques centrales arrêtent de monter.": (
+        "Consumer prices calm down, and central banks stop raising."
+    ),
+    "Guerre commerciale": "Trade war",
+    (
+        "Les droits de douane rendent les ventes à l'étranger plus chères. Les pays et les "
+        "secteurs qui exportent beaucoup sont les plus exposés."
+    ): (
+        "Tariffs make sales abroad more expensive. Countries and sectors that export a lot are the "
+        "most exposed."
+    ),
+    "Un accord supprime ces droits de douane.": "A deal removes these tariffs.",
+    "Limites sur la vente de puces": "Limits on chip sales",
+    (
+        "Des pays interdisent de vendre leurs meilleures puces à d'autres. Les fabricants perdent "
+        "des clients, et la Chine peut répondre en limitant ses terres rares."
+    ): (
+        "Some countries ban sales of their best chips to others. Makers lose customers, and China "
+        "can answer by limiting its rare earths."
+    ),
+    "Les interdictions sont levées, ou contournées.": "The bans are lifted, or bypassed.",
+    "Réarmement": "Rearmament",
+    (
+        "Des pays augmentent leur budget militaire. Les fabricants reçoivent plus de commandes, et "
+        "les États empruntent davantage."
+    ): (
+        "Some countries raise their military budget. Makers get more orders, and states borrow "
+        "more."
+    ),
+    "Un accord de paix, ou des budgets votés plus petits que prévu.": (
+        "A peace deal, or budgets voted smaller than planned."
     ),
 }
 

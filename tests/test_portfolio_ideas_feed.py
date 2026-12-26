@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication
 from modules.portfolio import portfolio
 from modules.portfolio.adapters import published_file
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
-from modules.portfolio.adapters.trends_feed import TrendsFeed
+from modules.portfolio.adapters.shared_feeds import SharedFeeds
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import IdeaBook, Market, Region, SearchSteps, Theme
 from modules.portfolio.entities.trend import Gains, TrendBook
@@ -266,7 +266,7 @@ class _Bench:
             feed,
             run=self.waiting.append,
             today=lambda: self.today,
-            trends_feed=TrendsFeed(self._folder / "trends", self.site),
+            shared_feeds=SharedFeeds(self._folder / "shared", self.site),
         )
         self.module.changed.connect(self._count)
         return self.module
@@ -324,8 +324,8 @@ class TestModule:
         monkeypatch.setattr(portfolio, "datetime", InNewYork)
         assert InNewYork.now().date() == TODAY - timedelta(1)
         settings, feed = SettingsStore(tmp_path / "settings.json"), IdeasFeed(tmp_path / "pc", site)
-        trends = TrendsFeed(tmp_path / "trends", site)
-        module = Portfolio(settings, feed, run=lambda work: work(), trends_feed=trends)
+        shared = SharedFeeds(tmp_path / "shared", site)
+        module = Portfolio(settings, feed, run=lambda work: work(), shared_feeds=shared)
         module._ask()
         assert module.book == book()
 

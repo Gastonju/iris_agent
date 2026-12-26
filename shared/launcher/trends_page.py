@@ -25,6 +25,7 @@ from shared.launcher.widgets import (
     make_label,
     make_line,
     make_paragraph,
+    make_rich_text,
     swap_widget,
 )
 from shared.module_status import ModuleStatus
@@ -64,6 +65,7 @@ TOPIC_LABELS = {
     "batteries": "Batteries",
     "semiconductors": "Puces électroniques",
     "artificial_intelligence": "Intelligence artificielle",
+    "robotics": "Robotique",
     "cybersecurity": "Cybersécurité",
     "quantum": "Ordinateurs quantiques",
     "space": "Secteur spatial",
@@ -428,14 +430,10 @@ class TrendsPage(QWidget):
     def _study(self) -> QWidget:
         """L'étude derrière la mise en garde sur les thèmes à la mode."""
         theme = self._theme
-        label = make_paragraph("", theme.slate_500, size=11)
-        label.setTextFormat(Qt.TextFormat.RichText)
         title = tr("étude du NBER, 2021")
         link = f'<a href="{_FASHION_STUDY}" style="color: {theme.teal}">{title}</a>'
-        label.setText(tr("Sur les thèmes à la mode : {study}.").format(study=link))
-        label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        label.setOpenExternalLinks(True)
-        return label
+        text = tr("Sur les thèmes à la mode : {study}.").format(study=link)
+        return make_rich_text(text, theme.slate_500, size=11)
 
     def _small_print(self, book: TrendBookItem) -> QWidget:
         """Ce que la page ne dit pas, et les mentions des fournisseurs, mot pour mot."""
@@ -445,9 +443,10 @@ class TrendsPage(QWidget):
         layout.setContentsMargins(0, 6, 0, 0)
         layout.setSpacing(8)
         limits = tr(
-            "Cours jusqu'au {day}. Iris ne lit pas encore la presse, et ne dit donc pas pourquoi "
-            "un prix bouge. Un lien mesuré n'est pas une cause, et il peut se défaire. Les sujets "
-            "sont les mêmes pour tous, et aucun n'est retiré quand il baisse."
+            "Cours jusqu'au {day}. Iris ne sait pas pourquoi un prix bouge : l'onglet « Actualité "
+            "» donne des pistes, pas des preuves. Un lien mesuré n'est pas une cause, et il peut "
+            "se défaire. Les sujets sont les mêmes pour tous, et aucun n'est retiré quand il "
+            "baisse."
         ).format(day=long_date(book.prices_until))
         layout.addWidget(make_paragraph(limits, theme.slate_600, size=12))
         notices = "\n".join(self._portfolio.trend_notices)

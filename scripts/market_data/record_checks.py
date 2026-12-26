@@ -17,6 +17,7 @@ from itertools import pairwise
 from typing import Any
 
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
+from modules.portfolio.adapters.published_news import UnreadableNews, read_news
 from modules.portfolio.adapters.published_trends import UnreadableTrends, read_trends
 from modules.portfolio.entities.accounting_standard import (
     IFRS,
@@ -157,6 +158,15 @@ def check_trends(content: Mapping[str, Any], today: date) -> dict[str, str]:
         read_trends(content, today)
     except UnreadableTrends as error:
         return {"trends": str(error)}
+    return {}
+
+
+def check_news(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle le fichier de la presse, en le relisant comme le fera l'application."""
+    try:
+        read_news(content, today)
+    except UnreadableNews as error:
+        return {"news": str(error)}
     return {}
 
 
