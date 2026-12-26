@@ -17,6 +17,7 @@ from scripts.market_data import euronext_prices, french_accounts, sec, sparcero_
 LICENCE_MAX_AGE_DAYS = 180
 
 _SEC = "U.S. Securities and Exchange Commission"
+_REPOSITORY = "https://github.com/Gastonju/iris_agent"
 _SEC_REUSE = "https://www.sec.gov/about/webmaster-frequently-asked-questions"
 
 
@@ -150,6 +151,28 @@ FRENCH_ACCOUNTS = Source(
     date(2026, 12, 26),
     french_accounts.NOTICE,
 )
+# Les idées sont calculées avec ces sources : elles gardent les conditions de la plus stricte, et
+# sont à relire en même temps que la plus ancienne.
+IDEA_INPUTS = (
+    EURONEXT_PRICES,
+    SPARCERO_PRICES,
+    SEC_REFERENCE_PRICES,
+    SEC_ACCOUNTS,
+    SEC_COMPANIES,
+    SEC_RELEASES,
+)
+_FREEST_FIRST = tuple(Licence)
+IDEAS = Source(
+    "ideas",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/modules/portfolio/use_cases/find_ideas.py",
+    max((source.licence for source in IDEA_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in IDEA_INPUTS),
+    "Ideas computed by Iris. Not investment advice.",
+    caveat="The same list for everyone. The absence of a visible reason for a fall does not mean"
+    " that there is none.",
+)
 SOURCES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -158,4 +181,5 @@ SOURCES = (
     SEC_COMPANIES,
     SEC_RELEASES,
     FRENCH_ACCOUNTS,
+    IDEAS,
 )

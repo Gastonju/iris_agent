@@ -257,6 +257,19 @@ def _ratio_change(ratio: Ratio, statement: Statement, others: Sequence[Statement
     )
 
 
+def yearly_growth(
+    quantity: Quantity, statement: Statement, others: Sequence[Statement]
+) -> Decimal | None:
+    """Variation d'un montant sur un an, `None` si elle n'est pas calculable.
+
+    Args:
+        quantity: Montant suivi, même s'il n'a pas d'indicateur à son nom.
+        statement: Relevé récent.
+        others: Relevés de même durée de la société.
+    """
+    return _growth(quantity, 1, statement, others).value
+
+
 def same_contents(first: Sequence[Amount], second: Sequence[Amount]) -> bool:
     """Vrai si deux calculs sont faits des mêmes chiffres, à des dates différentes.
 

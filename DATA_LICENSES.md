@@ -16,6 +16,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | SEC, métiers et pays (`sec_companies`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, annonces de résultats (`sec_releases`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | info-financiere.gouv.fr (`french_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
+| Idées calculées par Iris (`ideas`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 
 Ce que veut dire chaque statut :
 
@@ -229,6 +230,20 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   au plus, et ne relit pas un rapport déjà lu.
 - **Question ouverte** : la fiche du jeu de données lui-même laisse le champ « licence » vide. C'est la
   phrase valable pour tout le site qui fonde la publication.
+
+## Idées calculées par Iris : `ideas`
+
+- **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : la liste du jour et le bilan des idées passées (`ideas.json.gz`). Rien n'est
+  téléchargé : tout est calculé avec les cours d'Euronext et de Sparcero et les données de la SEC. Le
+  fichier cite quelques cours par société, l'adresse des documents officiels, et aucun texte des
+  annonces.
+- **Republier** : aux conditions des sources, avec leurs mentions. Tant que des cours d'Euronext et de
+  Sparcero servent au calcul, **pas dans une offre payante sans leur accord**.
+- **Question ouverte, avant de les montrer à beaucoup de monde** : publier des idées sur des actions
+  est encadré en Europe, même quand elles sont les mêmes pour tous et gratuites. L'avis de l'AMF ou
+  d'un juriste est à demander. Ce registre ne le remplace pas.
 
 ---
 

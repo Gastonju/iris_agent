@@ -1,0 +1,155 @@
+"""Société inventée qui passe le tri des idées, à abîmer point par point dans les tests."""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import date, timedelta
+from functools import cache
+
+from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.entities.idea import (
+    Announcement,
+    Argument,
+    Candidate,
+    Doubt,
+    Idea,
+    IdeaBook,
+    Listing,
+    SearchSteps,
+    TrackedIdea,
+    TradedPrice,
+)
+from modules.portfolio.entities.statement import StatementHistory
+from modules.portfolio.use_cases.prepare_statements import prepare_history
+from tests._statements import TODAY, filed_quarters
+
+LAST_DAY = date(2026, 12, 24)
+FILING = "https://www.sec.gov/Archives/edgar/data/1/000000000126000001-index.htm"
+APPLE, MICROSOFT, NVIDIA = "US0378331005", "US5949181045", "US67066G1040"
+_MILLION = 1e6
+# Ventes des neuf derniers trimestres, en millions : +60 % sur un an, contre +50 % juste avant.
+_SALES = (160, 150, 140, 130, 100, 100, 100, 100, 80)
+_STEADY = {
+    "operating_cash_flow": 20 * _MILLION,
+    "diluted_shares": 10 * _MILLION,
+    "assets": 1_000 * _MILLION,
+    "goodwill": 50 * _MILLION,
+}
+
+
+def quarters(
+    now: Mapping[str, float | None] | None = None,
+    year_ago: Mapping[str, float | None] | None = None,
+    sales: Sequence[float] = _SALES,
+) -> StatementHistory:
+    """Comptes sans défaut, avec des chiffres changés ce trimestre ou un an plus tôt."""
+    rows: list[dict[str, float]] = []
+    for rank, amount in enumerate(sales):
+        revenue = amount * _MILLION
+        changes = {0: now, 4: year_ago}.get(rank) or {}
+        figures = {**_STEADY, "revenue": revenue, "operating_profit": revenue * 0.2, **changes}
+        rows.append({name: value for name, value in figures.items() if value is not None})
+    return prepare_history(None, filed_quarters(*rows), TODAY)
+
+
+@cache
+def prices(seed: int = 1, last: float = 60.0, days: int = 380) -> Mapping[date, TradedPrice]:
+    """Un cours par jour ouvré : stable à 100, puis en baisse depuis le 1er octobre."""
+    # Le même hasard à chaque essai, propre à chaque société.
+    noise = random.Random(seed)  # noqa: S311
+    start = date(2026, 10, 1)
+    found = {}
+    for back in range(days, -1, -1):
+        day = LAST_DAY - timedelta(back)
+        if day.weekday() >= 5:
+            continue
+        share = max(0, (day - start).days) / (LAST_DAY - start).days
+        close = 100 * (last / 100) ** share * math.exp(noise.gauss(0, 0.015) * (1 - share))
+        found[day] = TradedPrice(close, 5_000.0)
+    return found
+
+
+def candidate(company: str = "1", seed: int = 1, **changes: object) -> Candidate:
+    """Société qui passe le tri, sauf pour ce qui est changé."""
+    base = Candidate(
+        company,
+        f"Company {company}",
+        "3674",
+        quarters(),
+        (Listing(f"T{company}", APPLE, prices(seed)),),
+        (Announcement(date(2026, 11, 4), "Third quarter results", FILING),),
+    )
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def listing(
+    isin: str = APPLE, seed: int = 1, last: float = 60.0, jumps: tuple[PriceJump, ...] = ()
+) -> Listing:
+    """Titre coté, avec ses cours."""
+    return Listing("ABC", isin, prices(seed, last), jumps)
+
+
+def idea(company: str = "1", **changes: object) -> Idea:
+    """Idée complète, telle que le tri la donne."""
+    base = Idea(
+        company=company,
+        name="Company Inc.",
+        ticker="ABC",
+        isin=APPLE,
+        sic="3674",
+        quarter_end=date(2026, 9, 30),
+        accounts_day=date(2026, 11, 5),
+        accounts_source=FILING,
+        announcement_day=date(2026, 11, 4),
+        announcement_source=FILING,
+        currency="USD",
+        revenue=160 * _MILLION,
+        growth=0.6,
+        growth_before=0.5,
+        margin=0.2,
+        margin_before=0.18,
+        backlog_growth=None,
+        guidance_raised=False,
+        price_day=LAST_DAY,
+        price=60.0,
+        high_day=date(2026, 9, 30),
+        high=100.0,
+        arguments=(Argument(Doubt.UNKNOWN_CAUSE),),
+        next_accounts_by=date(2027, 3, 30),
+    )
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def tracked(company: str = "1", **changes: object) -> TrackedIdea:
+    """Idée suivie depuis un mois."""
+    base = TrackedIdea(
+        company=company,
+        name="Company Inc.",
+        ticker="ABC",
+        isin=APPLE,
+        found_on=date(2026, 11, 26),
+        quarter_end=date(2026, 9, 30),
+        growth=0.6,
+        among_first=True,
+        price_day=date(2026, 11, 25),
+        price=70.0,
+        measured_on=LAST_DAY,
+        gain=-0.1,
+        fund_gain=0.02,
+    )
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def book(**changes: object) -> IdeaBook:
+    """Bilan avec une idée du jour et une idée suivie."""
+    base = IdeaBook(
+        searched_on=TODAY,
+        prices_until=LAST_DAY,
+        steps=SearchSteps(1_005, 263, 98),
+        ideas=(idea(),),
+        tracked=(tracked(),),
+    )
+    return replace(base, **changes)  # type: ignore[arg-type]
