@@ -15,6 +15,9 @@ from typing import TypeVar
 
 from modules.portfolio.entities.accounting_standard import AccountingStandard, is_contradicted
 from modules.portfolio.entities.company_accounts import (
+    AVERAGES,
+    COUNTED_IN_SHARES,
+    SHARES,
     CompanyAccounts,
     Figure,
     FiscalPeriod,
@@ -22,7 +25,7 @@ from modules.portfolio.entities.company_accounts import (
     Period,
     Rejection,
 )
-from modules.portfolio.use_cases.build_accounts import TaggedAmount
+from modules.portfolio.use_cases.build_accounts import TaggedAmount, has_impossible_sign
 
 # Des sociétés comptent en semaines : leurs trimestres en font de douze à dix-sept.
 SHORTEST_QUARTER_DAYS = 75
@@ -37,10 +40,6 @@ _ROUNDING = 0.005
 _CONTRADICTION = 0.5
 # Un dernier trimestre dix fois plus gros que les autres trahit une faute de frappe.
 _UNLIKELY_RATIO = 10
-# Une moyenne ne s'obtient pas par soustraction.
-_AVERAGES = {Figure.DILUTED_SHARES}
-_NEVER_NEGATIVE = {Figure.REVENUE}
-_SHARES = "shares"
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,28 +110,45 @@ def build_quarters(
     periods = _latest_quarters(profits[tag, currency])
     series: dict[Figure, _Series] = {}
     for figure, tags in standard.flows.items():
-        unit = _SHARES if figure is Figure.DILUTED_SHARES else currency
+        unit = _unit(figure, currency)
         known = [
             _quarters(flows[name, unit], figure, name) for name in tags if (name, unit) in flows
         ]
         aligned = [_Series(_at(periods, s.values), _at(periods, s.rejected)) for s in known]
         series[figure] = _most_current(aligned, periods, figure)
     for figure, tags in standard.balances.items():
+        unit = _unit(figure, currency)
         closings = [
-            _Series(
-                {
-                    period: _published(balances[name, currency][period[1]], name)
-                    for period in periods
-                    if period[1] in balances[name, currency]
-                }
-            )
+            _closings(balances[name, unit], periods, figure, name)
             for name in tags
-            if (name, currency) in balances
+            if (name, unit) in balances
         ]
         series[figure] = _most_current(closings, periods, figure)
     rows = (_fiscal_period(period, series) for period in periods)
     filled = tuple(row for row in rows if row.figures)
     return CompanyAccounts(currency, filled, standard.name) if filled else None
+
+
+def _unit(figure: Figure, currency: str) -> str:
+    return SHARES if figure in COUNTED_IN_SHARES else currency
+
+
+def _closings(
+    versions: Mapping[date, _Versions], periods: list[Period], figure: Figure, tag: str
+) -> _Series:
+    """Situation à la fin de chaque trimestre."""
+    found = {
+        period: _published(versions[period[1]], tag) for period in periods if period[1] in versions
+    }
+    return _without_impossible_signs(found, figure)
+
+
+def _without_impossible_signs(found: Mapping[Period, _Value], figure: Figure) -> _Series:
+    wrong = {p: v for p, v in found.items() if has_impossible_sign(figure, v.amount)}
+    return _Series(
+        {period: value for period, value in found.items() if period not in wrong},
+        dict.fromkeys(wrong, Rejection.UNEXPECTED_SIGN),
+    )
 
 
 def _fiscal_period(period: Period, series: Mapping[Figure, _Series]) -> FiscalPeriod:
@@ -201,7 +217,7 @@ def _quarters(flows: _Flows, figure: Figure | None, tag: str) -> _Series:
         for period, versions in flows.items()
         if SHORTEST_QUARTER_DAYS <= _days(period) <= LONGEST_QUARTER_DAYS
     }
-    if figure in _AVERAGES:
+    if figure in AVERAGES:
         return _Series(published)
     computed: dict[Period, _Value] = {}
     rejected: dict[Period, Rejection] = {}
@@ -214,7 +230,7 @@ def _quarters(flows: _Flows, figure: Figure | None, tag: str) -> _Series:
                 continue
             quarter = part[1] + timedelta(1), whole[1]
             found = _difference(flows, whole, part, published, tag)
-            if isinstance(found, _Value) and figure in _NEVER_NEGATIVE and found.amount < 0:
+            if isinstance(found, _Value) and figure is Figure.REVENUE and found.amount < 0:
                 found = Rejection.NEGATIVE_SALES
             if isinstance(found, _Value):
                 computed[quarter] = found
@@ -230,9 +246,11 @@ def _quarters(flows: _Flows, figure: Figure | None, tag: str) -> _Series:
     ends = {end for _, end in published}
     values |= {period: value for period, value in computed.items() if period[1] not in ends}
     known_ends = {end for _, end in values}
-    return _Series(
-        values, {period: why for period, why in rejected.items() if period[1] not in known_ends}
-    )
+    rejected = {period: why for period, why in rejected.items() if period[1] not in known_ends}
+    if figure is None:
+        return _Series(values, rejected)
+    signed = _without_impossible_signs(values, figure)
+    return _Series(signed.values, rejected | signed.rejected)
 
 
 def _contradict(published: float, computed: float) -> bool:

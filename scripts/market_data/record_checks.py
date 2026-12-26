@@ -23,6 +23,9 @@ from modules.portfolio.entities.accounting_standard import (
     AccountingStandard,
 )
 from modules.portfolio.entities.company_accounts import (
+    AVERAGES,
+    COUNTED_IN_SHARES,
+    NEVER_NEGATIVE,
     CompanyAccounts,
     Figure,
     FiscalPeriod,
@@ -41,6 +44,8 @@ Check = Callable[[Mapping[str, Any], date], dict[str, str]]
 """Ce qui ne va pas dans un fichier, par société ou par jour. Vide si tout est publiable."""
 
 SCOPE = "consolidated"
+# Version de la lecture des rapports, à augmenter quand elle y cherche de nouveaux chiffres.
+READING = 2
 _COMPANY_FIELDS = {
     "name",
     "tickers",
@@ -53,7 +58,15 @@ _COMPANY_FIELDS = {
     "periods",
 }
 _PERIOD_FIELDS = {"start", "end", "figures"}
-_PERIOD_DETAILS = {"tags", "derived", "restated", "rejected", "comparative"}
+_PERIOD_DETAILS = {
+    "tags",
+    "derived",
+    "restated",
+    "rejected",
+    "comparative",
+    "source",
+    "published",
+}
 _CALCULATION_FIELDS = {"whole", "minus", "figures", "verified"}
 _RELEASE_FIELDS = {
     "company",
@@ -74,8 +87,6 @@ _FILING_PAGE = re.compile(r".*/(\d{10}-\d\d-\d{6})-index\.htm")
 _ACCEPTED = "%Y%m%d%H%M%S"
 # Des sociétés ferment leurs comptes un samedi : la date écrite varie de quelques jours.
 _GAP_DAYS = 7
-_NEVER_NEGATIVE = {Figure.ASSETS, Figure.GOODWILL, Figure.ORDER_BACKLOG, Figure.DILUTED_SHARES}
-_AVERAGES = {Figure.DILUTED_SHARES}
 
 
 @dataclass(frozen=True)
@@ -184,7 +195,10 @@ def _require(correct: bool, problem: str) -> None:
 
 
 def _check_company(kind: _Kind, today: date, company: str, entry: Mapping[str, Any]) -> None:
-    _require(set(entry) == _COMPANY_FIELDS, "champs inattendus")
+    # Les comptes lus par une version plus ancienne restent valables : ils n'ont pas `reading`.
+    _require(set(entry) - {"reading"} == _COMPANY_FIELDS, "champs inattendus")
+    reading = entry.get("reading", 1)
+    _require(type(reading) is int and 1 <= reading <= READING, "version de lecture inconnue")
     _require(kind.is_company(company), "code de société impossible")
     _require(_is_text(entry["name"]), "nom absent")
     _require(
@@ -209,13 +223,39 @@ def _check_company(kind: _Kind, today: date, company: str, entry: Mapping[str, A
         lengths = [(period.end - period.start).days for period in periods]
         usual = SHORTEST_QUARTER_DAYS <= min(lengths) and max(lengths) <= LONGEST_QUARTER_DAYS
         _require(usual, "durée anormale")
+        annual_only = {"comparative", "source", "published"}
+        _require(not any(annual_only & row.keys() for row in entry["periods"]), "champs inattendus")
         return
-    for index, row in enumerate(entry["periods"]):
-        _require(row.get("comparative", False) is (index > 0), "exercice de comparaison mal noté")
+    _check_filings(kind, company, entry["periods"], published)
     if problems := find_problems(
         CompanyAccounts(entry["currency"], tuple(periods), standard.name), today
     ):
         raise ValueError(problems[0])
+
+
+def _check_filings(
+    kind: _Kind, company: str, rows: list[Mapping[str, Any]], published: date
+) -> None:
+    """Vérifie de quel rapport vient chaque exercice : le dernier, puis des rapports plus anciens.
+
+    Raises:
+        ValueError: La provenance d'un exercice manque, ou ses dates sont impossibles.
+    """
+    older = False
+    for index, row in enumerate(rows):
+        _require(("source" in row) == ("published" in row), "rapport d'origine incomplet")
+        if "source" in row:
+            older = True
+            _require(index > 0, "rapport d'origine inattendu")
+            _require(kind.is_source(company, row["source"]), "adresse du rapport inattendue")
+            filed = _day(row["published"])
+            # Un rapport corrigé sort parfois après celui de l'exercice suivant.
+            _require(_day(row["end"]) <= filed <= published, "date de publication impossible")
+        _require(not (older and "source" not in row), "exercice sans rapport d'origine")
+        _require(
+            row.get("comparative", False) is (index > 0 and not older),
+            "exercice de comparaison mal noté",
+        )
 
 
 def _read_period(
@@ -238,8 +278,8 @@ def _read_period(
     tags = {**usual_tags, **row.get("tags", {})}
     for figure, value in figures.items():
         _require(tags.get(figure) in names.get(figure, ()), f"{figure} : provenance inconnue")
-        _require(value >= 0 or figure not in _NEVER_NEGATIVE, f"{figure} : négatif")
-    _require(figures.get(Figure.DILUTED_SHARES) != 0, "aucune action")
+        _require(value >= 0 or figure not in NEVER_NEGATIVE, f"{figure} : négatif")
+    _require(all(figures.get(figure) != 0 for figure in COUNTED_IN_SHARES), "aucune action")
     rejected = {Figure(name): Rejection(why) for name, why in row.get("rejected", {}).items()}
     _require(not rejected.keys() & figures.keys(), "chiffre à la fois montré et refusé")
     restated = row.get("restated", [])
@@ -279,7 +319,7 @@ def _check_calculations(
         computed += calculation["figures"]
     _require(len(set(computed)) == len(computed), "chiffre calculé deux fois")
     # Une situation à une date, ou une moyenne, ne s'obtient pas par soustraction.
-    possible = figures.keys() & (standard.flows.keys() - _AVERAGES)
+    possible = figures.keys() & (standard.flows.keys() - AVERAGES)
     _require(set(computed) <= possible, "chiffre qui ne se calcule pas")
 
 

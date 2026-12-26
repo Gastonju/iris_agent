@@ -32,7 +32,7 @@ from scripts.market_data.datasets import (
     SEC_REFERENCE_PRICES,
     Family,
 )
-from scripts.market_data.record_checks import SCOPE, check_release, filing_number
+from scripts.market_data.record_checks import READING, SCOPE, check_release, filing_number
 from scripts.market_data.run_report import SourceReport
 
 logger = logging.getLogger(__name__)
@@ -245,12 +245,13 @@ def write_accounts(reports: Iterable[CompanyReport], path: Path) -> Path:
 def published_sources(path: Path) -> set[str]:
     """Adresses des rapports dont les comptes sont déjà dans ce fichier.
 
-    Ceux écrits avant que la norme comptable y figure n'y sont pas : ils sont à relire.
+    Ceux lus par une version plus ancienne du programme n'y sont pas : elle cherchait moins de
+    chiffres, ils sont à relire.
 
     Args:
         path: Fichier de comptes des nuits passées, présent ou non.
     """
-    return {row["source"] for row in read_json(path).values() if row.get("standard")}
+    return {row["source"] for row in read_json(path).values() if row.get("reading") == READING}
 
 
 def write_quarters(reports: Iterable[CompanyReport], path: Path) -> Path:
@@ -267,9 +268,11 @@ def _company(report: CompanyReport, *, annual: bool) -> dict[str, Any]:
     tags = _usual_tags(report.accounts)
     periods = [_period(period, tags) for period in report.accounts.periods]
     if annual:
-        # Les exercices d'avant sont redonnés par le même rapport, pour comparer.
+        # Les exercices d'avant sont redonnés par le même rapport, pour comparer. Les plus anciens
+        # viennent de rapports précédents, et disent lesquels.
         for period in periods[1:]:
-            period["comparative"] = True
+            if "source" not in period:
+                period["comparative"] = True
     return {
         "name": report.name,
         "tickers": list(report.tickers),
@@ -278,6 +281,7 @@ def _company(report: CompanyReport, *, annual: bool) -> dict[str, Any]:
         "currency": report.accounts.currency,
         "standard": report.accounts.standard,
         "scope": SCOPE,
+        "reading": READING,
         "tags": tags,
         "periods": periods,
     }
@@ -300,6 +304,8 @@ def _period(period: FiscalPeriod, usual_tags: Mapping[str, str]) -> dict[str, An
         "derived": _calculations(origins),
         "restated": [figure for figure, origin in origins.items() if origin.restated],
         "rejected": dict(period.rejected),
+        "source": period.filing.source if period.filing else "",
+        "published": period.filing.published.isoformat() if period.filing else "",
     }
     return {
         "start": period.start.isoformat(),

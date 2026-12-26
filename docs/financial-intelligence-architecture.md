@@ -26,6 +26,7 @@ Le moteur s'ajoute par-dessus. Côté tâche de nuit, il ne demande que des exte
 | Lire plus d'étiquettes dans les mêmes rapports | Plus de noms possibles dans `figures`. Forme inchangée |
 | Relier les rapports annuels successifs d'une société américaine | Jusqu'à six exercices au lieu de trois. Ceux venus d'un rapport plus ancien portent `source` et `published` |
 | Refuser une charge au signe impossible | Une raison de plus possible dans `rejected` : `unexpected_sign` |
+| Dire quelle version du programme a lu un rapport | Un champ de plus par société, `reading`. Un rapport lu par une version plus ancienne est relu, une fois |
 | Secteur des sociétés américaines | Un fichier de plus, `companies-us.csv.gz` |
 
 Rien n'a encore été publié avec ce format : aucun lecteur existant ne peut être surpris.
@@ -149,7 +150,7 @@ sont dans le document de validation.
 | Phase | Contenu | État |
 |---|---|---|
 | 0 | Audit et architecture | fait |
-| 1 | Nouveaux chiffres et historique | à faire |
+| 1 | Nouveaux chiffres et historique | fait |
 | 2 | Rentabilité et croissance | à faire |
 | 3 | Liquidité, solvabilité, qualité de la trésorerie | à faire |
 | 4 | Valorisation | à faire |

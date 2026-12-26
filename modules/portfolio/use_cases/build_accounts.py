@@ -13,6 +13,9 @@ from datetime import date
 
 from modules.portfolio.entities.accounting_standard import AccountingStandard, is_contradicted
 from modules.portfolio.entities.company_accounts import (
+    COUNTED_IN_SHARES,
+    NEVER_NEGATIVE,
+    SHARES,
     CompanyAccounts,
     Figure,
     FiscalPeriod,
@@ -28,8 +31,8 @@ logger = logging.getLogger(__name__)
 class TaggedAmount:
     """Un chiffre du groupe entier. Sans `start`, c'est une situation à la date `end`.
 
-    `precision` est l'écart maximal entre le chiffre écrit et le vrai : 500 000 pour un
-    chiffre arrondi au million.
+    `currency` vaut `SHARES` pour un nombre d'actions. `precision` est l'écart maximal entre le
+    chiffre écrit et le vrai : 500 000 pour un chiffre arrondi au million.
     """
 
     tag: str
@@ -91,7 +94,8 @@ def _period(
     rejected: dict[Figure, Rejection] = {}
     for names, first_day in ((standard.flows, start), (standard.balances, None)):
         for figure, tags in names.items():
-            candidates = (found.get((tag, currency, first_day, end)) for tag in tags)
+            unit = SHARES if figure in COUNTED_IN_SHARES else currency
+            candidates = (found.get((tag, unit, first_day, end)) for tag in tags)
             if not (known := [items for items in candidates if items]):
                 continue
             amount = _agreed_amount(known[0])
@@ -100,10 +104,26 @@ def _period(
                 rejected[figure] = Rejection.SELF_CONTRADICTED
             elif is_contradicted(figure, amount, others):
                 rejected[figure] = Rejection.BELOW_PART
+            elif has_impossible_sign(figure, amount):
+                rejected[figure] = Rejection.UNEXPECTED_SIGN
             else:
                 figures[figure] = amount
                 origins[figure] = Origin(known[0][0].tag)
     return FiscalPeriod(start, end, figures, origins, rejected)
+
+
+def has_impossible_sign(figure: Figure, amount: float) -> bool:
+    """Vrai pour une charge négative, ou pour une société sans aucune action.
+
+    Un actif total négatif n'est pas concerné : il fait douter du rapport entier, pas d'un chiffre.
+
+    Args:
+        figure: Chiffre lu.
+        amount: Sa valeur.
+    """
+    if figure in COUNTED_IN_SHARES:
+        return amount <= 0
+    return figure in NEVER_NEGATIVE and figure is not Figure.ASSETS and amount < 0
 
 
 def _most_precise(same: list[TaggedAmount]) -> TaggedAmount:

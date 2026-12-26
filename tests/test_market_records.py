@@ -5,17 +5,19 @@ from __future__ import annotations
 import gzip
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.entities.company_accounts import Figure, Filing
 from scripts.market_data import datasets
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import Family, InvalidDataset, check_dataset
 from scripts.market_data.publish import only_valid, write_accounts, write_quarters, write_releases
+from scripts.market_data.record_checks import READING
 from scripts.market_data.run_report import SourceReport, Status
 from tests._market_samples import (
     CIK,
@@ -159,6 +161,10 @@ class TestCompanies:
             (_set("periods", None), "forme inattendue"),
             (_set("tags", {}), "provenance inconnue"),
             (_set("tags", []), "forme inattendue"),
+            (_set("reading", 0), "version de lecture"),
+            (_set("reading", READING + 1), "version de lecture"),
+            (_set("reading", True), "version de lecture"),
+            (_set("reading", None), "version de lecture"),
         ],
         ids=lambda value: value if isinstance(value, str) else "",
     )
@@ -191,6 +197,16 @@ class TestCompanies:
         self, tmp_path: Path, family: Family, change: _Change, expected: str
     ) -> None:
         assert expected in _refusal(family, tmp_path, change)
+
+    def test_accounts_read_by_an_older_version_stay_valid(
+        self, tmp_path: Path, family: Family
+    ) -> None:
+        path = _write(family, tmp_path)
+        content = json.loads(gzip.decompress(path.read_bytes()))
+        for entry in content.values():
+            assert entry.pop("reading") == READING
+        path.write_bytes(gzip.compress(json.dumps(content).encode()))
+        assert check_dataset(path, family, TODAY).records == 1
 
     def test_same_period_twice_is_refused(self, tmp_path: Path, family: Family) -> None:
         def repeat(entry: dict[str, Any]) -> None:
@@ -282,6 +298,82 @@ class TestYears:
         path = _write(family, tmp_path)
         with pytest.raises(InvalidDataset, match="publication impossible"):
             check_dataset(path, family, date(2025, 12, 30))
+
+
+_OLDER_FILING = {"source": filing(number=9, year=25), "published": "2025-02-20"}
+
+
+def _older(**changes: Any) -> _Change:
+    """Fait venir le deuxième exercice d'un rapport plus ancien."""
+
+    def change(entry: dict[str, Any]) -> None:
+        year = entry["periods"][1]
+        del year["comparative"]
+        year.update({**_OLDER_FILING, **changes})
+
+    return change
+
+
+class TestOlderReports:
+    """Un exercice repris d'un rapport plus ancien dit lequel."""
+
+    _FAMILY = datasets.AMERICAN_ACCOUNTS
+
+    def test_history_written_by_the_job_is_accepted(self, tmp_path: Path) -> None:
+        report = american_years()
+        latest, before = report.accounts.periods
+        oldest = replace(
+            before,
+            start=date(2023, 1, 1),
+            end=date(2023, 12, 31),
+            filing=Filing(date(2025, 2, 20), _OLDER_FILING["source"]),
+        )
+        accounts = replace(report.accounts, periods=(latest, before, oldest))
+        path = write_accounts(
+            [replace(report, accounts=accounts)], tmp_path / self._FAMILY.file_name()
+        )
+        assert check_dataset(path, self._FAMILY, TODAY).records == 1
+        (entry,) = json.loads(gzip.decompress(path.read_bytes())).values()
+        assert [
+            sorted(year.keys() & {"comparative", *_OLDER_FILING}) for year in entry["periods"]
+        ] == [
+            [],
+            ["comparative"],
+            ["published", "source"],
+        ]
+
+    @pytest.mark.parametrize(
+        ("change", "expected"),
+        [
+            (_older(published=None), "forme inattendue"),
+            (_older(published="2024-12-30"), "publication impossible"),
+            (_older(published="2026-02-21"), "publication impossible"),
+            (_older(source=filing("77")), "adresse du rapport"),
+            (_older(comparative=True), "comparaison mal noté"),
+            (_set_period(1, "source", _OLDER_FILING["source"]), "origine incomplet"),
+            (_set_period(0, "published", "2026-02-20"), "origine incomplet"),
+            (lambda entry: entry["periods"][0].update(_OLDER_FILING), "origine inattendu"),
+        ],
+        ids=lambda value: value if isinstance(value, str) else "",
+    )
+    def test_wrong_origin(self, tmp_path: Path, change: _Change, expected: str) -> None:
+        assert expected in _refusal(self._FAMILY, tmp_path, change)
+
+    def test_recent_year_cannot_follow_an_older_report(self, tmp_path: Path) -> None:
+        def add_a_year(entry: dict[str, Any]) -> None:
+            oldest = {
+                **entry["periods"][1],
+                "start": "2023-01-01",
+                "end": "2023-12-31",
+            }
+            _older()(entry)
+            entry["periods"].append(oldest)
+
+        assert "sans rapport d'origine" in _refusal(self._FAMILY, tmp_path, add_a_year)
+
+    def test_quarters_have_no_older_report(self, tmp_path: Path) -> None:
+        change = _set_period(1, "source", filing(number=9))
+        assert "champs inattendus" in _refusal(datasets.AMERICAN_QUARTERS, tmp_path, change)
 
 
 class TestQuarters:

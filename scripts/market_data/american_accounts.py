@@ -15,15 +15,16 @@ import re
 import zipfile
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import IO, Any
 
 from modules.portfolio.adapters.report_reader import ReportError, read_report
 from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, AccountingStandard
-from modules.portfolio.entities.company_accounts import CompanyAccounts
+from modules.portfolio.entities.company_accounts import CompanyAccounts, Filing
 from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accounts
 from modules.portfolio.use_cases.check_accounts import find_problems
+from modules.portfolio.use_cases.extend_history import FiledAccounts, extend_history
 from modules.portfolio.use_cases.find_splits import SplitEvidence
 from scripts.market_data.american_quarters import read_quarters
 from scripts.market_data.american_splits import read_split_evidence
@@ -222,14 +223,24 @@ def _best_report(
     today: date,
     report: SourceReport,
 ) -> CompanyReport | None:
-    """Rapport le plus récent dont les comptes tiennent, ou `None`."""
+    """Rapport le plus récent dont les comptes tiennent, complété par les précédents, ou `None`."""
     usable = [(accounts, deposit) for deposit, accounts in deposits if accounts]
     # Un rapport corrigé peut sortir après celui de l'exercice suivant : l'exercice d'abord.
     usable.sort(key=lambda pair: (pair[0].periods[0].end, pair[1].published), reverse=True)
     reasons = []
-    for accounts, deposit in usable:
+    for rank, (accounts, deposit) in enumerate(usable):
         if not (problems := _problems(accounts, today)):
-            return _company_report(deposit, accounts, tickers)
+            older = (
+                FiledAccounts(before, Filing(earlier.published, earlier.page))
+                for before, earlier in usable[rank + 1 :]
+                if before.periods[0].end <= earlier.published <= deposit.published
+                and not find_problems(before, today)
+            )
+            linked = extend_history(accounts, older)
+            while find_problems(linked, today):
+                # Un exercice ancien, privé d'un chiffre, peut ne plus se tenir.
+                linked = replace(linked, periods=linked.periods[:-1])
+            return _company_report(deposit, linked, tickers)
         reasons.append(" ; ".join(problems))
     if deposits:
         # La raison qui compte est celle du rapport le plus récent.

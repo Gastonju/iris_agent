@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from modules.portfolio.entities.company_accounts import Figure
 
 # Un total passe un peu sous les ventes aux clients quand s'y ajoutent des pertes de couverture.
 _SMALLEST_SHARE_OF_A_PART = 0.5
+
+# Étiquettes plus larges ou plus étroites que le chiffre cherché : qui s'en sert doit le dire.
+FINANCE_COSTS = "FinanceCosts"
+NONPRODUCTION_DEPRECIATION = "DepreciationAndAmortization"
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,48 @@ IFRS = AccountingStandard(
         Figure.OPERATING_CASH_FLOW: ("CashFlowsFromUsedInOperatingActivities",),
         Figure.INVESTING_CASH_FLOW: ("CashFlowsFromUsedInInvestingActivities",),
         Figure.FINANCING_CASH_FLOW: ("CashFlowsFromUsedInFinancingActivities",),
+        Figure.DILUTED_SHARES: ("AdjustedWeightedAverageShares",),
+        Figure.GROSS_PROFIT: ("GrossProfit",),
+        Figure.COST_OF_REVENUE: ("CostOfSales",),
+        Figure.RESEARCH_DEVELOPMENT: ("ResearchAndDevelopmentExpense",),
+        # Le tableau de flux d'abord : la ligne du résultat n'en montre parfois qu'une partie.
+        # Les deux dernières étiquettes comprennent aussi les dépréciations.
+        Figure.DEPRECIATION_AMORTIZATION: (
+            "AdjustmentsForDepreciationAndAmortisationExpense",
+            "DepreciationAndAmortisationExpense",
+            "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLoss"
+            "ReversalOfImpairmentLossRecognisedInProfitOrLoss",
+            "DepreciationAmortisationAndImpairmentLoss"
+            "ReversalOfImpairmentLossRecognisedInProfitOrLoss",
+        ),
+        # `FinanceCosts` comprend souvent plus que des intérêts : change, frais, désactualisation.
+        Figure.INTEREST_EXPENSE: (
+            "InterestExpense",
+            "InterestExpenseOnBorrowings",
+            FINANCE_COSTS,
+        ),
+        Figure.PRETAX_INCOME: ("ProfitLossBeforeTax",),
+        Figure.INCOME_TAX: ("IncomeTaxExpenseContinuingOperations",),
+        Figure.DISCONTINUED_INCOME: ("ProfitLossFromDiscontinuedOperations",),
+        Figure.CAPEX: (
+            "PurchaseOfPropertyPlantAndEquipment"
+            "IntangibleAssetsOtherThanGoodwill"
+            "InvestmentPropertyAndOtherNoncurrentAssets",
+        ),
+        Figure.CAPEX_TANGIBLE: (
+            "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+        ),
+        Figure.CAPEX_INTANGIBLE: ("PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",),
+        Figure.INTEREST_PAID_IN_FINANCING: ("InterestPaidClassifiedAsFinancingActivities",),
+        Figure.STOCK_COMPENSATION: ("AdjustmentsForSharebasedPayments",),
+        Figure.DIVIDENDS_PAID: (
+            "DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities",
+            "DividendsPaidClassifiedAsFinancingActivities",
+        ),
+        Figure.DIVIDEND_PER_SHARE: ("DividendsRecognisedAsDistributionsToOwnersPerShare",),
+        Figure.INTEREST_REVENUE: ("RevenueFromInterest",),
+        Figure.NET_INTEREST_INCOME: ("InterestRevenueExpense",),
+        Figure.PREMIUMS_EARNED: ("InsuranceRevenue",),
     },
     balances={
         Figure.ASSETS: ("Assets",),
@@ -83,10 +129,33 @@ IFRS = AccountingStandard(
         Figure.EQUITY: ("Equity",),
         Figure.EQUITY_GROUP: ("EquityAttributableToOwnersOfParent",),
         Figure.CASH: ("CashAndCashEquivalents",),
+        Figure.CURRENT_ASSETS: ("CurrentAssets",),
+        Figure.CURRENT_LIABILITIES: ("CurrentLiabilities",),
+        Figure.LIABILITIES: ("Liabilities",),
+        Figure.SHORT_TERM_INVESTMENTS: ("CurrentInvestments",),
+        Figure.RECEIVABLES: ("CurrentTradeReceivables", "TradeAndOtherCurrentReceivables"),
+        Figure.INVENTORY: ("Inventories",),
+        Figure.GOODWILL: ("Goodwill",),
+        Figure.DEBT: ("Borrowings",),
+        # Malgré son nom, cette étiquette ne contient pas la part remboursée dans l'année.
+        Figure.NONCURRENT_DEBT: ("LongtermBorrowings",),
+        Figure.CURRENT_DEBT: ("CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",),
+        Figure.CURRENT_PORTION_OF_DEBT: ("CurrentPortionOfLongtermBorrowings",),
+        Figure.SHORT_TERM_DEBT: ("ShorttermBorrowings",),
+        Figure.LEASES: ("LeaseLiabilities",),
+        Figure.NONCURRENT_LEASES: ("NoncurrentLeaseLiabilities",),
+        Figure.CURRENT_LEASES: ("CurrentLeaseLiabilities",),
+        Figure.SHARES_OUTSTANDING: ("NumberOfSharesOutstanding",),
+        Figure.LOANS: (
+            "LoansAndAdvancesToCustomersAtAmortisedCost",
+            "LoansAndAdvancesToCustomers",
+        ),
+        Figure.DEPOSITS: ("DepositsFromCustomersAtAmortisedCost", "DepositsFromCustomers"),
     },
     profit_tags=("ProfitLoss", "ProfitLossAttributableToOwnersOfParent"),
 )
 
+_LENDER_INCOME = ("InterestAndDividendIncomeOperating",)
 _CUSTOMER_SALES = (
     "RevenueFromContractWithCustomerExcludingAssessedTax",
     "RevenueFromContractWithCustomerIncludingAssessedTax",
@@ -111,6 +180,47 @@ US_GAAP = AccountingStandard(
         Figure.OPERATING_CASH_FLOW: ("NetCashProvidedByUsedInOperatingActivities",),
         Figure.INVESTING_CASH_FLOW: ("NetCashProvidedByUsedInInvestingActivities",),
         Figure.FINANCING_CASH_FLOW: ("NetCashProvidedByUsedInFinancingActivities",),
+        Figure.DILUTED_SHARES: (
+            "WeightedAverageNumberOfDilutedSharesOutstanding",
+            "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+        ),
+        Figure.GROSS_PROFIT: ("GrossProfit",),
+        Figure.COST_OF_REVENUE: ("CostOfRevenue", "CostOfGoodsAndServicesSold"),
+        Figure.RESEARCH_DEVELOPMENT: ("ResearchAndDevelopmentExpense",),
+        # La dernière ne compte officiellement que les amortissements hors production.
+        Figure.DEPRECIATION_AMORTIZATION: (
+            "DepreciationDepletionAndAmortization",
+            "DepreciationAmortizationAndAccretionNet",
+            NONPRODUCTION_DEPRECIATION,
+        ),
+        Figure.INTEREST_EXPENSE: (
+            "InterestExpenseNonoperating",
+            "InterestExpense",
+            "InterestExpenseDebt",
+        ),
+        Figure.PRETAX_INCOME: (
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
+            "ExtraordinaryItemsNoncontrollingInterest",
+            "IncomeLossFromContinuingOperationsBeforeIncomeTaxes"
+            "MinorityInterestAndIncomeLossFromEquityMethodInvestments",
+        ),
+        Figure.INCOME_TAX: ("IncomeTaxExpenseBenefit",),
+        Figure.DISCONTINUED_INCOME: (
+            "IncomeLossFromDiscontinuedOperationsNetOfTax",
+            "IncomeLossFromDiscontinuedOperationsNetOfTaxAttributableToReportingEntity",
+        ),
+        Figure.CAPEX: ("PaymentsToAcquireProductiveAssets",),
+        Figure.CAPEX_TANGIBLE: ("PaymentsToAcquirePropertyPlantAndEquipment",),
+        Figure.CAPEX_INTANGIBLE: ("PaymentsToAcquireIntangibleAssets", "PaymentsToDevelopSoftware"),
+        Figure.STOCK_COMPENSATION: ("ShareBasedCompensation",),
+        Figure.DIVIDENDS_PAID: ("PaymentsOfDividendsCommonStock", "PaymentsOfDividends"),
+        Figure.DIVIDEND_PER_SHARE: ("CommonStockDividendsPerShareDeclared",),
+        Figure.INTEREST_REVENUE: _LENDER_INCOME,
+        Figure.NET_INTEREST_INCOME: ("InterestIncomeExpenseNet",),
+        Figure.NONINTEREST_INCOME: ("NoninterestIncome",),
+        Figure.NONINTEREST_EXPENSE: ("NoninterestExpense",),
+        Figure.PREMIUMS_EARNED: ("PremiumsEarnedNet",),
+        Figure.CLAIMS: ("PolicyholderBenefitsAndClaimsIncurredNet",),
     },
     balances={
         Figure.ASSETS: ("Assets",),
@@ -118,6 +228,40 @@ US_GAAP = AccountingStandard(
         Figure.EQUITY: ("StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",),
         Figure.EQUITY_GROUP: ("StockholdersEquity",),
         Figure.CASH: ("CashAndCashEquivalentsAtCarryingValue",),
+        Figure.CURRENT_ASSETS: ("AssetsCurrent",),
+        Figure.CURRENT_LIABILITIES: ("LiabilitiesCurrent",),
+        Figure.LIABILITIES: ("Liabilities",),
+        Figure.SHORT_TERM_INVESTMENTS: (
+            "ShortTermInvestments",
+            "MarketableSecuritiesCurrent",
+            "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+        ),
+        Figure.RECEIVABLES: (
+            "AccountsReceivableNetCurrent",
+            "ReceivablesNetCurrent",
+            "AccountsAndOtherReceivablesNetCurrent",
+        ),
+        Figure.INVENTORY: ("InventoryNet",),
+        Figure.GOODWILL: ("Goodwill",),
+        Figure.PREFERRED_EQUITY: ("PreferredStockValue", "PreferredStockValueOutstanding"),
+        Figure.DEBT: ("DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"),
+        Figure.LONG_TERM_DEBT: ("LongTermDebt",),
+        Figure.NONCURRENT_DEBT: (
+            "LongTermDebtNoncurrent",
+            "LongTermDebtAndCapitalLeaseObligations",
+        ),
+        Figure.CURRENT_DEBT: ("DebtCurrent",),
+        Figure.CURRENT_PORTION_OF_DEBT: (
+            "LongTermDebtCurrent",
+            "LongTermDebtAndCapitalLeaseObligationsCurrent",
+        ),
+        Figure.SHORT_TERM_DEBT: ("ShortTermBorrowings",),
+        Figure.SHARES_OUTSTANDING: ("CommonStockSharesOutstanding",),
+        Figure.LOANS: (
+            "LoansAndLeasesReceivableNetReportedAmount",
+            "FinancingReceivableExcludingAccruedInterestAfterAllowanceForCreditLoss",
+        ),
+        Figure.DEPOSITS: ("Deposits",),
     },
     profit_tags=(
         "NetIncomeLoss",
@@ -125,35 +269,19 @@ US_GAAP = AccountingStandard(
         "NetIncomeLossAvailableToCommonStockholdersBasic",
     ),
     customer_sales=frozenset(_CUSTOMER_SALES),
-    interest_income=frozenset(("InterestAndDividendIncomeOperating",)),
+    interest_income=frozenset(_LENDER_INCOME),
 )
 
-# Les rapports trimestriels américains : de quoi voir une accélération et ce qui la gâche.
-US_GAAP_QUARTERS = AccountingStandard(
-    name=US_GAAP.name,
-    flows={
-        **{
-            figure: US_GAAP.flows[figure]
-            for figure in (
-                Figure.REVENUE,
-                Figure.OPERATING_PROFIT,
-                Figure.NET_INCOME,
-                Figure.NET_INCOME_GROUP,
-                Figure.NET_INCOME_COMMON,
-                Figure.OPERATING_CASH_FLOW,
-            )
-        },
-        Figure.DILUTED_SHARES: (
-            "WeightedAverageNumberOfDilutedSharesOutstanding",
-            "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
-        ),
-    },
+# Un montant par action ne s'additionne pas d'un trimestre à l'autre : une division d'actions ou
+# une moyenne différente le fausserait. Ces chiffres ne sont donc lus que pour une année.
+_PER_SHARE = {Figure.EPS_BASIC, Figure.EPS_DILUTED, Figure.DIVIDEND_PER_SHARE}
+
+# Les rapports trimestriels américains ont les mêmes étiquettes, plus le carnet de commandes.
+US_GAAP_QUARTERS = replace(
+    US_GAAP,
+    flows={figure: tags for figure, tags in US_GAAP.flows.items() if figure not in _PER_SHARE},
     balances={
-        Figure.ASSETS: US_GAAP.balances[Figure.ASSETS],
-        Figure.GOODWILL: ("Goodwill",),
+        **US_GAAP.balances,
         Figure.ORDER_BACKLOG: ("RevenueRemainingPerformanceObligation",),
     },
-    profit_tags=US_GAAP.profit_tags,
-    customer_sales=US_GAAP.customer_sales,
-    interest_income=US_GAAP.interest_income,
 )

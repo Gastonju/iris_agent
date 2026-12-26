@@ -156,7 +156,10 @@ class TestReading:
         )
         report = _read({"us-gaap": facts})
         assert report is not None
-        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
+        assert report.accounts.periods[0].figures == {
+            Figure.NET_INCOME_GROUP: 10,
+            Figure.INTEREST_REVENUE: 80,
+        }
 
     def test_total_sales_far_below_customer_sales_are_left_out(self) -> None:
         facts = _tags(
@@ -338,6 +341,54 @@ class TestChoiceOfTheReport:
     def test_unusable_company_is_skipped(self, facts: dict[str, Any]) -> None:
         assert _read(facts) is None
 
+    _BEFORE = {"accn": "0000001234-25-000001", "filed": "2025-02-20"}
+
+    def test_older_years_come_from_the_older_reports(self) -> None:
+        year_2023 = ("2023-01-01", "2023-12-31")
+        rows = [
+            _row(10),
+            _row(8, _Y2024),
+            _row(8, _Y2024, **self._BEFORE),
+            _row(7, year_2023, **self._BEFORE),
+        ]
+        report = _read({"us-gaap": _tags(NetIncomeLoss={"USD": rows})})
+        assert report is not None
+        assert [y.figures[Figure.NET_INCOME_GROUP] for y in report.accounts.periods] == [10, 8, 7]
+        oldest = report.accounts.periods[2].filing
+        assert oldest is not None
+        assert oldest.published == date(2025, 2, 20)
+        assert oldest.source.endswith("0000001234-25-000001-index.htm")
+
+    def test_older_year_that_no_longer_holds_together_is_left_out(self) -> None:
+        # Privé du bénéfice des actions ordinaires, l'exercice 2023 contredit son bénéfice par
+        # action.
+        year_2023 = ("2023-01-01", "2023-12-31")
+        facts = _tags(
+            NetIncomeLoss={
+                "USD": [
+                    _row(10),
+                    _row(8, _Y2024),
+                    _row(8, _Y2024, **self._BEFORE),
+                    _row(7, year_2023, **self._BEFORE),
+                ]
+            },
+            NetIncomeLossAvailableToCommonStockholdersBasic={
+                "USD": [
+                    _row(9, _Y2024),
+                    _row(5, _Y2024, **self._BEFORE),
+                    _row(-1, year_2023, **self._BEFORE),
+                ]
+            },
+            EarningsPerShareBasic={
+                "USD/shares": [
+                    _row(0.5, _Y2024),
+                    _row(0.5, _Y2024, **self._BEFORE),
+                    _row(-0.1, year_2023, **self._BEFORE),
+                ]
+            },
+        )
+        assert _income({"us-gaap": facts}) == [10, 8]
+
 
 class TestQuarters:
     """Les trimestres, tirés de la même page que les comptes annuels."""
@@ -354,6 +405,21 @@ class TestQuarters:
         assert report.published == date(2026, 11, 5)
         assert report.source.endswith("0000001234-26-000007-index.htm")
         assert [p.figures for p in report.accounts.periods] == [{Figure.NET_INCOME_GROUP: 5}]
+
+    def test_figure_published_before_its_period_ends_is_a_typing_error(self) -> None:
+        summer = ("2026-07-01", "2026-09-30")
+        new = _row(5, summer, form="10-Q", accn="0000001234-26-000007", filed="2026-11-05")
+        facts = {
+            "us-gaap": _tags(
+                NetIncomeLoss={"USD": [new]},
+                # Une échéance de dette, écrite en 2020 comme une situation à cette date.
+                LongTermDebt={"USD": [_row(3, (None, "2026-09-30"), filed="2020-11-05")]},
+            )
+        }
+        companies = {_CIK: ("CMP",)}
+        (report,) = read_companies(_archive(facts), companies, _TODAY, SourceReport()).quarters
+        assert report.published == date(2026, 11, 5)
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 5}
 
     @pytest.mark.parametrize("form", ["DEF 14A", "PRER14A", "DEFM14A", "DEF 14C"])
     def test_pay_table_of_the_annual_meeting_is_not_an_account(self, form: str) -> None:

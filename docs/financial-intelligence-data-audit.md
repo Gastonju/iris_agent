@@ -164,6 +164,25 @@ Chaque règle du moteur a d'abord été essayée sur les rapports réels.
 | Nombre d'actions au bilan et en première page du rapport : proches ? | À 5 % près pour 90 % des 3 418 sociétés |
 | Une charge est-elle toujours écrite en positif ? | Presque : 36 charges d'intérêts négatives sur 1 850. Un chiffre au signe impossible est refusé |
 
+## Après la phase 1 : ce qui a changé dans les fichiers communs
+
+Les vrais rapports ont été relus en entier avec le nouveau code : 5 951 sociétés américaines à
+l'année, 5 099 au trimestre, 288 françaises.
+
+| Contrôle | Résultat |
+|---|---|
+| Chiffres déjà publiés avant, redonnés à l'identique | 178 447 sur 178 447 (États-Unis, années), 396 335 sur 396 342 (trimestres), 7 706 sur 7 706 (France) |
+| Chiffres en plus | 207 710, 1 017 430 et 7 488 |
+| Sociétés perdues | Aucune |
+| Sociétés avec six exercices de suite | 4 366 sur 5 951, contre trois au plus avant |
+| Chiffres anciens non repris, car mesurés autrement depuis | 27 972 : l'historique de ce chiffre s'arrête là |
+| Charges au signe impossible, refusées | 421 à l'année, 1 685 au trimestre |
+| Taille des fichiers | Années : 1,3 → 4,9 Mo ; trimestres : 2,7 → 8,8 Mo ; France : 0,1 Mo |
+
+Les sept chiffres de trimestre disparus avaient été publiés **avant** la fin de leur période : une
+échéance de dette ou une année mal tapée. Deux sociétés perdaient à cause d'eux la bonne date de
+publication. Un tel chiffre est maintenant ignoré.
+
 ## Points d'attention entre les deux normes
 
 - **Loyers.** En IFRS, un loyer devient un amortissement et un intérêt ; en US GAAP, un loyer
