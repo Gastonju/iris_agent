@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 
 from modules.portfolio.adapters.report_reader import ReportError, read_report
 from modules.portfolio.entities.isin import is_valid_isin
-from modules.portfolio.use_cases.check_accounts import find_problems
+from modules.portfolio.use_cases.check_accounts import find_problems, without_wrong_signs
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import DownloadError, download
@@ -130,7 +130,8 @@ def _read_company(
         if filing.url in known_sources:
             return None
         try:
-            accounts = read_report(download(filing.url, FILE_HOST, _MAX_REPORT_BYTES))
+            report_file = download(filing.url, FILE_HOST, _MAX_REPORT_BYTES)
+            accounts = without_wrong_signs(read_report(report_file))
         except (DownloadError, ReportError) as error:
             logger.warning("%s, rapport du %s ignoré : %s", filing.name, filing.published, error)
             report.reject(filing.isin, f"rapport du {filing.published} : {error}")
