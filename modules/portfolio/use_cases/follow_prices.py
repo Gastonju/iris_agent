@@ -145,19 +145,30 @@ def moves_together(
     left, right = (_comparable(*listing, _BET_WINDOW) for listing in (first, second))
     if left is None or right is None:
         return None
-    ours, theirs = dict(left), dict(right)
-    days = sorted(ours.keys() & theirs.keys())[::-1][::_STEP_DAYS][::-1]
-    steps = [
-        (math.log(ours[after] / ours[before]), math.log(theirs[after] / theirs[before]))
-        for before, after in zip(days, days[1:], strict=False)
-        if after - before <= _LONGEST_STEP
-    ]
+    steps = common_steps((dict(left), dict(right)))
     if len(steps) < _FEWEST_STEPS:
         return None
     try:
         return statistics.correlation(*zip(*steps, strict=True))
     except statistics.StatisticsError:  # Une action qui ne bouge jamais.
         return None
+
+
+def common_steps(series: Sequence[Mapping[date, float]]) -> list[tuple[float, ...]]:
+    """Variations de plusieurs prix entre les mêmes jours, du plus ancien au plus récent.
+
+    Args:
+        series: Prix comparables d'un bout à l'autre, par jour.
+
+    Returns:
+        Pour chaque pas de trois jours connus de tous, la variation de chacun.
+    """
+    days = sorted(set.intersection(*(set(prices) for prices in series)))[::-1][::_STEP_DAYS][::-1]
+    return [
+        tuple(math.log(prices[after] / prices[before]) for prices in series)
+        for before, after in zip(days, days[1:], strict=False)
+        if after - before <= _LONGEST_STEP
+    ]
 
 
 def _comparable(
