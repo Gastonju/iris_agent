@@ -226,7 +226,8 @@ class IdeasPage(QWidget):
         self._layout.setSpacing(18)
         subtitle = tr(
             "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
-            "raison visible. À étudier, pas à acheter les yeux fermés."
+            "raison visible dans leurs comptes ni leurs annonces de résultats. À étudier, pas à "
+            "acheter les yeux fermés."
         )
         self._layout.addWidget(build_page_header(theme, tr("Idées"), subtitle))
         self._layout.addWidget(_text(tr(DISCLAIMER), theme.slate_600, size=12))
@@ -426,7 +427,7 @@ class IdeasPage(QWidget):
         layout.addWidget(make_label(title, color=theme.slate_500, size=12, bold=True))
         text = tr(
             "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
-            "doivent sortir au plus tard le {day}."
+            "doivent sortir avant le {day} environ."
         ).format(growth=percent(idea.least_growth), day=long_date(idea.next_accounts_by))
         layout.addWidget(_text(text, theme.slate_900))
         return layout
@@ -535,7 +536,9 @@ class IdeasPage(QWidget):
             layout.addWidget(_text(listed, theme.slate_700, size=12))
         coverage = tr(
             "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque "
-            "trimestre et dont l'action s'échange aussi en Europe. Les cours sont en euros."
+            "trimestre et dont l'action s'échange aussi en Europe. Les cours sont en euros. Iris "
+            "ne lit ni la presse, ni les décisions de justice ou des autorités : la raison d'une "
+            "baisse peut s'y trouver."
         )
         layout.addWidget(_text(coverage, theme.slate_500, size=12))
         return card

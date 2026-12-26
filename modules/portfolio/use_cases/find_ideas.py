@@ -2,7 +2,7 @@
 
 Les mêmes règles pour toutes les sociétés, et la même liste pour tout le monde : rien ici ne connaît
 l'utilisateur. Essai sur les cours du 24 décembre 2026 : 1 005 sociétés lisibles, 263 en
-forte croissance, dont 98 en forte chute, dont 14 sans raison visible.
+forte croissance, dont 98 en forte chute, dont 13 sans raison visible.
 """
 
 from __future__ import annotations
@@ -54,7 +54,8 @@ _SAME_BET = 0.4
 _QUARTER = timedelta(days=91)
 _YEAR_DAYS = 365
 _SAME_DAY_MARGIN = 20
-# Délais que la loi américaine laisse aux plus petites sociétés.
+# Délais que la loi américaine laisse aux plus petites sociétés. Les grandes ont moins de temps, et
+# un délai qui finit un week-end est repoussé de quelques jours.
 _QUARTER_DEADLINE = timedelta(days=45)
 _YEAR_DEADLINE = timedelta(days=90)
 

@@ -604,6 +604,11 @@ class TestGuidance:
             "The Company revised its full-year outlook downward",
             "no longer expects to achieve its previously issued full-year 2026 guidance",
             "is no longer expecting growth and no longer expects to meet that target",
+            "Management trimmed its full-year outlook",
+            "even as we moderate our revenue outlook",
+            "EPS is expected to be lower than the prior guidance range",
+            "Updated 2026 guidance to reflect near-term headwinds",
+            "updating our full-year outlook to reflect softer sales trends",
         ],
     )
     def test_lowered(self, text: str) -> None:
@@ -640,6 +645,7 @@ class TestGuidance:
             "earnings likely to land toward the lower end of our initial ranges",
             "services growth expected to be at or below the low end of that range",
             "now expects adjusted EBITDA to finish in the lower half of the prior guidance range",
+            "expects full-year EBITDA to be below the low end of its previously given range",
         ],
     )
     def test_low_end_of_the_range(self, text: str) -> None:
@@ -701,6 +707,9 @@ class TestGuidance:
             "undertakes no obligation to update or revise this outlook",
             "an outlook revision to Stable from Negative by Fitch",
             "guidance reflects the revised definition of Adjusted EBITDA",
+            # Une prévision mise à jour, puis une gêne déjà connue : aucun sens annoncé.
+            "updated its 2026 guidance, which includes the ratings headwind",
+            "Updated 2026 guidance to reflect strong demand",
         ],
     )
     def test_not_a_bad_news(self, text: str) -> None:

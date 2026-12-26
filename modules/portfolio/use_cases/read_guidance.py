@@ -4,7 +4,7 @@ Les hausses sont annoncées en toutes lettres. Les baisses se cachent : « révi
 de la fourchette », ou deux montants que le lecteur doit comparer lui-même. Dans le doute, une
 prévision est donc lue comme abaissée : une idée de moins vaut mieux qu'une raison manquée.
 
-Essai du 26 décembre 2026 sur 3 822 annonces : 514 hausses et 195 baisses. Toutes les tournures
+Essai du 26 décembre 2026 sur 3 822 annonces : 513 hausses et 204 baisses. Toutes les tournures
 inhabituelles ont été relues, et celles qui parlaient d'autre chose ont servi d'exemples. Restent
 hors de portée les anciennes et nouvelles prévisions données dans un tableau.
 """
@@ -32,18 +32,23 @@ _OTHER_SUBJECT = re.compile(
     re.I,
 )
 _LOWERED = re.compile(
-    r"\b(?:lower(?:s|ed|ing)|reduc(?:es|ed|ing)|cut(?:s|ting)?|withdraw\w*|suspend\w*)\b"
+    r"\b(?:lower(?:s|ed|ing)|reduc(?:es|ed|ing)|cut(?:s|ting)?|withdraw\w*|suspend\w*"
+    r"|trim(?:s|med|ming)|slash(?:es|ed|ing)|moderat(?:es?|ed|ing))\b"
     rf"[^.\n]{{0,60}}\b{_FORECAST}\b"
-    rf"|(?<!table )\bbelow\b[^.\n]{{0,40}}\b{_FORECAST}\b"
+    rf"|(?<!table )\b(?:below|lower than)\b[^.\n]{{0,40}}\b{_FORECAST}\b"
     rf"|\b{_FORECAST}\b[^.;\n]{{0,30}}\b(?:lowered|reduced|cut|withdrawn|suspended|downwards?)\b"
-    rf"|\bno longer (?:expects?|anticipates?)\b[^.;\n]{{0,30}}\b(?:achieve|meet|reach)\b",
+    rf"|\bno longer (?:expects?|anticipates?)\b[^.;\n]{{0,30}}\b(?:achieve|meet|reach)\b"
+    # « Mises à jour pour tenir compte d'une demande plus faible. »
+    rf"|\b(?:updat|adjust)(?:es?|ed|ing)\b[^.;\n]{{0,40}}\b{_FORECAST}\b[^.;\n]{{0,15}}"
+    r"\bto (?:reflect|account for)\b[^.;\n]{0,80}"
+    r"\b(?:headwinds?|soft(?:er|ness)|weak(?:er|ness)|pressures?)\b",
     re.I,
 )
 # « Nous attendons le bas de la fourchette ». Relever ce bas est une bonne nouvelle, et « même au
 # bas de la fourchette » ne dit pas que l'on y sera.
 _LOW_END = re.compile(
     r"\b(?:expect(?:s|ed)?|anticipate[sd]?|project(?:s|ed)?|target(?:s|ing)?|likely|track)\b"
-    rf"({_SAME_SENTENCE}{{0,100}}?)(?<!even )\b(?:at|near|towards?|around|closer to|in|meet) "
+    rf"({_SAME_SENTENCE}{{0,100}}?)(?<!even )\b(?:at|near|towards?|around|closer to|in|meet|below) "
     r"(?:or (?:below|near) )?the (?:low|lower|bottom)[ -](?:end|half)\b(?! or)",
     re.I,
 )

@@ -153,7 +153,7 @@ class TestPrices:
         self, monkeypatch: pytest.MonkeyPatch, missing: int, status: Status
     ) -> None:
         venues = tuple(f"V{n:03d}" for n in range(200))
-        answer = [_history(["2026-12-22", 3, 5])] * (200 - missing)
+        answer = [_history(["2026-12-22", 3, 5], venue=venue) for venue in venues[missing:]]
         monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset(venues))
         monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 200)
         self._run(monkeypatch, *answer, venues=venues)
@@ -172,10 +172,21 @@ class TestPrices:
     ) -> None:
         # gettex, Xetra, Francfort, Stuttgart, Vienne, Lang & Schwarz, Cboe : voir DATA_LICENSES.md.
         others = ("XMUN", "XETR", "XFRA", "XSTU", "XWBO", "LSSI", "CEUX")
-        prices = self._run(monkeypatch, _history(["2026-12-22", 3, 5]), venues=(*others, "XAMS"))
+        answer = _history(["2026-12-22", 3, 5], venue="XAMS")
+        prices = self._run(monkeypatch, answer, venues=(*others, "XAMS"))
         assert self.asked == [[f"XAMS:{_APPLE}"]]
         assert len(prices) == 1
         assert not sparcero_prices.ALLOWED_VENUES & set(others)
+
+    def test_answer_beside_the_question_is_never_published(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Une bourse qui interdit la redistribution, puis une société jamais demandée.
+        closed = _history(["2026-12-22", 9, 500], venue="XETR")
+        stranger = _history(["2026-12-22", 9, 500]) | {"isin": "FR0000120271"}
+        prices = self._run(monkeypatch, _history(["2026-12-22", 3, 5]), closed, stranger)
+        assert {(price.isin, price.venue) for price in prices} == {(_APPLE, "XMIL")}
+        assert self.report.coverage["series_received"] == 1
 
     def test_every_exchange_read_has_its_terms_in_the_documentation(self) -> None:
         page = Path(__file__).parent.parent / "DATA_LICENSES.md"

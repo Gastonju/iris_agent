@@ -1247,10 +1247,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Idées": "Ideas",
     (
         "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
-        "raison visible. À étudier, pas à acheter les yeux fermés."
+        "raison visible dans leurs comptes ni leurs annonces de résultats. À étudier, pas à "
+        "acheter les yeux fermés."
     ): (
         "Companies whose sales are rising fast and whose share price has fallen a lot, for no "
-        "visible reason. To look into, not to buy blindly."
+        "reason visible in their accounts or results announcements. To look into, not to buy "
+        "blindly."
     ),
     (
         "Iris n'est pas un conseiller financier. Ces informations sont générales, identiques pour "
@@ -1388,11 +1390,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce qui prouverait qu'elle est fausse": "What would prove it wrong",
     (
         "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
-        "doivent sortir au plus tard le {day}."
-    ): (
-        "Sales rising by less than {growth} next quarter. Those accounts are due by {day} at the "
-        "latest."
-    ),
+        "doivent sortir avant le {day} environ."
+    ): ("Sales rising by less than {growth} next quarter. Those accounts are due by about {day}."),
     "{names} et {n} autres": "{names} and {n} others",
     (
         "Même pari que {names} : ces actions bougent en partie ensemble, ou manquent de passé "
@@ -1423,10 +1422,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque trimestre "
-        "et dont l'action s'échange aussi en Europe. Les cours sont en euros."
+        "et dont l'action s'échange aussi en Europe. Les cours sont en euros. Iris ne lit ni la "
+        "presse, ni les décisions de justice ou des autorités : la raison d'une baisse peut s'y "
+        "trouver."
     ): (
         "Iris reads companies listed in the United States that publish accounts every quarter and "
-        "whose shares also trade in Europe. Prices are in euros."
+        "whose shares also trade in Europe. Prices are in euros. Iris reads neither the press "
+        "nor the decisions of courts or authorities: the reason for a fall may lie there."
     ),
     "Ce que les idées sont devenues": "What became of the ideas",
     "Voir les {n} idées": "View all {n} ideas",

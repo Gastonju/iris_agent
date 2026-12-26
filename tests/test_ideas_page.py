@@ -112,7 +112,7 @@ class TestIdeaCard:
             "Ce qui contredit cette idée",
             "Iris n'a pas trouvé pourquoi l'action a baissé",
             "moins de 30 % au prochain trimestre",
-            "au plus tard le 30 mars 2027",
+            "avant le 30 mars 2027 environ",
             "D'après ses comptes du 5 novembre 2026 et son annonce du 4 novembre 2026.",
             "Market data by Sparcero",
             "© 2026 Euronext N.V.",
