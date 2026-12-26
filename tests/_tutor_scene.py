@@ -9,6 +9,7 @@ from modules.tutor.page import FIELD_MARK, AnswerField, Page, PageWindow
 from modules.tutor.study_page import Exercise, current_exercise, exercises_of
 from modules.tutor.teacher_rules import CARD_KINDS
 from modules.tutor.tutor import Tutor
+from shared.ask_ai import Effort
 from shared.screen_area import ScreenBox
 
 TITLE = "Évaluer une obligation - Google Chrome"
@@ -19,6 +20,8 @@ STATEMENT = (
     "Le taux du marché est de 4 %. Quel est le prix de cette obligation ?"
 )
 EXPECTED = 5 / 1.04 + 105 / 1.04**2
+# Remplacé par une ligne de la page annoncée : comme la vraie, la fausse IA recopie le cours.
+COPIED = "<recopié du cours>"
 
 
 def bond_page(answer: str = "", *, has_focus: bool = False, verdict: str = "") -> Page:
@@ -62,8 +65,15 @@ class FakeAi:
         self.texts: list[str] = []
 
     def __call__(
-        self, rules: str, text: str, schema: dict[str, Any], *, max_tokens: int
+        self,
+        rules: str,
+        text: str,
+        schema: dict[str, Any],
+        *,
+        max_tokens: int,
+        effort: Effort = "medium",
     ) -> dict[str, Any]:
+        del effort
         assert max_tokens > 0
         self.rules.append(rules)
         self.texts.append(text)
@@ -71,7 +81,22 @@ class FakeAi:
         if isinstance(answer, Exception):
             raise answer
         assert set(answer) <= set(schema["properties"]), "réponse hors du format demandé"
+        copied: dict[str, Any] = _copying(answer, text)
+        return copied
+
+
+def _copying(answer: Any, text: str) -> Any:
+    """Même réponse, où chaque `COPIED` est une vraie ligne de sa page."""
+    if isinstance(answer, list):
+        return [_copying(item, text) for item in answer]
+    if not isinstance(answer, dict):
         return answer
+    copied = {name: _copying(value, text) for name, value in answer.items()}
+    if copied.get("exact_quote") == COPIED:
+        course = text.partition("\n>>>")[0]
+        page = course.partition(f"[Page {copied['page']}]")[2].partition("[Page ")[0]
+        copied["exact_quote"] = max(page.splitlines(), key=len, default="")
+    return copied
 
 
 class MakeTutor(Protocol):
@@ -140,7 +165,7 @@ def card(
     """Une fiche de l'IA. Sans question : le cours ne se prêtait pas à cette sorte de fiche."""
     return {
         "question": question,
-        "proof": "",
+        "exact_quote": COPIED,
         "answer": answer,
         "course_terms": list(terms),
         "notion": notion,
@@ -152,6 +177,32 @@ def deck(**cards: dict[str, Any]) -> dict[str, Any]:
     """Fiches de l'IA, une par sorte. Par défaut, une seule sur les coupons."""
     chosen = cards or {"main_idea": card("Que verse un coupon ?", "Des intérêts.", "Coupons")}
     return {"subject": "Obligations"} | {kind: chosen.get(kind, card()) for kind in CARD_KINDS}
+
+
+def idea(title: str, text: str = "", *, page: int = 1, **changes: Any) -> dict[str, Any]:
+    """Une idée du plan que fait l'IA."""
+    return {
+        "exact_quote": COPIED,
+        "kind": "definition",
+        "title": title,
+        "text": text or f"{title} : ce que ça veut dire.",
+        "formula": "",
+        "question": f"Que signifie « {title} » ?",
+        "page": page,
+        "importance": "essential",
+    } | changes
+
+
+def outline(**themes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Plan de l'IA : le nom de chaque thème et ses idées. Par défaut, un thème et une idée."""
+    chosen = themes or {"Coupons": [idea("Coupon")]}
+    return {
+        "names_matter": False,
+        "themes": [
+            {"title": title, "goal": f"Savoir expliquer : {title}.", "ideas": ideas}
+            for title, ideas in chosen.items()
+        ],
+    }
 
 
 def explanation(summary: str = "Un coupon est un loyer.", *, page: int = 1) -> dict[str, Any]:
@@ -168,4 +219,57 @@ def explanation(summary: str = "Un coupon est un loyer.", *, page: int = 1) -> d
         "steps": [step],
         "example": "Comme un appartement que tu loues.",
         "is_in_course": True,
+    }
+
+
+def quiz_question(number: int, *, is_hard: bool = False) -> dict[str, Any]:
+    """Une question de quiz de l'IA. La bonne réponse est la première dans l'ordre alphabétique."""
+    wrong = [
+        {"text": f"{text} {number}", "confusion": f"Tu confonds le prêteur et {who}."}
+        for text, who in (
+            ("Au vendeur", "le vendeur"),
+            ("Aux impôts", "l'État"),
+            ("À un assureur", "l'assureur"),
+        )
+    ]
+    return {
+        "idea": number,
+        "is_hard": is_hard,
+        "question": f"À qui sert l'idée numéro {number}, et pourquoi ?",
+        "answer": f"À celui qui prête {number}",
+        "reason": "C'est lui qui avance l'argent.",
+        "wrong": wrong,
+    }
+
+
+def quiz(*questions: dict[str, Any]) -> dict[str, Any]:
+    """Quiz de l'IA."""
+    return {"questions": list(questions)}
+
+
+def quiz_check(*accepted: str) -> dict[str, Any]:
+    """Relecture d'un quiz : les lettres que l'IA accepte, question par question."""
+    return {
+        "checked": [
+            {"question": number, "acceptable": list(letters)}
+            for number, letters in enumerate(accepted, start=1)
+        ]
+    }
+
+
+def lesson(*numbers: int) -> dict[str, Any]:
+    """Leçon de l'IA, avec une explication pour chaque idée numérotée."""
+    return {
+        "confusion": "Croire que le coupon rembourse le prêt.",
+        "summary": "Un prêt, et ce qu'il rapporte.",
+        "explanations": [
+            {
+                "idea": number,
+                "terms": "Coupon : intérêt.",
+                "text": f"Voici pourquoi, numéro {number}.",
+                "memory": "Un loyer.",
+            }
+            for number in numbers
+        ],
+        "example": "Léa prête 100 € à son amie.",
     }

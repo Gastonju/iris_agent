@@ -45,7 +45,12 @@ def text_label(text: str, color: str, size_px: int, *, bold: bool = False) -> QL
         size_px: Taille des lettres.
         bold: Texte en gras.
     """
-    return panel_label(_STICKY_SPACE.sub(_NO_BREAK_SPACE, text), color, size_px, bold=bold)
+    return panel_label(with_sticky_spaces(text), color, size_px, bold=bold)
+
+
+def with_sticky_spaces(text: str) -> str:
+    """Même texte, qui ne va jamais à la ligne juste avant « ? » ou « € »."""
+    return _STICKY_SPACE.sub(_NO_BREAK_SPACE, text)
 
 
 def panel_button(text: str, on_click: Callable[[], None], *, primary: bool) -> QPushButton:

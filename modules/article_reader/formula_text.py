@@ -12,7 +12,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPaintEvent
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from modules.article_reader.formulas import breakable_parts, split_formulas
+from shared.formulas import breakable_parts, split_formulas
 from shared.side_panel.parts import panel_label
 from shared.ui_theme.theme import theme_manager
 

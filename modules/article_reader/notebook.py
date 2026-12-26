@@ -16,7 +16,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from modules.article_reader.formulas import without_formula_signs
 from modules.article_reader.reading import (
     Answer,
     Exchange,
@@ -25,6 +24,7 @@ from modules.article_reader.reading import (
     ReadingPoint,
 )
 from shared.app_paths import app_data_dir
+from shared.formulas import without_formula_signs
 
 logger = logging.getLogger(__name__)
 

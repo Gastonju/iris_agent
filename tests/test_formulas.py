@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QLabel, QWidget
 
 from modules.article_reader.formula_text import FormulaText, text_with_formulas
-from modules.article_reader.formulas import (
+from shared.formulas import (
     breakable_parts,
     formula_spans,
     hide_latex,
