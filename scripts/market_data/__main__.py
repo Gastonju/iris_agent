@@ -1,7 +1,8 @@
 """Prépare les fichiers communs du Portfolio, les vérifie, et met de côté l'édition à publier.
 
 Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et par trimestre,
-prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats.
+prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
+avec tout cela, les idées à étudier et leur bilan.
 
 Usage :
     python -m scripts.market_data dossier
@@ -39,6 +40,7 @@ from scripts.market_data import (
     datasets,
     euronext_prices,
     french_accounts,
+    ideas,
     sec,
     sources,
     sparcero_prices,
@@ -178,6 +180,7 @@ def main() -> int:
     night.attempt(sources.EURONEXT_PRICES, lambda report: _update_euronext(night, report))
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
+    _update_ideas(night)
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
         return 1
@@ -287,6 +290,21 @@ def _update_america(night: _Night) -> None:
     night.attempt(
         sources.SEC_RELEASES,
         lambda report: _update_american_results(night, contact, companies, report),
+    )
+
+
+def _update_ideas(night: _Night) -> None:
+    """Cherche les idées du jour. Sans toutes ses sources, le tri d'hier reste en ligne."""
+    absent = [
+        source.name
+        for source in sources.IDEA_INPUTS
+        if night.reports[source.name].status in (Status.FAILED, Status.SKIPPED)
+    ]
+    if absent:
+        night.reports[sources.IDEAS.name].skip(f"sources absentes : {', '.join(absent)}")
+        return
+    night.attempt(
+        sources.IDEAS, lambda report: ideas.prepare_ideas(night.directory, night.today, report)
     )
 
 

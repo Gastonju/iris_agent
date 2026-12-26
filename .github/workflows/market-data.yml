@@ -1,7 +1,8 @@
 name: Market data
 
 # Prépare chaque nuit les fichiers communs du Portfolio (`scripts/market_data/`) :
-# cours d'Euronext, comptes français, puis comptes, prix et annonces de résultats américains.
+# cours d'Euronext, comptes français, puis comptes, prix et annonces de résultats américains,
+# et les idées qu'elle en tire.
 # Une exécution sert à tout le monde, quel que soit le nombre d'utilisateurs.
 #
 # `prepare` lit les sources et vérifie tout, sans aucun droit d'écriture. `publish` est seul à

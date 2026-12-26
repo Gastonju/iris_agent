@@ -176,7 +176,8 @@ def _price(statement: Statement, quote: Quote, today: date, rate: ExchangeRate |
     if (
         rate is None
         or (rate.base, rate.target) != (quote.currency, statement.currency)
-        or abs((rate.day - quote.day).days) > _FRESH_PRICE_DAYS
+        # Un taux d'après le cours n'était pas encore connu ce jour-là.
+        or not 0 <= (quote.day - rate.day).days <= _FRESH_PRICE_DAYS
     ):
         return Gap(Reason.NO_EXCHANGE_RATE, (Measure.EXCHANGE_RATE,))
     change = Amount(

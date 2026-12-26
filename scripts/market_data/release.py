@@ -68,7 +68,8 @@ def fetch(directory: Path, since: date) -> None:
 
     Args:
         directory: Dossier à remplir ; les fichiers y reprennent leur nom d'origine.
-        since: Premier jour relu cette nuit. Les mois d'avant ne changeront pas.
+        since: Premier jour relu cette nuit. Les mois d'avant ne changeront pas : ils ne sont
+            rapportés que si la préparation des idées les relit.
 
     Raises:
         ReleaseError: GitHub ne répond pas.
@@ -90,7 +91,7 @@ def fetch(directory: Path, since: date) -> None:
         family = family_of(name)
         if family and family.completed:
             period = family.part_of(name)
-            if not period or period >= since.strftime("%Y-%m"):
+            if not period or period >= (since - family.history).strftime("%Y-%m"):
                 wanted[name] = entry
     _download([entry["file"] for entry in wanted.values()], directory)
     for name, entry in wanted.items():

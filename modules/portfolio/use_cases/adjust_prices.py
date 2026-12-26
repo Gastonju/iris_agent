@@ -51,10 +51,10 @@ def adjust_prices(
     newer: tuple[date, float] | None = None
     for day in sorted(prices, reverse=True):
         raw = prices[day]
-        ratio = _shares_for_one(day, jumps)
+        ratio = shares_for_one(day, jumps)
         adjusted = raw / ratio if ratio is not None else None
         if adjusted is not None:
-            if newer and is_jump(adjusted, newer[1]) and not _is_real_move(day, newer[0], jumps):
+            if newer and is_jump(adjusted, newer[1]) and not is_real_move(day, newer[0], jumps):
                 split_known = False
             if newer:
                 for dividend in dividends or ():
@@ -68,8 +68,13 @@ def adjust_prices(
     return found[::-1]
 
 
-def _shares_for_one(day: date, jumps: Collection[PriceJump]) -> float | None:
-    """Actions d'aujourd'hui pour une action de ce jour-là, `None` au milieu d'une division."""
+def shares_for_one(day: date, jumps: Collection[PriceJump]) -> float | None:
+    """Actions d'aujourd'hui pour une action de ce jour-là, `None` au milieu d'une division.
+
+    Args:
+        day: Jour passé.
+        jumps: Sauts de prix du titre.
+    """
     ratio = 1.0
     for jump in jumps:
         if jump.verdict is not Verdict.SPLIT or day >= jump.first_new_day:
@@ -80,8 +85,14 @@ def _shares_for_one(day: date, jumps: Collection[PriceJump]) -> float | None:
     return ratio
 
 
-def _is_real_move(day: date, newer: date, jumps: Collection[PriceJump]) -> bool:
-    """Vrai si le marché explique le saut entre ces deux jours."""
+def is_real_move(day: date, newer: date, jumps: Collection[PriceJump]) -> bool:
+    """Vrai si le marché explique le saut entre ces deux jours.
+
+    Args:
+        day: Jour d'avant le saut.
+        newer: Jour d'après.
+        jumps: Sauts de prix du titre.
+    """
     return any(
         jump.verdict is Verdict.MARKET_MOVE
         and jump.last_old_day < newer

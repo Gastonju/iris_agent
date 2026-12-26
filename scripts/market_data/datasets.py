@@ -11,7 +11,7 @@ import re
 import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -21,6 +21,7 @@ from scripts.market_data.record_checks import (
     check_american_quarters,
     check_american_years,
     check_french_years,
+    check_ideas,
     check_releases,
 )
 from scripts.market_data.sources import Source
@@ -28,6 +29,10 @@ from scripts.market_data.sources import Source
 _PART = "{part}"
 _PART_SHAPE = r"\d{4}-\d\d[ab]?"
 _MAX_TEXT_BYTES = 1_000_000_000
+# Le bilan des idées suit chacune pendant un an, avec de la marge pour des nuits ratées.
+_PRICE_HISTORY = timedelta(days=400)
+# Une société publie ses résultats jusqu'à trois mois après son trimestre.
+_ANNOUNCEMENT_HISTORY = timedelta(days=190)
 
 
 class InvalidDataset(Exception):
@@ -46,6 +51,7 @@ class Family:
         numbers: Colonnes qui contiennent toujours un nombre positif.
         days: Colonnes qui contiennent toujours une date.
         completed: Vrai si chaque nuit complète le fichier de la veille au lieu de le refaire.
+        history: Durée que relit la préparation des idées, en plus des mois à compléter.
     """
 
     pattern: str
@@ -55,6 +61,7 @@ class Family:
     days: tuple[str, ...] = ()
     completed: bool = False
     check: Check | None = None
+    history: timedelta = timedelta(0)
 
     @property
     def split_by_period(self) -> bool:
@@ -91,6 +98,7 @@ EURONEXT_PRICES = Family(
     numbers=("close",),
     days=("day",),
     completed=True,
+    history=_PRICE_HISTORY,
 )
 SPARCERO_PRICES = Family(
     "prices-sparcero-{part}.csv.gz",
@@ -99,6 +107,7 @@ SPARCERO_PRICES = Family(
     numbers=("close",),
     days=("day",),
     completed=True,
+    history=_PRICE_HISTORY,
 )
 SEC_REFERENCE_PRICES = Family(
     "sec-ftd-prices-{part}.csv.gz",
@@ -147,8 +156,13 @@ AMERICAN_QUARTERS = Family(
     "quarters-us.json.gz", sources.SEC_ACCOUNTS, check=check_american_quarters
 )
 AMERICAN_RELEASES = Family(
-    "results-us-{part}.json.gz", sources.SEC_RELEASES, completed=True, check=check_releases
+    "results-us-{part}.json.gz",
+    sources.SEC_RELEASES,
+    completed=True,
+    check=check_releases,
+    history=_ANNOUNCEMENT_HISTORY,
 )
+IDEAS = Family("ideas.json.gz", sources.IDEAS, completed=True, check=check_ideas)
 FAMILIES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -161,6 +175,7 @@ FAMILIES = (
     AMERICAN_ACCOUNTS,
     AMERICAN_QUARTERS,
     AMERICAN_RELEASES,
+    IDEAS,
 )
 
 

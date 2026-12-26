@@ -34,6 +34,7 @@ from scripts.market_data import (
     datasets,
     euronext_prices,
     french_accounts,
+    ideas,
     legacy,
     manifest,
     release,
@@ -645,6 +646,7 @@ class TestLicences:
             "euronext_prices",
             "sparcero_prices",
             "sec_releases",
+            "ideas",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -952,15 +954,17 @@ class TestPublication:
     ) -> None:
         first = tmp_path / "first"
         first.mkdir()
-        old = _price(40, day=date(2026, 10, 1))
-        write_prices([old], datasets.EURONEXT_PRICES, first)
+        days = date(2025, 10, 1), date(2026, 1, 5)
+        write_prices([_price(40, day=day) for day in days], datasets.EURONEXT_PRICES, first)
         release.publish(_prepare(first, "20261226T041700Z", 50))
         release.fetch(tmp_path / "next", date(2026, 12, 13))
         names = {path.name for path in (tmp_path / "next").iterdir()}
-        assert names == {"manifest.json", "prices-euronext-2026-12.csv.gz"}
-        # Octobre n'a pas été rapporté : il reste pourtant dans l'édition suivante.
+        # Le bilan des idées relit un an de cours : janvier revient, octobre 2025 est trop vieux.
+        months = ("2026-01", "2026-12")
+        assert names == {"manifest.json", *(f"prices-euronext-{m}.csv.gz" for m in months)}
+        # Il n'a pas été rapporté : il reste pourtant dans l'édition suivante.
         staged = _prepare(tmp_path / "next", "20261227T041700Z", 51)
-        assert "prices-euronext-2026-10" in read_manifest(staged / "manifest.json")["datasets"]
+        assert "prices-euronext-2025-10" in read_manifest(staged / "manifest.json")["datasets"]
 
 
 class TestLegacy:
@@ -1066,6 +1070,7 @@ class TestJob:
             (american_prices, "download_prices", source("prices", prices)),
             (sparcero_prices, "download_prices", source("sparcero", [fresh])),
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
+            (ideas, "prepare_ideas", source("ideas", None)),
         )
         for module, name, fake in fakes:
             monkeypatch.setattr(module, name, fake)
@@ -1133,7 +1138,8 @@ class TestJob:
             "licence_max_age": -1,
         }
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 1
+        # Les cours frais et les idées dépendent des autres : ils sont laissés de côté avant.
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 2
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_uncertain_source_is_not_even_read(
@@ -1194,16 +1200,17 @@ class TestJob:
     @pytest.mark.parametrize(
         ("down", "failed", "skipped"),
         [
-            (("euronext",), {"euronext_prices"}, set()),
+            (("euronext",), {"euronext_prices"}, {"ideas"}),
             (("france",), {"french_accounts"}, set()),
-            (("accounts",), {"sec_accounts"}, set()),
-            (("prices",), {"sec_reference_prices"}, {"sparcero_prices"}),
-            (("sparcero",), {"sparcero_prices"}, set()),
-            (("releases",), {"sec_releases"}, set()),
+            (("accounts",), {"sec_accounts"}, {"ideas"}),
+            (("prices",), {"sec_reference_prices"}, {"sparcero_prices", "ideas"}),
+            (("sparcero",), {"sparcero_prices"}, {"ideas"}),
+            (("releases",), {"sec_releases"}, {"ideas"}),
+            (("ideas",), {"ideas"}, set()),
             (
                 ("sec", "france"),
                 {"french_accounts", "sec_accounts", "sec_reference_prices", "sec_releases"},
-                {"sparcero_prices"},
+                {"sparcero_prices", "ideas"},
             ),
         ],
         ids=lambda value: "+".join(value) if isinstance(value, tuple) else "",

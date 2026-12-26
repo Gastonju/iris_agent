@@ -430,7 +430,14 @@ class TestCurrencies:
 
     @pytest.mark.parametrize(
         "changes",
-        [None, {"base": "USD", "target": "EUR"}, {"day": date(2026, 12, 1)}, {"target": "GBP"}],
+        [
+            None,
+            {"base": "USD", "target": "EUR"},
+            {"target": "GBP"},
+            {"day": date(2026, 12, 1)},
+            # Le lendemain du cours : ce taux n'existait pas encore.
+            {"day": date(2026, 12, 25)},
+        ],
     )
     def test_without_the_right_rate(self, changes: dict[str, object] | None) -> None:
         result = self._in_euros(None if changes is None else self._rate(**changes))

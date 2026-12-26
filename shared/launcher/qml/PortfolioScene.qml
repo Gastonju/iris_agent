@@ -1,8 +1,8 @@
 import QtQuick
 
 // Scène du module Portfolio (écran "Les modules", étape 3 de la
-// passation) : la même répartition vue en argent, puis en risque. Deux
-// actions qui bougent ensemble y prennent soudain beaucoup plus de place.
+// passation) : une société dont les ventes montent et dont l'action baisse,
+// puis ce qui contredit l'idée, montré aussi gros que l'idée elle-même.
 // Données fictives, signalées comme telles ("Exemple fictif") — voir la
 // passation, règle sur Portfolio et Finance Tracker.
 Item {
@@ -13,23 +13,9 @@ Item {
     readonly property real endClock: 3.7
     property real clock: animationsEnabled ? 0 : endClock
 
-    // Une part par ligne, en % ; les `pairSize` premières bougent ensemble.
-    readonly property var moneyShares: [10, 10, 30, 20, 15, 15]
-    readonly property var riskShares: [30, 27, 17, 11, 8, 7]
-    readonly property int pairSize: 2
-    readonly property var shareColors: [
-        Theme.amber, Theme.amber, Theme.accent, Theme.tealLight, Theme.tealLighter, Theme.tealPale,
-    ]
-
-    // 0 : la barre du risque copie celle de l'argent ; 1 : elle montre le vrai risque.
-    readonly property real reveal: Theme.easeOut(Theme.progress(root.clock, 1.8, 1.2))
-    readonly property var shownRiskShares: root.moneyShares.map(
-        (money, i) => money + (root.riskShares[i] - money) * root.reveal)
-
-    function pairLabel(shares) {
-        const share = shares.slice(0, root.pairSize).reduce((sum, part) => sum + part, 0)
-        return Tr.translate("Deux actions : %1 %").arg(Math.round(share))
-    }
+    // Un trimestre par barre, du plus ancien au plus récent ; 1 : la plus haute.
+    readonly property var sales: [0.56, 0.62, 0.7, 0.83, 1]
+    readonly property var prices: [0.86, 1, 0.9, 0.72, 0.6]
 
     Component.onCompleted: {
         if (animationsEnabled) {
@@ -49,7 +35,7 @@ Item {
     AppText {
         x: 36
         y: 22
-        text: Tr.translate("D'où vient ton risque ?")
+        text: Tr.translate("Une société à étudier")
         font.pixelSize: 16
         font.weight: Font.Bold
     }
@@ -63,76 +49,72 @@ Item {
         color: Theme.sub
     }
 
-    component ShareBar: Item {
-        id: bar
+    component Trend: Item {
+        id: trend
         required property string label
-        required property string pairLabel
-        required property var shares
-        required property var colors
-        // Largeur visible, de 0 à 1 : la barre se déroule de gauche à droite.
-        property real unrolled: 1
-        readonly property real gap: 3
+        required property string change
+        required property color changeColor
+        required property color barColor
+        required property var values
+        // Seconde où la première barre commence à monter.
+        required property real start
+        readonly property real gap: 8
 
-        x: 36
-        width: 542
-        height: 58
+        width: 254
+        height: 120
 
         AppText {
-            text: bar.label
+            text: trend.label
             font.pixelSize: 14
             font.weight: Font.DemiBold
         }
 
         AppText {
             anchors.right: parent.right
-            text: bar.pairLabel
+            text: trend.change
             font.pixelSize: 14
-            font.weight: Font.DemiBold
-            color: Theme.amberText
+            font.weight: Font.Bold
+            color: trend.changeColor
+            opacity: Theme.easeOut(Theme.progress(root.clock, trend.start + 0.9, 0.4))
         }
 
-        Item {
-            y: 26
-            width: bar.width * bar.unrolled
-            height: 32
-            clip: true
+        Repeater {
+            model: trend.values.length
 
-            Row {
-                spacing: bar.gap
-
-                Repeater {
-                    model: bar.colors.length
-
-                    delegate: Rectangle {
-                        required property int index
-                        width: (bar.width - bar.gap * (bar.colors.length - 1))
-                            * bar.shares[index] / 100
-                        height: 32
-                        radius: 7
-                        color: bar.colors[index]
-                    }
-                }
+            delegate: Rectangle {
+                required property int index
+                width: (trend.width - trend.gap * (trend.values.length - 1)) / trend.values.length
+                height: 88 * trend.values[index]
+                    * Theme.easeOut(Theme.progress(root.clock, trend.start + index * 0.15, 0.5))
+                x: index * (width + trend.gap)
+                y: trend.height - height
+                radius: Math.min(6, height / 2)
+                color: trend.barColor
             }
         }
     }
 
-    ShareBar {
-        y: 58
-        label: Tr.translate("Ton argent")
-        pairLabel: root.pairLabel(root.moneyShares)
-        shares: root.moneyShares
-        colors: root.shareColors
-        opacity: Theme.easeOut(Theme.progress(root.clock, 0.1, 0.4))
-        unrolled: Theme.easeOut(Theme.progress(root.clock, 0.2, 0.9))
+    Trend {
+        x: 36
+        y: 56
+        label: Tr.translate("Ses ventes")
+        change: Tr.translate("+79 % en un an")
+        changeColor: Theme.greenDark
+        barColor: Theme.accent
+        values: root.sales
+        start: 0.2
     }
 
-    ShareBar {
-        y: 134
-        label: Tr.translate("Ton risque")
-        pairLabel: root.pairLabel(root.shownRiskShares)
-        shares: root.shownRiskShares
-        colors: root.shareColors
-        opacity: Theme.easeOut(Theme.progress(root.clock, 1.2, 0.4))
+    Trend {
+        anchors.right: parent.right
+        anchors.rightMargin: 36
+        y: 56
+        label: Tr.translate("Son action")
+        change: Tr.translate("−40 % depuis son plus haut")
+        changeColor: Theme.amberText
+        barColor: Theme.amber
+        values: root.prices
+        start: 1.2
     }
 
     Rectangle {
@@ -142,21 +124,21 @@ Item {
         anchors.rightMargin: 36
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
-        height: verdict.implicitHeight + 24
+        height: against.implicitHeight + 24
         radius: 18
         color: Theme.card
         border.width: 2
         border.color: Theme.amber
-        opacity: Theme.easeOut(Theme.progress(root.clock, 3.2, 0.5))
+        opacity: Theme.easeOut(Theme.progress(root.clock, 3.0, 0.5))
 
         Column {
-            id: verdict
+            id: against
             anchors.centerIn: parent
             width: parent.width - 36
             spacing: 3
 
             AppText {
-                text: Tr.translate("6 lignes, mais 2 vrais paris")
+                text: Tr.translate("Ce qui contredit cette idée")
                 font.pixelSize: 15
                 font.weight: Font.Bold
             }
@@ -164,7 +146,7 @@ Item {
             AppText {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: Tr.translate("Deux actions qui bougent ensemble portent plus de la moitié du risque.")
+                text: Tr.translate("Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.")
                 font.pixelSize: 13
                 color: Theme.sub
             }

@@ -1,0 +1,471 @@
+"""Tests du bilan des idées et de son fichier : rien ne s'efface, rien d'incomplet ne passe."""
+
+from __future__ import annotations
+
+import csv
+import gzip
+import io
+import json
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book, write_book
+from modules.portfolio.entities.corporate_action import PriceJump, Verdict
+from modules.portfolio.entities.idea import (
+    Candidate,
+    IdeaBook,
+    IdeaSearch,
+    SearchSteps,
+    TrackedIdea,
+    TradedPrice,
+)
+from modules.portfolio.use_cases.find_ideas import find_ideas
+from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
+from scripts.market_data import datasets, ideas
+from scripts.market_data.run_report import SourceReport
+from tests._ideas import FILING, LAST_DAY, MICROSOFT, book, candidate, listing, quarters, tracked
+from tests._statements import TODAY
+
+_NOTHING = IdeaSearch((), SearchSteps())
+_FUND = {TODAY - timedelta(back): 100.0 + (0.1 * (60 - back)) for back in range(61)}
+
+
+def _update(
+    before: IdeaBook | None,
+    *candidates: Candidate,
+    today: date = TODAY,
+    fund: dict[date, float] | None = None,
+) -> IdeaBook:
+    search = find_ideas(candidates, today)
+    return update_book(before, search, candidates, _FUND if fund is None else fund, today)
+
+
+def _followed(
+    before: TrackedIdea, found: Candidate | None = None, today: date = TODAY
+) -> TrackedIdea:
+    known = [found or candidate(), candidate("other")]
+    after = update_book(book(tracked=(before,)), _NOTHING, known, _FUND, today)
+    (idea,) = after.tracked
+    return idea
+
+
+class TestTracking:
+    """Chaque idée est figée à sa sortie, puis suivie un an."""
+
+    def test_first_night(self) -> None:
+        found = _update(None, candidate())
+        (idea,) = found.tracked
+        assert (found.searched_on, found.prices_until) == (TODAY, LAST_DAY)
+        assert (idea.found_on, idea.price_day, idea.measured_on) == (TODAY, LAST_DAY, LAST_DAY)
+        assert (idea.price, idea.gain, idea.fund_gain) == (found.ideas[0].price, 0.0, 0.0)
+        assert (idea.growth, idea.held, idea.among_first) == (pytest.approx(0.6), None, True)
+
+    def test_every_idea_is_tracked_not_only_the_three_shown(self) -> None:
+        # Quatre fois la même action : un seul pari est affiché, quatre sont suivis.
+        found = _update(None, *(candidate(str(i)) for i in range(4)))
+        assert [idea.among_first for idea in found.tracked] == [True, False, False, False]
+
+    def test_same_company_is_not_counted_twice_in_a_year(self) -> None:
+        first = _update(None, candidate())
+        again = _update(first, candidate())
+        assert again.tracked == first.tracked
+        old = replace(first.tracked[0], found_on=TODAY - timedelta(365))
+        year_later = _update(replace(first, tracked=(old,)), candidate())
+        assert [idea.found_on for idea in year_later.tracked] == [old.found_on, TODAY]
+
+    def test_nothing_ever_disappears(self) -> None:
+        gone = tracked("gone")
+        found = _update(book(tracked=(gone,)), candidate())
+        assert found.tracked[0] == gone
+        assert len(found.tracked) == 2
+
+    def test_price_and_fund_are_measured_between_the_same_days(self) -> None:
+        start = date(2026, 12, 1)
+        found = _followed(tracked(price_day=start, found_on=start, gain=0.0, fund_gain=None))
+        closes = {day: price.close for day, price in candidate().listings[0].prices.items()}
+        assert found.measured_on == LAST_DAY
+        assert found.gain == pytest.approx(closes[LAST_DAY] / closes[start] - 1)
+        assert found.fund_gain == pytest.approx(_FUND[LAST_DAY] / _FUND[start] - 1)
+        assert found.lead == pytest.approx(found.gain - (found.fund_gain or 0))
+
+    def test_measure_stops_after_a_year(self) -> None:
+        # Trouvée il y a 370 jours : les cinq derniers jours ne comptent pas.
+        start = TODAY - timedelta(370)
+        found = _followed(tracked(price_day=start, found_on=start, fund_gain=None))
+        assert start + timedelta(358) <= found.measured_on <= start + timedelta(365)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda c: replace(c, listings=()),
+            lambda c: replace(c, listings=(listing(MICROSOFT),)),
+        ],
+        ids=["plus cotée", "autre titre"],
+    )
+    def test_share_that_is_gone_keeps_its_last_result(
+        self, change: Callable[[Candidate], Candidate]
+    ) -> None:
+        before = tracked(gain=-0.9)
+        after = _followed(before, change(candidate()))
+        assert (after.gain, after.fund_gain, after.measured_on) == (-0.9, 0.02, LAST_DAY)
+
+    def test_night_without_the_fund_keeps_the_last_comparison(self) -> None:
+        before = tracked()
+        search = IdeaSearch((), SearchSteps())
+        after = update_book(book(tracked=(before,)), search, [candidate()], {}, TODAY)
+        assert after.tracked == (before,)
+
+    @staticmethod
+    def _after_a_jump(factor: float, *jumps: PriceJump, stop: bool = False) -> Candidate:
+        """Cours stables à 100 jusqu'au 10 décembre, multipliés ce jour-là, ou arrêtés."""
+        crash = date(2026, 12, 10)
+        series = {
+            day: TradedPrice(100.0 * (factor if day >= crash else 1.0), 5_000.0)
+            for day in candidate().listings[0].prices
+            if not (stop and day >= crash)
+        }
+        return candidate(listings=(replace(listing(jumps=jumps), prices=series),))
+
+    @pytest.mark.parametrize(("factor", "gain"), [(0.4, -0.6), (1.6, 0.0)])
+    def test_unexplained_jump_is_read_at_worst(self, factor: float, gain: float) -> None:
+        """Une action qui perd 60 % en un jour ne garde pas son ancien résultat."""
+        before = tracked(gain=0.1, price=100.0, measured_on=date(2026, 12, 9))
+        found = _followed(before, self._after_a_jump(factor))
+        assert (found.gain, found.measured_on) == (pytest.approx(gain), LAST_DAY)
+        assert (found.is_worst_case, found.is_stale) == (True, False)
+        assert found.fund_gain == pytest.approx(_FUND[LAST_DAY] / _FUND[before.price_day] - 1)
+
+    def test_proof_found_later_corrects_the_result(self) -> None:
+        doubtful = _followed(tracked(), self._after_a_jump(0.5))
+        assert (doubtful.gain, doubtful.is_worst_case) == (pytest.approx(-0.5), True)
+        split = PriceJump(date(2026, 12, 9), date(2026, 12, 10), Verdict.SPLIT, 2.0)
+        corrected = _followed(doubtful, self._after_a_jump(0.5, split))
+        assert (corrected.gain, corrected.is_worst_case) == (pytest.approx(0.0), False)
+
+    def test_prices_that_stopped_are_said(self) -> None:
+        before = tracked(gain=0.3, measured_on=date(2026, 12, 9))
+        stopped = self._after_a_jump(1.0, stop=True)
+        for found in (_followed(before, stopped), _followed(before, candidate(listings=()))):
+            assert (found.gain, found.measured_on) == (0.3, date(2026, 12, 9))
+            assert found.is_stale
+        # Une semaine sans cours arrive avec les jours fériés : ce n'est pas encore un arrêt.
+        assert not _followed(before, stopped, date(2026, 12, 16)).is_stale
+        assert _followed(before, stopped, date(2026, 12, 17)).is_stale
+        assert not _followed(replace(before, is_stale=True)).is_stale
+
+    def test_share_gone_after_its_year_has_a_full_result(self) -> None:
+        start = TODAY - timedelta(400)
+        ended = tracked(found_on=start, price_day=start, measured_on=start + timedelta(364))
+        assert not _followed(ended, candidate(listings=())).is_stale
+        early = replace(ended, measured_on=start + timedelta(300))
+        assert _followed(early, candidate(listings=())).is_stale
+
+    def test_split_of_the_fund_is_not_a_crash(self) -> None:
+        # Lue comme une chute, elle donnerait 50 points d'avance à toutes les idées.
+        halved = {
+            day: price / (2 if day >= date(2026, 12, 10) else 1) for day, price in _FUND.items()
+        }
+        before = tracked()
+        after = update_book(book(tracked=(before,)), _NOTHING, [candidate()], halved, TODAY)
+        assert after.tracked == (before,)
+
+    def test_answer_comes_from_the_very_next_quarter(self) -> None:
+        # Le tri portait sur le trimestre d'il y a six mois : la réponse est celui d'après.
+        history = quarters()
+        asked, answer = history.quarters[2], history.quarters[1]
+        found = _followed(tracked(quarter_end=asked.end))
+        assert found.next_quarter_end == answer.end
+        assert found.next_growth == pytest.approx(0.5)
+        assert found.held is True
+        frozen = replace(found, next_growth=0.1)
+        assert _followed(frozen).next_growth == 0.1
+        assert frozen.held is False
+
+    def test_unknown_growth_is_not_an_answer(self) -> None:
+        history = quarters(year_ago={"revenue": None})
+        found = _followed(tracked(quarter_end=history.quarters[1].end), candidate(history=history))
+        assert (found.next_quarter_end, found.held) == (history.quarters[0].end, None)
+
+    def test_growth_holds_at_half_its_strength(self) -> None:
+        assert tracked(growth=0.6, next_growth=0.3).held is True
+        assert tracked(growth=0.6, next_growth=0.29).held is False
+
+
+class TestRecord:
+    """Le bilan compte tout, et dit quand les idées ne servent à rien."""
+
+    def _old(self, number: int, gain: float) -> list[TrackedIdea]:
+        start = TODAY - timedelta(365)
+        return [
+            tracked(str(i), found_on=start, price_day=start, gain=gain, fund_gain=0.1)
+            for i in range(number)
+        ]
+
+    def test_counts(self) -> None:
+        found = judge(
+            [
+                *self._old(1, 0.3),
+                *self._old(1, 0.0),
+                tracked(next_growth=0.5),
+                tracked(next_growth=0.1),
+                tracked(fund_gain=None),
+            ],
+            TODAY,
+        )
+        assert (found.issued, found.answered, found.held) == (5, 2, 1)
+        # Seules celles qui ont un an entier sont jugées sur leur cours.
+        assert (found.judged, found.ahead) == (2, 1)
+        assert found.lead == pytest.approx((0.2 - 0.1) / 2)
+
+    def test_uncertain_results_count_and_are_said(self) -> None:
+        # Les retirer cacherait surtout des ratés.
+        sure, *others = self._old(3, -0.5)
+        doubtful = [replace(others[0], is_worst_case=True), replace(others[1], is_stale=True)]
+        found = judge([sure, *doubtful, tracked(is_stale=True)], TODAY)
+        assert (found.judged, found.uncertain) == (3, 2)
+        assert found.lead == pytest.approx(-0.6)
+        assert judge([sure], TODAY).uncertain == 0
+
+    def test_empty(self) -> None:
+        found = judge((), TODAY)
+        assert (found.issued, found.judged, found.lead, found.failed) == (0, 0, None, False)
+
+    @pytest.mark.parametrize(
+        ("number", "gain", "failed"),
+        [(20, 0.05, True), (20, 0.1, True), (20, 0.15, False), (19, 0.05, False)],
+    )
+    def test_failure(self, number: int, gain: float, failed: bool) -> None:
+        assert judge(self._old(number, gain), TODAY).failed is failed
+
+
+class TestFile:
+    """Le fichier est relu comme n'importe quel fichier téléchargé."""
+
+    @staticmethod
+    def _content(found: IdeaBook) -> dict[str, Any]:
+        content: dict[str, Any] = json.loads(json.dumps(write_book(found), allow_nan=False))
+        return content
+
+    def test_round_trip(self) -> None:
+        uncertain = tracked("3", is_worst_case=True, is_stale=True)
+        full = book(tracked=(tracked(), tracked("2", next_growth=0.2, fund_gain=None), uncertain))
+        assert read_book(self._content(full), TODAY) == full
+        found = _update(None, candidate())
+        official = replace(found, ideas=(replace(found.ideas[0], accounts_source=FILING),))
+        assert read_book(self._content(official), TODAY) == official
+        empty = book(ideas=(), tracked=())
+        assert read_book(self._content(empty), TODAY) == empty
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("arguments", []),
+            ("arguments", [{"doubt": "other", "value": None}]),
+            ("accounts_source", "https://example.com/rapport"),
+            ("announcement_source", "javascript:alert(1)"),
+            ("announcement_source", FILING + '" onclick="x'),
+            ("price_day", None),
+            ("price_day", "2026-12-27"),
+            ("accounts_day", "2026-09-01"),
+            ("price", 0),
+            ("price", 101.0),
+            ("price", "60"),
+            ("price", True),
+            ("growth", float("inf")),
+            ("name", "A" * 201),
+            ("name", 12),
+            ("guidance_raised", 1),
+            ("isin", "US0378331006"),
+            ("moves_with", "12"),
+        ],
+    )
+    def test_idea_that_must_not_be_shown(self, field: str, value: object) -> None:
+        content = self._content(book())
+        content["ideas"][0][field] = value
+        with pytest.raises(UnreadableIdeas):
+            read_book(content, TODAY)
+
+    @pytest.mark.parametrize("field", ["arguments", "price_day", "accounts_source"])
+    def test_missing_field(self, field: str) -> None:
+        content = self._content(book())
+        del content["ideas"][0][field]
+        with pytest.raises(UnreadableIdeas):
+            read_book(content, TODAY)
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("version", 2),
+            ("searched_on", "2026-12-27"),
+            ("prices_until", "2026-12-28"),
+            ("steps", []),
+            ("tracked", None),
+            ("extra", 1),
+        ],
+    )
+    def test_file_as_a_whole(self, field: str, value: object) -> None:
+        with pytest.raises(UnreadableIdeas):
+            read_book(self._content(book()) | {field: value}, TODAY)
+
+    @pytest.mark.parametrize("content", [None, [], {}, "x", 3])
+    def test_other_content(self, content: object) -> None:
+        with pytest.raises(UnreadableIdeas):
+            read_book(content, TODAY)
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("price", -1.0),
+            ("gain", -1.5),
+            ("measured_on", "2026-11-01"),
+            ("found_on", "2027-01-01"),
+            ("is_stale", None),
+            ("is_worst_case", 1),
+        ],
+    )
+    def test_tracked_idea(self, field: str, value: object) -> None:
+        content = self._content(book())
+        content["tracked"][0][field] = value
+        with pytest.raises(UnreadableIdeas):
+            read_book(content, TODAY)
+
+
+def _table(directory: Path, family: datasets.Family, part: str, *rows: dict[str, object]) -> None:
+    text = io.StringIO()
+    table = csv.DictWriter(text, family.columns, restval="")
+    table.writeheader()
+    table.writerows(rows)
+    path = directory / family.file_name(part)
+    path.write_bytes(gzip.compress(text.getvalue().encode()))
+
+
+def _json(directory: Path, name: str, content: object) -> None:
+    (directory / name).write_bytes(gzip.compress(json.dumps(content).encode()))
+
+
+@pytest.fixture
+def night(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Fichiers d'une nuit, avec une seule société, qui passe le tri."""
+    monkeypatch.setattr(ideas, "_FEWEST_EXAMINED", 1)
+    share = candidate().listings[0]
+    rows = [
+        # Le même jour, un cours en dollars, et ceux d'un titre remplacé depuis : à ne pas lire.
+        {"isin": isin, "day": day, "close": close, "currency": currency, "turnover": turnover}
+        for day, price in share.prices.items()
+        for isin, close, currency, turnover in (
+            (share.isin, price.close, "EUR", 5_000),
+            (share.isin, price.close * 1.2, "USD", 5_000),
+            (MICROSOFT, price.close * 1.2, "EUR", 9_000),
+        )
+    ]
+    _table(tmp_path, datasets.SPARCERO_PRICES, "2026-12", *rows)
+    fund = [
+        {"isin": WORLD_FUND, "day": day, "close": close, "currency": "EUR", "turnover": 1}
+        for day, close in _FUND.items()
+    ]
+    _table(tmp_path, datasets.EURONEXT_PRICES, "2026-12", *fund)
+    _table(tmp_path, datasets.AMERICAN_COMPANIES, "", {"company": "1", "sic": "3674"})
+    _table(tmp_path, datasets.AMERICAN_JUMPS, "")
+    _table(
+        tmp_path,
+        datasets.AMERICAN_TICKERS,
+        "",
+        {"isin": share.isin, "ticker": "T1", "company": "1"},
+        {"isin": MICROSOFT, "ticker": "OLD", "company": "1", "replaced_on": "2026-12-01"},
+    )
+    periods = [
+        {
+            "start": quarter.start.isoformat(),
+            "end": quarter.end.isoformat(),
+            "figures": {name: float(amount.value) for name, amount in quarter.amounts.items()},
+        }
+        for quarter in quarters().quarters
+    ]
+    company = {
+        "name": "Company Inc.",
+        "tickers": ["T1"],
+        "published": "2026-11-05",
+        "source": FILING,
+        "currency": "USD",
+        "standard": "us-gaap",
+        "scope": "consolidated",
+        "tags": {name: name for name in periods[0]["figures"]},
+        "periods": periods,
+    }
+    _json(tmp_path, "quarters-us.json.gz", {"1": company, "2": company})
+    _json(tmp_path, "accounts-us.json.gz", {"3": company})
+    release = {"company": "1", "source": FILING, "headline": "Raises full-year guidance"}
+    day = {"missed": [], "releases": [release | {"highlights": "", "outlook": ""}]}
+    _json(tmp_path, "results-us-2026-11.json.gz", {"2026-11-04": day})
+    return tmp_path
+
+
+class TestNight:
+    """La tâche de nuit prépare les idées avec les fichiers des autres sources."""
+
+    @staticmethod
+    def _prepare(directory: Path, today: date = TODAY) -> tuple[IdeaBook, SourceReport]:
+        report = SourceReport()
+        ideas.prepare_ideas(directory, today, report)
+        path = directory / "ideas.json.gz"
+        assert datasets.check_dataset(path, datasets.IDEAS, today).records > 0
+        return read_book(json.loads(gzip.decompress(path.read_bytes())), today), report
+
+    def test_idea_found_in_the_files(self, night: Path) -> None:
+        found, report = self._prepare(night)
+        (idea,) = found.ideas
+        assert (idea.ticker, idea.name, idea.sic) == ("T1", "Company Inc.", "3674")
+        assert (idea.guidance_raised, idea.price) == (True, pytest.approx(60.0))
+        assert found.tracked[0].fund_gain == 0.0
+        assert report.coverage["ideas"] == report.coverage["companies_examined"] == 1
+        assert report.problems == []
+
+    def test_second_night_completes_the_first(self, night: Path) -> None:
+        first, _ = self._prepare(night)
+        second, _ = self._prepare(night, TODAY + timedelta(1))
+        assert second.searched_on == TODAY + timedelta(1)
+        assert [i.found_on for i in second.tracked] == [i.found_on for i in first.tracked]
+
+    def test_unreadable_record_is_never_replaced(self, night: Path) -> None:
+        # Repartir de zéro effacerait les ratés : mieux vaut ne rien publier de neuf.
+        path = night / "ideas.json.gz"
+        path.write_bytes(gzip.compress(b'{"version": 1}'))
+        with pytest.raises(ValueError, match="LookupError|KeyError|champs"):
+            ideas.prepare_ideas(night, TODAY, SourceReport())
+        assert gzip.decompress(path.read_bytes()) == b'{"version": 1}'
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "quarters-us.json.gz",
+            "accounts-us.json.gz",
+            "companies-us.csv.gz",
+            "price-jumps-us.csv.gz",
+            "tickers-us.csv.gz",
+            "prices-sparcero-2026-12.csv.gz",
+            "prices-euronext-2026-12.csv.gz",
+        ],
+    )
+    def test_missing_file_stops_the_search(self, night: Path, name: str) -> None:
+        (night / name).unlink()
+        with pytest.raises(ValueError, match="absent"):
+            ideas.prepare_ideas(night, TODAY, SourceReport())
+        assert not (night / "ideas.json.gz").exists()
+
+    def test_too_few_companies_is_a_breakdown_not_an_empty_list(
+        self, night: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ideas, "_FEWEST_EXAMINED", 2)
+        with pytest.raises(ValueError, match="1 sociétés"):
+            ideas.prepare_ideas(night, TODAY, SourceReport())
+
+    def test_missing_fund_is_reported(self, night: Path) -> None:
+        _table(night, datasets.EURONEXT_PRICES, "2026-12")
+        found, report = self._prepare(night)
+        assert found.tracked[0].fund_gain is None
+        assert report.problems == ["cours du fonds Monde absent"]

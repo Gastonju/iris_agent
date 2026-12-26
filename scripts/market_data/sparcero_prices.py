@@ -77,10 +77,9 @@ def download_prices(
     prices: list[DailyPrice] = []
     seen = _Observations()
     for index in range(0, len(series), _SERIES_AT_ONCE):
+        asked = series[index:][:_SERIES_AT_ONCE]
         question = {
-            "pairs": ",".join(
-                f"{venue}:{isin}" for isin, venue in series[index:][:_SERIES_AT_ONCE]
-            ),
+            "pairs": ",".join(f"{venue}:{isin}" for isin, venue in asked),
             "interval": "1d",
             "from": since.isoformat(),
             "to": (today - timedelta(1)).isoformat(),
@@ -89,7 +88,8 @@ def download_prices(
         url = f"{_HISTORY_URL}?{urlencode(question)}"
         answer = json.load(download(url, _HOST, _MAX_BYTES, key=key))
         # Tri au fur et à mesure : un an d'historique sur toutes les bourses serait énorme.
-        prices += most_active([p for p in _read_history(answer, seen) if since <= p.day < today])
+        found = _read_history(answer, asked, seen)
+        prices += most_active([price for price in found if since <= price.day < today])
     if seen.impossible > _MAX_IMPOSSIBLE_SHARE * seen.total:
         raise ValueError(f"{seen.impossible} cours impossibles sur {seen.total}")
     report.measure(
@@ -128,8 +128,13 @@ def _series(last_prices: dict[str, Any], isins: Collection[str]) -> Iterator[tup
                 yield isin, venue
 
 
-def _read_history(answer: Any, seen: _Observations) -> Iterator[DailyPrice]:
+def _read_history(
+    answer: Any, asked: Collection[tuple[str, str]], seen: _Observations
+) -> Iterator[DailyPrice]:
     """Un cours par jour où le titre s'est vraiment échangé.
+
+    Un titre ou une bourse qui n'ont pas été demandés sont ignorés : rien ne dit que leurs cours
+    peuvent être republiés.
 
     Le prix et la quantité se contrôlent chacun de leur côté : un prix sans échange est celui
     d'un autre jour, une quantité sans prix ne dit rien. Un jour où Sparcero sait qu'il lui manque
@@ -142,10 +147,10 @@ def _read_history(answer: Any, seen: _Observations) -> Iterator[DailyPrice]:
         if tuple(answer["fields"]) != _FIELDS:
             raise ValueError("colonnes de Sparcero inattendues")
         for series in answer["series"]:
-            if series["currency"] != _CURRENCY:
+            isin, venue = str(series["isin"]), str(series["operatingVenue"])
+            if series["currency"] != _CURRENCY or (isin, venue) not in asked:
                 continue
             seen.series += 1
-            isin, venue = str(series["isin"]), str(series["operatingVenue"])
             incomplete = {date.fromisoformat(day) for day in series.get("incomplete_days", ())}
             for moment, close, volume in series["candles"]:
                 seen.total += 1

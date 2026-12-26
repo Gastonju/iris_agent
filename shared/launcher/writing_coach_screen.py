@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QWidget
 from shared.i18n import tr
 from shared.launcher.module_screen import (
     STATUS_LABELS,
-    ModuleControls,
+    AiModuleControls,
     build_ai_consent_row,
     build_module_screen,
 )
@@ -37,7 +37,7 @@ _STATUS_NOTES = {
 }
 
 
-class WritingCoachControls(ModuleControls, Protocol):
+class WritingCoachControls(AiModuleControls, Protocol):
     """Ce que la fenêtre d'Iris peut lire et changer du module."""
 
     @property
