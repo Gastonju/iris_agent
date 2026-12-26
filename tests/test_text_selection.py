@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import gc
+from collections.abc import Callable, Iterator
 from concurrent.futures import Executor, Future
 from dataclasses import dataclass
 from typing import Any
@@ -39,6 +40,16 @@ def _nothing_of_iris_under_the_mouse(qt_app: QApplication) -> None:
     """Une fenêtre oubliée par un autre test, sous la souris, empêcherait la barre de s'ouvrir."""
     for widget in qt_app.topLevelWidgets():
         widget.hide()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _throw_the_bars_away() -> Iterator[None]:
+    """Jette les barres de ces tests sur le fil de Qt.
+
+    Sinon Python peut les ramasser plus tard, depuis un fil de travail d'un autre test, et planter.
+    """
+    yield
+    gc.collect()
 
 
 class FakePointer:
