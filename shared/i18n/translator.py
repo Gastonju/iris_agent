@@ -178,6 +178,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "L'image entourée": "The circled picture",
     "Les prix montent moins vite depuis juin.": "Prices have been rising more slowly since June.",
     "Une société à étudier": "A company to look into",
+    "États-Unis, Europe, Asie… en euros ou en dollars : à toi de choisir.": (
+        "United States, Europe, Asia… in euros or in dollars: you choose."
+    ),
     "Ses ventes": "Its sales",
     "+79 % en un an": "+79% in a year",
     "Son action": "Its share price",
@@ -238,15 +241,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "sentence, answers your questions and reads aloud."
     ),
     (
-        "Cherche pour toi des sociétés dont les ventes montent fort et dont l'action a beaucoup "
-        "baissé sans raison visible. Tu vois les chiffres, leurs sources, ce qui contredit l'idée "
-        "et le bilan des anciennes. Retrouve aussi une action ou un ETF avec quelques lettres de "
-        "son nom. Iris n'est pas un conseiller financier."
+        "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont l'action a "
+        "beaucoup baissé sans raison visible, avec leurs sources, ce qui contredit l'idée et le "
+        "bilan des anciennes. Tu choisis tes marchés, tes thèmes, et l'euro ou le dollar. Retrouve "
+        "aussi une action ou un ETF avec quelques lettres de son nom. Iris n'est pas un conseiller "
+        "financier."
     ): (
-        "Looks for companies whose sales are rising fast and whose share price has fallen a lot "
-        "for no visible reason. You see the figures, their sources, what speaks against the idea "
-        "and how past ones turned out. Also finds a share or an ETF from a few letters of its "
-        "name. Iris is not a financial adviser."
+        "Looks all over the world for companies whose sales are rising fast and whose share price "
+        "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
+        "and how past ones turned out. You choose your markets, your themes, and euros or dollars. "
+        "Also finds a share or an ETF from a few letters of its name. Iris is not a financial "
+        "adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
