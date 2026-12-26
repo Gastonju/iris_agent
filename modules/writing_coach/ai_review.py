@@ -10,10 +10,9 @@ from enum import StrEnum
 from typing import Any
 
 from modules.writing_coach.faults import Fault, Severity, merged
-from shared.ask_ai import AiProblem, ask_ai, json_object
+from shared.ask_ai import LANGUAGE_NAMES, AiProblem, ask_ai, json_object
 
 _WHOLE_PRONOUNS = {"j": "je ", "t": "tu "}
-_LANGUAGES = {"fr": "français", "en": "anglais"}
 # Consignes, raisonnement caché et fautes, puis la reformulation, aussi longue que le texte.
 _BASE_TOKENS = 3000
 _CHARS_PER_TOKEN = 3
@@ -134,7 +133,7 @@ def improve(text: str, language: str, polite_greeting: str = "") -> AiReview:
     Raises:
         AiError: L'IA n'a pas donné de réponse utilisable.
     """
-    rules = _RULES.format(language=_LANGUAGES.get(language, _LANGUAGES["fr"]))
+    rules = _RULES.format(language=LANGUAGE_NAMES.get(language, LANGUAGE_NAMES["fr"]))
     if polite_greeting:
         rules += _POLITE_RULES
     max_tokens = _BASE_TOKENS + len(text) // _CHARS_PER_TOKEN
