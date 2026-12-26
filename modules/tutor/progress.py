@@ -66,6 +66,7 @@ class StepKind(StrEnum):
 
     REVIEW = "review"
     LESSON = "lesson"
+    PODCAST = "podcast"
     QUIZ = "quiz"
     ORAL = "oral"
 

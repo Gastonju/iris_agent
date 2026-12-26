@@ -14,6 +14,7 @@ class StudyMode(StrEnum):
     MAP = "map"
     GUIDE = "guide"
     EXPLAIN = "explain"
+    PODCAST = "podcast"
     CARDS = "cards"
     # L'élève n'a pas encore choisi entre les entraînements qui suivent.
     PRACTICE = "practice"

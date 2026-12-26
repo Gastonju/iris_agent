@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from threading import Event
 from typing import Any, Protocol
 
 from modules.tutor.page import FIELD_MARK, AnswerField, Page, PageWindow
@@ -11,6 +12,7 @@ from modules.tutor.teacher_rules import CARD_KINDS
 from modules.tutor.tutor import Tutor
 from shared.ask_ai import Effort
 from shared.screen_area import ScreenBox
+from shared.voice.voice import SAMPLE_BYTES, SAMPLE_RATE, Line
 
 TITLE = "Évaluer une obligation - Google Chrome"
 AREA = ScreenBox(0, 0, 1200, 800)
@@ -273,3 +275,46 @@ def lesson(*numbers: int) -> dict[str, Any]:
         ],
         "example": "Léa prête 100 € à son amie.",
     }
+
+
+def podcast(*numbers: int) -> dict[str, Any]:
+    """Épisode de l'IA : une scène et une question par idée numérotée."""
+    return {
+        "hook": "Pourquoi te paie-t-on pour attendre",
+        "scenes": [
+            {
+                "idea": number,
+                "why": "Prêter, c'est attendre.",
+                "ask": f"C'est quoi, l'idée {number}",
+                "picture": "Tu loues ton vélo à un voisin.",
+                "guess": "Donc il garde le vélo !",
+                "fix": "Non, il paie pour s'en servir",
+                "link": "Le loyer paie l'usage.",
+                "course": "Le coupon rémunère le prêteur, avec un taux φ.",
+            }
+            for number in numbers
+        ],
+        "closing": "Prêter, c'est attendre et être payé.",
+        "recall": [
+            {
+                "idea": number,
+                "question": f"Que paie l'idée {number}",
+                "answer": f"L'attente, numéro {number}",
+            }
+            for number in numbers
+        ],
+    }
+
+
+class FakeVoice:
+    """Voix installée, qui rend une seconde de son par réplique."""
+
+    is_installed = True
+
+    def speaks(self, language: str, *, with_second: bool = False) -> bool:
+        del language, with_second
+        return self.is_installed
+
+    def say(self, line: Line, language: str, cancelled: Event) -> bytes:
+        del line, language, cancelled
+        return bytes(SAMPLE_RATE * SAMPLE_BYTES)

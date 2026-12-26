@@ -17,7 +17,6 @@ from typing import Protocol
 
 from PySide6.QtCore import QObject, Signal
 
-from modules.article_reader.audio_bar import AudioBar
 from modules.article_reader.chat_view import BottomBar, ConversationView, ExchangeView
 from modules.article_reader.notebook import Notebook
 from modules.article_reader.reading import (
@@ -30,6 +29,7 @@ from modules.article_reader.reading import (
 )
 from modules.article_reader.reading_view import ReadingView
 from shared.side_panel.side_panel import SidePanel
+from shared.voice.audio_bar import AudioBar
 
 logger = logging.getLogger(__name__)
 

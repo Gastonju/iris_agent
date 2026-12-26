@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import wave
 from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
@@ -10,7 +11,8 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
-from modules.tutor import flash_card, revision_view
+from modules.tutor import flash_card, podcast_view, revision_view
+from modules.tutor import podcast as podcast_module
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.course import Course, CoursePart
 from modules.tutor.course_reading import CourseReading
@@ -24,7 +26,17 @@ from shared.ask_ai import AiError, AiProblem
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from tests._tutor_scene import FakeAi, explanation, lesson, quiz, quiz_check, quiz_question
+from shared.voice.listening import Listening
+from tests._tutor_scene import (
+    FakeAi,
+    FakeVoice,
+    explanation,
+    lesson,
+    podcast,
+    quiz,
+    quiz_check,
+    quiz_question,
+)
 from tests._writing_coach_scene import wait_for
 
 _SUBJECT = "Obligations"
@@ -40,6 +52,23 @@ _THEMES = (
     Theme("Prix", "Calculer un prix.", (Idea("Actualiser", "Ramener à aujourd'hui.", page=3),)),
 )
 _RIGHT, _WRONG = "À celui qui prête 1", "Au vendeur 1"
+
+
+class _Speakers:
+    """Haut-parleurs qui n'ont encore rien joué."""
+
+    is_working = True
+    waiting = 0
+
+    def open(self) -> bool:
+        return True
+
+    def write(self, sound: bytes) -> int:
+        self.waiting += len(sound)
+        return len(sound)
+
+    def close(self) -> None:
+        self.waiting = 0
 
 
 class _Scene:
@@ -337,3 +366,155 @@ def test_a_course_known_by_heart_ends_with_an_oral(scene: _Scene) -> None:
 def _make_due(notebook: Notebook, card_id: int) -> None:
     with notebook._open() as connection:
         connection.execute("UPDATE cards SET due_on = '2000-01-01' WHERE id = ?", (card_id,))
+
+
+@pytest.fixture
+def voices(monkeypatch: pytest.MonkeyPatch) -> type[FakeVoice]:
+    """Voix du podcast, installées et muettes."""
+
+    class Voices(FakeVoice):
+        pass
+
+    monkeypatch.setattr(podcast_module, "Voice", Voices)
+    return Voices
+
+
+def _ready(scene: _Scene, qt_app: QApplication) -> Listening:
+    """Écoute de l'épisode affiché, une fois toutes ses répliques prêtes."""
+    heard = scene.room._heard
+    assert heard is not None
+    wait_for(qt_app, lambda: heard[1].is_complete)
+    return heard[1]
+
+
+def test_an_episode_is_read_while_it_is_heard(
+    scene: _Scene, voices: type[FakeVoice], qt_app: QApplication
+) -> None:
+    del voices
+    scene.is_read()
+    scene.room.open()
+    scene.click("Comprendre")
+    scene.click("Podcast")
+    # Rien n'est demandé à l'IA avant que l'élève ait choisi.
+    assert {"1. Bases", "2. Prix"} <= set(scene.names())
+    assert scene.ai.texts == []
+    scene.ai.answers = [podcast(1, 2)]
+    scene.click("1. Bases")
+    scene.wait("Tu loues ton vélo à un voisin.")
+    # L'élève cherche la réponse avant de la voir.
+    assert "Que paie l'idée 1 ?" in scene.texts()
+    assert "L'attente, numéro 1." not in scene.texts()
+    scene.click("Voir la réponse")
+    assert "L'attente, numéro 1." in scene.texts()
+    assert "L'attente, numéro 2." not in scene.texts()
+    listening = _ready(scene, qt_app)
+    assert "Enregistrer" in scene.names()
+    listening.seek(1)
+    assert "L'attente, numéro 2." in scene.texts()
+    wait_for(qt_app, lambda: scene.is_in_sight("Teste-moi sur ce thème"))
+
+
+def test_an_episode_is_only_written_once(scene: _Scene, voices: type[FakeVoice]) -> None:
+    del voices
+    scene.is_read()
+    scene.room.open()
+    scene.ai.answers = [podcast(1, 2), podcast(1)]
+    scene.click("Podcast : Bases")
+    scene.wait("Teste-moi sur ce thème")
+    first = scene.room._heard
+    scene.click("‹  Tous les épisodes")
+    scene.click("1. Bases")
+    # Il reprend là où l'élève l'avait laissé.
+    assert scene.room._heard == first
+    scene.click("Épisode suivant")
+    scene.wait("Teste-moi sur ce thème")
+    assert "Prix" in scene.texts()
+    assert "Épisode suivant" not in scene.names()
+    assert len(scene.ai.texts) == 2
+    scene.ai.answers = [quiz(quiz_question(1)), quiz_check("A")]
+    scene.click("Teste-moi sur ce thème")
+    scene.wait("À qui sert l'idée numéro 1, et pourquoi ?")
+
+
+def test_nothing_is_written_without_the_voices(scene: _Scene, voices: type[FakeVoice]) -> None:
+    voices.is_installed = False
+    scene.is_read()
+    scene.room.open()
+    scene.click("Podcast : Bases")
+    assert "Les voix du podcast ne sont pas installées sur cet ordinateur." in scene.texts()
+    assert "1. Bases" not in scene.names()
+    assert scene.ai.texts == []
+
+
+def test_a_podcast_needs_a_course_read_by_iris(scene: _Scene, voices: type[FakeVoice]) -> None:
+    del voices
+    scene.room.open()
+    scene.click("Comprendre")
+    scene.click("Podcast")
+    assert "Lire mon cours" in scene.names()
+
+
+def test_the_podcast_goes_quiet_when_the_student_leaves(
+    scene: _Scene,
+    voices: type[FakeVoice],
+    qt_app: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del voices
+    scene.is_read()
+    scene.room.open()
+    scene.ai.answers = [podcast(1, 2)]
+    scene.click("Podcast : Bases")
+    scene.wait("Teste-moi sur ce thème")
+    listening = _ready(scene, qt_app)
+    monkeypatch.setattr(listening, "_output", _Speakers())
+    listening.toggle()
+    assert listening.is_playing
+    scene.click("Carte mentale")
+    assert not listening.is_playing
+    scene.room._tell(_THEMES[0])
+    listening.toggle()
+    scene.window.close()
+    assert not listening.is_playing
+    # Éteindre le Tutor oublie le son. L'épisode affiché n'a plus rien à commander.
+    scene.room.stop()
+    assert scene.room._heard is None
+    assert "1. Bases" in scene.names()
+
+
+def test_an_episode_can_be_taken_away(
+    scene: _Scene,
+    voices: type[FakeVoice],
+    qt_app: QApplication,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del voices
+    proposed: list[str] = []
+    chosen = [str(tmp_path / "absent" / "a.wav"), "", str(tmp_path / "a.wav")]
+
+    def choose(_parent: QWidget, _title: str, name: str, _kinds: str) -> tuple[str, str]:
+        proposed.append(name)
+        return chosen.pop(0), ""
+
+    monkeypatch.setattr(podcast_view.QFileDialog, "getSaveFileName", choose)
+    scene.is_read()
+    scene.room.open()
+    scene.ai.answers = [podcast(1, 2)]
+    scene.click("Podcast : Bases")
+    scene.wait("Teste-moi sur ce thème")
+    listening = _ready(scene, qt_app)
+    scene.click("Enregistrer")
+    assert "Impossible d'enregistrer ici. Choisis un autre dossier." in scene.texts()
+    scene.click("Enregistrer")
+    assert not list(tmp_path.glob("*.wav"))
+    scene.click("Enregistrer")
+    assert any(text.startswith("Épisode enregistré.") for text in scene.texts())
+    with wave.open(str(tmp_path / "a.wav"), "rb") as file:
+        assert file.readframes(file.getnframes()) == listening.sound
+    assert Path(proposed[0]).name == "Bases.wav"
+
+
+def test_a_file_name_has_no_forbidden_sign(qt_app: QApplication) -> None:
+    del qt_app
+    assert podcast_view.file_name("Solow : base (1/2) ?") == "Solow - base (1-2).wav"

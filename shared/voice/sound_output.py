@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QIODevice
 
-from modules.article_reader.voice import SAMPLE_BYTES, SAMPLE_RATE
+from shared.voice.voice import SAMPLE_BYTES, SAMPLE_RATE
 
 if TYPE_CHECKING:
     from PySide6.QtMultimedia import QAudioSink
