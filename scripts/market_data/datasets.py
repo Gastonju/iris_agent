@@ -22,6 +22,8 @@ from scripts.market_data.record_checks import (
     Check,
     check_american_quarters,
     check_american_years,
+    check_company_directory,
+    check_company_groups,
     check_economy,
     check_french_years,
     check_histories,
@@ -34,7 +36,8 @@ from scripts.market_data.record_checks import (
 from scripts.market_data.sources import Source
 
 _PART = "{part}"
-_PART_SHAPE = r"\d{4}-\d\d[ab]?"
+_PERIOD = r"\d{4}-\d\d[ab]?"
+_BUSINESS_GROUP = r"\d\d"
 _MAX_TEXT_BYTES = 1_000_000_000
 # Le bilan des idées suit chacune pendant un an, avec de la marge pour des nuits ratées.
 _PRICE_HISTORY = timedelta(days=400)
@@ -48,10 +51,10 @@ class InvalidDataset(Exception):
 
 @dataclass(frozen=True)
 class Family:
-    """Fichiers de même forme, un seul ou un par période.
+    """Fichiers de même forme, un seul ou un par partie : période, ou métier.
 
     Attributes:
-        pattern: Nom du fichier, avec `{part}` à la place de la période.
+        pattern: Nom du fichier, avec `{part}` à la place de la partie.
         source: D'où viennent les données.
         columns: Colonnes d'un tableau CSV ; vide pour un fichier JSON.
         check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
@@ -60,6 +63,8 @@ class Family:
         days: Colonnes qui contiennent toujours une date.
         completed: Vrai si chaque nuit complète le fichier de la veille au lieu de le refaire.
         history: Durée que relit la préparation des idées, en plus des mois à compléter.
+        part_shape: Forme de la partie. Une période, sauf mention contraire.
+        may_shrink: Vrai si perdre beaucoup de lignes d'un coup n'a rien d'étonnant.
     """
 
     pattern: str
@@ -71,20 +76,17 @@ class Family:
     check: Check | None = None
     reread: Callable[[str], object] | None = None
     history: timedelta = timedelta(0)
-
-    @property
-    def split_by_period(self) -> bool:
-        """Vrai s'il y a un fichier par période."""
-        return _PART in self.pattern
+    part_shape: str = _PERIOD
+    may_shrink: bool = False
 
     def file_name(self, part: str = "") -> str:
-        """Nom du fichier d'une période, comme `2026-12`."""
+        """Nom du fichier d'une partie, comme `2026-12`."""
         return self.pattern.replace(_PART, part)
 
     def part_of(self, file_name: str) -> str | None:
-        """Période d'un fichier de cette famille, vide s'il n'y en a pas, ou `None` ailleurs."""
+        """Partie d'un fichier de cette famille, vide s'il n'y en a pas, ou `None` ailleurs."""
         before, _, after = self.pattern.partition(_PART)
-        shape = _PART_SHAPE if self.split_by_period else ""
+        shape = self.part_shape if _PART in self.pattern else ""
         found = re.fullmatch(f"{re.escape(before)}({shape}){re.escape(after)}", file_name)
         return found[1] if found else None
 
@@ -164,6 +166,18 @@ AMERICAN_ACCOUNTS = Family(
 AMERICAN_QUARTERS = Family(
     "quarters-us.json.gz", sources.SEC_ACCOUNTS, check=check_american_quarters
 )
+# Les mêmes comptes, rangés par métier : chaque PC n'en prend qu'un morceau. Une société qui change
+# de métier vide d'un coup le quart d'un petit fichier.
+COMPANY_GROUPS = Family(
+    "accounts-us-{part}.json.gz",
+    sources.SEC_ACCOUNTS,
+    check=check_company_groups,
+    part_shape=_BUSINESS_GROUP,
+    may_shrink=True,
+)
+COMPANY_DIRECTORY = Family(
+    "company-directory.json.gz", sources.COMPANY_DIRECTORY, check=check_company_directory
+)
 AMERICAN_RELEASES = Family(
     "results-us-{part}.json.gz",
     sources.SEC_RELEASES,
@@ -208,6 +222,8 @@ FAMILIES = (
     FRENCH_ACCOUNTS,
     AMERICAN_ACCOUNTS,
     AMERICAN_QUARTERS,
+    COMPANY_GROUPS,
+    COMPANY_DIRECTORY,
     AMERICAN_RELEASES,
     SECURITIES,
     IDEAS,

@@ -24,8 +24,10 @@ from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
 from modules.planner.planner_db import PlannerDb
+from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
+from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.portfolio import Portfolio
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
@@ -155,6 +157,7 @@ def launch(
                 run=lambda work: work(),
                 today=lambda: TODAY,
                 shared_feeds=shared,
+                companies=CompanySheets(CompanyFeed(tmp_path / "companies", download)),
             )
         )
         return portfolios[-1]

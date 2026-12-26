@@ -25,6 +25,9 @@ from modules.portfolio.use_cases.metric_catalog import CATALOG
 _FIRST_PLURAL = 2
 _FRENCH = str.maketrans({",": "\u202f", ".": ",", "-": "\u2212"})
 _VERBS = {Direction.RISING: "augmente", Direction.FALLING: "baisse"}
+# Moins de dette rassure. Investir plus ou moins, en revanche, ne dit rien tout seul.
+_BETTER_WHEN_LOWER = frozenset({"debt_to_assets", "net_debt_to_ebitda"})
+_NEITHER_GOOD_NOR_BAD = frozenset({"capex_intensity"})
 _READABLE = tuple(definition for definition in CATALOG if definition.id in READINGS)
 
 
@@ -72,7 +75,14 @@ def _insight(current: Metric, previous: Metric) -> Insight | None:
         rises if direction is Direction.RISING else falls,
         current.inputs + previous.inputs,
         (current.definition.limits, *(CAVEATS[caveat] for caveat in caveats)),
+        _is_better(current.definition.id, direction),
     )
+
+
+def _is_better(metric: str, direction: Direction) -> bool | None:
+    if metric in _NEITHER_GOOD_NOR_BAD:
+        return None
+    return (direction is Direction.FALLING) is (metric in _BETTER_WHEN_LOWER)
 
 
 def _observation(

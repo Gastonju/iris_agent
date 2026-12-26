@@ -249,6 +249,8 @@ def _insight(insight: Insight) -> Row:
         "current": _optional(insight.current.value),
         "previous": _optional(insight.previous.value),
         "direction": insight.direction.value,
+        # Bon signe, mauvais signe, ou `None` : d'ordinaire seulement, jamais une certitude.
+        "is_better": insight.is_better,
         "observation": insight.observation,
         "interpretation": insight.interpretation,
         "confidence": insight.confidence.value,

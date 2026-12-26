@@ -1,0 +1,175 @@
+"""Fiche d'une société, pour la fenêtre d'Iris : ses comptes, son passé et ses semblables.
+
+Le répertoire des sociétés est le même pour tout le monde. Une fiche est calculée sur ce PC, à la
+demande : Iris n'envoie à personne le nom de la société.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from PySide6.QtCore import QObject, Signal
+
+from modules.portfolio.adapters.company_feed import (
+    CompanyFeed,
+    UnreadableCompany,
+    gather_company,
+)
+from modules.portfolio.adapters.profile_export import export_profile
+from modules.portfolio.adapters.shared_feeds import Edition
+from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
+from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
+from shared.module_status import ModuleStatus
+
+logger = logging.getLogger(__name__)
+
+Run = Callable[[Callable[[], None]], None]
+_Directory = Edition[CompanyDirectory]
+
+
+@dataclass(frozen=True)
+class CompanySheet:
+    """La fiche demandée, prête ou non.
+
+    Attributes:
+        code: Société demandée.
+        status: Prête, en préparation, ou impossible.
+        document: La fiche en données simples, voir `profile_export`. Vide tant qu'elle n'est pas
+            prête.
+        notices: Mentions à montrer avec elle.
+    """
+
+    code: str
+    status: ModuleStatus
+    document: Mapping[str, Any]
+    notices: tuple[str, ...] = ()
+
+
+class CompanySheets(QObject):
+    """Toutes les fiches possibles, une à la fois. Tout s'appelle depuis le fil Qt."""
+
+    changed = Signal()
+    # Répertoire arrivé, fin de sa recherche (vrai s'il est frais), fiche prête : d'un autre fil.
+    _arrived = Signal(object)
+    _finished = Signal(bool)
+    _built = Signal(object)
+
+    def __init__(
+        self,
+        feed: CompanyFeed | None = None,
+        run: Run | None = None,
+        today: Callable[[], date] = date.today,
+    ) -> None:
+        """Ne lit rien encore (voir `open`).
+
+        Args:
+            feed: Où lire le répertoire et les comptes.
+            run: Exécute un travail lent (un fil à part par défaut).
+            today: Date du jour, à l'heure universelle.
+        """
+        super().__init__()
+        self._feed = feed or CompanyFeed()
+        self._run, self._today = run or _in_thread, today
+        self._directory: _Directory | None = None
+        self._is_busy = False
+        self._received_on: date | None = None
+        self._sheet: CompanySheet | None = None
+        self._arrived.connect(self._on_arrived)
+        self._finished.connect(self._on_finished)
+        self._built.connect(self._on_built)
+
+    def open(self) -> None:
+        """Lit la copie de ce PC, puis va chercher un répertoire plus récent, une fois par jour."""
+        if self._is_busy or self._received_on == self._today():
+            return
+        self._is_busy = True
+        today, has_copy = self._today(), self._directory is not None
+        self._run(lambda: self._load(today, has_copy))
+
+    def knows(self, code: str) -> bool:
+        """Vrai si Iris a les comptes de cette société.
+
+        Args:
+            code: Code ISIN d'un de ses titres, ou son numéro à la SEC.
+        """
+        return self._directory is not None and self._directory.content.find(code) is not None
+
+    @property
+    def sheet(self) -> CompanySheet | None:
+        """Dernière fiche demandée, `None` si aucune ne l'a été."""
+        return self._sheet
+
+    def show(self, code: str) -> None:
+        """Prépare la fiche d'une société, sans bloquer.
+
+        Args:
+            code: Code ISIN d'un de ses titres, ou son numéro à la SEC.
+        """
+        known, today = self._directory, self._today()
+        company = known.content.find(code) if known else None
+        if known is None or company is None:
+            self._sheet = CompanySheet(code, ModuleStatus.UNAVAILABLE, {})
+            self.changed.emit()
+            return
+        self._sheet = CompanySheet(code, ModuleStatus.STARTING, {})
+        self.changed.emit()
+        self._run(lambda: self._prepare(code, company, known, today))
+
+    def _load(self, today: date, has_copy: bool) -> None:
+        fresh = None
+        try:
+            if not has_copy and (saved := self._feed.directory.saved(today)):
+                self._arrived.emit(saved)
+            if fresh := self._feed.directory.refresh(today):
+                self._arrived.emit(fresh)
+        finally:
+            # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
+            self._finished.emit(fresh is not None)
+
+    def _prepare(self, code: str, company: ListedCompany, known: _Directory, today: date) -> None:
+        sheet = CompanySheet(code, ModuleStatus.UNAVAILABLE, {})
+        try:
+            sheet = self._build(code, company, known, today) or sheet
+        except UnreadableCompany as error:
+            logger.warning("Fiche impossible : %s.", error)
+        finally:
+            self._built.emit(sheet)
+
+    def _build(
+        self, code: str, company: ListedCompany, known: _Directory, today: date
+    ) -> CompanySheet | None:
+        feed = self._feed.accounts(company.group)
+        accounts = feed.refresh(today) or feed.saved(today)
+        if accounts is None:
+            return None
+        found = gather_company(company, code, accounts.content, known.content, today)
+        profile = build_financial_profile(found.record, today, found.others)
+        if profile is None:
+            return None
+        notices = tuple(dict.fromkeys((*accounts.notices, *known.notices)))
+        return CompanySheet(code, ModuleStatus.RUNNING, export_profile(profile), notices)
+
+    def _on_arrived(self, directory: _Directory) -> None:
+        self._directory = directory
+        self.changed.emit()
+
+    def _on_finished(self, is_fresh: bool) -> None:
+        self._is_busy = False
+        if is_fresh:
+            self._received_on = self._today()
+
+    def _on_built(self, sheet: CompanySheet) -> None:
+        # Une autre fiche a pu être demandée entre-temps.
+        if self._sheet is not None and self._sheet.code == sheet.code:
+            self._sheet = sheet
+            self.changed.emit()
+
+
+def _in_thread(work: Callable[[], None]) -> None:
+    # Fil `daemon` : quitter Iris n'attend pas la réponse.
+    threading.Thread(target=work, name="iris-fiche", daemon=True).start()

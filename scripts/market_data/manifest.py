@@ -266,7 +266,8 @@ def _dataset(
         InvalidDataset: Fichier abîmé, faux, ou bien plus court que la veille.
     """
     content = check_dataset(path, family, today)
-    if known and content.records < _SMALLEST_SHARE * known["records"]:
+    has_shrunk = known and content.records < _SMALLEST_SHARE * known["records"]
+    if known and has_shrunk and not family.may_shrink:
         raise InvalidDataset(f"{content.records} lignes au lieu de {known['records']}")
     details = {"source": family.source.name, **asdict(content), "validation": _VALID}
     return _file(path, generation, known) | details

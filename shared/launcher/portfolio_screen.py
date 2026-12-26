@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import tr
+from shared.launcher.company_page import CompanyPage
 from shared.launcher.economy_page import EconomyPage
 from shared.launcher.holdings_page import DISCLAIMER as HOLDINGS_DISCLAIMER
 from shared.launcher.holdings_page import HoldingsPage
@@ -93,11 +94,31 @@ class PortfolioScreen(QWidget):
         page = self._build_page(chosen, searched)
         self._page = swap_widget(self._layout, self._page, page)
 
+    def _open_company(self, code: str, origin: str, searched: str = "") -> None:
+        """Montre la fiche d'une société, à la place de la page d'où elle est demandée.
+
+        Args:
+            code: La société.
+            origin: Onglet où revenir.
+            searched: Recherche à y retrouver.
+        """
+        page = CompanyPage(
+            self._theme,
+            self._portfolio.companies,
+            code,
+            on_back=lambda: self._open(origin, searched),
+        )
+        self._page = swap_widget(self._layout, self._page, page)
+
     def _build_page(self, chosen: str, searched: str) -> QWidget:
         if chosen == HOLDINGS:
             return HoldingsPage(self._theme, self._portfolio)
         if chosen == IDEAS:
-            return IdeasPage(self._theme, self._portfolio)
+            return IdeasPage(
+                self._theme,
+                self._portfolio,
+                on_company=lambda code: self._open_company(code, IDEAS),
+            )
         if chosen == TRENDS:
             return TrendsPage(self._theme, self._portfolio)
         if chosen == NEWS:
@@ -105,7 +126,12 @@ class PortfolioScreen(QWidget):
         if chosen == ECONOMY:
             return EconomyPage(self._theme, self._portfolio)
         if chosen == SECURITIES:
-            return SecuritiesPage(self._theme, self._portfolio, searched)
+            return SecuritiesPage(
+                self._theme,
+                self._portfolio,
+                searched,
+                on_company=lambda code, text: self._open_company(code, SECURITIES, text),
+            )
         return OverviewPage(
             self._theme,
             self._portfolio,

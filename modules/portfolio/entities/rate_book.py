@@ -47,10 +47,21 @@ class RateBook:
         before, after = (self._units(currency, day) for currency in (source, target))
         return None if before is None or after is None else after / before
 
+    def published_on(self, day: date) -> date | None:
+        """Jour des taux qui servent pour un jour donné, `None` s'il n'y en a pas d'assez proche.
+
+        Args:
+            day: Le jour. Un jour férié prend les taux de la veille.
+        """
+        index = bisect_right(self.days, day) - 1
+        if index < 0 or day - self.days[index] > _OLDEST_NEIGHBOUR:
+            return None
+        return self.days[index]
+
     def _units(self, currency: str, day: date) -> float | None:
         if currency == Currency.EURO:
             return 1.0
-        index = bisect_right(self.days, day) - 1
-        if index < 0 or day - self.days[index] > _OLDEST_NEIGHBOUR or currency not in self.rates:
+        known = self.published_on(day)
+        if known is None or currency not in self.rates:
             return None
-        return self.rates[currency][index]
+        return self.rates[currency][bisect_right(self.days, known) - 1]

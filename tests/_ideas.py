@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import cache
@@ -43,6 +43,7 @@ from modules.portfolio.entities.idea import (
     TrackedIdea,
     TradedPrice,
 )
+from modules.portfolio.entities.listed_company import ListedCompany
 from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.statement import StatementHistory, StatementKind
@@ -60,6 +61,7 @@ from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sources import SOURCES
+from tests._companies import write_companies
 from tests._statements import TODAY, filed_quarters
 
 LAST_DAY = date(2026, 12, 24)
@@ -269,6 +271,7 @@ def edition(
     economy: EconomyBook | None = None,
     prices: HistoryBook | None = None,
     rates: Mapping[date, Mapping[str, float]] | None = None,
+    companies: Iterable[ListedCompany] | None = None,
 ) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et les fichiers qu'il cite."""
     books = {Currency.EURO: content}
@@ -287,6 +290,8 @@ def edition(
         write_json(prepared / HISTORIES.file_name(), write_histories(prices))
     if rates is not None:
         write_json(prepared / EXCHANGE_RATES.file_name(), write_rates(rates))
+    if companies is not None:
+        write_companies(prepared, companies)
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})

@@ -9,11 +9,13 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QWidget
 
+from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
 from modules.portfolio.adapters.holdings_file import HoldingsFile
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
+from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.holdings import Holdings
 from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.security_catalog import SecurityCatalog
@@ -64,6 +66,11 @@ def started_portfolio(
         holdings=Holdings(
             HoldingsFile(folder / "holdings", vault or FakeVault()),
             HoldingsFeeds(folder / "shared", download),
+            run=lambda work: work(),
+            today=lambda: today,
+        ),
+        companies=CompanySheets(
+            CompanyFeed(folder / "companies", download),
             run=lambda work: work(),
             today=lambda: today,
         ),

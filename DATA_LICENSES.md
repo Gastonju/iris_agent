@@ -33,6 +33,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | EIA, gaz en réserve (`eia`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
 | Cours de chaque semaine réunis par Iris (`histories`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
+| Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 
 Ce que veut dire chaque statut :
 
@@ -226,6 +227,9 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   filing content are free to access and reuse.* »
 - **Données** : chiffres étiquetés de toutes les sociétés (`companyfacts.zip`) et rapports annuels des
   groupes étrangers. Iris publie des chiffres et leur source, jamais le texte des rapports.
+- **Deux rangements des mêmes chiffres** : toutes les sociétés ensemble (`accounts-us.json.gz`,
+  `quarters-us.json.gz`), et un fichier par grand métier (`accounts-us-28.json.gz` pour la chimie et
+  la pharmacie). La fiche d'une société ne télécharge que celui de son métier.
 - **Limite commerciale** : aucune trouvée.
 - **Nombre de demandes**, pour toute la SEC : dix par seconde au plus, avec un contact déclaré dans
   chaque demande. Iris se limite à **cinq par seconde**, toutes tâches confondues.
@@ -502,6 +506,25 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   offre payante sans leur accord**. Seuls les codes ISIN présents dans les données de Sparcero y sont.
 - **Mentions** : celles de Sparcero, d'Euronext, de la SEC et de la BCE, affichées en bas de l'onglet
   « Ton portefeuille ».
+
+---
+
+## Répertoire des sociétés fait par Iris : `company_directory`
+
+- **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : pour chaque société dont Iris a les comptes et un cours en euros récent, ses codes ISIN,
+  le dernier cours de chacun, les divisions d'actions prouvées par la SEC, et le fichier où sont ses
+  comptes (`company-directory.json.gz`). S'y ajoutent les taux de la BCE des derniers jours, tels
+  quels. Le 26 décembre 2026 : 1 851 sociétés américaines et 288 françaises.
+- **À quoi il sert** : à faire la fiche d'une société, sur le PC. Chaque PC reçoit le répertoire entier,
+  puis les comptes de tout un métier : la demande ne dit pas quelle société intéresse la personne.
+- **Ce qui n'y est pas** : les sociétés dont les comptes viennent de Sparcero. Les redonner tels quels
+  n'est pas permis, donc elles n'ont pas de fiche.
+- **Republier** : aux conditions de Sparcero et d'Euronext, avec leurs mentions, donc **pas dans une
+  offre payante sans leur accord**. Les comptes seuls, eux, restent libres.
+- **Mentions** : celles de la SEC ou de l'État français, de Sparcero, d'Euronext et de la BCE,
+  affichées en bas de la fiche et à la fin du rapport à enregistrer.
 
 ---
 

@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from modules.portfolio.adapters.ideas_feed import Edition as IdeasEdition
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.shared_feeds import Edition, SharedFeeds
+from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook, Zone
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
@@ -95,6 +96,7 @@ class Portfolio(QObject):
         securities: SecurityCatalog | None = None,
         shared_feeds: SharedFeeds | None = None,
         holdings: Holdings | None = None,
+        companies: CompanySheets | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -106,12 +108,14 @@ class Portfolio(QObject):
             securities: Recherche d'une action ou d'un ETF.
             shared_feeds: Où lire les tendances, l'actualité et l'économie.
             holdings: Portefeuille de la personne.
+            companies: Fiche d'une société.
         """
         super().__init__()
         self._settings, self._today = settings, today
         self._feed, self._shared = feed or IdeasFeed(), shared_feeds or SharedFeeds()
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
+        self._companies = companies or CompanySheets(today=today)
         self._holdings = holdings or Holdings(run=self._run, today=today)
         self._holdings.use_basis(self._basis)
         self._known = _Received()
@@ -157,6 +161,11 @@ class Portfolio(QObject):
     def securities(self) -> SecurityCatalog:
         """Recherche d'une action ou d'un ETF."""
         return self._securities
+
+    @property
+    def companies(self) -> CompanySheets:
+        """Fiche d'une société."""
+        return self._companies
 
     @property
     def holdings(self) -> Holdings:

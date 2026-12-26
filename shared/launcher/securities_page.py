@@ -7,7 +7,7 @@ donc toujours le code ISIN, seul à ne désigner qu'un titre, et ce que l'ETF fa
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QLocale, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QShowEvent
@@ -56,16 +56,25 @@ INCOME_LABELS = {
 class SecuritiesPage(QWidget):
     """Un champ, et les titres qui correspondent."""
 
-    def __init__(self, theme: Theme, portfolio: PortfolioControls, text: str = "") -> None:
+    def __init__(
+        self,
+        theme: Theme,
+        portfolio: PortfolioControls,
+        text: str = "",
+        *,
+        on_company: Callable[[str, str], None],
+    ) -> None:
         """Construit la page, et demande la liste au module.
 
         Args:
             theme: Thème actif.
             portfolio: Le module.
-            text: Recherche déjà tapée dans la vue d'ensemble.
+            text: Recherche déjà tapée dans la vue d'ensemble, ou avant d'ouvrir une fiche.
+            on_company: Appelé avec le code d'une société dont voir la fiche, et la recherche en
+                cours, à retrouver au retour.
         """
         super().__init__()
-        self._theme, self._portfolio = theme, portfolio
+        self._theme, self._portfolio, self._on_company = theme, portfolio, on_company
         self._securities = portfolio.securities
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -88,6 +97,7 @@ class SecuritiesPage(QWidget):
         self._field.textChanged.connect(lambda: self._delay.start())
         self._field.returnPressed.connect(self._show)
         self._securities.changed.connect(self._show)
+        portfolio.companies.changed.connect(self._show)
         portfolio.changed.connect(self._open)
         self._open()
 
@@ -99,6 +109,7 @@ class SecuritiesPage(QWidget):
     def _open(self) -> None:
         if self._portfolio.status is not ModuleStatus.PAUSED:
             self._securities.open()
+            self._portfolio.companies.open()
         self._show()
 
     def _show(self) -> None:
@@ -225,6 +236,11 @@ class SecuritiesPage(QWidget):
         code = make_label(security.isin, color=theme.slate_700, size=13)
         code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(code)
+        if self._portfolio.companies.knows(security.isin):
+            sheet = make_button(tr("Voir sa fiche"), bg=theme.teal, fg=theme.white)
+            sheet.setAccessibleName(tr("Voir la fiche de {name}").format(name=security.name))
+            sheet.clicked.connect(lambda: self._on_company(security.isin, self._field.text()))
+            row.addWidget(sheet)
         copy = make_button(
             tr("Copier"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
         )
