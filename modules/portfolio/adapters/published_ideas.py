@@ -16,6 +16,7 @@ from enum import StrEnum
 from types import NoneType, UnionType
 from typing import Any, get_args, get_origin, get_type_hints
 
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Market, Region, TrackedIdea
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.use_cases.identify_theme import identify_theme
@@ -34,22 +35,25 @@ class UnreadableIdeas(Exception):
     """Le fichier d'idées n'a pas la forme attendue."""
 
 
-def write_book(book: IdeaBook) -> dict[str, Any]:
-    """Prépare le bilan pour un fichier JSON.
+def write_books(books: Mapping[Currency, IdeaBook]) -> dict[str, Any]:
+    """Prépare les bilans pour un fichier JSON.
 
     Args:
-        book: Idées du jour et idées suivies.
+        books: Idées du jour et idées suivies, pour chaque devise.
     """
-    content: dict[str, Any] = _plain({"version": VERSION, **asdict(book)})
-    return content
+    content = {currency: asdict(book) for currency, book in books.items()}
+    return {"version": VERSION, "books": _plain(content)}
 
 
-def read_book(content: Any, today: date) -> IdeaBook:
-    """Relit un bilan, et vérifie tout ce que la page va montrer.
+def read_books(content: Any, today: date) -> dict[Currency, IdeaBook]:
+    """Relit les bilans, et vérifie tout ce que la page va montrer.
 
     Args:
         content: Contenu du fichier JSON.
         today: Date du jour : rien ne peut être daté d'après.
+
+    Returns:
+        Le bilan de chaque devise. Celui en euros y est toujours.
 
     Raises:
         UnreadableIdeas: Le fichier est abîmé, incomplet, ou d'une version inconnue.
@@ -58,20 +62,25 @@ def read_book(content: Any, today: date) -> IdeaBook:
         fields = dict(content)
         version = fields.pop("version")
         if version == 1:
-            fields = _from_first_version(fields)
+            fields = {"books": {Currency.EURO: _from_first_version(fields)}}
         else:
             _require(version == VERSION, "version inconnue")
-        book: IdeaBook = _typed(IdeaBook, fields)
-        _require(book.prices_until <= book.searched_on <= today, "date impossible")
-        for idea in book.ideas:
-            _check_idea(idea, book)
-        for tracked in book.tracked:
-            _check_tracked(tracked, book)
-        for day, rate in book.dollars.items():
-            _require(day <= book.searched_on and rate > 0, "taux impossible")
+        _require(set(fields) == {"books"}, "champs inattendus")
+        books: dict[Currency, IdeaBook] = _typed(Mapping[Currency, IdeaBook], fields["books"])
+        _require(Currency.EURO in books, "bilan en euros absent")
+        for book in books.values():
+            _check_book(book, today)
     except (AttributeError, LookupError, TypeError, ValueError) as error:
         raise UnreadableIdeas(f"{type(error).__name__} : {error}") from error
-    return book
+    return books
+
+
+def _check_book(book: IdeaBook, today: date) -> None:
+    _require(book.prices_until <= book.searched_on <= today, "date impossible")
+    for idea in book.ideas:
+        _check_idea(idea, book)
+    for tracked in book.tracked:
+        _check_tracked(tracked, book)
 
 
 def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -91,7 +100,6 @@ def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
         "steps": {Market.AMERICAN: fields["steps"]},
         "ideas": ideas,
         "tracked": [_renamed(idea) for idea in fields["tracked"]],
-        "dollars": {},
     }
 
 

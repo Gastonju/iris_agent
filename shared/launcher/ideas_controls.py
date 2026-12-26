@@ -406,11 +406,11 @@ class IdeasControls(ModuleControls, Protocol):
 
     @property
     def currency(self) -> str:
-        """Devise dans laquelle les cours sont donnés : l'euro tant qu'un taux manque."""
+        """Devise de `book` : l'euro tant qu'il n'y a pas de liste dans la devise choisie."""
         ...
 
     def choose_currency(self, currency: str) -> None:
-        """Change la devise des cours."""
+        """Passe à la liste et au bilan d'une autre devise."""
         ...
 
     @property

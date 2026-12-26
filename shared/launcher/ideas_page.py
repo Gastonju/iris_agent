@@ -107,8 +107,8 @@ DOUBT_TEXTS = {
         "produit."
     ),
     "whole_sector": (
-        "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus, en "
-        "euros. La raison ne vient peut-être pas d'elle."
+        "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus. La "
+        "raison ne vient peut-être pas d'elle."
     ),
     "heavy_debt": "Sa dette est lourde : il faudrait {years} ans de résultats pour la rembourser.",
     "maybe_bought": (
@@ -559,7 +559,7 @@ class IdeasPage(QWidget):
     # ─── Choix et tri ─────────────────────────────────────────────────────────
 
     def _choices(self) -> QWidget:
-        """Parties du monde, thèmes et devise : la liste publiée, elle, ne change pas."""
+        """Parties du monde, thèmes et devise. Aucun de ces choix ne change une idée."""
         theme, ideas = self._theme, self._ideas
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = _column(card)
@@ -573,7 +573,7 @@ class IdeasPage(QWidget):
         layout.addLayout(
             self._chips(THEME_LABELS, ideas.themes, ideas.chosen_themes, ideas.choose_theme)
         )
-        title = tr("Ta devise pour les cours")
+        title = tr("Ta devise")
         layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
         layout.addLayout(
             self._chips(
@@ -589,14 +589,11 @@ class IdeasPage(QWidget):
 
     def _currency_note(self) -> str:
         if self._ideas.currency != self._ideas.chosen_currency:
-            return tr("Iris n'a pas encore reçu les taux du dollar : les cours restent en euros.")
-        if self._ideas.currency == _DOLLAR:
-            return tr(
-                "Chaque cours est converti au taux officiel de son jour. Les baisses et les gains "
-                "changent donc un peu, car le dollar bouge aussi. Le tri et le bilan se font "
-                "toujours en euros, pour rester les mêmes pour tout le monde."
-            )
-        return tr("Les cours viennent de bourses européennes, où ils sont en euros.")
+            return tr("Pas encore de liste en dollars : voici celle en euros.")
+        return tr(
+            "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse n'y "
+            "a pas la même taille : les deux listes, et leurs bilans, peuvent différer."
+        )
 
     def _chips(
         self,
@@ -796,7 +793,7 @@ def record_text(record: RecordItem) -> str:
     else:
         judged = tr(
             "Suivies un an : {n}, dont {ahead} qui ont fait mieux que le fonds Monde. Écart moyen "
-            "avec lui, en euros : {points} points."
+            "avec lui : {points} points."
         ).format(
             n=record.judged, ahead=record.ahead, points=_number(record.lead * 100, 1, signed=True)
         )

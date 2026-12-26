@@ -1408,23 +1408,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Asie": "Asia",
     "Reste du monde": "Rest of the world",
     "Tes marchés": "Your markets",
-    "Ta devise pour les cours": "Your currency for prices",
+    "Ta devise": "Your currency",
     "Euro": "Euro",
     "Dollar": "Dollar",
-    "Les cours viennent de bourses européennes, où ils sont en euros.": (
-        "Prices come from European exchanges, where they are in euros."
-    ),
     (
-        "Chaque cours est converti au taux officiel de son jour. Les baisses et les gains changent "
-        "donc un peu, car le dollar bouge aussi. Le tri et le bilan se font toujours en euros, "
-        "pour rester les mêmes pour tout le monde."
+        "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse n'y a "
+        "pas la même taille : les deux listes, et leurs bilans, peuvent différer."
     ): (
-        "Each price is converted at the official rate of its own day. Falls and gains therefore "
-        "change a little, because the dollar moves too. The search and the track record are always "
-        "in euros, so that they stay the same for everyone."
+        "Iris searches once in each currency. The dollar moves too, so a fall is not the same size "
+        "in both: the two lists, and their track records, may differ."
     ),
-    "Iris n'a pas encore reçu les taux du dollar : les cours restent en euros.": (
-        "Iris has not received the dollar rates yet: prices stay in euros."
+    "Pas encore de liste en dollars : voici celle en euros.": (
+        "No list in dollars yet: this is the one in euros."
     ),
     "Cours : Sparcero, convertis au taux de la Banque centrale européenne.": (
         "Prices: Sparcero, converted at the European Central Bank rate."
@@ -1484,11 +1479,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "too much."
     ),
     (
-        "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus, en "
-        "euros. La raison ne vient peut-être pas d'elle."
+        "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus. La "
+        "raison ne vient peut-être pas d'elle."
     ): (
-        "Companies in the same business are all falling: half of them have lost {fall} or more, "
-        "in euros. The reason may not be the company itself."
+        "Companies in the same business are all falling: half of them have lost {fall} or more. "
+        "The reason may not be the company itself."
     ),
     "Sa dette est lourde : il faudrait {years} ans de résultats pour la rembourser.": (
         "Its debt is heavy: it would take {years} years of earnings to pay it back."
@@ -1707,10 +1702,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Aucune n'a encore été suivie un an.": "None has been followed for a year yet.",
     (
         "Suivies un an : {n}, dont {ahead} qui ont fait mieux que le fonds Monde. Écart moyen "
-        "avec lui, en euros : {points} points."
+        "avec lui : {points} points."
     ): (
         "Followed for a year: {n}, of which {ahead} did better than the World fund. Average gap "
-        "with it, in euros: {points} points."
+        "with it: {points} points."
     ),
     "C'est encore trop peu pour conclure : la chance peut tout expliquer.": (
         "That is still too few to conclude: luck may explain everything."

@@ -27,6 +27,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Candidate
 from modules.portfolio.use_cases.find_splits import (
     SplitEvidence,
@@ -319,7 +320,11 @@ def _update_ideas(night: _Night) -> None:
             sources.SPARCERO_ACCOUNTS,
             lambda report: abroad.extend(
                 world_companies.read_candidates(
-                    _sparcero_key(), night.directory, night.today, report
+                    _sparcero_key(),
+                    night.directory,
+                    night.today,
+                    report,
+                    {day: known[Currency.DOLLAR] for day, known in rates.items()},
                 )
             ),
         )

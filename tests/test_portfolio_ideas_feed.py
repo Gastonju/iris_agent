@@ -17,13 +17,12 @@ from modules.portfolio import portfolio
 from modules.portfolio.adapters import ideas_feed
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
 from modules.portfolio.entities.currency import Currency
-from modules.portfolio.entities.idea import Market, Region, SearchSteps, Theme
+from modules.portfolio.entities.idea import IdeaBook, Market, Region, SearchSteps, Theme
 from modules.portfolio.portfolio import Portfolio
-from modules.portfolio.use_cases.track_ideas import judge
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 from shared.web_file import WebFile
-from tests._ideas import DOLLARS, LAST_DAY, book, edition, foreign_idea, idea, tracked
+from tests._ideas import LAST_DAY, book, edition, foreign_idea, idea, tracked
 from tests._statements import TODAY
 
 _RELEASE = "https://github.com/Gastonju/iris_agent/releases/download/market-data/"
@@ -78,7 +77,7 @@ class TestFeed:
     def test_the_file_of_the_night_job_is_read(self, feed: IdeasFeed) -> None:
         received = feed.refresh(TODAY)
         assert received is not None
-        assert received.book == book()
+        assert received.books == {Currency.EURO: book()}
         # Les mentions que Sparcero et Euronext demandent partout où leurs cours sont montrés.
         assert "Market data by Sparcero" in received.notices[0]
         assert "© 2026 Euronext N.V." in received.notices[1]
@@ -87,8 +86,8 @@ class TestFeed:
             *received.notices
         }
 
-    def test_dollar_rates_never_go_without_their_credit(self, tmp_path: Path) -> None:
-        found = _Site(edition(tmp_path / "robot", book(dollars=DOLLARS)))
+    def test_dollars_never_go_without_their_credit(self, tmp_path: Path) -> None:
+        found = _Site(edition(tmp_path / "robot", book(), in_dollars=book()))
         content = found.manifest
         del content["sources"]["ecb_rates"]
         found.manifest = content
@@ -127,7 +126,7 @@ class TestFeed:
         feed.refresh(TODAY)
         site.put(edition(tmp_path / "next", book(ideas=()), "20261228T041755Z"))
         received = feed.refresh(TODAY)
-        assert received is not None and received.book.ideas == ()
+        assert received is not None and received.books[Currency.EURO].ideas == ()
         names = {path.name for path in (tmp_path / "pc").iterdir()}
         assert names == {"manifest.json", site.data_name}
 
@@ -138,7 +137,7 @@ class TestFeed:
         (tmp_path / "pc" / site.data_name).write_bytes(b"cut")
         assert feed.saved(TODAY) is None
         received = feed.refresh(TODAY)
-        assert received is not None and received.book == book()
+        assert received is not None and received.books == {Currency.EURO: book()}
 
     def test_a_full_disk_does_not_hide_the_ideas(self, site: _Site, tmp_path: Path) -> None:
         (tmp_path / "pc").write_text("un fichier à la place du dossier", encoding="utf-8")
@@ -268,12 +267,12 @@ class _Bench:
     def _count(self) -> None:
         self.changes += 1
 
-    def publish(self, **changes: object) -> None:
-        self.site.put(edition(self._folder / "robot", book(**changes)))
+    def publish(self, *, in_dollars: IdeaBook | None = None, **changes: object) -> None:
+        self.site.put(edition(self._folder / "robot", book(**changes), in_dollars=in_dollars))
 
-    def receive(self, **changes: object) -> Portfolio:
+    def receive(self, *, in_dollars: IdeaBook | None = None, **changes: object) -> Portfolio:
         """Démarre le module et lui donne une édition."""
-        self.publish(**changes)
+        self.publish(in_dollars=in_dollars, **changes)
         self.module.start()
         self.work()
         return self.module
@@ -468,54 +467,48 @@ class TestShownIdeas:
 
 
 class TestCurrency:
-    """La devise change l'affichage. La liste et le bilan restent les mêmes pour tous."""
+    """Une liste et un bilan par devise, les mêmes pour tous ceux qui la choisissent."""
 
-    def test_the_choice_is_kept_and_changes_no_idea(self, bench: _Bench) -> None:
-        module = bench.receive(dollars=DOLLARS)
-        in_euros, record, changes = module.ideas, module.record, bench.changes
+    def test_the_choice_brings_its_own_list_and_is_kept(self, bench: _Bench) -> None:
+        year_ago = TODAY - timedelta(days=365)
+        failed = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
+        in_dollars = book(ideas=(idea("7", price=63.0, high=120.0),), tracked=failed[:3])
+        module = bench.receive(in_dollars=in_dollars)
+        changes = bench.changes
         assert module.currency == module.chosen_currency == Currency.EURO
+        assert (module.book, module.record.issued) == (book(), 1)
         module.choose_currency("USD")
         assert bench.changes == changes + 1
         assert module.currency == module.chosen_currency == Currency.DOLLAR
-        assert [i.company for i in module.ideas] == [i.company for i in in_euros]
-        assert module.ideas[0].price == pytest.approx(in_euros[0].price * 1.05)
-        assert module.record == record
+        assert (module.book, module.record.issued) == (in_dollars, 3)
+        assert module.ideas == in_dollars.ideas
         restarted = bench.restart()
         restarted.start()
-        assert restarted.currency is Currency.DOLLAR
+        assert restarted.book == in_dollars
         restarted.choose_currency("EUR")
-        assert restarted.ideas == in_euros
+        assert restarted.book == book()
 
-    def test_the_verdict_never_depends_on_the_currency(self, bench: _Bench) -> None:
-        """Deux idées de poids différents en dollars : la moyenne pourrait y changer de signe."""
+    def test_a_failure_in_one_currency_does_not_hide_the_other(self, bench: _Bench) -> None:
         year_ago = TODAY - timedelta(days=365)
-        other_day = year_ago - timedelta(days=60)
-        old = tuple(
-            tracked(str(n), found_on=year_ago, price_day=day, gain=gain, fund_gain=0.0)
-            for n in range(10)
-            for day, gain in ((year_ago, -0.100), (other_day, 0.099))
-        )
-        dollars = {**DOLLARS, year_ago: 1.2, other_day: 1.0}
-        module = bench.receive(tracked=old, dollars=dollars)
-        assert module.record.failed and not module.ideas
+        failed = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
+        module = bench.receive(in_dollars=book(tracked=failed))
+        assert module.ideas
         module.choose_currency("USD")
-        assert module.currency is Currency.DOLLAR
-        assert judge(module.book.tracked, TODAY).lead > 0  # type: ignore[union-attr, operator]
         assert module.record.failed and not module.ideas
 
-    def test_euros_until_the_rates_arrive(self, bench: _Bench) -> None:
+    def test_euros_until_the_other_list_arrives(self, bench: _Bench) -> None:
         module = bench.receive()
         module.choose_currency("USD")
         assert (module.chosen_currency, module.currency) == (Currency.DOLLAR, Currency.EURO)
         assert module.book == book()
-        bench.publish(dollars=DOLLARS)
+        bench.publish(in_dollars=book(ideas=()))
         bench.work()
         assert module.currency is Currency.DOLLAR
 
     @pytest.mark.parametrize("saved", ["GBP", 3, ["USD"], None])
     def test_a_damaged_choice_means_euros(self, bench: _Bench, saved: object) -> None:
         bench.settings.set("portfolio_currency", saved)
-        assert bench.receive(dollars=DOLLARS).currency is Currency.EURO
+        assert bench.receive(in_dollars=book(ideas=())).currency is Currency.EURO
 
 
 class TestNewIdeas:

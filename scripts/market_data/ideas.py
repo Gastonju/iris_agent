@@ -3,6 +3,9 @@
 Rien n'est téléchargé ici : tout vient des comptes, des cours et des annonces déjà vérifiés de cette
 nuit et des précédentes, et des sociétés étrangères déjà réunies. Le bilan de la veille est repris
 et complété ; s'il est illisible, tout s'arrête, parce que le refaire effacerait les ratés.
+
+La recherche est faite deux fois, avec les cours en euros puis en dollars : chaque devise a sa
+liste et son bilan.
 """
 
 from __future__ import annotations
@@ -12,7 +15,6 @@ import gzip
 import io
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -22,8 +24,9 @@ from modules.portfolio.adapters.published_accounts import (
     read_company,
 )
 from modules.portfolio.adapters.published_companies import UnreadableCompanies, read_origins
-from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book, write_book
+from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books, write_books
 from modules.portfolio.adapters.published_prices import UnreadablePrices, read_jumps
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
     Announcement,
     Candidate,
@@ -33,6 +36,7 @@ from modules.portfolio.entities.idea import (
     SearchSteps,
     TradedPrice,
 )
+from modules.portfolio.use_cases.convert_prices import convert_candidate, convert_closes
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, update_book
@@ -48,7 +52,6 @@ from scripts.market_data.datasets import (
     SPARCERO_PRICES,
     Family,
 )
-from scripts.market_data.ecb_rates import DOLLAR, EURO
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
 
@@ -75,45 +78,54 @@ def prepare_ideas(
         report: Compte rendu à remplir.
         abroad: Sociétés hors des États-Unis, vide si leurs sources ont manqué : leurs idées ne sont
             alors pas cherchées, et celles déjà sorties gardent leur dernier résultat.
-        rates: Unités de chaque devise pour un euro, par jour. Sans eux, ceux du dollar déjà
-            publiés restent en place.
+        rates: Unités de chaque devise pour un euro, par jour. Sans eux, la liste et le bilan en
+            dollars de la veille restent en place.
 
     Raises:
         ValueError: Un fichier manque ou ne se lit pas : les idées de la veille restent en ligne.
     """
     path = directory / IDEAS.file_name()
     try:
-        book = read_book(read_json(path), today) if path.exists() else None
+        books = read_books(read_json(path), today) if path.exists() else {}
         candidates = [*_read_candidates(directory, today), *abroad]
         fund = _read_prices(directory, EURONEXT_PRICES, {WORLD_FUND}).get(WORLD_FUND, {})
     except (UnreadableIdeas, UnreadableAccounts, UnreadableCompanies, UnreadablePrices) as error:
         raise ValueError(str(error)) from error
-    search = find_ideas(candidates, today, rates[max(rates)] if rates else None)
-    examined = search.steps.get(Market.AMERICAN, SearchSteps()).examined
-    if examined < _FEWEST_EXAMINED:
-        raise ValueError(f"seulement {examined} sociétés lisibles")
     if not fund:
         report.miss("cours du fonds Monde absent")
     closes = {day: price.close for day, price in fund.items()}
-    dollars = book.dollars if book else {}
+    latest = rates[max(rates)] if rates else {}
+
+    def update(currency: Currency, known: Sequence[Candidate], world: Mapping[date, float]) -> None:
+        search = find_ideas(known, today, latest)
+        examined = search.steps.get(Market.AMERICAN, SearchSteps()).examined
+        if examined < _FEWEST_EXAMINED:
+            raise ValueError(f"seulement {examined} sociétés lisibles en {currency}")
+        books[currency] = update_book(books.get(currency), search, known, world, today)
+        _measure(books[currency], currency, report)
+
+    update(Currency.EURO, candidates, closes)
     if rates:
-        dollars = {day: known[DOLLAR] for day, known in rates.items()}
-    updated = replace(update_book(book, search, candidates, closes, today), dollars=dollars)
-    _measure(updated, report)
-    write_json(path, write_book(updated))
+        # Chaque devise a sa propre recherche : une baisse n'y a pas la même taille.
+        dollars = {day: known[Currency.DOLLAR] for day, known in rates.items()}
+        converted = [convert_candidate(candidate, dollars) for candidate in candidates]
+        update(Currency.DOLLAR, converted, convert_closes(closes, dollars))
+    write_json(path, write_books(books))
 
 
-def _measure(book: IdeaBook, report: SourceReport) -> None:
+def _measure(book: IdeaBook, currency: Currency, report: SourceReport) -> None:
     for market, steps in book.steps.items():
         report.measure(
             **{
-                f"{market}_examined": steps.examined,
-                f"{market}_growing": steps.growing,
-                f"{market}_fallen": steps.fallen,
-                f"{market}_ideas": sum(idea.market is market for idea in book.ideas),
+                f"{currency}_{market}_examined": steps.examined,
+                f"{currency}_{market}_growing": steps.growing,
+                f"{currency}_{market}_fallen": steps.fallen,
+                f"{currency}_{market}_ideas": sum(idea.market is market for idea in book.ideas),
             }
         )
-    report.measure(ideas=len(book.ideas), ideas_tracked=len(book.tracked))
+    report.measure(
+        **{f"{currency}_ideas": len(book.ideas), f"{currency}_tracked": len(book.tracked)}
+    )
 
 
 def _read_candidates(directory: Path, today: date) -> Iterator[Candidate]:
@@ -152,7 +164,7 @@ def _read_prices(directory: Path, family: Family, wanted: Collection[str]) -> _P
     """Cours en euros des titres voulus, dans tous les fichiers de cette famille."""
     found: dict[str, dict[date, TradedPrice]] = defaultdict(dict)
     for row in _rows(directory, family):
-        if row["isin"] in wanted and row["currency"] == EURO:
+        if row["isin"] in wanted and row["currency"] == Currency.EURO:
             price = TradedPrice(float(row["close"]), float(row["turnover"]))
             found[row["isin"]][date.fromisoformat(row["day"])] = price
     return found

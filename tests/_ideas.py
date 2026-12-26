@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from functools import cache
 from pathlib import Path
 
-from modules.portfolio.adapters.published_ideas import write_book
+from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
     Figure,
@@ -20,6 +20,7 @@ from modules.portfolio.entities.company_accounts import (
     Origin,
 )
 from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
     Abroad,
     Announcement,
@@ -49,8 +50,6 @@ LAST_DAY = date(2026, 12, 24)
 FILING = "https://www.sec.gov/Archives/edgar/data/1/000000000126000001-index.htm"
 APPLE, MICROSOFT, NVIDIA = "US0378331005", "US5949181045", "US67066G1040"
 FRENCH_DOCUMENT = "https://fr.ftp.opendatasoft.com/datadila/INFOFI/rapport-2026.pdf"
-# Dollars pour un euro, aux trois jours dont `book` a besoin.
-DOLLARS = {date(2026, 9, 30): 1.2, date(2026, 11, 25): 1.1, LAST_DAY: 1.05}
 _MILLION = 1e6
 # Ventes des neuf derniers trimestres, en millions : +60 % sur un an, contre +50 % juste avant.
 _SALES = (160, 150, 140, 130, 100, 100, 100, 100, 80)
@@ -244,11 +243,19 @@ def book(**changes: object) -> IdeaBook:
     return replace(base, **changes)  # type: ignore[arg-type]
 
 
-def edition(directory: Path, content: IdeaBook, generation: str = "20261226T041755Z") -> Path:
+def edition(
+    directory: Path,
+    content: IdeaBook,
+    generation: str = "20261226T041755Z",
+    in_dollars: IdeaBook | None = None,
+) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et le fichier qu'il cite."""
+    books = {Currency.EURO: content}
+    if in_dollars is not None:
+        books[Currency.DOLLAR] = in_dollars
     prepared, staged = directory / "prepared", directory / generation
     prepared.mkdir(parents=True, exist_ok=True)
-    write_json(prepared / IDEAS.file_name(), write_book(content))
+    write_json(prepared / IDEAS.file_name(), write_books(books))
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})

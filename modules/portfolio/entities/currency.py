@@ -1,4 +1,4 @@
-"""Devises dans lesquelles Iris peut montrer un cours."""
+"""Devises dans lesquelles Iris cherche des idées et montre des cours."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from enum import StrEnum
 
 
 class Currency(StrEnum):
-    """Devise d'affichage, dans l'ordre où elles sont proposées."""
+    """Devise d'une liste d'idées, dans l'ordre où elles sont proposées."""
 
     EURO = "EUR"
     DOLLAR = "USD"

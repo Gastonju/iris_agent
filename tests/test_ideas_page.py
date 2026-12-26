@@ -19,6 +19,7 @@ from modules.portfolio.entities.idea import (
     Argument,
     Doubt,
     Idea,
+    IdeaBook,
     Market,
     Obstacle,
     Region,
@@ -51,7 +52,6 @@ from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import THEMES, theme_manager
 from shared.web_file import WebFile
 from tests._ideas import (
-    DOLLARS,
     FILING,
     FRENCH_DOCUMENT,
     LAST_DAY,
@@ -79,8 +79,14 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
     del qt_app
     made: list[Portfolio] = []
 
-    def _make(*, today: date = TODAY, received: bool = True, **changes: object) -> Portfolio:
-        files = edition(tmp_path / f"robot{len(made)}", book(**changes))
+    def _make(
+        *,
+        today: date = TODAY,
+        received: bool = True,
+        in_dollars: IdeaBook | None = None,
+        **changes: object,
+    ) -> Portfolio:
+        files = edition(tmp_path / f"robot{len(made)}", book(**changes), in_dollars=in_dollars)
 
         def download(address: str, max_bytes: int) -> WebFile | None:
             del max_bytes
@@ -244,7 +250,7 @@ class TestIdeaFromAbroad:
     [
         (Argument(Doubt.REBOUND, -0.05), "il y a deux ans : −5 % depuis."),
         (Argument(Doubt.PILING_STOCKS, 3.237), "+324 % sur un an."),
-        (Argument(Doubt.WHOLE_SECTOR, -0.31), "la moitié ont perdu 31 % ou plus, en euros."),
+        (Argument(Doubt.WHOLE_SECTOR, -0.31), "la moitié ont perdu 31 % ou plus."),
         (Argument(Doubt.HEAVY_DEBT, 4.25), "il faudrait 4,2 ans de résultats"),
         (Argument(Doubt.HEAVY_DEBT), "aucun résultat pour les rembourser."),
     ],
@@ -308,7 +314,7 @@ class TestNothingToShow:
         old = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
         said = _said(_page(make(tracked=old)))
         assert "Iris ne propose plus d'idées" in said and "60,00 €" not in said
-        assert "Écart moyen avec lui, en euros : −12,0 points." in said
+        assert "Écart moyen avec lui : −12,0 points." in said
         assert "Tes thèmes" not in said
 
 
@@ -350,20 +356,23 @@ class TestSearch:
 
 
 class TestCurrency:
-    """Euro ou dollar : la personne choisit, et la page dit ce que cela change."""
+    """Euro ou dollar : la personne choisit, et chaque devise a sa liste et son bilan."""
 
     def test_dollars_in_one_click(self, make: Make) -> None:
-        module = make(dollars=DOLLARS)
-        page = _page(module)
-        assert "60,00 €" in _said(page) and "où ils sont en euros" in _said(page)
+        in_dollars = book(
+            ideas=(idea(price=63.0, high=120.0),), tracked=(tracked(gain=-0.14, ticker="USD1"),)
+        )
+        page = _page(make(in_dollars=in_dollars))
+        said = _said(page)
+        assert "60,00 €" in said and "les deux listes, et leurs bilans, peuvent différer" in said
         _button(page, "Dollar").click()
         said = _said(page)
         for text in (
             "63,00 $ le 24 décembre 2026, soit −48 % depuis les 120,00 $ du 30 septembre 2026.",
             "160 M USD au trimestre",
-            "converti au taux officiel de son jour",
             "convertis au taux de la Banque centrale européenne",
             "Source: ECB statistics.",
+            "(USD1)",
             "−14 %",
         ):
             assert text in said, text
@@ -372,15 +381,17 @@ class TestCurrency:
         assert "60,00 €" in _said(page) and "$" not in _said(page)
 
     def test_a_currency_is_always_chosen(self, make: Make) -> None:
-        page = _page(make(dollars=DOLLARS))
+        page = _page(make(in_dollars=book()))
         _button(page, "Euro").click()
         assert _button(page, "Euro").isChecked() and not _button(page, "Dollar").isChecked()
 
-    def test_without_the_rates_prices_stay_in_euros_and_it_is_said(self, make: Make) -> None:
+    def test_without_a_list_in_dollars_the_other_one_is_shown_and_it_is_said(
+        self, make: Make
+    ) -> None:
         page = _page(make())
         _button(page, "Dollar").click()
         said = _said(page)
-        assert "60,00 €" in said and "les cours restent en euros" in said
+        assert "60,00 €" in said and "Pas encore de liste en dollars" in said
         assert _button(page, "Dollar").isChecked()
 
 
@@ -441,7 +452,7 @@ class TestRecord:
         assert enough == (
             "Idées trouvées depuis le début : 20. Comptes suivants connus pour 20 : la croissance "
             "a tenu 20 fois. Suivies un an : 20, dont 20 qui ont fait mieux que le fonds Monde. "
-            "Écart moyen avec lui, en euros : +8,0 points."
+            "Écart moyen avec lui : +8,0 points."
         )
         doubtful = (replace(good, is_stale=True), *(good,) * 19)
         assert record_text(make(tracked=doubtful).record).endswith(

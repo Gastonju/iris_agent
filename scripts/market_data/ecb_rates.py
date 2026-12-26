@@ -1,8 +1,7 @@
 """Taux de change officiels, publiés par la Banque centrale européenne.
 
-Ils servent à comparer la taille de sociétés qui comptent en devises différentes. Celui du dollar
-est aussi publié avec les idées, jour par jour et sans être modifié : l'application peut alors
-montrer les cours en dollars.
+Ils servent à comparer la taille de sociétés qui comptent en devises différentes, et à passer les
+cours en dollars, chacun au taux de son jour. Aucun taux n'est publié tel quel.
 """
 
 from __future__ import annotations
@@ -15,20 +14,19 @@ import zlib
 from collections.abc import Iterable
 from datetime import date, timedelta
 
+from modules.portfolio.entities.currency import Currency
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import download
 
 NOTICE = "Source: ECB statistics."
-EURO, DOLLAR = "EUR", "USD"
 
 _HOST = "www.ecb.europa.eu"
 _URL = f"https://{_HOST}/stats/eurofxref/eurofxref-hist.zip"
 _FILE = "eurofxref-hist.csv"
 _MAX_BYTES = 5_000_000
 _MAX_FILE_BYTES = 20_000_000
-# Aucun montant montré n'est plus ancien : les premières idées datent de décembre 2026, et leur plus
-# haut est cherché sur six mois.
-_FIRST_DAY = date(2026, 1, 1)
+# Les cours que le projet connaît commencent le 10 septembre 2025.
+_FIRST_DAY = date(2025, 9, 1)
 # La BCE suit une trentaine de devises. Nettement moins, et le fichier est coupé.
 _FEWEST_CURRENCIES = 20
 _UNKNOWN = "N/A"
@@ -37,7 +35,7 @@ _OLDEST = timedelta(days=7)
 
 
 def download_rates(today: date, report: SourceReport) -> dict[date, dict[str, float]]:
-    """Lit les taux de chaque jour depuis le début de 2026.
+    """Lit les taux de chaque jour depuis septembre 2025.
 
     Args:
         today: Jour en cours.
@@ -84,8 +82,8 @@ def _read_days(rows: Iterable[dict[str, str]]) -> Iterable[tuple[date, dict[str,
             for name, text in row.items()
             if name and name != "Date" and text and text != _UNKNOWN
         }
-        if len(known) < _FEWEST_CURRENCIES or DOLLAR not in known:
+        if len(known) < _FEWEST_CURRENCIES or Currency.DOLLAR not in known:
             raise ValueError(f"taux de la BCE incomplets le {day}")
         if not all(0 < rate < math.inf for rate in known.values()):
             raise ValueError(f"taux de la BCE impossible le {day}")
-        yield day, {EURO: 1.0, **known}
+        yield day, {Currency.EURO: 1.0, **known}

@@ -14,8 +14,14 @@ from typing import Any
 
 import pytest
 
-from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book, write_book
+from modules.portfolio.adapters.published_ideas import (
+    VERSION,
+    UnreadableIdeas,
+    read_books,
+    write_books,
+)
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
     Candidate,
     IdeaBook,
@@ -32,6 +38,7 @@ from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_bo
 from scripts.market_data import datasets, ideas
 from scripts.market_data.run_report import SourceReport
 from tests._ideas import (
+    APPLE,
     FILING,
     FRENCH_DOCUMENT,
     LAST_DAY,
@@ -41,6 +48,7 @@ from tests._ideas import (
     foreign,
     foreign_idea,
     listing,
+    prices,
     quarters,
     tracked,
 )
@@ -263,26 +271,32 @@ class TestFile:
 
     @staticmethod
     def _content(found: IdeaBook) -> dict[str, Any]:
-        content: dict[str, Any] = json.loads(json.dumps(write_book(found), allow_nan=False))
+        """Un bilan tel qu'il est écrit dans le fichier, prêt à être abîmé."""
+        text = json.dumps(write_books({Currency.EURO: found}), allow_nan=False)
+        content: dict[str, Any] = json.loads(text)["books"]["EUR"]
         return content
+
+    @staticmethod
+    def _read(content: object, today: date) -> IdeaBook:
+        return read_books({"version": VERSION, "books": {"EUR": content}}, today)[Currency.EURO]
 
     def test_round_trip(self) -> None:
         uncertain = tracked("3", is_worst_case=True, is_stale=True)
         full = book(tracked=(tracked(), tracked("2", next_growth=0.2, fund_gain=None), uncertain))
-        assert read_book(self._content(full), TODAY) == full
+        assert self._read(self._content(full), TODAY) == full
         found = _update(None, candidate())
         official = replace(found, ideas=(replace(found.ideas[0], accounts_source=FILING),))
-        assert read_book(self._content(official), TODAY) == official
+        assert self._read(self._content(official), TODAY) == official
         empty = book(ideas=(), tracked=())
-        assert read_book(self._content(empty), TODAY) == empty
+        assert self._read(self._content(empty), TODAY) == empty
 
     def test_ideas_from_abroad(self) -> None:
         steps = {Market.AMERICAN: SearchSteps(1, 1, 1), Market.WORLD: SearchSteps(9, 2, 4)}
         found = book(steps=steps, ideas=(foreign_idea(),))
-        assert read_book(self._content(found), TODAY) == found
+        assert self._read(self._content(found), TODAY) == found
         known = {"accounts_day": date(2026, 9, 15), "accounts_source": FRENCH_DOCUMENT}
         french = replace(found, ideas=(foreign_idea(**known),))
-        assert read_book(self._content(french), TODAY) == french
+        assert self._read(self._content(french), TODAY) == french
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -300,20 +314,20 @@ class TestFile:
         content = self._content(book(ideas=(foreign_idea(),)))
         content["ideas"][0][field] = value
         with pytest.raises(UnreadableIdeas):
-            read_book(content, TODAY)
+            self._read(content, TODAY)
 
     @pytest.mark.parametrize("page", [FILING, "https://example.com/rapport.pdf"])
     def test_link_from_abroad_is_the_official_site(self, page: str) -> None:
         content = self._content(book(ideas=(foreign_idea(),)))
         content["ideas"][0] |= {"accounts_day": "2026-09-15", "accounts_source": page}
         with pytest.raises(UnreadableIdeas, match="source inattendue"):
-            read_book(content, TODAY)
+            self._read(content, TODAY)
 
     def test_american_idea_never_goes_without_its_documents(self) -> None:
         content = self._content(book())
         content["ideas"][0] |= {"accounts_day": None, "accounts_source": ""}
         with pytest.raises(UnreadableIdeas, match="source manquante"):
-            read_book(content, TODAY)
+            self._read(content, TODAY)
 
     def test_first_version_keeps_every_idea(self) -> None:
         """Les idées publiées avant la recherche hors des États-Unis restent dans le bilan."""
@@ -330,11 +344,10 @@ class TestFile:
             for name in ("market", "region", "country", "theme"):
                 del row[name]
             row["sic"] = "3674"
-        del old["dollars"]
-        assert read_book(old, TODAY) == now
+        assert read_books(old, TODAY) == {Currency.EURO: now}
         assert now.ideas[0].region is Region.UNITED_STATES
         with pytest.raises(UnreadableIdeas):
-            read_book(old | {"version": 2}, TODAY)
+            read_books(old | {"version": 2}, TODAY)
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -363,38 +376,60 @@ class TestFile:
         content = self._content(book())
         content["ideas"][0][field] = value
         with pytest.raises(UnreadableIdeas):
-            read_book(content, TODAY)
+            self._read(content, TODAY)
 
     @pytest.mark.parametrize("field", ["arguments", "price_day", "accounts_source"])
     def test_missing_field(self, field: str) -> None:
         content = self._content(book())
         del content["ideas"][0][field]
         with pytest.raises(UnreadableIdeas):
-            read_book(content, TODAY)
+            self._read(content, TODAY)
 
     @pytest.mark.parametrize(
         ("field", "value"),
         [
-            ("version", 3),
             ("searched_on", "2026-12-27"),
             ("prices_until", "2026-12-28"),
             ("steps", []),
             ("tracked", None),
             ("extra", 1),
-            ("dollars", {"2026-12-28": 1.1}),
-            ("dollars", {"2026-12-24": 0}),
-            ("dollars", {"2026-12-24": "1.1"}),
-            ("dollars", {"24/12/2026": 1.1}),
         ],
     )
     def test_file_as_a_whole(self, field: str, value: object) -> None:
         with pytest.raises(UnreadableIdeas):
-            read_book(self._content(book()) | {field: value}, TODAY)
+            self._read(self._content(book()) | {field: value}, TODAY)
 
     @pytest.mark.parametrize("content", [None, [], {}, "x", 3])
     def test_other_content(self, content: object) -> None:
         with pytest.raises(UnreadableIdeas):
-            read_book(content, TODAY)
+            read_books(content, TODAY)
+
+    def test_each_currency_has_its_own_book(self) -> None:
+        books = {Currency.EURO: book(), Currency.DOLLAR: book(ideas=())}
+        assert read_books(json.loads(json.dumps(write_books(books))), TODAY) == books
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"version": 3},
+            {"extra": 1},
+            {"books": {}},
+            {"books": None},
+            {"books": {"USD": "euros"}},
+            {"books": {"EUR": "euros", "GBP": "euros"}},
+            {"books": {"EUR": "euros", "USD": {}}},
+        ],
+        ids=["version", "champ", "vide", "absent", "sans euros", "inconnue", "dollars abîmés"],
+    )
+    def test_books_as_a_whole(self, change: dict[str, Any]) -> None:
+        books = change.get("books")
+        if isinstance(books, dict):
+            good = self._content(book())
+            books = {key: good if value == "euros" else value for key, value in books.items()}
+            change = {"books": books}
+        content = {"version": VERSION, "books": {"EUR": self._content(book())}} | change
+        with pytest.raises(UnreadableIdeas):
+            read_books(content, TODAY)
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -411,7 +446,7 @@ class TestFile:
         content = self._content(book())
         content["tracked"][0][field] = value
         with pytest.raises(UnreadableIdeas):
-            read_book(content, TODAY)
+            self._read(content, TODAY)
 
 
 def _table(directory: Path, family: datasets.Family, part: str, *rows: dict[str, object]) -> None:
@@ -493,7 +528,12 @@ class TestNight:
         ideas.prepare_ideas(directory, today, report)
         path = directory / "ideas.json.gz"
         assert datasets.check_dataset(path, datasets.IDEAS, today).records > 0
-        return read_book(json.loads(gzip.decompress(path.read_bytes())), today), report
+        return TestNight._published(directory, today)[Currency.EURO], report
+
+    @staticmethod
+    def _published(directory: Path, today: date = TODAY) -> dict[Currency, IdeaBook]:
+        content = gzip.decompress((directory / "ideas.json.gz").read_bytes())
+        return read_books(json.loads(content), today)
 
     def test_idea_found_in_the_files(self, night: Path) -> None:
         found, report = self._prepare(night)
@@ -502,29 +542,73 @@ class TestNight:
         assert idea.theme is Theme.ELECTRONICS
         assert (idea.guidance_raised, idea.price) == (True, pytest.approx(60.0))
         assert found.tracked[0].fund_gain == 0.0
-        assert report.coverage["ideas"] == report.coverage["american_examined"] == 1
+        assert report.coverage["EUR_ideas"] == report.coverage["EUR_american_examined"] == 1
+        # Sans les taux de change, aucune liste en dollars.
+        assert set(self._published(night)) == {Currency.EURO}
         assert report.problems == []
 
     def test_ideas_from_abroad_join_the_american_ones(self, night: Path) -> None:
         report = SourceReport()
         abroad = [foreign("DE0007164600", 2)]
-        rates = {
-            LAST_DAY: {"EUR": 1.0, "USD": 1.05},
-            LAST_DAY - timedelta(1): {"USD": 1.06},
-        }
-        ideas.prepare_ideas(night, TODAY, report, abroad, rates)
+        ideas.prepare_ideas(night, TODAY, report, abroad, self._rates())
         path = night / "ideas.json.gz"
         assert datasets.check_dataset(path, datasets.IDEAS, TODAY).records > 0
-        found = read_book(json.loads(gzip.decompress(path.read_bytes())), TODAY)
+        found = self._published(night)[Currency.EURO]
         assert {idea.company for idea in found.ideas} == {"1", "DE0007164600"}
-        assert (report.coverage["world_ideas"], report.coverage["american_ideas"]) == (1, 1)
-        assert found.dollars == {LAST_DAY: 1.05, LAST_DAY - timedelta(1): 1.06}
+        assert report.coverage["EUR_world_ideas"] == report.coverage["EUR_american_ideas"] == 1
         # La nuit suivante, le reste du monde a manqué : l'idée reste suivie, et sort de la liste.
         after, _ = self._prepare(night)
         assert [idea.company for idea in after.ideas] == ["1"]
         assert {idea.company for idea in after.tracked} == {"1", "DE0007164600"}
         assert set(after.steps) == {Market.AMERICAN}
-        assert after.dollars == found.dollars
+
+    @staticmethod
+    def _rates(start: float = 1.0, end: float = 1.0) -> dict[date, dict[str, float]]:
+        """Un taux par jour ouvré, stable puis changé au milieu de la chute de l'action."""
+        days = (LAST_DAY - timedelta(back) for back in range(400))
+        return {
+            day: {"EUR": 1.0, "USD": end if day >= date(2026, 11, 15) else start}
+            for day in days
+            if day.weekday() < 5
+        }
+
+    @pytest.mark.parametrize(
+        ("last", "end", "in_euros", "in_dollars"),
+        [
+            (72.0, 1.0, 0, 0),
+            # L'action perd 28 % en euros. Si le dollar monte, elle perd davantage en dollars.
+            (72.0, 0.9, 0, 1),
+            (60.0, 1.0, 1, 1),
+            # S'il baisse, elle a moins chuté pour qui compte en dollars.
+            (68.0, 1.1, 1, 0),
+        ],
+    )
+    def test_each_currency_has_its_own_search(
+        self, night: Path, last: float, end: float, in_euros: int, in_dollars: int
+    ) -> None:
+        rows = [
+            {"isin": APPLE, "day": day, "close": p.close, "currency": "EUR", "turnover": 5_000}
+            for day, p in prices(last=last).items()
+        ]
+        _table(night, datasets.SPARCERO_PRICES, "2026-12", *rows)
+        report = SourceReport()
+        ideas.prepare_ideas(night, TODAY, report, (), self._rates(end=end))
+        books = self._published(night)
+        assert len(books[Currency.EURO].ideas) == report.coverage["EUR_ideas"] == in_euros
+        assert len(books[Currency.DOLLAR].ideas) == report.coverage["USD_ideas"] == in_dollars
+        for idea in books[Currency.DOLLAR].ideas:
+            assert idea.price == pytest.approx(last * end, rel=0.05)
+            assert idea.revenue == 160e6
+
+    def test_a_night_without_rates_keeps_the_book_in_dollars(self, night: Path) -> None:
+        ideas.prepare_ideas(night, TODAY, SourceReport(), (), self._rates())
+        first = self._published(night)[Currency.DOLLAR]
+        assert first.tracked
+        tomorrow = TODAY + timedelta(1)
+        self._prepare(night, tomorrow)
+        after = self._published(night, tomorrow)
+        assert after[Currency.DOLLAR] == first
+        assert after[Currency.EURO].searched_on == tomorrow
 
     def test_second_night_completes_the_first(self, night: Path) -> None:
         first, _ = self._prepare(night)

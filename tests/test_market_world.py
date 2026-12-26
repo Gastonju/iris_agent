@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from modules.portfolio.adapters.published_ideas import write_book
+from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
     Figure,
@@ -25,6 +25,7 @@ from modules.portfolio.entities.company_accounts import (
     Origin,
     Rejection,
 )
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.idea import Candidate, Market, Region, Theme
 from modules.portfolio.use_cases.find_ideas import find_ideas
@@ -70,9 +71,9 @@ class TestRates:
         return ecb_rates.download_rates(TODAY, report), report
 
     def test_units_for_one_euro_each_day(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        days = ("2026-12-24", "2026-12-23", "2026-01-02", "2025-12-31", "1999-01-04")
+        days = ("2026-12-24", "2026-12-23", "2025-09-01", "2025-08-29", "1999-01-04")
         rates, report = self._read(monkeypatch, self._archive(*days))
-        assert set(rates) == {date(2026, 12, 24), date(2026, 12, 23), date(2026, 1, 2)}
+        assert set(rates) == {date(2026, 12, 24), date(2026, 12, 23), date(2025, 9, 1)}
         last = rates[date(2026, 12, 24)]
         assert (last["EUR"], last["USD"], len(last)) == (1.0, 1.1723, 31)
         assert report.coverage == {"days": 3, "currencies": 30, "last_day": "2026-12-24"}
@@ -405,6 +406,7 @@ class _Night:
         ]
         self.falls = {_TOTAL: 60.0, _SAP: 60.0, _TOYOTA: 60.0}
         self.turnover: dict[str, float] = {}
+        self.dollars: dict[date, float] = {}
         self.accounts: dict[str, FiledAccounts] = {}
         self.documents: dict[tuple[str, ...], list[french_accounts.Filing]] = {}
         self.priced: list[str] = []
@@ -438,7 +440,9 @@ class _Night:
         return self.documents.get(kinds, [])
 
     def run(self) -> dict[str, Candidate]:
-        found = world_companies.read_candidates(_KEY, self.directory, TODAY, self.report)
+        found = world_companies.read_candidates(
+            _KEY, self.directory, TODAY, self.report, self.dollars
+        )
         assert len({candidate.company for candidate in found}) == len(found)
         return {candidate.company: candidate for candidate in found}
 
@@ -509,6 +513,16 @@ class TestCandidates:
         assert found[_SAP].listings and not found[_SAP].history.quarters
         assert len(found[_TOTAL].history.quarters) == 4
 
+    def test_a_fall_in_dollars_only_is_asked_too(self, night: _Night) -> None:
+        night.falls = {_TOTAL: 72.0, _SAP: 60.0, _TOYOTA: 90.0}
+        days = (TODAY - timedelta(back) for back in range(400))
+        night.dollars = {day: 0.9 if day >= date(2026, 10, 1) else 1.0 for day in days}
+        found = night.run()
+        assert set(night.asked) == {_TOTAL, _SAP}
+        # Les cours rendus restent en euros : la conversion vient au moment de chercher.
+        last = max(found[_TOTAL].listings[0].prices)
+        assert found[_TOTAL].listings[0].prices[last].close == pytest.approx(72.0, rel=0.05)
+
     def test_most_traded_first_when_there_are_too_many(
         self, night: _Night, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -526,13 +540,15 @@ class TestCandidates:
         answered = {"next_period_end": date(2026, 6, 30)}
         known = book(
             tracked=(
-                tracked(_SAP, isin=_SAP),
                 tracked(_TOYOTA, isin=_TOYOTA, **answered),
                 tracked("1"),
                 tracked("FR0000131104", isin="FR0000131104"),
             )
         )
-        write_json(night.directory / "ideas.json.gz", write_book(known))
+        # Une idée peut n'être suivie que dans l'une des deux devises.
+        in_dollars = book(tracked=(tracked(_SAP, isin=_SAP),))
+        books = {Currency.EURO: known, Currency.DOLLAR: in_dollars}
+        write_json(night.directory / "ideas.json.gz", write_books(books))
         night.turnover = {_TOTAL: 9_000.0}
         night.run()
         assert night.asked == [_SAP, _TOTAL]

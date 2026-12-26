@@ -275,9 +275,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   is quoted […] and that the statistics (including metadata) are not modified* », « *irrespective of any
   subsequent commercial or non-commercial use* ».
 - **Données** : [taux de change de référence du jour](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
-  Ils servent à comparer la taille des sociétés. Celui du dollar est aussi publié avec les idées, jour
-  par jour depuis janvier 2026 et **sans être modifié** : l'application s'en sert pour montrer les
-  cours en dollars à qui le choisit.
+  Ils servent à comparer la taille des sociétés, et à passer les cours en dollars, chacun au taux de
+  son jour, pour la liste d'idées en dollars. **Aucun taux n'est publié tel quel.**
 - **Mention** : « Source: ECB statistics. »
 - **Exactitude** : ces taux sont publiés « *for information purposes only* ». La BCE déconseille fortement
   de s'en servir pour une transaction, ce qu'Iris ne fait pas.
@@ -290,7 +289,7 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : la liste du jour et le bilan des idées passées (`ideas.json.gz`). Rien n'est
   téléchargé pour elles seules : tout est calculé avec les sources de ce registre. Le fichier cite
   quelques cours et quelques chiffres par société, l'adresse des documents officiels quand elle est
-  publique, le taux officiel du dollar, et aucun texte des annonces.
+  publique, et aucun texte des annonces.
 - **Republier** : aux conditions des sources, avec leurs mentions. Tant que des cours d'Euronext, ou
   des cours et des comptes de Sparcero, servent au calcul, **pas dans une offre payante sans leur
   accord**.

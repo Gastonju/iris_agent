@@ -20,7 +20,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from modules.portfolio.adapters.published_accounts import UnreadableAccounts, read_company
-from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book
+from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
 from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, Filing
 from modules.portfolio.entities.idea import (
     Abroad,
@@ -33,6 +33,7 @@ from modules.portfolio.entities.idea import (
 )
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.statement import StatementHistory, StatementKind
+from modules.portfolio.use_cases.convert_prices import convert_candidate
 from modules.portfolio.use_cases.find_ideas import has_fallen, read_decline
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from modules.portfolio.use_cases.track_ideas import FOLLOWED
@@ -154,7 +155,11 @@ _THEME_OF_SECTOR = {
 
 
 def read_candidates(
-    key: str, directory: Path, today: date, report: SourceReport
+    key: str,
+    directory: Path,
+    today: date,
+    report: SourceReport,
+    dollars: Mapping[date, float],
 ) -> list[Candidate]:
     """Réunit les sociétés qui ont un cours, avec les comptes de celles qui ont chuté.
 
@@ -163,6 +168,8 @@ def read_candidates(
         directory: Fichiers de cette nuit et des précédentes.
         today: Jour en cours.
         report: Compte rendu à remplir.
+        dollars: Dollars pour un euro, par jour ouvré. Les comptes des actions qui n'ont chuté que
+            dans cette devise sont demandés aussi.
 
     Raises:
         DownloadError: Sparcero ne répond pas, ou les demandes du jour sont épuisées.
@@ -184,7 +191,7 @@ def read_candidates(
         )
         for isin, listing in listings.items()
     }
-    asked = _choose(candidates, _waiting(directory, today), today)
+    asked = _choose(candidates, _waiting(directory, today), today, dollars)
     accounts = download_half_years(key, asked, today, report)
     official = _official_accounts(directory, [profiles[isin] for isin in accounts])
     reports, announcements = _french_documents(
@@ -247,24 +254,33 @@ def _waiting(directory: Path, today: date) -> list[str]:
     if not path.exists():
         return []
     try:
-        tracked = read_book(read_json(path), today).tracked
+        books = read_books(read_json(path), today)
     except UnreadableIdeas as error:
         raise ValueError(str(error)) from error
     return [
         idea.company
-        for idea in tracked
+        for book in books.values()
+        for idea in book.tracked
         if is_valid_isin(idea.company)
         and idea.next_period_end is None
         and today - idea.found_on < FOLLOWED
     ]
 
 
-def _choose(candidates: Mapping[str, Candidate], waiting: Iterable[str], today: date) -> list[str]:
+def _choose(
+    candidates: Mapping[str, Candidate],
+    waiting: Iterable[str],
+    today: date,
+    dollars: Mapping[date, float],
+) -> list[str]:
     """Sociétés dont demander les comptes : les idées en attente, puis les chutes, sans dépasser."""
     traded = {}
     for isin, candidate in candidates.items():
-        decline = read_decline(candidate, today)
-        if decline is not None and has_fallen(decline):
+        declines = (
+            read_decline(known, today)
+            for known in (candidate, convert_candidate(candidate, dollars))
+        )
+        if any(decline is not None and has_fallen(decline) for decline in declines):
             prices = candidate.listings[0].prices.items()
             traded[isin] = sum(p.turnover for day, p in prices if day >= today - _RECENT_TRADES)
     fallen = sorted(traded, key=lambda isin: -traded[isin])

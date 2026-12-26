@@ -108,7 +108,7 @@ class Listing:
     Attributes:
         ticker: Son code en bourse, dans son pays.
         isin: Son code international.
-        prices: Ses cours bruts en euros, par jour de bourse.
+        prices: Ses cours bruts, par jour de bourse, tous dans la même devise.
         jumps: Ses sauts de prix, expliqués ou non.
     """
 
@@ -201,9 +201,9 @@ class Idea:
         backlog_growth: Variation sur un an des commandes à livrer, `None` si elle n'en publie pas.
         guidance_raised: Vrai si la direction dit relever ses prévisions.
         price_day: Jour du dernier cours.
-        price: Ce cours, en euros.
+        price: Ce cours, dans la devise de la liste.
         high_day: Jour du plus haut des six derniers mois.
-        high: Ce plus haut, en euros, corrigé des divisions d'actions.
+        high: Ce plus haut, dans la même devise, corrigé des divisions d'actions.
         arguments: Ce qui contredit l'idée, le plus fort en premier. Jamais vide.
         next_accounts_by: Jour où ses prochains comptes doivent être sortis, d'après la loi.
         moves_with: Autres idées du jour dont l'action bouge comme la sienne : un seul pari.
@@ -297,7 +297,7 @@ class TrackedIdea:
         growth: Hausse des ventes cette période-là.
         among_first: Vrai si elle faisait partie des trois affichées d'office ce jour-là.
         price_day: Jour du cours de départ.
-        price: Cours de départ, en euros.
+        price: Cours de départ, dans la devise de la liste.
         measured_on: Jour du dernier cours qui a servi à la mesurer.
         gain: Variation de l'action entre ces deux jours, sans les dividendes.
         fund_gain: Variation du fonds Monde entre les mêmes jours, `None` s'il est inconnu.
@@ -339,7 +339,9 @@ class TrackedIdea:
 
 @dataclass(frozen=True)
 class IdeaBook:
-    """Tout ce qui est publié sur les idées.
+    """Tout ce qui est publié sur les idées cherchées dans une devise.
+
+    Tous ses cours et tous ses gains sont dans cette devise.
 
     Attributes:
         searched_on: Jour du dernier tri.
@@ -347,7 +349,6 @@ class IdeaBook:
         steps: Compte des étapes de ce tri, pour chaque marché cherché ce jour-là.
         ideas: Idées du jour, la plus appuyée en premier.
         tracked: Toutes les idées sorties depuis le début, de la plus ancienne à la plus récente.
-        dollars: Dollars pour un euro, par jour ouvré. Vide si ces taux n'ont jamais été reçus.
     """
 
     searched_on: date
@@ -355,4 +356,3 @@ class IdeaBook:
     steps: Mapping[Market, SearchSteps]
     ideas: tuple[Idea, ...] = ()
     tracked: tuple[TrackedIdea, ...] = ()
-    dollars: Mapping[date, float] = field(default_factory=dict)

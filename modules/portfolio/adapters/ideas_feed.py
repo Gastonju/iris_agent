@@ -14,13 +14,14 @@ import json
 import logging
 import re
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book
+from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import IdeaBook, Market
 from shared.app_paths import app_data_dir
 from shared.web_file import WebFile, web_file
@@ -46,9 +47,9 @@ Download = Callable[[str, int], WebFile | None]
 
 @dataclass(frozen=True)
 class Edition:
-    """Les idées publiées, et les mentions à montrer avec elles."""
+    """Les idées publiées dans chaque devise, et les mentions à montrer avec elles."""
 
-    book: IdeaBook
+    books: Mapping[Currency, IdeaBook]
     notices: tuple[str, ...]
 
 
@@ -168,8 +169,9 @@ def _read_edition(manifest: Any, content: bytes, today: date) -> Edition:
     """
     if _digest(content) != _cited_file(manifest)[1]:
         raise UnreadableIdeas("empreinte différente")
-    book = read_book(_parse(_decompress(content)), today)
-    return Edition(book, _notices(manifest, Market.WORLD in book.steps or bool(book.dollars)))
+    books = read_books(_parse(_decompress(content)), today)
+    uses_all = Currency.DOLLAR in books or Market.WORLD in books[Currency.EURO].steps
+    return Edition(books, _notices(manifest, uses_all))
 
 
 def _parse(content: bytes) -> Any:
