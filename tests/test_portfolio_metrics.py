@@ -16,6 +16,7 @@ from modules.portfolio.entities.metric import (
     Confidence,
     Growth,
     Metric,
+    MetricDefinition,
     QuarterlyGrowth,
     Status,
     Unit,
@@ -39,7 +40,8 @@ from modules.portfolio.use_cases.calculate_metrics import calculate_metric
 from modules.portfolio.use_cases.derive_amounts import combine, find_amount
 from modules.portfolio.use_cases.metric_catalog import CATALOG, definitions_for
 from modules.portfolio.use_cases.prepare_statements import prepare_history
-from tests._statements import TODAY, filed_quarters, filed_years, measure, replay
+from modules.portfolio.use_cases.value_statement import value_statement
+from tests._statements import TODAY, filed_quarters, filed_years, measure, quoted, replay
 
 # Une société simple, dont tous les résultats se vérifient de tête.
 _YEAR_2025 = {
@@ -524,9 +526,15 @@ class TestQuarters:
         assert history.trailing_years == ()
 
     def test_average_number_of_shares_is_not_added_up(self) -> None:
-        rows = [{"net_income_group": 1.0, "diluted_shares": 5.0} for _ in range(4)]
-        (year,) = prepare_history(None, filed_quarters(*rows), TODAY).trailing_years
-        assert year.amounts.keys() == {Figure.NET_INCOME_GROUP}
+        rows = [{"net_income_group": 1.0, "diluted_shares": 5.0 + n} for n in range(4)]
+        history = prepare_history(None, filed_quarters(*rows), TODAY)
+        (year,) = history.trailing_years
+        assert year.amounts.keys() == {Figure.NET_INCOME_GROUP, Figure.DILUTED_SHARES}
+        # Celle du dernier trimestre, avec les dates de ce trimestre.
+        assert (
+            year.amounts[Figure.DILUTED_SHARES]
+            == (history.quarters[0].amounts[Figure.DILUTED_SHARES])
+        )
 
 
 class TestTime:
@@ -556,13 +564,20 @@ class TestProof:
     @pytest.mark.parametrize(
         "definition", definitions_for(StatementKind.YEAR), ids=lambda definition: definition.id
     )
-    def test_the_written_formula_gives_the_result(self, definition: object) -> None:
+    def test_the_written_formula_gives_the_result(self, definition: MetricDefinition) -> None:
         years = filed_years(
-            {**_YEAR_2025, "capex_intangible": 5.0},
+            {
+                **_YEAR_2025,
+                "capex_intangible": 5.0,
+                "shares_outstanding": 100.0,
+                "dividend_per_share": 0.4,
+            },
             {**_YEAR_2024, "capex_intangible": 4.0},
             *({"revenue": 700.0 - 50 * n, "net_income_group": 50.0 - n} for n in range(4)),
         )
-        metric = measure(getattr(definition, "id"), years)
+        history = prepare_history(years, None, TODAY)
+        first = value_statement(history.years[0], quoted(), TODAY)
+        metric = calculate_metric(definition, first, history.years)
         assert metric.value is not None, metric.reason
         assert abs(replay(metric.formula, metric.inputs) - metric.value) < Decimal("1e-20")
 

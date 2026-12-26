@@ -65,6 +65,7 @@ _CATEGORIES = {
     Category.LIQUIDITY: "Liquidité",
     Category.SOLVENCY: "Dettes",
     Category.CASH_FLOW: "Qualité de la trésorerie",
+    Category.VALUATION: "Valorisation",
 }
 _UNITS = {
     Unit.PERCENT: "pourcentage (0,25 se lit 25 %)",

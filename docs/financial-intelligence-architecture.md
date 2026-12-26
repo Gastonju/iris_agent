@@ -43,7 +43,7 @@ fichiers communs ──► adapters ──► use_cases ──► profil de la s
 | Couche du cahier des charges | Où |
 |---|---|
 | A. Données | `adapters/published_accounts.py` relit les fichiers communs ; `use_cases/prepare_statements.py` en fait des relevés (exercice, trimestre, douze derniers mois) |
-| B. Calculs | `use_cases/metric_catalog.py` définit chaque indicateur ; `derive_amounts.py` et `calculate_metrics.py` calculent |
+| B. Calculs | `use_cases/metric_catalog.py` définit chaque indicateur ; `derive_amounts.py` et `calculate_metrics.py` calculent ; `value_statement.py` ajoute à un relevé ce qui dépend d'un cours |
 | C. Interprétation | `use_cases/detect_anomalies.py`, `interpret_metrics.py`, `compare_companies.py` |
 | D. Profil | `use_cases/build_financial_profile.py`, `adapters/profile_export.py` |
 | E. Écran | Rien pour l'instant. L'écran lira le profil et n'y ajoutera aucun calcul |
@@ -105,6 +105,25 @@ Les définitions complètes sont dans le catalogue. Voici les choix discutables,
 **Une composante optionnelle absente n'est jamais supposée nulle en silence.** Pour la dette, les
 placements ou les incorporels, le calcul porte une réserve qui la nomme.
 
+## Le nombre d'actions
+
+C'est l'entrée la plus fragile d'une valorisation : une erreur d'unité multiplie tout par mille. Un
+nombre d'actions ne sert donc que si **un autre chiffre le confirme**, à un facteur 2,5 près.
+
+1. Celui du bilan, confirmé par la moyenne diluée, par « bénéfice / bénéfice par action », ou par le
+   rapport annuel précédent.
+2. Sinon la moyenne diluée, confirmée de la même façon (`estimated`).
+3. Sinon « bénéfice / bénéfice par action » (`estimated`), si l'arrondi au centime ne le fausse pas.
+
+| Piège rencontré dans les vrais rapports | Réponse |
+|---|---|
+| Tout est écrit en milliers ou en millions (McDonald's, Nutanix) : les deux comptages se confirment à tort | Corrigé si le bénéfice par action le prouve, avec la réserve `share_count_written_in_thousands_or_millions` |
+| La même erreur, sans bénéfice par action pour la prouver | Refusé si la société vaut moins de 5 % de ses capitaux propres, ou plus de mille fois son actif |
+| Une seule sorte d'actions étiquetée | Le nombre est loin de la moyenne : c'est elle qui sert |
+| Bénéfice par action mille fois trop grand (NRJ Group : 1 080 € pour un titre à 6 €) | Un montant par action au-dessus du cours, que rien ne confirme, est refusé |
+| Division d'actions depuis la publication | Appliquée si elle est prouvée ; un saut de prix inexpliqué bloque toute la valorisation |
+| Certificat étranger : Sanofi vaut 52 $ à New York et 101 € à Paris, car un certificat représente une demi-action | Pas de capitalisation (`unknown_share_ratio`) |
+
 ## Le temps
 
 Quatre dates ne se confondent jamais : fin de la période, publication du rapport, jour du cours, jour
@@ -160,7 +179,7 @@ sont dans le document de validation.
 | 1 | Nouveaux chiffres et historique | fait |
 | 2 | Rentabilité et croissance | fait |
 | 3 | Liquidité, solvabilité, qualité de la trésorerie | fait |
-| 4 | Valorisation | à faire |
+| 4 | Valorisation | fait |
 | 5 | Tendances et anomalies | à faire |
 | 6 | Comparaisons et métiers | à faire |
 | 7 | Validation sur de vraies sociétés | à faire |

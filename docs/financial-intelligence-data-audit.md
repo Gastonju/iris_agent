@@ -206,6 +206,28 @@ de secours ont été essayées et **écartées** : l'une comprend l'argent bloqu
 dans 12 % des cas), l'autre n'est parfois qu'une petite partie (250 millions au lieu de 5,5 milliards
 chez Target).
 
+## Ce que permettent les cours
+
+Essai avec les vrais cours du 25 décembre 2026 : 5 677 sociétés ont à la fois un cours et douze mois de
+comptes publiés avant lui.
+
+| Indicateur | France (271) | États-Unis, norme américaine (4 904) | États-Unis, IFRS (502) |
+|---|---|---|---|
+| Capitalisation | 75 % | 77 % | 29 % |
+| Cours / bénéfice | 60 %, et 27 % en perte | 45 %, et 33 % en perte | 23 % |
+| Cours / capitaux propres | 69 % | 69 % | 28 % |
+| Valeur d'entreprise | 42 % | 35 % | 20 % |
+| Valeur d'entreprise / EBITDA | 16 % | 17 % | 11 % |
+| Rendement du dividende | 68 % | 28 % | 16 % |
+
+Presque tout est marqué « estimé » aux États-Unis, car le prix de la SEC n'est pas une clôture. Les trois
+premières causes de refus y sont un saut de prix inexpliqué (688 sociétés), un nombre d'actions absent
+(environ 220) et des comptes dans une autre devise que le dollar (une centaine). Pour la valeur
+d'entreprise, c'est la dette, introuvable dans une société sur trois.
+
+Les valeurs médianes sont celles qu'on attend d'un marché : 19 fois le bénéfice aux États-Unis et 17 en
+France ; 1,9 et 1,4 fois les capitaux propres.
+
 ## Points d'attention entre les deux normes
 
 - **Loyers.** En IFRS, un loyer devient un amortissement et un intérêt ; en US GAAP, un loyer

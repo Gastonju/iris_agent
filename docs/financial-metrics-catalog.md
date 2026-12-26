@@ -468,6 +468,107 @@ Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le
 - **Métiers** : tous sauf banque, assurance
 - **Limites** : D'ordinaire négative, à cause des amortissements. Mesurée sur le tableau de trésorerie, et non sur les bilans, qu'un rachat de société fausse. Un constat moyen sur des milliers de sociétés ne prouve rien sur une seule.
 
+## Valorisation
+
+### Capitalisation
+
+`market_cap` · montant, dans la devise des comptes · exercice, douze derniers mois
+
+Ce que vaut en bourse l'ensemble des actions ordinaires.
+
+- **Formule** : cours × nombre d'actions
+- **Chiffres nécessaires** : [capitalisation](#montants-calculés)
+- **Métiers** : tous
+- **Limites** : Nombre d'actions du dernier bilan, sans celles à créer. Une division d'actions prouvée depuis les comptes est corrigée ; un doute annule tout. Pas donnée pour un certificat étranger, qui ne vaut pas toujours une action.
+
+### Valeur d'entreprise
+
+`enterprise_value` · montant, dans la devise des comptes · exercice, douze derniers mois
+
+Prix de toute l'activité, quel que soit celui qui l'a financée.
+
+- **Formule** : capitalisation + dette + actions préférentielles + minoritaires − trésorerie et placements à court terme
+- **Chiffres nécessaires** : [valeur d'entreprise](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Dette et minoritaires au montant du bilan, pas à leur prix de marché. Loyers comptés comme une dette en IFRS seulement. Les retraites à verser n'y sont pas.
+
+### Cours / bénéfice (PER)
+
+`price_to_earnings` · nombre de fois · exercice, douze derniers mois
+
+Nombre d'années de bénéfice actuel contenues dans le cours.
+
+- **Formule** : cours / bénéfice dilué par action
+- **Chiffres nécessaires** : [cours](#montants-calculés) ; [bénéfice par action retenu](#montants-calculés)
+- **Métiers** : tous
+- **Limites** : Exercice : bénéfice dilué publié. Douze derniers mois : bénéfice divisé par les actions existantes. Bénéfice passé, jamais prévu. Invalide pour une perte. Une division d'actions prouvée depuis les comptes est corrigée ; un doute annule tout. Un multiple bas ne prouve pas qu'une action est bon marché.
+
+### Cours / capitaux propres (P/B)
+
+`price_to_book` · nombre de fois · exercice, douze derniers mois
+
+Prix payé pour chaque euro de capitaux propres inscrit au bilan.
+
+- **Formule** : capitalisation / capitaux propres ordinaires
+- **Chiffres nécessaires** : [capitalisation](#montants-calculés) ; [capitaux propres ordinaires](#montants-calculés)
+- **Métiers** : tous
+- **Limites** : Une marque ou un logiciel créé par la société n'est pas au bilan : le multiple est alors très haut sans être anormal. Invalide si les capitaux propres sont négatifs. Un multiple bas ne prouve pas qu'une action est bon marché.
+
+### Cours / ventes (P/S)
+
+`price_to_sales` · nombre de fois · exercice, douze derniers mois
+
+Prix payé pour chaque euro de ventes, même sans bénéfice.
+
+- **Formule** : capitalisation / ventes
+- **Chiffres nécessaires** : [capitalisation](#montants-calculés) ; ventes
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Ignore la dette et la marge : ne se compare qu'entre métiers proches. Un multiple bas ne prouve pas qu'une action est bon marché.
+
+### Valeur d'entreprise / EBITDA
+
+`ev_to_ebitda` · nombre de fois · exercice, douze derniers mois
+
+Prix de l'activité en années d'EBITDA, dette comprise.
+
+- **Formule** : valeur d'entreprise / (résultat opérationnel + amortissements)
+- **Chiffres nécessaires** : [valeur d'entreprise](#montants-calculés) ; [EBITDA](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Invalide si l'un des deux est nul ou négatif. À comparer avec prudence entre IFRS et norme américaine, où les loyers ne sont pas traités pareil. Un multiple bas ne prouve pas qu'une action est bon marché.
+
+### Valeur d'entreprise / ventes
+
+`ev_to_sales` · nombre de fois · exercice, douze derniers mois
+
+Prix de l'activité pour chaque euro de ventes, dette comprise.
+
+- **Formule** : valeur d'entreprise / ventes
+- **Chiffres nécessaires** : [valeur d'entreprise](#montants-calculés) ; ventes
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Ne dit rien de la marge. Invalide si la valeur d'entreprise est négative. Un multiple bas ne prouve pas qu'une action est bon marché.
+
+### Rendement de la trésorerie libre
+
+`free_cash_flow_yield` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Argent libre produit en un an pour chaque euro de bourse.
+
+- **Formule** : (trésorerie d'exploitation − investissements) / capitalisation
+- **Chiffres nécessaires** : [trésorerie libre](#montants-calculés) ; [capitalisation](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Une année d'investissements exceptionnels, ou exceptionnellement faibles, le déforme. Négatif quand la société dépense plus qu'elle n'encaisse.
+
+### Rendement du dividende
+
+`dividend_yield` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Dividende déjà versé ou décidé, pour chaque euro placé.
+
+- **Formule** : dividende par action de la période / cours
+- **Chiffres nécessaires** : [dividende par action retenu](#montants-calculés) ; [cours](#montants-calculés)
+- **Métiers** : tous
+- **Limites** : Dividende passé, qui peut baisser. Sans dividende publié, l'indicateur manque : cela ne veut pas dire qu'il n'y en a pas. Une division d'actions prouvée depuis les comptes est corrigée ; un doute annule tout.
+
 ## Montants calculés
 
 | Montant | Code | Calcul |
@@ -492,6 +593,15 @@ Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le
 | Actif vite disponible | `quick_assets` | Trésorerie et placements à court terme + créances clients. |
 | Fonds de roulement | `working_capital` | Actif à moins d'un an − dettes à moins d'un an. |
 | Dette et capitaux propres | `capital` | Dette totale + capitaux propres, minoritaires compris. |
+| Cours | `price` | Dernier cours connu, converti dans la devise des comptes si besoin. |
+| Taux de change | `exchange_rate` | Taux fourni avec sa date et sa source, à une semaine près du cours. |
+| Actions reçues pour une ancienne | `split_ratio` | Divisions et regroupements d'actions prouvés depuis la publication. |
+| Nombre d'actions retenu | `share_count` | Actions à la clôture ; sinon moyenne diluée ; sinon bénéfice / bénéfice par action. Les deux premiers ne servent que si un autre de ces chiffres les confirme. |
+| Capitalisation | `market_cap` | Cours × nombre d'actions retenu. |
+| Part des minoritaires et des actions préférentielles | `other_claims` | Actif − dettes − capitaux propres du groupe ; sinon capitaux propres totaux − ceux du groupe. Plus les actions préférentielles. |
+| Valeur d'entreprise | `enterprise_value` | Capitalisation + dette nette, loyers compris en IFRS + part des minoritaires et des actions préférentielles. |
+| Bénéfice par action retenu | `earnings_per_share` | Bénéfice dilué par action publié ; sinon bénéfice des actions ordinaires / nombre d'actions retenu. |
+| Dividende par action retenu | `dividends_per_share` | Dividende par action publié ; sinon dividendes versés / nombre d'actions retenu. |
 
 ## Statuts
 
@@ -515,6 +625,7 @@ Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le
 | `tax_rate_unusable` | `unavailable` | Le taux d'impôt de la période est négatif ou dépasse 100 %. |
 | `zero_denominator` | `invalid` | Le diviseur est nul. |
 | `negative_denominator` | `invalid` | Le diviseur est négatif : le résultat se lirait à l'envers. |
+| `negative_numerator` | `invalid` | Le montant à diviser est nul ou négatif : le multiple se lirait à l'envers. |
 | `zero_base` | `invalid` | Le montant de départ est nul. |
 | `loss_to_profit` | `invalid` | Une perte est devenue un gain : aucun pourcentage n'a de sens. |
 | `profit_to_loss` | `invalid` | Un gain est devenu une perte : aucun pourcentage n'a de sens. |
@@ -524,6 +635,13 @@ Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le
 | `irregular_year` | `invalid` | L'exercice ne dure pas douze mois. |
 | `no_earlier_period` | `insufficient_history` | Il faudrait une période plus ancienne. |
 | `other_business` | `not_applicable` | Cet indicateur n'a pas de sens pour le métier de cette société. |
+| `no_price` | `unavailable` | Aucun cours n'est disponible. |
+| `price_before_accounts` | `unavailable` | Le dernier cours est plus ancien que la sortie des comptes. |
+| `no_exchange_rate` | `unavailable` | Le cours et les comptes sont dans deux devises, sans taux de change du même moment. |
+| `unexplained_price_jump` | `unavailable` | Le prix a changé d'échelle depuis la sortie des comptes : peut-être une division d'actions. |
+| `unknown_share_ratio` | `unavailable` | Ce titre est un certificat : le nombre d'actions qu'il représente n'est pas publié. |
+| `unconfirmed_share_count` | `unavailable` | Le nombre d'actions publié n'est pas confirmé par les autres chiffres des comptes. |
+| `unconfirmed_per_share_amount` | `unavailable` | Ce montant par action dépasse le prix de l'action, et rien ne le confirme : c'est sans doute une erreur d'unité dans les comptes. |
 
 ## Réserves
 
@@ -556,3 +674,13 @@ Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le
 | `interest_paid_outside_operating_cash_flow` | non | Les intérêts payés sont rangés dans le financement : ce montant est avant intérêts. |
 | `rents_paid_outside_operating_cash_flow` | non | En IFRS, les loyers payés sont rangés dans le financement : ce montant est avant loyers. |
 | `discontinued_operations_included` | non | Le bénéfice comprend des activités vendues ou arrêtées. |
+| `price_is_not_an_official_close` | oui | Prix de référence publié par la SEC, pas un cours de clôture. |
+| `price_older_than_a_week` | non | Le dernier cours connu date de plus d'une semaine. |
+| `accounts_older_than_fifteen_months` | non | Les comptes ont plus de quinze mois. |
+| `share_splits_not_checked` | non | Aucune source ne dit si les actions ont été divisées depuis la sortie des comptes. |
+| `average_share_count` | oui | Nombre d'actions moyen de la période, faute de celui du dernier jour. |
+| `share_count_written_in_thousands_or_millions` | non | La société a écrit son nombre d'actions en milliers ou en millions : son bénéfice par action le prouve. |
+| `share_count_from_earnings_per_share` | oui | Nombre d'actions déduit du bénéfice et du bénéfice par action. |
+| `future_shares_not_counted` | non | Sans les actions que la société devra peut-être créer. |
+| `dividends_from_cash_paid` | oui | Dividende déduit de l'argent versé, actions préférentielles parfois comprises. |
+| `per_share_amount_not_confirmed` | oui | Aucun autre chiffre ne confirme ce montant par action. |

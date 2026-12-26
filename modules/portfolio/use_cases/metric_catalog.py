@@ -547,7 +547,116 @@ CASH_FLOW = (
     ),
 )
 
-CATALOG = (*PROFITABILITY, *GROWTH, *LIQUIDITY, *SOLVENCY, *CASH_FLOW)
+_SPLITS = "Une division d'actions prouvée depuis les comptes est corrigée ; un doute annule tout."
+_CHEAP = "Un multiple bas ne prouve pas qu'une action est bon marché."
+
+VALUATION = (
+    MetricDefinition(
+        "market_cap",
+        "Capitalisation",
+        Category.VALUATION,
+        Unit.MONEY,
+        Level(Measure.MARKET_CAP),
+        "cours × nombre d'actions",
+        "Ce que vaut en bourse l'ensemble des actions ordinaires.",
+        f"Nombre d'actions du dernier bilan, sans celles à créer. {_SPLITS} Pas donnée pour un "
+        "certificat étranger, qui ne vaut pas toujours une action.",
+    ),
+    MetricDefinition(
+        "enterprise_value",
+        "Valeur d'entreprise",
+        Category.VALUATION,
+        Unit.MONEY,
+        Level(Measure.ENTERPRISE_VALUE),
+        "capitalisation + dette + actions préférentielles + minoritaires − trésorerie et "
+        "placements à court terme",
+        "Prix de toute l'activité, quel que soit celui qui l'a financée.",
+        "Dette et minoritaires au montant du bilan, pas à leur prix de marché. Loyers comptés "
+        "comme une dette en IFRS seulement. Les retraites à verser n'y sont pas.",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "price_to_earnings",
+        "Cours / bénéfice (PER)",
+        Category.VALUATION,
+        Unit.TIMES,
+        Ratio(Measure.PRICE, Measure.EARNINGS_PER_SHARE),
+        "cours / bénéfice dilué par action",
+        "Nombre d'années de bénéfice actuel contenues dans le cours.",
+        "Exercice : bénéfice dilué publié. Douze derniers mois : bénéfice divisé par les actions "
+        f"existantes. Bénéfice passé, jamais prévu. Invalide pour une perte. {_SPLITS} {_CHEAP}",
+    ),
+    MetricDefinition(
+        "price_to_book",
+        "Cours / capitaux propres (P/B)",
+        Category.VALUATION,
+        Unit.TIMES,
+        Ratio(Measure.MARKET_CAP, Measure.COMMON_EQUITY),
+        "capitalisation / capitaux propres ordinaires",
+        "Prix payé pour chaque euro de capitaux propres inscrit au bilan.",
+        "Une marque ou un logiciel créé par la société n'est pas au bilan : le multiple est alors "
+        f"très haut sans être anormal. Invalide si les capitaux propres sont négatifs. {_CHEAP}",
+    ),
+    MetricDefinition(
+        "price_to_sales",
+        "Cours / ventes (P/S)",
+        Category.VALUATION,
+        Unit.TIMES,
+        Ratio(Measure.MARKET_CAP, Figure.REVENUE),
+        "capitalisation / ventes",
+        "Prix payé pour chaque euro de ventes, même sans bénéfice.",
+        f"Ignore la dette et la marge : ne se compare qu'entre métiers proches. {_CHEAP}",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "ev_to_ebitda",
+        "Valeur d'entreprise / EBITDA",
+        Category.VALUATION,
+        Unit.TIMES,
+        Ratio(Measure.ENTERPRISE_VALUE, Measure.EBITDA, positive=True),
+        "valeur d'entreprise / (résultat opérationnel + amortissements)",
+        "Prix de l'activité en années d'EBITDA, dette comprise.",
+        "Invalide si l'un des deux est nul ou négatif. À comparer avec prudence entre IFRS et "
+        f"norme américaine, où les loyers ne sont pas traités pareil. {_CHEAP}",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "ev_to_sales",
+        "Valeur d'entreprise / ventes",
+        Category.VALUATION,
+        Unit.TIMES,
+        Ratio(Measure.ENTERPRISE_VALUE, Figure.REVENUE, positive=True),
+        "valeur d'entreprise / ventes",
+        "Prix de l'activité pour chaque euro de ventes, dette comprise.",
+        f"Ne dit rien de la marge. Invalide si la valeur d'entreprise est négative. {_CHEAP}",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "free_cash_flow_yield",
+        "Rendement de la trésorerie libre",
+        Category.VALUATION,
+        Unit.PERCENT,
+        Ratio(Measure.FREE_CASH_FLOW, Measure.MARKET_CAP),
+        "(trésorerie d'exploitation − investissements) / capitalisation",
+        "Argent libre produit en un an pour chaque euro de bourse.",
+        "Une année d'investissements exceptionnels, ou exceptionnellement faibles, le déforme. "
+        "Négatif quand la société dépense plus qu'elle n'encaisse.",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "dividend_yield",
+        "Rendement du dividende",
+        Category.VALUATION,
+        Unit.PERCENT,
+        Ratio(Measure.DIVIDENDS_PER_SHARE, Measure.PRICE),
+        "dividende par action de la période / cours",
+        "Dividende déjà versé ou décidé, pour chaque euro placé.",
+        "Dividende passé, qui peut baisser. Sans dividende publié, l'indicateur manque : cela ne "
+        f"veut pas dire qu'il n'y en a pas. {_SPLITS}",
+    ),
+)
+
+CATALOG = (*PROFITABILITY, *GROWTH, *LIQUIDITY, *SOLVENCY, *CASH_FLOW, *VALUATION)
 
 
 def definitions_for(kind: StatementKind) -> tuple[MetricDefinition, ...]:

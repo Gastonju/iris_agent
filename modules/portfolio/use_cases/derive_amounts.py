@@ -14,6 +14,7 @@ from modules.portfolio.entities.accounting_standard import IFRS, WHOLE_COST_OF_S
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.metric import Average
 from modules.portfolio.entities.statement import (
+    MARKET_MEASURES,
     Amount,
     Caveat,
     Found,
@@ -45,6 +46,8 @@ def find_amount(statement: Statement, wanted: Quantity | Average) -> Found:
     """
     if isinstance(wanted, Average):
         return _average(statement, wanted.quantity)
+    if wanted in MARKET_MEASURES:
+        return statement.market.get(Measure(wanted), Gap(Reason.NO_PRICE, (Measure.PRICE,)))
     rule = _RULES.get(wanted)
     return rule(statement) if rule else _published(statement, wanted)
 

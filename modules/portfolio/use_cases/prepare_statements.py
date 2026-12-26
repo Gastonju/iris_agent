@@ -161,7 +161,9 @@ def _trailing_year(quarters: Sequence[Statement]) -> Statement | None:
     # Un trimestre relié à son ouverture suit bien celui d'avant.
     if any(quarter.opening is None for quarter in quarters[:-1]):
         return None
-    amounts = {figure: a for figure, a in latest.amounts.items() if figure in BALANCES}
+    # Une moyenne ne s'additionne pas : celle du dernier trimestre reste, avec ses propres dates.
+    kept = BALANCES | AVERAGES
+    amounts = {figure: a for figure, a in latest.amounts.items() if figure in kept}
     rejected = {figure: why for figure, why in latest.rejected.items() if figure in BALANCES}
     for figure in _flows(quarters):
         parts = tuple(q.amounts[figure] for q in quarters if figure in q.amounts)

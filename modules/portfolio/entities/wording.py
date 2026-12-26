@@ -86,6 +86,15 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Measure.QUICK_ASSETS: "actif vite disponible",
     Measure.WORKING_CAPITAL: "fonds de roulement",
     Measure.CAPITAL: "dette et capitaux propres",
+    Measure.PRICE: "cours",
+    Measure.EXCHANGE_RATE: "taux de change",
+    Measure.SPLIT_RATIO: "actions reçues pour une ancienne",
+    Measure.SHARE_COUNT: "nombre d'actions retenu",
+    Measure.MARKET_CAP: "capitalisation",
+    Measure.OTHER_CLAIMS: "part des minoritaires et des actions préférentielles",
+    Measure.ENTERPRISE_VALUE: "valeur d'entreprise",
+    Measure.EARNINGS_PER_SHARE: "bénéfice par action retenu",
+    Measure.DIVIDENDS_PER_SHARE: "dividende par action retenu",
 }
 
 # Comment chaque montant est calculé, dans l'ordre où les réponses sont essayées.
@@ -132,6 +141,29 @@ CALCULATIONS: dict[Quantity, str] = {
     Measure.QUICK_ASSETS: "Trésorerie et placements à court terme + créances clients.",
     Measure.WORKING_CAPITAL: "Actif à moins d'un an − dettes à moins d'un an.",
     Measure.CAPITAL: "Dette totale + capitaux propres, minoritaires compris.",
+    Measure.PRICE: "Dernier cours connu, converti dans la devise des comptes si besoin.",
+    Measure.EXCHANGE_RATE: "Taux fourni avec sa date et sa source, à une semaine près du cours.",
+    Measure.SPLIT_RATIO: "Divisions et regroupements d'actions prouvés depuis la publication.",
+    Measure.SHARE_COUNT: (
+        "Actions à la clôture ; sinon moyenne diluée ; sinon bénéfice / bénéfice par action. Les "
+        "deux premiers ne servent que si un autre de ces chiffres les confirme."
+    ),
+    Measure.MARKET_CAP: "Cours × nombre d'actions retenu.",
+    Measure.OTHER_CLAIMS: (
+        "Actif − dettes − capitaux propres du groupe ; sinon capitaux propres totaux − ceux du "
+        "groupe. Plus les actions préférentielles."
+    ),
+    Measure.ENTERPRISE_VALUE: (
+        "Capitalisation + dette nette, loyers compris en IFRS + part des minoritaires et des "
+        "actions préférentielles."
+    ),
+    Measure.EARNINGS_PER_SHARE: (
+        "Bénéfice dilué par action publié ; sinon bénéfice des actions ordinaires / nombre "
+        "d'actions retenu."
+    ),
+    Measure.DIVIDENDS_PER_SHARE: (
+        "Dividende par action publié ; sinon dividendes versés / nombre d'actions retenu."
+    ),
 }
 
 BUSINESS_NAMES = {
@@ -154,6 +186,9 @@ REASONS = {
     Reason.TAX_RATE_UNUSABLE: "Le taux d'impôt de la période est négatif ou dépasse 100 %.",
     Reason.ZERO_DENOMINATOR: "Le diviseur est nul.",
     Reason.NEGATIVE_DENOMINATOR: "Le diviseur est négatif : le résultat se lirait à l'envers.",
+    Reason.NEGATIVE_NUMERATOR: (
+        "Le montant à diviser est nul ou négatif : le multiple se lirait à l'envers."
+    ),
     Reason.ZERO_BASE: "Le montant de départ est nul.",
     Reason.LOSS_TO_PROFIT: "Une perte est devenue un gain : aucun pourcentage n'a de sens.",
     Reason.PROFIT_TO_LOSS: "Un gain est devenu une perte : aucun pourcentage n'a de sens.",
@@ -163,6 +198,25 @@ REASONS = {
     Reason.IRREGULAR_YEAR: "L'exercice ne dure pas douze mois.",
     Reason.NO_EARLIER_PERIOD: "Il faudrait une période plus ancienne.",
     Reason.OTHER_BUSINESS: "Cet indicateur n'a pas de sens pour le métier de cette société.",
+    Reason.NO_PRICE: "Aucun cours n'est disponible.",
+    Reason.PRICE_BEFORE_ACCOUNTS: "Le dernier cours est plus ancien que la sortie des comptes.",
+    Reason.NO_EXCHANGE_RATE: (
+        "Le cours et les comptes sont dans deux devises, sans taux de change du même moment."
+    ),
+    Reason.UNEXPLAINED_PRICE_JUMP: (
+        "Le prix a changé d'échelle depuis la sortie des comptes : peut-être une division "
+        "d'actions."
+    ),
+    Reason.UNKNOWN_SHARE_RATIO: (
+        "Ce titre est un certificat : le nombre d'actions qu'il représente n'est pas publié."
+    ),
+    Reason.UNCONFIRMED_SHARE_COUNT: (
+        "Le nombre d'actions publié n'est pas confirmé par les autres chiffres des comptes."
+    ),
+    Reason.UNCONFIRMED_PER_SHARE: (
+        "Ce montant par action dépasse le prix de l'action, et rien ne le confirme : c'est sans "
+        "doute une erreur d'unité dans les comptes."
+    ),
 }
 
 CAVEATS = {
@@ -217,4 +271,21 @@ CAVEATS = {
         "En IFRS, les loyers payés sont rangés dans le financement : ce montant est avant loyers."
     ),
     Caveat.DISCONTINUED_INCLUDED: "Le bénéfice comprend des activités vendues ou arrêtées.",
+    Caveat.REFERENCE_PRICE: "Prix de référence publié par la SEC, pas un cours de clôture.",
+    Caveat.OLD_PRICE: "Le dernier cours connu date de plus d'une semaine.",
+    Caveat.OLD_ACCOUNTS: "Les comptes ont plus de quinze mois.",
+    Caveat.SPLITS_NOT_CHECKED: (
+        "Aucune source ne dit si les actions ont été divisées depuis la sortie des comptes."
+    ),
+    Caveat.AVERAGE_SHARES: "Nombre d'actions moyen de la période, faute de celui du dernier jour.",
+    Caveat.SHARES_IN_THOUSANDS: (
+        "La société a écrit son nombre d'actions en milliers ou en millions : son bénéfice par "
+        "action le prouve."
+    ),
+    Caveat.SHARES_FROM_EPS: "Nombre d'actions déduit du bénéfice et du bénéfice par action.",
+    Caveat.NOT_DILUTED: "Sans les actions que la société devra peut-être créer.",
+    Caveat.DIVIDENDS_FROM_CASH: (
+        "Dividende déduit de l'argent versé, actions préférentielles parfois comprises."
+    ),
+    Caveat.PER_SHARE_NOT_CONFIRMED: "Aucun autre chiffre ne confirme ce montant par action.",
 }

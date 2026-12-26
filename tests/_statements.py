@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import operator
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -18,11 +19,19 @@ from modules.portfolio.entities.company_accounts import (
     Origin,
     Rejection,
 )
+from modules.portfolio.entities.daily_price import PriceKind
 from modules.portfolio.entities.metric import Metric
-from modules.portfolio.entities.statement import Amount, StatementHistory, StatementKind
+from modules.portfolio.entities.quote import ExchangeRate, Quote
+from modules.portfolio.entities.statement import (
+    Amount,
+    Statement,
+    StatementHistory,
+    StatementKind,
+)
 from modules.portfolio.use_cases.calculate_metrics import calculate_metric
 from modules.portfolio.use_cases.metric_catalog import CATALOG
 from modules.portfolio.use_cases.prepare_statements import prepare_history
+from modules.portfolio.use_cases.value_statement import choose_statement, value_statement
 
 TODAY = date(2026, 12, 26)
 _TAGS = {s.name: {**s.flows, **s.balances} for s in (IFRS, US_GAAP)}
@@ -88,6 +97,32 @@ def measure_in(history: StatementHistory, metric: str, kind: StatementKind) -> M
     definition = next(definition for definition in CATALOG if definition.id == metric)
     statements = history.of_kind(kind)
     return calculate_metric(definition, statements[0], statements)
+
+
+def quoted(price: str = "20", **changes: object) -> Quote:
+    """Cours de clôture d'avant-hier, sans division d'actions connue."""
+    base = Quote(Decimal(price), "USD", date(2026, 12, 24), PriceKind.LAST_TRADE, "bourse", ())
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def valued(
+    quote: Quote,
+    years: FiledAccounts | None = None,
+    quarters: FiledAccounts | None = None,
+    rate: ExchangeRate | None = None,
+) -> Statement:
+    """Douze derniers mois connus le jour du cours, avec leurs montants de marché."""
+    history = prepare_history(years, quarters, TODAY)
+    statement = choose_statement(history, quote)
+    assert statement is not None
+    others = (*history.years, *history.trailing_years)
+    return value_statement(statement, quote, TODAY, rate, others)
+
+
+def measure_on(statement: Statement, metric: str) -> Metric:
+    """Calcule un indicateur du catalogue sur un seul relevé."""
+    definition = next(definition for definition in CATALOG if definition.id == metric)
+    return calculate_metric(definition, statement, (statement,))
 
 
 _OPERATIONS = {

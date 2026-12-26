@@ -27,6 +27,7 @@ class Category(StrEnum):
     LIQUIDITY = "liquidity"
     SOLVENCY = "solvency"
     CASH_FLOW = "cash_flow"
+    VALUATION = "valuation"
 
 
 class Unit(StrEnum):
@@ -57,6 +58,7 @@ STATUS_OF_REASON = {
     Reason.TAX_RATE_UNUSABLE: Status.UNAVAILABLE,
     Reason.ZERO_DENOMINATOR: Status.INVALID,
     Reason.NEGATIVE_DENOMINATOR: Status.INVALID,
+    Reason.NEGATIVE_NUMERATOR: Status.INVALID,
     Reason.ZERO_BASE: Status.INVALID,
     Reason.LOSS_TO_PROFIT: Status.INVALID,
     Reason.PROFIT_TO_LOSS: Status.INVALID,
@@ -66,6 +68,13 @@ STATUS_OF_REASON = {
     Reason.IRREGULAR_YEAR: Status.INVALID,
     Reason.NO_EARLIER_PERIOD: Status.INSUFFICIENT_HISTORY,
     Reason.OTHER_BUSINESS: Status.NOT_APPLICABLE,
+    Reason.NO_PRICE: Status.UNAVAILABLE,
+    Reason.PRICE_BEFORE_ACCOUNTS: Status.UNAVAILABLE,
+    Reason.NO_EXCHANGE_RATE: Status.UNAVAILABLE,
+    Reason.UNEXPLAINED_PRICE_JUMP: Status.UNAVAILABLE,
+    Reason.UNKNOWN_SHARE_RATIO: Status.UNAVAILABLE,
+    Reason.UNCONFIRMED_SHARE_COUNT: Status.UNAVAILABLE,
+    Reason.UNCONFIRMED_PER_SHARE: Status.UNAVAILABLE,
 }
 
 
@@ -86,10 +95,15 @@ class Average:
 
 @dataclass(frozen=True)
 class Ratio:
-    """Un montant divisé par un autre. Le diviseur doit être strictement positif."""
+    """Un montant divisé par un autre. Le diviseur doit être strictement positif.
+
+    `positive` exige la même chose de l'autre montant : un multiple négatif passerait pour une
+    bonne affaire.
+    """
 
     numerator: Quantity | Average
     denominator: Quantity | Average
+    positive: bool = False
 
 
 @dataclass(frozen=True)

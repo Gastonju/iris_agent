@@ -149,6 +149,9 @@ def _ratio(rule: Ratio, statement: Statement) -> _Result:
         # Diviser par une perte donnerait un nombre, mais il se lirait à l'envers.
         why = Reason.NEGATIVE_DENOMINATOR if lowest else Reason.ZERO_DENOMINATOR
         return _Result(inputs=(top, bottom), reason=why, missing=(bottom.quantity,))
+    if rule.positive and top.value <= 0:
+        why = Reason.NEGATIVE_NUMERATOR
+        return _Result(inputs=(top, bottom), reason=why, missing=(top.quantity,))
     return _Result(top.value / bottom.value, "{0} / {1}", (top, bottom))
 
 

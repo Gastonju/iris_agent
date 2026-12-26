@@ -6,6 +6,7 @@ absents, montants minuscules ou énormes.
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from hypothesis import HealthCheck, given, settings
@@ -19,7 +20,7 @@ from modules.portfolio.entities.company_accounts import (
     Figure,
     FiledAccounts,
 )
-from modules.portfolio.entities.metric import Metric, Status, Unit
+from modules.portfolio.entities.metric import Category, Metric, Status, Unit
 from modules.portfolio.entities.statement import (
     APPROXIMATE,
     Amount,
@@ -31,7 +32,7 @@ from modules.portfolio.use_cases.calculate_metrics import calculate_metric
 from modules.portfolio.use_cases.derive_amounts import find_amount
 from modules.portfolio.use_cases.metric_catalog import CATALOG, definitions_for
 from modules.portfolio.use_cases.prepare_statements import prepare_history
-from tests._statements import TODAY, filed_years, replay
+from tests._statements import TODAY, filed_years, quoted, replay, valued
 
 _FIGURES = sorted({*US_GAAP.flows, *US_GAAP.balances})
 _RESULTS = {Status.CALCULATED, Status.ESTIMATED}
@@ -59,6 +60,15 @@ def _metrics(filed: FiledAccounts) -> list[Metric]:
     return [
         calculate_metric(definition, statements[0], statements)
         for definition in definitions_for(StatementKind.YEAR)
+    ]
+
+
+def _valued_metrics(years: list[dict[str, float]], price: Decimal) -> list[Metric]:
+    statement = valued(quoted(str(price)), filed_years(*years))
+    return [
+        calculate_metric(definition, statement, (statement,))
+        for definition in CATALOG
+        if definition.category is Category.VALUATION
     ]
 
 
@@ -170,6 +180,27 @@ def test_dupont_always_gives_the_return_on_equity(years: list[dict[str, float]])
     if len(factors) == len(names):
         assert whole is not None
         assert _close(factors[0] * factors[1] * factors[2], whole)
+
+
+@_thorough
+@given(_COMPANIES, st.decimals("0.01", 10_000, places=2))
+def test_a_valuation_is_rebuilt_from_a_price_and_published_figures(
+    years: list[dict[str, float]], price: Decimal
+) -> None:
+    for metric in _valued_metrics(years, price):
+        assert (metric.value is None) == (metric.reason is not None)
+        if metric.value is None:
+            continue
+        assert metric.value.is_finite()
+        assert _close(replay(metric.formula, metric.inputs), metric.value)
+        sources = [source for amount in metric.inputs for source in amount.sources()]
+        assert all(isinstance(s.quantity, Figure) or s.value == price for s in sources)
+        assert {s.end for s in sources if s.quantity is Measure.PRICE} == {date(2026, 12, 24)}
+        # Un multiple n'a de sens que positif ; seul un rendement peut être négatif.
+        if metric.definition.unit is not Unit.PERCENT and metric.definition.id != (
+            "enterprise_value"
+        ):
+            assert metric.value >= 0
 
 
 def test_per_share_figures_are_the_only_ones_with_a_compound_unit() -> None:

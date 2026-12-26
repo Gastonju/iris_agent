@@ -34,6 +34,28 @@ class Measure(StrEnum):
     WORKING_CAPITAL = "working_capital"
     CAPITAL = "capital"
 
+    # Ce qui dépend d'un cours.
+    PRICE = "price"
+    EXCHANGE_RATE = "exchange_rate"
+    SPLIT_RATIO = "split_ratio"
+    SHARE_COUNT = "share_count"
+    MARKET_CAP = "market_cap"
+    OTHER_CLAIMS = "other_claims"
+    ENTERPRISE_VALUE = "enterprise_value"
+    EARNINGS_PER_SHARE = "earnings_per_share"
+    DIVIDENDS_PER_SHARE = "dividends_per_share"
+
+
+# Montants d'un relevé rapproché d'un cours.
+MARKET_MEASURES = (
+    Measure.PRICE,
+    Measure.SHARE_COUNT,
+    Measure.MARKET_CAP,
+    Measure.OTHER_CLAIMS,
+    Measure.ENTERPRISE_VALUE,
+    Measure.EARNINGS_PER_SHARE,
+    Measure.DIVIDENDS_PER_SHARE,
+)
 
 Quantity = Figure | Measure
 
@@ -68,6 +90,16 @@ class Caveat(StrEnum):
     INTEREST_OUTSIDE_OPERATIONS = "interest_paid_outside_operating_cash_flow"
     RENTS_OUTSIDE_OPERATIONS = "rents_paid_outside_operating_cash_flow"
     DISCONTINUED_INCLUDED = "discontinued_operations_included"
+    REFERENCE_PRICE = "price_is_not_an_official_close"
+    OLD_PRICE = "price_older_than_a_week"
+    OLD_ACCOUNTS = "accounts_older_than_fifteen_months"
+    SPLITS_NOT_CHECKED = "share_splits_not_checked"
+    AVERAGE_SHARES = "average_share_count"
+    SHARES_IN_THOUSANDS = "share_count_written_in_thousands_or_millions"
+    SHARES_FROM_EPS = "share_count_from_earnings_per_share"
+    NOT_DILUTED = "future_shares_not_counted"
+    DIVIDENDS_FROM_CASH = "dividends_from_cash_paid"
+    PER_SHARE_NOT_CONFIRMED = "per_share_amount_not_confirmed"
 
 
 # Avec une de ces réserves, le montant est approché : le vrai peut être nettement différent.
@@ -86,6 +118,11 @@ APPROXIMATE = frozenset(
         Caveat.DEBT_LOOKS_INCOMPLETE,
         Caveat.WIDER_INTEREST,
         Caveat.LEASES_NOT_SHOWN,
+        Caveat.REFERENCE_PRICE,
+        Caveat.AVERAGE_SHARES,
+        Caveat.SHARES_FROM_EPS,
+        Caveat.DIVIDENDS_FROM_CASH,
+        Caveat.PER_SHARE_NOT_CONFIRMED,
     }
 )
 
@@ -100,6 +137,7 @@ class Reason(StrEnum):
     TAX_RATE_UNUSABLE = "tax_rate_unusable"
     ZERO_DENOMINATOR = "zero_denominator"
     NEGATIVE_DENOMINATOR = "negative_denominator"
+    NEGATIVE_NUMERATOR = "negative_numerator"
     ZERO_BASE = "zero_base"
     LOSS_TO_PROFIT = "loss_to_profit"
     PROFIT_TO_LOSS = "profit_to_loss"
@@ -109,6 +147,13 @@ class Reason(StrEnum):
     IRREGULAR_YEAR = "irregular_year"
     NO_EARLIER_PERIOD = "no_earlier_period"
     OTHER_BUSINESS = "other_business"
+    NO_PRICE = "no_price"
+    PRICE_BEFORE_ACCOUNTS = "price_before_accounts"
+    NO_EXCHANGE_RATE = "no_exchange_rate"
+    UNEXPLAINED_PRICE_JUMP = "unexplained_price_jump"
+    UNKNOWN_SHARE_RATIO = "unknown_share_ratio"
+    UNCONFIRMED_SHARE_COUNT = "unconfirmed_share_count"
+    UNCONFIRMED_PER_SHARE = "unconfirmed_per_share_amount"
 
 
 @dataclass(frozen=True)
@@ -191,6 +236,7 @@ class Statement:
         amounts: Chiffres publiés. Un chiffre absent n'est pas ici ; il ne vaut jamais zéro.
         rejected: Chiffres trouvés mais trop douteux, avec la raison.
         opening: Relevé dont le bilan ouvre la période, `None` s'il est inconnu.
+        market: Montants qui dépendent d'un cours, vide tant qu'aucun n'en a été rapproché.
     """
 
     kind: StatementKind
@@ -202,6 +248,7 @@ class Statement:
     amounts: Mapping[Figure, Amount]
     rejected: Mapping[Figure, Rejection] = field(default_factory=dict)
     opening: Statement | None = None
+    market: Mapping[Measure, Found] = field(default_factory=dict)
 
     @property
     def days(self) -> int:
