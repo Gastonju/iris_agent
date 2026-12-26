@@ -178,8 +178,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "L'image entourée": "The circled picture",
     "Les prix montent moins vite depuis juin.": "Prices have been rising more slowly since June.",
     "Une société à étudier": "A company to look into",
-    "États-Unis, Europe, Asie… en euros ou en dollars : à toi de choisir.": (
-        "United States, Europe, Asia… in euros or in dollars: you choose."
+    "Et les tendances : matières premières, secteurs, pays, obligations, devises.": (
+        "And the trends: raw materials, sectors, countries, bonds, currencies."
     ),
     "Ses ventes": "Its sales",
     "+79 % en un an": "+79% in a year",
@@ -243,15 +243,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
     (
         "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont l'action a "
         "beaucoup baissé sans raison visible, avec leurs sources, ce qui contredit l'idée et le "
-        "bilan des anciennes. Tu choisis tes marchés, tes thèmes, et l'euro ou le dollar. Retrouve "
-        "aussi une action ou un ETF avec quelques lettres de son nom. Iris n'est pas un conseiller "
-        "financier."
+        "bilan des anciennes. Montre aussi les tendances des matières premières, des secteurs, des "
+        "pays, des obligations d'État et des devises : ce qui bouge avec, de quoi se méfier, et "
+        "les ETF à étudier avec leurs frais. Tu choisis l'euro ou le dollar. Retrouve une action "
+        "ou un ETF avec quelques lettres de son nom. Iris n'est pas un conseiller financier."
     ): (
         "Looks all over the world for companies whose sales are rising fast and whose share price "
         "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
-        "and how past ones turned out. You choose your markets, your themes, and euros or dollars. "
-        "Also finds a share or an ETF from a few letters of its name. Iris is not a financial "
-        "adviser."
+        "and how past ones turned out. Also shows the trends of raw materials, sectors, countries, "
+        "government bonds and currencies: what moves with them, what to be wary of, and the ETFs "
+        "to study with their fees. You choose euros or dollars. Finds a share or an ETF from a few "
+        "letters of its name. Iris is not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -1720,6 +1722,183 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "C'est encore trop peu pour conclure : la chance peut tout expliquer.": (
         "That is still too few to conclude: luck may explain everything."
     ),
+    # Onglet « Tendances » (shared/launcher/trends_page.py)
+    "Tendances": "Trends",
+    (
+        "Ce que font les matières premières, les secteurs, les pays et les devises, ce qui bouge "
+        "vraiment avec, et de quoi se méfier. À étudier, pas à suivre les yeux fermés."
+    ): (
+        "What raw materials, sectors, countries and currencies are doing, what really moves with "
+        "them, and what to be wary of. To study, not to follow blindly."
+    ),
+    "Iris ne va plus chercher les tendances.": "Iris no longer fetches trends.",
+    "Iris va chercher les tendances…": "Iris is fetching the trends…",
+    "Pas encore de tendances": "No trends yet",
+    (
+        "Les derniers cours reçus datent du {day}. Les tendances reviendront avec des cours plus "
+        "récents."
+    ): "The last prices received date from {day}. Trends will come back with newer prices.",
+    "Tout": "All",
+    "Matières premières": "Raw materials",
+    "Secteurs": "Sectors",
+    "Pays": "Countries",
+    "Obligations d'État": "Government bonds",
+    "Devises": "Currencies",
+    "Mesuré en": "Measured in",
+    "face à l'euro": "against the euro",
+    "face au dollar": "against the dollar",
+    "Voir les {n} sujets": "See all {n} topics",
+    "Aucun sujet de cette famille n'a pu être mesuré cette nuit.": (
+        "No topic of this family could be measured last night."
+    ),
+    "Pour comparer : le fonds Monde": "For comparison: the World fund",
+    "En premier, ce qui a bougé plus que d'habitude ce mois-ci.": (
+        "First, what moved more than usual this month."
+    ),
+    "1 mois": "1 month",
+    "6 mois": "6 months",
+    "1 an": "1 year",
+    "Détail": "Details",
+    "À savoir aussi": "Also worth knowing",
+    "Ce qui bouge en même temps": "What moves at the same time",
+    "Produits à étudier": "Products to study",
+    "frais à vérifier": "fees to be checked",
+    "{fee} de frais par an": "{fee} in fees a year",
+    "étude du NBER, 2021": "NBER study, 2021",
+    "Sur les thèmes à la mode : {study}.": "On fashionable themes: {study}.",
+    (
+        "Cours jusqu'au {day}. Iris ne lit pas encore la presse, et ne dit donc pas pourquoi un "
+        "prix bouge. Un lien mesuré n'est pas une cause, et il peut se défaire. Les sujets sont "
+        "les mêmes pour tous, et aucun n'est retiré quand il baisse."
+    ): (
+        "Prices up to {day}. Iris does not read the press yet, so it does not say why a price "
+        "moves. A measured link is not a cause, and it can come undone. The topics are the same "
+        "for everyone, and none is removed when it falls."
+    ),
+    "Dans le même sens : {topics}.": "In the same direction: {topics}.",
+    "En sens inverse : {topics}.": "In the opposite direction: {topics}.",
+    (
+        "0 : aucun lien ; 1 : toujours ensemble. Mesuré sur un an, sans les mouvements de toute la "
+        "bourse."
+    ): (
+        "0: no link; 1: always together. Measured over a year, leaving out the moves of the whole "
+        "stock market."
+    ),
+    "Rien de net sur un an, une fois retirés les mouvements de la bourse.": (
+        "Nothing clear over a year, once the moves of the stock market are left out."
+    ),
+    (
+        "On lit souvent qu'il y a un lien avec : {topics}. L'année écoulée ne le montre pas "
+        "clairement dans cette devise."
+    ): (
+        "A link is often said to exist with: {topics}. The past year does not clearly show it in "
+        "this currency."
+    ),
+    "D'après les taux de la Banque centrale européenne, jusqu'au {day}.": (
+        "Based on European Central Bank rates, up to {day}."
+    ),
+    "Mesuré avec {name}, sans les dividendes versés, jusqu'au {day}.": (
+        "Measured with {name}, leaving out dividends paid, up to {day}."
+    ),
+    "Déjà {year} en un an : une grande partie de la hausse est peut-être passée.": (
+        "Already {year} in a year: much of the rise may be over."
+    ),
+    "{fall} depuis son plus haut des six derniers mois : la baisse peut continuer.": (
+        "{fall} since its high of the last six months: the fall may go on."
+    ),
+    (
+        "Sur un an, moins bien qu'un simple fonds qui achète le monde entier : {year} contre "
+        "{world}."
+    ): "Over a year, worse than a simple fund that buys the whole world: {year} against {world}.",
+    "Son prix bouge {times} fois plus que le fonds Monde, à la hausse comme à la baisse.": (
+        "Its price moves {times} times as much as the World fund, up as well as down."
+    ),
+    (
+        "Ces produits suivent des contrats à terme, pas la matière elle-même : leur résultat peut "
+        "s'éloigner beaucoup du prix dont parlent les journaux."
+    ): (
+        "These products track futures contracts, not the material itself: their result can drift "
+        "far from the price quoted in the news."
+    ),
+    "Une matière première ne verse ni dividende ni intérêt : seul son prix compte.": (
+        "A raw material pays neither dividend nor interest: only its price counts."
+    ),
+    (
+        "C'est un thème à la mode. Aux États-Unis, les ETF lancés sur ces thèmes ont ensuite fait "
+        "moins bien que la bourse, en moyenne."
+    ): (
+        "This is a fashionable theme. In the United States, ETFs launched on such themes then did "
+        "worse than the stock market, on average."
+    ),
+    "C'est un seul secteur : une mauvaise nouvelle le touche en entier.": (
+        "It is a single sector: one piece of bad news hits all of it."
+    ),
+    "C'est un seul pays : sa politique et sa monnaie pèsent sur tout.": (
+        "It is a single country: its politics and its currency weigh on everything."
+    ),
+    "Ce sont plusieurs pays, mais une seule partie du monde.": (
+        "It covers several countries, but only one part of the world."
+    ),
+    (
+        "Une obligation baisse quand les taux d'intérêt montent, surtout celles qui durent "
+        "longtemps."
+    ): "A bond falls when interest rates rise, especially one that lasts a long time.",
+    (
+        "Une devise ne rapporte rien toute seule. Son cours compte surtout pour ce que tu as déjà "
+        "dans cette monnaie."
+    ): (
+        "A currency earns nothing by itself. Its rate mostly matters for what you already hold in "
+        "that money."
+    ),
+    "Pétrole": "Oil",
+    "Gaz naturel": "Natural gas",
+    "Or": "Gold",
+    "Argent (métal)": "Silver",
+    "Platine": "Platinum",
+    "Cuivre": "Copper",
+    "Produits agricoles": "Farm products",
+    "Sociétés de l'énergie": "Energy companies",
+    "Mines d'or": "Gold miners",
+    "Terres rares": "Rare earths",
+    "Uranium et nucléaire": "Uranium and nuclear",
+    "Énergies propres": "Clean energy",
+    "Réseaux électriques": "Power grids",
+    "Batteries": "Batteries",
+    "Puces électroniques": "Computer chips",
+    "Intelligence artificielle": "Artificial intelligence",
+    "Cybersécurité": "Cybersecurity",
+    "Ordinateurs quantiques": "Quantum computers",
+    "Secteur spatial": "Space industry",
+    "Défense": "Defence",
+    "Biotechnologies": "Biotechnology",
+    "Banques européennes": "European banks",
+    "Gestion de l'eau": "Water management",
+    "Luxe": "Luxury",
+    "Immobilier en bourse": "Listed real estate",
+    "Europe": "Europe",
+    "Allemagne": "Germany",
+    "Royaume-Uni": "United Kingdom",
+    "Canada": "Canada",
+    "Japon": "Japan",
+    "Chine": "China",
+    "Inde": "India",
+    "Corée du Sud": "South Korea",
+    "Taïwan": "Taiwan",
+    "Brésil": "Brazil",
+    "Pays émergents": "Emerging countries",
+    "États de la zone euro": "Eurozone governments",
+    "État américain": "US government",
+    "Dollar américain": "US dollar",
+    "Livre sterling": "Pound sterling",
+    "Franc suisse": "Swiss franc",
+    "Yen": "Yen",
+    "Yuan": "Yuan",
+    "Roupie indienne": "Indian rupee",
+    "Dollar canadien": "Canadian dollar",
+    "Dollar australien": "Australian dollar",
+    "Couronne norvégienne": "Norwegian krone",
+    "Real brésilien": "Brazilian real",
+    "Rand sud-africain": "South African rand",
     # Page « Actions et ETF ».
     "Actions et ETF": "Shares and ETFs",
     "Retrouve une action ou un ETF avec une partie de son nom, ou avec son code ISIN.": (

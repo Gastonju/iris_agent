@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.published_securities import UnreadableSecurities, read_securities
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed, SecurityList
+from modules.portfolio.adapters.trends_feed import TrendsFeed
 from modules.portfolio.entities.isin import isin_from_national_code
 from modules.portfolio.entities.security import Income, SecurityKind
 from modules.portfolio.portfolio import Portfolio
@@ -115,7 +116,14 @@ class _Bench:
 
     def portfolio(self) -> Portfolio:
         ideas = IdeasFeed(self._folder / "ideas", lambda *_: None)
-        module = Portfolio(self.settings, ideas, run=lambda _: None, securities=self.catalog)
+        trends = TrendsFeed(self._folder / "trends", lambda *_: None)
+        module = Portfolio(
+            self.settings,
+            ideas,
+            run=lambda _: None,
+            securities=self.catalog,
+            trends_feed=trends,
+        )
         module.start()
         return module
 

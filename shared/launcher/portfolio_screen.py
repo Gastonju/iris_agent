@@ -16,6 +16,7 @@ from shared.launcher.module_catalog import PORTFOLIO_KEY
 from shared.launcher.module_screen import build_enabled_toggle
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.securities_page import SecuritiesPage
+from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import (
     build_module_breadcrumb,
     build_module_header,
@@ -30,6 +31,7 @@ _NAME = "Portfolio"
 # Titre de chaque onglet (texte source en français) et sa page. Le premier s'ouvre d'abord.
 TABS: dict[str, Callable[[Theme, PortfolioControls], QWidget]] = {
     "Idées": IdeasPage,
+    "Tendances": TrendsPage,
     "Actions et ETF": SecuritiesPage,
 }
 

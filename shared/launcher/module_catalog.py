@@ -198,9 +198,11 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             long_description=(
                 "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont "
                 "l'action a beaucoup baissé sans raison visible, avec leurs sources, ce qui "
-                "contredit l'idée et le bilan des anciennes. Tu choisis tes marchés, tes thèmes, "
-                "et l'euro ou le dollar. Retrouve aussi une action ou un ETF avec quelques lettres "
-                "de son nom. Iris n'est pas un conseiller financier."
+                "contredit l'idée et le bilan des anciennes. Montre aussi les tendances des "
+                "matières premières, des secteurs, des pays, des obligations d'État et des "
+                "devises : ce qui bouge avec, de quoi se méfier, et les ETF à étudier avec leurs "
+                "frais. Tu choisis l'euro ou le dollar. Retrouve une action ou un ETF avec "
+                "quelques lettres de son nom. Iris n'est pas un conseiller financier."
             ),
             icon="portfolio",
             state=_state(PORTFOLIO_KEY),

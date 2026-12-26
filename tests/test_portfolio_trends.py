@@ -27,6 +27,10 @@ from tests._trends import BRENT, currency_trend, days, rates, trend, trend_book,
 _WTI, _ENERGY, _GOLD = "GB00B15KXV33", "LU1834988278", "FR0013416716"
 _SP500 = "IE00BFMXXD54"
 _WORLD = walk(1, 0.008, 0.0005)
+# Un point de moins en un an qu'un fonds Monde qui monte de 0,05 % par jour.
+_ALMOST_THE_WORLD = {
+    day: 100 * 1.00047**rank * (1 + (rank % 7) / 1_000) for rank, day in enumerate(sorted(_WORLD))
+}
 _Prices = Mapping[date, float]
 
 
@@ -176,8 +180,15 @@ class TestCaveats:
             (walk(2, 0.02, -0.004), Caveat.TURNED),
             (walk(2, 0.001, 0.0002), Caveat.BEHIND_WORLD),
             (walk(2, 0.001, 0.0010), Caveat.CONTRACTS),
+            (_ALMOST_THE_WORLD, Caveat.CONTRACTS),
         ],
-        ids=["déjà montée", "retournée", "moins bien que la bourse", "rien de mesuré"],
+        ids=[
+            "déjà montée",
+            "retournée",
+            "moins bien que la bourse",
+            "rien de mesuré",
+            "presque comme la bourse",
+        ],
     )
     def test_what_the_prices_say_comes_first(self, prices: _Prices, first: Caveat) -> None:
         world = {day: 100 * 1.0005**rank for rank, day in enumerate(sorted(_WORLD))}

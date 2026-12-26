@@ -1,7 +1,7 @@
-"""Module Portfolio : des sociétés à étudier, les mêmes pour tout le monde.
+"""Module Portfolio : des sociétés à étudier et des tendances, les mêmes pour tout le monde.
 
-Rien n'est demandé et rien n'est envoyé : Iris va chercher un fichier public plusieurs fois par
-jour. La personne choisit la devise de la liste, et les parties du monde et les thèmes qui
+Rien n'est demandé et rien n'est envoyé : Iris va chercher deux fichiers publics plusieurs fois par
+jour. La personne choisit la devise des listes, et les parties du monde et les thèmes qui
 l'intéressent. Ces choix cachent des idées, sans en changer aucune.
 """
 
@@ -15,8 +15,10 @@ from enum import StrEnum
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
+from modules.portfolio.adapters.trends_feed import TrendsEdition, TrendsFeed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
+from modules.portfolio.entities.trend import TrendBook
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
@@ -51,10 +53,10 @@ def _today() -> date:
 
 
 class Portfolio(QObject):
-    """Les idées, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
+    """Les idées et les tendances, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
-    # Édition reçue, ou `None`. Émis par un autre fil.
+    # Idées puis tendances reçues, `None` pour ce qui a manqué. Émis par un autre fil.
     _received = Signal(object)
 
     def __init__(
@@ -64,6 +66,7 @@ class Portfolio(QObject):
         run: Run | None = None,
         today: Callable[[], date] = _today,
         securities: SecurityCatalog | None = None,
+        trends_feed: TrendsFeed | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -73,13 +76,15 @@ class Portfolio(QObject):
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour, à l'heure universelle.
             securities: Recherche d'une action ou d'un ETF.
+            trends_feed: Où lire les tendances.
         """
         super().__init__()
         self._settings, self._today = settings, today
-        self._feed = feed or IdeasFeed()
+        self._feed, self._trends_feed = feed or IdeasFeed(), trends_feed or TrendsFeed()
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
         self._edition: Edition | None = None
+        self._trends: TrendsEdition | None = None
         self._is_on = self._is_asking = self._has_asked = False
         self._received.connect(self._on_received)
         self._timer = QTimer(self)
@@ -122,6 +127,21 @@ class Portfolio(QObject):
     def securities(self) -> SecurityCatalog:
         """Recherche d'une action ou d'un ETF."""
         return self._securities
+
+    @property
+    def trends(self) -> TrendBook | None:
+        """Tendances mesurées dans la devise choisie, `None` si Iris n'en a encore reçu aucune."""
+        return None if self._trends is None else self._trends.books[self.chosen_currency]
+
+    @property
+    def are_trends_outdated(self) -> bool:
+        """Vrai si leurs cours sont trop vieux pour dire quoi que ce soit."""
+        return self.trends is not None and self._is_too_old(self.trends.prices_until)
+
+    @property
+    def trend_notices(self) -> tuple[str, ...]:
+        """Mentions demandées par les fournisseurs de ces données."""
+        return () if self._trends is None else self._trends.notices
 
     @property
     def book(self) -> IdeaBook | None:
@@ -170,7 +190,10 @@ class Portfolio(QObject):
     @property
     def is_outdated(self) -> bool:
         """Vrai si les derniers cours reçus sont trop vieux pour montrer des idées."""
-        return self.book is not None and self._today() - self.book.prices_until > _OLDEST_PRICES
+        return self.book is not None and self._is_too_old(self.book.prices_until)
+
+    def _is_too_old(self, last_prices: date) -> bool:
+        return self._today() - last_prices > _OLDEST_PRICES
 
     @property
     def ideas(self) -> tuple[Idea, ...]:
@@ -257,11 +280,13 @@ class Portfolio(QObject):
         self._is_on = True
         if self._edition is None:
             self._edition = self._feed.saved(self._today())
+        if self._trends is None:
+            self._trends = self._trends_feed.saved(self._today())
         self._timer.start(_EVERY_MS)
         self._soon.start(delay_ms)
 
     def _ask(self) -> None:
-        """Va chercher la dernière édition, une demande à la fois."""
+        """Va chercher les dernières éditions, une demande à la fois."""
         if self._is_asking:
             return
         self._is_asking = True
@@ -269,15 +294,17 @@ class Portfolio(QObject):
         self._run(lambda: self._fetch(today))
 
     def _fetch(self, today: date) -> None:
-        edition: Edition | None = None
+        found: tuple[Edition | None, TrendsEdition | None] = None, None
         try:
-            edition = self._feed.refresh(today)
+            found = self._feed.refresh(today), self._trends_feed.refresh(today)
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
-            self._received.emit(edition)
+            self._received.emit(found)
 
-    def _on_received(self, edition: Edition | None) -> None:
+    def _on_received(self, found: tuple[Edition | None, TrendsEdition | None]) -> None:
         self._is_asking, self._has_asked = False, True
+        edition, trends = found
+        self._trends = trends or self._trends
         if edition is not None:
             self._edition = edition
         elif self._is_on:

@@ -234,7 +234,7 @@ def doubt_text(argument: ArgumentItem) -> str:
         is_debt = argument.doubt == "heavy_debt"
         return tr(_DEBT_WITHOUT_PROFIT if is_debt else DOUBT_TEXTS[argument.doubt])
     return tr(DOUBT_TEXTS[argument.doubt]).format(
-        percent=percent(value, signed=True), fall=percent(abs(value)), years=_number(value, 1)
+        percent=percent(value, signed=True), fall=percent(abs(value)), years=number(value, 1)
     )
 
 
@@ -246,10 +246,17 @@ def percent(share: float, *, signed: bool = False, decimals: int = 0) -> str:
         signed: Écrit aussi le signe d'une hausse.
         decimals: Chiffres après la virgule.
     """
-    return tr("{n}\u202f%").format(n=_number(share * 100, decimals, signed=signed))
+    return tr("{n}\u202f%").format(n=number(share * 100, decimals, signed=signed))
 
 
-def _number(value: float, decimals: int, *, signed: bool = False) -> str:
+def number(value: float, decimals: int, *, signed: bool = False) -> str:
+    """Nombre écrit comme dans la langue de la personne.
+
+    Args:
+        value: Le nombre.
+        decimals: Chiffres après la virgule.
+        signed: Écrit aussi le signe d'un nombre positif.
+    """
     rounded = round(value, decimals)
     digits = QLocale(translator.language).toString(float(abs(rounded)), "f", decimals)
     sign = "−" if rounded < 0 else "+" if signed and rounded > 0 else ""
@@ -262,8 +269,8 @@ def _price(amount: float, currency: str) -> str:
 
 def _sales(amount: float, currency: str) -> str:
     if amount >= _BILLION:
-        return tr("{n} Md {currency}").format(n=_number(amount / _BILLION, 1), currency=currency)
-    return tr("{n} M {currency}").format(n=_number(amount / _MILLION, 0), currency=currency)
+        return tr("{n} Md {currency}").format(n=number(amount / _BILLION, 1), currency=currency)
+    return tr("{n} M {currency}").format(n=number(amount / _MILLION, 0), currency=currency)
 
 
 def _name(name: str) -> str:
@@ -628,8 +635,8 @@ class IdeasPage(QWidget):
         for count, label in zip((steps.examined, *both, kept), labels, strict=True):
             block = QVBoxLayout()
             block.setSpacing(0)
-            number = make_label(_number(count, 0), color=theme.slate_900, size=22, bold=True)
-            block.addWidget(number)
+            figure = make_label(number(count, 0), color=theme.slate_900, size=22, bold=True)
+            block.addWidget(figure)
             block.addWidget(
                 make_paragraph(tr(label), theme.slate_500, size=12), 1, Qt.AlignmentFlag.AlignTop
             )
@@ -763,7 +770,7 @@ def record_text(record: RecordItem) -> str:
             "Suivies un an : {n}, dont {ahead} qui ont fait mieux que le fonds Monde. Écart moyen "
             "avec lui : {points} points."
         ).format(
-            n=record.judged, ahead=record.ahead, points=_number(record.lead * 100, 1, signed=True)
+            n=record.judged, ahead=record.ahead, points=number(record.lead * 100, 1, signed=True)
         )
     uncertain = (
         tr("Résultat incertain pour {n}, compté quand même.").format(n=record.uncertain)

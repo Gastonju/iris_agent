@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
+from modules.portfolio.adapters.trends_feed import TrendsFeed
 from modules.portfolio.portfolio import Portfolio
 from shared.app_settings import SettingsStore
 from shared.web_file import WebFile
@@ -34,6 +35,7 @@ def started_portfolio(folder: Path, files: Path | None, today: date = TODAY) -> 
         IdeasFeed(folder / "pc", download),
         run=lambda work: work(),
         today=lambda: today,
+        trends_feed=TrendsFeed(folder / "trends", download),
     )
     module.start()
     module._ask()

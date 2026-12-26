@@ -47,6 +47,8 @@ _CLEAR_LINK_IN_EACH_HALF = 0.25
 _MOST_LINKS = 5
 _BIG_RISE, _BIG_FALL = 0.5, -0.2
 _BIG_SHAKE = 2.0
+# Sous deux points d'écart, dire « moins bien » serait exagéré.
+_CLEAR_LAG = 0.02
 # Une devise ou un emprunt d'État n'ont pas à faire mieux que la bourse.
 _COMPARED_WITH_WORLD = frozenset((TrendKind.RAW_MATERIAL, TrendKind.SECTOR, TrendKind.COUNTRY))
 # Le fonds Monde est fait aux deux tiers d'actions américaines : une fois sa part retirée, ce qui
@@ -267,7 +269,7 @@ def _measured_caveats(
         kind in _COMPARED_WITH_WORLD
         and gains.year is not None
         and world.year is not None
-        and gains.year < world.year
+        and world.year - gains.year >= _CLEAR_LAG
     ):
         found.append(Caveat.BEHIND_WORLD)
     if shake >= _BIG_SHAKE:
