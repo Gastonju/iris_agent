@@ -54,17 +54,17 @@ _LEAST_PRICE_TO_BOOK = Decimal("0.05")
 _GREATEST_PRICE_TO_ASSETS = Decimal(1000)
 
 
-def choose_statement(history: StatementHistory, quote: Quote) -> Statement | None:
-    """Douze mois les plus récents dont les comptes étaient déjà publiés le jour du cours.
+def choose_statement(history: StatementHistory, day: date) -> Statement | None:
+    """Douze mois les plus récents dont les comptes étaient déjà publiés ce jour-là.
 
     Args:
         history: Relevés de la société.
-        quote: Cours à rapprocher.
+        day: Jour du cours à rapprocher, ou jour du calcul.
     """
     known = [
         statement
         for statement in (*history.years, *history.trailing_years)
-        if statement.filing.published <= quote.day
+        if statement.filing.published <= day
     ]
     # À date égale, l'exercice : ses comptes sont audités et donnent un bénéfice par action.
     return max(known, key=lambda s: (s.end, s.kind is StatementKind.YEAR), default=None)
@@ -398,7 +398,8 @@ def _checked(
         found = replace(published, quantity=quantity, formula="{0}", parts=(published,))
     else:
         found = _quotient(quantity, published, split, published.unit)
-    if isinstance(counted, Amount) and _agree(found, counted):
+    # Deux zéros se confirment : ni dividende annoncé, ni argent versé.
+    if isinstance(counted, Amount) and (found.value == counted.value or _agree(found, counted)):
         return found
     if isinstance(price, Amount) and abs(found.value) > price.value:
         return Gap(Reason.UNCONFIRMED_PER_SHARE, (published.quantity,))

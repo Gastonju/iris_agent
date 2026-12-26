@@ -33,6 +33,7 @@ class Measure(StrEnum):
     QUICK_ASSETS = "quick_assets"
     WORKING_CAPITAL = "working_capital"
     CAPITAL = "capital"
+    BANKING_INCOME = "banking_income"
 
     # Ce qui dépend d'un cours.
     PRICE = "price"

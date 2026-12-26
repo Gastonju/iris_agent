@@ -113,7 +113,7 @@ def valued(
 ) -> Statement:
     """Douze derniers mois connus le jour du cours, avec leurs montants de marché."""
     history = prepare_history(years, quarters, TODAY)
-    statement = choose_statement(history, quote)
+    statement = choose_statement(history, quote.day)
     assert statement is not None
     others = (*history.years, *history.trailing_years)
     return value_statement(statement, quote, TODAY, rate, others)

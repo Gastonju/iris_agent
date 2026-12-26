@@ -27,7 +27,8 @@ Le moteur s'ajoute par-dessus. Côté tâche de nuit, il ne demande que des exte
 | Relier les rapports annuels successifs d'une société américaine | Jusqu'à six exercices au lieu de trois. Ceux venus d'un rapport plus ancien portent `source` et `published` |
 | Refuser une charge au signe impossible | Une raison de plus possible dans `rejected` : `unexpected_sign` |
 | Dire quelle version du programme a lu un rapport | Un champ de plus par société, `reading`. Un rapport lu par une version plus ancienne est relu, une fois |
-| Secteur des sociétés américaines | Un fichier de plus, `companies-us.csv.gz` |
+| Métier et pays des sociétés américaines | Un fichier de plus, `companies-us.csv.gz` |
+| Dire si un titre est une action ou un certificat | Un fichier de plus, `share-kinds-us.csv.gz` |
 
 Rien n'a encore été publié avec ce format : aucun lecteur existant ne peut être surpris.
 
@@ -44,7 +45,7 @@ fichiers communs ──► adapters ──► use_cases ──► profil de la s
 |---|---|
 | A. Données | `adapters/published_accounts.py` relit les fichiers communs ; `use_cases/prepare_statements.py` en fait des relevés (exercice, trimestre, douze derniers mois) |
 | B. Calculs | `use_cases/metric_catalog.py` définit chaque indicateur ; `derive_amounts.py` et `calculate_metrics.py` calculent ; `value_statement.py` ajoute à un relevé ce qui dépend d'un cours |
-| C. Interprétation | `use_cases/anomaly_catalog.py` définit les anomalies, `detect_anomalies.py` les cherche ; `find_trends.py`, `interpret_metrics.py`, `compare_companies.py` |
+| C. Interprétation | `use_cases/anomaly_catalog.py` définit les anomalies, `detect_anomalies.py` les cherche ; `find_trends.py`, `interpret_metrics.py` ; `identify_business.py`, `sector_catalog.py`, `compare_companies.py` |
 | D. Profil | `use_cases/build_financial_profile.py`, `adapters/profile_export.py` |
 | E. Écran | Rien pour l'instant. L'écran lira le profil et n'y ajoutera aucun calcul |
 
@@ -122,7 +123,7 @@ nombre d'actions ne sert donc que si **un autre chiffre le confirme**, à un fac
 | Une seule sorte d'actions étiquetée | Le nombre est loin de la moyenne : c'est elle qui sert |
 | Bénéfice par action mille fois trop grand (NRJ Group : 1 080 € pour un titre à 6 €) | Un montant par action au-dessus du cours, que rien ne confirme, est refusé |
 | Division d'actions depuis la publication | Appliquée si elle est prouvée ; un saut de prix inexpliqué bloque toute la valorisation |
-| Certificat étranger : Sanofi vaut 52 $ à New York et 101 € à Paris, car un certificat représente une demi-action | Pas de capitalisation (`unknown_share_ratio`) |
+| Certificat étranger : Sanofi vaut 52 $ à New York et 101 € à Paris, car un certificat représente une demi-action | Pas de capitalisation (`unknown_share_ratio`). Un titre mal décrit n'est pris pour une action que si la société est américaine ou canadienne |
 
 ## Le temps
 
@@ -165,10 +166,45 @@ signale une minorité de sociétés (de 7 à 34 %). Ce sont des choix, pas des l
 
 ## Les métiers
 
-Le métier change les calculs, pas seulement leur lecture. Il vient du code SIC de la SEC, ou à défaut
-des comptes eux-mêmes : des dépôts de clients désignent une banque, des primes acquises un assureur.
-Chaque profil dit quels indicateurs s'ajoutent, lesquels n'ont pas de sens, et lesquels manqueraient à
-un analyste mais ne sont pas publiés.
+Le métier change les calculs, pas seulement leur lecture : le fonds de roulement d'une banque ne veut
+rien dire. `identify_business.py` le trouve ainsi :
+
+1. **Le code d'activité (SIC)** que la SEC donne à chaque société américaine.
+2. **Les comptes, quand ils contredisent ce code ou qu'il n'y en a pas.** Les codes datent parfois de la
+   naissance de la société.
+
+| Ce que montrent les comptes | Conclusion |
+|---|---|
+| Les intérêts font plus de la moitié des revenus et plus de 1 % de l'actif, et le bilan n'est pas rangé entre court et long terme | La société vit de ses prêts. Avec des dépôts : une banque. Sans dépôts : crédit, bourse et gestion d'actifs |
+| Des primes acquises, et un bilan qui n'est pas rangé par terme | Un assureur, si aucun code ne dit autre chose |
+| Un code de banque, mais un bilan rangé par terme | Ancien code : métier inconnu |
+| Un code immobilier, mais la société vit d'intérêts | Elle prête sur des immeubles sans en posséder |
+
+Les sociétés françaises n'ont pas de code. Les 18 banques et les 4 assurances sont reconnues ; les 266
+autres gardent un métier inconnu. Un métier inconnu n'écarte aucun indicateur.
+
+Chaque [profil de métier](financial-metrics-catalog.md#métiers) dit ce qu'il faut regarder d'abord, et ce
+qu'un analyste suivrait mais que les données publiques ne donnent pas, avec la raison. **Aucune note.**
+
+## Les comparaisons
+
+**Avec les autres** (`compare_with_peers`). Le but est de ne comparer que ce qui se compare :
+
+| Règle | Raison |
+|---|---|
+| Même métier **et** même code d'activité. Sans code, seulement entre banques ou entre assurances | « Technologie » réunit des logiciels et des puces |
+| Douze mois qui se terminent à moins de six mois d'écart | Chaque société comparée est remesurée à l'époque de celle qu'on regarde |
+| Les trente plus proches en taille | Bank of America se compare à Citigroup, pas à une caisse locale |
+| Jamais de montants, donc aucune conversion de devise | Une marge n'a pas de devise |
+| Milieu à partir de trois valeurs, quarts et rang à partir de huit | En dessous, un quart ne contiendrait qu'une société |
+| Les sociétés sans valeur sont nommées, et pas comptées | Une absence n'est pas un zéro |
+
+Le groupe porte des réserves : trop petit, tailles très différentes, autre norme comptable, autre devise,
+valeurs approchées. Le rang est la part des autres qui ont une valeur plus basse. Il ne dit pas si c'est
+bien, et **un multiple plus bas que celui des autres ne prouve pas qu'une action est bon marché**.
+
+**Avec son propre passé** (`compare_with_past`). Même résumé, sur les exercices précédents, trois au
+moins. Une année calculée avec d'autres lignes de comptes est laissée de côté.
 
 ## Devises
 
@@ -199,6 +235,6 @@ sont dans le document de validation.
 | 3 | Liquidité, solvabilité, qualité de la trésorerie | fait |
 | 4 | Valorisation | fait |
 | 5 | Tendances, anomalies et constats rédigés | fait |
-| 6 | Comparaisons et métiers | à faire |
+| 6 | Comparaisons et métiers | fait |
 | 7 | Validation sur de vraies sociétés | à faire |
 | 8 | Profil exporté et documentation | à faire |

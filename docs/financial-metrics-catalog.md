@@ -28,7 +28,7 @@ Ce qui reste d'une vente une fois payé ce qui a été vendu.
 
 - **Formule** : marge brute / ventes
 - **Chiffres nécessaires** : [marge brute](#montants-calculés) ; ventes
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Marge brute publiée ; à défaut, ventes moins coût des ventes, marqué estimé. N'existe pas pour une société qui range ses charges par nature. Chaque société choisit ce qu'elle met dans le coût des ventes.
 
 ### Marge opérationnelle
@@ -50,7 +50,7 @@ Ce que l'activité rapporte avant l'usure de ses équipements.
 
 - **Formule** : résultat opérationnel + amortissements
 - **Chiffres nécessaires** : [EBITDA](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Calculé par Iris, jamais repris d'une société. La SEC réserve le mot « EBITDA » à un calcul parti du bénéfice net : celui-ci laisse de côté les produits et charges hors exploitation. Ce n'est pas de l'argent encaissé. En IFRS, il est avant loyers.
 
 ### Marge d'EBITDA
@@ -61,7 +61,7 @@ Marge avant l'usure des équipements.
 
 - **Formule** : (résultat opérationnel + amortissements) / ventes
 - **Chiffres nécessaires** : [EBITDA](#montants-calculés) ; ventes
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Plus haute en IFRS qu'en norme américaine à activité égale : les loyers n'y sont pas déduits.
 
 ### Marge nette
@@ -105,7 +105,7 @@ Ce que rapporte l'argent mis dans l'activité par les prêteurs et les actionnai
 
 - **Formule** : résultat opérationnel × (1 − impôt / résultat avant impôt) / (capitaux propres + dette − trésorerie) moyens
 - **Chiffres nécessaires** : [résultat opérationnel après impôt](#montants-calculés) ; [capital investi](#montants-calculés) (ouverture et clôture)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Taux d'impôt de la période ; s'il est négatif ou dépasse 100 %, l'indicateur n'est pas donné. Loyers comptés comme une dette en IFRS seulement. Les placements à long terme restent dans le capital : le ROIC d'une société très riche est sous-estimé.
 
 ### Rotation de l'actif
@@ -118,6 +118,83 @@ Ventes faites avec chaque euro possédé. Deuxième facteur de DuPont.
 - **Chiffres nécessaires** : ventes ; total de l'actif (ouverture et clôture)
 - **Métiers** : tous
 - **Limites** : Très différente d'un métier à l'autre.
+
+### Rotation des stocks
+
+`inventory_turnover` · nombre de fois · exercice, douze derniers mois
+
+Nombre de fois où le stock a été vendu dans l'année.
+
+- **Formule** : coût des ventes / stock moyen
+- **Chiffres nécessaires** : coût des ventes ; stocks (ouverture et clôture)
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
+- **Limites** : Le stock de clôture est souvent bas dans le commerce, après les fêtes. Chaque société choisit ce qu'elle met dans le coût des ventes.
+
+### Rotation des créances
+
+`receivables_turnover` · nombre de fois · exercice, douze derniers mois
+
+Nombre de fois où les clients ont payé leurs factures dans l'année.
+
+- **Formule** : ventes / créances moyennes
+- **Chiffres nécessaires** : ventes ; créances clients (ouverture et clôture)
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
+- **Limites** : Les ventes payées comptant l'augmentent sans rien dire des clients à crédit.
+
+### Poids de la recherche
+
+`research_intensity` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part des ventes dépensée pour les produits de demain.
+
+- **Formule** : recherche et développement / ventes
+- **Chiffres nécessaires** : recherche et développement ; ventes
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
+- **Limites** : En IFRS, une partie du développement passe au bilan et n'est pas comptée ici.
+
+### Poids des salaires en actions
+
+`stock_compensation_ratio` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part des ventes versée aux salariés en actions. La trésorerie ne la voit pas sortir, mais chaque actionnaire possède ensuite une plus petite part.
+
+- **Formule** : salaires payés en actions / ventes
+- **Chiffres nécessaires** : salaires payés en actions ; ventes
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
+- **Limites** : Le montant dépend du prix de l'action le jour où elle a été promise.
+
+### Coefficient d'exploitation
+
+`efficiency_ratio` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Ce que dépense la banque pour gagner un euro.
+
+- **Formule** : charges hors intérêts / (marge d'intérêt + autres revenus)
+- **Chiffres nécessaires** : frais généraux de la banque ; [revenus bancaires](#montants-calculés)
+- **Métiers** : banque, métier inconnu
+- **Limites** : Avant les pertes sur les prêts. Une charge exceptionnelle y est comprise.
+
+### Marge d'intérêt sur l'actif
+
+`net_interest_income_to_assets` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Ce que rapporte le fait de prêter plus cher qu'on n'emprunte.
+
+- **Formule** : marge d'intérêt / actif moyen
+- **Chiffres nécessaires** : revenu net d'intérêts ; total de l'actif (ouverture et clôture)
+- **Métiers** : banque, métier inconnu
+- **Limites** : Ce n'est pas la marge nette d'intérêt que les banques annoncent : elle se calcule sur les seuls actifs qui portent intérêt, dont la moyenne n'est pas publiée avec une étiquette. Celle-ci est donc un peu plus basse.
+
+### Sinistres sur primes
+
+`loss_ratio` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part des primes reversée aux assurés.
+
+- **Formule** : sinistres / primes acquises
+- **Chiffres nécessaires** : sinistres ; primes acquises
+- **Métiers** : assurance, métier inconnu
+- **Limites** : Ne compte pas les frais : ce n'est pas le ratio combiné. En assurance vie, il dépasse souvent 100 % sans perte, car les placements paient une partie des engagements.
 
 ### Levier financier
 
@@ -149,7 +226,7 @@ Part du résultat gardée après les intérêts. Un des cinq facteurs de DuPont.
 
 - **Formule** : résultat avant impôt / résultat opérationnel
 - **Chiffres nécessaires** : résultat avant impôt ; résultat opérationnel
-- **Métiers** : tous sauf banque
+- **Métiers** : tous sauf banque, crédit, bourse et gestion d'actifs
 - **Limites** : Contient aussi les autres produits et charges hors exploitation : peut dépasser 1.
 
 ## Croissance
@@ -217,7 +294,7 @@ Si l'activité encaisse plus qu'avant.
 
 - **Formule** : trésorerie d'exploitation / celle d'un an plus tôt − 1
 - **Chiffres nécessaires** : trésorerie d'exploitation, à 1 an d'écart
-- **Métiers** : tous sauf banque
+- **Métiers** : tous sauf banque, crédit, bourse et gestion d'actifs
 - **Limites** : Varie avec les délais de paiement. Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
 
 ### Croissance de la trésorerie libre
@@ -228,7 +305,7 @@ Si l'argent restant après investissement augmente.
 
 - **Formule** : trésorerie libre / celle d'un an plus tôt − 1
 - **Chiffres nécessaires** : [trésorerie libre](#montants-calculés), à 1 an d'écart
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Un gros investissement la fait chuter sans que ce soit une mauvaise nouvelle. Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
 
 ### Croissance annuelle moyenne des ventes sur trois ans
@@ -305,7 +382,7 @@ Si l'activité rapporte plus qu'avant, sans l'effet des amortissements.
 
 - **Formule** : EBITDA / celui d'un an plus tôt − 1
 - **Chiffres nécessaires** : [EBITDA](#montants-calculés), à 1 an d'écart
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
 
 ### Croissance de l'actif
@@ -338,7 +415,7 @@ Si la société doit plus à ses prêteurs qu'avant.
 
 - **Formule** : emprunts / ceux d'un an plus tôt − 1
 - **Chiffres nécessaires** : [dette totale](#montants-calculés), à 1 an d'écart
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux. Loyers non compris.
 
 ### Croissance des créances clients
@@ -349,7 +426,7 @@ Si les clients doivent plus d'argent à la société qu'avant.
 
 - **Formule** : créances clients / celles d'un an plus tôt − 1
 - **Chiffres nécessaires** : créances clients, à 1 an d'écart
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux. Un rachat de société suffit à le faire bondir.
 
 ### Croissance des stocks
@@ -360,7 +437,7 @@ Si la société garde plus de marchandises qu'avant.
 
 - **Formule** : stocks / ceux d'un an plus tôt − 1
 - **Chiffres nécessaires** : stocks, à 1 an d'écart
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Compare deux dates, pas ce qui s'est passé entre les deux. Un rachat de société suffit à le faire bondir. Suit aussi le prix des matières premières.
 
 ## Liquidité
@@ -373,7 +450,7 @@ Si ce qui rentrera dans l'année couvre ce qui est à payer dans l'année.
 
 - **Formule** : actif à moins d'un an / dettes à moins d'un an
 - **Chiffres nécessaires** : actif à moins d'un an ; dettes à moins d'un an
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Photo d'un seul jour : la fin de l'exercice tombe souvent à un moment favorable. Des stocks invendables comptent autant que de l'argent. Un magasin payé comptant vit très bien sous 1.
 
 ### Liquidité réduite
@@ -384,7 +461,7 @@ Comme la liquidité générale, sans compter sur la vente des stocks.
 
 - **Formule** : (trésorerie + placements à court terme + créances clients) / dettes à moins d'un an
 - **Chiffres nécessaires** : [actif vite disponible](#montants-calculés) ; dettes à moins d'un an
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Photo d'un seul jour : la fin de l'exercice tombe souvent à un moment favorable. Pas donnée si les créances ne sont pas publiées. En IFRS, les créances en comprennent souvent d'autres que celles des clients.
 
 ### Liquidité immédiate
@@ -395,7 +472,7 @@ Part des dettes de l'année payable tout de suite.
 
 - **Formule** : (trésorerie + placements à court terme) / dettes à moins d'un an
 - **Chiffres nécessaires** : [trésorerie et placements à court terme](#montants-calculés) ; dettes à moins d'un an
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Photo d'un seul jour : la fin de l'exercice tombe souvent à un moment favorable. Une partie de cet argent peut être bloquée dans des filiales.
 
 ### Fonds de roulement
@@ -406,8 +483,19 @@ Coussin qui reste après avoir payé tout ce qui est dû dans l'année.
 
 - **Formule** : actif à moins d'un an − dettes à moins d'un an
 - **Chiffres nécessaires** : [fonds de roulement](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Ne se compare pas d'une société à l'autre : il dépend de leur taille.
+
+### Prêts sur dépôts
+
+`loans_to_deposits` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part des dépôts déjà prêtée. Au-delà de 100 %, la banque emprunte ailleurs pour prêter.
+
+- **Formule** : crédits accordés / dépôts des clients
+- **Chiffres nécessaires** : crédits accordés ; dépôts des clients
+- **Métiers** : banque, métier inconnu
+- **Limites** : Ne dit rien de la stabilité des dépôts. Crédits comptés après les pertes attendues.
 
 ## Dettes
 
@@ -419,7 +507,7 @@ Ce que la société doit à ses prêteurs pour chaque euro de ses actionnaires.
 
 - **Formule** : dette totale / capitaux propres, minoritaires compris
 - **Chiffres nécessaires** : [dette totale](#montants-calculés) ; [capitaux propres, minoritaires compris](#montants-calculés)
-- **Métiers** : tous sauf banque
+- **Métiers** : tous sauf banque, crédit, bourse et gestion d'actifs
 - **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés. Invalide si les capitaux propres sont négatifs.
 
 ### Dette / actif
@@ -430,7 +518,7 @@ Part de ce que la société possède qui est financée par des emprunts.
 
 - **Formule** : dette totale / total de l'actif
 - **Chiffres nécessaires** : [dette totale](#montants-calculés) ; total de l'actif
-- **Métiers** : tous sauf banque
+- **Métiers** : tous sauf banque, crédit, bourse et gestion d'actifs
 - **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés.
 
 ### Dette / capital
@@ -441,7 +529,7 @@ Part des prêteurs dans l'argent confié à la société.
 
 - **Formule** : dette totale / (dette totale + capitaux propres, minoritaires compris)
 - **Chiffres nécessaires** : [dette totale](#montants-calculés) ; [dette et capitaux propres](#montants-calculés)
-- **Métiers** : tous sauf banque
+- **Métiers** : tous sauf banque, crédit, bourse et gestion d'actifs
 - **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés. Dépasse 100 % quand les capitaux propres sont négatifs.
 
 ### Dette nette
@@ -452,7 +540,7 @@ Ce qui resterait dû si la société utilisait tout son argent pour rembourser. 
 
 - **Formule** : dette totale − trésorerie − placements à court terme
 - **Chiffres nécessaires** : [dette nette](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés. Les placements à plus d'un an ne sont pas déduits, même très sûrs.
 
 ### Dette nette / EBITDA
@@ -463,7 +551,7 @@ Nombre d'années d'EBITDA qu'il faudrait pour rembourser la dette.
 
 - **Formule** : dette nette, loyers compris en IFRS / EBITDA
 - **Chiffres nécessaires** : [dette nette, loyers compris](#montants-calculés) ; [EBITDA](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Invalide si l'EBITDA est nul ou négatif. L'EBITDA n'est pas de l'argent disponible : il faut encore payer les impôts, les intérêts et les investissements. En IFRS, les loyers sont comptés dans la dette, puisque l'EBITDA ne les déduit pas.
 
 ### Couverture des intérêts
@@ -474,8 +562,19 @@ Combien de fois l'activité paie les intérêts de la dette. Sous 1, elle n'y su
 
 - **Formule** : résultat opérationnel / charges d'intérêts
 - **Chiffres nécessaires** : résultat opérationnel ; charges d'intérêts
-- **Métiers** : tous sauf banque
+- **Métiers** : tous sauf banque, crédit, bourse et gestion d'actifs
 - **Limites** : Intérêts comptabilisés, pas payés. En IFRS, l'étiquette courante est « coûts financiers », plus large : la couverture est alors sous-estimée, et marquée estimée.
+
+### Prêts en difficulté
+
+`nonaccrual_loans_ratio` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part des prêts que la banque ne pense plus voir remboursés normalement.
+
+- **Formule** : prêts dont les intérêts ne sont plus comptés / crédits accordés
+- **Chiffres nécessaires** : prêts dont les intérêts ne sont plus comptés ; crédits accordés
+- **Métiers** : banque, métier inconnu
+- **Limites** : Un peu plus étroit que les « prêts non performants » : ceux en retard de plus de 90 jours mais encore comptés n'y sont pas. Crédits comptés après les pertes attendues.
 
 ## Qualité de la trésorerie
 
@@ -487,7 +586,7 @@ Argent encaissé par l'activité, une fois payés ses équipements.
 
 - **Formule** : trésorerie d'exploitation − investissements
 - **Chiffres nécessaires** : [trésorerie libre](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Les remboursements de dettes et les achats de sociétés n'en sont pas retirés : ce n'est pas de l'argent libre de tout engagement. En IFRS, elle est avant loyers, et parfois avant intérêts : une réserve le dit.
 
 ### Marge de trésorerie libre
@@ -498,7 +597,7 @@ Argent restant pour chaque euro vendu.
 
 - **Formule** : (trésorerie d'exploitation − investissements) / ventes
 - **Chiffres nécessaires** : [trésorerie libre](#montants-calculés) ; ventes
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Varie beaucoup d'une année à l'autre avec les investissements. Les remboursements de dettes et les achats de sociétés n'en sont pas retirés : ce n'est pas de l'argent libre de tout engagement.
 
 ### Bénéfice encaissé
@@ -509,7 +608,7 @@ Si le bénéfice annoncé entre vraiment en caisse. Durablement sous 100 %, il m
 
 - **Formule** : trésorerie d'exploitation / bénéfice, minoritaires compris
 - **Chiffres nécessaires** : trésorerie d'exploitation ; [bénéfice, minoritaires compris](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Invalide pour une perte ou un bénéfice nul. Les amortissements et les salaires en actions la placent d'ordinaire au-dessus de 100 %. Très instable quand le bénéfice est petit.
 
 ### Bénéfice transformé en trésorerie libre
@@ -520,7 +619,7 @@ Part du bénéfice qui reste en argent après les investissements.
 
 - **Formule** : (trésorerie d'exploitation − investissements) / bénéfice, minoritaires compris
 - **Chiffres nécessaires** : [trésorerie libre](#montants-calculés) ; [bénéfice, minoritaires compris](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Basse chez une société qui investit pour grandir. Invalide pour une perte ou un bénéfice nul.
 
 ### Poids des investissements
@@ -531,7 +630,7 @@ Part des ventes à remettre dans les équipements et les logiciels.
 
 - **Formule** : investissements / ventes
 - **Chiffres nécessaires** : [investissements](#montants-calculés) ; ventes
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Ne sépare pas ce qui entretient de ce qui agrandit. Les équipements loués n'y sont pas.
 
 ### Bénéfice non encaissé
@@ -542,7 +641,7 @@ Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le
 
 - **Formule** : (bénéfice, minoritaires compris − trésorerie d'exploitation) / actif moyen
 - **Chiffres nécessaires** : [bénéfice non encaissé](#montants-calculés) ; total de l'actif (ouverture et clôture)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : D'ordinaire négative, à cause des amortissements. Mesurée sur le tableau de trésorerie, et non sur les bilans, qu'un rachat de société fausse. Un constat moyen sur des milliers de sociétés ne prouve rien sur une seule.
 
 ## Valorisation
@@ -566,7 +665,7 @@ Prix de toute l'activité, quel que soit celui qui l'a financée.
 
 - **Formule** : capitalisation + dette + actions préférentielles + minoritaires − trésorerie et placements à court terme
 - **Chiffres nécessaires** : [valeur d'entreprise](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Dette et minoritaires au montant du bilan, pas à leur prix de marché. Loyers comptés comme une dette en IFRS seulement. Les retraites à verser n'y sont pas.
 
 ### Cours / bénéfice (PER)
@@ -599,7 +698,7 @@ Prix payé pour chaque euro de ventes, même sans bénéfice.
 
 - **Formule** : capitalisation / ventes
 - **Chiffres nécessaires** : [capitalisation](#montants-calculés) ; ventes
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Ignore la dette et la marge : ne se compare qu'entre métiers proches. Un multiple bas ne prouve pas qu'une action est bon marché.
 
 ### Valeur d'entreprise / EBITDA
@@ -610,7 +709,7 @@ Prix de l'activité en années d'EBITDA, dette comprise.
 
 - **Formule** : valeur d'entreprise / (résultat opérationnel + amortissements)
 - **Chiffres nécessaires** : [valeur d'entreprise](#montants-calculés) ; [EBITDA](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Invalide si l'un des deux est nul ou négatif. À comparer avec prudence entre IFRS et norme américaine, où les loyers ne sont pas traités pareil. Un multiple bas ne prouve pas qu'une action est bon marché.
 
 ### Valeur d'entreprise / ventes
@@ -621,7 +720,7 @@ Prix de l'activité pour chaque euro de ventes, dette comprise.
 
 - **Formule** : valeur d'entreprise / ventes
 - **Chiffres nécessaires** : [valeur d'entreprise](#montants-calculés) ; ventes
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Ne dit rien de la marge. Invalide si la valeur d'entreprise est négative. Un multiple bas ne prouve pas qu'une action est bon marché.
 
 ### Rendement de la trésorerie libre
@@ -632,7 +731,7 @@ Argent libre produit en un an pour chaque euro de bourse.
 
 - **Formule** : (trésorerie d'exploitation − investissements) / capitalisation
 - **Chiffres nécessaires** : [trésorerie libre](#montants-calculés) ; [capitalisation](#montants-calculés)
-- **Métiers** : tous sauf banque, assurance
+- **Métiers** : tous sauf banque, assurance, crédit, bourse et gestion d'actifs
 - **Limites** : Une année d'investissements exceptionnels, ou exceptionnellement faibles, le déforme. Négatif quand la société dépense plus qu'elle n'encaisse.
 
 ### Rendement du dividende
@@ -734,6 +833,74 @@ Peut indiquer une dégradation durable plutôt qu'un accident. Requiert un exame
 - **Règle** : Marge inférieure d'au moins un demi-point à celle du même trimestre un an plus tôt, trois trimestres de suite (moyenne à partir de quatre, forte à partir de six).
 - **Limites** : Le même trimestre exceptionnel de l'année d'avant peut servir de base trop haute.
 
+## Métiers
+
+Ce qu'il faut regarder d'abord dans chaque métier, sans note ni classement. Un indicateur que les
+analystes suivent, mais que les données publiques ne permettent pas de calculer, est annoncé absent
+avec sa raison.
+
+### Banque
+
+- **À regarder** : Coefficient d'exploitation ; Marge d'intérêt sur l'actif ; Rentabilité des capitaux propres (ROE) ; Prêts sur dépôts ; Prêts en difficulté ; Levier financier ; Cours / capitaux propres (P/B)
+- **Ratio CET1** (`cet1_ratio`), absent : Il est dans le rapport remis au régulateur. Moins d'une banque américaine sur trois l'étiquette aussi dans ses comptes.
+- **Marge nette d'intérêt** (`net_interest_margin`), absent : Il faudrait la moyenne des actifs qui portent intérêt, publiée sans étiquette. La marge d'intérêt sur l'actif entier s'en approche.
+
+### Assurance
+
+- **À regarder** : Sinistres sur primes ; Rentabilité des capitaux propres (ROE) ; Levier financier ; Cours / capitaux propres (P/B)
+- **Ratio combiné** (`combined_ratio`), absent : Il faudrait les frais d'acquisition et de gestion rapportés aux primes : chaque assureur les étiquette à sa façon.
+- **Ratio de solvabilité** (`solvency_ratio`), absent : Il est dans le rapport remis au régulateur, pas dans les comptes.
+
+### Crédit, bourse et gestion d'actifs
+
+- **À regarder** : Rentabilité des capitaux propres (ROE) ; Rentabilité de l'actif (ROA) ; Levier financier ; Cours / capitaux propres (P/B)
+
+### Technologie
+
+- **À regarder** : Croissance des ventes sur un an ; Marge brute ; Poids de la recherche ; Poids des salaires en actions ; Marge de trésorerie libre
+- **Revenus récurrents** (`recurring_revenue`), absent : Donné dans le texte des rapports, sans étiquette : aucun fichier public ne le range.
+
+### Commerce
+
+- **À regarder** : Croissance des ventes sur un an ; Marge brute ; Marge opérationnelle ; Rotation des stocks ; Rotation des créances
+- **Ventes à magasins comparables** (`same_store_sales`), absent : Donné dans le texte des rapports, sans étiquette : aucun fichier public ne le range.
+
+### Industrie
+
+- **À regarder** : Marge opérationnelle ; Rentabilité du capital investi (ROIC) ; Poids des investissements ; Rotation de l'actif ; Rotation des stocks ; Fonds de roulement ; Poids de la recherche
+
+### Immobilier
+
+- **À regarder** : Dette nette / EBITDA ; Dette / actif ; Couverture des intérêts ; Rendement du dividende
+- **FFO, le bénéfice hors amortissement des immeubles** (`ffo`), absent : Il faut retirer les gains sur les immeubles vendus et n'ajouter que l'amortissement des immeubles. Beaucoup de foncières n'étiquettent pas ces gains.
+- **AFFO, le FFO après travaux d'entretien** (`affo`), absent : Aucune définition commune : chaque foncière choisit la sienne.
+- **Actif net réévalué** (`nav`), absent : Aux États-Unis, les immeubles restent à leur prix d'achat : leur valeur d'aujourd'hui n'est pas publiée.
+- **Taux d'occupation** (`occupancy`), absent : Donné dans le texte des rapports, sans étiquette : aucun fichier public ne le range.
+
+### Énergie
+
+- **À regarder** : Marge opérationnelle ; Poids des investissements ; Trésorerie libre ; Dette nette ; Dette nette / EBITDA
+- **Production** (`production`), absent : Donné dans le texte des rapports, sans étiquette : aucun fichier public ne le range.
+- **Réserves prouvées** (`reserves`), absent : Publiées une fois par an, en barils et en mètres cubes, par région : aucun total commun à toutes les sociétés.
+
+## Comparaison avec d'autres sociétés
+
+- Même code d'activité de la SEC. Sans ce code, seules les banques et les assurances se comparent.
+- Douze mois qui se terminent à six mois d'écart au plus.
+- Les trente plus proches en taille : ventes, ou actif d'une société financière.
+- Jamais de montants : seulement des rapports, des multiples et des croissances.
+- Milieu du groupe à partir de trois valeurs. Quarts et rang à partir de huit.
+- Le rang est la part des autres qui ont une valeur plus basse. Haut ne veut pas dire bon, et un
+  multiple plus bas que celui des autres ne prouve pas qu'une action est bon marché.
+
+| Réserve | Phrase |
+| --- | --- |
+| `small_group` | Moins de huit sociétés comparables : le milieu du groupe est fragile. |
+| `sizes_not_comparable` | Certaines sont plus de dix fois plus grandes ou plus petites, ou de taille inconnue. |
+| `other_accounting_standard` | Certaines suivent une autre norme comptable : les mêmes mots n'y couvrent pas toujours les mêmes montants. |
+| `other_currency` | Certaines publient dans une autre devise. Seuls des rapports sont comparés, jamais des montants. |
+| `some_values_are_estimated` | Une partie des valeurs comparées est approchée. |
+
 ## Montants calculés
 
 | Montant | Code | Calcul |
@@ -758,6 +925,7 @@ Peut indiquer une dégradation durable plutôt qu'un accident. Requiert un exame
 | Actif vite disponible | `quick_assets` | Trésorerie et placements à court terme + créances clients. |
 | Fonds de roulement | `working_capital` | Actif à moins d'un an − dettes à moins d'un an. |
 | Dette et capitaux propres | `capital` | Dette totale + capitaux propres, minoritaires compris. |
+| Revenus bancaires | `banking_income` | Marge d'intérêt + autres revenus, avant les pertes sur les prêts. |
 | Cours | `price` | Dernier cours connu, converti dans la devise des comptes si besoin. |
 | Taux de change | `exchange_rate` | Taux fourni avec sa date et sa source, à une semaine près du cours. |
 | Actions reçues pour une ancienne | `split_ratio` | Divisions et regroupements d'actions prouvés depuis la publication. |

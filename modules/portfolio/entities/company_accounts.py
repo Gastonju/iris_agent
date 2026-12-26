@@ -83,6 +83,8 @@ class Figure(StrEnum):
     NONINTEREST_INCOME = "noninterest_income"
     NONINTEREST_EXPENSE = "noninterest_expense"
     LOANS = "loans"
+    # Prêts dont la banque ne compte plus les intérêts, faute d'espérer les toucher.
+    NONACCRUAL_LOANS = "nonaccrual_loans"
     DEPOSITS = "deposits"
     LEASE_INCOME = "lease_income"
     PREMIUMS_EARNED = "premiums_earned"
@@ -135,6 +137,7 @@ NEVER_NEGATIVE = COUNTED_IN_SHARES | {
     Figure.CURRENT_LEASES,
     Figure.NONINTEREST_EXPENSE,
     Figure.LOANS,
+    Figure.NONACCRUAL_LOANS,
     Figure.DEPOSITS,
     Figure.LEASE_INCOME,
     Figure.PREMIUMS_EARNED,

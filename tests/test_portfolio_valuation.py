@@ -146,6 +146,10 @@ class TestFormulas:
         )
         assert _measured("dividend_yield", dividend_per_share=0.0).value == 0
 
+    def test_no_dividend_announced_and_none_paid_confirm_each_other(self) -> None:
+        result = _measured("dividend_yield", dividend_per_share=0.0, dividends_paid=0.0)
+        assert (result.value, result.caveats) == (0, frozenset())
+
     def test_a_dividend_deduced_from_the_cash_paid_is_an_estimate(self) -> None:
         result = _measured("dividend_yield", dividend_per_share=None)
         assert result.value == Decimal("0.025")
@@ -266,8 +270,8 @@ class TestPrice:
 
     def test_accounts_published_later_are_not_used(self) -> None:
         history = prepare_history(filed_years(_YEAR, _YEAR), None, TODAY)
-        assert choose_statement(history, quoted(day=date(2026, 2, 19))) is None
-        chosen = choose_statement(history, quoted(day=_PUBLISHED))
+        assert choose_statement(history, date(2026, 2, 19)) is None
+        chosen = choose_statement(history, _PUBLISHED)
         assert chosen is not None and chosen.end == date(2025, 12, 31)
 
     def test_valuing_with_an_earlier_price_is_refused(self) -> None:
@@ -280,9 +284,9 @@ class TestPrice:
     def test_the_latest_months_are_preferred(self) -> None:
         quarter = {"net_income_group": 30.0}
         history = prepare_history(filed_years(_YEAR), filed_quarters(*[quarter] * 4), TODAY)
-        chosen = choose_statement(history, quoted())
+        chosen = choose_statement(history, quoted().day)
         assert chosen is not None and chosen.end == date(2026, 9, 30)
-        before = choose_statement(history, quoted(day=date(2026, 11, 4)))
+        before = choose_statement(history, date(2026, 11, 4))
         assert before is not None and before.kind is StatementKind.YEAR
 
     def test_an_old_price_says_so(self) -> None:
@@ -469,7 +473,7 @@ def test_the_share_count_never_comes_from_a_later_report() -> None:
         filed_quarters(*[quarter] * 4),
         TODAY,
     )
-    statement = choose_statement(history, quoted(day=date(2026, 10, 1)))
+    statement = choose_statement(history, date(2026, 10, 1))
     assert statement is not None
     assert Figure.SHARES_OUTSTANDING in statement.amounts
     assert statement.kind is StatementKind.YEAR

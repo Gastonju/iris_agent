@@ -25,7 +25,6 @@ from scripts.market_data import (
     french_accounts,
     web,
 )
-from scripts.market_data.american_prices import AmericanPrices, ReferencePrice
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import EURONEXT_PRICES, SPARCERO_PRICES
 from scripts.market_data.french_accounts import Filing
@@ -501,17 +500,3 @@ def _use_opener(monkeypatch: pytest.MonkeyPatch, answer: Callable[..., Any]) -> 
     """Remplace le réseau par cette réponse."""
     opener = SimpleNamespace(open=answer)
     monkeypatch.setattr(web.urllib.request, "build_opener", lambda *_: opener)
-
-
-_AMERICAN_FILES = (
-    "accounts-us.json.gz",
-    "quarters-us.json.gz",
-    "sec-ftd-prices-2026-11b.csv.gz",
-    "results-us-2026-12.json.gz",
-)
-
-
-_APPLE = "US0378331005"
-_AMERICAN_PRICES = AmericanPrices(
-    {"2026-11b": [ReferencePrice("CMP", date(2026, 11, 16), 6.5)]}, {_APPLE: "CMP"}
-)

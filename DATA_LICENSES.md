@@ -13,6 +13,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Sparcero (`sparcero_prices`) | `restricted` | 2026-12-26 | Oui, pour trois bourses | **Non, sans licence** |
 | SEC, prix de référence (`sec_reference_prices`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, comptes (`sec_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
+| SEC, métiers et pays (`sec_companies`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, annonces de résultats (`sec_releases`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | info-financiere.gouv.fr (`french_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
 
@@ -159,6 +160,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   Chaque ligne porte le prix de clôture de la veille, seulement les jours où des titres n'ont pas été
   livrés. **C'est un jeu de référence à trous, jamais un historique quotidien complet.** Cet
   avertissement est écrit dans le manifeste (`caveat`) et dans `NOTICE.txt`.
+- **Action ou certificat** : le numéro américain du titre (CUSIP) et son libellé servent à le deviner.
+  Seule la réponse est publiée (`share-kinds-us`), **jamais le numéro**, dont la base est protégée.
 - **Mention** : « *Please consider appropriate citation to the SEC as the source.* » Ni logo ni sceau.
 - **Exactitude** : « *We cannot guarantee the accuracy of the data* », et « *we cannot guarantee that this
   price matches closing prices available from other sources* ».
@@ -182,6 +185,20 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   agency has not yet determined if the data asset is subject to open license requirements* ». Ce n'est ni un
   refus ni une autorisation. C'est la phrase citée en preuve, qui vise ces dépôts, qui fonde la
   publication.
+
+## SEC, métiers et pays : `sec_companies`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : le [catalogue officiel des données de la SEC](https://www.sec.gov/data.json) range
+  « *Financial Statement Data Sets* » (numéro 7836) dans les données publiques ouvertes de l'État
+  américain, avec pour licence [usa.gov/government-copyright](https://www.usa.gov/government-copyright).
+- **Données** : [archives trimestrielles](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets).
+  Iris n'y lit que la fiche de chaque rapport, et ne publie que le numéro de la société, le code de son
+  métier (SIC), son pays et la date du dépôt.
+- **Exactitude** : « *we cannot guarantee the accuracy of the data sets* », et ces archives « *are not a
+  substitute for such filings* ». Le métier d'une société est celui que la SEC lui a donné, parfois il
+  y a longtemps.
+- **Limite commerciale** : aucune trouvée.
 
 ## SEC, annonces de résultats : `sec_releases`
 

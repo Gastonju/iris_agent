@@ -432,6 +432,17 @@ def _capital(statement: Statement) -> Found:
     return combine(Measure.CAPITAL, [_total_debt(statement), _total_equity(statement)])
 
 
+def _banking_income(statement: Statement) -> Found:
+    """Revenus d'une banque, avant ses frais et ses pertes sur les prêts."""
+    return combine(
+        Measure.BANKING_INCOME,
+        [
+            _published(statement, Figure.NET_INTEREST_INCOME),
+            _published(statement, Figure.NONINTEREST_INCOME),
+        ],
+    )
+
+
 _RULES: Mapping[Quantity, Callable[[Statement], Found]] = {
     Figure.GROSS_PROFIT: _gross_profit,
     Measure.EBITDA: _ebitda,
@@ -453,4 +464,5 @@ _RULES: Mapping[Quantity, Callable[[Statement], Found]] = {
     Measure.QUICK_ASSETS: _quick_assets,
     Measure.WORKING_CAPITAL: _working_capital,
     Measure.CAPITAL: _capital,
+    Measure.BANKING_INCOME: _banking_income,
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.entities.comparison import PeerCaveat
 from modules.portfolio.entities.statement import Caveat, Measure, Quantity, Reason
 
 QUANTITY_NAMES: dict[Quantity, str] = {
@@ -63,6 +64,7 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Figure.NONINTEREST_INCOME: "autres revenus de la banque",
     Figure.NONINTEREST_EXPENSE: "frais généraux de la banque",
     Figure.LOANS: "crédits accordés",
+    Figure.NONACCRUAL_LOANS: "prêts dont les intérêts ne sont plus comptés",
     Figure.DEPOSITS: "dépôts des clients",
     Figure.LEASE_INCOME: "loyers encaissés",
     Figure.PREMIUMS_EARNED: "primes acquises",
@@ -86,6 +88,7 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Measure.QUICK_ASSETS: "actif vite disponible",
     Measure.WORKING_CAPITAL: "fonds de roulement",
     Measure.CAPITAL: "dette et capitaux propres",
+    Measure.BANKING_INCOME: "revenus bancaires",
     Measure.PRICE: "cours",
     Measure.EXCHANGE_RATE: "taux de change",
     Measure.SPLIT_RATIO: "actions reçues pour une ancienne",
@@ -141,6 +144,7 @@ CALCULATIONS: dict[Quantity, str] = {
     Measure.QUICK_ASSETS: "Trésorerie et placements à court terme + créances clients.",
     Measure.WORKING_CAPITAL: "Actif à moins d'un an − dettes à moins d'un an.",
     Measure.CAPITAL: "Dette totale + capitaux propres, minoritaires compris.",
+    Measure.BANKING_INCOME: "Marge d'intérêt + autres revenus, avant les pertes sur les prêts.",
     Measure.PRICE: "Dernier cours connu, converti dans la devise des comptes si besoin.",
     Measure.EXCHANGE_RATE: "Taux fourni avec sa date et sa source, à une semaine près du cours.",
     Measure.SPLIT_RATIO: "Divisions et regroupements d'actions prouvés depuis la publication.",
@@ -169,6 +173,7 @@ CALCULATIONS: dict[Quantity, str] = {
 BUSINESS_NAMES = {
     BusinessType.BANK: "banque",
     BusinessType.INSURER: "assurance",
+    BusinessType.FINANCE: "crédit, bourse et gestion d'actifs",
     BusinessType.REAL_ESTATE: "immobilier",
     BusinessType.TECHNOLOGY: "technologie",
     BusinessType.RETAIL: "commerce",
@@ -288,6 +293,22 @@ CAVEATS = {
         "Dividende déduit de l'argent versé, actions préférentielles parfois comprises."
     ),
     Caveat.PER_SHARE_NOT_CONFIRMED: "Aucun autre chiffre ne confirme ce montant par action.",
+}
+
+PEER_CAVEATS = {
+    PeerCaveat.SMALL_GROUP: "Moins de huit sociétés comparables : le milieu du groupe est fragile.",
+    PeerCaveat.ANY_SIZE: (
+        "Certaines sont plus de dix fois plus grandes ou plus petites, ou de taille inconnue."
+    ),
+    PeerCaveat.OTHER_STANDARD: (
+        "Certaines suivent une autre norme comptable : les mêmes mots n'y couvrent pas toujours "
+        "les mêmes montants."
+    ),
+    PeerCaveat.OTHER_CURRENCY: (
+        "Certaines publient dans une autre devise. Seuls des rapports sont comparés, jamais des "
+        "montants."
+    ),
+    PeerCaveat.ESTIMATED_VALUES: "Une partie des valeurs comparées est approchée.",
 }
 
 # Ce que veut dire une hausse, puis une baisse. Jamais pourquoi : les comptes ne le disent pas.

@@ -325,6 +325,10 @@ US_GAAP = AccountingStandard(
             "LoansAndLeasesReceivableNetReportedAmount",
             "FinancingReceivableExcludingAccruedInterestAfterAllowanceForCreditLoss",
         ),
+        Figure.NONACCRUAL_LOANS: (
+            "FinancingReceivableExcludingAccruedInterestNonaccrual",
+            "FinancingReceivableRecordedInvestmentNonaccrualStatus",
+        ),
         Figure.DEPOSITS: ("Deposits",),
     },
     profit_tags=(

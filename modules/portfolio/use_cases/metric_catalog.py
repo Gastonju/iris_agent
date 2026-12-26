@@ -5,7 +5,12 @@
 
 from __future__ import annotations
 
-from modules.portfolio.entities.business import NOT_A_BANK, NOT_FINANCIAL
+from modules.portfolio.entities.business import (
+    NOT_A_LENDER,
+    NOT_FINANCIAL,
+    ONLY_BANKS,
+    ONLY_INSURERS,
+)
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.metric import (
     EVERY_KIND,
@@ -147,6 +152,92 @@ PROFITABILITY = (
         "Très différente d'un métier à l'autre.",
     ),
     MetricDefinition(
+        "inventory_turnover",
+        "Rotation des stocks",
+        Category.PROFITABILITY,
+        Unit.TIMES,
+        Ratio(Figure.COST_OF_REVENUE, Average(Figure.INVENTORY)),
+        "coût des ventes / stock moyen",
+        "Nombre de fois où le stock a été vendu dans l'année.",
+        "Le stock de clôture est souvent bas dans le commerce, après les fêtes. Chaque société "
+        "choisit ce qu'elle met dans le coût des ventes.",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "receivables_turnover",
+        "Rotation des créances",
+        Category.PROFITABILITY,
+        Unit.TIMES,
+        Ratio(Figure.REVENUE, Average(Figure.RECEIVABLES)),
+        "ventes / créances moyennes",
+        "Nombre de fois où les clients ont payé leurs factures dans l'année.",
+        "Les ventes payées comptant l'augmentent sans rien dire des clients à crédit.",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "research_intensity",
+        "Poids de la recherche",
+        Category.PROFITABILITY,
+        Unit.PERCENT,
+        Ratio(Figure.RESEARCH_DEVELOPMENT, Figure.REVENUE),
+        "recherche et développement / ventes",
+        "Part des ventes dépensée pour les produits de demain.",
+        "En IFRS, une partie du développement passe au bilan et n'est pas comptée ici.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "stock_compensation_ratio",
+        "Poids des salaires en actions",
+        Category.PROFITABILITY,
+        Unit.PERCENT,
+        Ratio(Figure.STOCK_COMPENSATION, Figure.REVENUE),
+        "salaires payés en actions / ventes",
+        "Part des ventes versée aux salariés en actions. La trésorerie ne la voit pas sortir, mais "
+        "chaque actionnaire possède ensuite une plus petite part.",
+        "Le montant dépend du prix de l'action le jour où elle a été promise.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "efficiency_ratio",
+        "Coefficient d'exploitation",
+        Category.PROFITABILITY,
+        Unit.PERCENT,
+        Ratio(Figure.NONINTEREST_EXPENSE, Measure.BANKING_INCOME),
+        "charges hors intérêts / (marge d'intérêt + autres revenus)",
+        "Ce que dépense la banque pour gagner un euro.",
+        "Avant les pertes sur les prêts. Une charge exceptionnelle y est comprise.",
+        kinds=EVERY_KIND,
+        businesses=ONLY_BANKS,
+    ),
+    MetricDefinition(
+        "net_interest_income_to_assets",
+        "Marge d'intérêt sur l'actif",
+        Category.PROFITABILITY,
+        Unit.PERCENT,
+        Ratio(Figure.NET_INTEREST_INCOME, Average(Figure.ASSETS)),
+        "marge d'intérêt / actif moyen",
+        "Ce que rapporte le fait de prêter plus cher qu'on n'emprunte.",
+        "Ce n'est pas la marge nette d'intérêt que les banques annoncent : elle se calcule sur les "
+        "seuls actifs qui portent intérêt, dont la moyenne n'est pas publiée avec une étiquette. "
+        "Celle-ci est donc un peu plus basse.",
+        businesses=ONLY_BANKS,
+    ),
+    MetricDefinition(
+        "loss_ratio",
+        "Sinistres sur primes",
+        Category.PROFITABILITY,
+        Unit.PERCENT,
+        Ratio(Figure.CLAIMS, Figure.PREMIUMS_EARNED),
+        "sinistres / primes acquises",
+        "Part des primes reversée aux assurés.",
+        "Ne compte pas les frais : ce n'est pas le ratio combiné. En assurance vie, il dépasse "
+        "souvent 100 % sans perte, car les placements paient une partie des engagements.",
+        kinds=EVERY_KIND,
+        businesses=ONLY_INSURERS,
+    ),
+    MetricDefinition(
         "equity_multiplier",
         "Levier financier",
         Category.PROFITABILITY,
@@ -179,7 +270,7 @@ PROFITABILITY = (
         "Part du résultat gardée après les intérêts. Un des cinq facteurs de DuPont.",
         "Contient aussi les autres produits et charges hors exploitation : peut dépasser 1.",
         kinds=EVERY_KIND,
-        businesses=NOT_A_BANK,
+        businesses=NOT_A_LENDER,
     ),
 )
 
@@ -252,7 +343,7 @@ GROWTH = (
         "Si l'activité encaisse plus qu'avant.",
         f"Varie avec les délais de paiement. {_FROM_LOSS}",
         kinds=EVERY_KIND,
-        businesses=NOT_A_BANK,
+        businesses=NOT_A_LENDER,
     ),
     MetricDefinition(
         "free_cash_flow_growth",
@@ -460,6 +551,18 @@ LIQUIDITY = (
         kinds=EVERY_KIND,
         businesses=NOT_FINANCIAL,
     ),
+    MetricDefinition(
+        "loans_to_deposits",
+        "Prêts sur dépôts",
+        Category.LIQUIDITY,
+        Unit.PERCENT,
+        Ratio(Figure.LOANS, Figure.DEPOSITS),
+        "crédits accordés / dépôts des clients",
+        "Part des dépôts déjà prêtée. Au-delà de 100 %, la banque emprunte ailleurs pour prêter.",
+        "Ne dit rien de la stabilité des dépôts. Crédits comptés après les pertes attendues.",
+        kinds=EVERY_KIND,
+        businesses=ONLY_BANKS,
+    ),
 )
 
 _DEBT = (
@@ -478,7 +581,7 @@ SOLVENCY = (
         "Ce que la société doit à ses prêteurs pour chaque euro de ses actionnaires.",
         f"{_DEBT} Invalide si les capitaux propres sont négatifs.",
         kinds=EVERY_KIND,
-        businesses=NOT_A_BANK,
+        businesses=NOT_A_LENDER,
     ),
     MetricDefinition(
         "debt_to_assets",
@@ -490,7 +593,7 @@ SOLVENCY = (
         "Part de ce que la société possède qui est financée par des emprunts.",
         _DEBT,
         kinds=EVERY_KIND,
-        businesses=NOT_A_BANK,
+        businesses=NOT_A_LENDER,
     ),
     MetricDefinition(
         "debt_to_capital",
@@ -502,7 +605,7 @@ SOLVENCY = (
         "Part des prêteurs dans l'argent confié à la société.",
         f"{_DEBT} Dépasse 100 % quand les capitaux propres sont négatifs.",
         kinds=EVERY_KIND,
-        businesses=NOT_A_BANK,
+        businesses=NOT_A_LENDER,
     ),
     MetricDefinition(
         "net_debt",
@@ -541,7 +644,20 @@ SOLVENCY = (
         "Intérêts comptabilisés, pas payés. En IFRS, l'étiquette courante est « coûts "
         "financiers », plus large : la couverture est alors sous-estimée, et marquée estimée.",
         kinds=EVERY_KIND,
-        businesses=NOT_A_BANK,
+        businesses=NOT_A_LENDER,
+    ),
+    MetricDefinition(
+        "nonaccrual_loans_ratio",
+        "Prêts en difficulté",
+        Category.SOLVENCY,
+        Unit.PERCENT,
+        Ratio(Figure.NONACCRUAL_LOANS, Figure.LOANS),
+        "prêts dont les intérêts ne sont plus comptés / crédits accordés",
+        "Part des prêts que la banque ne pense plus voir remboursés normalement.",
+        "Un peu plus étroit que les « prêts non performants » : ceux en retard de plus de 90 jours "
+        "mais encore comptés n'y sont pas. Crédits comptés après les pertes attendues.",
+        kinds=EVERY_KIND,
+        businesses=ONLY_BANKS,
     ),
 )
 

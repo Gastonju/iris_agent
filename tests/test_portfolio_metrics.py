@@ -83,6 +83,21 @@ _YEAR_2024 = {
     "current_debt": 50.0,
 }
 
+# Chiffres propres à un métier. Réunis, ils ne décrivent personne : ils servent à essayer chaque
+# formule.
+_OTHER_BUSINESSES = {
+    "research_development": 70.0,
+    "stock_compensation": 30.0,
+    "net_interest_income": 300.0,
+    "noninterest_income": 110.0,
+    "noninterest_expense": 250.0,
+    "loans": 900.0,
+    "nonaccrual_loans": 7.0,
+    "deposits": 1_300.0,
+    "premiums_earned": 600.0,
+    "claims": 410.0,
+}
+
 
 def _company(**changes: float | None) -> FiledAccounts:
     """La société simple, avec des chiffres de 2025 changés, ou retirés avec `None`."""
@@ -573,6 +588,7 @@ class TestProof:
                 "dividend_per_share": 0.4,
                 "goodwill": 300.0,
                 "inventory": 90.0,
+                **_OTHER_BUSINESSES,
             },
             {
                 **_YEAR_2024,

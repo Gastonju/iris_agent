@@ -23,10 +23,12 @@ from modules.portfolio.entities.company_accounts import (
 )
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.daily_price import DailyPrice
+from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.use_cases.find_splits import SplitEvidence
 from scripts.market_data import __main__ as job
 from scripts.market_data import (
     american_accounts,
+    american_companies,
     american_prices,
     american_results,
     datasets,
@@ -41,6 +43,7 @@ from scripts.market_data import (
     web,
 )
 from scripts.market_data.american_accounts import AmericanAccounts
+from scripts.market_data.american_companies import CompanyProfile
 from scripts.market_data.american_prices import AmericanPrices, ReferencePrice
 from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
@@ -1044,7 +1047,9 @@ class TestJob:
                 ]
             },
             {_APPLE: "CMP"},
+            {"CMP": (ShareKind.SHARE, date(2026, 11, 18))},
         )
+        profile = CompanyProfile(1, "7372", "US", date(2026, 11, 2))
         proof = SplitEvidence([(date(2026, 12, 1), 10.0)])
         years = [american_years("1"), *map(american_years, wrong)]
         for report in years[1:]:
@@ -1057,6 +1062,7 @@ class TestJob:
             (french_accounts, "read_companies", source("france", [french_years()])),
             (sec, "download_companies", source("sec", {1: ("CMP",)})),
             (american_accounts, "download_accounts", source("accounts", accounts)),
+            (american_companies, "download_profiles", source("companies", [profile])),
             (american_prices, "download_prices", source("prices", prices)),
             (sparcero_prices, "download_prices", source("sparcero", [fresh])),
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
@@ -1083,12 +1089,14 @@ class TestJob:
         assert set(found["datasets"]) == {
             "accounts",
             "accounts-us",
+            "companies-us",
             "price-jumps-us",
             "prices-euronext-2026-12",
             "prices-sparcero-2026-12",
             "quarters-us",
             "results-us-2026-12",
             "sec-ftd-prices-2026-11b",
+            "share-kinds-us",
             "tickers-us",
         }
         for name, entry in files_of(found).items():
@@ -1118,7 +1126,7 @@ class TestJob:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
-        everything = "euronext france accounts prices sparcero releases".split()
+        everything = "euronext france companies accounts prices sparcero releases".split()
         blocked = {
             "down": tuple(everything),
             "error": AssertionError("source lue"),
@@ -1225,7 +1233,7 @@ class TestJob:
         # La nuit suivante ne rapporte que le manifeste : tout le reste est en panne.
         (tmp_path / "b").mkdir()
         (tmp_path / "a" / "release" / "manifest.json").replace(tmp_path / "b" / "manifest.json")
-        self._run(monkeypatch, tmp_path / "b", down=("france", "sec"))
+        self._run(monkeypatch, tmp_path / "b", down=("france", "companies", "sec"))
         after = read_manifest(tmp_path / "b" / "release" / "manifest.json")
         assert after["datasets"] == before["datasets"]
         assert after["sources"]["sec_accounts"]["last_update"] == before["generation"]
@@ -1234,7 +1242,8 @@ class TestJob:
     def test_everything_down_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        assert self._run(monkeypatch, tmp_path, down=("euronext", "france", "sec")) == 1
+        everything = ("euronext", "france", "companies", "sec")
+        assert self._run(monkeypatch, tmp_path, down=everything) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_unexpected_crash_publishes_nothing(
@@ -1253,7 +1262,7 @@ class TestJob:
             (
                 {"contact": ""},
                 "secret SEC_CONTACT absent",
-                {"sec_accounts", "sec_reference_prices", "sec_releases"},
+                {"sec_companies", "sec_accounts", "sec_reference_prices", "sec_releases"},
             ),
             ({"key": ""}, "secret SPARCERO_API_KEY absent", {"sparcero_prices"}),
         ],

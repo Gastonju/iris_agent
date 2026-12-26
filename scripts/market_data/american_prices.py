@@ -20,6 +20,8 @@ from datetime import date, datetime, timedelta
 from typing import IO
 
 from modules.portfolio.entities.isin import isin_from_national_code
+from modules.portfolio.entities.quote import ShareKind
+from scripts.market_data.american_share_kinds import share_kind
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import HOST, MAX_LIST_BYTES
 from scripts.market_data.web import DownloadError, download
@@ -62,10 +64,12 @@ class AmericanPrices:
         by_half: Prix de référence de chaque moitié de mois.
         tickers: Code en bourse de chaque code ISIN possible. Le fichier ne dit pas si une
             société est américaine ou canadienne : les deux codes y sont, un seul existe.
+        kinds: Ce qu'est chaque titre, par code en bourse, et le dernier jour où il a été vu.
     """
 
     by_half: dict[str, list[ReferencePrice]]
     tickers: dict[str, str]
+    kinds: dict[str, tuple[ShareKind, date]]
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,7 @@ class _Row:
     day: date
     national_code: str
     code: str
+    description: str
     price: float
 
 
@@ -122,6 +127,7 @@ def download_prices(
     codes = _codes_in_files(tickers)
     prices: dict[str, list[ReferencePrice]] = {}
     isins: dict[str, str] = {}
+    titles: dict[str, _Row] = {}
     sessions = ambiguous = 0
     previous: list[date] = []
     for half in _halves(since - timedelta(_FIRST_HALF_DAYS), today):
@@ -136,10 +142,14 @@ def download_prices(
                 report.miss(f"moitié de mois {half.label} absente")
             continue
         for row in rows:
-            if row.code in codes and _NATIONAL_CODE.fullmatch(row.national_code):
+            if row.code not in codes:
+                continue
+            ticker = codes[row.code]
+            if ticker not in titles or row.day >= titles[ticker].day:
+                titles[ticker] = row
+            if _NATIONAL_CODE.fullmatch(row.national_code):
                 for country in _COUNTRIES:
-                    isin = isin_from_national_code(country, row.national_code)
-                    isins[isin] = codes[row.code]
+                    isins[isin_from_national_code(country, row.national_code)] = ticker
         settled = sorted({row.day for row in rows})
         # Sans la moitié d'avant, le jour du premier cours est inconnu : elle ne sert qu'à ça.
         if previous:
@@ -167,7 +177,11 @@ def download_prices(
         coverage_of_expected_universe=round(len(found) / max(1, possible), 3),
         last_day=max((price.day.isoformat() for price in found), default=""),
     )
-    return AmericanPrices(prices, isins)
+    kinds = {
+        ticker: (share_kind(row.national_code, row.description), row.day)
+        for ticker, row in titles.items()
+    }
+    return AmericanPrices(prices, isins, kinds)
 
 
 def _one_price_a_day(prices: Iterable[ReferencePrice]) -> tuple[list[ReferencePrice], int]:
@@ -241,7 +255,7 @@ def _read_row(line: str) -> _Row | None:
         return None
     if not math.isfinite(price) or price <= 0:
         return None
-    return _Row(day, columns[1], columns[2], price)
+    return _Row(day, columns[1], columns[2], columns[4], price)
 
 
 def _closing_days(settled: list[date]) -> dict[date, date]:

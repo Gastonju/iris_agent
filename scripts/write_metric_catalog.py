@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from modules.portfolio.entities.anomaly import AnomalyRule
-from modules.portfolio.entities.business import EVERY_BUSINESS
+from modules.portfolio.entities.business import EVERY_BUSINESS, BusinessType
 from modules.portfolio.entities.metric import (
     ENGINE_VERSION,
     STATUS_OF_REASON,
@@ -32,11 +32,13 @@ from modules.portfolio.entities.wording import (
     BUSINESS_NAMES,
     CALCULATIONS,
     CAVEATS,
+    PEER_CAVEATS,
     QUANTITY_NAMES,
     REASONS,
 )
 from modules.portfolio.use_cases.anomaly_catalog import ANOMALIES
 from modules.portfolio.use_cases.metric_catalog import CATALOG
+from modules.portfolio.use_cases.sector_catalog import SECTOR_PROFILES, sector_profile
 
 PAGE = Path(__file__).resolve().parent.parent / "docs" / "financial-metrics-catalog.md"
 
@@ -69,6 +71,26 @@ Un écart entre deux indicateurs qui devraient aller ensemble, ou une situation 
 anomalie est une question à poser, pas une réponse : elle ne dit jamais pourquoi. Sa gravité mesure
 la taille de l'écart, pas le danger pour la société. Une règle impossible à vérifier est signalée
 comme telle (`not_checked`) : elle n'est jamais confondue avec « rien à signaler » (`clear`).
+"""
+
+_SECTORS = """\
+## Métiers
+
+Ce qu'il faut regarder d'abord dans chaque métier, sans note ni classement. Un indicateur que les
+analystes suivent, mais que les données publiques ne permettent pas de calculer, est annoncé absent
+avec sa raison.
+"""
+
+_PEERS = """\
+## Comparaison avec d'autres sociétés
+
+- Même code d'activité de la SEC. Sans ce code, seules les banques et les assurances se comparent.
+- Douze mois qui se terminent à six mois d'écart au plus.
+- Les trente plus proches en taille : ventes, ou actif d'une société financière.
+- Jamais de montants : seulement des rapports, des multiples et des croissances.
+- Milieu du groupe à partir de trois valeurs. Quarts et rang à partir de huit.
+- Le rang est la part des autres qui ont une valeur plus basse. Haut ne veut pas dire bon, et un
+  multiple plus bas que celui des autres ne prouve pas qu'une action est bon marché.
 """
 
 _CATEGORIES = {
@@ -109,6 +131,12 @@ def catalog_page() -> str:
         sections.extend(map(_metric, found))
     sections.append(_ANOMALIES)
     sections.extend(map(_anomaly, ANOMALIES))
+    sections.append(_SECTORS)
+    sections.extend(map(_sector, SECTOR_PROFILES))
+    sections.append(_PEERS)
+    sections.append(
+        _table(("Réserve", "Phrase"), ((f"`{c}`", text) for c, text in PEER_CAVEATS.items()))
+    )
     sections.append("## Montants calculés\n")
     sections.append(
         _table(
@@ -165,6 +193,14 @@ def _anomaly(rule: AnomalyRule) -> str:
 - **Règle** : {rule.rule}
 - **Limites** : {rule.limits}
 """
+
+
+def _sector(business: BusinessType) -> str:
+    profile = sector_profile(business)
+    names = {definition.id: definition.name for definition in CATALOG}
+    lines = [f"- **À regarder** : {' ; '.join(names[metric] for metric in profile.metrics)}"]
+    lines += [f"- **{each.name}** (`{each.id}`), absent : {each.why}" for each in profile.missing]
+    return f"### {_capital(BUSINESS_NAMES[business])}\n\n" + "\n".join(lines) + "\n"
 
 
 def _inputs(definition: MetricDefinition) -> str:

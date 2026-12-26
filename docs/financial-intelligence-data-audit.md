@@ -148,9 +148,9 @@ servent à repérer un loueur, et des ventes qui n'en sont qu'une partie.
 | Capitalisation | Calculée | 2 | Prix multiplié par le nombre d'actions de la bonne date |
 | Flottant | Absent | 5 | |
 | Divisions d'actions | États-Unis : `price-jumps-us` | 2 | Un saut de prix inexpliqué depuis la clôture interdit la capitalisation |
-| Certificats américains (ADR) | Le nombre d'actions par certificat n'est publié nulle part sous forme étiquetée | 5 | Pas de capitalisation pour les groupes étrangers cotés à New York |
+| Certificats américains (ADR) | Le nombre d'actions par certificat n'est publié nulle part sous forme étiquetée | 5 | Pas de capitalisation pour un certificat. Une action étrangère cotée directement à New York en a une |
 | Historique des dividendes | Montant annuel seulement | 2 | |
-| Secteur, États-Unis | Code SIC dans un fichier trimestriel de la SEC : 5 779 des 5 844 sociétés | 4 | Ajouté en phase 6 |
+| Secteur, États-Unis | Code SIC dans un fichier trimestriel de la SEC : 7 097 sociétés | 4 | Ajouté : `companies-us` |
 | Secteur, France | Absent des rapports étiquetés | 4 | Banques et assurances reconnues à leurs comptes ; les autres restent « secteur inconnu » |
 
 ## Vérifications faites sur ces rapports
@@ -209,21 +209,21 @@ chez Target).
 ## Ce que permettent les cours
 
 Essai avec les vrais cours du 25 décembre 2026 : 5 677 sociétés ont à la fois un cours et douze mois de
-comptes publiés avant lui.
+comptes publiés avant lui. Les certificats étrangers sont refusés.
 
 | Indicateur | France (271) | États-Unis, norme américaine (4 904) | États-Unis, IFRS (502) |
 |---|---|---|---|
-| Capitalisation | 75 % | 77 % | 29 % |
-| Cours / bénéfice | 60 %, et 27 % en perte | 45 %, et 33 % en perte | 23 % |
-| Cours / capitaux propres | 69 % | 69 % | 28 % |
-| Valeur d'entreprise | 42 % | 35 % | 20 % |
-| Valeur d'entreprise / EBITDA | 16 % | 17 % | 11 % |
-| Rendement du dividende | 68 % | 28 % | 16 % |
+| Capitalisation | 75 % | 72 % | 22 % |
+| Cours / bénéfice | 61 %, et 27 % en perte | 42 %, et 31 % en perte | 16 % |
+| Cours / capitaux propres | 70 % | 64 % | 21 % |
+| Valeur d'entreprise | 42 % | 32 % | 14 % |
+| Valeur d'entreprise / EBITDA | 16 % | 16 % | 8 % |
+| Rendement du dividende | 68 % | 26 % | 11 % |
 
-Presque tout est marqué « estimé » aux États-Unis, car le prix de la SEC n'est pas une clôture. Les trois
-premières causes de refus y sont un saut de prix inexpliqué (688 sociétés), un nombre d'actions absent
-(environ 220) et des comptes dans une autre devise que le dollar (une centaine). Pour la valeur
-d'entreprise, c'est la dette, introuvable dans une société sur trois.
+Presque tout est marqué « estimé » aux États-Unis, car le prix de la SEC n'est pas une clôture. Les
+premières causes de refus y sont un saut de prix inexpliqué (722 sociétés), un titre qui est ou peut être
+un certificat (391), un nombre d'actions absent (environ 220) et des comptes dans une autre devise que le
+dollar (133). Pour la valeur d'entreprise, c'est la dette, introuvable dans une société sur trois.
 
 Les valeurs médianes sont celles qu'on attend d'un marché : 19 fois le bénéfice aux États-Unis et 17 en
 France ; 1,9 et 1,4 fois les capitaux propres.
@@ -246,6 +246,40 @@ Dernier exercice de 6 239 sociétés, et derniers trimestres de 5 099.
 
 « Le bénéfice monte » et « bénéfice par action » ne se vérifient pas pour une société en perte : quatre
 sociétés américaines sur dix le sont. La dette manque dans une société sur deux.
+
+## Métiers et comparaisons
+
+**Métiers reconnus**, sur 5 951 sociétés américaines : industrie 1 914, autre 1 802, technologie 766,
+banque 373, commerce 256, immobilier 251, crédit et gestion 216, énergie 187, assurance 107, inconnu 79.
+
+**Nature des titres.** La description de la SEC tranche pour 4 711 des 7 727 titres : 4 296 actions, 415
+certificats. Les 3 016 autres sont mal décrits. Ils comptent pour des actions si la société est américaine
+ou canadienne ; sinon la capitalisation est refusée. Cette prudence en prive 77 sociétés, dont SLB, qui
+cote pourtant ses vraies actions.
+
+| Métier | Indicateurs propres, part des sociétés où ils se calculent |
+|---|---|
+| Banque | Coefficient d'exploitation 75 %, marge d'intérêt 90 %, prêts sur dépôts 61 %, prêts en difficulté 46 % |
+| Assurance | Sinistres sur primes 54 % |
+| Technologie | Recherche 65 %, salaires en actions 71 % |
+| Commerce | Rotation des stocks 53 %, des créances 68 % |
+| Industrie | Fonds de roulement 96 %, rotation de l'actif 72 %, ROIC 25 % |
+| Immobilier | Dette sur actif 58 %, dette nette / EBITDA 20 % |
+| Énergie | Dette nette 64 %, investissements 45 % |
+
+**Cherchés et écartés** : le ratio CET1 n'est étiqueté que par 30 % des banques ; la moyenne des actifs
+portant intérêt, les réserves, la production, le FFO et le taux d'occupation par presque personne ; le
+nombre de magasins par 20 % des commerces.
+
+## Trous connus
+
+- **Douze derniers mois.** 4 283 des 5 099 sociétés à trimestres les ont. Pour 633, il manque un quatrième
+  trimestre : il s'obtient par soustraction, et la tâche de nuit refuse ce calcul quand la société a
+  corrigé ses comptes entre-temps (Tesla, Bank of America). Le dernier exercice sert alors à la place.
+- **Une société qui change de numéro à la SEC** perd ses comptes : Exxon a créé une nouvelle société mère,
+  ses anciens rapports restent sous l'ancien numéro.
+- **Des comptes sortis après le dernier cours connu** ne sont pas valorisés. Le prix de la SEC a deux à
+  quatre semaines de retard : juste après une publication, les multiples utilisent les comptes d'avant.
 
 ## Points d'attention entre les deux normes
 

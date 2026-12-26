@@ -10,6 +10,8 @@ class BusinessType(StrEnum):
 
     BANK = "bank"
     INSURER = "insurer"
+    # Crédit, bourse et gestion d'actifs, sans dépôts.
+    FINANCE = "finance"
     REAL_ESTATE = "real_estate"
     TECHNOLOGY = "technology"
     RETAIL = "retail"
@@ -20,8 +22,12 @@ class BusinessType(StrEnum):
 
 
 EVERY_BUSINESS = frozenset(BusinessType)
-# L'argent est la marchandise d'une banque et d'un assureur : leur dette, leur trésorerie et leurs
-# intérêts ne se lisent pas comme ceux des autres.
-FINANCIAL = frozenset({BusinessType.BANK, BusinessType.INSURER})
+# L'argent est leur marchandise : leur dette, leur trésorerie et leurs intérêts ne se lisent pas
+# comme ceux des autres.
+LENDERS = frozenset({BusinessType.BANK, BusinessType.FINANCE})
+NOT_A_LENDER = EVERY_BUSINESS - LENDERS
+FINANCIAL = LENDERS | {BusinessType.INSURER}
 NOT_FINANCIAL = EVERY_BUSINESS - FINANCIAL
-NOT_A_BANK = EVERY_BUSINESS - {BusinessType.BANK}
+# Un métier inconnu n'écarte rien : si le chiffre manque, l'indicateur le dira.
+ONLY_BANKS = frozenset({BusinessType.BANK, BusinessType.UNKNOWN})
+ONLY_INSURERS = frozenset({BusinessType.INSURER, BusinessType.UNKNOWN})
