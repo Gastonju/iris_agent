@@ -147,6 +147,17 @@ class TestPrices:
         with pytest.raises(ValueError, match=r"illisible|isoformat"):
             self._run(monkeypatch, series)
 
+    @pytest.mark.parametrize(("missing", "status"), [(2, Status.SUCCESS), (3, Status.PARTIAL)])
+    def test_a_few_silent_securities_are_not_a_failure(
+        self, monkeypatch: pytest.MonkeyPatch, missing: int, status: Status
+    ) -> None:
+        venues = tuple(f"V{n:03d}" for n in range(200))
+        answer = [_history(["2026-12-22", 3, 5])] * (200 - missing)
+        monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 200)
+        self._run(monkeypatch, *answer, venues=venues)
+        assert self.report.coverage["series_received"] == 200 - missing
+        assert self.report.status is status
+
     def test_other_currency_and_private_deals_are_left_out(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

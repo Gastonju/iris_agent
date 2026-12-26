@@ -44,6 +44,8 @@ _SATURDAY = 5
 _DAY_S = 86_400
 # Au-delà, le format a sans doute changé : mieux vaut ne rien publier.
 _MAX_IMPOSSIBLE_SHARE = 0.01
+# Sparcero saute sans le dire un titre sans aucun cours sur la période : quelques-uns chaque nuit.
+_MAX_MISSING_SHARE = 0.01
 
 
 def download_prices(
@@ -95,8 +97,9 @@ def download_prices(
         observations_rejected=seen.impossible,
         last_day=max((price.day.isoformat() for price in prices), default=""),
     )
-    if seen.series < len(series):
-        report.miss(f"{len(series) - seen.series} séries absentes de la réponse")
+    missing = len(series) - seen.series
+    if missing > _MAX_MISSING_SHARE * len(series):
+        report.miss(f"{missing} séries absentes de la réponse")
     logger.info("Sparcero : %d séries sur %d", seen.series, len(series))
     return most_active(prices)
 
