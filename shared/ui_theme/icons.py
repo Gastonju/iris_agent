@@ -79,10 +79,6 @@ ICONS: dict[str, IconSpec] = {
         ("path", {"d": "M4 4v16h16"}),
         ("path", {"d": "M7 14.5l3.6-4.2 3 2.6L20 7"}),
     ],
-    "search": [
-        ("circle", {"cx": "10.5", "cy": "10.5", "r": "6.5"}),
-        ("path", {"d": "M15.4 15.4L20.5 20.5"}),
-    ],
     "autonomous": [
         ("rect", {"x": "5", "y": "8", "width": "14", "height": "11", "rx": "3.2"}),
         ("path", {"d": "M12 5.2v2.6"}),

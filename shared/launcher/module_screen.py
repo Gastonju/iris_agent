@@ -76,6 +76,7 @@ def build_module_row(
     on_configure: Callable[[], None],
     on_changed: Callable[[], None],
     on_open: Callable[[], None] | None = None,
+    is_settings_only: bool = True,
 ) -> QWidget:
     """Construit la ligne d'un module dans l'écran « Modules ».
 
@@ -86,6 +87,8 @@ def build_module_row(
         on_configure: Appelé au clic sur « Configurer ».
         on_changed: Appelé après chaque changement, pour redessiner l'écran.
         on_open: Appelé au clic sur « Ouvrir », pour un module qui a sa propre fenêtre.
+        is_settings_only: Faux si la page du module montre autre chose que des réglages : le bouton
+            dit alors « Ouvrir ».
     """
     card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
     layout = QHBoxLayout(card)
@@ -108,10 +111,11 @@ def build_module_row(
     layout.addLayout(texts, 1)
     if on_open is not None:
         layout.addWidget(build_open_button(theme, on_open))
-    configure = make_button(tr("Configurer"), bg=theme.teal, fg=theme.white)
+    text = tr("Configurer") if is_settings_only else tr("Ouvrir")
+    configure = make_button(text, bg=theme.teal, fg=theme.white)
     configure.clicked.connect(lambda: on_configure())
     layout.addWidget(configure)
-    layout.addWidget(_enabled_toggle(theme, controls, on_changed))
+    layout.addWidget(build_enabled_toggle(theme, controls, on_changed))
     return card
 
 
@@ -155,7 +159,7 @@ def build_module_screen(
             icon_key=icon_key,
             name=name,
             status=controls.status,
-            toggle=_enabled_toggle(theme, controls, on_changed),
+            toggle=build_enabled_toggle(theme, controls, on_changed),
         )
     )
     for section in sections:
@@ -190,9 +194,17 @@ def build_ai_consent_row(
     return build_settings_row(theme, tr(title), tr(description), toggle)
 
 
-def _enabled_toggle(
+def build_enabled_toggle(
     theme: Theme, controls: ModuleControls, on_changed: Callable[[], None]
 ) -> ToggleSwitch:
+    """Interrupteur qui allume ou éteint un module.
+
+    Args:
+        theme: Thème actif.
+        controls: Le module.
+        on_changed: Appelé après chaque changement.
+    """
+
     def set_enabled(enabled: bool) -> None:
         controls.set_enabled(enabled)
         on_changed()

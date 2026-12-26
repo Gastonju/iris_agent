@@ -1,4 +1,4 @@
-"""Page « Actions et ETF » : retrouver un titre par quelques lettres de son nom, ou par son code.
+"""Onglet « Actions et ETF » du Portfolio : retrouver un titre par son nom, ou par son code.
 
 Deux ETF aux noms presque identiques n'ont ni le même prix, ni les mêmes dividendes. La page montre
 donc toujours le code ISIN, seul à ne désigner qu'un titre, et ce que l'ETF fait des dividendes.
@@ -22,13 +22,12 @@ from shared.launcher.securities_controls import (
 from shared.launcher.widgets import (
     Card,
     build_message_card,
-    build_page_header,
     fill_card,
     make_button,
     make_label,
     make_paragraph,
     make_text_field,
-    style_frame,
+    swap_widget,
 )
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
@@ -65,14 +64,13 @@ class SecuritiesPage(QWidget):
         super().__init__()
         self._theme, self._portfolio = theme, portfolio
         self._securities = portfolio.securities
-        style_frame(self, "ui-securities-page", f"background-color: {theme.bg_app};")
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(32, 28, 32, 32)
+        self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(18)
         subtitle = tr(
             "Retrouve une action ou un ETF avec une partie de son nom, ou avec son code ISIN."
         )
-        self._layout.addWidget(build_page_header(theme, tr("Actions et ETF"), subtitle))
+        self._layout.addWidget(make_paragraph(subtitle, theme.slate_500))
         self._field = make_text_field(theme, _LONGEST_TEXT)
         self._field.setPlaceholderText(tr("Par exemple : total, msci world, FR0000120271"))
         self._layout.addWidget(self._field)
@@ -115,11 +113,7 @@ class SecuritiesPage(QWidget):
         else:
             for widget in (*self._found(self._field.text()), self._small_print()):
                 layout.addWidget(widget)
-        self._layout.replaceWidget(self._body, body)
-        # `replaceWidget` ne détruit pas l'ancien contenu, qui resterait affiché par-dessus.
-        self._body.hide()
-        self._body.deleteLater()
-        self._body = body
+        self._body = swap_widget(self._layout, self._body, body)
 
     # ─── Sans liste ───────────────────────────────────────────────────────────
 

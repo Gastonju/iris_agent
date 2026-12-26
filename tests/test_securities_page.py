@@ -25,7 +25,7 @@ from shared.app_settings import SettingsStore
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import securities_page
-from shared.launcher.home_window import SCREEN_SECURITIES, HomeWindow
+from shared.launcher.home_window import SCREEN_PORTFOLIO_DETAIL, HomeWindow
 from shared.launcher.securities_page import INCOME_LABELS, KIND_LABELS, SecuritiesPage
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import theme_manager
@@ -402,7 +402,8 @@ class TestPage:
     def test_it_is_in_the_window_and_keeps_what_is_typed(self, bench: _Bench) -> None:
         bench.publish()
         window = HomeWindow(portfolio=bench.portfolio())
-        window._navigate(SCREEN_SECURITIES)
+        window._navigate(SCREEN_PORTFOLIO_DETAIL)
+        _buttons(window, "Actions et ETF")[0].click()
         bench.work()
         (page,) = window.findChildren(SecuritiesPage)
         _type(page, "loreal")
@@ -413,7 +414,7 @@ class TestPage:
     def test_without_the_module_there_is_no_page(self, qt_app: QApplication) -> None:
         del qt_app
         window = HomeWindow()
-        window._navigate(SCREEN_SECURITIES)
+        window._navigate(SCREEN_PORTFOLIO_DETAIL)
         assert window.findChildren(SecuritiesPage) == []
 
 

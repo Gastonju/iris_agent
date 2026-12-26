@@ -1402,6 +1402,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     # Page « Idées » (shared/launcher/ideas_page.py)
     "Idées": "Ideas",
+    "De quoi chercher et étudier, les mêmes informations pour tout le monde.": (
+        "Things to look up and study, the same information for everyone."
+    ),
     (
         "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
         "raison visible dans ce qu'Iris a pu lire. À étudier, pas à acheter les yeux fermés."

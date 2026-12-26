@@ -15,7 +15,7 @@ Clean Architecture en modular monolith (un seul utilisateur, app desktop locale 
 ```
 iris_agent/
 ├── modules/
-│   ├── portfolio/              # Plan Pro — page « Idées » : des sociétés à étudier, avec leurs chiffres, leurs sources, ce qui les contredit et le bilan des anciennes ; page « Actions et ETF » : retrouver un titre par quelques lettres de son nom ou par son code ISIN ; tous les systèmes, sans IA. En construction : lit les rapports annuels étiquetés, européens (format ESEF) et américains (SEC), et les contrôle ; calcule marges, dettes, trésorerie, multiples, tendances et anomalies, et compare une société à ses semblables, le tout sur le PC et sans IA ([architecture](docs/financial-intelligence-architecture.md), [indicateurs](docs/financial-metrics-catalog.md), [validation](docs/financial-intelligence-validation.md)) ; pas encore d'écran pour ces fiches
+│   ├── portfolio/              # Plan Pro — un écran à onglets, ouvert depuis « Modules » ou l'Accueil : « Idées », des sociétés à étudier, avec leurs chiffres, leurs sources, ce qui les contredit et le bilan des anciennes ; « Actions et ETF », retrouver un titre par quelques lettres de son nom ou par son code ISIN ; tous les systèmes, sans IA. En construction : lit les rapports annuels étiquetés, européens (format ESEF) et américains (SEC), et les contrôle ; calcule marges, dettes, trésorerie, multiples, tendances et anomalies, et compare une société à ses semblables, le tout sur le PC et sans IA ([architecture](docs/financial-intelligence-architecture.md), [indicateurs](docs/financial-metrics-catalog.md), [validation](docs/financial-intelligence-validation.md)) ; pas encore d'écran pour ces fiches
 │   ├── finance_tracker/        # Plan Premium
 │   ├── autonomous_actions/     # Plan Premium
 │   ├── article_reader/         # Plan Pro — résume ou explique un passage sélectionné, un article web ou un PDF entier (Groq), puis répond aux questions dans le panneau à droite, phrase d'origine à l'appui, formules de maths dessinées (`ziamath`), lecture à voix haute (Pocket TTS, sur le PC), notes gardées (SQLite)
@@ -241,7 +241,9 @@ La page « Calendrier » (`shared/launcher/calendar_page.py`, `modules/planner/c
 
 L'accès est gardé dans le trousseau du système. « Se déconnecter » le rend à Google et retire les évènements d'Iris ; l'agenda « Iris » reste dans le compte. Un compte d'école ou d'entreprise peut être bloqué par son administrateur. Sans l'inscription décrite dans Packaging, « Mes comptes » n'apparaît pas.
 
-La page « Idées » (`modules/portfolio`, `shared/launcher/ideas_page.py`) montre des sociétés dont les ventes montent d'au moins un quart en un an et dont l'action a perdu au moins 30 %, sans qu'Iris en trouve la raison dans leurs comptes, ni, aux États-Unis, dans leurs annonces. **Iris n'est pas un conseiller financier** : la liste est la même pour tout le monde, et la page le rappelle.
+Le Portfolio s'ouvre depuis « Modules » ou depuis sa tuile sur l'Accueil (`shared/launcher/portfolio_screen.py`) : ses pages sont des onglets de cet écran, pas des entrées de la barre latérale.
+
+L'onglet « Idées » (`modules/portfolio`, `shared/launcher/ideas_page.py`) montre des sociétés dont les ventes montent d'au moins un quart en un an et dont l'action a perdu au moins 30 %, sans qu'Iris en trouve la raison dans leurs comptes, ni, aux États-Unis, dans leurs annonces. **Iris n'est pas un conseiller financier** : la liste est la même pour tout le monde, et la page le rappelle.
 
 - **Rien à demander, aucune donnée personnelle envoyée** : Iris télécharge toutes les quatre heures un petit fichier public, préparé une fois par nuit pour tous (voir CI). Aucun compte, aucune clé, aucune IA. Le PC en garde la dernière copie (`portfolio/` dans le dossier de données) et refuse un fichier abîmé.
 - **Trois idées au plus**, jamais deux qui bougent ensemble, et d'abord dans des parties du monde différentes. « Rien de solide » est une réponse normale. Des cours de plus de dix jours : aucune idée.
@@ -255,7 +257,7 @@ La page « Idées » (`modules/portfolio`, `shared/launcher/ideas_page.py`) mont
 - **Euro ou dollar** : la recherche est faite deux fois chaque nuit, avec les cours en euros puis en dollars (chaque cours converti au taux de la BCE de son propre jour). Chaque devise a donc sa liste et son bilan, les mêmes pour tous ceux qui la choisissent. Les ventes restent dans la devise des comptes. Sans liste en dollars, la page montre celle en euros et le dit.
 - **Limites** : aux États-Unis, seulement les sociétés qui publient chaque trimestre et dont l'action s'échange aussi en Europe ; ailleurs, celles qui ont un cours en euros dans une bourse qui permet de le redonner, et les 300 plus échangées parmi celles qui ont chuté. Un marché sans idée reste vide : aucune règle ne baisse pour le remplir. Iris ne lit ni la presse, ni les décisions de justice ou des autorités (un médicament refusé, une enquête) : la page le dit.
 
-La page « Actions et ETF » (`shared/launcher/securities_page.py`, `modules/portfolio/security_catalog.py`) retrouve un titre parmi les 30 000 qui s'échangent en Europe.
+L'onglet « Actions et ETF » (`shared/launcher/securities_page.py`, `modules/portfolio/security_catalog.py`) retrouve un titre parmi les 30 000 qui s'échangent en Europe.
 
 - **Pas besoin du nom exact** : quelques lettres suffisent (« sp500 », « total energies », « bmw »), sans accent ni ponctuation. Une faute de frappe est rattrapée seulement si rien ne correspond à ce qui est écrit, et la page le dit.
 - **Code ISIN** : tapé en entier ou en partie. Une erreur dans le code est signalée grâce à son chiffre de contrôle.

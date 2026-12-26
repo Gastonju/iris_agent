@@ -1,4 +1,4 @@
-"""Page « Idées » de la fenêtre d'Iris : des sociétés à étudier, et ce que les idées sont devenues.
+"""Onglet « Idées » du Portfolio : des sociétés à étudier, et ce que les idées sont devenues.
 
 Une idée n'est jamais montrée seule : ce qui la contredit, la date des chiffres et leurs documents
 sont sur la même carte, sans clic. Les phrases sont écrites ici, les faits viennent du module.
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -37,13 +36,14 @@ from shared.launcher.qml_data_adapter import TileStatus
 from shared.launcher.widgets import (
     Card,
     build_message_card,
-    build_page_header,
     fill_card,
     make_button,
+    make_chip,
     make_label,
     make_paragraph,
     make_pill,
     style_frame,
+    swap_widget,
 )
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
@@ -284,16 +284,14 @@ class IdeasPage(QWidget):
         super().__init__()
         self._theme, self._ideas = theme, ideas
         self._shows_all_tracked = False
-        style_frame(self, "ui-ideas-page", f"background-color: {theme.bg_app};")
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(32, 28, 32, 32)
+        self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(18)
         subtitle = tr(
             "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
             "raison visible dans ce qu'Iris a pu lire. À étudier, pas à acheter les yeux fermés."
         )
-        self._layout.addWidget(build_page_header(theme, tr("Idées"), subtitle))
-        self._layout.addWidget(make_paragraph(tr(DISCLAIMER), theme.slate_600, size=12))
+        self._layout.addWidget(make_paragraph(subtitle, theme.slate_500))
         self._body = QWidget()
         self._layout.addWidget(self._body)
         self._layout.addStretch(1)
@@ -314,11 +312,7 @@ class IdeasPage(QWidget):
         else:
             for widget in self._received(book):
                 layout.addWidget(widget)
-        self._layout.replaceWidget(self._body, body)
-        # `replaceWidget` ne détruit pas l'ancien contenu, qui resterait affiché par-dessus.
-        self._body.hide()
-        self._body.deleteLater()
-        self._body = body
+        self._body = swap_widget(self._layout, self._body, body)
 
     def _paused(self) -> QWidget:
         button = make_button(tr("Activer"), bg=self._theme.teal, fg=self._theme.white)
@@ -589,22 +583,10 @@ class IdeasPage(QWidget):
         grid = QGridLayout()
         grid.setSpacing(8)
         for index, key in enumerate(keys):
-            chip = self._chip(tr(labels[key]), key in chosen)
+            chip = make_chip(self._theme, tr(labels[key]), key in chosen)
             chip.toggled.connect(lambda on, key=key: choose(key, on))
             grid.addWidget(chip, index // _CHOICES_PER_ROW, index % _CHOICES_PER_ROW)
         return grid
-
-    def _chip(self, text: str, is_chosen: bool) -> QPushButton:
-        theme = self._theme
-        chip = make_button(
-            text,
-            bg=theme.teal if is_chosen else theme.bg_card,
-            fg=theme.white if is_chosen else theme.slate_600,
-            border=theme.teal if is_chosen else theme.slate_200,
-        )
-        chip.setCheckable(True)
-        chip.setChecked(is_chosen)
-        return chip
 
     def _search(self, book: BookItem) -> QWidget:
         """Le tri, étape par étape : la même règle pour toutes les sociétés d'un marché."""
