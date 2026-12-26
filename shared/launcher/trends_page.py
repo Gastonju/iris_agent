@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWi
 from shared.i18n import long_date, tr
 from shared.launcher.economy_controls import PositionItem
 from shared.launcher.ideas_page import number, percent
+from shared.launcher.links_card import LinksCard, verdict_text
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.trends_controls import GainsItem, LinkItem, TrendBookItem, TrendItem
@@ -38,6 +39,9 @@ _SHOWN_FIRST_PER_KIND = 2
 # Assez pour « −100 % » et pour « Fermer », dans les deux langues : les colonnes restent alignées.
 _FIGURE_PX, _MORE_PX, _COLUMN_GAP_PX = 58, 78, 12
 _CURRENCY = "currency"
+_LINKS = "links"
+# En dessous de 20 % d'écart, la Bourse n'est ni calme ni agitée.
+_AGITATED, _QUIET = 1.2, 0.8
 _FASHION = "fashion"
 _FASHION_STUDY = "https://www.nber.org/papers/w28369"
 
@@ -90,8 +94,8 @@ TOPIC_LABELS = {
     "taiwan": "Taïwan",
     "brazil": "Brésil",
     "emerging": "Pays émergents",
-    "euro_bonds": "États de la zone euro",
-    "american_bonds": "État américain",
+    "euro_bonds": "Obligations de la zone euro",
+    "american_bonds": "Obligations américaines",
     "euro": "Euro",
     "dollar": "Dollar américain",
     "pound": "Livre sterling",
@@ -209,6 +213,24 @@ def why_no_trend(portfolio: PortfolioControls) -> tuple[str, str] | None:
     return None
 
 
+def unrest_text(unrest: float) -> str:
+    """Dit si la bourse mondiale est calme ou agitée, comparée à son année.
+
+    Args:
+        unrest: Taille de ses mouvements depuis trois mois, comparée à celle de l'année.
+    """
+    if unrest >= _AGITATED:
+        text = tr(
+            "Depuis trois mois, la Bourse mondiale est agitée : ses mouvements sont {times} fois "
+            "plus grands que sur l'année."
+        )
+    elif unrest <= _QUIET:
+        text = tr("Depuis trois mois, la Bourse mondiale est plus calme que d'habitude.")
+    else:
+        text = tr("Depuis trois mois, la Bourse mondiale bouge comme d'habitude.")
+    return text.format(times=number(unrest, 1))
+
+
 def most_unusual_first(trends: Sequence[TrendItem]) -> list[TrendItem]:
     """Range les sujets selon leur mouvement du mois, comparé à leurs mouvements habituels.
 
@@ -281,6 +303,16 @@ class TrendsPage(QWidget):
         return self._received(book)
 
     def _received(self, book: TrendBookItem) -> list[QWidget]:
+        if self._kind == _LINKS:
+            card = LinksCard(
+                self._theme,
+                book,
+                self._portfolio.chosen_currency,
+                lambda topic: tr(TOPIC_LABELS[topic]),
+                self._opened,
+                self._toggle,
+            )
+            return [self._kinds(), card, self._small_print(book)]
         chosen = [trend for trend in book.trends if self._kind in ("", trend.kind)]
         ranked = most_unusual_first(chosen)
         shown = ranked
@@ -295,7 +327,7 @@ class TrendsPage(QWidget):
             "les yeux fermés."
         )
         widgets = [
-            make_paragraph(order, self._theme.slate_500),
+            make_paragraph(f"{unrest_text(book.unrest)} {order}", self._theme.slate_500),
             self._kinds(),
             self._table(shown, book.world),
         ]
@@ -310,7 +342,7 @@ class TrendsPage(QWidget):
         row = QHBoxLayout(kinds)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        for kind, label in {"": "Tout", **KIND_LABELS}.items():
+        for kind, label in {"": "Tout", **KIND_LABELS, _LINKS: "Liens vérifiés"}.items():
             chip = make_chip(self._theme, tr(label), kind == self._kind)
             chip.clicked.connect(lambda _=False, kind=kind: self._choose_kind(kind))
             row.addWidget(chip)
@@ -423,7 +455,7 @@ class TrendsPage(QWidget):
         if len(trend.caveats) > 1:
             others = [caveat_text(caveat, trend, world) for caveat in trend.caveats[1:]]
             add(tr("À savoir aussi"), others)
-        add(tr("Ce qui bouge en même temps"), _link_texts(trend))
+        add(tr("Ce qui bouge en même temps"), [*_link_texts(trend), *self._known_links(trend)])
         economy = self._portfolio.economy
         for position in economy.positions if economy else ():
             if position.topic == trend.topic:
@@ -434,6 +466,19 @@ class TrendsPage(QWidget):
         layout.addWidget(make_paragraph(_origin(trend), theme.slate_500, size=11))
         if _FASHION in trend.caveats:
             layout.addWidget(self._study())
+
+    def _known_links(self, trend: TrendItem) -> list[str]:
+        """Ce qu'on lit partout sur ce sujet, et ce que l'année en dit."""
+        book = self._portfolio.trends
+        said = tr("On lit souvent qu'il y a un lien avec « {topic} ». {verdict}")
+        return [
+            said.format(
+                topic=tr(TOPIC_LABELS[check.second if check.first == trend.topic else check.first]),
+                verdict=verdict_text(check, self._portfolio.chosen_currency, book.other_currency),
+            )
+            for check in (book.checks if book else ())
+            if book and trend.topic in (check.first, check.second)
+        ]
 
     def _products(self, trend: TrendItem) -> QGridLayout:
         theme = self._theme
@@ -484,7 +529,7 @@ class TrendsPage(QWidget):
 
 
 def _link_texts(trend: TrendItem) -> list[str]:
-    """Liens mesurés, puis ceux dont on parle mais que l'année ne montre pas."""
+    """Liens nets, trouvés parmi tous les sujets."""
 
     def listed(links: Sequence[LinkItem]) -> str:
         return ", ".join(
@@ -507,12 +552,6 @@ def _link_texts(trend: TrendItem) -> list[str]:
         )
     else:
         texts.append(tr("Rien de net sur un an, une fois retirés les mouvements de la bourse."))
-    if trend.absent_links:
-        absent = tr(
-            "On lit souvent qu'il y a un lien avec : {topics}. L'année écoulée ne le montre pas "
-            "clairement dans cette devise."
-        )
-        texts.append(absent.format(topics=listed(trend.absent_links)))
     return texts
 
 

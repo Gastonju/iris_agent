@@ -281,9 +281,3 @@ RECIPES: Mapping[Topic, Recipe] = {
     Topic.REAL: _currency("BRL"),
     Topic.RAND: _currency("ZAR"),
 }
-# Liens qu'on lit partout. Quand l'année écoulée ne les montre pas, Iris le dit.
-POPULAR_LINKS = (
-    (Topic.OIL, Topic.CANADIAN_DOLLAR),
-    (Topic.OIL, Topic.NORWEGIAN_KRONE),
-    (Topic.COPPER, Topic.AUSTRALIAN_DOLLAR),
-)

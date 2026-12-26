@@ -280,9 +280,10 @@ L'onglet « Tendances » (`shared/launcher/trends_page.py`, `modules/portfolio/u
 
 - **Visible sans clic** : l'évolution sur un mois, six mois et un an, à côté de celle d'un fonds Monde, et l'argument le plus fort contre le sujet (déjà beaucoup monté, retombé, moins bien que le fonds Monde, contrats à terme, thème à la mode…).
 - **Ordre** : ce qui a bougé plus que d'habitude ce mois-ci d'abord, deux sujets par famille, puis tous en un clic. Aucun sujet n'est retiré quand il baisse.
-- **Ce qui bouge en même temps** : liens mesurés sur un an, une fois retirés les mouvements de toute la bourse, et gardés seulement s'ils tiennent dans chaque moitié de l'année. Un lien dont on parle souvent mais que l'année ne montre pas est dit aussi (le pétrole et le dollar canadien, mesurés en dollars). Un lien n'est pas une cause : la page le rappelle.
+- **Ce qui bouge en même temps** : liens mesurés sur un an, une fois retirés les mouvements de toute la bourse, et gardés seulement s'ils tiennent dans chaque moitié de l'année.
 - **Produits à étudier** : ETF et produits cotés, du moins cher au plus cher, avec leur code ISIN et leurs frais annuels, ou « frais à vérifier ». Jamais de produit qui multiplie les gains et les pertes.
-- **Euro ou dollar** : tout est mesuré deux fois, dans chaque devise.
+- **Liens vérifiés** : douze liens qu'on lit partout (pétrole et dollar canadien, or et taux américains, puces et intelligence artificielle…), mesurés sur trois mois, six mois et un an, avec leur marge d'erreur, sans les journées extrêmes, et une deuxième fois dans une autre devise. Iris dit si chacun tient, s'il s'est défait, s'il est récent, trop faible, à l'envers, ou s'il ne vient que de la monnaie choisie. Il cherche aussi si l'un annonce l'autre, et ne le croit que s'il le voit deux fois. Un lien n'est pas une cause : la page le rappelle.
+- **Huit devises** : tout est mesuré dans chacune.
 - **Limites** : l'évolution ne compte pas les dividendes versés. Iris ne sait pas pourquoi un prix bouge : l'onglet « Actualité » donne des pistes, pas des preuves. Des cours de plus de dix jours : aucune tendance.
 
 L'onglet « Actualité » (`shared/launcher/news_page.py`, `modules/portfolio/use_cases/measure_attention.py`) dit de quoi parle la presse économique mondiale, et ce que les prix en ont fait. Il est préparé chaque nuit, le même pour tout le monde, sans IA.

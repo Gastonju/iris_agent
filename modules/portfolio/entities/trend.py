@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
+from modules.portfolio.entities.currency import Currency
+
 
 class TrendKind(StrEnum):
     """Famille d'un sujet."""
@@ -98,6 +100,35 @@ class Caveat(StrEnum):
     NOT_A_PLACEMENT = "not_a_placement"
 
 
+class KnownLink(StrEnum):
+    """Liens qu'on lit partout. La liste est fixe : un lien qui déçoit n'en disparaît pas."""
+
+    OIL_AND_CANADIAN_DOLLAR = "oil_and_canadian_dollar"
+    OIL_AND_NORWEGIAN_KRONE = "oil_and_norwegian_krone"
+    COPPER_AND_AUSTRALIAN_DOLLAR = "copper_and_australian_dollar"
+    COPPER_AND_CHINA = "copper_and_china"
+    GOLD_AND_AMERICAN_BONDS = "gold_and_american_bonds"
+    DOLLAR_AND_EMERGING = "dollar_and_emerging"
+    REAL_ESTATE_AND_BONDS = "real_estate_and_bonds"
+    BANKS_AND_BONDS = "banks_and_bonds"
+    CHIPS_AND_INTELLIGENCE = "chips_and_intelligence"
+    INTELLIGENCE_AND_GRIDS = "intelligence_and_grids"
+    INTELLIGENCE_AND_URANIUM = "intelligence_and_uranium"
+    OIL_AND_ENERGY = "oil_and_energy"
+
+
+class LinkState(StrEnum):
+    """Ce que l'année écoulée en dit."""
+
+    HOLDS = "holds"
+    ONE_CURRENCY = "one_currency"
+    BROKEN = "broken"
+    RECENT = "recent"
+    WEAK = "weak"
+    ABSENT = "absent"
+    OPPOSITE = "opposite"
+
+
 @dataclass(frozen=True)
 class Gains:
     """Évolution d'un prix, sans les dividendes : 0,1 pour une hausse de 10 %.
@@ -122,6 +153,49 @@ class Link:
 
     topic: Topic
     strength: float
+
+
+@dataclass(frozen=True)
+class LinkCheck:
+    """Un lien connu, mesuré de plusieurs façons.
+
+    Toutes les forces vont de -1 à 1, une fois retirés les mouvements de toute la bourse. Elles
+    sont positives quand les deux prix vont dans le même sens.
+
+    Attributes:
+        link: Lequel.
+        first: Un sujet.
+        second: L'autre.
+        is_same_way: Vrai si on dit qu'ils montent ensemble, faux si on dit qu'ils s'opposent.
+        state: Ce qu'il faut en retenir.
+        strength: Sa force sur un an.
+        low: Le plus bas que la vraie force pourrait être, dans 95 cas sur 100.
+        high: Le plus haut.
+        by_rank: La même force, sans que quelques journées extrêmes puissent la fausser.
+        half_year: Sa force sur les six derniers mois.
+        quarter: Sur les trois derniers mois.
+        before: Dans la première moitié de l'année.
+        elsewhere: Sur un an, dans une autre devise. `None` si un des deux sujets y manque.
+        steps: Nombre de périodes de trois jours comparées.
+        ahead: Le sujet dont les mouvements ont annoncé ceux de l'autre, vérifié sur une période
+            qui n'a pas servi à le trouver. `None` presque toujours.
+    """
+
+    link: KnownLink
+    first: Topic
+    second: Topic
+    is_same_way: bool
+    state: LinkState
+    strength: float
+    low: float
+    high: float
+    by_rank: float
+    half_year: float
+    quarter: float
+    before: float
+    elsewhere: float | None
+    steps: int
+    ahead: Topic | None
 
 
 @dataclass(frozen=True)
@@ -154,7 +228,6 @@ class Trend:
         shake: Taille de ses mouvements, comparée à celle du fonds Monde : 2 s'il bouge deux fois
             plus.
         links: Sujets qui bougent vraiment avec lui, le lien le plus fort en premier.
-        absent_links: Liens dont on parle souvent, mais que l'année écoulée ne montre pas.
         caveats: Ce qui contredit l'idée d'en acheter, le plus fort en premier. Jamais vide.
         products: Ce qui permet de l'acheter en bourse, le moins cher en premier.
     """
@@ -167,7 +240,6 @@ class Trend:
     fall: float
     shake: float
     links: tuple[Link, ...]
-    absent_links: tuple[Link, ...]
     caveats: tuple[Caveat, ...]
     products: tuple[Product, ...]
 
@@ -179,9 +251,16 @@ class TrendBook:
     Attributes:
         prices_until: Dernier jour de cours connu.
         world: Évolution du fonds Monde, qui sert de comparaison.
+        unrest: Taille de ses mouvements des trois derniers mois, comparée à celle de l'année :
+            2 s'il bouge deux fois plus que d'habitude.
         trends: Les sujets mesurés.
+        checks: Les liens qu'on lit partout, vérifiés.
+        other_currency: Devise où ces liens sont mesurés une deuxième fois.
     """
 
     prices_until: date
     world: Gains
+    unrest: float
     trends: tuple[Trend, ...]
+    checks: tuple[LinkCheck, ...]
+    other_currency: Currency

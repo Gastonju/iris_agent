@@ -40,6 +40,83 @@ class LinkItem(Protocol):
         ...
 
 
+class LinkCheckItem(Protocol):
+    """Un lien qu'on lit partout, mesuré de plusieurs façons.
+
+    Toutes les forces vont de -1 (toujours à l'opposé) à 1 (toujours ensemble).
+    """
+
+    @property
+    def link(self) -> str:
+        """Lequel, parmi `links_card.LINK_REASONS`."""
+        ...
+
+    @property
+    def first(self) -> str:
+        """Un sujet, parmi `trends_page.TOPIC_LABELS`."""
+        ...
+
+    @property
+    def second(self) -> str:
+        """L'autre."""
+        ...
+
+    @property
+    def state(self) -> str:
+        """Ce qu'il faut en retenir, parmi `links_card.VERDICTS`."""
+        ...
+
+    @property
+    def strength(self) -> float:
+        """Sa force sur un an."""
+        ...
+
+    @property
+    def low(self) -> float:
+        """Le plus bas que la vraie force pourrait être, dans 95 cas sur 100."""
+        ...
+
+    @property
+    def high(self) -> float:
+        """Le plus haut."""
+        ...
+
+    @property
+    def by_rank(self) -> float:
+        """La même force, sans que quelques journées extrêmes puissent la fausser."""
+        ...
+
+    @property
+    def half_year(self) -> float:
+        """Sur les six derniers mois."""
+        ...
+
+    @property
+    def quarter(self) -> float:
+        """Sur les trois derniers mois."""
+        ...
+
+    @property
+    def before(self) -> float:
+        """Dans la première moitié de l'année."""
+        ...
+
+    @property
+    def elsewhere(self) -> float | None:
+        """Sur un an, dans l'autre devise, `None` si un des deux sujets y manque."""
+        ...
+
+    @property
+    def steps(self) -> int:
+        """Nombre de périodes de trois jours comparées."""
+        ...
+
+    @property
+    def ahead(self) -> str | None:
+        """Le sujet dont les mouvements ont annoncé ceux de l'autre, `None` presque toujours."""
+        ...
+
+
 class ProductItem(Protocol):
     """Un ETF, ou un produit coté qui suit une matière première."""
 
@@ -103,11 +180,6 @@ class TrendItem(Protocol):
         ...
 
     @property
-    def absent_links(self) -> Sequence[LinkItem]:
-        """Liens dont on parle souvent, mais que l'année écoulée ne montre pas."""
-        ...
-
-    @property
     def caveats(self) -> Sequence[str]:
         """Ce qui le contredit, parmi `trends_page.CAVEAT_TEXTS`. Jamais vide."""
         ...
@@ -132,6 +204,21 @@ class TrendBookItem(Protocol):
         ...
 
     @property
+    def unrest(self) -> float:
+        """Agitation de la bourse mondiale depuis trois mois : 1 si elle est comme d'habitude."""
+        ...
+
+    @property
     def trends(self) -> Sequence[TrendItem]:
         """Les sujets."""
+        ...
+
+    @property
+    def checks(self) -> Sequence[LinkCheckItem]:
+        """Les liens qu'on lit partout, vérifiés."""
+        ...
+
+    @property
+    def other_currency(self) -> str:
+        """Devise où ces liens sont mesurés une deuxième fois."""
         ...
