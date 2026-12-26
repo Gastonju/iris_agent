@@ -8,6 +8,7 @@ import json
 import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -26,7 +27,7 @@ def _moment(day: str) -> int:
     return int(datetime.fromisoformat(day).replace(tzinfo=UTC).timestamp())
 
 
-def _history(*candles: list[Any], venue: str = "XETR", currency: str = "EUR") -> dict[str, Any]:
+def _history(*candles: list[Any], venue: str = "XMIL", currency: str = "EUR") -> dict[str, Any]:
     return {
         "operatingVenue": venue,
         "isin": _APPLE,
@@ -42,13 +43,13 @@ class TestPrices:
         self,
         monkeypatch: pytest.MonkeyPatch,
         *series: dict[str, Any],
-        venues: tuple[str, ...] = ("XETR", "TGAT"),
+        venues: tuple[str, ...] = ("XMIL", "TGAT"),
         fields: tuple[str, ...] = ("t", "c", "v"),
     ) -> list[DailyPrice]:
         self.asked: list[list[str]] = []
         last = {
             _APPLE: {venue: {"EUR": {"p": 1, "t": 1}} for venue in venues},
-            "DE0007164600": {"XETR": {"EUR": {"p": 1, "t": 1}}},
+            "DE0007164600": {"XMIL": {"EUR": {"p": 1, "t": 1}}},
         }
 
         def download(url: str, host: str, _size: int, *, key: str) -> io.BytesIO:
@@ -73,9 +74,9 @@ class TestPrices:
         )
         assert [(p.day.day, p.close, p.venue, p.turnover) for p in prices] == [
             (22, 320.7, "TGAT", 28863.0),
-            (23, 321.0, "XETR", 16050.0),
+            (23, 321.0, "XMIL", 16050.0),
         ]
-        assert self.asked == [[f"TGAT:{_APPLE}", f"XETR:{_APPLE}"]]
+        assert self.asked == [[f"TGAT:{_APPLE}", f"XMIL:{_APPLE}"]]
 
     def test_only_real_trading_days_are_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         candles = (
@@ -91,7 +92,7 @@ class TestPrices:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         candles = (["2026-12-21", 320.5, 10], ["2026-12-22", 320.5, 0], ["2026-12-23", None, 0])
-        prices = self._run(monkeypatch, _history(*candles), venues=("XETR",))
+        prices = self._run(monkeypatch, _history(*candles), venues=("XMIL",))
         assert [p.day.day for p in prices] == [21]
         assert self.report.coverage["days_without_trade"] == 2
         assert self.report.coverage["observations_rejected"] == 0
@@ -105,7 +106,7 @@ class TestPrices:
         self, monkeypatch: pytest.MonkeyPatch, wrong: list[Any]
     ) -> None:
         good = [["2026-12-22", 3, 5]] * 200
-        prices = self._run(monkeypatch, _history(["2026-12-21", *wrong], *good), venues=("XETR",))
+        prices = self._run(monkeypatch, _history(["2026-12-21", *wrong], *good), venues=("XMIL",))
         assert {p.day.day for p in prices} == {22}
         assert self.report.coverage["observations_rejected"] == 1
 
@@ -118,7 +119,7 @@ class TestPrices:
     ) -> None:
         series = _history(*[["2026-12-22", 3, 5]] * 200)
         series["candles"].append([_moment("2026-12-23") + 3_600, 4, 5])
-        assert {p.close for p in self._run(monkeypatch, series, venues=("XETR",))} == {3}
+        assert {p.close for p in self._run(monkeypatch, series, venues=("XMIL",))} == {3}
 
     def test_incomplete_answer_is_used_but_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
         prices = self._run(monkeypatch, _history(["2026-12-22", 3, 5]))
@@ -135,7 +136,7 @@ class TestPrices:
         quiet = _history(["2026-12-22", 320.5, 10])
         marked = {"incomplete_days": ["2026-12-22", "2026-12-23"]}
         assert self._run(monkeypatch, busy | marked, quiet) == [
-            DailyPrice(_APPLE, date(2026, 12, 22), 320.5, "EUR", "XETR", 3205.0)
+            DailyPrice(_APPLE, date(2026, 12, 22), 320.5, "EUR", "XMIL", 3205.0)
         ]
         assert self.report.coverage["days_incomplete"] == 2
 
@@ -153,6 +154,7 @@ class TestPrices:
     ) -> None:
         venues = tuple(f"V{n:03d}" for n in range(200))
         answer = [_history(["2026-12-22", 3, 5])] * (200 - missing)
+        monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset(venues))
         monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 200)
         self._run(monkeypatch, *answer, venues=venues)
         assert self.report.coverage["series_received"] == 200 - missing
@@ -162,11 +164,28 @@ class TestPrices:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         dollars = _history(["2026-12-22", 350, 5], currency="USD")
-        assert self._run(monkeypatch, dollars, venues=("XETR", "XOFF", "SINT")) == []
-        assert self.asked == [[f"XETR:{_APPLE}"]]
+        assert self._run(monkeypatch, dollars, venues=("XMIL", "XOFF", "SINT")) == []
+        assert self.asked == [[f"XMIL:{_APPLE}"]]
+
+    def test_exchange_that_forbids_or_charges_redistribution_is_never_asked(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # gettex, Xetra, Francfort, Stuttgart, Vienne, Lang & Schwarz, Cboe : voir DATA_LICENSES.md.
+        others = ("XMUN", "XETR", "XFRA", "XSTU", "XWBO", "LSSI", "CEUX")
+        prices = self._run(monkeypatch, _history(["2026-12-22", 3, 5]), venues=(*others, "XAMS"))
+        assert self.asked == [[f"XAMS:{_APPLE}"]]
+        assert len(prices) == 1
+        assert not sparcero_prices.ALLOWED_VENUES & set(others)
+
+    def test_every_exchange_read_has_its_terms_in_the_documentation(self) -> None:
+        page = Path(__file__).parent.parent / "DATA_LICENSES.md"
+        licences = page.read_text(encoding="utf-8")
+        assert all(f"`{venue}`" in licences for venue in sparcero_prices.ALLOWED_VENUES)
 
     def test_long_list_is_asked_in_several_parts(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self._run(monkeypatch, venues=tuple(f"V{n:03d}" for n in range(150)))
+        venues = tuple(f"V{n:03d}" for n in range(150))
+        monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset(venues))
+        self._run(monkeypatch, venues=venues)
         assert [len(pairs) for pairs in self.asked] == [100, 50]
 
     def test_unexpected_answer_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -197,7 +216,7 @@ class TestKey:
                 return Answer(b"contenu")
 
         def build_opener(*handlers: Any) -> Opener:
-            (handler,) = handlers
+            (handler,) = (handler() for handler in handlers)
             for address in ("https://b.fr", "https://a.fr/y"):
                 assert handler.redirect_request(request, None, 302, "", {}, address) is None
             return Opener()

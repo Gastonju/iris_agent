@@ -118,10 +118,7 @@ def publish(staged: Path) -> None:
         if release is None:
             raise ReleaseError("version introuvable après sa création")
     assets = _list_assets(release)
-    with TemporaryDirectory() as folder:
-        online = _current_manifest(assets, Path(folder))
-    if (online["generation"] if online else None) != manifest["previous_generation"]:
-        raise ReleaseError("une autre édition a été publiée entre-temps : rien n'est envoyé")
+    _check_still_next(manifest, assets)
     fresh = []
     for name, entry in files_of(manifest).items():
         asset = assets.get(name)
@@ -135,7 +132,10 @@ def publish(staged: Path) -> None:
         raise ReleaseError(f"trop de fichiers en ligne ({len(assets)})")
     for index in range(0, len(fresh), _UPLOADS_AT_ONCE):
         _gh("release", "upload", _TAG, *map(str, fresh[index:][:_UPLOADS_AT_ONCE]))
-    _check_online(manifest, _list_assets(release))
+    # L'envoi a pu durer : une autre édition est peut-être passée, et son ménage aussi.
+    assets = _list_assets(release)
+    _check_still_next(manifest, assets)
+    _check_online(manifest, assets)
     _point_to(staged / MANIFEST_FILE, manifest["generation"], assets)
     logger.info("Édition %s en ligne, %d fichiers envoyés", manifest["generation"], len(fresh))
     _forget_old_generations(release)
@@ -153,11 +153,11 @@ def rollback(generation: str) -> None:
     release = _find_release()
     assets = _list_assets(release) if release is not None else {}
     name = f"manifest-{generation}.json"
-    if name not in assets or not _ARCHIVED_MANIFEST.fullmatch(name):
+    if name not in _archived(assets):
         raise ReleaseError(f"édition {generation} introuvable")
     with TemporaryDirectory() as folder:
         _download([name], Path(folder))
-        manifest = read_manifest(Path(folder) / name)
+        manifest = _read_archived(Path(folder) / name)
         _check_online(manifest, assets)
         path = (Path(folder) / name).replace(Path(folder) / MANIFEST_FILE)
         _gh("release", "upload", _TAG, str(path), "--clobber")
@@ -169,12 +169,42 @@ def _current_manifest(assets: dict[str, _Asset], directory: Path) -> dict[str, A
     name = MANIFEST_FILE
     if name not in assets or not assets[name].complete:
         # Coupure pendant le remplacement : la dernière édition archivée est la bonne.
-        name = max(filter(_ARCHIVED_MANIFEST.fullmatch, assets), default="")
+        name = next(iter(_archived(assets)), "")
     if not name:
         return None
     _download([name], directory)
     path = (directory / name).replace(directory / MANIFEST_FILE)
     return read_manifest(path)
+
+
+def _archived(assets: dict[str, _Asset]) -> list[str]:
+    """Manifestes gardés, du plus récent au plus ancien, sans le reste d'un envoi coupé."""
+    whole = (name for name, asset in assets.items() if asset.complete)
+    return sorted(filter(_ARCHIVED_MANIFEST.fullmatch, whole), reverse=True)
+
+
+def _read_archived(path: Path) -> dict[str, Any]:
+    """Lit le manifeste d'une édition gardée.
+
+    Raises:
+        ManifestError: Il est abîmé, ou c'est celui d'une autre édition.
+    """
+    manifest = read_manifest(path)
+    if path.name != f"manifest-{manifest['generation']}.json":
+        raise ManifestError(f"{path.name} : manifeste d'une autre édition")
+    return manifest
+
+
+def _check_still_next(manifest: dict[str, Any], assets: dict[str, _Asset]) -> None:
+    """Vérifie que l'édition en service est bien celle que ce manifeste complète.
+
+    Raises:
+        ReleaseError: Une autre a été publiée entre-temps.
+    """
+    with TemporaryDirectory() as folder:
+        online = _current_manifest(assets, Path(folder))
+    if (online["generation"] if online else None) != manifest["previous_generation"]:
+        raise ReleaseError("une autre édition a été publiée entre-temps : la bascule est annulée")
 
 
 def _check_online(manifest: dict[str, Any], assets: dict[str, _Asset]) -> None:
@@ -207,13 +237,14 @@ def _forget_old_generations(release: int) -> None:
     """
     try:
         assets = _list_assets(release)
-        manifests = sorted(filter(_ARCHIVED_MANIFEST.fullmatch, assets), reverse=True)
-        kept, old = manifests[:_KEPT_GENERATIONS], manifests[_KEPT_GENERATIONS:]
+        kept = _archived(assets)[:_KEPT_GENERATIONS]
+        old = filter(_ARCHIVED_MANIFEST.fullmatch, assets.keys() - kept)
         used: set[str] = set()
         with TemporaryDirectory() as folder:
             _download([*kept, MANIFEST_FILE], Path(folder))
-            for name in (*kept, MANIFEST_FILE):
-                used |= files_of(read_manifest(Path(folder) / name)).keys()
+            manifests_read = [_read_archived(Path(folder) / name) for name in kept]
+            for manifest in (*manifests_read, read_manifest(Path(folder) / MANIFEST_FILE)):
+                used |= files_of(manifest).keys()
         unused = [name for name in assets if original_name(name) and name not in used]
         for name in (*old, *unused):
             _delete(assets[name])

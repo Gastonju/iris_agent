@@ -2,7 +2,9 @@
 
 Sparcero rassemble les transactions que les bourses européennes doivent publier gratuitement
 après 15 minutes (MiFIR, art. 13). Les redistribuer est permis si personne ne paie pour elles,
-avec la mention `NOTICE`. Un compte gratuit suffit ; sa clé est réservée à cette tâche.
+avec la mention `NOTICE`, mais les conditions de chaque bourse passent avant celles de Sparcero :
+seules sont lues celles de `ALLOWED_VENUES`. Un compte gratuit suffit ; sa clé est réservée à
+cette tâche.
 
 Ces cours sont ceux de la séance officielle, enchère de clôture comprise. Ils ne sont corrigés ni
 des divisions ni des dividendes. Un jour sans échange, ou dont des échanges manquent, n'a pas de
@@ -37,8 +39,11 @@ _MAX_BYTES = 200_000_000
 _SERIES_AT_ONCE = 100
 _FIELDS = ("t", "c", "v")
 _CURRENCY = "EUR"
-# Transactions négociées hors des bourses : leur prix peut s'écarter du marché.
-_OFF_EXCHANGE = {"XOFF", "SINT"}
+# Bourses dont les conditions, lues une par une, permettent elles aussi de redistribuer sans frais :
+# Tradegate, Milan et Amsterdam. Les autres l'interdisent, le font payer, ou n'en disent rien :
+# voir `DATA_LICENSES.md`. Les transactions hors bourse (XOFF, SINT) n'y ont pas leur place non
+# plus : leur prix peut s'écarter du marché.
+ALLOWED_VENUES = frozenset(("TGAT", "XMIL", "XAMS"))
 # Une bourse allemande cote aussi le week-end, sans les autres : ces prix ne valent pas clôture.
 _SATURDAY = 5
 _DAY_S = 86_400
@@ -119,7 +124,7 @@ def _series(last_prices: dict[str, Any], isins: Collection[str]) -> Iterator[tup
     """Titres voulus et bourses où ils se sont échangés ces derniers jours."""
     for isin in isins:
         for venue, currencies in last_prices.get(isin, {}).items():
-            if venue not in _OFF_EXCHANGE and _CURRENCY in currencies:
+            if venue in ALLOWED_VENUES and _CURRENCY in currencies:
                 yield isin, venue
 
 

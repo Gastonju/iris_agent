@@ -147,13 +147,17 @@ def read_companies(
         ValueError: L'archive est abîmée.
     """
     accounts = AmericanAccounts()
-    processed = without_annual = 0
+    processed = 0
+    not_in_file: list[str] = []
+    without_annual: list[str] = []
+    without_quarterly: list[str] = []
     try:
         with zipfile.ZipFile(archive) as files:
             names = set(files.namelist())
             for cik, tickers in companies.items():
                 name = f"CIK{cik:010d}.json"
                 if name not in names or files.getinfo(name).file_size > _MAX_COMPANY_BYTES:
+                    not_in_file.append(str(cik))
                     continue
                 processed += 1
                 try:
@@ -167,17 +171,26 @@ def read_companies(
                     report.reject(str(cik), f"page illisible ({type(error).__name__})")
                     continue
                 accounts.seen |= {deposit.number for deposit, _ in deposits}
-                without_annual += not deposits
+                if not deposits:
+                    without_annual.append(str(cik))
                 if best := _best_report(deposits, tickers, today, report):
                     accounts.years.append(best)
                 if latest:
                     accounts.quarters.append(latest)
+                else:
+                    without_quarterly.append(str(cik))
     except zipfile.BadZipFile as error:
         raise ValueError("archive de la SEC abîmée") from error
     report.measure(
         companies_expected=len(companies),
         companies_processed=processed,
-        companies_without_annual_report=without_annual,
+        companies_without_annual_report=len(without_annual),
+        companies_without_quarterly_report=len(without_quarterly),
+    )
+    report.absent.update(
+        not_in_sec_file=not_in_file,
+        without_annual_report=without_annual,
+        without_quarterly_report=without_quarterly,
     )
     return accounts
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -18,7 +18,7 @@ from modules.portfolio.use_cases.build_quarters import DatedAmount, build_quarte
 
 _REVENUE, _CONTRACTS = "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"
 _PROFIT = "NetIncomeLoss"
-_ENDS = {3: 31, 6: 30, 9: 30, 12: 31}
+_ENDS = {3: 31, 4: 30, 6: 30, 7: 31, 9: 30, 12: 31}
 
 
 def _amount(
@@ -98,6 +98,29 @@ class TestLastQuarter:
         found = _values(build_quarters(amounts, US_GAAP_QUARTERS), Figure.REVENUE)
         assert found["2025-12"] is None
         assert found["2025-09"] == 30
+
+
+class TestOverlap:
+    """Les mêmes jours ne comptent jamais dans deux trimestres."""
+
+    def test_quarters_of_a_bought_company_do_not_displace_the_others(self) -> None:
+        # Un rapport cite aussi une période de quatre mois, et des trimestres décalés d'un mois.
+        others = (_amount(99, 6, 9), _amount(88, 5, 7), _amount(77, 2, 4))
+        found = _profits(*_year(), *others)
+        assert found == {"2025-12": 40, "2025-09": 30, "2025-06": 20, "2025-03": 10}
+
+    def test_quarters_counted_in_weeks_may_touch(self) -> None:
+        def quarter(value: float, start: date, end: date) -> DatedAmount:
+            return DatedAmount(TaggedAmount(_PROFIT, "USD", start, end, value), end + timedelta(30))
+
+        accounts = build_quarters(
+            [
+                quarter(1, date(2025, 1, 1), date(2025, 4, 1)),
+                quarter(2, date(2025, 3, 30), date(2025, 6, 28)),
+            ],
+            US_GAAP_QUARTERS,
+        )
+        assert _values(accounts, Figure.NET_INCOME_GROUP) == {"2025-06": 2, "2025-04": 1}
 
 
 class TestPublishedQuarters:

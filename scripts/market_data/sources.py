@@ -1,20 +1,34 @@
-"""Sources des données : qui les donne, à quelles conditions, et quel genre de prix.
+"""Sources des données : qui les donne, avec quel droit de les redistribuer, et quel genre de prix.
 
-`DATA_LICENSES.md` explique ces conditions en détail. Une source dont les conditions n'ont pas
-été lues (`terms_checked` vide) ne peut pas être publiée.
+`DATA_LICENSES.md` cite les phrases qui fondent chaque droit, et les questions encore ouvertes. Une
+licence incertaine, ou relue il y a trop longtemps, bloque la publication de sa source.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 
 from modules.portfolio.entities.daily_price import PriceKind
 from scripts.market_data import euronext_prices, french_accounts, sec, sparcero_prices
 
-_TERMS_CHECKED = date(2026, 12, 26)
+# Des conditions changent sans prévenir : au-delà, il faut les relire avant de publier du neuf.
+LICENCE_MAX_AGE_DAYS = 180
+
 _SEC = "U.S. Securities and Exchange Commission"
-_SEC_TERMS = "https://www.sec.gov/privacy"
+_SEC_REUSE = "https://www.sec.gov/about/webmaster-frequently-asked-questions"
+
+
+class Licence(StrEnum):
+    """Droit de redistribuer, d'après le texte du fournisseur lui-même."""
+
+    # Permis par écrit, sans limite trouvée, même dans une offre payante.
+    VERIFIED = "verified"
+    # Permis par écrit, mais seulement si personne ne paie, ou avec une question encore ouverte.
+    RESTRICTED = "restricted"
+    # Aucun texte trouvé, ou des textes qui se contredisent : rien n'est publié.
+    UNCERTAIN = "uncertain"
 
 
 @dataclass(frozen=True)
@@ -25,21 +39,40 @@ class Source:
         name: Nom court, celui du manifeste et du compte rendu.
         provider: Organisme qui donne les données.
         page: Page publique qui les présente.
-        terms: Conditions d'utilisation.
-        terms_checked: Jour où elles ont été lues, `None` si elles ne l'ont pas été.
+        licence: Droit de les redistribuer.
+        evidence: Page du fournisseur où ce droit est écrit, pour ces données-là.
+        checked: Jour où cette page a été relue, pour cette source.
         attribution: Mention à afficher avec les données, avec `{year}` pour l'année en cours.
-        free_use_only: Vrai si personne ne doit payer pour y accéder, même indirectement.
         price_kind: Genre de prix, pour une source de prix.
+        caveat: Ce que ces données ne sont pas, à afficher avec elles.
     """
 
     name: str
     provider: str
     page: str
-    terms: str
-    terms_checked: date | None
+    licence: Licence
+    evidence: str
+    checked: date
     attribution: str
-    free_use_only: bool = False
     price_kind: PriceKind | None = None
+    caveat: str = ""
+
+    @property
+    def free_use_only(self) -> bool:
+        """Vrai si personne ne doit payer pour y accéder, même indirectement."""
+        return self.licence is not Licence.VERIFIED
+
+    def refusal(self, today: date, max_age_days: int) -> str:
+        """Ce qui interdit de publier cette source ce jour-là, vide si rien ne l'interdit.
+
+        Args:
+            today: Jour de la publication.
+            max_age_days: Âge au-delà duquel une licence est à relire.
+        """
+        if self.licence is Licence.UNCERTAIN:
+            return "droit de redistribuer non confirmé"
+        age = (today - self.checked).days
+        return f"licence relue il y a {age} jours, à refaire" if age > max_age_days else ""
 
     def notice(self, year: str) -> str:
         """Mention à afficher cette année-là."""
@@ -50,53 +83,62 @@ EURONEXT_PRICES = Source(
     "euronext_prices",
     "Euronext N.V.",
     "https://marketdata.euronext.com/data-reporting-service",
+    Licence.RESTRICTED,
     "https://www.euronext.com/sites/default/files/stld/terms_and_conditions_for_delayed_data.pdf",
-    _TERMS_CHECKED,
+    date(2026, 12, 26),
     euronext_prices.NOTICE,
-    free_use_only=True,
     price_kind=PriceKind.LAST_TRADE,
 )
 SPARCERO_PRICES = Source(
     "sparcero_prices",
     "Sparcero",
     "https://sparcero.com/documentation/mifid-ii-api/",
-    "https://sparcero.com/mifid-ii-data-licence/",
-    _TERMS_CHECKED,
+    Licence.RESTRICTED,
+    "https://sparcero.com/documentation/mifid-ii-api/#licence",
+    date(2026, 12, 26),
     sparcero_prices.NOTICE,
-    free_use_only=True,
     price_kind=PriceKind.DELAYED_CLOSE,
 )
+# Le catalogue de la SEC range ces fichiers dans les données publiques ouvertes.
 SEC_REFERENCE_PRICES = Source(
     "sec_reference_prices",
     _SEC,
     "https://www.sec.gov/data-research/sec-markets-data/fails-deliver-data",
-    _SEC_TERMS,
-    _TERMS_CHECKED,
+    Licence.VERIFIED,
+    "https://www.sec.gov/data.json",
+    date(2026, 12, 26),
     sec.NOTICE,
     price_kind=PriceKind.SEC_REFERENCE,
+    caveat="SEC Fails-to-Deliver prices are a sparse reference dataset,"
+    " not a complete daily price history.",
 )
 SEC_ACCOUNTS = Source(
     "sec_accounts",
     _SEC,
     "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
-    _SEC_TERMS,
-    _TERMS_CHECKED,
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 26),
     sec.NOTICE,
 )
+# La SEC dit ce contenu libre de réutilisation, mais le texte est écrit par la société, et le
+# catalogue de la SEC ne tranche pas pour ces formulaires.
 SEC_RELEASES = Source(
     "sec_releases",
     _SEC,
     "https://www.sec.gov/search-filings",
-    _SEC_TERMS,
-    _TERMS_CHECKED,
+    Licence.RESTRICTED,
+    _SEC_REUSE,
+    date(2026, 12, 26),
     sec.NOTICE,
 )
 FRENCH_ACCOUNTS = Source(
     "french_accounts",
     "Direction de l'information légale et administrative (DILA)",
     "https://www.info-financiere.gouv.fr",
-    "https://github.com/etalab/licence-ouverte/blob/master/LO.md",
-    _TERMS_CHECKED,
+    Licence.VERIFIED,
+    "https://www.info-financiere.gouv.fr/pages/mentions-legales/",
+    date(2026, 12, 26),
     french_accounts.NOTICE,
 )
 SOURCES = (

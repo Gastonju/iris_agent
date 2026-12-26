@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import http.server
 import io
 import threading
 import urllib.error
@@ -108,23 +109,45 @@ class TestAddress:
         assert web.download("https://A.FR/x", _HOST, 100).read() == b"b"
 
 
+class _Site(http.server.BaseHTTPRequestHandler):
+    """Vrai petit site : `/x` renvoie vers `/y`."""
+
+    asked: list[str]
+
+    def do_GET(self) -> None:
+        self.asked.append(self.path)
+        self.send_response(302 if self.path == "/x" else 200)
+        self.send_header("Location", "/y")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *_: Any) -> None:
+        """N'écrit rien pendant les tests."""
+
+
 class TestRedirections:
-    """Une redirection se contrôle avant d'être suivie, pas après."""
+    """Aucune redirection n'est suivie, même vers le même site."""
 
-    def _follow(self, address: str, *, allowed: bool = True) -> urllib.request.Request | None:
-        handler = web._SameSiteRedirects(_HOST, allowed)
-        return handler.redirect_request(
-            urllib.request.Request(_URL), None, 302, "", _headers(), address
-        )
-
-    def test_same_site_is_followed(self) -> None:
-        request = self._follow("https://a.fr/y")
-        assert request is not None
-        assert request.full_url == "https://a.fr/y"
+    @pytest.mark.parametrize("key", ["", "cle"])
+    def test_real_redirection_is_a_refused_answer(
+        self, monkeypatch: pytest.MonkeyPatch, key: str
+    ) -> None:
+        asked: list[str] = []
+        handler = type("Handler", (_Site,), {"asked": asked})
+        with http.server.HTTPServer(("127.0.0.1", 0), handler) as site:
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{site.server_port}/x"
+            # Un site local n'a pas de certificat : seul ce contrôle-là est levé.
+            monkeypatch.setattr(web, "_check_address", lambda *_: None)
+            with pytest.raises(web.DownloadError, match="réponse 302"):
+                web.download(url, "127.0.0.1", 100, key=key)
+            site.shutdown()
+        assert asked == ["/x"]
 
     @pytest.mark.parametrize(
         "address",
         [
+            "https://a.fr/y",
             "https://b.fr/y",
             "http://a.fr/y",
             "https://a.fr:8443/y",
@@ -133,16 +156,15 @@ class TestRedirections:
             "https://localhost/y",
         ],
     )
-    def test_other_site_is_refused_before_any_request(self, address: str) -> None:
-        with pytest.raises(web.DownloadError, match="adresse refusée"):
-            self._follow(address)
+    def test_no_address_is_ever_followed(self, address: str) -> None:
+        request = urllib.request.Request(_URL)
+        followed: Any = web._NoRedirect().redirect_request(  # type: ignore[func-returns-value]
+            request, None, 302, "", _headers(), address
+        )
+        assert followed is None
 
-    def test_nothing_is_followed_with_a_key(self) -> None:
-        assert self._follow("https://a.fr/y", allowed=False) is None
-
-    def test_handler_is_the_one_used_and_allows_few_steps(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @pytest.mark.parametrize("key", ["", "cle"])
+    def test_handler_is_the_one_used(self, monkeypatch: pytest.MonkeyPatch, key: str) -> None:
         used: list[Any] = []
 
         def build_opener(*handlers: Any) -> Any:
@@ -150,11 +172,8 @@ class TestRedirections:
             return SimpleNamespace(open=lambda *_, **__: _Answer(b"a"))
 
         monkeypatch.setattr(web.urllib.request, "build_opener", build_opener)
-        web.download(_URL, _HOST, 100)
-        web.download(_URL, _HOST, 100, key="cle")
-        assert [type(handler) for handler in used] == [web._SameSiteRedirects] * 2
-        assert [handler._allowed for handler in used] == [True, False]
-        assert used[0].max_redirections <= 3
+        web.download(_URL, _HOST, 100, key=key)
+        assert used == [web._NoRedirect]
 
 
 class TestLimits:

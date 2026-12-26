@@ -57,7 +57,13 @@ class EarningsRelease:
 
 @dataclass(frozen=True)
 class ReleaseDay:
-    """Annonces d'un jour. `missed` : numéro des dépôts illisibles, à relire la nuit suivante."""
+    """Annonces lues un même jour de registre.
+
+    Attributes:
+        day: Jour du registre.
+        releases: Annonces lues cette fois-ci.
+        missed: Numéro des dépôts restés illisibles, à relire la nuit suivante.
+    """
 
     day: date
     releases: tuple[EarningsRelease, ...]
@@ -69,17 +75,19 @@ def download_releases(
     companies: Mapping[int, tuple[str, ...]],
     since: date,
     today: date,
-    known_days: Collection[date],
+    known_days: Mapping[date, Collection[str]],
     report: SourceReport,
 ) -> Iterator[ReleaseDay]:
     """Lit les annonces de chaque jour encore inconnu, du plus ancien au plus récent.
+
+    Un jour déjà lu n'est pas relu en entier : seuls le sont ses dépôts restés illisibles.
 
     Args:
         contact: Adresse e-mail que la SEC exige de tout programme.
         companies: Codes en bourse par numéro de la SEC.
         since: Premier jour voulu.
         today: Date du jour.
-        known_days: Jours déjà lus en entier.
+        known_days: Jours déjà lus, avec le numéro de leurs dépôts encore illisibles.
         report: Compte rendu à remplir.
 
     Yields:
@@ -92,23 +100,29 @@ def download_releases(
     totals = {"days_read": 0, "filings_read": 0, "releases": 0, "filings_missed": 0}
     report.measure(**totals)
     for day, url in _registers(contact, since, today):
-        if day in known_days:
+        unresolved = known_days.get(day)
+        if unresolved is not None and not unresolved:
             continue
         register = download(url, HOST, MAX_LIST_BYTES, contact).read().decode("latin-1")
         # Un même dépôt est cité une fois par société concernée.
         deposits = {d.number: d for d in read_register(register, _FORMS) if d.cik in companies}
-        releases, missed = _read_deposits(deposits.values(), companies, contact)
-        if missed:
+        gone: tuple[str, ...] = ()
+        if unresolved is not None:
+            gone = tuple(sorted(set(unresolved) - deposits.keys()))
+            deposits = {number: d for number, d in deposits.items() if number in unresolved}
+        releases, failed = _read_deposits(deposits.values(), companies, contact)
+        if failed:
             # Souvent une panne d'une minute : le temps de lire les autres, elle est passée.
-            again, missed = _read_deposits(missed, companies, contact)
+            again, failed = _read_deposits(failed, companies, contact)
             releases += again
+        missed = (*gone, *(deposit.number for deposit in failed))
         logger.info("%s : %d annonces sur %d dépôts", day, len(releases), len(deposits))
         for name, count in zip(totals, (1, len(deposits), len(releases), len(missed)), strict=True):
             totals[name] += count
         report.measure(**totals, last_day=day.isoformat())
         if missed:
             report.miss(f"{day} : {len(missed)} dépôts illisibles")
-        yield ReleaseDay(day, tuple(releases), tuple(deposit.number for deposit in missed))
+        yield ReleaseDay(day, tuple(releases), missed)
 
 
 def _registers(contact: str, since: date, today: date) -> Iterator[tuple[date, str]]:

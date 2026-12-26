@@ -27,7 +27,7 @@ NOTICE = "Source : info-financiere.gouv.fr (DILA), Licence Ouverte Etalab 2.0."
 
 _LIST_HOST = "www.info-financiere.gouv.fr"
 _LIST_URL = f"https://{_LIST_HOST}/api/explore/v2.1/catalog/datasets/flux-amf-new-prod/records?"
-_FILE_HOST = "fr.ftp.opendatasoft.com"
+FILE_HOST = "fr.ftp.opendatasoft.com"
 _REPORT_KINDS = ("Rapports financiers et d'audit annuels", "Document de référence")
 _READABLE_SUFFIXES = (".zip", ".xbri", ".xhtml")
 _PAGE_SIZE = 100
@@ -130,7 +130,7 @@ def _read_company(
         if filing.url in known_sources:
             return None
         try:
-            accounts = read_report(download(filing.url, _FILE_HOST, _MAX_REPORT_BYTES))
+            accounts = read_report(download(filing.url, FILE_HOST, _MAX_REPORT_BYTES))
         except (DownloadError, ReportError) as error:
             logger.warning("%s, rapport du %s ignoré : %s", filing.name, filing.published, error)
             report.reject(filing.isin, f"rapport du {filing.published} : {error}")

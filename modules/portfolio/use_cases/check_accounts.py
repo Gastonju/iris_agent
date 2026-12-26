@@ -48,4 +48,8 @@ def _year_problems(year: FiscalPeriod, today: date) -> list[str]:
     per_share = figures.get(Figure.EPS_BASIC)
     if income and per_share and (income > 0) != (per_share > 0):
         problems.append("bénéfice et bénéfice par action de signes contraires")
+    # Il faudrait moins d'une action : le montant total a été écrit dans la mauvaise case.
+    shares = (per_share, figures.get(Figure.EPS_DILUTED))
+    if income and any(value and abs(value) > abs(income) for value in shares):
+        problems.append("bénéfice par action plus grand que le bénéfice")
     return problems

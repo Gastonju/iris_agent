@@ -28,11 +28,13 @@ class SourceReport:
         problems: Ce qui a manqué. Un seul suffit pour que la source ne soit pas complète.
         rejected: Sociétés dont les données ont été refusées, avec la raison. C'est le résultat
             normal d'un contrôle, pas une panne.
+        absent: Sociétés attendues sans donnée, rangées par ce qui leur manque.
     """
 
     coverage: dict[str, int | float | str] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
     rejected: dict[str, str] = field(default_factory=dict)
+    absent: dict[str, list[str]] = field(default_factory=dict)
     _stopped: Status | None = None
 
     @property
@@ -65,7 +67,7 @@ class SourceReport:
         self.problems.append(reason)
 
     def summary(self) -> dict[str, Any]:
-        """L'essentiel, sans la liste des sociétés refusées."""
+        """L'essentiel, sans la liste des sociétés refusées ou absentes."""
         return {
             "status": self.status,
             "problems": self.problems,
@@ -105,7 +107,7 @@ def quality_report(
         "generation": generation,
         "status": overall_status(reports),
         "sources": {
-            name: report.summary() | {"rejected": report.rejected}
+            name: report.summary() | {"rejected": report.rejected, "absent": report.absent}
             for name, report in sorted(reports.items())
         },
         "resources": {

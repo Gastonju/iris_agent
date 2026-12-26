@@ -6,6 +6,7 @@ import csv
 import gzip
 import io
 import json
+import logging
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
@@ -25,11 +26,16 @@ from scripts.market_data.american_results import ReleaseDay
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.datasets import (
     AMERICAN_JUMPS,
+    AMERICAN_QUARTERS,
     AMERICAN_RELEASES,
     AMERICAN_TICKERS,
     SEC_REFERENCE_PRICES,
     Family,
 )
+from scripts.market_data.record_checks import SCOPE, check_release, filing_number
+from scripts.market_data.run_report import SourceReport
+
+logger = logging.getLogger(__name__)
 
 
 def write_prices(prices: Iterable[DailyPrice], family: Family, directory: Path) -> list[Path]:
@@ -147,15 +153,18 @@ def write_american_tickers(
 def write_releases(found: ReleaseDay, directory: Path) -> Path:
     """Ajoute les annonces d'un jour à celles du mois, même s'il n'y en a aucune : il est lu.
 
+    Tout se suit dépôt par dépôt, par son numéro. Une annonce déjà lue reste, quoi qu'il arrive aux
+    autres. Un dépôt lu une fois n'est plus jamais à relire, même s'il n'annonçait rien.
+
     Args:
-        found: Annonces d'un jour. Elles ne remplacent jamais une lecture plus complète.
+        found: Annonces d'un jour : toutes la première fois, puis celles des dépôts à relire.
         directory: Dossier de sortie.
     """
-    rows = [
+    rows: list[dict[str, Any]] = [
         {
             "company": str(release.deposit.cik),
             "name": release.deposit.name,
-            "tickers": release.tickers,
+            "tickers": list(release.tickers),
             "accepted": release.accepted,
             "sector": release.sector,
             "source": release.deposit.page,
@@ -167,19 +176,55 @@ def write_releases(found: ReleaseDay, directory: Path) -> Path:
     ]
     path = directory / AMERICAN_RELEASES.file_name(found.day.strftime("%Y-%m"))
     days, day = read_json(path), found.day.isoformat()
-    if day not in days or len(found.missed) <= len(days[day]["missed"]):
-        days[day] = {"missed": found.missed, "releases": rows}
+    known = days.get(day)
+    releases = {filing_number(row["source"]): row for row in known["releases"]} if known else {}
+    missed = set(found.missed)
+    for row in rows:
+        try:
+            check_release(row, found.day)
+        except ValueError as error:
+            logger.warning("%s, annonce refusée : %s", row["name"], error)
+            missed.add(filing_number(row["source"]))
+        else:
+            releases[filing_number(row["source"])] = row
+    if known:
+        missed &= set(known["missed"])
+    days[day] = {
+        "missed": sorted(missed - releases.keys()),
+        "releases": [releases[number] for number in sorted(releases)],
+    }
     return write_json(path, days)
 
 
-def published_result_days(directory: Path) -> set[date]:
-    """Jours dont toutes les annonces sont déjà dans ce dossier."""
+def published_result_days(directory: Path) -> dict[date, tuple[str, ...]]:
+    """Jours déjà lus dans ce dossier, avec le numéro de leurs dépôts encore illisibles."""
     return {
-        date.fromisoformat(day)
+        date.fromisoformat(day): tuple(found["missed"])
         for path in directory.glob(AMERICAN_RELEASES.file_name("*"))
         for day, found in read_json(path).items()
-        if not found["missed"]
     }
+
+
+def only_valid(
+    reports: Iterable[CompanyReport], family: Family, today: date, night: SourceReport
+) -> list[CompanyReport]:
+    """Comptes qui passeront le contrôle du fichier terminé.
+
+    Une société douteuse est laissée de côté et notée ; sans cela, elle bloquerait les autres.
+
+    Args:
+        reports: Comptes lus cette nuit.
+        family: Fichier auquel ils sont destinés.
+        today: Date du jour.
+        night: Compte rendu à remplir.
+    """
+    reports = list(reports)
+    rows = {r.company: _company(r, annual=family is not AMERICAN_QUARTERS) for r in reports}
+    wrong = family.check(rows, today) if family.check else {}
+    for company, reason in wrong.items():
+        logger.warning("%s laissé de côté : %s", company, reason)
+        night.reject(company, reason)
+    return [report for report in reports if report.company not in wrong]
 
 
 def write_accounts(reports: Iterable[CompanyReport], path: Path) -> Path:
@@ -227,12 +272,12 @@ def _company(report: CompanyReport, *, annual: bool) -> dict[str, Any]:
             period["comparative"] = True
     return {
         "name": report.name,
-        "tickers": report.tickers,
+        "tickers": list(report.tickers),
         "published": report.published.isoformat(),
         "source": report.source,
         "currency": report.accounts.currency,
         "standard": report.accounts.standard,
-        "scope": "consolidated",
+        "scope": SCOPE,
         "tags": tags,
         "periods": periods,
     }

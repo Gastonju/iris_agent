@@ -1,8 +1,9 @@
 """Reprise des fichiers déposés avant l'arrivée du manifeste. Ne sert qu'à la première édition.
 
 Euronext ne redonne que les deux dernières séances : sans cette reprise, les cours des premières
-nuits seraient perdus. Les anciens fichiers restent en ligne, intacts. À supprimer une fois la
-première édition publiée.
+nuits seraient perdus. Les anciens comptes ne sont pas repris : leur provenance n'y est pas écrite,
+et la première nuit les relit tous. Les anciens fichiers restent en ligne, intacts. À supprimer une
+fois la première édition publiée.
 """
 
 from __future__ import annotations
@@ -24,11 +25,13 @@ from scripts.market_data.datasets import (
     Family,
 )
 from scripts.market_data.publish import read_json, write_json, write_prices
+from scripts.market_data.sparcero_prices import ALLOWED_VENUES
 
 _PRICES = re.compile(r"prices-(\d{4}-\d\d-\d\d)\.csv\.gz")
 _RELEASES = re.compile(r"results-us-(\d{4}-\d\d-\d\d)\.json\.gz")
-_ACCOUNTS = re.compile(r"accounts(-us)?\.json\.gz")
-# Bourses d'Euronext dans ces fichiers. Toutes les autres venaient de Sparcero.
+# Bourses d'Euronext dans ces fichiers. Amsterdam pouvait aussi venir de Sparcero, qui ne donnait
+# que des titres de ces deux pays : l'origine de ce cours-là n'est écrite nulle part.
+_SPARCERO_COUNTRIES = ("US", "CA")
 _EURONEXT_VENUES = frozenset(
     "ALXB ALXP BGEM ENXL ETFP ETLX EXGM MERK MIVX MLXB MTAA XAMC XAMS XBRU XESM XLIS XMLI XMSM"
     " XOAS XOSL XPAR XPMC".split()
@@ -37,7 +40,7 @@ _EURONEXT_VENUES = frozenset(
 
 def is_legacy(file_name: str) -> bool:
     """Vrai pour un ancien fichier dont le contenu est à reprendre."""
-    return any(shape.fullmatch(file_name) for shape in (_PRICES, _RELEASES, _ACCOUNTS))
+    return any(shape.fullmatch(file_name) for shape in (_PRICES, _RELEASES))
 
 
 def convert(directory: Path) -> None:
@@ -50,8 +53,9 @@ def convert(directory: Path) -> None:
     for path in sorted(directory.iterdir()):
         if found := _PRICES.fullmatch(path.name):
             for price in _read_prices(path, date.fromisoformat(found[1])):
-                ours = price.venue in _EURONEXT_VENUES
-                prices[EURONEXT_PRICES if ours else SPARCERO_PRICES].append(price)
+                possible = _possible_sources(price)
+                if len(possible) == 1:
+                    prices[possible[0]].append(price)
         elif found := _RELEASES.fullmatch(path.name):
             month = directory / AMERICAN_RELEASES.file_name(found[1][:7])
             releases = json.loads(gzip.decompress(path.read_bytes()))
@@ -61,6 +65,14 @@ def convert(directory: Path) -> None:
         path.unlink()
     for family, rows in prices.items():
         write_prices(rows, family, directory)
+
+
+def _possible_sources(price: DailyPrice) -> list[Family]:
+    """D'où ce cours a pu venir. Aucune, ou deux : il n'est pas repris."""
+    found = [EURONEXT_PRICES] if price.venue in _EURONEXT_VENUES else []
+    if price.venue in ALLOWED_VENUES and price.isin.startswith(_SPARCERO_COUNTRIES):
+        found.append(SPARCERO_PRICES)
+    return found
 
 
 def _read_prices(path: Path, day: date) -> list[DailyPrice]:

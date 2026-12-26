@@ -25,7 +25,12 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from modules.portfolio.use_cases.find_splits import SplitEvidence, explain_jumps
+from modules.portfolio.entities.corporate_action import PriceJump
+from modules.portfolio.use_cases.find_splits import (
+    SplitEvidence,
+    confirmed_by_main_security,
+    explain_jumps,
+)
 from scripts.market_data import (
     american_accounts,
     american_prices,
@@ -50,6 +55,7 @@ from scripts.market_data.manifest import (
     write_manifest,
 )
 from scripts.market_data.publish import (
+    only_valid,
     published_result_days,
     published_sources,
     read_json,
@@ -69,7 +75,7 @@ from scripts.market_data.run_report import (
     overall_status,
     quality_report,
 )
-from scripts.market_data.sources import Source
+from scripts.market_data.sources import LICENCE_MAX_AGE_DAYS, Source
 from scripts.market_data.web import DownloadError
 
 logger = logging.getLogger(__name__)
@@ -83,6 +89,10 @@ INCOMPLETE = 3
 _CATCH_UP_DAYS = 10
 # Des sociétés déposent leur rapport en retard, et l'État le met parfois en ligne plus tard encore.
 _FRENCH_CATCH_UP_DAYS = 60
+# Presque tous les rapports sortent au printemps : une fois par semaine, et la première nuit,
+# l'année entière est revue. Ceux déjà lus ne sont pas téléchargés, ceux refusés le sont.
+_FRENCH_YEAR_DAYS = 400
+_SUNDAY = 6
 # Une division se confirme avec le rapport trimestriel suivant, jusqu'à cinq mois après.
 _REFERENCE_PRICES_DAYS = 170
 # Un exercice et quatre mois pour le publier, le délai légal en France.
@@ -94,20 +104,31 @@ _Companies = Mapping[int, tuple[str, ...]]
 class _Night:
     """Ce que partagent les lectures d'une nuit : dates, dossier et compte rendu de chacune."""
 
-    def __init__(self, today: date, since: date, prices_since: date, directory: Path) -> None:
+    def __init__(
+        self,
+        today: date,
+        since: date,
+        prices_since: date,
+        directory: Path,
+        licence_max_age: int = LICENCE_MAX_AGE_DAYS,
+    ) -> None:
         self.today = today
         self.since = since
         self.prices_since = prices_since
         self.directory = directory
+        self.licence_max_age = licence_max_age
         self.reports = {source.name: SourceReport() for source in sources.SOURCES}
 
     def attempt(self, source: Source, update: Callable[[SourceReport], None]) -> None:
         """Lit une source : en panne, elle n'empêche pas de lire les autres.
 
-        Une erreur imprévue, elle, arrête tout : rien n'est alors publié.
+        Une source impossible à publier n'est pas lue. Une erreur imprévue, elle, arrête tout :
+        rien n'est alors publié.
         """
         report = self.reports[source.name]
         try:
+            if refusal := source.refusal(self.today, self.licence_max_age):
+                raise ValueError(refusal)
             update(report)
         except (DownloadError, ValueError) as error:
             report.fail(str(error))
@@ -131,12 +152,24 @@ def main() -> int:
         "--since", type=date.fromisoformat, default=today - timedelta(_CATCH_UP_DAYS)
     )
     parser.add_argument("--prices-since", type=date.fromisoformat, help="défaut : comme --since")
+    parser.add_argument(
+        "--licence-max-age",
+        type=int,
+        default=LICENCE_MAX_AGE_DAYS,
+        help="jours au-delà desquels une licence est à relire (défaut : %(default)s)",
+    )
     options = parser.parse_args()
     directory = options.directory
     directory.mkdir(parents=True, exist_ok=True)
     # Un reste d'une autre préparation ne doit jamais passer pour l'édition de cette nuit.
     (directory / RELEASE_DIRECTORY / MANIFEST_FILE).unlink(missing_ok=True)
-    night = _Night(today, options.since, options.prices_since or options.since, directory)
+    night = _Night(
+        today,
+        options.since,
+        options.prices_since or options.since,
+        directory,
+        options.licence_max_age,
+    )
     night.attempt(sources.EURONEXT_PRICES, lambda report: _update_euronext(night, report))
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
@@ -160,10 +193,17 @@ def _prepare_release(night: _Night, generation: str, clock: float) -> None:
     online = night.directory / MANIFEST_FILE
     previous = read_manifest(online) if online.exists() else None
     staged = night.directory / RELEASE_DIRECTORY
-    entries = stage(night.directory, staged, generation, night.reports, previous)
+    entries = stage(
+        night.directory, staged, generation, night.reports, previous, night.licence_max_age
+    )
     size = sum(entry["bytes"] for entry in entries.values())
     quality = quality_report(generation, night.reports, web.usage(), time.monotonic() - clock, size)
-    notices = dict.fromkeys(source.notice(str(night.today.year)) for source in sources.SOURCES)
+    notices = dict.fromkeys(
+        text
+        for source in sources.SOURCES
+        for text in (source.notice(str(night.today.year)), source.caveat)
+        if text
+    )
     documents = {
         "quality": write_text(
             night.directory / QUALITY_FILE,
@@ -190,11 +230,13 @@ def _update_euronext(night: _Night, report: SourceReport) -> None:
 
 
 def _update_french_accounts(night: _Night, report: SourceReport) -> None:
-    path = night.directory / datasets.FRENCH_ACCOUNTS.file_name()
-    since = min(night.since, night.today - timedelta(_FRENCH_CATCH_UP_DAYS))
-    filings = french_accounts.list_filings(since)
+    family = datasets.FRENCH_ACCOUNTS
+    path = night.directory / family.file_name()
+    whole_year = not path.exists() or night.today.weekday() == _SUNDAY
+    days = _FRENCH_YEAR_DAYS if whole_year else _FRENCH_CATCH_UP_DAYS
+    filings = french_accounts.list_filings(min(night.since, night.today - timedelta(days)))
     found = french_accounts.read_companies(filings, night.today, published_sources(path), report)
-    write_accounts(found, path)
+    write_accounts(only_valid(found, family, night.today, report), path)
     closings = [company["periods"][0]["end"] for company in read_json(path).values()]
     oldest = (night.today - timedelta(_OUTDATED_DAYS)).isoformat()
     report.measure(
@@ -254,10 +296,12 @@ def _update_american_accounts(
         contact, companies, night.today, published_sources(path), report
     )
     evidence.update(accounts.splits)
-    if not accounts.years or not accounts.quarters:
+    years = only_valid(accounts.years, datasets.AMERICAN_ACCOUNTS, night.today, report)
+    quarters = only_valid(accounts.quarters, datasets.AMERICAN_QUARTERS, night.today, report)
+    if not years or not quarters:
         raise ValueError("aucun compte lisible")
-    write_accounts(accounts.years, path)
-    write_quarters(accounts.quarters, night.directory / datasets.AMERICAN_QUARTERS.file_name())
+    write_accounts(years, path)
+    write_quarters(quarters, night.directory / datasets.AMERICAN_QUARTERS.file_name())
 
 
 def _update_reference_prices(
@@ -292,12 +336,16 @@ def _update_price_jumps(
     series: dict[str, dict[date, float]] = {}
     for price in prices:
         series.setdefault(price.ticker, {})[price.day] = price.price
-    jumps = {
-        ticker: (str(cik), explain_jumps(series[ticker], evidence.get(cik, SplitEvidence())))
-        for cik, all_tickers in companies.items()
-        for ticker in all_tickers
-        if ticker in series
-    }
+    jumps: dict[str, tuple[str, list[PriceJump]]] = {}
+    for cik, all_tickers in companies.items():
+        proofs = evidence.get(cik, SplitEvidence())
+        found = [explain_jumps(series.get(ticker, {}), proofs) for ticker in all_tickers]
+        # Les rapports parlent de l'action ordinaire, que la SEC cite en premier : mesuré le
+        # 26 décembre 2026, sauf pour trois sociétés sur 7 935.
+        others = [confirmed_by_main_security(other, found[0]) for other in found[1:]]
+        for ticker, explained in zip(all_tickers, (found[0], *others), strict=True):
+            if ticker in series:
+                jumps[ticker] = str(cik), explained
     if not any(found for _, found in jumps.values()):
         return
     write_price_jumps(jumps, night.directory)
@@ -328,6 +376,8 @@ def _update_american_results(
         contact, companies, night.since, night.today, known, report
     ):
         write_releases(found, night.directory)
+    unresolved = published_result_days(night.directory).values()
+    report.measure(filings_unresolved=sum(map(len, unresolved)))
 
 
 if __name__ == "__main__":

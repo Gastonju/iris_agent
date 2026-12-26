@@ -25,12 +25,11 @@ from modules.portfolio.entities.company_accounts import (
 from modules.portfolio.use_cases.build_accounts import TaggedAmount
 
 # Des sociétés comptent en semaines : leurs trimestres en font de douze à dix-sept.
-_SHORTEST_QUARTER_DAYS = 75
-_LONGEST_QUARTER_DAYS = 120
+SHORTEST_QUARTER_DAYS = 75
+LONGEST_QUARTER_DAYS = 120
 _LONGEST_YEAR_DAYS = 380
 # Trois ans et un trimestre : de quoi comparer deux années de croissance.
 _QUARTERS = 13
-_SAME_QUARTER_DAYS = 45
 _SAME_START_DAYS = 7
 # Écart au-delà duquel deux chiffres ne parlent plus de la même chose.
 _ROUNDING = 0.005
@@ -131,9 +130,9 @@ def build_quarters(
             if (name, currency) in balances
         ]
         series[figure] = _most_current(closings, periods, figure)
-    return CompanyAccounts(
-        currency, tuple(_fiscal_period(period, series) for period in periods), standard.name
-    )
+    rows = (_fiscal_period(period, series) for period in periods)
+    filled = tuple(row for row in rows if row.figures)
+    return CompanyAccounts(currency, filled, standard.name) if filled else None
 
 
 def _fiscal_period(period: Period, series: Mapping[Figure, _Series]) -> FiscalPeriod:
@@ -147,10 +146,14 @@ def _fiscal_period(period: Period, series: Mapping[Figure, _Series]) -> FiscalPe
 
 
 def _latest_quarters(quarters: Iterable[Period]) -> list[Period]:
-    """Derniers trimestres, sans garder deux fois celui dont la date a bougé de quelques jours."""
+    """Derniers trimestres, sans jamais compter deux fois les mêmes jours.
+
+    Un rapport cite parfois une période de quatre mois, ou les trimestres d'une société rachetée,
+    décalés d'un mois : ce qui empiète sur un trimestre plus récent est laissé de côté.
+    """
     kept: list[Period] = []
     for period in sorted(quarters, key=lambda period: period[1], reverse=True):
-        if not kept or (kept[-1][1] - period[1]).days > _SAME_QUARTER_DAYS:
+        if not kept or (period[1] - kept[-1][0]).days <= _SAME_START_DAYS:
             kept.append(period)
     return kept[:_QUARTERS]
 
@@ -196,18 +199,18 @@ def _quarters(flows: _Flows, figure: Figure | None, tag: str) -> _Series:
     published = {
         period: _published(versions, tag)
         for period, versions in flows.items()
-        if _SHORTEST_QUARTER_DAYS <= _days(period) <= _LONGEST_QUARTER_DAYS
+        if SHORTEST_QUARTER_DAYS <= _days(period) <= LONGEST_QUARTER_DAYS
     }
     if figure in _AVERAGES:
         return _Series(published)
     computed: dict[Period, _Value] = {}
     rejected: dict[Period, Rejection] = {}
     for whole in flows:
-        if not _LONGEST_QUARTER_DAYS < _days(whole) <= _LONGEST_YEAR_DAYS:
+        if not LONGEST_QUARTER_DAYS < _days(whole) <= _LONGEST_YEAR_DAYS:
             continue
         for part in flows:
             rest = (whole[1] - part[1]).days
-            if part[0] != whole[0] or not _SHORTEST_QUARTER_DAYS < rest <= _LONGEST_QUARTER_DAYS:
+            if part[0] != whole[0] or not SHORTEST_QUARTER_DAYS < rest <= LONGEST_QUARTER_DAYS:
                 continue
             quarter = part[1] + timedelta(1), whole[1]
             found = _difference(flows, whole, part, published, tag)

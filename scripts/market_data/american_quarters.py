@@ -19,6 +19,7 @@ _LATE_DAYS = 200
 # Documents d'assemblée générale (DEF 14A, PRE 14C...). Leur tableau des salaires des dirigeants
 # recopie le bénéfice de l'année, parfois mille fois trop grand, et souvent le jour même du rapport.
 _PROXY_FORM = re.compile(r"14[AC]\b")
+_SHARES = "shares"
 
 
 def read_quarters(
@@ -44,6 +45,8 @@ def read_quarters(
                 amount = tagged_amount(tag, unit, row)
                 if amount is None or not oldest <= amount.end <= today:
                     continue
+                if amount.currency == _SHARES and amount.amount <= 0:
+                    continue  # Société pas encore constituée : aucune action, donc aucune moyenne.
                 published = date.fromisoformat(row["filed"])
                 amounts.append(DatedAmount(amount, published))
                 reports.setdefault(amount.end, {})[published] = row["accn"]

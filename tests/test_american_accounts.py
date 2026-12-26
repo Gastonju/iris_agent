@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.use_cases.find_splits import ShareCount
 from modules.portfolio.use_cases.fiscal_years import consecutive_years
 from scripts.market_data import american_accounts, sec
 from scripts.market_data.american_accounts import read_companies
@@ -197,8 +198,21 @@ class TestCoverage:
             "companies_expected": 2,
             "companies_processed": 1,
             "companies_without_annual_report": 0,
+            "companies_without_quarterly_report": 1,
         }
         assert report.rejected == {}
+
+    def test_companies_without_data_are_named(self) -> None:
+        report = self._report({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]})})
+        assert report.absent == {
+            "not_in_sec_file": ["99"],
+            "without_annual_report": [],
+            "without_quarterly_report": ["1234"],
+        }
+        absent = self._report({"dei": {}}).absent
+        assert absent["without_annual_report"] == absent["without_quarterly_report"] == ["1234"]
+        # La page publiée du manifeste reste courte : la liste est dans le rapport de qualité.
+        assert "absent" not in report.summary()
 
     def test_refused_company_is_named_with_the_reason_of_its_latest_report(self) -> None:
         before = {"accn": "0000001234-25-000001", "filed": "2025-02-20"}
@@ -234,7 +248,11 @@ class TestSplitEvidence:
         }
         evidence = read_split_evidence({"facts": facts})
         assert evidence.ratios == [(date(2026, 8, 1), 10)]
-        assert evidence.shares == [[(date(2026, 2, 10), 101)], [(date(2026, 2, 20), 100)]]
+        filed = date(2026, 2, 20)
+        assert evidence.shares == [
+            [ShareCount(_REPORT, filed, date(2026, 2, 10), 101)],
+            [ShareCount(_REPORT, filed, filed, 100)],
+        ]
 
     def test_incomplete_rows_never_cost_the_accounts(self) -> None:
         ratio = "StockholdersEquityNoteStockSplitConversionRatio1"
@@ -242,9 +260,35 @@ class TestSplitEvidence:
         rows = {ratio: {"pure": [{"val": 1}]}, average: {"shares": [_row(5, (None, "2026-06-30"))]}}
         facts = {"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]}, **rows)}
         evidence = read_split_evidence({"facts": facts})
-        assert (evidence.ratios, evidence.shares[1]) == ([], [(date(2026, 2, 20), 5)])
+        filed = date(2026, 2, 20)
+        assert (evidence.ratios, evidence.shares[1]) == ([], [ShareCount(_REPORT, filed, filed, 5)])
         assert read_split_evidence({}).shares == [[], []]
         assert _income(facts) == [10]
+
+    def test_every_report_of_the_same_day_is_kept_with_its_identity(self) -> None:
+        day = (None, "2026-02-10")
+        fixed = {"accn": "0000001234-26-000002", "form": "10-K/A", "filed": "2026-05-01"}
+        rows = [_row(100, day), _row(100, day), _row(250, day, **fixed), _row(0, day)]
+        facts = {"dei": _tags(EntityCommonStockSharesOutstanding={"shares": rows})}
+        counted, _ = read_split_evidence({"facts": facts}).shares
+        assert set(counted) == {
+            ShareCount(_REPORT, date(2026, 2, 20), date(2026, 2, 10), 100),
+            ShareCount(
+                "0000001234-26-000002", date(2026, 5, 1), date(2026, 2, 10), 250, amended=True
+            ),
+        }
+
+    def test_two_averages_of_the_same_period_are_both_kept(self) -> None:
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        facts = {"us-gaap": _tags(**{average: {"shares": [_row(100), _row(900), _row(7, _Y2024)]}})}
+        _, averages = read_split_evidence({"facts": facts}).shares
+        assert sorted(count.number for count in averages) == [100, 900]
+
+    def test_report_without_its_number_is_not_a_proof(self) -> None:
+        row = _row(100, (None, "2026-02-10"))
+        del row["accn"]
+        facts = {"dei": _tags(EntityCommonStockSharesOutstanding={"shares": [row]})}
+        assert read_split_evidence({"facts": facts}).shares == [[], []]
 
 
 class TestChoiceOfTheReport:
@@ -327,6 +371,20 @@ class TestQuarters:
         (report,) = self._quarters(*parts, summer, _row(10), _row(10_000, form=form))
         by_end = {p.end: p.figures[Figure.NET_INCOME_GROUP] for p in report.accounts.periods}
         assert by_end[date(2025, 12, 31)] == 3
+
+    def test_diluted_shares_of_zero_are_an_empty_box(self) -> None:
+        summer = ("2026-07-01", "2026-09-30")
+        shares = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        new = {"form": "10-Q", "filed": "2026-11-05"}
+        facts = {
+            "us-gaap": _tags(
+                NetIncomeLoss={"USD": [_row(5, summer, **new)]},
+                **{shares: {"shares": [_row(0, summer, **new)]}},
+            )
+        }
+        companies = {_CIK: ("CMP",)}
+        (report,) = read_companies(_archive(facts), companies, _TODAY, SourceReport()).quarters
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 5}
 
     def test_company_that_stopped_publishing_is_left_out(self) -> None:
         old = _row(5, ("2026-01-01", "2026-03-31"), form="10-Q", filed="2026-05-05")

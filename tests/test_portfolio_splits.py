@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from itertools import permutations
 
 import pytest
 
 from modules.portfolio.entities.corporate_action import CashDividend, PriceJump, Verdict
 from modules.portfolio.use_cases.adjust_prices import adjust_prices
-from modules.portfolio.use_cases.find_splits import SplitEvidence, explain_jumps
+from modules.portfolio.use_cases.find_splits import (
+    ShareCount,
+    SplitEvidence,
+    confirmed_by_main_security,
+    explain_jumps,
+)
 
 _DAYS = [date(2026, 11, 13), date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)]
 _REPORT = date(2027, 1, 28)
@@ -23,9 +29,21 @@ def _split(ratio: float, old: date = _DAYS[1], new: date = _DAYS[2]) -> PriceJum
     return PriceJump(old, new, Verdict.SPLIT, ratio)
 
 
-def _shares(after: float) -> list[tuple[date, float]]:
+def _count(
+    counted: date,
+    number: float,
+    *,
+    filing: str = "",
+    filed: date | None = None,
+    amended: bool = False,
+) -> ShareCount:
+    """Nombre d'actions lu dans un rapport sorti le jour même, sauf mention contraire."""
+    return ShareCount(filing or f"{counted}", filed or counted, counted, number, amended)
+
+
+def _shares(after: float) -> list[ShareCount]:
     """Mille actions avant le saut, ce nombre ensuite."""
-    return [(_BEFORE, 1_000), (_AFTER, after)]
+    return [_count(_BEFORE, 1_000), _count(_AFTER, after)]
 
 
 class TestVerdict:
@@ -58,7 +76,7 @@ class TestVerdict:
         assert (jump.verdict, jump.ratio) == (Verdict.MARKET_MOVE, 1)
 
     def test_nothing_is_said_before_the_next_report(self) -> None:
-        for evidence in (SplitEvidence(), SplitEvidence([], [[(_BEFORE, 1_000)], []])):
+        for evidence in (SplitEvidence(), SplitEvidence([], [[_count(_BEFORE, 1_000)], []])):
             (jump,) = explain_jumps(_prices(100, 101, 50), evidence)
             assert (jump.verdict, jump.ratio) == (Verdict.UNKNOWN, 1)
 
@@ -101,14 +119,14 @@ class TestVerdict:
             (None, [_shares(24_200)], 25, "share_count"),
             (25.0, [], 25, "declared_ratio"),
             (25.0, [_shares(16_000)], 25, "declared_ratio"),
-            (None, [[(_BEFORE, 1_000)], _shares(25_100)], 25, "share_count"),
+            (None, [[_count(_BEFORE, 1_000)], _shares(25_100)], 25, "share_count"),
         ],
         ids=["actions rachetées", "étiquette seule", "moyenne trompeuse", "seconde mesure"],
     )
     def test_one_proof_is_enough_for_a_big_split(
         self,
         declared: float | None,
-        shares: list[list[tuple[date, float]]],
+        shares: list[list[ShareCount]],
         ratio: float,
         proof: str,
     ) -> None:
@@ -119,6 +137,107 @@ class TestVerdict:
     def test_ordinary_days_have_no_jump(self) -> None:
         assert explain_jumps(_prices(100, 80, 100, 130), SplitEvidence()) == []
         assert explain_jumps({}, SplitEvidence()) == []
+
+
+class TestShareCounts:
+    """Le nombre d'actions d'un même jour, quand plusieurs rapports en parlent."""
+
+    _PRICES = _prices(100, 101, 10.1, 10)
+    _LATER = _AFTER + timedelta(30)
+
+    def _verdicts(self, *counts: ShareCount) -> set[tuple[Verdict, float]]:
+        """Verdict pour ces nombres, donnés dans tous les ordres possibles."""
+        found = set()
+        for order in permutations(counts):
+            (jump,) = explain_jumps(self._PRICES, SplitEvidence([(_REPORT, 10.0)], [order]))
+            found.add((jump.verdict, jump.ratio))
+        return found
+
+    def test_same_number_in_two_reports_counts_once(self) -> None:
+        counts = (
+            _count(_BEFORE, 1_000, filing="a"),
+            _count(_BEFORE, 1_000, filing="b", filed=_BEFORE + timedelta(9)),
+            _count(_AFTER, 10_000, filing="c"),
+            _count(_AFTER, 10_000, filing="d", filed=self._LATER),
+        )
+        assert self._verdicts(*counts) == {(Verdict.SPLIT, 10)}
+
+    @pytest.mark.parametrize("other", [100, 9_000, 100_000])
+    def test_conflicting_numbers_for_the_same_day_prove_nothing(self, other: float) -> None:
+        old, new = _count(_BEFORE, 1_000), _count(_AFTER, 10_000, filing="a")
+        later = _count(_AFTER, other, filing="b", filed=self._LATER)
+        assert self._verdicts(old, new, later) == {(Verdict.UNKNOWN, 1)}
+        early = _count(_BEFORE, other, filing="b", filed=_BEFORE + timedelta(9))
+        assert self._verdicts(old, early, new) == {(Verdict.UNKNOWN, 1)}
+
+    def test_amended_report_has_the_last_word(self) -> None:
+        old, wrong = _count(_BEFORE, 1_000), _count(_AFTER, 1_000, filing="a")
+        fixed = _count(_AFTER, 10_000, filing="b", filed=self._LATER, amended=True)
+        assert self._verdicts(old, wrong, fixed) == {(Verdict.SPLIT, 10)}
+
+    def test_amended_report_followed_by_another_number_settles_nothing(self) -> None:
+        old = _count(_BEFORE, 1_000)
+        amended = _count(_AFTER, 10_000, filing="a", amended=True)
+        later = _count(_AFTER, 1_000, filing="b", filed=self._LATER)
+        same_day = _count(_AFTER, 1_000, filing="c")
+        assert self._verdicts(old, amended, later) == {(Verdict.UNKNOWN, 1)}
+        assert self._verdicts(old, amended, same_day) == {(Verdict.UNKNOWN, 1)}
+
+    def test_two_share_classes_in_one_report_are_never_mixed(self) -> None:
+        new = _count(_AFTER, 10_000, filing="b")
+        classes = (_count(_BEFORE, 1_000, filing="a"), _count(_BEFORE, 250, filing="a"))
+        assert self._verdicts(*classes, new) == {(Verdict.UNKNOWN, 1)}
+        # Même un rapport corrigé ne dit pas laquelle des deux compter.
+        fixed = tuple(_count(_BEFORE, n, filing="a", amended=True) for n in (1_000, 250))
+        assert self._verdicts(*fixed, new) == {(Verdict.UNKNOWN, 1)}
+
+    def test_old_number_given_again_at_the_new_scale_is_not_the_old_number(self) -> None:
+        # Le rapport d'après la division redonne le nombre d'octobre, multiplié par dix.
+        restated = _count(_BEFORE, 10_000, filing="b", filed=_AFTER)
+        counts = _count(_BEFORE, 1_000, filing="a"), restated, _count(_AFTER, 10_000, filing="b")
+        assert self._verdicts(*counts) == {(Verdict.SPLIT, 10)}
+
+    def test_several_declared_ratios_need_the_number_of_shares(self) -> None:
+        ratios = [(_REPORT, 10.0), (_REPORT, 4.0)]
+        (alone,) = explain_jumps(self._PRICES, SplitEvidence(ratios))
+        assert (alone.verdict, alone.ratio) == (Verdict.UNKNOWN, 1)
+        (both,) = explain_jumps(self._PRICES, SplitEvidence(ratios, [_shares(10_000)]))
+        assert (both.verdict, both.ratio) == (Verdict.SPLIT, 10)
+
+    def test_uncertain_split_never_gives_an_adjusted_price(self) -> None:
+        counts = [*_shares(10_000), _count(_AFTER, 1_000, filing="b", filed=self._LATER)]
+        jumps = explain_jumps(self._PRICES, SplitEvidence([(_REPORT, 10.0)], [counts]))
+        found = adjust_prices(self._PRICES, jumps, [])
+        assert [p.close_raw for p in found] == [100, 101, 10.1, 10]
+        assert [p.close_split_adjusted for p in found] == [None, None, 10.1, 10]
+        assert [p.total_return_adjusted for p in found] == [None, None, 10.1, 10]
+
+
+class TestOtherSecurities:
+    """Une société a parfois plusieurs titres, et ses rapports ne parlent que du principal."""
+
+    def test_same_split_on_the_main_security_confirms_it(self) -> None:
+        main = _split(10)
+        # La SEC n'a pas de prix tous les jours : les dates varient d'un titre à l'autre.
+        other = _split(10, _DAYS[0], _DAYS[3])
+        assert confirmed_by_main_security([other], [main]) == [other]
+
+    @pytest.mark.parametrize(
+        "main",
+        [
+            [],
+            [_split(2)],
+            [_split(10, _DAYS[2], _DAYS[3])],
+            [PriceJump(_DAYS[1], _DAYS[2], Verdict.UNKNOWN)],
+            [PriceJump(_DAYS[1], _DAYS[2], Verdict.MARKET_MOVE)],
+        ],
+        ids=["aucun saut", "autre taille", "autre jour", "inexpliqué", "vrai mouvement"],
+    )
+    def test_nothing_is_proven_without_it(self, main: list[PriceJump]) -> None:
+        jumps = confirmed_by_main_security([_split(10)], main)
+        assert jumps == [PriceJump(_DAYS[1], _DAYS[2], Verdict.UNKNOWN)]
+        found = adjust_prices(_prices(100, 101, 10.1, 10), jumps, None)
+        assert [p.close_split_adjusted for p in found] == [None, None, 10.1, 10]
 
 
 class TestAdjustedPrices:

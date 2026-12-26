@@ -264,7 +264,7 @@ class TestFindProblems:
     """Une mauvaise lecture se voit avant d'être montrée."""
 
     def test_sound_accounts(self) -> None:
-        accounts = _year(assets=100, equity_and_liabilities=100, net_income_group=-1, eps_basic=-2)
+        accounts = _year(assets=100, equity_and_liabilities=100, net_income_group=-10, eps_basic=-2)
         assert find_problems(accounts, _TODAY) == []
 
     def test_loss_of_the_group_can_be_a_profit_for_common_shares(self) -> None:
@@ -279,6 +279,8 @@ class TestFindProblems:
             (_year(assets=-5), "négatif"),
             (_year(net_income_group=5, eps_basic=-1), "signes contraires"),
             (_year(net_income_group=-5, net_income_common=5, eps_basic=1), "deux signes"),
+            (_year(net_income_group=5, eps_basic=5_000), "plus grand que le bénéfice"),
+            (_year(net_income_group=-5, eps_diluted=-6), "plus grand que le bénéfice"),
             (_year(end=date(2025, 3, 31)), "durée anormale"),
             (_year(end=date(2026, 12, 31)), "pas encore terminé"),
         ],

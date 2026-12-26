@@ -9,12 +9,20 @@ import json
 import math
 import re
 import zlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any, NoReturn
 
 from scripts.market_data import sources
+from scripts.market_data.record_checks import (
+    Check,
+    check_american_quarters,
+    check_american_years,
+    check_french_years,
+    check_releases,
+)
 from scripts.market_data.sources import Source
 
 _PART = "{part}"
@@ -34,6 +42,7 @@ class Family:
         pattern: Nom du fichier, avec `{part}` à la place de la période.
         source: D'où viennent les données.
         columns: Colonnes d'un tableau CSV ; vide pour un fichier JSON.
+        check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
         numbers: Colonnes qui contiennent toujours un nombre positif.
         days: Colonnes qui contiennent toujours une date.
         completed: Vrai si chaque nuit complète le fichier de la veille au lieu de le refaire.
@@ -45,6 +54,7 @@ class Family:
     numbers: tuple[str, ...] = ()
     days: tuple[str, ...] = ()
     completed: bool = False
+    check: Check | None = None
 
     @property
     def split_by_period(self) -> bool:
@@ -112,10 +122,18 @@ AMERICAN_TICKERS = Family(
     days=("first_seen",),
     completed=True,
 )
-FRENCH_ACCOUNTS = Family("accounts.json.gz", sources.FRENCH_ACCOUNTS, completed=True)
-AMERICAN_ACCOUNTS = Family("accounts-us.json.gz", sources.SEC_ACCOUNTS, completed=True)
-AMERICAN_QUARTERS = Family("quarters-us.json.gz", sources.SEC_ACCOUNTS)
-AMERICAN_RELEASES = Family("results-us-{part}.json.gz", sources.SEC_RELEASES, completed=True)
+FRENCH_ACCOUNTS = Family(
+    "accounts.json.gz", sources.FRENCH_ACCOUNTS, completed=True, check=check_french_years
+)
+AMERICAN_ACCOUNTS = Family(
+    "accounts-us.json.gz", sources.SEC_ACCOUNTS, completed=True, check=check_american_years
+)
+AMERICAN_QUARTERS = Family(
+    "quarters-us.json.gz", sources.SEC_ACCOUNTS, check=check_american_quarters
+)
+AMERICAN_RELEASES = Family(
+    "results-us-{part}.json.gz", sources.SEC_RELEASES, completed=True, check=check_releases
+)
 FAMILIES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -143,12 +161,13 @@ def family_of(file_name: str) -> Family | None:
     return next((family for family in FAMILIES if family.part_of(file_name) is not None), None)
 
 
-def check_dataset(path: Path, family: Family) -> Content:
+def check_dataset(path: Path, family: Family, today: date) -> Content:
     """Relit un fichier en entier, comme le fera l'application.
 
     Args:
         path: Fichier à vérifier.
         family: Sa famille.
+        today: Jour de l'édition : rien ne peut être daté d'après.
 
     Raises:
         InvalidDataset: Fichier abîmé, vide, ou avec une valeur impossible.
@@ -161,7 +180,9 @@ def check_dataset(path: Path, family: Family) -> Content:
         decoded = text.decode("utf-8")
     except (OSError, EOFError, zlib.error, UnicodeDecodeError) as error:
         raise InvalidDataset(f"fichier illisible ({type(error).__name__})") from error
-    return _check_table(decoded, family) if family.columns else _check_json(decoded)
+    if family.columns:
+        return _check_table(decoded, family)
+    return _check_json(decoded, family, today)
 
 
 def _check_table(text: str, family: Family) -> Content:
@@ -191,15 +212,31 @@ def _check_table(text: str, family: Family) -> Content:
     return Content(records, min(days, default=""), max(days, default=""))
 
 
-def _check_json(text: str) -> Content:
+def _check_json(text: str, family: Family, today: date) -> Content:
+    if family.check is None:
+        raise InvalidDataset("aucun contrôle prévu pour ce contenu")
     try:
-        content: Any = json.loads(text, parse_constant=_refuse_constant)
-    except ValueError as error:
-        raise InvalidDataset("fichier illisible (JSON)") from error
+        content: Any = json.loads(
+            text, parse_constant=_refuse_constant, object_pairs_hook=_refuse_duplicates
+        )
+    except (ValueError, RecursionError) as error:
+        raise InvalidDataset(f"fichier illisible (JSON) : {error}") from error
     if not isinstance(content, dict) or not content:
         raise InvalidDataset("fichier vide")
+    if wrong := family.check(content, today):
+        key, reason = next(iter(wrong.items()))
+        raise InvalidDataset(f"{len(wrong)} contenus refusés, dont {key} : {reason}")
     return Content(len(content))
 
 
 def _refuse_constant(name: str) -> NoReturn:
     raise ValueError(f"nombre impossible : {name}")
+
+
+def _refuse_duplicates(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
+    """Un nom écrit deux fois est permis en JSON, et la première valeur disparaît sans bruit."""
+    pairs = list(pairs)
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("même nom écrit deux fois")
+    return found

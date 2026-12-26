@@ -28,7 +28,6 @@ _CHUNK_BYTES = 1 << 20
 _MEMORY_BYTES = 200_000_000
 _USER_AGENT = "market-data-job/1.0"
 _HTTPS_PORT = 443
-_MAX_REDIRECTIONS = 3
 # Écart entre deux demandes au même site, toutes tâches confondues. La SEC refuse au-delà de dix
 # par seconde, et bloque alors l'adresse : cinq laissent de la marge.
 _SPACING_S = {"www.sec.gov": 0.2}
@@ -83,27 +82,16 @@ def usage() -> dict[str, Usage]:
     return _traffic.usage()
 
 
-class _SameSiteRedirects(urllib.request.HTTPRedirectHandler):
-    """Contrôle chaque redirection avant de la suivre : même site, même protection."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Ne suit aucune redirection : elle devient une réponse refusée, comme une page absente.
 
-    max_redirections = _MAX_REDIRECTIONS
-
-    def __init__(self, host: str, allowed: bool) -> None:
-        self._host = host
-        self._allowed = allowed
+    Aucune source n'en a besoin. Si l'une déménage, son adresse se corrige ici, à la main.
+    """
 
     def redirect_request(
         self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
-    ) -> urllib.request.Request | None:
-        """Suit la redirection, ou la laisse sans suite : elle devient une réponse refusée.
-
-        Raises:
-            DownloadError: Elle mène ailleurs que sur le site attendu.
-        """
-        if not self._allowed:
-            return None
-        _check_address(newurl, self._host)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    ) -> None:
+        """Laisse la redirection sans suite."""
 
 
 def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = "") -> IO[bytes]:
@@ -111,12 +99,12 @@ def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = 
 
     Args:
         url: Adresse du fichier. Elle peut venir d'une réponse, donc elle est contrôlée.
-        host: Seul site accepté, y compris après une redirection. Il vient toujours d'une
-            constante du programme, jamais d'une réponse.
+        host: Seul site accepté. Il vient toujours d'une constante du programme, jamais d'une
+            réponse. Aucune redirection n'est suivie, même vers lui.
         max_bytes: Taille au-delà de laquelle le fichier est refusé.
         contact: Adresse e-mail à donner aux sites qui l'exigent d'un programme.
         key: Clé d'accès, envoyée dans l'en-tête et jamais dans l'adresse, qui finit dans les
-            journaux. Avec une clé, aucune redirection n'est suivie.
+            journaux.
 
     Returns:
         Le fichier, effacé tout seul une fois fermé.
@@ -192,7 +180,7 @@ def _download_once(url: str, host: str, max_bytes: int, contact: str, key: str) 
     if key:
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)  # noqa: S310
-    opener = urllib.request.build_opener(_SameSiteRedirects(host, allowed=not key))
+    opener = urllib.request.build_opener(_NoRedirect)
     _traffic.wait_turn(host)
     _traffic.count(host, requests=1)
     content = SpooledTemporaryFile(_MEMORY_BYTES)

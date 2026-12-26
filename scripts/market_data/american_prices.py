@@ -13,7 +13,8 @@ import logging
 import math
 import re
 import zipfile
-from collections.abc import Collection, Iterator
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import IO
@@ -121,7 +122,7 @@ def download_prices(
     codes = _codes_in_files(tickers)
     prices: dict[str, list[ReferencePrice]] = {}
     isins: dict[str, str] = {}
-    sessions = 0
+    sessions = ambiguous = 0
     previous: list[date] = []
     for half in _halves(since - timedelta(_FIRST_HALF_DAYS), today):
         try:
@@ -143,26 +144,47 @@ def download_prices(
         # Sans la moitié d'avant, le jour du premier cours est inconnu : elle ne sert qu'à ça.
         if previous:
             closing_days = _closing_days([previous[-1], *settled])
-            prices[half.label] = [
+            prices[half.label], doubtful = _one_price_a_day(
                 ReferencePrice(codes[row.code], closing_days[row.day], row.price)
                 for row in rows
                 if row.code in codes
-            ]
+            )
+            ambiguous += doubtful
             sessions += len(settled)
         previous = settled
     found = [price for half_prices in prices.values() for price in half_prices]
-    priced = {price.ticker for price in found}
+    expected = len(set(tickers))
+    possible = sessions * expected
     report.measure(
-        securities_expected=len(tickers),
-        securities_priced=len(priced),
+        securities_expected=expected,
+        securities_observed=len({price.ticker for price in found}),
         halves_read=len(prices),
         sessions=sessions,
-        observations=len(found),
-        # Une action n'a de prix que les jours où des titres n'ont pas été livrés.
-        share_of_sessions_priced=round(len(found) / max(1, sessions * len(priced)), 3),
+        security_sessions_observed=len(found),
+        security_sessions_possible=possible,
+        security_sessions_ambiguous=ambiguous,
+        # Sur tous les titres attendus, y compris ceux qui n'ont jamais de prix.
+        coverage_of_expected_universe=round(len(found) / max(1, possible), 3),
         last_day=max((price.day.isoformat() for price in found), default=""),
     )
     return AmericanPrices(prices, isins)
+
+
+def _one_price_a_day(prices: Iterable[ReferencePrice]) -> tuple[list[ReferencePrice], int]:
+    """Un prix par titre et par séance, et le nombre de séances laissées de côté.
+
+    Le jour d'une division, l'ancien et le nouveau titre portent le même code, chacun avec son
+    prix. Rien ne dit lequel est le bon : ce jour-là n'a pas de prix.
+    """
+    seen: dict[tuple[str, date], set[float]] = defaultdict(set)
+    for price in prices:
+        seen[price.ticker, price.day].add(price.price)
+    sure = [
+        ReferencePrice(ticker, day, found.pop())
+        for (ticker, day), found in seen.items()
+        if len(found) == 1
+    ]
+    return sure, len(seen) - len(sure)
 
 
 def _codes_in_files(tickers: Collection[str]) -> dict[str, str]:
