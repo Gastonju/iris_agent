@@ -11,7 +11,13 @@ from datetime import date
 from enum import StrEnum
 
 from modules.portfolio.entities.daily_price import PriceKind
-from scripts.market_data import euronext_prices, french_accounts, sec, sparcero_prices
+from scripts.market_data import (
+    euronext_prices,
+    french_accounts,
+    listed_securities,
+    sec,
+    sparcero_prices,
+)
 
 # Des conditions changent sans prévenir : au-delà, il faut les relire avant de publier du neuf.
 LICENCE_MAX_AGE_DAYS = 180
@@ -151,6 +157,17 @@ FRENCH_ACCOUNTS = Source(
     date(2026, 12, 26),
     french_accounts.NOTICE,
 )
+# Reproduire ce registre est permis en citant la source, sauf les droits d'autrui : ceux qui portent
+# sur les codes américains, contenus dans leur code ISIN, restent une question ouverte.
+ESMA_SECURITIES = Source(
+    "esma_securities",
+    "European Securities and Markets Authority (ESMA)",
+    "https://registers.esma.europa.eu/publication/searchRegister?core=esma_registers_firds",
+    Licence.RESTRICTED,
+    "https://registers.esma.europa.eu/publication/legalNoticePage",
+    date(2026, 12, 26),
+    listed_securities.NOTICE,
+)
 # Les idées sont calculées avec ces sources : elles gardent les conditions de la plus stricte, et
 # sont à relire en même temps que la plus ancienne.
 IDEA_INPUTS = (
@@ -181,5 +198,6 @@ SOURCES = (
     SEC_COMPANIES,
     SEC_RELEASES,
     FRENCH_ACCOUNTS,
+    ESMA_SECURITIES,
     IDEAS,
 )

@@ -9,12 +9,14 @@ import json
 import math
 import re
 import zlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NoReturn
 
+from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
+from modules.portfolio.adapters.published_securities import read_securities
 from scripts.market_data import sources
 from scripts.market_data.record_checks import (
     Check,
@@ -48,6 +50,7 @@ class Family:
         source: D'où viennent les données.
         columns: Colonnes d'un tableau CSV ; vide pour un fichier JSON.
         check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
+        reread: Lecture d'un tableau par l'application elle-même. Lève `ValueError`.
         numbers: Colonnes qui contiennent toujours un nombre positif.
         days: Colonnes qui contiennent toujours une date.
         completed: Vrai si chaque nuit complète le fichier de la veille au lieu de le refaire.
@@ -61,6 +64,7 @@ class Family:
     days: tuple[str, ...] = ()
     completed: bool = False
     check: Check | None = None
+    reread: Callable[[str], object] | None = None
     history: timedelta = timedelta(0)
 
     @property
@@ -162,6 +166,15 @@ AMERICAN_RELEASES = Family(
     check=check_releases,
     history=_ANNOUNCEMENT_HISTORY,
 )
+SECURITIES = Family(
+    "securities.csv.gz",
+    sources.ESMA_SECURITIES,
+    SECURITY_COLUMNS,
+    numbers=("places",),
+    days=("listed_on",),
+    completed=True,
+    reread=read_securities,
+)
 IDEAS = Family("ideas.json.gz", sources.IDEAS, completed=True, check=check_ideas)
 FAMILIES = (
     EURONEXT_PRICES,
@@ -175,6 +188,7 @@ FAMILIES = (
     AMERICAN_ACCOUNTS,
     AMERICAN_QUARTERS,
     AMERICAN_RELEASES,
+    SECURITIES,
     IDEAS,
 )
 
@@ -241,6 +255,11 @@ def _check_table(text: str, family: Family) -> Content:
             date.fromisoformat(day)
     except (TypeError, ValueError) as error:
         raise InvalidDataset("date illisible") from error
+    if family.reread is not None:
+        try:
+            family.reread(text)
+        except ValueError as error:
+            raise InvalidDataset(f"refusé par l'application : {error}") from error
     return Content(records, min(days, default=""), max(days, default=""))
 
 

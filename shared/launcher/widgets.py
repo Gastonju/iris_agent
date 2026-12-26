@@ -135,6 +135,54 @@ def make_label(
     return label
 
 
+def make_paragraph(text: str, color: str, *, size: int = 13, bold: bool = False) -> QLabel:
+    """Crée un texte qui passe à la ligne quand la place manque.
+
+    Args:
+        text: Texte à afficher.
+        color: Couleur du texte (hex).
+        size: Taille de police en pixels.
+        bold: Si `True`, utilise une police grasse.
+    """
+    label = make_label(text, color=color, size=size, bold=bold)
+    label.setWordWrap(True)
+    return label
+
+
+def fill_card(card: QWidget, spacing: int = 10) -> QVBoxLayout:
+    """Colonne où ranger le contenu d'une carte de texte.
+
+    Args:
+        card: La carte.
+        spacing: Écart entre deux éléments, en pixels.
+    """
+    layout = QVBoxLayout(card)
+    layout.setContentsMargins(20, 18, 20, 18)
+    layout.setSpacing(spacing)
+    return layout
+
+
+def build_message_card(
+    theme: Theme, title: str, text: str, button: QWidget | None = None
+) -> QWidget:
+    """Construit la carte qui dit pourquoi une page n'a rien à montrer.
+
+    Args:
+        theme: Thème actif.
+        title: Ce qui se passe.
+        text: Quoi en penser, ou quoi faire. Peut être vide.
+        button: Ce que la personne peut faire tout de suite.
+    """
+    card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+    layout = fill_card(card)
+    layout.addWidget(make_label(title, color=theme.slate_900, size=16, bold=True))
+    if text:
+        layout.addWidget(make_paragraph(text, theme.slate_600))
+    if button is not None:
+        layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+    return card
+
+
 def make_pill(
     text: str,
     *,

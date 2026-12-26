@@ -25,7 +25,7 @@ _LONGEST_TEXT = 200
 _SEC_PAGE = re.compile(r"https://www\.sec\.gov/[\w./-]+")
 
 
-class UnreadableIdeas(Exception):
+class UnreadableIdeas(ValueError):
     """Le fichier d'idées n'a pas la forme attendue."""
 
 
