@@ -25,6 +25,7 @@ from scripts.market_data.record_checks import (
     check_french_years,
     check_ideas,
     check_releases,
+    check_trends,
 )
 from scripts.market_data.sources import Source
 
@@ -176,6 +177,7 @@ SECURITIES = Family(
     reread=read_securities,
 )
 IDEAS = Family("ideas.json.gz", sources.IDEAS, completed=True, check=check_ideas)
+TRENDS = Family("trends.json.gz", sources.TRENDS, check=check_trends)
 FAMILIES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -190,6 +192,7 @@ FAMILIES = (
     AMERICAN_RELEASES,
     SECURITIES,
     IDEAS,
+    TRENDS,
 )
 
 

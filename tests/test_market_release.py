@@ -43,7 +43,9 @@ from scripts.market_data import (
     release,
     sec,
     sources,
+    sparcero_etfs,
     sparcero_prices,
+    trends,
     web,
     world_companies,
 )
@@ -68,7 +70,7 @@ from tests._market_samples import american_quarters, american_years, french_year
 
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
 _DAY = date(2026, 12, 23)
-_IDEAS_AND_THEIR_OWN_SOURCES = {"ecb_rates", "sparcero_accounts", "ideas"}
+_IDEAS_AND_THEIR_OWN_SOURCES = {"sparcero_accounts", "ideas"}
 _ETF = Security("LU1681048804", "Amundi S&P 500 UCITS ETF", SecurityKind.FUND, Income.KEPT, 9)
 _WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "market-data.yml"
 
@@ -655,6 +657,8 @@ class TestLicences:
             "sec_releases",
             "esma_securities",
             "ideas",
+            "sparcero_etfs",
+            "trends",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -1081,6 +1085,8 @@ class TestJob:
             (ecb_rates, "download_rates", source("rates", {_DAY: {"EUR": 1.0, "USD": 1.05}})),
             (world_companies, "read_candidates", source("world", [])),
             (ideas, "prepare_ideas", source("ideas", None)),
+            (sparcero_etfs, "download_fees", source("fees", {})),
+            (trends, "prepare_trends", source("trends", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
         )
         for module, name, fake in fakes:
@@ -1150,9 +1156,9 @@ class TestJob:
             "licence_max_age": -1,
         }
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
-        # Les cours frais, les idées et ce qui ne sert qu'à elles dépendent des autres : ils sont
-        # laissés de côté avant.
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 4
+        # Les cours frais, les idées, les tendances et ce qui ne sert qu'à elles dépendent des
+        # autres : ils sont laissés de côté avant.
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 5
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_uncertain_source_is_not_even_read(
@@ -1224,9 +1230,12 @@ class TestJob:
             (("sparcero",), {"sparcero_prices"}, _IDEAS_AND_THEIR_OWN_SOURCES),
             (("releases",), {"sec_releases"}, _IDEAS_AND_THEIR_OWN_SOURCES),
             # Sans le reste du monde, les idées américaines sortent quand même.
-            (("rates",), {"ecb_rates"}, {"sparcero_accounts"}),
+            (("rates",), {"ecb_rates"}, {"sparcero_accounts", "sparcero_etfs", "trends"}),
             (("world",), {"sparcero_accounts"}, set()),
             (("ideas",), {"ideas"}, set()),
+            # Sans les frais, les tendances sortent quand même.
+            (("fees",), {"sparcero_etfs"}, set()),
+            (("trends",), {"trends"}, set()),
             (("securities",), {"esma_securities"}, set()),
             (
                 ("sec", "france"),
@@ -1270,7 +1279,7 @@ class TestJob:
     def test_everything_down_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        everything = ("euronext", "france", "companies", "sec", "securities")
+        everything = ("euronext", "france", "companies", "sec", "rates", "securities")
         assert self._run(monkeypatch, tmp_path, down=everything) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
 
@@ -1292,7 +1301,11 @@ class TestJob:
                 "secret SEC_CONTACT absent",
                 {"sec_companies", "sec_accounts", "sec_reference_prices", "sec_releases"},
             ),
-            ({"key": ""}, "secret SPARCERO_API_KEY absent", {"sparcero_prices"}),
+            (
+                {"key": ""},
+                "secret SPARCERO_API_KEY absent",
+                {"sparcero_prices", "sparcero_etfs", "trends"},
+            ),
         ],
     )
     def test_missing_secret_is_named(

@@ -11,6 +11,7 @@ from functools import cache
 from pathlib import Path
 
 from modules.portfolio.adapters.published_ideas import write_books
+from modules.portfolio.adapters.published_trends import write_trends
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
     Figure,
@@ -38,8 +39,9 @@ from modules.portfolio.entities.idea import (
     TradedPrice,
 )
 from modules.portfolio.entities.statement import StatementHistory, StatementKind
+from modules.portfolio.entities.trend import TrendBook
 from modules.portfolio.use_cases.prepare_statements import prepare_history
-from scripts.market_data.datasets import IDEAS
+from scripts.market_data.datasets import IDEAS, TRENDS
 from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
 from scripts.market_data.run_report import SourceReport
@@ -248,14 +250,17 @@ def edition(
     content: IdeaBook,
     generation: str = "20261226T041755Z",
     in_dollars: IdeaBook | None = None,
+    trends: Mapping[Currency, TrendBook] | None = None,
 ) -> Path:
-    """Prépare une édition comme la tâche de nuit : le manifeste et le fichier qu'il cite."""
+    """Prépare une édition comme la tâche de nuit : le manifeste et les fichiers qu'il cite."""
     books = {Currency.EURO: content}
     if in_dollars is not None:
         books[Currency.DOLLAR] = in_dollars
     prepared, staged = directory / "prepared", directory / generation
     prepared.mkdir(parents=True, exist_ok=True)
     write_json(prepared / IDEAS.file_name(), write_books(books))
+    if trends is not None:
+        write_json(prepared / TRENDS.file_name(), write_trends(trends))
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})

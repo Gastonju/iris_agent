@@ -18,6 +18,7 @@ from scripts.market_data import (
     listed_securities,
     sec,
     sparcero_accounts,
+    sparcero_etfs,
     sparcero_prices,
 )
 
@@ -170,6 +171,16 @@ SPARCERO_ACCOUNTS = Source(
     sparcero_accounts.NOTICE,
     caveat="Company fundamentals are as first reported and are not restated.",
 )
+SPARCERO_ETFS = Source(
+    "sparcero_etfs",
+    "Sparcero",
+    "https://sparcero.com/documentation/etf-details/",
+    Licence.RESTRICTED,
+    "https://sparcero.com/terms-and-conditions/",
+    date(2026, 12, 26),
+    sparcero_etfs.NOTICE,
+    caveat="ETF fees may be incomplete or out of date. Check the fund's own documents.",
+)
 ECB_RATES = Source(
     "ecb_rates",
     "European Central Bank",
@@ -218,6 +229,19 @@ IDEAS = Source(
     caveat="The same list for everyone. The absence of a visible reason for a fall does not mean"
     " that there is none.",
 )
+# Sans les frais, les tendances sortent quand même : la page dit alors qu'ils sont à vérifier.
+TREND_INPUTS = (EURONEXT_PRICES, SPARCERO_PRICES, ECB_RATES, SPARCERO_ETFS)
+TRENDS = Source(
+    "trends",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/modules/portfolio/use_cases/measure_trends.py",
+    max((source.licence for source in TREND_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in TREND_INPUTS),
+    "Trends computed by Iris. Not investment advice.",
+    caveat="The same list for everyone. Two prices that move together do not explain each other,"
+    " and the link can disappear.",
+)
 SOURCES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -230,4 +254,6 @@ SOURCES = (
     ECB_RATES,
     ESMA_SECURITIES,
     IDEAS,
+    SPARCERO_ETFS,
+    TRENDS,
 )
