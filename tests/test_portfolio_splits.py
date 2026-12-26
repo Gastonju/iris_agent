@@ -1,0 +1,185 @@
+"""Tests des divisions d'actions : les reconnaître, puis rendre les prix comparables."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from modules.portfolio.entities.corporate_action import CashDividend, PriceJump, Verdict
+from modules.portfolio.use_cases.adjust_prices import adjust_prices
+from modules.portfolio.use_cases.find_splits import SplitEvidence, explain_jumps
+
+_DAYS = [date(2026, 11, 13), date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)]
+_REPORT = date(2027, 1, 28)
+_BEFORE, _AFTER = date(2026, 10, 20), date(2027, 1, 20)
+
+
+def _prices(*values: float) -> dict[date, float]:
+    return dict(zip(_DAYS, values, strict=False))
+
+
+def _split(ratio: float, old: date = _DAYS[1], new: date = _DAYS[2]) -> PriceJump:
+    return PriceJump(old, new, Verdict.SPLIT, ratio)
+
+
+def _shares(after: float) -> list[tuple[date, float]]:
+    """Mille actions avant le saut, ce nombre ensuite."""
+    return [(_BEFORE, 1_000), (_AFTER, after)]
+
+
+class TestVerdict:
+    """Une division se prouve, elle ne se devine pas."""
+
+    @pytest.mark.parametrize(
+        ("prices", "declared", "shares_after", "ratio"),
+        [
+            ((100, 101, 50.4, 50), 2.0, 2_010, 2.0),
+            ((1_100, 1_112, 111, 110), 10.0, 9_950, 10.0),
+            # Regroupement de dix actions en une : les sociétés écrivent 10 ou 0,1.
+            ((0.5, 0.51, 5.2, 5.1), 10.0, 100, 0.1),
+            ((0.5, 0.51, 5.2, 5.1), 0.1, 100, 0.1),
+            ((90, 90, 60.5, 60), 1.5, 1_500, 1.5),
+        ],
+        ids=["2 pour 1", "10 pour 1", "1 pour 10", "1 pour 10, écrit 0,1", "3 pour 2"],
+    )
+    def test_split_declared_and_seen_in_the_number_of_shares(
+        self, prices: tuple[float, ...], declared: float, shares_after: float, ratio: float
+    ) -> None:
+        evidence = SplitEvidence([(_REPORT, declared)], [_shares(shares_after)])
+        (jump,) = explain_jumps(_prices(*prices), evidence)
+        assert (jump.verdict, jump.evidence) == (Verdict.SPLIT, "declared_ratio+share_count")
+        assert jump.ratio == pytest.approx(ratio)
+        assert (jump.last_old_day, jump.first_new_day) == (_DAYS[1], _DAYS[2])
+
+    def test_crash_with_the_same_number_of_shares_is_a_real_move(self) -> None:
+        evidence = SplitEvidence([], [_shares(1_020)])
+        (jump,) = explain_jumps(_prices(100, 101, 50), evidence)
+        assert (jump.verdict, jump.ratio) == (Verdict.MARKET_MOVE, 1)
+
+    def test_nothing_is_said_before_the_next_report(self) -> None:
+        for evidence in (SplitEvidence(), SplitEvidence([], [[(_BEFORE, 1_000)], []])):
+            (jump,) = explain_jumps(_prices(100, 101, 50), evidence)
+            assert (jump.verdict, jump.ratio) == (Verdict.UNKNOWN, 1)
+
+    def test_old_declaration_does_not_explain_a_new_jump(self) -> None:
+        evidence = SplitEvidence([(date(2025, 2, 1), 2.0)])
+        assert explain_jumps(_prices(100, 101, 50), evidence)[0].verdict is Verdict.UNKNOWN
+
+    @pytest.mark.parametrize(
+        ("prices", "declared", "shares_after"),
+        [
+            ((100, 101, 50), None, 4_000),
+            ((100, 101, 55), None, 1_820),
+            ((100, 101, 50), None, 2_000),
+            ((100, 101, 50), 2.0, None),
+            ((100, 101, 10), 10.0, 1_010),
+            ((100, 101, 10), 10.0, 100),
+        ],
+        ids=[
+            "quatre fois plus d'actions, prix divisé par deux",
+            "grosse émission d'actions",
+            "krach et doublement des actions, sans division déclarée",
+            "krach en face d'une division par deux encore citée",
+            "division déclarée, mais autant d'actions qu'avant",
+            "division déclarée, mais dix fois moins d'actions",
+        ],
+    )
+    def test_weak_or_contrary_proofs_prove_nothing(
+        self, prices: tuple[float, ...], declared: float | None, shares_after: float | None
+    ) -> None:
+        evidence = SplitEvidence(
+            [(_REPORT, declared)] if declared else [],
+            [_shares(shares_after)] if shares_after else [],
+        )
+        (jump,) = explain_jumps(_prices(*prices), evidence)
+        assert (jump.verdict, jump.ratio) == (Verdict.UNKNOWN, 1)
+
+    @pytest.mark.parametrize(
+        ("declared", "shares", "ratio", "proof"),
+        [
+            (None, [_shares(24_200)], 25, "share_count"),
+            (25.0, [], 25, "declared_ratio"),
+            (25.0, [_shares(16_000)], 25, "declared_ratio"),
+            (None, [[(_BEFORE, 1_000)], _shares(25_100)], 25, "share_count"),
+        ],
+        ids=["actions rachetées", "étiquette seule", "moyenne trompeuse", "seconde mesure"],
+    )
+    def test_one_proof_is_enough_for_a_big_split(
+        self,
+        declared: float | None,
+        shares: list[list[tuple[date, float]]],
+        ratio: float,
+        proof: str,
+    ) -> None:
+        evidence = SplitEvidence([(_REPORT, declared)] if declared else [], shares)
+        (jump,) = explain_jumps(_prices(4_100, 4_194, 176), evidence)
+        assert (jump.verdict, jump.ratio, jump.evidence) == (Verdict.SPLIT, ratio, proof)
+
+    def test_ordinary_days_have_no_jump(self) -> None:
+        assert explain_jumps(_prices(100, 80, 100, 130), SplitEvidence()) == []
+        assert explain_jumps({}, SplitEvidence()) == []
+
+
+class TestAdjustedPrices:
+    """Trois séries, et rien quand la correction n'est pas sûre."""
+
+    def test_two_for_one(self) -> None:
+        found = adjust_prices(_prices(100, 101, 50, 51), [_split(2)], [])
+        assert [p.close_raw for p in found] == [100, 101, 50, 51]
+        assert [p.close_split_adjusted for p in found] == [50, 50.5, 50, 51]
+        assert [p.total_return_adjusted for p in found] == [50, 50.5, 50, 51]
+
+    def test_reverse_split(self) -> None:
+        found = adjust_prices(_prices(1, 1.1, 11, 12), [_split(0.1)], None)
+        assert [p.close_split_adjusted for p in found] == pytest.approx([10, 11, 11, 12])
+
+    def test_two_splits_multiply(self) -> None:
+        jumps = [_split(2, _DAYS[0], _DAYS[1]), _split(10, _DAYS[2], _DAYS[3])]
+        found = adjust_prices(_prices(200, 100, 100, 10), jumps, None)
+        assert [p.close_split_adjusted for p in found] == [10, 10, 10, 10]
+
+    def test_dividend_counts_only_in_the_total_return(self) -> None:
+        dividend = CashDividend(_DAYS[2], 5)
+        found = adjust_prices(_prices(100, 100, 95, 95), [], [dividend])
+        assert [p.close_split_adjusted for p in found] == [100, 100, 95, 95]
+        assert [p.total_return_adjusted for p in found] == pytest.approx([95, 95, 95, 95])
+
+    def test_dividend_before_a_split_is_in_the_old_shares(self) -> None:
+        jumps, dividend = [_split(2, _DAYS[2], _DAYS[3])], CashDividend(_DAYS[1], 10)
+        found = adjust_prices(_prices(100, 90, 90, 45), jumps, [dividend])
+        assert [p.total_return_adjusted for p in found] == pytest.approx([45, 45, 45, 45])
+
+    def test_unknown_dividends_leave_the_total_return_unavailable(self) -> None:
+        found = adjust_prices(_prices(100, 100), [], None)
+        assert [p.total_return_adjusted for p in found] == [None, None]
+        assert [p.close_split_adjusted for p in found] == [100, 100]
+
+    def test_impossible_dividend_is_not_applied(self) -> None:
+        found = adjust_prices(_prices(100, 100), [], [CashDividend(_DAYS[1], 150)])
+        assert [p.total_return_adjusted for p in found] == [None, 100]
+
+    @pytest.mark.parametrize("jumps", [[], [PriceJump(_DAYS[1], _DAYS[2], Verdict.UNKNOWN)]])
+    def test_unexplained_jump_makes_older_prices_unavailable(self, jumps: list[PriceJump]) -> None:
+        found = adjust_prices(_prices(100, 101, 50, 51), jumps, [])
+        assert [p.close_raw for p in found] == [100, 101, 50, 51]
+        assert [p.close_split_adjusted for p in found] == [None, None, 50, 51]
+        assert [p.total_return_adjusted for p in found] == [None, None, 50, 51]
+
+    def test_real_crash_is_kept_as_it_is(self) -> None:
+        crash = PriceJump(_DAYS[1], _DAYS[2], Verdict.MARKET_MOVE)
+        found = adjust_prices(_prices(100, 101, 50, 51), [crash], None)
+        assert [p.close_split_adjusted for p in found] == [100, 101, 50, 51]
+
+    def test_days_with_an_uncertain_scale_are_skipped(self) -> None:
+        # La SEC n'a de prix que le 13 et le 18 : la division est entre les deux, sans plus.
+        jump = _split(2, _DAYS[0], _DAYS[3])
+        found = adjust_prices(_prices(100, 101, 50, 51), [jump], None)
+        assert [p.close_split_adjusted for p in found] == [50, None, None, 51]
+
+    def test_same_scale_from_one_day_to_the_next(self) -> None:
+        days = [date(2026, 1, 1) + timedelta(n) for n in range(50)]
+        prices = {day: 100.0 + n for n, day in enumerate(days)}
+        found = adjust_prices(prices, [], [])
+        assert [p.day for p in found] == days
+        assert [p.close_split_adjusted for p in found] == [p.close_raw for p in found]

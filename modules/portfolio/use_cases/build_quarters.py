@@ -9,11 +9,19 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import TypeVar
 
 from modules.portfolio.entities.accounting_standard import AccountingStandard, is_contradicted
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
+from modules.portfolio.entities.company_accounts import (
+    CompanyAccounts,
+    Figure,
+    FiscalPeriod,
+    Origin,
+    Period,
+    Rejection,
+)
 from modules.portfolio.use_cases.build_accounts import TaggedAmount
 
 # Des sociétés comptent en semaines : leurs trimestres en font de douze à dix-sept.
@@ -44,9 +52,25 @@ class DatedAmount:
     published: date
 
 
-_Period = tuple[date, date]
 _Versions = dict[date, float]  # Valeur du même chiffre, par jour de publication.
-_Flows = Mapping[_Period, _Versions]
+_Flows = Mapping[Period, _Versions]
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True, slots=True)
+class _Value:
+    """Chiffre d'un trimestre, avec sa provenance."""
+
+    amount: float
+    origin: Origin
+
+
+@dataclass
+class _Series:
+    """Un même chiffre au fil des trimestres, sous une seule étiquette."""
+
+    values: dict[Period, _Value] = field(default_factory=dict)
+    rejected: dict[Period, Rejection] = field(default_factory=dict)
 
 
 def build_quarters(
@@ -61,7 +85,7 @@ def build_quarters(
     Returns:
         Les trimestres, du plus récent au plus ancien, ou `None` si aucun n'est reconnaissable.
     """
-    flows: dict[tuple[str, str], dict[_Period, _Versions]] = defaultdict(lambda: defaultdict(dict))
+    flows: dict[tuple[str, str], dict[Period, _Versions]] = defaultdict(lambda: defaultdict(dict))
     balances: dict[tuple[str, str], dict[date, _Versions]] = defaultdict(lambda: defaultdict(dict))
     amounts = list(amounts)
     misleading = standard.misleading({item.amount.tag for item in amounts})
@@ -77,7 +101,7 @@ def build_quarters(
     profits = {
         key: quarters
         for key, periods in flows.items()
-        if key[0] in standard.profit_tags and (quarters := _quarters(periods, None))
+        if key[0] in standard.profit_tags and (quarters := _quarters(periods, None, key[0]).values)
     }
     if not profits:
         return None
@@ -86,42 +110,52 @@ def build_quarters(
     ranked = sorted(profits, key=lambda key: (standard.profit_tags.index(key[0]), key[1]))
     tag, currency = max(ranked, key=lambda key: (max(profits[key])[1], len(profits[key])))
     periods = _latest_quarters(profits[tag, currency])
-    series: dict[Figure, dict[_Period, float]] = {}
+    series: dict[Figure, _Series] = {}
     for figure, tags in standard.flows.items():
         unit = _SHARES if figure is Figure.DILUTED_SHARES else currency
-        known = [_quarters(flows[name, unit], figure) for name in tags if (name, unit) in flows]
-        if chosen := _most_current([_at(periods, quarters) for quarters in known], periods, figure):
-            series[figure] = chosen
-    for figure, tags in standard.balances.items():
-        closings = [balances[name, currency] for name in tags if (name, currency) in balances]
-        at_end = [
-            {period: _latest(days[period[1]]) for period in periods if period[1] in days}
-            for days in closings
+        known = [
+            _quarters(flows[name, unit], figure, name) for name in tags if (name, unit) in flows
         ]
-        if chosen := _most_current(at_end, periods, figure):
-            series[figure] = chosen
-    return CompanyAccounts(
-        currency,
-        tuple(
-            FiscalPeriod(
-                *period,
-                {figure: found[period] for figure, found in series.items() if period in found},
+        aligned = [_Series(_at(periods, s.values), _at(periods, s.rejected)) for s in known]
+        series[figure] = _most_current(aligned, periods, figure)
+    for figure, tags in standard.balances.items():
+        closings = [
+            _Series(
+                {
+                    period: _published(balances[name, currency][period[1]], name)
+                    for period in periods
+                    if period[1] in balances[name, currency]
+                }
             )
-            for period in periods
-        ),
+            for name in tags
+            if (name, currency) in balances
+        ]
+        series[figure] = _most_current(closings, periods, figure)
+    return CompanyAccounts(
+        currency, tuple(_fiscal_period(period, series) for period in periods), standard.name
     )
 
 
-def _latest_quarters(quarters: Iterable[_Period]) -> list[_Period]:
+def _fiscal_period(period: Period, series: Mapping[Figure, _Series]) -> FiscalPeriod:
+    values = {figure: s.values[period] for figure, s in series.items() if period in s.values}
+    return FiscalPeriod(
+        *period,
+        {figure: value.amount for figure, value in values.items()},
+        {figure: value.origin for figure, value in values.items()},
+        {figure: s.rejected[period] for figure, s in series.items() if period in s.rejected},
+    )
+
+
+def _latest_quarters(quarters: Iterable[Period]) -> list[Period]:
     """Derniers trimestres, sans garder deux fois celui dont la date a bougé de quelques jours."""
-    kept: list[_Period] = []
+    kept: list[Period] = []
     for period in sorted(quarters, key=lambda period: period[1], reverse=True):
         if not kept or (kept[-1][1] - period[1]).days > _SAME_QUARTER_DAYS:
             kept.append(period)
     return kept[:_QUARTERS]
 
 
-def _at(periods: list[_Period], quarters: Mapping[_Period, float]) -> dict[_Period, float]:
+def _at(periods: list[Period], quarters: Mapping[Period, _T]) -> dict[Period, _T]:
     """Chiffres placés sur les trimestres de la société, reconnus à leur date de fin."""
     by_end = {end: (start, value) for (start, end), value in quarters.items()}
     return {
@@ -131,57 +165,71 @@ def _at(periods: list[_Period], quarters: Mapping[_Period, float]) -> dict[_Peri
     }
 
 
-def _most_current(
-    candidates: list[dict[_Period, float]], periods: list[_Period], figure: Figure
-) -> dict[_Period, float]:
+def _most_current(candidates: list[_Series], periods: list[Period], figure: Figure) -> _Series:
     """Une seule étiquette pour toute la société : celle du trimestre le plus récent.
 
     Mélanger deux étiquettes comparerait des choux et des carottes d'un trimestre à l'autre.
     """
-    for period in periods:
-        for candidate in candidates:
-            if period in candidate:
-                return {
-                    when: value
-                    for when, value in candidate.items()
-                    if not is_contradicted(
-                        figure, value, (other[when] for other in candidates if when in other)
-                    )
-                }
-    return {}
+    chosen = next((c for period in periods for c in candidates if period in c.values), None)
+    if chosen is None:
+        # Aucun chiffre sûr, sous aucune étiquette : reste à dire pourquoi.
+        return _Series(rejected=candidates[0].rejected if candidates else {})
+    below = {
+        period: Rejection.BELOW_PART
+        for period, value in chosen.values.items()
+        if is_contradicted(
+            figure,
+            value.amount,
+            (other.values[period].amount for other in candidates if period in other.values),
+        )
+    }
+    kept = {period: value for period, value in chosen.values.items() if period not in below}
+    return _Series(kept, chosen.rejected | below)
 
 
-def _quarters(flows: _Flows, figure: Figure | None) -> dict[_Period, float]:
+def _quarters(flows: _Flows, figure: Figure | None, tag: str) -> _Series:
     """Chaque trimestre : tel que publié s'il l'est, calculé par soustraction sinon.
 
     Des sociétés étiquettent par erreur l'année entière comme un trimestre : un chiffre publié
     que la soustraction contredit franchement est laissé de côté, et le calcul aussi.
     """
     published = {
-        period: _latest(versions)
+        period: _published(versions, tag)
         for period, versions in flows.items()
         if _SHORTEST_QUARTER_DAYS <= _days(period) <= _LONGEST_QUARTER_DAYS
     }
     if figure in _AVERAGES:
-        return published
-    computed = {
-        (part[1] + timedelta(1), whole[1]): value
-        for whole in flows
-        if _LONGEST_QUARTER_DAYS < _days(whole) <= _LONGEST_YEAR_DAYS
-        for part in flows
-        if part[0] == whole[0]
-        and _SHORTEST_QUARTER_DAYS < (whole[1] - part[1]).days <= _LONGEST_QUARTER_DAYS
-        and (value := _difference(flows, whole, part, published)) is not None
-        and not (figure in _NEVER_NEGATIVE and value < 0)
-    }
-    by_end = {end: value for (_, end), value in computed.items()}
-    quarters = {
-        period: value
-        for period, value in published.items()
-        if period[1] not in by_end or not _contradict(value, by_end[period[1]])
-    }
+        return _Series(published)
+    computed: dict[Period, _Value] = {}
+    rejected: dict[Period, Rejection] = {}
+    for whole in flows:
+        if not _LONGEST_QUARTER_DAYS < _days(whole) <= _LONGEST_YEAR_DAYS:
+            continue
+        for part in flows:
+            rest = (whole[1] - part[1]).days
+            if part[0] != whole[0] or not _SHORTEST_QUARTER_DAYS < rest <= _LONGEST_QUARTER_DAYS:
+                continue
+            quarter = part[1] + timedelta(1), whole[1]
+            found = _difference(flows, whole, part, published, tag)
+            if isinstance(found, _Value) and figure in _NEVER_NEGATIVE and found.amount < 0:
+                found = Rejection.NEGATIVE_SALES
+            if isinstance(found, _Value):
+                computed[quarter] = found
+            elif found is not None:
+                rejected[quarter] = found
+    by_end = {end: value.amount for (_, end), value in computed.items()}
+    values: dict[Period, _Value] = {}
+    for period, value in published.items():
+        if period[1] in by_end and _contradict(value.amount, by_end[period[1]]):
+            rejected[period] = Rejection.YEAR_MISMATCH
+        else:
+            values[period] = value
     ends = {end for _, end in published}
-    return quarters | {period: value for period, value in computed.items() if period[1] not in ends}
+    values |= {period: value for period, value in computed.items() if period[1] not in ends}
+    known_ends = {end for _, end in values}
+    return _Series(
+        values, {period: why for period, why in rejected.items() if period[1] not in known_ends}
+    )
 
 
 def _contradict(published: float, computed: float) -> bool:
@@ -189,25 +237,38 @@ def _contradict(published: float, computed: float) -> bool:
 
 
 def _difference(
-    flows: _Flows, whole: _Period, part: _Period, published: Mapping[_Period, float]
-) -> float | None:
-    """Ce qui sépare deux cumuls partis du même jour, ou `None` s'ils ne se comparent pas."""
+    flows: _Flows, whole: Period, part: Period, published: Mapping[Period, _Value], tag: str
+) -> _Value | Rejection | None:
+    """Ce qui sépare deux cumuls partis du même jour.
+
+    Returns:
+        Le trimestre calculé, la raison de ne pas le croire, ou `None` si le premier cumul
+        n'était pas encore publié.
+    """
     day = max(flows[whole])
     before = _known_on(day, flows[part])
-    if before is None or _changed_scope(flows, whole, part, day):
+    if before is None:
         return None
+    if _changed_scope(flows, whole, part, day):
+        return Rejection.SCOPE_CHANGED
     pieces = [
-        value for (start, end), value in published.items() if start >= part[0] and end <= part[1]
+        value.amount
+        for (start, end), value in published.items()
+        if start >= part[0] and end <= part[1]
     ]
     count = round(_days(part) / (_days(whole) - _days(part)))
-    if len(pieces) == count and abs(sum(pieces) - before) > _ROUNDING * abs(before):
-        return None
-    value = flows[whole][day] - before
+    complete = len(pieces) == count
+    if complete and abs(sum(pieces) - before) > _ROUNDING * abs(before):
+        return Rejection.PARTS_MISMATCH
+    amount = flows[whole][day] - before
     usual = max((abs(piece) for piece in pieces), default=abs(before) / max(count, 1))
-    return None if abs(value) > _UNLIKELY_RATIO * usual else value
+    if abs(amount) > _UNLIKELY_RATIO * usual:
+        return Rejection.UNLIKELY_SIZE
+    restated = _restated(flows[whole]) or _restated(flows[part])
+    return _Value(amount, Origin(tag, whole, part, verified=complete, restated=restated))
 
 
-def _changed_scope(flows: _Flows, whole: _Period, part: _Period, day: date) -> bool:
+def _changed_scope(flows: _Flows, whole: Period, part: Period, day: date) -> bool:
     """Vrai si le rapport a redonné l'année d'avant autrement, sans que le cumul ait suivi.
 
     C'est la trace d'une activité vendue ou d'une correction entre les deux rapports.
@@ -229,6 +290,17 @@ def _changed_scope(flows: _Flows, whole: _Period, part: _Period, day: date) -> b
     return abs(changes[0] - changes[1]) > _ROUNDING
 
 
+def _published(versions: _Versions, tag: str) -> _Value:
+    """Dernière version publiée d'un chiffre."""
+    return _Value(_latest(versions), Origin(tag, restated=_restated(versions)))
+
+
+def _restated(versions: _Versions) -> bool:
+    """Vrai si la dernière version s'écarte de la première au-delà d'un arrondi."""
+    first = versions[min(versions)]
+    return abs(_latest(versions) - first) > _ROUNDING * abs(first)
+
+
 def _known_on(day: date, versions: _Versions) -> float | None:
     """Dernière valeur publiée ce jour-là ou avant."""
     known = [published for published in versions if published <= day]
@@ -239,5 +311,5 @@ def _latest(versions: _Versions) -> float:
     return versions[max(versions)]
 
 
-def _days(period: _Period) -> int:
+def _days(period: Period) -> int:
     return (period[1] - period[0]).days

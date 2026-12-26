@@ -12,7 +12,13 @@ from dataclasses import dataclass
 from datetime import date
 
 from modules.portfolio.entities.accounting_standard import AccountingStandard, is_contradicted
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
+from modules.portfolio.entities.company_accounts import (
+    CompanyAccounts,
+    Figure,
+    FiscalPeriod,
+    Origin,
+    Rejection,
+)
 from modules.portfolio.use_cases.fiscal_years import consecutive_years
 
 logger = logging.getLogger(__name__)
@@ -68,21 +74,21 @@ def build_accounts(
     currency = max(years, key=lambda unit: (len(years[unit]), figures_in[unit]))
     return CompanyAccounts(
         currency,
-        tuple(
-            FiscalPeriod(start, end, _figures(found, standard, currency, start, end))
-            for start, end in years[currency]
-        ),
+        tuple(_period(found, standard, currency, start, end) for start, end in years[currency]),
+        standard.name,
     )
 
 
-def _figures(
+def _period(
     found: dict[_Key, list[TaggedAmount]],
     standard: AccountingStandard,
     currency: str,
     start: date,
     end: date,
-) -> dict[Figure, float]:
-    figures = {}
+) -> FiscalPeriod:
+    figures: dict[Figure, float] = {}
+    origins: dict[Figure, Origin] = {}
+    rejected: dict[Figure, Rejection] = {}
     for names, first_day in ((standard.flows, start), (standard.balances, None)):
         for figure, tags in names.items():
             candidates = (found.get((tag, currency, first_day, end)) for tag in tags)
@@ -90,9 +96,14 @@ def _figures(
                 continue
             amount = _agreed_amount(known[0])
             others = (_most_precise(items).amount for items in known[1:])
-            if amount is not None and not is_contradicted(figure, amount, others):
+            if amount is None:
+                rejected[figure] = Rejection.SELF_CONTRADICTED
+            elif is_contradicted(figure, amount, others):
+                rejected[figure] = Rejection.BELOW_PART
+            else:
                 figures[figure] = amount
-    return figures
+                origins[figure] = Origin(known[0][0].tag)
+    return FiscalPeriod(start, end, figures, origins, rejected)
 
 
 def _most_precise(same: list[TaggedAmount]) -> TaggedAmount:

@@ -20,8 +20,11 @@ class AccountingStandard:
 
     `customer_sales` ne compte que les ventes aux clients. Pour une société qui vit surtout
     d'intérêts, reconnue à `interest_income`, ce n'est qu'une partie des revenus.
+
+    `name` est le nom officiel de la norme, celui qui précède ses étiquettes.
     """
 
+    name: str
     flows: Mapping[Figure, tuple[str, ...]]
     balances: Mapping[Figure, tuple[str, ...]]
     profit_tags: tuple[str, ...]
@@ -61,6 +64,7 @@ def is_contradicted(figure: Figure, amount: float, others: Iterable[float]) -> b
 
 # Norme internationale : toute l'Europe, et la plupart des groupes étrangers cotés à New York.
 IFRS = AccountingStandard(
+    name="ifrs-full",
     flows={
         Figure.REVENUE: ("Revenue", "RevenueFromContractsWithCustomers"),
         Figure.OPERATING_PROFIT: ("ProfitLossFromOperatingActivities",),
@@ -89,6 +93,7 @@ _CUSTOMER_SALES = (
 )
 
 US_GAAP = AccountingStandard(
+    name="us-gaap",
     flows={
         Figure.REVENUE: (
             "Revenues",
@@ -125,6 +130,7 @@ US_GAAP = AccountingStandard(
 
 # Les rapports trimestriels américains : de quoi voir une accélération et ce qui la gâche.
 US_GAAP_QUARTERS = AccountingStandard(
+    name=US_GAAP.name,
     flows={
         **{
             figure: US_GAAP.flows[figure]

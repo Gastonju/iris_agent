@@ -36,7 +36,7 @@ def read_quarters(
         for unit, rows in tagged[tag]["units"].items():
             for row in rows:
                 amount = tagged_amount(tag, unit, row)
-                if not oldest <= amount.end <= today:
+                if amount is None or not oldest <= amount.end <= today:
                     continue
                 published = date.fromisoformat(row["filed"])
                 amounts.append(DatedAmount(amount, published))

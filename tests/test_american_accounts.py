@@ -15,7 +15,9 @@ from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.use_cases.fiscal_years import consecutive_years
 from scripts.market_data import american_accounts, sec
 from scripts.market_data.american_accounts import read_companies
+from scripts.market_data.american_splits import read_split_evidence
 from scripts.market_data.company_report import CompanyReport
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import DownloadError
 
 _TODAY = date(2026, 12, 25)
@@ -75,8 +77,9 @@ def _archive(facts: dict[str, Any]) -> io.BytesIO:
 
 
 def _read(facts: dict[str, Any]) -> CompanyReport | None:
-    reports, _, _ = read_companies(_archive(facts), {_CIK: ("CMP",), 99: ("GONE",)}, _TODAY)
-    return reports[0] if reports else None
+    companies = {_CIK: ("CMP",), 99: ("GONE",)}
+    accounts = read_companies(_archive(facts), companies, _TODAY, SourceReport())
+    return accounts.years[0] if accounts.years else None
 
 
 def _income(facts: dict[str, Any]) -> list[float | None]:
@@ -172,6 +175,77 @@ class TestReading:
         assert report is not None
         assert Figure.OPERATING_PROFIT not in report.accounts.periods[0].figures
 
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_figure_that_is_not_a_number_is_left_out(self, value: float) -> None:
+        facts = _tags(NetIncomeLoss={"USD": [_row(10)]}, Revenues={"USD": [_row(value)]})
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
+
+
+class TestCoverage:
+    """Chaque société attendue se retrouve quelque part : lue, absente ou refusée."""
+
+    def _report(self, facts: dict[str, Any]) -> SourceReport:
+        report = SourceReport()
+        read_companies(_archive(facts), {_CIK: ("CMP",), 99: ("GONE",)}, _TODAY, report)
+        return report
+
+    def test_companies_are_counted(self) -> None:
+        report = self._report({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]})})
+        assert report.coverage == {
+            "companies_expected": 2,
+            "companies_processed": 1,
+            "companies_without_annual_report": 0,
+        }
+        assert report.rejected == {}
+
+    def test_refused_company_is_named_with_the_reason_of_its_latest_report(self) -> None:
+        before = {"accn": "0000001234-25-000001", "filed": "2025-02-20"}
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10), _row(8, _Y2024, **before)]},
+            Assets={"USD": [_row(-1, (None, "2025-12-31")), _row(-1, (None, _Y2024[1]), **before)]},
+        )
+        reason = self._report({"us-gaap": facts}).rejected["1234"]
+        assert "2025-12-31" in reason
+        assert "négatif" in reason
+
+    def test_unreadable_page_is_named(self) -> None:
+        report = self._report({"us-gaap": {"NetIncomeLoss": {}}})
+        assert report.rejected == {"1234": "page illisible (KeyError)"}
+
+
+class TestSplitEvidence:
+    """Les déclarations qui prouvent une division, sans jamais coûter les comptes."""
+
+    def test_ratios_and_numbers_of_shares(self) -> None:
+        summer, half = ("2026-04-01", "2026-06-30"), ("2026-01-01", "2026-06-30")
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        facts = {
+            "us-gaap": _tags(
+                StockholdersEquityNoteStockSplitConversionRatio1={
+                    "pure": [_row(10, filed="2026-08-01"), _row(2, filed="2019-08-01")]
+                },
+                **{average: {"shares": [_row(99, half), _row(100, summer), _row(90, _Y2024)]}},
+            ),
+            "dei": _tags(
+                EntityCommonStockSharesOutstanding={"shares": [_row(101, (None, "2026-02-10"))]}
+            ),
+        }
+        evidence = read_split_evidence({"facts": facts})
+        assert evidence.ratios == [(date(2026, 8, 1), 10)]
+        assert evidence.shares == [[(date(2026, 2, 10), 101)], [(date(2026, 2, 20), 100)]]
+
+    def test_incomplete_rows_never_cost_the_accounts(self) -> None:
+        ratio = "StockholdersEquityNoteStockSplitConversionRatio1"
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        rows = {ratio: {"pure": [{"val": 1}]}, average: {"shares": [_row(5, (None, "2026-06-30"))]}}
+        facts = {"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]}, **rows)}
+        evidence = read_split_evidence({"facts": facts})
+        assert (evidence.ratios, evidence.shares[1]) == ([], [(date(2026, 2, 20), 5)])
+        assert read_split_evidence({}).shares == [[], []]
+        assert _income(facts) == [10]
+
 
 class TestChoiceOfTheReport:
     """Le rapport le plus récent dont les comptes tiennent."""
@@ -226,7 +300,7 @@ class TestQuarters:
 
     def _quarters(self, *rows: dict[str, Any]) -> list[CompanyReport]:
         facts = {"us-gaap": _tags(NetIncomeLoss={"USD": list(rows)})}
-        return read_companies(_archive(facts), {_CIK: ("CMP",)}, _TODAY)[1]
+        return read_companies(_archive(facts), {_CIK: ("CMP",)}, _TODAY, SourceReport()).quarters
 
     def test_source_is_the_report_that_announced_the_quarter(self) -> None:
         summer = ("2026-07-01", "2026-09-30")
@@ -259,7 +333,7 @@ class TestFiles:
 
     def test_broken_archive_is_refused(self) -> None:
         with pytest.raises(ValueError, match="abîmée"):
-            read_companies(io.BytesIO(b"<html>refus</html>"), {}, _TODAY)
+            read_companies(io.BytesIO(b"<html>refus</html>"), {}, _TODAY, SourceReport())
 
 
 class TestMissingReports:
@@ -298,10 +372,11 @@ class TestMissingReports:
             raise AssertionError(name)
 
         monkeypatch.setattr(american_accounts, "download", download)
-        reports, _ = american_accounts.download_accounts(
-            self._CONTACT, {_CIK: ("CMP",)}, _TODAY, known or set()
+        self.report = SourceReport()
+        accounts = american_accounts.download_accounts(
+            self._CONTACT, {_CIK: ("CMP",)}, _TODAY, known or set(), self.report
         )
-        return reports, asked
+        return accounts.years, asked
 
     @staticmethod
     def _quarter(line: str) -> str:

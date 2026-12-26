@@ -13,14 +13,15 @@ from pathlib import Path
 import pytest
 
 from scripts.market_data import american_prices, american_results
-from scripts.market_data.american_prices import TickerPrice
+from scripts.market_data.american_prices import ReferencePrice
 from scripts.market_data.american_results import EarningsRelease
 from scripts.market_data.announcement import read_announcement
 from scripts.market_data.publish import (
     published_result_days,
-    write_american_prices,
+    write_reference_prices,
     write_releases,
 )
+from scripts.market_data.run_report import SourceReport, Status
 from scripts.market_data.web import DownloadError
 
 _CONTACT = "iris@example.com"
@@ -51,12 +52,15 @@ class TestPrices:
             return io.BytesIO(files[url.rsplit("cnsfails", 1)[1].removesuffix("_0.zip")])
 
         monkeypatch.setattr(american_prices, "download", download)
-        found = american_prices.download_prices(_CONTACT, since, _TODAY, ["CMP", "CMP-B", "OTH"])
+        self.report = SourceReport()
+        found = american_prices.download_prices(
+            _CONTACT, since, _TODAY, ["CMP", "CMP-B", "OTH"], self.report
+        )
         self.tickers = found.tickers
         return {
-            half: [(p.ticker, p.day.isoformat(), p.close) for p in prices]
+            half: [(p.ticker, p.day.isoformat(), p.price) for p in prices]
             for half, prices in found.by_half.items()
-        }, found.complete
+        }, self.report.status is Status.SUCCESS
 
     def test_price_belongs_to_the_trading_day_before(self, monkeypatch: pytest.MonkeyPatch) -> None:
         files = {
@@ -132,15 +136,15 @@ class TestPrices:
 
     def test_published_file(self, tmp_path: Path) -> None:
         prices = [
-            TickerPrice("CMP", date(2026, 11, 16), 6.5),
-            TickerPrice("CMP", date(2026, 11, 13), 6.0),
+            ReferencePrice("CMP", date(2026, 11, 16), 6.5),
+            ReferencePrice("CMP", date(2026, 11, 13), 6.0),
         ]
-        path = write_american_prices("2026-11b", prices, tmp_path)
-        assert path.name == "prices-us-2026-11b.csv.gz"
+        path = write_reference_prices("2026-11b", prices, tmp_path)
+        assert path.name == "sec-ftd-prices-2026-11b.csv.gz"
         assert gzip.decompress(path.read_bytes()).decode().splitlines() == [
-            "ticker,day,close",
-            "CMP,2026-11-13,6.0",
-            "CMP,2026-11-16,6.5",
+            "ticker,day,price,source,kind",
+            "CMP,2026-11-13,6.0,sec_reference_prices,sec_reference",
+            "CMP,2026-11-16,6.5,sec_reference_prices,sec_reference",
         ]
 
 
@@ -250,7 +254,12 @@ class TestResults:
 
         monkeypatch.setattr(american_results, "download", download)
         since = date(2026, 11, 1)
-        return list(american_results.download_releases(_CONTACT, _COMPANIES, since, _TODAY, known))
+        self.report = SourceReport()
+        return list(
+            american_results.download_releases(
+                _CONTACT, _COMPANIES, since, _TODAY, known, self.report
+            )
+        )
 
     def test_release_with_its_source_hour_and_sector(self, monkeypatch: pytest.MonkeyPatch) -> None:
         header = _HEADER.format(item="2.02", kind="EX-99.1", file="release.htm")
@@ -313,9 +322,11 @@ class TestResults:
         assert published_result_days(tmp_path) == set()
         path = write_releases(day, releases, tmp_path)
         write_releases(date(2026, 11, 6), [], tmp_path)
-        assert path.name == "results-us-2026-11-05.json.gz"
+        assert path.name == "results-us-2026-11.json.gz"
         assert published_result_days(tmp_path) == {day, date(2026, 11, 6)}
-        (row,) = json.loads(gzip.decompress(path.read_bytes()))
+        content = json.loads(gzip.decompress(path.read_bytes()))
+        assert content["2026-11-06"] == []
+        (row,) = content["2026-11-05"]
         assert row["company"] == "1234"
         assert row["outlook"].startswith("Revenue between")
         assert row["source"].startswith("https://www.sec.gov/Archives/edgar/data/1234/")

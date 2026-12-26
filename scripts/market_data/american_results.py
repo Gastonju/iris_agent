@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from scripts.market_data.announcement import Announcement, read_announcement
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import ARCHIVES, HOST, MAX_LIST_BYTES, Deposit, read_register
 from scripts.market_data.web import DownloadError, download
 
@@ -60,6 +61,7 @@ def download_releases(
     since: date,
     today: date,
     known_days: Collection[date],
+    report: SourceReport,
 ) -> Iterator[tuple[date, list[EarningsRelease]]]:
     """Lit les annonces de chaque jour encore inconnu, du plus ancien au plus récent.
 
@@ -69,6 +71,7 @@ def download_releases(
         since: Premier jour voulu.
         today: Date du jour.
         known_days: Jours déjà lus.
+        report: Compte rendu à remplir.
 
     Yields:
         Un jour et ses annonces, dès qu'il est fini : une panne ne perd pas les précédents.
@@ -77,6 +80,8 @@ def download_releases(
         DownloadError: La SEC ne répond plus.
         ValueError: La liste des registres n'a pas le format attendu.
     """
+    totals = {"days_read": 0, "filings_read": 0, "releases": 0, "filings_missed": 0}
+    report.measure(**totals)
     for day, url in _registers(contact, since, today):
         if day in known_days:
             continue
@@ -96,6 +101,11 @@ def download_releases(
             if release:
                 releases.append(release)
         logger.info("%s : %d annonces sur %d dépôts", day, len(releases), len(deposits))
+        for name, count in zip(totals, (1, len(deposits), len(releases), missed), strict=True):
+            totals[name] += count
+        report.measure(**totals, last_day=day.isoformat())
+        if missed:
+            report.miss(f"{day} : {missed} dépôts illisibles")
         yield day, releases
 
 

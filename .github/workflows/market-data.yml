@@ -1,8 +1,12 @@
 name: Market data
 
 # Prépare chaque nuit les fichiers communs du Portfolio (`scripts/market_data/`) :
-# cours d'Euronext, comptes français, puis comptes, cours et annonces de résultats américains.
+# cours d'Euronext, comptes français, puis comptes, prix et annonces de résultats américains.
 # Une exécution sert à tout le monde, quel que soit le nombre d'utilisateurs.
+#
+# `prepare` lit les sources et vérifie tout, sans aucun droit d'écriture. `publish` est seul à
+# pouvoir écrire, et ne voit aucun secret. Détails : docs/portfolio-market-data-hardening.md
+#
 # Secret `SPARCERO_API_KEY` : clé d'un compte gratuit, pour les cours frais des actions
 # américaines. Elle ne sert qu'ici : jamais dans l'application, ni dans le relais.
 # Secret `SEC_CONTACT` : l'adresse e-mail que la SEC exige de tout programme. Ce n'est pas
@@ -21,62 +25,62 @@ on:
       prices_since:
         description: "Pareil pour les cours américains (historique depuis 2025-09-10), vide = comme au-dessus"
         required: false
+      rollback_to:
+        description: "Remettre une ancienne édition en service (ex. 20261226T041755Z), sans rien relire"
+        required: false
 
 permissions:
-  contents: write
+  contents: read
 
+# Jamais deux nuits à la fois, et jamais une nuit coupée par la suivante.
 concurrency:
   group: market-data
+  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
 env:
-  RELEASE: market-data
+  GH_REPO: ${{ github.repository }}
 
 jobs:
-  publish:
+  prepare:
+    if: ${{ !inputs.rollback_to }}
     runs-on: ubuntu-latest
-    # Une nuit normale prend une quinzaine de minutes ; rattraper des mois, des heures.
+    # Une nuit normale prend une vingtaine de minutes ; rattraper des mois, des heures.
     timeout-minutes: 350
+    outputs:
+      code: ${{ steps.prepare.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
-      # Échec ici = rien n'est publié : sinon les comptes des nuits passées seraient perdus.
+      # Échec ici = rien n'est préparé : sinon les comptes des nuits passées seraient perdus.
       - name: Get the files of past nights
-        id: past
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
           SINCE: ${{ inputs.since }}
           PRICES_SINCE: ${{ inputs.prices_since }}
         run: |
-          mkdir out
-          # Un peu plus que les dix jours relus : un fichier absent d'ici serait refait sans
-          # les cours des autres bourses.
-          recent=$(date -u -d '15 days ago' +%F)
-          results_from=$(date -u -d "${SINCE:-$recent}" +%F)
-          prices_from=$(date -u -d "${PRICES_SINCE:-$results_from}" +%F)
-          gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" \
-            --latest=false --title "Market data" --notes "Fichiers du module Portfolio, refaits chaque nuit."
-          gh release view "$RELEASE" --json assets --jq '.assets[].name' > names.txt
-          {
-            grep -xE 'accounts(-us)?\.json\.gz' names.txt || true
-            awk -v from="prices-$prices_from" '/^prices-[0-9]/ && $0 >= from' names.txt
-            awk -v from="results-us-$results_from" '/^results-us-/ && $0 >= from' names.txt
-          } > wanted.txt
-          while read -r name; do
-            gh release download "$RELEASE" --dir out --pattern "$name"
-          done < wanted.txt
+          # Plus large que ce qui est relu : un mois absent d'ici serait refait avec ses seuls
+          # derniers jours.
+          first=$(date -u -d '40 days ago' +%F)
+          for day in "$SINCE" "$PRICES_SINCE"; do
+            if [ -n "$day" ]; then
+              day=$(date -u -d "$day" +%F)
+              if [[ "$day" < "$first" ]]; then first=$day; fi
+            fi
+          done
+          python -m scripts.market_data.release fetch out --since "$first"
 
-      - name: Prepare the files
+      - name: Prepare and check the files
+        id: prepare
         env:
           SINCE: ${{ inputs.since }}
           PRICES_SINCE: ${{ inputs.prices_since }}
@@ -86,12 +90,75 @@ jobs:
           options=(out)
           if [ -n "$SINCE" ]; then options+=(--since "$SINCE"); fi
           if [ -n "$PRICES_SINCE" ]; then options+=(--prices-since "$PRICES_SINCE"); fi
-          python -m scripts.market_data "${options[@]}"
+          code=0
+          python -m scripts.market_data "${options[@]}" || code=$?
+          # 3 = publiable, mais incomplet. Tout autre code : rien n'est publié.
+          if [ "$code" -ne 0 ] && [ "$code" -ne 3 ]; then exit "$code"; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
 
-      # Même si une source a manqué : ce qui a été lu est publié, et la tâche reste en rouge.
-      - name: Publish
-        if: ${{ !cancelled() && steps.past.outcome == 'success' }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: out/release
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
+          path: release
+
+      - name: Publish, manifest last
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release upload "$RELEASE" out/* --clobber
+        run: python -m scripts.market_data.release publish release
+
+  # Ce qui a été lu est en ligne, mais il manque quelque chose : la nuit finit en rouge, et
+  # GitHub prévient par e-mail.
+  verdict:
+    needs: [prepare, publish]
+    if: ${{ needs.prepare.outputs.code == '3' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::Édition publiée, mais incomplète : voir le tableau de cette exécution"
+          exit 1
+
+  rollback:
+    if: ${{ inputs.rollback_to }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - name: Point back to an earlier edition
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EDITION: ${{ inputs.rollback_to }}
+        run: python -m scripts.market_data.release rollback "$EDITION"

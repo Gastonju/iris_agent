@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import http.client
 import logging
+import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from tempfile import SpooledTemporaryFile
 from typing import IO, Any
 from urllib.parse import urlsplit
@@ -15,35 +19,104 @@ from urllib.parse import urlsplit
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_S = 60
-_ATTEMPTS = 3
-_WAIT_S = 5
+_ATTEMPTS = 4
+_FIRST_WAIT_S = 5
+# Un site qui demande d'attendre plus longtemps ne répondra pas cette nuit.
+_LONGEST_WAIT_S = 120
 _CHUNK_BYTES = 1 << 20
 # Au-delà, le fichier passe sur le disque : celui de la SEC dépasse le gigaoctet.
 _MEMORY_BYTES = 200_000_000
 _USER_AGENT = "market-data-job/1.0"
+_HTTPS_PORT = 443
+_MAX_REDIRECTIONS = 3
+# Écart entre deux demandes au même site, toutes tâches confondues. La SEC refuse au-delà de dix
+# par seconde, et bloque alors l'adresse : cinq laissent de la marge.
+_SPACING_S = {"www.sec.gov": 0.2}
 
 
 class DownloadError(Exception):
     """La source n'a pas donné le fichier attendu."""
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse toute redirection : une clé ne doit jamais suivre la demande sur un autre site."""
+@dataclass(frozen=True)
+class Usage:
+    """Ce qu'un site a coûté cette nuit."""
 
-    def redirect_request(self, *_: Any) -> None:
-        """Laisse la redirection sans suite : elle devient une réponse refusée."""
+    requests: int = 0
+    bytes: int = 0
+
+
+class _Traffic:
+    """Rythme et volume des demandes, partagés par toutes les tâches du programme."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._next: dict[str, float] = {}
+        self._usage: dict[str, Usage] = defaultdict(Usage)
+
+    def wait_turn(self, host: str) -> None:
+        """Attend que ce site puisse recevoir une demande de plus."""
+        with self._lock:
+            now = time.monotonic()
+            turn = max(now, self._next.get(host, now))
+            self._next[host] = turn + _SPACING_S.get(host, 0.0)
+        if turn > now:
+            time.sleep(turn - now)
+
+    def count(self, host: str, *, requests: int = 0, size: int = 0) -> None:
+        """Ajoute une demande ou des octets reçus."""
+        with self._lock:
+            known = self._usage[host]
+            self._usage[host] = Usage(known.requests + requests, known.bytes + size)
+
+    def usage(self) -> dict[str, Usage]:
+        """Total de chaque site depuis le début."""
+        with self._lock:
+            return dict(self._usage)
+
+
+_traffic = _Traffic()
+
+
+def usage() -> dict[str, Usage]:
+    """Demandes envoyées et octets reçus, par site, depuis le début du programme."""
+    return _traffic.usage()
+
+
+class _SameSiteRedirects(urllib.request.HTTPRedirectHandler):
+    """Contrôle chaque redirection avant de la suivre : même site, même protection."""
+
+    max_redirections = _MAX_REDIRECTIONS
+
+    def __init__(self, host: str, allowed: bool) -> None:
+        self._host = host
+        self._allowed = allowed
+
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        """Suit la redirection, ou la laisse sans suite : elle devient une réponse refusée.
+
+        Raises:
+            DownloadError: Elle mène ailleurs que sur le site attendu.
+        """
+        if not self._allowed:
+            return None
+        _check_address(newurl, self._host)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = "") -> IO[bytes]:
-    """Télécharge un fichier, avec quelques essais.
+    """Télécharge un fichier, avec quelques essais de plus en plus espacés.
 
     Args:
         url: Adresse du fichier. Elle peut venir d'une réponse, donc elle est contrôlée.
-        host: Seul site accepté, y compris après une redirection.
+        host: Seul site accepté, y compris après une redirection. Il vient toujours d'une
+            constante du programme, jamais d'une réponse.
         max_bytes: Taille au-delà de laquelle le fichier est refusé.
         contact: Adresse e-mail à donner aux sites qui l'exigent d'un programme.
         key: Clé d'accès, envoyée dans l'en-tête et jamais dans l'adresse, qui finit dans les
-            journaux.
+            journaux. Avec une clé, aucune redirection n'est suivie.
 
     Returns:
         Le fichier, effacé tout seul une fois fermé.
@@ -52,41 +125,94 @@ def download(url: str, host: str, max_bytes: int, contact: str = "", key: str = 
         DownloadError: Adresse refusée, fichier trop gros ou source injoignable.
     """
     _check_address(url, host)
+    wait = float(_FIRST_WAIT_S)
     for attempt in range(1, _ATTEMPTS + 1):
+        asked_wait = None
         try:
             return _download_once(url, host, max_bytes, contact, key)
         except urllib.error.HTTPError as error:
-            # Une demande refusée le sera encore : seule une panne mérite un autre essai.
-            if error.code < http.client.INTERNAL_SERVER_ERROR:
+            # Une demande refusée le sera encore : seule une panne, ou un site qui demande de
+            # ralentir, mérite un autre essai.
+            if not _is_temporary(error.code):
                 raise DownloadError(f"réponse {error.code} de {host}") from error
+            asked_wait = _retry_after(error.headers)
             reason = f"réponse {error.code}"
         except (OSError, http.client.HTTPException) as error:
             reason = type(error).__name__
         logger.warning("%s : %s (essai %d sur %d)", host, reason, attempt, _ATTEMPTS)
+        if asked_wait is not None and asked_wait > _LONGEST_WAIT_S:
+            raise DownloadError(f"{host} demande d'attendre {asked_wait:.0f} secondes")
         if attempt < _ATTEMPTS:
-            time.sleep(_WAIT_S)
+            time.sleep(max(wait, asked_wait or 0.0))
+            wait *= 2
     raise DownloadError(f"{host} injoignable")
 
 
+def _is_temporary(code: int) -> bool:
+    return code == http.client.TOO_MANY_REQUESTS or code >= http.client.INTERNAL_SERVER_ERROR
+
+
+def _retry_after(headers: Any) -> float | None:
+    """Attente demandée par le site, en secondes : un nombre, ou une date."""
+    text = str(headers.get("Retry-After") or "").strip() if headers else ""
+    if text.isdecimal():
+        return float(text)
+    try:
+        moment = parsedate_to_datetime(text)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return max(0.0, (moment - datetime.now(UTC)).total_seconds())
+
+
 def _check_address(url: str, host: str) -> None:
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.hostname != host:
+    """Refuse tout ce qui n'est pas une adresse ordinaire du site attendu.
+
+    Raises:
+        DownloadError: Autre site, autre protocole, autre port, ou identifiants dans l'adresse.
+    """
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError as error:
+        raise DownloadError(f"adresse refusée, {host} attendu") from error
+    if (
+        parts.scheme != "https"
+        or parts.hostname != host
+        or port not in (None, _HTTPS_PORT)
+        or parts.username is not None
+        or parts.password is not None
+    ):
         raise DownloadError(f"adresse refusée, {host} attendu")
 
 
 def _download_once(url: str, host: str, max_bytes: int, contact: str, key: str) -> IO[bytes]:
     headers = {"User-Agent": f"{_USER_AGENT} {contact}".strip()}
-    ask: Callable[..., Any] = urllib.request.urlopen
     if key:
         headers["Authorization"] = f"Bearer {key}"
-        ask = urllib.request.build_opener(_NoRedirect).open
     request = urllib.request.Request(url, headers=headers)  # noqa: S310
+    opener = urllib.request.build_opener(_SameSiteRedirects(host, allowed=not key))
+    _traffic.wait_turn(host)
+    _traffic.count(host, requests=1)
     content = SpooledTemporaryFile(_MEMORY_BYTES)
-    with ask(request, timeout=_TIMEOUT_S) as answer:
+    with opener.open(request, timeout=_TIMEOUT_S) as answer:
         _check_address(answer.url, host)
+        expected = _announced_bytes(answer.headers)
+        if expected is not None and expected > max_bytes:
+            raise DownloadError(f"fichier trop gros sur {host}")
         while chunk := answer.read(_CHUNK_BYTES):
             content.write(chunk)
+            _traffic.count(host, size=len(chunk))
             if content.tell() > max_bytes:
                 raise DownloadError(f"fichier trop gros sur {host}")
+    # Une connexion coupée ne lève pas d'erreur toute seule quand on lit par morceaux.
+    if expected is not None and content.tell() != expected:
+        raise ConnectionError("fichier coupé")
     content.seek(0)
     return content
+
+
+def _announced_bytes(headers: Any) -> int | None:
+    text = str(headers.get("Content-Length") or "") if headers else ""
+    return int(text) if text.isdecimal() else None
