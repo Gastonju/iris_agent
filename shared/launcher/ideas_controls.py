@@ -133,7 +133,7 @@ class IdeaItem(Protocol):
 
     @property
     def price(self) -> float:
-        """Ce cours, en euros."""
+        """Ce cours, dans la devise `IdeasControls.currency`."""
         ...
 
     @property
@@ -143,7 +143,7 @@ class IdeaItem(Protocol):
 
     @property
     def high(self) -> float:
-        """Ce plus haut, en euros."""
+        """Ce plus haut, dans la même devise."""
         ...
 
     @property
@@ -392,6 +392,25 @@ class IdeasControls(ModuleControls, Protocol):
 
     def choose_region(self, region: str, is_chosen: bool) -> None:
         """Ajoute ou retire une partie du monde."""
+        ...
+
+    @property
+    def currencies(self) -> Sequence[str]:
+        """Devises proposées, parmi `ideas_page.CURRENCY_LABELS`."""
+        ...
+
+    @property
+    def chosen_currency(self) -> str:
+        """Devise choisie."""
+        ...
+
+    @property
+    def currency(self) -> str:
+        """Devise dans laquelle les cours sont donnés : l'euro tant qu'un taux manque."""
+        ...
+
+    def choose_currency(self, currency: str) -> None:
+        """Change la devise des cours."""
         ...
 
     @property

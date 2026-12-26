@@ -1,12 +1,13 @@
 """Module Portfolio : des sociétés à étudier, les mêmes pour tout le monde.
 
 Rien n'est demandé et rien n'est envoyé : Iris va chercher un fichier public plusieurs fois par
-jour. Les seuls choix de la personne sont les parties du monde et les thèmes qui l'intéressent. Ils
-cachent des idées, sans en changer aucune.
+jour. La personne choisit les parties du monde et les thèmes qui l'intéressent, et la devise des
+cours. Ces choix cachent des idées ou changent leur affichage, jamais la liste elle-même.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -15,15 +16,20 @@ from enum import StrEnum
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
+from modules.portfolio.use_cases.convert_ideas import MissingRate, convert_to_dollars
 from modules.portfolio.use_cases.find_ideas import choose_ideas
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 
+logger = logging.getLogger(__name__)
+
 _ENABLED_SETTING = "portfolio_enabled"
 _THEMES_SETTING = "portfolio_themes"
 _REGIONS_SETTING = "portfolio_regions"
+_CURRENCY_SETTING = "portfolio_currency"
 _SEEN_SETTING = "portfolio_seen_ideas"
 # Le fichier change une fois par jour de bourse ; un PC est souvent rallumé entre-temps.
 _EVERY_MS = 4 * 60 * 60 * 1000
@@ -74,6 +80,7 @@ class Portfolio(QObject):
         self._feed = feed or IdeasFeed()
         self._run = run or _in_thread
         self._edition: Edition | None = None
+        self._in_dollars: IdeaBook | None = None
         self._is_on = self._is_asking = self._has_asked = False
         self._received.connect(self._on_received)
         self._timer = QTimer(self)
@@ -114,8 +121,37 @@ class Portfolio(QObject):
 
     @property
     def book(self) -> IdeaBook | None:
-        """Tout ce qui est publié sur les idées, `None` si Iris n'a encore rien reçu."""
-        return None if self._edition is None else self._edition.book
+        """Tout ce qui est publié sur les idées, `None` si Iris n'a encore rien reçu.
+
+        Les cours y sont dans la devise `currency`.
+        """
+        return self._in_dollars or self._published
+
+    @property
+    def currencies(self) -> tuple[Currency, ...]:
+        """Devises proposées."""
+        return tuple(Currency)
+
+    @property
+    def chosen_currency(self) -> Currency:
+        """Devise choisie. Sans choix : l'euro, celle des bourses où les cours sont lus."""
+        saved = self._settings.get(_CURRENCY_SETTING)
+        return Currency.DOLLAR if saved == Currency.DOLLAR else Currency.EURO
+
+    @property
+    def currency(self) -> Currency:
+        """Devise dans laquelle les cours sont donnés : l'euro tant qu'un taux manque."""
+        return Currency.EURO if self._in_dollars is None else Currency.DOLLAR
+
+    def choose_currency(self, currency: str) -> None:
+        """Change la devise des cours.
+
+        Args:
+            currency: L'une de `currencies`.
+        """
+        self._settings.set(_CURRENCY_SETTING, Currency(currency).value)
+        self._convert()
+        self.changed.emit()
 
     @property
     def notices(self) -> tuple[str, ...]:
@@ -124,8 +160,8 @@ class Portfolio(QObject):
 
     @property
     def record(self) -> TrackRecord:
-        """Bilan de toutes les idées sorties, ratés compris."""
-        return judge(self.book.tracked if self.book else (), self._today())
+        """Bilan de toutes les idées sorties, ratés compris. En euros : il n'y en a qu'un."""
+        return judge(self._published.tracked if self._published else (), self._today())
 
     @property
     def is_outdated(self) -> bool:
@@ -189,6 +225,24 @@ class Portfolio(QObject):
         """
         self._choose(_THEMES_SETTING, self.chosen_themes, Theme(theme), is_chosen)
 
+    @property
+    def _published(self) -> IdeaBook | None:
+        return None if self._edition is None else self._edition.book
+
+    def _convert(self) -> None:
+        """Prépare le bilan en dollars, s'il est voulu et que tous les taux sont connus."""
+        self._in_dollars = None
+        if self._published is None or self.chosen_currency is Currency.EURO:
+            return
+        try:
+            self._in_dollars = convert_to_dollars(self._published)
+        except MissingRate as error:
+            logger.warning("Idées laissées en euros : pas de taux du dollar au %s.", error)
+
+    def _keep(self, edition: Edition | None) -> None:
+        self._edition = edition
+        self._convert()
+
     def _choose(
         self, setting: str, chosen: frozenset[StrEnum], choice: StrEnum, is_chosen: bool
     ) -> None:
@@ -216,7 +270,7 @@ class Portfolio(QObject):
     def _switch_on(self, delay_ms: int) -> None:
         self._is_on = True
         if self._edition is None:
-            self._edition = self._feed.saved(self._today())
+            self._keep(self._feed.saved(self._today()))
         self._timer.start(_EVERY_MS)
         self._soon.start(delay_ms)
 
@@ -239,7 +293,7 @@ class Portfolio(QObject):
     def _on_received(self, edition: Edition | None) -> None:
         self._is_asking, self._has_asked = False, True
         if edition is not None:
-            self._edition = edition
+            self._keep(edition)
         elif self._is_on:
             self._soon.start(_RETRY_MS)
         self.changed.emit()

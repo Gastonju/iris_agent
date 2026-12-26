@@ -49,6 +49,8 @@ LAST_DAY = date(2026, 12, 24)
 FILING = "https://www.sec.gov/Archives/edgar/data/1/000000000126000001-index.htm"
 APPLE, MICROSOFT, NVIDIA = "US0378331005", "US5949181045", "US67066G1040"
 FRENCH_DOCUMENT = "https://fr.ftp.opendatasoft.com/datadila/INFOFI/rapport-2026.pdf"
+# Dollars pour un euro, aux trois jours dont `book` a besoin.
+DOLLARS = {date(2026, 9, 30): 1.2, date(2026, 11, 25): 1.1, LAST_DAY: 1.05}
 _MILLION = 1e6
 # Ventes des neuf derniers trimestres, en millions : +60 % sur un an, contre +50 % juste avant.
 _SALES = (160, 150, 140, 130, 100, 100, 100, 100, 80)

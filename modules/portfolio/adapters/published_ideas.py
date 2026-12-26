@@ -67,6 +67,8 @@ def read_book(content: Any, today: date) -> IdeaBook:
             _check_idea(idea, book)
         for tracked in book.tracked:
             _check_tracked(tracked, book)
+        for day, rate in book.dollars.items():
+            _require(day <= book.searched_on and rate > 0, "taux impossible")
     except (AttributeError, LookupError, TypeError, ValueError) as error:
         raise UnreadableIdeas(f"{type(error).__name__} : {error}") from error
     return book
@@ -89,6 +91,7 @@ def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
         "steps": {Market.AMERICAN: fields["steps"]},
         "ideas": ideas,
         "tracked": [_renamed(idea) for idea in fields["tracked"]],
+        "dollars": {},
     }
 
 

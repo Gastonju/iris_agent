@@ -275,7 +275,9 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   is quoted […] and that the statistics (including metadata) are not modified* », « *irrespective of any
   subsequent commercial or non-commercial use* ».
 - **Données** : [taux de change de référence du jour](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
-  Ils servent seulement à comparer la taille des sociétés : **aucun n'est publié ni montré**.
+  Ils servent à comparer la taille des sociétés. Celui du dollar est aussi publié avec les idées, jour
+  par jour depuis janvier 2026 et **sans être modifié** : l'application s'en sert pour montrer les
+  cours en dollars à qui le choisit.
 - **Mention** : « Source: ECB statistics. »
 - **Exactitude** : ces taux sont publiés « *for information purposes only* ». La BCE déconseille fortement
   de s'en servir pour une transaction, ce qu'Iris ne fait pas.
@@ -288,7 +290,7 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : la liste du jour et le bilan des idées passées (`ideas.json.gz`). Rien n'est
   téléchargé pour elles seules : tout est calculé avec les sources de ce registre. Le fichier cite
   quelques cours et quelques chiffres par société, l'adresse des documents officiels quand elle est
-  publique, et aucun texte des annonces.
+  publique, le taux officiel du dollar, et aucun texte des annonces.
 - **Republier** : aux conditions des sources, avec leurs mentions. Tant que des cours d'Euronext, ou
   des cours et des comptes de Sparcero, servent au calcul, **pas dans une offre payante sans leur
   accord**.
@@ -305,6 +307,7 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 | Yahoo Finance, par programme | Pas d'accès officiel ni de droit de republier |
 | Euronext Live | Accès protégé, réservé à l'affichage sur leur site |
 | [Alpha Vantage](https://www.alphavantage.co/realtime_data_policy/), [EODData](https://eoddata.com/products/Default.aspx), [EODHD](https://eodhd.com/pricing), [Marketstack](https://marketstack.com/pricing), [Intrinio](https://intrinio.com/guides/stock-prices-bronze) | Aucun droit de republier gratuitement trouvé. Conditions pas étudiées en détail |
+| Inde, [NSE](https://www.nseindia.com/nse-terms-of-use) | Republier demande leur accord écrit |
 | [IEX, historique](https://iextrading.com/trading/market-data/) | Gratuit, mais une seule bourse américaine et des conditions propres, pas encore lues |
 
 Étudiées pour compléter Sparcero hors des États-Unis, et gardées en réserve :
@@ -312,8 +315,9 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 | Source | Ce qu'elle permet | Pourquoi pas maintenant |
 |---|---|---|
 | Japon, [EDINET](https://disclosure2dl.edinet-fsa.go.jp/guide/static/submit/WZEK0030.html) | Rapports officiels, réutilisables avec la mention | Demande une clé de plus ; Sparcero couvre déjà ces sociétés |
-| Taïwan, [bourse TWSE](https://data.gov.tw/en/license) | Comptes officiels, licence ouverte, sans clé | Peu de ces actions ont un cours en euros |
+| Taïwan, [bourse TWSE](https://data.gov.tw/en/license) | Comptes officiels et [clôtures du jour](https://data.gov.tw/en/datasets/11549), licence ouverte, sans clé | Peu de ces actions ont un cours en euros. Les clôtures ne donnent que le dernier jour : il faudrait six mois de relevés avant de mesurer une baisse |
 | Corée du Sud, [OpenDART](https://opendart.fss.or.kr/intro/terms.do) | Rapports officiels, avec une clé | Rien sur le droit de redonner les données |
+| Corée du Sud, [cours sur data.go.kr](https://www.data.go.kr/en/data/15094808/openapi.do) | Cours officiels, gratuits | Demande une clé de plus, et impose de republier aux mêmes conditions |
 | Europe, [point d'accès unique ESAP](https://www.esma.europa.eu/node/223341) | Tous les rapports de l'Union | N'ouvre qu'en juillet 2027 |
 
 **Conséquence** : il n'y a pas aujourd'hui de source gratuite, complète et republiable des cours de

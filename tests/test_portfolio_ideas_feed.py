@@ -16,12 +16,14 @@ from PySide6.QtWidgets import QApplication
 from modules.portfolio import portfolio
 from modules.portfolio.adapters import ideas_feed
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Market, Region, SearchSteps, Theme
 from modules.portfolio.portfolio import Portfolio
+from modules.portfolio.use_cases.track_ideas import judge
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 from shared.web_file import WebFile
-from tests._ideas import LAST_DAY, book, edition, foreign_idea, idea, tracked
+from tests._ideas import DOLLARS, LAST_DAY, book, edition, foreign_idea, idea, tracked
 from tests._statements import TODAY
 
 _RELEASE = "https://github.com/Gastonju/iris_agent/releases/download/market-data/"
@@ -84,6 +86,13 @@ class TestFeed:
         assert {"Company fundamentals by Sparcero.", "Source: ECB statistics."} < {
             *received.notices
         }
+
+    def test_dollar_rates_never_go_without_their_credit(self, tmp_path: Path) -> None:
+        found = _Site(edition(tmp_path / "robot", book(dollars=DOLLARS)))
+        content = found.manifest
+        del content["sources"]["ecb_rates"]
+        found.manifest = content
+        assert IdeasFeed(tmp_path / "pc", found).refresh(TODAY) is None
 
     @pytest.mark.parametrize("is_worldwide", [True, False])
     def test_an_edition_without_the_credits_from_abroad(
@@ -456,6 +465,57 @@ class TestShownIdeas:
         )
         module = bench.receive(tracked=old)
         assert len(module.ideas) == shown
+
+
+class TestCurrency:
+    """La devise change l'affichage. La liste et le bilan restent les mêmes pour tous."""
+
+    def test_the_choice_is_kept_and_changes_no_idea(self, bench: _Bench) -> None:
+        module = bench.receive(dollars=DOLLARS)
+        in_euros, record, changes = module.ideas, module.record, bench.changes
+        assert module.currency == module.chosen_currency == Currency.EURO
+        module.choose_currency("USD")
+        assert bench.changes == changes + 1
+        assert module.currency == module.chosen_currency == Currency.DOLLAR
+        assert [i.company for i in module.ideas] == [i.company for i in in_euros]
+        assert module.ideas[0].price == pytest.approx(in_euros[0].price * 1.05)
+        assert module.record == record
+        restarted = bench.restart()
+        restarted.start()
+        assert restarted.currency is Currency.DOLLAR
+        restarted.choose_currency("EUR")
+        assert restarted.ideas == in_euros
+
+    def test_the_verdict_never_depends_on_the_currency(self, bench: _Bench) -> None:
+        """Deux idées de poids différents en dollars : la moyenne pourrait y changer de signe."""
+        year_ago = TODAY - timedelta(days=365)
+        other_day = year_ago - timedelta(days=60)
+        old = tuple(
+            tracked(str(n), found_on=year_ago, price_day=day, gain=gain, fund_gain=0.0)
+            for n in range(10)
+            for day, gain in ((year_ago, -0.100), (other_day, 0.099))
+        )
+        dollars = {**DOLLARS, year_ago: 1.2, other_day: 1.0}
+        module = bench.receive(tracked=old, dollars=dollars)
+        assert module.record.failed and not module.ideas
+        module.choose_currency("USD")
+        assert module.currency is Currency.DOLLAR
+        assert judge(module.book.tracked, TODAY).lead > 0  # type: ignore[union-attr, operator]
+        assert module.record.failed and not module.ideas
+
+    def test_euros_until_the_rates_arrive(self, bench: _Bench) -> None:
+        module = bench.receive()
+        module.choose_currency("USD")
+        assert (module.chosen_currency, module.currency) == (Currency.DOLLAR, Currency.EURO)
+        assert module.book == book()
+        bench.publish(dollars=DOLLARS)
+        bench.work()
+        assert module.currency is Currency.DOLLAR
+
+    @pytest.mark.parametrize("saved", ["GBP", 3, ["USD"], None])
+    def test_a_damaged_choice_means_euros(self, bench: _Bench, saved: object) -> None:
+        bench.settings.set("portfolio_currency", saved)
+        assert bench.receive(dollars=DOLLARS).currency is Currency.EURO
 
 
 class TestNewIdeas:

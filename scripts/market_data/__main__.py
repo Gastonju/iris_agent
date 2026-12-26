@@ -308,7 +308,7 @@ def _update_ideas(night: _Night) -> None:
         for source in (sources.ECB_RATES, sources.SPARCERO_ACCOUNTS, sources.IDEAS):
             night.reports[source.name].skip(f"sources absentes : {', '.join(absent)}")
         return
-    rates: dict[str, float] = {}
+    rates: dict[date, dict[str, float]] = {}
     abroad: list[Candidate] = []
     night.attempt(
         sources.ECB_RATES,

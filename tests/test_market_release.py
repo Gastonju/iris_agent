@@ -1074,7 +1074,7 @@ class TestJob:
             (american_prices, "download_prices", source("prices", prices)),
             (sparcero_prices, "download_prices", source("sparcero", [fresh])),
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
-            (ecb_rates, "download_rates", source("rates", {"EUR": 1.0})),
+            (ecb_rates, "download_rates", source("rates", {_DAY: {"EUR": 1.0, "USD": 1.05}})),
             (world_companies, "read_candidates", source("world", [])),
             (ideas, "prepare_ideas", source("ideas", None)),
         )

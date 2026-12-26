@@ -14,6 +14,7 @@ import pytest
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
     Argument,
     Doubt,
@@ -32,6 +33,7 @@ from shared.launcher import ideas_page
 from shared.launcher.country_names import country_name
 from shared.launcher.home_window import SCREEN_HOME, SCREEN_IDEAS, HomeWindow
 from shared.launcher.ideas_page import (
+    CURRENCY_LABELS,
     DISCLAIMER,
     DOUBT_TEXTS,
     OBSTACLE_LABELS,
@@ -49,6 +51,7 @@ from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import THEMES, theme_manager
 from shared.web_file import WebFile
 from tests._ideas import (
+    DOLLARS,
     FILING,
     FRENCH_DOCUMENT,
     LAST_DAY,
@@ -241,7 +244,7 @@ class TestIdeaFromAbroad:
     [
         (Argument(Doubt.REBOUND, -0.05), "il y a deux ans : −5 % depuis."),
         (Argument(Doubt.PILING_STOCKS, 3.237), "+324 % sur un an."),
-        (Argument(Doubt.WHOLE_SECTOR, -0.31), "la moitié ont perdu 31 % ou plus."),
+        (Argument(Doubt.WHOLE_SECTOR, -0.31), "la moitié ont perdu 31 % ou plus, en euros."),
         (Argument(Doubt.HEAVY_DEBT, 4.25), "il faudrait 4,2 ans de résultats"),
         (Argument(Doubt.HEAVY_DEBT), "aucun résultat pour les rembourser."),
     ],
@@ -305,7 +308,7 @@ class TestNothingToShow:
         old = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
         said = _said(_page(make(tracked=old)))
         assert "Iris ne propose plus d'idées" in said and "60,00 €" not in said
-        assert "Écart moyen avec lui : −12,0 points." in said
+        assert "Écart moyen avec lui, en euros : −12,0 points." in said
         assert "Tes thèmes" not in said
 
 
@@ -344,6 +347,41 @@ class TestSearch:
         _button(page, "France").click()
         _button(page, "États-Unis").click()
         assert "Aucune idée dans tes choix en ce moment." in _said(page)
+
+
+class TestCurrency:
+    """Euro ou dollar : la personne choisit, et la page dit ce que cela change."""
+
+    def test_dollars_in_one_click(self, make: Make) -> None:
+        module = make(dollars=DOLLARS)
+        page = _page(module)
+        assert "60,00 €" in _said(page) and "où ils sont en euros" in _said(page)
+        _button(page, "Dollar").click()
+        said = _said(page)
+        for text in (
+            "63,00 $ le 24 décembre 2026, soit −48 % depuis les 120,00 $ du 30 septembre 2026.",
+            "160 M USD au trimestre",
+            "converti au taux officiel de son jour",
+            "convertis au taux de la Banque centrale européenne",
+            "Source: ECB statistics.",
+            "−14 %",
+        ):
+            assert text in said, text
+        assert "€" not in said
+        _button(page, "Euro").click()
+        assert "60,00 €" in _said(page) and "$" not in _said(page)
+
+    def test_a_currency_is_always_chosen(self, make: Make) -> None:
+        page = _page(make(dollars=DOLLARS))
+        _button(page, "Euro").click()
+        assert _button(page, "Euro").isChecked() and not _button(page, "Dollar").isChecked()
+
+    def test_without_the_rates_prices_stay_in_euros_and_it_is_said(self, make: Make) -> None:
+        page = _page(make())
+        _button(page, "Dollar").click()
+        said = _said(page)
+        assert "60,00 €" in said and "les cours restent en euros" in said
+        assert _button(page, "Dollar").isChecked()
 
 
 class TestRecord:
@@ -403,7 +441,7 @@ class TestRecord:
         assert enough == (
             "Idées trouvées depuis le début : 20. Comptes suivants connus pour 20 : la croissance "
             "a tenu 20 fois. Suivies un an : 20, dont 20 qui ont fait mieux que le fonds Monde. "
-            "Écart moyen avec lui : +8,0 points."
+            "Écart moyen avec lui, en euros : +8,0 points."
         )
         doubtful = (replace(good, is_stale=True), *(good,) * 19)
         assert record_text(make(tracked=doubtful).record).endswith(
@@ -482,6 +520,7 @@ def test_every_code_has_a_text() -> None:
     assert set(OBSTACLE_LABELS) == set(Obstacle)
     assert set(THEME_LABELS) == set(Theme)
     assert set(REGION_LABELS) == set(Region)
+    assert set(CURRENCY_LABELS) == set(ideas_page._SYMBOLS) == set(Currency)
     for texts in _MARKET_TEXTS:
         assert set(texts) == set(Market)
 
@@ -499,7 +538,7 @@ def test_every_text_of_the_page_is_translated() -> None:
     texts |= {*THEME_LABELS.values(), *OBSTACLE_LABELS.values(), *DOUBT_TEXTS.values()}
     texts |= {DISCLAIMER, ideas_page._DEBT_WITHOUT_PROFIT}
     texts |= {"Société", "Trouvée le", "Ventes", "Comptes suivants", "Action", "Fonds Monde"}
-    texts |= {*REGION_LABELS.values(), "sans raison visible"}
+    texts |= {*REGION_LABELS.values(), *CURRENCY_LABELS.values(), "sans raison visible"}
     texts |= {"ses comptes du {day}", "son annonce du {day}"}
     texts |= {text for market in _MARKET_TEXTS for text in market.values()}
     texts |= {label for labels in ideas_page.STEP_LABELS.values() for label in labels}

@@ -169,7 +169,7 @@ def _read_edition(manifest: Any, content: bytes, today: date) -> Edition:
     if _digest(content) != _cited_file(manifest)[1]:
         raise UnreadableIdeas("empreinte différente")
     book = read_book(_parse(_decompress(content)), today)
-    return Edition(book, _notices(manifest, Market.WORLD in book.steps))
+    return Edition(book, _notices(manifest, Market.WORLD in book.steps or bool(book.dollars)))
 
 
 def _parse(content: bytes) -> Any:
@@ -179,13 +179,13 @@ def _parse(content: bytes) -> Any:
         raise UnreadableIdeas(f"JSON illisible ({type(error).__name__})") from error
 
 
-def _notices(manifest: Any, is_worldwide: bool) -> tuple[str, ...]:
+def _notices(manifest: Any, uses_all: bool) -> tuple[str, ...]:
     """Mentions obligatoires. Sans elles, ni les cours ni les comptes ne peuvent être montrés."""
     try:
         sources = manifest["sources"]
         # Une édition d'avant la recherche hors des États-Unis ne connaît pas ces sources. Une
         # nuit où elles ont manqué les cite encore : les idées déjà sorties en viennent.
-        abroad = tuple(n for n in _CREDITED_ABROAD if is_worldwide or n in sources)
+        abroad = tuple(n for n in _CREDITED_ABROAD if uses_all or n in sources)
         notices = tuple(sources[name]["attribution"] for name in (*_CREDITED, *abroad))
     except (KeyError, TypeError) as error:
         raise UnreadableIdeas("mention d'une source absente") from error

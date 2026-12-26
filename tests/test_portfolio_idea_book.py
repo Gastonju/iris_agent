@@ -330,6 +330,7 @@ class TestFile:
             for name in ("market", "region", "country", "theme"):
                 del row[name]
             row["sic"] = "3674"
+        del old["dollars"]
         assert read_book(old, TODAY) == now
         assert now.ideas[0].region is Region.UNITED_STATES
         with pytest.raises(UnreadableIdeas):
@@ -380,6 +381,10 @@ class TestFile:
             ("steps", []),
             ("tracked", None),
             ("extra", 1),
+            ("dollars", {"2026-12-28": 1.1}),
+            ("dollars", {"2026-12-24": 0}),
+            ("dollars", {"2026-12-24": "1.1"}),
+            ("dollars", {"24/12/2026": 1.1}),
         ],
     )
     def test_file_as_a_whole(self, field: str, value: object) -> None:
@@ -503,17 +508,23 @@ class TestNight:
     def test_ideas_from_abroad_join_the_american_ones(self, night: Path) -> None:
         report = SourceReport()
         abroad = [foreign("DE0007164600", 2)]
-        ideas.prepare_ideas(night, TODAY, report, abroad, {"EUR": 1.0})
+        rates = {
+            LAST_DAY: {"EUR": 1.0, "USD": 1.05},
+            LAST_DAY - timedelta(1): {"USD": 1.06},
+        }
+        ideas.prepare_ideas(night, TODAY, report, abroad, rates)
         path = night / "ideas.json.gz"
         assert datasets.check_dataset(path, datasets.IDEAS, TODAY).records > 0
         found = read_book(json.loads(gzip.decompress(path.read_bytes())), TODAY)
         assert {idea.company for idea in found.ideas} == {"1", "DE0007164600"}
         assert (report.coverage["world_ideas"], report.coverage["american_ideas"]) == (1, 1)
+        assert found.dollars == {LAST_DAY: 1.05, LAST_DAY - timedelta(1): 1.06}
         # La nuit suivante, le reste du monde a manqué : l'idée reste suivie, et sort de la liste.
         after, _ = self._prepare(night)
         assert [idea.company for idea in after.ideas] == ["1"]
         assert {idea.company for idea in after.tracked} == {"1", "DE0007164600"}
         assert set(after.steps) == {Market.AMERICAN}
+        assert after.dollars == found.dollars
 
     def test_second_night_completes_the_first(self, night: Path) -> None:
         first, _ = self._prepare(night)

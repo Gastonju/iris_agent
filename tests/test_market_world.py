@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import zipfile
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
@@ -45,45 +46,76 @@ class TestRates:
     """Un taux faux déplacerait en silence le seuil de taille de toutes les sociétés."""
 
     @staticmethod
-    def _read(
-        monkeypatch: pytest.MonkeyPatch, *days: str, count: int = 30, rate: str = "1.1723"
-    ) -> tuple[dict[str, float], SourceReport]:
-        codes = [f"A{chr(65 + n // 26)}{chr(65 + n % 26)}" for n in range(count - 1)] + ["USD"]
-        lines = [f"<Cube currency='{code}' rate='{rate}'/>" for code in codes]
-        opened = [f"<Cube time='{day}'>" for day in days]
-        text = "\n".join(["<gesmes:Envelope>", *opened, *lines, "</Cube>"])
+    def _archive(*days: str, count: int = 30, rate: str = "1.1723") -> bytes:
+        codes = [f"A{chr(65 + n // 26)}{chr(65 + n % 26)}" for n in range(count - 1)]
+        # Une devise abandonnée reste dans le fichier, et chaque ligne finit par une virgule.
+        lines = [",".join(["Date", "USD", *codes, "BGN"]) + ","]
+        lines += [",".join([day, rate, *["2.5"] * len(codes), "N/A"]) + "," for day in days]
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as files:
+            files.writestr("eurofxref-hist.csv", "\n".join(lines))
+        return content.getvalue()
 
+    @staticmethod
+    def _read(
+        monkeypatch: pytest.MonkeyPatch, content: bytes
+    ) -> tuple[dict[date, dict[str, float]], SourceReport]:
         def download(url: str, host: str, max_bytes: int) -> io.BytesIO:
-            assert urlsplit(url).hostname == host == "www.ecb.europa.eu" and max_bytes > 0
-            return io.BytesIO(text.encode())
+            assert urlsplit(url).hostname == host == "www.ecb.europa.eu"
+            assert max_bytes > len(content)
+            return io.BytesIO(content)
 
         monkeypatch.setattr(ecb_rates, "download", download)
         report = SourceReport()
         return ecb_rates.download_rates(TODAY, report), report
 
-    def test_units_for_one_euro(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        rates, report = self._read(monkeypatch, "2026-12-24")
-        assert (rates["EUR"], rates["USD"], len(rates)) == (1.0, 1.1723, 31)
-        assert report.coverage == {"currencies": 30, "last_day": "2026-12-24"}
+    def test_units_for_one_euro_each_day(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        days = ("2026-12-24", "2026-12-23", "2026-01-02", "2025-12-31", "1999-01-04")
+        rates, report = self._read(monkeypatch, self._archive(*days))
+        assert set(rates) == {date(2026, 12, 24), date(2026, 12, 23), date(2026, 1, 2)}
+        last = rates[date(2026, 12, 24)]
+        assert (last["EUR"], last["USD"], len(last)) == (1.0, 1.1723, 31)
+        assert report.coverage == {"days": 3, "currencies": 30, "last_day": "2026-12-24"}
 
     @pytest.mark.parametrize(
         ("days", "count", "rate"),
         [
             ((), 30, "1.1"),
-            (("2026-12-24", "2026-12-23"), 30, "1.1"),
+            (("2025-12-24",), 30, "1.1"),
             (("2026-12-18",), 30, "1.1"),
             (("2026-12-27",), 30, "1.1"),
             (("2026-12-24",), 19, "1.1"),
             (("2026-12-24",), 30, "0"),
+            (("2026-12-24",), 30, "inf"),
             (("2026-12-24",), 30, "N/A"),
         ],
-        ids=["sans date", "deux jours", "ancien", "à venir", "coupé", "nul", "sans nombre"],
+        ids=[
+            "sans date",
+            "un an",
+            "ancien",
+            "à venir",
+            "coupé",
+            "nul",
+            "infini",
+            "sans le dollar",
+        ],
     )
     def test_doubtful_file_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, days: tuple[str, ...], count: int, rate: str
     ) -> None:
         with pytest.raises(ValueError, match="taux de la BCE"):
-            self._read(monkeypatch, *days, count=count, rate=rate)
+            self._read(monkeypatch, self._archive(*days, count=count, rate=rate))
+
+    def test_damaged_archive_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        whole = self._archive("2026-12-24")
+        for content in (b"<html>", whole[: len(whole) // 2]):
+            with pytest.raises(ValueError, match="archive abîmée"):
+                self._read(monkeypatch, content)
+
+    def test_huge_content_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(ecb_rates, "_MAX_FILE_BYTES", 10)
+        with pytest.raises(ValueError, match="trop gros"):
+            self._read(monkeypatch, self._archive("2026-12-24"))
 
 
 def _row(end: str, **changes: Any) -> dict[str, Any]:

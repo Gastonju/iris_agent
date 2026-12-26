@@ -12,6 +12,7 @@ import gzip
 import io
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -47,10 +48,10 @@ from scripts.market_data.datasets import (
     SPARCERO_PRICES,
     Family,
 )
+from scripts.market_data.ecb_rates import DOLLAR, EURO
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
 
-_EURO = "EUR"
 # Un millier de sociétés américaines passent les premiers contrôles. Bien moins, et il manque un
 # fichier : « rien de solide » serait alors une panne déguisée.
 _FEWEST_EXAMINED = 300
@@ -64,7 +65,7 @@ def prepare_ideas(
     today: date,
     report: SourceReport,
     abroad: Sequence[Candidate] = (),
-    rates: Mapping[str, float] | None = None,
+    rates: Mapping[date, Mapping[str, float]] | None = None,
 ) -> None:
     """Trie les sociétés, met à jour le bilan, et écrit le fichier d'idées.
 
@@ -74,7 +75,8 @@ def prepare_ideas(
         report: Compte rendu à remplir.
         abroad: Sociétés hors des États-Unis, vide si leurs sources ont manqué : leurs idées ne sont
             alors pas cherchées, et celles déjà sorties gardent leur dernier résultat.
-        rates: Unités de chaque devise pour un euro.
+        rates: Unités de chaque devise pour un euro, par jour. Sans eux, ceux du dollar déjà
+            publiés restent en place.
 
     Raises:
         ValueError: Un fichier manque ou ne se lit pas : les idées de la veille restent en ligne.
@@ -86,14 +88,17 @@ def prepare_ideas(
         fund = _read_prices(directory, EURONEXT_PRICES, {WORLD_FUND}).get(WORLD_FUND, {})
     except (UnreadableIdeas, UnreadableAccounts, UnreadableCompanies, UnreadablePrices) as error:
         raise ValueError(str(error)) from error
-    search = find_ideas(candidates, today, rates)
+    search = find_ideas(candidates, today, rates[max(rates)] if rates else None)
     examined = search.steps.get(Market.AMERICAN, SearchSteps()).examined
     if examined < _FEWEST_EXAMINED:
         raise ValueError(f"seulement {examined} sociétés lisibles")
     if not fund:
         report.miss("cours du fonds Monde absent")
     closes = {day: price.close for day, price in fund.items()}
-    updated = update_book(book, search, candidates, closes, today)
+    dollars = book.dollars if book else {}
+    if rates:
+        dollars = {day: known[DOLLAR] for day, known in rates.items()}
+    updated = replace(update_book(book, search, candidates, closes, today), dollars=dollars)
     _measure(updated, report)
     write_json(path, write_book(updated))
 
@@ -147,7 +152,7 @@ def _read_prices(directory: Path, family: Family, wanted: Collection[str]) -> _P
     """Cours en euros des titres voulus, dans tous les fichiers de cette famille."""
     found: dict[str, dict[date, TradedPrice]] = defaultdict(dict)
     for row in _rows(directory, family):
-        if row["isin"] in wanted and row["currency"] == _EURO:
+        if row["isin"] in wanted and row["currency"] == EURO:
             price = TradedPrice(float(row["close"]), float(row["turnover"]))
             found[row["isin"]][date.fromisoformat(row["day"])] = price
     return found

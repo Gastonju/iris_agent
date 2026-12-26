@@ -347,6 +347,7 @@ class IdeaBook:
         steps: Compte des étapes de ce tri, pour chaque marché cherché ce jour-là.
         ideas: Idées du jour, la plus appuyée en premier.
         tracked: Toutes les idées sorties depuis le début, de la plus ancienne à la plus récente.
+        dollars: Dollars pour un euro, par jour ouvré. Vide si ces taux n'ont jamais été reçus.
     """
 
     searched_on: date
@@ -354,3 +355,4 @@ class IdeaBook:
     steps: Mapping[Market, SearchSteps]
     ideas: tuple[Idea, ...] = ()
     tracked: tuple[TrackedIdea, ...] = ()
+    dollars: Mapping[date, float] = field(default_factory=dict)

@@ -76,6 +76,9 @@ THEME_LABELS = {
     "media": "Médias",
     "other": "Autres",
 }
+_EURO, _DOLLAR = "EUR", "USD"
+CURRENCY_LABELS = {_EURO: "Euro", _DOLLAR: "Dollar"}
+_SYMBOLS = {_EURO: "€", _DOLLAR: "$"}
 OBSTACLE_LABELS = {
     "dilution": "beaucoup de nouvelles actions créées",
     "cash_goes_out": "plus d'argent qui sort que d'argent qui rentre",
@@ -104,8 +107,8 @@ DOUBT_TEXTS = {
         "produit."
     ),
     "whole_sector": (
-        "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus. La "
-        "raison ne vient peut-être pas d'elle."
+        "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus, en "
+        "euros. La raison ne vient peut-être pas d'elle."
     ),
     "heavy_debt": "Sa dette est lourde : il faudrait {years} ans de résultats pour la rembourser.",
     "maybe_bought": (
@@ -250,8 +253,8 @@ def _number(value: float, decimals: int, *, signed: bool = False) -> str:
     return f"{sign}{digits}"
 
 
-def _euros(amount: float) -> str:
-    return QLocale(translator.language).toCurrencyString(amount, "€", 2)
+def _price(amount: float, currency: str) -> str:
+    return QLocale(translator.language).toCurrencyString(amount, _SYMBOLS[currency], 2)
 
 
 def _sales(amount: float, currency: str) -> str:
@@ -435,10 +438,10 @@ class IdeasPage(QWidget):
             (
                 tr("Action"),
                 tr("{price} le {day}, soit {fall} depuis les {high} du {high_day}.").format(
-                    price=_euros(idea.price),
+                    price=_price(idea.price, self._ideas.currency),
                     day=long_date(idea.price_day),
                     fall=percent(idea.fall),
-                    high=_euros(idea.high),
+                    high=_price(idea.high, self._ideas.currency),
                     high_day=long_date(idea.high_day),
                 ),
             ),
@@ -540,7 +543,11 @@ class IdeasPage(QWidget):
             ]
             if announcement:
                 parts.append(tr("À lire aussi, car Iris ne l'a pas lue : {announcement}."))
-        parts.append(tr("Cours : Sparcero."))
+        parts.append(
+            tr("Cours : Sparcero, convertis au taux de la Banque centrale européenne.")
+            if self._ideas.currency == _DOLLAR
+            else tr("Cours : Sparcero.")
+        )
         text = escape(" ".join(parts)).format(accounts=accounts, announcement=announcement)
         label = _text("", self._theme.slate_500, size=11)
         label.setTextFormat(Qt.TextFormat.RichText)
@@ -552,7 +559,7 @@ class IdeasPage(QWidget):
     # ─── Choix et tri ─────────────────────────────────────────────────────────
 
     def _choices(self) -> QWidget:
-        """Parties du monde et thèmes : ils cachent des idées, sans en changer aucune."""
+        """Parties du monde, thèmes et devise : la liste publiée, elle, ne change pas."""
         theme, ideas = self._theme, self._ideas
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = _column(card)
@@ -566,7 +573,30 @@ class IdeasPage(QWidget):
         layout.addLayout(
             self._chips(THEME_LABELS, ideas.themes, ideas.chosen_themes, ideas.choose_theme)
         )
+        title = tr("Ta devise pour les cours")
+        layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
+        layout.addLayout(
+            self._chips(
+                CURRENCY_LABELS,
+                ideas.currencies,
+                {ideas.chosen_currency},
+                # Une devise est toujours choisie : recliquer dessus ne l'enlève pas.
+                lambda currency, _: ideas.choose_currency(currency),
+            )
+        )
+        layout.addWidget(_text(self._currency_note(), theme.slate_500, size=12))
         return card
+
+    def _currency_note(self) -> str:
+        if self._ideas.currency != self._ideas.chosen_currency:
+            return tr("Iris n'a pas encore reçu les taux du dollar : les cours restent en euros.")
+        if self._ideas.currency == _DOLLAR:
+            return tr(
+                "Chaque cours est converti au taux officiel de son jour. Les baisses et les gains "
+                "changent donc un peu, car le dollar bouge aussi. Le tri et le bilan se font "
+                "toujours en euros, pour rester les mêmes pour tout le monde."
+            )
+        return tr("Les cours viennent de bourses européennes, où ils sont en euros.")
 
     def _chips(
         self,
@@ -617,8 +647,8 @@ class IdeasPage(QWidget):
                 missing = tr("Des données ont manqué ce jour-là : aucune idée n'y a été cherchée.")
                 layout.addWidget(_text(missing, theme.slate_700, size=12))
         limits = tr(
-            "Les cours sont en euros. Iris ne lit ni la presse, ni les décisions de justice ou "
-            "des autorités : la raison d'une baisse peut s'y trouver."
+            "Iris ne lit ni la presse, ni les décisions de justice ou des autorités : la raison "
+            "d'une baisse peut s'y trouver."
         )
         layout.addWidget(_text(limits, theme.slate_500, size=12))
         return card
@@ -766,7 +796,7 @@ def record_text(record: RecordItem) -> str:
     else:
         judged = tr(
             "Suivies un an : {n}, dont {ahead} qui ont fait mieux que le fonds Monde. Écart moyen "
-            "avec lui : {points} points."
+            "avec lui, en euros : {points} points."
         ).format(
             n=record.judged, ahead=record.ahead, points=_number(record.lead * 100, 1, signed=True)
         )
