@@ -6,6 +6,7 @@ from shared.i18n.translator import (
     SUPPORTED_LANGUAGES,
     Translator,
     long_date,
+    month_and_year,
     tr,
     translator,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "SUPPORTED_LANGUAGES",
     "Translator",
     "long_date",
+    "month_and_year",
     "tr",
     "translator",
 ]

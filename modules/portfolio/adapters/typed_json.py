@@ -7,7 +7,7 @@ refusé.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import is_dataclass
 from datetime import date
 from enum import StrEnum
@@ -80,3 +80,17 @@ def require(correct: bool, problem: str) -> None:
     """
     if not correct:
         raise ValueError(problem)
+
+
+def require_different(found: Iterable[object], problem: str) -> None:
+    """Refuse tout le fichier si une valeur y revient deux fois.
+
+    Args:
+        found: Les valeurs.
+        problem: Ce qui ne va pas, si l'une revient.
+
+    Raises:
+        ValueError: L'une revient.
+    """
+    kept = list(found)
+    require(len(set(kept)) == len(kept), problem)

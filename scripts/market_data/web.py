@@ -85,13 +85,29 @@ def usage() -> dict[str, Usage]:
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Ne suit aucune redirection : elle devient une réponse refusée, comme une page absente.
 
-    Aucune source n'en a besoin. Si l'une déménage, son adresse se corrige ici, à la main.
+    Si une source déménage, son adresse se corrige ici, à la main.
     """
 
     def redirect_request(
         self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
     ) -> None:
         """Laisse la redirection sans suite."""
+
+
+class _RedirectToItself(urllib.request.HTTPRedirectHandler):
+    """Suit un site qui renvoie vers une adresse signée, sans jamais en sortir."""
+
+    max_redirections = 1
+
+    def __init__(self, host: str) -> None:
+        self._host = host
+
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        """Refuse toute adresse d'un autre site."""
+        _check_address(newurl, self._host)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def download(
@@ -101,13 +117,14 @@ def download(
     contact: str = "",
     key: str = "",
     key_parameter: str = "",
+    redirects_to_itself: bool = False,
 ) -> IO[bytes]:
     """Télécharge un fichier, avec quelques essais de plus en plus espacés.
 
     Args:
         url: Adresse du fichier. Elle peut venir d'une réponse, donc elle est contrôlée.
         host: Seul site accepté. Il vient toujours d'une constante du programme, jamais d'une
-            réponse. Aucune redirection n'est suivie, même vers lui.
+            réponse.
         max_bytes: Taille au-delà de laquelle le fichier est refusé.
         contact: Adresse e-mail à donner aux sites qui l'exigent d'un programme.
         key: Clé d'accès, envoyée dans l'en-tête et non dans l'adresse, qui finit dans les
@@ -115,6 +132,8 @@ def download(
         key_parameter: Pour un site qui n'accepte la clé que dans l'adresse, nom sous lequel il
             l'attend. Elle y est ajoutée au dernier moment : ni les journaux ni les erreurs de ce
             programme ne la contiennent.
+        redirects_to_itself: Vrai pour un site qui renvoie vers une autre de ses adresses. Une seule
+            redirection est alors suivie. Sinon, aucune.
 
     Returns:
         Le fichier, effacé tout seul une fois fermé.
@@ -127,7 +146,10 @@ def download(
     for attempt in range(1, _ATTEMPTS + 1):
         asked_wait = None
         try:
-            return _download_once(url, host, max_bytes, contact, key, key_parameter)
+            opener = urllib.request.build_opener(
+                _RedirectToItself(host) if redirects_to_itself else _NoRedirect
+            )
+            return _download_once(opener, url, host, max_bytes, contact, key, key_parameter)
         except urllib.error.HTTPError as error:
             # Une demande refusée le sera encore : seule une panne, ou un site qui demande de
             # ralentir, mérite un autre essai.
@@ -186,7 +208,13 @@ def _check_address(url: str, host: str) -> None:
 
 
 def _download_once(
-    url: str, host: str, max_bytes: int, contact: str, key: str, key_parameter: str
+    opener: urllib.request.OpenerDirector,
+    url: str,
+    host: str,
+    max_bytes: int,
+    contact: str,
+    key: str,
+    key_parameter: str,
 ) -> IO[bytes]:
     headers = {"User-Agent": f"{_USER_AGENT} {contact}".strip()}
     if key_parameter:
@@ -194,7 +222,6 @@ def _download_once(
     elif key:
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)  # noqa: S310
-    opener = urllib.request.build_opener(_NoRedirect)
     _traffic.wait_turn(host)
     _traffic.count(host, requests=1)
     content = SpooledTemporaryFile(_MEMORY_BYTES)

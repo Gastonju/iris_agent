@@ -24,6 +24,14 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Tendances calculées par Iris (`trends`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | GDELT, titres de presse (`press`) | `restricted` | 2026-12-26 | Les comptes oui ; des titres, seulement quelques-uns avec leur lien | **Pas avant un avis de juriste sur les titres** |
 | Actualité calculée par Iris (`news`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
+| BCE, taux des États et taux directeur (`ecb_yields`) | `verified` | 2026-12-26 | Oui | Oui |
+| Trésor américain, taux (`us_treasury`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| Eurostat, hausse des prix (`eurostat`) | `verified` | 2026-12-26 | Oui | Oui |
+| BLS, prix américains (`bls`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| Banque mondiale, croissance (`world_bank`) | `verified` | 2026-12-26 | Oui | Oui |
+| CFTC, paris des fonds (`cftc`) | `verified` | 2026-12-26 | Oui | Oui |
+| EIA, gaz en réserve (`eia`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
 
 Ce que veut dire chaque statut :
 
@@ -395,6 +403,88 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   d'avance et les mêmes pour tous ; l'avis de l'AMF ou d'un juriste est à demander avant de les
   montrer à beaucoup de monde.
 
+## BCE, taux des États et taux directeur : `ecb_yields`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : la même [politique de réutilisation](https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html)
+  que pour ses taux de change : gratuit, commercial compris, source citée, chiffres non modifiés.
+- **Données** : taux à trois mois, deux ans et dix ans des États de la zone euro notés AAA, et taux des
+  dépôts des banques à la BCE. Le dernier jour, et celui d'un an plus tôt.
+- **Adresse** : `https://data-api.ecb.europa.eu/service/data/…`, sans clé.
+- **Mention** : « Source: ECB statistics. »
+
+## Trésor américain, taux : `us_treasury`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : [fiche du catalogue public américain](https://catalog.data.gov/dataset/interest-rate-statistics-daily-treasury-yield-curve-rates),
+  qui range ces taux sous la licence Creative Commons CC0, donc sans condition.
+- **Données** : taux à trois mois, deux ans et dix ans, et taux à dix ans une fois retirée l'inflation
+  attendue. Fichiers publics du site du Trésor, sans clé.
+- **Question ouverte** : le site du Trésor lui-même ne dit rien de la réutilisation. La seule preuve
+  est celle du catalogue.
+
+## Eurostat, hausse des prix : `eurostat`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : https://ec.europa.eu/eurostat/help/copyright-notice : réutilisation permise, commerciale
+  comprise, si la source est citée et si un changement est signalé.
+- **Données** : hausse des prix sur un an (indice harmonisé) de la zone euro, de la France, de
+  l'Allemagne, de l'Italie, de l'Espagne et de la Belgique.
+- **Limite** : la page exclut de l'usage commercial certaines données de pays hors de l'Union. Iris
+  n'en lit aucune.
+- **Mention** : « *Source: Eurostat. Selected and rounded by Iris.* »
+
+## BLS, prix américains : `bls`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : https://www.bls.gov/bls/linksite.htm : les chiffres du BLS sont dans le domaine public,
+  avec une demande de citer la source.
+- **Données** : l'indice des prix à la consommation américain, par l'accès public sans clé. Iris en
+  calcule la hausse sur un an.
+- **Mention** : les [conditions de cet accès](https://www.bls.gov/developers/termsOfService.htm)
+  imposent la phrase « *BLS.gov cannot vouch for the data or analyses derived from these data after the
+  data have been retrieved from BLS.gov.* »
+- **Question ouverte** : le site refuse les programmes. Ces deux textes ont été lus à travers un moteur
+  de recherche ; **une personne doit les relire sur le site**.
+
+## Banque mondiale, croissance : `world_bank`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : https://datacatalog.worldbank.org/public-licenses : les indicateurs du développement
+  mondial sont sous licence Creative Commons CC BY 4.0, commerciale comprise, avec la source.
+- **Données** : croissance et hausse des prix de quinze pays, dernière année connue.
+- **Limite** : ses prix mensuels des matières premières ont une autre page, sans licence claire
+  trouvée. Iris ne les lit pas.
+- **Mention** : « *World Development Indicators, The World Bank, CC BY 4.0.* »
+
+## CFTC, paris des fonds : `cftc`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : https://www.cftc.gov/WebPolicy/index.htm : textes et chiffres dans le domaine public ; la
+  CFTC demande à être citée.
+- **Données** : ce que les fonds spéculatifs détiennent chaque mardi sur les contrats à terme de sept
+  matières premières et huit monnaies. Iris publie l'écart entre achats et ventes, et sa place dans
+  les trois dernières années.
+- **Adresse** : `https://publicreporting.cftc.gov/resource/…`, sans clé.
+
+## EIA, gaz en réserve : `eia`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : https://www.eia.gov/about/copyrights_reuse.php : domaine public, avec la source et la date.
+- **Données** : le gaz en réserve aux États-Unis chaque semaine, comparé à la moyenne de cinq ans.
+- **Question ouverte** : le site refuse les programmes, sauf cette adresse prévue pour eux
+  (`https://ir.eia.gov/ngs/wngsr.json`). La page de preuve a été lue à travers un moteur de recherche ;
+  **une personne doit la relire sur le site**.
+- **Pas lu** : les réserves de pétrole demandent une clé.
+
+## Chiffres de l'économie réunis par Iris : `economy`
+
+- **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : les chiffres des sept sources au-dessus, dans un seul fichier (`economy.json.gz`). Si
+  l'une est en panne, ses derniers chiffres restent, avec leur date, puis disparaissent.
+- **Mentions** : celles des sept sources, toutes affichées en bas de l'onglet « Économie ».
+
 ---
 
 ## Sources écartées
@@ -406,6 +496,16 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 | [Alpha Vantage](https://www.alphavantage.co/realtime_data_policy/), [EODData](https://eoddata.com/products/Default.aspx), [EODHD](https://eodhd.com/pricing), [Marketstack](https://marketstack.com/pricing), [Intrinio](https://intrinio.com/guides/stock-prices-bronze) | Aucun droit de republier gratuitement trouvé. Conditions pas étudiées en détail |
 | Inde, [NSE](https://www.nseindia.com/nse-terms-of-use) | Republier demande leur accord écrit |
 | [IEX, historique](https://iextrading.com/trading/market-data/) | Gratuit, mais une seule bourse américaine et des conditions propres, pas encore lues |
+
+Étudiées pour l'économie et les matières premières, et pas lues :
+
+| Source | Pourquoi |
+|---|---|
+| Réserve fédérale de Saint-Louis (FRED, ALFRED) | Usage personnel par défaut, et beaucoup de ses séries appartiennent à d'autres. Iris va chercher les mêmes chiffres à leur source |
+| FMI | Le site refuse les programmes ; un usage commercial demande son accord |
+| OCDE, Agence internationale de l'énergie | Conditions différentes selon les séries, pas encore étudiées une par une |
+| [FAO](https://www.fao.org/faostat/en/#home) | Données libres, mais interdites dans tout ce qui fait la promotion d'une entreprise |
+| Office européen des brevets | Contrat et quotas ; pas de droit simple de redonner les données |
 
 Étudiées pour compléter Sparcero hors des États-Unis, et gardées en réserve :
 

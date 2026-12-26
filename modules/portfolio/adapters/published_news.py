@@ -6,12 +6,12 @@ seule valeur impossible, ou une adresse douteuse, et il est refusé en entier.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, typed
+from modules.portfolio.adapters.typed_json import plain, require, require_different, typed
 from modules.portfolio.entities.news import (
     Attention,
     EventReport,
@@ -65,8 +65,8 @@ def _check_book(book: NewsBook, today: date) -> None:
     require(book.read_until <= today, "date impossible")
     require(book.titles > 0 and book.sites > 0, "aucun titre lu")
     require(bool(book.attention), "aucun sujet")
-    _require_different([found.topic for found in book.attention], "sujet en double")
-    _require_different([report.event for report in book.events], "événement en double")
+    require_different([found.topic for found in book.attention], "sujet en double")
+    require_different([report.event for report in book.events], "événement en double")
     for found in book.attention:
         _check_attention(found, book.read_until)
     for report in book.events:
@@ -91,7 +91,7 @@ def _check_event(report: EventReport, last: date) -> None:
     require(bool(report.headlines), "événement sans article")
     _check_headlines(report.headlines, last)
     require(bool(report.effects), "événement sans hypothèse")
-    _require_different([effect.topic for effect in report.effects], "hypothèse en double")
+    require_different([effect.topic for effect in report.effects], "hypothèse en double")
     moves = [move for effect in report.effects for move in effect.moves.values()]
     require(all(move.gain >= -1 and move.world >= -1 for move in moves), "évolution impossible")
 
@@ -102,8 +102,3 @@ def _check_headlines(headlines: Sequence[Headline], last: date) -> None:
         require(last - _HEADLINES_WINDOW < headline.day <= last, "article hors de la semaine")
         require(bool(headline.title.strip()), "titre vide")
         require(is_article_address(headline.address, headline.site), "adresse douteuse")
-
-
-def _require_different(found: Iterable[object], problem: str) -> None:
-    kept = list(found)
-    require(len(set(kept)) == len(kept), problem)

@@ -246,16 +246,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "bilan des anciennes. Montre aussi les tendances des matières premières, des secteurs, des "
         "pays, des obligations d'État et des devises : ce qui bouge avec, de quoi se méfier, et "
         "les ETF à étudier avec leurs frais. Dit de quels événements parle la presse, et ce que "
-        "les prix ont fait depuis. Tu choisis l'euro ou le dollar. Retrouve une action ou un ETF "
-        "avec quelques lettres de son nom. Iris n'est pas un conseiller financier."
+        "les prix ont fait depuis. Donne les taux, la hausse des prix et les paris des fonds, en "
+        "chiffres officiels. Tu choisis l'euro ou le dollar. Retrouve une action ou un ETF avec "
+        "quelques lettres de son nom. Iris n'est pas un conseiller financier."
     ): (
         "Looks all over the world for companies whose sales are rising fast and whose share price "
         "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
         "and how past ones turned out. Also shows the trends of raw materials, sectors, countries, "
         "government bonds and currencies: what moves with them, what to be wary of, and the ETFs "
         "to study with their fees. Tells which events the press covers, and what prices have done "
-        "since. You choose euros or dollars. Finds a share or an ETF from a few letters of its "
-        "name. Iris is not a financial adviser."
+        "since. Gives interest rates, inflation and what funds bet on, in official figures. You "
+        "choose euros or dollars. Finds a share or an ETF from a few letters of its name. Iris is "
+        "not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -2295,6 +2297,156 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un accord de paix, ou des budgets votés plus petits que prévu.": (
         "A peace deal, or budgets voted smaller than planned."
     ),
+    # Onglet « Économie » (shared/launcher/economy_page.py)
+    "Économie": "Economy",
+    "Zone euro": "Euro area",
+    "Belgique": "Belgium",
+    "Espagne": "Spain",
+    "Italie": "Italy",
+    "Suisse": "Switzerland",
+    "Norvège": "Norway",
+    "Australie": "Australia",
+    "Afrique du Sud": "South Africa",
+    "Iris ne va plus chercher les chiffres de l'économie.": (
+        "Iris no longer fetches economic figures."
+    ),
+    "Iris va chercher les chiffres de l'économie…": "Iris is fetching economic figures…",
+    "Pas encore de chiffres": "No figures yet",
+    (
+        "Les chiffres officiels qui pèsent sur presque tous les placements. Tout le monde les "
+        "connaît déjà : ils servent à comprendre, pas à deviner la suite."
+    ): (
+        "The official figures that weigh on almost every investment. Everyone already knows them: "
+        "they help you understand, not guess what comes next."
+    ),
+    "Ce que rapporte l'argent prêté aux États": "What lending to governments pays",
+    "C'est le minimum à battre : un placement risqué qui rapporte moins ne paie pas son risque.": (
+        "This is the minimum to beat: a risky investment that pays less does not pay for its risk."
+    ),
+    "3 mois": "3 months",
+    "2 ans": "2 years",
+    "10 ans": "10 years",
+    "{change} en un an": "{change} in a year",
+    "{n} point": "{n} points",
+    "{n} points": "{n} points",
+    "La banque centrale paie {rate} à l'argent que les banques lui laissent.": (
+        "The central bank pays {rate} on the money banks leave with it."
+    ),
+    (
+        "À dix ans, le taux a monté de {change} en un an. Les obligations déjà émises ont donc "
+        "perdu de la valeur, surtout les plus longues."
+    ): (
+        "The ten-year rate rose by {change} in a year. Bonds already issued therefore lost value, "
+        "above all the longest ones."
+    ),
+    (
+        "À dix ans, le taux a baissé de {change} en un an. Les obligations déjà émises ont donc "
+        "pris de la valeur, surtout les plus longues."
+    ): (
+        "The ten-year rate fell by {change} in a year. Bonds already issued therefore gained "
+        "value, above all the longest ones."
+    ),
+    "À dix ans, le taux n'a presque pas bougé en un an.": (
+        "The ten-year rate has hardly moved in a year."
+    ),
+    "Iris ne connaît pas le taux à dix ans d'il y a un an.": (
+        "Iris does not know the ten-year rate of a year ago."
+    ),
+    (
+        "Une fois l'inflation attendue retirée, il reste {rate} par an. Plus ce chiffre monte, "
+        "plus l'or, qui ne verse rien, a de la concurrence."
+    ): (
+        "Once expected inflation is taken out, {rate} a year is left. The higher this figure, the "
+        "more competition for gold, which pays nothing."
+    ),
+    (
+        "Prêter deux ans rapporte plus que prêter dix ans. C'est rare, et cela a souvent précédé "
+        "un ralentissement, sans jamais dire quand."
+    ): (
+        "Lending for two years pays more than lending for ten. This is rare, and it often came "
+        "before a slowdown, without ever saying when."
+    ),
+    (
+        "Placé trois mois, l'argent rapporte {gap} de plus en dollars qu'en euros. Ce n'est pas un "
+        "cadeau : si le dollar baisse, il peut tout reprendre."
+    ): (
+        "Placed for three months, money pays {gap} more in dollars than in euros. It is not a "
+        "gift: if the dollar falls, it can take it all back."
+    ),
+    (
+        "Placé trois mois, l'argent rapporte {gap} de plus en euros qu'en dollars. Ce n'est pas un "
+        "cadeau : si l'euro baisse, il peut tout reprendre."
+    ): (
+        "Placed for three months, money pays {gap} more in euros than in dollars. It is not a "
+        "gift: if the euro falls, it can take it all back."
+    ),
+    "La hausse des prix": "Rising prices",
+    (
+        "Les banques centrales visent {target} par an. Quand les prix montent plus vite, elles "
+        "gardent souvent des taux élevés, et l'argent qui dort perd de sa valeur."
+    ): (
+        "Central banks aim for {target} a year. When prices rise faster, they often keep rates "
+        "high, and idle money loses value."
+    ),
+    "Sur un an": "Over a year",
+    "Un an plus tôt": "A year earlier",
+    "Où sont les fonds qui parient": "Where hedge funds stand",
+    (
+        "Chaque semaine, les États-Unis publient ce que les fonds spéculatifs ont acheté et vendu "
+        "à terme. Quand ils penchent beaucoup plus que d'habitude d'un côté, un changement d'avis "
+        "peut faire bouger le prix très vite dans l'autre sens."
+    ): (
+        "Every week, the United States publishes what hedge funds have bought and sold on futures "
+        "markets. When they lean much further than usual to one side, a change of mind can move "
+        "the price very fast the other way."
+    ),
+    "Bien plus acheteurs que d'habitude": "Buying far more than usual",
+    "Bien moins acheteurs que d'habitude": "Buying far less than usual",
+    "Plus acheteurs que {share} des semaines depuis trois ans.": (
+        "Buying more than in {share} of the weeks of the past three years."
+    ),
+    "Moins acheteurs que {share} des semaines depuis trois ans.": (
+        "Buying less than in {share} of the weeks of the past three years."
+    ),
+    "À gauche : moins acheteurs que d'habitude. À droite : plus.": (
+        "Left: buying less than usual. Right: buying more."
+    ),
+    "Aucun sujet suivi n'est dans ce cas cette semaine.": (
+        "No topic followed is in this case this week."
+    ),
+    (
+        "Gaz en réserve aux États-Unis au {day} : {gap} de plus que d'habitude à cette date. Une "
+        "réserve pleine pèse souvent sur le prix."
+    ): (
+        "Gas in storage in the United States on {day}: {gap} more than usual at this date. Full "
+        "storage often weighs on the price."
+    ),
+    (
+        "Gaz en réserve aux États-Unis au {day} : {gap} de moins que d'habitude à cette date. Une "
+        "réserve basse soutient souvent le prix."
+    ): (
+        "Gas in storage in the United States on {day}: {gap} less than usual at this date. Low "
+        "storage often supports the price."
+    ),
+    "Les paris des fonds spéculatifs": "Hedge funds' bets",
+    "La croissance des pays": "Growth by country",
+    (
+        "Dernière année complète connue. Un pays qui grandit vite ne donne pas forcément une "
+        "bourse qui monte : ce que tout le monde attend est déjà dans les prix."
+    ): (
+        "Latest full year known. A country that grows fast does not always make its stock market "
+        "rise: what everyone expects is already in prices."
+    ),
+    "Croissance": "Growth",
+    "Hausse des prix": "Price rise",
+    "Année": "Year",
+    (
+        "Il manque les réserves de pétrole, les prix à terme et les taux des autres pays : aucune "
+        "source gratuite trouvée ne permet de les montrer à tout le monde."
+    ): (
+        "Oil stocks, futures prices and other countries' rates are missing: no free source found "
+        "allows showing them to everyone."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}
@@ -2355,3 +2507,9 @@ def long_date(moment: date) -> str:
     """Date en toutes lettres dans la langue de l'interface : « 24 décembre 2026 »."""
     day = QDate(moment.year, moment.month, moment.day)
     return QLocale(translator.language).toString(day, "d MMMM yyyy")
+
+
+def month_and_year(moment: date) -> str:
+    """Mois en toutes lettres dans la langue de l'interface : « novembre 2026 »."""
+    day = QDate(moment.year, moment.month, moment.day)
+    return QLocale(translator.language).toString(day, "MMMM yyyy")

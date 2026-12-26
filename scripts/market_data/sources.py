@@ -15,12 +15,16 @@ from scripts.market_data import (
     ecb_rates,
     euronext_prices,
     french_accounts,
+    futures_positions,
+    gas_storage,
     gdelt,
     listed_securities,
+    living_costs,
     sec,
     sparcero_accounts,
     sparcero_etfs,
     sparcero_prices,
+    state_rates,
 )
 
 # Des conditions changent sans prévenir : au-delà, il faut les relire avant de publier du neuf.
@@ -269,6 +273,86 @@ NEWS = Source(
     caveat="What people talk about is not what is worth buying. Expected effects are hypotheses,"
     " the same for everyone.",
 )
+# Mêmes conditions que ses taux de change.
+ECB_YIELDS = Source(
+    "ecb_yields",
+    "European Central Bank",
+    "https://data.ecb.europa.eu/data/datasets/YC",
+    Licence.VERIFIED,
+    ECB_RATES.evidence,
+    date(2026, 12, 26),
+    state_rates.ECB_NOTICE,
+)
+# Le catalogue du gouvernement américain range ces taux dans le domaine public ; le site du Trésor
+# lui-même n'en dit rien.
+US_TREASURY = Source(
+    "us_treasury",
+    "U.S. Department of the Treasury",
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "TextView?type=daily_treasury_yield_curve",
+    Licence.RESTRICTED,
+    "https://catalog.data.gov/dataset/interest-rate-statistics-daily-treasury-yield-curve-rates",
+    date(2026, 12, 26),
+    state_rates.TREASURY_NOTICE,
+)
+EUROSTAT = Source(
+    "eurostat",
+    "Eurostat",
+    "https://ec.europa.eu/eurostat/databrowser/view/prc_hicp_minr/default/table",
+    Licence.VERIFIED,
+    "https://ec.europa.eu/eurostat/help/copyright-notice",
+    date(2026, 12, 26),
+    living_costs.EUROSTAT_NOTICE,
+)
+# Le BLS et l'EIA disent leurs chiffres dans le domaine public, mais leurs sites refusent les
+# programmes : ce texte a été lu par un moteur de recherche, et reste à relire à la source.
+BLS = Source(
+    "bls",
+    "U.S. Bureau of Labor Statistics",
+    "https://www.bls.gov/cpi/",
+    Licence.RESTRICTED,
+    "https://www.bls.gov/bls/linksite.htm",
+    date(2026, 12, 26),
+    living_costs.BLS_NOTICE,
+)
+WORLD_BANK = Source(
+    "world_bank",
+    "The World Bank",
+    "https://datatopics.worldbank.org/world-development-indicators/",
+    Licence.VERIFIED,
+    "https://datacatalog.worldbank.org/public-licenses",
+    date(2026, 12, 26),
+    living_costs.WORLD_BANK_NOTICE,
+)
+CFTC = Source(
+    "cftc",
+    "U.S. Commodity Futures Trading Commission",
+    "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm",
+    Licence.VERIFIED,
+    "https://www.cftc.gov/WebPolicy/index.htm",
+    date(2026, 12, 26),
+    futures_positions.NOTICE,
+)
+EIA = Source(
+    "eia",
+    "U.S. Energy Information Administration",
+    "https://ir.eia.gov/ngs/ngs.html",
+    Licence.RESTRICTED,
+    "https://www.eia.gov/about/copyrights_reuse.php",
+    date(2026, 12, 26),
+    gas_storage.NOTICE,
+)
+ECONOMY_INPUTS = (ECB_YIELDS, US_TREASURY, EUROSTAT, BLS, WORLD_BANK, CFTC, EIA)
+ECONOMY = Source(
+    "economy",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/scripts/market_data/economy.py",
+    max((source.licence for source in ECONOMY_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in ECONOMY_INPUTS),
+    "Economic figures gathered by Iris from official sources. Not investment advice.",
+    caveat="Official figures are often revised after their first release.",
+)
 SOURCES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -285,4 +369,6 @@ SOURCES = (
     TRENDS,
     PRESS,
     NEWS,
+    *ECONOMY_INPUTS,
+    ECONOMY,
 )
