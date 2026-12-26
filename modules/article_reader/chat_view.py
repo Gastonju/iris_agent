@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from modules.article_reader.audio_bar import AudioBar
 from modules.article_reader.formula_text import text_with_formulas
 from modules.article_reader.notebook import Note
 from modules.article_reader.reading import Answer, Problem
@@ -26,6 +25,7 @@ from shared.side_panel.parts import panel_button, panel_label
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX
 from shared.side_panel.themed_view import ThemedView
 from shared.ui_theme.theme import theme_manager
+from shared.voice.audio_bar import AudioBar
 
 _SPACING_PX = 10
 _ANSWER_SPACING_PX = 6

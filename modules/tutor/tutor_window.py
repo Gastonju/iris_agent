@@ -58,6 +58,7 @@ _UNDERSTAND_MODES = {
     StudyMode.MAP: "Carte mentale",
     StudyMode.GUIDE: "Guide d'étude",
     StudyMode.EXPLAIN: "Explications",
+    StudyMode.PODCAST: "Podcast",
 }
 # Ce que l'élève vient faire, et comment. Un clic sur l'espace ouvre la première façon.
 _SPACES = (

@@ -21,7 +21,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(SPECPATH).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from modules.article_reader.voice import VOICE_DIR_NAME, voice_dir
+from shared.voice.voice import VOICE_DIR_NAME, voice_dir
 from modules.writing_coach.language_tool import LANGUAGE_TOOL_DIR_NAME, language_tool_dir
 
 # Dossiers fabriqués à part : où ils sont, leur place dans le paquet, le script qui les fait.

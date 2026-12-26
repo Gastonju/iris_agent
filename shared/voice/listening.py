@@ -1,8 +1,9 @@
-"""Écoute d'un résumé ou d'une explication : fabrique la voix en avance et la joue."""
+"""Écoute d'un texte ou d'un dialogue : fabrique la voix en avance et la joue."""
 
 from __future__ import annotations
 
 import logging
+from bisect import bisect_right
 from collections.abc import Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from threading import Event
@@ -10,16 +11,13 @@ from typing import Protocol
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from modules.article_reader.reading import Reading
-from modules.article_reader.sound_output import SoundOutput
-from modules.article_reader.spoken_text import spoken_sentences
-from modules.article_reader.voice import SAMPLE_BYTES, SAMPLE_RATE, Voice, VoiceError
+from shared.voice.sound_output import SoundOutput
+from shared.voice.voice import SAMPLE_BYTES, SAMPLE_RATE, Line, VoiceError
 
 logger = logging.getLogger(__name__)
 
 _BYTES_PER_S = SAMPLE_RATE * SAMPLE_BYTES
 _FEED_INTERVAL_MS = 50
-_PAUSE_BETWEEN_SENTENCES = bytes(int(0.35 * SAMPLE_RATE) * SAMPLE_BYTES)
 # Mesuré sur la voix d'Iris. Sert à annoncer la durée avant d'avoir le son.
 _S_PER_CHAR = 0.065
 
@@ -27,8 +25,8 @@ _S_PER_CHAR = 0.065
 class Speaker(Protocol):
     """Voix utilisée par le lecteur (voir `Voice`)."""
 
-    def say(self, sentence: str, language: str, cancelled: Event) -> bytes:
-        """Fabrique le son d'une phrase."""
+    def say(self, line: Line, language: str, cancelled: Event) -> bytes:
+        """Fabrique le son d'une réplique."""
         ...
 
 
@@ -43,7 +41,7 @@ class Listening(QObject):
 
     def __init__(
         self,
-        sentences: Sequence[str],
+        lines: Sequence[Line],
         language: str,
         speaker: Speaker,
         *,
@@ -51,25 +49,26 @@ class Listening(QObject):
         executor: Executor | None = None,
         parent: QObject | None = None,
     ) -> None:
-        """Prépare l'écoute. Rien n'est fabriqué avant `toggle`.
+        """Prépare l'écoute. Rien n'est fabriqué avant `toggle` ou `prepare`.
 
         Args:
-            sentences: Phrases à dire (voir `spoken_sentences`).
-            language: Langue des phrases.
+            lines: Ce qu'il faut dire, dans l'ordre.
+            language: Langue du texte.
             speaker: Voix.
             output: Sortie du son (haut-parleurs par défaut).
             executor: Exécution de la voix, hors du fil Qt.
             parent: Parent Qt, le cas échéant.
         """
         super().__init__(parent)
-        self._sentences, self._language, self._speaker = tuple(sentences), language, speaker
+        self._lines, self._language, self._speaker = tuple(lines), language, speaker
         self._output = output or SoundOutput()
         self._executor = executor or ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="iris-voice"
         )
         self._cancelled = Event()
         self._sound = bytearray()
-        self._made_count = 0
+        # Où finit chaque réplique déjà prête, en octets.
+        self._ends: list[int] = []
         self._sent = 0
         self._is_making = False
         self.is_playing = False
@@ -88,23 +87,42 @@ class Listening(QObject):
     @property
     def duration_s(self) -> float:
         """Durée totale, estimée tant que toutes les phrases ne sont pas prêtes."""
-        ready_s = len(self._sound) / _BYTES_PER_S
-        ready_chars = sum(map(len, self._sentences[: self._made_count]))
-        rate = ready_s / ready_chars if ready_chars else _S_PER_CHAR
-        return ready_s + rate * sum(map(len, self._sentences[self._made_count :]))
+        ready, missing = self._lines[: len(self._ends)], self._lines[len(self._ends) :]
+        ready_chars = _chars(ready)
+        rate = (self._ready_s - _silence_s(ready)) / ready_chars if ready_chars else _S_PER_CHAR
+        return self._ready_s + rate * _chars(missing) + _silence_s(missing)
+
+    @property
+    def current(self) -> int | None:
+        """Rang de la réplique entendue, `None` avant le début et après la fin."""
+        heard = max(0, self._sent - self._output.waiting)
+        if not heard and not self.is_playing:
+            return None
+        return min(bisect_right(self._ends, heard), len(self._lines) - 1)
+
+    @property
+    def sound(self) -> bytes:
+        """Tout le son déjà prêt."""
+        return bytes(self._sound)
 
     @property
     def is_waiting(self) -> bool:
         """L'utilisateur attend le son : la prochaine phrase n'est pas prête."""
-        return self.is_playing and not self._is_complete and self.position_s >= self._ready_s
+        return self.is_playing and not self.is_complete and self.position_s >= self._ready_s
 
     @property
     def _ready_s(self) -> float:
         return len(self._sound) / _BYTES_PER_S
 
     @property
-    def _is_complete(self) -> bool:
-        return self._made_count == len(self._sentences)
+    def ready_share(self) -> float:
+        """Part du son déjà prête, de 0 à 1."""
+        return self._ready_s / self.duration_s if self._lines else 1.0
+
+    @property
+    def is_complete(self) -> bool:
+        """Tout le son est prêt."""
+        return len(self._ends) == len(self._lines)
 
     def toggle(self) -> None:
         """Lance, met en pause ou reprend."""
@@ -124,6 +142,18 @@ class Listening(QObject):
             self._play()
         self.changed.emit()
 
+    def pause(self) -> None:
+        """Coupe le son. La suite continue de se préparer."""
+        if self.is_playing:
+            self.toggle()
+
+    def prepare(self) -> None:
+        """Fabrique tout le son, sans le jouer."""
+        if not self._is_making and not self.is_complete:
+            self.has_failed = False
+            self._is_making = True
+            self._executor.submit(self._make, self._lines[len(self._ends) :])
+
     def stop(self) -> None:
         """Coupe le son et abandonne les phrases restantes. À appeler avant de l'oublier."""
         self._cancelled.set()
@@ -137,9 +167,7 @@ class Listening(QObject):
             return
         self.is_playing = True
         self._timer.start()
-        if not self._is_making and not self._is_complete:
-            self._is_making = True
-            self._executor.submit(self._make, self._sentences[self._made_count :])
+        self.prepare()
 
     def _pause(self) -> None:
         self._timer.stop()
@@ -148,14 +176,14 @@ class Listening(QObject):
         self._output.close()
         self.is_playing = False
 
-    def _make(self, sentences: Sequence[str]) -> None:
+    def _make(self, lines: Sequence[Line]) -> None:
         """Hors du fil Qt."""
         try:
-            for sentence in sentences:
-                sound = self._speaker.say(sentence, self._language, self._cancelled)
+            for line in lines:
+                sound = self._speaker.say(line, self._language, self._cancelled)
                 if self._cancelled.is_set():
                     return
-                self._made.emit(sound + _PAUSE_BETWEEN_SENTENCES)
+                self._made.emit(sound + _silence(line.pause_s))
         except VoiceError as error:
             logger.warning("Voix en échec : %s.", error)
             self._ended.emit(False)
@@ -164,7 +192,7 @@ class Listening(QObject):
 
     def _on_made(self, sound: bytes) -> None:
         self._sound += sound
-        self._made_count += 1
+        self._ends.append(len(self._sound))
         self.changed.emit()
 
     def _on_ended(self, succeeded: bool) -> None:
@@ -179,16 +207,19 @@ class Listening(QObject):
             self._pause()
         self._sent += self._output.write(bytes(self._sound[self._sent : self._sent + _BYTES_PER_S]))
         is_heard = self._sent == len(self._sound) and self._output.waiting == 0
-        if self.is_playing and self._is_complete and is_heard:
+        if self.is_playing and self.is_complete and is_heard:
             self._pause()
             self._sent = 0
         self.changed.emit()
 
 
-def listening_to(reading: Reading) -> Listening | None:
-    """Prépare l'écoute d'une lecture. `None` si la voix de sa langue n'est pas installée."""
-    voice = Voice()
-    sentences = spoken_sentences(reading)
-    if not sentences or not voice.speaks(reading.language):
-        return None
-    return Listening(sentences, reading.language, voice)
+def _chars(lines: Sequence[Line]) -> int:
+    return sum(len(line.text) for line in lines)
+
+
+def _silence_s(lines: Sequence[Line]) -> float:
+    return sum(line.pause_s for line in lines)
+
+
+def _silence(seconds: float) -> bytes:
+    return bytes(int(seconds * SAMPLE_RATE) * SAMPLE_BYTES)

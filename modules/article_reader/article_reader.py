@@ -22,12 +22,10 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtWidgets import QWidget
 
-from modules.article_reader.audio_bar import AudioBar
 from modules.article_reader.chat import Chat, QuestionAnswerer
 from modules.article_reader.chat_view import note_view
 from modules.article_reader.document_watcher import DocumentWatcher, OpenDocument
 from modules.article_reader.groq_reader import GroqReader, Progress
-from modules.article_reader.listening import Listening, listening_to
 from modules.article_reader.notebook import Note, Notebook
 from modules.article_reader.open_article import ArticlePages, OpenArticle, article_pages
 from modules.article_reader.open_pdf import (
@@ -40,6 +38,7 @@ from modules.article_reader.open_pdf import (
     read_pdf_file,
     read_web_pdf,
 )
+from modules.article_reader.read_aloud import listening_to
 from modules.article_reader.reading import (
     Problem,
     Reading,
@@ -66,6 +65,8 @@ from shared.side_panel.side_panel import SidePanel
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.clipboard_copy import SelectionCopier, send_select_all_and_copy
 from shared.text_selection.selection import Selection, SelectionAction
+from shared.voice.audio_bar import AudioBar
+from shared.voice.listening import Listening
 from shared.web_figures import web_figures
 
 logger = logging.getLogger(__name__)

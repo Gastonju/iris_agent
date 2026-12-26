@@ -25,12 +25,10 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QScrollArea, QW
 
 from modules.article_reader import groq_reader, open_pdf
 from modules.article_reader.article_reader import ArticleReader
-from modules.article_reader.audio_bar import AudioBar
 from modules.article_reader.chat_view import ExchangeView, QuestionBar
 from modules.article_reader.document_watcher import DocumentWatcher
 from modules.article_reader.formula_text import FormulaText
 from modules.article_reader.groq_reader import GroqReader, Progress
-from modules.article_reader.listening import Listening
 from modules.article_reader.notebook import Notebook
 from modules.article_reader.open_article import OpenArticle
 from modules.article_reader.open_pdf import OpenPdf, ReaderWindow, read_pdf_file
@@ -61,6 +59,9 @@ from shared.side_panel.ai_off_view import AiOffView
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX, SidePanel
 from shared.text_selection.selection import Selection, SelectionAction
 from shared.ui_theme.theme import THEMES, theme_manager
+from shared.voice.audio_bar import AudioBar
+from shared.voice.listening import Listening
+from shared.voice.voice import Line
 from tests._figure_ai import use_figure_ai
 from tests._pdf_files import curve, sentence, signs, write_pdf
 from tests._web_site import diagram_png, use_web_site
@@ -681,8 +682,8 @@ class FakeCopier:
 
 
 class SilentSpeaker:
-    def say(self, sentence: str, language: str, cancelled: Event) -> bytes:
-        del sentence, language, cancelled
+    def say(self, line: Line, language: str, cancelled: Event) -> bytes:
+        del line, language, cancelled
         return b""
 
 
@@ -729,7 +730,9 @@ class Bench:
             return None
         speaker = SilentSpeaker()
         self.listened.append(
-            Listening((reading.headline,), reading.language, speaker, executor=ManualExecutor())
+            Listening(
+                (Line(reading.headline),), reading.language, speaker, executor=ManualExecutor()
+            )
         )
         return self.listened[-1]
 

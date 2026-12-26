@@ -219,14 +219,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Bloqué sur un exercice ? Il te donne un indice, pas la réponse. À partir de ton cours, "
-        "schémas compris, il fait un plan de révision, une carte mentale et des quiz, t'explique "
-        "chaque thème et prépare des fiches qui reviennent au bon moment. Tes erreurs décident de "
-        "la suite. Il lit aussi les PDF scannés."
+        "schémas compris, il fait un plan de révision, une carte mentale, un podcast et des quiz, "
+        "t'explique chaque thème et prépare des fiches qui reviennent au bon moment. Tes erreurs "
+        "décident de la suite. Il lit aussi les PDF scannés."
     ): (
         "Stuck on an exercise? It gives you a hint, not the answer. From your course, diagrams "
-        "included, it makes a study plan, a mind map and quizzes, explains each topic and makes "
-        "flashcards that come back at the right time. Your mistakes decide what comes next. It "
-        "also reads scanned PDFs."
+        "included, it makes a study plan, a mind map, a podcast and quizzes, explains each topic "
+        "and makes flashcards that come back at the right time. Your mistakes decide what comes "
+        "next. It also reads scanned PDFs."
     ),
     (
         "Sélectionne un passage, ouvre un article ou un PDF, ou entoure une image n'importe où à "
@@ -1140,12 +1140,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Questions progressives": "Step-by-step questions",
     "Oral blanc": "Mock oral",
     "Ajoute ton cours": "Add your course",
-    "Iris en tire un plan de révision, une carte mentale, des quiz, des fiches et des "
-    "explications. Le cours reste sur ton ordinateur. L'IA ne reçoit que les pages étudiées, ou "
-    "tout le texte si tu lui demandes de lire le cours en entier.": (
-        "Iris turns it into a study plan, a mind map, quizzes, flashcards and explanations. The "
-        "course stays on your computer. The AI only gets the pages you study, or the whole text "
-        "if you ask it to read the full course."
+    "Iris en tire un plan de révision, une carte mentale, un podcast, des quiz, des fiches et "
+    "des explications. Le cours reste sur ton ordinateur. L'IA ne reçoit que les pages étudiées, "
+    "ou tout le texte si tu lui demandes de lire le cours en entier.": (
+        "Iris turns it into a study plan, a mind map, a podcast, quizzes, flashcards and "
+        "explanations. The course stays on your computer. The AI only gets the pages you study, "
+        "or the whole text if you ask it to read the full course."
     ),
     "Mon plan": "My plan",
     "Comprendre": "Understand",
@@ -1214,6 +1214,31 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris prépare ta leçon…": "Iris is preparing your lesson…",
     "Tous les thèmes": "All topics",
     "Teste-moi sur ce thème": "Test me on this topic",
+    "Podcast": "Podcast",
+    "Écoute ton cours": "Listen to your course",
+    "Iris et Léa discutent d'un thème avec des exemples de tous les jours, puis te posent "
+    "quelques questions. Environ cinq minutes par épisode.": (
+        "Iris and Léa talk a topic through with everyday examples, then ask you a few questions. "
+        "About five minutes per episode."
+    ),
+    "Les voix du podcast ne sont pas installées sur cet ordinateur.": (
+        "The podcast voices are not installed on this computer."
+    ),
+    "Iris écrit ton épisode…": "Iris is writing your episode…",
+    "Tous les épisodes": "All episodes",
+    "Épisode suivant": "Next episode",
+    "À toi": "Your turn",
+    "Réponds dans ta tête : la réponse vient après un silence.": (
+        "Answer in your head: the answer comes after a silence."
+    ),
+    "Voix prêtes à {percent} %": "Voices {percent}% ready",
+    "Enregistrer l'épisode": "Save the episode",
+    "Épisode enregistré. Copie ce fichier sur ton téléphone pour l'emporter.": (
+        "Episode saved. Copy this file to your phone to take it with you."
+    ),
+    "Impossible d'enregistrer ici. Choisis un autre dossier.": (
+        "Iris can't save here. Choose another folder."
+    ),
     "À savoir par cœur": "Learn by heart",
     "Pour t'en souvenir : {text}": "To remember it: {text}",
     "Dans ton cours": "In your course",
@@ -1350,26 +1375,25 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "timed test or a quiz from your school."
     ),
     "Indices, fiches et explications par l'IA": "AI hints, flashcards and explanations",
-    "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice "
-    "ou les pages étudiées de ton cours, avec leurs schémas, tes réponses et tes erreurs d'avant "
-    "sont envoyés à l'IA (Groq). Pour ton plan de révision, la carte mentale et le guide d'étude, "
-    "c'est tout le cours. Pendant un exercice où tu as demandé de l'aide, tes réponses suivantes "
-    "sont relues de la même façon, jusqu'à ce que tu fermes le panneau.": (
-        "When you ask for a hint, flashcards, an explanation or questions, the exercise or the "
-        "pages you study in your course, with their diagrams, your answers and your past mistakes "
-        "are sent to the AI (Groq). For your study plan, the mind map and the study guide, it is "
-        "the whole course. During an "
-        "exercise where you asked for help, your next answers are checked the same way, until you "
-        "close the panel."
+    "Quand tu demandes un indice, des fiches, une explication, un podcast ou des questions, "
+    "l'exercice ou les pages étudiées de ton cours, avec leurs schémas, tes réponses et tes "
+    "erreurs d'avant sont envoyés à l'IA (Groq). Pour ton plan de révision, la carte mentale et "
+    "le guide d'étude, c'est tout le cours. Pendant un exercice où tu as demandé de l'aide, tes "
+    "réponses suivantes sont relues de la même façon, jusqu'à ce que tu fermes le panneau.": (
+        "When you ask for a hint, flashcards, an explanation, a podcast or questions, the "
+        "exercise or the pages you study in your course, with their diagrams, your answers and "
+        "your past mistakes are sent to the AI (Groq). For your study plan, the mind map and the "
+        "study guide, it is the whole course. During an exercise where you asked for help, your "
+        "next answers are checked the same way, until you close the panel."
     ),
     "Révisions": "Reviews",
     "Cours, fiches et points faibles": "Courses, flashcards and weak spots",
     "Ajoute un cours (PDF ou texte) dans la fenêtre du Tutor : Iris en tire un plan de "
-    "révision, une carte mentale, des quiz et des fiches, et te l'explique. Tes cours, tes fiches "
-    "et tes points faibles restent sur ton ordinateur.": (
+    "révision, une carte mentale, un podcast, des quiz et des fiches, et te l'explique. Tes "
+    "cours, tes fiches et tes points faibles restent sur ton ordinateur.": (
         "Add a course (PDF or text) in the Tutor window: Iris turns it into a study plan, a mind "
-        "map, quizzes and flashcards, and explains it to you. Your courses, flashcards and weak "
-        "spots stay on your computer."
+        "map, a podcast, quizzes and flashcards, and explains it to you. Your courses, flashcards "
+        "and weak spots stay on your computer."
     ),
     # Page « Idées » (shared/launcher/ideas_page.py)
     "Idées": "Ideas",

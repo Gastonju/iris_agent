@@ -7,8 +7,8 @@ Usage :
 Sans option : mêmes réglages, même carnet et même accord pour l'IA que dans Iris.
 `--demo` ouvre une page d'exemple et rejoue la vidéo « Iris simulation » sans appeler
 l'IA ni toucher au vrai carnet : l'indice est proposé après 10 secondes, 110 est une
-erreur et 101,89 la bonne réponse. Les fiches, le plan, les leçons et les quiz y sont écrits
-d'avance, quel que soit le cours ajouté. Ctrl+C dans le terminal pour arrêter.
+erreur et 101,89 la bonne réponse. Les fiches, le plan, les leçons, le podcast et les quiz y sont
+écrits d'avance, quel que soit le cours ajouté. Ctrl+C dans le terminal pour arrêter.
 """
 
 from __future__ import annotations
@@ -80,6 +80,8 @@ def demo_ask(
         }
     if "explanations" in wanted:
         return _demo_lesson(text)
+    if "scenes" in wanted:
+        return _demo_podcast(text)
     if "checked" in wanted:
         return _demo_check(text)
     if "questions" in wanted and "feedback" not in wanted:
@@ -122,6 +124,33 @@ def _demo_lesson(text: str) -> dict[str, Any]:
         ],
         "example": "Léa prête 100 € à son amie, qui lui donne 5 € chaque année. Si elle veut "
         "revendre ce prêt, l'acheteur comptera ce qu'il va toucher, et quand.",
+    }
+
+
+def _demo_podcast(text: str) -> dict[str, Any]:
+    asked = _asked_ideas(text)
+    return {
+        "hook": "Pourquoi quelqu'un te paierait-il chaque année pour garder ton argent ?",
+        "scenes": [
+            {
+                "idea": number,
+                "why": "",
+                "ask": f"{title}, ça veut dire quoi ?",
+                "picture": "Imagine que tu loues ton vélo à un voisin. Il te donne un peu d'argent "
+                "chaque mois, et le vélo reste à toi.",
+                "guess": "Donc à la fin, il garde le vélo, puisqu'il a payé !",
+                "fix": "S'il le gardait, tu ne le louerais pas, tu le vendrais. Il paie seulement "
+                "pour s'en servir.",
+                "link": "D'accord, le loyer paie l'usage, et l'objet revient à la fin.",
+                "course": _DEMO_LESSONS[title][0],
+            }
+            for number, title in asked
+        ],
+        "closing": "Tout se tient : on prête, on est payé pour attendre, puis on est remboursé.",
+        "recall": [
+            {"idea": number, "question": _DEMO_QUIZ[title][0], "answer": _DEMO_QUIZ[title][2]}
+            for number, title in asked
+        ],
     }
 
 

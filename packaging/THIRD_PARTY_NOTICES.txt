@@ -12,7 +12,8 @@ Pocket TTS, by Kyutai (Windows)
   Licence: MIT (program), CC BY 4.0 (models and voices) - voice/LICENSE, voice/CREDITS.txt
   Source: https://github.com/kyutai-labs/pocket-tts
   Voices: CML-TTS (https://openslr.org/146/) and VCTK (https://datashare.ed.ac.uk/handle/10283/3443),
-  CC BY 4.0, prepared by Kyutai; the French one was converted for this model.
+  CC BY 4.0, prepared by Kyutai (one of the French ones was converted for this model); the other
+  French one was recorded by Kyutai (CC0).
 
 ziamath, ziafont and latex2mathml
   Licence: MIT

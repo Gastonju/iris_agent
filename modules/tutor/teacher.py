@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, Protocol
 
 from modules.tutor.answer_check import calculate, is_right, read_answer, reveals
@@ -29,6 +30,7 @@ from modules.tutor.lesson import (
     Turn,
 )
 from modules.tutor.outline import Idea, IdeaKind, Theme, same_name
+from modules.tutor.podcast import Episode, Reply, as_said, without_symbols
 from modules.tutor.progress import IdeaProgress, IdeaState
 from modules.tutor.quiz import Choice, QuizQuestion
 from modules.tutor.relevance import is_about_the_subject, is_worth_asking
@@ -47,6 +49,7 @@ from modules.tutor.teacher_rules import (
     NEXT_HINT_RULES,
     NEXT_QUESTION_RULES,
     OUTLINE_RULES,
+    PODCAST_RULES,
     PRACTICE_RULES,
     QUIZ_CHECK_RULES,
     QUIZ_RULES,
@@ -71,6 +74,15 @@ _MAX_POINT_CHARS = 24
 _MIN_POINTS, _MAX_POINTS = 2, 5
 _MAX_KNOWN_NAMES = 30
 _MAX_TERMS = 3
+# Répliques d'une scène du podcast, dans l'ordre. Vrai pour celles de l'amie qui apprend.
+_SCENE_PARTS = {
+    "ask": True,
+    "picture": False,
+    "guess": True,
+    "fix": False,
+    "link": True,
+    "course": False,
+}
 _MAX_IDEA_TITLE_CHARS = 80
 # En dessous, la « phrase » du cours n'est qu'une formule.
 _MIN_SENTENCE_WORDS = 4
@@ -147,7 +159,8 @@ class Teacher:
             language: Code de la langue d'Iris (`fr` ou `en`).
             ask: Accès à l'IA (Groq par défaut).
         """
-        self._language = _LANGUAGES.get(language, _LANGUAGES["fr"])
+        self._code = language if language in _LANGUAGES else "fr"
+        self._language = _LANGUAGES[self._code]
         self._confusion_starts = CONFUSION_STARTS.get(language, CONFUSION_STARTS["fr"])
         self._ask_ai = ask
 
@@ -418,14 +431,7 @@ class Teacher:
             explanations={"type": "array", "items": explanation},
             example=_TEXT,
         )
-        listed = "\n".join(_numbered(theme.ideas))
-        text = "\n\n".join(
-            (
-                "Aucune page de cours." if part is None else _pages(theme.title, part),
-                f"Thème : {theme.title}. But : {theme.goal}\n{_quoted('Idées', listed)}",
-                _quoted("Erreurs de l'élève", "\n".join(mistakes) or "Aucune pour l'instant."),
-            )
-        )
+        text = _theme_text(theme, mistakes, part)
         answer = self._ask(f"{COURSE_RULES}\n\n{LESSON_RULES}", text, schema)
         ideas = {
             idea.title: IdeaLesson(
@@ -438,6 +444,57 @@ class Teacher:
             raise AiError(AiProblem.FAILED)
         example = _text(answer, "example", _MAX_EXPLANATION_CHARS, required=False)
         return Lesson(_text(answer, "summary", _MAX_EXPLANATION_CHARS), ideas, example)
+
+    def podcast(self, theme: Theme, mistakes: Sequence[str], part: CoursePart | None) -> Episode:
+        """Écrit un épisode de podcast : un dialogue sur un thème, puis des questions à l'élève.
+
+        Args:
+            theme: Ce que couvre l'épisode (voir `episodes_of`).
+            mistakes: Ce que l'élève y a déjà confondu.
+            part: Pages du cours d'où viennent ses idées, `None` si Iris ne les connaît pas.
+        """
+        # `why` n'est pas dit : posé d'abord, il évite une comparaison qui dirait autre chose.
+        scene = json_object(idea=_NUMBER, why=_TEXT, **dict.fromkeys(_SCENE_PARTS, _TEXT))
+        asked = json_object(idea=_NUMBER, question=_TEXT, answer=_TEXT)
+        schema = json_object(
+            hook=_TEXT,
+            scenes={"type": "array", "items": scene},
+            closing=_TEXT,
+            recall={"type": "array", "items": asked},
+        )
+        # Une formule qu'il a sous les yeux, l'IA la récite : à l'oreille, elle ne sert à rien.
+        told_ideas = tuple(
+            replace(idea, text=without_symbols(idea.text), formula="") for idea in theme.ideas
+        )
+        text = _theme_text(replace(theme, ideas=told_ideas), mistakes, part)
+        answer = self._ask(f"{COURSE_RULES}\n\n{PODCAST_RULES}", text, schema)
+        talk = [Reply(self._as_question(_text(answer, "hook")))]
+        for item in _items(answer, "scenes"):
+            said = {
+                name: _text(item, name, _MAX_EXPLANATION_CHARS, required=False)
+                for name in _SCENE_PARTS
+            }
+            # Sans l'une de ses répliques, la suite n'y répondrait plus.
+            if all(said.values()):
+                said["ask"] = self._as_question(said["ask"])
+                talk += [Reply(_said(said[name]), role) for name, role in _SCENE_PARTS.items()]
+        if len(talk) == 1:
+            raise AiError(AiProblem.FAILED)
+        talk.append(Reply(_said(_text(answer, "closing", _MAX_EXPLANATION_CHARS))))
+        names_matter = any(idea.kind is IdeaKind.FACT for idea in theme.ideas)
+        recall: list[Reply] = []
+        for item in _items(answer, "recall"):
+            question, told = (_text(item, name, required=False) for name in ("question", "answer"))
+            if question and told and is_worth_asking(question, told, names_matter=names_matter):
+                question = self._as_question(question)
+                recall += [Reply(question, is_learner=True, is_question=True), Reply(_said(told))]
+        return Episode(tuple(talk), tuple(recall), self._code)
+
+    def _as_question(self, text: str) -> str:
+        """`text` avec son point d'interrogation : sans lui, la voix ne monte pas à la fin."""
+        mark = " ?" if self._code == "fr" else "?"
+        text = as_said(text)
+        return text if text.endswith("?") else f"{text.rstrip(' .!')}{mark}"
 
     def write_quiz(self, asked: Sequence[IdeaProgress]) -> tuple[QuizQuestion, ...]:
         """Questions à choix multiples sur des idées du cours, selon ce que l'élève en sait.
@@ -574,6 +631,28 @@ def _numbered(ideas: Sequence[Idea]) -> list[str]:
         f"{number}. {idea.title} : {idea.text} {idea.formula}".rstrip()
         for number, idea in enumerate(ideas, start=1)
     ]
+
+
+def _theme_text(theme: Theme, mistakes: Sequence[str], part: CoursePart | None) -> str:
+    """Un thème, ses pages et les erreurs de l'élève, tels que l'IA les reçoit."""
+    listed = "\n".join(_numbered(theme.ideas))
+    return "\n\n".join(
+        (
+            "Aucune page de cours." if part is None else _pages(theme.title, part),
+            f"Thème : {theme.title}. But : {theme.goal}\n{_quoted('Idées', listed)}",
+            _known_mistakes(mistakes),
+        )
+    )
+
+
+def _said(text: str) -> str:
+    """Une réplique du podcast, avec le point final que l'IA oublie parfois."""
+    text = as_said(text)
+    return text if text.endswith((".", "!", "?", "…")) else f"{text}."
+
+
+def _known_mistakes(mistakes: Sequence[str]) -> str:
+    return _quoted("Erreurs de l'élève", "\n".join(mistakes) or "Aucune pour l'instant.")
 
 
 def _chosen(ideas: Sequence[Idea], item: dict[str, Any]) -> Idea | None:

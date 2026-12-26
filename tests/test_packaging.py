@@ -17,8 +17,8 @@ from unittest import mock
 
 import pytest
 
-from modules.article_reader.voice import voice_dir
 from modules.writing_coach.language_tool import language_tool_dir
+from shared.voice.voice import voice_dir
 
 _ROOT = Path(__file__).resolve().parent.parent
 _SPEC = _ROOT / "packaging" / "iris_agent.spec"

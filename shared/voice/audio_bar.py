@@ -1,4 +1,4 @@
-"""Barre d'écoute sous un résumé : lecture ou pause, avancement et durée."""
+"""Barre d'écoute : lecture ou pause, avancement et durée."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QWidget
 
-from modules.article_reader.listening import Listening
 from shared.i18n.translator import tr, translator
 from shared.ui_theme.theme import theme_manager
+from shared.voice.listening import Listening
 
 _BAR_HEIGHT_PX = 40
 _BUTTON_SIZE_PX = 28
@@ -19,12 +19,13 @@ _TRIANGLE_PX = ((-3.0, -5.5), (-3.0, 5.5), (6.0, 0.0))
 
 
 class AudioBar(QFrame):
-    """Montre et commande une écoute. En devient propriétaire."""
+    """Montre et commande une écoute. En devient propriétaire, si elle n'en a pas déjà un."""
 
     def __init__(self, listening: Listening) -> None:
         """Construit la barre, en pause au début."""
         super().__init__()
-        listening.setParent(self)
+        if listening.parent() is None:
+            listening.setParent(self)
         self._listening = listening
         self.setFixedHeight(_BAR_HEIGHT_PX)
         self.button = _PlayButton()

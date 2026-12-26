@@ -11,4 +11,10 @@ French speaker: file 928_486_000075-0001_enhanced.wav of https://huggingface.co/
 English speaker: "michael", speaker p360 of the VCTK corpus
   (https://datashare.ed.ac.uk/handle/10283/3443), CC BY 4.0, prepared by Kyutai.
 
+Second French speaker (podcast): "estelle", file developpeuse-3.wav of
+  https://huggingface.co/kyutai/tts-voices, recorded by Kyutai, CC0.
+
+Second English speaker (podcast): "eve", speaker p361 of the VCTK corpus, CC BY 4.0,
+  prepared by Kyutai.
+
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

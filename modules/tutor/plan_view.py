@@ -30,6 +30,7 @@ _COUNTS = {
 }
 _CHOICES = (
     (StepKind.LESSON, "Comprendre"),
+    (StepKind.PODCAST, "Podcast"),
     (StepKind.QUIZ, "Quiz"),
     (StepKind.REVIEW, "Fiches"),
 )
