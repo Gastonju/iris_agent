@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 
 class StudyMode(StrEnum):
-    """Façon de travailler, au choix sous le contenu de la fenêtre."""
+    """Façon de travailler, au choix dans la fenêtre."""
 
-    CARDS = "cards"
+    PLAN = "plan"
+    MAP = "map"
+    GUIDE = "guide"
     EXPLAIN = "explain"
+    CARDS = "cards"
+    # L'élève n'a pas encore choisi entre les entraînements qui suivent.
+    PRACTICE = "practice"
+    QUIZ = "quiz"
     PROGRESSIVE = "progressive"
     ORAL = "oral"
 
@@ -111,6 +118,25 @@ class Explanation:
     example: str = field(default="", repr=False)
     # Faux si le cours n'en parle pas : l'élève doit le savoir.
     is_in_course: bool = True
+
+
+@dataclass(frozen=True)
+class IdeaLesson:
+    """Pourquoi une idée est vraie, et de quoi la retenir."""
+
+    text: str = field(repr=False)
+    # Astuce de mémoire, vide si aucune ne vaut la peine.
+    memory: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
+class Lesson:
+    """Un thème expliqué du début à la fin."""
+
+    summary: str = field(repr=False)
+    # Par nom d'idée. Ce qu'il faut savoir par cœur vient du plan du cours, jamais d'ici.
+    ideas: Mapping[str, IdeaLesson] = field(repr=False)
+    example: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)

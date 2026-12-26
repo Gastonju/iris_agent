@@ -13,7 +13,6 @@ from threading import Event
 
 from groq.types.chat import ChatCompletionMessageParam
 
-from modules.article_reader.formulas import FORMULA_RULE, repair_formulas
 from modules.article_reader.groq_client import GroqSession, json_object
 from modules.article_reader.passages import asked_pages, relevant_passages
 from modules.article_reader.reading import (
@@ -25,6 +24,7 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from shared.figure_explainer import FIGURE_RULE
+from shared.formulas import FORMULA_RULE, repair_formulas
 
 # ~3 000 tokens : deux questions par minute tiennent dans la plus petite offre de Groq.
 _MAX_CONTEXT_CHARS = 10_000

@@ -13,7 +13,6 @@ from typing import Any
 
 from groq import Groq
 
-from modules.article_reader.formulas import FORMULA_RULE, repair_formulas
 from modules.article_reader.groq_answers import answer_question, with_asked_figures
 from modules.article_reader.groq_client import GroqSession, json_object
 from modules.article_reader.passages import split_text
@@ -29,6 +28,7 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from shared.figure_explainer import FIGURE_RULE
+from shared.formulas import FORMULA_RULE, repair_formulas
 
 # ~4 500 tokens : avec la réponse, un morceau tient sous les 8 000 tokens par
 # minute de la plus petite offre décrite par Groq.

@@ -3,17 +3,27 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from modules.tutor.flash_card import CARD_WIDTH_PX
 from modules.tutor.lesson import Exchange, ExplanationStep
-from modules.tutor.parts import WritingBox, serif_label, tinted_card
+from modules.tutor.parts import WritingBox, choice_button, serif_label, tinted_card
 from shared.i18n.translator import tr
-from shared.side_panel.parts import outline_button, panel_button, text_label
+from shared.side_panel.parts import panel_button, text_label
 from shared.ui_theme.theme import theme_manager
 
 _QUESTION_HEIGHT_PX = 58
 _MAX_QUESTION_CHARS = 500
+
+
+@dataclass(frozen=True)
+class Topic:
+    """Un thème ou des pages du cours, déjà traduit, et de quoi se le faire expliquer."""
+
+    name: str
+    on_explain: Callable[[], None]
 
 
 class ExplainView(QWidget):
@@ -23,9 +33,9 @@ class ExplainView(QWidget):
         self,
         exchanges: Sequence[Exchange],
         on_ask: Callable[[str], None],
-        pages_label: str = "",
-        on_pages: Callable[[], None] | None = None,
+        topics: Sequence[Topic] = (),
         *,
+        on_resume: Callable[[], None] | None = None,
         is_numbered: bool = False,
     ) -> None:
         """Construit la vue.
@@ -33,8 +43,8 @@ class ExplainView(QWidget):
         Args:
             exchanges: Demandes et explications, la plus ancienne d'abord.
             on_ask: Reçoit la question de l'élève.
-            pages_label: Bouton qui fait expliquer les pages étudiées, déjà traduit.
-            on_pages: Appelé par ce bouton, `None` sans cours.
+            topics: Ce qu'il peut faire expliquer dans son cours, vide sans cours.
+            on_resume: Reprend le quiz laissé en plan, `None` s'il n'y en a pas.
             is_numbered: Les pages du cours ont un vrai numéro.
         """
         super().__init__()
@@ -44,19 +54,25 @@ class ExplainView(QWidget):
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(12)
+        if on_resume is not None:
+            column.addWidget(panel_button(tr("Reprendre le quiz"), on_resume, primary=True))
         if not exchanges:
             column.addWidget(serif_label(tr("Qu'est-ce que je t'explique ?"), 20))
         self._question = WritingBox(
             tr("Ce que tu n'as pas compris, puis Entrée"), _QUESTION_HEIGHT_PX, self._send
         )
         column.addWidget(self._question)
-        column.addWidget(panel_button(tr("Explique-moi"), self._send, primary=True))
-        if on_pages is not None and not exchanges:
-            column.addWidget(outline_button(pages_label, on_pages))
+        # Un seul bouton de couleur : celui que l'élève vient chercher.
+        column.addWidget(panel_button(tr("Explique-moi"), self._send, primary=on_resume is None))
         for exchange in reversed(exchanges):
             column.addSpacing(6)
             column.addWidget(text_label(exchange.question, theme.teal, 13, bold=True))
             self._add_explanation(column, exchange)
+        if topics:
+            column.addSpacing(8)
+            column.addWidget(text_label(tr("Dans ton cours"), theme.slate_500, 13, bold=True))
+        for topic in topics:
+            column.addWidget(choice_button(topic.name, topic.on_explain, CARD_WIDTH_PX))
         self.setFocusProxy(self._question)
 
     def _add_explanation(self, column: QVBoxLayout, exchange: Exchange) -> None:

@@ -16,9 +16,9 @@ from functools import cached_property
 from threading import Event
 from typing import NamedTuple
 
-from modules.article_reader.quotes import QuoteFinder
 from shared.ask_ai import AiError
 from shared.figure_explainer import FIGURE_NOTE, Figures
+from shared.quotes import QuoteFinder
 
 logger = logging.getLogger(__name__)
 

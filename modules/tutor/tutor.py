@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal
 from modules.tutor.add_course_view import NO_DOCUMENT_TEXT, NO_VIDEO_TEXT
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.companion import NOTHING, Companion, Showing, Sight
+from modules.tutor.course_reading import READING_PAUSES, CourseReading
 from modules.tutor.hint_panel import HintPanel
 from modules.tutor.lesson import StudyMode
 from modules.tutor.notebook import Notebook
@@ -92,12 +93,21 @@ class Tutor(QObject):
         # Page sur laquelle le panneau s'est ouvert, et ses exercices : l'élève peut en regarder
         # une autre pendant ce temps.
         self._panel_page: tuple[PageWindow, tuple[Exercise, ...]] | None = None
-        # Un accès par fenêtre : une demande de l'une n'annule pas celle de l'autre.
+        # Un accès par fenêtre, et un pour la lecture : une demande de l'un n'annule pas les autres.
         self._panel_desk = AiDesk(consents, create_teacher, self)
         self._room_desk = AiDesk(consents, create_teacher, self)
+        self._reading = CourseReading(
+            self._notebook,
+            AiDesk(consents, create_teacher, self, max_pauses=READING_PAUSES),
+            lambda: self._room_desk.is_working or self._panel_desk.is_working,
+            self,
+        )
         self.corner = corner
         self.room = StudyRoom(
-            self._notebook, self._room_desk, on_open_settings=self.settings_requested.emit
+            self._notebook,
+            self._room_desk,
+            self._reading,
+            on_open_settings=self.settings_requested.emit,
         )
         self.panel = HintPanel(
             self._notebook,
@@ -126,6 +136,7 @@ class Tutor(QObject):
             session.stop()
         self._status = ModuleStatus.PAUSED
         self._panel_desk.forget()
+        self._reading.stop()
         self._sight = NOTHING
         self.panel.close()
         self._show_corner()
@@ -153,6 +164,7 @@ class Tutor(QObject):
         if granted:
             self.room.resume()
             return
+        self._reading.stop()
         self.room.choose_mode(StudyMode.CARDS)
         self.panel.close()
 
