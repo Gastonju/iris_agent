@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 
-from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.entities.company_accounts import PER_SHARE, Figure
 
 # Un total passe un peu sous les ventes aux clients quand s'y ajoutent des pertes de couverture.
 _SMALLEST_SHARE_OF_A_PART = 0.5
@@ -13,6 +13,19 @@ _SMALLEST_SHARE_OF_A_PART = 0.5
 # Étiquettes plus larges ou plus étroites que le chiffre cherché : qui s'en sert doit le dire.
 FINANCE_COSTS = "FinanceCosts"
 NONPRODUCTION_DEPRECIATION = "DepreciationAndAmortization"
+DEPRECIATION_WITH_IMPAIRMENT = (
+    "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLoss"
+    "ReversalOfImpairmentLossRecognisedInProfitOrLoss",
+    "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss",
+)
+# Coût de tout ce qui a été vendu. `CostOfGoodsAndServicesSold` n'en est souvent qu'une partie, les
+# marchandises, pour qui vend surtout des services.
+WHOLE_COST_OF_SALES = ("CostOfRevenue", "CostOfSales")
+DEBT_WITH_LEASES = (
+    "DebtAndCapitalLeaseObligations",
+    "LongTermDebtAndCapitalLeaseObligations",
+    "LongTermDebtAndCapitalLeaseObligationsCurrent",
+)
 
 
 @dataclass(frozen=True)
@@ -66,6 +79,27 @@ def is_contradicted(figure: Figure, amount: float, others: Iterable[float]) -> b
     )
 
 
+# De quoi sont faites les ventes d'une banque, d'un assureur ou d'un loueur.
+_PARTS_OF_REVENUE = (Figure.NET_INTEREST_INCOME, Figure.PREMIUMS_EARNED, Figure.LEASE_INCOME)
+
+
+def is_partial_revenue(figures: Mapping[Figure, float]) -> bool:
+    """Vrai si les ventes lues ne sont visiblement qu'une partie des ventes.
+
+    Un loueur étiquette parfois ses seuls honoraires, et range ses loyers ailleurs. Un résultat
+    opérationnel plus grand que les ventes ne prouve rien, lui : c'est souvent un vrai gain, comme
+    la vente d'une filiale.
+
+    Args:
+        figures: Chiffres d'une même période.
+    """
+    revenue = figures.get(Figure.REVENUE)
+    if revenue is None:
+        return False
+    parts = [figures[part] for part in _PARTS_OF_REVENUE if part in figures]
+    return is_contradicted(Figure.REVENUE, revenue, parts)
+
+
 # Norme internationale : toute l'Europe, et la plupart des groupes étrangers cotés à New York.
 IFRS = AccountingStandard(
     name="ifrs-full",
@@ -89,10 +123,7 @@ IFRS = AccountingStandard(
         Figure.DEPRECIATION_AMORTIZATION: (
             "AdjustmentsForDepreciationAndAmortisationExpense",
             "DepreciationAndAmortisationExpense",
-            "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLoss"
-            "ReversalOfImpairmentLossRecognisedInProfitOrLoss",
-            "DepreciationAmortisationAndImpairmentLoss"
-            "ReversalOfImpairmentLossRecognisedInProfitOrLoss",
+            *DEPRECIATION_WITH_IMPAIRMENT,
         ),
         # `FinanceCosts` comprend souvent plus que des intérêts : change, frais, désactualisation.
         Figure.INTEREST_EXPENSE: (
@@ -156,7 +187,7 @@ IFRS = AccountingStandard(
 )
 
 _LENDER_INCOME = ("InterestAndDividendIncomeOperating",)
-_CUSTOMER_SALES = (
+CUSTOMER_SALES = (
     "RevenueFromContractWithCustomerExcludingAssessedTax",
     "RevenueFromContractWithCustomerIncludingAssessedTax",
 )
@@ -169,7 +200,7 @@ US_GAAP = AccountingStandard(
             # Le total des banques et des courtiers. Jamais en premier : des sociétés
             # ordinaires y rangent autre chose, et des prêteurs en ôtent leurs pertes.
             "RevenuesNetOfInterestExpense",
-            *_CUSTOMER_SALES,
+            *CUSTOMER_SALES,
         ),
         Figure.OPERATING_PROFIT: ("OperatingIncomeLoss",),
         Figure.NET_INCOME: ("ProfitLoss",),
@@ -219,6 +250,11 @@ US_GAAP = AccountingStandard(
         Figure.NET_INTEREST_INCOME: ("InterestIncomeExpenseNet",),
         Figure.NONINTEREST_INCOME: ("NoninterestIncome",),
         Figure.NONINTEREST_EXPENSE: ("NoninterestExpense",),
+        Figure.LEASE_INCOME: (
+            "OperatingLeaseLeaseIncome",
+            "LeaseIncome",
+            "OperatingLeaseLeaseIncomeLeasePayments",
+        ),
         Figure.PREMIUMS_EARNED: ("PremiumsEarnedNet",),
         Figure.CLAIMS: ("PolicyholderBenefitsAndClaimsIncurredNet",),
     },
@@ -268,20 +304,20 @@ US_GAAP = AccountingStandard(
         "ProfitLoss",
         "NetIncomeLossAvailableToCommonStockholdersBasic",
     ),
-    customer_sales=frozenset(_CUSTOMER_SALES),
+    customer_sales=frozenset(CUSTOMER_SALES),
     interest_income=frozenset(_LENDER_INCOME),
 )
 
-# Un montant par action ne s'additionne pas d'un trimestre à l'autre : une division d'actions ou
-# une moyenne différente le fausserait. Ces chiffres ne sont donc lus que pour une année.
-_PER_SHARE = {Figure.EPS_BASIC, Figure.EPS_DILUTED, Figure.DIVIDEND_PER_SHARE}
-
-# Les rapports trimestriels américains ont les mêmes étiquettes, plus le carnet de commandes.
+# Les rapports trimestriels américains ont les mêmes étiquettes, plus le carnet de commandes. Les
+# montants par action n'y sont lus que pour une année.
 US_GAAP_QUARTERS = replace(
     US_GAAP,
-    flows={figure: tags for figure, tags in US_GAAP.flows.items() if figure not in _PER_SHARE},
+    flows={figure: tags for figure, tags in US_GAAP.flows.items() if figure not in PER_SHARE},
     balances={
         **US_GAAP.balances,
         Figure.ORDER_BACKLOG: ("RevenueRemainingPerformanceObligation",),
     },
 )
+
+# Chiffres mesurés à une date, et non sur une période.
+BALANCES = IFRS.balances.keys() | US_GAAP_QUARTERS.balances.keys()

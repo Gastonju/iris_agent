@@ -132,6 +132,9 @@ Part des seules 332 banques et 133 assurances américaines.
 | Sinistres | 62 % des assurances | 3 | Retenu |
 | Ratio combiné | — | 5 | Les frais de souscription n'ont pas d'étiquette commune |
 
+Les loyers encaissés sont publiés par 8 % des sociétés en norme américaine (classe 3). Retenus : ils
+servent à repérer un loueur, et des ventes qui n'en sont qu'une partie.
+
 ### Marché
 
 | Chiffre | Disponible | Classe | Décision |
@@ -182,6 +185,13 @@ l'année, 5 099 au trimestre, 288 françaises.
 Les sept chiffres de trimestre disparus avaient été publiés **avant** la fin de leur période : une
 échéance de dette ou une année mal tapée. Deux sociétés perdaient à cause d'eux la bonne date de
 publication. Un tel chiffre est maintenant ignoré.
+
+**Ventes partielles.** Les premiers ratios calculés sur toutes les sociétés ont fait ressortir des
+ventes trop petites : un loueur qui n'étiquette que ses honoraires, une banque que ses commissions. Des
+ventes inférieures à la moitié des loyers encaissés, des primes ou du revenu net d'intérêts sont
+maintenant refusées (`below_part`) : 109 à l'année, dont 21 dans le dernier exercice d'une société, et
+250 au trimestre, dont 16. Les autres chiffres de ces sociétés restent. Un résultat opérationnel plus
+grand que les ventes ne suffit pas à refuser : c'est souvent un vrai gain, il donne une réserve.
 
 ## Points d'attention entre les deux normes
 

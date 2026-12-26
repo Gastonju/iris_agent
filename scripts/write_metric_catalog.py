@@ -1,0 +1,184 @@
+"""Écrit `docs/financial-metrics-catalog.md` à partir du catalogue du moteur d'analyse.
+
+    python -m scripts.write_metric_catalog
+
+La page n'est jamais modifiée à la main : un test refuse qu'elle dise autre chose que le code.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from pathlib import Path
+
+from modules.portfolio.entities.business import EVERY_BUSINESS
+from modules.portfolio.entities.metric import (
+    ENGINE_VERSION,
+    STATUS_OF_REASON,
+    Acceleration,
+    Average,
+    Category,
+    Growth,
+    Level,
+    MetricDefinition,
+    QuarterlyGrowth,
+    Ratio,
+    Status,
+    Unit,
+)
+from modules.portfolio.entities.statement import APPROXIMATE, Quantity, StatementKind
+from modules.portfolio.entities.wording import (
+    BUSINESS_NAMES,
+    CALCULATIONS,
+    CAVEATS,
+    QUANTITY_NAMES,
+    REASONS,
+)
+from modules.portfolio.use_cases.metric_catalog import CATALOG
+
+PAGE = Path(__file__).resolve().parent.parent / "docs" / "financial-metrics-catalog.md"
+
+_INTRODUCTION = f"""\
+# Catalogue des indicateurs financiers
+
+> Page écrite par `python -m scripts.write_metric_catalog` à partir du code. Ne pas la modifier à la
+> main : un test vérifie que les deux disent la même chose.
+
+Version des calculs : **{ENGINE_VERSION}**. Le numéro change dès qu'une formule ou une règle change.
+
+Iris n'est pas un conseiller financier. Un indicateur décrit des comptes publiés ; il ne dit ni
+d'acheter, ni de vendre.
+
+## Règles communes
+
+- Un chiffre absent n'est jamais remplacé par zéro : l'indicateur n'est pas donné, et dit pourquoi.
+- Un diviseur doit être strictement positif. Pour une moyenne, l'ouverture et la clôture aussi.
+- « moyen » : moyenne entre le bilan qui ouvre la période et celui qui la ferme.
+- Deux périodes dont la durée diffère de plus de huit jours ne sont pas comparées.
+- Deux montants d'unités différentes, dont deux devises, ne sont jamais combinés.
+- Tous les chiffres sont ceux du groupe entier, dans la devise de ses comptes.
+- « Douze derniers mois » : somme de quatre trimestres qui se suivent, avec le bilan du dernier.
+"""
+
+_CATEGORIES = {
+    Category.PROFITABILITY: "Rentabilité",
+    Category.GROWTH: "Croissance",
+}
+_UNITS = {
+    Unit.PERCENT: "pourcentage (0,25 se lit 25 %)",
+    Unit.POINTS: "points de pourcentage (0,02 se lit 2 points)",
+    Unit.TIMES: "nombre de fois",
+    Unit.MONEY: "montant, dans la devise des comptes",
+}
+_KINDS = {
+    StatementKind.YEAR: "exercice",
+    StatementKind.TRAILING_YEAR: "douze derniers mois",
+    StatementKind.QUARTER: "trimestre",
+}
+_STATUSES = {
+    Status.CALCULATED: "Calculé sur des chiffres publiés.",
+    Status.ESTIMATED: "Calculé, mais une réserve le rend approché.",
+    Status.UNAVAILABLE: "Il manque un chiffre, ou il est trop douteux.",
+    Status.INVALID: "Les chiffres sont là, mais le résultat n'aurait pas de sens.",
+    Status.INSUFFICIENT_HISTORY: "Il faudrait des comptes plus anciens.",
+    Status.NOT_APPLICABLE: "L'indicateur n'a pas de sens pour ce métier.",
+}
+
+
+def catalog_page() -> str:
+    """Le catalogue complet, en Markdown."""
+    sections = [_INTRODUCTION]
+    for category, title in _CATEGORIES.items():
+        found = [definition for definition in CATALOG if definition.category is category]
+        sections.append(f"## {title}\n")
+        sections.extend(map(_metric, found))
+    sections.append("## Montants calculés\n")
+    sections.append(
+        _table(
+            ("Montant", "Code", "Calcul"),
+            ((_capital(QUANTITY_NAMES[q]), f"`{q}`", text) for q, text in CALCULATIONS.items()),
+        )
+    )
+    sections.append("## Statuts\n")
+    sections.append(
+        _table(("Statut", "Sens"), ((f"`{status}`", text) for status, text in _STATUSES.items()))
+    )
+    sections.append("## Raisons d'une absence\n")
+    sections.append(
+        _table(
+            ("Raison", "Statut", "Phrase"),
+            ((f"`{r}`", f"`{STATUS_OF_REASON[r]}`", text) for r, text in REASONS.items()),
+        )
+    )
+    sections.append("## Réserves\n")
+    sections.append(
+        _table(
+            ("Réserve", "Rend le résultat approché", "Phrase"),
+            ((f"`{c}`", "oui" if c in APPROXIMATE else "non", t) for c, t in CAVEATS.items()),
+        )
+    )
+    return "\n".join(sections)
+
+
+def _metric(definition: MetricDefinition) -> str:
+    kinds = ", ".join(text for kind, text in _KINDS.items() if kind in definition.kinds)
+    return f"""\
+### {definition.name}
+
+`{definition.id}` · {_UNITS[definition.unit]} · {kinds}
+
+{definition.meaning}
+
+- **Formule** : {definition.formula}
+- **Chiffres nécessaires** : {_inputs(definition)}
+- **Métiers** : {_businesses(definition)}
+- **Limites** : {definition.limits}
+"""
+
+
+def _inputs(definition: MetricDefinition) -> str:
+    match definition.rule:
+        case Ratio(top, bottom):
+            wanted = [top, bottom]
+        case Growth(quantity, years):
+            return f"{_input(quantity)}, à {years} an{'s' * (years > 1)} d'écart"
+        case QuarterlyGrowth(quantity):
+            return f"{_input(quantity)}, deux trimestres qui se suivent"
+        case Acceleration(quantity):
+            return f"{_input(quantity)}, deux croissances sur un an qui se suivent"
+        case Level(quantity):
+            wanted = [quantity]
+    return " ; ".join(map(_input, wanted))
+
+
+def _input(wanted: Quantity | Average) -> str:
+    if isinstance(wanted, Average):
+        return f"{_input(wanted.quantity)} (ouverture et clôture)"
+    name = QUANTITY_NAMES[wanted]
+    return f"[{name}](#montants-calculés)" if wanted in CALCULATIONS else name
+
+
+def _businesses(definition: MetricDefinition) -> str:
+    if definition.businesses == EVERY_BUSINESS:
+        return "tous"
+    left_out = [name for kind, name in BUSINESS_NAMES.items() if kind not in definition.businesses]
+    if len(left_out) < len(definition.businesses):
+        return f"tous sauf {', '.join(left_out)}"
+    return ", ".join(name for kind, name in BUSINESS_NAMES.items() if kind in definition.businesses)
+
+
+def _table(titles: tuple[str, ...], rows: Iterable[tuple[str, ...]]) -> str:
+    lines = [titles, tuple("---" for _ in titles), *rows]
+    return "".join(f"| {' | '.join(line)} |\n" for line in lines)
+
+
+def _capital(text: str) -> str:
+    return text[0].upper() + text[1:]
+
+
+def main() -> None:
+    """Écrit la page."""
+    PAGE.write_text(catalog_page(), encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    main()

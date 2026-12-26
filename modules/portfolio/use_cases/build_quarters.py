@@ -25,7 +25,11 @@ from modules.portfolio.entities.company_accounts import (
     Period,
     Rejection,
 )
-from modules.portfolio.use_cases.build_accounts import TaggedAmount, has_impossible_sign
+from modules.portfolio.use_cases.build_accounts import (
+    TaggedAmount,
+    has_impossible_sign,
+    without_partial_revenue,
+)
 
 # Des sociétés comptent en semaines : leurs trimestres en font de douze à dix-sept.
 SHORTEST_QUARTER_DAYS = 75
@@ -153,11 +157,13 @@ def _without_impossible_signs(found: Mapping[Period, _Value], figure: Figure) ->
 
 def _fiscal_period(period: Period, series: Mapping[Figure, _Series]) -> FiscalPeriod:
     values = {figure: s.values[period] for figure, s in series.items() if period in s.values}
-    return FiscalPeriod(
-        *period,
-        {figure: value.amount for figure, value in values.items()},
-        {figure: value.origin for figure, value in values.items()},
-        {figure: s.rejected[period] for figure, s in series.items() if period in s.rejected},
+    return without_partial_revenue(
+        FiscalPeriod(
+            *period,
+            {figure: value.amount for figure, value in values.items()},
+            {figure: value.origin for figure, value in values.items()},
+            {figure: s.rejected[period] for figure, s in series.items() if period in s.rejected},
+        )
     )
 
 

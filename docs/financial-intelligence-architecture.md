@@ -43,7 +43,7 @@ fichiers communs ──► adapters ──► use_cases ──► profil de la s
 | Couche du cahier des charges | Où |
 |---|---|
 | A. Données | `adapters/published_accounts.py` relit les fichiers communs ; `use_cases/prepare_statements.py` en fait des relevés (exercice, trimestre, douze derniers mois) |
-| B. Calculs | `use_cases/derive_amounts.py`, `calculate_ratios.py`, `calculate_growth.py`, `calculate_valuation.py` |
+| B. Calculs | `use_cases/metric_catalog.py` définit chaque indicateur ; `derive_amounts.py` et `calculate_metrics.py` calculent |
 | C. Interprétation | `use_cases/detect_anomalies.py`, `interpret_metrics.py`, `compare_companies.py` |
 | D. Profil | `use_cases/build_financial_profile.py`, `adapters/profile_export.py` |
 | E. Écran | Rien pour l'instant. L'écran lira le profil et n'y ajoutera aucun calcul |
@@ -51,7 +51,8 @@ fichiers communs ──► adapters ──► use_cases ──► profil de la s
 Les noms proposés dans le cahier des charges sont adaptés sur un point : **pas un fichier par famille de
 ratios**. Marge, rentabilité, liquidité et solvabilité sont toutes « un montant divisé par un autre »,
 avec les mêmes cas à traiter (absent, nul, négatif, moyenne, période). Une seule fonction les calcule à
-partir du catalogue. Une règle corrigée l'est donc partout.
+partir du catalogue. Une règle corrigée l'est donc partout. La page du catalogue est écrite par le code
+(`python -m scripts.write_metric_catalog`), et un test refuse qu'elle s'en écarte.
 
 ## Les objets
 
@@ -93,6 +94,9 @@ Les définitions complètes sont dans le catalogue. Voici les choix discutables,
 | Trésorerie libre | Trésorerie d'exploitation − investissements corporels et incorporels | Calcul courant, d'après la SEC (question 102.07), qui rappelle qu'il n'est pas uniforme et qu'il ne dit pas ce qui reste à dépenser librement. Jamais donnée par action |
 | ROIC | Résultat opérationnel après impôt / (dette + capitaux propres − trésorerie), moyenne | Définition de [Damodaran](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/variable.htm). Le taux d'impôt est celui de l'exercice |
 | Valeur d'entreprise | Capitalisation + dette + préférentielles + minoritaires − trésorerie | Minoritaires et actions remboursables = actif − dettes − capitaux du groupe : une égalité comptable, pas une supposition |
+| Marge brute non publiée | Ventes − coût des ventes, `estimated`, seulement si l'étiquette couvre tout ce qui a été vendu | Chez un loueur, « coût des marchandises » n'est qu'une petite partie : la marge sortirait à 96 % |
+| Moyenne d'un bilan passé par un montant négatif | `invalid` | Des capitaux propres de −100 puis +102 font une moyenne de 1 : le ROE sortirait à plusieurs milliers de % |
+| Montant fait de lignes différentes d'une année à l'autre | Pas de croissance (`different_contents`) | Une dette publiée avec une ligne de plus semblerait avoir bondi |
 | Croissance depuis une base nulle ou négative | Pas de pourcentage : un mot (`loss_to_profit`…) et les deux montants | +300 % depuis une perte ne veut rien dire |
 
 **Une composante optionnelle absente n'est jamais supposée nulle en silence.** Pour la dette, les
@@ -151,7 +155,7 @@ sont dans le document de validation.
 |---|---|---|
 | 0 | Audit et architecture | fait |
 | 1 | Nouveaux chiffres et historique | fait |
-| 2 | Rentabilité et croissance | à faire |
+| 2 | Rentabilité et croissance | fait |
 | 3 | Liquidité, solvabilité, qualité de la trésorerie | à faire |
 | 4 | Valorisation | à faire |
 | 5 | Tendances et anomalies | à faire |

@@ -83,6 +83,7 @@ class Figure(StrEnum):
     NONINTEREST_EXPENSE = "noninterest_expense"
     LOANS = "loans"
     DEPOSITS = "deposits"
+    LEASE_INCOME = "lease_income"
     PREMIUMS_EARNED = "premiums_earned"
     CLAIMS = "claims"
 
@@ -90,6 +91,10 @@ class Figure(StrEnum):
 # Unité d'un nombre de titres, à la place d'une devise.
 SHARES = "shares"
 COUNTED_IN_SHARES = frozenset({Figure.DILUTED_SHARES, Figure.SHARES_OUTSTANDING})
+
+# Montants pour une seule action. Ils ne s'additionnent pas d'un trimestre à l'autre : une division
+# d'actions ou une moyenne différente fausserait la somme.
+PER_SHARE = frozenset({Figure.EPS_BASIC, Figure.EPS_DILUTED, Figure.DIVIDEND_PER_SHARE})
 
 # Une moyenne ne s'obtient pas par soustraction de deux cumuls.
 AVERAGES = frozenset({Figure.DILUTED_SHARES})
@@ -129,6 +134,7 @@ NEVER_NEGATIVE = COUNTED_IN_SHARES | {
     Figure.NONINTEREST_EXPENSE,
     Figure.LOANS,
     Figure.DEPOSITS,
+    Figure.LEASE_INCOME,
     Figure.PREMIUMS_EARNED,
 }
 
@@ -212,3 +218,11 @@ class CompanyAccounts:
     currency: str
     periods: tuple[FiscalPeriod, ...]
     standard: str = ""
+
+
+@dataclass(frozen=True)
+class FiledAccounts:
+    """Comptes d'un rapport, avec sa date de sortie et son adresse."""
+
+    accounts: CompanyAccounts
+    filing: Filing

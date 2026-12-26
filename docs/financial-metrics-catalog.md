@@ -1,0 +1,368 @@
+# Catalogue des indicateurs financiers
+
+> Page écrite par `python -m scripts.write_metric_catalog` à partir du code. Ne pas la modifier à la
+> main : un test vérifie que les deux disent la même chose.
+
+Version des calculs : **1**. Le numéro change dès qu'une formule ou une règle change.
+
+Iris n'est pas un conseiller financier. Un indicateur décrit des comptes publiés ; il ne dit ni
+d'acheter, ni de vendre.
+
+## Règles communes
+
+- Un chiffre absent n'est jamais remplacé par zéro : l'indicateur n'est pas donné, et dit pourquoi.
+- Un diviseur doit être strictement positif. Pour une moyenne, l'ouverture et la clôture aussi.
+- « moyen » : moyenne entre le bilan qui ouvre la période et celui qui la ferme.
+- Deux périodes dont la durée diffère de plus de huit jours ne sont pas comparées.
+- Deux montants d'unités différentes, dont deux devises, ne sont jamais combinés.
+- Tous les chiffres sont ceux du groupe entier, dans la devise de ses comptes.
+- « Douze derniers mois » : somme de quatre trimestres qui se suivent, avec le bilan du dernier.
+
+## Rentabilité
+
+### Marge brute
+
+`gross_margin` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Ce qui reste d'une vente une fois payé ce qui a été vendu.
+
+- **Formule** : marge brute / ventes
+- **Chiffres nécessaires** : [marge brute](#montants-calculés) ; ventes
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Marge brute publiée ; à défaut, ventes moins coût des ventes, marqué estimé. N'existe pas pour une société qui range ses charges par nature. Chaque société choisit ce qu'elle met dans le coût des ventes.
+
+### Marge opérationnelle
+
+`operating_margin` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Ce que l'activité rapporte avant les intérêts et l'impôt.
+
+- **Formule** : résultat opérationnel / ventes
+- **Chiffres nécessaires** : résultat opérationnel ; ventes
+- **Métiers** : tous
+- **Limites** : Résultat opérationnel tel que publié. Ni les États-Unis, ni les normes internationales avant 2027, n'en donnent une définition unique : des charges exceptionnelles peuvent y être ou non.
+
+### EBITDA (résultat opérationnel + amortissements)
+
+`ebitda` · montant, dans la devise des comptes · exercice, douze derniers mois, trimestre
+
+Ce que l'activité rapporte avant l'usure de ses équipements.
+
+- **Formule** : résultat opérationnel + amortissements
+- **Chiffres nécessaires** : [EBITDA](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Calculé par Iris, jamais repris d'une société. La SEC réserve le mot « EBITDA » à un calcul parti du bénéfice net : celui-ci laisse de côté les produits et charges hors exploitation. Ce n'est pas de l'argent encaissé. En IFRS, il est avant loyers.
+
+### Marge d'EBITDA
+
+`ebitda_margin` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Marge avant l'usure des équipements.
+
+- **Formule** : (résultat opérationnel + amortissements) / ventes
+- **Chiffres nécessaires** : [EBITDA](#montants-calculés) ; ventes
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Plus haute en IFRS qu'en norme américaine à activité égale : les loyers n'y sont pas déduits.
+
+### Marge nette
+
+`net_margin` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Ce qui reste d'une vente pour les actionnaires, tout payé.
+
+- **Formule** : bénéfice des actions ordinaires / ventes
+- **Chiffres nécessaires** : [bénéfice des actions ordinaires](#montants-calculés) ; ventes
+- **Métiers** : tous
+- **Limites** : Part des actions ordinaires du groupe, comme pour le ROE. Un gain exceptionnel ou une activité vendue la gonfle : une réserve le signale.
+
+### Rentabilité de l'actif (ROA)
+
+`return_on_assets` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Ce que rapporte chaque euro possédé, quel que soit celui qui l'a financé.
+
+- **Formule** : bénéfice total / actif moyen
+- **Chiffres nécessaires** : [bénéfice, minoritaires compris](#montants-calculés) ; total de l'actif (ouverture et clôture)
+- **Métiers** : tous
+- **Limites** : Bénéfice part des minoritaires comprise, comme l'actif. Moyenne de l'ouverture et de la clôture. Aucun retraitement des intérêts.
+
+### Rentabilité des capitaux propres (ROE)
+
+`return_on_equity` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Ce que rapporte chaque euro laissé par les actionnaires.
+
+- **Formule** : bénéfice des actions ordinaires / capitaux propres ordinaires moyens
+- **Chiffres nécessaires** : [bénéfice des actions ordinaires](#montants-calculés) ; [capitaux propres ordinaires](#montants-calculés) (ouverture et clôture)
+- **Métiers** : tous
+- **Limites** : Part du groupe, sans minoritaires ni actions préférentielles, en haut comme en bas. Invalide si les capitaux propres sont négatifs. Des rachats d'actions ou beaucoup de dette le font monter sans que l'activité aille mieux.
+
+### Rentabilité du capital investi (ROIC)
+
+`return_on_invested_capital` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Ce que rapporte l'argent mis dans l'activité par les prêteurs et les actionnaires.
+
+- **Formule** : résultat opérationnel × (1 − impôt / résultat avant impôt) / (capitaux propres + dette − trésorerie) moyens
+- **Chiffres nécessaires** : [résultat opérationnel après impôt](#montants-calculés) ; [capital investi](#montants-calculés) (ouverture et clôture)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Taux d'impôt de la période ; s'il est négatif ou dépasse 100 %, l'indicateur n'est pas donné. Loyers comptés comme une dette en IFRS seulement. Les placements à long terme restent dans le capital : le ROIC d'une société très riche est sous-estimé.
+
+### Rotation de l'actif
+
+`asset_turnover` · nombre de fois · exercice, douze derniers mois
+
+Ventes faites avec chaque euro possédé. Deuxième facteur de DuPont.
+
+- **Formule** : ventes / actif moyen
+- **Chiffres nécessaires** : ventes ; total de l'actif (ouverture et clôture)
+- **Métiers** : tous
+- **Limites** : Très différente d'un métier à l'autre.
+
+### Levier financier
+
+`equity_multiplier` · nombre de fois · exercice, douze derniers mois
+
+Part de l'actif financée par d'autres que les actionnaires. Troisième facteur de DuPont : marge nette × rotation × levier = ROE.
+
+- **Formule** : actif moyen / capitaux propres ordinaires moyens
+- **Chiffres nécessaires** : total de l'actif (ouverture et clôture) ; [capitaux propres ordinaires](#montants-calculés) (ouverture et clôture)
+- **Métiers** : tous
+- **Limites** : Un levier élevé augmente le ROE et le risque en même temps.
+
+### Poids de l'impôt
+
+`tax_burden` · nombre de fois · exercice, douze derniers mois, trimestre
+
+Part du résultat gardée après l'impôt. DuPont en cinq facteurs : poids de l'impôt × poids des intérêts × marge opérationnelle × rotation × levier = ROE.
+
+- **Formule** : bénéfice des actions ordinaires / résultat avant impôt
+- **Chiffres nécessaires** : [bénéfice des actions ordinaires](#montants-calculés) ; résultat avant impôt
+- **Métiers** : tous
+- **Limites** : Contient aussi les minoritaires et les activités abandonnées.
+
+### Poids des intérêts
+
+`interest_burden` · nombre de fois · exercice, douze derniers mois, trimestre
+
+Part du résultat gardée après les intérêts. Un des cinq facteurs de DuPont.
+
+- **Formule** : résultat avant impôt / résultat opérationnel
+- **Chiffres nécessaires** : résultat avant impôt ; résultat opérationnel
+- **Métiers** : tous sauf banque
+- **Limites** : Contient aussi les autres produits et charges hors exploitation : peut dépasser 1.
+
+## Croissance
+
+### Croissance des ventes sur un an
+
+`revenue_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Rythme auquel l'activité grandit.
+
+- **Formule** : ventes / ventes de la même période un an plus tôt − 1
+- **Chiffres nécessaires** : ventes, à 1 an d'écart
+- **Métiers** : tous
+- **Limites** : Rachats de sociétés et effets de change compris. Deux périodes de durées différentes ne sont pas comparées.
+
+### Croissance des ventes sur un trimestre
+
+`revenue_growth_quarterly` · pourcentage (0,25 se lit 25 %) · trimestre
+
+Tendance la plus récente.
+
+- **Formule** : ventes / ventes du trimestre précédent − 1
+- **Chiffres nécessaires** : ventes, deux trimestres qui se suivent
+- **Métiers** : tous
+- **Limites** : Non corrigée des saisons : le trimestre de Noël d'un magasin est toujours le meilleur. Deux périodes de durées différentes ne sont pas comparées.
+
+### Croissance du résultat opérationnel
+
+`operating_profit_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si l'activité rapporte plus qu'avant.
+
+- **Formule** : résultat opérationnel / celui d'un an plus tôt − 1
+- **Chiffres nécessaires** : résultat opérationnel, à 1 an d'écart
+- **Métiers** : tous
+- **Limites** : Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
+
+### Croissance du bénéfice
+
+`net_income_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si les actionnaires gagnent plus qu'avant.
+
+- **Formule** : bénéfice des actions ordinaires / celui d'un an plus tôt − 1
+- **Chiffres nécessaires** : [bénéfice des actions ordinaires](#montants-calculés), à 1 an d'écart
+- **Métiers** : tous
+- **Limites** : Sensible aux éléments exceptionnels. Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
+
+### Croissance du bénéfice par action
+
+`eps_growth` · pourcentage (0,25 se lit 25 %) · exercice
+
+Comme la croissance du bénéfice, en tenant compte des actions créées ou rachetées.
+
+- **Formule** : bénéfice dilué par action / celui d'un an plus tôt − 1
+- **Chiffres nécessaires** : bénéfice dilué par action, à 1 an d'écart
+- **Métiers** : tous
+- **Limites** : Exercices entiers seulement : un trimestre ne s'obtient pas par soustraction. Une division d'actions entre deux rapports interrompt la comparaison au lieu de la fausser. Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
+
+### Croissance de la trésorerie d'exploitation
+
+`operating_cash_flow_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si l'activité encaisse plus qu'avant.
+
+- **Formule** : trésorerie d'exploitation / celle d'un an plus tôt − 1
+- **Chiffres nécessaires** : trésorerie d'exploitation, à 1 an d'écart
+- **Métiers** : tous sauf banque
+- **Limites** : Varie avec les délais de paiement. Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
+
+### Croissance de la trésorerie libre
+
+`free_cash_flow_growth` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si l'argent restant après investissement augmente.
+
+- **Formule** : trésorerie libre / celle d'un an plus tôt − 1
+- **Chiffres nécessaires** : [trésorerie libre](#montants-calculés), à 1 an d'écart
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Un gros investissement la fait chuter sans que ce soit une mauvaise nouvelle. Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
+
+### Croissance annuelle moyenne des ventes sur trois ans
+
+`revenue_growth_3y` · pourcentage (0,25 se lit 25 %) · exercice
+
+Rythme de fond, moins sensible à une année particulière.
+
+- **Formule** : (ventes / ventes trois ans plus tôt) ^ (1/3) − 1
+- **Chiffres nécessaires** : ventes, à 3 ans d'écart
+- **Métiers** : tous
+- **Limites** : Ne dépend que des deux années extrêmes. L'historique s'arrête si la mesure des ventes a changé.
+
+### Croissance annuelle moyenne des ventes sur cinq ans
+
+`revenue_growth_5y` · pourcentage (0,25 se lit 25 %) · exercice
+
+Rythme de fond sur un cycle plus long.
+
+- **Formule** : (ventes / ventes cinq ans plus tôt) ^ (1/5) − 1
+- **Chiffres nécessaires** : ventes, à 5 ans d'écart
+- **Métiers** : tous
+- **Limites** : Mêmes limites que sur trois ans.
+
+### Croissance annuelle moyenne du bénéfice sur trois ans
+
+`net_income_growth_3y` · pourcentage (0,25 se lit 25 %) · exercice
+
+Rythme de fond du bénéfice.
+
+- **Formule** : (bénéfice / bénéfice trois ans plus tôt) ^ (1/3) − 1
+- **Chiffres nécessaires** : [bénéfice des actions ordinaires](#montants-calculés), à 3 ans d'écart
+- **Métiers** : tous
+- **Limites** : Ne dépend que des deux années extrêmes. Depuis une perte ou zéro, ou vers une perte, aucun pourcentage n'a de sens : le statut le dit, et les deux montants restent visibles.
+
+### Croissance annuelle moyenne du bénéfice sur cinq ans
+
+`net_income_growth_5y` · pourcentage (0,25 se lit 25 %) · exercice
+
+Rythme de fond du bénéfice sur un cycle plus long.
+
+- **Formule** : (bénéfice / bénéfice cinq ans plus tôt) ^ (1/5) − 1
+- **Chiffres nécessaires** : [bénéfice des actions ordinaires](#montants-calculés), à 5 ans d'écart
+- **Métiers** : tous
+- **Limites** : Mêmes limites que sur trois ans.
+
+### Accélération des ventes
+
+`revenue_growth_acceleration` · points de pourcentage (0,02 se lit 2 points) · exercice, douze derniers mois, trimestre
+
+Si la croissance va plus vite ou ralentit.
+
+- **Formule** : croissance sur un an − croissance sur un an de la période d'avant
+- **Chiffres nécessaires** : ventes, deux croissances sur un an qui se suivent
+- **Métiers** : tous
+- **Limites** : Période d'avant : le trimestre précédent pour un trimestre, l'année précédente sinon. En points de pourcentage.
+
+## Montants calculés
+
+| Montant | Code | Calcul |
+| --- | --- | --- |
+| Marge brute | `gross_profit` | Marge brute publiée ; sinon ventes − coût des ventes, si l'étiquette couvre tout ce qui a été vendu. |
+| EBITDA | `ebitda` | Résultat opérationnel + amortissements. |
+| Bénéfice des actions ordinaires | `common_income` | Bénéfice publié des actions ordinaires ; sinon bénéfice du groupe ; sinon bénéfice total, si aucun minoritaire n'est publié. |
+| Bénéfice, minoritaires compris | `total_income` | Bénéfice total ; sinon bénéfice du groupe. |
+| Résultat opérationnel après impôt | `after_tax_operating_profit` | Résultat opérationnel × (1 − impôt / résultat avant impôt). Une perte ne paie pas d'impôt. |
+| Capitaux propres ordinaires | `common_equity` | Capitaux propres du groupe − actions préférentielles ; sinon capitaux propres totaux, si aucun minoritaire n'est publié. |
+| Capitaux propres, minoritaires compris | `total_equity` | Capitaux propres totaux ; sinon ceux du groupe. |
+| Dette totale | `total_debt` | Dette publiée ; sinon dette à plus d'un an + dette à moins d'un an ; sinon dette à plus d'un an + part de l'année + emprunts à court terme ; sinon dette longue + emprunts à court terme ; sinon dette à plus d'un an. Jamais le total des dettes et provisions. |
+| Dette de loyers | `lease_debt` | Loyers à payer ; sinon part à plus d'un an + part à moins d'un an. |
+| Dette, loyers compris | `debt_with_leases` | En IFRS, dette totale + dette de loyers. Sinon, dette totale. |
+| Dette nette | `net_debt` | Dette totale − trésorerie − placements à court terme. |
+| Dette nette, loyers compris | `net_debt_with_leases` | Dette, loyers compris en IFRS − trésorerie − placements à court terme. |
+| Capital investi | `invested_capital` | Capitaux propres, minoritaires compris + dette nette, loyers compris en IFRS. |
+| Investissements | `capital_expenditure` | Investissements publiés ; sinon investissements corporels + incorporels. Compté en positif, comme dans les rapports. |
+| Trésorerie libre | `free_cash_flow` | Trésorerie d'exploitation − investissements. |
+
+## Statuts
+
+| Statut | Sens |
+| --- | --- |
+| `calculated` | Calculé sur des chiffres publiés. |
+| `estimated` | Calculé, mais une réserve le rend approché. |
+| `unavailable` | Il manque un chiffre, ou il est trop douteux. |
+| `invalid` | Les chiffres sont là, mais le résultat n'aurait pas de sens. |
+| `insufficient_history` | Il faudrait des comptes plus anciens. |
+| `not_applicable` | L'indicateur n'a pas de sens pour ce métier. |
+
+## Raisons d'une absence
+
+| Raison | Statut | Phrase |
+| --- | --- | --- |
+| `missing_figure` | `unavailable` | Un chiffre nécessaire n'est pas dans les comptes publiés. |
+| `rejected_figure` | `unavailable` | Un chiffre nécessaire a été trouvé, mais il est trop douteux. |
+| `mixed_units` | `unavailable` | Les montants ne sont pas dans la même unité. |
+| `parts_above_total` | `unavailable` | Une partie est plus grande que le total qui devrait la contenir. |
+| `tax_rate_unusable` | `unavailable` | Le taux d'impôt de la période est négatif ou dépasse 100 %. |
+| `zero_denominator` | `invalid` | Le diviseur est nul. |
+| `negative_denominator` | `invalid` | Le diviseur est négatif : le résultat se lirait à l'envers. |
+| `zero_base` | `invalid` | Le montant de départ est nul. |
+| `loss_to_profit` | `invalid` | Une perte est devenue un gain : aucun pourcentage n'a de sens. |
+| `profit_to_loss` | `invalid` | Un gain est devenu une perte : aucun pourcentage n'a de sens. |
+| `still_loss` | `invalid` | Montant négatif aux deux dates : aucun pourcentage n'a de sens. |
+| `different_lengths` | `invalid` | Les deux périodes n'ont pas la même durée. |
+| `different_contents` | `invalid` | Le montant n'est pas fait des mêmes chiffres aux deux dates. |
+| `irregular_year` | `invalid` | L'exercice ne dure pas douze mois. |
+| `no_earlier_period` | `insufficient_history` | Il faudrait une période plus ancienne. |
+| `other_business` | `not_applicable` | Cet indicateur n'a pas de sens pour le métier de cette société. |
+
+## Réserves
+
+| Réserve | Rend le résultat approché | Phrase |
+| --- | --- | --- |
+| `restated_since_first_published` | non | La société a corrigé un de ces chiffres depuis sa première publication. |
+| `computed_by_unverified_subtraction` | non | Un trimestre est obtenu par soustraction, sans pouvoir vérifier le calcul autrement. |
+| `tag_differs_between_periods` | oui | D'une date à l'autre, la société n'a pas utilisé les mêmes lignes ou les mêmes étiquettes. |
+| `one_more_week_in_one_period` | non | Une des deux périodes compte une semaine de plus. |
+| `very_small_starting_value` | non | Le montant de départ était presque nul : le pourcentage est énorme. |
+| `opening_balance_missing` | oui | Bilan d'ouverture inconnu : la clôture remplace la moyenne. |
+| `lease_income_may_be_outside_revenue` | oui | Les ventes publiées sont celles aux clients : les loyers encaissés n'y sont peut-être pas. |
+| `operating_profit_above_revenue` | non | Le résultat opérationnel dépasse les ventes : il contient sans doute un gain exceptionnel. |
+| `gross_profit_from_cost_of_revenue` | oui | Marge brute non publiée : ventes moins coût des ventes. |
+| `depreciation_outside_production_only` | oui | Amortissements publiés sous une étiquette qui exclut en principe ceux de la production. |
+| `depreciation_includes_impairment` | non | Les amortissements comprennent des dépréciations exceptionnelles. |
+| `preferred_dividends_unknown` | oui | Il y a des actions préférentielles, mais ce qu'elles reçoivent n'est pas publié à part. |
+| `no_minority_interest_shown` | non | La société ne sépare aucune part d'actionnaires minoritaires. |
+| `minority_share_left_out` | oui | La part des minoritaires n'est pas comptée, faute de chiffre. |
+| `short_term_debt_not_shown` | non | Aucun emprunt à court terme n'est publié : peut-être aucun. |
+| `long_term_debt_only` | oui | Seule la dette à plus d'un an est publiée. |
+| `debt_small_for_its_interest` | oui | Les intérêts payés sont très élevés pour la dette publiée. |
+| `some_leases_counted_in_debt` | non | La dette publiée comprend certains loyers. |
+| `leases_not_shown` | oui | Les loyers à payer ne sont pas publiés. |
+| `short_term_investments_not_shown` | non | Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs. |
+| `intangible_purchases_not_shown` | non | Les achats de logiciels et de brevets ne sont pas publiés. |
+| `interest_paid_outside_operating_cash_flow` | non | Les intérêts payés sont rangés dans le financement : ce montant est avant intérêts. |
+| `rents_paid_outside_operating_cash_flow` | non | En IFRS, les loyers payés sont rangés dans le financement : ce montant est avant loyers. |
+| `discontinued_operations_included` | non | Le bénéfice comprend des activités vendues ou arrêtées. |

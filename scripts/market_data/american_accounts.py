@@ -21,10 +21,10 @@ from typing import IO, Any
 
 from modules.portfolio.adapters.report_reader import ReportError, read_report
 from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, AccountingStandard
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Filing
+from modules.portfolio.entities.company_accounts import CompanyAccounts, FiledAccounts, Filing
 from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accounts
 from modules.portfolio.use_cases.check_accounts import find_problems
-from modules.portfolio.use_cases.extend_history import FiledAccounts, extend_history
+from modules.portfolio.use_cases.extend_history import extend_history
 from modules.portfolio.use_cases.find_splits import SplitEvidence
 from scripts.market_data.american_quarters import read_quarters
 from scripts.market_data.american_splits import read_split_evidence

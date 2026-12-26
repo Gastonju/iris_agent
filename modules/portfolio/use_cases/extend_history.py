@@ -9,11 +9,12 @@ pour un exercice commun.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
     Figure,
+    FiledAccounts,
     Filing,
     FiscalPeriod,
     Origin,
@@ -25,14 +26,6 @@ from modules.portfolio.use_cases.fiscal_years import follows
 MOST_YEARS = 6
 # Au-delà d'un arrondi, les deux rapports ne parlent plus de la même chose.
 _ROUNDING = 0.005
-
-
-@dataclass(frozen=True)
-class FiledAccounts:
-    """Comptes d'un rapport, avec sa date de sortie et son adresse."""
-
-    accounts: CompanyAccounts
-    filing: Filing
 
 
 def extend_history(latest: CompanyAccounts, older: Iterable[FiledAccounts]) -> CompanyAccounts:

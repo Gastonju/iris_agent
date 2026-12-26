@@ -1,0 +1,200 @@
+"""Phrases françaises pour chaque chiffre, chaque métier, chaque raison et chaque réserve."""
+
+from __future__ import annotations
+
+from modules.portfolio.entities.business import BusinessType
+from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.entities.statement import Caveat, Measure, Quantity, Reason
+
+QUANTITY_NAMES: dict[Quantity, str] = {
+    Figure.REVENUE: "ventes",
+    Figure.OPERATING_PROFIT: "résultat opérationnel",
+    Figure.NET_INCOME: "bénéfice total",
+    Figure.NET_INCOME_GROUP: "bénéfice du groupe",
+    Figure.NET_INCOME_COMMON: "bénéfice publié des actions ordinaires",
+    Figure.EPS_BASIC: "bénéfice par action",
+    Figure.EPS_DILUTED: "bénéfice dilué par action",
+    Figure.DILUTED_SHARES: "nombre moyen d'actions, dilué",
+    Figure.OPERATING_CASH_FLOW: "trésorerie d'exploitation",
+    Figure.INVESTING_CASH_FLOW: "trésorerie d'investissement",
+    Figure.FINANCING_CASH_FLOW: "trésorerie de financement",
+    Figure.ASSETS: "total de l'actif",
+    Figure.EQUITY_AND_LIABILITIES: "total du passif",
+    Figure.EQUITY: "capitaux propres totaux",
+    Figure.EQUITY_GROUP: "capitaux propres du groupe",
+    Figure.CASH: "trésorerie",
+    Figure.ORDER_BACKLOG: "carnet de commandes",
+    Figure.GOODWILL: "goodwill",
+    Figure.GROSS_PROFIT: "marge brute",
+    Figure.COST_OF_REVENUE: "coût des ventes",
+    Figure.RESEARCH_DEVELOPMENT: "recherche et développement",
+    Figure.DEPRECIATION_AMORTIZATION: "amortissements",
+    Figure.INTEREST_EXPENSE: "charges d'intérêts",
+    Figure.PRETAX_INCOME: "résultat avant impôt",
+    Figure.INCOME_TAX: "impôt sur les bénéfices",
+    Figure.DISCONTINUED_INCOME: "résultat des activités abandonnées",
+    Figure.CAPEX: "investissements publiés",
+    Figure.CAPEX_TANGIBLE: "investissements corporels",
+    Figure.CAPEX_INTANGIBLE: "investissements incorporels",
+    Figure.INTEREST_PAID_IN_FINANCING: "intérêts payés rangés dans le financement",
+    Figure.STOCK_COMPENSATION: "salaires payés en actions",
+    Figure.DIVIDENDS_PAID: "dividendes versés",
+    Figure.DIVIDEND_PER_SHARE: "dividende par action",
+    Figure.CURRENT_ASSETS: "actif à moins d'un an",
+    Figure.CURRENT_LIABILITIES: "dettes à moins d'un an",
+    Figure.LIABILITIES: "total des dettes et provisions",
+    Figure.SHORT_TERM_INVESTMENTS: "placements à court terme",
+    Figure.RECEIVABLES: "créances clients",
+    Figure.INVENTORY: "stocks",
+    Figure.PREFERRED_EQUITY: "actions préférentielles",
+    Figure.SHARES_OUTSTANDING: "nombre d'actions",
+    Figure.DEBT: "dette publiée",
+    Figure.LONG_TERM_DEBT: "dette longue, part de l'année comprise",
+    Figure.NONCURRENT_DEBT: "dette à plus d'un an",
+    Figure.CURRENT_DEBT: "dette à moins d'un an",
+    Figure.CURRENT_PORTION_OF_DEBT: "part de la dette longue due dans l'année",
+    Figure.SHORT_TERM_DEBT: "emprunts à court terme",
+    Figure.LEASES: "loyers à payer",
+    Figure.NONCURRENT_LEASES: "loyers à payer à plus d'un an",
+    Figure.CURRENT_LEASES: "loyers à payer à moins d'un an",
+    Figure.INTEREST_REVENUE: "intérêts reçus",
+    Figure.NET_INTEREST_INCOME: "revenu net d'intérêts",
+    Figure.NONINTEREST_INCOME: "autres revenus de la banque",
+    Figure.NONINTEREST_EXPENSE: "frais généraux de la banque",
+    Figure.LOANS: "crédits accordés",
+    Figure.DEPOSITS: "dépôts des clients",
+    Figure.LEASE_INCOME: "loyers encaissés",
+    Figure.PREMIUMS_EARNED: "primes acquises",
+    Figure.CLAIMS: "sinistres",
+    Measure.EBITDA: "EBITDA",
+    Measure.COMMON_INCOME: "bénéfice des actions ordinaires",
+    Measure.TOTAL_INCOME: "bénéfice, minoritaires compris",
+    Measure.AFTER_TAX_OPERATING_PROFIT: "résultat opérationnel après impôt",
+    Measure.COMMON_EQUITY: "capitaux propres ordinaires",
+    Measure.TOTAL_EQUITY: "capitaux propres, minoritaires compris",
+    Measure.TOTAL_DEBT: "dette totale",
+    Measure.LEASE_DEBT: "dette de loyers",
+    Measure.DEBT_WITH_LEASES: "dette, loyers compris",
+    Measure.NET_DEBT: "dette nette",
+    Measure.NET_DEBT_WITH_LEASES: "dette nette, loyers compris",
+    Measure.INVESTED_CAPITAL: "capital investi",
+    Measure.CAPITAL_EXPENDITURE: "investissements",
+    Measure.FREE_CASH_FLOW: "trésorerie libre",
+}
+
+# Comment chaque montant est calculé, dans l'ordre où les réponses sont essayées.
+CALCULATIONS: dict[Quantity, str] = {
+    Figure.GROSS_PROFIT: (
+        "Marge brute publiée ; sinon ventes − coût des ventes, si l'étiquette couvre tout ce qui a "
+        "été vendu."
+    ),
+    Measure.EBITDA: "Résultat opérationnel + amortissements.",
+    Measure.COMMON_INCOME: (
+        "Bénéfice publié des actions ordinaires ; sinon bénéfice du groupe ; sinon bénéfice total, "
+        "si aucun minoritaire n'est publié."
+    ),
+    Measure.TOTAL_INCOME: "Bénéfice total ; sinon bénéfice du groupe.",
+    Measure.AFTER_TAX_OPERATING_PROFIT: (
+        "Résultat opérationnel × (1 − impôt / résultat avant impôt). Une perte ne paie pas d'impôt."
+    ),
+    Measure.COMMON_EQUITY: (
+        "Capitaux propres du groupe − actions préférentielles ; sinon capitaux propres totaux, si "
+        "aucun minoritaire n'est publié."
+    ),
+    Measure.TOTAL_EQUITY: "Capitaux propres totaux ; sinon ceux du groupe.",
+    Measure.TOTAL_DEBT: (
+        "Dette publiée ; sinon dette à plus d'un an + dette à moins d'un an ; sinon dette à plus "
+        "d'un an + part de l'année + emprunts à court terme ; sinon dette longue + emprunts à "
+        "court terme ; sinon dette à plus d'un an. Jamais le total des dettes et provisions."
+    ),
+    Measure.LEASE_DEBT: "Loyers à payer ; sinon part à plus d'un an + part à moins d'un an.",
+    Measure.DEBT_WITH_LEASES: "En IFRS, dette totale + dette de loyers. Sinon, dette totale.",
+    Measure.NET_DEBT: "Dette totale − trésorerie − placements à court terme.",
+    Measure.NET_DEBT_WITH_LEASES: (
+        "Dette, loyers compris en IFRS − trésorerie − placements à court terme."
+    ),
+    Measure.INVESTED_CAPITAL: (
+        "Capitaux propres, minoritaires compris + dette nette, loyers compris en IFRS."
+    ),
+    Measure.CAPITAL_EXPENDITURE: (
+        "Investissements publiés ; sinon investissements corporels + incorporels. Compté en "
+        "positif, comme dans les rapports."
+    ),
+    Measure.FREE_CASH_FLOW: "Trésorerie d'exploitation − investissements.",
+}
+
+BUSINESS_NAMES = {
+    BusinessType.BANK: "banque",
+    BusinessType.INSURER: "assurance",
+    BusinessType.REAL_ESTATE: "immobilier",
+    BusinessType.TECHNOLOGY: "technologie",
+    BusinessType.RETAIL: "commerce",
+    BusinessType.MANUFACTURING: "industrie",
+    BusinessType.ENERGY: "énergie",
+    BusinessType.OTHER: "autre métier",
+    BusinessType.UNKNOWN: "métier inconnu",
+}
+
+REASONS = {
+    Reason.MISSING_FIGURE: "Un chiffre nécessaire n'est pas dans les comptes publiés.",
+    Reason.REJECTED_FIGURE: "Un chiffre nécessaire a été trouvé, mais il est trop douteux.",
+    Reason.MIXED_UNITS: "Les montants ne sont pas dans la même unité.",
+    Reason.PARTS_ABOVE_TOTAL: "Une partie est plus grande que le total qui devrait la contenir.",
+    Reason.TAX_RATE_UNUSABLE: "Le taux d'impôt de la période est négatif ou dépasse 100 %.",
+    Reason.ZERO_DENOMINATOR: "Le diviseur est nul.",
+    Reason.NEGATIVE_DENOMINATOR: "Le diviseur est négatif : le résultat se lirait à l'envers.",
+    Reason.ZERO_BASE: "Le montant de départ est nul.",
+    Reason.LOSS_TO_PROFIT: "Une perte est devenue un gain : aucun pourcentage n'a de sens.",
+    Reason.PROFIT_TO_LOSS: "Un gain est devenu une perte : aucun pourcentage n'a de sens.",
+    Reason.STILL_LOSS: "Montant négatif aux deux dates : aucun pourcentage n'a de sens.",
+    Reason.DIFFERENT_LENGTHS: "Les deux périodes n'ont pas la même durée.",
+    Reason.DIFFERENT_CONTENTS: "Le montant n'est pas fait des mêmes chiffres aux deux dates.",
+    Reason.IRREGULAR_YEAR: "L'exercice ne dure pas douze mois.",
+    Reason.NO_EARLIER_PERIOD: "Il faudrait une période plus ancienne.",
+    Reason.OTHER_BUSINESS: "Cet indicateur n'a pas de sens pour le métier de cette société.",
+}
+
+CAVEATS = {
+    Caveat.RESTATED: "La société a corrigé un de ces chiffres depuis sa première publication.",
+    Caveat.SUBTRACTED: (
+        "Un trimestre est obtenu par soustraction, sans pouvoir vérifier le calcul autrement."
+    ),
+    Caveat.OTHER_TAG: (
+        "D'une date à l'autre, la société n'a pas utilisé les mêmes lignes ou les mêmes étiquettes."
+    ),
+    Caveat.EXTRA_WEEK: "Une des deux périodes compte une semaine de plus.",
+    Caveat.TINY_BASE: "Le montant de départ était presque nul : le pourcentage est énorme.",
+    Caveat.CLOSING_ONLY: "Bilan d'ouverture inconnu : la clôture remplace la moyenne.",
+    Caveat.RENTS_OUTSIDE_SALES: (
+        "Les ventes publiées sont celles aux clients : les loyers encaissés n'y sont peut-être pas."
+    ),
+    Caveat.PROFIT_ABOVE_SALES: (
+        "Le résultat opérationnel dépasse les ventes : il contient sans doute un gain exceptionnel."
+    ),
+    Caveat.GROSS_FROM_COST: "Marge brute non publiée : ventes moins coût des ventes.",
+    Caveat.PARTIAL_DEPRECIATION: (
+        "Amortissements publiés sous une étiquette qui exclut en principe ceux de la production."
+    ),
+    Caveat.IMPAIRMENT_INCLUDED: "Les amortissements comprennent des dépréciations exceptionnelles.",
+    Caveat.PREFERRED_DIVIDENDS_UNKNOWN: (
+        "Il y a des actions préférentielles, mais ce qu'elles reçoivent n'est pas publié à part."
+    ),
+    Caveat.NO_MINORITY_SHOWN: "La société ne sépare aucune part d'actionnaires minoritaires.",
+    Caveat.MINORITY_LEFT_OUT: "La part des minoritaires n'est pas comptée, faute de chiffre.",
+    Caveat.SHORT_TERM_DEBT_NOT_SHOWN: "Aucun emprunt à court terme n'est publié : peut-être aucun.",
+    Caveat.LONG_TERM_DEBT_ONLY: "Seule la dette à plus d'un an est publiée.",
+    Caveat.DEBT_LOOKS_INCOMPLETE: "Les intérêts payés sont très élevés pour la dette publiée.",
+    Caveat.LEASES_IN_DEBT: "La dette publiée comprend certains loyers.",
+    Caveat.LEASES_NOT_SHOWN: "Les loyers à payer ne sont pas publiés.",
+    Caveat.INVESTMENTS_NOT_SHOWN: (
+        "Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs."
+    ),
+    Caveat.INTANGIBLES_NOT_SHOWN: "Les achats de logiciels et de brevets ne sont pas publiés.",
+    Caveat.INTEREST_OUTSIDE_OPERATIONS: (
+        "Les intérêts payés sont rangés dans le financement : ce montant est avant intérêts."
+    ),
+    Caveat.RENTS_OUTSIDE_OPERATIONS: (
+        "En IFRS, les loyers payés sont rangés dans le financement : ce montant est avant loyers."
+    ),
+    Caveat.DISCONTINUED_INCLUDED: "Le bénéfice comprend des activités vendues ou arrêtées.",
+}

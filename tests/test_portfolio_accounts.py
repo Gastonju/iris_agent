@@ -16,6 +16,7 @@ from modules.portfolio.entities.company_accounts import (
     NEVER_NEGATIVE,
     CompanyAccounts,
     Figure,
+    FiledAccounts,
     Filing,
     FiscalPeriod,
     Origin,
@@ -26,7 +27,6 @@ from modules.portfolio.use_cases.build_accounts import has_impossible_sign
 from modules.portfolio.use_cases.check_accounts import find_problems
 from modules.portfolio.use_cases.extend_history import (
     MOST_YEARS,
-    FiledAccounts,
     extend_history,
 )
 

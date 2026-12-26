@@ -8,10 +8,14 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
-from modules.portfolio.entities.accounting_standard import AccountingStandard, is_contradicted
+from modules.portfolio.entities.accounting_standard import (
+    AccountingStandard,
+    is_contradicted,
+    is_partial_revenue,
+)
 from modules.portfolio.entities.company_accounts import (
     COUNTED_IN_SHARES,
     NEVER_NEGATIVE,
@@ -109,7 +113,23 @@ def _period(
             else:
                 figures[figure] = amount
                 origins[figure] = Origin(known[0][0].tag)
-    return FiscalPeriod(start, end, figures, origins, rejected)
+    return without_partial_revenue(FiscalPeriod(start, end, figures, origins, rejected))
+
+
+def without_partial_revenue(period: FiscalPeriod) -> FiscalPeriod:
+    """Retire les ventes d'une période quand elles n'en sont visiblement qu'une partie.
+
+    Args:
+        period: Exercice ou trimestre, avec tous ses chiffres.
+    """
+    if not is_partial_revenue(period.figures):
+        return period
+    return replace(
+        period,
+        figures={f: amount for f, amount in period.figures.items() if f is not Figure.REVENUE},
+        origins={f: origin for f, origin in period.origins.items() if f is not Figure.REVENUE},
+        rejected={**period.rejected, Figure.REVENUE: Rejection.BELOW_PART},
+    )
 
 
 def has_impossible_sign(figure: Figure, amount: float) -> bool:
