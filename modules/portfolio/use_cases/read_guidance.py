@@ -49,7 +49,7 @@ _LOWERED = re.compile(
 _LOW_END = re.compile(
     r"\b(?:expect(?:s|ed)?|anticipate[sd]?|project(?:s|ed)?|target(?:s|ing)?|likely|track)\b"
     rf"({_SAME_SENTENCE}{{0,100}}?)(?<!even )\b(?:at|near|towards?|around|closer to|in|meet|below) "
-    r"(?:or (?:below|near) )?the (?:low|lower|bottom)[ -](?:end|half)\b(?! or)",
+    r"the (?:low|lower|bottom)[ -](?:end|half)\b(?! or)",
     re.I,
 )
 # Une direction qui relève ses prévisions le dit. Relues une par une, les annonces de prévisions
