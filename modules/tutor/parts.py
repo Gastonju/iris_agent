@@ -4,9 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QFrame, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPaintEvent
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from shared.side_panel.parts import outline_button, text_label
 from shared.side_panel.side_panel import CONTENT_WIDTH_PX
@@ -21,6 +30,9 @@ _BUTTON_PADDING_PX = 16
 # Taille des lettres selon la longueur : un long texte doit tenir sur la fiche.
 _READING_SIZES = ((110, 20), (220, 17))
 _SMALLEST_READING_PX = 14
+_BAR_HEIGHT_PX = 6
+# Largeur où un long texte se lit bien.
+_PAGE_WIDTH_PX = 660
 
 
 def tinted_card(background: str, border: str | None = None) -> tuple[QFrame, QVBoxLayout]:
@@ -56,24 +68,108 @@ def serif_label(text: str, size_px: int, *, bold: bool = False) -> QLabel:
     return label
 
 
-def choice_button(text: str, on_click: Callable[[], None]) -> QPushButton:
-    """Un choix d'une liste du panneau, sur une ligne, coupé s'il est trop long.
+def choice_button(
+    text: str, on_click: Callable[[], None], width_px: int = CONTENT_WIDTH_PX
+) -> QPushButton:
+    """Un choix d'une liste, sur une ligne, coupé s'il est trop long.
 
     Args:
         text: Texte tel quel : il peut venir d'une autre application.
         on_click: Appelé au clic.
+        width_px: Place où il s'affiche, celle du panneau par défaut.
     """
     button = outline_button("", on_click)
     style = "QPushButton { text-align: left; font-weight: 500; }"
     button.setStyleSheet(button.styleSheet() + style)
     # Sinon la police mesurée n'est pas celle qui s'affiche.
     button.ensurePolished()
-    room = CONTENT_WIDTH_PX - 2 * _BUTTON_PADDING_PX
+    room = width_px - 2 * _BUTTON_PADDING_PX
     shown = button.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room)
     # Pour Qt, « & » souligne la lettre qui suit.
     button.setText(shown.replace("&", "&&"))
     button.setAccessibleName(text)
     return button
+
+
+def in_the_middle(content: QWidget) -> QHBoxLayout:
+    """Place `content`, de largeur fixe, à égale distance des deux côtés.
+
+    Un alignement ferait la même chose, mais couperait la dernière ligne des longs textes.
+    """
+    row = QHBoxLayout()
+    row.addStretch(1)
+    row.addWidget(content)
+    row.addStretch(1)
+    return row
+
+
+def scrolling(content: QWidget) -> QScrollArea:
+    """Zone sans cadre, où `content` défile de haut en bas."""
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.Shape.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(content)
+    area.setStyleSheet(
+        "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"
+        "QScrollBar:vertical { background: transparent; width: 6px; margin: 0; }"
+        "QScrollBar:horizontal { background: transparent; height: 6px; margin: 0; }"
+        f"QScrollBar::handle {{ background: {theme_manager.current.scrollbar_thumb};"
+        " border-radius: 3px; min-height: 24px; min-width: 24px; }"
+        "QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
+        "QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }"
+    )
+    return area
+
+
+def scroll_to(widget: QWidget) -> None:
+    """Fait défiler la zone où se trouve `widget`, s'il y en a une, jusqu'à le voir."""
+    parent = widget.parentWidget()
+    while parent is not None and not isinstance(parent, QScrollArea):
+        parent = parent.parentWidget()
+    if parent is not None:
+        parent.ensureWidgetVisible(widget)
+
+
+def reading_page(page: QWidget) -> QScrollArea:
+    """Zone où `page` se lit d'un trait, au milieu, sur une largeur confortable."""
+    page.setFixedWidth(_PAGE_WIDTH_PX)
+    content = QWidget()
+    around = QVBoxLayout(content)
+    around.setContentsMargins(0, 0, 0, 0)
+    around.addLayout(in_the_middle(page))
+    around.addStretch(1)
+    return scrolling(content)
+
+
+class ProgressBar(QWidget):
+    """Barre arrondie."""
+
+    def __init__(self, value: float) -> None:
+        """Construit la barre.
+
+        Args:
+            value: Part remplie, de 0 à 1.
+        """
+        super().__init__()
+        self._value = value
+        self.setFixedHeight(_BAR_HEIGHT_PX)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Fond gris, puis la part remplie. Rien n'est rempli à zéro."""
+        del event
+        theme = theme_manager.current
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        radius = _BAR_HEIGHT_PX / 2
+        painter.setBrush(QColor(theme.slate_200))
+        painter.drawRoundedRect(QRectF(self.rect()), radius, radius)
+        if self._value > 0:
+            painter.setBrush(QColor(theme.teal))
+            width = max(float(_BAR_HEIGHT_PX), self.width() * self._value)
+            painter.drawRoundedRect(QRectF(0, 0, width, self.height()), radius, radius)
+        painter.end()
 
 
 class WritingBox(QPlainTextEdit):

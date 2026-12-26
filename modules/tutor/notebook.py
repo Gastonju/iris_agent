@@ -14,10 +14,17 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from modules.tutor.course import Course
+from modules.tutor.course import Course, CoursePart
 from modules.tutor.lesson import NewCard
+from modules.tutor.outline import (
+    Outline,
+    Theme,
+    merged,
+    same_name,
+    themes_from_json,
+    themes_to_json,
+)
 from shared.app_paths import app_data_dir
-from shared.plain_text import plain
 
 _DB_NAME = "tutor.db"
 
@@ -26,7 +33,7 @@ _INTERVALS_DAYS = (3, 7, 15, 30, 60)
 _RETRY_DAYS = 1
 
 # Maîtrise d'une notion, de 0 à 1 : une réussite comble une partie de l'écart restant.
-_FIRST_MASTERY = 0.35
+FIRST_MASTERY = 0.35
 _GAIN = 0.4
 # Trouver après une piste, c'est encore à consolider.
 _GAIN_WITH_HELP = 0.2
@@ -114,16 +121,38 @@ _CREATE_TABLES_SQL = (
         page INTEGER NOT NULL
     )
     """,
+    # Dernière erreur sur chaque notion, effacée par une bonne réponse. `mistakes` n'en garde qu'une
+    # par jour, pour l'afficher.
+    """
+    CREATE TABLE IF NOT EXISTS notion_mistakes (
+        subject_id INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (subject_id, key)
+    )
+    """,
+    # Ce qu'Iris a retenu du cours, une ligne par lecture : les thèmes et leurs idées, en JSON.
+    """
+    CREATE TABLE IF NOT EXISTS course_readings (
+        course_id INTEGER NOT NULL,
+        first_page INTEGER NOT NULL,
+        last_page INTEGER NOT NULL,
+        themes TEXT NOT NULL,
+        PRIMARY KEY (course_id, first_page)
+    )
+    """,
 )
 # Ce qui disparaît avec une matière. Les fiches et les cours en dernier : les autres en dépendent.
 _FORGET_SUBJECT_SQL = (
     "DELETE FROM card_sources WHERE card_id IN (SELECT id FROM cards WHERE subject_id = ?)",
     "DELETE FROM course_pages WHERE course_id IN (SELECT id FROM courses WHERE subject_id = ?)",
     "DELETE FROM course_files WHERE course_id IN (SELECT id FROM courses WHERE subject_id = ?)",
+    "DELETE FROM course_readings WHERE course_id IN (SELECT id FROM courses WHERE subject_id = ?)",
     "DELETE FROM cards WHERE subject_id = ?",
     "DELETE FROM courses WHERE subject_id = ?",
     "DELETE FROM notions WHERE subject_id = ?",
     "DELETE FROM mistakes WHERE subject_id = ?",
+    "DELETE FROM notion_mistakes WHERE subject_id = ?",
     "DELETE FROM subjects WHERE id = ?",
 )
 
@@ -245,6 +274,29 @@ class Notebook:
         course = Course(key, title, texts, bool(is_numbered), path or "")
         return StudiedCourse(course_id, course, first)
 
+    def course_titles(self, subject_id: int) -> dict[str, str]:
+        """Clé (voir `Course.key`) et titre des cours d'une matière, le plus ancien d'abord."""
+        return dict(
+            self._rows(
+                "SELECT key, title FROM courses WHERE subject_id = ? ORDER BY id", subject_id
+            )
+        )
+
+    def outline(self, course_id: int) -> Outline:
+        """Thèmes et idées trouvés dans un cours jusqu'ici."""
+        rows = self._rows(
+            "SELECT themes, last_page FROM course_readings WHERE course_id = ? ORDER BY first_page",
+            course_id,
+        )
+        themes = merged(themes_from_json(row[0]) for row in rows)
+        return Outline(themes, int(rows[-1][1]) if rows else 0)
+
+    def mistakes(self, subject_id: int) -> dict[str, str]:
+        """Dernière erreur non corrigée sur chaque notion, par nom (voir `same_name`)."""
+        return dict(
+            self._rows("SELECT key, text FROM notion_mistakes WHERE subject_id = ?", subject_id)
+        )
+
     def weak_point(self, subject_id: int) -> str:
         """Dernière erreur du jour dans cette matière, vide s'il n'y en a pas."""
         rows = self._rows(
@@ -274,6 +326,15 @@ class Notebook:
             self._insert_cards(connection, subject_id, cards, None)
             self._note_activity(connection)
         return subject_id
+
+    def add_course_cards(self, course_id: int, cards: Sequence[NewCard]) -> None:
+        """Ajoute des fiches d'un cours déjà connu, à revoir dès aujourd'hui."""
+        with self._open() as connection:
+            row = connection.execute(
+                "SELECT subject_id FROM courses WHERE id = ?", (course_id,)
+            ).fetchone()
+            if row is not None:
+                self._insert_cards(connection, int(row[0]), cards, course_id)
 
     def add_course(self, subject: str, course: Course, cards: Sequence[NewCard]) -> int:
         """Ajoute un cours, et les fiches de sa première partie.
@@ -313,10 +374,7 @@ class Notebook:
             cards: Fiches de la partie.
         """
         with self._open() as connection:
-            connection.executemany(
-                "UPDATE course_pages SET text = ? WHERE course_id = ? AND number = ?",
-                [(text, course_id, number) for number, text in enumerate(course.pages, start=1)],
-            )
+            self._keep_pages(connection, course_id, course)
             connection.execute(
                 "UPDATE courses SET first_page = ?, used_at = ? WHERE id = ?",
                 (first, self._now().isoformat(), course_id),
@@ -326,6 +384,37 @@ class Notebook:
             ).fetchone()
             if row is not None:
                 self._insert_cards(connection, int(row[0]), cards, course_id)
+            self._note_activity(connection)
+
+    def choose_course(self, key: str) -> None:
+        """Fait d'un cours celui que l'élève étudie dans sa matière (voir `last_course`)."""
+        with self._open() as connection:
+            connection.execute(
+                "UPDATE courses SET used_at = ? WHERE key = ?", (self._now().isoformat(), key)
+            )
+
+    def add_reading(
+        self, course_id: int, course: Course, part: CoursePart, themes: Sequence[Theme]
+    ) -> None:
+        """Garde ce que l'IA a trouvé dans une partie du cours.
+
+        Args:
+            course_id: Numéro du cours.
+            course: Le cours, avec les schémas expliqués depuis.
+            part: Pages lues.
+            themes: Leurs thèmes, aucun si elles n'apprennent rien.
+        """
+        with self._open() as connection:
+            # Le cours a pu être supprimé pendant la lecture.
+            if not connection.execute(
+                "SELECT 1 FROM courses WHERE id = ?", (course_id,)
+            ).fetchone():
+                return
+            self._keep_pages(connection, course_id, course)
+            connection.execute(
+                "INSERT OR REPLACE INTO course_readings VALUES (?, ?, ?, ?)",
+                (course_id, part.first, part.last, themes_to_json(themes)),
+            )
             self._note_activity(connection)
 
     def forget_subject(self, subject_id: int) -> None:
@@ -350,7 +439,7 @@ class Notebook:
             notion: Notion travaillée.
             is_right: La réponse est bonne.
             with_help: L'élève avait reçu une piste.
-            weak_point: Erreur à retenir comme point faible du jour.
+            weak_point: Erreur à retenir, pour cette notion et comme point faible du jour.
 
         Returns:
             L'identifiant de la matière, créée si besoin.
@@ -364,6 +453,10 @@ class Notebook:
                     "INSERT INTO mistakes VALUES (?, ?, ?)"
                     " ON CONFLICT (subject_id, day) DO UPDATE SET text = excluded.text",
                     (subject_id, self._now().date().isoformat(), weak_point),
+                )
+                connection.execute(
+                    "INSERT OR REPLACE INTO notion_mistakes VALUES (?, ?, ?)",
+                    (subject_id, same_name(notion), weak_point),
                 )
             self._note_activity(connection)
         return subject_id
@@ -427,6 +520,14 @@ class Notebook:
         )
         return tuple(Card(*row) for row in rows)
 
+    @staticmethod
+    def _keep_pages(connection: sqlite3.Connection, course_id: int, course: Course) -> None:
+        """Garde les explications des schémas, ajoutées au texte des pages."""
+        connection.executemany(
+            "UPDATE course_pages SET text = ? WHERE course_id = ? AND number = ?",
+            [(text, course_id, number) for number, text in enumerate(course.pages, start=1)],
+        )
+
     def _insert_cards(
         self,
         connection: sqlite3.Connection,
@@ -438,7 +539,7 @@ class Notebook:
         for card in cards:
             connection.execute(
                 "INSERT OR IGNORE INTO notions VALUES (?, ?, ?, ?)",
-                (subject_id, _key(card.notion), card.notion, _FIRST_MASTERY),
+                (subject_id, same_name(card.notion), card.notion, FIRST_MASTERY),
             )
             connection.execute(
                 "INSERT OR IGNORE INTO cards (subject_id, notion, question, answer, due_on)"
@@ -456,9 +557,11 @@ class Notebook:
         connection.execute(
             "INSERT INTO subjects (key, name, used_at) VALUES (?, ?, ?)"
             " ON CONFLICT (key) DO UPDATE SET used_at = excluded.used_at",
-            (_key(name), name, self._now().isoformat()),
+            (same_name(name), name, self._now().isoformat()),
         )
-        row = connection.execute("SELECT id FROM subjects WHERE key = ?", (_key(name),)).fetchone()
+        row = connection.execute(
+            "SELECT id FROM subjects WHERE key = ?", (same_name(name),)
+        ).fetchone()
         return int(row[0])
 
     @staticmethod
@@ -470,15 +573,20 @@ class Notebook:
             return
         row = connection.execute(
             "SELECT mastery FROM notions WHERE subject_id = ? AND key = ?",
-            (subject_id, _key(notion)),
+            (subject_id, same_name(notion)),
         ).fetchone()
-        before = float(row[0]) if row else _FIRST_MASTERY
+        before = float(row[0]) if row else FIRST_MASTERY
         after = before * _LOSS if gain is None else before + (1 - before) * gain
         connection.execute(
             "INSERT INTO notions VALUES (?, ?, ?, ?)"
             " ON CONFLICT (subject_id, key) DO UPDATE SET mastery = excluded.mastery",
-            (subject_id, _key(notion), notion, after),
+            (subject_id, same_name(notion), notion, after),
         )
+        if gain is not None:
+            connection.execute(
+                "DELETE FROM notion_mistakes WHERE subject_id = ? AND key = ?",
+                (subject_id, same_name(notion)),
+            )
 
     def _note_activity(self, connection: sqlite3.Connection) -> None:
         now = self._now()
@@ -494,8 +602,3 @@ class Notebook:
         connection.execute(
             "INSERT OR IGNORE INTO sessions VALUES (?, ?)", (now.isoformat(), now.isoformat())
         )
-
-
-def _key(name: str) -> str:
-    """Même nom, quels que soient les majuscules, les accents et les espaces."""
-    return " ".join(plain(name).split())

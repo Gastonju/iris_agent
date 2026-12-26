@@ -9,7 +9,6 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from modules.tutor.lesson import PracticeStep
 from modules.tutor.parts import WritingBox, reading_label, tinted_card
-from modules.tutor.teacher import PRACTICE_QUESTIONS
 from shared.i18n.translator import tr
 from shared.side_panel.parts import panel_button, text_label
 from shared.ui_theme.theme import theme_manager
@@ -25,6 +24,7 @@ class PracticeView(QWidget):
         self,
         step: PracticeStep,
         number: int,
+        total: int,
         on_answer: Callable[[str], None],
         on_restart: Callable[[], None],
     ) -> None:
@@ -33,6 +33,7 @@ class PracticeView(QWidget):
         Args:
             step: Avis et question suivante, vide quand l'entraînement est fini.
             number: Rang de la question, à partir de 1.
+            total: Questions prévues.
             on_answer: Reçoit la réponse de l'élève.
             on_restart: Recommence une série de questions.
         """
@@ -51,7 +52,7 @@ class PracticeView(QWidget):
         if not step.question:
             column.addWidget(panel_button(tr("Recommencer"), on_restart, primary=True))
             return
-        label = tr("Question {number} sur {total}").format(number=number, total=PRACTICE_QUESTIONS)
+        label = tr("Question {number} sur {total}").format(number=number, total=total)
         column.addWidget(text_label(label, theme.teal, 12, bold=True))
         column.addWidget(reading_label(step.question))
         self._answer = WritingBox(

@@ -10,7 +10,7 @@ import json
 import logging
 from collections.abc import Sequence
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 import groq
 from groq.types.chat import ChatCompletionContentPartParam
@@ -21,6 +21,9 @@ from shared.ai_models import GROQ_TEXT_MODEL, GROQ_VISION_MODEL
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_S = 30
+
+# Ce que l'IA réfléchit avant d'écrire. Pris sur la longueur maximale de sa réponse.
+Effort = Literal["low", "medium"]
 
 
 class AiProblem(StrEnum):
@@ -63,6 +66,7 @@ def ask_ai(
     *,
     max_tokens: int,
     pictures: Sequence[bytes] = (),
+    effort: Effort = "medium",
 ) -> dict[str, Any]:
     """Envoie `text` à l'IA et rend sa réponse.
 
@@ -72,6 +76,8 @@ def ask_ai(
         schema: Forme JSON attendue (voir `json_object`).
         max_tokens: Longueur maximale de la réponse, raisonnement caché compris.
         pictures: Images JPEG à regarder avec le texte, `MAX_PICTURES` au plus.
+        effort: Réflexion avant d'écrire. « low » pour une longue réponse, qui n'aurait plus de
+            place sinon.
 
     Raises:
         AiError: Pas d'accès à l'IA, pas de réseau, limite atteinte ou réponse illisible.
@@ -89,7 +95,7 @@ def ask_ai(
                 ],
                 max_completion_tokens=max_tokens,
                 # Le modèle qui voit ne sait pas réfléchir en restant dans la forme demandée.
-                reasoning_effort="none" if pictures else "medium",
+                reasoning_effort="none" if pictures else effort,
                 include_reasoning=False,
                 response_format={
                     "type": "json_schema",

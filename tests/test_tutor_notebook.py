@@ -115,6 +115,32 @@ def test_the_weak_point_is_the_one_of_the_day(notebook: Notebook, clock: _Clock)
     assert notebook.weak_point(subject) == ""
 
 
+def test_a_mistake_stays_on_its_notion_until_a_right_answer(notebook: Notebook) -> None:
+    subject = notebook.add_cards("Obligations", [_CARD, _OTHER])
+    for notion in ("Coupons", "Nominal"):
+        notebook.record_answer("Obligations", notion, is_right=False, weak_point=f"Non : {notion}")
+    assert notebook.mistakes(subject) == {"coupons": "Non : Coupons", "nominal": "Non : Nominal"}
+    notebook.record_answer("Obligations", "COUPONS", is_right=True)
+    assert notebook.mistakes(subject) == {"nominal": "Non : Nominal"}
+    # Retrouver la fiche corrige aussi l'erreur.
+    [card] = [card for card in notebook.all_cards(subject) if card.notion == "Nominal"]
+    notebook.grade(card, is_known=True)
+    assert notebook.mistakes(subject) == {}
+
+
+def test_a_card_of_a_course_keeps_its_page(notebook: Notebook) -> None:
+    subject = notebook.add_course("Obligations", _COURSE, [])
+    studied = notebook.last_course(subject)
+    assert studied is not None
+    notebook.add_course_cards(studied.id, [_OTHER])
+    [card] = notebook.due_cards(subject)
+    assert (card.course_id, card.page) == (studied.id, 3)
+    # Le cours vient d'être supprimé : rien ne revient.
+    notebook.forget_subject(subject)
+    notebook.add_course_cards(studied.id, [_CARD])
+    assert notebook.due_cards() == ()
+
+
 def test_sessions_are_counted_by_week(notebook: Notebook, clock: _Clock) -> None:
     notebook.add_cards("Obligations", [_CARD])
     clock.now += timedelta(minutes=20)
@@ -206,6 +232,7 @@ def test_a_forgotten_subject_leaves_nothing_behind(notebook: Notebook, tmp_path:
             "SELECT COUNT(*) FROM course_files",
             "SELECT COUNT(*) FROM card_sources",
             "SELECT COUNT(*) FROM mistakes",
+            "SELECT COUNT(*) FROM notion_mistakes",
         ):
             assert connection.execute(count).fetchone() == (0,)
 

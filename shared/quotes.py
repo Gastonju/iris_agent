@@ -11,7 +11,7 @@ import unicodedata
 from difflib import SequenceMatcher
 from functools import cached_property
 
-from modules.article_reader.formulas import formula_spans, hide_latex, without_latex
+from shared.formulas import formula_spans, hide_latex, without_latex
 
 # En dessous, une citation se retrouverait par hasard n'importe où.
 _MIN_QUOTE_CHARS = 8

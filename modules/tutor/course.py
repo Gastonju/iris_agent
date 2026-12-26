@@ -7,11 +7,13 @@ import logging
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+from modules.tutor.abbreviations import abbreviations
+from modules.tutor.course_text import taught_pages
 from shared.ask_ai import AiError
 from shared.pdf_figures import figures_of
 from shared.pdf_text.pdf_file import PdfError, read_pdf
@@ -61,6 +63,8 @@ class CoursePart:
     first: int
     last: int
     text: str = field(repr=False)
+    # Sigles de ces pages, et leur sens trouvé dans tout le cours.
+    abbreviations: Mapping[str, str] = field(default_factory=dict, repr=False)
 
 
 def pdf_key(path: Path) -> str:
@@ -128,13 +132,14 @@ def course_from_text(key: str, title: str, text: str) -> Course:
 
 
 def part_from(course: Course, first: int) -> CoursePart | None:
-    """Pages à étudier à partir de la page `first`, `None` à la fin du cours."""
-    pages = list(enumerate(course.pages, start=1))[first - 1 :]
+    """Pages à étudier à partir de la page `first`, `None` à la fin du cours.
+
+    Sans l'habillage du cours (voir `taught_pages`) : l'IA en ferait des questions.
+    """
+    pages = list(enumerate(taught_pages(course.pages), start=1))[first - 1 :]
     pages = [(number, text) for number, text in pages if text]
     chosen = _fitting(pages, _MAX_PART_CHARS)
-    if not chosen:
-        return None
-    return CoursePart(chosen[0][0], chosen[-1][0], _marked(chosen))
+    return _part(course, chosen)
 
 
 def with_figures(course: Course, first: int) -> Course:
@@ -184,6 +189,13 @@ def _pdf_of(course: Course) -> Path | bytes | None:
     return path if pdf_key(path) == course.key else None
 
 
+def pages_with(course: Course, numbers: Iterable[int]) -> CoursePart | None:
+    """Pages demandées, dans l'ordre du cours. Les dernières manquent si tout ne tient pas."""
+    wanted = [(n, course.pages[n - 1]) for n in sorted(set(numbers)) if 1 <= n <= len(course.pages)]
+    chosen = _fitting([page for page in wanted if page[1]], _MAX_ANSWER_PAGES_CHARS)
+    return _part(course, chosen)
+
+
 def pages_around(course: Course, page: int) -> CoursePart | None:
     """Une page et ses voisines, pour expliquer ce qui en vient."""
     # La page d'abord : elle doit rester si tout ne tient pas. Puis surtout ce qui la précède,
@@ -191,7 +203,7 @@ def pages_around(course: Course, page: int) -> CoursePart | None:
     order = (page + shift for shift in (0, -1, -2, 1, -3, -4, 2, -5, 3))
     near = [(n, course.pages[n - 1]) for n in order if 1 <= n <= len(course.pages)]
     chosen = sorted(_fitting([page for page in near if page[1]], _MAX_ANSWER_PAGES_CHARS))
-    return CoursePart(chosen[0][0], chosen[-1][0], _marked(chosen)) if chosen else None
+    return _part(course, chosen)
 
 
 def part_about(course: Course, first: int, question: str) -> CoursePart | None:
@@ -238,6 +250,13 @@ def _fitting(pages: Sequence[tuple[int, str]], room: int) -> list[tuple[int, str
         if room <= 0:
             break
     return chosen
+
+
+def _part(course: Course, pages: Sequence[tuple[int, str]]) -> CoursePart | None:
+    if not pages:
+        return None
+    text = _marked(pages)
+    return CoursePart(pages[0][0], pages[-1][0], text, abbreviations(text, course.pages))
 
 
 def _marked(pages: Sequence[tuple[int, str]]) -> str:
