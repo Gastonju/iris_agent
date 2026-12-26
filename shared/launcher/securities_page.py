@@ -11,9 +11,10 @@ from collections.abc import Sequence
 
 from PySide6.QtCore import QLocale, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QShowEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr, translator
+from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import (
     PortfolioControls,
     SearchResultItem,
@@ -25,6 +26,7 @@ from shared.launcher.widgets import (
     fill_card,
     make_button,
     make_label,
+    make_line,
     make_paragraph,
     make_text_field,
     swap_widget,
@@ -32,7 +34,7 @@ from shared.launcher.widgets import (
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
-_LONGEST_TEXT = 80
+LONGEST_TEXT = 80
 # Le temps de taper la lettre suivante : la page ne clignote pas à chaque touche.
 _DELAY_MS = 150
 # ETF qui multiplient les mouvements de la bourse, ou qui parient sur sa baisse.
@@ -54,12 +56,13 @@ INCOME_LABELS = {
 class SecuritiesPage(QWidget):
     """Un champ, et les titres qui correspondent."""
 
-    def __init__(self, theme: Theme, portfolio: PortfolioControls) -> None:
+    def __init__(self, theme: Theme, portfolio: PortfolioControls, text: str = "") -> None:
         """Construit la page, et demande la liste au module.
 
         Args:
             theme: Thème actif.
             portfolio: Le module.
+            text: Recherche déjà tapée dans la vue d'ensemble.
         """
         super().__init__()
         self._theme, self._portfolio = theme, portfolio
@@ -71,7 +74,8 @@ class SecuritiesPage(QWidget):
             "Retrouve une action ou un ETF avec une partie de son nom, ou avec son code ISIN."
         )
         self._layout.addWidget(make_paragraph(subtitle, theme.slate_500))
-        self._field = make_text_field(theme, _LONGEST_TEXT)
+        self._field = make_text_field(theme, LONGEST_TEXT)
+        self._field.setText(text)
         self._field.setPlaceholderText(tr("Par exemple : total, msci world, FR0000120271"))
         self._layout.addWidget(self._field)
         self._body = QWidget()
@@ -118,14 +122,8 @@ class SecuritiesPage(QWidget):
     # ─── Sans liste ───────────────────────────────────────────────────────────
 
     def _paused(self) -> QWidget:
-        button = make_button(tr("Activer"), bg=self._theme.teal, fg=self._theme.white)
-        button.clicked.connect(lambda: self._portfolio.set_enabled(True))
-        return build_message_card(
-            self._theme,
-            tr("Portfolio est en pause"),
-            tr("Active-le pour chercher une action ou un ETF."),
-            button,
-        )
+        text = tr("Active-le pour chercher une action ou un ETF.")
+        return build_paused_card(self._theme, self._portfolio, text)
 
     def _no_list(self) -> QWidget:
         if self._securities.status is ModuleStatus.STARTING:
@@ -206,7 +204,7 @@ class SecuritiesPage(QWidget):
         layout.addWidget(make_paragraph(_summary(result), theme.slate_500, size=12))
         for position, security in enumerate(shown):
             if position:
-                layout.addWidget(self._line())
+                layout.addWidget(make_line(theme))
             layout.addLayout(self._row(security))
         for note in _notes(shown):
             layout.addWidget(make_paragraph(note, theme.slate_500, size=12))
@@ -234,12 +232,6 @@ class SecuritiesPage(QWidget):
         copy.clicked.connect(lambda: _copy(security.isin, copy))
         row.addWidget(copy)
         return row
-
-    def _line(self) -> QWidget:
-        line = QFrame()
-        line.setFixedHeight(1)
-        line.setStyleSheet(f"background-color: {self._theme.slate_200}; border: none;")
-        return line
 
     def _small_print(self) -> QWidget:
         """D'où vient la liste, et ce qu'elle n'est pas."""

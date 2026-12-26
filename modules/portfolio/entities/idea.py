@@ -332,6 +332,11 @@ class TrackedIdea:
         return None if self.next_growth is None else self.next_growth >= self.growth / 2
 
     @property
+    def is_too_early(self) -> bool:
+        """Aucun cours n'est sorti depuis le cours de départ : `gain` ne dit encore rien."""
+        return self.measured_on <= self.price_day and not self.is_stale
+
+    @property
     def lead(self) -> float | None:
         """Avance de l'action sur le fonds Monde, `None` si l'un des deux est inconnu."""
         return None if self.fund_gain is None else self.gain - self.fund_gain

@@ -206,6 +206,11 @@ class TrackedItem(Protocol):
         ...
 
     @property
+    def is_too_early(self) -> bool:
+        """Aucun cours n'est encore sorti depuis qu'elle a été trouvée."""
+        ...
+
+    @property
     def is_worst_case(self) -> bool:
         """L'action a sauté sans explication : `gain` est le moins favorable des résultats."""
         ...

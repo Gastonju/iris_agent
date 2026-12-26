@@ -13,6 +13,7 @@ from shared.launcher.qml_data_adapter import TileStatus
 from shared.launcher.widgets import (
     Card,
     ToggleSwitch,
+    build_message_card,
     build_module_breadcrumb,
     build_module_header,
     build_settings_row,
@@ -210,6 +211,20 @@ def build_enabled_toggle(
         on_changed()
 
     return _toggle(theme, controls.status is not ModuleStatus.PAUSED, set_enabled)
+
+
+def build_paused_card(theme: Theme, controls: ModuleControls, text: str) -> QWidget:
+    """Construit la carte d'un module en pause, avec de quoi le rallumer.
+
+    Args:
+        theme: Thème actif.
+        controls: Le module.
+        text: Ce que la pause change ici.
+    """
+    button = make_button(tr("Activer"), bg=theme.teal, fg=theme.white)
+    button.clicked.connect(lambda: controls.set_enabled(True))
+    title = tr("Portfolio est en pause")
+    return build_message_card(theme, title, text, button)
 
 
 def _toggle(theme: Theme, checked: bool, on_toggled: Callable[[bool], None]) -> ToggleSwitch:

@@ -18,6 +18,7 @@ from modules.portfolio.portfolio import Portfolio
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import trends_page
+from shared.launcher.portfolio_screen import PortfolioScreen
 from shared.launcher.trends_page import (
     AGAINST_LABELS,
     CAVEAT_TEXTS,
@@ -217,7 +218,8 @@ class TestOrderAndChoices:
             currency_trend(links=(), absent_links=()),
             world=Gains(0.04, 0.06, 0.31),
         )
-        page = _page(make(in_dollars=dollars))
+        page = PortfolioScreen(theme_manager.current, make(in_dollars=dollars), lambda: None)
+        shown_button(page, "Tendances").click()
         assert "+122 %" in shown_text(page)
         shown_button(page, "Dollar").click()
         said = shown_text(page)

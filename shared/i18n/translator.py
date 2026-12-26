@@ -1404,23 +1404,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     # Page « Idées » (shared/launcher/ideas_page.py)
     "Idées": "Ideas",
-    "De quoi chercher et étudier, les mêmes informations pour tout le monde.": (
-        "Things to look up and study, the same information for everyone."
+    "Leurs ventes montent fort, leur action a beaucoup baissé, et Iris n'a pas trouvé pourquoi.": (
+        "Their sales are rising fast, their share price has fallen a lot, and Iris did not find "
+        "out why."
     ),
-    (
-        "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
-        "raison visible dans ce qu'Iris a pu lire. À étudier, pas à acheter les yeux fermés."
-    ): (
-        "Companies whose sales are rising fast and whose share price has fallen a lot, for no "
-        "reason visible in what Iris could read. To look into, not to buy blindly."
-    ),
+    "Filtrer": "Filter",
     "États-Unis": "United States",
     "France": "France",
     "Reste de l'Europe": "Rest of Europe",
     "Asie": "Asia",
     "Reste du monde": "Rest of the world",
     "Tes marchés": "Your markets",
-    "Ta devise": "Your currency",
+    "Devise des cours, des idées et des tendances": "Currency of prices, ideas and trends",
     "Euro": "Euro",
     "Dollar": "Dollar",
     (
@@ -1553,10 +1548,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris ne propose plus d'idées": "Iris no longer suggests ideas",
     (
         "Suivies pendant un an, elles n'ont pas fait mieux qu'un simple fonds qui achète le monde "
-        "entier. Le bilan complet reste affiché ici."
+        "entier. Leur bilan complet reste affiché dans « Idées »."
     ): (
         "Followed for a year, they did no better than a simple fund that buys the whole world. "
-        "The full record stays here."
+        'Their full record stays in "Ideas".'
     ),
     "Ventes": "Sales",
     (
@@ -1685,7 +1680,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Société": "Company",
     "Trouvée le": "Found on",
     "Comptes suivants": "Next accounts",
-    "Fonds Monde": "World fund",
+    "Action depuis": "Share since",
+    "Fonds Monde depuis": "World fund since",
+    "trop tôt": "too early",
+    "« Trop tôt » : aucun cours n'est encore sorti depuis qu'Iris a trouvé cette idée.": (
+        '"Too early": no new price has come out since Iris found this idea.'
+    ),
     "pas encore sortis": "not out yet",
     "pas calculables": "cannot be computed",
     "{growth}, tenu": "{growth}, held",
@@ -1722,15 +1722,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "C'est encore trop peu pour conclure : la chance peut tout expliquer.": (
         "That is still too few to conclude: luck may explain everything."
     ),
+    # Onglet « Vue d'ensemble » (shared/launcher/overview_page.py)
+    "Vue d'ensemble": "At a glance",
+    "Cherche une action ou un ETF : son nom, ou son code ISIN": (
+        "Find a share or an ETF: its name, or its ISIN code"
+    ),
+    "Chercher": "Search",
+    "Iris ne va plus chercher ni idées, ni tendances.": "Iris no longer looks for ideas or trends.",
+    "Idées à étudier": "Ideas to study",
+    "Ventes : {growth} sur un an.\nAction : {fall} depuis son plus haut, au {day}.": (
+        "Sales: {growth} in a year.\nShare price: {fall} from its high, as of {day}."
+    ),
+    "Ce qui bouge depuis un mois": "This month's movers",
+    "Cours jusqu'au {day}.": "Prices up to {day}.",
     # Onglet « Tendances » (shared/launcher/trends_page.py)
     "Tendances": "Trends",
-    (
-        "Ce que font les matières premières, les secteurs, les pays et les devises, ce qui bouge "
-        "vraiment avec, et de quoi se méfier. À étudier, pas à suivre les yeux fermés."
-    ): (
-        "What raw materials, sectors, countries and currencies are doing, what really moves with "
-        "them, and what to be wary of. To study, not to follow blindly."
-    ),
     "Iris ne va plus chercher les tendances.": "Iris no longer fetches trends.",
     "Iris va chercher les tendances…": "Iris is fetching the trends…",
     "Pas encore de tendances": "No trends yet",
@@ -1744,7 +1750,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Pays": "Countries",
     "Obligations d'État": "Government bonds",
     "Devises": "Currencies",
-    "Mesuré en": "Measured in",
     "face à l'euro": "against the euro",
     "face au dollar": "against the dollar",
     "Voir les {n} sujets": "See all {n} topics",
@@ -1752,9 +1757,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "No topic of this family could be measured last night."
     ),
     "Pour comparer : le fonds Monde": "For comparison: the World fund",
-    "En premier, ce qui a bougé plus que d'habitude ce mois-ci.": (
-        "First, what moved more than usual this month."
-    ),
+    (
+        "En premier, ce qui a bougé plus que d'habitude ce mois-ci. À étudier, pas à suivre les "
+        "yeux fermés."
+    ): ("First, whatever moved more than usual this month. To study, not to follow blindly."),
     "1 mois": "1 month",
     "6 mois": "6 months",
     "1 an": "1 year",

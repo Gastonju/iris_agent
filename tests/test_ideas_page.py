@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication, QLabel
 
 from modules.portfolio.entities.currency import Currency
@@ -37,7 +38,6 @@ from shared.launcher.ideas_page import (
     OBSTACLE_LABELS,
     REGION_LABELS,
     THEME_LABELS,
-    IdeasPage,
     build_new_ideas_card,
     doubt_text,
     ideas_tile,
@@ -99,7 +99,11 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
 
 def _page(module: Portfolio) -> PortfolioScreen:
     """L'onglet « Idées », tel qu'il s'ouvre dans la fenêtre."""
-    return PortfolioScreen(theme_manager.current, module, lambda: None)
+    screen = PortfolioScreen(theme_manager.current, module, lambda: None)
+    shown_button(screen, "Idées").click()
+    # Ce que fait l'application au tour de boucle suivant : l'onglet d'avant disparaît.
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    return screen
 
 
 class TestIdeaCard:
@@ -136,7 +140,9 @@ class TestIdeaCard:
         arguments = (Argument(Doubt.UNPAID_SALES, 1.47), Argument(Doubt.UNKNOWN_CAUSE))
         said = shown_text(_page(make(ideas=(idea(arguments=arguments),))))
         assert "monte plus vite que ses ventes : +147 % sur un an" in said
-        assert said.index("Ce que ses clients") < said.index("Iris n'a pas trouvé pourquoi")
+        assert said.index("Ce que ses clients") < said.index(
+            "Iris n'a pas trouvé pourquoi l'action"
+        )
 
     def test_orders_and_forecast_are_shown_when_known(self, make: Make) -> None:
         said = shown_text(_page(make(ideas=(idea(backlog_growth=0.572, guidance_raised=True),))))
@@ -247,7 +253,10 @@ class TestNothingToShow:
     def test_no_idea_in_the_chosen_themes(self, make: Make) -> None:
         module = make()
         page = _page(module)
+        assert "Tes thèmes" not in shown_text(page)
+        shown_button(page, "Filtrer").click()
         shown_button(page, "Santé").click()
+        assert shown_button(page, "Filtrer (1)").isChecked()
         said = shown_text(page)
         assert "Aucune idée dans tes choix en ce moment." in said and "60,00 €" not in said
         shown_button(page, "Électronique").click()
@@ -255,6 +264,8 @@ class TestNothingToShow:
         assert shown_button(page, "Santé").isChecked()
         shown_button(page, "Santé").click()
         assert module.chosen_themes == {"electronics"}
+        shown_button(page, "Filtrer (1)").click()
+        assert "Tes thèmes" not in shown_text(page)
 
     def test_old_prices(self, make: Make) -> None:
         said = shown_text(_page(make(today=LAST_DAY + timedelta(days=30))))
@@ -317,6 +328,7 @@ class TestSearch:
     def test_choosing_a_part_of_the_world(self, make: Make) -> None:
         page = _page(make(ideas=(idea(), foreign_idea("2", name="Maschinen AG"))))
         assert "Maschinen AG" in shown_text(page)
+        shown_button(page, "Filtrer").click()
         shown_button(page, "États-Unis").click()
         assert "Maschinen AG" not in shown_text(page)
         shown_button(page, "France").click()
@@ -398,6 +410,18 @@ class TestRecord:
         plain = shown_text(_page(make()))
         assert "au pire" not in plain and "Avec une date" not in plain
 
+    def test_before_any_new_price_it_says_too_early_rather_than_zero(self, make: Make) -> None:
+        """Une idée du jour partait à « 0 % » : on croyait son résultat déjà connu."""
+        fresh = tracked(found_on=TODAY, price_day=LAST_DAY, gain=0.0, fund_gain=0.0)
+        page = _page(make(tracked=(fresh,)))
+        said = shown_text(page)
+        assert said.splitlines().count("trop tôt") == 2 and "0 %" not in said.split("depuis")[-1]
+        assert "aucun cours n'est encore sorti depuis qu'Iris a trouvé cette idée" in said
+        moved = replace(fresh, price_day=LAST_DAY - timedelta(days=1))
+        assert "trop tôt" not in shown_text(_page(make(tracked=(moved,)))).lower()
+        silent = replace(fresh, is_stale=True)
+        assert "0 %, au 24 décembre 2026" in shown_text(_page(make(tracked=(silent,))))
+
     def test_a_long_record_opens_in_one_click(self, make: Make) -> None:
         many = tuple(tracked(str(n), ticker=f"T{n}") for n in range(30))
         module = make(tracked=many)
@@ -439,7 +463,7 @@ class TestWindow:
         assert "2 nouvelles idées à étudier" in shown_text(window)
         shown_button(window, "Voir").click()
         assert window._active_screen == SCREEN_PORTFOLIO_DETAIL
-        assert window.findChildren(IdeasPage)
+        assert window.findChildren(PortfolioScreen)
         window._navigate(SCREEN_HOME)
         assert "nouvelles idées" not in shown_text(window)
 
@@ -455,15 +479,15 @@ class TestWindow:
         module = make()
         window = HomeWindow(portfolio=module)
         window._navigate(SCREEN_PORTFOLIO_DETAIL)
-        (page,) = window.findChildren(IdeasPage)
+        (page,) = window.findChildren(PortfolioScreen)
         window._refresh_live_data()
-        assert window.findChildren(IdeasPage) == [page]
+        assert window.findChildren(PortfolioScreen) == [page]
 
     def test_without_the_module_there_is_no_page(self, qt_app: QApplication) -> None:
         del qt_app
         window = HomeWindow()
         window._navigate(SCREEN_PORTFOLIO_DETAIL)
-        assert window.findChildren(IdeasPage) == []
+        assert window.findChildren(PortfolioScreen) == []
 
     def test_the_tile_counts_the_ideas_and_opens_the_page(self, make: Make) -> None:
         module = make(ideas=(idea("1"), idea("2")))
@@ -519,7 +543,7 @@ def test_every_text_of_the_page_is_translated() -> None:
     }
     texts |= {*THEME_LABELS.values(), *OBSTACLE_LABELS.values(), *DOUBT_TEXTS.values()}
     texts |= {DISCLAIMER, ideas_page._DEBT_WITHOUT_PROFIT}
-    texts |= {"Société", "Trouvée le", "Ventes", "Comptes suivants", "Action", "Fonds Monde"}
+    texts |= {*ideas_page.TRACKED_TITLES}
     texts |= {*REGION_LABELS.values(), *CURRENCY_LABELS.values(), "sans raison visible"}
     texts |= {"ses comptes du {day}", "son annonce du {day}"}
     texts |= {text for market in _MARKET_TEXTS for text in market.values()}
@@ -532,7 +556,9 @@ def test_every_text_of_the_page_is_translated() -> None:
 def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None:
     translator.set_language("en")
     module = make(ideas=(_complete_idea(),))
-    said = shown_text(PortfolioScreen(THEMES[theme_name], module, lambda: None))
+    screen = PortfolioScreen(THEMES[theme_name], module, lambda: None)
+    shown_button(screen, "Ideas").click()
+    said = shown_text(screen)
     for text in (
         "€60.00 on 24 December 2026: −40% since the €100.00 of 30 September 2026.",
         "1.2bn USD in the quarter ended 30 September 2026: +60% in a year",

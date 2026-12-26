@@ -184,6 +184,18 @@ def build_message_card(
     return card
 
 
+def make_line(theme: Theme) -> QWidget:
+    """Trait fin entre deux lignes d'une liste.
+
+    Args:
+        theme: Thème actif.
+    """
+    line = QFrame()
+    line.setFixedHeight(1)
+    line.setStyleSheet(f"background-color: {theme.slate_200}; border: none;")
+    return line
+
+
 def make_pill(
     text: str,
     *,
@@ -431,7 +443,6 @@ def build_module_header(
     name: str,
     status: ModuleStatus,
     toggle: QWidget,
-    text: str = "",
 ) -> QWidget:
     """En-tête de la page de réglages d'un module : icône, nom, état, interrupteur.
 
@@ -441,7 +452,6 @@ def build_module_header(
         name: Nom du module.
         status: Ce que fait le module en ce moment.
         toggle: Interrupteur « Module activé ».
-        text: Phrase sous le nom. Par défaut, celle d'une page de réglages.
     """
     card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
     layout = QHBoxLayout(card)
@@ -462,7 +472,7 @@ def build_module_header(
     text_block.addLayout(title_row)
     text_block.addWidget(
         make_label(
-            text or tr("Réglages du module. Les changements sont enregistrés automatiquement."),
+            tr("Réglages du module. Les changements sont enregistrés automatiquement."),
             color=theme.slate_500,
             size=12,
         )

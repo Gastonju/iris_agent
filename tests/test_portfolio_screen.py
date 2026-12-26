@@ -9,17 +9,19 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QWidget
 
 from modules.portfolio.portfolio import Portfolio
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import portfolio_screen
+from shared.launcher import overview_page, portfolio_screen
 from shared.launcher.home_window import SCREEN_MODULES, SCREEN_PORTFOLIO_DETAIL, HomeWindow
 from shared.launcher.ideas_page import DISCLAIMER, IdeasPage
 from shared.launcher.module_catalog import PORTFOLIO_KEY
+from shared.launcher.overview_page import SECURITIES, OverviewPage
 from shared.launcher.portfolio_screen import TABS, PortfolioScreen
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.securities_page import SecuritiesPage
+from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import theme_manager
 from tests._ideas import book, edition, idea
@@ -72,12 +74,35 @@ class TestTabs:
 
     def test_each_tab_shows_its_page_under_the_disclaimer(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)
-        assert _shown(screen, IdeasPage) and not _shown(screen, SecuritiesPage)
-        for title, page in TABS.items():
+        assert _shown(screen, OverviewPage) and not _shown(screen, SecuritiesPage)
+        pages = (OverviewPage, IdeasPage, TrendsPage, SecuritiesPage)
+        for title, page in zip(TABS, pages, strict=True):
             shown_button(screen, title).click()
             assert shown_button(screen, title).isChecked()
-            assert [other for other in TABS.values() if _shown(screen, other)] == [page]  # type: ignore[arg-type]
+            assert [other for other in pages if _shown(screen, other)] == [page]
             assert DISCLAIMER in shown_text(screen)
+
+    def test_the_overview_leads_to_each_page(self, module: Portfolio) -> None:
+        screen = PortfolioScreen(theme_manager.current, module, lambda: None)
+        see_all = [
+            found
+            for found in screen.findChildren(QPushButton)
+            if found.text() == "Tout voir" and found.isVisibleTo(screen)
+        ]
+        assert [button.accessibleName() for button in see_all] == [
+            "Tout voir : Idées",
+            "Tout voir : Tendances",
+        ]
+        see_all[1].click()
+        assert _shown(screen, TrendsPage) and shown_button(screen, "Tendances").isChecked()
+
+    def test_a_search_continues_where_the_securities_are(self, module: Portfolio) -> None:
+        screen = PortfolioScreen(theme_manager.current, module, lambda: None)
+        screen.findChildren(QLineEdit)[0].setText("msci world")
+        shown_button(screen, "Chercher").click()
+        assert _shown(screen, SecuritiesPage) and shown_button(screen, SECURITIES).isChecked()
+        fields = [field for field in screen.findChildren(QLineEdit) if field.isVisibleTo(screen)]
+        assert [field.text() for field in fields] == ["msci world"]
 
     def test_ideas_that_arrive_behind_another_tab_are_still_new(
         self, module: Portfolio, tmp_path: Path
@@ -103,16 +128,20 @@ class TestTabs:
         screen.findChildren(ToggleSwitch)[0].toggled.emit(False)
         said = shown_text(screen)
         assert "En pause" in said and "Actif" not in said
-        assert "Portfolio est en pause" in said
+        assert said.count("Portfolio est en pause") == 1
+        assert "Euro" not in {
+            found.text() for found in screen.findChildren(QPushButton) if found.isVisibleTo(screen)
+        }
         shown_button(screen, "Activer").click()
         assert "Actif" in shown_text(screen)
 
 
 def test_everything_is_translated() -> None:
     texts = {*TABS, DISCLAIMER}
-    for node in ast.walk(ast.parse(inspect.getsource(portfolio_screen))):
-        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
-            (argument,) = node.args
-            if isinstance(argument, ast.Constant):
-                texts.add(argument.value)
+    for source in (portfolio_screen, overview_page):
+        for node in ast.walk(ast.parse(inspect.getsource(source))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
+                (argument,) = node.args
+                if isinstance(argument, ast.Constant):
+                    texts.add(argument.value)
     assert texts - set(_EN_TRANSLATIONS) == set()

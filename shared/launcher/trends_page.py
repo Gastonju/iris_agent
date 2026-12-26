@@ -9,10 +9,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
-from shared.launcher.ideas_page import CURRENCY_LABELS, number, percent
+from shared.launcher.ideas_page import number, percent
+from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.trends_controls import GainsItem, LinkItem, TrendBookItem, TrendItem
 from shared.launcher.widgets import (
@@ -22,8 +23,8 @@ from shared.launcher.widgets import (
     make_button,
     make_chip,
     make_label,
+    make_line,
     make_paragraph,
-    make_pill,
     swap_widget,
 )
 from shared.module_status import ModuleStatus
@@ -32,9 +33,8 @@ from shared.ui_theme.theme import Theme
 _SHOWN_FIRST = 8
 # Dans « Tout » : assez pour comparer, sans qu'une famille prenne toute la place.
 _SHOWN_FIRST_PER_KIND = 2
-_CHIPS_PER_ROW = 6
-# Assez pour « −100 % » : les colonnes de toutes les cartes restent alignées.
-_FIGURE_PX = 62
+# Assez pour « −100 % » et pour « Fermer », dans les deux langues : les colonnes restent alignées.
+_FIGURE_PX, _MORE_PX, _COLUMN_GAP_PX = 58, 78, 12
 _CURRENCY = "currency"
 _FASHION = "fashion"
 _FASHION_STUDY = "https://www.nber.org/papers/w28369"
@@ -143,11 +143,43 @@ def caveat_text(caveat: str, trend: TrendItem, world: GainsItem) -> str:
         world: Évolution du fonds Monde.
     """
     return tr(CAVEAT_TEXTS[caveat]).format(
-        year=_gain(trend.gains.year),
-        world=_gain(world.year),
+        year=gain_or_dash(trend.gains.year),
+        world=gain_or_dash(world.year),
         fall=percent(trend.fall),
         times=number(trend.shake, 1),
     )
+
+
+def family_text(trend: TrendItem, currency: str) -> str:
+    """Famille d'un sujet. Pour une devise, celle à laquelle son cours est comparé.
+
+    Args:
+        trend: Le sujet.
+        currency: Devise choisie, parmi `AGAINST_LABELS`.
+    """
+    return tr(AGAINST_LABELS[currency] if trend.kind == _CURRENCY else KIND_LABELS[trend.kind])
+
+
+def why_no_trend(portfolio: PortfolioControls) -> tuple[str, str] | None:
+    """Pourquoi aucune tendance n'est montrée : un titre et une phrase, `None` s'il y en a.
+
+    Args:
+        portfolio: Le module, allumé.
+    """
+    book = portfolio.trends
+    if book is None:
+        if portfolio.status is ModuleStatus.STARTING:
+            return tr("Iris va chercher les tendances…"), ""
+        return tr("Pas encore de tendances"), tr(
+            "Iris n'a rien reçu pour l'instant. Il réessaiera tout seul dans quelques heures, "
+            "si ton ordinateur est connecté à Internet."
+        )
+    if portfolio.are_trends_outdated:
+        return tr("Des cours trop vieux"), tr(
+            "Les derniers cours reçus datent du {day}. Les tendances reviendront avec des "
+            "cours plus récents."
+        ).format(day=long_date(book.prices_until))
+    return None
 
 
 def most_unusual_first(trends: Sequence[TrendItem]) -> list[TrendItem]:
@@ -176,7 +208,8 @@ def first_of_each_kind(ranked: Sequence[TrendItem], count: int) -> list[TrendIte
     return kept
 
 
-def _gain(value: float | None) -> str:
+def gain_or_dash(value: float | None) -> str:
+    """Évolution d'un prix, ou un tiret si elle est inconnue."""
     return "–" if value is None else percent(value, signed=True)
 
 
@@ -197,61 +230,28 @@ class TrendsPage(QWidget):
         self._opened: set[str] = set()
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(18)
-        subtitle = tr(
-            "Ce que font les matières premières, les secteurs, les pays et les devises, ce qui "
-            "bouge vraiment avec, et de quoi se méfier. À étudier, pas à suivre les yeux fermés."
-        )
-        self._layout.addWidget(make_paragraph(subtitle, theme.slate_500))
         self._body = QWidget()
         self._layout.addWidget(self._body)
         self._show()
         portfolio.changed.connect(self._show)
 
     def _show(self) -> None:
-        """Remplace tout ce qui est sous l'introduction."""
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+        layout.setSpacing(14)
         for widget in self._content():
             layout.addWidget(widget)
         self._body = swap_widget(self._layout, self._body, body)
 
     def _content(self) -> list[QWidget]:
-        book = self._portfolio.trends
         if self._portfolio.status is ModuleStatus.PAUSED:
-            button = make_button(tr("Activer"), bg=self._theme.teal, fg=self._theme.white)
-            button.clicked.connect(lambda: self._portfolio.set_enabled(True))
-            return [
-                build_message_card(
-                    self._theme,
-                    tr("Portfolio est en pause"),
-                    tr("Iris ne va plus chercher les tendances."),
-                    button,
-                )
-            ]
-        if book is None:
-            return [self._nothing_received()]
-        if self._portfolio.are_trends_outdated:
-            text = tr(
-                "Les derniers cours reçus datent du {day}. Les tendances reviendront avec des "
-                "cours plus récents."
-            ).format(day=long_date(book.prices_until))
-            return [build_message_card(self._theme, tr("Des cours trop vieux"), text)]
+            text = tr("Iris ne va plus chercher les tendances.")
+            return [build_paused_card(self._theme, self._portfolio, text)]
+        why, book = why_no_trend(self._portfolio), self._portfolio.trends
+        if why or book is None:
+            return [build_message_card(self._theme, *(why or ("", "")))]
         return self._received(book)
-
-    def _nothing_received(self) -> QWidget:
-        if self._portfolio.status is ModuleStatus.STARTING:
-            return build_message_card(self._theme, tr("Iris va chercher les tendances…"), "")
-        return build_message_card(
-            self._theme,
-            tr("Pas encore de tendances"),
-            tr(
-                "Iris n'a rien reçu pour l'instant. Il réessaiera tout seul dans quelques heures, "
-                "si ton ordinateur est connecté à Internet."
-            ),
-        )
 
     def _received(self, book: TrendBookItem) -> list[QWidget]:
         chosen = [trend for trend in book.trends if self._kind in ("", trend.kind)]
@@ -263,43 +263,32 @@ class TrendsPage(QWidget):
                 if self._kind
                 else first_of_each_kind(ranked, _SHOWN_FIRST_PER_KIND)
             )
-        widgets = [self._choices(), self._comparison(book)]
-        widgets += [self._card(trend, book.world) for trend in shown]
-        if not ranked:
-            text = tr("Aucun sujet de cette famille n'a pu être mesuré cette nuit.")
-            widgets.append(make_paragraph(text, self._theme.slate_600))
+        order = tr(
+            "En premier, ce qui a bougé plus que d'habitude ce mois-ci. À étudier, pas à suivre "
+            "les yeux fermés."
+        )
+        widgets = [
+            make_paragraph(order, self._theme.slate_500),
+            self._kinds(),
+            self._table(shown, book.world),
+        ]
         if len(shown) < len(ranked):
             widgets.append(self._show_all_button(len(ranked)))
         return [*widgets, self._small_print(book)]
 
     # ─── Choix ────────────────────────────────────────────────────────────────
 
-    def _choices(self) -> QWidget:
-        """Famille et devise. Toutes les mesures sont refaites dans chaque devise."""
-        choices = QWidget()
-        layout = QVBoxLayout(choices)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        kinds = QGridLayout()
-        kinds.setSpacing(8)
-        for index, (kind, label) in enumerate({"": "Tout", **KIND_LABELS}.items()):
+    def _kinds(self) -> QWidget:
+        kinds = QWidget()
+        row = QHBoxLayout(kinds)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        for kind, label in {"": "Tout", **KIND_LABELS}.items():
             chip = make_chip(self._theme, tr(label), kind == self._kind)
             chip.clicked.connect(lambda _=False, kind=kind: self._choose_kind(kind))
-            kinds.addWidget(chip, index // _CHIPS_PER_ROW, index % _CHIPS_PER_ROW)
-        layout.addLayout(kinds)
-        currencies = QHBoxLayout()
-        currencies.setSpacing(8)
-        currencies.addWidget(make_label(tr("Mesuré en"), color=self._theme.slate_500))
-        for currency in self._portfolio.currencies:
-            is_chosen = currency == self._portfolio.chosen_currency
-            chip = make_chip(self._theme, tr(CURRENCY_LABELS[currency]), is_chosen)
-            chip.clicked.connect(
-                lambda _=False, currency=currency: self._portfolio.choose_currency(currency)
-            )
-            currencies.addWidget(chip)
-        currencies.addStretch(1)
-        layout.addLayout(currencies)
-        return choices
+            row.addWidget(chip)
+        row.addStretch(1)
+        return kinds
 
     def _choose_kind(self, kind: str) -> None:
         self._kind, self._shows_all = kind, False
@@ -318,65 +307,64 @@ class TrendsPage(QWidget):
 
     # ─── Un sujet ─────────────────────────────────────────────────────────────
 
-    def _comparison(self, book: TrendBookItem) -> QWidget:
-        """Le fonds Monde, aligné sur les colonnes des sujets : c'est lui qu'il faut battre."""
-        theme = self._theme
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(20, 6, 20, 0)
-        layout.setSpacing(12)
-        texts = QVBoxLayout()
-        texts.setSpacing(2)
-        texts.addWidget(
-            make_label(tr("Pour comparer : le fonds Monde"), color=theme.slate_700, bold=True)
-        )
-        order = tr("En premier, ce qui a bougé plus que d'habitude ce mois-ci.")
-        texts.addWidget(make_paragraph(order, theme.slate_500, size=12))
-        layout.addLayout(texts, 1)
-        layout.addLayout(self._figures(book.world))
-        return row
-
-    def _figures(self, gains: GainsItem) -> QHBoxLayout:
-        theme = self._theme
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        right = Qt.AlignmentFlag.AlignRight
-        for title, value in (
-            (tr("1 mois"), gains.month),
-            (tr("6 mois"), gains.half_year),
-            (tr("1 an"), gains.year),
-        ):
-            block = QVBoxLayout()
-            block.setSpacing(0)
-            figure = make_label(_gain(value), color=theme.slate_900, size=14, bold=True)
-            figure.setMinimumWidth(_FIGURE_PX)
-            figure.setAlignment(right)
-            block.addWidget(make_label(title, color=theme.slate_500, size=10), 0, right)
-            block.addWidget(figure)
-            row.addLayout(block)
-        return row
-
-    def _card(self, trend: TrendItem, world: GainsItem) -> QWidget:
+    def _table(self, trends: Sequence[TrendItem], world: GainsItem) -> QWidget:
+        """Un sujet par ligne, sous le fonds Monde : c'est lui qu'il faut battre."""
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card, spacing=8)
-        top = QHBoxLayout()
-        top.setSpacing(8)
+        layout = fill_card(card)
+        titles = QHBoxLayout()
+        titles.setSpacing(_COLUMN_GAP_PX)
+        titles.addStretch(1)
+        for title in (tr("1 mois"), tr("6 mois"), tr("1 an")):
+            titles.addWidget(self._figure(make_label(title, color=theme.slate_500, size=11)))
+        titles.addSpacing(_MORE_PX + _COLUMN_GAP_PX)
+        layout.addLayout(titles)
+        reference = QHBoxLayout()
+        reference.setSpacing(_COLUMN_GAP_PX)
+        name = tr("Pour comparer : le fonds Monde")
+        reference.addWidget(make_label(name, color=theme.slate_600, bold=True), 1)
+        self._add_figures(reference, world)
+        reference.addSpacing(_MORE_PX + _COLUMN_GAP_PX)
+        layout.addLayout(reference)
+        for trend in trends:
+            layout.addWidget(make_line(theme))
+            self._add_topic(layout, trend, world)
+        if not trends:
+            text = tr("Aucun sujet de cette famille n'a pu être mesuré cette nuit.")
+            layout.addWidget(make_line(theme))
+            layout.addWidget(make_paragraph(text, theme.slate_600))
+        return card
+
+    def _figure(self, label: QLabel) -> QLabel:
+        """Aligne un chiffre ou un titre sur sa colonne."""
+        label.setFixedWidth(_FIGURE_PX)
+        label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        return label
+
+    def _add_figures(self, row: QHBoxLayout, gains: GainsItem) -> None:
+        for value in (gains.month, gains.half_year, gains.year):
+            text = gain_or_dash(value)
+            figure = make_label(text, color=self._theme.slate_900, size=14, bold=True)
+            row.addWidget(self._figure(figure))
+
+    def _add_topic(self, layout: QVBoxLayout, trend: TrendItem, world: GainsItem) -> None:
+        theme = self._theme
+        row = QHBoxLayout()
+        row.setSpacing(_COLUMN_GAP_PX)
+        texts = QVBoxLayout()
+        texts.setSpacing(3)
+        title = QHBoxLayout()
+        title.setSpacing(8)
         name = tr(TOPIC_LABELS[trend.topic])
-        top.addWidget(make_label(name, color=theme.slate_900, size=15, bold=True))
-        family = (
-            AGAINST_LABELS[self._portfolio.chosen_currency]
-            if trend.kind == _CURRENCY
-            else KIND_LABELS[trend.kind]
-        )
-        top.addWidget(make_pill(tr(family), fg=theme.slate_600, bg=theme.slate_100, size=11))
-        top.addStretch(1)
-        top.addLayout(self._figures(trend.gains))
-        layout.addLayout(top)
-        bottom = QHBoxLayout()
-        bottom.setSpacing(12)
+        title.addWidget(make_label(name, color=theme.slate_900, size=14, bold=True))
+        family = family_text(trend, self._portfolio.chosen_currency)
+        title.addWidget(make_label(family, color=theme.slate_500, size=11))
+        title.addStretch(1)
+        texts.addLayout(title)
         strongest = caveat_text(trend.caveats[0], trend, world)
-        bottom.addWidget(make_paragraph(strongest, theme.amber_dark, size=12, bold=True), 1)
+        texts.addWidget(make_paragraph(strongest, theme.amber_dark, size=12))
+        row.addLayout(texts, 1)
+        self._add_figures(row, trend.gains)
         is_open = trend.topic in self._opened
         more = make_button(
             tr("Fermer") if is_open else tr("Détail"),
@@ -384,13 +372,13 @@ class TrendsPage(QWidget):
             fg=theme.slate_700,
             border=theme.slate_200,
         )
+        more.setFixedWidth(_MORE_PX)
         more.setAccessibleName(f"{more.text()} : {name}")
         more.clicked.connect(lambda: self._toggle(trend.topic))
-        bottom.addWidget(more, 0, Qt.AlignmentFlag.AlignTop)
-        layout.addLayout(bottom)
+        row.addWidget(more)
+        layout.addLayout(row)
         if is_open:
             self._add_detail(layout, trend, world)
-        return card
 
     def _toggle(self, topic: str) -> None:
         self._opened ^= {topic}
