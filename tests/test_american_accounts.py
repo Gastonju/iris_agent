@@ -311,6 +311,23 @@ class TestQuarters:
         assert report.source.endswith("0000001234-26-000007-index.htm")
         assert [p.figures for p in report.accounts.periods] == [{Figure.NET_INCOME_GROUP: 5}]
 
+    @pytest.mark.parametrize("form", ["DEF 14A", "PRER14A", "DEFM14A", "DEF 14C"])
+    def test_pay_table_of_the_annual_meeting_is_not_an_account(self, form: str) -> None:
+        # Le même jour que le rapport annuel, avec des millions pris pour des milliers.
+        parts = [
+            _row(value, (start, end), form="10-Q", filed="2025-11-05")
+            for value, start, end in (
+                (2, "2025-01-01", "2025-03-31"),
+                (2, "2025-04-01", "2025-06-30"),
+                (3, "2025-07-01", "2025-09-30"),
+                (7, "2025-01-01", "2025-09-30"),
+            )
+        ]
+        summer = _row(5, ("2026-07-01", "2026-09-30"), form="10-Q", filed="2026-11-05")
+        (report,) = self._quarters(*parts, summer, _row(10), _row(10_000, form=form))
+        by_end = {p.end: p.figures[Figure.NET_INCOME_GROUP] for p in report.accounts.periods}
+        assert by_end[date(2025, 12, 31)] == 3
+
     def test_company_that_stopped_publishing_is_left_out(self) -> None:
         old = _row(5, ("2026-01-01", "2026-03-31"), form="10-Q", filed="2026-05-05")
         assert self._quarters(old) == []
