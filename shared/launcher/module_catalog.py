@@ -166,10 +166,9 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             tagline="Un précepteur IA sur n'importe quel sujet.",
             long_description=(
                 "Bloqué sur un exercice ? Il te donne un indice, pas la réponse. À partir "
-                "de ton cours, schémas compris, il fait un plan de révision, une carte mentale, "
-                "un podcast et des quiz, t'explique chaque thème et prépare des fiches qui "
-                "reviennent au bon moment. Tes erreurs décident de la suite. Il lit aussi les PDF "
-                "scannés."
+                "de ton cours (PDF, vidéo, enregistrement, photos), il fait un plan de révision, "
+                "une carte mentale, un podcast et des quiz, t'explique chaque thème et prépare des "
+                "fiches qui reviennent au bon moment. Tes erreurs décident de la suite."
             ),
             icon="tutor",
             state=_state(TUTOR_KEY),

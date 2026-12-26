@@ -88,6 +88,7 @@ _PDF_READING = "Iris lit le PDF et regarde ses schémas…"
 _WEB_PDF_READING = "Iris lit le PDF et regarde ses schémas. Laisse-le affiché."
 _ARTICLE_READING = "Iris lit l'article et regarde ses schémas…"
 _PICTURE_READING = "Iris regarde l'image…"
+_ILLUSTRATION = "C'est une image d'illustration : rien à apprendre dessus."
 _SUMMARIZE, _EXPLAIN, _EXPLAIN_PICTURE = "Résumer", "Expliquer", "Expliquer une image"
 _PICTURE_PROBLEMS = {
     AiProblem.NO_KEY: Problem.NO_KEY,
@@ -379,7 +380,7 @@ class ArticleReader(QObject):
         self._zone_picker.start()
 
     def _on_picture(self, image: QImage) -> None:
-        load = partial(_load_picture, light_jpeg(fitted(image)))
+        load = partial(_load_picture, light_jpeg(fitted(image)), translator.language)
         mode = ReadingMode.EXPLANATION
         self._ask(_Request(mode, _PICTURE_FOOTER, load, waiting=_PICTURE_READING))
 
@@ -453,13 +454,18 @@ class ArticleReader(QObject):
             # Avant le texte : inutile de lire 100 pages si la clé manque.
             reader = self._make_reader()
             source = load(cancelled)
-            reading = reader.read(
-                source,
-                request.mode,
-                language=language,
-                cancelled=cancelled,
-                on_progress=partial(self._progressed.emit, job_id),
-            )
+            if source.illustration:
+                # En demander davantage à l'IA donnerait des points sans intérêt.
+                headline = f"{source.illustration} {tr(_ILLUSTRATION)}"
+                reading = Reading(headline, (), language=language)
+            else:
+                reading = reader.read(
+                    source,
+                    request.mode,
+                    language=language,
+                    cancelled=cancelled,
+                    on_progress=partial(self._progressed.emit, job_id),
+                )
         except ReadingError as error:
             self._failed.emit(job_id, (request, error.problem))
         except Exception as error:
@@ -563,14 +569,15 @@ def _load_passage(passage: str, path: Path | None, _cancelled: Event) -> SourceT
     return read_passage(passage, path)
 
 
-def _load_picture(jpeg: bytes, cancelled: Event) -> SourceText:
+def _load_picture(jpeg: bytes, language: str, cancelled: Event) -> SourceText:
     try:
-        description = describe_picture(jpeg, cancelled)
+        description = describe_picture(jpeg, language, cancelled)
     except AiError as error:
         raise ReadingError(_PICTURE_PROBLEMS.get(error.problem, Problem.FAILED)) from None
-    if not description:
+    if not description.text:
         raise ReadingError(Problem.FAILED)
-    return SourceText((figure_note(description),))
+    pages = (figure_note(description.text),)
+    return SourceText(pages, illustration=description.text if description.is_decor else "")
 
 
 def _nothing_to_load(_cancelled: Event) -> SourceText:

@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 _TIMEOUT_S = 30
 
+# Langues d'Iris, telles qu'une consigne en français les nomme.
+LANGUAGE_NAMES = {"fr": "français", "en": "anglais"}
+
 # Ce que l'IA réfléchit avant d'écrire. Pris sur la longueur maximale de sa réponse.
 Effort = Literal["low", "medium"]
 

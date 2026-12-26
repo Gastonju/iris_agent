@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.course import Course, CoursePart
+from modules.tutor.course_draft import CourseDraft
 from modules.tutor.course_reading import (
     PARTS_PER_READING,
     READING_PAUSES,
@@ -414,7 +415,13 @@ def test_the_view_offers_the_next_step(
 
 @pytest.fixture
 def room(scene: _Scene) -> Iterator[StudyRoom]:
-    made = StudyRoom(scene.notebook, scene.desk(), scene.reading, on_open_settings=lambda: None)
+    made = StudyRoom(
+        scene.notebook,
+        scene.desk(),
+        scene.reading,
+        CourseDraft(scene.notebook.directory),
+        on_open_settings=lambda: None,
+    )
     made.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     yield made
     made.window.close()
@@ -492,7 +499,13 @@ def test_without_the_consent_the_reading_waits_for_it(
 ) -> None:
     scene = _Scene(tmp_path, notebook, ai_allowed=False)
     course_id = _add_course(notebook)
-    room = StudyRoom(notebook, scene.desk(), scene.reading, on_open_settings=lambda: None)
+    room = StudyRoom(
+        notebook,
+        scene.desk(),
+        scene.reading,
+        CourseDraft(notebook.directory),
+        on_open_settings=lambda: None,
+    )
     room.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     room.open()
     room.choose_mode(StudyMode.MAP)

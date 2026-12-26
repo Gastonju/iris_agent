@@ -139,7 +139,7 @@ class SourceText:
 
     `is_excerpt` si le site ne montre que le début d'un article réservé à ses abonnés.
     `figures` : schémas du document, à faire expliquer par l'IA. `figures_missing` : le site
-    ne les a pas donnés.
+    ne les a pas donnés. `illustration` : ce que montre une image qui n'apprend rien, vide sinon.
     """
 
     pages: tuple[str, ...] = field(repr=False)
@@ -147,6 +147,7 @@ class SourceText:
     is_excerpt: bool = False
     figures: Figures | None = None
     figures_missing: bool = False
+    illustration: str = field(default="", repr=False)
 
     def with_figures(self, pages: Collection[int] | None, cancelled: Event) -> SourceText:
         """Le même texte, où l'IA a expliqué les schémas de `pages` (tout le document : `None`).

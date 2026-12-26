@@ -1225,6 +1225,21 @@ def test_a_circled_image_is_explained(
     assert "L'image entourée et tes questions sont envoyées à l'IA." in bench.texts()
 
 
+def test_an_image_that_teaches_nothing_gives_one_sentence_and_no_point(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _describe(monkeypatch, {"kind": "decor", "sentences": ["Un œil entouré d'icônes."]})
+    bench = make_bench()
+    _circle_an_image(bench)
+    # Aucune seconde demande à l'IA.
+    assert bench.ai.received == []
+    assert "Un œil entouré d'icônes. C'est une image d'illustration" in bench.texts()
+    assert "Clique sur un point" not in bench.texts()
+    # Il peut quand même poser une question dessus.
+    assert bench.module.chat._conversation is not None
+    assert bench.module.chat._conversation.source.text == "⟦Schéma : Un œil entouré d'icônes.⟧"
+
+
 @pytest.mark.parametrize(
     ("answer", "message"),
     [

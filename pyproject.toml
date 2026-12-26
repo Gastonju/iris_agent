@@ -43,6 +43,7 @@ module = [
     "dateutil.*",
     "Xlib.*",
     "PyInstaller.*",
+    "onnxruntime",
 ]
 ignore_missing_imports = true
 

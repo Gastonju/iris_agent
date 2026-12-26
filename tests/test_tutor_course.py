@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -16,9 +17,11 @@ from modules.tutor.course import (
     part_about,
     part_from,
     pdf_key,
+    pdf_pages,
     text_key,
     with_figures,
 )
+from shared.ask_ai import AiError, AiProblem
 from tests._figure_ai import use_figure_ai
 from tests._pdf_files import curve, sentence, write_pdf
 from tests._web_site import diagram_png, use_web_site
@@ -91,6 +94,32 @@ def test_a_course_keeps_its_text_when_its_figures_cannot_be_seen(
     assert with_figures(course, 2) == course
     assert with_figures(_course("Un texte"), 1) == _course("Un texte")
     assert ai.asked == []
+
+
+def test_a_student_who_waits_does_not_wait_for_the_pictures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ai = use_figure_ai(monkeypatch, AiError(AiProblem.LIMIT_REACHED, retry_after_s=20))
+    course = _course_with_figures(tmp_path)
+    started = time.monotonic()
+    assert with_figures(course, 2, patience_s=0) == course
+    assert time.monotonic() - started < 10
+    # La lecture du cours entier, plus tard, les regarde.
+    assert "La courbe 2 monte" in with_figures(course, 2).pages[1]
+    assert ai.asked == [[2, 3]]
+
+
+def test_a_pdf_is_read_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    read: list[Path] = []
+    monkeypatch.setattr("modules.tutor.course.read_pdf", lambda path: read.append(path) or ("Un",))
+    path = tmp_path / "cours.pdf"
+    path.write_bytes(b"un")
+    assert pdf_pages(path) == pdf_pages(path) == ("Un",)
+    assert len(read) == 1
+    # Enregistré de nouveau : c'est un autre texte.
+    path.write_bytes(b"deux")
+    pdf_pages(path)
+    assert len(read) == 2
 
 
 _WEB_COURSE = "https://cours.test/chapitre-4"

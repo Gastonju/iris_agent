@@ -15,6 +15,28 @@ Pocket TTS, by Kyutai (Windows)
   CC BY 4.0, prepared by Kyutai (one of the French ones was converted for this model); the other
   French one was recorded by Kyutai (CC0).
 
+onnx-asr
+  Licence: MIT
+  Source: https://github.com/istupakov/onnx-asr
+
+Parakeet TDT 0.6B v3 model, by NVIDIA, converted to ONNX and compressed by Ilya Stupakov
+(downloaded on first use)
+  Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Source: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3,
+  https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
+
+ONNX Runtime
+  Licence: MIT
+  Source: https://github.com/microsoft/onnxruntime
+
+NumPy
+  Licence: BSD-3-Clause
+  Source: https://github.com/numpy/numpy
+
+comtypes (Windows)
+  Licence: MIT
+  Source: https://github.com/enthought/comtypes
+
 ziamath, ziafont and latex2mathml
   Licence: MIT
   Source: https://github.com/cdelker/ziamath, https://github.com/cdelker/ziafont,
