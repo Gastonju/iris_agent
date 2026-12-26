@@ -140,7 +140,7 @@ def _compare(
     described = []
     for other in others:
         statement = closest_statement(other.history, company.end)
-        if statement is None or other.company == company.company:
+        if statement is None:
             continue
         known[other.company] = other, statement
         described.append(_describe(other, statement))

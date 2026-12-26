@@ -258,6 +258,15 @@ class TestShareCount:
             Reason.UNCONFIRMED_SHARE_COUNT
         )
 
+    def test_the_latest_months_are_not_held_to_an_older_year(self) -> None:
+        # La moyenne du dernier trimestre est récente, même si l'exercice d'avant était loin.
+        year = {k: v for k, v in _YEAR.items() if k != "shares_outstanding"}
+        year |= {"diluted_shares": 70.0, "eps_diluted": 100.0 / 70}
+        quarter = {"net_income_group": 30.0, "diluted_shares": 104.0}
+        statement = valued(quoted(), filed_years(year), filed_quarters(*[quarter] * 5))
+        assert statement.kind is StatementKind.TRAILING_YEAR
+        assert _shares(statement) == (104, {Caveat.AVERAGE_SHARES})
+
 
 class TestPerShareAmounts:
     """Un bénéfice ou un dividende par action publié peut lui aussi être faux."""

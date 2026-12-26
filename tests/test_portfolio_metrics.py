@@ -615,6 +615,17 @@ class TestQuarters:
             assert Figure.NET_INCOME_GROUP in statement.amounts
         assert all(Figure.REVENUE in quarter.amounts for quarter in history.quarters[:3])
 
+    @pytest.mark.parametrize(
+        ("quarter", "published", "kept"), [(0.25, 1.3, False), (250e6, 1_000_000_003.0, True)]
+    )
+    def test_the_accepted_gap_follows_the_size_of_the_amount(
+        self, quarter: float, published: float, kept: bool
+    ) -> None:
+        # Trois unités sont un arrondi sur un milliard ; trois dixièmes, une erreur sur un.
+        quarters = filed_quarters(*[{"revenue": quarter}] * 7)
+        history = prepare_history(filed_years({"revenue": published}), quarters, TODAY)
+        assert (Figure.REVENUE in history.quarters[3].amounts) is kept
+
 
 class TestTime:
     """Un calcul rejoué dans le passé ne connaît pas l'avenir."""
