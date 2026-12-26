@@ -58,8 +58,10 @@ et Air France-KLM un exercice sur deux).
 
 Les cours américains viennent de la SEC, avec un mois de retard. Pour les sociétés françaises, un **prix
 d'essai de 100 €** remplace le cours : la licence d'Euronext impose des conditions à qui le republie, et
-le calcul à vérifier est le même. Leurs multiples ci-dessous n'ont donc aucun sens économique. Les données de la SEC sont dans le domaine public, les comptes français
-sous Licence Ouverte 2.0.
+le calcul à vérifier est le même. Leurs multiples ci-dessous n'ont donc aucun sens économique.
+
+Les données de la SEC sont dans le domaine public ; les comptes français viennent de la DILA
+(info-financiere.gouv.fr), sous Licence Ouverte 2.0.
 
 ## Résultats
 

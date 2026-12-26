@@ -3,9 +3,9 @@
 Ces valeurs ne viennent pas du moteur : elles ont été relevées dans les tableaux imprimés, le
 26 décembre 2026. Elles servent de juge. `tests/data/reference_accounts.json` contient les comptes
 des mêmes sociétés, tels que la tâche de nuit les lit dans les fichiers officiels (documents publics
-de la SEC, comptes français sous Licence Ouverte 2.0). Les cours américains sont ceux de la SEC ; les
-sociétés françaises ont un prix d'essai de 100 €, car les cours d'Euronext ne se republient pas sans
-conditions.
+de la SEC ; comptes français de la DILA, sous Licence Ouverte 2.0). Les cours américains sont ceux
+de la SEC. Les sociétés françaises ont un prix d'essai de 100 € : les cours d'Euronext ne se
+republient pas sans conditions.
 """
 
 from __future__ import annotations
