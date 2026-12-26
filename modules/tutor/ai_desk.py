@@ -42,6 +42,8 @@ class AiDesk(QObject):
         consents: ConsentManager,
         create_teacher: Callable[[str], Teacher] = Teacher,
         parent: QObject | None = None,
+        *,
+        max_pauses: int = _MAX_PAUSES,
     ) -> None:
         """Prépare l'accès à l'IA.
 
@@ -49,11 +51,14 @@ class AiDesk(QObject):
             consents: Accord de l'élève pour l'envoi à l'IA.
             create_teacher: Construit le précepteur pour une langue.
             parent: Parent Qt, le cas échéant.
+            max_pauses: Pauses acceptées avant de renoncer, quand l'IA demande d'attendre.
         """
         super().__init__(parent)
+        self._max_pauses = max_pauses
         self._consents = consents
         self._create_teacher = create_teacher
         self._request = 0
+        self._is_working = False
         self._answered.connect(self._on_answered)
         self._pausing.connect(self._on_pausing)
 
@@ -61,6 +66,11 @@ class AiDesk(QObject):
     def is_allowed(self) -> bool:
         """L'élève accepte l'envoi du cours et de ses réponses à l'IA."""
         return self._consents.is_granted(ConsentFeature.CLOUD_TUTORING)
+
+    @property
+    def is_working(self) -> bool:
+        """L'élève attend une réponse."""
+        return self._is_working
 
     def allow(self, allowed: bool) -> None:
         """Enregistre l'accord ou le refus de l'élève."""
@@ -87,6 +97,7 @@ class AiDesk(QObject):
         if not self.is_allowed:
             return False
         self._request += 1
+        self._is_working = True
         # Fil `daemon` : quitter Iris n'attend pas la réponse.
         threading.Thread(
             target=self._work,
@@ -99,6 +110,7 @@ class AiDesk(QObject):
     def forget(self) -> None:
         """N'attend plus la réponse en cours."""
         self._request += 1
+        self._is_working = False
 
     def _work(
         self,
@@ -121,7 +133,7 @@ class AiDesk(QObject):
 
     def _patiently(self, request: int, job: Callable[[], T]) -> T:
         """Fait `job`, et le refait après la pause demandée par l'IA si elle est courte."""
-        for _ in range(_MAX_PAUSES):
+        for _ in range(self._max_pauses):
             try:
                 return job()
             except AiError as error:
@@ -140,4 +152,5 @@ class AiDesk(QObject):
 
     def _on_answered(self, request: int, callback: Callable[[Any], None], answer: object) -> None:
         if request == self._request:
+            self._is_working = False
             callback(answer)

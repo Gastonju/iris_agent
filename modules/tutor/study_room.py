@@ -1,10 +1,10 @@
-"""Fait vivre la fenêtre du Tutor : cours, fiches, explications, questions et réponses de l'IA."""
+"""Fait vivre la fenêtre du Tutor : plan, carte, guide, fiches, leçons, quiz et questions."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import TypeVar
 
@@ -21,16 +21,31 @@ from modules.tutor.course import (
     course_from_text,
     course_from_web,
     pages_around,
+    pages_with,
     part_about,
     part_from,
     pdf_key,
     text_key,
     with_figures,
 )
-from modules.tutor.explain_view import ExplainView
+from modules.tutor.course_reading import CourseReading
+from modules.tutor.explain_view import ExplainView, Topic
 from modules.tutor.flash_card import CARD_WIDTH_PX
-from modules.tutor.lesson import Deck, Exchange, Explanation, PracticeStep, StudyMode, Turn
-from modules.tutor.notebook import Card, Notebook, StudiedCourse
+from modules.tutor.learning_path import LearningPath, mistakes_in, theme_names
+from modules.tutor.lesson import (
+    Deck,
+    Exchange,
+    Explanation,
+    Lesson,
+    PracticeStep,
+    StudyMode,
+    Turn,
+)
+from modules.tutor.lesson_view import LessonView
+from modules.tutor.mind_map import MapChoices, MindMap
+from modules.tutor.notebook import Card, Notebook, StudiedCourse, Subject
+from modules.tutor.outline import Idea, Theme
+from modules.tutor.outline_view import OutlineActions, OutlineView
 from modules.tutor.panel_views import (
     AI_OFF_TEXTS,
     PAUSE_TEXT,
@@ -38,9 +53,15 @@ from modules.tutor.panel_views import (
     RemovalView,
     WaitingView,
 )
+from modules.tutor.plan_view import PlanView
+from modules.tutor.practice_choice import PracticeChoice
 from modules.tutor.practice_view import PracticeView
+from modules.tutor.progress import Step, StepKind, ThemeProgress, weakest_theme
+from modules.tutor.quiz import Choice, QuizQuestion, QuizSeries, ideas_to_ask
+from modules.tutor.quiz_view import QuizActions, QuizReport, QuizView
 from modules.tutor.revision_view import RevisionActions, RevisionView
-from modules.tutor.teacher import Teacher
+from modules.tutor.study_guide import StudyGuide
+from modules.tutor.teacher import PRACTICE_QUESTIONS, Teacher
 from modules.tutor.tutor_window import RoomSummary, TutorWindow, WindowActions
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import tr, translator
@@ -52,28 +73,48 @@ T = TypeVar("T")
 # Un cours lu, et les fiches de sa première partie.
 _Prepared = tuple[Course, Deck]
 
-# De chaque côté du contenu : l'ombre de la fiche y tient sans être coupée.
+# De chaque côté du contenu et dessous : l'ombre de la fiche y tient sans être coupée.
 _SHADOW_ROOM_PX = 30
+_EXPLAIN_MANY = "Explique-moi les {pages}"
 _EXPLAIN_PAGES = "Explique-moi les idées importantes de ces pages, dans l'ordre."
 _EXPLAIN_CARD = "Explique-moi cette fiche.\nQuestion : {question}\nRéponse : {answer}"
+_EXPLAIN_IDEA = "Explique-moi cette idée du cours : {title}.\nCe que j'en ai retenu : {text}"
+_EXPLAIN_QUIZ = (
+    "Explique-moi cette question de quiz.\nQuestion : {question}\nMa réponse : {chosen}\n"
+    "Bonne réponse : {right}\nIdée du cours : {title}. {text}"
+)
+_NO_COURSE_TEXT = "Ton plan, la carte et les quiz se font à partir d'un cours. Ajoute le tien."
+_QUIZ_WAITING = "Iris prépare tes questions…"
+# Vues tirées de la lecture du cours entier.
+_OUTLINE_MODES = (StudyMode.PLAN, StudyMode.MAP, StudyMode.GUIDE)
+# Une question de plus par erreur à corriger, sans que la séance devienne trop longue.
+_MAX_PRACTICE_QUESTIONS = 10
 
 
 class StudyRoom(QObject):
     """Garde l'état de la fenêtre : la redessiner ne perd ni la question ni la réponse de l'IA."""
 
     def __init__(
-        self, notebook: Notebook, desk: AiDesk, *, on_open_settings: Callable[[], None]
+        self,
+        notebook: Notebook,
+        desk: AiDesk,
+        reading: CourseReading,
+        *,
+        on_open_settings: Callable[[], None],
     ) -> None:
         """Prépare la fenêtre, masquée.
 
         Args:
             notebook: Carnet de l'élève.
             desk: Accès à l'IA, réservé à cette fenêtre.
+            reading: Lecture des cours entiers, qui continue fenêtre fermée.
             on_open_settings: Montre les réglages du module dans Iris.
         """
         super().__init__()
         self._notebook = notebook
+        self._path = LearningPath(notebook)
         self._desk = desk
+        self._reading = reading
         self._on_open_settings = on_open_settings
         # Demande arrêtée parce que l'IA est coupée.
         self._waiting_for_ai: Callable[[], None] | None = None
@@ -81,25 +122,36 @@ class StudyRoom(QObject):
         self._mode = StudyMode.CARDS
         self._turns: list[Turn] = []
         self._asked_notion = ""
+        # Erreurs à corriger pendant l'entraînement en cours.
+        self._mistakes: tuple[str, ...] = ()
+        # Quiz en cours ou fini, et son thème (`None` pour tout le cours).
+        self._series: QuizSeries | None = None
+        self._quiz_theme: Theme | None = None
+        # Leçons déjà reçues, par cours et par thème : les relire ne redemande rien à l'IA.
+        self._lessons: dict[tuple[int, Theme], Lesson] = {}
         self._exchanges: list[Exchange] = []
+        # Plan, carte ou guide affiché, `None` ailleurs. Par cours, ce qui est ouvert sur la carte.
+        self._outline_view: OutlineView | None = None
+        self._map_choices: dict[int, MapChoices] = {}
         # Construit le contenu du milieu, à chaque fois que la fenêtre se redessine.
         self._make_center: Callable[[], QWidget] = self._add_course_view
         self.window = TutorWindow(
             WindowActions(
-                choose_subject=self.choose_subject,
+                choose_subject=self._on_subject_chosen,
                 add_course=self.ask_for_course,
                 remove_subject=self._confirm_removal,
                 choose_mode=self.choose_mode,
             )
         )
         desk.paused.connect(self._on_paused)
+        reading.changed.connect(self._refresh_outline)
         theme_manager.theme_changed.connect(self._on_appearance_changed)
         translator.language_changed.connect(self._on_appearance_changed)
 
     # ─── Ouverture ────────────────────────────────────────────────────────────
 
     def open(self, screen: QScreen | None = None, subject_id: int | None = None) -> None:
-        """Ouvre la fenêtre sur les fiches.
+        """Ouvre la fenêtre sur le plan du cours, ou sur les fiches si Iris ne l'a pas lu.
 
         Args:
             screen: Écran où l'ouvrir, celui du dernier usage par défaut.
@@ -133,11 +185,21 @@ class StudyRoom(QObject):
     # ─── Choix de l'élève ─────────────────────────────────────────────────────
 
     def choose_subject(self, subject_id: int) -> None:
-        """Montre les fiches d'une matière."""
+        """Montre une matière : son plan, ou ses fiches si Iris n'a pas encore lu le cours."""
         if subject_id != self._subject_id:
-            self._exchanges = []
+            self._forget_session()
         self._subject_id = subject_id
-        self._show_cards()
+        if self._themes():
+            self.choose_mode(StudyMode.PLAN)
+        else:
+            self._show_cards()
+
+    def _on_subject_chosen(self, subject_id: int) -> None:
+        mode = self._mode
+        self.choose_subject(subject_id)
+        # Passer d'une carte à l'autre ne doit pas repasser par le plan ni par les fiches.
+        if mode in _OUTLINE_MODES:
+            self.choose_mode(mode)
 
     def ask_for_course(self, warning: str = "") -> None:
         """Propose de choisir un PDF ou de coller un texte.
@@ -165,7 +227,7 @@ class StudyRoom(QObject):
         self._study(key, lambda: course_from_text(key, "", text))
 
     def choose_mode(self, mode: StudyMode) -> None:
-        """Passe des fiches aux explications ou aux questions."""
+        """Change de façon de travailler."""
         if self._subject_id is None:
             return
         if mode is StudyMode.CARDS:
@@ -173,11 +235,24 @@ class StudyRoom(QObject):
             return
         self._desk.forget()
         self._mode = mode
+        if mode in _OUTLINE_MODES:
+            self._show(self._outline)
+            return
         if mode is StudyMode.EXPLAIN:
             self._with_ai(lambda: self._show(self._explain_view))
             return
+        if mode is StudyMode.PRACTICE:
+            self._show(lambda: PracticeChoice(self.choose_mode))
+            return
+        if mode is StudyMode.QUIZ:
+            if self._has_quiz_to_finish():
+                self._show(self._quiz)
+            else:
+                self._start_quiz(None)
+            return
         self._turns = []
-        self._with_ai(self._ask_step)
+        self._mistakes = mistakes_in(self._progress())[:_MAX_PRACTICE_QUESTIONS]
+        self._ask_step()
 
     def _confirm_removal(self) -> None:
         subject_id = self._subject_id
@@ -192,56 +267,81 @@ class StudyRoom(QObject):
         self._subject_id = None
         self.open(self.window.screen())
 
+    def _forget_session(self) -> None:
+        """Un autre cours commence : ni quiz ni explications de celui d'avant."""
+        self._exchanges = []
+        self._series = None
+
     # ─── Contenu du milieu ────────────────────────────────────────────────────
 
-    def _show_cards(self) -> None:
+    def _show_cards(self, theme: Theme | None = None) -> None:
+        """Montre les fiches du jour, ou celles d'un thème."""
         self._desk.forget()
         self._mode = StudyMode.CARDS
-        self._show(self._revision)
+        self._show(lambda: self._revision(theme))
 
     def _add_course_view(self, warning: str = "") -> QWidget:
         return AddCourseView(self.add_pdf, self.add_text, warning)
 
-    def _revision(self) -> QWidget:
+    def _revision(self, theme: Theme | None = None) -> QWidget:
         if self._subject_id is None:
             return self._add_course_view()
-        studied, following = self._studied(), None
-        if studied is not None:
-            current = part_from(studied.course, studied.first)
-            following = part_from(studied.course, current.last + 1) if current else None
         actions = RevisionActions(
             on_graded=self._on_graded,
             on_explain=self._explain_card,
             on_add_course=self.ask_for_course,
         )
-        if studied is None or following is None:
-            return RevisionView(self._notebook, self._subject_id, actions)
-        course, part = studied, following
+        studied, themes = self._studied(), self._themes()
+        cards = None
+        if themes:
+            label = tr("Voir la suite de mon plan")
+            actions = replace(actions, continue_label=label, on_continue=self._show_plan)
+            if studied is not None and theme is not None:
+                cards = self._path.cards(studied, self._subject_id, theme)
+        elif studied is not None:
+            actions = self._with_next_pages(actions, studied)
+        return RevisionView(self._notebook, self._subject_id, actions, theme_names(themes), cards)
+
+    def _with_next_pages(self, actions: RevisionActions, studied: StudiedCourse) -> RevisionActions:
+        """Après les fiches, propose de préparer celles de la partie suivante du cours."""
+        current = part_from(studied.course, studied.first)
+        following = None if current is None else part_from(studied.course, current.last + 1)
+        if following is None:
+            return actions
+        part = following
         label = tr("Continuer le cours")
-        if course.course.is_numbered:
+        if studied.course.is_numbered:
             label = tr("Continuer le cours : {pages}").format(pages=_pages_label(part))
-        actions = replace(
-            actions, next_pages=label, on_continue=lambda: self._continue(course, part)
+        return replace(
+            actions, continue_label=label, on_continue=lambda: self._continue(studied, part)
         )
-        return RevisionView(self._notebook, self._subject_id, actions)
 
     def _explain_view(self) -> QWidget:
         studied = self._studied()
-        part = None if studied is None else part_from(studied.course, studied.first)
-        if studied is None or part is None:
-            return ExplainView(self._exchanges, self._explain_question)
-        is_numbered = studied.course.is_numbered
-        label = tr("Explique-moi mon cours")
-        if is_numbered:
-            label = tr("Explique-moi les {pages}").format(pages=_pages_label(part))
-        title, pages = studied.course.title, part
         return ExplainView(
             self._exchanges,
             self._explain_question,
-            label,
-            lambda: self._explain(label, _EXPLAIN_PAGES, title, lambda: pages),
-            is_numbered=is_numbered,
+            () if studied is None else self._topics(studied),
+            on_resume=(
+                partial(self.choose_mode, StudyMode.QUIZ) if self._has_quiz_to_finish() else None
+            ),
+            is_numbered=studied is not None and studied.course.is_numbered,
         )
+
+    def _topics(self, studied: StudiedCourse) -> Sequence[Topic]:
+        """Thèmes du cours, ou les pages étudiées tant qu'Iris ne l'a pas lu."""
+        themes = self._themes()
+        if themes:
+            return [Topic(theme.title, partial(self._teach, theme)) for theme in themes]
+        part = part_from(studied.course, studied.first)
+        if part is None:
+            return ()
+        label = tr("Explique-moi mon cours")
+        if studied.course.is_numbered:
+            asked = "Explique-moi la {pages}" if part.first == part.last else _EXPLAIN_MANY
+            label = tr(asked).format(pages=_pages_label(part))
+        title = studied.course.title
+        return (Topic(label, lambda: self._explain(label, _EXPLAIN_PAGES, title, lambda: part)),)
 
     def _show(self, make_center: Callable[[], QWidget]) -> None:
         self._waiting_for_ai = None
@@ -257,10 +357,14 @@ class StudyRoom(QObject):
             notions=() if subject_id is None else self._notebook.notions(subject_id),
             weak_point="" if subject_id is None else self._notebook.weak_point(subject_id),
         )
+        self._outline_view = None
         center = self._make_center()
-        center.setContentsMargins(_SHADOW_ROOM_PX, 0, _SHADOW_ROOM_PX, 0)
-        center.setFixedWidth(CARD_WIDTH_PX + 2 * _SHADOW_ROOM_PX)
-        self.window.show_room(summary, center, self._mode)
+        # Ceux-là prennent toute la largeur, et défilent eux-mêmes.
+        is_wide = isinstance(center, OutlineView | LessonView)
+        if not is_wide:
+            center.setContentsMargins(_SHADOW_ROOM_PX, 0, _SHADOW_ROOM_PX, _SHADOW_ROOM_PX)
+            center.setFixedWidth(CARD_WIDTH_PX + 2 * _SHADOW_ROOM_PX)
+        self.window.show_room(summary, center, self._mode, is_wide=is_wide)
         if center.focusProxy() is not None:
             center.setFocus()
 
@@ -276,9 +380,24 @@ class StudyRoom(QObject):
     def _studied(self) -> StudiedCourse | None:
         return None if self._subject_id is None else self._notebook.last_course(self._subject_id)
 
+    def _subject(self) -> Subject | None:
+        subjects = self._notebook.subjects()
+        return next((subject for subject in subjects if subject.id == self._subject_id), None)
+
     def _subject_name(self, subject_id: int) -> str:
         names = {subject.id: subject.name for subject in self._notebook.subjects()}
         return names.get(subject_id, "")
+
+    def _themes(self) -> tuple[Theme, ...]:
+        """Plan du cours étudié, vide si Iris ne l'a pas encore lu."""
+        studied = self._studied()
+        return () if studied is None else self._notebook.outline(studied.id).themes
+
+    def _progress(self) -> tuple[ThemeProgress, ...]:
+        """Où en est l'élève sur chaque thème du cours étudié."""
+        if self._subject_id is None:
+            return ()
+        return self._path.progress(self._subject_id, self._themes())
 
     # ─── IA ───────────────────────────────────────────────────────────────────
 
@@ -290,11 +409,99 @@ class StudyRoom(QObject):
         self._show(lambda: AiOffView(*AI_OFF_TEXTS, self._on_open_settings))
         self._waiting_for_ai = ask
 
+    def _ask(self, waiting: str, job: Callable[[Teacher], T], on_done: Callable[[T], None]) -> None:
+        """Pose une question à l'IA. En cas de problème, l'élève peut la reposer.
+
+        Args:
+            waiting: Ce qui s'affiche en attendant (texte source en français).
+            job: Question à poser. Exécutée hors du fil Qt.
+            on_done: Reçoit la réponse.
+        """
+
+        def ask() -> None:
+            self._show(lambda: WaitingView(waiting))
+            self._desk.ask(job, on_done, lambda problem: self._on_problem(ask, problem))
+
+        self._with_ai(ask)
+
     def _on_paused(self, pause_s: int) -> None:
         self._show(lambda: WaitingView(PAUSE_TEXT, pause_s))
 
     def _on_problem(self, retry: Callable[[], None], problem: AiProblem) -> None:
         self._show(lambda: ProblemView(problem, retry))
+
+    # ─── Plan, carte mentale et guide ─────────────────────────────────────────
+
+    def _outline(self) -> QWidget:
+        """Plan, carte ou guide du cours étudié."""
+        studied, subject_id = self._studied(), self._subject_id
+        if studied is None or subject_id is None:
+            return self._add_course_view(_NO_COURSE_TEXT)
+        course = studied.course
+        content: PlanView | MindMap | StudyGuide
+        if self._mode is StudyMode.PLAN:
+            content = PlanView(
+                course.title,
+                partial(self._path.progress, subject_id),
+                len(self._notebook.due_cards(subject_id)),
+                self._follow,
+            )
+        elif self._mode is StudyMode.MAP:
+            choices = self._map_choices.setdefault(studied.id, MapChoices())
+            content = MindMap(
+                course.title, choices, self._explain_idea, is_numbered=course.is_numbered
+            )
+        else:
+            content = StudyGuide(course.title, is_numbered=course.is_numbered)
+        actions = OutlineActions(
+            on_read=self._read_course,
+            on_stop=self._reading.stop,
+            on_choose_course=self._choose_course,
+        )
+        titles = self._notebook.course_titles(subject_id)
+        self._outline_view = OutlineView(content, actions, titles, course.key)
+        self._refresh_outline()
+        return self._outline_view
+
+    def _refresh_outline(self) -> None:
+        view, studied = self._outline_view, self._studied()
+        if view is not None and studied is not None:
+            state = self._reading.state(studied.id, studied.course)
+            view.refresh(self._notebook.outline(studied.id), state)
+
+    def _read_course(self) -> None:
+        studied = self._studied()
+        if studied is None:
+            return
+        course_id = studied.id
+
+        def read() -> None:
+            self._reading.start(course_id)
+            # L'IA était coupée : la carte n'est plus à l'écran.
+            if self._outline_view is None:
+                self._show(self._outline)
+
+        self._with_ai(read)
+
+    def _choose_course(self, key: str) -> None:
+        self._notebook.choose_course(key)
+        self._forget_session()
+        self._show(self._outline)
+
+    def _show_plan(self) -> None:
+        self.choose_mode(StudyMode.PLAN)
+
+    def _follow(self, step: Step) -> None:
+        """Fait ce que l'élève a choisi dans son plan."""
+        theme = None if step.theme is None else step.theme.theme
+        if step.kind is StepKind.REVIEW:
+            self._show_cards(theme)
+        elif step.kind is StepKind.LESSON and theme is not None:
+            self._teach(theme)
+        elif step.kind is StepKind.QUIZ:
+            self._start_quiz(theme)
+        else:
+            self.choose_mode(StudyMode.ORAL)
 
     # ─── Fiches ───────────────────────────────────────────────────────────────
 
@@ -302,12 +509,13 @@ class StudyRoom(QObject):
         """Montre les fiches d'un cours, préparées avec sa première partie s'il est nouveau."""
         known = self._notebook.subject_with_course(key)
         if known is not None:
+            self._notebook.choose_course(key)
             self.choose_subject(known)
             return
         self._desk.forget()
         self._subject_id = None
         self._mode = StudyMode.CARDS
-        self._exchanges = []
+        self._forget_session()
         # L'IA peut demander d'attendre : le cours n'est lu qu'une fois.
         load = lru_cache(maxsize=1)(load)
 
@@ -354,17 +562,9 @@ class StudyRoom(QObject):
         make: Callable[[Teacher, list[str], tuple[str, ...]], T],
         on_done: Callable[[T], None],
     ) -> None:
-        def ask() -> None:
-            subjects = [subject.name for subject in self._notebook.subjects()]
-            notions = self._notebook.notion_names()
-            self._show(lambda: WaitingView(waiting))
-            self._desk.ask(
-                lambda teacher: make(teacher, subjects, notions),
-                on_done,
-                lambda problem: self._on_problem(ask, problem),
-            )
-
-        self._with_ai(ask)
+        subjects = [subject.name for subject in self._notebook.subjects()]
+        notions = self._notebook.notion_names()
+        self._ask(waiting, lambda teacher: make(teacher, subjects, notions), on_done)
 
     # ─── Explications ─────────────────────────────────────────────────────────
 
@@ -378,6 +578,37 @@ class StudyRoom(QObject):
             return
         course = source.course
         self._explain(card.question, request, course.title, lambda: pages_around(course, card.page))
+
+    def _explain_idea(self, idea: Idea) -> None:
+        request = _EXPLAIN_IDEA.format(title=idea.title, text=idea.text)
+        self._explain_from_plan(idea.title, request, idea)
+
+    def _explain_answer(self, question: QuizQuestion) -> None:
+        """Explique une question du quiz, à partir de ce que l'élève a répondu."""
+        chosen = None if self._series is None else self._series.chosen
+        idea = question.idea
+        request = _EXPLAIN_QUIZ.format(
+            question=question.text,
+            chosen="" if chosen is None else chosen.text,
+            right=next(choice.text for choice in question.choices if choice.is_right),
+            title=idea.title,
+            text=idea.text,
+        )
+        self._explain_from_plan(question.text, request, idea)
+
+    def _explain_from_plan(self, shown: str, request: str, idea: Idea) -> None:
+        studied = self._studied()
+        if studied is None:
+            return
+        course, first = studied.course, studied.first
+
+        def find_pages() -> CoursePart | None:
+            if idea.page:
+                return pages_around(course, idea.page)
+            return part_about(course, first, f"{idea.title} {idea.text}")
+
+        self._mode = StudyMode.EXPLAIN
+        self._explain(shown, request, course.title, find_pages)
 
     def _explain_question(self, question: str) -> None:
         studied = self._studied()
@@ -401,19 +632,103 @@ class StudyRoom(QObject):
         """
         exchanges = tuple(self._exchanges)
 
-        def ask() -> None:
-            self._show(lambda: WaitingView("Iris cherche comment te l'expliquer…"))
-            self._desk.ask(
-                lambda teacher: teacher.explain(request, title, find_pages(), exchanges),
-                on_done,
-                lambda problem: self._on_problem(ask, problem),
-            )
-
         def on_done(explanation: Explanation) -> None:
             self._exchanges.append(Exchange(shown, explanation))
             self._show(self._explain_view)
 
-        self._with_ai(ask)
+        self._ask(
+            "Iris cherche comment te l'expliquer…",
+            lambda teacher: teacher.explain(request, title, find_pages(), exchanges),
+            on_done,
+        )
+
+    def _teach(self, theme: Theme) -> None:
+        """Explique un thème du début à la fin."""
+        studied, subject_id = self._studied(), self._subject_id
+        if studied is None or subject_id is None:
+            return
+        self._desk.forget()
+        self._mode = StudyMode.EXPLAIN
+        course, key = studied.course, (studied.id, theme)
+
+        def show() -> None:
+            self._show(
+                lambda: LessonView(
+                    theme,
+                    self._lessons[key],
+                    partial(self._start_quiz, theme),
+                    partial(self.choose_mode, StudyMode.EXPLAIN),
+                    is_numbered=course.is_numbered,
+                )
+            )
+
+        def on_done(lesson: Lesson) -> None:
+            self._lessons[key] = lesson
+            show()
+
+        if key in self._lessons:
+            show()
+            return
+        mistakes = mistakes_in(self._path.progress(subject_id, [theme]))
+        pages = [idea.page for idea in theme.ideas if idea.page]
+        self._ask(
+            "Iris prépare ta leçon…",
+            lambda teacher: teacher.teach(theme, mistakes, pages_with(course, pages)),
+            on_done,
+        )
+
+    # ─── Quiz ─────────────────────────────────────────────────────────────────
+
+    def _has_quiz_to_finish(self) -> bool:
+        return self._series is not None and self._series.current is not None
+
+    def _start_quiz(self, theme: Theme | None) -> None:
+        """Interroge l'élève sur un thème, ou sur tout ce qu'il a commencé.
+
+        Les idées sont choisies d'après ses réponses d'avant.
+        """
+        themes = self._themes() if theme is None else (theme,)
+        if self._subject_id is None or not themes:
+            # Rien à demander avant d'avoir lu le cours : le plan le propose.
+            self._show_plan()
+            return
+        self._desk.forget()
+        self._mode = StudyMode.QUIZ
+        asked = ideas_to_ask(self._path.progress(self._subject_id, themes))
+
+        def on_written(questions: tuple[QuizQuestion, ...]) -> None:
+            self._ask(_QUIZ_WAITING, lambda teacher: teacher.check_quiz(questions), on_checked)
+
+        def on_checked(questions: tuple[QuizQuestion, ...]) -> None:
+            if not questions:
+                self._on_problem(partial(self._start_quiz, theme), AiProblem.FAILED)
+                return
+            self._series, self._quiz_theme = QuizSeries(questions), theme
+            self._show(self._quiz)
+
+        self._ask(_QUIZ_WAITING, lambda teacher: teacher.write_quiz(asked), on_written)
+
+    def _quiz(self) -> QWidget:
+        series, theme = self._series, self._quiz_theme
+        if series is None:
+            return PracticeChoice(self.choose_mode)
+        title = tr("Quiz sur tout le cours") if theme is None else theme.title
+        actions = QuizActions(
+            on_answer=self._on_quiz_answer,
+            on_explain=self._explain_answer,
+            on_end=lambda: self._show(self._quiz),
+            on_again=partial(self._start_quiz, theme),
+            on_plan=self._show_plan,
+        )
+        if series.current is None:
+            return QuizReport(series, title, actions)
+        return QuizView(series, title, actions)
+
+    def _on_quiz_answer(self, question: QuizQuestion, choice: Choice) -> None:
+        studied, subject = self._studied(), self._subject()
+        if studied is not None and subject is not None:
+            self._path.record(studied, subject, question, choice)
+            self._on_graded()
 
     # ─── Questions ────────────────────────────────────────────────────────────
 
@@ -423,21 +738,38 @@ class StudyRoom(QObject):
             return
         subject = self._subject_name(subject_id)
         notions = [notion.name for notion in self._notebook.notions(subject_id)]
-        turns = tuple(self._turns)
-        studied = self._studied()
-        part = None if studied is None else part_from(studied.course, studied.first)
-        self._show(lambda: WaitingView("Iris prépare la question…"))
-        self._desk.ask(
-            lambda teacher: teacher.practise(mode, subject, notions, turns, part),
+        turns, mistakes, total = tuple(self._turns), self._mistakes, self._practice_total()
+        part = self._practice_part()
+        self._ask(
+            "Iris prépare la question…",
+            lambda teacher: teacher.practise(
+                mode, subject, notions, turns, part, total=total, mistakes=mistakes
+            ),
             lambda step: self._on_step(subject, step),
-            lambda problem: self._on_problem(self._ask_step, problem),
         )
+
+    def _practice_total(self) -> int:
+        """Plus l'élève a d'erreurs à corriger, plus l'entraînement est long."""
+        return min(PRACTICE_QUESTIONS + len(self._mistakes), _MAX_PRACTICE_QUESTIONS)
+
+    def _practice_part(self) -> CoursePart | None:
+        """Pages du thème le plus raté, ou la partie du cours qu'il étudie."""
+        studied = self._studied()
+        if studied is None:
+            return None
+        weakest = weakest_theme(self._progress())
+        if weakest is not None:
+            pages = [idea.page for idea in weakest.theme.ideas if idea.page]
+            part = pages_with(studied.course, pages)
+            if part is not None:
+                return part
+        return part_from(studied.course, studied.first)
 
     def _on_step(self, subject: str, step: PracticeStep) -> None:
         if self._turns:
             self._notebook.record_answer(subject, self._asked_notion, is_right=step.is_right)
         self._asked_notion = step.notion
-        number = len(self._turns) + 1
+        number, total = len(self._turns) + 1, self._practice_total()
 
         def on_answer(answer: str) -> None:
             self._turns.append(Turn(step.question, answer))
@@ -446,7 +778,7 @@ class StudyRoom(QObject):
         def on_restart() -> None:
             self.choose_mode(self._mode)
 
-        self._show(lambda: PracticeView(step, number, on_answer, on_restart))
+        self._show(lambda: PracticeView(step, number, total, on_answer, on_restart))
 
 
 def _pages_label(part: CoursePart) -> str:

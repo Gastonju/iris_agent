@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import re
 
-from modules.article_reader.formulas import split_formulas
 from modules.article_reader.french_numbers import with_numbers_in_words
 from modules.article_reader.reading import Reading
 from modules.article_reader.spoken_formula import spoken_formula
+from shared.formulas import split_formulas
 
 _PAUSE_SIGNS_RE = re.compile(r"[()\[\];:→]|\s[-–—]\s")
 _SILENT_SIGNS_RE = re.compile(r"[*_`#«»“”\"]")

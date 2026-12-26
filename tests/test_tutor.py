@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
+from functools import partial
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -14,10 +16,26 @@ from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton,
 from modules.tutor import add_course_view, companion, flash_card, revision_view, session
 from modules.tutor.companion import Showing, Sight
 from modules.tutor.course import Course, CoursePart
-from modules.tutor.lesson import Exchange, Explanation, ExplanationStep, NewCard, StudyMode
+from modules.tutor.course_reading import ReadingState
+from modules.tutor.lesson import (
+    Exchange,
+    Explanation,
+    ExplanationStep,
+    IdeaLesson,
+    Lesson,
+    NewCard,
+    StudyMode,
+)
+from modules.tutor.lesson_view import LessonView
 from modules.tutor.notebook import Notebook
+from modules.tutor.outline import Idea, IdeaKind, Outline, Theme
 from modules.tutor.page import FIELD_MARK, Page, PageWindow
 from modules.tutor.panel_views import AnswerBox
+from modules.tutor.plan_view import PlanView
+from modules.tutor.practice_choice import PracticeChoice
+from modules.tutor.progress import IdeaProgress, IdeaState, ThemeProgress
+from modules.tutor.quiz import Choice, QuizQuestion, QuizSeries
+from modules.tutor.quiz_view import QuizActions, QuizReport, QuizView
 from modules.tutor.study_page import exercises_of
 from modules.tutor.teacher import Teacher
 from modules.tutor.tutor import Tutor
@@ -57,7 +75,7 @@ from tests._writing_coach_scene import wait_for
 _QUESTION = {
     "is_right": True,
     "feedback": "",
-    "question": "Et si le taux monte ?",
+    "questions": ["Et si le taux monte ?"],
     "notion": "Taux",
 }
 _FRENCH_WORDS = frozenset(
@@ -124,7 +142,7 @@ def _buttons(widget: QWidget) -> list[QPushButton]:
 
 
 def _click(widget: QWidget, text: str) -> None:
-    next(button for button in _buttons(widget) if button.text() == text).click()
+    next(b for b in _buttons(widget) if text in (b.text(), b.accessibleName())).click()
 
 
 def _choose(widget: QWidget, start: str) -> None:
@@ -393,6 +411,9 @@ def test_the_whole_exercise_of_the_video(make_tutor: MakeTutor, qt_app: QApplica
     assert tutor.due_cards == 1
 
     _click(panel, "Ouvrir la fenêtre Tutor")
+    # L'écran des tests est trop étroit pour les points faibles, à droite.
+    tutor.room.window.resize(1536, 816)
+    qt_app.processEvents()
     room = _texts(tutor.room.window)
     assert not panel.isVisible() and tutor.room.window.isVisible()
     assert {"Question 1 sur 1", "Actualiser les flux"} <= set(room)
@@ -509,7 +530,12 @@ def test_cards_are_turned_then_graded(make_tutor: MakeTutor, qt_app: QApplicatio
     _wait_text(qt_app, room, "Question 2 sur 2")
     _click(room, "Voir la réponse")
     _click(room, "À revoir")
-    assert "D'accord. Cette fiche reviendra demain." in _texts(room)
+    # Ratée : elle revient dans la séance. La savoir alors ne repousse pas sa date.
+    assert "D'accord. Je te la redemande dans un instant." in _texts(room)
+    _wait_text(qt_app, room, "Question 3 sur 3")
+    _click(room, "Voir la réponse")
+    _click(room, "Je savais")
+    assert "Bien. Cette fiche reviendra demain." in _texts(room)
     _wait_text(qt_app, room, "Rien à revoir aujourd'hui")
     assert tutor.due_cards == 0
 
@@ -704,7 +730,7 @@ def test_a_file_that_disappeared_is_explained(make_tutor: MakeTutor, tmp_path: P
 def test_the_course_continues_once_its_cards_are_reviewed(
     make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path
 ) -> None:
-    following = deck(main_idea=card("Et la page 3 ?", "La suite.", "Suite", 3))
+    following = deck(main_idea=card("Que devient le prix ?", "La suite.", "Suite", 3))
     ai = FakeAi(deck(), following)
     tutor = make_tutor(ai)
     tutor.open_window()
@@ -715,7 +741,7 @@ def test_the_course_continues_once_its_cards_are_reviewed(
     _click(room, "Je savais")
     _wait_text(qt_app, room, "Rien à revoir aujourd'hui")
     _click(room, "Continuer le cours : page 3")
-    _wait_text(qt_app, room, "Et la page 3 ?")
+    _wait_text(qt_app, room, "Que devient le prix ?")
     assert "[Page 3]" in ai.texts[1] and "[Page 1]" not in ai.texts[1]
     _click(room, "Voir la réponse")
     _click(room, "Je savais")
@@ -773,7 +799,7 @@ def test_a_card_that_is_not_understood_is_explained(
     assert shown.index("Le prêteur veut être payé.") < shown.index("Un coupon est un loyer.")
     assert "Un coupon est un loyer." in ai.texts[2]
 
-    _click(room, "Fiches")
+    _click(room, "Réviser")
     assert "Question 1 sur 1" in _texts(room)
 
 
@@ -786,6 +812,7 @@ def test_the_pages_being_studied_are_explained(
     room = tutor.room.window
     tutor.room.add_pdf(_pdf(tmp_path, "The first page of it.", "The second page of it."))
     _wait_text(qt_app, room, "Que verse un coupon ?")
+    _click(room, "Comprendre")
     _click(room, "Explications")
     _click(room, "Explique-moi les pages 1 à 2")
     _wait_text(qt_app, room, "Un coupon est un loyer.")
@@ -850,19 +877,24 @@ def test_the_limit_of_the_day_is_said_at_once(
 def test_a_practice_asks_corrects_and_continues(
     make_tutor: MakeTutor, qt_app: QApplication, mode: str
 ) -> None:
-    second = _QUESTION | {"is_right": False, "feedback": "Pas tout à fait.", "question": "Et là ?"}
+    mistaken = {"is_right": False, "feedback": "Pas tout à fait."}
+    second = _QUESTION | mistaken | {"questions": ["Et si le taux baisse ?"]}
     ai = FakeAi(_QUESTION, second)
     tutor = make_tutor(ai)
     subject = _fill_notebook(tutor)
     tutor.open_window()
     room = tutor.room.window
+    _click(room, "S'entraîner")
+    # Rien n'est demandé à l'IA tant que l'élève n'a pas choisi.
+    assert mode in _texts(room)
+    assert ai.texts == []
     _click(room, mode)
     _wait_text(qt_app, room, "Et si le taux monte ?")
     assert "Question 1 sur 5" in _texts(room)
     answer = next(field for field in room.findChildren(QPlainTextEdit) if field.isVisibleTo(room))
     answer.setPlainText("Le prix monte")
     QTest.keyClick(answer, Qt.Key.Key_Return)
-    _wait_text(qt_app, room, "Et là ?")
+    _wait_text(qt_app, room, "Et si le taux baisse ?")
     assert {"Pas tout à fait.", "Question 2 sur 5"} <= set(_texts(room))
     assert "Réponse : Le prix monte" in ai.texts[1]
     taux = next(n for n in tutor._notebook.notions(subject) if n.name == "Taux")
@@ -877,8 +909,9 @@ def test_going_back_to_the_cards_drops_the_pending_question(
     _fill_notebook(tutor)
     tutor.open_window()
     room = tutor.room.window
+    _click(room, "S'entraîner")
     _click(room, "Questions progressives")
-    _click(room, "Fiches")
+    _click(room, "Réviser")
     wait_for(qt_app, lambda: len(ai.texts) == 1)
     QTest.qWait(50)
     assert "Question 1 sur 2" in _texts(room)
@@ -1034,12 +1067,17 @@ def test_no_french_is_left_in_english(make_tutor: MakeTutor, qt_app: QApplicatio
     _click(tutor.room.window, "Delete this subject")
     look(tutor.room.window)
     _click(tutor.room.window, "Keep it")
+    _look_at_the_outline(tutor, look)
+    _look_at_the_learning(look)
+    _click(tutor.room.window, "Practise")
+    look(tutor.room.window)
     _click(tutor.room.window, "Mock oral")
     look(tutor.room.window)
     tutor.set_ai_consent(True)
     look(tutor.room.window)
     _wait_text(qt_app, tutor.room.window, "The AI usage limit is reached")
     look(tutor.room.window)
+    _click(tutor.room.window, "Understand")
     _click(tutor.room.window, "Explanations")
     look(tutor.room.window)
     step = ExplanationStep("Rent", "You lend money.", "The coupon rate.", 1)
@@ -1054,6 +1092,62 @@ def test_no_french_is_left_in_english(make_tutor: MakeTutor, qt_app: QApplicatio
         # Le titre de la page de test est en français.
         words.update(text.replace("Évaluer une obligation", "").lower().split())
     assert not words & _FRENCH_WORDS
+
+
+def _look_at_the_outline(tutor: Tutor, look: Callable[[QWidget], None]) -> None:
+    """Montre la carte et le guide à chaque étape de la lecture."""
+    room = tutor.room
+    ideas = tuple(Idea(f"Idea {kind}", "A text.", kind, question="Why?") for kind in IdeaKind)
+    states = [
+        ReadingState(0.4, 2),
+        ReadingState(0.4, 2, is_running=True),
+        ReadingState(0.4, 2, problem=AiProblem.OFFLINE),
+        ReadingState(1, 0),
+    ]
+    for mode in (StudyMode.PLAN, StudyMode.MAP, StudyMode.GUIDE):
+        for outline in (Outline(), Outline((Theme("Bonds", "Explain a coupon.", ideas),), 1)):
+            for state in states:
+                room.choose_mode(mode)
+                assert room._outline_view is not None
+                room._outline_view.refresh(outline, state)
+                look(room.window)
+    room.choose_mode(StudyMode.MAP)
+    assert room._outline_view is not None
+    room._outline_view.refresh(Outline((Theme("Bonds", "Explain.", ideas),), 1), states[-1])
+    for name in ("Bonds", *(idea.title for idea in ideas)):
+        _choose(room.window, name)
+        look(room.window)
+        if name == "Bonds":
+            _choose(room.window, name)
+
+
+def _look_at_the_learning(look: Callable[[QWidget], None]) -> None:
+    """Montre le plan dans tous ses états, une leçon, et un quiz du début à la fin."""
+    ideas = [Idea("Coupon", "Interest.", formula="C ; C: coupon"), Idea("Par", "The sum.")]
+    theme = Theme("Bonds", "Explain a coupon.", tuple(ideas))
+    for states in product(IdeaState, repeat=2):
+        shown = [IdeaProgress(one, state) for one, state in zip(ideas, states, strict=True)]
+        for due_cards in (0, 1, 3):
+            plan = PlanView("Bonds", partial(_known_as, shown), due_cards, lambda _step: None)
+            plan.show_themes([theme])
+            look(plan)
+    told = Lesson("A loan.", {"Coupon": IdeaLesson("You lend money.", "A rent.")}, "Like a flat.")
+    look(LessonView(theme, told, lambda: None, lambda: None, is_numbered=True))
+    look(PracticeChoice(lambda _mode: None))
+    actions = QuizActions(*(lambda *_args: None,) * 5)
+    right, wrong = Choice("Yes", is_right=True), Choice("No", confusion="You mix them up.")
+    for chosen in (right, wrong):
+        series = QuizSeries([QuizQuestion(ideas[0], "Why?", (right, wrong), "Because.")])
+        look(QuizView(series, "Bonds", actions))
+        while series.current is not None:
+            series.choose(chosen)
+            look(QuizView(series, "Bonds", actions))
+            series.advance()
+        look(QuizReport(series, "Bonds", actions))
+
+
+def _known_as(ideas: Sequence[IdeaProgress], themes: Sequence[Theme]) -> list[ThemeProgress]:
+    return [ThemeProgress(theme, tuple(ideas)) for theme in themes]
 
 
 @pytest.mark.parametrize("theme", sorted(THEMES))

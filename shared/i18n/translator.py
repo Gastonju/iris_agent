@@ -222,12 +222,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Bloqué sur un exercice ? Il te donne un indice, pas la réponse. À partir de ton cours, "
-        "schémas compris, il t'explique, t'interroge et prépare des fiches qui reviennent au bon "
-        "moment. Il lit aussi les PDF scannés."
+        "schémas compris, il fait un plan de révision, une carte mentale et des quiz, t'explique "
+        "chaque thème et prépare des fiches qui reviennent au bon moment. Tes erreurs décident de "
+        "la suite. Il lit aussi les PDF scannés."
     ): (
         "Stuck on an exercise? It gives you a hint, not the answer. From your course, diagrams "
-        "included, it explains, quizzes you and makes flashcards that come back at the right "
-        "time. It also reads scanned PDFs."
+        "included, it makes a study plan, a mind map and quizzes, explains each topic and makes "
+        "flashcards that come back at the right time. Your mistakes decide what comes next. It "
+        "also reads scanned PDFs."
     ),
     (
         "Sélectionne un passage, ouvre un article ou un PDF, ou entoure une image n'importe où à "
@@ -527,11 +529,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "it. Never while you type."
     ),
     (
-        "Quand tu demandes un indice, une fiche ou une explication : l'exercice ou le cours avec "
-        "ses schémas, et tes réponses, relues tant que le panneau est ouvert."
+        "Quand tu lui demandes de l'aide ou un quiz : l'exercice ou le cours avec ses schémas, "
+        "tes erreurs d'avant et tes réponses, relues tant que le panneau est ouvert."
     ): (
-        "When you ask for a hint, a card or an explanation: the exercise or the lesson with its "
-        "diagrams, and your answers, checked as long as the panel is open."
+        "When you ask it for help or a quiz: the exercise or the lesson with its diagrams, your "
+        "past mistakes and your answers, checked as long as the panel is open."
     ),
     (
         "Quand tu demandes un résumé, une explication ou une réponse : le texte choisi, "
@@ -1139,10 +1141,127 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Questions progressives": "Step-by-step questions",
     "Oral blanc": "Mock oral",
     "Ajoute ton cours": "Add your course",
-    "Iris en tire des fiches, des questions et des explications. Le cours reste sur ton "
-    "ordinateur : seules les pages étudiées sont envoyées à l'IA.": (
-        "Iris turns it into flashcards, questions and explanations. The course stays on your "
-        "computer: only the pages you study are sent to the AI."
+    "Iris en tire un plan de révision, une carte mentale, des quiz, des fiches et des "
+    "explications. Le cours reste sur ton ordinateur. L'IA ne reçoit que les pages étudiées, ou "
+    "tout le texte si tu lui demandes de lire le cours en entier.": (
+        "Iris turns it into a study plan, a mind map, quizzes, flashcards and explanations. The "
+        "course stays on your computer. The AI only gets the pages you study, or the whole text "
+        "if you ask it to read the full course."
+    ),
+    "Mon plan": "My plan",
+    "Comprendre": "Understand",
+    "S'entraîner": "Practise",
+    "Carte mentale": "Mind map",
+    "Guide d'étude": "Study guide",
+    "Ton plan, la carte et les quiz se font à partir d'un cours. Ajoute le tien.": (
+        "Your plan, the map and the quizzes are made from a course. Add yours."
+    ),
+    "Laisse Iris lire tout ton cours": "Let Iris read your whole course",
+    "Iris en tire ton plan de révision, une carte mentale, un guide d'étude, des quiz et des "
+    "fiches : seulement ce qu'il faut savoir, thème par thème. Le texte est envoyé à l'IA, partie "
+    "après partie : compte environ {minutes} min. Tu peux réviser pendant ce temps, ou fermer "
+    "cette fenêtre.": (
+        "Iris turns it into your study plan, a mind map, a study guide, quizzes and flashcards: "
+        "only what you need to know, topic by topic. The text is sent to the AI, part by part: "
+        "allow about {minutes} min. You can review in the meantime, or close this window."
+    ),
+    "{count} idées à savoir": "{count} ideas to learn",
+    "1 à revoir": "1 to review",
+    "{count} à revoir": "{count} to review",
+    "1 à découvrir": "1 to discover",
+    "{count} à découvrir": "{count} to discover",
+    "1 à consolider": "1 to strengthen",
+    "{count} à consolider": "{count} to strengthen",
+    "1 sue par cœur": "1 known by heart",
+    "{count} sues par cœur": "{count} known by heart",
+    "À faire maintenant": "Do this now",
+    "Les thèmes de ton cours": "The topics of your course",
+    "À revoir : {ideas}": "To review: {ideas}",
+    "Revois ta fiche du jour": "Review today's card",
+    "Revois tes {count} fiches du jour": "Review today's {count} cards",
+    "Les revoir juste avant de les oublier les fixe pour longtemps.": (
+        "Reviewing them just before you forget makes them stick."
+    ),
+    "Apprends un nouveau thème : {theme}": "Learn a new topic: {theme}",
+    "Corrige tes erreurs : {theme}": "Fix your mistakes: {theme}",
+    "Continue ce thème : {theme}": "Go on with this topic: {theme}",
+    "Il te reste des idées à découvrir.": "There are still ideas to discover in it.",
+    "Consolide ce thème : {theme}": "Strengthen this topic: {theme}",
+    "Encore quelques questions, et tu le sauras par cœur.": (
+        "A few more questions, and you will know it by heart."
+    ),
+    "Passe un oral blanc": "Take a mock oral",
+    "Tu sais tout ce cours. Explique-le avec tes mots, comme le jour de l'examen.": (
+        "You know this whole course. Explain it in your own words, as on exam day."
+    ),
+    "Voir la suite de mon plan": "See what's next in my plan",
+    "Quiz": "Quiz",
+    "Quatre réponses, une seule est juste. Ce que tu rates revient jusqu'à ce que tu le "
+    "comprennes.": "Four answers, only one is right. What you miss comes back until you get it.",
+    "Quiz sur tout le cours": "Quiz on the whole course",
+    "Iris prépare tes questions…": "Iris is preparing your questions…",
+    "Reprendre le quiz": "Back to the quiz",
+    "Bravo, c'est juste": "Well done, that's right",
+    "Pas tout à fait": "Not quite",
+    "Compris du premier coup : {count} sur {total}": "Right first time: {count} of {total}",
+    "Tu as tout compris": "You got everything right",
+    "Voici ce qu'il te reste à retenir. Iris te le redemandera.": (
+        "Here is what you still need to remember. Iris will ask you again."
+    ),
+    "Tes fiches t'aideront à t'en souvenir dans quelques jours.": (
+        "Your flashcards will help you remember it in a few days."
+    ),
+    "Encore des questions": "More questions",
+    "Iris prépare ta leçon…": "Iris is preparing your lesson…",
+    "Tous les thèmes": "All topics",
+    "Teste-moi sur ce thème": "Test me on this topic",
+    "À savoir par cœur": "Learn by heart",
+    "Pour t'en souvenir : {text}": "To remember it: {text}",
+    "Dans ton cours": "In your course",
+    "Explique avec tes mots : {title}": "Explain in your own words: {title}",
+    "Lire mon cours": "Read my course",
+    "Iris lit ton cours…": "Iris is reading your course…",
+    "Les premières idées arrivent dans un instant. Encore {minutes} min environ. Tu peux réviser "
+    "pendant ce temps, ou fermer cette fenêtre.": (
+        "The first ideas are on their way. About {minutes} min left. You can review in the "
+        "meantime, or close this window."
+    ),
+    "Rien à retenir dans ce cours": "Nothing to learn in this course",
+    "Iris a lu ton cours sans y trouver d'idée à apprendre. Essaie avec un cours plus complet.": (
+        "Iris read your course and found no idea to learn in it. Try a more complete course."
+    ),
+    "Arrêter": "Stop",
+    "Lire la suite": "Read on",
+    "Iris lit la suite de ton cours : {percent} %": (
+        "Iris is reading the rest of your course: {percent}%"
+    ),
+    "Iris a lu {percent} % de ton cours.": "Iris has read {percent}% of your course.",
+    "Cours : {title}": "Course: {title}",
+    "Tout ouvrir": "Open all",
+    "Tout fermer": "Close all",
+    "Ton cours en un coup d'œil": "Your course at a glance",
+    "Clique sur un thème pour voir ses idées, puis sur une idée pour la comprendre et savoir où "
+    "elle est dans ton cours.": (
+        "Click a theme to see its ideas, then an idea to understand it and find out where it is "
+        "in your course."
+    ),
+    "Tu dois savoir": "You should be able to",
+    "Ce que tu dois savoir faire": "What you should be able to do",
+    "Teste-toi": "Test yourself",
+    "Réponds de tête, puis vérifie.": "Answer from memory, then check.",
+    "Définition": "Definition",
+    "À retenir": "Key point",
+    "Méthode": "Method",
+    "Formule": "Formula",
+    "Explication": "Reason",
+    "Condition": "Condition",
+    "Piège": "Trap",
+    "Comment veux-tu t'entraîner ?": "How do you want to practise?",
+    "Iris commence facile, puis monte d'un cran à chaque bonne réponse.": (
+        "Iris starts easy, then goes up a notch after each right answer."
+    ),
+    "Iris joue l'examinateur : il te demande d'expliquer et rebondit sur tes réponses.": (
+        "Iris plays the examiner: it asks you to explain and follows up on your answers."
     ),
     "Choisir un PDF": "Choose a PDF",
     "ou colle le texte de ton cours": "or paste the text of your course",
@@ -1182,6 +1301,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce que tu n'as pas compris, puis Entrée": "What you didn't understand, then Enter",
     "Explique-moi": "Explain it to me",
     "Explique-moi mon cours": "Explain my course",
+    "Explique-moi la {pages}": "Explain {pages}",
     "Explique-moi les {pages}": "Explain {pages}",
     "Iris cherche comment te l'expliquer…": "Iris is working out how to explain it…",
     "Dans ton cours, {page}": "In your course, {page}",
@@ -1200,6 +1320,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Bien. Cette fiche reviendra demain.": "Good. This card will come back tomorrow.",
     "D'accord. Cette fiche reviendra demain.": "OK. This card will come back tomorrow.",
+    "D'accord. Je te la redemande dans un instant.": "OK. I'll ask you again in a moment.",
     "Rien à revoir aujourd'hui": "Nothing to review today",
     "Tes fiches reviendront au bon moment pour que tu les retiennes.": (
         "Your cards will come back at the right time to help you remember them."
@@ -1231,20 +1352,25 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Indices, fiches et explications par l'IA": "AI hints, flashcards and explanations",
     "Quand tu demandes un indice, des fiches, une explication ou des questions, l'exercice "
-    "ou les pages étudiées de ton cours, avec leurs schémas, et tes réponses sont envoyés à "
-    "l'IA (Groq). Pendant un exercice où tu as demandé de l'aide, tes réponses suivantes sont "
-    "relues de la même façon, jusqu'à ce que tu fermes le panneau.": (
+    "ou les pages étudiées de ton cours, avec leurs schémas, tes réponses et tes erreurs d'avant "
+    "sont envoyés à l'IA (Groq). Pour ton plan de révision, la carte mentale et le guide d'étude, "
+    "c'est tout le cours. Pendant un exercice où tu as demandé de l'aide, tes réponses suivantes "
+    "sont relues de la même façon, jusqu'à ce que tu fermes le panneau.": (
         "When you ask for a hint, flashcards, an explanation or questions, the exercise or the "
-        "pages you study in your course, with their diagrams, and your answers are sent to the "
-        "AI (Groq). During an exercise where you asked for help, your next answers are checked "
-        "the same way, until you close the panel."
+        "pages you study in your course, with their diagrams, your answers and your past mistakes "
+        "are sent to the AI (Groq). For your study plan, the mind map and the study guide, it is "
+        "the whole course. During an "
+        "exercise where you asked for help, your next answers are checked the same way, until you "
+        "close the panel."
     ),
     "Révisions": "Reviews",
     "Cours, fiches et points faibles": "Courses, flashcards and weak spots",
-    "Ajoute un cours (PDF ou texte) dans la fenêtre du Tutor : Iris en tire des fiches et te "
-    "l'explique. Tes cours, tes fiches et tes points faibles restent sur ton ordinateur.": (
-        "Add a course (PDF or text) in the Tutor window: Iris turns it into flashcards and "
-        "explains it to you. Your courses, flashcards and weak spots stay on your computer."
+    "Ajoute un cours (PDF ou texte) dans la fenêtre du Tutor : Iris en tire un plan de "
+    "révision, une carte mentale, des quiz et des fiches, et te l'explique. Tes cours, tes fiches "
+    "et tes points faibles restent sur ton ordinateur.": (
+        "Add a course (PDF or text) in the Tutor window: Iris turns it into a study plan, a mind "
+        "map, quizzes and flashcards, and explains it to you. Your courses, flashcards and weak "
+        "spots stay on your computer."
     ),
 }
 

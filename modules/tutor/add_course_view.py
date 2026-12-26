@@ -63,8 +63,9 @@ class AddCourseView(QWidget):
         column.setSpacing(12)
         column.addWidget(serif_label(tr("Ajoute ton cours"), 20))
         text = tr(
-            "Iris en tire des fiches, des questions et des explications. Le cours reste sur ton "
-            "ordinateur : seules les pages étudiées sont envoyées à l'IA."
+            "Iris en tire un plan de révision, une carte mentale, des quiz, des fiches et des "
+            "explications. Le cours reste sur ton ordinateur. L'IA ne reçoit que les pages "
+            "étudiées, ou tout le texte si tu lui demandes de lire le cours en entier."
         )
         column.addWidget(text_label(text, theme.slate_500, 13))
         self._warning, inside = tinted_card(theme.amber_surface)
