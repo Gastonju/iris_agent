@@ -139,7 +139,10 @@ def _close_zombie_home_windows() -> Iterator[None]:
     app = QApplication.instance()
     if not isinstance(app, QApplication):
         return
-    for widget in app.topLevelWidgets():
+    # Gardés jusqu'à la fin : un bouton retient parfois seul la page qui le contient. Le détruire
+    # détruirait alors cette page, donc lui-même une seconde fois, et Qt planterait.
+    windows = app.topLevelWidgets()
+    for widget in windows:
         if not isinstance(widget, HomeWindow):
             continue
         try:

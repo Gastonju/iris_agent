@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 import zipfile
 import zlib
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from math import isfinite
+from tempfile import TemporaryFile
 from typing import IO
 from xml.parsers import expat
 
@@ -40,6 +42,7 @@ _ZERO = {"fixedzero", "zerodash", "numdash"}
 
 _XSI_NIL = "http://www.w3.org/2001/XMLSchema-instance nil"
 _REPORT_SUFFIXES = (".xhtml", ".html", ".htm")
+_ARCHIVE_SUFFIXES = (".zip", ".xbri")
 _MAX_REPORT_BYTES = 400_000_000
 # Balises ouvertes les unes dans les autres : un vrai rapport reste loin de cette limite.
 _MAX_DEPTH = 500
@@ -84,29 +87,48 @@ def read_report(source: IO[bytes]) -> CompanyAccounts:
     if not zipfile.is_zipfile(source):
         source.seek(0)
         return _read_page(source)
+    return _read_archive(source, may_hold_another=True)
+
+
+def _read_archive(source: IO[bytes], *, may_hold_another: bool) -> CompanyAccounts:
+    """Lit le rapport rangé dans une archive, ou dans une archive qu'elle contient.
+
+    Args:
+        source: Archive.
+        may_hold_another: Vrai pour chercher aussi dans ses archives. Un seul étage : les vrais
+            dépôts n'en ont pas plus, et une archive piégée peut en avoir une infinité.
+    """
     try:
-        return _read_archive(source)
+        with zipfile.ZipFile(source) as archive:
+            for entry in _biggest_first(archive, _REPORT_SUFFIXES):
+                try:
+                    with archive.open(entry) as page:
+                        return _read_page(page)
+                except ReportError as error:
+                    logger.debug("Page ignorée : %s", error)
+            for entry in _biggest_first(archive, _ARCHIVE_SUFFIXES) if may_hold_another else ():
+                try:
+                    with archive.open(entry) as packed, TemporaryFile() as inner:
+                        shutil.copyfileobj(packed, inner, _CHUNK_BYTES)
+                        return _read_archive(inner, may_hold_another=False)
+                except ReportError as error:
+                    logger.debug("Archive ignorée : %s", error)
     except _BROKEN_ARCHIVE as error:
         raise ReportError(f"archive abîmée ({type(error).__name__})") from error
-
-
-def _read_archive(source: IO[bytes]) -> CompanyAccounts:
-    with zipfile.ZipFile(source) as archive:
-        pages = [
-            entry
-            for entry in archive.infolist()
-            if entry.filename.lower().endswith(_REPORT_SUFFIXES)
-        ]
-        # Le rapport est la plus grosse page ; les autres sont des annexes.
-        for entry in sorted(pages, key=lambda page: page.file_size, reverse=True):
-            if entry.file_size > _MAX_REPORT_BYTES:
-                raise ReportError("rapport trop gros")
-            try:
-                with archive.open(entry) as page:
-                    return _read_page(page)
-            except ReportError as error:
-                logger.debug("Page ignorée : %s", error)
     raise ReportError("aucune page avec des comptes étiquetés")
+
+
+def _biggest_first(archive: zipfile.ZipFile, suffixes: tuple[str, ...]) -> list[zipfile.ZipInfo]:
+    """Fichiers d'une sorte, du plus gros au plus petit : le rapport d'abord, puis ses annexes.
+
+    Raises:
+        ReportError: L'un d'eux est trop gros. Sa taille annoncée borne ce qui en sera lu.
+    """
+    entries = [entry for entry in archive.infolist() if entry.filename.lower().endswith(suffixes)]
+    entries.sort(key=lambda entry: entry.file_size, reverse=True)
+    if entries and entries[0].file_size > _MAX_REPORT_BYTES:
+        raise ReportError("rapport trop gros")
+    return entries
 
 
 def _read_page(page: IO[bytes]) -> CompanyAccounts:

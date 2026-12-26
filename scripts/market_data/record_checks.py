@@ -16,7 +16,7 @@ from functools import partial
 from itertools import pairwise
 from typing import Any
 
-from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book
+from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
 from modules.portfolio.entities.accounting_standard import (
     IFRS,
     US_GAAP,
@@ -144,7 +144,7 @@ def check_releases(content: Mapping[str, Any], today: date) -> dict[str, str]:
 def check_ideas(content: Mapping[str, Any], today: date) -> dict[str, str]:
     """Contrôle le fichier d'idées, en le relisant comme le fera l'application."""
     try:
-        read_book(content, today)
+        read_books(content, today)
     except UnreadableIdeas as error:
         return {"ideas": str(error)}
     return {}

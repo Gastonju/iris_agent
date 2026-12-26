@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
-from modules.portfolio.entities.idea import Argument, Doubt
+from modules.portfolio.entities.idea import Argument, Doubt, Market
 from modules.portfolio.entities.statement import (
     Amount,
     Measure,
@@ -24,6 +24,7 @@ from modules.portfolio.use_cases.calculate_metrics import (
     yearly_growth,
 )
 from modules.portfolio.use_cases.derive_amounts import find_amount
+from modules.portfolio.use_cases.find_obstacles import purchases
 from modules.portfolio.use_cases.metric_catalog import CATALOG
 
 _DEBT = next(definition for definition in CATALOG if definition.id == "net_debt_to_ebitda")
@@ -33,10 +34,14 @@ _FASTER_THAN_SALES = Decimal("0.25")
 _LEAST_WEIGHT = Decimal("0.2")
 _SECTOR_FALL = -0.25
 _HEAVY_DEBT = Decimal(3)
+_HALVES_IN_A_YEAR = 2
 
 
 def find_doubts(
-    history: StatementHistory, business: BusinessType, sector_fall: float | None
+    history: StatementHistory,
+    business: BusinessType,
+    sector_fall: float | None,
+    market: Market = Market.AMERICAN,
 ) -> tuple[Argument, ...]:
     """Réunit les arguments contre une société en forte croissance.
 
@@ -44,6 +49,7 @@ def find_doubts(
         history: Ses comptes. Elle a au moins un trimestre et celui d'un an plus tôt.
         business: Son métier.
         sector_fall: Chute habituelle des actions du même métier, `None` si elles sont trop peu.
+        market: Où ses comptes sont lus.
 
     Returns:
         Au moins un argument : personne ne sait pourquoi l'action a baissé.
@@ -57,8 +63,12 @@ def find_doubts(
         if sector_fall is not None and sector_fall <= _SECTOR_FALL
         else None,
         _heavy_debt(history.trailing_years or history.years, business),
+        Argument(Doubt.MAYBE_BOUGHT)
+        if market is Market.WORLD and len(purchases(quarters)) < _HALVES_IN_A_YEAR
+        else None,
     )
-    return (*(argument for argument in found if argument), Argument(Doubt.UNKNOWN_CAUSE))
+    always = Doubt.UNREAD_NEWS if market is Market.WORLD else Doubt.UNKNOWN_CAUSE
+    return (*(argument for argument in found if argument), Argument(always))
 
 
 def _rebound(quarters: Sequence[Statement]) -> Argument | None:

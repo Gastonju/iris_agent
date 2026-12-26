@@ -24,7 +24,7 @@ from modules.portfolio.entities.company_accounts import (
 )
 from modules.portfolio.entities.isin import is_valid_isin, isin_from_national_code
 from modules.portfolio.use_cases.build_accounts import has_impossible_sign
-from modules.portfolio.use_cases.check_accounts import find_problems
+from modules.portfolio.use_cases.check_accounts import find_problems, without_wrong_signs
 from modules.portfolio.use_cases.extend_history import (
     MOST_YEARS,
     extend_history,
@@ -67,6 +67,13 @@ def _fact(tag: str, text: str, context: str = "y25", unit: str = "eur", **attrib
 def _page(*facts: str, prefix: str = "ifrs-full", doctype: str = "") -> io.BytesIO:
     page = _HEADER.format(prefix=prefix, doctype=doctype, facts="".join(facts))
     return io.BytesIO(page.encode())
+
+
+def _packed(content: io.BytesIO, name: str) -> io.BytesIO:
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as files:
+        files.writestr(name, content.getvalue())
+    return archive
 
 
 _PROFIT = _fact("ifrs-full:ProfitLoss", "10", scale="6", decimals="-6")
@@ -170,6 +177,35 @@ class TestReadEsef:
             files.writestr("co/reports/report.xhtml", _page(_PROFIT).read())
             files.writestr("co/META-INF/taxonomy.xml", "<x/>")
         assert read_report(archive).periods[0].figures[Figure.NET_INCOME] == 10_000_000
+
+    @pytest.mark.parametrize("name", ["group-2025-en.xbri", "GROUP.ZIP"])
+    def test_report_packed_twice_is_found(self, name: str) -> None:
+        inner = _packed(_page(_PROFIT), "co/reports/report.xhtml")
+        accounts = read_report(_packed(inner, name))
+        assert accounts.periods[0].figures[Figure.NET_INCOME] == 10_000_000
+
+    def test_archives_are_not_opened_without_end(self) -> None:
+        third = _packed(_packed(_page(_PROFIT), "report.xhtml"), "second.zip")
+        with pytest.raises(ReportError, match="aucune page"):
+            read_report(_packed(third, "first.zip"))
+
+    def test_page_of_the_first_archive_comes_before_the_inner_one(self) -> None:
+        archive = io.BytesIO()
+        other = _packed(_page(_fact("ifrs-full:ProfitLoss", "3")), "report.xhtml")
+        with zipfile.ZipFile(archive, "w") as files:
+            files.writestr("other.zip", other.getvalue())
+            files.writestr("report.xhtml", _page(_PROFIT).getvalue())
+        assert read_report(archive).periods[0].figures[Figure.NET_INCOME] == 10_000_000
+
+    def test_too_big_or_broken_inner_archive_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(ReportError):
+            read_report(_packed(io.BytesIO(b"PK but nothing else"), "report.zip"))
+        inner = _packed(_page(_PROFIT), "report.xhtml")
+        monkeypatch.setattr(report_reader, "_MAX_REPORT_BYTES", 1_000)
+        with pytest.raises(ReportError, match="trop gros"):
+            read_report(_packed(inner, "report.zip"))
 
     @pytest.mark.parametrize("content", [b"", b"%PDF-1.7", b"<html><p>coupe", b"<html/>"])
     def test_document_without_accounts_is_refused(self, content: bytes) -> None:
@@ -453,6 +489,41 @@ class TestFindProblems:
     )
     def test_problem_is_named(self, accounts: CompanyAccounts, expected: str) -> None:
         assert expected in " ".join(find_problems(accounts, _TODAY))
+
+
+class TestWithoutWrongSigns:
+    """Un signe oublié coûte un chiffre, pas toute la société."""
+
+    def test_loss_per_share_without_its_minus_sign_is_dropped(self) -> None:
+        # Le cas réel de quatre sociétés françaises, dont une l'an dernier seulement.
+        accounts = _year(net_income=-9, net_income_group=-8, eps_basic=0.6, eps_diluted=0.5)
+        assert find_problems(accounts, _TODAY)
+        kept = without_wrong_signs(accounts)
+        assert find_problems(kept, _TODAY) == []
+        year = kept.periods[0]
+        assert year.figures == {Figure.NET_INCOME: -9, Figure.NET_INCOME_GROUP: -8}
+        assert year.rejected == {
+            Figure.EPS_BASIC: Rejection.UNEXPECTED_SIGN,
+            Figure.EPS_DILUTED: Rejection.UNEXPECTED_SIGN,
+        }
+
+    @pytest.mark.parametrize(
+        "figures",
+        [
+            # Rien d'autre ne dit si la perte est vraie : c'est peut-être elle qui est fausse.
+            {"net_income_group": -8, "eps_basic": 0.6},
+            # Deux bénéfices qui se contredisent ne confirment rien.
+            {"net_income": 9, "net_income_group": -8, "eps_basic": 0.6},
+        ],
+    )
+    def test_doubtful_report_is_still_refused(self, figures: dict[str, float]) -> None:
+        accounts = _year(**figures)
+        assert without_wrong_signs(accounts) == accounts
+        assert find_problems(accounts, _TODAY)
+
+    def test_sound_accounts_are_left_alone(self) -> None:
+        accounts = _year(net_income=9, net_income_group=8, eps_basic=0.6, eps_diluted=0)
+        assert without_wrong_signs(accounts) == accounts
 
 
 @pytest.mark.parametrize("isin", ["FR0000120271", "US0378331005", "NO0010096985", "JP3633400001"])

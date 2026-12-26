@@ -100,7 +100,7 @@ def measure_gain(
     Returns:
         L'évolution, `None` si un des deux cours manque.
     """
-    first, last = (_known_day(prices, day) for day in (start, end))
+    first, last = (known_day(prices, day) for day in (start, end))
     if first is None or last is None:
         return None
     known = [
@@ -116,6 +116,17 @@ def measure_gain(
             is_worst_case = True
             growth /= max(new / old, 1.0)
     return Gain(known[-1][0], growth - 1, is_worst_case)
+
+
+def known_day(prices: Mapping[date, float], day: date) -> date | None:
+    """Dernier jour connu à cette date, `None` s'il est trop ancien.
+
+    Args:
+        prices: Cours, ou taux de change, par jour.
+        day: Le jour voulu.
+    """
+    recent = (day - timedelta(back) for back in range(OLDEST_NEIGHBOUR.days + 1))
+    return next((known for known in recent if known in prices), None)
 
 
 def moves_together(
@@ -147,11 +158,6 @@ def moves_together(
         return statistics.correlation(*zip(*steps, strict=True))
     except statistics.StatisticsError:  # Une action qui ne bouge jamais.
         return None
-
-
-def _known_day(prices: Mapping[date, float], day: date) -> date | None:
-    """Dernier jour connu à cette date, `None` s'il est trop ancien."""
-    return max((known for known in prices if day - OLDEST_NEIGHBOUR <= known <= day), default=None)
 
 
 def _comparable(

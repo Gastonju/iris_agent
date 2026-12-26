@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -9,23 +10,28 @@ from pathlib import Path
 from modules.portfolio.adapters.published_file import (
     Download,
     PublishedFile,
+    UnreadableFile,
     portfolio_dir,
     read_json,
 )
-from modules.portfolio.adapters.published_ideas import read_book
-from modules.portfolio.entities.idea import IdeaBook
+from modules.portfolio.adapters.published_ideas import read_books
+from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.idea import IdeaBook, Market
 from shared.web_file import web_file
 
 _DATASET = "ideas"
 # Mentions que ces fournisseurs demandent partout où leurs données sont montrées.
 _CREDITED = ("sparcero_prices", "euronext_prices", "sec_accounts")
+# Une édition d'avant la recherche hors des États-Unis ne connaît pas ces sources. Une nuit où elles
+# ont manqué les cite encore : les idées déjà sorties en viennent.
+_CREDITED_ABROAD = ("sparcero_accounts", "french_accounts", "ecb_rates")
 
 
 @dataclass(frozen=True)
 class Edition:
-    """Les idées publiées, et les mentions à montrer avec elles."""
+    """Les idées publiées dans chaque devise, et les mentions à montrer avec elles."""
 
-    book: IdeaBook
+    books: Mapping[Currency, IdeaBook]
     notices: tuple[str, ...]
 
 
@@ -40,7 +46,7 @@ class IdeasFeed:
             download: Va chercher une adresse, sans dépasser une taille.
         """
         directory = directory if directory is not None else portfolio_dir()
-        self._file = PublishedFile(_DATASET, _CREDITED, directory, download)
+        self._file = PublishedFile(_DATASET, _CREDITED, directory, download, _CREDITED_ABROAD)
 
     def saved(self, today: date) -> Edition | None:
         """Dernière copie gardée, `None` s'il n'y en a pas ou si elle ne se lit plus.
@@ -63,4 +69,8 @@ class IdeasFeed:
 
 
 def _edition(content: bytes, notices: tuple[str, ...], today: date) -> Edition:
-    return Edition(read_book(read_json(content), today), notices)
+    books = read_books(read_json(content), today)
+    uses_all = Currency.DOLLAR in books or Market.WORLD in books[Currency.EURO].steps
+    if uses_all and len(notices) < len(_CREDITED) + len(_CREDITED_ABROAD):
+        raise UnreadableFile("mention d'une source absente")
+    return Edition(books, notices)

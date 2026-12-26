@@ -134,7 +134,7 @@ def _start(
         ticker=idea.ticker,
         isin=idea.isin,
         found_on=today,
-        quarter_end=idea.quarter_end,
+        period_end=idea.period_end,
         growth=idea.growth,
         among_first=among_first,
         price_day=idea.price_day,
@@ -151,7 +151,7 @@ def _follow(
     today: date,
 ) -> TrackedIdea:
     """Met à jour une idée. Sans cours récent, elle garde son dernier résultat, et le dit."""
-    if candidate is not None and idea.next_quarter_end is None:
+    if candidate is not None and idea.next_period_end is None:
         idea = _check_growth(idea, candidate.history.quarters)
     listings = candidate.listings if candidate is not None else ()
     listing = next((known for known in listings if known.isin == idea.isin), None)
@@ -186,13 +186,13 @@ def _measure(
 
 def _check_growth(idea: TrackedIdea, quarters: Sequence[Statement]) -> TrackedIdea:
     """Cherche la réponse dans le premier trimestre publié après celui de l'idée."""
-    later = [quarter for quarter in quarters if quarter.end > idea.quarter_end]
+    later = [quarter for quarter in quarters if quarter.end > idea.period_end]
     if not later:
         return idea
     following = min(later, key=lambda quarter: quarter.end)
     growth = yearly_growth(Figure.REVENUE, following, quarters)
     return replace(
         idea,
-        next_quarter_end=following.end,
+        next_period_end=following.end,
         next_growth=None if growth is None else float(growth),
     )
