@@ -16,7 +16,10 @@ from modules.portfolio.entities.idea import (
     Doubt,
     Idea,
     Listing,
+    Market,
     Obstacle,
+    SearchSteps,
+    Theme,
     TradedPrice,
 )
 from modules.portfolio.entities.statement import StatementHistory
@@ -26,7 +29,7 @@ from modules.portfolio.use_cases.follow_prices import (
     measure_gain,
     moves_together,
 )
-from modules.portfolio.use_cases.identify_theme import Theme, identify_theme
+from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 from tests._ideas import (
@@ -52,9 +55,10 @@ def _only(found: Candidate) -> Idea:
 
 def _obstacles(found: Candidate) -> set[Obstacle]:
     search = find_ideas([found], TODAY)
-    assert search.steps.fallen == 1, search.steps
-    assert bool(search.ideas) is not bool(search.steps.obstacles)
-    return set(search.steps.obstacles)
+    steps = search.steps[Market.AMERICAN]
+    assert steps.fallen == 1, steps
+    assert bool(search.ideas) is not bool(steps.obstacles)
+    return set(steps.obstacles)
 
 
 def _doubts(history: StatementHistory) -> dict[Doubt, float | None]:
@@ -73,7 +77,7 @@ class TestFacts:
         assert (found.growth, found.growth_before) == pytest.approx((0.6, 0.5))
         assert (found.margin, found.margin_before) == pytest.approx((0.2, 0.2))
         assert (found.revenue, found.currency) == (160 * _M, "USD")
-        assert found.quarter_end == date(2026, 9, 30)
+        assert found.period_end == date(2026, 9, 30)
         assert (found.accounts_day, found.announcement_day) == (
             date(2026, 11, 5),
             date(2026, 11, 4),
@@ -115,7 +119,7 @@ class TestSteps:
 
     def _steps(self, found: Candidate, today: date = TODAY) -> tuple[int, int, int, int]:
         search = find_ideas([found], today)
-        steps = search.steps
+        steps = search.steps.get(Market.AMERICAN, SearchSteps())
         return steps.examined, steps.growing, steps.fallen, len(search.ideas)
 
     def test_company_that_passes(self) -> None:
@@ -123,7 +127,7 @@ class TestSteps:
 
     def test_nobody(self) -> None:
         search = find_ideas([], TODAY)
-        assert (search.ideas, search.steps.examined) == ((), 0)
+        assert (search.ideas, search.steps) == ((), {})
 
     @pytest.mark.parametrize(
         ("sales", "growing"), [((125,), 0), ((126,), 1)], ids=["25 %", "un peu plus"]
@@ -298,8 +302,9 @@ class TestObstacles:
 
     def test_every_reason_is_counted(self) -> None:
         both = candidate(history=quarters({"diluted_shares": 20 * _M, "goodwill": 500 * _M}))
-        steps = find_ideas([both, candidate("2", history=quarters({"assets": None}))], TODAY).steps
-        assert steps.obstacles == {
+        unclear = candidate("2", history=quarters({"assets": None}))
+        steps = find_ideas([both, unclear], TODAY).steps
+        assert steps[Market.AMERICAN].obstacles == {
             Obstacle.DILUTION: 1,
             Obstacle.BOUGHT_GROWTH: 1,
             Obstacle.UNCLEAR_ACCOUNTS: 1,

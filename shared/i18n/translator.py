@@ -1397,13 +1397,19 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Idées": "Ideas",
     (
         "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
-        "raison visible dans leurs comptes ni leurs annonces de résultats. À étudier, pas à "
-        "acheter les yeux fermés."
+        "raison visible dans ce qu'Iris a pu lire. À étudier, pas à acheter les yeux fermés."
     ): (
         "Companies whose sales are rising fast and whose share price has fallen a lot, for no "
-        "reason visible in their accounts or results announcements. To look into, not to buy "
-        "blindly."
+        "reason visible in what Iris could read. To look into, not to buy blindly."
     ),
+    "États-Unis": "United States",
+    "France": "France",
+    "Reste de l'Europe": "Rest of Europe",
+    "Asie": "Asia",
+    "Reste du monde": "Rest of the world",
+    "Tes marchés": "Your markets",
+    "Aux États-Unis": "In the United States",
+    "Dans le reste du monde": "In the rest of the world",
     (
         "Iris n'est pas un conseiller financier. Ces informations sont générales, identiques pour "
         "tous, et ne tiennent pas compte de ta situation. La décision t'appartient."
@@ -1466,6 +1472,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Sa dette est lourde : il faudrait {years} ans de résultats pour la rembourser.": (
         "Its debt is heavy: it would take {years} years of earnings to pay it back."
     ),
+    (
+        "Les chiffres reçus ne disent pas si elle a racheté d'autres sociétés : une partie de sa "
+        "croissance peut avoir été achetée."
+    ): (
+        "The figures received do not say whether it took over other companies: part of its growth "
+        "may have been bought."
+    ),
+    "Iris n'a lu aucune de ses annonces : la raison de la baisse y est peut-être écrite.": (
+        "Iris has read none of its announcements: the reason for the fall may be written there."
+    ),
     "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.": (
         "Iris could not find why the share price fell; someone else may know."
     ),
@@ -1495,8 +1511,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "computer is connected to the Internet."
     ),
     "Rien de solide cette semaine": "Nothing solid this week",
-    "Aucune idée dans tes thèmes en ce moment. C'est normal : Iris préfère se taire.": (
-        "No idea in your themes right now. That's normal: Iris would rather stay quiet."
+    "Aucune idée dans tes choix en ce moment. C'est normal : Iris préfère se taire.": (
+        "No idea among your choices right now. That's normal: Iris would rather stay quiet."
     ),
     "Aucune société n'a passé le tri. C'est normal : Iris préfère se taire.": (
         "No company made it through the checks. That's normal: Iris would rather stay quiet."
@@ -1522,6 +1538,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "{amount} in the quarter ended {day}: {growth} in a year, after {before} the quarter "
         "before."
     ),
+    (
+        "{amount} au semestre fini le {day}, soit {growth} sur un an, après {before} au semestre "
+        "d'avant."
+    ): (
+        "{amount} in the half-year ended {day}: {growth} in a year, after {before} the half-year "
+        "before."
+    ),
     "Action": "Share price",
     "{price} le {day}, soit {fall} depuis les {high} du {high_day}.": (
         "{price} on {day}: {fall} since the {high} of {high_day}."
@@ -1529,6 +1552,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Marge": "Margin",
     "{margin} des ventes, contre {before} un an plus tôt.": (
         "{margin} of sales, against {before} a year earlier."
+    ),
+    (
+        "{margin} des ventes, contre {before} un an plus tôt. Avant intérêts et impôt, gains "
+        "exceptionnels compris."
+    ): (
+        "{margin} of sales, against {before} a year earlier. Before interest and tax, one-off "
+        "gains included."
     ),
     "{growth} sur un an pour celles qui restent à livrer.": (
         "{growth} in a year for those still to deliver."
@@ -1542,6 +1572,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
         "doivent sortir avant le {day} environ."
     ): ("Sales rising by less than {growth} next quarter. Those accounts are due by about {day}."),
+    (
+        "Des ventes qui montent de moins de {growth} au prochain semestre. Ces comptes-là "
+        "doivent sortir avant le {day} environ."
+    ): (
+        "Sales rising by less than {growth} next half-year. Those accounts are due by about {day}."
+    ),
     "{names} et {n} autres": "{names} and {n} others",
     (
         "Même pari que {names} : ces actions bougent en partie ensemble, ou manquent de passé "
@@ -1550,9 +1586,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Same bet as {names}: these shares partly move together, or lack enough shared history "
         "to tell."
     ),
-    "D'après {accounts} et {announcement}. Cours : Sparcero.": (
-        "Based on {accounts} and {announcement}. Prices: Sparcero."
+    "D'après {accounts} et {announcement}.": "Based on {accounts} and {announcement}.",
+    "Chiffres relevés par Sparcero. Document officiel : {accounts}.": (
+        "Figures taken by Sparcero. Official document: {accounts}."
     ),
+    "Chiffres relevés par Sparcero, sans lien public ni date de sortie.": (
+        "Figures taken by Sparcero, with no public link or release date."
+    ),
+    "À lire aussi, car Iris ne l'a pas lue : {announcement}.": (
+        "Also worth reading, as Iris has not read it: {announcement}."
+    ),
+    "Cours : Sparcero.": "Prices: Sparcero.",
     "ses comptes du {day}": "its accounts of {day}",
     "son annonce du {day}": "its announcement of {day}",
     "Tes thèmes": "Your themes",
@@ -1567,18 +1611,39 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "dont les ventes montent fort": "with fast-rising sales",
     "dont l'action a en plus beaucoup baissé": "whose share price has also fallen a lot",
     "sans raison visible": "for no visible reason",
+    "sociétés avec un cours": "companies with a price",
+    "dont l'action a beaucoup baissé, avec des comptes récents": (
+        "whose share price has fallen a lot, with recent accounts"
+    ),
+    "dont les ventes montent en plus fort": "whose sales are also rising fast",
+    "Des données ont manqué ce jour-là : aucune idée n'y a été cherchée.": (
+        "Some data was missing that day: no idea was looked for there."
+    ),
     "Ce qui a écarté les autres (parfois plusieurs raisons à la fois) :": (
         "What ruled out the others (sometimes several reasons at once):"
     ),
     (
         "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque trimestre "
-        "et dont l'action s'échange aussi en Europe. Les cours sont en euros. Iris ne lit ni la "
-        "presse, ni les décisions de justice ou des autorités : la raison d'une baisse peut s'y "
-        "trouver."
+        "et dont l'action s'échange aussi en Europe, et leurs annonces de résultats."
     ): (
         "Iris reads companies listed in the United States that publish accounts every quarter and "
-        "whose shares also trade in Europe. Prices are in euros. Iris reads neither the press "
-        "nor the decisions of courts or authorities: the reason for a fall may lie there."
+        "whose shares also trade in Europe, along with their results announcements."
+    ),
+    (
+        "Iris part des actions qui ont un cours en euros, et lit les comptes de celles qui ont "
+        "beaucoup baissé, 300 au plus. Ces chiffres sont relevés par Sparcero dans les rapports, "
+        "chaque semestre. Iris n'y lit aucune annonce."
+    ): (
+        "Iris starts from shares that have a price in euros, and reads the accounts of those that "
+        "have fallen a lot, 300 at most. Sparcero takes these figures from the reports, every "
+        "half-year. Iris reads no announcements there."
+    ),
+    (
+        "Les cours sont en euros. Iris ne lit ni la presse, ni les décisions de justice ou des "
+        "autorités : la raison d'une baisse peut s'y trouver."
+    ): (
+        "Prices are in euros. Iris reads neither the press nor the decisions of courts or "
+        "authorities: the reason for a fall may lie there."
     ),
     "Ce que les idées sont devenues": "What became of the ideas",
     "Voir les {n} idées": "View all {n} ideas",
@@ -1591,10 +1656,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Société": "Company",
     "Trouvée le": "Found on",
-    "Trimestre suivant": "Next quarter",
+    "Comptes suivants": "Next accounts",
     "Fonds Monde": "World fund",
-    "pas encore sorti": "not out yet",
-    "pas calculable": "cannot be computed",
+    "pas encore sortis": "not out yet",
+    "pas calculables": "cannot be computed",
     "{growth}, tenu": "{growth}, held",
     "{growth}, raté": "{growth}, missed",
     "{gain} au pire": "{gain} at worst",
@@ -1612,11 +1677,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Résultat incertain pour {n}, compté quand même.": "Uncertain result for {n}, still counted.",
     "Aucune idée n'est encore sortie.": "No idea has come out yet.",
     "Idées trouvées depuis le début : {n}.": "Ideas found since the start: {n}.",
-    "Trimestre suivant connu pour {n} : la croissance a tenu {held} fois.": (
-        "Next quarter known for {n}: growth held {held} times."
+    "Comptes suivants connus pour {n} : la croissance a tenu {held} fois.": (
+        "Next accounts known for {n}: growth held {held} times."
     ),
-    "Aucune société n'a encore publié son trimestre suivant.": (
-        "No company has published its next quarter yet."
+    "Aucune société n'a encore publié ses comptes suivants.": (
+        "No company has published its next accounts yet."
     ),
     "Aucune n'a encore été suivie un an.": "None has been followed for a year yet.",
     (

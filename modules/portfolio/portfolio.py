@@ -1,8 +1,8 @@
 """Module Portfolio : des sociétés à étudier, les mêmes pour tout le monde.
 
 Rien n'est demandé et rien n'est envoyé : Iris va chercher un fichier public plusieurs fois par
-jour. Les seuls choix de la personne sont les thèmes qui l'intéressent. Ils cachent des idées, sans
-en changer aucune.
+jour. Les seuls choix de la personne sont les parties du monde et les thèmes qui l'intéressent. Ils
+cachent des idées, sans en changer aucune.
 """
 
 from __future__ import annotations
@@ -10,19 +10,20 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
-from modules.portfolio.entities.idea import Idea, IdeaBook
+from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
 from modules.portfolio.use_cases.find_ideas import choose_ideas
-from modules.portfolio.use_cases.identify_theme import Theme, identify_theme
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 
 _ENABLED_SETTING = "portfolio_enabled"
 _THEMES_SETTING = "portfolio_themes"
+_REGIONS_SETTING = "portfolio_regions"
 _SEEN_SETTING = "portfolio_seen_ideas"
 # Le fichier change une fois par jour de bourse ; un PC est souvent rallumé entre-temps.
 _EVERY_MS = 4 * 60 * 60 * 1000
@@ -133,15 +134,40 @@ class Portfolio(QObject):
 
     @property
     def ideas(self) -> tuple[Idea, ...]:
-        """Idées à montrer : trois au plus, dans les thèmes choisis, et jamais le même pari.
+        """Idées à montrer : trois au plus, parmi ce qui est choisi, et jamais le même pari.
 
         Aucune si les cours sont trop vieux, ou si un an de suivi a montré qu'elles ne valent rien.
         """
         if not self._is_on or self.book is None or self.is_outdated or self.record.failed:
             return ()
-        chosen = self.chosen_themes
-        wanted = [i for i in self.book.ideas if not chosen or identify_theme(i.sic) in chosen]
-        return choose_ideas(wanted)
+        themes, regions = self.chosen_themes, self.chosen_regions
+        return choose_ideas(
+            [
+                idea
+                for idea in self.book.ideas
+                if (not themes or idea.theme in themes) and (not regions or idea.region in regions)
+            ]
+        )
+
+    @property
+    def regions(self) -> tuple[Region, ...]:
+        """Parties du monde proposées, dans l'ordre où elles sont affichées."""
+        return tuple(Region)
+
+    @property
+    def chosen_regions(self) -> frozenset[Region]:
+        """Parties du monde qui intéressent la personne. Aucune : toutes."""
+        saved = self._settings.get(_REGIONS_SETTING)
+        return frozenset(r for r in Region if isinstance(saved, list) and r in saved)
+
+    def choose_region(self, region: str, is_chosen: bool) -> None:
+        """Ajoute ou retire une partie du monde.
+
+        Args:
+            region: L'une de `regions`.
+            is_chosen: Faux pour la retirer.
+        """
+        self._choose(_REGIONS_SETTING, self.chosen_regions, Region(region), is_chosen)
 
     @property
     def themes(self) -> tuple[Theme, ...]:
@@ -161,14 +187,14 @@ class Portfolio(QObject):
             theme: L'un de `themes`.
             is_chosen: Faux pour le retirer.
         """
-        others = self.chosen_themes - {theme}
-        chosen = others | {Theme(theme)} if is_chosen else others
-        self._settings.set(_THEMES_SETTING, sorted(chosen))
-        self.changed.emit()
+        self._choose(_THEMES_SETTING, self.chosen_themes, Theme(theme), is_chosen)
 
-    def theme_of(self, sic: str) -> Theme:
-        """Thème d'une société, d'après le code de son métier."""
-        return identify_theme(sic)
+    def _choose(
+        self, setting: str, chosen: frozenset[StrEnum], choice: StrEnum, is_chosen: bool
+    ) -> None:
+        kept = chosen | {choice} if is_chosen else chosen - {choice}
+        self._settings.set(setting, sorted(kept))
+        self.changed.emit()
 
     @property
     def new_ideas(self) -> int:
@@ -221,7 +247,7 @@ class Portfolio(QObject):
 
 def _key(idea: Idea) -> str:
     """Une société revient avec de nouveaux comptes : c'est une nouvelle idée."""
-    return f"{idea.company}:{idea.quarter_end}"
+    return f"{idea.company}:{idea.period_end}"
 
 
 def _in_thread(work: Callable[[], None]) -> None:

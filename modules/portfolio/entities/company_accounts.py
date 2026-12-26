@@ -54,6 +54,8 @@ class Figure(StrEnum):
     # Intérêts rangés hors de la trésorerie d'exploitation, ce que permet la norme IFRS.
     INTEREST_PAID_IN_FINANCING = "interest_paid_in_financing"
     STOCK_COMPENSATION = "stock_compensation"
+    # Argent dépensé pour racheter d'autres sociétés.
+    ACQUISITIONS = "acquisitions"
     DIVIDENDS_PAID = "dividends_paid"
     DIVIDEND_PER_SHARE = "dividend_per_share"
 

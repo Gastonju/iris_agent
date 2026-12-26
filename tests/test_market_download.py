@@ -6,6 +6,7 @@ import http.client
 import http.server
 import io
 import threading
+import traceback
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -278,3 +279,42 @@ def test_key_is_never_in_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(web.DownloadError) as caught:
         web.download(_URL, _HOST, 100, key="cle-secrete")
     assert "cle-secrete" not in f"{caught.value!r} {caught.value.__cause__!r}"
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [(_URL, f"{_URL}?api_key=cl%C3%A9+a"), (f"{_URL}?b=1", f"{_URL}?b=1&api_key=cl%C3%A9+a")],
+)
+def test_key_in_the_address_when_the_site_wants_it_there(
+    monkeypatch: pytest.MonkeyPatch, url: str, expected: str
+) -> None:
+    asked = _answer(monkeypatch, _Answer(b"ok"))
+    web.download(url, _HOST, 100, key="clé a", key_parameter="api_key")
+    assert asked[0].full_url == expected
+    assert not asked[0].has_header("Authorization")
+
+
+@pytest.mark.parametrize(
+    "failures",
+    [
+        lambda: [_error(401)],
+        lambda: [_error(500)] * web._ATTEMPTS,
+        lambda: [urllib.error.URLError("hors ligne")] * web._ATTEMPTS,
+        lambda: [_Answer(b"x" * 101)],
+    ],
+    ids=["refusée", "en panne", "hors ligne", "trop grand"],
+)
+def test_key_in_the_address_is_never_written(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failures: Callable[[], list[Any]],
+) -> None:
+    # Dans une variable : une trace d'erreur recopie la ligne du test elle-même.
+    hidden = "cle-secrete"
+    caplog.set_level("DEBUG")
+    _answer(monkeypatch, *failures())
+    with pytest.raises(web.DownloadError) as caught:
+        web.download(_URL, _HOST, 100, key=hidden, key_parameter="api_key")
+    said = "".join(traceback.format_exception(caught.value))
+    assert hidden not in said + caplog.text
+    assert hidden not in repr(web.usage())

@@ -1,4 +1,4 @@
-"""Cours frais des actions américaines, lus là où elles s'échangent aussi : en Europe.
+"""Cours frais des actions du monde entier, lus là où elles s'échangent aussi : en Europe.
 
 Sparcero rassemble les transactions que les bourses européennes doivent publier gratuitement
 après 15 minutes (MiFIR, art. 13). Les redistribuer est permis si personne ne paie pour elles,
@@ -40,10 +40,10 @@ _SERIES_AT_ONCE = 100
 _FIELDS = ("t", "c", "v")
 _CURRENCY = "EUR"
 # Bourses dont les conditions, lues une par une, permettent elles aussi de redistribuer sans frais :
-# Tradegate, Milan et Amsterdam. Les autres l'interdisent, le font payer, ou n'en disent rien :
-# voir `DATA_LICENSES.md`. Les transactions hors bourse (XOFF, SINT) n'y ont pas leur place non
-# plus : leur prix peut s'écarter du marché.
-ALLOWED_VENUES = frozenset(("TGAT", "XMIL", "XAMS"))
+# Tradegate, et celles du groupe Euronext. Les autres l'interdisent, le font payer, ou n'en disent
+# rien : voir `DATA_LICENSES.md`. Les transactions hors bourse (XOFF, SINT) n'y ont pas leur place
+# non plus : leur prix peut s'écarter du marché.
+ALLOWED_VENUES = frozenset(("TGAT", "XMIL", "XAMS", "XPAR", "XBRU", "XLIS"))
 # Une bourse allemande cote aussi le week-end, sans les autres : ces prix ne valent pas clôture.
 _SATURDAY = 5
 _DAY_S = 86_400

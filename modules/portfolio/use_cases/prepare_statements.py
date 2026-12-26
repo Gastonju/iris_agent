@@ -42,7 +42,7 @@ from modules.portfolio.use_cases.fiscal_years import follows
 # Un exercice ordinaire, de 52 ou 53 semaines, à quelques jours près.
 SHORTEST_FULL_YEAR_DAYS = 350
 LONGEST_FULL_YEAR_DAYS = 380
-_QUARTERS_IN_A_YEAR = 4
+_PERIODS_IN_A_YEAR = {StatementKind.QUARTER: 4, StatementKind.HALF_YEAR: 2}
 # En dessous, des loyers encaissés sont négligeables devant les ventes.
 _NOTABLE_SHARE_OF_SALES = 0.05
 # Écart toléré entre un exercice et la somme de ses quatre trimestres.
@@ -57,7 +57,10 @@ _CAVEAT_OF_TAG = {
 
 
 def prepare_history(
-    years: FiledAccounts | None, quarters: FiledAccounts | None, today: date
+    years: FiledAccounts | None,
+    quarters: FiledAccounts | None,
+    today: date,
+    kind: StatementKind = StatementKind.QUARTER,
 ) -> StatementHistory:
     """Range les comptes d'une société en relevés, chacun relié au bilan qui l'ouvre.
 
@@ -66,10 +69,11 @@ def prepare_history(
         quarters: Comptes trimestriels. Leurs fichiers ne gardent que la date du dernier rapport :
             s'il est trop récent, aucun trimestre n'est utilisé.
         today: Jour où l'on se place. Un rapport sorti après n'existe pas encore.
+        kind: Durée de ces comptes, pour une société connue par semestre et non par trimestre.
     """
     full = _statements(years, StatementKind.YEAR, today)
-    kept = _statements(quarters, StatementKind.QUARTER, today, full)
-    return StatementHistory(full, kept, _trailing_years(kept))
+    kept = _statements(quarters, kind, today, full)
+    return StatementHistory(full, kept, _trailing_years(kept, _PERIODS_IN_A_YEAR[kind]))
 
 
 def is_full_year(statement: Statement) -> bool:
@@ -113,16 +117,16 @@ def _without_contradicted(quarter: Statement, full_years: Iterable[Statement]) -
     Une société date parfois de travers une colonne de son rapport suivant : le trimestre calculé
     dessus est faux, et tous les douze mois qui le contiennent aussi.
     """
-    four = _last_four(quarter)
+    parts = _whole_year(quarter)
     year = next((year for year in full_years if year.end == quarter.end), None)
-    if four is None or year is None or year.currency != quarter.currency:
+    if parts is None or year is None or year.currency != quarter.currency:
         return quarter
-    if not follows(year.start - timedelta(1), four[-1].start):
+    if not follows(year.start - timedelta(1), parts[-1].start):
         return quarter
     wrong = {
         figure: Rejection.YEAR_MISMATCH
         for figure in _flows((quarter,))
-        if _misses_the_year(figure, four, year)
+        if _misses_the_year(figure, parts, year)
     }
     if not wrong:
         return quarter
@@ -130,9 +134,10 @@ def _without_contradicted(quarter: Statement, full_years: Iterable[Statement]) -
     return replace(quarter, amounts=amounts, rejected={**quarter.rejected, **wrong})
 
 
-def _last_four(quarter: Statement) -> tuple[Statement, ...] | None:
-    found = [quarter]
-    while len(found) < _QUARTERS_IN_A_YEAR:
+def _whole_year(latest: Statement) -> tuple[Statement, ...] | None:
+    """Les périodes qui font douze mois avec celle-ci, de la plus récente à la plus ancienne."""
+    found = [latest]
+    while len(found) < _PERIODS_IN_A_YEAR.get(latest.kind, 1):
         before = found[-1].opening
         if before is None:
             return None
@@ -200,12 +205,9 @@ def _caveats(figure: Figure, period: FiscalPeriod) -> frozenset[Caveat]:
     return frozenset(caveats)
 
 
-def _trailing_years(quarters: Sequence[Statement]) -> tuple[Statement, ...]:
-    """Douze derniers mois à la fin de chaque trimestre, quand les quatre se suivent."""
-    groups = (
-        quarters[index : index + _QUARTERS_IN_A_YEAR]
-        for index in range(len(quarters) - _QUARTERS_IN_A_YEAR + 1)
-    )
+def _trailing_years(quarters: Sequence[Statement], in_a_year: int) -> tuple[Statement, ...]:
+    """Douze derniers mois à la fin de chaque période, quand toutes se suivent."""
+    groups = (quarters[index : index + in_a_year] for index in range(len(quarters) - in_a_year + 1))
     years = (_trailing_year(group) for group in groups)
     return tuple(year for year in years if year is not None)
 

@@ -16,12 +16,12 @@ from PySide6.QtWidgets import QApplication
 from modules.portfolio import portfolio
 from modules.portfolio.adapters import ideas_feed
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
+from modules.portfolio.entities.idea import Market, Region, SearchSteps, Theme
 from modules.portfolio.portfolio import Portfolio
-from modules.portfolio.use_cases.identify_theme import Theme
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 from shared.web_file import WebFile
-from tests._ideas import LAST_DAY, book, edition, idea, tracked
+from tests._ideas import LAST_DAY, book, edition, foreign_idea, idea, tracked
 from tests._statements import TODAY
 
 _RELEASE = "https://github.com/Gastonju/iris_agent/releases/download/market-data/"
@@ -81,6 +81,22 @@ class TestFeed:
         assert "Market data by Sparcero" in received.notices[0]
         assert "© 2026 Euronext N.V." in received.notices[1]
         assert "U.S. Securities and Exchange Commission" in received.notices[2]
+        assert {"Company fundamentals by Sparcero.", "Source: ECB statistics."} < {
+            *received.notices
+        }
+
+    @pytest.mark.parametrize("is_worldwide", [True, False])
+    def test_an_edition_without_the_credits_from_abroad(
+        self, tmp_path: Path, is_worldwide: bool
+    ) -> None:
+        """Une ancienne édition ne les connaît pas. Une nouvelle ne peut pas les oublier."""
+        steps = {Market.WORLD if is_worldwide else Market.AMERICAN: SearchSteps(1, 1, 1)}
+        found = _Site(edition(tmp_path / "robot", book(steps=steps, ideas=())))
+        content = found.manifest
+        del content["sources"]["sparcero_accounts"]
+        found.manifest = content
+        received = IdeasFeed(tmp_path / "pc", found).refresh(TODAY)
+        assert (received is None) is is_worldwide
 
     def test_the_last_edition_is_kept_on_the_computer(
         self, feed: IdeasFeed, tmp_path: Path
@@ -381,7 +397,8 @@ class TestShownIdeas:
         assert [shown.company for shown in module.ideas] == ["1", "3", "4"]
 
     def test_themes_hide_ideas_without_changing_them(self, bench: _Bench) -> None:
-        chip, drug, mine = idea("1"), idea("2", sic="2834"), idea("3", sic="1040")
+        chip, drug = idea("1"), idea("2", theme=Theme.HEALTH)
+        mine = idea("3", theme=Theme.MATERIALS)
         module = bench.receive(ideas=(chip, drug, mine))
         assert module.ideas == (chip, drug, mine)
         module.choose_theme("health", True)
@@ -397,9 +414,26 @@ class TestShownIdeas:
         module.choose_theme("materials", False)
         assert module.ideas == (chip, drug, mine)
 
+    def test_parts_of_the_world_hide_ideas_too(self, bench: _Bench) -> None:
+        american, german = idea("1"), foreign_idea("2")
+        french = foreign_idea("3", region=Region.FRANCE, theme=Theme.HEALTH)
+        module = bench.receive(ideas=(american, german, french))
+        assert module.ideas == (american, german, french)
+        module.choose_region("france", True)
+        assert module.ideas == (french,)
+        module.choose_theme("industry", True)
+        assert module.ideas == ()
+        module.choose_region("europe", True)
+        assert module.ideas == (german,)
+        restarted = bench.restart()
+        restarted.start()
+        assert restarted.chosen_regions == {Region.FRANCE, Region.EUROPE}
+        assert restarted.ideas == (german,)
+
+    @pytest.mark.parametrize("setting", ["portfolio_themes", "portfolio_regions"])
     @pytest.mark.parametrize("saved", ["health", 3, ["unknown", 4, None], {"health": 1}])
-    def test_damaged_themes_are_ignored(self, bench: _Bench, saved: object) -> None:
-        bench.settings.set("portfolio_themes", saved)
+    def test_damaged_choices_are_ignored(self, bench: _Bench, setting: str, saved: object) -> None:
+        bench.settings.set(setting, saved)
         assert bench.receive().ideas == book().ideas
 
     def test_nothing_is_shown_with_old_prices(self, bench: _Bench) -> None:
@@ -438,13 +472,13 @@ class TestNewIdeas:
 
     def test_new_accounts_make_a_new_idea(self, bench: _Bench) -> None:
         bench.receive().mark_seen()
-        later = idea(quarter_end=date(2026, 10, 31))
+        later = idea(period_end=date(2026, 10, 31))
         bench.publish(ideas=(later, idea("2")))
         bench.work()
         assert bench.module.new_ideas == 2
 
     def test_a_hidden_idea_is_not_seen(self, bench: _Bench) -> None:
-        module = bench.receive(ideas=(idea("1"), idea("2", sic="2834")))
+        module = bench.receive(ideas=(idea("1"), idea("2", theme=Theme.HEALTH)))
         module.choose_theme("health", True)
         module.mark_seen()
         module.choose_theme("health", False)

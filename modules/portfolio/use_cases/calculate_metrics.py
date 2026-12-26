@@ -215,7 +215,7 @@ def _acceleration(quantity: Quantity, statement: Statement, others: Sequence[Sta
     latest = _growth(quantity, 1, statement, others)
     if latest.value is None:
         return latest
-    if statement.kind is StatementKind.QUARTER:
+    if statement.kind in (StatementKind.QUARTER, StatementKind.HALF_YEAR):
         before = _just_before(statement, others)
     else:
         before = _years_before(statement, others, 1)

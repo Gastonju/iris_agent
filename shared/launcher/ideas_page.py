@@ -6,8 +6,9 @@ sont sur la même carte, sans clic. Les phrases sont écrites ici, les faits vie
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
+from datetime import date
 from html import escape
 
 from PySide6.QtCore import QLocale, Qt
@@ -21,12 +22,14 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import long_date, tr, translator
+from shared.launcher.country_names import country_name
 from shared.launcher.ideas_controls import (
     ArgumentItem,
     BookItem,
     IdeaItem,
     IdeasControls,
     RecordItem,
+    StepsItem,
     TrackedItem,
 )
 from shared.launcher.module_screen import module_tile
@@ -44,7 +47,7 @@ from shared.ui_theme.theme import Theme
 
 # Assez pour le mot le plus long, dans les deux langues : les cartes restent alignées.
 _FACT_LABEL_PX = 90
-_THEMES_PER_ROW = 5
+_CHOICES_PER_ROW = 5
 _MOST_NEIGHBOURS_NAMED = 4
 _RECENT_TRACKED = 8
 _BILLION, _MILLION = 1e9, 1e6
@@ -54,6 +57,13 @@ DISCLAIMER = (
     "Iris n'est pas un conseiller financier. Ces informations sont générales, identiques pour "
     "tous, et ne tiennent pas compte de ta situation. La décision t'appartient."
 )
+REGION_LABELS = {
+    "united_states": "États-Unis",
+    "france": "France",
+    "europe": "Reste de l'Europe",
+    "asia": "Asie",
+    "elsewhere": "Reste du monde",
+}
 THEME_LABELS = {
     "electronics": "Électronique",
     "software": "Logiciels",
@@ -98,11 +108,72 @@ DOUBT_TEXTS = {
         "raison ne vient peut-être pas d'elle."
     ),
     "heavy_debt": "Sa dette est lourde : il faudrait {years} ans de résultats pour la rembourser.",
+    "maybe_bought": (
+        "Les chiffres reçus ne disent pas si elle a racheté d'autres sociétés : une partie de sa "
+        "croissance peut avoir été achetée."
+    ),
+    "unread_news": (
+        "Iris n'a lu aucune de ses annonces : la raison de la baisse y est peut-être écrite."
+    ),
     "unknown_cause": (
         "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être."
     ),
 }
 _DEBT_WITHOUT_PROFIT = "Elle a des dettes, et aucun résultat pour les rembourser."
+# Aux États-Unis les comptes sont lus chaque trimestre, dans les documents officiels ; ailleurs,
+# chaque semestre, dans les chiffres relevés par Sparcero.
+_AMERICAN, _WORLD = "american", "world"
+MARKET_TITLES = {_AMERICAN: "Aux États-Unis", _WORLD: "Dans le reste du monde"}
+SALES_TEXTS = {
+    _AMERICAN: (
+        "{amount} au trimestre fini le {day}, soit {growth} sur un an, après {before} au "
+        "trimestre d'avant."
+    ),
+    _WORLD: (
+        "{amount} au semestre fini le {day}, soit {growth} sur un an, après {before} au semestre "
+        "d'avant."
+    ),
+}
+MARGIN_TEXTS = {
+    _AMERICAN: "{margin} des ventes, contre {before} un an plus tôt.",
+    _WORLD: (
+        "{margin} des ventes, contre {before} un an plus tôt. Avant intérêts et impôt, gains "
+        "exceptionnels compris."
+    ),
+}
+PROOF_TEXTS = {
+    _AMERICAN: (
+        "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
+        "doivent sortir avant le {day} environ."
+    ),
+    _WORLD: (
+        "Des ventes qui montent de moins de {growth} au prochain semestre. Ces comptes-là "
+        "doivent sortir avant le {day} environ."
+    ),
+}
+STEP_LABELS = {
+    _AMERICAN: (
+        "sociétés lues",
+        "dont les ventes montent fort",
+        "dont l'action a en plus beaucoup baissé",
+    ),
+    _WORLD: (
+        "sociétés avec un cours",
+        "dont l'action a beaucoup baissé, avec des comptes récents",
+        "dont les ventes montent en plus fort",
+    ),
+}
+COVERAGE_TEXTS = {
+    _AMERICAN: (
+        "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque trimestre "
+        "et dont l'action s'échange aussi en Europe, et leurs annonces de résultats."
+    ),
+    _WORLD: (
+        "Iris part des actions qui ont un cours en euros, et lit les comptes de celles qui ont "
+        "beaucoup baissé, 300 au plus. Ces chiffres sont relevés par Sparcero dans les rapports, "
+        "chaque semestre. Iris n'y lit aucune annonce."
+    ),
+}
 
 
 def ideas_tile(ideas: IdeasControls) -> TileStatus:
@@ -226,8 +297,7 @@ class IdeasPage(QWidget):
         self._layout.setSpacing(18)
         subtitle = tr(
             "Des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé, sans "
-            "raison visible dans leurs comptes ni leurs annonces de résultats. À étudier, pas à "
-            "acheter les yeux fermés."
+            "raison visible dans ce qu'Iris a pu lire. À étudier, pas à acheter les yeux fermés."
         )
         self._layout.addWidget(build_page_header(theme, tr("Idées"), subtitle))
         self._layout.addWidget(_text(tr(DISCLAIMER), theme.slate_600, size=12))
@@ -285,7 +355,7 @@ class IdeasPage(QWidget):
             shown = [self._outdated(book)]
         elif not shown:
             shown = [self._nothing_solid()]
-        blocks = [] if record.failed else [self._themes(), self._search(book)]
+        blocks = [] if record.failed else [self._choices(), self._search(book)]
         return [*shown, *blocks, self._record(book, record), self._notices()]
 
     # ─── Sans idée à montrer ──────────────────────────────────────────────────
@@ -303,8 +373,8 @@ class IdeasPage(QWidget):
 
     def _nothing_solid(self) -> QWidget:
         text = (
-            tr("Aucune idée dans tes thèmes en ce moment. C'est normal : Iris préfère se taire.")
-            if self._ideas.chosen_themes
+            tr("Aucune idée dans tes choix en ce moment. C'est normal : Iris préfère se taire.")
+            if self._ideas.chosen_themes or self._ideas.chosen_regions
             else tr("Aucune société n'a passé le tri. C'est normal : Iris préfère se taire.")
         )
         return self._message(tr("Rien de solide cette semaine"), text)
@@ -337,7 +407,8 @@ class IdeasPage(QWidget):
         top.setSpacing(8)
         name = make_label(_name(idea.name), color=theme.slate_900, size=17, bold=True)
         top.addWidget(name)
-        for text in (idea.ticker, tr(THEME_LABELS[self._ideas.theme_of(idea.sic)])):
+        country = country_name(idea.country) if idea.country else tr("États-Unis")
+        for text in (idea.ticker, country, tr(THEME_LABELS[idea.theme])):
             top.addWidget(make_pill(text, fg=theme.slate_600, bg=theme.slate_100, size=11))
         top.addStretch(1)
         layout.addLayout(top)
@@ -354,12 +425,9 @@ class IdeasPage(QWidget):
         facts = [
             (
                 tr("Ventes"),
-                tr(
-                    "{amount} au trimestre fini le {day}, soit {growth} sur un an, après {before} "
-                    "au trimestre d'avant."
-                ).format(
+                tr(SALES_TEXTS[idea.market]).format(
                     amount=_sales(idea.revenue, idea.currency),
-                    day=long_date(idea.quarter_end),
+                    day=long_date(idea.period_end),
                     growth=percent(idea.growth, signed=True),
                     before=percent(idea.growth_before, signed=True),
                 ),
@@ -376,7 +444,7 @@ class IdeasPage(QWidget):
             ),
             (
                 tr("Marge"),
-                tr("{margin} des ventes, contre {before} un an plus tôt.").format(
+                tr(MARGIN_TEXTS[idea.market]).format(
                     margin=percent(idea.margin, decimals=1),
                     before=percent(idea.margin_before, decimals=1),
                 ),
@@ -425,16 +493,20 @@ class IdeasPage(QWidget):
         layout.setSpacing(4)
         title = tr("Ce qui prouverait qu'elle est fausse")
         layout.addWidget(make_label(title, color=theme.slate_500, size=12, bold=True))
-        text = tr(
-            "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
-            "doivent sortir avant le {day} environ."
-        ).format(growth=percent(idea.least_growth), day=long_date(idea.next_accounts_by))
+        text = tr(PROOF_TEXTS[idea.market]).format(
+            growth=percent(idea.least_growth), day=long_date(idea.next_accounts_by)
+        )
         layout.addWidget(_text(text, theme.slate_900))
         return layout
 
     def _neighbours(self, idea: IdeaItem, book: BookItem) -> str:
         """Prévient que plusieurs idées du tri ne sont qu'un seul pari."""
-        close = [other.ticker for other in book.ideas if other.company in idea.moves_with]
+        close = [
+            # En Asie, le code en bourse est un nombre, qui ne dit rien à personne.
+            _name(other.name) if other.ticker.isdecimal() else other.ticker
+            for other in book.ideas
+            if other.company in idea.moves_with
+        ]
         if not close:
             return ""
         names = ", ".join(close[:_MOST_NEIGHBOURS_NAMED])
@@ -447,47 +519,69 @@ class IdeasPage(QWidget):
         ).format(names=names)
 
     def _sources(self, idea: IdeaItem) -> QLabel:
-        """Documents officiels, à un clic, et origine du cours."""
-        theme = self._theme
+        """Documents officiels, à un clic, et origine du cours et des chiffres."""
+        color = self._theme.teal
 
-        def link(text: str, address: str) -> str:
-            return f'<a href="{escape(address)}" style="color: {theme.teal}">{escape(text)}</a>'
+        def link(text: str, day: date | None, address: str) -> str:
+            if day is None:
+                return ""
+            shown = escape(tr(text).format(day=long_date(day)))
+            return f'<a href="{escape(address)}" style="color: {color}">{shown}</a>'
 
-        text = escape(tr("D'après {accounts} et {announcement}. Cours : Sparcero.")).format(
-            accounts=link(
-                tr("ses comptes du {day}").format(day=long_date(idea.accounts_day)),
-                idea.accounts_source,
-            ),
-            announcement=link(
-                tr("son annonce du {day}").format(day=long_date(idea.announcement_day)),
-                idea.announcement_source,
-            ),
-        )
-        label = _text("", theme.slate_500, size=11)
+        accounts = link("ses comptes du {day}", idea.accounts_day, idea.accounts_source)
+        announcement = link("son annonce du {day}", idea.announcement_day, idea.announcement_source)
+        if idea.market == _AMERICAN:
+            parts = [tr("D'après {accounts} et {announcement}.")]
+        else:
+            parts = [
+                tr("Chiffres relevés par Sparcero. Document officiel : {accounts}.")
+                if accounts
+                else tr("Chiffres relevés par Sparcero, sans lien public ni date de sortie.")
+            ]
+            if announcement:
+                parts.append(tr("À lire aussi, car Iris ne l'a pas lue : {announcement}."))
+        parts.append(tr("Cours : Sparcero."))
+        text = escape(" ".join(parts)).format(accounts=accounts, announcement=announcement)
+        label = _text("", self._theme.slate_500, size=11)
         label.setTextFormat(Qt.TextFormat.RichText)
         label.setText(text)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
         label.setOpenExternalLinks(True)
         return label
 
-    # ─── Thèmes et tri ────────────────────────────────────────────────────────
+    # ─── Choix et tri ─────────────────────────────────────────────────────────
 
-    def _themes(self) -> QWidget:
-        theme = self._theme
+    def _choices(self) -> QWidget:
+        """Parties du monde et thèmes : ils cachent des idées, sans en changer aucune."""
+        theme, ideas = self._theme, self._ideas
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = _column(card)
-        layout.addWidget(make_label(tr("Tes thèmes"), color=theme.slate_900, size=14, bold=True))
+        layout.addWidget(make_label(tr("Tes marchés"), color=theme.slate_900, size=14, bold=True))
         note = tr("Choisis ce qui t'intéresse. Sans choix, Iris montre tout.")
         layout.addWidget(_text(note, theme.slate_500, size=12))
+        layout.addLayout(
+            self._chips(REGION_LABELS, ideas.regions, ideas.chosen_regions, ideas.choose_region)
+        )
+        layout.addWidget(make_label(tr("Tes thèmes"), color=theme.slate_900, size=14, bold=True))
+        layout.addLayout(
+            self._chips(THEME_LABELS, ideas.themes, ideas.chosen_themes, ideas.choose_theme)
+        )
+        return card
+
+    def _chips(
+        self,
+        labels: Mapping[str, str],
+        keys: Sequence[str],
+        chosen: Collection[str],
+        choose: Callable[[str, bool], None],
+    ) -> QGridLayout:
         grid = QGridLayout()
         grid.setSpacing(8)
-        chosen = self._ideas.chosen_themes
-        for index, key in enumerate(self._ideas.themes):
-            chip = self._chip(tr(THEME_LABELS[key]), key in chosen)
-            chip.toggled.connect(lambda on, key=key: self._ideas.choose_theme(key, on))
-            grid.addWidget(chip, index // _THEMES_PER_ROW, index % _THEMES_PER_ROW)
-        layout.addLayout(grid)
-        return card
+        for index, key in enumerate(keys):
+            chip = self._chip(tr(labels[key]), key in chosen)
+            chip.toggled.connect(lambda on, key=key: choose(key, on))
+            grid.addWidget(chip, index // _CHOICES_PER_ROW, index % _CHOICES_PER_ROW)
+        return grid
 
     def _chip(self, text: str, is_chosen: bool) -> QPushButton:
         theme = self._theme
@@ -502,8 +596,8 @@ class IdeasPage(QWidget):
         return chip
 
     def _search(self, book: BookItem) -> QWidget:
-        """Le tri, étape par étape : la même règle pour toutes les sociétés."""
-        theme, steps = self._theme, book.steps
+        """Le tri, étape par étape : la même règle pour toutes les sociétés d'un marché."""
+        theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = _column(card)
         layout.addWidget(
@@ -513,19 +607,39 @@ class IdeasPage(QWidget):
             day=long_date(book.searched_on), prices=long_date(book.prices_until)
         )
         layout.addWidget(_text(note, theme.slate_500, size=12))
+        for market in (_AMERICAN, _WORLD):
+            title = tr(MARKET_TITLES[market])
+            layout.addWidget(make_label(title, color=theme.slate_700, size=13, bold=True))
+            if market in book.steps:
+                kept = sum(idea.market == market for idea in book.ideas)
+                self._add_steps(layout, market, book.steps[market], kept)
+            else:
+                missing = tr("Des données ont manqué ce jour-là : aucune idée n'y a été cherchée.")
+                layout.addWidget(_text(missing, theme.slate_700, size=12))
+        limits = tr(
+            "Les cours sont en euros. Iris ne lit ni la presse, ni les décisions de justice ou "
+            "des autorités : la raison d'une baisse peut s'y trouver."
+        )
+        layout.addWidget(_text(limits, theme.slate_500, size=12))
+        return card
+
+    def _add_steps(self, layout: QVBoxLayout, market: str, steps: StepsItem, kept: int) -> None:
+        theme = self._theme
+        # Hors des États-Unis, la chute est cherchée avant la croissance.
+        both = (
+            (steps.growing, steps.fallen) if market == _AMERICAN else (steps.fallen, steps.growing)
+        )
+        labels = (*STEP_LABELS[market], "sans raison visible")
         row = QHBoxLayout()
         row.setSpacing(16)
-        for count, label in (
-            (steps.examined, tr("sociétés lues")),
-            (steps.growing, tr("dont les ventes montent fort")),
-            (steps.fallen, tr("dont l'action a en plus beaucoup baissé")),
-            (len(book.ideas), tr("sans raison visible")),
-        ):
+        for count, label in zip((steps.examined, *both, kept), labels, strict=True):
             block = QVBoxLayout()
             block.setSpacing(0)
             number = make_label(_number(count, 0), color=theme.slate_900, size=22, bold=True)
             block.addWidget(number)
-            block.addWidget(_text(label, theme.slate_500, size=12), 1, Qt.AlignmentFlag.AlignTop)
+            block.addWidget(
+                _text(tr(label), theme.slate_500, size=12), 1, Qt.AlignmentFlag.AlignTop
+            )
             row.addLayout(block, 1)
         layout.addLayout(row)
         reasons = sorted(steps.obstacles.items(), key=lambda reason: (-reason[1], reason[0]))
@@ -534,14 +648,7 @@ class IdeasPage(QWidget):
             layout.addWidget(_text(title, theme.slate_500, size=12))
             listed = " · ".join(f"{tr(OBSTACLE_LABELS[key])} ({count})" for key, count in reasons)
             layout.addWidget(_text(listed, theme.slate_700, size=12))
-        coverage = tr(
-            "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque "
-            "trimestre et dont l'action s'échange aussi en Europe. Les cours sont en euros. Iris "
-            "ne lit ni la presse, ni les décisions de justice ou des autorités : la raison d'une "
-            "baisse peut s'y trouver."
-        )
-        layout.addWidget(_text(coverage, theme.slate_500, size=12))
-        return card
+        layout.addWidget(_text(tr(COVERAGE_TEXTS[market]), theme.slate_500, size=12))
 
     # ─── Bilan ────────────────────────────────────────────────────────────────
 
@@ -594,7 +701,7 @@ class IdeasPage(QWidget):
         grid.setVerticalSpacing(7)
         grid.setColumnStretch(0, 1)
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        titles = ("Société", "Trouvée le", "Ventes", "Trimestre suivant", "Action", "Fonds Monde")
+        titles = ("Société", "Trouvée le", "Ventes", "Comptes suivants", "Action", "Fonds Monde")
         for column, title in enumerate(titles):
             label = make_label(tr(title), color=theme.slate_500, size=11, bold=True)
             grid.addWidget(label, 0, column, right if column else Qt.AlignmentFlag.AlignLeft)
@@ -616,12 +723,12 @@ class IdeasPage(QWidget):
         return grid
 
     def _answer(self, idea: TrackedItem) -> tuple[str, str]:
-        """Ce que le trimestre suivant a dit de l'idée, et sa couleur."""
+        """Ce que les comptes suivants ont dit de l'idée, et sa couleur."""
         theme = self._theme
-        if idea.next_quarter_end is None:
-            return tr("pas encore sorti"), theme.slate_500
+        if idea.next_period_end is None:
+            return tr("pas encore sortis"), theme.slate_500
         if idea.next_growth is None:
-            return tr("pas calculable"), theme.slate_500
+            return tr("pas calculables"), theme.slate_500
         growth = percent(idea.next_growth, signed=True)
         if idea.held:
             return tr("{growth}, tenu").format(growth=growth), theme.green_dark
@@ -648,11 +755,11 @@ def record_text(record: RecordItem) -> str:
         return tr("Aucune idée n'est encore sortie.")
     found = tr("Idées trouvées depuis le début : {n}.").format(n=record.issued)
     answered = (
-        tr("Trimestre suivant connu pour {n} : la croissance a tenu {held} fois.").format(
+        tr("Comptes suivants connus pour {n} : la croissance a tenu {held} fois.").format(
             n=record.answered, held=record.held
         )
         if record.answered
-        else tr("Aucune société n'a encore publié son trimestre suivant.")
+        else tr("Aucune société n'a encore publié ses comptes suivants.")
     )
     if record.lead is None:
         judged = tr("Aucune n'a encore été suivie un an.")

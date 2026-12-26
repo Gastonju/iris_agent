@@ -20,7 +20,10 @@ from modules.portfolio.entities.idea import (
     Candidate,
     IdeaBook,
     IdeaSearch,
+    Market,
+    Region,
     SearchSteps,
+    Theme,
     TrackedIdea,
     TradedPrice,
 )
@@ -28,10 +31,22 @@ from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
 from scripts.market_data import datasets, ideas
 from scripts.market_data.run_report import SourceReport
-from tests._ideas import FILING, LAST_DAY, MICROSOFT, book, candidate, listing, quarters, tracked
+from tests._ideas import (
+    FILING,
+    FRENCH_DOCUMENT,
+    LAST_DAY,
+    MICROSOFT,
+    book,
+    candidate,
+    foreign,
+    foreign_idea,
+    listing,
+    quarters,
+    tracked,
+)
 from tests._statements import TODAY
 
-_NOTHING = IdeaSearch((), SearchSteps())
+_NOTHING = IdeaSearch((), {})
 _FUND = {TODAY - timedelta(back): 100.0 + (0.1 * (60 - back)) for back in range(61)}
 
 
@@ -116,7 +131,7 @@ class TestTracking:
 
     def test_night_without_the_fund_keeps_the_last_comparison(self) -> None:
         before = tracked()
-        search = IdeaSearch((), SearchSteps())
+        search = IdeaSearch((), {})
         after = update_book(book(tracked=(before,)), search, [candidate()], {}, TODAY)
         assert after.tracked == (before,)
 
@@ -178,8 +193,8 @@ class TestTracking:
         # Le tri portait sur le trimestre d'il y a six mois : la réponse est celui d'après.
         history = quarters()
         asked, answer = history.quarters[2], history.quarters[1]
-        found = _followed(tracked(quarter_end=asked.end))
-        assert found.next_quarter_end == answer.end
+        found = _followed(tracked(period_end=asked.end))
+        assert found.next_period_end == answer.end
         assert found.next_growth == pytest.approx(0.5)
         assert found.held is True
         frozen = replace(found, next_growth=0.1)
@@ -188,8 +203,8 @@ class TestTracking:
 
     def test_unknown_growth_is_not_an_answer(self) -> None:
         history = quarters(year_ago={"revenue": None})
-        found = _followed(tracked(quarter_end=history.quarters[1].end), candidate(history=history))
-        assert (found.next_quarter_end, found.held) == (history.quarters[0].end, None)
+        found = _followed(tracked(period_end=history.quarters[1].end), candidate(history=history))
+        assert (found.next_period_end, found.held) == (history.quarters[0].end, None)
 
     def test_growth_holds_at_half_its_strength(self) -> None:
         assert tracked(growth=0.6, next_growth=0.3).held is True
@@ -261,6 +276,65 @@ class TestFile:
         empty = book(ideas=(), tracked=())
         assert read_book(self._content(empty), TODAY) == empty
 
+    def test_ideas_from_abroad(self) -> None:
+        steps = {Market.AMERICAN: SearchSteps(1, 1, 1), Market.WORLD: SearchSteps(9, 2, 4)}
+        found = book(steps=steps, ideas=(foreign_idea(),))
+        assert read_book(self._content(found), TODAY) == found
+        known = {"accounts_day": date(2026, 9, 15), "accounts_source": FRENCH_DOCUMENT}
+        french = replace(found, ideas=(foreign_idea(**known),))
+        assert read_book(self._content(french), TODAY) == french
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            # Un document sans date, une date sans document, ou un lien d'un autre pays.
+            ("accounts_source", FRENCH_DOCUMENT),
+            ("accounts_day", "2026-09-15"),
+            ("announcement_day", "2026-09-15"),
+            ("arguments", []),
+            ("region", "mars"),
+            ("market", "european"),
+        ],
+    )
+    def test_idea_from_abroad_that_must_not_be_shown(self, field: str, value: object) -> None:
+        content = self._content(book(ideas=(foreign_idea(),)))
+        content["ideas"][0][field] = value
+        with pytest.raises(UnreadableIdeas):
+            read_book(content, TODAY)
+
+    @pytest.mark.parametrize("page", [FILING, "https://example.com/rapport.pdf"])
+    def test_link_from_abroad_is_the_official_site(self, page: str) -> None:
+        content = self._content(book(ideas=(foreign_idea(),)))
+        content["ideas"][0] |= {"accounts_day": "2026-09-15", "accounts_source": page}
+        with pytest.raises(UnreadableIdeas, match="source inattendue"):
+            read_book(content, TODAY)
+
+    def test_american_idea_never_goes_without_its_documents(self) -> None:
+        content = self._content(book())
+        content["ideas"][0] |= {"accounts_day": None, "accounts_source": ""}
+        with pytest.raises(UnreadableIdeas, match="source manquante"):
+            read_book(content, TODAY)
+
+    def test_first_version_keeps_every_idea(self) -> None:
+        """Les idées publiées avant la recherche hors des États-Unis restent dans le bilan."""
+        answered = tracked("2", next_period_end=LAST_DAY, next_growth=0.4)
+        now = book(tracked=(tracked(), answered))
+        content = self._content(now)
+        old = content | {"version": 1, "steps": content["steps"]["american"]}
+        for key in ("ideas", "tracked"):
+            old[key] = [
+                {name.replace("period_end", "quarter_end"): v for name, v in row.items()}
+                for row in content[key]
+            ]
+        for row in old["ideas"]:
+            for name in ("market", "region", "country", "theme"):
+                del row[name]
+            row["sic"] = "3674"
+        assert read_book(old, TODAY) == now
+        assert now.ideas[0].region is Region.UNITED_STATES
+        with pytest.raises(UnreadableIdeas):
+            read_book(old | {"version": 2}, TODAY)
+
     @pytest.mark.parametrize(
         ("field", "value"),
         [
@@ -300,7 +374,7 @@ class TestFile:
     @pytest.mark.parametrize(
         ("field", "value"),
         [
-            ("version", 2),
+            ("version", 3),
             ("searched_on", "2026-12-27"),
             ("prices_until", "2026-12-28"),
             ("steps", []),
@@ -419,11 +493,27 @@ class TestNight:
     def test_idea_found_in_the_files(self, night: Path) -> None:
         found, report = self._prepare(night)
         (idea,) = found.ideas
-        assert (idea.ticker, idea.name, idea.sic) == ("T1", "Company Inc.", "3674")
+        assert (idea.ticker, idea.name) == ("T1", "Company Inc.")
+        assert idea.theme is Theme.ELECTRONICS
         assert (idea.guidance_raised, idea.price) == (True, pytest.approx(60.0))
         assert found.tracked[0].fund_gain == 0.0
-        assert report.coverage["ideas"] == report.coverage["companies_examined"] == 1
+        assert report.coverage["ideas"] == report.coverage["american_examined"] == 1
         assert report.problems == []
+
+    def test_ideas_from_abroad_join_the_american_ones(self, night: Path) -> None:
+        report = SourceReport()
+        abroad = [foreign("DE0007164600", 2)]
+        ideas.prepare_ideas(night, TODAY, report, abroad, {"EUR": 1.0})
+        path = night / "ideas.json.gz"
+        assert datasets.check_dataset(path, datasets.IDEAS, TODAY).records > 0
+        found = read_book(json.loads(gzip.decompress(path.read_bytes())), TODAY)
+        assert {idea.company for idea in found.ideas} == {"1", "DE0007164600"}
+        assert (report.coverage["world_ideas"], report.coverage["american_ideas"]) == (1, 1)
+        # La nuit suivante, le reste du monde a manqué : l'idée reste suivie, et sort de la liste.
+        after, _ = self._prepare(night)
+        assert [idea.company for idea in after.ideas] == ["1"]
+        assert {idea.company for idea in after.tracked} == {"1", "DE0007164600"}
+        assert set(after.steps) == {Market.AMERICAN}
 
     def test_second_night_completes_the_first(self, night: Path) -> None:
         first, _ = self._prepare(night)

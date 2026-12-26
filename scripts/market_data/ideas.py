@@ -1,8 +1,8 @@
 """Prépare les idées à étudier, une fois par nuit, avec les fichiers des autres sources.
 
 Rien n'est téléchargé ici : tout vient des comptes, des cours et des annonces déjà vérifiés de cette
-nuit et des précédentes. Le bilan de la veille est repris et complété ; s'il est illisible, tout
-s'arrête, parce que le refaire effacerait les ratés.
+nuit et des précédentes, et des sociétés étrangères déjà réunies. Le bilan de la veille est repris
+et complété ; s'il est illisible, tout s'arrête, parce que le refaire effacerait les ratés.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import csv
 import gzip
 import io
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -28,6 +28,8 @@ from modules.portfolio.entities.idea import (
     Candidate,
     IdeaBook,
     Listing,
+    Market,
+    SearchSteps,
     TradedPrice,
 )
 from modules.portfolio.use_cases.find_ideas import find_ideas
@@ -49,7 +51,7 @@ from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
 
 _EURO = "EUR"
-# Un millier de sociétés passent d'habitude les premiers contrôles. Bien moins, et il manque un
+# Un millier de sociétés américaines passent les premiers contrôles. Bien moins, et il manque un
 # fichier : « rien de solide » serait alors une panne déguisée.
 _FEWEST_EXAMINED = 300
 
@@ -57,13 +59,22 @@ _Row = Mapping[str, str]
 _Prices = Mapping[str, Mapping[date, TradedPrice]]
 
 
-def prepare_ideas(directory: Path, today: date, report: SourceReport) -> None:
+def prepare_ideas(
+    directory: Path,
+    today: date,
+    report: SourceReport,
+    abroad: Sequence[Candidate] = (),
+    rates: Mapping[str, float] | None = None,
+) -> None:
     """Trie les sociétés, met à jour le bilan, et écrit le fichier d'idées.
 
     Args:
         directory: Fichiers de cette nuit et des précédentes.
         today: Date du jour.
         report: Compte rendu à remplir.
+        abroad: Sociétés hors des États-Unis, vide si leurs sources ont manqué : leurs idées ne sont
+            alors pas cherchées, et celles déjà sorties gardent leur dernier résultat.
+        rates: Unités de chaque devise pour un euro.
 
     Raises:
         ValueError: Un fichier manque ou ne se lit pas : les idées de la veille restent en ligne.
@@ -71,13 +82,14 @@ def prepare_ideas(directory: Path, today: date, report: SourceReport) -> None:
     path = directory / IDEAS.file_name()
     try:
         book = read_book(read_json(path), today) if path.exists() else None
-        candidates = list(_read_candidates(directory, today))
+        candidates = [*_read_candidates(directory, today), *abroad]
         fund = _read_prices(directory, EURONEXT_PRICES, {WORLD_FUND}).get(WORLD_FUND, {})
     except (UnreadableIdeas, UnreadableAccounts, UnreadableCompanies, UnreadablePrices) as error:
         raise ValueError(str(error)) from error
-    search = find_ideas(candidates, today)
-    if search.steps.examined < _FEWEST_EXAMINED:
-        raise ValueError(f"seulement {search.steps.examined} sociétés lisibles")
+    search = find_ideas(candidates, today, rates)
+    examined = search.steps.get(Market.AMERICAN, SearchSteps()).examined
+    if examined < _FEWEST_EXAMINED:
+        raise ValueError(f"seulement {examined} sociétés lisibles")
     if not fund:
         report.miss("cours du fonds Monde absent")
     closes = {day: price.close for day, price in fund.items()}
@@ -87,13 +99,16 @@ def prepare_ideas(directory: Path, today: date, report: SourceReport) -> None:
 
 
 def _measure(book: IdeaBook, report: SourceReport) -> None:
-    report.measure(
-        companies_examined=book.steps.examined,
-        companies_growing=book.steps.growing,
-        companies_fallen=book.steps.fallen,
-        ideas=len(book.ideas),
-        ideas_tracked=len(book.tracked),
-    )
+    for market, steps in book.steps.items():
+        report.measure(
+            **{
+                f"{market}_examined": steps.examined,
+                f"{market}_growing": steps.growing,
+                f"{market}_fallen": steps.fallen,
+                f"{market}_ideas": sum(idea.market is market for idea in book.ideas),
+            }
+        )
+    report.measure(ideas=len(book.ideas), ideas_tracked=len(book.tracked))
 
 
 def _read_candidates(directory: Path, today: date) -> Iterator[Candidate]:

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_book
-from modules.portfolio.entities.idea import IdeaBook
+from modules.portfolio.entities.idea import IdeaBook, Market
 from shared.app_paths import app_data_dir
 from shared.web_file import WebFile, web_file
 
@@ -38,6 +38,7 @@ _LARGEST_FILE = 5_000_000
 _LARGEST_CONTENT = 50_000_000
 # Mentions que ces fournisseurs demandent partout où leurs données sont montrées.
 _CREDITED = ("sparcero_prices", "euronext_prices", "sec_accounts")
+_CREDITED_ABROAD = ("sparcero_accounts", "french_accounts", "ecb_rates")
 _LONGEST_NOTICE = 1_000
 
 Download = Callable[[str, int], WebFile | None]
@@ -167,7 +168,8 @@ def _read_edition(manifest: Any, content: bytes, today: date) -> Edition:
     """
     if _digest(content) != _cited_file(manifest)[1]:
         raise UnreadableIdeas("empreinte différente")
-    return Edition(read_book(_parse(_decompress(content)), today), _notices(manifest))
+    book = read_book(_parse(_decompress(content)), today)
+    return Edition(book, _notices(manifest, Market.WORLD in book.steps))
 
 
 def _parse(content: bytes) -> Any:
@@ -177,10 +179,14 @@ def _parse(content: bytes) -> Any:
         raise UnreadableIdeas(f"JSON illisible ({type(error).__name__})") from error
 
 
-def _notices(manifest: Any) -> tuple[str, ...]:
-    """Mentions obligatoires. Sans elles, les cours ne peuvent pas être montrés."""
+def _notices(manifest: Any, is_worldwide: bool) -> tuple[str, ...]:
+    """Mentions obligatoires. Sans elles, ni les cours ni les comptes ne peuvent être montrés."""
     try:
-        notices = tuple(manifest["sources"][name]["attribution"] for name in _CREDITED)
+        sources = manifest["sources"]
+        # Une édition d'avant la recherche hors des États-Unis ne connaît pas ces sources. Une
+        # nuit où elles ont manqué les cite encore : les idées déjà sorties en viennent.
+        abroad = tuple(n for n in _CREDITED_ABROAD if is_worldwide or n in sources)
+        notices = tuple(sources[name]["attribution"] for name in (*_CREDITED, *abroad))
     except (KeyError, TypeError) as error:
         raise UnreadableIdeas("mention d'une source absente") from error
     if not all(isinstance(text, str) and 0 < len(text) <= _LONGEST_NOTICE for text in notices):

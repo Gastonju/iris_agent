@@ -42,33 +42,43 @@ class IdeaItem(Protocol):
         ...
 
     @property
-    def sic(self) -> str:
-        """Code de son métier."""
+    def market(self) -> str:
+        """Où ses comptes sont lus : `american` ou `world`."""
         ...
 
     @property
-    def quarter_end(self) -> date:
-        """Dernier jour du trimestre."""
+    def country(self) -> str:
+        """Son pays, en anglais, vide pour une société suivie à la SEC."""
         ...
 
     @property
-    def accounts_day(self) -> date:
-        """Jour où ses comptes sont sortis."""
+    def theme(self) -> str:
+        """Son thème, parmi `ideas_page.THEME_LABELS`."""
+        ...
+
+    @property
+    def period_end(self) -> date:
+        """Dernier jour du trimestre, ou du semestre hors des États-Unis."""
+        ...
+
+    @property
+    def accounts_day(self) -> date | None:
+        """Jour où ses comptes sont sortis, s'il est connu."""
         ...
 
     @property
     def accounts_source(self) -> str:
-        """Adresse de ces comptes."""
+        """Adresse de ces comptes, vide si le jour est inconnu."""
         ...
 
     @property
-    def announcement_day(self) -> date:
-        """Jour de son annonce de résultats."""
+    def announcement_day(self) -> date | None:
+        """Jour de sa dernière annonce, si Iris en connaît une."""
         ...
 
     @property
     def announcement_source(self) -> str:
-        """Adresse de cette annonce."""
+        """Adresse de cette annonce, vide si Iris n'en connaît aucune."""
         ...
 
     @property
@@ -78,7 +88,7 @@ class IdeaItem(Protocol):
 
     @property
     def revenue(self) -> float:
-        """Ventes du trimestre."""
+        """Ventes de la période."""
         ...
 
     @property
@@ -88,17 +98,17 @@ class IdeaItem(Protocol):
 
     @property
     def growth_before(self) -> float:
-        """La même, un trimestre plus tôt."""
+        """La même, une période plus tôt."""
         ...
 
     @property
     def least_growth(self) -> float:
-        """Hausse sous laquelle, au prochain trimestre, l'idée est fausse."""
+        """Hausse sous laquelle, à la prochaine période, l'idée est fausse."""
         ...
 
     @property
     def margin(self) -> float:
-        """Marge opérationnelle du trimestre."""
+        """Marge de la période : opérationnelle, ou avant intérêts et impôt hors des États-Unis."""
         ...
 
     @property
@@ -206,13 +216,13 @@ class TrackedItem(Protocol):
         ...
 
     @property
-    def next_quarter_end(self) -> date | None:
-        """Trimestre qui a donné la réponse, `None` tant qu'elle n'est pas connue."""
+    def next_period_end(self) -> date | None:
+        """Période qui a donné la réponse, `None` tant qu'elle n'est pas connue."""
         ...
 
     @property
     def next_growth(self) -> float | None:
-        """Hausse des ventes à ce trimestre, si elle se calcule."""
+        """Hausse des ventes à cette période, si elle se calcule."""
         ...
 
     @property
@@ -222,7 +232,7 @@ class TrackedItem(Protocol):
 
 
 class StepsItem(Protocol):
-    """Sociétés restantes après chaque étape du tri."""
+    """Sociétés restantes après chaque étape du tri d'un marché."""
 
     @property
     def examined(self) -> int:
@@ -236,7 +246,7 @@ class StepsItem(Protocol):
 
     @property
     def fallen(self) -> int:
-        """Parmi elles, celles dont l'action a beaucoup baissé."""
+        """Celles dont l'action a beaucoup baissé. Voir `ideas_page.STEP_LABELS`."""
         ...
 
     @property
@@ -259,8 +269,8 @@ class BookItem(Protocol):
         ...
 
     @property
-    def steps(self) -> StepsItem:
-        """Compte des étapes de ce tri."""
+    def steps(self) -> Mapping[Any, StepsItem]:
+        """Compte des étapes de ce tri, pour chaque marché cherché."""
         ...
 
     @property
@@ -284,7 +294,7 @@ class RecordItem(Protocol):
 
     @property
     def answered(self) -> int:
-        """Celles dont le trimestre suivant est connu."""
+        """Celles dont les comptes suivants sont connus."""
         ...
 
     @property
@@ -370,8 +380,18 @@ class IdeasControls(ModuleControls, Protocol):
         """Ajoute ou retire un thème."""
         ...
 
-    def theme_of(self, sic: str) -> str:
-        """Thème d'une société, d'après le code de son métier."""
+    @property
+    def regions(self) -> Sequence[str]:
+        """Parties du monde proposées, parmi `ideas_page.REGION_LABELS`."""
+        ...
+
+    @property
+    def chosen_regions(self) -> frozenset[Any]:
+        """Parties du monde choisies. Aucune : toutes."""
+        ...
+
+    def choose_region(self, region: str, is_chosen: bool) -> None:
+        """Ajoute ou retire une partie du monde."""
         ...
 
     @property

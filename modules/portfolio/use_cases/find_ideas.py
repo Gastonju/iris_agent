@@ -1,8 +1,8 @@
 """Tri des sociétés : ventes en forte hausse, action en forte chute, aucune raison visible.
 
-Les mêmes règles pour toutes les sociétés, et la même liste pour tout le monde : rien ici ne connaît
-l'utilisateur. Essai sur les cours du 24 décembre 2026 : 1 005 sociétés lisibles, 263 en
-forte croissance, dont 98 en forte chute, dont 13 sans raison visible.
+Les mêmes règles pour toutes les sociétés d'un marché, et la même liste pour tout le monde : rien
+ici ne connaît l'utilisateur. Essai sur les cours du 24 décembre 2026, aux États-Unis : 1 005
+sociétés lisibles, 263 en forte croissance, dont 98 en forte chute, dont 13 sans raison visible.
 """
 
 from __future__ import annotations
@@ -21,7 +21,9 @@ from modules.portfolio.entities.idea import (
     Idea,
     IdeaSearch,
     Listing,
+    Market,
     Obstacle,
+    Region,
     SearchSteps,
 )
 from modules.portfolio.entities.statement import Statement, StatementHistory
@@ -34,16 +36,17 @@ from modules.portfolio.use_cases.find_obstacles import (
 )
 from modules.portfolio.use_cases.follow_prices import Decline, measure_decline, moves_together
 from modules.portfolio.use_cases.identify_business import identify_business
+from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 
 MOST_IDEAS = 3
-_CURRENCY = "USD"
-_OLDEST_QUARTER = timedelta(days=150)
+_AMERICAN_CURRENCY = "USD"
 _OLDEST_PRICE = timedelta(days=7)
 _RECENT_TRADES = timedelta(days=30)
 # En euros par jour. En dessous, le cours européen d'une action américaine ne suit plus le vrai.
 _LEAST_TRADED = 1_000
-_LEAST_SALES = 25_000_000
+# Par an, en dollars aux États-Unis et en euros ailleurs.
+_LEAST_SALES = 100_000_000
 _LEAST_GROWTH = Decimal("0.25")
 _LEAST_FALL = -0.30
 _BACKLOG_UP = 0.10
@@ -51,94 +54,170 @@ _BACKLOG_UP = 0.10
 _SECTOR_DIGITS = 3
 _FEWEST_NEIGHBOURS = 5
 _SAME_BET = 0.4
-_QUARTER = timedelta(days=91)
 _YEAR_DAYS = 365
 _SAME_DAY_MARGIN = 20
-# Délais que la loi américaine laisse aux plus petites sociétés. Les grandes ont moins de temps, et
-# un délai qui finit un week-end est repoussé de quelques jours.
-_QUARTER_DEADLINE = timedelta(days=45)
-_YEAR_DEADLINE = timedelta(days=90)
 
 
 @dataclass(frozen=True)
-class _Case:
-    """Une société dont les comptes et le cours sont récents et lisibles."""
+class _Pace:
+    """Rythme des comptes d'un marché, et délais que la loi laisse pour les sortir."""
+
+    in_a_year: int
+    oldest: timedelta
+    deadline: timedelta
+    year_deadline: timedelta
+
+
+_PACE = {
+    # Délais des plus petites sociétés. Les grandes ont moins de temps, et un délai qui finit un
+    # week-end est repoussé de quelques jours.
+    Market.AMERICAN: _Pace(4, timedelta(150), timedelta(45), timedelta(90)),
+    # Délais européens, plus longs que ceux du Japon, de Hong Kong ou du Canada. Un semestre sort
+    # deux ou trois mois après sa fin, et vieillit jusqu'au suivant.
+    Market.WORLD: _Pace(2, timedelta(210), timedelta(92), timedelta(122)),
+}
+
+
+@dataclass(frozen=True)
+class _Priced:
+    """Une société dont le cours est récent et lisible."""
 
     candidate: Candidate
     listing: Listing
+    decline: Decline
+
+
+@dataclass(frozen=True)
+class _Case(_Priced):
+    """Une société dont les comptes le sont aussi. `yearly_sales` sert à comparer les tailles."""
+
     business: BusinessType
     revenue: Decimal
     growth: Decimal
-    decline: Decline
+    yearly_sales: float
 
     @property
     def quarters(self) -> tuple[Statement, ...]:
         return self.candidate.history.quarters
 
 
-def find_ideas(candidates: Iterable[Candidate], today: date) -> IdeaSearch:
+def find_ideas(
+    candidates: Iterable[Candidate], today: date, rates: Mapping[str, float] | None = None
+) -> IdeaSearch:
     """Garde les sociétés dont la chute n'a pas de raison visible.
 
     Args:
-        candidates: Toutes les sociétés connues.
+        candidates: Toutes les sociétés connues. Hors des États-Unis, celles dont l'action n'a pas
+            chuté n'ont pas besoin de comptes : elles servent à juger leur métier.
         today: Jour du tri.
+        rates: Unités de chaque devise pour un euro. Hors des États-Unis, une société dont la
+            devise n'y est pas est laissée de côté.
 
     Returns:
         Les idées, la plus appuyée en premier, et le compte des étapes. Une liste vide est une
         réponse normale : aucun seuil ne baisse pour la remplir.
     """
-    examined = [case for c in candidates if (case := _examine(c, today))]
-    growing = [case for case in examined if case.growth > _LEAST_GROWTH]
-    fallen = [case for case in growing if case.decline.fall <= _LEAST_FALL]
-    sector_falls = _falls_by_sector(examined)
-    obstacles: Counter[Obstacle] = Counter()
-    kept = []
-    for case in fallen:
-        found = find_obstacles(case.quarters, case.business, case.candidate.announcements)
-        obstacles.update(found)
-        if not found:
-            kept.append(case)
-    ideas = [_describe(case, sector_falls.get(_sector(case))) for case in kept]
-    together = _same_bets(kept)
+    rates = rates or {}
+    markets: dict[Market, list[_Priced]] = defaultdict(list)
+    for candidate in candidates:
+        if priced := _read_price(candidate, today):
+            markets[candidate.market].append(priced)
+    steps, ideas, cases = {}, [], []
+    for market, listed in markets.items():
+        readable = [case for priced in listed if (case := _read_accounts(priced, today, rates))]
+        # Aux États-Unis, seules comptent les sociétés aux comptes lisibles ; ailleurs, les comptes
+        # de celles qui n'ont pas chuté ne sont pas connus.
+        known: Sequence[_Priced] = readable if market is Market.AMERICAN else listed
+        falls = _falls_by_sector(known)
+        growing = [case for case in readable if case.growth > _LEAST_GROWTH]
+        fallen = [case for case in readable if has_fallen(case.decline)]
+        both = [case for case in growing if has_fallen(case.decline)]
+        obstacles: Counter[Obstacle] = Counter()
+        for case in both:
+            found = find_obstacles(
+                case.quarters, case.business, case.candidate.announcements, market
+            )
+            obstacles.update(found)
+            if not found:
+                cases.append(case)
+                ideas.append(_describe(case, falls.get(_sector(case.candidate))))
+        first, second = (growing, both) if market is Market.AMERICAN else (both, fallen)
+        steps[market] = SearchSteps(len(known), len(first), len(second), dict(obstacles))
+    together = _same_bets(cases)
+    sales = {case.candidate.company: case.yearly_sales for case in cases}
     ranked = sorted(
-        (replace(idea, moves_with=together[idea.company]) for idea in ideas), key=_strongest_first
+        (replace(idea, moves_with=together[idea.company]) for idea in ideas),
+        key=lambda idea: (-_support(idea), -sales[idea.company]),
     )
-    steps = SearchSteps(len(examined), len(growing), len(fallen), dict(obstacles))
     return IdeaSearch(tuple(ranked), steps)
 
 
 def choose_ideas(ideas: Sequence[Idea]) -> tuple[Idea, ...]:
-    """Garde les premières idées, sans jamais prendre deux fois le même pari.
+    """Garde quelques idées, sans jamais prendre deux fois le même pari.
+
+    Une partie du monde pas encore représentée passe d'abord : deux idées du même pays se
+    ressemblent plus que deux idées de deux continents.
 
     Args:
         ideas: Idées, la plus appuyée en premier.
     """
     chosen: list[Idea] = []
-    for idea in ideas:
-        if len(chosen) == MOST_IDEAS:
-            break
+    waiting = list(ideas)
+    while waiting and len(chosen) < MOST_IDEAS:
+        regions = {idea.region for idea in chosen}
+        idea = next((idea for idea in waiting if idea.region not in regions), waiting[0])
+        waiting.remove(idea)
         if not any(other.company in idea.moves_with for other in chosen):
             chosen.append(idea)
     return tuple(chosen)
 
 
-def _examine(candidate: Candidate, today: date) -> _Case | None:
-    history = candidate.history
-    if not history.quarters:
-        return None
-    latest = history.quarters[0]
-    if latest.currency != _CURRENCY or today - latest.end > _OLDEST_QUARTER:
-        return None
-    revenue = latest.amounts.get(Figure.REVENUE)
-    growth = yearly_growth(Figure.REVENUE, latest, history.quarters)
-    if revenue is None or growth is None or revenue.value < _LEAST_SALES:
-        return None
+def has_fallen(decline: Decline) -> bool:
+    """Vrai si l'action a assez baissé pour que la société soit étudiée."""
+    return decline.fall <= _LEAST_FALL
+
+
+def read_decline(candidate: Candidate, today: date) -> Decline | None:
+    """Chute de l'action la plus échangée d'une société, `None` si son cours n'est pas sûr.
+
+    Args:
+        candidate: La société. Ses comptes ne servent pas.
+        today: Jour du tri.
+    """
+    priced = _read_price(candidate, today)
+    return priced.decline if priced else None
+
+
+def _read_price(candidate: Candidate, today: date) -> _Priced | None:
     listing = _most_traded(candidate.listings, today)
     decline = measure_decline(closes(listing), listing.jumps) if listing else None
     if listing is None or decline is None:
         return None
+    return _Priced(candidate, listing, decline)
+
+
+def _read_accounts(priced: _Priced, today: date, rates: Mapping[str, float]) -> _Case | None:
+    candidate = priced.candidate
+    history, pace = candidate.history, _PACE[candidate.market]
+    is_american = candidate.market is Market.AMERICAN
+    if not history.quarters:
+        return None
+    latest = history.quarters[0]
+    is_known = latest.currency == _AMERICAN_CURRENCY if is_american else latest.currency in rates
+    if not is_known or today - latest.end > pace.oldest:
+        return None
+    revenue = latest.amounts.get(Figure.REVENUE)
+    growth = yearly_growth(Figure.REVENUE, latest, history.quarters)
+    if revenue is None or growth is None:
+        return None
+    sales = float(revenue.value) * pace.in_a_year
+    in_euros = sales / rates.get(latest.currency, 1.0)
+    if (sales if is_american else in_euros) < _LEAST_SALES:
+        return None
     business = identify_business(_widest(history), candidate.sic)
-    return _Case(candidate, listing, business, revenue.value, growth, decline)
+    return _Case(
+        candidate, priced.listing, priced.decline, business, revenue.value, growth, in_euros
+    )
 
 
 def _widest(history: StatementHistory) -> Statement:
@@ -162,16 +241,16 @@ def closes(listing: Listing) -> Mapping[date, float]:
     return {day: price.close for day, price in listing.prices.items()}
 
 
-def _sector(case: _Case) -> str:
-    return case.candidate.sic[:_SECTOR_DIGITS]
+def _sector(candidate: Candidate) -> str:
+    return candidate.abroad.sector if candidate.abroad else candidate.sic[:_SECTOR_DIGITS]
 
 
-def _falls_by_sector(cases: Iterable[_Case]) -> dict[str, float]:
+def _falls_by_sector(companies: Iterable[_Priced]) -> dict[str, float]:
     """Chute du milieu de chaque métier : la moitié de ses sociétés ont fait pire."""
     falls = defaultdict(list)
-    for case in cases:
-        if case.candidate.sic:
-            falls[_sector(case)].append(case.decline.fall)
+    for company in companies:
+        if sector := _sector(company.candidate):
+            falls[sector].append(company.decline.fall)
     return {
         sector: statistics.median(known)
         for sector, known in falls.items()
@@ -197,15 +276,19 @@ def _same_bets(cases: Sequence[_Case]) -> dict[str, tuple[str, ...]]:
     return {company: tuple(sorted(others)) for company, others in together.items()}
 
 
-def _strongest_first(idea: Idea) -> tuple[int, float]:
-    """Les idées appuyées par la direction ou les commandes d'abord, puis les plus grandes."""
+def _support(idea: Idea) -> int:
+    """Nombre d'appuis d'une idée : la direction, et les commandes."""
     backlog_up = idea.backlog_growth is not None and idea.backlog_growth > _BACKLOG_UP
-    return -(idea.guidance_raised + backlog_up), -idea.revenue
+    return idea.guidance_raised + backlog_up
 
 
 def _describe(case: _Case, sector_fall: float | None) -> Idea:
-    """Fige tout ce qui sera montré. Rien n'est vide : `find_obstacles` a écarté ces cas."""
-    candidate, quarters = case.candidate, case.quarters
+    """Fige tout ce qui sera montré.
+
+    Aux États-Unis rien n'est vide : `find_obstacles` a écarté ces cas. Ailleurs, un rapport sans
+    adresse publique n'a pas non plus de date connue, et la page le dit.
+    """
+    candidate, quarters, abroad = case.candidate, case.quarters, case.candidate.abroad
     latest = quarters[0]
     since = announced_since(latest, candidate.announcements)
     margin, margin_change, acceleration = (
@@ -218,12 +301,15 @@ def _describe(case: _Case, sector_fall: float | None) -> Idea:
         name=candidate.name,
         ticker=case.listing.ticker,
         isin=case.listing.isin,
-        sic=candidate.sic,
-        quarter_end=latest.end,
-        accounts_day=latest.filing.published,
+        market=candidate.market,
+        region=abroad.region if abroad else Region.UNITED_STATES,
+        country=abroad.country if abroad else "",
+        theme=abroad.theme if abroad else identify_theme(candidate.sic),
+        period_end=latest.end,
+        accounts_day=latest.filing.published if latest.filing.source else None,
         accounts_source=latest.filing.source,
-        announcement_day=since[-1].day,
-        announcement_source=since[-1].source,
+        announcement_day=since[-1].day if since else None,
+        announcement_source=since[-1].source if since else "",
         currency=latest.currency,
         revenue=float(case.revenue),
         growth=float(case.growth),
@@ -236,16 +322,16 @@ def _describe(case: _Case, sector_fall: float | None) -> Idea:
         price=case.decline.price,
         high_day=case.decline.high_day,
         high=case.decline.high,
-        arguments=find_doubts(candidate.history, case.business, sector_fall),
-        next_accounts_by=_next_deadline(candidate.history),
+        arguments=find_doubts(candidate.history, case.business, sector_fall, candidate.market),
+        next_accounts_by=_next_deadline(candidate.history, _PACE[candidate.market]),
     )
 
 
-def _next_deadline(history: StatementHistory) -> date:
+def _next_deadline(history: StatementHistory, pace: _Pace) -> date:
     """Dernier jour que la loi laisse à la société pour sortir ses prochains comptes."""
-    end = history.quarters[0].end + _QUARTER
+    end = history.quarters[0].end + timedelta(_YEAR_DAYS // pace.in_a_year)
     if not history.years:
-        return end + _YEAR_DEADLINE
+        return end + pace.year_deadline
     days_since_year_end = (end - history.years[0].end).days % _YEAR_DAYS
     closes_the_year = min(days_since_year_end, _YEAR_DAYS - days_since_year_end) <= _SAME_DAY_MARGIN
-    return end + (_YEAR_DEADLINE if closes_the_year else _QUARTER_DEADLINE)
+    return end + (pace.year_deadline if closes_the_year else pace.deadline)
