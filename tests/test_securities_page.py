@@ -268,7 +268,9 @@ class TestCatalog:
 def _open(bench: _Bench, **published: object) -> SecuritiesPage:
     """La page, avec une liste déjà reçue."""
     bench.publish(**published)
-    page = SecuritiesPage(theme_manager.current, bench.portfolio(), on_company=print)
+    page = SecuritiesPage(
+        theme_manager.current, bench.portfolio(), on_company=print, on_title=print
+    )
     bench.work()
     return page
 
@@ -391,7 +393,9 @@ class TestPage:
         assert label.textFormat() is label.textFormat().PlainText
 
     def test_waiting_then_failing_then_trying_again(self, bench: _Bench) -> None:
-        page = SecuritiesPage(theme_manager.current, bench.portfolio(), on_company=print)
+        page = SecuritiesPage(
+            theme_manager.current, bench.portfolio(), on_company=print, on_title=print
+        )
         assert "Iris prépare la liste…" in _said(page)
         bench.work()
         assert "La liste n'est pas arrivée" in _said(page)
@@ -406,7 +410,7 @@ class TestPage:
         bench.publish()
         module = bench.portfolio()
         module.set_enabled(False)
-        page = SecuritiesPage(theme_manager.current, module, on_company=print)
+        page = SecuritiesPage(theme_manager.current, module, on_company=print, on_title=print)
         assert not bench.waiting
         assert "Portfolio est en pause" in _said(page)
         assert not page._field.isVisibleTo(page)

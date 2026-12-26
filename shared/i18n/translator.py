@@ -3150,6 +3150,194 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Sa fiche complète viendra quand elle aura publié un an de comptes.": (
         "Its full sheet will come once it has published a year of accounts."
     ),
+    # Fiche d'un titre d'après ses cours.
+    "Un mois": "One month",
+    "Six mois": "Six months",
+    "Un an": "One year",
+    "Fiche": "Sheet",
+    "Voir son cours": "See its price",
+    "Voir ses comptes": "See its accounts",
+    "{day} : {own}, fonds Monde {world}": "{day}: {own}, World fund {world}",
+    "Son évolution": "Its performance",
+    "En {currency}, sans les dividendes versés.": "In {currency}, without the dividends paid out.",
+    "Ce titre": "This one",
+    "Un fonds Monde": "A World fund",
+    "Son cours a fait un saut que rien n'explique le {day} : tout ce qui est avant a été retiré.": (
+        "Its price jumped on {day} and nothing explains it: everything before has been removed."
+    ),
+    "De quoi il dépend": "What it depends on",
+    "Son risque": "Its risk",
+    "Pas assez de recul pour mesurer son risque": "Not enough history to measure its risk",
+    (
+        "Il faut un an de cours sans trou. Un chiffre calculé sur moins de temps serait surtout du "
+        "hasard."
+    ): (
+        "It takes a year of prices without a gap. A figure worked out on less time would mostly be "
+        "luck."
+    ),
+    "Mesuré sur {n} semaines. Le passé ne dit pas ce qui va arriver.": (
+        "Measured over {n} weeks. The past does not say what will happen."
+    ),
+    "Ce qu'Iris ne sait pas, et où le trouver": "What Iris does not know, and where to find it",
+    "Ses ventes, ses bénéfices et ses dettes : clique sur « Voir ses comptes ».": (
+        "Its sales, its profits and its debts: click “See its accounts”."
+    ),
+    (
+        "Ses ventes, ses bénéfices et ses dettes. Ils sont dans son rapport annuel, sur son site. "
+        "Sans eux, un cours ne dit pas si l'action est chère."
+    ): (
+        "Its sales, its profits and its debts. They are in its annual report, on its website. "
+        "Without them, a price does not say whether the share is expensive."
+    ),
+    "Ses frais : {fee} par an, déjà retirés de son cours.": (
+        "Its fees: {fee} a year, already taken out of its price."
+    ),
+    (
+        "Ses frais par an. Ils sont retirés de son cours chaque jour : entre deux ETF qui suivent "
+        "la même chose, c'est la première différence à regarder."
+    ): (
+        "Its yearly fees. They are taken out of its price every day: between two ETFs that track "
+        "the same thing, it is the first difference to look at."
+    ),
+    (
+        "Dernier cours connu : {day}, converti au taux officiel. Évolutions d'un vendredi à "
+        "l'autre. Ceci n'est pas un conseil."
+    ): (
+        "Latest known price: {day}, converted at the official rate. Changes from one Friday to "
+        "another. This is not advice."
+    ),
+    "trop récent": "too recent",
+    "fonds Monde : {change}": "World fund: {change}",
+    "ceux du fonds Monde": "those of the World fund",
+    "rattrapée depuis": "made up since",
+    "pas encore rattrapée": "not made up yet",
+    "Pire baisse": "Worst fall",
+    (
+        "Son nom ne dit pas clairement ce qu'il contient, ni de quelles monnaies il dépend. Iris "
+        "préfère ne pas deviner."
+    ): (
+        "Its name does not clearly say what it holds, nor which currencies it depends on. Iris "
+        "prefers not to guess."
+    ),
+    (
+        "Cette société est enregistrée dans un pays qui n'est pas forcément celui de son activité. "
+        "Iris préfère ne pas deviner de quelle monnaie elle dépend."
+    ): (
+        "This company is registered in a country that may not be where it does business. Iris "
+        "prefers not to guess which currency it depends on."
+    ),
+    "Endroit : {place}.": "Place: {place}.",
+    (
+        "Il est protégé contre les mouvements des monnaies : il suit ce qu'il contient, presque "
+        "comme si tout était en {currency}. Cette protection a un coût."
+    ): (
+        "It is protected against currency moves: it follows what it holds, almost as if everything "
+        "were in {currency}. This protection has a cost."
+    ),
+    "une seule monnaie": "a single currency",
+    (
+        "Il dépend de plusieurs monnaies, même s'il s'achète en euros. Si elles baissent, il "
+        "baisse aussi."
+    ): (
+        "It depends on several currencies, even if it is bought in euros. If they fall, it falls "
+        "too."
+    ),
+    (
+        "Monnaie : {currency}. Il en dépend même s'il s'achète en euros : si elle perd 10 % et que "
+        "rien d'autre ne bouge, il perd 10 % aussi."
+    ): (
+        "Currency: {currency}. It depends on it even if it is bought in euros: if it loses 10% and "
+        "nothing else moves, it loses 10% too."
+    ),
+    "Monnaie : {currency}, celle que tu as choisie.": "Currency: {currency}, the one you chose.",
+    "D'après le nom du fonds. Sa composition exacte n'est pas gratuite.": (
+        "Based on the fund's name. Its exact holdings are not free."
+    ),
+    (
+        "D'après son pays. Une grande société vend dans le monde entier : elle dépend donc aussi "
+        "d'autres monnaies."
+    ): (
+        "Based on its country. A large company sells all over the world, so it also depends on "
+        "other currencies."
+    ),
+    (
+        "Une semaine sur vingt, il a perdu plus de {share}. Ces semaines-là, la perte moyenne "
+        "était de {average}."
+    ): (
+        "One week in twenty, it lost more than {share}. In those weeks, the average loss was "
+        "{average}."
+    ),
+    "Sa pire baisse a été de {share}, entre le {start} et le {end}.": (
+        "Its worst fall was {share}, between {start} and {end}."
+    ),
+    "C'est le fonds Monde auquel Iris compare tout le reste.": (
+        "This is the World fund Iris compares everything else with."
+    ),
+    (
+        "Il bouge presque toujours avec le fonds Monde ({share} de ses mouvements) : détenir les "
+        "deux n'étale pas le risque."
+    ): (
+        "It almost always moves with the World fund ({share} of its moves): holding both does not "
+        "spread the risk."
+    ),
+    (
+        "{share} de ses mouvements suivent la bourse mondiale. Quand elle a bougé de 1 %, il a "
+        "bougé de {beta} % en moyenne."
+    ): (
+        "{share} of its moves follow the world's stock markets. When they moved by 1%, it moved by "
+        "{beta}% on average."
+    ),
+    (
+        "Il ne suit presque pas la bourse mondiale : {share} de ses mouvements seulement. Il peut "
+        "donc baisser quand elle monte, et l'inverse."
+    ): (
+        "It hardly follows the world's stock markets: only {share} of its moves. So it can fall "
+        "when they rise, and the other way round."
+    ),
+    (
+        "Rendement comparé au risque (ratio de Sharpe) : {own}, contre {world} pour le fonds "
+        "Monde. Cet écart peut n'être que du hasard."
+    ): (
+        "Return compared with risk (Sharpe ratio): {own}, against {world} for the World fund. This "
+        "gap may be nothing but luck."
+    ),
+    (
+        "Rendement comparé au risque (ratio de Sharpe) : {own}, contre {world} pour le fonds "
+        "Monde. L'écart est net sur cette période."
+    ): (
+        "Return compared with risk (Sharpe ratio): {own}, against {world} for the World fund. The "
+        "gap is clear over this period."
+    ),
+    "Pas de cours récent": "No recent price",
+    (
+        "Iris n'en a pas reçu depuis deux semaines pour ce titre. Un prix plus vieux ne dirait "
+        "plus rien."
+    ): (
+        "Iris has not received any for two weeks for this one. An older price would no longer mean "
+        "anything."
+    ),
+    (
+        "Ce fonds multiplie les mouvements de chaque jour, ou parie sur la baisse. Au bout de "
+        "quelques semaines, il peut perdre même si la bourse est revenue à son point de départ. Il "
+        "n'est pas fait pour être gardé."
+    ): (
+        "This fund multiplies each day's moves, or bets on a fall. After a few weeks, it can lose "
+        "money even if the market is back where it started. It is not made to be kept."
+    ),
+    (
+        "Sa composition exacte, sa taille et l'écart avec son indice : aucune source gratuite ne "
+        "permet de les montrer ici. Ils sont sur le site de la société qui gère le fonds."
+    ): (
+        "Its exact holdings, its size and its gap with its index: no free source allows them to be "
+        "shown here. They are on the website of the company that runs the fund."
+    ),
+    (
+        "Ses frais et ce qu'il suit sont aussi dans son « document d'informations clés », trois "
+        "pages que ton courtier doit te donner avant l'achat."
+    ): (
+        "Its fees and what it tracks are also in its “key information document”, three pages your "
+        "broker must give you before you buy."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS}

@@ -11,6 +11,7 @@ from shared.launcher.economy_controls import EconomyBookItem
 from shared.launcher.holdings_controls import HoldingsControls
 from shared.launcher.ideas_controls import IdeasControls
 from shared.launcher.news_controls import NewsBookItem
+from shared.launcher.price_controls import PriceSheetsControls
 from shared.launcher.trends_controls import TrendBookItem
 from shared.launcher.young_controls import YoungBookItem
 from shared.module_status import ModuleStatus
@@ -117,6 +118,11 @@ class PortfolioControls(IdeasControls, Protocol):
     @property
     def companies(self) -> CompaniesControls:
         """Fiche d'une société."""
+        ...
+
+    @property
+    def price_sheets(self) -> PriceSheetsControls:
+        """Fiche d'un titre d'après ses cours."""
         ...
 
     @property

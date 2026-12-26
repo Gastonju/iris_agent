@@ -58,6 +58,7 @@ class CompanyPage(QWidget):
         companies: CompaniesControls,
         code: str,
         on_back: Callable[[], None],
+        on_prices: Callable[[], None] | None = None,
     ) -> None:
         """Construit la page, et demande la fiche au module.
 
@@ -66,9 +67,11 @@ class CompanyPage(QWidget):
             companies: Les sociétés connues.
             code: Celle à montrer.
             on_back: Appelé pour revenir à la page d'avant.
+            on_prices: Appelé pour voir le cours de son action, `None` si Iris ne le suit pas.
         """
         super().__init__()
         self._theme, self._companies, self._code = theme, companies, code
+        self._on_prices = on_prices
         self._category = next(iter(CATEGORY_LABELS))
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -153,6 +156,12 @@ class CompanyPage(QWidget):
         names.addWidget(make_paragraph(texts.name, theme.slate_900, size=19, bold=True))
         names.addWidget(make_paragraph(texts.subtitle, theme.slate_600))
         top.addLayout(names, 1)
+        if self._on_prices is not None:
+            prices = make_button(
+                tr("Voir son cours"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+            )
+            prices.clicked.connect(self._on_prices)
+            top.addWidget(prices, 0, Qt.AlignmentFlag.AlignTop)
         save = make_button(tr("Enregistrer en PDF"), bg=theme.teal, fg=theme.white)
         save.clicked.connect(lambda: self._save(texts, sheet.notices, save))
         top.addWidget(save, 0, Qt.AlignmentFlag.AlignTop)

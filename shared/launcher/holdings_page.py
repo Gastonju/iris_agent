@@ -131,15 +131,19 @@ def make_light_pill(theme: Theme, light: str, name: str = "") -> QWidget:
 class HoldingsPage(QWidget):
     """Le portefeuille, ou de quoi en commencer un."""
 
-    def __init__(self, theme: Theme, portfolio: PortfolioControls) -> None:
+    def __init__(
+        self, theme: Theme, portfolio: PortfolioControls, on_title: Callable[[LineItem], None]
+    ) -> None:
         """Construit la page. Elle se met à jour seule quand le module change.
 
         Args:
             theme: Thème actif.
             portfolio: Le module.
+            on_title: Appelé avec une ligne dont voir la fiche.
         """
         super().__init__()
         self._theme, self._portfolio, self._holdings = theme, portfolio, portfolio.holdings
+        self._on_title = on_title
         # Titres dont les achats sont dépliés.
         self._opened: set[str] = set()
         self._layout = QVBoxLayout(self)
@@ -459,6 +463,13 @@ class HoldingsPage(QWidget):
         )
         more.setAccessibleName(f"{more.text()} : {line.name}")
         more.clicked.connect(lambda: self._toggle(line.isin))
+        if line.value is not None:
+            sheet = make_button(
+                tr("Fiche"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+            )
+            sheet.setAccessibleName(tr("Voir la fiche de {name}").format(name=line.name))
+            sheet.clicked.connect(lambda: self._on_title(line))
+            row.addWidget(sheet, 0, Qt.AlignmentFlag.AlignTop)
         row.addWidget(more, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(row)
         if exchange := _exchange_text(line):

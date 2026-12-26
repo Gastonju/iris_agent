@@ -168,7 +168,7 @@ class TestBets:
         assert left_edge(0.0) < left_edge(0.5) < left_edge(1.0) == left_edge(3.0)
 
     def test_the_trend_of_the_topic_repeats_it(self, make: Make) -> None:
-        page = TrendsPage(theme_manager.current, make(economy_book()))
+        page = TrendsPage(theme_manager.current, make(economy_book()), on_product=print)
         for _ in range(2):
             shown_button(page, "Détail").click()
         said = shown_text(page)

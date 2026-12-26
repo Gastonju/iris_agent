@@ -47,7 +47,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
 
 
 def _links(module: Portfolio) -> TrendsPage:
-    page = TrendsPage(theme_manager.current, module)
+    page = TrendsPage(theme_manager.current, module, on_product=print)
     shown_button(page, "Liens vérifiés").click()
     return page
 
@@ -114,7 +114,7 @@ def test_no_link_measured_is_said(make: Make) -> None:
 )
 def test_a_calm_or_agitated_market_is_said(make: Make, unrest: float, text: str) -> None:
     assert unrest_text(unrest).endswith(text)
-    page = TrendsPage(theme_manager.current, make(link_check(), unrest=unrest))
+    page = TrendsPage(theme_manager.current, make(link_check(), unrest=unrest), on_product=print)
     assert text in shown_text(page)
 
 
@@ -141,7 +141,7 @@ def test_every_text_is_translated() -> None:
 @pytest.mark.parametrize("language", ["fr", "en"])
 def test_it_opens_in_every_theme_and_language(make: Make, theme: str, language: str) -> None:
     translator.set_language(language)
-    page = TrendsPage(THEMES[theme], make(link_check(ahead=Topic.OIL)))
+    page = TrendsPage(THEMES[theme], make(link_check(ahead=Topic.OIL)), on_product=print)
     shown_button(page, "Liens vérifiés" if language == "fr" else "Checked links").click()
     shown_button(page, "Détail" if language == "fr" else "Details").click()
     expected = {"fr": "Le Canada vend beaucoup de pétrole.", "en": "Canada sells a lot of oil."}
