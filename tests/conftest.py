@@ -30,6 +30,7 @@ Voir `.claude/registry.md` (Blocages, "Crash rare").
 
 from __future__ import annotations
 
+import gc
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -107,6 +108,17 @@ def qt_app() -> QApplication:
     if isinstance(existing, QApplication):
         return existing
     return QApplication([])
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _throw_qt_objects_away() -> Iterator[None]:
+    """Jette sur le fil de Qt les objets que les tests d'un fichier ont abandonnés.
+
+    Sinon Python peut les ramasser plus tard, depuis un fil de travail d'un autre fichier. Leurs
+    minuteurs restent alors inscrits, et Qt plante en réveillant un objet qui n'existe plus.
+    """
+    yield
+    gc.collect()
 
 
 @pytest.fixture(autouse=True)

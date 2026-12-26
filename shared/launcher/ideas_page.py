@@ -33,9 +33,12 @@ from shared.launcher.module_screen import module_tile
 from shared.launcher.qml_data_adapter import TileStatus
 from shared.launcher.widgets import (
     Card,
+    build_message_card,
     build_page_header,
+    fill_card,
     make_button,
     make_label,
+    make_paragraph,
     make_pill,
     style_frame,
 )
@@ -141,7 +144,7 @@ def build_new_ideas_card(
     )
     texts.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
     texts.addWidget(
-        _text(tr("Avec leurs sources et ce qui les contredit."), theme.slate_500, size=12)
+        make_paragraph(tr("Avec leurs sources et ce qui les contredit."), theme.slate_500, size=12)
     )
     row.addLayout(texts, 1)
     see = make_button(tr("Voir"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200)
@@ -194,19 +197,6 @@ def _name(name: str) -> str:
     return " ".join(name.split())
 
 
-def _text(text: str, color: str, *, size: int = 13, bold: bool = False) -> QLabel:
-    label = make_label(text, color=color, size=size, bold=bold)
-    label.setWordWrap(True)
-    return label
-
-
-def _column(card: QWidget, spacing: int = 10) -> QVBoxLayout:
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(20, 18, 20, 18)
-    layout.setSpacing(spacing)
-    return layout
-
-
 class IdeasPage(QWidget):
     """Les idées du moment, comment elles ont été trouvées, et ce que les autres sont devenues."""
 
@@ -230,7 +220,7 @@ class IdeasPage(QWidget):
             "acheter les yeux fermés."
         )
         self._layout.addWidget(build_page_header(theme, tr("Idées"), subtitle))
-        self._layout.addWidget(_text(tr(DISCLAIMER), theme.slate_600, size=12))
+        self._layout.addWidget(make_paragraph(tr(DISCLAIMER), theme.slate_600, size=12))
         self._body = QWidget()
         self._layout.addWidget(self._body)
         self._layout.addStretch(1)
@@ -291,15 +281,7 @@ class IdeasPage(QWidget):
     # ─── Sans idée à montrer ──────────────────────────────────────────────────
 
     def _message(self, title: str, text: str, button: QWidget | None = None) -> QWidget:
-        theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = _column(card)
-        layout.addWidget(make_label(title, color=theme.slate_900, size=16, bold=True))
-        if text:
-            layout.addWidget(_text(text, theme.slate_600))
-        if button is not None:
-            layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-        return card
+        return build_message_card(self._theme, title, text, button)
 
     def _nothing_solid(self) -> QWidget:
         text = (
@@ -332,7 +314,7 @@ class IdeasPage(QWidget):
     def _idea_card(self, idea: IdeaItem, book: BookItem) -> QWidget:
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = _column(card, spacing=14)
+        layout = fill_card(card, spacing=14)
         top = QHBoxLayout()
         top.setSpacing(8)
         name = make_label(_name(idea.name), color=theme.slate_900, size=17, bold=True)
@@ -346,7 +328,7 @@ class IdeasPage(QWidget):
         layout.addLayout(self._what_next(idea))
         neighbours = self._neighbours(idea, book)
         if neighbours:
-            layout.addWidget(_text(neighbours, theme.slate_600, size=12))
+            layout.addWidget(make_paragraph(neighbours, theme.slate_600, size=12))
         layout.addWidget(self._sources(idea))
         return card
 
@@ -396,7 +378,7 @@ class IdeasPage(QWidget):
         for row, (label, text) in enumerate(facts):
             title = make_label(label, color=self._theme.slate_500, size=13)
             grid.addWidget(title, row, 0, Qt.AlignmentFlag.AlignTop)
-            grid.addWidget(_text(text, self._theme.slate_900), row, 1)
+            grid.addWidget(make_paragraph(text, self._theme.slate_900), row, 1)
         return grid
 
     def _against(self, idea: IdeaItem) -> QWidget:
@@ -416,7 +398,9 @@ class IdeasPage(QWidget):
         layout.addWidget(make_label(title, color=theme.amber_dark, size=12, bold=True))
         for index, argument in enumerate(idea.arguments):
             is_strongest = index == 0
-            layout.addWidget(_text(doubt_text(argument), theme.slate_900, bold=is_strongest))
+            layout.addWidget(
+                make_paragraph(doubt_text(argument), theme.slate_900, bold=is_strongest)
+            )
         return box
 
     def _what_next(self, idea: IdeaItem) -> QVBoxLayout:
@@ -429,7 +413,7 @@ class IdeasPage(QWidget):
             "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
             "doivent sortir avant le {day} environ."
         ).format(growth=percent(idea.least_growth), day=long_date(idea.next_accounts_by))
-        layout.addWidget(_text(text, theme.slate_900))
+        layout.addWidget(make_paragraph(text, theme.slate_900))
         return layout
 
     def _neighbours(self, idea: IdeaItem, book: BookItem) -> str:
@@ -463,7 +447,7 @@ class IdeasPage(QWidget):
                 idea.announcement_source,
             ),
         )
-        label = _text("", theme.slate_500, size=11)
+        label = make_paragraph("", theme.slate_500, size=11)
         label.setTextFormat(Qt.TextFormat.RichText)
         label.setText(text)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
@@ -475,10 +459,10 @@ class IdeasPage(QWidget):
     def _themes(self) -> QWidget:
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = _column(card)
+        layout = fill_card(card)
         layout.addWidget(make_label(tr("Tes thèmes"), color=theme.slate_900, size=14, bold=True))
         note = tr("Choisis ce qui t'intéresse. Sans choix, Iris montre tout.")
-        layout.addWidget(_text(note, theme.slate_500, size=12))
+        layout.addWidget(make_paragraph(note, theme.slate_500, size=12))
         grid = QGridLayout()
         grid.setSpacing(8)
         chosen = self._ideas.chosen_themes
@@ -505,14 +489,14 @@ class IdeasPage(QWidget):
         """Le tri, étape par étape : la même règle pour toutes les sociétés."""
         theme, steps = self._theme, book.steps
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = _column(card)
+        layout = fill_card(card)
         layout.addWidget(
             make_label(tr("Comment Iris a cherché"), color=theme.slate_900, size=14, bold=True)
         )
         note = tr("Tri du {day}, avec les cours jusqu'au {prices}.").format(
             day=long_date(book.searched_on), prices=long_date(book.prices_until)
         )
-        layout.addWidget(_text(note, theme.slate_500, size=12))
+        layout.addWidget(make_paragraph(note, theme.slate_500, size=12))
         row = QHBoxLayout()
         row.setSpacing(16)
         for count, label in (
@@ -525,22 +509,24 @@ class IdeasPage(QWidget):
             block.setSpacing(0)
             number = make_label(_number(count, 0), color=theme.slate_900, size=22, bold=True)
             block.addWidget(number)
-            block.addWidget(_text(label, theme.slate_500, size=12), 1, Qt.AlignmentFlag.AlignTop)
+            block.addWidget(
+                make_paragraph(label, theme.slate_500, size=12), 1, Qt.AlignmentFlag.AlignTop
+            )
             row.addLayout(block, 1)
         layout.addLayout(row)
         reasons = sorted(steps.obstacles.items(), key=lambda reason: (-reason[1], reason[0]))
         if reasons:
             title = tr("Ce qui a écarté les autres (parfois plusieurs raisons à la fois) :")
-            layout.addWidget(_text(title, theme.slate_500, size=12))
+            layout.addWidget(make_paragraph(title, theme.slate_500, size=12))
             listed = " · ".join(f"{tr(OBSTACLE_LABELS[key])} ({count})" for key, count in reasons)
-            layout.addWidget(_text(listed, theme.slate_700, size=12))
+            layout.addWidget(make_paragraph(listed, theme.slate_700, size=12))
         coverage = tr(
             "Iris lit les sociétés cotées aux États-Unis qui publient leurs comptes chaque "
             "trimestre et dont l'action s'échange aussi en Europe. Les cours sont en euros. Iris "
             "ne lit ni la presse, ni les décisions de justice ou des autorités : la raison d'une "
             "baisse peut s'y trouver."
         )
-        layout.addWidget(_text(coverage, theme.slate_500, size=12))
+        layout.addWidget(make_paragraph(coverage, theme.slate_500, size=12))
         return card
 
     # ─── Bilan ────────────────────────────────────────────────────────────────
@@ -549,10 +535,10 @@ class IdeasPage(QWidget):
         """Ce que toutes les idées sont devenues. Aucune n'est retirée."""
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = _column(card)
+        layout = fill_card(card)
         title = tr("Ce que les idées sont devenues")
         layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
-        layout.addWidget(_text(record_text(record), theme.slate_700))
+        layout.addWidget(make_paragraph(record_text(record), theme.slate_700))
         if not book.tracked:
             return card
         newest = [*reversed(book.tracked)]
@@ -580,7 +566,7 @@ class IdeasPage(QWidget):
             notes.append(
                 tr("Avec une date : Iris n'a plus reçu de cours de cette action depuis ce jour-là.")
             )
-        layout.addWidget(_text("\n".join(notes), theme.slate_500, size=11))
+        layout.addWidget(make_paragraph("\n".join(notes), theme.slate_500, size=11))
         return card
 
     def _show_all_tracked(self) -> None:
@@ -601,7 +587,9 @@ class IdeasPage(QWidget):
         for row, idea in enumerate(tracked, start=1):
             fund = "–" if idea.fund_gain is None else percent(idea.fund_gain, signed=True)
             answer, color = self._answer(idea)
-            grid.addWidget(_text(f"{_name(idea.name)} ({idea.ticker})", theme.slate_900), row, 0)
+            grid.addWidget(
+                make_paragraph(f"{_name(idea.name)} ({idea.ticker})", theme.slate_900), row, 0
+            )
             for column, (text, shade) in enumerate(
                 (
                     (long_date(idea.found_on), theme.slate_600),
@@ -629,7 +617,7 @@ class IdeasPage(QWidget):
 
     def _notices(self) -> QWidget:
         """Mentions des fournisseurs, mot pour mot : ils les demandent partout."""
-        return _text("\n".join(self._ideas.notices), self._theme.slate_500, size=10)
+        return make_paragraph("\n".join(self._ideas.notices), self._theme.slate_500, size=10)
 
 
 def gain_text(idea: TrackedItem) -> str:

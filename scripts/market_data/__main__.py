@@ -2,7 +2,7 @@
 
 Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et par trimestre,
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
-avec tout cela, les idées à étudier et leur bilan.
+avec tout cela, les idées à étudier et leur bilan. À part, la liste des titres échangés en Europe.
 
 Usage :
     python -m scripts.market_data dossier
@@ -41,6 +41,7 @@ from scripts.market_data import (
     euronext_prices,
     french_accounts,
     ideas,
+    listed_securities,
     sec,
     sources,
     sparcero_prices,
@@ -61,6 +62,7 @@ from scripts.market_data.publish import (
     only_valid,
     published_companies_day,
     published_result_days,
+    published_securities_day,
     published_sources,
     read_json,
     write_accounts,
@@ -71,6 +73,7 @@ from scripts.market_data.publish import (
     write_quarters,
     write_reference_prices,
     write_releases,
+    write_securities,
     write_share_kinds,
     write_text,
 )
@@ -181,6 +184,7 @@ def main() -> int:
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
     _update_ideas(night)
+    night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
         return 1
@@ -306,6 +310,12 @@ def _update_ideas(night: _Night) -> None:
     night.attempt(
         sources.IDEAS, lambda report: ideas.prepare_ideas(night.directory, night.today, report)
     )
+
+
+def _update_securities(night: _Night, report: SourceReport) -> None:
+    last_day = published_securities_day(night.directory)
+    if found := listed_securities.download_securities(last_day, night.today, report):
+        write_securities(*found, night.directory)
 
 
 def _update_companies(night: _Night, contact: str, report: SourceReport) -> None:

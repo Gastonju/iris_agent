@@ -24,6 +24,7 @@ from modules.portfolio.entities.company_accounts import (
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.quote import ShareKind
+from modules.portfolio.entities.security import Income, Security, SecurityKind
 from modules.portfolio.use_cases.find_splits import SplitEvidence
 from scripts.market_data import __main__ as job
 from scripts.market_data import (
@@ -36,6 +37,7 @@ from scripts.market_data import (
     french_accounts,
     ideas,
     legacy,
+    listed_securities,
     manifest,
     release,
     sec,
@@ -64,6 +66,7 @@ from tests._market_samples import american_quarters, american_years, french_year
 
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
 _DAY = date(2026, 12, 23)
+_ETF = Security("LU1681048804", "Amundi S&P 500 UCITS ETF", SecurityKind.FUND, Income.KEPT, 9)
 _WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "market-data.yml"
 
 
@@ -646,6 +649,7 @@ class TestLicences:
             "euronext_prices",
             "sparcero_prices",
             "sec_releases",
+            "esma_securities",
             "ideas",
         }
         for licence in Licence:
@@ -1071,6 +1075,7 @@ class TestJob:
             (sparcero_prices, "download_prices", source("sparcero", [fresh])),
             (american_results, "download_releases", source("releases", [ReleaseDay(_DAY, ())])),
             (ideas, "prepare_ideas", source("ideas", None)),
+            (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
         )
         for module, name, fake in fakes:
             monkeypatch.setattr(module, name, fake)
@@ -1101,6 +1106,7 @@ class TestJob:
             "quarters-us",
             "results-us-2026-12",
             "sec-ftd-prices-2026-11b",
+            "securities",
             "share-kinds-us",
             "tickers-us",
         }
@@ -1133,7 +1139,7 @@ class TestJob:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
         everything = "euronext france companies accounts prices sparcero releases".split()
         blocked = {
-            "down": tuple(everything),
+            "down": (*everything, "securities"),
             "error": AssertionError("source lue"),
             "licence_max_age": -1,
         }
@@ -1207,6 +1213,7 @@ class TestJob:
             (("sparcero",), {"sparcero_prices"}, {"ideas"}),
             (("releases",), {"sec_releases"}, {"ideas"}),
             (("ideas",), {"ideas"}, set()),
+            (("securities",), {"esma_securities"}, set()),
             (
                 ("sec", "france"),
                 {"french_accounts", "sec_accounts", "sec_reference_prices", "sec_releases"},
@@ -1249,7 +1256,7 @@ class TestJob:
     def test_everything_down_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        everything = ("euronext", "france", "companies", "sec")
+        everything = ("euronext", "france", "companies", "sec", "securities")
         assert self._run(monkeypatch, tmp_path, down=everything) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
 

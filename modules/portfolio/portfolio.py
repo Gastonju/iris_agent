@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
 from modules.portfolio.entities.idea import Idea, IdeaBook
+from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
 from modules.portfolio.use_cases.identify_theme import Theme, identify_theme
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
@@ -59,6 +60,7 @@ class Portfolio(QObject):
         feed: IdeasFeed | None = None,
         run: Run | None = None,
         today: Callable[[], date] = _today,
+        securities: SecurityCatalog | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -67,11 +69,13 @@ class Portfolio(QObject):
             feed: Où lire les idées.
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour, à l'heure universelle.
+            securities: Recherche d'une action ou d'un ETF.
         """
         super().__init__()
         self._settings, self._today = settings, today
         self._feed = feed or IdeasFeed()
         self._run = run or _in_thread
+        self._securities = securities or SecurityCatalog()
         self._edition: Edition | None = None
         self._is_on = self._is_asking = self._has_asked = False
         self._received.connect(self._on_received)
@@ -110,6 +114,11 @@ class Portfolio(QObject):
         if self._edition is not None:
             return ModuleStatus.RUNNING
         return ModuleStatus.UNAVAILABLE if self._has_asked else ModuleStatus.STARTING
+
+    @property
+    def securities(self) -> SecurityCatalog:
+        """Recherche d'une action ou d'un ETF."""
+        return self._securities
 
     @property
     def book(self) -> IdeaBook | None:
