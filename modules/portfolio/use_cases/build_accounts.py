@@ -13,7 +13,6 @@ from datetime import date
 
 from modules.portfolio.entities.accounting_standard import (
     AccountingStandard,
-    is_contradicted,
     is_partial_revenue,
 )
 from modules.portfolio.entities.company_accounts import (
@@ -106,7 +105,7 @@ def _period(
             others = (_most_precise(items).amount for items in known[1:])
             if amount is None:
                 rejected[figure] = Rejection.SELF_CONTRADICTED
-            elif is_contradicted(figure, amount, others):
+            elif standard.is_contradicted(figure, amount, others):
                 rejected[figure] = Rejection.BELOW_PART
             elif has_impossible_sign(figure, amount):
                 rejected[figure] = Rejection.UNEXPECTED_SIGN

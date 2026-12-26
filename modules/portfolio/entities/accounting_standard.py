@@ -21,7 +21,9 @@ DEPRECIATION_WITH_IMPAIRMENT = (
 # Coût de tout ce qui a été vendu. `CostOfGoodsAndServicesSold` n'en est souvent qu'une partie, les
 # marchandises, pour qui vend surtout des services.
 WHOLE_COST_OF_SALES = ("CostOfRevenue", "CostOfSales")
+_LONG_TERM_DEBT_WITH_LEASES = "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"
 DEBT_WITH_LEASES = (
+    _LONG_TERM_DEBT_WITH_LEASES,
     "DebtAndCapitalLeaseObligations",
     "LongTermDebtAndCapitalLeaseObligations",
     "LongTermDebtAndCapitalLeaseObligationsCurrent",
@@ -35,6 +37,9 @@ class AccountingStandard:
     `flows` se mesure sur un exercice, `balances` à sa clôture. Un exercice se reconnaît à la
     période du bénéfice (`profit_tags`).
 
+    `totals` sont les chiffres qui n'ont pas de sens s'ils sont bien plus petits que sous une autre
+    de leurs étiquettes : une petite ligne annexe a alors pris la place du total.
+
     `customer_sales` ne compte que les ventes aux clients. Pour une société qui vit surtout
     d'intérêts, reconnue à `interest_income`, ce n'est qu'une partie des revenus.
 
@@ -47,6 +52,7 @@ class AccountingStandard:
     profit_tags: tuple[str, ...]
     customer_sales: frozenset[str] = frozenset()
     interest_income: frozenset[str] = frozenset()
+    totals: frozenset[Figure] = frozenset({Figure.REVENUE})
 
     @property
     def tags(self) -> frozenset[str]:
@@ -62,21 +68,22 @@ class AccountingStandard:
         """
         return self.customer_sales if self.interest_income.intersection(found) else frozenset()
 
+    def is_contradicted(self, figure: Figure, amount: float, others: Iterable[float]) -> bool:
+        """Vrai pour un total bien plus petit que ce que dit une autre étiquette.
 
-def is_contradicted(figure: Figure, amount: float, others: Iterable[float]) -> bool:
-    """Vrai pour des ventes totales bien plus petites qu'une de leurs parties.
+        Des sociétés rangent sous « total » une petite ligne annexe, d'autres écrivent la partie
+        mille fois trop grande. Rien ne dit laquelle a raison : mieux vaut ne rien afficher.
 
-    Des sociétés rangent sous « total » une petite ligne annexe, d'autres écrivent la partie
-    mille fois trop grande. Rien ne dit laquelle a raison : mieux vaut ne rien afficher.
+        Args:
+            figure: Chiffre lu.
+            amount: Sa valeur, sous la meilleure étiquette.
+            others: Ses valeurs sous les autres étiquettes, pour la même période.
+        """
+        return figure in self.totals and _is_below_a_part(amount, others)
 
-    Args:
-        figure: Chiffre lu.
-        amount: Sa valeur, sous la meilleure étiquette.
-        others: Ses valeurs sous les autres étiquettes, pour la même période.
-    """
-    return figure is Figure.REVENUE and any(
-        amount < _SMALLEST_SHARE_OF_A_PART * other for other in others
-    )
+
+def _is_below_a_part(amount: float, parts: Iterable[float]) -> bool:
+    return any(amount < _SMALLEST_SHARE_OF_A_PART * part for part in parts)
 
 
 # De quoi sont faites les ventes d'une banque, d'un assureur ou d'un loueur.
@@ -97,7 +104,7 @@ def is_partial_revenue(figures: Mapping[Figure, float]) -> bool:
     if revenue is None:
         return False
     parts = [figures[part] for part in _PARTS_OF_REVENUE if part in figures]
-    return is_contradicted(Figure.REVENUE, revenue, parts)
+    return _is_below_a_part(revenue, parts)
 
 
 # Norme internationale : toute l'Europe, et la plupart des groupes étrangers cotés à New York.
@@ -271,6 +278,8 @@ US_GAAP = AccountingStandard(
             "ShortTermInvestments",
             "MarketableSecuritiesCurrent",
             "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+            "DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent",
+            "OtherShortTermInvestments",
         ),
         Figure.RECEIVABLES: (
             "AccountsReceivableNetCurrent",
@@ -281,7 +290,7 @@ US_GAAP = AccountingStandard(
         Figure.GOODWILL: ("Goodwill",),
         Figure.PREFERRED_EQUITY: ("PreferredStockValue", "PreferredStockValueOutstanding"),
         Figure.DEBT: ("DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"),
-        Figure.LONG_TERM_DEBT: ("LongTermDebt",),
+        Figure.LONG_TERM_DEBT: ("LongTermDebt", _LONG_TERM_DEBT_WITH_LEASES),
         Figure.NONCURRENT_DEBT: (
             "LongTermDebtNoncurrent",
             "LongTermDebtAndCapitalLeaseObligations",
@@ -291,7 +300,26 @@ US_GAAP = AccountingStandard(
             "LongTermDebtCurrent",
             "LongTermDebtAndCapitalLeaseObligationsCurrent",
         ),
-        Figure.SHORT_TERM_DEBT: ("ShortTermBorrowings",),
+        # Les suivantes sont des morceaux de la première, publiés par qui n'en a pas d'autres.
+        Figure.SHORT_TERM_DEBT: (
+            "ShortTermBorrowings",
+            "CommercialPaper",
+            "ShortTermBankLoansAndNotesPayable",
+            "OtherShortTermBorrowings",
+        ),
+        # Rien ne dit si ces dettes sont déjà dans la part de l'année de la dette longue.
+        Figure.OTHER_CURRENT_DEBT: (
+            "NotesPayableCurrent",
+            "LinesOfCreditCurrent",
+            "LoansPayableCurrent",
+            "LoansPayableToBankCurrent",
+            "ConvertibleNotesPayableCurrent",
+            "ConvertibleDebtCurrent",
+            "NotesAndLoansPayableCurrent",
+            "SecuredDebtCurrent",
+            "UnsecuredDebtCurrent",
+            "OtherLongTermDebtCurrent",
+        ),
         Figure.SHARES_OUTSTANDING: ("CommonStockSharesOutstanding",),
         Figure.LOANS: (
             "LoansAndLeasesReceivableNetReportedAmount",
@@ -306,6 +334,7 @@ US_GAAP = AccountingStandard(
     ),
     customer_sales=frozenset(CUSTOMER_SALES),
     interest_income=frozenset(_LENDER_INCOME),
+    totals=frozenset({Figure.REVENUE, Figure.RECEIVABLES}),
 )
 
 # Les rapports trimestriels américains ont les mêmes étiquettes, plus le carnet de commandes. Les

@@ -72,6 +72,7 @@ class Figure(StrEnum):
     CURRENT_DEBT = "current_debt"  # Tout ce qui se rembourse dans l'année.
     CURRENT_PORTION_OF_DEBT = "current_portion_of_debt"
     SHORT_TERM_DEBT = "short_term_debt"  # Emprunté dès le départ pour moins d'un an.
+    OTHER_CURRENT_DEBT = "other_current_debt"  # Sous une étiquette au sens flou.
     LEASES = "leases"
     NONCURRENT_LEASES = "noncurrent_leases"
     CURRENT_LEASES = "current_leases"
@@ -128,6 +129,7 @@ NEVER_NEGATIVE = COUNTED_IN_SHARES | {
     Figure.CURRENT_DEBT,
     Figure.CURRENT_PORTION_OF_DEBT,
     Figure.SHORT_TERM_DEBT,
+    Figure.OTHER_CURRENT_DEBT,
     Figure.LEASES,
     Figure.NONCURRENT_LEASES,
     Figure.CURRENT_LEASES,

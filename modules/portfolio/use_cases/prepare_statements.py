@@ -16,6 +16,7 @@ from modules.portfolio.entities.accounting_standard import (
     CUSTOMER_SALES,
     DEBT_WITH_LEASES,
     DEPRECIATION_WITH_IMPAIRMENT,
+    FINANCE_COSTS,
     NONPRODUCTION_DEPRECIATION,
 )
 from modules.portfolio.entities.company_accounts import (
@@ -45,6 +46,7 @@ _NOTABLE_SHARE_OF_SALES = 0.05
 
 _CAVEAT_OF_TAG = {
     NONPRODUCTION_DEPRECIATION: Caveat.PARTIAL_DEPRECIATION,
+    FINANCE_COSTS: Caveat.WIDER_INTEREST,
     **dict.fromkeys(DEPRECIATION_WITH_IMPAIRMENT, Caveat.IMPAIRMENT_INCLUDED),
     **dict.fromkeys(DEBT_WITH_LEASES, Caveat.LEASES_IN_DEBT),
 }

@@ -193,6 +193,19 @@ maintenant refusées (`below_part`) : 109 à l'année, dont 21 dans le dernier e
 250 au trimestre, dont 16. Les autres chiffres de ces sociétés restent. Un résultat opérationnel plus
 grand que les ventes ne suffit pas à refuser : c'est souvent un vrai gain, il donne une réserve.
 
+**Dette, créances, trésorerie.** Les premiers ratios de dette ont fait ressortir trois défauts :
+
+| Constat | Correction |
+|---|---|
+| Des sociétés, dont Apple, publient leurs billets de trésorerie sans le total des emprunts courts | Trois étiquettes de plus : 359 exercices complétés |
+| Une société sur cinq sans emprunt court trouvé en a sous une étiquette au sens flou (« notes payable ») | Lue à part (`other_current_debt`), jamais additionnée : elle rend la dette « estimée » |
+| Des créances de 16 millions chez Duke Energy, qui en a 4,2 milliards | Créances inférieures à la moitié d'une étiquette plus large : refusées, dans 26 sociétés |
+
+La trésorerie manque à 1 074 sociétés américaines, surtout des banques et des coquilles. Deux étiquettes
+de secours ont été essayées et **écartées** : l'une comprend l'argent bloqué (plus d'un quart d'écart
+dans 12 % des cas), l'autre n'est parfois qu'une petite partie (250 millions au lieu de 5,5 milliards
+chez Target).
+
 ## Points d'attention entre les deux normes
 
 - **Loyers.** En IFRS, un loyer devient un amortissement et un intérêt ; en US GAAP, un loyer

@@ -61,6 +61,10 @@ _YEAR_2025 = {
     "short_term_investments": 50.0,
     "noncurrent_debt": 400.0,
     "current_debt": 100.0,
+    "current_assets": 500.0,
+    "current_liabilities": 250.0,
+    "receivables": 100.0,
+    "interest_expense": 40.0,
 }
 _YEAR_2024 = {
     "revenue": 800.0,

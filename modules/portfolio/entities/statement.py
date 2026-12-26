@@ -28,6 +28,11 @@ class Measure(StrEnum):
     INVESTED_CAPITAL = "invested_capital"
     CAPITAL_EXPENDITURE = "capital_expenditure"
     FREE_CASH_FLOW = "free_cash_flow"
+    ACCRUALS = "accruals"
+    LIQUID_FUNDS = "liquid_funds"
+    QUICK_ASSETS = "quick_assets"
+    WORKING_CAPITAL = "working_capital"
+    CAPITAL = "capital"
 
 
 Quantity = Figure | Measure
@@ -52,7 +57,10 @@ class Caveat(StrEnum):
     MINORITY_LEFT_OUT = "minority_share_left_out"
     SHORT_TERM_DEBT_NOT_SHOWN = "short_term_debt_not_shown"
     LONG_TERM_DEBT_ONLY = "long_term_debt_only"
+    SHORT_TERM_DEBT_LEFT_OUT = "some_short_term_debt_left_out"
+    CURRENT_PORTION_UNCLEAR = "current_portion_may_be_left_out"
     DEBT_LOOKS_INCOMPLETE = "debt_small_for_its_interest"
+    WIDER_INTEREST = "interest_includes_other_finance_costs"
     LEASES_IN_DEBT = "some_leases_counted_in_debt"
     LEASES_NOT_SHOWN = "leases_not_shown"
     INVESTMENTS_NOT_SHOWN = "short_term_investments_not_shown"
@@ -73,7 +81,10 @@ APPROXIMATE = frozenset(
         Caveat.PREFERRED_DIVIDENDS_UNKNOWN,
         Caveat.MINORITY_LEFT_OUT,
         Caveat.LONG_TERM_DEBT_ONLY,
+        Caveat.SHORT_TERM_DEBT_LEFT_OUT,
+        Caveat.CURRENT_PORTION_UNCLEAR,
         Caveat.DEBT_LOOKS_INCOMPLETE,
+        Caveat.WIDER_INTEREST,
         Caveat.LEASES_NOT_SHOWN,
     }
 )

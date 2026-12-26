@@ -62,6 +62,9 @@ d'acheter, ni de vendre.
 _CATEGORIES = {
     Category.PROFITABILITY: "Rentabilité",
     Category.GROWTH: "Croissance",
+    Category.LIQUIDITY: "Liquidité",
+    Category.SOLVENCY: "Dettes",
+    Category.CASH_FLOW: "Qualité de la trésorerie",
 }
 _UNITS = {
     Unit.PERCENT: "pourcentage (0,25 se lit 25 %)",

@@ -286,6 +286,188 @@ Si la croissance va plus vite ou ralentit.
 - **Métiers** : tous
 - **Limites** : Période d'avant : le trimestre précédent pour un trimestre, l'année précédente sinon. En points de pourcentage.
 
+## Liquidité
+
+### Liquidité générale
+
+`current_ratio` · nombre de fois · exercice, douze derniers mois, trimestre
+
+Si ce qui rentrera dans l'année couvre ce qui est à payer dans l'année.
+
+- **Formule** : actif à moins d'un an / dettes à moins d'un an
+- **Chiffres nécessaires** : actif à moins d'un an ; dettes à moins d'un an
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Photo d'un seul jour : la fin de l'exercice tombe souvent à un moment favorable. Des stocks invendables comptent autant que de l'argent. Un magasin payé comptant vit très bien sous 1.
+
+### Liquidité réduite
+
+`quick_ratio` · nombre de fois · exercice, douze derniers mois, trimestre
+
+Comme la liquidité générale, sans compter sur la vente des stocks.
+
+- **Formule** : (trésorerie + placements à court terme + créances clients) / dettes à moins d'un an
+- **Chiffres nécessaires** : [actif vite disponible](#montants-calculés) ; dettes à moins d'un an
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Photo d'un seul jour : la fin de l'exercice tombe souvent à un moment favorable. Pas donnée si les créances ne sont pas publiées. En IFRS, les créances en comprennent souvent d'autres que celles des clients.
+
+### Liquidité immédiate
+
+`cash_ratio` · nombre de fois · exercice, douze derniers mois, trimestre
+
+Part des dettes de l'année payable tout de suite.
+
+- **Formule** : (trésorerie + placements à court terme) / dettes à moins d'un an
+- **Chiffres nécessaires** : [trésorerie et placements à court terme](#montants-calculés) ; dettes à moins d'un an
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Photo d'un seul jour : la fin de l'exercice tombe souvent à un moment favorable. Une partie de cet argent peut être bloquée dans des filiales.
+
+### Fonds de roulement
+
+`working_capital` · montant, dans la devise des comptes · exercice, douze derniers mois, trimestre
+
+Coussin qui reste après avoir payé tout ce qui est dû dans l'année.
+
+- **Formule** : actif à moins d'un an − dettes à moins d'un an
+- **Chiffres nécessaires** : [fonds de roulement](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Ne se compare pas d'une société à l'autre : il dépend de leur taille.
+
+## Dettes
+
+### Dette / capitaux propres
+
+`debt_to_equity` · nombre de fois · exercice, douze derniers mois, trimestre
+
+Ce que la société doit à ses prêteurs pour chaque euro de ses actionnaires.
+
+- **Formule** : dette totale / capitaux propres, minoritaires compris
+- **Chiffres nécessaires** : [dette totale](#montants-calculés) ; [capitaux propres, minoritaires compris](#montants-calculés)
+- **Métiers** : tous sauf banque
+- **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés. Invalide si les capitaux propres sont négatifs.
+
+### Dette / actif
+
+`debt_to_assets` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part de ce que la société possède qui est financée par des emprunts.
+
+- **Formule** : dette totale / total de l'actif
+- **Chiffres nécessaires** : [dette totale](#montants-calculés) ; total de l'actif
+- **Métiers** : tous sauf banque
+- **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés.
+
+### Dette / capital
+
+`debt_to_capital` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part des prêteurs dans l'argent confié à la société.
+
+- **Formule** : dette totale / (dette totale + capitaux propres, minoritaires compris)
+- **Chiffres nécessaires** : [dette totale](#montants-calculés) ; [dette et capitaux propres](#montants-calculés)
+- **Métiers** : tous sauf banque
+- **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés. Dépasse 100 % quand les capitaux propres sont négatifs.
+
+### Dette nette
+
+`net_debt` · montant, dans la devise des comptes · exercice, douze derniers mois, trimestre
+
+Ce qui resterait dû si la société utilisait tout son argent pour rembourser. Négative : elle a plus d'argent que de dettes.
+
+- **Formule** : dette totale − trésorerie − placements à court terme
+- **Chiffres nécessaires** : [dette nette](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. Loyers non comptés. Les placements à plus d'un an ne sont pas déduits, même très sûrs.
+
+### Dette nette / EBITDA
+
+`net_debt_to_ebitda` · nombre de fois · exercice, douze derniers mois
+
+Nombre d'années d'EBITDA qu'il faudrait pour rembourser la dette.
+
+- **Formule** : dette nette, loyers compris en IFRS / EBITDA
+- **Chiffres nécessaires** : [dette nette, loyers compris](#montants-calculés) ; [EBITDA](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Invalide si l'EBITDA est nul ou négatif. L'EBITDA n'est pas de l'argent disponible : il faut encore payer les impôts, les intérêts et les investissements. En IFRS, les loyers sont comptés dans la dette, puisque l'EBITDA ne les déduit pas.
+
+### Couverture des intérêts
+
+`interest_coverage` · nombre de fois · exercice, douze derniers mois, trimestre
+
+Combien de fois l'activité paie les intérêts de la dette. Sous 1, elle n'y suffit pas.
+
+- **Formule** : résultat opérationnel / charges d'intérêts
+- **Chiffres nécessaires** : résultat opérationnel ; charges d'intérêts
+- **Métiers** : tous sauf banque
+- **Limites** : Intérêts comptabilisés, pas payés. En IFRS, l'étiquette courante est « coûts financiers », plus large : la couverture est alors sous-estimée, et marquée estimée.
+
+## Qualité de la trésorerie
+
+### Trésorerie libre
+
+`free_cash_flow` · montant, dans la devise des comptes · exercice, douze derniers mois, trimestre
+
+Argent encaissé par l'activité, une fois payés ses équipements.
+
+- **Formule** : trésorerie d'exploitation − investissements
+- **Chiffres nécessaires** : [trésorerie libre](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Les remboursements de dettes et les achats de sociétés n'en sont pas retirés : ce n'est pas de l'argent libre de tout engagement. En IFRS, elle est avant loyers, et parfois avant intérêts : une réserve le dit.
+
+### Marge de trésorerie libre
+
+`free_cash_flow_margin` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Argent restant pour chaque euro vendu.
+
+- **Formule** : (trésorerie d'exploitation − investissements) / ventes
+- **Chiffres nécessaires** : [trésorerie libre](#montants-calculés) ; ventes
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Varie beaucoup d'une année à l'autre avec les investissements. Les remboursements de dettes et les achats de sociétés n'en sont pas retirés : ce n'est pas de l'argent libre de tout engagement.
+
+### Bénéfice encaissé
+
+`cash_conversion` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Si le bénéfice annoncé entre vraiment en caisse. Durablement sous 100 %, il mérite un examen.
+
+- **Formule** : trésorerie d'exploitation / bénéfice, minoritaires compris
+- **Chiffres nécessaires** : trésorerie d'exploitation ; [bénéfice, minoritaires compris](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Invalide pour une perte ou un bénéfice nul. Les amortissements et les salaires en actions la placent d'ordinaire au-dessus de 100 %. Très instable quand le bénéfice est petit.
+
+### Bénéfice transformé en trésorerie libre
+
+`free_cash_flow_conversion` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part du bénéfice qui reste en argent après les investissements.
+
+- **Formule** : (trésorerie d'exploitation − investissements) / bénéfice, minoritaires compris
+- **Chiffres nécessaires** : [trésorerie libre](#montants-calculés) ; [bénéfice, minoritaires compris](#montants-calculés)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Basse chez une société qui investit pour grandir. Invalide pour une perte ou un bénéfice nul.
+
+### Poids des investissements
+
+`capex_intensity` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois, trimestre
+
+Part des ventes à remettre dans les équipements et les logiciels.
+
+- **Formule** : investissements / ventes
+- **Chiffres nécessaires** : [investissements](#montants-calculés) ; ventes
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : Ne sépare pas ce qui entretient de ce qui agrandit. Les équipements loués n'y sont pas.
+
+### Bénéfice non encaissé
+
+`accruals_ratio` · pourcentage (0,25 se lit 25 %) · exercice, douze derniers mois
+
+Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le bénéfice a tendance à durer (Sloan, 1996).
+
+- **Formule** : (bénéfice, minoritaires compris − trésorerie d'exploitation) / actif moyen
+- **Chiffres nécessaires** : [bénéfice non encaissé](#montants-calculés) ; total de l'actif (ouverture et clôture)
+- **Métiers** : tous sauf banque, assurance
+- **Limites** : D'ordinaire négative, à cause des amortissements. Mesurée sur le tableau de trésorerie, et non sur les bilans, qu'un rachat de société fausse. Un constat moyen sur des milliers de sociétés ne prouve rien sur une seule.
+
 ## Montants calculés
 
 | Montant | Code | Calcul |
@@ -300,11 +482,16 @@ Si la croissance va plus vite ou ralentit.
 | Dette totale | `total_debt` | Dette publiée ; sinon dette à plus d'un an + dette à moins d'un an ; sinon dette à plus d'un an + part de l'année + emprunts à court terme ; sinon dette longue + emprunts à court terme ; sinon dette à plus d'un an. Jamais le total des dettes et provisions. |
 | Dette de loyers | `lease_debt` | Loyers à payer ; sinon part à plus d'un an + part à moins d'un an. |
 | Dette, loyers compris | `debt_with_leases` | En IFRS, dette totale + dette de loyers. Sinon, dette totale. |
-| Dette nette | `net_debt` | Dette totale − trésorerie − placements à court terme. |
-| Dette nette, loyers compris | `net_debt_with_leases` | Dette, loyers compris en IFRS − trésorerie − placements à court terme. |
+| Trésorerie et placements à court terme | `liquid_funds` | Trésorerie + placements à court terme, s'ils sont publiés. |
+| Dette nette | `net_debt` | Dette totale − trésorerie et placements à court terme. |
+| Dette nette, loyers compris | `net_debt_with_leases` | Dette, loyers compris en IFRS − trésorerie et placements à court terme. |
 | Capital investi | `invested_capital` | Capitaux propres, minoritaires compris + dette nette, loyers compris en IFRS. |
 | Investissements | `capital_expenditure` | Investissements publiés ; sinon investissements corporels + incorporels. Compté en positif, comme dans les rapports. |
 | Trésorerie libre | `free_cash_flow` | Trésorerie d'exploitation − investissements. |
+| Bénéfice non encaissé | `accruals` | Bénéfice, minoritaires compris − trésorerie d'exploitation. |
+| Actif vite disponible | `quick_assets` | Trésorerie et placements à court terme + créances clients. |
+| Fonds de roulement | `working_capital` | Actif à moins d'un an − dettes à moins d'un an. |
+| Dette et capitaux propres | `capital` | Dette totale + capitaux propres, minoritaires compris. |
 
 ## Statuts
 
@@ -358,7 +545,10 @@ Si la croissance va plus vite ou ralentit.
 | `minority_share_left_out` | oui | La part des minoritaires n'est pas comptée, faute de chiffre. |
 | `short_term_debt_not_shown` | non | Aucun emprunt à court terme n'est publié : peut-être aucun. |
 | `long_term_debt_only` | oui | Seule la dette à plus d'un an est publiée. |
+| `some_short_term_debt_left_out` | oui | D'autres emprunts à moins d'un an existent, peut-être non comptés ici. |
+| `current_portion_may_be_left_out` | oui | La part à rembourser dans l'année est peut-être en plus de la dette longue publiée. |
 | `debt_small_for_its_interest` | oui | Les intérêts payés sont très élevés pour la dette publiée. |
+| `interest_includes_other_finance_costs` | oui | Coûts financiers au sens large : ils comprennent sans doute plus que des intérêts. |
 | `some_leases_counted_in_debt` | non | La dette publiée comprend certains loyers. |
 | `leases_not_shown` | oui | Les loyers à payer ne sont pas publiés. |
 | `short_term_investments_not_shown` | non | Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs. |

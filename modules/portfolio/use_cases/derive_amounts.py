@@ -307,13 +307,19 @@ def _debt_from_tags(statement: Statement) -> Found:
     if isinstance(noncurrent, Amount) and isinstance(portion, Amount):
         pieces = [noncurrent, portion]
     elif isinstance(long, Amount):
-        pieces = [long]
+        # Elle comprend en principe la part de l'année, mais une société sur six l'entend autrement.
+        due = current if isinstance(current, Amount) else portion
+        unclear = isinstance(due, Amount) and due.value > long.value * _ROUNDING
+        pieces = [with_caveats(long, *[Caveat.CURRENT_PORTION_UNCLEAR] * unclear)]
     elif isinstance(noncurrent, Amount):
         pieces = [with_caveats(noncurrent, Caveat.LONG_TERM_DEBT_ONLY)]
     else:
         return Gap(Reason.MISSING_FIGURE, (Figure.DEBT,))
     if isinstance(short, Amount):
         return combine(Measure.TOTAL_DEBT, [*pieces, short])
+    other = _published(statement, Figure.OTHER_CURRENT_DEBT)
+    if isinstance(other, Amount) and other.value:
+        return combine(Measure.TOTAL_DEBT, pieces, (), Caveat.SHORT_TERM_DEBT_LEFT_OUT)
     return combine(Measure.TOTAL_DEBT, pieces, (), Caveat.SHORT_TERM_DEBT_NOT_SHOWN)
 
 
@@ -346,21 +352,21 @@ def _debt_with_leases(statement: Statement) -> Found:
     return combine(Measure.DEBT_WITH_LEASES, [debt, leases])
 
 
-def _net_of_cash(quantity: Quantity, debt: Found, statement: Statement) -> Found:
+def _liquid_funds(statement: Statement) -> Found:
     cash = _published(statement, Figure.CASH)
     investments = _published(statement, Figure.SHORT_TERM_INVESTMENTS)
     if isinstance(investments, Gap):
-        return combine(quantity, [debt], [cash], Caveat.INVESTMENTS_NOT_SHOWN)
-    return combine(quantity, [debt], [cash, investments])
+        return combine(Measure.LIQUID_FUNDS, [cash], (), Caveat.INVESTMENTS_NOT_SHOWN)
+    return combine(Measure.LIQUID_FUNDS, [cash, investments])
 
 
 def _net_debt(statement: Statement) -> Found:
-    return _net_of_cash(Measure.NET_DEBT, _total_debt(statement), statement)
+    return combine(Measure.NET_DEBT, [_total_debt(statement)], [_liquid_funds(statement)])
 
 
 def _net_debt_with_leases(statement: Statement) -> Found:
     debt = _debt_with_leases(statement)
-    return _net_of_cash(Measure.NET_DEBT_WITH_LEASES, debt, statement)
+    return combine(Measure.NET_DEBT_WITH_LEASES, [debt], [_liquid_funds(statement)])
 
 
 def _invested_capital(statement: Statement) -> Found:
@@ -400,6 +406,29 @@ def _free_cash_flow(statement: Statement) -> Found:
     )
 
 
+def _accruals(statement: Statement) -> Found:
+    """Part du bénéfice qui n'est pas passée par la caisse."""
+    earned = _total_income(statement)
+    return combine(Measure.ACCRUALS, [earned], [_published(statement, Figure.OPERATING_CASH_FLOW)])
+
+
+def _quick_assets(statement: Statement) -> Found:
+    receivables = _published(statement, Figure.RECEIVABLES)
+    return combine(Measure.QUICK_ASSETS, [_liquid_funds(statement), receivables])
+
+
+def _working_capital(statement: Statement) -> Found:
+    return combine(
+        Measure.WORKING_CAPITAL,
+        [_published(statement, Figure.CURRENT_ASSETS)],
+        [_published(statement, Figure.CURRENT_LIABILITIES)],
+    )
+
+
+def _capital(statement: Statement) -> Found:
+    return combine(Measure.CAPITAL, [_total_debt(statement), _total_equity(statement)])
+
+
 _RULES: Mapping[Quantity, Callable[[Statement], Found]] = {
     Figure.GROSS_PROFIT: _gross_profit,
     Measure.EBITDA: _ebitda,
@@ -416,4 +445,9 @@ _RULES: Mapping[Quantity, Callable[[Statement], Found]] = {
     Measure.INVESTED_CAPITAL: _invested_capital,
     Measure.CAPITAL_EXPENDITURE: _capital_expenditure,
     Measure.FREE_CASH_FLOW: _free_cash_flow,
+    Measure.ACCRUALS: _accruals,
+    Measure.LIQUID_FUNDS: _liquid_funds,
+    Measure.QUICK_ASSETS: _quick_assets,
+    Measure.WORKING_CAPITAL: _working_capital,
+    Measure.CAPITAL: _capital,
 }

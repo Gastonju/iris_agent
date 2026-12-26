@@ -89,6 +89,9 @@ Les définitions complètes sont dans le catalogue. Voici les choix discutables,
 | ROA | Bénéfice total, minoritaires compris | L'actif aussi est compté à 100 % |
 | Moyennes de bilan | (ouverture + clôture) / 2 ; si l'ouverture manque, clôture seule et `estimated` | Un bénéfice s'étale sur l'année, un bilan est une photo |
 | Dette | Emprunts à court et long terme. Ni fournisseurs, ni provisions, ni loyers | Le total des dettes du bilan mélange tout |
+| Dette longue et part de l'année | Quand rien ne dit si la première comprend la seconde, elle est supposée comprise, `estimated` | Vrai cinq fois sur six dans les rapports qui publient les trois montants. Tesla fait partie des exceptions |
+| Bénéfice encaissé | Trésorerie d'exploitation / bénéfice, minoritaires compris | Les deux montants sont ceux du groupe entier |
+| Bénéfice non encaissé | (bénéfice − trésorerie d'exploitation) / actif moyen, sur le tableau de trésorerie | La version tirée des bilans est faussée par chaque achat de société |
 | Dette face à l'EBITDA et à la valeur d'entreprise | Loyers ajoutés en IFRS | L'EBITDA IFRS ne déduit pas les loyers : il faut les compter d'un côté ou de l'autre |
 | EBITDA | Résultat opérationnel + amortissements | C'est la mesure que [l'ESMA rapproche d'IAS 36](https://www.esma.europa.eu/sites/default/files/2026-02/ESMA32-193237008-9180_Public_Statement_IFRS_18.pdf). La SEC réserve le mot EBITDA à un calcul parti du bénéfice net ([question 103.01](https://www.sec.gov/corpfin/non-gaap-financial-measures.htm)) : le nom affiché le précise |
 | Trésorerie libre | Trésorerie d'exploitation − investissements corporels et incorporels | Calcul courant, d'après la SEC (question 102.07), qui rappelle qu'il n'est pas uniforme et qu'il ne dit pas ce qui reste à dépenser librement. Jamais donnée par action |
@@ -156,7 +159,7 @@ sont dans le document de validation.
 | 0 | Audit et architecture | fait |
 | 1 | Nouveaux chiffres et historique | fait |
 | 2 | Rentabilité et croissance | fait |
-| 3 | Liquidité, solvabilité, qualité de la trésorerie | à faire |
+| 3 | Liquidité, solvabilité, qualité de la trésorerie | fait |
 | 4 | Valorisation | à faire |
 | 5 | Tendances et anomalies | à faire |
 | 6 | Comparaisons et métiers | à faire |

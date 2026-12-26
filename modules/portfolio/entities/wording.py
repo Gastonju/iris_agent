@@ -54,6 +54,7 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Figure.CURRENT_DEBT: "dette à moins d'un an",
     Figure.CURRENT_PORTION_OF_DEBT: "part de la dette longue due dans l'année",
     Figure.SHORT_TERM_DEBT: "emprunts à court terme",
+    Figure.OTHER_CURRENT_DEBT: "autres emprunts à moins d'un an",
     Figure.LEASES: "loyers à payer",
     Figure.NONCURRENT_LEASES: "loyers à payer à plus d'un an",
     Figure.CURRENT_LEASES: "loyers à payer à moins d'un an",
@@ -80,6 +81,11 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Measure.INVESTED_CAPITAL: "capital investi",
     Measure.CAPITAL_EXPENDITURE: "investissements",
     Measure.FREE_CASH_FLOW: "trésorerie libre",
+    Measure.ACCRUALS: "bénéfice non encaissé",
+    Measure.LIQUID_FUNDS: "trésorerie et placements à court terme",
+    Measure.QUICK_ASSETS: "actif vite disponible",
+    Measure.WORKING_CAPITAL: "fonds de roulement",
+    Measure.CAPITAL: "dette et capitaux propres",
 }
 
 # Comment chaque montant est calculé, dans l'ordre où les réponses sont essayées.
@@ -109,9 +115,10 @@ CALCULATIONS: dict[Quantity, str] = {
     ),
     Measure.LEASE_DEBT: "Loyers à payer ; sinon part à plus d'un an + part à moins d'un an.",
     Measure.DEBT_WITH_LEASES: "En IFRS, dette totale + dette de loyers. Sinon, dette totale.",
-    Measure.NET_DEBT: "Dette totale − trésorerie − placements à court terme.",
+    Measure.LIQUID_FUNDS: "Trésorerie + placements à court terme, s'ils sont publiés.",
+    Measure.NET_DEBT: "Dette totale − trésorerie et placements à court terme.",
     Measure.NET_DEBT_WITH_LEASES: (
-        "Dette, loyers compris en IFRS − trésorerie − placements à court terme."
+        "Dette, loyers compris en IFRS − trésorerie et placements à court terme."
     ),
     Measure.INVESTED_CAPITAL: (
         "Capitaux propres, minoritaires compris + dette nette, loyers compris en IFRS."
@@ -121,6 +128,10 @@ CALCULATIONS: dict[Quantity, str] = {
         "positif, comme dans les rapports."
     ),
     Measure.FREE_CASH_FLOW: "Trésorerie d'exploitation − investissements.",
+    Measure.ACCRUALS: "Bénéfice, minoritaires compris − trésorerie d'exploitation.",
+    Measure.QUICK_ASSETS: "Trésorerie et placements à court terme + créances clients.",
+    Measure.WORKING_CAPITAL: "Actif à moins d'un an − dettes à moins d'un an.",
+    Measure.CAPITAL: "Dette totale + capitaux propres, minoritaires compris.",
 }
 
 BUSINESS_NAMES = {
@@ -183,7 +194,16 @@ CAVEATS = {
     Caveat.MINORITY_LEFT_OUT: "La part des minoritaires n'est pas comptée, faute de chiffre.",
     Caveat.SHORT_TERM_DEBT_NOT_SHOWN: "Aucun emprunt à court terme n'est publié : peut-être aucun.",
     Caveat.LONG_TERM_DEBT_ONLY: "Seule la dette à plus d'un an est publiée.",
+    Caveat.SHORT_TERM_DEBT_LEFT_OUT: (
+        "D'autres emprunts à moins d'un an existent, peut-être non comptés ici."
+    ),
+    Caveat.CURRENT_PORTION_UNCLEAR: (
+        "La part à rembourser dans l'année est peut-être en plus de la dette longue publiée."
+    ),
     Caveat.DEBT_LOOKS_INCOMPLETE: "Les intérêts payés sont très élevés pour la dette publiée.",
+    Caveat.WIDER_INTEREST: (
+        "Coûts financiers au sens large : ils comprennent sans doute plus que des intérêts."
+    ),
     Caveat.LEASES_IN_DEBT: "La dette publiée comprend certains loyers.",
     Caveat.LEASES_NOT_SHOWN: "Les loyers à payer ne sont pas publiés.",
     Caveat.INVESTMENTS_NOT_SHOWN: (

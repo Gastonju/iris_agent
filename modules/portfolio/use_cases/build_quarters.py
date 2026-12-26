@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import TypeVar
 
-from modules.portfolio.entities.accounting_standard import AccountingStandard, is_contradicted
+from modules.portfolio.entities.accounting_standard import AccountingStandard
 from modules.portfolio.entities.company_accounts import (
     AVERAGES,
     COUNTED_IN_SHARES,
@@ -119,7 +119,7 @@ def build_quarters(
             _quarters(flows[name, unit], figure, name) for name in tags if (name, unit) in flows
         ]
         aligned = [_Series(_at(periods, s.values), _at(periods, s.rejected)) for s in known]
-        series[figure] = _most_current(aligned, periods, figure)
+        series[figure] = _most_current(aligned, periods, figure, standard)
     for figure, tags in standard.balances.items():
         unit = _unit(figure, currency)
         closings = [
@@ -127,7 +127,7 @@ def build_quarters(
             for name in tags
             if (name, unit) in balances
         ]
-        series[figure] = _most_current(closings, periods, figure)
+        series[figure] = _most_current(closings, periods, figure, standard)
     rows = (_fiscal_period(period, series) for period in periods)
     filled = tuple(row for row in rows if row.figures)
     return CompanyAccounts(currency, filled, standard.name) if filled else None
@@ -190,7 +190,9 @@ def _at(periods: list[Period], quarters: Mapping[Period, _T]) -> dict[Period, _T
     }
 
 
-def _most_current(candidates: list[_Series], periods: list[Period], figure: Figure) -> _Series:
+def _most_current(
+    candidates: list[_Series], periods: list[Period], figure: Figure, standard: AccountingStandard
+) -> _Series:
     """Une seule étiquette pour toute la société : celle du trimestre le plus récent.
 
     Mélanger deux étiquettes comparerait des choux et des carottes d'un trimestre à l'autre.
@@ -202,7 +204,7 @@ def _most_current(candidates: list[_Series], periods: list[Period], figure: Figu
     below = {
         period: Rejection.BELOW_PART
         for period, value in chosen.values.items()
-        if is_contradicted(
+        if standard.is_contradicted(
             figure,
             value.amount,
             (other.values[period].amount for other in candidates if period in other.values),

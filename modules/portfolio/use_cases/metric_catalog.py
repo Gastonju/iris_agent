@@ -323,7 +323,231 @@ GROWTH = (
     ),
 )
 
-CATALOG = (*PROFITABILITY, *GROWTH)
+_SEASONS = "Photo d'un seul jour : la fin de l'exercice tombe souvent à un moment favorable."
+
+LIQUIDITY = (
+    MetricDefinition(
+        "current_ratio",
+        "Liquidité générale",
+        Category.LIQUIDITY,
+        Unit.TIMES,
+        Ratio(Figure.CURRENT_ASSETS, Figure.CURRENT_LIABILITIES),
+        "actif à moins d'un an / dettes à moins d'un an",
+        "Si ce qui rentrera dans l'année couvre ce qui est à payer dans l'année.",
+        f"{_SEASONS} Des stocks invendables comptent autant que de l'argent. Un magasin payé "
+        "comptant vit très bien sous 1.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "quick_ratio",
+        "Liquidité réduite",
+        Category.LIQUIDITY,
+        Unit.TIMES,
+        Ratio(Measure.QUICK_ASSETS, Figure.CURRENT_LIABILITIES),
+        "(trésorerie + placements à court terme + créances clients) / dettes à moins d'un an",
+        "Comme la liquidité générale, sans compter sur la vente des stocks.",
+        f"{_SEASONS} Pas donnée si les créances ne sont pas publiées. En IFRS, les créances en "
+        "comprennent souvent d'autres que celles des clients.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "cash_ratio",
+        "Liquidité immédiate",
+        Category.LIQUIDITY,
+        Unit.TIMES,
+        Ratio(Measure.LIQUID_FUNDS, Figure.CURRENT_LIABILITIES),
+        "(trésorerie + placements à court terme) / dettes à moins d'un an",
+        "Part des dettes de l'année payable tout de suite.",
+        f"{_SEASONS} Une partie de cet argent peut être bloquée dans des filiales.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "working_capital",
+        "Fonds de roulement",
+        Category.LIQUIDITY,
+        Unit.MONEY,
+        Level(Measure.WORKING_CAPITAL),
+        "actif à moins d'un an − dettes à moins d'un an",
+        "Coussin qui reste après avoir payé tout ce qui est dû dans l'année.",
+        "Ne se compare pas d'une société à l'autre : il dépend de leur taille.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+)
+
+_DEBT = (
+    "Dette : emprunts à court et long terme, sans fournisseurs, ni provisions, ni retraites. "
+    "Loyers non comptés."
+)
+
+SOLVENCY = (
+    MetricDefinition(
+        "debt_to_equity",
+        "Dette / capitaux propres",
+        Category.SOLVENCY,
+        Unit.TIMES,
+        Ratio(Measure.TOTAL_DEBT, Measure.TOTAL_EQUITY),
+        "dette totale / capitaux propres, minoritaires compris",
+        "Ce que la société doit à ses prêteurs pour chaque euro de ses actionnaires.",
+        f"{_DEBT} Invalide si les capitaux propres sont négatifs.",
+        kinds=EVERY_KIND,
+        businesses=NOT_A_BANK,
+    ),
+    MetricDefinition(
+        "debt_to_assets",
+        "Dette / actif",
+        Category.SOLVENCY,
+        Unit.PERCENT,
+        Ratio(Measure.TOTAL_DEBT, Figure.ASSETS),
+        "dette totale / total de l'actif",
+        "Part de ce que la société possède qui est financée par des emprunts.",
+        _DEBT,
+        kinds=EVERY_KIND,
+        businesses=NOT_A_BANK,
+    ),
+    MetricDefinition(
+        "debt_to_capital",
+        "Dette / capital",
+        Category.SOLVENCY,
+        Unit.PERCENT,
+        Ratio(Measure.TOTAL_DEBT, Measure.CAPITAL),
+        "dette totale / (dette totale + capitaux propres, minoritaires compris)",
+        "Part des prêteurs dans l'argent confié à la société.",
+        f"{_DEBT} Dépasse 100 % quand les capitaux propres sont négatifs.",
+        kinds=EVERY_KIND,
+        businesses=NOT_A_BANK,
+    ),
+    MetricDefinition(
+        "net_debt",
+        "Dette nette",
+        Category.SOLVENCY,
+        Unit.MONEY,
+        Level(Measure.NET_DEBT),
+        "dette totale − trésorerie − placements à court terme",
+        "Ce qui resterait dû si la société utilisait tout son argent pour rembourser. Négative : "
+        "elle a plus d'argent que de dettes.",
+        f"{_DEBT} Les placements à plus d'un an ne sont pas déduits, même très sûrs.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "net_debt_to_ebitda",
+        "Dette nette / EBITDA",
+        Category.SOLVENCY,
+        Unit.TIMES,
+        Ratio(Measure.NET_DEBT_WITH_LEASES, Measure.EBITDA),
+        "dette nette, loyers compris en IFRS / EBITDA",
+        "Nombre d'années d'EBITDA qu'il faudrait pour rembourser la dette.",
+        "Invalide si l'EBITDA est nul ou négatif. L'EBITDA n'est pas de l'argent disponible : il "
+        "faut encore payer les impôts, les intérêts et les investissements. En IFRS, les loyers "
+        "sont comptés dans la dette, puisque l'EBITDA ne les déduit pas.",
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "interest_coverage",
+        "Couverture des intérêts",
+        Category.SOLVENCY,
+        Unit.TIMES,
+        Ratio(Figure.OPERATING_PROFIT, Figure.INTEREST_EXPENSE),
+        "résultat opérationnel / charges d'intérêts",
+        "Combien de fois l'activité paie les intérêts de la dette. Sous 1, elle n'y suffit pas.",
+        "Intérêts comptabilisés, pas payés. En IFRS, l'étiquette courante est « coûts "
+        "financiers », plus large : la couverture est alors sous-estimée, et marquée estimée.",
+        kinds=EVERY_KIND,
+        businesses=NOT_A_BANK,
+    ),
+)
+
+_NOT_SPENDABLE = (
+    "Les remboursements de dettes et les achats de sociétés n'en sont pas retirés : ce n'est pas "
+    "de l'argent libre de tout engagement."
+)
+
+CASH_FLOW = (
+    MetricDefinition(
+        "free_cash_flow",
+        "Trésorerie libre",
+        Category.CASH_FLOW,
+        Unit.MONEY,
+        Level(Measure.FREE_CASH_FLOW),
+        "trésorerie d'exploitation − investissements",
+        "Argent encaissé par l'activité, une fois payés ses équipements.",
+        f"{_NOT_SPENDABLE} En IFRS, elle est avant loyers, et parfois avant intérêts : une réserve "
+        "le dit.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "free_cash_flow_margin",
+        "Marge de trésorerie libre",
+        Category.CASH_FLOW,
+        Unit.PERCENT,
+        Ratio(Measure.FREE_CASH_FLOW, Figure.REVENUE),
+        "(trésorerie d'exploitation − investissements) / ventes",
+        "Argent restant pour chaque euro vendu.",
+        f"Varie beaucoup d'une année à l'autre avec les investissements. {_NOT_SPENDABLE}",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "cash_conversion",
+        "Bénéfice encaissé",
+        Category.CASH_FLOW,
+        Unit.PERCENT,
+        Ratio(Figure.OPERATING_CASH_FLOW, Measure.TOTAL_INCOME),
+        "trésorerie d'exploitation / bénéfice, minoritaires compris",
+        "Si le bénéfice annoncé entre vraiment en caisse. Durablement sous 100 %, il mérite un "
+        "examen.",
+        "Invalide pour une perte ou un bénéfice nul. Les amortissements et les salaires en actions "
+        "la placent d'ordinaire au-dessus de 100 %. Très instable quand le bénéfice est petit.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "free_cash_flow_conversion",
+        "Bénéfice transformé en trésorerie libre",
+        Category.CASH_FLOW,
+        Unit.PERCENT,
+        Ratio(Measure.FREE_CASH_FLOW, Measure.TOTAL_INCOME),
+        "(trésorerie d'exploitation − investissements) / bénéfice, minoritaires compris",
+        "Part du bénéfice qui reste en argent après les investissements.",
+        "Basse chez une société qui investit pour grandir. Invalide pour une perte ou un bénéfice "
+        "nul.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "capex_intensity",
+        "Poids des investissements",
+        Category.CASH_FLOW,
+        Unit.PERCENT,
+        Ratio(Measure.CAPITAL_EXPENDITURE, Figure.REVENUE),
+        "investissements / ventes",
+        "Part des ventes à remettre dans les équipements et les logiciels.",
+        "Ne sépare pas ce qui entretient de ce qui agrandit. Les équipements loués n'y sont pas.",
+        kinds=EVERY_KIND,
+        businesses=NOT_FINANCIAL,
+    ),
+    MetricDefinition(
+        "accruals_ratio",
+        "Bénéfice non encaissé",
+        Category.CASH_FLOW,
+        Unit.PERCENT,
+        Ratio(Measure.ACCRUALS, Average(Figure.ASSETS)),
+        "(bénéfice, minoritaires compris − trésorerie d'exploitation) / actif moyen",
+        "Part du bénéfice qui n'existe que sur le papier. Plus elle est haute, moins le bénéfice "
+        "a tendance à durer (Sloan, 1996).",
+        "D'ordinaire négative, à cause des amortissements. Mesurée sur le tableau de trésorerie, "
+        "et non sur les bilans, qu'un rachat de société fausse. Un constat moyen sur des milliers "
+        "de sociétés ne prouve rien sur une seule.",
+        businesses=NOT_FINANCIAL,
+    ),
+)
+
+CATALOG = (*PROFITABILITY, *GROWTH, *LIQUIDITY, *SOLVENCY, *CASH_FLOW)
 
 
 def definitions_for(kind: StatementKind) -> tuple[MetricDefinition, ...]:

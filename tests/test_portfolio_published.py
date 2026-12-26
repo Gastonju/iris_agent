@@ -175,6 +175,21 @@ class TestPartialRevenue:
         }
         assert accounts.periods[0].rejected == {Figure.REVENUE: Rejection.BELOW_PART}
 
+    @pytest.mark.parametrize(("total", "kept"), [(16.0, False), (3_000.0, True)])
+    def test_receivables_well_below_a_wider_tag(self, total: float, kept: bool) -> None:
+        first, last = _WHOLE_YEAR
+        amounts = [
+            TaggedAmount("NetIncomeLoss", "USD", first, last, 200),
+            TaggedAmount("AccountsReceivableNetCurrent", "USD", None, last, total),
+            TaggedAmount("AccountsAndOtherReceivablesNetCurrent", "USD", None, last, 4_214),
+        ]
+        accounts = build_accounts(amounts, US_GAAP)
+        assert accounts is not None
+        (year,) = accounts.periods
+        assert year.figures.get(Figure.RECEIVABLES) == (total if kept else None)
+        assert (Figure.RECEIVABLES in year.rejected) is not kept
+        assert not IFRS.is_contradicted(Figure.RECEIVABLES, total, [4_214])
+
     def test_lease_income_is_an_american_tag_only(self) -> None:
         assert Figure.LEASE_INCOME in US_GAAP.flows
         assert Figure.LEASE_INCOME not in IFRS.flows

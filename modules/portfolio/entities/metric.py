@@ -24,6 +24,9 @@ class Category(StrEnum):
 
     PROFITABILITY = "profitability"
     GROWTH = "growth"
+    LIQUIDITY = "liquidity"
+    SOLVENCY = "solvency"
+    CASH_FLOW = "cash_flow"
 
 
 class Unit(StrEnum):
