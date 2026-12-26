@@ -36,6 +36,7 @@ from shared.launcher.holdings_page import (
 from shared.launcher.ideas_page import CURRENCY_LABELS
 from shared.launcher.overview_page import OverviewPage
 from shared.launcher.portfolio_screen import PortfolioScreen
+from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._economy import economy_book
@@ -46,6 +47,7 @@ from tests._holdings import (
     SP500,
     SP500_NAME,
     TOTAL,
+    UNTIL,
     WORLD,
     WORLD_NAME,
     FakeVault,
@@ -402,9 +404,11 @@ def test_the_date_is_asked_only_when_it_is_known(make: Make) -> None:
     assert "Inconnue" not in shown_text(form)
     for field in _fields(form):
         field.setText("1")
+    (day,) = form.findChildren(DateButton)
+    day.date = UNTIL
     shown_button(form, "Enregistrer").click()
     (kept,) = module.holdings.purchases
-    assert kept.day is not None
+    assert kept.day == UNTIL
 
 
 @pytest.mark.parametrize(
