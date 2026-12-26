@@ -1,0 +1,185 @@
+"""Sources des données : qui les donne, avec quel droit de les redistribuer, et quel genre de prix.
+
+`DATA_LICENSES.md` cite les phrases qui fondent chaque droit, et les questions encore ouvertes. Une
+licence incertaine, ou relue il y a trop longtemps, bloque la publication de sa source.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+
+from modules.portfolio.entities.daily_price import PriceKind
+from scripts.market_data import euronext_prices, french_accounts, sec, sparcero_prices
+
+# Des conditions changent sans prévenir : au-delà, il faut les relire avant de publier du neuf.
+LICENCE_MAX_AGE_DAYS = 180
+
+_SEC = "U.S. Securities and Exchange Commission"
+_REPOSITORY = "https://github.com/Gastonju/iris_agent"
+_SEC_REUSE = "https://www.sec.gov/about/webmaster-frequently-asked-questions"
+
+
+class Licence(StrEnum):
+    """Droit de redistribuer, d'après le texte du fournisseur lui-même."""
+
+    # Permis par écrit, sans limite trouvée, même dans une offre payante.
+    VERIFIED = "verified"
+    # Permis par écrit, mais seulement si personne ne paie, ou avec une question encore ouverte.
+    RESTRICTED = "restricted"
+    # Aucun texte trouvé, ou des textes qui se contredisent : rien n'est publié.
+    UNCERTAIN = "uncertain"
+
+
+@dataclass(frozen=True)
+class Source:
+    """Origine d'une famille de fichiers.
+
+    Attributes:
+        name: Nom court, celui du manifeste et du compte rendu.
+        provider: Organisme qui donne les données.
+        page: Page publique qui les présente.
+        licence: Droit de les redistribuer.
+        evidence: Page du fournisseur où ce droit est écrit, pour ces données-là.
+        checked: Jour où cette page a été relue, pour cette source.
+        attribution: Mention à afficher avec les données, avec `{year}` pour l'année en cours.
+        price_kind: Genre de prix, pour une source de prix.
+        caveat: Ce que ces données ne sont pas, à afficher avec elles.
+    """
+
+    name: str
+    provider: str
+    page: str
+    licence: Licence
+    evidence: str
+    checked: date
+    attribution: str
+    price_kind: PriceKind | None = None
+    caveat: str = ""
+
+    @property
+    def free_use_only(self) -> bool:
+        """Vrai si personne ne doit payer pour y accéder, même indirectement."""
+        return self.licence is not Licence.VERIFIED
+
+    def refusal(self, today: date, max_age_days: int) -> str:
+        """Ce qui interdit de publier cette source ce jour-là, vide si rien ne l'interdit.
+
+        Args:
+            today: Jour de la publication.
+            max_age_days: Âge au-delà duquel une licence est à relire.
+        """
+        if self.licence is Licence.UNCERTAIN:
+            return "droit de redistribuer non confirmé"
+        age = (today - self.checked).days
+        return f"licence relue il y a {age} jours, à refaire" if age > max_age_days else ""
+
+    def notice(self, year: str) -> str:
+        """Mention à afficher cette année-là."""
+        return self.attribution.format(year=year)
+
+
+EURONEXT_PRICES = Source(
+    "euronext_prices",
+    "Euronext N.V.",
+    "https://marketdata.euronext.com/data-reporting-service",
+    Licence.RESTRICTED,
+    "https://www.euronext.com/sites/default/files/stld/terms_and_conditions_for_delayed_data.pdf",
+    date(2026, 12, 26),
+    euronext_prices.NOTICE,
+    price_kind=PriceKind.LAST_TRADE,
+)
+SPARCERO_PRICES = Source(
+    "sparcero_prices",
+    "Sparcero",
+    "https://sparcero.com/documentation/mifid-ii-api/",
+    Licence.RESTRICTED,
+    "https://sparcero.com/documentation/mifid-ii-api/#licence",
+    date(2026, 12, 26),
+    sparcero_prices.NOTICE,
+    price_kind=PriceKind.DELAYED_CLOSE,
+)
+# Le catalogue de la SEC range ces fichiers dans les données publiques ouvertes.
+SEC_REFERENCE_PRICES = Source(
+    "sec_reference_prices",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/fails-deliver-data",
+    Licence.VERIFIED,
+    "https://www.sec.gov/data.json",
+    date(2026, 12, 26),
+    sec.NOTICE,
+    price_kind=PriceKind.SEC_REFERENCE,
+    caveat="SEC Fails-to-Deliver prices are a sparse reference dataset,"
+    " not a complete daily price history.",
+)
+SEC_ACCOUNTS = Source(
+    "sec_accounts",
+    _SEC,
+    "https://www.sec.gov/search-filings/edgar-application-programming-interfaces",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 26),
+    sec.NOTICE,
+)
+SEC_COMPANIES = Source(
+    "sec_companies",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets",
+    Licence.VERIFIED,
+    "https://www.sec.gov/data.json",
+    date(2026, 12, 26),
+    sec.NOTICE,
+)
+# La SEC dit ce contenu libre de réutilisation, mais le texte est écrit par la société, et le
+# catalogue de la SEC ne tranche pas pour ces formulaires.
+SEC_RELEASES = Source(
+    "sec_releases",
+    _SEC,
+    "https://www.sec.gov/search-filings",
+    Licence.RESTRICTED,
+    _SEC_REUSE,
+    date(2026, 12, 26),
+    sec.NOTICE,
+)
+FRENCH_ACCOUNTS = Source(
+    "french_accounts",
+    "Direction de l'information légale et administrative (DILA)",
+    "https://www.info-financiere.gouv.fr",
+    Licence.VERIFIED,
+    "https://www.info-financiere.gouv.fr/pages/mentions-legales/",
+    date(2026, 12, 26),
+    french_accounts.NOTICE,
+)
+# Les idées sont calculées avec ces sources : elles gardent les conditions de la plus stricte, et
+# sont à relire en même temps que la plus ancienne.
+IDEA_INPUTS = (
+    EURONEXT_PRICES,
+    SPARCERO_PRICES,
+    SEC_REFERENCE_PRICES,
+    SEC_ACCOUNTS,
+    SEC_COMPANIES,
+    SEC_RELEASES,
+)
+_FREEST_FIRST = tuple(Licence)
+IDEAS = Source(
+    "ideas",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/modules/portfolio/use_cases/find_ideas.py",
+    max((source.licence for source in IDEA_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in IDEA_INPUTS),
+    "Ideas computed by Iris. Not investment advice.",
+    caveat="The same list for everyone. The absence of a visible reason for a fall does not mean"
+    " that there is none.",
+)
+SOURCES = (
+    EURONEXT_PRICES,
+    SPARCERO_PRICES,
+    SEC_REFERENCE_PRICES,
+    SEC_ACCOUNTS,
+    SEC_COMPANIES,
+    SEC_RELEASES,
+    FRENCH_ACCOUNTS,
+    IDEAS,
+)

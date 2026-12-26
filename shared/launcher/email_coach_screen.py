@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QWidget
 
 from shared.i18n import tr
 from shared.launcher.module_screen import (
-    ModuleControls,
+    AiModuleControls,
     build_ai_consent_row,
     build_module_screen,
 )
@@ -43,7 +43,7 @@ _AI_DESCRIPTION = (
 
 def build_email_coach_screen(
     theme: Theme,
-    controls: ModuleControls,
+    controls: AiModuleControls,
     *,
     on_back: Callable[[], None],
     on_changed: Callable[[], None],

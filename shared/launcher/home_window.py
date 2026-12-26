@@ -52,10 +52,13 @@ from shared.launcher.article_reader_screen import (
 from shared.launcher.calendar_page import AccountControls, CalendarControls, CalendarPage
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.email_coach_screen import build_email_coach_screen
+from shared.launcher.ideas_controls import IdeasControls
+from shared.launcher.ideas_page import IdeasPage, build_new_ideas_card, ideas_tile
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
     FOCUS_GUARD_KEY,
+    PORTFOLIO_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
     ModuleInfo,
@@ -63,7 +66,12 @@ from shared.launcher.module_catalog import (
     PlanSection,
     build_catalog,
 )
-from shared.launcher.module_screen import ModuleControls, build_module_row, module_tile
+from shared.launcher.module_screen import (
+    AiModuleControls,
+    ModuleControls,
+    build_module_row,
+    module_tile,
+)
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import (
     POMODORO_PHASE_WORK,
@@ -160,6 +168,7 @@ OVERVIEW_DAY_END_HOUR = 20
 SCREEN_CONSENTS = "consents"
 SCREEN_TODO = "todo"
 SCREEN_CALENDAR = "calendar"
+SCREEN_IDEAS = "ideas"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
 SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
@@ -171,6 +180,7 @@ _MODULE_SCREENS = {
     EMAIL_COACH_KEY: SCREEN_EMAIL_COACH_DETAIL,
     ARTICLE_READER_KEY: SCREEN_ARTICLE_READER_DETAIL,
     TUTOR_KEY: SCREEN_TUTOR_DETAIL,
+    PORTFOLIO_KEY: SCREEN_IDEAS,
 }
 # Accord demandé par chacun : titre et description (textes sources en français). Email Coach
 # n'en a pas à lui : il partage celui de Writing Coach.
@@ -484,7 +494,8 @@ class HomeWindow(QMainWindow):
         writing_coach: WritingCoachControls | None = None,
         article_reader: ArticleReaderControls | None = None,
         tutor: TutorControls | None = None,
-        email_coach: ModuleControls | None = None,
+        email_coach: AiModuleControls | None = None,
+        portfolio: IdeasControls | None = None,
         todo: TodoControls | None = None,
         calendar: CalendarControls | None = None,
         agenda_accounts: AccountControls | None = None,
@@ -598,6 +609,7 @@ class HomeWindow(QMainWindow):
             article_reader: Module Article Reader, idem.
             tutor: Module Tutor, idem.
             email_coach: Module Email Coach, idem.
+            portfolio: Module Portfolio, idem. Sans lui, pas de page « Idées ».
             todo: Tâches, devoirs et examens. `None` : pas de page « À faire ».
             calendar: Agendas importés. `None`, ou pas de `todo` : pas de page « Calendrier ».
             agenda_accounts: Comptes Google et Outlook, `None` s'il n'y en a pas.
@@ -709,15 +721,19 @@ class HomeWindow(QMainWindow):
         # Jour choisi dans le calendrier pour la prochaine tâche.
         self._todo_start: date | TodoItem | None = None
         self._article_reader, self._tutor = article_reader, tutor
-        self._modules: dict[str, ModuleControls] = {}
+        self._portfolio = portfolio
+        self._ai_modules: dict[str, AiModuleControls] = {}
         if writing_coach is not None:
-            self._modules[WRITING_COACH_KEY] = writing_coach
+            self._ai_modules[WRITING_COACH_KEY] = writing_coach
         if article_reader is not None:
-            self._modules[ARTICLE_READER_KEY] = article_reader
+            self._ai_modules[ARTICLE_READER_KEY] = article_reader
         if tutor is not None:
-            self._modules[TUTOR_KEY] = tutor
+            self._ai_modules[TUTOR_KEY] = tutor
         if email_coach is not None:
-            self._modules[EMAIL_COACH_KEY] = email_coach
+            self._ai_modules[EMAIL_COACH_KEY] = email_coach
+        self._modules: dict[str, ModuleControls] = {**self._ai_modules}
+        if portfolio is not None:
+            self._modules[PORTFOLIO_KEY] = portfolio
         self._catalog = build_catalog(self._modules)
         self._theme: Theme = theme_manager.current
         self._active_screen = SCREEN_HOME
@@ -822,8 +838,8 @@ class HomeWindow(QMainWindow):
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
         # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
-        # choisi, seraient perdus.
-        if self._active_screen not in (SCREEN_TODO, SCREEN_CALENDAR):
+        # choisi, seraient perdus. Celle des idées se met à jour seule.
+        if self._active_screen not in (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_IDEAS):
             self._rebuild()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
@@ -869,7 +885,7 @@ class HomeWindow(QMainWindow):
         module.set_enabled(enabled)
         self._rebuild()
 
-    def _on_module_ai_consent_toggled(self, module: ModuleControls, granted: bool) -> None:
+    def _on_module_ai_consent_toggled(self, module: AiModuleControls, granted: bool) -> None:
         module.set_ai_consent(granted)
         self._rebuild()
 
@@ -1249,6 +1265,8 @@ class HomeWindow(QMainWindow):
                 on_form=self._open_todo_form,
                 accounts=self._agenda_accounts,
             )
+        if self._active_screen == SCREEN_IDEAS and self._portfolio is not None:
+            return IdeasPage(theme, self._portfolio)
         if self._active_screen == SCREEN_WRITING_COACH_DETAIL and self._writing_coach is not None:
             return build_writing_coach_screen(
                 theme,
@@ -1302,6 +1320,12 @@ class HomeWindow(QMainWindow):
             )
             if soon is not None:
                 body_layout.addWidget(soon)
+        if self._portfolio is not None:
+            new_ideas = build_new_ideas_card(
+                theme, self._portfolio, lambda: self._navigate(SCREEN_IDEAS)
+            )
+            if new_ideas is not None:
+                body_layout.addWidget(new_ideas)
         body_layout.addWidget(self._build_hero_qml(theme))
         layout.addWidget(body)
         return content
@@ -1313,9 +1337,13 @@ class HomeWindow(QMainWindow):
             planner_entries.append(("todo", tr("À faire"), SCREEN_TODO))
             if self._calendar is not None:
                 planner_entries.append(("meeting", tr("Calendrier"), SCREEN_CALENDAR))
+        ideas_entries = []
+        if self._portfolio is not None:
+            ideas_entries.append(("portfolio", tr("Idées"), SCREEN_IDEAS))
         nav_entries: list[tuple[str, str, str]] = [
             ("home", tr("Accueil"), SCREEN_HOME),
             *planner_entries,
+            *ideas_entries,
             ("chart", tr("Bilan"), SCREEN_OVERVIEW),
             ("grid", tr("Modules"), SCREEN_MODULES),
             ("shield", tr("Consentements"), SCREEN_CONSENTS),
@@ -2417,9 +2445,9 @@ class HomeWindow(QMainWindow):
             ),
         ]
         for info in (module for section in self._catalog for module in section.modules):
-            if info.key not in self._modules or info.key not in _AI_CONSENTS:
+            if info.key not in self._ai_modules or info.key not in _AI_CONSENTS:
                 continue
-            controls = self._modules[info.key]
+            controls = self._ai_modules[info.key]
             title, description = _AI_CONSENTS[info.key]
             granted = controls.ai_consent_granted
             rows.append(
@@ -3031,6 +3059,8 @@ class HomeWindow(QMainWindow):
             statuses[key] = module_tile(module.status)
         if self._tutor is not None:
             statuses[TUTOR_KEY] = tutor_tile(self._tutor)
+        if self._portfolio is not None:
+            statuses[PORTFOLIO_KEY] = ideas_tile(self._portfolio)
         return statuses
 
     def _build_legend_item(self, theme: Theme, text: str, color: str) -> QHBoxLayout:

@@ -45,6 +45,10 @@ class ModuleControls(Protocol):
         """Allume ou éteint le module."""
         ...
 
+
+class AiModuleControls(ModuleControls, Protocol):
+    """Un module qui peut envoyer du texte à l'IA, avec l'accord de l'utilisateur."""
+
     @property
     def ai_consent_granted(self) -> bool:
         """L'utilisateur accepte l'envoi de son texte à l'IA."""
@@ -162,7 +166,7 @@ def build_module_screen(
 
 def build_ai_consent_row(
     theme: Theme,
-    controls: ModuleControls,
+    controls: AiModuleControls,
     *,
     title: str,
     description: str,

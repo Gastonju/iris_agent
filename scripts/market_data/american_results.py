@@ -10,11 +10,12 @@ import html
 import json
 import logging
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 
 from scripts.market_data.announcement import Announcement, read_announcement
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import ARCHIVES, HOST, MAX_LIST_BYTES, Deposit, read_register
 from scripts.market_data.web import DownloadError, download
 
@@ -54,21 +55,40 @@ class EarningsRelease:
     text: Announcement
 
 
+@dataclass(frozen=True)
+class ReleaseDay:
+    """Annonces lues un même jour de registre.
+
+    Attributes:
+        day: Jour du registre.
+        releases: Annonces lues cette fois-ci.
+        missed: Numéro des dépôts restés illisibles, à relire la nuit suivante.
+    """
+
+    day: date
+    releases: tuple[EarningsRelease, ...]
+    missed: tuple[str, ...] = ()
+
+
 def download_releases(
     contact: str,
     companies: Mapping[int, tuple[str, ...]],
     since: date,
     today: date,
-    known_days: Collection[date],
-) -> Iterator[tuple[date, list[EarningsRelease]]]:
+    known_days: Mapping[date, Collection[str]],
+    report: SourceReport,
+) -> Iterator[ReleaseDay]:
     """Lit les annonces de chaque jour encore inconnu, du plus ancien au plus récent.
+
+    Un jour déjà lu n'est pas relu en entier : seuls le sont ses dépôts restés illisibles.
 
     Args:
         contact: Adresse e-mail que la SEC exige de tout programme.
         companies: Codes en bourse par numéro de la SEC.
         since: Premier jour voulu.
         today: Date du jour.
-        known_days: Jours déjà lus.
+        known_days: Jours déjà lus, avec le numéro de leurs dépôts encore illisibles.
+        report: Compte rendu à remplir.
 
     Yields:
         Un jour et ses annonces, dès qu'il est fini : une panne ne perd pas les précédents.
@@ -77,26 +97,32 @@ def download_releases(
         DownloadError: La SEC ne répond plus.
         ValueError: La liste des registres n'a pas le format attendu.
     """
+    totals = {"days_read": 0, "filings_read": 0, "releases": 0, "filings_missed": 0}
+    report.measure(**totals)
     for day, url in _registers(contact, since, today):
-        if day in known_days:
+        unresolved = known_days.get(day)
+        if unresolved is not None and not unresolved:
             continue
         register = download(url, HOST, MAX_LIST_BYTES, contact).read().decode("latin-1")
         # Un même dépôt est cité une fois par société concernée.
         deposits = {d.number: d for d in read_register(register, _FORMS) if d.cik in companies}
-        releases, missed = [], 0
-        for deposit in deposits.values():
-            try:
-                release = _read_deposit(deposit, companies[deposit.cik], contact)
-            except DownloadError as error:
-                missed += 1
-                logger.warning("%s, annonce ignorée : %s", deposit.name, error)
-                if missed > _MAX_MISSED:
-                    raise
-                continue
-            if release:
-                releases.append(release)
+        gone: tuple[str, ...] = ()
+        if unresolved is not None:
+            gone = tuple(sorted(set(unresolved) - deposits.keys()))
+            deposits = {number: d for number, d in deposits.items() if number in unresolved}
+        releases, failed = _read_deposits(deposits.values(), companies, contact)
+        if failed:
+            # Souvent une panne d'une minute : le temps de lire les autres, elle est passée.
+            again, failed = _read_deposits(failed, companies, contact)
+            releases += again
+        missed = (*gone, *(deposit.number for deposit in failed))
         logger.info("%s : %d annonces sur %d dépôts", day, len(releases), len(deposits))
-        yield day, releases
+        for name, count in zip(totals, (1, len(deposits), len(releases), len(missed)), strict=True):
+            totals[name] += count
+        report.measure(**totals, last_day=day.isoformat())
+        if missed:
+            report.miss(f"{day} : {len(missed)} dépôts illisibles")
+        yield ReleaseDay(day, tuple(releases), missed)
 
 
 def _registers(contact: str, since: date, today: date) -> Iterator[tuple[date, str]]:
@@ -115,6 +141,30 @@ def _registers(contact: str, since: date, today: date) -> Iterator[tuple[date, s
             ) >= since:
                 yield day, f"{folder}/{name}"
         year, quarter = (year + 1, 1) if quarter == 4 else (year, quarter + 1)
+
+
+def _read_deposits(
+    deposits: Iterable[Deposit], companies: Mapping[int, tuple[str, ...]], contact: str
+) -> tuple[list[EarningsRelease], list[Deposit]]:
+    """Lit des dépôts l'un après l'autre : les annonces, puis les dépôts illisibles.
+
+    Raises:
+        DownloadError: Trop de dépôts illisibles, c'est la SEC qui ne répond plus.
+    """
+    releases: list[EarningsRelease] = []
+    missed: list[Deposit] = []
+    for deposit in deposits:
+        try:
+            release = _read_deposit(deposit, companies[deposit.cik], contact)
+        except DownloadError as error:
+            missed.append(deposit)
+            logger.warning("%s, dépôt illisible : %s", deposit.name, error)
+            if len(missed) > _MAX_MISSED:
+                raise
+            continue
+        if release:
+            releases.append(release)
+    return releases, missed
 
 
 def _read_deposit(

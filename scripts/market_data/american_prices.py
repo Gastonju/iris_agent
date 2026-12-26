@@ -1,8 +1,10 @@
-"""Cours de clôture des actions américaines, tirés de fichiers publics de la SEC.
+"""Prix de référence des actions américaines, tirés de fichiers publics de la SEC.
 
-La SEC publie deux fois par mois les actions vendues mais pas livrées à temps, avec leur
-cours. Presque toutes les sociétés cotées y figurent, mais avec deux à quatre semaines de
-retard et des jours manquants : de quoi suivre une tendance, pas connaître le prix du jour.
+La SEC publie deux fois par mois les actions vendues mais pas livrées à temps (« fails to
+deliver »), avec un prix. Elle prévient : ce prix peut différer des cours de clôture d'autres
+sources, et n'est pas garanti. Une action sans titre non livré n'y figure pas ce jour-là. Ce
+n'est donc pas un historique de cours, mais de quoi suivre une tendance et repérer une
+division, avec deux à quatre semaines de retard. Un jour absent n'est jamais deviné.
 """
 
 from __future__ import annotations
@@ -11,12 +13,16 @@ import logging
 import math
 import re
 import zipfile
-from collections.abc import Collection, Iterator
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import IO
 
 from modules.portfolio.entities.isin import isin_from_national_code
+from modules.portfolio.entities.quote import ShareKind
+from scripts.market_data.american_share_kinds import share_kind
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import HOST, MAX_LIST_BYTES
 from scripts.market_data.web import DownloadError, download
 
@@ -39,12 +45,15 @@ _OCTOBER, _NOVEMBER = 10, 11
 
 
 @dataclass(frozen=True)
-class TickerPrice:
-    """Cours de clôture d'une action américaine, en dollars, sans correction de division."""
+class ReferencePrice:
+    """Prix que la SEC joint aux titres non livrés, en dollars, sans correction de division.
+
+    `day` est la séance à laquelle ce prix se rapporte, la veille de la livraison manquée.
+    """
 
     ticker: str
     day: date
-    close: float
+    price: float
 
 
 @dataclass(frozen=True)
@@ -52,15 +61,15 @@ class AmericanPrices:
     """Ce que les fichiers de la SEC apprennent sur les actions américaines.
 
     Attributes:
-        by_half: Cours de chaque moitié de mois.
+        by_half: Prix de référence de chaque moitié de mois.
         tickers: Code en bourse de chaque code ISIN possible. Le fichier ne dit pas si une
             société est américaine ou canadienne : les deux codes y sont, un seul existe.
-        complete: `False` si une moitié de mois attendue a manqué.
+        kinds: Ce qu'est chaque titre, par code en bourse, et le dernier jour où il a été vu.
     """
 
-    by_half: dict[str, list[TickerPrice]]
+    by_half: dict[str, list[ReferencePrice]]
     tickers: dict[str, str]
-    complete: bool
+    kinds: dict[str, tuple[ShareKind, date]]
 
 
 @dataclass(frozen=True)
@@ -91,19 +100,21 @@ class _Row:
     day: date
     national_code: str
     code: str
-    close: float
+    description: str
+    price: float
 
 
 def download_prices(
-    contact: str, since: date, today: date, tickers: Collection[str]
+    contact: str, since: date, today: date, tickers: Collection[str], report: SourceReport
 ) -> AmericanPrices:
-    """Lit les cours de chaque moitié de mois déjà publiée.
+    """Lit les prix de chaque moitié de mois déjà publiée.
 
     Args:
         contact: Adresse e-mail que la SEC exige de tout programme.
         since: Premier jour voulu.
         today: Date du jour.
         tickers: Codes des sociétés cotées, tels que la SEC les écrit dans sa liste.
+        report: Compte rendu à remplir : une moitié de mois attendue qui manque y est notée.
 
     Raises:
         DownloadError: La page des fichiers ne répond pas.
@@ -112,11 +123,12 @@ def download_prices(
     page = download(_PAGE_URL, HOST, MAX_LIST_BYTES, contact).read().decode("utf-8", "replace")
     links = {f"{year}-{month}{half}": path for path, year, month, half in _LINK.findall(page)}
     if not links:
-        raise ValueError("page des cours de la SEC illisible")
+        raise ValueError("page des prix de la SEC illisible")
     codes = _codes_in_files(tickers)
-    prices: dict[str, list[TickerPrice]] = {}
+    prices: dict[str, list[ReferencePrice]] = {}
     isins: dict[str, str] = {}
-    complete = True
+    titles: dict[str, _Row] = {}
+    sessions = ambiguous = 0
     previous: list[date] = []
     for half in _halves(since - timedelta(_FIRST_HALF_DAYS), today):
         try:
@@ -126,29 +138,71 @@ def download_prices(
         except (KeyError, DownloadError, ValueError) as error:
             previous = []
             if (today - half.end).days > _LATE_DAYS:
-                logger.error("Cours américains de %s absents : %s", half.label, error)
-                complete = False
+                logger.error("Prix de référence de %s absents : %s", half.label, error)
+                report.miss(f"moitié de mois {half.label} absente")
             continue
         for row in rows:
-            if row.code in codes and _NATIONAL_CODE.fullmatch(row.national_code):
+            if row.code not in codes:
+                continue
+            ticker = codes[row.code]
+            if ticker not in titles or row.day >= titles[ticker].day:
+                titles[ticker] = row
+            if _NATIONAL_CODE.fullmatch(row.national_code):
                 for country in _COUNTRIES:
-                    isin = isin_from_national_code(country, row.national_code)
-                    isins[isin] = codes[row.code]
+                    isins[isin_from_national_code(country, row.national_code)] = ticker
         settled = sorted({row.day for row in rows})
         # Sans la moitié d'avant, le jour du premier cours est inconnu : elle ne sert qu'à ça.
         if previous:
             closing_days = _closing_days([previous[-1], *settled])
-            prices[half.label] = [
-                TickerPrice(codes[row.code], closing_days[row.day], row.close)
+            prices[half.label], doubtful = _one_price_a_day(
+                ReferencePrice(codes[row.code], closing_days[row.day], row.price)
                 for row in rows
                 if row.code in codes
-            ]
+            )
+            ambiguous += doubtful
+            sessions += len(settled)
         previous = settled
-    return AmericanPrices(prices, isins, complete)
+    found = [price for half_prices in prices.values() for price in half_prices]
+    expected = len(set(tickers))
+    possible = sessions * expected
+    report.measure(
+        securities_expected=expected,
+        securities_observed=len({price.ticker for price in found}),
+        halves_read=len(prices),
+        sessions=sessions,
+        security_sessions_observed=len(found),
+        security_sessions_possible=possible,
+        security_sessions_ambiguous=ambiguous,
+        # Sur tous les titres attendus, y compris ceux qui n'ont jamais de prix.
+        coverage_of_expected_universe=round(len(found) / max(1, possible), 3),
+        last_day=max((price.day.isoformat() for price in found), default=""),
+    )
+    kinds = {
+        ticker: (share_kind(row.national_code, row.description), row.day)
+        for ticker, row in titles.items()
+    }
+    return AmericanPrices(prices, isins, kinds)
+
+
+def _one_price_a_day(prices: Iterable[ReferencePrice]) -> tuple[list[ReferencePrice], int]:
+    """Un prix par titre et par séance, et le nombre de séances laissées de côté.
+
+    Le jour d'une division, l'ancien et le nouveau titre portent le même code, chacun avec son
+    prix. Rien ne dit lequel est le bon : ce jour-là n'a pas de prix.
+    """
+    seen: dict[tuple[str, date], set[float]] = defaultdict(set)
+    for price in prices:
+        seen[price.ticker, price.day].add(price.price)
+    sure = [
+        ReferencePrice(ticker, day, found.pop())
+        for (ticker, day), found in seen.items()
+        if len(found) == 1
+    ]
+    return sure, len(seen) - len(sure)
 
 
 def _codes_in_files(tickers: Collection[str]) -> dict[str, str]:
-    """Code écrit dans les fichiers de cours, vers celui de la liste : BRKB vers BRK-B."""
+    """Code écrit dans les fichiers de prix, vers celui de la liste : BRKB vers BRK-B."""
     codes = {ticker: ticker for ticker in tickers}
     for ticker in tickers:
         codes.setdefault(ticker.replace("-", ""), ticker)
@@ -196,18 +250,18 @@ def _read_row(line: str) -> _Row | None:
         return None
     try:
         day = datetime.strptime(columns[0], "%Y%m%d").date()
-        close = float(columns[5])
-    except ValueError:  # Un point remplace le cours quand il est inconnu.
+        price = float(columns[5])
+    except ValueError:  # Un point remplace le prix quand il est inconnu.
         return None
-    if not math.isfinite(close) or close <= 0:
+    if not math.isfinite(price) or price <= 0:
         return None
-    return _Row(day, columns[1], columns[2], close)
+    return _Row(day, columns[1], columns[2], columns[4], price)
 
 
 def _closing_days(settled: list[date]) -> dict[date, date]:
-    """Jour de bourse du cours écrit en face de chaque jour de livraison.
+    """Jour de bourse du prix écrit en face de chaque jour de livraison.
 
-    Le fichier donne le cours de la veille. Les livraisons suivent les jours de bourse, sauf
+    Le fichier donne le prix de la veille. Les livraisons suivent les jours de bourse, sauf
     deux jours par an où la bourse est ouverte et les banques fermées.
     """
     days = {}

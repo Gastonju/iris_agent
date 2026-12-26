@@ -20,6 +20,7 @@ WRITING_COACH_KEY = "writing_coach"
 ARTICLE_READER_KEY = "article_reader"
 TUTOR_KEY = "tutor"
 EMAIL_COACH_KEY = "email_coach"
+PORTFOLIO_KEY = "portfolio"
 
 
 class ModuleState(StrEnum):
@@ -92,11 +93,13 @@ class PlanSection:
 def supported_modules() -> frozenset[str]:
     """Modules déjà faits qui marchent sur ce système (hors Focus Guard, présent partout).
 
-    Ils lisent le texte des autres applis, ce qui n'existe pour l'instant que sous Windows.
+    La plupart lisent le texte des autres applis, ce qui n'existe pour l'instant que sous Windows.
     """
     if sys.platform != "win32":
-        return frozenset()
-    return frozenset({WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY})
+        return frozenset({PORTFOLIO_KEY})
+    return frozenset(
+        {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+    )
 
 
 def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
@@ -187,17 +190,19 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             plan=Plan.PRO,
         ),
         ModuleInfo(
-            key="portfolio",
+            # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`), et
+            # pas avant l'accord écrit d'Euronext et de Sparcero (voir `DATA_LICENSES.md`).
+            key=PORTFOLIO_KEY,
             name="Portfolio",
-            tagline="Montre d'où vient le risque de ton portefeuille.",
+            tagline="Te trouve des sociétés à étudier, sources comprises.",
             long_description=(
-                "Importe ton portefeuille depuis n'importe quel courtier : Iris "
-                "montre d'où vient ton risque, si tu es vraiment diversifié, et "
-                "explique les comptes des entreprises. Iris n'est pas un "
-                "conseiller financier."
+                "Cherche pour toi des sociétés dont les ventes montent fort et dont l'action a "
+                "beaucoup baissé sans raison visible. Tu vois les chiffres, leurs sources, ce qui "
+                "contredit l'idée et le bilan des anciennes. Iris n'est pas un conseiller "
+                "financier."
             ),
             icon="portfolio",
-            state=ModuleState.LOCKED,
+            state=_state(PORTFOLIO_KEY),
             plan=Plan.PRO,
         ),
     )

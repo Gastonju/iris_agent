@@ -44,6 +44,7 @@ from modules.planner.agenda_sync import create_agenda_sync
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
+from modules.portfolio.portfolio import Portfolio
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
@@ -511,6 +512,10 @@ def _start_app(
         wizard.completed.connect(lambda: replay_wizards.remove(wizard))
         wizard.show()
 
+    portfolio = Portfolio(settings)
+    app.aboutToQuit.connect(portfolio.stop)
+    portfolio.start()
+
     planner_db = PlannerDb()
     tasks = TaskList(planner_db)
     calendar = PlannerCalendar(planner_db, tasks)
@@ -557,6 +562,7 @@ def _start_app(
         article_reader=article_reader,
         tutor=tutor,
         email_coach=email_coach if writing_coach is not None else None,
+        portfolio=portfolio,
         todo=tasks,
         calendar=calendar,
         agenda_accounts=agenda_sync,
@@ -572,6 +578,7 @@ def _start_app(
         article_reader.changed.connect(window.schedule_refresh)
     if tutor is not None:
         tutor.changed.connect(window.schedule_refresh)
+    portfolio.changed.connect(window.schedule_refresh)
     # `showMaximized()` seul (sans `show()` avant) ne mémorise jamais la
     # géométrie "normale" de la fenêtre (voir `scripts/dev_home_window.py`).
     window.show()

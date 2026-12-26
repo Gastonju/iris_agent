@@ -12,10 +12,13 @@ from typing import Any
 import pytest
 
 from modules.portfolio.entities.company_accounts import Figure
+from modules.portfolio.use_cases.find_splits import ShareCount
 from modules.portfolio.use_cases.fiscal_years import consecutive_years
 from scripts.market_data import american_accounts, sec
 from scripts.market_data.american_accounts import read_companies
+from scripts.market_data.american_splits import read_split_evidence
 from scripts.market_data.company_report import CompanyReport
+from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import DownloadError
 
 _TODAY = date(2026, 12, 25)
@@ -75,8 +78,9 @@ def _archive(facts: dict[str, Any]) -> io.BytesIO:
 
 
 def _read(facts: dict[str, Any]) -> CompanyReport | None:
-    reports, _, _ = read_companies(_archive(facts), {_CIK: ("CMP",), 99: ("GONE",)}, _TODAY)
-    return reports[0] if reports else None
+    companies = {_CIK: ("CMP",), 99: ("GONE",)}
+    accounts = read_companies(_archive(facts), companies, _TODAY, SourceReport())
+    return accounts.years[0] if accounts.years else None
 
 
 def _income(facts: dict[str, Any]) -> list[float | None]:
@@ -152,7 +156,10 @@ class TestReading:
         )
         report = _read({"us-gaap": facts})
         assert report is not None
-        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
+        assert report.accounts.periods[0].figures == {
+            Figure.NET_INCOME_GROUP: 10,
+            Figure.INTEREST_REVENUE: 80,
+        }
 
     def test_total_sales_far_below_customer_sales_are_left_out(self) -> None:
         facts = _tags(
@@ -171,6 +178,120 @@ class TestReading:
         report = _read({"us-gaap": facts})
         assert report is not None
         assert Figure.OPERATING_PROFIT not in report.accounts.periods[0].figures
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_figure_that_is_not_a_number_is_left_out(self, value: float) -> None:
+        facts = _tags(NetIncomeLoss={"USD": [_row(10)]}, Revenues={"USD": [_row(value)]})
+        report = _read({"us-gaap": facts})
+        assert report is not None
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
+
+
+class TestCoverage:
+    """Chaque société attendue se retrouve quelque part : lue, absente ou refusée."""
+
+    def _report(self, facts: dict[str, Any]) -> SourceReport:
+        report = SourceReport()
+        read_companies(_archive(facts), {_CIK: ("CMP",), 99: ("GONE",)}, _TODAY, report)
+        return report
+
+    def test_companies_are_counted(self) -> None:
+        report = self._report({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]})})
+        assert report.coverage == {
+            "companies_expected": 2,
+            "companies_processed": 1,
+            "companies_without_annual_report": 0,
+            "companies_without_quarterly_report": 1,
+        }
+        assert report.rejected == {}
+
+    def test_companies_without_data_are_named(self) -> None:
+        report = self._report({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]})})
+        assert report.absent == {
+            "not_in_sec_file": ["99"],
+            "without_annual_report": [],
+            "without_quarterly_report": ["1234"],
+        }
+        absent = self._report({"dei": {}}).absent
+        assert absent["without_annual_report"] == absent["without_quarterly_report"] == ["1234"]
+        # La page publiée du manifeste reste courte : la liste est dans le rapport de qualité.
+        assert "absent" not in report.summary()
+
+    def test_refused_company_is_named_with_the_reason_of_its_latest_report(self) -> None:
+        before = {"accn": "0000001234-25-000001", "filed": "2025-02-20"}
+        facts = _tags(
+            NetIncomeLoss={"USD": [_row(10), _row(8, _Y2024, **before)]},
+            Assets={"USD": [_row(-1, (None, "2025-12-31")), _row(-1, (None, _Y2024[1]), **before)]},
+        )
+        reason = self._report({"us-gaap": facts}).rejected["1234"]
+        assert "2025-12-31" in reason
+        assert "négatif" in reason
+
+    def test_unreadable_page_is_named(self) -> None:
+        report = self._report({"us-gaap": {"NetIncomeLoss": {}}})
+        assert report.rejected == {"1234": "page illisible (KeyError)"}
+
+
+class TestSplitEvidence:
+    """Les déclarations qui prouvent une division, sans jamais coûter les comptes."""
+
+    def test_ratios_and_numbers_of_shares(self) -> None:
+        summer, half = ("2026-04-01", "2026-06-30"), ("2026-01-01", "2026-06-30")
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        facts = {
+            "us-gaap": _tags(
+                StockholdersEquityNoteStockSplitConversionRatio1={
+                    "pure": [_row(10, filed="2026-08-01"), _row(2, filed="2019-08-01")]
+                },
+                **{average: {"shares": [_row(99, half), _row(100, summer), _row(90, _Y2024)]}},
+            ),
+            "dei": _tags(
+                EntityCommonStockSharesOutstanding={"shares": [_row(101, (None, "2026-02-10"))]}
+            ),
+        }
+        evidence = read_split_evidence({"facts": facts})
+        assert evidence.ratios == [(date(2026, 8, 1), 10)]
+        filed = date(2026, 2, 20)
+        assert evidence.shares == [
+            [ShareCount(_REPORT, filed, date(2026, 2, 10), 101)],
+            [ShareCount(_REPORT, filed, filed, 100)],
+        ]
+
+    def test_incomplete_rows_never_cost_the_accounts(self) -> None:
+        ratio = "StockholdersEquityNoteStockSplitConversionRatio1"
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        rows = {ratio: {"pure": [{"val": 1}]}, average: {"shares": [_row(5, (None, "2026-06-30"))]}}
+        facts = {"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]}, **rows)}
+        evidence = read_split_evidence({"facts": facts})
+        filed = date(2026, 2, 20)
+        assert (evidence.ratios, evidence.shares[1]) == ([], [ShareCount(_REPORT, filed, filed, 5)])
+        assert read_split_evidence({}).shares == [[], []]
+        assert _income(facts) == [10]
+
+    def test_every_report_of_the_same_day_is_kept_with_its_identity(self) -> None:
+        day = (None, "2026-02-10")
+        fixed = {"accn": "0000001234-26-000002", "form": "10-K/A", "filed": "2026-05-01"}
+        rows = [_row(100, day), _row(100, day), _row(250, day, **fixed), _row(0, day)]
+        facts = {"dei": _tags(EntityCommonStockSharesOutstanding={"shares": rows})}
+        counted, _ = read_split_evidence({"facts": facts}).shares
+        assert set(counted) == {
+            ShareCount(_REPORT, date(2026, 2, 20), date(2026, 2, 10), 100),
+            ShareCount(
+                "0000001234-26-000002", date(2026, 5, 1), date(2026, 2, 10), 250, amended=True
+            ),
+        }
+
+    def test_two_averages_of_the_same_period_are_both_kept(self) -> None:
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        facts = {"us-gaap": _tags(**{average: {"shares": [_row(100), _row(900), _row(7, _Y2024)]}})}
+        _, averages = read_split_evidence({"facts": facts}).shares
+        assert sorted(count.number for count in averages) == [100, 900]
+
+    def test_report_without_its_number_is_not_a_proof(self) -> None:
+        row = _row(100, (None, "2026-02-10"))
+        del row["accn"]
+        facts = {"dei": _tags(EntityCommonStockSharesOutstanding={"shares": [row]})}
+        assert read_split_evidence({"facts": facts}).shares == [[], []]
 
 
 class TestChoiceOfTheReport:
@@ -220,13 +341,61 @@ class TestChoiceOfTheReport:
     def test_unusable_company_is_skipped(self, facts: dict[str, Any]) -> None:
         assert _read(facts) is None
 
+    _BEFORE = {"accn": "0000001234-25-000001", "filed": "2025-02-20"}
+
+    def test_older_years_come_from_the_older_reports(self) -> None:
+        year_2023 = ("2023-01-01", "2023-12-31")
+        rows = [
+            _row(10),
+            _row(8, _Y2024),
+            _row(8, _Y2024, **self._BEFORE),
+            _row(7, year_2023, **self._BEFORE),
+        ]
+        report = _read({"us-gaap": _tags(NetIncomeLoss={"USD": rows})})
+        assert report is not None
+        assert [y.figures[Figure.NET_INCOME_GROUP] for y in report.accounts.periods] == [10, 8, 7]
+        oldest = report.accounts.periods[2].filing
+        assert oldest is not None
+        assert oldest.published == date(2025, 2, 20)
+        assert oldest.source.endswith("0000001234-25-000001-index.htm")
+
+    def test_older_year_that_no_longer_holds_together_is_left_out(self) -> None:
+        # Privé du bénéfice des actions ordinaires, l'exercice 2023 contredit son bénéfice par
+        # action.
+        year_2023 = ("2023-01-01", "2023-12-31")
+        facts = _tags(
+            NetIncomeLoss={
+                "USD": [
+                    _row(10),
+                    _row(8, _Y2024),
+                    _row(8, _Y2024, **self._BEFORE),
+                    _row(7, year_2023, **self._BEFORE),
+                ]
+            },
+            NetIncomeLossAvailableToCommonStockholdersBasic={
+                "USD": [
+                    _row(9, _Y2024),
+                    _row(5, _Y2024, **self._BEFORE),
+                    _row(-1, year_2023, **self._BEFORE),
+                ]
+            },
+            EarningsPerShareBasic={
+                "USD/shares": [
+                    _row(0.5, _Y2024),
+                    _row(0.5, _Y2024, **self._BEFORE),
+                    _row(-0.1, year_2023, **self._BEFORE),
+                ]
+            },
+        )
+        assert _income({"us-gaap": facts}) == [10, 8]
+
 
 class TestQuarters:
     """Les trimestres, tirés de la même page que les comptes annuels."""
 
     def _quarters(self, *rows: dict[str, Any]) -> list[CompanyReport]:
         facts = {"us-gaap": _tags(NetIncomeLoss={"USD": list(rows)})}
-        return read_companies(_archive(facts), {_CIK: ("CMP",)}, _TODAY)[1]
+        return read_companies(_archive(facts), {_CIK: ("CMP",)}, _TODAY, SourceReport()).quarters
 
     def test_source_is_the_report_that_announced_the_quarter(self) -> None:
         summer = ("2026-07-01", "2026-09-30")
@@ -236,6 +405,52 @@ class TestQuarters:
         assert report.published == date(2026, 11, 5)
         assert report.source.endswith("0000001234-26-000007-index.htm")
         assert [p.figures for p in report.accounts.periods] == [{Figure.NET_INCOME_GROUP: 5}]
+
+    def test_figure_published_before_its_period_ends_is_a_typing_error(self) -> None:
+        summer = ("2026-07-01", "2026-09-30")
+        new = _row(5, summer, form="10-Q", accn="0000001234-26-000007", filed="2026-11-05")
+        facts = {
+            "us-gaap": _tags(
+                NetIncomeLoss={"USD": [new]},
+                # Une échéance de dette, écrite en 2020 comme une situation à cette date.
+                LongTermDebt={"USD": [_row(3, (None, "2026-09-30"), filed="2020-11-05")]},
+            )
+        }
+        companies = {_CIK: ("CMP",)}
+        (report,) = read_companies(_archive(facts), companies, _TODAY, SourceReport()).quarters
+        assert report.published == date(2026, 11, 5)
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 5}
+
+    @pytest.mark.parametrize("form", ["DEF 14A", "PRER14A", "DEFM14A", "DEF 14C"])
+    def test_pay_table_of_the_annual_meeting_is_not_an_account(self, form: str) -> None:
+        # Le même jour que le rapport annuel, avec des millions pris pour des milliers.
+        parts = [
+            _row(value, (start, end), form="10-Q", filed="2025-11-05")
+            for value, start, end in (
+                (2, "2025-01-01", "2025-03-31"),
+                (2, "2025-04-01", "2025-06-30"),
+                (3, "2025-07-01", "2025-09-30"),
+                (7, "2025-01-01", "2025-09-30"),
+            )
+        ]
+        summer = _row(5, ("2026-07-01", "2026-09-30"), form="10-Q", filed="2026-11-05")
+        (report,) = self._quarters(*parts, summer, _row(10), _row(10_000, form=form))
+        by_end = {p.end: p.figures[Figure.NET_INCOME_GROUP] for p in report.accounts.periods}
+        assert by_end[date(2025, 12, 31)] == 3
+
+    def test_diluted_shares_of_zero_are_an_empty_box(self) -> None:
+        summer = ("2026-07-01", "2026-09-30")
+        shares = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        new = {"form": "10-Q", "filed": "2026-11-05"}
+        facts = {
+            "us-gaap": _tags(
+                NetIncomeLoss={"USD": [_row(5, summer, **new)]},
+                **{shares: {"shares": [_row(0, summer, **new)]}},
+            )
+        }
+        companies = {_CIK: ("CMP",)}
+        (report,) = read_companies(_archive(facts), companies, _TODAY, SourceReport()).quarters
+        assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 5}
 
     def test_company_that_stopped_publishing_is_left_out(self) -> None:
         old = _row(5, ("2026-01-01", "2026-03-31"), form="10-Q", filed="2026-05-05")
@@ -259,7 +474,7 @@ class TestFiles:
 
     def test_broken_archive_is_refused(self) -> None:
         with pytest.raises(ValueError, match="abîmée"):
-            read_companies(io.BytesIO(b"<html>refus</html>"), {}, _TODAY)
+            read_companies(io.BytesIO(b"<html>refus</html>"), {}, _TODAY, SourceReport())
 
 
 class TestMissingReports:
@@ -298,10 +513,11 @@ class TestMissingReports:
             raise AssertionError(name)
 
         monkeypatch.setattr(american_accounts, "download", download)
-        reports, _ = american_accounts.download_accounts(
-            self._CONTACT, {_CIK: ("CMP",)}, _TODAY, known or set()
+        self.report = SourceReport()
+        accounts = american_accounts.download_accounts(
+            self._CONTACT, {_CIK: ("CMP",)}, _TODAY, known or set(), self.report
         )
-        return reports, asked
+        return accounts.years, asked
 
     @staticmethod
     def _quarter(line: str) -> str:

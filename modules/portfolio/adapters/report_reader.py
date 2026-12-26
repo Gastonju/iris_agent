@@ -9,7 +9,9 @@ chiffre à l'étiquette ou au format inconnus est laissé de côté.
 from __future__ import annotations
 
 import logging
+import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -19,13 +21,17 @@ from typing import IO
 from xml.parsers import expat
 
 from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, AccountingStandard
-from modules.portfolio.entities.company_accounts import CompanyAccounts
+from modules.portfolio.entities.company_accounts import SHARES, CompanyAccounts
 from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accounts
 
 logger = logging.getLogger(__name__)
 
-# Morceau reconnaissable de l'adresse de chaque norme : le reste change tous les ans.
-_STANDARDS = {"/ifrs-full": IFRS, "fasb.org/us-gaap/": US_GAAP}
+# Adresse officielle de chaque norme. Seule la date change, tous les ans : une société ne doit
+# pas pouvoir faire passer ses propres étiquettes pour les officielles.
+_STANDARDS = (
+    (re.compile(r"https?://xbrl\.ifrs\.org/taxonomy/\d{4}-\d\d-\d\d/ifrs-full"), IFRS),
+    (re.compile(r"https?://fasb\.org/us-gaap/\d{4}(-\d\d-\d\d)?"), US_GAAP),
+)
 
 # Façons d'écrire un nombre, sans tirets : le nom change selon la version de la norme.
 _COMMA_DECIMAL = {"numcommadecimal", "numdotcomma", "numspacecomma"}
@@ -35,6 +41,10 @@ _ZERO = {"fixedzero", "zerodash", "numdash"}
 _XSI_NIL = "http://www.w3.org/2001/XMLSchema-instance nil"
 _REPORT_SUFFIXES = (".xhtml", ".html", ".htm")
 _MAX_REPORT_BYTES = 400_000_000
+# Balises ouvertes les unes dans les autres : un vrai rapport reste loin de cette limite.
+_MAX_DEPTH = 500
+# Ce que lève une archive abîmée, chiffrée ou compressée autrement, selon l'endroit du défaut.
+_BROKEN_ARCHIVE = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 _CHUNK_BYTES = 1 << 20
 
 
@@ -74,6 +84,13 @@ def read_report(source: IO[bytes]) -> CompanyAccounts:
     if not zipfile.is_zipfile(source):
         source.seek(0)
         return _read_page(source)
+    try:
+        return _read_archive(source)
+    except _BROKEN_ARCHIVE as error:
+        raise ReportError(f"archive abîmée ({type(error).__name__})") from error
+
+
+def _read_archive(source: IO[bytes]) -> CompanyAccounts:
     with zipfile.ZipFile(source) as archive:
         pages = [
             entry
@@ -110,12 +127,13 @@ class _TaggedPage:
         self._context = _Context()
         self._unit = ""
         self._text: list[str] | None = None
+        self._depth = 0
 
     def read(self, page: IO[bytes]) -> None:
         """Parcourt la page.
 
         Raises:
-            ReportError: La page est mal formée.
+            ReportError: La page est mal formée, ou trop grosse.
         """
         parser = expat.ParserCreate(namespace_separator=" ")
         parser.buffer_text = True
@@ -123,13 +141,20 @@ class _TaggedPage:
         parser.StartElementHandler = self._on_start
         parser.EndElementHandler = self._on_end
         parser.CharacterDataHandler = self._on_text
-        # Aucun rapport n'en a besoin : une entité maison sert surtout à saturer la mémoire.
+        # Aucun rapport n'en a besoin : une entité maison sert surtout à saturer la mémoire, ou
+        # à lire un fichier de la machine. Rien d'extérieur à la page n'est jamais chargé.
+        parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+        parser.StartDoctypeDeclHandler = self._on_doctype
         parser.EntityDeclHandler = self._on_entity
+        read = 0
         try:
             while chunk := page.read(_CHUNK_BYTES):
+                read += len(chunk)
+                if read > _MAX_REPORT_BYTES:
+                    raise ReportError("rapport trop gros")
                 parser.Parse(chunk, False)
             parser.Parse(b"", True)
-        except (expat.ExpatError, ValueError, zipfile.BadZipFile) as error:
+        except (expat.ExpatError, ValueError, *_BROKEN_ARCHIVE) as error:
             raise ReportError(f"page mal formée ({type(error).__name__})") from error
 
     def accounts(self) -> CompanyAccounts:
@@ -138,7 +163,7 @@ class _TaggedPage:
         Raises:
             ReportError: Aucun bénéfice annuel étiqueté, donc aucun exercice reconnaissable.
         """
-        for standard in _STANDARDS.values():
+        for _, standard in _STANDARDS:
             amounts = (self._tagged_amount(f) for f in self._facts if f.standard is standard)
             if accounts := build_accounts((a for a in amounts if a is not None), standard):
                 return accounts
@@ -161,10 +186,19 @@ class _TaggedPage:
         if prefix and (standard := _standard(uri)):
             self._prefixes[prefix] = standard
 
+    def _on_doctype(
+        self, _name: str, _system: str | None, _public: str | None, has_own_rules: bool
+    ) -> None:
+        if has_own_rules:
+            raise ValueError("règles déclarées dans la page")
+
     def _on_entity(self, *_: object) -> None:
         raise ValueError("entité déclarée dans la page")
 
     def _on_start(self, name: str, attributes: dict[str, str]) -> None:
+        self._depth += 1
+        if self._depth > _MAX_DEPTH:
+            raise ValueError("balises trop imbriquées")
         uri, _, tag = name.rpartition(" ")
         if (standard := _standard(uri)) and tag in standard.tags:
             self._open_facts.append(_Fact(attributes, standard, tag, bare=True))
@@ -190,6 +224,7 @@ class _TaggedPage:
             fact.text += text
 
     def _on_end(self, name: str) -> None:
+        self._depth -= 1
         uri, _, tag = name.rpartition(" ")
         if (standard := _standard(uri)) and tag in standard.tags:
             self._facts.append(self._open_facts.pop())
@@ -204,9 +239,10 @@ class _TaggedPage:
                 self._context.dates[kind] = date.fromisoformat(self._take_text()[:10])
             case "measure":
                 measure = self._take_text()
+                name_only = measure.rpartition(":")[2]
                 # Bénéfice par action : la devise d'abord, les actions ensuite.
-                if ":" in measure and "iso4217" in measure:
-                    self._units.setdefault(self._unit, measure.rpartition(":")[2])
+                if (":" in measure and "iso4217" in measure) or name_only == SHARES:
+                    self._units.setdefault(self._unit, name_only)
 
     def _take_text(self) -> str:
         text = "".join(self._text or ()).strip()
@@ -217,7 +253,7 @@ class _TaggedPage:
 @lru_cache(maxsize=256)
 def _standard(uri: str) -> AccountingStandard | None:
     """Norme comptable désignée par une adresse, si elle est connue."""
-    return next((standard for part, standard in _STANDARDS.items() if part in uri), None)
+    return next((standard for address, standard in _STANDARDS if address.fullmatch(uri)), None)
 
 
 def _amount(fact: _Fact) -> float | None:

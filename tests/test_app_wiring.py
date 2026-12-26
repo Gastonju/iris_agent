@@ -24,6 +24,8 @@ from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
 from modules.planner.planner_db import PlannerDb
+from modules.portfolio.adapters.ideas_feed import IdeasFeed
+from modules.portfolio.portfolio import Portfolio
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
@@ -48,7 +50,10 @@ from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.selection import DragGesture, SelectionReading
+from shared.web_file import WebFile
+from tests._ideas import book, edition
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
+from tests._statements import TODAY
 from tests._writing_coach_scene import wait_for
 
 _Launch = Callable[..., tuple[IrisSimulation, HomeWindow]]
@@ -92,6 +97,7 @@ def launch(
     started: list[tuple[IrisSimulation, QLocalServer]] = []
     coaches: list[WritingCoach | Tutor] = []
     readers: list[ArticleReader] = []
+    portfolios: list[Portfolio] = []
     monkeypatch.setattr(main, "SettingsStore", lambda: SettingsStore(tmp_path / "settings.json"))
     monkeypatch.setattr(main, "PlannerDb", lambda: PlannerDb(tmp_path / "planner.db"))
     monkeypatch.setattr(main, "restore_appearance", lambda settings: None)
@@ -133,6 +139,16 @@ def launch(
         )
         return readers[-1]
 
+    def _build_portfolio(settings: SettingsStore) -> Portfolio:
+        def download(address: str, max_bytes: int) -> WebFile | None:
+            del max_bytes
+            path = tmp_path / "online" / address.rpartition("/")[2]
+            return WebFile(address, path.read_bytes()) if path.exists() else None
+
+        feed = IdeasFeed(tmp_path / "portfolio", download)
+        portfolios.append(Portfolio(settings, feed, run=lambda work: work(), today=lambda: TODAY))
+        return portfolios[-1]
+
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
         if fast:
             enable_fast_mode(monkeypatch, 20)
@@ -142,6 +158,7 @@ def launch(
         monkeypatch.setattr(main, "build_writing_coach", _build_writing_coach)
         monkeypatch.setattr(main, "build_article_reader", _build_article_reader)
         monkeypatch.setattr(main, "build_tutor", _build_tutor)
+        monkeypatch.setattr(main, "Portfolio", _build_portfolio)
         args = argparse.Namespace(fast=fast, fast_seconds=20)
         window, _tray, server = main._start_app(qt_app, args)
         started.append((iris, server))
@@ -153,7 +170,7 @@ def launch(
         qt_app.aboutToQuit.disconnect(iris.guard.stop)
         iris.guard.stop()
         server.close()
-    for module in (*coaches, *readers):
+    for module in (*coaches, *readers, *portfolios):
         qt_app.aboutToQuit.disconnect(module.stop)
         module.stop()
 
@@ -450,6 +467,28 @@ def test_the_reading_agreement_can_be_withdrawn_in_the_consents(
     wait_for(qt_app, lambda: _consent_toggle(window, READING_AI_TITLE).isChecked())
     _consent_toggle(window, READING_AI_TITLE).toggled.emit(False)
     assert not _article_reader(window).ai_consent_granted
+
+
+def test_an_idea_found_while_iris_is_running_is_announced(
+    launch: _Launch, qt_app: QApplication, tmp_path: Path
+) -> None:
+    """Sans rien demander, et sans redémarrer."""
+    _iris, window = launch()
+    portfolio = window._portfolio
+    assert isinstance(portfolio, Portfolio) and portfolio.status is ModuleStatus.STARTING
+
+    def is_announced() -> bool:
+        said = [label.text() for label in window.findChildren(QLabel)]
+        return "Une nouvelle idée à étudier" in said
+
+    assert not is_announced()
+    edition(tmp_path, book()).rename(tmp_path / "online")
+    portfolio._ask()
+    wait_for(qt_app, is_announced)
+
+    _restarted, new_window = launch()
+    assert new_window._portfolio is not portfolio
+    assert new_window._portfolio is not None and new_window._portfolio.ideas == book().ideas
 
 
 def _consent_toggle(window: HomeWindow, title: str) -> ToggleSwitch:

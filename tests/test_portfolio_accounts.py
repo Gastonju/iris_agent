@@ -8,10 +8,27 @@ from datetime import date
 
 import pytest
 
+from modules.portfolio.adapters import report_reader
 from modules.portfolio.adapters.report_reader import ReportError, read_report
-from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
+from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, AccountingStandard
+from modules.portfolio.entities.company_accounts import (
+    COUNTED_IN_SHARES,
+    NEVER_NEGATIVE,
+    CompanyAccounts,
+    Figure,
+    FiledAccounts,
+    Filing,
+    FiscalPeriod,
+    Origin,
+    Rejection,
+)
 from modules.portfolio.entities.isin import is_valid_isin, isin_from_national_code
+from modules.portfolio.use_cases.build_accounts import has_impossible_sign
 from modules.portfolio.use_cases.check_accounts import find_problems
+from modules.portfolio.use_cases.extend_history import (
+    MOST_YEARS,
+    extend_history,
+)
 
 _TODAY = date(2026, 12, 25)
 _HEADER = """<?xml version="1.0" encoding="UTF-8"?>{doctype}
@@ -32,6 +49,7 @@ _HEADER = """<?xml version="1.0" encoding="UTF-8"?>{doctype}
  <xbrli:endDate>2025-12-31</xbrli:endDate></xbrli:period></xbrli:context>
 <xbrli:unit id="eur"><xbrli:measure>iso4217:EUR</xbrli:measure></xbrli:unit>
 <xbrli:unit id="nok"><xbrli:measure>iso4217:NOK</xbrli:measure></xbrli:unit>
+<xbrli:unit id="count"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>
 <xbrli:unit id="each"><xbrli:divide><xbrli:unitNumerator><xbrli:measure>iso4217:EUR
  </xbrli:measure></xbrli:unitNumerator><xbrli:unitDenominator><xbrli:measure>xbrli:shares
  </xbrli:measure></xbrli:unitDenominator></xbrli:divide></xbrli:unit>
@@ -163,6 +181,245 @@ class TestReadEsef:
         with pytest.raises(ReportError):
             read_report(page)
 
+    @pytest.mark.parametrize(
+        "doctype",
+        [
+            '<!DOCTYPE html [<!ENTITY a "aa"><!ENTITY b "&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;">]>',
+            '<!DOCTYPE html [<!ENTITY file SYSTEM "file:///etc/passwd">]>',
+            '<!DOCTYPE html [<!ENTITY % far SYSTEM "http://127.0.0.1/x.dtd"> %far;]>',
+            "<!DOCTYPE html [<!ELEMENT html ANY>]>",
+        ],
+        ids=["entités en cascade", "fichier de la machine", "règles d'un autre site", "règles"],
+    )
+    def test_page_with_its_own_rules_is_refused(self, doctype: str) -> None:
+        with pytest.raises(ReportError, match="mal formée"):
+            read_report(_page(_PROFIT, doctype=doctype))
+
+    def test_ordinary_doctype_is_accepted_and_never_fetched(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def no_network(*_: object, **__: object) -> None:
+            raise AssertionError("aucun accès au réseau")
+
+        monkeypatch.setattr("socket.socket.connect", no_network)
+        doctype = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0//EN" "http://www.w3.org/x.dtd">'
+        assert read_report(_page(_PROFIT, doctype=doctype)).periods
+
+    def test_too_deep_or_too_big_document_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with pytest.raises(ReportError, match="mal formée"):
+            read_report(_page(_PROFIT, "<p>" * 5_000 + "</p>" * 5_000))
+        monkeypatch.setattr(report_reader, "_MAX_REPORT_BYTES", 1_000)
+        with pytest.raises(ReportError, match="trop gros"):
+            read_report(_page(_PROFIT))
+
+    def test_broken_archive_is_refused_without_a_crash(self) -> None:
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as files:
+            files.writestr("report.xhtml", _page(_PROFIT).read())
+        whole = archive.getvalue()
+        directory = whole.rindex(b"PK\x01\x02")
+        damaged = {
+            "données": whole[:60] + bytes(40) + whole[100:],
+            "chiffré": whole[: directory + 8] + b"\x01" + whole[directory + 9 :],
+            "compression inconnue": whole[: directory + 10] + b"\x63" + whole[directory + 11 :],
+        }
+        assert read_report(io.BytesIO(whole)).periods
+        for content in damaged.values():
+            with pytest.raises(ReportError):
+                read_report(io.BytesIO(content))
+
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "https://own.example/ifrs-full",
+            "https://own.example/xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full",
+            "https://xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full/own",
+            "https://xbrl.ifrs.org.example/taxonomy/2024-03-27/ifrs-full",
+        ],
+    )
+    def test_only_the_official_address_makes_an_official_tag(self, address: str) -> None:
+        page = _page(_PROFIT).read().decode()
+        official = "https://xbrl.ifrs.org/taxonomy/2024-03-27/ifrs-full"
+        assert official in page
+        with pytest.raises(ReportError, match="aucun exercice"):
+            read_report(io.BytesIO(page.replace(official, address).encode()))
+
+    def test_origin_of_each_figure_is_kept(self) -> None:
+        accounts = read_report(
+            _page(
+                _PROFIT,
+                _fact("ifrs-full:RevenueFromContractsWithCustomers", "5"),
+                _fact("ifrs-full:Assets", "42", "e25"),
+                _fact("ifrs-full:Assets", "43", "e25"),
+            )
+        )
+        year = accounts.periods[0]
+        assert accounts.standard == "ifrs-full"
+        assert year.origins[Figure.REVENUE] == Origin("RevenueFromContractsWithCustomers")
+        assert not year.origins[Figure.REVENUE].derived
+        assert year.rejected == {Figure.ASSETS: Rejection.SELF_CONTRADICTED}
+        assert year.origins.keys() == year.figures.keys()
+
+    def test_two_roundings_of_the_same_figure_are_not_a_contradiction(self) -> None:
+        exact = _fact("ifrs-full:Revenue", "4279271600", decimals="0")
+        rounded = _fact("ifrs-full:Revenue", "4.3", scale="9", decimals="-8")
+        assert _figures(rounded, exact)[Figure.REVENUE] == 4_279_271_600
+
+    def test_number_of_shares_has_no_currency(self) -> None:
+        figures = _figures(
+            _fact("ifrs-full:AdjustedWeightedAverageShares", "2.5", scale="6", unit="count"),
+            # Le même chiffre en euros n'est pas un nombre d'actions.
+            _fact("ifrs-full:NumberOfSharesOutstanding", "3", "e25", scale="6"),
+            _fact("ifrs-full:DilutedEarningsLossPerShare", "0.36", unit="each"),
+        )
+        assert figures[Figure.DILUTED_SHARES] == 2_500_000
+        assert figures[Figure.EPS_DILUTED] == 0.36
+        assert Figure.SHARES_OUTSTANDING not in figures
+
+    def test_combined_debt_and_its_parts_are_different_figures(self) -> None:
+        figures = _figures(
+            _fact("ifrs-full:Borrowings", "90", "e25"),
+            _fact("ifrs-full:LongtermBorrowings", "60", "e25"),
+            _fact("ifrs-full:CurrentPortionOfLongtermBorrowings", "30", "e25"),
+        )
+        assert figures[Figure.DEBT] == 90
+        assert figures[Figure.NONCURRENT_DEBT] == 60
+        assert figures[Figure.CURRENT_PORTION_OF_DEBT] == 30
+
+    def test_expense_written_as_an_income_is_refused(self) -> None:
+        accounts = read_report(
+            _page(
+                _PROFIT,
+                _fact("ifrs-full:CostOfSales", "5", sign="-"),
+                _fact("ifrs-full:IncomeTaxExpenseContinuingOperations", "2", sign="-"),
+            )
+        )
+        year = accounts.periods[0]
+        assert year.rejected == {Figure.COST_OF_REVENUE: Rejection.UNEXPECTED_SIGN}
+        # Un crédit d'impôt, lui, est négatif pour de bon.
+        assert year.figures[Figure.INCOME_TAX] == -2
+
+
+class TestTags:
+    """Les étiquettes officielles de chaque chiffre."""
+
+    @pytest.mark.parametrize("standard", [IFRS, US_GAAP], ids=lambda standard: standard.name)
+    def test_a_tag_never_names_two_figures(self, standard: AccountingStandard) -> None:
+        # Seule exception, voulue : une société sans dilution publie un seul bénéfice par action.
+        groups = {**standard.flows, **standard.balances}
+        names = [(tag, figure) for figure, tags in groups.items() for tag in tags]
+        shared = {tag for tag, _ in names if sum(tag == other for other, _ in names) > 1}
+        assert all("BasicAndDiluted" in tag for tag in shared)
+        assert not standard.flows.keys() & standard.balances.keys()
+
+    @pytest.mark.parametrize("figure", sorted(NEVER_NEGATIVE - {Figure.ASSETS}))
+    def test_impossible_sign(self, figure: Figure) -> None:
+        assert has_impossible_sign(figure, -1)
+        assert not has_impossible_sign(figure, 1)
+        # Zéro stock est une réponse ; zéro action n'en est pas une.
+        assert has_impossible_sign(figure, 0) is (figure in COUNTED_IN_SHARES)
+
+    def test_negative_assets_condemn_the_whole_report(self) -> None:
+        assert not has_impossible_sign(Figure.ASSETS, -1)
+
+    @pytest.mark.parametrize("figure", [Figure.INCOME_TAX, Figure.CLAIMS, Figure.NET_INCOME])
+    def test_figure_that_can_really_be_negative(self, figure: Figure) -> None:
+        assert not has_impossible_sign(figure, -1)
+
+
+def _filed(
+    year: int, *years: dict[Figure, float], currency: str = "USD", standard: str = "us-gaap"
+) -> FiledAccounts:
+    """Rapport sur l'exercice `year`, puis les précédents."""
+    periods = tuple(
+        FiscalPeriod(
+            date(year - rank, 1, 1),
+            date(year - rank, 12, 31),
+            figures,
+            {figure: Origin("Tag") for figure in figures},
+        )
+        for rank, figures in enumerate(years)
+    )
+    filing = Filing(date(year + 1, 2, 20), f"rapport {year}")
+    return FiledAccounts(CompanyAccounts(currency, periods, standard), filing)
+
+
+_SALES, _GOODWILL = Figure.REVENUE, Figure.GOODWILL
+
+
+class TestExtendHistory:
+    """Les rapports précédents complètent le dernier, chiffre par chiffre."""
+
+    def test_older_years_say_which_report_they_come_from(self) -> None:
+        latest = _filed(2025, {_SALES: 130}, {_SALES: 120}).accounts
+        older = [
+            _filed(2024, {_SALES: 120}, {_SALES: 110}, {_SALES: 100}),
+            _filed(2023, {_SALES: 110}, {_SALES: 100}, {_SALES: 90}),
+        ]
+        linked = extend_history(latest, older)
+        assert [year.end.year for year in linked.periods] == [2025, 2024, 2023, 2022, 2021]
+        assert [year.figures[_SALES] for year in linked.periods] == [130, 120, 110, 100, 90]
+        assert [year.filing and year.filing.source for year in linked.periods] == [
+            None,
+            None,
+            "rapport 2024",
+            "rapport 2024",
+            "rapport 2023",
+        ]
+        assert linked.periods[:2] == latest.periods
+        assert linked.periods[4].origins == {_SALES: Origin("Tag")}
+
+    def test_figure_measured_differently_since_then_is_refused(self) -> None:
+        # Les ventes de 2024 ont été corrigées ; le prix des rachats, non.
+        latest = _filed(2025, {_SALES: 90}, {_SALES: 80, _GOODWILL: 7}).accounts
+        older = [_filed(2024, {_SALES: 120, _GOODWILL: 7}, {_SALES: 110, _GOODWILL: 6})]
+        before = extend_history(latest, older).periods[2]
+        assert before.figures == {_GOODWILL: 6}
+        assert before.rejected == {_SALES: Rejection.SCOPE_CHANGED}
+
+    def test_broken_thread_is_never_tied_again_further_back(self) -> None:
+        latest = _filed(2025, {_SALES: 90, _GOODWILL: 7}, {_SALES: 80, _GOODWILL: 7}).accounts
+        older = [
+            _filed(2024, {_SALES: 120, _GOODWILL: 7}, {_SALES: 110, _GOODWILL: 6}, {_GOODWILL: 5}),
+            _filed(2022, {_SALES: 100, _GOODWILL: 5}, {_SALES: 90, _GOODWILL: 4}),
+        ]
+        linked = extend_history(latest, older)
+        assert [year.end.year for year in linked.periods] == [2025, 2024, 2023, 2022, 2021]
+        assert all(_SALES not in year.figures for year in linked.periods[2:])
+        assert linked.periods[4].figures == {_GOODWILL: 4}
+
+    def test_figure_without_a_common_year_is_not_linked(self) -> None:
+        latest = _filed(2025, {_SALES: 90}, {_SALES: 80}).accounts
+        older = [_filed(2024, {_SALES: 80, _GOODWILL: 7}, {_SALES: 70, _GOODWILL: 6})]
+        before = extend_history(latest, older).periods[2]
+        assert before.figures == {_SALES: 70}
+        assert before.rejected == {}
+
+    def test_a_year_without_any_comparable_figure_ends_the_history(self) -> None:
+        latest = _filed(2025, {_SALES: 90}, {_SALES: 80}).accounts
+        older = [_filed(2024, {_SALES: 120}, {_SALES: 110}, {_SALES: 100})]
+        assert extend_history(latest, older) == latest
+
+    @pytest.mark.parametrize("change", [{"currency": "EUR"}, {"standard": "ifrs-full"}])
+    def test_other_currency_or_standard_is_never_linked(self, change: dict[str, str]) -> None:
+        latest = _filed(2025, {_SALES: 90}, {_SALES: 80}).accounts
+        older = [_filed(2024, {_SALES: 80}, {_SALES: 70}, **change)]
+        assert extend_history(latest, older) == latest
+
+    def test_a_missing_report_leaves_no_hole(self) -> None:
+        latest = _filed(2025, {_SALES: 90}).accounts
+        assert extend_history(latest, [_filed(2023, {_SALES: 70})]) == latest
+
+    def test_rounding_is_not_a_change(self) -> None:
+        latest = _filed(2025, {_SALES: 90}, {_SALES: 1_000}).accounts
+        older = [_filed(2024, {_SALES: 1_004}, {_SALES: 70})]
+        assert extend_history(latest, older).periods[2].figures == {_SALES: 70}
+
+    def test_only_a_few_years_are_kept(self) -> None:
+        latest = _filed(2025, {_SALES: 90}).accounts
+        older = [_filed(2025, *({_SALES: 90} for _ in range(12)))]
+        assert len(extend_history(latest, older).periods) == MOST_YEARS
+
 
 def _year(end: date = date(2025, 12, 31), **figures: float) -> CompanyAccounts:
     named = {Figure(name): value for name, value in figures.items()}
@@ -173,7 +430,7 @@ class TestFindProblems:
     """Une mauvaise lecture se voit avant d'être montrée."""
 
     def test_sound_accounts(self) -> None:
-        accounts = _year(assets=100, equity_and_liabilities=100, net_income_group=-1, eps_basic=-2)
+        accounts = _year(assets=100, equity_and_liabilities=100, net_income_group=-10, eps_basic=-2)
         assert find_problems(accounts, _TODAY) == []
 
     def test_loss_of_the_group_can_be_a_profit_for_common_shares(self) -> None:
@@ -188,6 +445,8 @@ class TestFindProblems:
             (_year(assets=-5), "négatif"),
             (_year(net_income_group=5, eps_basic=-1), "signes contraires"),
             (_year(net_income_group=-5, net_income_common=5, eps_basic=1), "deux signes"),
+            (_year(net_income_group=5, eps_basic=5_000), "plus grand que le bénéfice"),
+            (_year(net_income_group=-5, eps_diluted=-6), "plus grand que le bénéfice"),
             (_year(end=date(2025, 3, 31)), "durée anormale"),
             (_year(end=date(2026, 12, 31)), "pas encore terminé"),
         ],

@@ -7,6 +7,7 @@ import pytest
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
+    PORTFOLIO_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
     ModuleState,
@@ -15,7 +16,9 @@ from shared.launcher.module_catalog import (
     supported_modules,
 )
 
-_EVERY_MODULE = frozenset({WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY})
+_EVERY_MODULE = frozenset(
+    {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+)
 
 
 def test_build_catalog_returns_free_pro_premium_in_order() -> None:
@@ -37,9 +40,12 @@ def test_build_catalog_matches_plan_grid_module_count() -> None:
 @pytest.mark.parametrize(
     ("platform", "expected"),
     [
-        ("win32", ["focus_guard", "writing_coach", "email_coach", "tutor", "article_reader"]),
-        ("darwin", ["focus_guard"]),
-        ("linux", ["focus_guard"]),
+        (
+            "win32",
+            ["focus_guard", "writing_coach", "email_coach", "tutor", "article_reader", "portfolio"],
+        ),
+        ("darwin", ["focus_guard", "portfolio"]),
+        ("linux", ["focus_guard", "portfolio"]),
     ],
 )
 def test_only_the_modules_that_exist_are_active(
@@ -82,6 +88,12 @@ def test_every_module_has_a_long_description() -> None:
     for section in sections:
         for module in section.modules:
             assert module.long_description.strip() != ""
+
+
+def test_portfolio_says_it_is_not_a_financial_adviser() -> None:
+    """Le texte de la présentation ne promet ni conseil ni gain."""
+    modules = {m.key: m for section in build_catalog(_EVERY_MODULE) for m in section.modules}
+    assert "Iris n'est pas un conseiller financier." in modules["portfolio"].long_description
 
 
 def test_autonomous_actions_description_requires_confirmation() -> None:
