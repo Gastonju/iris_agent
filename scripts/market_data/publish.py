@@ -22,6 +22,7 @@ from modules.portfolio.entities.company_accounts import (
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.daily_price import DailyPrice, replace_prices
 from modules.portfolio.entities.quote import ShareKind
+from modules.portfolio.entities.security import Security
 from scripts.market_data.american_companies import CompanyProfile
 from scripts.market_data.american_prices import ReferencePrice
 from scripts.market_data.american_results import ReleaseDay
@@ -34,6 +35,7 @@ from scripts.market_data.datasets import (
     AMERICAN_SHARE_KINDS,
     AMERICAN_TICKERS,
     SEC_REFERENCE_PRICES,
+    SECURITIES,
     Family,
 )
 from scripts.market_data.record_checks import READING, SCOPE, check_release, filing_number
@@ -187,6 +189,30 @@ def published_companies_day(directory: Path) -> date | None:
     """Dépôt le plus récent parmi les fiches déjà publiées, `None` s'il n'y en a pas."""
     rows = _read_table(directory / AMERICAN_COMPANIES.file_name())
     return max((date.fromisoformat(row[3]) for row in rows), default=None)
+
+
+def write_securities(day: date, securities: Iterable[Security], directory: Path) -> Path:
+    """Remplace la liste des titres échangés en Europe.
+
+    Args:
+        day: Jour de la liste de l'ESMA.
+        securities: Ses titres.
+        directory: Dossier de sortie.
+    """
+    return _write_table(
+        directory / SECURITIES.file_name(),
+        SECURITIES,
+        (
+            (s.isin, s.name, " ".join(s.aliases), s.kind, s.income or "", s.places, day)
+            for s in securities
+        ),
+    )
+
+
+def published_securities_day(directory: Path) -> date | None:
+    """Jour de la liste des titres déjà publiée, `None` s'il n'y en a pas."""
+    rows = _read_table(directory / SECURITIES.file_name())
+    return date.fromisoformat(rows[0][-1]) if rows else None
 
 
 def write_releases(found: ReleaseDay, directory: Path) -> Path:

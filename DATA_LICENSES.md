@@ -16,6 +16,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | SEC, métiers et pays (`sec_companies`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, annonces de résultats (`sec_releases`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | info-financiere.gouv.fr (`french_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
+| ESMA, liste des titres (`esma_securities`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Idées calculées par Iris (`ideas`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 
 Ce que veut dire chaque statut :
@@ -230,6 +231,31 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   au plus, et ne relit pas un rapport déjà lu.
 - **Question ouverte** : la fiche du jeu de données lui-même laisse le champ « licence » vide. C'est la
   phrase valable pour tout le site qui fonde la publication.
+
+## ESMA, liste des titres : `esma_securities`
+
+- **Statut** : `restricted`, relu le 2026-12-26, à cause de la question ouverte plus bas.
+- **Preuve** : [mentions légales des registres de l'ESMA](https://registers.esma.europa.eu/publication/legalNoticePage) :
+  « *Reproduction of all information on this site (REGISTERS information) is authorised except as
+  otherwise stated, provided the source is acknowledged* ».
+- **Fournisseur** : ESMA, l'autorité européenne des marchés financiers. Chaque bourse d'Europe doit
+  lui déclarer les titres qu'elle échange (registre FIRDS).
+- **Données** : code ISIN, nom, nature (action, certificat d'action étrangère, ETF), ce que l'ETF fait
+  de ses dividendes, et nombre de bourses où il s'échange. Aucun cours, aucun code américain CUSIP ou
+  britannique SEDOL à part.
+- **Adresses** : `https://registers.esma.europa.eu/solr/esma_registers_firds_files/select` pour la
+  liste des fichiers, puis `https://firds.esma.europa.eu/firds/…`
+- **Republier** : permis en citant la source. Un contenu transformé doit le dire (« *must be stated
+  explicitly* »), et un document vendu doit préciser que l'information « *may be obtained free of charge
+  through the REGISTERS* ».
+- **Mention** : « Source: ESMA, FIRDS register. List selected and simplified by Iris. »
+- **Nombre de demandes** : aucune limite écrite trouvée. La liste sort une fois par semaine : Iris ne
+  télécharge ses trois fichiers que s'ils sont nouveaux.
+- **Question ouverte** : l'ESMA réserve les droits d'autrui (« *Where copyright vests in a third
+  party, permission for reproduction must be obtained from this copyright holder* »). Or le code ISIN
+  d'un titre américain ou canadien contient son code CUSIP, dont l'éditeur vend l'usage. Ici, le code
+  vient tel quel d'un registre public officiel ; Iris n'en calcule aucun et ne publie pas de code
+  CUSIP. À éclaircir avant toute offre payante.
 
 ## Idées calculées par Iris : `ideas`
 
