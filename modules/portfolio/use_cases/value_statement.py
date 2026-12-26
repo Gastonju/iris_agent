@@ -45,6 +45,9 @@ _SAME_COUNT_FACTOR = Decimal("2.5")
 _SMALLEST_EPS_TO_COMPARE = Decimal("0.02")
 _SMALLEST_EPS_TO_DIVIDE_BY = Decimal("0.5")
 _ROUNDING = Decimal("0.005")
+# Au-delà, la moyenne d'un exercice s'écarte de plus d'un cinquième du nombre du dernier jour dans
+# une société sur trois : entrée en bourse, grosse augmentation de capital, fusion.
+_STEADY_COUNT_FACTOR = Decimal("1.25")
 # Des sociétés écrivent tous leurs nombres d'actions en milliers ou en millions : ils se confirment
 # alors à tort. Le bénéfice par action, lui, montre l'erreur, et la prouve s'il tombe juste.
 _UNIT_ERRORS = (Decimal(1000), Decimal(1_000_000))
@@ -249,13 +252,39 @@ def _share_count(statement: Statement, witnesses: Iterable[Statement]) -> Found:
     ]
     if isinstance(closing, Amount) and _is_confirmed(closing, average, *implied, *before):
         return closing
+    unconfirmed = Gap(Reason.UNCONFIRMED_SHARE_COUNT, (Figure.SHARES_OUTSTANDING,))
+    if _has_moved(statement, earlier):
+        return unconfirmed
     if isinstance(average, Amount) and _is_confirmed(average, *implied, *before):
         return with_caveats(average, Caveat.AVERAGE_SHARES)
     if isinstance(closing, Amount) or isinstance(average, Amount):
-        return Gap(Reason.UNCONFIRMED_SHARE_COUNT, (Figure.SHARES_OUTSTANDING,))
+        return unconfirmed
     if implied and abs(implied[0].parts[1].value) >= _SMALLEST_EPS_TO_DIVIDE_BY:
         return with_caveats(implied[0], Caveat.SHARES_FROM_EPS)
     return Gap(Reason.MISSING_FIGURE, (Figure.SHARES_OUTSTANDING,))
+
+
+def _has_moved(statement: Statement, earlier: Iterable[Statement]) -> bool:
+    """Vrai si la moyenne de l'exercice ne dit rien du nombre d'actions du dernier jour.
+
+    Sur douze derniers mois, la moyenne est celle du seul dernier trimestre : elle est assez proche.
+    """
+    if statement.kind is not StatementKind.YEAR:
+        return False
+    before = next((each for each in earlier if each.kind is StatementKind.YEAR), None)
+    if before is None:
+        return False
+    recent, old = _average_count(statement), _average_count(before)
+    return (
+        recent is not None
+        and old is not None
+        and not _agree_within(_STEADY_COUNT_FACTOR, recent.value, old.value)
+    )
+
+
+def _average_count(statement: Statement) -> Amount | None:
+    published = find_amount(statement, Figure.DILUTED_SHARES)
+    return published if isinstance(published, Amount) else _implied_count(statement)
 
 
 def _implied_count(statement: Statement) -> Amount | None:

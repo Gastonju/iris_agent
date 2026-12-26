@@ -280,6 +280,10 @@ class TestCash:
             60,
             {Caveat.INTANGIBLES_NOT_SHOWN},
         )
+        with_software = {"capex_tangible": 60, "capex_software": 5}
+        assert _value(_amount(Measure.CAPITAL_EXPENDITURE, with_software)) == (65, set())
+        all_three = with_software | {"capex_intangible": 15}
+        assert _value(_amount(Measure.CAPITAL_EXPENDITURE, all_three)) == (80, set())
 
     def test_patents_alone_are_not_the_whole_investment(self) -> None:
         found = _amount(Measure.CAPITAL_EXPENDITURE, {"capex_intangible": 15})

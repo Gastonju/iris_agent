@@ -49,6 +49,8 @@ class Figure(StrEnum):
     CAPEX = "capex"
     CAPEX_TANGIBLE = "capex_tangible"
     CAPEX_INTANGIBLE = "capex_intangible"
+    # Logiciels développés en interne ou achetés, que des sociétés américaines montrent à part.
+    CAPEX_SOFTWARE = "capex_software"
     # Intérêts rangés hors de la trésorerie d'exploitation, ce que permet la norme IFRS.
     INTEREST_PAID_IN_FINANCING = "interest_paid_in_financing"
     STOCK_COMPENSATION = "stock_compensation"
@@ -115,6 +117,7 @@ NEVER_NEGATIVE = COUNTED_IN_SHARES | {
     Figure.CAPEX,
     Figure.CAPEX_TANGIBLE,
     Figure.CAPEX_INTANGIBLE,
+    Figure.CAPEX_SOFTWARE,
     Figure.INTEREST_PAID_IN_FINANCING,
     Figure.DIVIDENDS_PAID,
     Figure.DIVIDEND_PER_SHARE,

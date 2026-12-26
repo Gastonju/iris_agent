@@ -222,6 +222,30 @@ class TestShareCount:
         huge = _statement(quoted("30000"), eps_diluted=None)
         assert _refusal(huge) is Reason.UNCONFIRMED_SHARE_COUNT
 
+    @pytest.mark.parametrize(
+        ("before", "closing", "count"),
+        [
+            # Une entrée en bourse : la moyenne de l'année est loin du nombre du dernier jour.
+            (60.0, None, None),
+            (60.0, 95.0, 95),
+            # Des actions rachetées en masse.
+            (130.0, None, None),
+            (85.0, None, 100),
+        ],
+    )
+    def test_the_average_of_a_year_of_change_is_refused(
+        self, before: float, closing: float | None, count: int | None
+    ) -> None:
+        latest = {k: v for k, v in _YEAR.items() if k != "shares_outstanding"}
+        if closing is not None:
+            latest["shares_outstanding"] = closing
+        earlier = _YEAR | {"diluted_shares": before, "eps_diluted": 100.0 / before}
+        statement = valued(quoted(), filed_years(latest, earlier))
+        if count is None:
+            assert _refusal(statement) is Reason.UNCONFIRMED_SHARE_COUNT
+        else:
+            assert _shares(statement)[0] == count
+
     def test_an_earlier_year_confirms_the_latest_months(self) -> None:
         quarter = {"net_income_group": 30.0, "diluted_shares": 104.0}
         statement = valued(quoted(), filed_years(_YEAR), filed_quarters(*[quarter] * 4))

@@ -98,7 +98,7 @@ Classes, celles du cahier des charges :
 | Autres actifs à moins d'un an | 68 % | 65 % | 31 % | 27 % | 3 | Non retenu : fourre-tout non comparable |
 | Autres dettes à moins d'un an | 58 % | 56 % | 30 % | 34 % | 3 | Non retenu, même raison |
 | Intérêts minoritaires | 35 % | 32 % | 49 % | 86 % | 2 | Calculé : capitaux totaux moins capitaux du groupe |
-| Actions préférentielles | 47 % | 47 % | 2 % | 0 % | 3 | Retenu en US GAAP. Aucune étiquette de bilan fiable en IFRS |
+| Actions préférentielles | 47 % | 47 % | 2 % | 0 % | 3 | Retenu en US GAAP, sous quatre étiquettes : les grandes banques emploient les deux plus rares. Aucune étiquette de bilan fiable en IFRS |
 | Bénéfices mis en réserve | 96 % | 96 % | 79 % | 7 % | 3 | Non retenu |
 | Incorporels hors goodwill | 57 % | 52 % | 46 % | 81 % | 3 | Non retenu |
 
@@ -107,7 +107,8 @@ Classes, celles du cahier des charges :
 | Chiffre | US annuel | US trimestriel | IFRS, États-Unis | IFRS, France | Classe | Décision |
 |---|---|---|---|---|---|---|
 | Investissements corporels, ou total | 70 % | 66 % | 79 % | 42 % | 3 | Retenu. Plus de la moitié des groupes français utilisent une étiquette maison |
-| Investissements incorporels à part | 15 % | 11 % | 33 % | 20 % | 3 | Retenu, ajouté aux investissements quand il est publié |
+| Investissements incorporels à part | 12 % | 6 % | 33 % | 20 % | 3 | Retenu, ajouté aux investissements quand il est publié |
+| Logiciels développés | 6 % | 5 % | — | — | 3 | Retenu, ajouté aux investissements. Une société en publie parfois une ligne à part de ses brevets |
 | Rachats de sociétés | 23 % | 20 % | 27 % | 36 % | 3 | Non retenu |
 | Ventes de sociétés | 8 % | 6 % | 14 % | 23 % | 3 | Non retenu |
 | Salaires payés en actions | 75 % | 73 % | 65 % | 38 % | 3 | Retenu |
@@ -206,6 +207,13 @@ de secours ont été essayées et **écartées** : l'une comprend l'argent bloqu
 dans 12 % des cas), l'autre n'est parfois qu'une petite partie (250 millions au lieu de 5,5 milliards
 chez Target).
 
+**Étiquettes essayées pendant la validation, puis écartées.**
+
+| Étiquette | Pourquoi |
+|---|---|
+| Bénéfice par action des seules activités conservées, en secours | Contredit le bénéfice publié dans une quinzaine de sociétés : leur dernier rapport était refusé en entier |
+| Tableau des remboursements de dette par année, pour la part due dans l'année | À 5 % près dans 81 % des cas seulement, et utile à 58 sociétés |
+
 ## Ce que permettent les cours
 
 Essai avec les vrais cours du 25 décembre 2026 : 5 677 sociétés ont à la fois un cours et douze mois de
@@ -213,16 +221,16 @@ comptes publiés avant lui. Les certificats étrangers sont refusés.
 
 | Indicateur | France (271) | États-Unis, norme américaine (4 904) | États-Unis, IFRS (502) |
 |---|---|---|---|
-| Capitalisation | 75 % | 72 % | 22 % |
-| Cours / bénéfice | 61 %, et 27 % en perte | 42 %, et 31 % en perte | 16 % |
-| Cours / capitaux propres | 70 % | 64 % | 21 % |
-| Valeur d'entreprise | 42 % | 32 % | 14 % |
-| Valeur d'entreprise / EBITDA | 16 % | 16 % | 8 % |
-| Rendement du dividende | 68 % | 26 % | 11 % |
+| Capitalisation | 73 % | 75 % | 20 % |
+| Cours / bénéfice | 60 %, et 26 % en perte | 44 %, et 32 % en perte | 16 % |
+| Cours / capitaux propres | 68 % | 67 % | 19 % |
+| Valeur d'entreprise | 41 % | 34 % | 13 % |
+| Valeur d'entreprise / EBITDA | 15 % | 17 % | 7 % |
+| Rendement du dividende | 67 % | 28 % | 11 % |
 
 Presque tout est marqué « estimé » aux États-Unis, car le prix de la SEC n'est pas une clôture. Les
 premières causes de refus y sont un saut de prix inexpliqué (722 sociétés), un titre qui est ou peut être
-un certificat (391), un nombre d'actions absent (environ 220) et des comptes dans une autre devise que le
+un certificat (391), un nombre d'actions absent (environ 220) ou non confirmé (environ 100) et des comptes dans une autre devise que le
 dollar (133). Pour la valeur d'entreprise, c'est la dette, introuvable dans une société sur trois.
 
 Les valeurs médianes sont celles qu'on attend d'un marché : 19 fois le bénéfice aux États-Unis et 17 en

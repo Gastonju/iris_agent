@@ -32,6 +32,10 @@ _ROUNDING = Decimal("0.005")
 # Personne n'emprunte durablement à plus de 20 % : la dette publiée est sans doute incomplète.
 _HIGHEST_INTEREST_RATE = Decimal("0.20")
 _DAYS_IN_A_YEAR = 365
+# En dessous, l'écart vient de quelques actions de salariés, pas d'actions préférentielles.
+_SMALL_SHARE_OF_INCOME = Decimal("0.01")
+# Une action préférentielle qui rapporterait plus par an n'est montrée qu'à sa valeur nominale.
+_HIGHEST_PREFERRED_RATE = Decimal("0.25")
 
 
 def find_amount(statement: Statement, wanted: Quantity | Average) -> Found:
@@ -240,10 +244,30 @@ def _common_equity(statement: Statement) -> Found:
         if isinstance(whole, Gap) or group.reason is Reason.REJECTED_FIGURE:
             return group
         return _renamed(with_caveats(whole, Caveat.NO_MINORITY_SHOWN), Measure.COMMON_EQUITY)
+    if _has_hidden_preferred(statement):
+        group = with_caveats(group, Caveat.PREFERRED_NOT_SHOWN)
     preferred = _published(statement, Figure.PREFERRED_EQUITY)
     if isinstance(preferred, Amount) and preferred.value > 0:
         return combine(Measure.COMMON_EQUITY, [group], [preferred])
     return _renamed(group, Measure.COMMON_EQUITY)
+
+
+def _has_hidden_preferred(statement: Statement) -> bool:
+    """Vrai si du bénéfice va à des actions préférentielles que le bilan publié ne montre pas.
+
+    Des sociétés n'étiquettent rien, d'autres seulement leur valeur nominale, presque nulle.
+    """
+    common = _published(statement, Figure.NET_INCOME_COMMON)
+    group = _published(statement, Figure.NET_INCOME_GROUP)
+    if isinstance(common, Gap) or isinstance(group, Gap):
+        return False
+    served_first = group.value - common.value
+    preferred = _published(statement, Figure.PREFERRED_EQUITY)
+    shown = preferred.value if isinstance(preferred, Amount) else Decimal(0)
+    return (
+        served_first > abs(group.value) * _SMALL_SHARE_OF_INCOME
+        and served_first > shown * _HIGHEST_PREFERRED_RATE
+    )
 
 
 def _after_tax_operating_profit(statement: Statement) -> Found:
@@ -386,12 +410,16 @@ def _capital_expenditure(statement: Statement) -> Found:
     tangible = _published(statement, Figure.CAPEX_TANGIBLE)
     if isinstance(tangible, Gap):
         return Gap(tangible.reason, (Measure.CAPITAL_EXPENDITURE,))
-    intangible = _published(statement, Figure.CAPEX_INTANGIBLE)
-    if isinstance(intangible, Gap):
+    others = [
+        amount
+        for figure in (Figure.CAPEX_INTANGIBLE, Figure.CAPEX_SOFTWARE)
+        if isinstance(amount := _published(statement, figure), Amount)
+    ]
+    if not others:
         return _renamed(
             with_caveats(tangible, Caveat.INTANGIBLES_NOT_SHOWN), Measure.CAPITAL_EXPENDITURE
         )
-    return combine(Measure.CAPITAL_EXPENDITURE, [tangible, intangible])
+    return combine(Measure.CAPITAL_EXPENDITURE, [tangible, *others])
 
 
 def _free_cash_flow(statement: Statement) -> Found:

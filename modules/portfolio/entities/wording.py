@@ -37,6 +37,7 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Figure.CAPEX: "investissements publiés",
     Figure.CAPEX_TANGIBLE: "investissements corporels",
     Figure.CAPEX_INTANGIBLE: "investissements incorporels",
+    Figure.CAPEX_SOFTWARE: "investissements en logiciels",
     Figure.INTEREST_PAID_IN_FINANCING: "intérêts payés rangés dans le financement",
     Figure.STOCK_COMPENSATION: "salaires payés en actions",
     Figure.DIVIDENDS_PAID: "dividendes versés",
@@ -136,8 +137,8 @@ CALCULATIONS: dict[Quantity, str] = {
         "Capitaux propres, minoritaires compris + dette nette, loyers compris en IFRS."
     ),
     Measure.CAPITAL_EXPENDITURE: (
-        "Investissements publiés ; sinon investissements corporels + incorporels. Compté en "
-        "positif, comme dans les rapports."
+        "Investissements publiés ; sinon investissements corporels + incorporels + logiciels. "
+        "Compté en positif, comme dans les rapports."
     ),
     Measure.FREE_CASH_FLOW: "Trésorerie d'exploitation − investissements.",
     Measure.ACCRUALS: "Bénéfice, minoritaires compris − trésorerie d'exploitation.",
@@ -150,7 +151,8 @@ CALCULATIONS: dict[Quantity, str] = {
     Measure.SPLIT_RATIO: "Divisions et regroupements d'actions prouvés depuis la publication.",
     Measure.SHARE_COUNT: (
         "Actions à la clôture ; sinon moyenne diluée ; sinon bénéfice / bénéfice par action. Les "
-        "deux premiers ne servent que si un autre de ces chiffres les confirme."
+        "deux premiers ne servent que si un autre de ces chiffres les confirme. Une moyenne ne "
+        "sert pas si elle a changé de plus d'un quart depuis l'exercice d'avant."
     ),
     Measure.MARKET_CAP: "Cours × nombre d'actions retenu.",
     Measure.OTHER_CLAIMS: (
@@ -216,7 +218,8 @@ REASONS = {
         "Ce titre est un certificat : le nombre d'actions qu'il représente n'est pas publié."
     ),
     Reason.UNCONFIRMED_SHARE_COUNT: (
-        "Le nombre d'actions publié n'est pas confirmé par les autres chiffres des comptes."
+        "Le nombre d'actions publié n'est pas confirmé par les autres chiffres des comptes, ou il "
+        "a beaucoup changé pendant l'exercice."
     ),
     Reason.UNCONFIRMED_PER_SHARE: (
         "Ce montant par action dépasse le prix de l'action, et rien ne le confirme : c'est sans "
@@ -248,6 +251,10 @@ CAVEATS = {
     Caveat.IMPAIRMENT_INCLUDED: "Les amortissements comprennent des dépréciations exceptionnelles.",
     Caveat.PREFERRED_DIVIDENDS_UNKNOWN: (
         "Il y a des actions préférentielles, mais ce qu'elles reçoivent n'est pas publié à part."
+    ),
+    Caveat.PREFERRED_NOT_SHOWN: (
+        "Une partie du bénéfice va à d'autres titres que les actions ordinaires, mais leur part "
+        "des capitaux propres n'est pas publiée : elle est peut-être comptée ici."
     ),
     Caveat.NO_MINORITY_SHOWN: "La société ne sépare aucune part d'actionnaires minoritaires.",
     Caveat.MINORITY_LEFT_OUT: "La part des minoritaires n'est pas comptée, faute de chiffre.",

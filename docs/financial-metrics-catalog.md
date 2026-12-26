@@ -919,7 +919,7 @@ avec sa raison.
 | Dette nette | `net_debt` | Dette totale − trésorerie et placements à court terme. |
 | Dette nette, loyers compris | `net_debt_with_leases` | Dette, loyers compris en IFRS − trésorerie et placements à court terme. |
 | Capital investi | `invested_capital` | Capitaux propres, minoritaires compris + dette nette, loyers compris en IFRS. |
-| Investissements | `capital_expenditure` | Investissements publiés ; sinon investissements corporels + incorporels. Compté en positif, comme dans les rapports. |
+| Investissements | `capital_expenditure` | Investissements publiés ; sinon investissements corporels + incorporels + logiciels. Compté en positif, comme dans les rapports. |
 | Trésorerie libre | `free_cash_flow` | Trésorerie d'exploitation − investissements. |
 | Bénéfice non encaissé | `accruals` | Bénéfice, minoritaires compris − trésorerie d'exploitation. |
 | Actif vite disponible | `quick_assets` | Trésorerie et placements à court terme + créances clients. |
@@ -929,7 +929,7 @@ avec sa raison.
 | Cours | `price` | Dernier cours connu, converti dans la devise des comptes si besoin. |
 | Taux de change | `exchange_rate` | Taux fourni avec sa date et sa source, à une semaine près du cours. |
 | Actions reçues pour une ancienne | `split_ratio` | Divisions et regroupements d'actions prouvés depuis la publication. |
-| Nombre d'actions retenu | `share_count` | Actions à la clôture ; sinon moyenne diluée ; sinon bénéfice / bénéfice par action. Les deux premiers ne servent que si un autre de ces chiffres les confirme. |
+| Nombre d'actions retenu | `share_count` | Actions à la clôture ; sinon moyenne diluée ; sinon bénéfice / bénéfice par action. Les deux premiers ne servent que si un autre de ces chiffres les confirme. Une moyenne ne sert pas si elle a changé de plus d'un quart depuis l'exercice d'avant. |
 | Capitalisation | `market_cap` | Cours × nombre d'actions retenu. |
 | Part des minoritaires et des actions préférentielles | `other_claims` | Actif − dettes − capitaux propres du groupe ; sinon capitaux propres totaux − ceux du groupe. Plus les actions préférentielles. |
 | Valeur d'entreprise | `enterprise_value` | Capitalisation + dette nette, loyers compris en IFRS + part des minoritaires et des actions préférentielles. |
@@ -973,7 +973,7 @@ avec sa raison.
 | `no_exchange_rate` | `unavailable` | Le cours et les comptes sont dans deux devises, sans taux de change du même moment. |
 | `unexplained_price_jump` | `unavailable` | Le prix a changé d'échelle depuis la sortie des comptes : peut-être une division d'actions. |
 | `unknown_share_ratio` | `unavailable` | Ce titre est un certificat : le nombre d'actions qu'il représente n'est pas publié. |
-| `unconfirmed_share_count` | `unavailable` | Le nombre d'actions publié n'est pas confirmé par les autres chiffres des comptes. |
+| `unconfirmed_share_count` | `unavailable` | Le nombre d'actions publié n'est pas confirmé par les autres chiffres des comptes, ou il a beaucoup changé pendant l'exercice. |
 | `unconfirmed_per_share_amount` | `unavailable` | Ce montant par action dépasse le prix de l'action, et rien ne le confirme : c'est sans doute une erreur d'unité dans les comptes. |
 
 ## Réserves
@@ -992,6 +992,7 @@ avec sa raison.
 | `depreciation_outside_production_only` | oui | Amortissements publiés sous une étiquette qui exclut en principe ceux de la production. |
 | `depreciation_includes_impairment` | non | Les amortissements comprennent des dépréciations exceptionnelles. |
 | `preferred_dividends_unknown` | oui | Il y a des actions préférentielles, mais ce qu'elles reçoivent n'est pas publié à part. |
+| `preferred_equity_may_be_left_in` | oui | Une partie du bénéfice va à d'autres titres que les actions ordinaires, mais leur part des capitaux propres n'est pas publiée : elle est peut-être comptée ici. |
 | `no_minority_interest_shown` | non | La société ne sépare aucune part d'actionnaires minoritaires. |
 | `minority_share_left_out` | oui | La part des minoritaires n'est pas comptée, faute de chiffre. |
 | `short_term_debt_not_shown` | non | Aucun emprunt à court terme n'est publié : peut-être aucun. |

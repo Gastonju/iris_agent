@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from modules.portfolio.entities.business import BusinessType
-from modules.portfolio.entities.company_accounts import Figure, FiledAccounts, Filing
+from modules.portfolio.entities.company_accounts import Figure, FiledAccounts, Filing, Rejection
 from modules.portfolio.entities.metric import (
     STATUS_OF_REASON,
     Confidence,
@@ -279,6 +279,28 @@ class TestProfitability:
         assert found.value == Decimal(100) / ((Decimal(1_000) + Decimal(900)) / 2)
         _check(found, Status.ESTIMATED)
         assert found.caveats == {Caveat.OTHER_TAG}
+
+    @pytest.mark.parametrize(
+        ("group", "preferred", "hidden"),
+        [
+            (120.0, None, True),
+            # Des actions préférentielles montrées à leur valeur nominale, presque nulle.
+            (120.0, 0.001, True),
+            (120.0, 400.0, False),
+            # Quelques actions de salariés, servies à part : rien à signaler.
+            (100.5, None, False),
+        ],
+    )
+    def test_preferred_shares_missing_from_the_balance_sheet(
+        self, group: float, preferred: float | None, hidden: bool
+    ) -> None:
+        filed = _company(
+            net_income_group=group, net_income_common=100.0, preferred_equity=preferred
+        )
+        found = measure("equity_multiplier", filed)
+        assert found.value is not None
+        assert (Caveat.PREFERRED_NOT_SHOWN in found.caveats) is hidden
+        assert not hidden or found.status is Status.ESTIMATED
 
     def test_unknown_preferred_dividends_make_an_estimate(self) -> None:
         found = measure("net_margin", _company(preferred_equity=100.0))
@@ -550,6 +572,34 @@ class TestQuarters:
             year.amounts[Figure.DILUTED_SHARES]
             == (history.quarters[0].amounts[Figure.DILUTED_SHARES])
         )
+
+    @pytest.mark.parametrize(
+        ("published", "tag", "kept"),
+        [
+            (100.0, None, True),
+            (100.9, None, True),
+            (130.0, None, False),
+            (-100.0, None, False),
+            # Une autre étiquette peut désigner autre chose : rien ne prouve une erreur.
+            (130.0, "RevenuesNetOfInterestExpense", True),
+        ],
+    )
+    def test_four_quarters_must_add_up_to_the_published_year(
+        self, published: float, tag: str | None, kept: bool
+    ) -> None:
+        years = filed_years(
+            {"revenue": published, "net_income_group": 8.0}, tags={"revenue": tag} if tag else None
+        )
+        quarters = filed_quarters(*[{"revenue": 25.0, "net_income_group": 2.0}] * 7)
+        history = prepare_history(years, quarters, TODAY)
+        closing = history.quarters[3]
+        assert closing.end == years.accounts.periods[0].end
+        # Le trimestre qui ferme l'exercice, et tous les douze mois qui le contiennent.
+        for statement in (closing, *history.trailing_years):
+            assert (Figure.REVENUE in statement.amounts) is kept
+            assert (statement.rejected == {Figure.REVENUE: Rejection.YEAR_MISMATCH}) is not kept
+            assert Figure.NET_INCOME_GROUP in statement.amounts
+        assert all(Figure.REVENUE in quarter.amounts for quarter in history.quarters[:3])
 
 
 class TestTime:

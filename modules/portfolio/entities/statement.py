@@ -76,6 +76,7 @@ class Caveat(StrEnum):
     PARTIAL_DEPRECIATION = "depreciation_outside_production_only"
     IMPAIRMENT_INCLUDED = "depreciation_includes_impairment"
     PREFERRED_DIVIDENDS_UNKNOWN = "preferred_dividends_unknown"
+    PREFERRED_NOT_SHOWN = "preferred_equity_may_be_left_in"
     NO_MINORITY_SHOWN = "no_minority_interest_shown"
     MINORITY_LEFT_OUT = "minority_share_left_out"
     SHORT_TERM_DEBT_NOT_SHOWN = "short_term_debt_not_shown"
@@ -112,6 +113,7 @@ APPROXIMATE = frozenset(
         Caveat.GROSS_FROM_COST,
         Caveat.PARTIAL_DEPRECIATION,
         Caveat.PREFERRED_DIVIDENDS_UNKNOWN,
+        Caveat.PREFERRED_NOT_SHOWN,
         Caveat.MINORITY_LEFT_OUT,
         Caveat.LONG_TERM_DEBT_ONLY,
         Caveat.SHORT_TERM_DEBT_LEFT_OUT,

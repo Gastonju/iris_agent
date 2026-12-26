@@ -95,11 +95,12 @@ Les définitions complètes sont dans le catalogue. Voici les choix discutables,
 | Bénéfice non encaissé | (bénéfice − trésorerie d'exploitation) / actif moyen, sur le tableau de trésorerie | La version tirée des bilans est faussée par chaque achat de société |
 | Dette face à l'EBITDA et à la valeur d'entreprise | Loyers ajoutés en IFRS | L'EBITDA IFRS ne déduit pas les loyers : il faut les compter d'un côté ou de l'autre |
 | EBITDA | Résultat opérationnel + amortissements | C'est la mesure que [l'ESMA rapproche d'IAS 36](https://www.esma.europa.eu/sites/default/files/2026-02/ESMA32-193237008-9180_Public_Statement_IFRS_18.pdf). La SEC réserve le mot EBITDA à un calcul parti du bénéfice net ([question 103.01](https://www.sec.gov/corpfin/non-gaap-financial-measures.htm)) : le nom affiché le précise |
-| Trésorerie libre | Trésorerie d'exploitation − investissements corporels et incorporels | Calcul courant, d'après la SEC (question 102.07), qui rappelle qu'il n'est pas uniforme et qu'il ne dit pas ce qui reste à dépenser librement. Jamais donnée par action |
+| Trésorerie libre | Trésorerie d'exploitation − investissements : équipements, brevets et logiciels développés | Calcul courant, d'après la SEC (question 102.07), qui rappelle qu'il n'est pas uniforme et qu'il ne dit pas ce qui reste à dépenser librement. Jamais donnée par action |
 | ROIC | Résultat opérationnel après impôt / (dette + capitaux propres − trésorerie), moyenne | Définition de [Damodaran](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/variable.htm). Le taux d'impôt est celui de l'exercice |
 | Valeur d'entreprise | Capitalisation + dette + préférentielles + minoritaires − trésorerie | Minoritaires et actions remboursables = actif − dettes − capitaux du groupe : une égalité comptable, pas une supposition |
 | Marge brute non publiée | Ventes − coût des ventes, `estimated`, seulement si l'étiquette couvre tout ce qui a été vendu | Chez un loueur, « coût des marchandises » n'est qu'une petite partie : la marge sortirait à 96 % |
 | Moyenne d'un bilan passé par un montant négatif | `invalid` | Des capitaux propres de −100 puis +102 font une moyenne de 1 : le ROE sortirait à plusieurs milliers de % |
+| Capitaux des actions ordinaires | Capitaux du groupe − actions préférentielles. Si le bénéfice montre qu'il y en a et que le bilan n'en dit rien, `estimated` | Chez JPMorgan Chase, les oublier faisait passer le ROE de 16,7 à 15,8 % |
 | Montant fait de lignes différentes d'une année à l'autre | Pas de croissance (`different_contents`) | Une dette publiée avec une ligne de plus semblerait avoir bondi |
 | Croissance depuis une base nulle ou négative | Pas de pourcentage : un mot (`loss_to_profit`…) et les deux montants | +300 % depuis une perte ne veut rien dire |
 
@@ -120,6 +121,7 @@ nombre d'actions ne sert donc que si **un autre chiffre le confirme**, à un fac
 |---|---|
 | Tout est écrit en milliers ou en millions (McDonald's, Nutanix) : les deux comptages se confirment à tort | Corrigé si le bénéfice par action le prouve, avec la réserve `share_count_written_in_thousands_or_millions` |
 | La même erreur, sans bénéfice par action pour la prouver | Refusé si la société vaut moins de 5 % de ses capitaux propres, ou plus de mille fois son actif |
+| La moyenne d'un exercice où le nombre d'actions a beaucoup bougé (Figma, entrée en bourse : 337 millions au lieu de 522) | Refusée au-delà d'un quart d'écart avec l'exercice d'avant, faute de nombre au dernier jour. Les douze derniers mois emploient la moyenne du dernier trimestre, bien plus proche |
 | Une seule sorte d'actions étiquetée | Le nombre est loin de la moyenne : c'est elle qui sert |
 | Bénéfice par action mille fois trop grand (NRJ Group : 1 080 € pour un titre à 6 €) | Un montant par action au-dessus du cours, que rien ne confirme, est refusé |
 | Division d'actions depuis la publication | Appliquée si elle est prouvée ; un saut de prix inexpliqué bloque toute la valorisation |
@@ -136,6 +138,10 @@ du calcul.
 - Un cours de plus de sept jours est signalé ancien.
 - Les exercices de durées différentes ne se comparent pas ; les trimestres se comparent au même
   trimestre de l'année d'avant.
+
+**Exercice et trimestres.** Quatre trimestres doivent retomber sur l'exercice publié, à 1 % près et à
+étiquette égale. Sinon le dernier, celui qui ferme l'exercice, perd ce chiffre
+(`quarter_contradicts_the_year`), et les douze mois qui le contiennent aussi.
 
 **Historique.** Les rapports annuels successifs sont reliés chiffre par chiffre. Un chiffre d'un rapport
 ancien n'est repris que si les deux rapports donnent la même valeur pour un exercice commun, à 0,5 %
@@ -236,5 +242,5 @@ sont dans le document de validation.
 | 4 | Valorisation | fait |
 | 5 | Tendances, anomalies et constats rédigés | fait |
 | 6 | Comparaisons et métiers | fait |
-| 7 | Validation sur de vraies sociétés | à faire |
+| 7 | [Validation sur de vraies sociétés](financial-intelligence-validation.md) | fait |
 | 8 | Profil exporté et documentation | à faire |

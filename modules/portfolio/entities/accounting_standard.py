@@ -116,6 +116,8 @@ IFRS = AccountingStandard(
         Figure.NET_INCOME: ("ProfitLoss",),
         Figure.NET_INCOME_GROUP: ("ProfitLossAttributableToOwnersOfParent",),
         Figure.NET_INCOME_COMMON: ("ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity",),
+        # Jamais le bénéfice par action des seules activités poursuivies : après la vente d'une
+        # filiale, ce n'est plus le même bénéfice.
         Figure.EPS_BASIC: ("BasicEarningsLossPerShare", "BasicAndDilutedEarningsLossPerShare"),
         Figure.EPS_DILUTED: ("DilutedEarningsLossPerShare", "BasicAndDilutedEarningsLossPerShare"),
         Figure.OPERATING_CASH_FLOW: ("CashFlowsFromUsedInOperatingActivities",),
@@ -249,7 +251,8 @@ US_GAAP = AccountingStandard(
         ),
         Figure.CAPEX: ("PaymentsToAcquireProductiveAssets",),
         Figure.CAPEX_TANGIBLE: ("PaymentsToAcquirePropertyPlantAndEquipment",),
-        Figure.CAPEX_INTANGIBLE: ("PaymentsToAcquireIntangibleAssets", "PaymentsToDevelopSoftware"),
+        Figure.CAPEX_INTANGIBLE: ("PaymentsToAcquireIntangibleAssets",),
+        Figure.CAPEX_SOFTWARE: ("PaymentsToDevelopSoftware", "PaymentsForSoftware"),
         Figure.STOCK_COMPENSATION: ("ShareBasedCompensation",),
         Figure.DIVIDENDS_PAID: ("PaymentsOfDividendsCommonStock", "PaymentsOfDividends"),
         Figure.DIVIDEND_PER_SHARE: ("CommonStockDividendsPerShareDeclared",),
@@ -288,7 +291,12 @@ US_GAAP = AccountingStandard(
         ),
         Figure.INVENTORY: ("InventoryNet",),
         Figure.GOODWILL: ("Goodwill",),
-        Figure.PREFERRED_EQUITY: ("PreferredStockValue", "PreferredStockValueOutstanding"),
+        Figure.PREFERRED_EQUITY: (
+            "PreferredStockValue",
+            "PreferredStockValueOutstanding",
+            "PreferredStockIncludingAdditionalPaidInCapitalNetOfDiscount",
+            "PreferredStockIncludingAdditionalPaidInCapital",
+        ),
         Figure.DEBT: ("DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"),
         Figure.LONG_TERM_DEBT: ("LongTermDebt", _LONG_TERM_DEBT_WITH_LEASES),
         Figure.NONCURRENT_DEBT: (

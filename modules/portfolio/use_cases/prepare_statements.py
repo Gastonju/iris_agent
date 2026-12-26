@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
 
 from modules.portfolio.entities.accounting_standard import (
@@ -27,6 +28,7 @@ from modules.portfolio.entities.company_accounts import (
     Figure,
     FiledAccounts,
     FiscalPeriod,
+    Rejection,
 )
 from modules.portfolio.entities.statement import (
     Amount,
@@ -43,6 +45,8 @@ LONGEST_FULL_YEAR_DAYS = 380
 _QUARTERS_IN_A_YEAR = 4
 # En dessous, des loyers encaissés sont négligeables devant les ventes.
 _NOTABLE_SHARE_OF_SALES = 0.05
+# Écart toléré entre un exercice et la somme de ses quatre trimestres.
+_LARGEST_YEAR_GAP = Decimal("0.01")
 
 _CAVEAT_OF_TAG = {
     NONPRODUCTION_DEPRECIATION: Caveat.PARTIAL_DEPRECIATION,
@@ -63,10 +67,9 @@ def prepare_history(
             s'il est trop récent, aucun trimestre n'est utilisé.
         today: Jour où l'on se place. Un rapport sorti après n'existe pas encore.
     """
-    kept = _statements(quarters, StatementKind.QUARTER, today)
-    return StatementHistory(
-        _statements(years, StatementKind.YEAR, today), kept, _trailing_years(kept)
-    )
+    full = _statements(years, StatementKind.YEAR, today)
+    kept = _statements(quarters, StatementKind.QUARTER, today, full)
+    return StatementHistory(full, kept, _trailing_years(kept))
 
 
 def is_full_year(statement: Statement) -> bool:
@@ -75,7 +78,10 @@ def is_full_year(statement: Statement) -> bool:
 
 
 def _statements(
-    filed: FiledAccounts | None, kind: StatementKind, today: date
+    filed: FiledAccounts | None,
+    kind: StatementKind,
+    today: date,
+    full_years: Iterable[Statement] = (),
 ) -> tuple[Statement, ...]:
     if filed is None:
         return ()
@@ -86,20 +92,68 @@ def _statements(
         if filing.published > today:
             continue
         before = built[-1] if built else None
-        built.append(
-            Statement(
-                kind,
-                period.start,
-                period.end,
-                accounts.currency,
-                accounts.standard,
-                filing,
-                _published(period, FiledAccounts(accounts, filing)),
-                period.rejected,
-                before if before and follows(before.end, period.start) else None,
-            )
+        statement = Statement(
+            kind,
+            period.start,
+            period.end,
+            accounts.currency,
+            accounts.standard,
+            filing,
+            _published(period, FiledAccounts(accounts, filing)),
+            period.rejected,
+            before if before and follows(before.end, period.start) else None,
         )
+        built.append(_without_contradicted(statement, full_years))
     return tuple(reversed(built))
+
+
+def _without_contradicted(quarter: Statement, full_years: Iterable[Statement]) -> Statement:
+    """Retire du dernier trimestre d'un exercice ce qui ne retombe pas sur l'exercice publié.
+
+    Une société date parfois de travers une colonne de son rapport suivant : le trimestre calculé
+    dessus est faux, et tous les douze mois qui le contiennent aussi.
+    """
+    four = _last_four(quarter)
+    year = next((year for year in full_years if year.end == quarter.end), None)
+    if four is None or year is None or year.currency != quarter.currency:
+        return quarter
+    if not follows(year.start - timedelta(1), four[-1].start):
+        return quarter
+    wrong = {
+        figure: Rejection.YEAR_MISMATCH
+        for figure in _flows((quarter,))
+        if _misses_the_year(figure, four, year)
+    }
+    if not wrong:
+        return quarter
+    amounts = {figure: a for figure, a in quarter.amounts.items() if figure not in wrong}
+    return replace(quarter, amounts=amounts, rejected={**quarter.rejected, **wrong})
+
+
+def _last_four(quarter: Statement) -> tuple[Statement, ...] | None:
+    found = [quarter]
+    while len(found) < _QUARTERS_IN_A_YEAR:
+        before = found[-1].opening
+        if before is None:
+            return None
+        found.append(before)
+    return tuple(found)
+
+
+def _misses_the_year(figure: Figure, quarters: Sequence[Statement], year: Statement) -> bool:
+    """Compare à étiquette égale : deux étiquettes peuvent désigner deux choses, sans erreur."""
+    whole = year.amounts.get(figure)
+    parts = [q.amounts[figure] for q in quarters if figure in q.amounts]
+    if whole is None or len(parts) < len(quarters):
+        return False
+    if len({_tag(amount) for amount in (whole, *parts)}) > 1:
+        return False
+    total = sum((part.value for part in parts), Decimal(0))
+    return abs(total - whole.value) > _LARGEST_YEAR_GAP * max(abs(total), abs(whole.value))
+
+
+def _tag(amount: Amount) -> str | None:
+    return amount.origin.tag if amount.origin else None
 
 
 def _published(period: FiscalPeriod, filed: FiledAccounts) -> dict[Figure, Amount]:
