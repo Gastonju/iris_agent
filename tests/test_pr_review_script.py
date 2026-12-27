@@ -184,7 +184,7 @@ class TestPrDiff:
 
 class TestDiffStats:
     def test_counts_added_and_deleted_lines_per_file(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        numstat = "3\t1\tmodules/focus_guard/focus_guard.py\n5\t0\ttests/test_x.py\n"
+        numstat = "3\t1\tmodules/focus_guard/focus_guard.py\x005\t0\ttests/test_x.py\x00"
         monkeypatch.setattr(
             subprocess,
             "run",
@@ -195,7 +195,7 @@ class TestDiffStats:
         assert total == 3 + 1 + 5 + 0
 
     def test_weighs_a_binary_file_heavily(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        numstat = "-\t-\tassets/icon/icon.ico\n"
+        numstat = "-\t-\tassets/icon/icon.ico\0"
         monkeypatch.setattr(
             subprocess,
             "run",
@@ -228,9 +228,19 @@ class TestDiffStats:
         git("mv", "relay/worker.mjs", "docs/worker.mjs")
         git("commit", "-q", "-m", "après")
 
-        files, _ = review_pr._diff_stats(before, git("rev-parse", "HEAD"))
+        moved = git("rev-parse", "HEAD")
+        files, _ = review_pr._diff_stats(before, moved)
         assert sorted(files) == ["docs/worker.mjs", "relay/worker.mjs"]
         assert review_pr._route(files, 2, has_issues=True) == "claude"
+
+        # `git` écrit un nom accentué entre guillemets : il n'était plus reconnu.
+        (tmp_path / "relay").mkdir(exist_ok=True)
+        (tmp_path / "relay" / "clé.mjs").write_text("ligne\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-q", "-m", "accent")
+        files, total = review_pr._diff_stats(moved, git("rev-parse", "HEAD"))
+        assert (files, total) == (["relay/clé.mjs"], 1)
+        assert review_pr._route(files, total, has_issues=True) == "claude"
 
 
 class TestRoute:
@@ -263,6 +273,10 @@ class TestRoute:
             "shared/ai_client.py",
             "scripts/export_shared_key.py",
             "modules/planner/adapters/sign_in.py",
+            "Shared/Security/keys.py",
+            "scripts/market_data/release.py",
+            "packaging/iris_agent.spec",
+            "modules/tutor/ai_desk.py",
         ],
     )
     def test_claude_for_a_sensitive_path_even_when_small(self, path: str) -> None:
@@ -274,6 +288,7 @@ class TestRoute:
         found = _ROOT / path
         is_there = found.is_dir() if path.endswith("/") else found.is_file()
         assert is_there, f"{path} : corriger SENSITIVE_PATH_PREFIXES"
+        assert path == path.casefold(), "Une majuscule ne serait jamais reconnue."
 
     def test_at_the_exact_threshold_still_routes_to_gemini(self) -> None:
         assert (

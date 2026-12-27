@@ -68,12 +68,37 @@ SENSITIVE_PATH_PREFIXES = (
     "shared/security/",
     "shared/iris_memory/",  # les accords de l'utilisateur
     "shared/ai_client.py",  # ce qui part vers l'IA, et la clé
+    # Ce qui demande l'accord de la personne, ou le vérifie avant d'envoyer.
+    "shared/ask_ai.py",
+    "shared/figure_explainer.py",
+    "shared/web_figures.py",
+    "shared/launcher/onboarding_wizard.py",
+    "shared/launcher/ai_uses.py",
+    "modules/article_reader/article_reader.py",
+    "modules/focus_guard/adapters/groq_activity_classifier.py",
+    "modules/focus_guard/use_cases/classify_activity.py",
+    "modules/tutor/ai_desk.py",
+    "modules/writing_coach/writing_coach.py",
+    "modules/planner/agenda_sync.py",
+    "iris_mcp.py",  # ce que Claude peut lire dans Iris
     "modules/planner/adapters/",  # l'accès aux comptes Google et Outlook
     "scripts/export_shared_key.py",
     "scripts/import_api_key_from_env.py",
     "scripts/grant_consent.py",
     "relay/",  # le serveur qui détient la clé de l'IA
+    "scripts/market_data/",  # publie chaque nuit, avec les clés du dépôt
+    "packaging/",  # ce qui entre dans l'installeur, dont la clé partagée
     ".github/",  # les contrôles eux-mêmes, dont cette liste
+    ".gitignore",  # ce qui n'est jamais envoyé
+    ".pre-commit-config.yaml",
+    ".secrets.baseline",
+    "pyproject.toml",
+    "requirements.txt",
+    "requirements-dev.txt",
+    "tests/__init__.py",
+    "tests/conftest.py",
+    "tests/test_pr_review_script.py",
+    "tests/test_real_data_is_safe.py",
 )
 SMALL_FIX_MAX_CHANGED_LINES = 40
 # `git diff --numstat` rapporte "-\t-\tchemin" pour un fichier binaire (pas
@@ -135,16 +160,15 @@ def _diff_stats(base_sha: str, head_sha: str) -> tuple[list[str], int]:
     result = subprocess.run(
         # Sans `--no-renames`, un fichier déplacé s'écrit `{ancien => nouveau}/x` : ni son
         # ancien chemin ni le nouveau ne seraient reconnus comme sensibles.
-        ["git", "diff", "--numstat", "--no-renames", f"{base_sha}...{head_sha}"],
+        # Sans `-z`, un nom accentué arrive entre guillemets et codé : même problème.
+        ["git", "diff", "--numstat", "-z", "--no-renames", f"{base_sha}...{head_sha}"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     files: list[str] = []
     total_lines = 0
-    for line in result.stdout.splitlines():
-        if not line.strip():
-            continue
+    for line in filter(None, result.stdout.split("\0")):
         added, deleted, path = line.split("\t", 2)
         files.append(path)
         if added == "-" or deleted == "-":
@@ -170,7 +194,8 @@ def _route(changed_files: list[str], changed_lines: int, has_issues: bool) -> st
         return "none"
     if changed_lines > SMALL_FIX_MAX_CHANGED_LINES:
         return "claude"
-    if any(f.startswith(SENSITIVE_PATH_PREFIXES) for f in changed_files):
+    # Sous Windows et macOS, `Shared/Security/` est le même dossier que `shared/security/`.
+    if any(f.casefold().startswith(SENSITIVE_PATH_PREFIXES) for f in changed_files):
         return "claude"
     return "gemini"
 
