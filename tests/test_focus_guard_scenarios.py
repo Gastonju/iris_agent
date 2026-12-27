@@ -1050,6 +1050,25 @@ def test_verdicts_already_kept_still_count_when_they_name_one_page(
     assert len(iris.ai.asked) == asked
 
 
+# ─── Iris elle-même ──────────────────────────────────────────────────────────
+
+
+def test_every_window_of_iris_counts_as_one_app(normal_iris: IrisSimulation) -> None:
+    """Retour de Gaston (2026-12-27) : Iris deux fois dans le bilan, une par langue."""
+    iris = normal_iris
+    titles = ("Iris — agent personnel", "Iris — personal agent", "Iris — Question 1", "Tutor")
+    for title in titles:
+        iris.window = ActiveWindow(constants.IRIS_PROCESS_NAME, title)
+        iris.run(60)
+
+    apps = iris.guard.daily_summary(iris.now.date()).top_productive_apps
+
+    assert [app.label for app in apps] == ["Iris"]
+    # À 2 s près : le premier relevé n'a pas de précédent.
+    assert apps[0].seconds == pytest.approx(60 * len(titles), abs=2)
+    assert iris.ai.asked == [], "le titre d'une fenêtre d'Iris n'a rien à faire chez l'IA"
+
+
 # ─── Journal du programme : aucun titre, aucun site ──────────────────────────
 
 

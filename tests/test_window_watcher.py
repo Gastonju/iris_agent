@@ -10,6 +10,7 @@ monkeypatché directement, pas besoin de le simuler.
 
 from __future__ import annotations
 
+import os
 import platform
 import sys
 import types
@@ -73,6 +74,15 @@ def test_windows_get_active_window_reads_title_and_process(
     )
 
 
+def test_windows_recognizes_a_window_of_iris_itself(fake_win32: types.SimpleNamespace) -> None:
+    """Lancée par Python, Iris s'appellerait sinon « python.exe », comme tout autre programme."""
+    fake_win32.hwnd, fake_win32.title, fake_win32.pid = 123, "Iris — personal agent", os.getpid()
+
+    window = window_watcher.get_active_window()
+
+    assert window == window_watcher.ActiveWindow("iris-agent", "Iris — personal agent")
+
+
 def test_windows_get_active_window_returns_none_without_a_foreground_window(
     fake_win32: types.SimpleNamespace,
 ) -> None:
@@ -106,6 +116,17 @@ def test_linux_get_active_window_reads_title_and_process(
     result = window_watcher.get_active_window()
 
     assert result == window_watcher.ActiveWindow(process_name="firefox", title="GitHub - Firefox")
+
+
+def test_linux_recognizes_a_window_of_iris_itself(
+    monkeypatch: pytest.MonkeyPatch, fake_xlib: FakeXlibState
+) -> None:
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    window = FakeWindow(1, properties={"_NET_WM_PID": [os.getpid()], "_NET_WM_NAME": b"Tutor"})
+    root = FakeWindow(0, properties={"_NET_ACTIVE_WINDOW": [1]})
+    fake_xlib.set_display(FakeDisplay(root=root, windows_by_id={1: window}))
+
+    assert window_watcher.get_active_window() == window_watcher.ActiveWindow("iris-agent", "Tutor")
 
 
 def test_linux_get_active_window_falls_back_to_wm_name_without_net_wm_name(
