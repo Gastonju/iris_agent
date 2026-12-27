@@ -7,9 +7,8 @@ demande ne dit donc jamais quelle société intéresse la personne.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -24,16 +23,15 @@ from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, read_direc
 from modules.portfolio.adapters.shared_feeds import SharedFeed
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
 from modules.portfolio.entities.profile import CompanyRecord
-from modules.portfolio.entities.quote import ExchangeRate, Quote
-from modules.portfolio.entities.rate_book import RateBook
+from modules.portfolio.entities.quote import Quote
 from modules.portfolio.use_cases.prepare_statements import prepare_history
+from modules.portfolio.use_cases.quote_company import with_quote
 from shared.web_file import web_file
 
 _DIRECTORY = "company-directory"
 _AMERICAN, _FRENCH = "accounts-us", "accounts"
 # Les cours, et la preuve des divisions d'actions, viennent de ces sources.
 _CREDITED = ("sparcero_prices", "euronext_prices", "sec_reference_prices", "ecb_rates")
-_RATE_SOURCE = "ecb_rates"
 
 Accounts = Mapping[str, Any]
 
@@ -126,21 +124,6 @@ def gather_company(
     return CompanyFile(with_quote(record, quote, directory), others)
 
 
-def with_quote(
-    record: CompanyRecord, quote: Quote | None, directory: CompanyDirectory
-) -> CompanyRecord:
-    """Ajoute son cours à une société, et le taux de change qui le ramène à ses comptes.
-
-    Args:
-        record: La société.
-        quote: Le cours d'un de ses titres, `None` s'il n'y en a pas.
-        directory: Répertoire d'où il vient.
-    """
-    if quote is None:
-        return record
-    return replace(record, quote=quote, rate=_rate(record, quote, directory.rates))
-
-
 def _others(company: ListedCompany, accounts: Accounts) -> tuple[str, ...]:
     if company.group == FRENCH_GROUP:
         return tuple(other for other in accounts if other != company.company)
@@ -153,16 +136,3 @@ def _read_french(company: str, accounts: Accounts, today: date) -> CompanyRecord
         raise UnreadableGroup(f"{company} : absente")
     known = read_company(company, entry)
     return CompanyRecord(company, known.name, prepare_history(known.filed, None, today))
-
-
-def _rate(record: CompanyRecord, quote: Quote, rates: RateBook) -> ExchangeRate | None:
-    """Taux pour ramener le cours à la devise des comptes."""
-    statements = (*record.history.years, *record.history.quarters)
-    day = rates.published_on(quote.day)
-    if not statements or day is None or statements[0].currency == quote.currency:
-        return None
-    target = statements[0].currency
-    change = rates.change(quote.currency, target, day)
-    if change is None:
-        return None
-    return ExchangeRate(quote.currency, target, Decimal(repr(change)), day, _RATE_SOURCE)
