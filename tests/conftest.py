@@ -59,6 +59,7 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import HomeWindow
 from shared.module_status import ModuleStatus
 from shared.pdf_text import scanned_pages
+from shared.security import sealed_text
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 from tests._holdings import FakeVault
@@ -88,6 +89,15 @@ def _no_real_portfolio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         claude_link, "SqliteConsentRepository", lambda: SqliteConsentRepository(consents)
     )
+
+
+@pytest.fixture(autouse=True)
+def sealing_vault(monkeypatch: pytest.MonkeyPatch) -> FakeVault:
+    """Aucun test ne lit ni n'écrit dans le trousseau de ce PC la clé des textes chiffrés."""
+    vault = FakeVault()
+    monkeypatch.setattr(sealed_text, "get_long_secret", vault.read)
+    monkeypatch.setattr(sealed_text, "set_long_secret", vault.write)
+    return vault
 
 
 @pytest.fixture(autouse=True)

@@ -2,8 +2,8 @@
 
 Fichier JSON local : préférences d'interface et réglages des modules, jamais de
 secret. Seuls mots de l'utilisateur : ceux qu'il a demandé à Writing Coach
-d'ignorer, comme dans un dictionnaire personnel. JSON plutôt que SQLite :
-quelques clés, lues une fois au démarrage (KISS).
+d'ignorer, chiffrés (`modules/writing_coach/ignored_faults.py`). JSON plutôt que
+SQLite : quelques clés, lues une fois au démarrage (KISS).
 """
 
 from __future__ import annotations

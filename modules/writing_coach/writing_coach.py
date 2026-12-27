@@ -17,6 +17,7 @@ from PySide6.QtCore import QObject, Signal
 from modules.writing_coach.ai_review import AiReview, AiState, AiStatus, Improve, improve
 from modules.writing_coach.badge import Badge
 from modules.writing_coach.faults import Fault, Severity, bare, corrected, merged
+from modules.writing_coach.ignored_faults import load_ignored, save_ignored
 from modules.writing_coach.language_tool import LanguageTool
 from modules.writing_coach.review_panel import PanelRequests, ReviewPanel
 from modules.writing_coach.session import CreateMailCheck, CreateReader, WritingSession
@@ -35,7 +36,6 @@ from shared.screen_area import screen_of, to_logical
 logger = logging.getLogger(__name__)
 
 _ENABLED_SETTING = "writing_coach_enabled"
-_IGNORED_SETTING = "writing_coach_ignored"
 # Un texte sans faute ne montre la pastille que s'il vaut la peine d'être reformulé.
 _MIN_WORDS_TO_REWRITE = 8
 # Groq limite le nombre de mots par minute, et dit combien de temps attendre. Au-delà,
@@ -89,7 +89,7 @@ class WritingCoach(QObject):
         self._session: WritingSession | None = None
         self._session_id = 0
         self._status = ModuleStatus.PAUSED
-        self._ignored = _saved_keys(settings)
+        self._ignored = load_ignored(settings)
         self._review: Review | None = None
         # Dernière question posée à l'IA (voir `_question`), et ce qu'elle en a fait.
         self._asked: tuple[str, str] | None = None
@@ -268,7 +268,7 @@ class WritingCoach(QObject):
 
     def _save_ignored(self, keys: tuple[str, ...]) -> None:
         self._ignored = keys
-        self._settings.set(_IGNORED_SETTING, list(keys))
+        save_ignored(self._settings, keys)
 
     # ─── IA ───────────────────────────────────────────────────────────────────
 
@@ -345,11 +345,3 @@ class WritingCoach(QObject):
 def _question(review: Review) -> tuple[str, str]:
     """Ce qui change la réponse de l'IA : le texte, et la politesse due au destinataire."""
     return review.text, review.polite_greeting
-
-
-def _saved_keys(settings: SettingsStore) -> tuple[str, ...]:
-    saved = settings.get(_IGNORED_SETTING)
-    if not isinstance(saved, list):
-        return ()
-    # Avant, ignorer une pièce jointe valait pour tous les mails : cette clé ne compte plus.
-    return tuple(key for key in saved if isinstance(key, str) and key != ATTACHMENT_KEY)
