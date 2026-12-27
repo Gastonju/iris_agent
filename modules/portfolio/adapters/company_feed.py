@@ -116,12 +116,13 @@ def gather_company(
         record = read(company.company, accounts, today)
         names = _others(company, accounts)
         others = tuple(
-            with_quote(read(name, accounts, today), favourite(name), directory) for name in names
+            with_quote(read(name, accounts, today), favourite(name), directory.rates)
+            for name in names
         )
     except (UnreadableGroup, UnreadableAccounts) as error:
         raise UnreadableCompany(str(error)) from error
     quote = company.quotes.get(code) or favourite(company.company)
-    return CompanyFile(with_quote(record, quote, directory), others)
+    return CompanyFile(with_quote(record, quote, directory.rates), others)
 
 
 def _others(company: ListedCompany, accounts: Accounts) -> tuple[str, ...]:

@@ -513,7 +513,9 @@ COMPANY_TEXTS: dict[str, str] = {
     "Cet indicateur n'a pas de sens pour le métier de cette société.": (
         "This indicator makes no sense for this company's business."
     ),
-    "Aucun cours n'est disponible.": "No price is available.",
+    "Aucun cours ne peut être rapproché de ces comptes.": (
+        "No price can be compared with these accounts."
+    ),
     "Le dernier cours est plus ancien que la sortie des comptes.": (
         "The last price is older than the release of the accounts."
     ),

@@ -222,12 +222,19 @@ class FiscalPeriod:
 class CompanyAccounts:
     """Exercices ou trimestres, jamais mélangés, du plus récent au plus ancien.
 
-    Toujours les comptes du groupe entier. `standard` est la norme des étiquettes.
+    Toujours les comptes du groupe entier.
+
+    Attributes:
+        currency: Leur devise, en trois lettres.
+        periods: Ces exercices ou ces trimestres.
+        standard: Norme des étiquettes.
+        issuer: Code LEI de la société, tel qu'un rapport européen l'écrit. Vide ailleurs.
     """
 
     currency: str
     periods: tuple[FiscalPeriod, ...]
     standard: str = ""
+    issuer: str = ""
 
 
 @dataclass(frozen=True)

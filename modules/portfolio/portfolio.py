@@ -98,6 +98,7 @@ class Portfolio(QObject):
         self._holdings.use_basis(self._basis)
         self._price_sheets = PriceSheets(self._holdings.prices, self._basis)
         self._companies.use_market(self._holdings.prices, self._basis)
+        self._companies.own_reports.use_issuers(self._securities.issuer_of)
         self._known = Received()
         self._is_on = self._is_asking = self._has_asked = False
         self._opened.connect(self._on_opened)

@@ -179,11 +179,12 @@ class CompanyPage(QWidget):
             facts.addLayout(self._fact(title, value, note), 1)
         layout.addLayout(facts)
         layout.addWidget(make_line(theme))
-        link = (
-            f'<a href="{escape(texts.report)}" style="color: {theme.teal}">'
-            f"{escape(tr('Voir le rapport officiel'))}</a>"
-        )
-        period = f"{escape(texts.period)} {link}"
+        period = escape(texts.period)
+        if texts.report:
+            period += (
+                f' <a href="{escape(texts.report)}" style="color: {theme.teal}">'
+                f"{escape(tr('Voir le rapport officiel'))}</a>"
+            )
         layout.addWidget(make_rich_text(period, theme.slate_600, size=12))
         return card
 

@@ -120,7 +120,7 @@ def report_html(texts: CompanyTexts, notices: Sequence[str]) -> str:
     parts += [
         _heading(tr("Limites et sources")),
         *(_paragraph(text, "small") for text in (texts.peers_text(), *texts.limits())),
-        _paragraph(f"{tr('Rapport officiel :')} {texts.report}", "small"),
+        _paragraph(texts.source, "small"),
         *(_paragraph(notice, "small") for notice in notices),
     ]
     return f"<body>{''.join(parts)}</body>"

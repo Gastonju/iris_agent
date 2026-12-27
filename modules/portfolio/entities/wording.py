@@ -206,7 +206,7 @@ REASONS = {
     Reason.IRREGULAR_YEAR: "L'exercice ne dure pas douze mois.",
     Reason.NO_EARLIER_PERIOD: "Il faudrait une période plus ancienne.",
     Reason.OTHER_BUSINESS: "Cet indicateur n'a pas de sens pour le métier de cette société.",
-    Reason.NO_PRICE: "Aucun cours n'est disponible.",
+    Reason.NO_PRICE: "Aucun cours ne peut être rapproché de ces comptes.",
     Reason.PRICE_BEFORE_ACCOUNTS: "Le dernier cours est plus ancien que la sortie des comptes.",
     Reason.NO_EXCHANGE_RATE: (
         "Le cours et les comptes sont dans deux devises, sans taux de change du même moment."

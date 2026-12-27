@@ -320,7 +320,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Fournisseur** : ESMA, l'autorité européenne des marchés financiers. Chaque bourse d'Europe doit
   lui déclarer les titres qu'elle échange (registre FIRDS).
 - **Données** : code ISIN, nom, nature (action, certificat d'action étrangère, ETF), ce que l'ETF fait
-  de ses dividendes, et nombre de bourses où il s'échange. Aucun cours, aucun code américain CUSIP ou
+  de ses dividendes, nombre de bourses où il s'échange, et, pour une action, le numéro officiel de la
+  société (code LEI). Aucun cours, aucun code américain CUSIP ou
   britannique SEDOL à part.
 - **Adresses** : `https://registers.esma.europa.eu/solr/esma_registers_firds_files/select` pour la
   liste des fichiers, puis `https://firds.esma.europa.eu/firds/…`

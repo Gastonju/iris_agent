@@ -316,9 +316,21 @@ refuse un indicateur, une raison ou une réserve sans traduction.
 | Préparation, la nuit | 17 s, et 21 s pour tout relire avant de publier |
 | Fiche prête, une fois le fichier là | moins d'une seconde d'ordinaire, 2,4 s au pire (535 semblables) |
 
-La demande ne dit donc à personne quelle société est lue, seulement son métier. Une société d'un autre
-pays qui ne dépose rien à la SEC n'a pas de fiche : ses comptes viennent de Sparcero, dont les
-conditions ne permettent pas de les redonner.
+La demande ne dit donc à personne quelle société est lue, seulement son métier.
+
+Une société d'un autre pays qui ne dépose rien à la SEC n'a pas de comptes ici : ceux de Sparcero ne
+peuvent pas être redonnés. Si elle est cotée en Europe, la personne peut ouvrir elle-même son rapport
+annuel officiel, au format ESEF (`own_reports.py`, `use_cases/add_report.py`). `report_reader.py`, le
+lecteur des comptes français, le lit sur ce PC, puis tout suit le même chemin. Trois prudences :
+
+- **La bonne société** : le code LEI écrit dans le rapport est comparé à celui que l'ESMA donne pour
+  l'action. S'ils diffèrent, Iris demande : sur 31 vrais rapports français, un portait celui d'une filiale.
+- **La date** : le fichier ne dit pas quel jour il est sorti. Iris retient le plus tard que la loi
+  permet, quatre mois après la fin de l'exercice. Une division d'actions entre les deux est douteuse,
+  donc aucune valeur en bourse n'est calculée.
+- **L'âge** : une fois passé le délai du rapport suivant, le cours n'est plus comparé à ces comptes.
+
+Le document porte alors `own_report` (`is_verified`, `is_outdated`), et n'annonce aucune prochaine date.
 
 ## La même fiche, lue par une IA
 

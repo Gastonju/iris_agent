@@ -155,6 +155,8 @@ class CompanyTexts:
         peers = self._findings["peers"] or {"metrics": (), "companies": (), "caveats": ()}
         self._peers: Row = peers
         self.study = StudyTexts(document)
+        # Absent quand les comptes viennent d'Iris.
+        self._own_report: Row | None = document.get("own_report")
         self._peer_values = {m["id"]: m["peers"]["median"] for m in peers["metrics"] if m["peers"]}
 
     # ─── Qui et quand ─────────────────────────────────────────────────────────
@@ -186,6 +188,19 @@ class CompanyTexts:
     def period(self) -> str:
         """Douze mois sur lesquels porte la fiche, jour de leur publication, et leur retard."""
         period = self._overview["period"]
+        if self._own_report is not None:
+            text = tr("Exercice terminé le {end}, lu dans le rapport que tu as ouvert.")
+            checked = (
+                tr("Le numéro officiel écrit dedans est bien celui de cette société.")
+                if self._own_report["is_verified"]
+                else tr("Iris n'a pas pu vérifier que c'est bien celui de cette société.")
+            )
+            newer = tr(
+                "Un rapport plus récent est déjà sorti : tant que tu ne l'as pas ouvert, Iris ne "
+                "compare pas le cours à ces comptes."
+            )
+            parts = [text.format(end=_day(period["end"])), checked]
+            return " ".join([*parts, newer] if self._own_report["is_outdated"] else parts)
         text = (
             tr("Douze mois jusqu'au {end}, d'après ses derniers trimestres. Publiés le {day}.")
             if period["kind"] == _TRAILING_YEAR
@@ -209,17 +224,24 @@ class CompanyTexts:
 
     @property
     def report(self) -> str:
-        """Adresse du rapport officiel d'où viennent les chiffres."""
-        return str(self._overview["period"]["source"])
+        """Adresse du rapport officiel, vide si la personne l'a ouvert elle-même."""
+        return "" if self._own_report is not None else str(self._overview["period"]["source"])
+
+    @property
+    def source(self) -> str:
+        """D'où viennent les chiffres."""
+        return f"{tr('Rapport officiel :')} {self.report or tr('un fichier ouvert sur ce PC.')}"
 
     def facts(self) -> list[tuple[str, str, str]]:
         """Les quatre montants à connaître d'abord : nom, valeur, précision."""
         price, value = self._overview["price"], self._metrics[_FACT_METRIC]
+        is_old = self._own_report is not None and self._own_report["is_outdated"]
+        missing = tr("comptes trop anciens") if is_old else tr("aucun récent")
         found = [
             (
                 tr("Dernier cours"),
                 money(float(price["value"]), price["currency"]) if price else DASH,
-                tr("le {day}").format(day=_day(price["day"])) if price else tr("aucun récent"),
+                tr("le {day}").format(day=_day(price["day"])) if price else missing,
             ),
             (
                 tr("Valeur en bourse"),

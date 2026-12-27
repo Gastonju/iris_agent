@@ -45,7 +45,7 @@ from PySide6.QtWidgets import QApplication
 
 from modules.planner.adapters import provider
 from modules.portfolio import claude_link, data_sources, methods
-from modules.portfolio.adapters import holdings_file, mcp_client
+from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_file
 from modules.tutor import course, ear
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
@@ -80,7 +80,7 @@ def _no_real_account(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 @pytest.fixture(autouse=True)
 def _no_real_portfolio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Aucun test ne lit ni ne change le portefeuille et les plug-ins de ce PC, ni leurs clés."""
-    for module in (holdings_file, claude_link, data_sources, methods):
+    for module in (holdings_file, claude_link, data_sources, methods, own_reports_file):
         monkeypatch.setattr(module, "portfolio_dir", lambda: tmp_path / "holdings")
     for keeper in (holdings_file, data_sources):
         monkeypatch.setattr(keeper, "SystemVault", FakeVault)

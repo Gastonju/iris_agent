@@ -125,7 +125,7 @@ def _yields_of_group(
             # Une société de moins : la part couverte le dira.
             continue
         quote = next(iter(listed.quotes.values()))
-        earned = earnings_yield(with_quote(record, quote, companies), today)
+        earned = earnings_yield(with_quote(record, quote, companies.rates), today)
         if earned is not None:
             found[company] = earned
     return found

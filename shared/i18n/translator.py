@@ -2509,6 +2509,64 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "This package contains no program. Claude runs the one from Iris, already installed on "
         "this computer:\n{program}\n"
     ),
+    "Son rapport annuel, ouvert par toi": "Its annual report, opened by you",
+    "Ouvrir ses comptes": "Open its accounts",
+    "Exercices lus : {years}.": "Financial years read: {years}.",
+    "Un rapport plus récent met la fiche à jour. Celui de l'année d'avant lui ajoute une année.": (
+        "A newer report updates the sheet. The one from the year before adds a year to it."
+    ),
+    "Iris n'a pas les comptes de cette société : aucune source gratuite ne lui permet de les "
+    "partager. Mais une société cotée en Europe doit publier son rapport annuel dans un fichier "
+    "que les programmes savent lire.": (
+        "Iris does not have this company's accounts: no free source lets it share them. But a "
+        "company listed in Europe must publish its annual report in a file that programs can read."
+    ),
+    "Sur son site, cherche « ESEF » ou « XHTML » près du rapport annuel, télécharge le fichier "
+    "(.zip, .xbri ou .xhtml), puis ouvre-le ici. Il reste sur ce PC.": (
+        "On its website, look for “ESEF” or “XHTML” next to the annual report, download the file "
+        "(.zip, .xbri or .xhtml), then open it here. It stays on this PC."
+    ),
+    "Ouvrir son rapport annuel": "Open its annual report",
+    "Ouvrir un autre rapport": "Open another report",
+    "C'est la bonne société : le garder": "It is the right company: keep it",
+    "Rapports officiels (*.zip *.xbri *.xhtml *.html)": (
+        "Official reports (*.zip *.xbri *.xhtml *.html)"
+    ),
+    "Iris lit le rapport…": "Iris is reading the report…",
+    "Iris n'a pas trouvé de comptes dans ce fichier. Il lui faut le fichier officiel, souvent un "
+    ".zip, pas le PDF ni un aperçu.": (
+        "Iris found no accounts in this file. It needs the official file, often a .zip, not the "
+        "PDF nor a preview."
+    ),
+    "Les chiffres de ce fichier se contredisent : Iris préfère ne pas s'en servir.": (
+        "The figures in this file contradict each other: Iris prefers not to use them."
+    ),
+    "Le numéro officiel écrit dans ce fichier n'est pas celui de cette société. C'est peut-être "
+    "le rapport d'une autre, ou celui d'une filiale. Il arrive aussi qu'une société se trompe "
+    "de numéro : regarde le nom sur la première page.": (
+        "The official number written in this file is not this company's. It may be the report of "
+        "another company, or of a subsidiary. Companies also sometimes write the wrong number: "
+        "check the name on the first page."
+    ),
+    "Iris n'a pas pu enregistrer ces comptes sur ce PC.": (
+        "Iris could not save these accounts on this PC."
+    ),
+    "Exercice terminé le {end}, lu dans le rapport que tu as ouvert.": (
+        "Financial year ended {end}, read in the report you opened."
+    ),
+    "Le numéro officiel écrit dedans est bien celui de cette société.": (
+        "The official number written in it is indeed this company's."
+    ),
+    "Iris n'a pas pu vérifier que c'est bien celui de cette société.": (
+        "Iris could not check that it is this company's."
+    ),
+    "un fichier ouvert sur ce PC.": "a file opened on this PC.",
+    "Un rapport plus récent est déjà sorti : tant que tu ne l'as pas ouvert, Iris ne compare "
+    "pas le cours à ces comptes.": (
+        "A more recent report is already out: until you open it, Iris does not compare the price "
+        "with these accounts."
+    ),
+    "comptes trop anciens": "accounts too old",
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

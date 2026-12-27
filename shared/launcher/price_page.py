@@ -23,6 +23,7 @@ from shared.launcher.fund_cards import (
 )
 from shared.launcher.holdings_page import PLACE_LABELS
 from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
+from shared.launcher.own_report_card import OwnReportCard
 from shared.launcher.plugin_card import build_plugin_cards
 from shared.launcher.price_chart import PriceChart
 from shared.launcher.price_controls import PriceSheetItem
@@ -41,7 +42,7 @@ from shared.launcher.widgets import (
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
-FUND = "fund"
+FUND, _SHARE = "fund", "share"
 _MONTH, _YEAR = 4, 52
 _COLUMN_PX = 104
 _DASH = "–"
@@ -112,6 +113,8 @@ class PricePage(QWidget):
             # Ses comptes, s'ils existent : une fiche de société va plus loin que des cours.
             portfolio.companies.changed.connect(self._show)
             portfolio.companies.open()
+            # Elle dit le numéro officiel de chaque société, pour reconnaître son rapport.
+            portfolio.securities.open()
         self._show()
 
     def _show(self) -> None:
@@ -143,6 +146,9 @@ class PricePage(QWidget):
                     )
             if sheet.peers is not None and sheet.peers.others:
                 cards.append(build_peers_card(self._theme, sheet.peers))
+            if self._can_open_accounts():
+                reports = self._portfolio.companies.own_reports
+                cards.append(OwnReportCard(self._theme, reports, title.isin, title.name))
             names = {"isin": title.isin, "name": title.name}
             cards += [self._risk(sheet), self._to_check(sheet)]
             cards += build_plugin_cards(self._theme, self._portfolio.plugins, title.isin, names)
@@ -170,6 +176,15 @@ class PricePage(QWidget):
                 ),
             )
         ]
+
+    def _can_open_accounts(self) -> bool:
+        """Vrai pour une action dont la personne a ouvert le rapport, ou pourrait l'ouvrir."""
+        title, companies = self._title, self._portfolio.companies
+        if title.kind != _SHARE:
+            return False
+        reports = companies.own_reports
+        is_missing = not companies.knows(title.isin) and reports.is_possible(title.isin)
+        return is_missing or bool(reports.years(title.isin))
 
     def _card(self, title: str, note: str = "") -> tuple[Card, QVBoxLayout]:
         theme = self._theme

@@ -19,6 +19,7 @@ from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.data_sources import DataSources
 from modules.portfolio.holdings import Holdings
 from modules.portfolio.methods import Methods
+from modules.portfolio.own_reports import OwnReports
 from modules.portfolio.plugins import Plugins
 from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.security_catalog import SecurityCatalog
@@ -88,6 +89,7 @@ def started_portfolio(
             CompanyFeed(folder / "companies", download),
             run=lambda work: work(),
             today=lambda: today,
+            own_reports=OwnReports(folder, run=lambda work: work(), today=lambda: today),
         ),
         plugins=plugins_in(folder, vault),
     )

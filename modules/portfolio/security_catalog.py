@@ -100,6 +100,14 @@ class SecurityCatalog(QObject):
         """
         return self._ready.search.find(text) if self._ready else SearchResult()
 
+    def issuer_of(self, isin: str) -> str:
+        """Code LEI de la société d'une action, vide s'il est inconnu.
+
+        Args:
+            isin: Code de l'action.
+        """
+        return next((known.issuer for known in self.find(isin).securities), "")
+
     def is_daily_bet(self, name: str, kind: str) -> bool:
         """Vrai pour un fonds qui multiplie les mouvements de la bourse, ou parie sur sa baisse.
 

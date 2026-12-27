@@ -968,7 +968,7 @@ avec sa raison.
 | `irregular_year` | `invalid` | L'exercice ne dure pas douze mois. |
 | `no_earlier_period` | `insufficient_history` | Il faudrait une période plus ancienne. |
 | `other_business` | `not_applicable` | Cet indicateur n'a pas de sens pour le métier de cette société. |
-| `no_price` | `unavailable` | Aucun cours n'est disponible. |
+| `no_price` | `unavailable` | Aucun cours ne peut être rapproché de ces comptes. |
 | `price_before_accounts` | `unavailable` | Le dernier cours est plus ancien que la sortie des comptes. |
 | `no_exchange_rate` | `unavailable` | Le cours et les comptes sont dans deux devises, sans taux de change du même moment. |
 | `unexplained_price_jump` | `unavailable` | Le prix a changé d'échelle depuis la sortie des comptes : peut-être une division d'actions. |

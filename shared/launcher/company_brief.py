@@ -50,7 +50,7 @@ def write_company_brief(
                 texts.calculated,
                 *(f"{title} : {value} ({note})" for title, value, note in texts.facts()),
                 texts.disclaimer,
-                f"{tr('Rapport officiel :')} {texts.report}",
+                texts.source,
                 *notices,
             ),
         ),
