@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import pickle
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date, timedelta
@@ -36,7 +35,7 @@ _WORKERS = 6
 
 
 def main() -> None:
-    """Lit les fichiers, rejoue le tri et écrit le résultat."""
+    """Lit les fichiers, rejoue le tri et journalise le résultat."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--workers", type=int, default=_WORKERS)
@@ -60,7 +59,6 @@ def main() -> None:
     ) as pool:
         for found_moments in pool.map(run, tasks, chunksize=8):
             moments += found_moments
-    (folder / "moments.pkl").write_bytes(pickle.dumps((moments, world, america)))
     control = {moment.cik for moment in moments if moment.cik % _CONTROL == 0}
     groups = {
         "idées": lambda m: m.is_idea,
