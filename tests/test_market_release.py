@@ -36,11 +36,15 @@ from scripts.market_data import (
     american_results,
     datasets,
     ecb_rates,
+    economy,
     euronext_prices,
     french_accounts,
+    futures_positions,
+    gas_storage,
     ideas,
     legacy,
     listed_securities,
+    living_costs,
     manifest,
     news,
     press,
@@ -49,6 +53,7 @@ from scripts.market_data import (
     sources,
     sparcero_etfs,
     sparcero_prices,
+    state_rates,
     trends,
     web,
     world_companies,
@@ -71,6 +76,8 @@ from scripts.market_data.publish import (
 from scripts.market_data.release import ReleaseError
 from scripts.market_data.run_report import SourceReport, Status, overall_status
 from scripts.market_data.sources import Licence
+from tests._economy import euro_rates
+from tests._economy import rates as dollar_rates
 from tests._ideas import book, first_version, tracked
 from tests._market_samples import american_quarters, american_years, french_years, release_row
 
@@ -696,6 +703,10 @@ class TestLicences:
             "trends",
             "press",
             "news",
+            "us_treasury",
+            "bls",
+            "eia",
+            "economy",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -1126,6 +1137,14 @@ class TestJob:
             (trends, "prepare_trends", source("trends", None)),
             (press, "read_press", source("press", None)),
             (news, "prepare_news", source("news", None)),
+            (state_rates, "read_euro_rates", source("ecb_yields", euro_rates())),
+            (state_rates, "read_dollar_rates", source("us_treasury", dollar_rates())),
+            (living_costs, "read_euro_inflation", source("eurostat", ())),
+            (living_costs, "read_american_inflation", source("bls", ())),
+            (living_costs, "read_countries", source("world_bank", ())),
+            (futures_positions, "read_positions", source("cftc", ())),
+            (gas_storage, "read_gas_storage", source("eia", None)),
+            (economy, "prepare_economy", source("economy", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
         )
         for module, name, fake in fakes:
@@ -1189,7 +1208,8 @@ class TestJob:
     ) -> None:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
         everything = (
-            "euronext france companies accounts prices sparcero releases rates press".split()
+            "euronext france companies accounts prices sparcero releases rates press "
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy".split()
         )
         blocked = {
             "down": (*everything, "securities"),
@@ -1320,8 +1340,11 @@ class TestJob:
     def test_everything_down_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        everything = ("euronext", "france", "companies", "sec", "rates", "securities", "press")
-        assert self._run(monkeypatch, tmp_path, down=everything) == 1
+        everything = (
+            "euronext france companies sec rates securities press "
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy".split()
+        )
+        assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_unexpected_crash_publishes_nothing(

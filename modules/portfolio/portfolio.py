@@ -1,4 +1,4 @@
-"""Module Portfolio : des idées, des tendances et l'actualité, les mêmes pour tout le monde.
+"""Module Portfolio : idées, tendances, actualité, économie, les mêmes pour tout le monde.
 
 Rien n'est demandé et rien n'est envoyé : Iris va chercher des fichiers publics plusieurs fois par
 jour. La personne choisit la devise des listes, et les parties du monde et les thèmes qui
@@ -19,6 +19,7 @@ from modules.portfolio.adapters.ideas_feed import Edition as IdeasEdition
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.shared_feeds import Edition, SharedFeeds
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
 from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import TrendBook
@@ -62,11 +63,15 @@ class _Received:
     ideas: IdeasEdition | None = None
     trends: Edition[Mapping[Currency, TrendBook]] | None = None
     news: Edition[NewsBook] | None = None
+    economy: Edition[EconomyBook] | None = None
 
     def updated(self, fresh: _Received) -> _Received:
         """Garde l'ancienne édition de ce qui a manqué cette fois."""
         return _Received(
-            fresh.ideas or self.ideas, fresh.trends or self.trends, fresh.news or self.news
+            fresh.ideas or self.ideas,
+            fresh.trends or self.trends,
+            fresh.news or self.news,
+            fresh.economy or self.economy,
         )
 
 
@@ -94,7 +99,7 @@ class Portfolio(QObject):
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour, à l'heure universelle.
             securities: Recherche d'une action ou d'un ETF.
-            shared_feeds: Où lire les tendances et l'actualité.
+            shared_feeds: Où lire les tendances, l'actualité et l'économie.
         """
         super().__init__()
         self._settings, self._today = settings, today
@@ -173,6 +178,16 @@ class Portfolio(QObject):
     def news_notices(self) -> tuple[str, ...]:
         """Mentions demandées par les fournisseurs de ces données."""
         return () if self._known.news is None else self._known.news.notices
+
+    @property
+    def economy(self) -> EconomyBook | None:
+        """Chiffres officiels, chacun avec sa date, `None` si Iris n'en a encore reçu aucun."""
+        return None if self._known.economy is None else self._known.economy.content
+
+    @property
+    def economy_notices(self) -> tuple[str, ...]:
+        """Mentions demandées par les fournisseurs de ces données."""
+        return () if self._known.economy is None else self._known.economy.notices
 
     @property
     def book(self) -> IdeaBook | None:
@@ -314,6 +329,7 @@ class Portfolio(QObject):
             self._feed.saved(today),
             self._shared.trends.saved(today),
             self._shared.news.saved(today),
+            self._shared.economy.saved(today),
         )
         # Ce qui est déjà en mémoire est au moins aussi récent que la copie.
         self._known = saved.updated(self._known)
@@ -335,6 +351,7 @@ class Portfolio(QObject):
                 self._feed.refresh(today),
                 self._shared.trends.refresh(today),
                 self._shared.news.refresh(today),
+                self._shared.economy.refresh(today),
             )
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.

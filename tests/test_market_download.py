@@ -127,7 +127,7 @@ class _Site(http.server.BaseHTTPRequestHandler):
 
 
 class TestRedirections:
-    """Aucune redirection n'est suivie, même vers le même site."""
+    """Aucune redirection n'est suivie, même vers le même site, sauf demande contraire."""
 
     @pytest.mark.parametrize("key", ["", "cle"])
     def test_real_redirection_is_a_refused_answer(
@@ -175,6 +175,40 @@ class TestRedirections:
         monkeypatch.setattr(web.urllib.request, "build_opener", build_opener)
         web.download(_URL, _HOST, 100, key=key)
         assert used == [web._NoRedirect]
+
+    def test_a_site_that_redirects_to_itself_is_followed_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """L'agence américaine de l'énergie renvoie vers une adresse signée du même site."""
+        asked: list[str] = []
+        handler = type("Handler", (_Site,), {"asked": asked})
+        with http.server.HTTPServer(("127.0.0.1", 0), handler) as site:
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{site.server_port}/x"
+            monkeypatch.setattr(web, "_check_address", lambda *_: None)
+            web.download(url, "127.0.0.1", 100, redirects_to_itself=True)
+            site.shutdown()
+        assert asked == ["/x", "/y"]
+
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "https://b.fr/y",
+            "http://a.fr/y",
+            "https://a.fr:8443/y",
+            "https://user:pass@a.fr/y",  # pragma: allowlist secret
+            "http://169.254.169.254/latest/meta-data",
+        ],
+    )
+    def test_even_then_no_other_site_is_reached(self, address: str) -> None:
+        request = urllib.request.Request("https://a.fr/x")
+        handler = web._RedirectToItself("a.fr")
+        with pytest.raises(web.DownloadError):
+            handler.redirect_request(request, None, 302, "", _headers(), address)
+        followed = handler.redirect_request(
+            request, None, 302, "", _headers(), "https://a.fr/y?signature=1"
+        )
+        assert followed is not None and followed.full_url == "https://a.fr/y?signature=1"
 
 
 class TestLimits:

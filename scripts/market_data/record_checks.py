@@ -16,6 +16,7 @@ from functools import partial
 from itertools import pairwise
 from typing import Any
 
+from modules.portfolio.adapters.published_economy import UnreadableEconomy, read_economy
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
 from modules.portfolio.adapters.published_news import UnreadableNews, read_news
 from modules.portfolio.adapters.published_trends import UnreadableTrends, read_trends
@@ -177,6 +178,15 @@ def check_news(content: Mapping[str, Any], today: date) -> dict[str, str]:
         read_news(content, today)
     except UnreadableNews as error:
         return {"news": str(error)}
+    return {}
+
+
+def check_economy(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle le fichier de l'économie, en le relisant comme le fera l'application."""
+    try:
+        read_economy(content, today)
+    except UnreadableEconomy as error:
+        return {"economy": str(error)}
     return {}
 
 

@@ -1,0 +1,246 @@
+"""Tests de l'onglet « Économie » : des chiffres datés, et jamais une annonce."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.economy import (
+    Crowd,
+    Direction,
+    EconomyBook,
+    GasStorage,
+    Inflation,
+    Zone,
+)
+from modules.portfolio.entities.trend import Topic
+from modules.portfolio.portfolio import Portfolio
+from scripts.market_data.living_costs import COUNTRIES, EURO_PLACES
+from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.i18n.translator import _EN_TRANSLATIONS
+from shared.launcher import economy_page
+from shared.launcher.economy_page import (
+    CROWD_LABELS,
+    GAP_TEXTS,
+    PLACE_LABELS,
+    RATE_TEXTS,
+    ZONE_LABELS,
+    EconomyPage,
+    RankTrack,
+    points,
+)
+from shared.launcher.trends_page import TrendsPage
+from shared.ui_theme.theme import THEMES, theme_manager
+from tests._economy import MONTH, economy_book, euro_rates, level, position, rates
+from tests._ideas import book, edition, idea
+from tests._portfolio import shown_button, shown_text, started_portfolio
+from tests._trends import trend, trend_book
+
+Make = Callable[..., Portfolio]
+
+
+@pytest.fixture
+def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
+    """Construit un vrai module, avec les chiffres demandés déjà reçus."""
+    del qt_app
+    made: list[Portfolio] = []
+
+    def _make(economy: EconomyBook | None, received: bool = True) -> Portfolio:
+        trends = dict.fromkeys(Currency, trend_book(trend(Topic.GAS), trend(Topic.OIL)))
+        files = edition(
+            tmp_path / f"robot{len(made)}", book(ideas=(idea(),)), trends=trends, economy=economy
+        )
+        module = started_portfolio(tmp_path / f"pc{len(made)}", files if received else None)
+        made.append(module)
+        return module
+
+    yield _make
+    for module in made:
+        module.stop()
+    translator.set_language(DEFAULT_LANGUAGE)
+
+
+def _page(module: Portfolio) -> EconomyPage:
+    return EconomyPage(theme_manager.current, module)
+
+
+class TestRates:
+    def test_each_zone_says_what_its_rates_usually_change(self, make: Make) -> None:
+        said = shown_text(_page(make(economy_book())))
+        for text in (
+            "C'est le minimum à battre",
+            "3,30 %",
+            "+0,3 point en un an",
+            "5,04 %",
+            "La banque centrale paie 2,75 % à l'argent que les banques lui laissent.",
+            "À dix ans, le taux a monté de 0,9 point en un an.",
+            "il reste 2,9 % par an",
+            "Placé trois mois, l'argent rapporte 1,7 point de plus en dollars qu'en euros.",
+            "si le dollar baisse, il peut tout reprendre",
+        ):
+            assert text in said, text
+        assert "Prêter deux ans rapporte plus" not in said
+
+    def test_the_gap_can_favour_the_euro(self, make: Make) -> None:
+        zones = (euro_rates(), rates(short=level(0.01, 0.01)))
+        said = shown_text(_page(make(replace(economy_book(), rates=zones))))
+        assert "1,8 point de plus en euros qu'en dollars" in said
+
+    def test_one_zone_alone_is_compared_with_nothing(self, make: Make) -> None:
+        only = replace(economy_book(), rates=(rates(two_years=level(0.055, 0.03)),))
+        said = shown_text(_page(make(only)))
+        assert "Placé trois mois" not in said
+        assert "sans jamais dire quand" in said
+
+    def test_an_unknown_past_is_said(self, make: Make) -> None:
+        zone = rates(ten_years=level(0.05), short=level(0.04), two_years=level(0.045))
+        said = shown_text(_page(make(EconomyBook(rates=(zone,)))))
+        assert "Iris ne connaît pas le taux à dix ans d'il y a un an." in said
+        assert "en un an\n" not in said
+
+    @pytest.mark.parametrize(
+        ("change", "expected"),
+        [(0.0089, "0,9 point"), (0.0196, "2,0 points"), (0.025, "2,5 points"), (0.0, "0,0 point")],
+    )
+    def test_points(self, change: float, expected: str) -> None:
+        assert points(change).replace("\xa0", " ").replace("\u202f", " ") == expected
+
+
+class TestPricesAndGrowth:
+    def test_prices_with_their_month_and_countries_by_growth(self, make: Make) -> None:
+        said = shown_text(_page(make(economy_book())))
+        assert "3,7 %\n2,1 %\nnovembre 2026" in said
+        assert said.index("Inde") < said.index("Chine") < said.index("+2,2 %")
+        # Les prix américains datent d'un an de plus que la croissance : c'est écrit.
+        assert "3,0 % (2024)" in said or "2,9 % (2024)" in said
+        assert "Un pays qui grandit vite ne donne pas forcément une bourse qui monte" in said
+
+    def test_an_unknown_past_is_a_dash_not_a_zero(self, make: Make) -> None:
+        only = EconomyBook(inflation=(Inflation("FR", level(0.031, None, MONTH)),))
+        said = shown_text(_page(make(only)))
+        assert "France\n3,1 %\n–\nnovembre 2026" in said
+        assert "Ce que rapporte l'argent" not in said and "La croissance des pays" not in said
+
+
+class TestBets:
+    def test_the_unusual_ones_first_then_all_on_demand(self, make: Make) -> None:
+        page = _page(make(economy_book()))
+        said = shown_text(page)
+        assert "Bien moins acheteurs que d'habitude" in said
+        assert "Moins acheteurs que 97 % des semaines depuis trois ans." in said
+        assert "Bien plus acheteurs que d'habitude" in said and "Or\n" not in said
+        shown_button(page, "Voir les 3 sujets").click()
+        said = shown_text(page)
+        assert "Or\n" in said and "Comme d'habitude" in said
+        assert "Voir les" not in said
+
+    def test_a_calm_week_is_said(self, make: Make) -> None:
+        calm = EconomyBook(positions=(position(Topic.GOLD, 0.28, 0.46),))
+        assert "Aucun sujet suivi n'est dans ce cas" in shown_text(_page(make(calm)))
+
+    @pytest.mark.parametrize(
+        ("gap", "expected"),
+        [(0.0662, "6,6 % de plus que d'habitude"), (-0.12, "12,0 % de moins que d'habitude")],
+    )
+    def test_gas_in_reserve(self, make: Make, gap: float, expected: str) -> None:
+        said = shown_text(_page(make(EconomyBook(gas=GasStorage(date(2026, 12, 18), gap)))))
+        assert expected in said and "au 18 décembre 2026" in said
+
+    def test_the_drawing_follows_the_rank(self, qt_app: QApplication) -> None:
+        del qt_app
+
+        def left_edge(rank: float) -> int:
+            track = RankTrack(theme_manager.current, rank)
+            picture = track.grab().toImage()
+            middle, teal = picture.height() // 2, theme_manager.current.teal.lower()
+            return next(
+                x for x in range(picture.width()) if picture.pixelColor(x, middle).name() == teal
+            )
+
+        assert left_edge(0.0) < left_edge(0.5) < left_edge(1.0) == left_edge(3.0)
+
+    def test_the_trend_of_the_topic_repeats_it(self, make: Make) -> None:
+        page = TrendsPage(theme_manager.current, make(economy_book()))
+        for _ in range(2):
+            shown_button(page, "Détail").click()
+        said = shown_text(page)
+        assert said.count("Les paris des fonds spéculatifs") == 1
+        assert "Moins acheteurs que 97 % des semaines depuis trois ans." in said
+
+
+class TestNothingToShow:
+    def test_nothing_received(self, make: Make) -> None:
+        said = shown_text(_page(make(None)))
+        assert "Pas encore de chiffres" in said and "Il réessaiera tout seul" in said
+
+    def test_still_starting(self, make: Make) -> None:
+        module = make(None, received=False)
+        module._has_asked = False
+        assert "Iris va chercher les chiffres de l'économie…" in shown_text(_page(module))
+
+    def test_paused_then_switched_on_from_the_page(self, make: Make) -> None:
+        module = make(economy_book())
+        page = _page(module)
+        module.set_enabled(False)
+        assert "Iris ne va plus chercher les chiffres de l'économie." in shown_text(page)
+        shown_button(page, "Activer").click()
+        assert "La croissance des pays" in shown_text(page)
+
+
+def test_the_limits_and_the_sources_are_always_there(make: Make) -> None:
+    """Le BLS impose sa phrase mot pour mot."""
+    said = shown_text(_page(make(economy_book())))
+    for text in (
+        "ils servent à comprendre, pas à deviner la suite",
+        "Il manque les réserves de pétrole",
+        "Source: ECB statistics.",
+        "U.S. Department of the Treasury",
+        "Source: Eurostat.",
+        "BLS.gov cannot vouch for the data or analyses derived from these data after the data have"
+        " been retrieved from BLS.gov.",
+        "World Development Indicators, The World Bank, CC BY 4.0.",
+        "U.S. Commodity Futures Trading Commission.",
+        "U.S. Energy Information Administration.",
+    ):
+        assert text in said, text
+
+
+def test_every_code_has_a_text() -> None:
+    """Un code sans texte ferait tomber la page le jour où il apparaît."""
+    assert set(ZONE_LABELS) == set(GAP_TEXTS) == set(Zone)
+    assert set(RATE_TEXTS) == set(Direction)
+    assert set(CROWD_LABELS) == set(Crowd)
+    assert set(PLACE_LABELS) == {*COUNTRIES.values(), *EURO_PLACES}
+
+
+def test_every_text_of_the_page_is_translated() -> None:
+    texts = {"Économie", "Les paris des fonds spéculatifs"}
+    for node in ast.walk(ast.parse(inspect.getsource(economy_page))):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
+            texts |= {
+                part.value
+                for part in ast.walk(node.args[0])
+                if isinstance(part, ast.Constant) and isinstance(part.value, str)
+            }
+    texts -= {"zone", "place", "crowd", "topic"}
+    for labels in (ZONE_LABELS, PLACE_LABELS, RATE_TEXTS, CROWD_LABELS, GAP_TEXTS):
+        texts |= set(labels.values())
+    assert len(texts) > 50
+    assert texts <= set(_EN_TRANSLATIONS), texts - set(_EN_TRANSLATIONS)
+
+
+@pytest.mark.parametrize("theme_name", sorted(THEMES))
+def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None:
+    translator.set_language("en")
+    said = shown_text(EconomyPage(THEMES[theme_name], make(economy_book())))
+    for text in ("Euro area", "United States", "November 2026", "3.30%", "+0.9 points"):
+        assert text in said, text
+    assert "Zone euro" not in said

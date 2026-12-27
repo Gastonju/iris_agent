@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any, Protocol
 
+from shared.launcher.economy_controls import EconomyBookItem
 from shared.launcher.ideas_controls import IdeasControls
 from shared.launcher.news_controls import NewsBookItem
 from shared.launcher.trends_controls import TrendBookItem
@@ -132,5 +133,15 @@ class PortfolioControls(IdeasControls, Protocol):
 
     @property
     def news_notices(self) -> Sequence[str]:
+        """Mentions demandées par les fournisseurs de ces données."""
+        ...
+
+    @property
+    def economy(self) -> EconomyBookItem | None:
+        """Chiffres officiels de l'économie, `None` si rien n'est encore arrivé."""
+        ...
+
+    @property
+    def economy_notices(self) -> Sequence[str]:
         """Mentions demandées par les fournisseurs de ces données."""
         ...

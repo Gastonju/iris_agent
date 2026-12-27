@@ -22,6 +22,7 @@ from scripts.market_data.record_checks import (
     Check,
     check_american_quarters,
     check_american_years,
+    check_economy,
     check_french_years,
     check_ideas,
     check_news,
@@ -201,6 +202,8 @@ PRESS_COUNTS = Family(
     completed=True,
 )
 NEWS = Family("news.json.gz", sources.NEWS, check=check_news)
+# Une source en panne n'efface pas ce qu'elle avait donné : le fichier de la veille est complété.
+ECONOMY = Family("economy.json.gz", sources.ECONOMY, completed=True, check=check_economy)
 FAMILIES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -218,6 +221,7 @@ FAMILIES = (
     TRENDS,
     PRESS_COUNTS,
     NEWS,
+    ECONOMY,
 )
 
 

@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
+from shared.launcher.economy_controls import PositionItem
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
@@ -149,6 +150,21 @@ def caveat_text(caveat: str, trend: TrendItem, world: GainsItem) -> str:
         world=gain_or_dash(world.year),
         fall=percent(trend.fall),
         times=number(trend.shake, 1),
+    )
+
+
+def crowd_text(position: PositionItem) -> str:
+    """Où sont les fonds spéculatifs, comparé à leurs trois dernières années.
+
+    Args:
+        position: Leur relevé.
+    """
+    if position.rank >= 0.5:
+        return tr("Plus acheteurs que {share} des semaines depuis trois ans.").format(
+            share=percent(position.rank)
+        )
+    return tr("Moins acheteurs que {share} des semaines depuis trois ans.").format(
+        share=percent(1 - position.rank)
     )
 
 
@@ -399,6 +415,10 @@ class TrendsPage(QWidget):
             others = [caveat_text(caveat, trend, world) for caveat in trend.caveats[1:]]
             add(tr("À savoir aussi"), others)
         add(tr("Ce qui bouge en même temps"), _link_texts(trend))
+        economy = self._portfolio.economy
+        for position in economy.positions if economy else ():
+            if position.topic == trend.topic:
+                add(tr("Les paris des fonds spéculatifs"), (crowd_text(position),))
         if trend.products:
             add(tr("Produits à étudier"), ())
             layout.addLayout(self._products(trend))

@@ -3,8 +3,8 @@
 Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et par trimestre,
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
-tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse, et
-la liste des titres échangés en Europe.
+tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
+les chiffres officiels de l'économie, et la liste des titres échangés en Europe.
 
 Usage :
     python -m scripts.market_data dossier
@@ -30,6 +30,7 @@ from pathlib import Path
 
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import Candidate
 from modules.portfolio.entities.trend import Caveat
 from modules.portfolio.use_cases.find_splits import (
@@ -44,16 +45,21 @@ from scripts.market_data import (
     american_results,
     datasets,
     ecb_rates,
+    economy,
     euronext_prices,
     french_accounts,
+    futures_positions,
+    gas_storage,
     ideas,
     listed_securities,
+    living_costs,
     news,
     press,
     sec,
     sources,
     sparcero_etfs,
     sparcero_prices,
+    state_rates,
     trends,
     web,
     world_companies,
@@ -200,6 +206,7 @@ def main() -> int:
     rates = _read_rates(night)
     _update_ideas(night, rates)
     _update_news(night, _update_trends(night, rates))
+    _update_economy(night)
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
@@ -403,6 +410,45 @@ def _update_news(night: _Night, measured: trends.MeasuredTrends | None) -> None:
             [t.topic for t in book.trends if Caveat.ALREADY_UP in t.caveats] if book else (),
         ),
     )
+
+
+def _update_economy(night: _Night) -> None:
+    """Lit les chiffres officiels. Chaque source en panne garde ses chiffres de la veille."""
+    today = night.today
+    readers: Mapping[Source, Callable[[SourceReport], EconomyBook]] = {
+        sources.ECB_YIELDS: lambda report: EconomyBook(
+            rates=(state_rates.read_euro_rates(today, report),)
+        ),
+        sources.US_TREASURY: lambda report: EconomyBook(
+            rates=(state_rates.read_dollar_rates(today, report),)
+        ),
+        sources.EUROSTAT: lambda report: EconomyBook(
+            inflation=living_costs.read_euro_inflation(report)
+        ),
+        sources.BLS: lambda report: EconomyBook(
+            inflation=living_costs.read_american_inflation(today, report)
+        ),
+        sources.WORLD_BANK: lambda report: EconomyBook(
+            countries=living_costs.read_countries(report)
+        ),
+        sources.CFTC: lambda report: EconomyBook(
+            positions=futures_positions.read_positions(today, report)
+        ),
+        sources.EIA: lambda report: EconomyBook(gas=gas_storage.read_gas_storage(report)),
+    }
+    fresh: list[EconomyBook] = []
+    for source, read in readers.items():
+        night.attempt(source, _collect(read, fresh))
+    night.attempt(
+        sources.ECONOMY,
+        lambda report: economy.prepare_economy(night.directory, today, report, fresh),
+    )
+
+
+def _collect(
+    read: Callable[[SourceReport], EconomyBook], fresh: list[EconomyBook]
+) -> Callable[[SourceReport], None]:
+    return lambda report: fresh.append(read(report))
 
 
 def _sparcero_key() -> str:
