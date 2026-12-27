@@ -627,6 +627,25 @@ class TestAiScreen:
         others = set(ConsentFeature) - {feature}
         assert {saved.status(other) for other in others} == {ConsentStatus.UNDECIDED}
 
+    def test_each_answer_is_announced_even_after_a_change_of_language(
+        self, wizard: OnboardingWizard, root: QQuickItem
+    ) -> None:
+        """Un module déjà en marche doit l'apprendre : lui seul peut arrêter ce qui est en route."""
+        told: list[tuple[ConsentFeature, bool]] = []
+        wizard.ai_consent_answered.connect(lambda *answer: told.append(answer))
+        reading = ConsentFeature.CLOUD_READING
+        _click(wizard, _visible_item(_find_use(root, reading), "no"))
+        assert told == [(reading, False)]
+
+        try:
+            wizard.apply_language("en")
+            new_root = wizard._quick_widget.rootObject()
+            assert new_root is not None
+            _click(wizard, _visible_item(_find_use(new_root, reading), "yes"))
+        finally:
+            translator.set_language(DEFAULT_LANGUAGE)
+        assert told == [(reading, False), (reading, True)]
+
     def test_an_earlier_refusal_is_shown_when_coming_back(
         self, answered: None, wizard: OnboardingWizard, root: QQuickItem
     ) -> None:

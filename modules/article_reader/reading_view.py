@@ -58,6 +58,10 @@ _FIGURES_MISSING = (
     "Ce site ne donne pas ses images à Iris : seul le texte est pris en compte. Pour un schéma, "
     "clique sur la fleur, puis « Expliquer une image »."
 )
+_UNSORTED = (
+    "L'IA n'a plus de demandes pour aujourd'hui : le résultat est donc moins trié. Voici quelques "
+    "points pris au fil du texte, et le titre ne parle que du début."
+)
 _EXCERPT = "Le site ne montre que le début de cet article : la suite n'est pas prise en compte."
 # Réessayer donnerait le même résultat.
 _FINAL_PROBLEMS = frozenset({Problem.PROTECTED, Problem.SCANNED})
@@ -154,6 +158,8 @@ class ReadingView(ThemedView):
             column.addWidget(_notice(_stopped_text(reading.last_page), theme))
         elif reading.is_excerpt:
             column.addWidget(_notice(tr(_EXCERPT), theme))
+        if not reading.is_sorted:
+            column.addWidget(_notice(tr(_UNSORTED), theme))
         if reading.headline:
             column.addWidget(
                 text_with_formulas(

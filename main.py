@@ -55,6 +55,7 @@ from shared.app_autostart import (
 from shared.app_settings import SettingsStore
 from shared.appearance import restore_appearance
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import (
     SURVEILLANCE_OVERRIDE_AUTO,
@@ -506,9 +507,24 @@ def _start_app(
     # callback comme les autres providers ci-dessous).
     replay_wizards: list[OnboardingWizard] = []
 
+    # Modules dont une demande à l'IA part en plusieurs fois : eux seuls savent arrêter la suite.
+    # Focus Guard n'en a pas besoin (un seul envoi, accord lu juste avant), et Email Coach
+    # partage l'accord de Writing Coach.
+    ai_modules = {
+        ConsentFeature.CLOUD_WRITING: writing_coach,
+        ConsentFeature.CLOUD_READING: article_reader,
+        ConsentFeature.CLOUD_TUTORING: tutor,
+    }
+
+    def _set_ai_consent(feature: ConsentFeature, granted: bool) -> None:
+        module = ai_modules.get(feature)
+        if module is not None:
+            module.set_ai_consent(granted)
+
     def _replay_onboarding() -> None:
         wizard = OnboardingWizard(office_hours=guard.office_hours)
         replay_wizards.append(wizard)
+        wizard.ai_consent_answered.connect(_set_ai_consent)
         wizard.completed.connect(lambda: replay_wizards.remove(wizard))
         wizard.show()
 

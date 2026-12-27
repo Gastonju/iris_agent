@@ -11,14 +11,19 @@ import gc
 import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any, cast
 
+import groq
 import pytest
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 import main
+from modules.article_reader import groq_reader
 from modules.article_reader.article_reader import ArticleReader
+from modules.article_reader.groq_reader import GroqReader
 from modules.article_reader.notebook import Notebook as ReadingNotebook
+from modules.article_reader.reading import ReadingMode
 from modules.email_coach.email_coach import EmailCoach
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
@@ -31,9 +36,12 @@ from modules.portfolio.portfolio import Portfolio
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
+from shared import app_autostart
 from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.launcher import onboarding_wizard
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
@@ -48,18 +56,21 @@ from shared.launcher.home_window import (
     HomeWindow,
 )
 from shared.launcher.module_catalog import WRITING_COACH_KEY
+from shared.launcher.onboarding_wizard import OnboardingWizard
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
-from shared.text_selection.selection import DragGesture, SelectionReading
+from shared.text_selection.selection import DragGesture, Selection, SelectionReading
 from shared.web_file import WebFile
 from tests._ideas import book, edition
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
 from tests._statements import TODAY
 from tests._writing_coach_scene import wait_for
+from tests.test_article_reader import FakeGroq, ManualExecutor
 
 _Launch = Callable[..., tuple[IrisSimulation, HomeWindow]]
+_Replay = Callable[[HomeWindow], OnboardingWizard]
 
 
 class _FakeTrayIcon:
@@ -493,6 +504,78 @@ def test_the_reading_agreement_can_be_withdrawn_in_the_consents(
     wait_for(qt_app, lambda: _consent_toggle(window, READING_AI_TITLE).isChecked())
     _consent_toggle(window, READING_AI_TITLE).toggled.emit(False)
     assert not _article_reader(window).ai_consent_granted
+
+
+@pytest.fixture
+def replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_autostart: dict[str, Any]
+) -> Iterator[_Replay]:
+    """Revoit la présentation depuis les réglages, avec les mêmes accords que les modules."""
+    del isolated_autostart
+    monkeypatch.setattr(onboarding_wizard, "IRIS_MEMORY_DB_PATH", tmp_path / "iris_memory.db")
+    for module in (onboarding_wizard, app_autostart):
+        monkeypatch.setattr(module, "app_data_dir", lambda: tmp_path)
+    shown: list[OnboardingWizard] = []
+    monkeypatch.setattr(OnboardingWizard, "show", lambda self: shown.append(self))
+
+    def _replay(window: HomeWindow) -> OnboardingWizard:
+        assert window._on_replay_onboarding_callback is not None
+        window._on_replay_onboarding_callback()
+        return shown[-1]
+
+    yield _replay
+    for wizard in shown:
+        wizard.close()
+
+
+@pytest.mark.parametrize("granted", [False, True])
+def test_an_answer_in_the_presentation_goes_through_its_module(
+    launch: _Launch, replay: _Replay, monkeypatch: pytest.MonkeyPatch, granted: bool
+) -> None:
+    """Lui seul sait arrêter une demande qui part en plusieurs fois."""
+    _iris, window = launch()
+    modules: dict[ConsentFeature, WritingCoach | ArticleReader | Tutor] = {
+        ConsentFeature.CLOUD_WRITING: _writing_coach(window),
+        ConsentFeature.CLOUD_READING: _article_reader(window),
+        ConsentFeature.CLOUD_TUTORING: cast(Tutor, window._tutor),
+    }
+    told: list[tuple[ConsentFeature, bool]] = []
+    for feature, module in modules.items():
+        monkeypatch.setattr(
+            module,
+            "set_ai_consent",
+            lambda granted, feature=feature: told.append((feature, granted)),
+        )
+    wizard = replay(window)
+    for feature in modules:
+        wizard._consent_bridge.answer(feature.value, granted)
+    assert told == [(feature, granted) for feature in modules]
+
+
+def test_a_long_document_stops_when_the_agreement_is_withdrawn_in_the_presentation(
+    launch: _Launch, replay: _Replay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iris, window = launch()
+    reader = _article_reader(window)
+    reader.set_ai_consent(True)
+    wizard = replay(window)
+
+    class _Withdrawing(FakeGroq):
+        """L'accord est retiré pendant que l'IA lit la deuxième partie."""
+
+        def _create(self, **request: Any) -> object:
+            if len(self.requests) == 1:
+                wizard._consent_bridge.answer(ConsentFeature.CLOUD_READING.value, False)
+            return super()._create(**request)
+
+    client = _Withdrawing({"headline": "Un rapport.", "points": []})
+    monkeypatch.setattr(reader, "_make_reader", lambda: GroqReader(cast(groq.Groq, client)))
+    monkeypatch.setattr(reader, "_reading_executor", ManualExecutor(immediate=True))
+    text = "Une phrase du rapport. " * (groq_reader._CHUNK_CHARS // 5)
+    reader._read_selection(ReadingMode.SUMMARY, Selection(text))
+    # Les parties suivantes, et le tri, ne partent pas.
+    assert len(client.requests) == 2
+    assert not reader.panel.isVisible()
 
 
 def test_an_idea_found_while_iris_is_running_is_announced(

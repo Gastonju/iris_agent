@@ -127,10 +127,10 @@ class CourseReading(QObject):
             self._end()
             return
         self._parts_left -= 1
-        course, first = studied.course, part.first
+        course, first, cancelled = studied.course, part.first, self._desk.cancelled
 
         def read(teacher: Teacher) -> _Read:
-            explained = with_figures(course, first)
+            explained = with_figures(course, first, cancelled=cancelled)
             pages = part_from(explained, first)
             if pages is None:
                 raise AiError(AiProblem.FAILED)

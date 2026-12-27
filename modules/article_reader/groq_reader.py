@@ -39,6 +39,8 @@ _MAX_POINTS = 6
 _MIN_POINTS_PER_CHUNK = 2
 # Points relevés au total : leur liste doit elle aussi tenir dans un seul envoi.
 _MAX_NOTES = 90
+# Sans l'IA pour choisir : plus que d'habitude, l'essentiel pouvant être n'importe où.
+_MAX_UNSORTED_POINTS = 12
 # Une formule prend plus de lettres en LaTeX qu'à l'écran.
 _MAX_POINT_CHARS = 800
 
@@ -172,11 +174,13 @@ class _Request:
         notes: list[ReadingPoint] = []
         read_until = 0
         headline = ""
-        points: tuple[ReadingPoint, ...] = ()
+        is_sorted = True
         try:
             for index, (start, end) in enumerate(kept, start=1):
                 self._report(Progress(index, steps))
-                notes += self._read_chunk(source, source.text[start:end], per_chunk)[1]
+                title, found = self._read_chunk(source, source.text[start:end], per_chunk)
+                headline = headline or title
+                notes += found
                 read_until = end
             self._report(Progress(steps, steps))
             headline, points = self._select(notes)
@@ -184,14 +188,15 @@ class _Request:
             # Limite du jour : rend ce qui a déjà été lu plutôt que rien.
             if error.problem is not Problem.LIMIT_REACHED or not notes:
                 raise
-        if read_until == len(source.text):
-            return Reading(headline, points or tuple(notes), language=self._language)
+            points, is_sorted = _spread(notes, _MAX_UNSORTED_POINTS), False
+        complete = read_until == len(source.text)
         return Reading(
             headline,
-            points or tuple(notes),
-            complete=False,
-            last_page=source.page_at(read_until - 1),
+            points,
+            complete=complete,
+            last_page=0 if complete else source.page_at(read_until - 1),
             language=self._language,
+            is_sorted=is_sorted,
         )
 
     def _read_chunk(
@@ -232,6 +237,12 @@ class _Request:
     def _report(self, progress: Progress) -> None:
         self._progress = progress
         self._on_progress(progress)
+
+
+def _spread(notes: Sequence[ReadingPoint], count: int) -> tuple[ReadingPoint, ...]:
+    """`count` notes au plus, prises à intervalles réguliers du début à la fin du document."""
+    count = min(count, len(notes))
+    return tuple(notes[index * len(notes) // count] for index in range(count))
 
 
 def _points_schema(kinds: tuple[PointKind, ...]) -> dict[str, Any]:

@@ -641,6 +641,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "This site does not give its pictures to Iris: only the text is taken into account. For a "
         "diagram, click the flower, then “Explain a picture”."
     ),
+    "L'IA n'a plus de demandes pour aujourd'hui : le résultat est donc moins trié. Voici quelques "
+    "points pris au fil du texte, et le titre ne parle que du début.": (
+        "The AI has no requests left for today, so this result is less sorted. Here are a few "
+        "points taken along the text, and the title only covers the beginning."
+    ),
     "Expliquer une image": "Explain a picture",
     "Entoure l'image à expliquer. Échap ou clic droit pour annuler.": (
         "Circle the picture to explain. Esc or right-click to cancel."

@@ -17,7 +17,7 @@ from threading import Event
 from typing import Any, Protocol
 
 from shared.ai_models import MAX_PICTURES
-from shared.ask_ai import LANGUAGE_NAMES, AiError, ask_ai, json_object
+from shared.ask_ai import LANGUAGE_NAMES, AiError, AiProblem, ask_ai, json_object
 from shared.figure_sheets import FIGURES_PER_SHEET, FigureDrawing, draw_sheets
 
 logger = logging.getLogger(__name__)
@@ -145,11 +145,11 @@ def explain_figures(
     Args:
         figures: Figures, `MAX_FIGURES` au plus.
         context: Ce que dit le document autour de chacune.
-        cancelled: Arrête l'attente.
+        cancelled: Arrête l'attente. Une fois levé, plus aucune image ne part.
         patience_s: Temps à attendre son tour, au plus.
 
     Raises:
-        AiError: L'IA n'a pas répondu.
+        AiError: L'IA n'a pas répondu, ou la demande est abandonnée.
     """
     pictures = [sheet.jpeg for sheet in draw_sheets(figures, MAX_PICTURES)]
     around = (
@@ -170,10 +170,10 @@ def describe_picture(jpeg: bytes, language: str, cancelled: Event) -> PictureDes
     Args:
         jpeg: Image.
         language: Code de la langue d'Iris (`fr` ou `en`).
-        cancelled: Arrête l'attente.
+        cancelled: Arrête l'attente. Une fois levé, l'image ne part plus.
 
     Raises:
-        AiError: L'IA n'a pas répondu.
+        AiError: L'IA n'a pas répondu, ou la demande est abandonnée.
     """
     rules = f"{_DESCRIPTION_RULES} Écris en {LANGUAGE_NAMES.get(language, LANGUAGE_NAMES['fr'])}."
     answer = _answer(rules, "Voici l'image.", _DESCRIPTION_SCHEMA, [jpeg], cancelled, MAX_WAIT_S)
@@ -214,6 +214,9 @@ def _answer(
 ) -> dict[str, Any]:
     waited_s = 0.0
     while True:
+        if cancelled.is_set():
+            # Dessiner les images prend du temps : l'accord a pu être retiré depuis.
+            raise AiError(AiProblem.FAILED)
         try:
             return ask_ai(rules, text, schema, max_tokens=_MAX_TOKENS, pictures=pictures)
         except AiError as error:
