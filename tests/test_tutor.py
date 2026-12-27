@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from functools import partial
 from itertools import product
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
@@ -1211,6 +1213,91 @@ def test_the_real_thread_goes_from_the_page_to_the_card(
     _wait_text(qt_app, tutor.corner.card, "Tu bloques sur cette question ?")
     _click(tutor.corner.card, "Pas maintenant")
     wait_for(qt_app, tutor.corner.pill.isVisible)
+
+
+def _fail(*_args: object) -> NoReturn:
+    raise RuntimeError("Une obligation verse un coupon.")
+
+
+def test_one_error_does_not_stop_the_following(
+    make_tutor: MakeTutor,
+    qt_app: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Avant, le fil s'arrêtait pour de bon, et l'écran disait toujours « En cours »."""
+    monkeypatch.setattr(session, "_TICK_S", 0.01)
+    monkeypatch.setattr(session, "_ERROR_PAUSE_S", 0.01)
+    monkeypatch.setattr(companion, "_OFFER_DELAY_S", 0)
+    reader, tries = FakeReader(), 0
+
+    def _fail_twice() -> PageWindow | None:
+        nonlocal tries
+        tries += 1
+        return _fail() if tries <= 2 else reader.window
+
+    monkeypatch.setattr(reader, "active", _fail_twice)
+    tutor = make_tutor()
+    tutor._create_reader = lambda: reader
+    tutor.set_enabled(True)
+    wait_for(qt_app, tutor.corner.card.isVisible)
+    assert tutor.status is ModuleStatus.RUNNING
+    # Une seule ligne, sans rien de la page.
+    assert caplog.text.count("RuntimeError") == 1
+    assert "coupon" not in caplog.text
+
+
+def test_errors_that_go_on_are_announced_until_the_following_works_again(
+    make_tutor: MakeTutor, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session, "_TICK_S", 0.01)
+    monkeypatch.setattr(session, "_ERROR_PAUSE_S", 0.01)
+    monkeypatch.setattr(companion, "_OFFER_DELAY_S", 0)
+    reader = FakeReader()
+    tutor = make_tutor()
+    tutor._create_reader = lambda: reader
+    tutor.set_enabled(True)
+    wait_for(qt_app, tutor.corner.card.isVisible)
+    with monkeypatch.context() as broken:
+        broken.setattr(reader, "active", _fail)
+        wait_for(qt_app, lambda: tutor.status is ModuleStatus.UNAVAILABLE)
+        wait_for(qt_app, lambda: not tutor.corner.card.isVisible())
+    wait_for(qt_app, lambda: tutor.status is ModuleStatus.RUNNING)
+    wait_for(qt_app, tutor.corner.card.isVisible)
+
+
+def test_an_error_leaves_the_card_open_and_is_not_tried_again_at_full_speed(
+    make_tutor: MakeTutor, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L'élève est peut-être en train de répondre dans la carte."""
+    monkeypatch.setattr(session, "_TICK_S", 0.01)
+    monkeypatch.setattr(session, "_ERROR_PAUSE_S", 60)
+    monkeypatch.setattr(companion, "_OFFER_DELAY_S", 0)
+    reader = FakeReader()
+    tries: list[None] = []
+    tutor = make_tutor()
+    tutor._create_reader = lambda: reader
+    tutor.set_enabled(True)
+    wait_for(qt_app, tutor.corner.card.isVisible)
+    monkeypatch.setattr(reader, "active", lambda: _fail(tries.append(None)))
+    wait_for(qt_app, lambda: bool(tries))
+    time.sleep(0.2)
+    qt_app.processEvents()
+    assert len(tries) == 1
+    assert tutor.corner.card.isVisible()
+    assert tutor.status is ModuleStatus.RUNNING
+    # Et l'arrêt n'attend pas la fin de la pause.
+    following = tutor._session
+    assert following is not None
+    tutor.stop()
+    assert not following._thread.is_alive()
+
+
+def test_a_failed_start_is_announced(make_tutor: MakeTutor, qt_app: QApplication) -> None:
+    tutor = make_tutor()
+    tutor._create_reader = _fail
+    tutor.set_enabled(True)
+    wait_for(qt_app, lambda: tutor.status is ModuleStatus.UNAVAILABLE)
 
 
 # ─── Langue et mise en forme ──────────────────────────────────────────────────

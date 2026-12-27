@@ -1551,6 +1551,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Rien à revoir aujourd'hui.": "Nothing to review today.",
     "Accompagnement": "Help while you study",
     "Sur tes pages de cours": "On your course pages",
+    "Iris n'arrive plus à suivre tes pages de cours. Éteins puis rallume le module. La "
+    "fenêtre du Tutor marche toujours.": (
+        "Iris can no longer follow your course pages. Turn the module off and on again. The Tutor "
+        "window still works."
+    ),
     "Quand tu ouvres un cours, un exercice, une vidéo de cours ou un site pour apprendre, Iris "
     "te propose son aide. Il lit la page sur ton ordinateur, sans rien enregistrer ni envoyer "
     "tant que tu n'as pas dit oui. Il ignore ta messagerie et les pages avec un mot de passe, et "

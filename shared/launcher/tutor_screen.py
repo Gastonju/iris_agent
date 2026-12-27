@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QWidget
 
 from shared.i18n import tr
 from shared.launcher.module_screen import (
+    STATUS_LABELS,
     AiModuleControls,
     build_ai_consent_row,
     build_module_screen,
@@ -18,6 +19,7 @@ from shared.launcher.module_screen import (
 )
 from shared.launcher.qml_data_adapter import TileStatus
 from shared.launcher.widgets import build_settings_row, build_settings_section
+from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 TUTOR_AI_TITLE = "Indices, fiches et explications par l'IA"
@@ -88,6 +90,13 @@ def build_tutor_screen(
             on_changed=on_changed,
         ),
     ]
+    if tutor.status is ModuleStatus.UNAVAILABLE:
+        stopped = tr(
+            "Iris n'arrive plus à suivre tes pages de cours. Éteins puis rallume le module. La "
+            "fenêtre du Tutor marche toujours."
+        )
+        label = tr(STATUS_LABELS[tutor.status])
+        on_the_page.insert(0, build_settings_row(theme, label, stopped, QWidget()))
     due = tutor.due_cards
     today = (
         tr("{cards} à revoir aujourd'hui.").format(cards=_cards_label(due))
