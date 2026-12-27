@@ -12,7 +12,7 @@ from typing import Any, TypeVar
 from PySide6.QtCore import QObject, Signal
 
 from modules.tutor.teacher import Teacher
-from shared.ask_ai import AiError, AiProblem
+from shared.ask_ai import AiError, AiProblem, Effort, ask_ai
 from shared.i18n.translator import translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -40,7 +40,7 @@ class AiDesk(QObject):
     def __init__(
         self,
         consents: ConsentManager,
-        create_teacher: Callable[[str], Teacher] = Teacher,
+        create_teacher: Callable[[str], Teacher] | None = None,
         parent: QObject | None = None,
         *,
         max_pauses: int = _MAX_PAUSES,
@@ -49,14 +49,14 @@ class AiDesk(QObject):
 
         Args:
             consents: Accord de l'élève pour l'envoi à l'IA.
-            create_teacher: Construit le précepteur pour une langue.
+            create_teacher: Construit le précepteur pour une langue (Groq par défaut).
             parent: Parent Qt, le cas échéant.
             max_pauses: Pauses acceptées avant de renoncer, quand l'IA demande d'attendre.
         """
         super().__init__(parent)
         self._max_pauses = max_pauses
         self._consents = consents
-        self._create_teacher = create_teacher
+        self._create_teacher = create_teacher or self._teacher
         self._request = 0
         self._is_working = False
         self._answered.connect(self._on_answered)
@@ -112,6 +112,23 @@ class AiDesk(QObject):
         self._request += 1
         self._is_working = False
 
+    def _teacher(self, language: str) -> Teacher:
+        return Teacher(language, self._ask_if_allowed)
+
+    def _ask_if_allowed(
+        self,
+        rules: str,
+        text: str,
+        schema: dict[str, Any],
+        *,
+        max_tokens: int,
+        effort: Effort = "medium",
+    ) -> dict[str, Any]:
+        """Relit l'accord juste avant l'envoi : lire un cours et ses schémas prend du temps."""
+        if not self.is_allowed:
+            raise AiError(AiProblem.FAILED)
+        return ask_ai(rules, text, schema, max_tokens=max_tokens, effort=effort)
+
     def _work(
         self,
         request: int,
@@ -142,7 +159,8 @@ class AiDesk(QObject):
                     raise
                 self._pausing.emit(request, math.ceil(pause_s))
                 time.sleep(pause_s)
-                if request != self._request:
+                # Demande abandonnée ou accord retiré pendant la pause : ne plus rien envoyer.
+                if request != self._request or not self.is_allowed:
                     raise
         return job()
 

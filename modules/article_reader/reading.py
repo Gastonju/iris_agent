@@ -86,7 +86,8 @@ class Reading:
     """Résultat affiché.
 
     `complete` est faux si la lecture s'est arrêtée avant la fin ; `last_page`
-    est alors la dernière page lue, 0 si les pages sont inconnues. `language` est la
+    est alors la dernière page lue, 0 si les pages sont inconnues. `is_sorted` est faux
+    si l'IA n'a pas pu choisir les points les plus importants. `language` est la
     langue dans laquelle il est écrit. `is_excerpt` : voir `SourceText`. `figures`
     et `figures_seen` : schémas du document, et ceux dont il tient compte ;
     `figures_missing` : voir `SourceText`.
@@ -101,6 +102,7 @@ class Reading:
     figures: int = 0
     figures_seen: int = 0
     figures_missing: bool = False
+    is_sorted: bool = True
 
 
 @dataclass(frozen=True)

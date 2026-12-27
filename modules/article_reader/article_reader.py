@@ -570,6 +570,9 @@ def _load_passage(passage: str, path: Path | None, _cancelled: Event) -> SourceT
 
 
 def _load_picture(jpeg: bytes, language: str, cancelled: Event) -> SourceText:
+    if cancelled.is_set():
+        # Demande abandonnée, ou accord retiré, avant que son tour vienne.
+        raise ReadingError(Problem.CANCELLED)
     try:
         description = describe_picture(jpeg, language, cancelled)
     except AiError as error:

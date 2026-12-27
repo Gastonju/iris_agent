@@ -224,6 +224,14 @@ class StudyRoom(QObject):
         if ask is not None and self.window.isVisible():
             ask()
 
+    def stop_asking(self) -> None:
+        """L'IA vient d'être coupée : plus rien ne part, et la fenêtre n'attend plus sa réponse."""
+        if self._is_adding:
+            # Ses documents sont gardés : il les retrouve, et sait pourquoi rien n'avance.
+            self.ask_for_course(AI_OFF_TEXTS[1])
+        else:
+            self.choose_mode(StudyMode.CARDS)
+
     def stop(self) -> None:
         """Le Tutor s'éteint : le podcast se tait, et plus rien n'est écouté."""
         self._draft.stop()
@@ -621,9 +629,12 @@ class StudyRoom(QObject):
             teacher: Teacher, subjects: list[str], notions: tuple[str, ...]
         ) -> _Prepared | str:
             try:
-                # L'élève attend. Si l'IA ne peut pas regarder les schémas tout de suite, la
-                # lecture du cours entier s'en chargera.
-                course = with_figures(load(), 1, patience_s=0)
+                course = load()
+                # Lire un long cours prend du temps : l'accord a pu être retiré depuis.
+                if self._desk.is_allowed:
+                    # L'élève attend. Si l'IA ne peut pas regarder les schémas tout de suite, la
+                    # lecture du cours entier s'en chargera.
+                    course = with_figures(course, 1, patience_s=0)
             except PdfError as error:
                 return PDF_PROBLEM_MESSAGES[error.problem]
             except DocumentError as error:

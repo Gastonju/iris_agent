@@ -355,7 +355,7 @@ def test_a_long_document_is_read_in_parts_then_reduced() -> None:
     assert reading.headline == "Le rapport en bref."
     assert [p.text for p in reading.points] == ["Note 1.", "Note 2."]
     assert [p.page for p in reading.points] == [1, 2]
-    assert reading.complete
+    assert reading.complete and reading.is_sorted
     assert len(client.requests) == len(parts) + 1
     assert progress[-1] == Progress(len(parts) + 1, len(parts) + 1)
 
@@ -374,6 +374,27 @@ def test_the_daily_limit_keeps_what_was_read_and_says_so() -> None:
     assert [p.text for p in reading.points] == ["Note 1."]
     assert not reading.complete
     assert reading.last_page == 2
+    assert (reading.headline, reading.is_sorted) == ("ACME baisse.", False)
+
+
+def test_the_daily_limit_at_the_last_step_gives_a_short_list_and_says_so() -> None:
+    """Tout est lu, mais l'IA ne peut plus choisir : jusqu'à 90 points s'affichaient, sans titre."""
+    source = _long_source(pages=40)
+    parts = len(list(split_text(source.text, groq_reader._CHUNK_CHARS)))
+    notes = [
+        _answer(*(("fait", f"Partie {part}, point {n}.", "") for n in range(6)), headline=headline)
+        for part, headline in enumerate(["", "Le début du rapport."] + ["Autre."] * (parts - 2))
+    ]
+    limit = _status_error(groq.RateLimitError, 429, retry_after="7200")
+    reading, client, _ = _read(source, *notes, limit)
+    assert len(client.requests) == parts + 1
+    assert reading.complete and not reading.is_sorted
+    # Le premier titre que l'IA a donné, en commençant par le début.
+    assert reading.headline == "Le début du rapport."
+    shown = [int(point.text.split()[1].rstrip(",")) for point in reading.points]
+    assert len(shown) == groq_reader._MAX_UNSORTED_POINTS
+    # Pris du début à la fin, dans l'ordre du document.
+    assert shown == sorted(shown) and shown[0] == 0 and shown[-1] >= parts * 0.8
 
 
 def test_a_huge_document_is_never_presented_as_fully_read(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -984,6 +1005,21 @@ def test_the_panel_says_what_was_not_looked_at() -> None:
     assert any("Expliquer une image" in label.text() for label in view.findChildren(QLabel))
 
 
+def test_the_panel_says_when_the_ai_could_not_sort_the_points() -> None:
+    def text(reading: Reading) -> str:
+        return " | ".join(label.text() for label in ReadingView(reading).findChildren(QLabel))
+
+    point = ReadingPoint(PointKind.FACT, "Un point.")
+    unsorted = Reading("Titre", (point,), is_sorted=False)
+    assert "n'a plus de demandes pour aujourd'hui" in text(unsorted)
+    assert "n'a plus de demandes" not in text(Reading("Titre", (point,)))
+    translator.set_language("en")
+    try:
+        assert "no requests left for today" in text(unsorted)
+    finally:
+        translator.set_language("fr")
+
+
 def test_a_point_taken_from_a_figure_says_so() -> None:
     for page, expected in ((4, "D'après un schéma de la page 4"), (0, "D'après une image")):
         point = ReadingPoint(PointKind.FACT, "Elle monte.", page=page, from_figure=True)
@@ -1223,6 +1259,19 @@ def test_a_circled_image_is_explained(
         ("⟦Schéma : Une cellule et son noyau.⟧", ReadingMode.EXPLANATION),
     ]
     assert "L'image entourée et tes questions sont envoyées à l'IA." in bench.texts()
+
+
+def test_a_circled_image_stays_here_if_the_agreement_is_withdrawn_before_its_turn(
+    make_bench: Callable[..., Bench], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deux lectures en cours font attendre la suivante : l'image partait quand même, à son tour."""
+    received = _describe(monkeypatch, {"sentences": ["Une cellule."]})
+    bench = make_bench()
+    bench.module._zone_picker.picked.emit(QImage(300, 200, QImage.Format.Format_RGB32))
+    bench.module.set_ai_consent(False)
+    bench.executor.run_all()
+    assert received == []
+    assert not bench.module.panel.isVisible()
 
 
 def test_an_image_that_teaches_nothing_gives_one_sentence_and_no_point(

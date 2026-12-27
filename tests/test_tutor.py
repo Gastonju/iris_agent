@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from functools import partial
@@ -13,10 +14,19 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton, QWidget
 
-from modules.tutor import add_course_view, companion, flash_card, revision_view, session
+from modules.tutor import (
+    add_course_view,
+    ai_desk,
+    companion,
+    flash_card,
+    revision_view,
+    session,
+    study_room,
+)
 from modules.tutor import tutor as tutor_module
+from modules.tutor.ai_desk import AiDesk
 from modules.tutor.companion import Showing, Sight
-from modules.tutor.course import Course, CoursePart
+from modules.tutor.course import Course, CoursePart, course_from_pdf
 from modules.tutor.course_reading import ReadingState
 from modules.tutor.lesson import (
     Exchange,
@@ -614,6 +624,105 @@ def test_withdrawing_the_consent_during_the_questions_goes_back_to_the_cards(
     tutor.set_ai_consent(False)
     assert "Et si le taux monte ?" not in _texts(room)
     assert any("Question 1 sur" in text for text in _texts(room))
+
+
+def _withdraw_elsewhere(folder: Path) -> None:
+    """Retire l'accord sans passer par le module."""
+    consents = ConsentManager(SqliteConsentRepository(folder / "iris_memory.db"))
+    consents.set_consent(ConsentFeature.CLOUD_TUTORING, granted=False)
+
+
+def _wait_for_the_ai_threads(qt_app: QApplication) -> None:
+    """Laisse finir les demandes en route : ce qui devait partir est parti."""
+    wait_for(qt_app, lambda: all(one.name != "tutor-ai" for one in threading.enumerate()))
+    qt_app.processEvents()
+
+
+def test_withdrawing_the_consent_stops_a_new_course(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path
+) -> None:
+    """Aucune matière n'est encore choisie : la suite du cours partait quand même."""
+    ai = FakeAi(AiError(AiProblem.LIMIT_REACHED, retry_after_s=0.3), deck())
+    tutor = make_tutor(ai)
+    tutor.open_window()
+    room = tutor.room.window
+    tutor.room._draft.add_files([_pdf(tmp_path)])
+    _click(room, "Créer mon cours")
+    _wait_text(qt_app, room, "Iris reprend toute seule")
+    tutor.set_ai_consent(False)
+    # Plus rien à attendre : l'élève retrouve son cours en préparation, et sait pourquoi.
+    shown = _texts(room)
+    assert "Ajoute ton cours" in shown
+    assert any("Rien n'est envoyé" in text for text in shown)
+    assert not tutor.room._draft.is_empty
+    _wait_for_the_ai_threads(qt_app)
+    assert len(ai.texts) == 1
+    assert "Ajoute ton cours" in _texts(room)
+
+
+def test_withdrawing_the_consent_leaves_a_window_never_opened_alone(make_tutor: MakeTutor) -> None:
+    tutor = make_tutor()
+    tutor.set_ai_consent(False)
+    assert not tutor.room._is_adding and not tutor.room.window.isVisible()
+
+
+def test_nothing_is_sent_after_a_pause_if_the_consent_is_withdrawn(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path
+) -> None:
+    """Revu juste avant de recommencer, même si personne n'a prévenu le module."""
+    ai = FakeAi(AiError(AiProblem.LIMIT_REACHED, retry_after_s=0.3), deck())
+    tutor = make_tutor(ai)
+    tutor.open_window()
+    tutor.room.add_pdf(_pdf(tmp_path))
+    _wait_text(qt_app, tutor.room.window, "Iris reprend toute seule")
+    _withdraw_elsewhere(tmp_path)
+    _wait_for_the_ai_threads(qt_app)
+    assert len(ai.texts) == 1
+
+
+def test_the_consent_is_read_again_just_before_each_text_leaves(
+    qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lire un cours ou regarder ses schémas prend du temps : l'accord a pu changer depuis."""
+    ai = FakeAi(deck(), deck())
+    monkeypatch.setattr(ai_desk, "ask_ai", ai)
+    consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
+    consents.set_consent(ConsentFeature.CLOUD_TUTORING, granted=True)
+    desk = AiDesk(consents)
+    part = CoursePart(1, 1, "[Page 1]\nLe coupon verse des intérêts.")
+    answers: list[object] = []
+
+    def prepare(teacher: Teacher) -> object:
+        return teacher.make_cards("Obligations", part, [], [])
+
+    def prepare_too_late(teacher: Teacher) -> object:
+        _withdraw_elsewhere(tmp_path)
+        return prepare(teacher)
+
+    assert desk.ask(prepare, answers.append, answers.append)
+    wait_for(qt_app, lambda: len(answers) == 1)
+    assert len(ai.texts) == 1
+    assert desk.ask(prepare_too_late, answers.append, answers.append)
+    wait_for(qt_app, lambda: len(answers) == 2)
+    assert len(ai.texts) == 1
+
+
+def test_the_figures_of_a_course_stay_here_if_the_consent_is_withdrawn_while_it_is_read(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures = use_figure_ai(monkeypatch)
+
+    def read(key: str, path: Path) -> Course:
+        _withdraw_elsewhere(tmp_path)
+        return course_from_pdf(key, path)
+
+    monkeypatch.setattr(study_room, "course_from_pdf", read)
+    tutor = make_tutor(FakeAi(deck()))
+    tutor.open_window()
+    page = f"{sentence(_LONG_PAGE)}\n{curve()}"
+    tutor.room.add_pdf(write_pdf(tmp_path / "Solow.pdf", page))
+    _wait_for_the_ai_threads(qt_app)
+    assert figures.asked == []
 
 
 def test_a_failed_preparation_can_be_retried_later(
