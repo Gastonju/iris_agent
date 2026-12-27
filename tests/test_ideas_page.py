@@ -128,6 +128,11 @@ class TestIdeaCard:
             assert text in said, text
         assert "Commandes" not in said and "Direction" not in said
 
+    def test_the_bad_result_on_the_past_is_said_before_any_idea(self, make: Make) -> None:
+        said = shown_text(_page(make()))
+        assert "37 seulement ont fait mieux" in said
+        assert said.index("37 seulement") < said.index("Company Inc.")
+
     def test_the_official_documents_are_one_click_away(self, make: Make) -> None:
         announcement = FILING.replace("0001-index", "0002-index")
         page = _page(make(ideas=(idea(announcement_source=announcement),)))

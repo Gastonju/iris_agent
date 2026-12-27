@@ -95,7 +95,7 @@ class HalfMonth:
 
 
 @dataclass(frozen=True, slots=True)
-class _Row:
+class PriceRow:
     """Ligne d'un fichier : `day` est le jour de livraison, pas celui du cours."""
 
     day: date
@@ -128,14 +128,14 @@ def download_prices(
     codes = _codes_in_files(tickers)
     prices: dict[str, list[ReferencePrice]] = {}
     isins: dict[str, str] = {}
-    titles: dict[str, _Row] = {}
+    titles: dict[str, PriceRow] = {}
     sessions = ambiguous = 0
     previous: list[date] = []
     for half in _halves(since - timedelta(_FIRST_HALF_DAYS), today):
         try:
             url = f"https://{HOST}{links[half.label]}"
             with download(url, HOST, _MAX_DOWNLOAD_BYTES, contact) as archive:
-                rows = _read_rows(archive)
+                rows = read_rows(archive)
         except (KeyError, DownloadError, ValueError) as error:
             previous = []
             if (today - half.end).days > _LATE_DAYS:
@@ -154,7 +154,7 @@ def download_prices(
         settled = sorted({row.day for row in rows})
         # Sans la moitié d'avant, le jour du premier cours est inconnu : elle ne sert qu'à ça.
         if previous:
-            closing_days = _closing_days([previous[-1], *settled])
+            closing_days = find_closing_days([previous[-1], *settled])
             prices[half.label], doubtful = _one_price_a_day(
                 ReferencePrice(codes[row.code], closing_days[row.day], row.price)
                 for row in rows
@@ -220,8 +220,11 @@ def _halves(since: date, today: date) -> Iterator[HalfMonth]:
         first = (first + timedelta(31)).replace(day=1)
 
 
-def _read_rows(archive: IO[bytes]) -> list[_Row]:
-    """Lignes utilisables du fichier.
+def read_rows(archive: IO[bytes]) -> list[PriceRow]:
+    """Lit les lignes utilisables d'un fichier de la SEC.
+
+    Args:
+        archive: Fichier zip d'une moitié de mois.
 
     Raises:
         ValueError: Ce n'est pas le fichier attendu.
@@ -245,7 +248,7 @@ def _read_rows(archive: IO[bytes]) -> list[_Row]:
     return [row for line in body.splitlines() if (row := _read_row(line))]
 
 
-def _read_row(line: str) -> _Row | None:
+def _read_row(line: str) -> PriceRow | None:
     columns = line.split("|")
     if len(columns) != _COLUMNS:
         return None
@@ -256,14 +259,17 @@ def _read_row(line: str) -> _Row | None:
         return None
     if not math.isfinite(price) or price <= 0:
         return None
-    return _Row(day, columns[1], columns[2], columns[4], price)
+    return PriceRow(day, columns[1], columns[2], columns[4], price)
 
 
-def _closing_days(settled: list[date]) -> dict[date, date]:
+def find_closing_days(settled: list[date]) -> dict[date, date]:
     """Jour de bourse du prix écrit en face de chaque jour de livraison.
 
     Le fichier donne le prix de la veille. Les livraisons suivent les jours de bourse, sauf
     deux jours par an où la bourse est ouverte et les banques fermées.
+
+    Args:
+        settled: Jours de livraison, du plus ancien au plus récent. Le premier n'a pas de réponse.
     """
     days = {}
     for before, day in zip(settled, settled[1:], strict=False):

@@ -63,6 +63,22 @@ DISCLAIMER = (
     "Iris n'est pas un conseiller financier. Ces informations sont générales, identiques pour "
     "tous, et ne tiennent pas compte de ta situation. La décision t'appartient."
 )
+# Résultat de `python -m scripts.check_ideas`, le 27 décembre 2026. À refaire si le tri change.
+PAST_WARNING = (
+    "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à 2025. "
+    "Sur les 105 sociétés américaines trouvées, 37 seulement ont fait mieux, un an après, qu'un "
+    "fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 15 points de moins, et une "
+    "sur cinq a perdu la moitié de sa valeur. Ce sont des sociétés à étudier, pas de bonnes "
+    "affaires."
+)
+SHORT_PAST_WARNING = (
+    "Refait sur le passé, ce tri a donné en moyenne de moins bons résultats qu'un fonds large. Ce "
+    "sont des sociétés à étudier, pas de bonnes affaires."
+)
+_PAST_LIMITS = (
+    "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les sociétés des "
+    "autres pays. Les dividendes ne sont comptés ni pour ces sociétés, ni pour le fonds."
+)
 REGION_LABELS = {
     "united_states": "États-Unis",
     "france": "France",
@@ -456,6 +472,7 @@ class IdeasPage(QWidget):
                 "Les idées sont cherchées en euros et en dollars. Voici la liste en euros."
             )
             top.append(make_paragraph(missing, theme.amber_dark, bold=True))
+        top.append(make_paragraph(tr(PAST_WARNING), theme.amber_dark))
         return [*top, *shown, self._search(book), self._record(book, record), self._notices()]
 
     # ─── Une idée ─────────────────────────────────────────────────────────────
@@ -685,7 +702,7 @@ class IdeasPage(QWidget):
             "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse n'y "
             "a pas la même taille : les deux listes, et leurs bilans, peuvent différer."
         )
-        for text in (limits, currencies):
+        for text in (limits, currencies, tr(_PAST_LIMITS)):
             layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
         return card
 
