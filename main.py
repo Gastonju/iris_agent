@@ -105,6 +105,9 @@ _FULL_DAY_SCALE_S = 8 * _SECONDS_PER_HOUR
 # écritures concurrentes dans `focus_guard_activity.db`.
 _SINGLE_INSTANCE_CHANNEL = "iris-agent-single-instance"
 _IPC_TIMEOUT_MS = 200
+# Noms des réglages de Focus Guard qui ne passent pas par `_settings_setters`.
+_FOCUS_GUARD_ENABLED = "focus_guard_enabled"
+_FOCUS_MODE = "focus_mode"
 
 
 def _format_duration_label(seconds: int) -> str:
@@ -315,6 +318,14 @@ def _settings_setters(guard: FocusGuard) -> dict[str, Callable[..., None]]:
     }
 
 
+def _saved_focus_mode(settings: SettingsStore) -> FocusMode:
+    """Mode de Focus Guard choisi au dernier lancement (fichier non fiable : valeur vérifiée)."""
+    try:
+        return FocusMode(str(settings.get(_FOCUS_MODE)))
+    except ValueError:
+        return FocusMode.MONITORING
+
+
 def _apply_and_save(
     settings: SettingsStore, name: str, apply: Callable[..., None], *values: object
 ) -> None:
@@ -483,8 +494,19 @@ def _start_app(
     PopupPresenter(guard)
     # Sans ça, quitter en Deep Work laisse les notifications système coupées.
     app.aboutToQuit.connect(guard.stop)
-    guard.start()
-    logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
+    guard.set_mode(_saved_focus_mode(settings))
+    if settings.get(_FOCUS_GUARD_ENABLED) is not False:
+        guard.start()
+    # Le mode change aussi depuis une popup : enregistré d'où qu'il vienne.
+    guard.mode_changed.connect(lambda mode: settings.set(_FOCUS_MODE, mode.value))
+    logger.info(
+        "Focus Guard %s (mode %s).", "démarré" if guard.is_running else "éteint", guard.mode.value
+    )
+
+    def _switch_focus_guard(running: bool) -> None:
+        settings.set(_FOCUS_GUARD_ENABLED, running)
+        guard.start() if running else guard.stop()
+
     email_coach = EmailCoach(settings)
     writing_coach = build_writing_coach(settings, email_coach)
     if writing_coach is not None:
@@ -545,7 +567,7 @@ def _start_app(
         focus_guard_running_provider=lambda: guard.is_running,
         surveillance_active_provider=lambda: guard.is_watching,
         alert_threshold_provider=lambda: format_duration(guard.alert_threshold_s),
-        on_focus_guard_running_toggled=lambda running: guard.start() if running else guard.stop(),
+        on_focus_guard_running_toggled=_switch_focus_guard,
         focus_mode_provider=lambda: guard.mode.value,
         on_focus_mode_changed=lambda mode: guard.set_mode(FocusMode(mode)),
         office_hours_provider=lambda: guard.office_hours,

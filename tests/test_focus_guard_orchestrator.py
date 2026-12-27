@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import datetime, timedelta
@@ -13,17 +14,21 @@ from PySide6.QtWidgets import QApplication
 from modules.focus_guard import constants, focus_guard
 from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
 from modules.focus_guard.adapters.sqlite_work_list_repository import SqliteWorkListRepository
+from modules.focus_guard.background import BackgroundRunner
 from modules.focus_guard.detector import ActivityCategory, DistractionAlert
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.focus_guard import FocusGuard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
+from modules.focus_guard.use_cases.activity_classifier import ActivityClassifier
+from modules.focus_guard.use_cases.activity_repository import ActivityRepository
 from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
 from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
 from modules.focus_guard.use_cases.compute_monthly_summary import ComputeMonthlySummary
 from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
+from modules.focus_guard.use_cases.verdict_cache_repository import VerdictCacheRepository
 from modules.focus_guard.window_watcher import ActiveWindow
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -132,10 +137,13 @@ def _build_focus_guard(
     notification_controller: _FakeNotificationController | None = None,
     minimize_distraction: _FakeMinimizer | None = None,
     minimize_all_distracting: _FakeAllDistractingMinimizer | None = None,
-    verdict_cache: _FakeVerdictCacheRepository | None = None,
+    verdict_cache: VerdictCacheRepository | None = None,
+    repository: ActivityRepository | None = None,
+    classifier: ActivityClassifier | None = None,
+    run_in_background: BackgroundRunner | None = None,
 ) -> FocusGuard:
     del qt_app  # nécessaire pour que FocusGuard (QObject) existe, pas utilisé directement
-    repository = FakeActivityRepository()
+    repository = repository or FakeActivityRepository()
     consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
     return FocusGuard(
         track_activity_time=TrackActivityTime(repository),
@@ -143,14 +151,14 @@ def _build_focus_guard(
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
         work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
-        classify_activity=ClassifyActivity(consent_manager, classifier=None),
+        classify_activity=ClassifyActivity(consent_manager, classifier),
         window_provider=window_box,
         now_provider=clock,
         notification_controller=notification_controller or _FakeNotificationController(),
         minimize_distraction=minimize_distraction or _FakeMinimizer(),
         minimize_all_distracting=minimize_all_distracting or _FakeAllDistractingMinimizer(),
         verdict_cache=verdict_cache or _FakeVerdictCacheRepository(),
-        run_in_background=_run_now,
+        run_in_background=run_in_background or _run_now,
     )
 
 
@@ -237,6 +245,7 @@ class _CountingClassifier:
 def test_set_mode_to_pomodoro_starts_the_timer(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     assert guard.pomodoro_phase is PomodoroPhase.WORK
 
@@ -244,6 +253,7 @@ def test_set_mode_to_pomodoro_starts_the_timer(tmp_path: Path, qt_app: QApplicat
 def test_leaving_pomodoro_mode_stops_the_timer(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     guard.set_mode(FocusMode.MONITORING)
     assert guard.pomodoro_phase is PomodoroPhase.IDLE
@@ -252,6 +262,7 @@ def test_leaving_pomodoro_mode_stops_the_timer(tmp_path: Path, qt_app: QApplicat
 def test_set_mode_to_same_mode_is_a_noop(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     cycle_before = guard.pomodoro_cycle
     guard.set_mode(FocusMode.POMODORO)
@@ -337,6 +348,7 @@ def test_pomodoro_advances_outside_work_hours_without_override(
     """Le Pomodoro n'est pas gardé par les horaires de bureau — seule la surveillance l'est."""
     clock = _Clock(_OUT_OF_HOURS)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     clock.advance(constants.POMODORO_WORK_MIN * 60)
     guard.poll_now()
@@ -352,6 +364,7 @@ def test_pomodoro_alerts_at_any_hour_unless_forced_off(
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_surveillance_override(override)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -379,6 +392,7 @@ def test_deep_work_minimizes_at_any_hour_unless_forced_off(
         minimize_distraction=minimizer,
     )
     guard.set_surveillance_override(override)
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.poll_now()
     _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 2)
@@ -405,6 +419,7 @@ def test_poll_suspends_detection_during_pomodoro_break(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     clock.advance(constants.POMODORO_WORK_MIN * 60)
     guard.poll_now()
@@ -470,6 +485,7 @@ def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -617,6 +633,7 @@ def test_deep_work_suppresses_the_interruptive_popup(tmp_path: Path, qt_app: QAp
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -635,6 +652,7 @@ def test_entering_deep_work_suppresses_notifications(tmp_path: Path, qt_app: QAp
         qt_app=qt_app,
         notification_controller=notification_controller,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     assert notification_controller.suppressed is True
 
@@ -649,6 +667,7 @@ def test_leaving_deep_work_restores_notifications(tmp_path: Path, qt_app: QAppli
         qt_app=qt_app,
         notification_controller=notification_controller,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.set_mode(FocusMode.MONITORING)
     assert notification_controller.suppressed is False
@@ -668,6 +687,7 @@ def test_deep_work_minimizes_distraction_automatically(
         qt_app=qt_app,
         minimize_distraction=minimizer,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.poll_now()
     _run_at_real_pace(guard, clock, 14)
@@ -691,6 +711,7 @@ def test_a_window_that_refuses_to_minimize_is_retried_but_counted_once(
         qt_app=qt_app,
         minimize_distraction=minimizer,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     _run_at_real_pace(guard, clock, 300)
     assert minimizer.calls >= 10
@@ -715,6 +736,7 @@ def test_deep_work_respects_an_ignored_site(tmp_path: Path, qt_app: QApplication
         minimize_distraction=minimizer,
     )
     guard.snooze_alerts_for("Instagram", clock.current)
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     _run_at_real_pace(guard, clock, constants.ALERT_SNOOZE_MINUTES * 60 - 4)
     assert minimizer.calls == 0
@@ -735,6 +757,7 @@ def test_entering_deep_work_minimizes_already_open_distracting_windows(
         qt_app=qt_app,
         minimize_all_distracting=all_distracting_minimizer,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     assert all_distracting_minimizer.calls == 1
     guard.set_mode(FocusMode.MONITORING)
@@ -755,6 +778,7 @@ def test_entering_deep_work_spares_the_apps_marked_as_work(
     )
     guard.mark_as_work("steam")
 
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
 
     assert sweeper.is_distracting(_distracting_window())
@@ -877,6 +901,7 @@ def test_set_pomodoro_durations_updates_the_property_and_next_cycle(
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     guard.set_pomodoro_durations(work_min=10, short_break_min=2, long_break_min=20)
     assert guard.pomodoro_durations_min == (10, 2, 20)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     assert guard.pomodoro_remaining_s(clock.current) == 10 * 60
 
@@ -1026,6 +1051,7 @@ def test_end_of_day_summary_fires_even_during_a_pomodoro_break(
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     guard.poll_now()
     clock.advance(constants.POMODORO_WORK_MIN * 60)
@@ -1145,6 +1171,7 @@ def test_break_reminder_streak_resets_during_a_pomodoro_break(
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     reminders: list[int] = []
     guard.break_reminder_triggered.connect(reminders.append)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     for _ in range(3):
         clock.advance(constants.POMODORO_WORK_MIN * 60)
@@ -1171,6 +1198,7 @@ def test_break_reminder_never_fires_during_a_long_pomodoro_work_phase(
     guard.set_pomodoro_durations(work_min=90, short_break_min=5, long_break_min=15)
     reminders: list[int] = []
     guard.break_reminder_triggered.connect(reminders.append)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     clock.advance(
         80 * 60
@@ -1290,6 +1318,42 @@ def test_stopping_focus_guard_in_deep_work_restores_notifications(
     guard.start()
     assert controller.suppressed is True
     guard.stop()
+
+
+@pytest.mark.parametrize("mode", [FocusMode.POMODORO, FocusMode.DEEP_WORK])
+def test_a_mode_chosen_while_off_waits_until_the_module_is_back_on(
+    tmp_path: Path, qt_app: QApplication, mode: FocusMode
+) -> None:
+    """Les notifications étaient coupées, et le minuteur figé, sans que rien ne surveille."""
+    controller = _FakeNotificationController()
+    sweeper = _FakeAllDistractingMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=_Clock(_WORK_HOUR),
+        window_box=_WindowBox(None),
+        qt_app=qt_app,
+        notification_controller=controller,
+        minimize_all_distracting=sweeper,
+    )
+    guard.start()
+    guard.stop()
+
+    guard.set_mode(mode)
+
+    assert guard.mode is mode
+    assert (controller.suppressed, sweeper.calls) == (False, 0)
+    assert guard.pomodoro_phase is PomodoroPhase.IDLE
+
+    guard.start()
+
+    in_deep_work = mode is FocusMode.DEEP_WORK
+    assert (controller.suppressed, sweeper.calls) == (in_deep_work, int(in_deep_work))
+    assert (guard.pomodoro_phase is PomodoroPhase.WORK) is not in_deep_work
+
+    guard.stop()
+
+    assert controller.suppressed is False
+    assert guard.pomodoro_phase is PomodoroPhase.IDLE
 
 
 # ─── Ignorer les alertes (snooze, voir snooze_alerts_for) ──────────────────
@@ -1459,6 +1523,7 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         verdict_cache=_FakeVerdictCacheRepository(),
         run_in_background=_run_now,
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -1526,6 +1591,7 @@ def test_staying_on_the_same_video_reuses_the_cached_ai_verdict(
     guard, classifier = _build_focus_guard_with_counting_classifier(
         tmp_path, window_box=window_box, clock=clock, verdict=False
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
     guard.poll_now()
@@ -1546,6 +1612,7 @@ def test_switching_to_a_different_video_asks_the_ai_again(
     guard, classifier = _build_focus_guard_with_counting_classifier(
         tmp_path, window_box=window_box, clock=clock, verdict=False
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
     guard.poll_now()
@@ -1690,6 +1757,7 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         verdict_cache=_FakeVerdictCacheRepository(),
         run_in_background=_run_now,
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -1763,6 +1831,7 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         verdict_cache=_FakeVerdictCacheRepository(),
         run_in_background=_run_now,
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -1887,3 +1956,95 @@ def test_an_unavailable_ai_is_not_asked_again_at_every_poll(
     _poll_through(guard, clock, 60)
 
     assert runner.asked == 1
+
+
+# ─── Effacer l'historique ───────────────────────────────────────────────────
+
+_FILM = ActiveWindow("chrome.exe", "Film du soir - Netflix")
+_COURSE = ActiveWindow("chrome.exe", "Cours de finance - Google Chrome")
+
+
+def test_clear_history_forgets_everything_but_the_work_list(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    clock = _Clock(_WORK_HOUR)
+    today = _WORK_HOUR.date()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_FILM),
+        qt_app=qt_app,
+        repository=repository,
+        verdict_cache=repository,
+    )
+    alerts: list[DistractionAlert] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.mark_as_work(_COURSE.title)
+    repository.cache_verdict("Une page", True)
+    _poll_through(guard, clock, constants.DISTRACTION_THRESHOLD_FREE_S + 60)
+    assert len(alerts) == guard.daily_summary(today).alert_count == 1
+
+    guard.clear_history()
+
+    summary = guard.daily_summary(today)
+    assert (summary.tracked_seconds, summary.alert_count, summary.events) == (0, 0, ())
+    assert repository.get_cached_verdict("Une page") is None
+    assert guard.work_list == (_COURSE.title,)
+    # Ni le temps ni l'alerte de l'épisode effacé ne reviennent par la mémoire d'Iris.
+    _poll_through(guard, clock, constants.ALERT_COOLDOWN_S + 60)
+    assert guard.daily_summary(today).tracked_seconds <= constants.ALERT_COOLDOWN_S + 60
+    assert len(alerts) == 1
+
+
+def test_clear_history_drops_the_answer_still_expected_from_the_ai(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    clock = _Clock(_WORK_HOUR)
+    answer: Future[bool | None] = Future()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_COURSE),
+        qt_app=qt_app,
+        repository=repository,
+        verdict_cache=repository,
+        run_in_background=lambda _task: answer,
+    )
+    _run_at_real_pace(guard, clock, 60)
+
+    guard.clear_history()
+    answer.set_result(True)
+    guard.poll_now()
+
+    assert repository.get_cached_verdict(_COURSE.title) is None
+    assert guard.daily_summary(_WORK_HOUR.date()).events == ()
+
+
+def test_clear_history_says_when_the_database_is_busy(
+    tmp_path: Path, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "activity.db"
+    # Sans les 5 s pendant lesquelles SQLite attend que la base se libère.
+    monkeypatch.setattr(
+        SqliteActivityRepository, "_connect", lambda _self: sqlite3.connect(path, timeout=0)
+    )
+    repository = SqliteActivityRepository(path)
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_FILM),
+        qt_app=qt_app,
+        repository=repository,
+    )
+    _run_at_real_pace(guard, clock, 20)
+    other_program = sqlite3.connect(path)
+    other_program.execute("BEGIN EXCLUSIVE")
+
+    with pytest.raises(sqlite3.Error):
+        guard.clear_history()
+
+    other_program.close()
+    assert guard.daily_summary(_WORK_HOUR.date()).distracting_seconds > 0
