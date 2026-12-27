@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import gc
 import os
+import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -41,7 +42,7 @@ from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.launcher import onboarding_wizard
+from shared.launcher import home_window, onboarding_wizard
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
@@ -357,6 +358,39 @@ def test_the_work_button_fills_a_list_the_user_can_edit(
 
     wait_for(qt_app, lambda: _work_items(new_window) == {})
     assert restarted.guard.work_list == ()
+
+
+def test_the_history_is_erased_after_an_answer_and_a_failure_is_said(
+    launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le bouton des réglages vide vraiment la base, et ne ment pas quand elle est occupée."""
+    answers = [False, True, True]
+    monkeypatch.setattr(home_window, "confirm", lambda *a, **k: answers.pop(0))
+    iris, window = launch()
+    iris.window = YOUTUBE_HOME
+    iris.run_until(lambda: iris.guard.weekly_summary().distracting_seconds > 0, within_s=30)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+
+    def erase() -> str:
+        next(
+            button
+            for button in window.findChildren(QPushButton)
+            if button.text() == "Effacer l'historique" and button.isVisibleTo(window)
+        ).click()
+        qt_app.processEvents()
+        labels = window.findChildren(QLabel)
+        return "\n".join(label.text() for label in labels if label.isVisibleTo(window))
+
+    erase()  # « Annuler »
+    assert iris.guard.weekly_summary().distracting_seconds > 0
+    assert "n'a pas pu effacer" not in erase()
+    assert iris.guard.weekly_summary().distracting_seconds == 0
+
+    def busy() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(iris.guard, "clear_history", busy)
+    assert "Iris n'a pas pu effacer l'historique. Réessaie dans un instant." in erase()
 
 
 @pytest.mark.parametrize("mode", list(FocusMode))

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import logging
 import math
+import sqlite3
 import sys
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -543,6 +544,15 @@ def _start_app(
         if module is not None:
             module.set_ai_consent(granted)
 
+    def _clear_history() -> bool:
+        """Efface l'historique de Focus Guard. Rend faux si sa base est occupée."""
+        try:
+            guard.clear_history()
+        except sqlite3.Error:
+            logger.warning("Historique de Focus Guard pas effacé.", exc_info=True)
+            return False
+        return True
+
     def _replay_onboarding() -> None:
         wizard = OnboardingWizard(office_hours=guard.office_hours)
         replay_wizards.append(wizard)
@@ -593,6 +603,7 @@ def _start_app(
         on_clear_cache=guard.clear_verdict_cache,
         work_list_provider=lambda: guard.work_list,
         on_work_item_removed=guard.unmark_as_work,
+        on_history_cleared=_clear_history,
         on_replay_onboarding=_replay_onboarding,
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),
