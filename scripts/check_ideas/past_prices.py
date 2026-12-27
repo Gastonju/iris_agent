@@ -14,6 +14,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import TypeAlias
 
 from modules.portfolio.use_cases.find_names import short_name
 from scripts.market_data.american_prices import find_closing_days, read_rows
@@ -21,7 +22,8 @@ from scripts.market_data.american_prices import find_closing_days, read_rows
 logger = logging.getLogger(__name__)
 
 # Jours, comptés comme `date.toordinal`, et prix : vingt millions de cours tiennent en mémoire.
-PackedPrices = tuple[array[int], array[float]]
+# Entre guillemets : Python 3.11 ne sait pas encore évaluer `array[int]`.
+PackedPrices: TypeAlias = "tuple[array[int], array[float]]"
 
 # Une société dépose parfois ses comptes un peu avant ou un peu après la vie de son titre.
 _MARGIN_DAYS = 120
