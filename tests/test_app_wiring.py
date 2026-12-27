@@ -505,7 +505,7 @@ def test_an_idea_found_while_iris_is_running_is_announced(
 
     def is_announced() -> bool:
         said = [label.text() for label in window.findChildren(QLabel)]
-        return "Une nouvelle idée à étudier" in said
+        return "Une nouvelle société à étudier" in said
 
     assert not is_announced()
     edition(tmp_path, book()).rename(tmp_path / "online")

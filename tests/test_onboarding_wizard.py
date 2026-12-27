@@ -124,10 +124,10 @@ class TestModulesPayload:
                 [
                     "focus_guard",
                     "writing_coach",
+                    "portfolio",
                     "email_coach",
                     "tutor",
                     "article_reader",
-                    "portfolio",
                 ],
             ),
             (frozenset(), ["focus_guard"]),
@@ -447,10 +447,10 @@ class TestModulesScreen:
 _SCENE_OBJECT_NAME_BY_INDEX = {
     0: "focusGuardScene",
     1: "writingCoachScene",
-    2: "emailCoachScene",
-    3: "tutorScene",
-    4: "articleReaderScene",
-    5: "portfolioScene",
+    2: "portfolioScene",
+    3: "emailCoachScene",
+    4: "tutorScene",
+    5: "articleReaderScene",
     6: "financeTrackerScene",
     7: "autonomousActionsScene",
     8: "meetingPrepScene",
@@ -508,7 +508,7 @@ class TestModuleScenes:
         """Les pourcentages écrits sont ceux des barres, et les arguments contre sont là."""
         getattr(root, "goToStep")(1)
         screen = _find_modules_screen(root)
-        getattr(screen, "selectModule")(5)
+        getattr(screen, "selectModule")(2)
         scene = screen.findChild(QObject, "portfolioScene")
         assert scene is not None
 
