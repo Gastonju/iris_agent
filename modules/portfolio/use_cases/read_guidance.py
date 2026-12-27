@@ -74,6 +74,12 @@ _LOW_END = re.compile(
     r"the (?:low|lower|bottom)[ -](?:end|half)\b(?! or)",
     re.I,
 )
+# « Nous resserrons nos prévisions vers la moitié basse. »
+_NARROWED = re.compile(
+    rf"\bnarrow(?:s|ed|ing)\b({_SAME_SENTENCE}{{0,100}}?)\b(?:to|towards?|into) "
+    r"the (?:low|lower|bottom)[ -](?:end|half)\b",
+    re.I,
+)
 # Une direction qui relève ses prévisions le dit. Relues une par une, les annonces de prévisions
 # « révisées » sans autre précision étaient des baisses environ trois fois sur quatre.
 _REVISED = re.compile(
@@ -99,6 +105,14 @@ _NUMBER_AND_UNIT = re.compile(rf"(\d[\d,]*(?:\.\d+)?)\s?({_UNIT})?", re.I)
 _OLD_FORECAST = re.compile(
     r"\b(?:prior|previous(?:ly)?|original|initial)\b(?! to\b)"
     rf"(?P<said>[^\d$.;\n]{{0,70}})(?P<old>{_RANGE})",
+    re.I,
+)
+# « Désormais attendu entre 400 et 420, contre 450 à 470. » Suivi d'une période, le second montant
+# serait celui d'un trimestre passé.
+_NOW_DOWN = re.compile(
+    r"\bnow (?:\w+ly )?(?:expect|anticipat|project|estimat|forecast|target)\w*\b"
+    rf"{_SAME_SENTENCE}{{0,150}}?\bdown from (?:between |a range of |approximately )?{_RANGE}"
+    r"(?=\s*(?:[;)\n]|[,.](?!\d)|$|previously\b|before\b))",
     re.I,
 )
 _SENTENCE_END = re.compile(r"[;\n]|\.(?!\d)")
@@ -155,15 +169,23 @@ def read_guidance(texts: Iterable[str]) -> Guidance:
 
 
 def _says_lower(text: str) -> bool:
-    others = (found[1] for rule in (_LOW_END, _REFLECTS_LOWER) for found in rule.finditer(text))
+    rules = (_LOW_END, _NARROWED, _REFLECTS_LOWER)
+    others = [found[1] for rule in rules for found in rule.finditer(text)]
+    lower = (_sentence_until(text, found) + found[0] for found in _NOW_DOWN.finditer(text))
+    others += [said for said in lower if not _OTHER_WAY.search(said)]
     return bool(_LOWERED.search(text)) or any(not _OTHER_SUBJECT.search(said) for said in others)
+
+
+def _sentence_until(text: str, found: re.Match[str]) -> str:
+    """Début de la phrase, jusqu'à ce qui a été trouvé."""
+    start = max(0, found.start() - _LONGEST_SENTENCE)
+    return _SENTENCE_END.split(text[start : found.start()])[-1]
 
 
 def _changes(text: str) -> Iterator[float]:
     """Nouvelles prévisions divisées par les anciennes, quand l'annonce donne les deux montants."""
     for found in _OLD_FORECAST.finditer(text):
-        start = max(0, found.start() - _LONGEST_SENTENCE)
-        before = _SENTENCE_END.split(text[start : found.start()])[-1]
+        before = _sentence_until(text, found)
         said = before + found["said"]
         if _PAST.search(found["said"]) or _OTHER_SUBJECT.search(said) or _OTHER_WAY.search(said):
             continue

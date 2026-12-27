@@ -712,6 +712,8 @@ class TestGuidance:
             "to 4.0%",
             "Gross margin is expected to move 170 to 220 basis points versus the prior expectation "
             "of 220 to 270 basis points",
+            "Full-year revenue is now expected between 400 and 420, down from 450 to 470.",
+            "We now anticipate sales of $1.2 billion to $1.3 billion, down from $1.45 billion",
         ],
     )
     def test_lowered_in_figures(self, text: str) -> None:
@@ -725,6 +727,8 @@ class TestGuidance:
             "services growth expected to be at or below the low end of that range",
             "now expects adjusted EBITDA to finish in the lower half of the prior guidance range",
             "expects full-year EBITDA to be below the low end of its previously given range",
+            "we are narrowing our guidance to the lower half of the range",
+            "narrows its full-year revenue outlook toward the low end",
         ],
     )
     def test_low_end_of_the_range(self, text: str) -> None:
@@ -768,9 +772,13 @@ class TestGuidance:
             "expects EBITDA of ($10.0 million), compared to prior guidance of ($14.5 million)",
             "sales expected to be down 1%, versus prior guidance of down 2%",
             "expects leverage at the low end of the range",
+            "Capital expenditures are now expected to be $92 million, down from $95 million",
+            "narrowing our capital expenditure guidance to the low end of the range",
+            "sales are now expected to decline 2%, down from 5%",
             # Le passé, une date, un renvoi, ou deux choses sans rapport.
             "expects sales of $10 million, down from $12 million in the previous quarter",
             "Expected sales of $10 million, versus the previous year's $12 million",
+            "now expects sales of $1.0 million, down from $1.2 million in 2025",
             "Expects data in 2026 and gives its initial 2027 outlook",
             "expects cash of $12 million, prior to the $15 million range announced",
             "expects a $4 million deal under the previous $90 million range",
