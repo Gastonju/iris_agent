@@ -34,6 +34,7 @@ from tests._writing_coach_scene import (
     button,
     click_badge,
     labels,
+    nothing_was_sent,  # noqa: F401
     run_commands,
     show,
     texts,
