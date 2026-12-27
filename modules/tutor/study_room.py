@@ -230,6 +230,8 @@ class StudyRoom(QObject):
         if self._is_adding:
             # Ses documents sont gardés : il les retrouve, et sait pourquoi rien n'avance.
             self.ask_for_course(AI_OFF_TEXTS[1])
+            # L'accord redonné, cette phrase serait fausse : la page se remontre sans elle.
+            self._waiting_for_ai = self.ask_for_course
         else:
             self.choose_mode(StudyMode.CARDS)
 

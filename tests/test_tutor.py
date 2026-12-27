@@ -42,7 +42,7 @@ from modules.tutor.lesson_view import LessonView
 from modules.tutor.notebook import Notebook
 from modules.tutor.outline import Idea, IdeaKind, Outline, Theme
 from modules.tutor.page import FIELD_MARK, Page, PageWindow
-from modules.tutor.panel_views import AnswerBox
+from modules.tutor.panel_views import AI_OFF_TEXTS, AnswerBox
 from modules.tutor.plan_view import PlanView
 from modules.tutor.practice_choice import PracticeChoice
 from modules.tutor.progress import IdeaProgress, IdeaState, ThemeProgress
@@ -747,6 +747,21 @@ def test_withdrawing_the_consent_while_a_course_is_read_sends_no_picture_again(
     tutor.set_ai_consent(False)
     _wait_for_the_ai_threads(qt_app)
     assert (figures.asked, ai.texts) == ([], [])
+
+
+def test_giving_the_consent_again_no_longer_says_the_ai_is_off(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures = use_figure_ai(monkeypatch, _BUSY)
+    tutor = make_tutor(FakeAi())
+    path = write_pdf(tmp_path / "Solow.pdf", f"{sentence(_LONG_PAGE)}\n{curve()}")
+    tutor.room.open_with_pdf(path, QApplication.primaryScreen())
+    wait_for(qt_app, lambda: figures.refused == 1)
+    tutor.set_ai_consent(False)
+    assert AI_OFF_TEXTS[1] in _texts(tutor.room.window)
+    tutor.set_ai_consent(True)
+    assert AI_OFF_TEXTS[1] not in _texts(tutor.room.window)
+    assert "Ajoute ton cours" in _texts(tutor.room.window)
 
 
 def test_withdrawing_the_consent_sends_no_picture_of_a_web_page_again(
