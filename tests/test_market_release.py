@@ -6,7 +6,7 @@ import gzip
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
     Figure,
@@ -22,6 +23,7 @@ from modules.portfolio.entities.company_accounts import (
     Rejection,
 )
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Income, Security, SecurityKind
@@ -66,6 +68,7 @@ from scripts.market_data.manifest import ManifestError, files_of, read_manifest
 from scripts.market_data.publish import (
     write_accounts,
     write_american_tickers,
+    write_json,
     write_price_jumps,
     write_prices,
     write_quarters,
@@ -75,6 +78,7 @@ from scripts.market_data.run_report import SourceReport, Status, overall_status
 from scripts.market_data.sources import Licence
 from tests._economy import euro_rates
 from tests._economy import rates as dollar_rates
+from tests._ideas import book, first_version, tracked
 from tests._market_samples import american_quarters, american_years, french_years, release_row
 
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
@@ -424,6 +428,35 @@ class TestManifest:
             assert second["datasets"]["accounts-us"] == first["datasets"]["accounts-us"]
             assert report.status is Status.PARTIAL
             assert second["quality"] == "partial_success"
+
+    def test_ideas_of_an_older_form_are_replaced_and_none_is_ever_lost(
+        self, tmp_path: Path
+    ) -> None:
+        """Une forme nouvelle, avec moins de rubriques, était prise pour un fichier amputé."""
+        path = tmp_path / datasets.IDEAS.file_name()
+        many = book(tracked=tuple(tracked(str(number)) for number in range(1, 11)))
+
+        def night(day: int, content: Mapping[str, Any]) -> tuple[dict[str, Any], Status]:
+            write_json(path, content)
+            report = SourceReport()
+            staged = _prepare(tmp_path, f"202612{day}T041700Z", 50, ideas=report)
+            found = read_manifest(staged / "manifest.json")
+            (staged / "manifest.json").replace(tmp_path / "manifest.json")
+            return found["datasets"]["ideas"], report.status
+
+        old = night(26, first_version(many))[0]
+        # L'édition en ligne le 26 décembre 2026 comptait les six rubriques du fichier.
+        online = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+        assert online["datasets"]["ideas"]["records"] == 10
+        online["datasets"]["ideas"]["records"] = 6
+        (tmp_path / "manifest.json").write_text(json.dumps(online), encoding="utf-8")
+
+        both = {Currency.EURO: many, Currency.DOLLAR: many}
+        new, status = night(27, write_books(both))
+        assert (new["records"], status) == (20, Status.SUCCESS)
+        assert new["sha256"] != old["sha256"]
+        shorter = {Currency.EURO: many, Currency.DOLLAR: book()}
+        assert night(28, write_books(shorter)) == (new, Status.PARTIAL)
 
 
 def _altered(*path: str, value: Any = None) -> Callable[[dict[str, Any]], None]:
