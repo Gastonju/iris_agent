@@ -859,8 +859,10 @@ class HomeWindow(QMainWindow):
         if self._active_screen not in kept:
             self._rebuild()
             return
-        for page in (*self.findChildren(TodoPage), *self.findChildren(CalendarPage)):
-            page.follow_day()
+        for todo in self.findChildren(TodoPage):
+            todo.follow_day()
+        for calendar in self.findChildren(CalendarPage):
+            calendar.follow_day()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
         """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
