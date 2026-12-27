@@ -316,6 +316,12 @@ def test_the_losses_say_how_little_they_rest_on(make: Make) -> None:
     assert "reposent sur les 4 pires semaines seulement" in said
 
 
+def test_the_margin_of_the_reward_says_what_it_assumes(make: Make) -> None:
+    said = shown_text(_page(make(*_varied())))
+    assert "95 fois sur 100" in said
+    assert "suppose des semaines qui ne dépendent pas l'une de l'autre" in said
+
+
 def test_a_fund_made_for_a_single_day_is_pointed_out_before_and_after_the_purchase(
     make: Make,
 ) -> None:

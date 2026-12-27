@@ -302,6 +302,9 @@ def _reward(total: _Returns, world: _Returns, risk_free: float) -> Reward | None
 
     Les deux ratios bougent souvent ensemble : leur écart a sa propre marge (Memmel, 2003). La
     fourchette de l'un ne suffit pas, l'autre a aussi sa part de hasard.
+
+    Ces deux formules supposent des semaines indépendantes et sans excès de très mauvaises : la
+    vraie marge est plutôt plus large, et la page le dit.
     """
     known = [_weekly_reward(own, risk_free) for own in (total, world)]
     own, other = known

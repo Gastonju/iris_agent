@@ -2688,6 +2688,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Opens the page of the Tradegate stock exchange, in Berlin, in your browser: in euros, in "
         "English. It will see which security you are looking at."
     ),
+    "Ce calcul suppose des semaines qui ne dépendent pas l'une de l'autre. Avec une crise au "
+    "milieu, la vraie fourchette est plus large.": (
+        "This assumes weeks that do not depend on each other. With a crisis in the middle, the "
+        "true range is wider."
+    ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

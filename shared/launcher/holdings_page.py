@@ -694,6 +694,11 @@ class HoldingsPage(QWidget):
             "Avec {n} semaines, sa vraie valeur se trouve entre {low} et {high}, 95 fois sur 100."
         ).format(n=risk.weeks, low=number(reward.low, 2), high=number(reward.high, 2))
         layout.addWidget(make_paragraph(f"{margin} {proof}", theme.slate_700))
+        limit = tr(
+            "Ce calcul suppose des semaines qui ne dépendent pas l'une de l'autre. Avec une crise "
+            "au milieu, la vraie fourchette est plus large."
+        )
+        layout.addWidget(make_paragraph(limit, theme.slate_500, size=12))
         return card
 
     def _small_print(self, valuation: ValuationItem, risk: RiskItem | None) -> QWidget:
