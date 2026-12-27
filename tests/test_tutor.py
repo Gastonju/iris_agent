@@ -26,7 +26,7 @@ from modules.tutor import (
 from modules.tutor import tutor as tutor_module
 from modules.tutor.ai_desk import AiDesk
 from modules.tutor.companion import Showing, Sight
-from modules.tutor.course import Course, CoursePart, course_from_pdf
+from modules.tutor.course import Course, CoursePart, course_from_pdf, pdf_key
 from modules.tutor.course_reading import ReadingState
 from modules.tutor.lesson import (
     Exchange,
@@ -81,6 +81,7 @@ from tests._tutor_scene import (
     right_review,
     wrong_review,
 )
+from tests._web_site import diagram_png, use_web_site
 from tests._writing_coach_scene import wait_for
 
 _QUESTION = {
@@ -109,12 +110,12 @@ def make_tutor(
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         if ai_allowed is not None:
             consents.set_consent(ConsentFeature.CLOUD_TUTORING, granted=ai_allowed)
+        monkeypatch.setattr(ai_desk, "ask_ai", ai or FakeAi())
         tutor = Tutor(
             SettingsStore(tmp_path / "settings.json"),
             consents,
             PageCorner(),
             create_reader=lambda: None,
-            create_teacher=lambda language: Teacher(language, ai or FakeAi()),
             notebook=Notebook(tmp_path / "tutor.db"),
         )
         for window in (tutor.corner.card, tutor.corner.pill, tutor.panel.window, tutor.room.window):
@@ -626,6 +627,10 @@ def test_withdrawing_the_consent_during_the_questions_goes_back_to_the_cards(
     assert any("Question 1 sur" in text for text in _texts(room))
 
 
+# L'IA demande d'attendre : une seconde est la plus courte pause devant des images.
+_BUSY = AiError(AiProblem.LIMIT_REACHED, retry_after_s=1)
+
+
 def _withdraw_elsewhere(folder: Path) -> None:
     """Retire l'accord sans passer par le module."""
     consents = ConsentManager(SqliteConsentRepository(folder / "iris_memory.db"))
@@ -723,6 +728,40 @@ def test_the_figures_of_a_course_stay_here_if_the_consent_is_withdrawn_while_it_
     tutor.room.add_pdf(write_pdf(tmp_path / "Solow.pdf", page))
     _wait_for_the_ai_threads(qt_app)
     assert figures.asked == []
+
+
+def test_withdrawing_the_consent_while_a_course_is_read_sends_no_picture_again(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L'IA a demandé d'attendre avant de regarder les schémas : ils repartaient ensuite."""
+    figures = use_figure_ai(monkeypatch, _BUSY)
+    ai = FakeAi()
+    tutor = make_tutor(ai)
+    path = write_pdf(tmp_path / "Solow.pdf", f"{sentence(_LONG_PAGE)}\n{curve()}")
+    tutor._notebook.add_course("Croissance", course_from_pdf(pdf_key(path), path), [])
+    tutor.open_window()
+    tutor.room.choose_mode(StudyMode.MAP)
+    _click(tutor.room.window, "Lire mon cours")
+    wait_for(qt_app, lambda: figures.refused == 1)
+    tutor.set_ai_consent(False)
+    _wait_for_the_ai_threads(qt_app)
+    assert (figures.asked, ai.texts) == ([], [])
+
+
+def test_withdrawing_the_consent_sends_no_picture_of_a_web_page_again(
+    make_tutor: MakeTutor, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures = use_figure_ai(monkeypatch, _BUSY)
+    page, picture = "https://cours.test/solow", "https://cours.test/a.png"
+    use_web_site(monkeypatch, {page: b'<img src="/a.png">', picture: diagram_png()})
+    ai = FakeAi()
+    tutor = make_tutor(ai)
+    screen = QApplication.primaryScreen()
+    tutor.room.open_with_page("Solow", "Le texte de la page.", page, screen)
+    wait_for(qt_app, lambda: figures.refused == 1)
+    tutor.set_ai_consent(False)
+    _wait_for_the_ai_threads(qt_app)
+    assert (figures.asked, ai.texts) == ([], [])
 
 
 def test_a_failed_preparation_can_be_retried_later(

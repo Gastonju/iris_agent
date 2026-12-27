@@ -59,6 +59,7 @@ class AiDesk(QObject):
         self._create_teacher = create_teacher or self._teacher
         self._request = 0
         self._is_working = False
+        self._cancelled = threading.Event()
         self._answered.connect(self._on_answered)
         self._pausing.connect(self._on_pausing)
 
@@ -71,6 +72,14 @@ class AiDesk(QObject):
     def is_working(self) -> bool:
         """L'élève attend une réponse."""
         return self._is_working
+
+    @property
+    def cancelled(self) -> threading.Event:
+        """Levé quand la demande en cours est abandonnée, pour une IA qui regarde des images.
+
+        À prendre sur le fil Qt, avant de lancer la demande.
+        """
+        return self._cancelled
 
     def allow(self, allowed: bool) -> None:
         """Enregistre l'accord ou le refus de l'élève."""
@@ -111,6 +120,8 @@ class AiDesk(QObject):
         """N'attend plus la réponse en cours."""
         self._request += 1
         self._is_working = False
+        self._cancelled.set()
+        self._cancelled = threading.Event()
 
     def _teacher(self, language: str) -> Teacher:
         return Teacher(language, self._ask_if_allowed)

@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import date
 from functools import lru_cache, partial
 from pathlib import Path
+from threading import Event
 from typing import TypeVar
 
 from PySide6.QtCore import QObject
@@ -194,7 +195,7 @@ class StudyRoom(QObject):
 
     def open_with_page(self, title: str, text: str, address: str, screen: QScreen) -> None:
         """Ouvre la fenêtre sur les fiches d'une page web, préparées si elles ne le sont pas."""
-        self._study(title, lambda: course_from_web(title, text, address))
+        self._study(title, partial(course_from_web, title, text, address))
         self.window.open_on(screen)
 
     def open_with_pdf(self, path: Path, screen: QScreen) -> None:
@@ -279,7 +280,7 @@ class StudyRoom(QObject):
         except OSError:
             self.ask_for_course(PDF_PROBLEM_MESSAGES[PdfProblem.UNREADABLE])
             return
-        self._study(key, lambda: course_from_pdf(key, path))
+        self._study(key, lambda _cancelled: course_from_pdf(key, path))
 
     def create_course(self) -> None:
         """Fait un cours de tout ce que l'élève a réuni, dès que tout est écrit."""
@@ -305,7 +306,7 @@ class StudyRoom(QObject):
         except OSError:
             self.ask_for_course(MISSING_FILE_TEXT)
             return
-        self._study(key, lambda: course_from_documents(documents), self._draft.clear)
+        self._study(key, lambda _cancelled: course_from_documents(documents), self._draft.clear)
 
     def _open_draft(self, near: QWidget) -> None:
         """Ouvre la fenêtre sur le cours en préparation, sur l'écran de `near`."""
@@ -603,13 +604,17 @@ class StudyRoom(QObject):
     # ─── Fiches ───────────────────────────────────────────────────────────────
 
     def _study(
-        self, key: str, load: Callable[[], Course], on_added: Callable[[], None] = lambda: None
+        self,
+        key: str,
+        load: Callable[[Event], Course],
+        on_added: Callable[[], None] = lambda: None,
     ) -> None:
         """Montre les fiches d'un cours, préparées avec sa première partie s'il est nouveau.
 
         Args:
             key: Voir `Course.key`.
-            load: Lit le cours. Exécuté hors du fil Qt.
+            load: Lit le cours. Exécuté hors du fil Qt. Reçoit l'`Event` levé quand plus aucune
+                image ne doit partir.
             on_added: Appelé une fois le cours dans le carnet.
         """
         known = self._notebook.subject_with_course(key)
@@ -624,17 +629,18 @@ class StudyRoom(QObject):
         self._forget_session()
         # L'IA peut demander d'attendre : le cours n'est lu qu'une fois.
         load = lru_cache(maxsize=1)(load)
+        cancelled = self._desk.cancelled
 
         def make(
             teacher: Teacher, subjects: list[str], notions: tuple[str, ...]
         ) -> _Prepared | str:
             try:
-                course = load()
+                course = load(cancelled)
                 # Lire un long cours prend du temps : l'accord a pu être retiré depuis.
                 if self._desk.is_allowed:
                     # L'élève attend. Si l'IA ne peut pas regarder les schémas tout de suite, la
                     # lecture du cours entier s'en chargera.
-                    course = with_figures(course, 1, patience_s=0)
+                    course = with_figures(course, 1, patience_s=0, cancelled=cancelled)
             except PdfError as error:
                 return PDF_PROBLEM_MESSAGES[error.problem]
             except DocumentError as error:
@@ -660,9 +666,10 @@ class StudyRoom(QObject):
 
     def _continue(self, studied: StudiedCourse, part: CoursePart) -> None:
         """Prépare les fiches de la partie suivante du cours."""
+        cancelled = self._desk.cancelled
 
         def make(teacher: Teacher, subjects: list[str], notions: tuple[str, ...]) -> _Prepared:
-            course = with_figures(studied.course, part.first, patience_s=0)
+            course = with_figures(studied.course, part.first, patience_s=0, cancelled=cancelled)
             pages = part_from(course, part.first) or part
             return course, teacher.make_cards(course.title, pages, subjects, notions)
 
