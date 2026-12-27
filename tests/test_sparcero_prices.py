@@ -66,6 +66,9 @@ class TestPrices:
         self.report = SourceReport()
         return sparcero_prices.download_prices(_KEY, [*isins, _OTHER], _SINCE, _TODAY, self.report)
 
+    def _asked_venues(self) -> set[str]:
+        return {pair.split(":")[0] for pairs in self.asked for pair in pairs}
+
     def test_most_active_exchange_wins_each_day(self, monkeypatch: pytest.MonkeyPatch) -> None:
         prices = self._run(
             monkeypatch,
@@ -76,7 +79,18 @@ class TestPrices:
             (22, 320.7, "TGAT", 28863.0),
             (23, 321.0, "XMIL", 16050.0),
         ]
-        assert self.asked == [[f"TGAT:{_APPLE}", f"XMIL:{_APPLE}"]]
+        venues = sorted(sparcero_prices.ALLOWED_VENUES)
+        assert self.asked == [[f"{venue}:{isin}" for isin in (_APPLE, _OTHER) for venue in venues]]
+
+    def test_share_that_did_not_trade_for_four_days_keeps_its_last_price(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Le lendemain de Noël, la liste des derniers prix est presque vide.
+        prices = self._run(monkeypatch, _history(["2026-12-21", 320.5, 10]), venues=())
+        assert [(price.isin, price.day.day) for price in prices] == [(_APPLE, 21)]
+        assert self.report.status is Status.SUCCESS
+        assert self.report.coverage["series_expected"] == 0
+        assert self.report.coverage["securities_priced"] == 1
 
     def test_only_real_trading_days_are_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         candles = (
@@ -127,6 +141,7 @@ class TestPrices:
         assert self.report.status is Status.PARTIAL
         assert self.report.problems == ["1 séries absentes de la réponse"]
         assert self.report.coverage["series_expected"] == 2
+        assert self.report.coverage["series_missing"] == 1
         assert self.report.coverage["last_day"] == "2026-12-22"
 
     def test_day_with_missing_trades_comes_from_another_exchange(
@@ -165,7 +180,8 @@ class TestPrices:
     ) -> None:
         dollars = _history(["2026-12-22", 350, 5], currency="USD")
         assert self._run(monkeypatch, dollars, venues=("XMIL", "XOFF", "SINT")) == []
-        assert self.asked == [[f"XMIL:{_APPLE}"]]
+        assert self._asked_venues() == sparcero_prices.ALLOWED_VENUES
+        assert not {"XOFF", "SINT"} & sparcero_prices.ALLOWED_VENUES
 
     def test_exchange_that_forbids_or_charges_redistribution_is_never_asked(
         self, monkeypatch: pytest.MonkeyPatch
@@ -174,7 +190,7 @@ class TestPrices:
         others = ("XMUN", "XETR", "XFRA", "XSTU", "XWBO", "LSSI", "CEUX")
         answer = _history(["2026-12-22", 3, 5], venue="XAMS")
         prices = self._run(monkeypatch, answer, venues=(*others, "XAMS"))
-        assert self.asked == [[f"XAMS:{_APPLE}"]]
+        assert self._asked_venues() == sparcero_prices.ALLOWED_VENUES
         assert len(prices) == 1
         assert not sparcero_prices.ALLOWED_VENUES & set(others)
 
@@ -194,14 +210,14 @@ class TestPrices:
         assert all(f"`{venue}`" in licences for venue in sparcero_prices.ALLOWED_VENUES)
 
     def test_long_list_is_asked_in_several_parts(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        venues = ("XMIL", "TGAT", "XAMS")
+        venues = sorted(sparcero_prices.ALLOWED_VENUES)
         isins = tuple(f"US{n:010d}" for n in range(50))
-        self._run(monkeypatch, venues=venues, isins=isins)
-        assert [len(pairs) for pairs in self.asked] == [99, 51]
+        self._run(monkeypatch, isins=isins)
+        assert [len(pairs) for pairs in self.asked] == [96, 96, 96, 18]
         # Les bourses d'un titre restent ensemble : la plus active se choisit dans une réponse.
         shared = {pair.split(":")[1] for pair in self.asked[0]}
         assert shared.isdisjoint(pair.split(":")[1] for pair in self.asked[1])
-        wanted = {f"{venue}:{isin}" for venue in venues for isin in isins}
+        wanted = {f"{venue}:{isin}" for venue in venues for isin in (*isins, _OTHER)}
         assert sorted(pair for pairs in self.asked for pair in pairs) == sorted(wanted)
 
     def test_unexpected_answer_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:

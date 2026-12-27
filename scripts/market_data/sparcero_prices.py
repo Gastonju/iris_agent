@@ -9,6 +9,10 @@ cette tâche.
 Ces cours sont ceux de la séance officielle, enchère de clôture comprise. Ils ne sont corrigés ni
 des divisions ni des dividendes. Un jour sans échange, ou dont des échanges manquent, n'a pas de
 cours : le dernier prix connu n'est jamais répété à sa place.
+
+La liste des derniers prix ne couvre que quatre jours : après Noël ou Pâques, elle est presque vide.
+Chaque titre est donc demandé sur toutes ces bourses, et cette liste ne sert qu'à vérifier que rien
+ne manque dans les réponses.
 """
 
 from __future__ import annotations
@@ -17,11 +21,9 @@ import gzip
 import json
 import logging
 import math
-from collections.abc import Collection, Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from itertools import groupby
-from operator import itemgetter
 from typing import Any
 from urllib.parse import urlencode
 
@@ -69,7 +71,7 @@ def stream_prices(
 
     Args:
         key: Clé du compte Sparcero.
-        isins: Titres voulus ; ceux qui ne s'échangent pas en Europe sont laissés de côté.
+        isins: Titres voulus ; ceux qui ne s'échangent pas sur ces bourses sont laissés de côté.
         since: Premier jour voulu.
         today: Jour en cours, laissé de côté : sa séance n'est peut-être pas finie.
         report: Compte rendu, rempli une fois tout lu.
@@ -83,12 +85,12 @@ def stream_prices(
     """
     content = download(_LAST_PRICES_URL, _HOST, _MAX_BYTES, key=key).read()
     try:
-        series = sorted(_series(json.loads(gzip.decompress(content)), isins))
+        recent = set(_recently_traded(json.loads(gzip.decompress(content)), isins))
     except (OSError, EOFError, TypeError, AttributeError) as error:
         raise ValueError("derniers cours de Sparcero illisibles") from error
     seen = _Observations()
     priced, last_day = 0, ""
-    for asked in _batches(series):
+    for asked in _batches(isins):
         question = {
             "pairs": ",".join(f"{venue}:{isin}" for isin, venue in asked),
             "interval": "1d",
@@ -105,52 +107,50 @@ def stream_prices(
         yield prices
     if seen.impossible > _MAX_IMPOSSIBLE_SHARE * seen.total:
         raise ValueError(f"{seen.impossible} cours impossibles sur {seen.total}")
+    missing = len(recent - seen.series)
     report.measure(
-        securities_expected=len({isin for isin, _ in series}),
+        securities_asked=len(set(isins)),
         securities_priced=priced,
-        series_expected=len(series),
-        series_received=seen.series,
+        series_expected=len(recent),
+        series_missing=missing,
+        series_received=len(seen.series),
         days_without_trade=seen.without_trade,
         days_incomplete=seen.incomplete,
         observations_rejected=seen.impossible,
         last_day=last_day,
     )
-    missing = len(series) - seen.series
-    if missing > _MAX_MISSING_SHARE * len(series):
+    if missing > _MAX_MISSING_SHARE * len(recent):
         report.miss(f"{missing} séries absentes de la réponse")
-    logger.info("Sparcero : %d séries sur %d", seen.series, len(series))
+    logger.info("Sparcero : %d séries pour %d titres", len(seen.series), priced)
 
 
 @dataclass
 class _Observations:
     """Ce que contenaient les réponses : un cours absent, sans échange ou impossible se compte."""
 
-    series: int = 0
+    series: set[tuple[str, str]] = field(default_factory=set)
     total: int = 0
     without_trade: int = 0
     incomplete: int = 0
     impossible: int = 0
 
 
-def _series(last_prices: dict[str, Any], isins: Collection[str]) -> Iterator[tuple[str, str]]:
-    """Titres voulus et bourses où ils se sont échangés ces derniers jours."""
+def _recently_traded(
+    last_prices: dict[str, Any], isins: Collection[str]
+) -> Iterator[tuple[str, str]]:
+    """Titres voulus et bourses où ils se sont échangés ces quatre derniers jours."""
     for isin in isins:
         for venue, currencies in last_prices.get(isin, {}).items():
             if venue in ALLOWED_VENUES and _CURRENCY in currencies:
                 yield isin, venue
 
 
-def _batches(series: Sequence[tuple[str, str]]) -> Iterator[list[tuple[str, str]]]:
+def _batches(isins: Collection[str]) -> Iterator[list[tuple[str, str]]]:
     """Groupes à demander en une fois. Les bourses d'un même titre restent ensemble."""
-    batch: list[tuple[str, str]] = []
-    for _, places in groupby(series, key=itemgetter(0)):
-        together = list(places)
-        if batch and len(batch) + len(together) > _SERIES_AT_ONCE:
-            yield batch
-            batch = []
-        batch += together
-    if batch:
-        yield batch
+    wanted, venues = sorted(set(isins)), sorted(ALLOWED_VENUES)
+    at_once = _SERIES_AT_ONCE // len(venues)
+    for start in range(0, len(wanted), at_once):
+        yield [(isin, venue) for isin in wanted[start : start + at_once] for venue in venues]
 
 
 def _read_history(
@@ -175,7 +175,7 @@ def _read_history(
             isin, venue = str(series["isin"]), str(series["operatingVenue"])
             if series["currency"] != _CURRENCY or (isin, venue) not in asked:
                 continue
-            seen.series += 1
+            seen.series.add((isin, venue))
             incomplete = {date.fromisoformat(day) for day in series.get("incomplete_days", ())}
             for moment, close, volume in series["candles"]:
                 seen.total += 1

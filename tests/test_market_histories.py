@@ -148,6 +148,19 @@ class TestNight:
         assert book.histories[APPLE].closes == (None, 22, None, None)
         assert report.coverage["weeks"] == 4
 
+    def test_a_security_that_stopped_trading_leaves_the_file(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        series = {
+            WORLD: {date(2026, 12, 23): 100.0},
+            LVMH: {date(2026, 12, 9): 50.0},  # Quatorze jours avant : encore utile.
+            APPLE: {date(2026, 12, 8): 20.0},
+        }
+        report = _night(monkeypatch, tmp_path, series)
+        book = read_histories(read_json(tmp_path / HISTORIES.file_name()), TODAY)
+        assert set(book.histories) == {WORLD, LVMH}
+        assert report.coverage["securities_kept"] == 2
+
     def test_splits_proven_for_american_shares_are_used(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -180,9 +193,12 @@ class TestNight:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Séparées, la plus active ne pourrait plus être choisie."""
-        monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 3)
-        series = [("A", "1"), ("A", "2"), ("B", "1"), ("B", "2"), ("C", "1"), ("D", "1")]
-        assert list(sparcero_prices._batches(series)) == [series[:2], series[2:5], series[5:]]
+        monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 5)
+        monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset("21"))
+        assert list(sparcero_prices._batches(["C", "A", "B", "A"])) == [
+            [("A", "1"), ("A", "2"), ("B", "1"), ("B", "2")],
+            [("C", "1"), ("C", "2")],
+        ]
 
 
 # ─── Le fichier des cours ─────────────────────────────────────────────────────

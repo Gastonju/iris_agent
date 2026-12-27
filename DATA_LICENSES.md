@@ -126,8 +126,9 @@ Quatre usages à ne pas confondre :
   seulement** (tableau plus bas). Prix non corrigés des divisions ni des dividendes. Ceux des
   actions américaines sont publiés jour par jour, depuis septembre 2025. Ceux de tous les autres
   titres, un par semaine, dans les [cours de chaque semaine](#cours-de-chaque-semaine-réunis-par-iris--histories).
-- **Adresses** : `https://mifid.sparcero.com/api/1.0/files/last-prices.json.gz` et
-  `https://mifid.sparcero.com/api/1.0/cgi/candles/`
+- **Adresses** : `https://mifid.sparcero.com/api/1.0/cgi/candles/`, où chaque titre est demandé sur
+  les six bourses, et `https://mifid.sparcero.com/api/1.0/files/last-prices.json.gz`, qui ne sert
+  que de contrôle : cette liste ne couvre que quatre jours.
 - **Republier** : permis. « *You may Redistribute the data, as long as you redistribute it free of
   charge.* »
 - **Mention** : « *Wherever you show this data, in an app, on a website or in a report, add a visible
@@ -135,7 +136,7 @@ Quatre usages à ne pas confondre :
 - **Limite commerciale** : « *You may not Resell the data.* » Cela comprend un droit d'accès général,
   ou un paiement pour l'afficher.
 - **Nombre de demandes** : 50 000 par jour et 2 Go par jour. Au-delà, réponse 429 avec
-  `Retry-After`, que le programme respecte.
+  `Retry-After`, que le programme respecte. La tâche de nuit en fait moins de 5 000.
 - **Clé** : un compte gratuit par personne, clé jamais partagée ni publiée. Elle ne sert donc qu'à
   la tâche de nuit : ni dans l'application, ni dans le relais, ni dans un fichier publié.
 - **Exactitude** : non garantie. Les jours que Sparcero marque incomplets ne sont pas publiés.

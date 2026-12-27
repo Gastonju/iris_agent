@@ -1,7 +1,7 @@
 """Prépare les cours de chaque semaine de tous les titres suivis, pour les portefeuilles.
 
-Tout l'historique est relu chaque nuit, en une centaine de demandes : il n'y a donc rien à recoller,
-et une correction de Sparcero est prise en compte le lendemain.
+Tout l'historique est relu chaque nuit, en deux mille demandes très courtes : il n'y a donc rien à
+recoller, et une correction de Sparcero est prise en compte le lendemain.
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from scripts.market_data.sparcero_prices import stream_prices
 # Trois ans suffisent pour mesurer un risque, et le fichier cesse alors de grossir. Les cours de
 # Sparcero commencent en septembre 2025.
 _WEEKS = 157
-# La liste compte près de 30 000 titres, dont environ 8 400 ont un cours utilisable. Nettement
-# moins, et une source a sans doute changé.
+# La liste compte près de 30 000 titres, dont plus de 8 000 ont un cours récent. Nettement moins, et
+# une source a sans doute changé.
 _FEWEST_PRICED = 5_000
 
 
@@ -55,15 +55,26 @@ def prepare_histories(key: str, directory: Path, today: date, report: SourceRepo
         for isin, prices in groupby(batch, key=attrgetter("isin")):
             closes = {price.day: price.close for price in prices}
             found[isin] = keep_weeks(closes, jumps.get(isin, ()), weeks)
-    if len(found) < _FEWEST_PRICED or WORLD_FUND not in found:
-        raise ValueError(f"cours de {len(found)} titres seulement")
-    book = _without_empty_weeks(weeks, found)
+    traded = _still_traded(weeks, found)
+    if len(traded) < _FEWEST_PRICED or WORLD_FUND not in traded:
+        raise ValueError(f"cours de {len(traded)} titres seulement")
+    book = _without_empty_weeks(weeks, traded)
     write_json(directory / HISTORIES.file_name(), write_histories(book))
     report.measure(
+        securities_kept=len(traded),
         weeks=len(book.weeks),
-        splits=sum(bool(known.splits) for known in found.values()),
-        broken=sum(known.broken_on is not None for known in found.values()),
+        splits=sum(bool(known.splits) for known in traded.values()),
+        broken=sum(known.broken_on is not None for known in traded.values()),
     )
+
+
+def _still_traded(
+    weeks: Sequence[date], found: Mapping[str, PriceHistory]
+) -> dict[str, PriceHistory]:
+    """Retire les titres sans cours récent : l'application ne s'en servirait pas."""
+    until = max((known.day for known in found.values()), default=weeks[-1])
+    book = HistoryBook(until, tuple(weeks), found)
+    return {isin: known for isin, known in found.items() if book.is_alive(isin)}
 
 
 def _without_empty_weeks(weeks: Sequence[date], found: Mapping[str, PriceHistory]) -> HistoryBook:
