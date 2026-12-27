@@ -462,13 +462,18 @@ def family_files(directory: Path, family: Family) -> list[Path]:
     return [path for path in sorted(directory.iterdir()) if family.part_of(path.name) is not None]
 
 
-def read_rows(directory: Path, family: Family) -> Iterator[dict[str, str]]:
-    """Lignes de tous les tableaux d'une famille, chacune avec le nom de ses colonnes.
+def read_rows(directory: Path, family: Family, last: int = 0) -> Iterator[dict[str, str]]:
+    """Lignes des tableaux d'une famille, chacune avec le nom de ses colonnes.
+
+    Args:
+        directory: Dossier où ils sont.
+        family: La famille.
+        last: Nombre de tableaux à lire, les plus récents. Tous par défaut.
 
     Raises:
         ValueError: Aucun n'est là.
     """
-    paths = family_files(directory, family)
+    paths = family_files(directory, family)[-last:]
     if not paths:
         raise ValueError(f"{family.file_name()} absent")
     for path in paths:

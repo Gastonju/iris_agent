@@ -35,7 +35,7 @@ Rien n'a encore été publié avec ce format : aucun lecteur existant ne peut ê
 ## Les couches
 
 ```
-fichiers communs ──► adapters ──► use_cases ──► fiche de la société ───► écran (plus tard)
+fichiers communs ──► adapters ──► use_cases ──► fiche de la société ───► écran, PDF
   (tâche de nuit)     lecture      calculs           données                aucun calcul
                                       │
                                    entities : ce qu'est un relevé, un montant, un indicateur, un constat
@@ -47,7 +47,7 @@ fichiers communs ──► adapters ──► use_cases ──► fiche de la so
 | B. Calculs | `use_cases/metric_catalog.py` définit chaque indicateur ; `derive_amounts.py` et `calculate_metrics.py` calculent ; `value_statement.py` ajoute à un relevé ce qui dépend d'un cours |
 | C. Interprétation | `use_cases/anomaly_catalog.py` définit les anomalies, `detect_anomalies.py` les cherche ; `find_trends.py`, `interpret_metrics.py` ; `identify_business.py`, `sector_catalog.py`, `compare_companies.py` |
 | D. Profil | `use_cases/build_financial_profile.py`, `adapters/profile_export.py` |
-| E. Écran | Rien pour l'instant. L'écran lira la fiche et n'y ajoutera aucun calcul : voir [Contrat avec l'écran](#contrat-avec-lécran) |
+| E. Écran | `company_sheets.py` prépare une fiche à la demande ; `shared/launcher/company_texts.py` en écrit les phrases, `company_page.py` et `company_report.py` les montrent à l'écran et en PDF. Aucun calcul : voir [Contrat avec l'écran](#contrat-avec-lécran) |
 
 Les noms proposés dans le cahier des charges sont adaptés sur un point : **pas un fichier par famille de
 ratios**. Marge, rentabilité, liquidité et solvabilité sont toutes « un montant divisé par un autre »,
@@ -252,8 +252,9 @@ exacte.
 
 L'interface d'Iris (`shared/launcher/`) n'importe jamais un module. Chaque module a son fichier
 `<module>_screen.py`, qui décrit dans un `Protocol` ce qu'il lit et demande ; `main.py` fait le lien.
-L'écran du portefeuille suivra ce modèle : il recevra le document de `export_profile`, fait de textes,
-d'entiers, de listes et de dictionnaires, et n'importera rien de `modules/portfolio/`.
+L'écran du portefeuille suit ce modèle : il reçoit le document de `export_profile`, fait de textes,
+d'entiers, de listes et de dictionnaires, et n'importe rien de `modules/portfolio/`
+(`shared/launcher/company_controls.py`).
 
 | Règle pour l'écran | Raison |
 |---|---|
@@ -266,9 +267,34 @@ d'entiers, de listes et de dictionnaires, et n'importera rien de `modules/portfo
 | Demander la fiche hors du fil de l'interface | Avec les comparaisons, le calcul prend jusqu'à une seconde |
 | Refuser un `format_version` inconnu | Une clé ajoutée ne change pas ce numéro ; une clé changée, si |
 
-**Reste à faire avec l'écran** : aller chercher l'édition en ligne et la garder sur le PC, brancher des
-taux de change, et l'anglais. Les noms et les phrases fixes passeront par `tr` ; les constats contiennent
-des nombres, et devront être refaits à partir de `metric`, `direction`, `previous` et `current`.
+**Constats.** `observation` contient des nombres écrits en français : l'écran refait cette phrase à
+partir de `metric`, `previous` et `current`. `is_better` dit si le changement est d'ordinaire bon signe
+(`true`), mauvais signe (`false`), ou ne dit rien tout seul (`null`, pour le poids des
+investissements) : ce tri est un calcul, donc il est fait ici et pas à l'écran.
+
+**Anglais.** Les phrases fixes du moteur sont traduites dans `shared/i18n/company_texts.py`. Un test
+refuse un indicateur, une raison ou une réserve sans traduction.
+
+## D'où vient une fiche
+
+1. **La nuit**, `scripts/market_data/company_files.py` range les comptes américains par grand métier
+   (les deux premiers chiffres du code SIC), et écrit un répertoire : chaque société, ses titres, leur
+   dernier cours en euros, et le fichier où sont ses comptes. Les comptes français ont déjà le leur.
+2. **À l'ouverture** de « Idées » ou d'« Actions et ETF », le PC prend le répertoire (40 ko). Le bouton
+   « Voir sa fiche » apparaît seulement pour les sociétés qui y sont.
+3. **Au clic**, il prend les comptes de tout le métier (2 Mo au plus), puis calcule la fiche et celles
+   des semblables, hors du fil de l'interface.
+
+| Mesuré le 26 décembre 2026, sur les vrais fichiers | |
+|---|---|
+| Sociétés avec une fiche | 2 139, dont 1 851 américaines et 288 françaises |
+| Fichiers par métier | 71, 13,3 Mo en tout, le plus gros 1,9 Mo |
+| Préparation, la nuit | 17 s, et 21 s pour tout relire avant de publier |
+| Fiche prête, une fois le fichier là | moins d'une seconde d'ordinaire, 2,4 s au pire (535 semblables) |
+
+La demande ne dit donc à personne quelle société est lue, seulement son métier. Une société d'un autre
+pays n'a pas de fiche : ses comptes viennent de Sparcero, dont les conditions ne permettent pas de les
+redonner.
 
 ## Devises
 
@@ -281,7 +307,7 @@ taux est fourni avec sa date et sa source ; il figure alors dans la preuve.
 - Aucune prévision, aucun multiple sur bénéfice futur.
 - Aucune explication causale : « peut indiquer », « à vérifier ».
 - Aucun appel à une IA. Une IA pourra plus tard reformuler les constats, jamais changer un chiffre.
-- Aucun téléchargement : lire l'édition en ligne sera fait avec l'écran.
+- Aucun téléchargement : c'est `adapters/company_feed.py` qui apporte les comptes et les cours.
 
 ## Coût et vitesse
 
@@ -301,3 +327,4 @@ société. Aucun service payant. Pas de cache : une fiche se refait en 23 millis
 | 6 | Comparaisons et métiers | fait |
 | 7 | [Validation sur de vraies sociétés](financial-intelligence-validation.md) | fait |
 | 8 | Fiche exportée, contrat avec l'écran et documentation | fait |
+| 9 | Fiche à l'écran et en PDF, en français et en anglais | fait |

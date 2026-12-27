@@ -4,8 +4,8 @@ Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
 tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
-les chiffres officiels de l'économie, la liste des titres échangés en Europe, et leurs cours de
-chaque semaine.
+les chiffres officiels de l'économie, la liste des titres échangés en Europe, leurs cours de chaque
+semaine, et de quoi faire la fiche d'une société.
 
 Usage :
     python -m scripts.market_data dossier
@@ -25,7 +25,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -45,6 +45,7 @@ from scripts.market_data import (
     american_companies,
     american_prices,
     american_results,
+    company_files,
     datasets,
     ecb_rates,
     economy,
@@ -170,6 +171,15 @@ class _Night:
             logger.error("%s : %s", source.name, problem)
         logger.info("%s : %s %s", source.name, report.status, report.summary()["coverage"])
 
+    def absent(self, inputs: Iterable[Source]) -> str:
+        """Noms de celles de ces sources qui n'ont rien donné cette nuit, vide s'il n'en manque pas.
+
+        Args:
+            inputs: Sources dont dépend un calcul.
+        """
+        lost = (Status.FAILED, Status.SKIPPED)
+        return ", ".join(s.name for s in inputs if self.reports[s.name].status in lost)
+
 
 def main() -> int:
     """Lance la tâche.
@@ -208,6 +218,7 @@ def main() -> int:
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
     rates = _read_rates(night)
+    _update_company_files(night, rates)
     _update_ideas(night, rates)
     _update_news(night, _update_trends(night, rates))
     _update_economy(night)
@@ -341,16 +352,24 @@ def _read_rates(night: _Night) -> _Rates:
     return rates
 
 
+def _update_company_files(night: _Night, rates: _Rates) -> None:
+    """Prépare les fiches des sociétés. S'il manque une source, celles d'hier restent en ligne."""
+    if absent := night.absent(sources.DIRECTORY_INPUTS):
+        night.reports[sources.COMPANY_DIRECTORY.name].skip(f"sources absentes : {absent}")
+        return
+    night.attempt(
+        sources.COMPANY_DIRECTORY,
+        lambda report: company_files.prepare_company_files(
+            night.directory, night.today, report, rates
+        ),
+    )
+
+
 def _update_ideas(night: _Night, rates: _Rates) -> None:
     """Cherche les idées du jour. Sans toutes ses sources, le tri d'hier reste en ligne."""
-    absent = [
-        source.name
-        for source in sources.IDEA_INPUTS
-        if night.reports[source.name].status in (Status.FAILED, Status.SKIPPED)
-    ]
-    if absent:
+    if absent := night.absent(sources.IDEA_INPUTS):
         for source in (sources.SPARCERO_ACCOUNTS, sources.IDEAS):
-            night.reports[source.name].skip(f"sources absentes : {', '.join(absent)}")
+            night.reports[source.name].skip(f"sources absentes : {absent}")
         return
     abroad: list[Candidate] = []
     if rates:

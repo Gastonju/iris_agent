@@ -16,10 +16,13 @@ from functools import partial
 from itertools import pairwise
 from typing import Any
 
+from modules.portfolio.adapters.published_accounts import UnreadableAccounts
 from modules.portfolio.adapters.published_economy import UnreadableEconomy, read_economy
+from modules.portfolio.adapters.published_groups import UnreadableGroup, read_member
 from modules.portfolio.adapters.published_histories import UnreadableHistories, read_histories
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
 from modules.portfolio.adapters.published_news import UnreadableNews, read_news
+from modules.portfolio.adapters.published_quotes import UnreadableDirectory, read_directory
 from modules.portfolio.adapters.published_rates import UnreadableRates, read_rates
 from modules.portfolio.adapters.published_trends import UnreadableTrends, read_trends
 from modules.portfolio.entities.accounting_standard import (
@@ -138,6 +141,26 @@ def check_american_years(content: Mapping[str, Any], today: date) -> dict[str, s
 def check_american_quarters(content: Mapping[str, Any], today: date) -> dict[str, str]:
     """Contrôle les comptes trimestriels américains, rangés par numéro de la SEC."""
     return _problems(content, partial(_check_company, _AMERICAN_QUARTERS, today))
+
+
+def check_company_groups(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les comptes d'un métier, en les relisant comme le fera l'application."""
+    found = {}
+    for company in content:
+        try:
+            read_member(company, content, today)
+        except (UnreadableGroup, UnreadableAccounts) as error:
+            found[company] = str(error)
+    return found
+
+
+def check_company_directory(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle le répertoire des sociétés, en le relisant comme le fera l'application."""
+    try:
+        read_directory(content, today)
+    except UnreadableDirectory as error:
+        return {"directory": str(error)}
+    return {}
 
 
 def check_releases(content: Mapping[str, Any], today: date) -> dict[str, str]:

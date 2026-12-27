@@ -18,6 +18,8 @@ from datetime import date
 
 from PySide6.QtCore import QDate, QLocale, QObject, Signal
 
+from shared.i18n.company_texts import COMPANY_TEXTS
+
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
 LANGUAGE_DISPLAY_NAMES: dict[str, str] = {"fr": "Français", "en": "English"}
@@ -243,20 +245,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
     (
         "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont l'action a "
         "beaucoup baissé sans raison visible, avec leurs sources, ce qui contredit l'idée et le "
-        "bilan des anciennes. Mesure ton portefeuille, entré à la main ou depuis le relevé de "
-        "n'importe quel courtier : ce qu'il vaut, son risque, de quelles monnaies il dépend ; il "
-        "reste chiffré sur ton PC. Montre aussi les tendances des matières premières, des "
-        "secteurs, des pays, des obligations d'État et des devises, les événements dont parle la "
-        "presse, les taux et la hausse des prix en chiffres officiels. Iris n'est pas un "
-        "conseiller financier."
+        "bilan des anciennes. Fait la fiche d'une société, à garder en PDF. Mesure ton "
+        "portefeuille, entré à la main ou depuis le relevé de n'importe quel courtier : ce qu'il "
+        "vaut, son risque, de quelles monnaies il dépend ; il reste chiffré sur ton PC. Montre "
+        "aussi les tendances des matières premières, des secteurs, des pays, des obligations "
+        "d'État et des devises, les événements dont parle la presse, les taux et la hausse des "
+        "prix en chiffres officiels. Iris n'est pas un conseiller financier."
     ): (
         "Looks all over the world for companies whose sales are rising fast and whose share price "
         "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
-        "and how past ones turned out. Measures your portfolio, typed in or read from any "
-        "broker's statement: what it is worth, its risk, which currencies it depends on; it stays "
-        "encrypted on your PC. Also shows the trends of raw materials, sectors, countries, "
-        "government bonds and currencies, the events the press is talking about, interest rates "
-        "and inflation in official figures. Iris is not a financial adviser."
+        "and how past ones turned out. Builds a company sheet you can keep as a PDF. Measures "
+        "your portfolio, typed in or read from any broker's statement: what it is worth, its "
+        "risk, which currencies it depends on; it stays encrypted on your PC. Also shows the "
+        "trends of raw materials, sectors, countries, government bonds and currencies, the events "
+        "the press is talking about, interest rates and inflation in official figures. Iris is "
+        "not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -2942,9 +2945,105 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "L'année écoulée montre plutôt le contraire de ce qu'on lit : {strength}.": (
         "The past year shows rather the opposite of what you read: {strength}."
     ),
+    # Portfolio : la fiche d'une société. Les textes du moteur sont dans `company_texts.py`.
+    "Voir sa fiche": "See its sheet",
+    "Voir la fiche de {name}": "See the sheet for {name}",
+    "← Retour": "← Back",
+    "Iris prépare la fiche…": "Iris is preparing the sheet…",
+    "Elle lit les comptes de la société et de toutes celles du même métier.": (
+        "It is reading the accounts of the company and of all those in the same business."
+    ),
+    "Pas de fiche pour l'instant": "No sheet for now",
+    (
+        "Les comptes ne sont pas arrivés, ou aucun exercice complet n'est encore publié. Vérifie "
+        "que ton ordinateur est connecté à Internet, puis réessaie."
+    ): (
+        "The accounts have not arrived, or no full financial year is published yet. Check that "
+        "your computer is connected to the Internet, then try again."
+    ),
+    "Fiche illisible": "Unreadable sheet",
+    "Elle est écrite pour une version plus récente d'Iris. Mets Iris à jour.": (
+        "It is written for a newer version of Iris. Update Iris."
+    ),
+    "Enregistrer en PDF": "Save as PDF",
+    "Enregistré": "Saved",
+    "Impossible d'écrire ce fichier": "This file cannot be written",
+    "Voir le rapport officiel": "See the official report",
+    "Rapport officiel :": "Official report:",
+    "Douze mois jusqu'au {end}, d'après ses derniers trimestres. Publiés le {day}.": (
+        "Twelve months to {end}, from its latest quarters. Published on {day}."
+    ),
+    "Exercice terminé le {end}, comptes publiés le {day}.": (
+        "Financial year ended {end}, accounts published on {day}."
+    ),
+    "normes comptables américaines": "US accounting standards",
+    "normes comptables internationales": "international accounting standards",
+    "comptes en {currency}": "accounts in {currency}",
+    "Valeur en bourse": "Market value",
+    "valeur approchée": "approximate value",
+    "sur douze mois": "over twelve months",
+    "aucun récent": "none recent",
+    "Résultat opérationnel": "Operating profit",
+    "Bénéfice": "Profit",
+    "Argent encaissé par l'activité": "Cash brought in by the business",
+    "Total de ce que la société possède": "Everything the company owns",
+    "Ce qu'il faut regarder d'abord": "What to look at first",
+    "Choisi d'après son métier.": "Chosen for its business.",
+    "Son habitude": "Its usual level",
+    "Ses semblables": "Similar companies",
+    (
+        "« Son habitude » est le milieu de ses exercices précédents, « Ses semblables » celui des "
+        "sociétés du même métier. Un prix plus bas que les autres n'est pas forcément une bonne "
+        "affaire."
+    ): (
+        "“Its usual level” is the middle of its previous years, “Similar companies” that of "
+        "companies in the same business. A lower price than the others is not necessarily a good "
+        "deal."
+    ),
+    "Ses semblables : {names}.": "Similar companies: {names}.",
+    "Ses semblables : {names} et {n} autres.": "Similar companies: {names} and {n} others.",
+    (
+        "Aucune société comparable : même métier et mêmes dates, parmi celles dont Iris a les "
+        "comptes."
+    ): (
+        "No comparable company: same business and same dates, among those whose accounts Iris has."
+    ),
+    "Ses comptes ne disent pas son métier : Iris ne la compare à aucune autre.": (
+        "Its accounts do not say its business: Iris does not compare it with any other."
+    ),
+    "Ce qui s'améliore": "What is improving",
+    "Ce qui se dégrade": "What is getting worse",
+    "Ce qui a changé en un an": "What changed in one year",
+    "Ce qui a changé au dernier trimestre": "What changed in the latest quarter",
+    "En un an": "In one year",
+    "Au dernier trimestre, comparé au même un an avant": (
+        "In the latest quarter, compared with the same one a year earlier"
+    ),
+    "Rien de net parmi ce qu'Iris suit.": "Nothing clear among what Iris follows.",
+    "{name} : de {before} à {now}": "{name}: from {before} to {now}",
+    "{n} fois": "{n} times",
+    "{n} pts": "{n} pts",
+    "À vérifier dans les comptes": "To check in the accounts",
+    "Vérifications faites : {n}. Points signalés : {found}.": (
+        "Checks made: {n}. Points flagged: {found}."
+    ),
+    "Vérifications impossibles, faute de chiffres : {n}.": (
+        "Checks not possible, for lack of figures: {n}."
+    ),
+    "Ses derniers exercices": "Its latest financial years",
+    "Tous les chiffres": "All figures",
+    "Rentabilité": "Profitability",
+    "Trésorerie": "Cash",
+    "Dette": "Debt",
+    "Paiements de l'année": "This year's payments",
+    "Prix en bourse": "Share price",
+    "Absent des comptes publiés : {names}.": "Missing from the published accounts: {names}.",
+    "Ce qui manque ou reste approché": "What is missing or approximate",
+    "Limites et sources": "Limits and sources",
+    "Dernier cours": "Latest price",
 }
 
-_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}
+_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS}
 
 
 class Translator(QObject):

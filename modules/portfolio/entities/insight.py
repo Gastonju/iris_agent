@@ -41,6 +41,7 @@ class Insight:
         current: Valeur récente.
         previous: Valeur de la même période, un an plus tôt.
         direction: Sens de la variation.
+        is_better: Vrai si ce sens est d'ordinaire bon signe, `None` s'il ne dit rien.
         observation: Ce qui a changé, en chiffres.
         interpretation: Ce que ce changement veut dire. Jamais sa cause.
         evidence: Montants dont les deux valeurs sont tirées.
@@ -54,6 +55,7 @@ class Insight:
     interpretation: str
     evidence: tuple[Amount, ...]
     limitations: tuple[str, ...]
+    is_better: bool | None = None
 
     @property
     def confidence(self) -> Confidence:

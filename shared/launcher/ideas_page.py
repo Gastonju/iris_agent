@@ -299,10 +299,18 @@ def money(amount: float, currency: str, decimals: int = 2, *, signed: bool = Fal
     return f"{sign}{text}".strip()
 
 
-def _sales(amount: float, currency: str) -> str:
-    if amount >= _BILLION:
+def big_money(amount: float, currency: str) -> str:
+    """Grosse somme en milliards ou en millions, comme « 12,3 Md USD ».
+
+    Args:
+        amount: La somme.
+        currency: Sa devise, en trois lettres.
+    """
+    if abs(amount) >= _BILLION:
         return tr("{n} Md {currency}").format(n=number(amount / _BILLION, 1), currency=currency)
-    return tr("{n} M {currency}").format(n=number(amount / _MILLION, 0), currency=currency)
+    # Une petite société vend parfois moins de dix millions : une décimale compte alors.
+    decimals = 0 if abs(amount) >= 10 * _MILLION else 1
+    return tr("{n} M {currency}").format(n=number(amount / _MILLION, decimals), currency=currency)
 
 
 def one_line(name: str) -> str:
@@ -386,15 +394,18 @@ def make_sources(theme: Theme, idea: IdeaItem, currency: str) -> QLabel:
 class IdeasPage(QWidget):
     """Les idées du moment, comment elles ont été trouvées, et ce que les autres sont devenues."""
 
-    def __init__(self, theme: Theme, ideas: PortfolioControls) -> None:
+    def __init__(
+        self, theme: Theme, ideas: PortfolioControls, on_company: Callable[[str], None]
+    ) -> None:
         """Construit la page. Elle se met à jour seule quand le module change.
 
         Args:
             theme: Thème actif.
             ideas: Le module.
+            on_company: Appelé avec le code d'une société dont voir la fiche.
         """
         super().__init__()
-        self._theme, self._ideas = theme, ideas
+        self._theme, self._ideas, self._on_company = theme, ideas, on_company
         self._shows_all_tracked = self._shows_choices = False
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -403,6 +414,9 @@ class IdeasPage(QWidget):
         self._layout.addStretch(1)
         self._show()
         ideas.changed.connect(self._show)
+        ideas.companies.changed.connect(self._show)
+        if ideas.status is not ModuleStatus.PAUSED:
+            ideas.companies.open()
 
     def _show(self) -> None:
         """Remplace tout ce qui est sous l'en-tête."""
@@ -466,6 +480,13 @@ class IdeasPage(QWidget):
             layout.addWidget(make_paragraph(neighbours, theme.slate_600, size=12))
         layout.addLayout(self._press(idea))
         layout.addWidget(make_sources(theme, idea, self._ideas.currency))
+        if self._ideas.companies.knows(idea.company):
+            sheet = make_button(
+                tr("Voir sa fiche"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
+            )
+            sheet.setAccessibleName(tr("Voir la fiche de {name}").format(name=one_line(idea.name)))
+            sheet.clicked.connect(lambda: self._on_company(idea.company))
+            layout.addWidget(sheet, 0, Qt.AlignmentFlag.AlignLeft)
         return card
 
     def _press(self, idea: IdeaItem) -> QVBoxLayout:
@@ -485,7 +506,7 @@ class IdeasPage(QWidget):
             (
                 tr("Ventes"),
                 tr(SALES_TEXTS[idea.market]).format(
-                    amount=_sales(idea.revenue, idea.currency),
+                    amount=big_money(idea.revenue, idea.currency),
                     day=long_date(idea.period_end),
                     growth=percent(idea.growth, signed=True),
                     before=percent(idea.growth_before, signed=True),

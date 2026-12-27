@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any, Protocol
 
+from shared.launcher.company_controls import CompaniesControls
 from shared.launcher.economy_controls import EconomyBookItem
 from shared.launcher.holdings_controls import HoldingsControls
 from shared.launcher.ideas_controls import IdeasControls
@@ -110,6 +111,11 @@ class PortfolioControls(IdeasControls, Protocol):
     @property
     def securities(self) -> SecuritiesControls:
         """Recherche d'une action ou d'un ETF."""
+        ...
+
+    @property
+    def companies(self) -> CompaniesControls:
+        """Fiche d'une société."""
         ...
 
     @property

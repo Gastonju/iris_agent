@@ -34,6 +34,7 @@ from scripts.market_data import (
     american_companies,
     american_prices,
     american_results,
+    company_files,
     datasets,
     ecb_rates,
     economy,
@@ -85,6 +86,7 @@ from tests._market_samples import american_quarters, american_years, french_year
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
 _DAY = date(2026, 12, 23)
 _IDEAS_AND_THEIR_OWN_SOURCES = {"sparcero_accounts", "ideas"}
+_IDEAS_AND_SHEETS = {*_IDEAS_AND_THEIR_OWN_SOURCES, "company_directory"}
 _ETF = Security("LU1681048804", "Amundi S&P 500 UCITS ETF", SecurityKind.FUND, Income.KEPT, 9)
 _WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "market-data.yml"
 
@@ -164,8 +166,9 @@ class TestDatasetCheck:
 
     def test_every_family_recognises_its_own_files_only(self) -> None:
         for family in datasets.FAMILIES:
-            name = family.file_name("2026-12")
+            name = family.file_name("28" if family is datasets.COMPANY_GROUPS else "2026-12")
             assert family_of(name) is family
+        assert family_of("accounts-us-2026-12.json.gz") is None
 
 
 class TestContent:
@@ -709,6 +712,7 @@ class TestLicences:
             "eia",
             "economy",
             "histories",
+            "company_directory",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -1152,6 +1156,7 @@ class TestJob:
         )
         for module, name, fake in fakes:
             monkeypatch.setattr(module, name, fake)
+        monkeypatch.setattr(company_files, "_FEWEST_QUOTED", 1)
         monkeypatch.setenv("SEC_CONTACT", contact)
         monkeypatch.setenv("SPARCERO_API_KEY", key)
         monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
@@ -1172,7 +1177,9 @@ class TestJob:
         assert set(found["datasets"]) == {
             "accounts",
             "accounts-us",
+            "accounts-us-73",
             "companies-us",
+            "company-directory",
             "exchange-rates",
             "price-jumps-us",
             "prices-euronext-2026-12",
@@ -1221,9 +1228,9 @@ class TestJob:
             "licence_max_age": -1,
         }
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
-        # Les cours frais, les idées, les tendances et ce qui ne sert qu'à elles dépendent des
-        # autres : ils sont laissés de côté avant.
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 6
+        # Les cours frais, les fiches, les idées, les tendances et ce qui ne sert qu'à elles
+        # dépendent des autres : ils sont laissés de côté avant.
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 7
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_uncertain_source_is_not_even_read(
@@ -1284,19 +1291,24 @@ class TestJob:
     @pytest.mark.parametrize(
         ("down", "failed", "skipped"),
         [
-            (("euronext",), {"euronext_prices"}, _IDEAS_AND_THEIR_OWN_SOURCES),
+            (("euronext",), {"euronext_prices"}, _IDEAS_AND_SHEETS),
             (("france",), {"french_accounts"}, set()),
-            (("accounts",), {"sec_accounts"}, _IDEAS_AND_THEIR_OWN_SOURCES),
+            (("accounts",), {"sec_accounts"}, _IDEAS_AND_SHEETS),
             (
                 ("prices",),
                 {"sec_reference_prices"},
-                {"sparcero_prices", *_IDEAS_AND_THEIR_OWN_SOURCES},
+                {"sparcero_prices", *_IDEAS_AND_SHEETS},
             ),
-            (("sparcero",), {"sparcero_prices"}, _IDEAS_AND_THEIR_OWN_SOURCES),
+            (("sparcero",), {"sparcero_prices"}, _IDEAS_AND_SHEETS),
             (("releases",), {"sec_releases"}, _IDEAS_AND_THEIR_OWN_SOURCES),
             # Sans le reste du monde, les idées américaines sortent quand même.
-            (("rates",), {"ecb_rates"}, {"sparcero_accounts", "sparcero_etfs", "trends"}),
+            (
+                ("rates",),
+                {"ecb_rates"},
+                {"sparcero_accounts", "sparcero_etfs", "trends", "company_directory"},
+            ),
             (("world",), {"sparcero_accounts"}, set()),
+            (("companies",), {"sec_companies"}, _IDEAS_AND_SHEETS),
             (("ideas",), {"ideas"}, set()),
             # Sans les frais, les tendances sortent quand même.
             (("fees",), {"sparcero_etfs"}, set()),
@@ -1305,7 +1317,7 @@ class TestJob:
             (
                 ("sec", "france"),
                 {"french_accounts", "sec_accounts", "sec_reference_prices", "sec_releases"},
-                {"sparcero_prices", *_IDEAS_AND_THEIR_OWN_SOURCES},
+                {"sparcero_prices", *_IDEAS_AND_SHEETS},
             ),
         ],
         ids=lambda value: "+".join(value) if isinstance(value, tuple) else "",

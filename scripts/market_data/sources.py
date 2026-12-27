@@ -365,6 +365,27 @@ HISTORIES = Source(
     caveat="Prices in euros on six European venues, without dividends. Splits are corrected only"
     " when proven.",
 )
+# Les comptes par métier gardent la licence de la SEC. Le répertoire, lui, contient des cours. Les
+# comptes français n'y sont pas : une nuit sans eux, ceux de la veille suffisent.
+DIRECTORY_INPUTS = (
+    SEC_ACCOUNTS,
+    EURONEXT_PRICES,
+    SPARCERO_PRICES,
+    SEC_REFERENCE_PRICES,
+    SEC_COMPANIES,
+    ECB_RATES,
+)
+COMPANY_DIRECTORY = Source(
+    "company_directory",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/scripts/market_data/company_files.py",
+    max((source.licence for source in DIRECTORY_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in DIRECTORY_INPUTS),
+    "Company directory gathered by Iris. Not investment advice.",
+    caveat="Prices are delayed closing prices in euros on European venues, not the prices of the"
+    " company's home market.",
+)
 SOURCES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -384,4 +405,5 @@ SOURCES = (
     *ECONOMY_INPUTS,
     ECONOMY,
     HISTORIES,
+    COMPANY_DIRECTORY,
 )

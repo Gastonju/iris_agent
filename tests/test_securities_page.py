@@ -14,10 +14,12 @@ import pytest
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
+from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.published_securities import UnreadableSecurities, read_securities
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed, SecurityList
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
+from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.entities.isin import isin_from_national_code
 from modules.portfolio.entities.security import Income, SecurityKind
 from modules.portfolio.portfolio import Portfolio
@@ -123,9 +125,16 @@ class _Bench:
             run=lambda _: None,
             securities=self.catalog,
             shared_feeds=shared,
+            companies=CompanySheets(
+                CompanyFeed(self._folder / "companies", self._offline), run=lambda work: work()
+            ),
         )
         module.start()
         return module
+
+    @staticmethod
+    def _offline(address: str, max_bytes: int) -> None:
+        del address, max_bytes
 
     def _download(self, address: str, max_bytes: int) -> WebFile | None:
         name = address.rpartition("/")[2]
@@ -259,7 +268,7 @@ class TestCatalog:
 def _open(bench: _Bench, **published: object) -> SecuritiesPage:
     """La page, avec une liste déjà reçue."""
     bench.publish(**published)
-    page = SecuritiesPage(theme_manager.current, bench.portfolio())
+    page = SecuritiesPage(theme_manager.current, bench.portfolio(), on_company=print)
     bench.work()
     return page
 
@@ -382,7 +391,7 @@ class TestPage:
         assert label.textFormat() is label.textFormat().PlainText
 
     def test_waiting_then_failing_then_trying_again(self, bench: _Bench) -> None:
-        page = SecuritiesPage(theme_manager.current, bench.portfolio())
+        page = SecuritiesPage(theme_manager.current, bench.portfolio(), on_company=print)
         assert "Iris prépare la liste…" in _said(page)
         bench.work()
         assert "La liste n'est pas arrivée" in _said(page)
@@ -397,7 +406,7 @@ class TestPage:
         bench.publish()
         module = bench.portfolio()
         module.set_enabled(False)
-        page = SecuritiesPage(theme_manager.current, module)
+        page = SecuritiesPage(theme_manager.current, module, on_company=print)
         assert not bench.waiting
         assert "Portfolio est en pause" in _said(page)
         assert not page._field.isVisibleTo(page)
