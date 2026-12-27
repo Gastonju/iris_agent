@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 _TICK_S = 0.5
 _STOP_TIMEOUT_S = 5
+# Un navigateur peut répondre n'importe quoi : après une erreur imprévue, le suivi se repose un
+# instant et reprend. Si elles s'enchaînent, l'état affiché le dit.
+_ERROR_PAUSE_S = 1.0
+_MAX_ERRORS_IN_A_ROW = 5
 
 CreateReader = Callable[[], PageReader | None]
 
@@ -59,22 +63,57 @@ class TutorSession:
         self._commands.put(command)
 
     def _run(self) -> None:
+        try:
+            self._start_and_follow()
+        except Exception as error:
+            _log_failure(error)
+            self._on_status(ModuleStatus.UNAVAILABLE)
+
+    def _start_and_follow(self) -> None:
         reader = self._create_reader()
         if reader is None:
             logger.info("Le suivi des pages de cours n'existe pas encore sur ce système.")
             self._on_status(ModuleStatus.UNAVAILABLE)
             return
         self._on_status(ModuleStatus.RUNNING)
-        companion = Companion(reader)
+        self._follow(Companion(reader))
+
+    def _follow(self, companion: Companion) -> None:
         shown = NOTHING
-        while not self._stopping.wait(_TICK_S):
-            while not self._commands.empty():
-                self._commands.get()(companion)
-            sight = companion.tick()
-            # L'élève a cliqué pendant la lecture : ce relevé ignore encore son choix, et ferait
-            # réapparaître ce qu'il vient de fermer.
-            is_outdated = not self._commands.empty() and sight.attempt is None
-            if sight != shown and not is_outdated:
+        errors = 0
+        while not self._stopping.wait(_ERROR_PAUSE_S if errors else _TICK_S):
+            try:
+                sight = self._look(companion)
+            except Exception as error:
+                errors += 1
+                if errors == 1:
+                    _log_failure(error)
+                if errors != _MAX_ERRORS_IN_A_ROW:
+                    # La carte ouverte reste : l'élève est peut-être en train d'y répondre.
+                    continue
+                self._on_status(ModuleStatus.UNAVAILABLE)
+                sight = NOTHING
+            else:
+                if errors >= _MAX_ERRORS_IN_A_ROW:
+                    self._on_status(ModuleStatus.RUNNING)
+                errors = 0
+            if sight is not None and sight != shown:
                 # Une réponse ne se signale qu'une fois.
                 shown = replace(sight, attempt=None)
                 self._on_sight(sight)
+
+    def _look(self, companion: Companion) -> Sight | None:
+        """Ce qu'il faut afficher, `None` si l'élève a cliqué pendant la lecture.
+
+        Ce relevé ignore encore son choix, et ferait réapparaître ce qu'il vient de fermer.
+        """
+        while not self._commands.empty():
+            self._commands.get()(companion)
+        sight = companion.tick()
+        is_outdated = not self._commands.empty() and sight.attempt is None
+        return None if is_outdated else sight
+
+
+def _log_failure(error: Exception) -> None:
+    # Jamais la trace ni le message : ils peuvent contenir le texte de la page.
+    logger.error("Suivi des pages de cours en échec : %s.", type(error).__name__)

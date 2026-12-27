@@ -180,11 +180,28 @@ def test_the_module_stays_locked_where_it_does_not_exist(qt_app: QApplication) -
     assert "Ouvrir" not in [button.text() for button in window.findChildren(QPushButton)]
 
 
+def test_the_settings_say_when_the_pages_are_no_longer_followed(
+    qt_app: QApplication, tutor: FakeTutor
+) -> None:
+    del qt_app
+    window = HomeWindow(tutor=tutor)
+    window._navigate(SCREEN_TUTOR_DETAIL)
+    note = "Iris n'arrive plus à suivre tes pages de cours."
+    assert note not in " ".join(_texts(window))
+    tutor.current = ModuleStatus.UNAVAILABLE
+    window._rebuild()
+    assert note in " ".join(_texts(window))
+
+
+@pytest.mark.parametrize("status", [ModuleStatus.RUNNING, ModuleStatus.UNAVAILABLE])
 @pytest.mark.parametrize("due", [0, 1, 3])
-def test_the_settings_exist_in_english(qt_app: QApplication, tutor: FakeTutor, due: int) -> None:
+def test_the_settings_exist_in_english(
+    qt_app: QApplication, tutor: FakeTutor, due: int, status: ModuleStatus
+) -> None:
     del qt_app
     translator.set_language("en")
     tutor.due = due
+    tutor.current = status
     controls: TutorControls = tutor
     screen = build_tutor_screen(
         THEMES["dark"], controls, on_back=lambda: None, on_changed=lambda: None
