@@ -46,8 +46,8 @@ ce fichier à jour à la main.
   définie dans son `use_cases/`, jamais du SDK concret importé directement.
 - **Strategy** : gateways interchangeables (brokers, OS...) derrière une
   interface commune.
-- **Observer / Event Bus** : communication inter-modules uniquement par
-  `shared/event_bus`, jamais d'import direct entre deux modules métier.
+- **Observer** : jamais d'import direct entre deux modules métier ; `main.py`
+  les relie par des signaux Qt et des types communs de `shared/`.
 - **Repository** : tout accès SQLite passe par un adapter dédié.
 
 ## Ce qu'il ne faut PAS signaler

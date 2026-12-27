@@ -28,7 +28,7 @@ iris_agent/
 │   └── meeting_prep/           # Plan Premium
 ├── shared/
 │   ├── iris_memory/            # Consentements (SQLite) — `ConsentManager`, `ConsentFeature`
-│   ├── event_bus/              # Communication inter-modules
+│   ├── event_bus/              # Réservé, vide : `main.py` relie les modules par des signaux Qt
 │   ├── billing/                # Entitlements (Plan, CheckModuleAccess, Stripe)
 │   ├── security/               # Secrets (`keyring_manager` — Windows Credential Manager / DPAPI)
 │   ├── app_paths.py             # Dossier de données persistantes (`%APPDATA%/iris_agent`)
@@ -78,7 +78,7 @@ Détail complet : `.claude/projet.md`.
 
 ## Stack
 
-Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · LanguageTool (correcteur local) · SQLite/SQLCipher · icalendar (agendas .ics) · httpx (Google Agenda et Outlook, sans leurs bibliothèques ; PDF et images d'une page affichée) · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md` ; `qwen/qwen3.8-27b` pour les schémas des PDF) · ziamath (formules de maths) · `Windows.Media.Ocr` (PDF scannés, via `winrt`) · Porcupine · onnx-asr (Parakeet de NVIDIA, sur le PC : programme MIT, modèle CC BY 4.0) · Pocket TTS (voix de Kyutai, sur le PC : programme MIT, modèles CC BY 4.0) · Stripe · Twilio · Cloudflare Workers (relais de l'IA, JavaScript) · keyring (Windows Credential Manager)
+Python 3.11+ · PySide6 (interface Qt Widgets + Qt Quick/QML, migration en cours depuis PyQt6 — LGPL, mieux adapté à une app payante) · LanguageTool (correcteur local) · SQLite · icalendar (agendas .ics) · httpx (Google Agenda et Outlook, sans leurs bibliothèques ; PDF et images d'une page affichée) · Groq (LLM texte — `openai/gpt-oss-120b`, pas de vision pour Focus Guard : le titre de fenêtre suffit, voir `.claude/registry.md` ; `qwen/qwen3.8-27b` pour les schémas des PDF) · ziamath (formules de maths) · `Windows.Media.Ocr` (PDF scannés, via `winrt`) · Porcupine · onnx-asr (Parakeet de NVIDIA, sur le PC : programme MIT, modèle CC BY 4.0) · Pocket TTS (voix de Kyutai, sur le PC : programme MIT, modèles CC BY 4.0) · Stripe · Twilio · Cloudflare Workers (relais de l'IA, JavaScript) · keyring (Windows Credential Manager)
 
 ## Installation
 
@@ -173,7 +173,7 @@ L'IA de Writing Coach (Groq) cherche les fautes plus difficiles et reformule. L'
 
 Email Coach (`modules/email_coach`, relié à Writing Coach dans `main.py`) a sa tuile, sa page de réglages et s'allume ou s'éteint à part. Une pièce jointe est attendue quand le mail le dit (« ci-joint ») ou quand ça se devine (« voici mon CV », « je t'envoie le devis »), sauf s'il contient un lien ou parle d'un envoi plus tard. Il se sert du suivi de Writing Coach : l'allumer allume aussi Writing Coach. Il ne lit, sur l'ordinateur, que les noms affichés autour du message ; il n'ouvre aucun fichier et n'envoie rien. Dans le doute, il ne dit rien.
 
-- **Pièce jointe oubliée** : si le message annonce un fichier (« en pièce jointe », « ci-joint », « attached »…) et qu'aucun n'est joint, un trombone apparaît sur la pastille et une carte dans le panneau, jusqu'à ce que le fichier soit là ou qu'on clique « Ignorer ».
+- **Pièce jointe oubliée** : si le message annonce un fichier (« en pièce jointe », « ci-joint », « attached »…) et qu'aucun n'est joint, un trombone apparaît sur la pastille et une carte dans le panneau, jusqu'à ce que le fichier soit là ou qu'on clique « Ignorer pour ce mail », qui ne vaut que pour le message en cours. Pour ne plus jamais être prévenu, éteindre Email Coach.
 - **Ton selon le destinataire** : « Salut », « A+ », « trucs », « stp » sont surlignés si le destinataire demande de la politesse (« Mme Laurent », « Dr Faure », `rh@…`), si la salutation le nomme (« Salut M. Petit », même sans destinataire et même tutoyé) ou si le texte vouvoie une seule personne. Rien n'est dit à un ami, à un groupe, ni à quelqu'un qu'on tutoie par son prénom. La version corrigée écrit « Bonjour Madame Laurent » et « Bien cordialement » ; « Ignorer » vaut pour ce destinataire. Le ton se décide sans IA, et le nom du destinataire ne lui est jamais envoyé : elle écrit « Bonjour, » et Iris ajoute le nom.
 
 Email Coach est prévu dans le Plan Pro : tant que les plans payants n'existent pas, il marche pour tout le monde.
@@ -417,7 +417,7 @@ Installeur par utilisateur (`$LOCALAPPDATA\Programs\IrisAgent`, pas de prompt UA
 
 ## Sécurité
 
-Règles non négociables : secrets uniquement via `keyring`, aucune clé dans l'application (relais), adresse du relais et identité d'Iris chez Google et Microsoft (`accounts/identity.json`) jamais dans git, accès aux agendas dans le trousseau et droits réduits au strict nécessaire, évènements de l'utilisateur changés seulement quand il clique, adresses des demandes jamais dans le journal, un accord retiré arrête tout ce qui restait à envoyer à l'IA, même au milieu d'un document, portefeuille chiffré sur le PC et jamais envoyé, même à l'IA (à Claude : ses pourcentages seulement, après un accord à part), plug-ins éteints par défaut, sans aucun programme exécuté et en lecture seule, installeur `-prive` (clé Groq incluse) jamais publié, jamais de carte bancaire brute (tokenisation Stripe), audio 100% local, screenshots en RAM uniquement, confirmation explicite avant tout paiement, entitlements vérifiés côté serveur. Détail : `.claude/security.md`.
+Règles non négociables : secrets uniquement via `keyring`, aucune clé dans l'application (relais), adresse du relais et identité d'Iris chez Google et Microsoft (`accounts/identity.json`) jamais dans git, accès aux agendas dans le trousseau et droits réduits au strict nécessaire, évènements de l'utilisateur changés seulement quand il clique, adresses des demandes jamais dans le journal, un accord retiré arrête tout ce qui restait à envoyer à l'IA, même au milieu d'un document, bases SQLite gardées sur le PC, non chiffrées et sans donnée financière, portefeuille chiffré sur le PC et jamais envoyé, même à l'IA (à Claude : ses pourcentages seulement, après un accord à part), plug-ins éteints par défaut, sans aucun programme exécuté et en lecture seule, installeur `-prive` (clé Groq incluse) jamais publié, jamais de carte bancaire brute (tokenisation Stripe), audio 100% local, screenshots en RAM uniquement, confirmation explicite avant tout paiement, entitlements vérifiés côté serveur. Détail : `.claude/security.md`.
 
 ## Roadmap
 

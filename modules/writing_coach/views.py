@@ -217,8 +217,9 @@ def _add_ai_progress(column: QVBoxLayout, ai: AiState) -> None:
         column.addWidget(panel_label(tr(text), theme_manager.current.slate_500, 11))
 
 
-def _ignore_button(on_click: Callable[[], None]) -> QPushButton:
-    return _flat_button(tr("Ignorer"), theme_manager.current.slate_500, "transparent", on_click)
+def _ignore_button(on_click: Callable[[], None], label: str = "") -> QPushButton:
+    text, color = label or tr("Ignorer"), theme_manager.current.slate_500
+    return _flat_button(text, color, "transparent", on_click)
 
 
 def _tabs(shows_rewrite: bool, on_choose: Callable[[bool], None]) -> QWidget:
@@ -273,16 +274,19 @@ def _add_attachment_card(
     else:
         card, column = _card(theme.orange)
         ignore = partial(on_ignore, ATTACHMENT_KEY)
-        column.addLayout(_title_and_ignore(tr("Pièce jointe absente"), theme.orange, ignore))
+        title, label = tr("Pièce jointe absente"), tr("Ignorer pour ce mail")
+        column.addLayout(_title_and_ignore(title, theme.orange, ignore, label))
         text = tr("Ton message l'annonce, mais il n'y en a pas encore.")
         column.addWidget(panel_label(text, theme.slate_600, 12))
     layout.addWidget(card)
 
 
-def _title_and_ignore(title: str, color: str, on_ignore: Callable[[], None]) -> QHBoxLayout:
+def _title_and_ignore(
+    title: str, color: str, on_ignore: Callable[[], None], label: str = ""
+) -> QHBoxLayout:
     line = QHBoxLayout()
     line.addWidget(panel_label(title, color, 13, bold=True), 1)
-    line.addWidget(_ignore_button(on_ignore))
+    line.addWidget(_ignore_button(on_ignore, label))
     return line
 
 

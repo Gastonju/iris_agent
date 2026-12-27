@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QRectF, Qt
@@ -17,7 +18,8 @@ from modules.writing_coach.severity_look import severity_color
 from modules.writing_coach.text_field import Mark
 from modules.writing_coach.views import AppliedView, ReviewActions, ReviewView
 from modules.writing_coach.watcher import ATTACHMENT_KEY, Review
-from modules.writing_coach.writing_coach import WritingCoach
+from modules.writing_coach.writing_coach import WritingCoach, _saved_keys
+from shared.app_settings import SettingsStore
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
 from shared.i18n.translator import tr, translator
 from shared.mail_advice import MailAdvice
@@ -290,14 +292,21 @@ def test_a_forgotten_attachment_is_enough_to_show_the_badge(coach: WritingCoach)
     assert not coach.underlines.isVisible()
 
 
-def test_the_attachment_warning_can_be_ignored(coach: WritingCoach) -> None:
+def test_the_attachment_warning_is_ignored_for_this_mail_only(coach: WritingCoach) -> None:
     show(coach, replace(CLEAN, mail=_FORGOTTEN))
     click_badge(coach)
-    button(coach, "Ignorer").click()
+    button(coach, "Ignorer pour ce mail").click()
     watcher = SpyWatcher()
     run_commands(coach, watcher)
     assert watcher.ignored == [ATTACHMENT_KEY]
-    assert coach.ignored_faults == (ATTACHMENT_KEY,)
+    # Rien de gardé : au prochain lancement, la pièce jointe oubliée est de nouveau signalée.
+    assert coach.ignored_faults == ()
+
+
+def test_a_warning_ignored_for_ever_by_an_older_iris_comes_back(tmp_path: Path) -> None:
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.set("writing_coach_ignored", [ATTACHMENT_KEY, "IA:si ya"])
+    assert _saved_keys(settings) == ("IA:si ya",)
 
 
 def test_the_warning_stays_after_the_text_is_corrected(coach: WritingCoach) -> None:

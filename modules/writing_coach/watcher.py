@@ -31,7 +31,8 @@ _PAUSE_S = 0.7
 # Un nom, une ville, une recherche : trop court pour être de la rédaction.
 _MIN_WORDS = 3
 _MAX_REMEMBERED_FIELDS = 20
-# Clé du bouton « Ignorer », comme celle d'une faute (voir `Fault.key`).
+# Clé du bouton « Ignorer », comme celle d'une faute (voir `Fault.key`), mais elle ne vaut que pour
+# le mail en cours : la prochaine pièce jointe oubliée doit être signalée.
 ATTACHMENT_KEY = "IRIS:pièce jointe oubliée"
 # Suivi du destinataire : ignorer le ton avec une personne ne vaut que pour elle.
 TONE_KEY_START = "TON"
@@ -41,6 +42,8 @@ _ATTACHMENT_CHECK_S = 2.0
 _RECIPIENT_CHECK_S = 10.0
 # Regarder fige l'application un instant : au plus un dixième du temps.
 _REST_RATIO = 9
+# Un champ peut servir au mail suivant : c'en est un autre s'il reste moins que cela de l'ancien.
+_SAME_TEXT_RATIO = 0.5
 
 Check = Callable[[str], "Future[tuple[Fault, ...]]"]
 
@@ -94,6 +97,7 @@ class _Draft:
     faults: tuple[Fault, ...] = ()
     mail: MailAdvice = MailAdvice()
     next_mail_check: float = 0.0
+    is_attachment_ignored: bool = False
 
 
 class DraftWatcher:
@@ -143,6 +147,8 @@ class DraftWatcher:
             self._remember(_Draft(active, text, changed_at=self._clock(), passage=passage))
             return None
         if text != draft.text:
+            if _is_another_text(draft.text, text):
+                draft.is_attachment_ignored = False
             self._on_change(draft, active, text)
             return None
         self._advance(draft)
@@ -152,7 +158,13 @@ class DraftWatcher:
         return self._review(draft)
 
     def ignore(self, key: str) -> None:
-        """Ne signale plus cette faute, ici ni ailleurs."""
+        """Ne signale plus cette faute, ici ni ailleurs. Pièce jointe absente : ici seulement."""
+        if key == ATTACHMENT_KEY:
+            active = self._reader.focused()
+            draft = self._drafts.get(active.key) if active is not None else None
+            if draft is not None:
+                draft.is_attachment_ignored = True
+            return
         self._ignored.add(key)
         self._locate_again()
 
@@ -248,7 +260,7 @@ class DraftWatcher:
             return None
         self._look_at_mail(draft)
         faults, mail = self._shown_faults(draft), draft.mail
-        if ATTACHMENT_KEY in self._ignored:
+        if draft.is_attachment_ignored:
             mail = replace(mail, has_attachment=None)
         return Review(draft.text, draft.passage, faults, draft.field.marks(), area, mail)
 
@@ -264,6 +276,13 @@ class DraftWatcher:
         draft.next_mail_check = now + max(delay, _REST_RATIO * (now - started))
         if draft.mail.familiar != before.familiar:
             draft.field.locate(draft.text, self._shown_faults(draft))
+
+
+def _is_another_text(before: str, after: str) -> bool:
+    """Presque rien de `before` n'est resté dans `after`, ni au début ni à la fin."""
+    start = len(os.path.commonprefix([before, after]))
+    end = len(os.path.commonprefix([before[start:][::-1], after[start:][::-1]]))
+    return start + end < len(before) * _SAME_TEXT_RATIO
 
 
 def _moved(cursor: int, fault: Fault) -> int:
