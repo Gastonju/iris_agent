@@ -236,9 +236,10 @@ class PricePage(QWidget):
 
     def _path(self, sheet: PriceSheetItem) -> QWidget:
         theme = self._theme
-        note = tr("En {currency}, sans les dividendes versés.").format(
-            currency=tr(CURRENCY_LABELS[sheet.currency]).lower()
-        )
+        note = tr(
+            "En {currency}, sans les dividendes versés par ce titre. Le fonds Monde, lui, garde "
+            "les siens."
+        ).format(currency=tr(CURRENCY_LABELS[sheet.currency]).lower())
         card, layout = self._card(tr("Son évolution"), note)
         if len(sheet.weeks) > 1:
             legend = QHBoxLayout()

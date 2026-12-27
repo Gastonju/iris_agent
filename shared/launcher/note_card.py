@@ -242,7 +242,10 @@ def _since(followed: FollowedNoteItem) -> str:
     own = percent(followed.own, signed=True, decimals=1)
     if followed.world is None:
         return f"{written} {tr('Depuis, son cours : {own}.').format(own=own)}"
-    text = tr("Depuis, son cours : {own}, contre {world} pour un fonds Monde, sans les dividendes.")
+    text = tr(
+        "Depuis, son cours : {own}, contre {world} pour un fonds Monde. Le fonds garde ses "
+        "dividendes, ceux de ton titre ne sont pas comptés : c'est un peu sévère avec lui."
+    )
     world = percent(followed.world, signed=True, decimals=1)
     return f"{written} {text.format(own=own, world=world)}"
 

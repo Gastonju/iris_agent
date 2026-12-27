@@ -399,7 +399,8 @@ class HoldingsPage(QWidget):
         if world is not None:
             text = tr(
                 "Pour comparer : {cost} placés les mêmes jours dans un fonds Monde vaudraient "
-                "{world}. Placés dans tes titres, ils valent {value}."
+                "{world}. Placés dans tes titres, ils valent {value}, sans les dividendes que tu "
+                "as reçus. Le fonds, lui, garde les siens."
             )
             layout.addWidget(
                 make_paragraph(

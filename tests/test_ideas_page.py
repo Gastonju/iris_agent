@@ -364,9 +364,13 @@ class TestSearch:
         shown_button(page, "Filtrer").click()
         shown_button(page, "États-Unis").click()
         assert "Maschinen AG" not in shown_text(page)
+        assert "Hors des États-Unis, Iris trouve des sociétés" in shown_text(page)
         shown_button(page, "France").click()
         shown_button(page, "États-Unis").click()
-        assert "Aucune société dans tes choix en ce moment." in shown_text(page)
+        said = shown_text(page)
+        assert "Aucune société dans tes choix en ce moment." in said
+        # Dit deux fois : à côté du choix, et là où la liste est vide.
+        assert said.count("Hors des États-Unis, Iris trouve des sociétés") == 2
 
 
 class TestCurrency:

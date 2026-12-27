@@ -243,9 +243,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "sentence, answers your questions and reads aloud."
     ),
     (
-        "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont l'action a "
-        "beaucoup baissé sans raison visible, avec leurs sources, les arguments contre et le "
-        "bilan des anciennes. Fait la fiche d'une société, à garder en PDF. Mesure ton "
+        "Cherche des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé sans "
+        "raison visible, avec leurs sources, les arguments contre et le bilan des anciennes. "
+        "Presque toutes celles qu'il montre sont américaines : ailleurs, le document officiel "
+        "manque. Fait la fiche d'une société, à garder en PDF. Mesure ton "
         "portefeuille, entré à la main ou depuis le relevé de n'importe quel courtier : ce qu'il "
         "vaut, son risque, de quelles monnaies il dépend ; il reste chiffré sur ton PC. Montre "
         "aussi les tendances des matières premières, des secteurs, des pays, des obligations "
@@ -253,9 +254,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "prix en chiffres officiels, et de jeunes sociétés à surveiller. Iris n'est pas un "
         "conseiller financier."
     ): (
-        "Looks all over the world for companies whose sales are rising fast and whose share price "
-        "has fallen a lot for no visible reason, with their sources, the case against them "
-        "and how past ones turned out. Builds a company sheet you can keep as a PDF. Measures "
+        "Looks for companies whose sales are rising fast and whose share price has fallen a lot "
+        "for no visible reason, with their sources, the case against them and how past ones "
+        "turned out. Nearly all those it shows are American: elsewhere, the official document is "
+        "missing. Builds a company sheet you can keep as a PDF. Measures "
         "your portfolio, typed in or read from any broker's statement: what it is worth, its "
         "risk, which currencies it depends on; it stays encrypted on your PC. Also shows the "
         "trends of raw materials, sectors, countries, government bonds and currencies, the events "
@@ -2601,9 +2603,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Too early, or no price, to say what it has done."
     ),
     "Depuis, son cours : {own}.": "Since then, its price: {own}.",
-    "Depuis, son cours : {own}, contre {world} pour un fonds Monde, sans les dividendes.": (
-        "Since then, its price: {own}, against {world} for a World fund, without dividends."
-    ),
     "Toujours vrai": "Still true",
     "Retient que tu l'as relue aujourd'hui": "Records that you reread it today",
     "Iris ne connaît pas les comptes publiés à cette date.": (
@@ -2730,6 +2729,43 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "choisis plutôt « Corriger ».": (
         "What you had written about this security will be deleted too. To change a number or a "
         "date, choose “Edit” instead."
+    ),
+    "Toutes les quatre heures, Iris demande à GitHub ses fichiers communs, les mêmes pour tout "
+    "le monde. GitHub voit l'adresse Internet de ton PC. Ton portefeuille et tes recherches ne "
+    "partent jamais. Ouvrir la fiche d'une société américaine demande les comptes de tout son "
+    "métier : GitHub peut voir ce métier, jamais la société. L'éteindre met le module en pause.": (
+        "Every four hours, Iris asks GitHub for its shared files, the same for everyone. GitHub "
+        "sees your PC's Internet address. Your portfolio and your searches never leave. Opening "
+        "the sheet of an American company asks for the accounts of its whole line of business: "
+        "GitHub can see that line of business, never the company. Switching this off pauses the "
+        "module."
+    ),
+    "Hors des États-Unis, Iris trouve des sociétés, mais presque jamais le document officiel "
+    "qu'il exige pour les montrer. Il les suit seulement dans le bilan.": (
+        "Outside the United States, Iris finds companies, but almost never the official document "
+        "it requires before showing them. It only follows them in the track record."
+    ),
+    "En un an, en {currency} : {own}, contre {world} pour un fonds Monde. L'action est comptée "
+    "sans ses dividendes, alors que le fonds garde les siens : c'est un peu sévère avec elle.": (
+        "Over a year, in {currency}: {own}, against {world} for a World fund. The share is "
+        "counted without its dividends, while the fund keeps its own: this is a little harsh on "
+        "the share."
+    ),
+    "Depuis, son cours : {own}, contre {world} pour un fonds Monde. Le fonds garde ses "
+    "dividendes, ceux de ton titre ne sont pas comptés : c'est un peu sévère avec lui.": (
+        "Since then, its price: {own}, against {world} for a World fund. The fund keeps its "
+        "dividends, those of your security are not counted: this is a little harsh on it."
+    ),
+    "Pour comparer : {cost} placés les mêmes jours dans un fonds Monde vaudraient {world}. "
+    "Placés dans tes titres, ils valent {value}, sans les dividendes que tu as reçus. Le fonds, "
+    "lui, garde les siens.": (
+        "For comparison: {cost} put in a World fund on the same days would be worth {world}. Put "
+        "in your securities, it is worth {value}, without the dividends you received. The fund "
+        "keeps its own."
+    ),
+    "En {currency}, sans les dividendes versés par ce titre. Le fonds Monde, lui, garde les "
+    "siens.": (
+        "In {currency}, without the dividends this security paid out. The World fund keeps its own."
     ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
@@ -3162,13 +3198,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Bien plus acheteurs que d'habitude": "Buying far more than usual",
     "Bien moins acheteurs que d'habitude": "Buying far less than usual",
     "Cours et chiffres de la bourse": "Stock market prices and figures",
-    "Toutes les quatre heures, Iris demande à GitHub ses fichiers communs, les mêmes pour tout "
-    "le monde. GitHub voit l'adresse Internet de ton PC. Ton portefeuille et tes recherches ne "
-    "partent jamais. L'éteindre met le module en pause.": (
-        "Every four hours, Iris asks GitHub for its shared files, the same for everyone. GitHub "
-        "sees your PC's Internet address. Your portfolio and your searches never leave. Switching "
-        "this off pauses the module."
-    ),
     "Au {day}": "As of {day}",
     "Relevé du {day}": "Count of {day}",
     "Iris n'a rien reçu de plus récent.": "Iris has received nothing newer.",
@@ -3410,13 +3439,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Part du risque de la ligne la plus lourde": "Share of the risk carried by the heaviest line",
     "Pas assez de recul pour mesurer le risque": "Not enough history to measure the risk",
     "Pas de cours": "No price",
-    (
-        "Pour comparer : {cost} placés les mêmes jours dans un fonds Monde vaudraient {world}. "
-        "Placés dans tes titres, ils valent {value}."
-    ): (
-        "For comparison: {cost} put in a World fund on the same days would be worth {world}. Put "
-        "in your securities, it is worth {value}."
-    ),
     "Prix payé par titre": "Price paid per share",
     "Quand un fonds Monde bouge de 10 %, il bouge d'environ {move}.": (
         "When a World fund moves by 10%, it moves by about {move}."
@@ -3907,9 +3929,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Number of shares: {change} in a year. Each one is entitled to a larger part."
     ),
     "Iris n'a pas de cours récent de cette action.": "Iris has no recent price for this share.",
-    "En un an, en {currency} : {own}, contre {world} pour un fonds Monde, sans les dividendes.": (
-        "Over a year, in {currency}: {own}, against {world} for a World fund, without dividends."
-    ),
     "Pire baisse : {share}, du {start} au {end}. Rattrapée depuis.": (
         "Worst fall: {share}, from {start} to {end}. Recovered since."
     ),
@@ -4133,7 +4152,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Voir ses comptes": "See its accounts",
     "{day} : {own}, fonds Monde {world}": "{day}: {own}, World fund {world}",
     "Son évolution": "Its performance",
-    "En {currency}, sans les dividendes versés.": "In {currency}, without the dividends paid out.",
     "Ce titre": "This one",
     "Un fonds Monde": "A World fund",
     "Son cours a fait un saut que rien n'explique le {day} : tout ce qui est avant a été retiré.": (

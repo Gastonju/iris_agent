@@ -194,7 +194,8 @@ MARKET_DATA_TITLE = "Cours et chiffres de la bourse"
 MARKET_DATA_DESCRIPTION = (
     "Toutes les quatre heures, Iris demande à GitHub ses fichiers communs, les mêmes pour tout le "
     "monde. GitHub voit l'adresse Internet de ton PC. Ton portefeuille et tes recherches ne "
-    "partent jamais. L'éteindre met le module en pause."
+    "partent jamais. Ouvrir la fiche d'une société américaine demande les comptes de tout son "
+    "métier : GitHub peut voir ce métier, jamais la société. L'éteindre met le module en pause."
 )
 DANGER_TEXT = "#DC2626"
 POMODORO_WORK_MIN_DEFAULT = 25

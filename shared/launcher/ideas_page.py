@@ -87,6 +87,11 @@ REGION_LABELS = {
     "asia": "Asie",
     "elsewhere": "Reste du monde",
 }
+_AT_HOME = "united_states"
+_RARE_ELSEWHERE = (
+    "Hors des États-Unis, Iris trouve des sociétés, mais presque jamais le document officiel qu'il "
+    "exige pour les montrer. Il les suit seulement dans le bilan."
+)
 THEME_LABELS = {
     "electronics": "Électronique",
     "software": "Logiciels",
@@ -372,6 +377,8 @@ def why_no_idea(ideas: IdeasControls) -> tuple[str, str] | None:
         return None
     if ideas.chosen_themes or ideas.chosen_regions:
         text = tr("Aucune société dans tes choix en ce moment. C'est normal.")
+        if ideas.chosen_regions and _AT_HOME not in ideas.chosen_regions:
+            text += f" {tr(_RARE_ELSEWHERE)}"
     elif ideas.book.ideas:
         text = tr(
             "Des sociétés ont passé le tri, mais il leur manque un document officiel ou un "
@@ -661,6 +668,7 @@ class IdeasPage(QWidget):
         layout.addWidget(make_label(tr("Tes marchés"), color=theme.slate_900, size=14, bold=True))
         note = tr("Choisis ce qui t'intéresse. Sans choix, Iris montre tout.")
         layout.addWidget(make_paragraph(note, theme.slate_500, size=12))
+        layout.addWidget(make_paragraph(tr(_RARE_ELSEWHERE), theme.slate_500, size=12))
         layout.addLayout(
             self._chips(REGION_LABELS, ideas.regions, ideas.chosen_regions, ideas.choose_region)
         )

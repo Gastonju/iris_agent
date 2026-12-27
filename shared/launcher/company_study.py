@@ -181,8 +181,9 @@ class StudyTexts:
         own, world = _number(year["own"]), _number(year["world"])
         if own is not None and world is not None:
             text = tr(
-                "En un an, en {currency} : {own}, contre {world} pour un fonds Monde, sans les "
-                "dividendes."
+                "En un an, en {currency} : {own}, contre {world} pour un fonds Monde. L'action est "
+                "comptée sans ses dividendes, alors que le fonds garde les siens : c'est un peu "
+                "sévère avec elle."
             )
             currency = self._market["currency"]
             texts.append(text.format(currency=currency, own=_signed(own), world=_signed(world)))
