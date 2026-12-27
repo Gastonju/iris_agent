@@ -274,7 +274,7 @@ def test_the_limits_and_the_sources_are_always_there(make: Make) -> None:
     for text in (
         "ils servent à comprendre, pas à deviner la suite",
         "Il manque les réserves de pétrole",
-        "Les évolutions sur un an sont calculées par Iris.",
+        "Les évolutions et les écarts de taux sont calculés par Iris.",
         "Source: ECB statistics.",
         "U.S. Department of the Treasury",
         "Source: Eurostat.",

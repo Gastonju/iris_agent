@@ -3189,10 +3189,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Onglet « Économie » (shared/launcher/economy_page.py)
     (
         "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas à "
-        "deviner la suite. Les évolutions sur un an sont calculées par Iris."
+        "deviner la suite. Les évolutions et les écarts de taux sont calculés par Iris."
     ): (
         "Official figures everyone already knows: they help you understand, not guess what comes "
-        "next. The changes over one year are calculated by Iris."
+        "next. Changes and gaps in rates are calculated by Iris."
     ),
     "Taux à 10 ans · {zone}": "10-year rate · {zone}",
     (
