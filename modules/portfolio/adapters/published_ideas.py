@@ -13,7 +13,7 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, typed
+from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Market, Region, TrackedIdea
 from modules.portfolio.entities.isin import is_valid_isin
@@ -54,16 +54,15 @@ def read_books(content: Any, today: date) -> dict[Currency, IdeaBook]:
 
     Raises:
         UnreadableIdeas: Le fichier est abîmé, incomplet, ou d'une version inconnue.
+        NewerVersion: Cet Iris est trop ancien pour le lire.
     """
     try:
-        fields = dict(content)
-        version = fields.pop("version")
-        if version == 1:
-            fields = {"books": {Currency.EURO: _from_first_version(fields)}}
+        if content["version"] == 1:
+            found = {Currency.EURO: _from_first_version(content)}
         else:
-            require(version == VERSION, "version inconnue")
-        require(set(fields) == {"books"}, "champs inattendus")
-        books: dict[Currency, IdeaBook] = typed(Mapping[Currency, IdeaBook], fields["books"])
+            require_version(content, VERSION, {"books"})
+            found = content["books"]
+        books: dict[Currency, IdeaBook] = typed(Mapping[Currency, IdeaBook], found)
         require(Currency.EURO in books, "bilan en euros absent")
         for book in books.values():
             _check_book(book, today)

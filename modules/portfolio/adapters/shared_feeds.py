@@ -1,7 +1,4 @@
-"""Fichiers préparés la nuit pour tout le monde, et leur dernière copie sur ce PC.
-
-Les idées ont leur propre lecture (`ideas_feed`) : elles se lisent encore dans une ancienne forme.
-"""
+"""Fichiers préparés la nuit pour tout le monde, et leur dernière copie sur ce PC."""
 
 from __future__ import annotations
 
@@ -11,9 +8,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Generic, TypeVar
 
+from modules.portfolio.adapters.ideas_feed import Edition as IdeasEdition
+from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.published_economy import read_economy
 from modules.portfolio.adapters.published_file import (
     Download,
+    OneManifest,
     PublishedFile,
     portfolio_dir,
     read_json,
@@ -74,19 +74,53 @@ class SharedFeed(Generic[_T]):
         """
         return self._file.refresh(lambda content, notices: self._edition(content, notices, today))
 
+    @property
+    def needs_update(self) -> bool:
+        """Vrai si le fichier en ligne est écrit pour un Iris plus récent."""
+        return self._file.needs_update
+
     def _edition(self, content: bytes, notices: tuple[str, ...], today: date) -> Edition[_T]:
         return Edition(self._read(read_json(content), today), notices)
 
 
-class SharedFeeds:
-    """Tous ces fichiers, sauf les idées.
+@dataclass(frozen=True)
+class Received:
+    """Dernière édition de chaque fichier, `None` pour ce qui n'est jamais arrivé.
 
     Attributes:
+        ideas: Sociétés à étudier, et leur bilan.
         trends: Tendances, dans chaque devise.
         news: Ce dont parle la presse.
         economy: Chiffres officiels de l'économie.
         young: Jeunes sociétés à surveiller.
+        needs_update: Vrai si l'un d'eux est écrit pour un Iris plus récent.
     """
+
+    ideas: IdeasEdition | None = None
+    trends: Edition[Mapping[Currency, TrendBook]] | None = None
+    news: Edition[NewsBook] | None = None
+    economy: Edition[EconomyBook] | None = None
+    young: Edition[YoungBook] | None = None
+    needs_update: bool = False
+
+    def updated(self, fresh: Received) -> Received:
+        """Garde l'ancienne édition de ce qui a manqué cette fois.
+
+        Args:
+            fresh: Ce qui vient d'arriver.
+        """
+        return Received(
+            fresh.ideas or self.ideas,
+            fresh.trends or self.trends,
+            fresh.news or self.news,
+            fresh.economy or self.economy,
+            fresh.young or self.young,
+            fresh.needs_update,
+        )
+
+
+class SharedFeeds:
+    """Tous ces fichiers, demandés ensemble."""
 
     def __init__(self, directory: Path | None = None, download: Download = web_file) -> None:
         """Prépare le dossier de leurs copies. Ne télécharge rien.
@@ -96,15 +130,48 @@ class SharedFeeds:
             download: Va chercher une adresse, sans dépasser une taille.
         """
         folder = directory if directory is not None else portfolio_dir()
+        self._manifest = OneManifest(download)
 
         def file(dataset: str, credited: tuple[str, ...]) -> PublishedFile:
-            return PublishedFile(dataset, credited, folder / dataset, download)
+            return PublishedFile(dataset, credited, folder / dataset, self._manifest)
 
-        self.trends: SharedFeed[Mapping[Currency, TrendBook]] = SharedFeed(
+        self._ideas = IdeasFeed(folder, self._manifest)
+        self._trends: SharedFeed[Mapping[Currency, TrendBook]] = SharedFeed(
             file("trends", (*_PRICES, "sparcero_etfs")), read_trends
         )
-        self.news: SharedFeed[NewsBook] = SharedFeed(file("news", ("press", *_PRICES)), read_news)
-        self.economy: SharedFeed[EconomyBook] = SharedFeed(
+        self._news: SharedFeed[NewsBook] = SharedFeed(file("news", ("press", *_PRICES)), read_news)
+        self._economy: SharedFeed[EconomyBook] = SharedFeed(
             file("economy", _STATISTICS), read_economy
         )
-        self.young: SharedFeed[YoungBook] = SharedFeed(file("young-companies", _YOUNG), read_young)
+        self._young: SharedFeed[YoungBook] = SharedFeed(file("young-companies", _YOUNG), read_young)
+
+    def saved(self, today: date) -> Received:
+        """Dernières copies gardées.
+
+        Args:
+            today: Date du jour.
+        """
+        return Received(
+            self._ideas.saved(today),
+            self._trends.saved(today),
+            self._news.saved(today),
+            self._economy.saved(today),
+            self._young.saved(today),
+        )
+
+    def refresh(self, today: date) -> Received:
+        """Télécharge les dernières éditions et les garde. Bloquant : jamais sur le fil Qt.
+
+        Args:
+            today: Date du jour.
+        """
+        self._manifest.forget()
+        feeds = (self._ideas, self._trends, self._news, self._economy, self._young)
+        return Received(
+            self._ideas.refresh(today),
+            self._trends.refresh(today),
+            self._news.refresh(today),
+            self._economy.refresh(today),
+            self._young.refresh(today),
+            any(feed.needs_update for feed in feeds),
+        )

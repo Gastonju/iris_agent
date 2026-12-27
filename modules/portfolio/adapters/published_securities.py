@@ -36,9 +36,12 @@ def read_securities(text: str) -> tuple[date, tuple[Security, ...]]:
     """
     try:
         header, *rows = csv.reader(io.StringIO(text, newline=""), strict=True)
-        _require(tuple(header) == COLUMNS, "colonnes inattendues")
-        [day] = {listed_on for *_, listed_on in rows}
-        securities = tuple(_security(*row) for row in rows)
+        # Une version plus récente de la tâche de nuit peut ajouter des colonnes, à la fin.
+        _require(tuple(header[: len(COLUMNS)]) == COLUMNS, "colonnes inattendues")
+        _require(all(len(row) == len(header) for row in rows), "ligne coupée")
+        known = [row[: len(COLUMNS)] for row in rows]
+        [day] = {listed_on for *_, listed_on in known}
+        securities = tuple(_security(*row) for row in known)
         _require(len({s.isin for s in securities}) == len(securities), "titre en double")
         return date.fromisoformat(day), securities
     except (TypeError, ValueError, csv.Error) as error:

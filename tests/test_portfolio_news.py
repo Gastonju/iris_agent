@@ -333,7 +333,6 @@ class TestPublishedFile:
             news_book(attention=(attention(headlines=(headline(),) * 6),)),
             news_book(events=(event(), event())),
             news_book(events=(event(headlines=()),)),
-            news_book(events=(event(effects=()),)),
             news_book(events=(event(since=READ_UNTIL + timedelta(1)),)),
             news_book(events=(event(since=READ_UNTIL - timedelta(400)),)),
             news_book(companies={"1": ()}),
@@ -343,7 +342,7 @@ class TestPublishedFile:
         with pytest.raises(UnreadableNews):
             read_news(write_news(book), TODAY)
 
-    @pytest.mark.parametrize("content", [None, [], {}, {"version": 2, "book": {}}, {"version": 1}])
+    @pytest.mark.parametrize("content", [None, [], {}, {"version": 1, "book": {}}, {"version": 1}])
     def test_another_form_is_refused(self, content: object) -> None:
         with pytest.raises(UnreadableNews):
             read_news(content, TODAY)

@@ -1622,6 +1622,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.": (
         "Iris could not find why the share price fell; someone else may know."
     ),
+    (
+        "Il y a un argument de plus contre cette société, que cette version d'Iris ne sait pas "
+        "lire. Mets Iris à jour."
+    ): (
+        "There is one more argument against this company, which this version of Iris cannot read. "
+        "Update Iris."
+    ),
     "Elle a des dettes, et aucun résultat pour les rembourser.": (
         "It has debts, and no earnings to pay them back."
     ),
@@ -1946,6 +1953,19 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ): (
         "A currency earns nothing by itself. Its rate mostly matters for what you already hold in "
         "that money."
+    ),
+    (
+        "Il y a une raison de plus de se méfier, que cette version d'Iris ne sait pas lire. Mets "
+        "Iris à jour."
+    ): (
+        "There is one more reason to be wary, which this version of Iris cannot read. Update Iris."
+    ),
+    (
+        "Les nouvelles données sont écrites pour une version plus récente d'Iris. Mets Iris à "
+        "jour : celles affichées ici ne changeront plus."
+    ): (
+        "The new data is written for a more recent version of Iris. Update Iris: what is shown "
+        "here will not change any more."
     ),
     "Pétrole": "Oil",
     "Gaz naturel": "Natural gas",

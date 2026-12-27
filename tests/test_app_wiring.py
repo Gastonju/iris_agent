@@ -25,7 +25,6 @@ from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
 from modules.planner.planner_db import PlannerDb
 from modules.portfolio.adapters.company_feed import CompanyFeed
-from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.portfolio import Portfolio
@@ -148,15 +147,12 @@ def launch(
             path = tmp_path / "online" / address.rpartition("/")[2]
             return WebFile(address, path.read_bytes()) if path.exists() else None
 
-        feed = IdeasFeed(tmp_path / "portfolio", download)
-        shared = SharedFeeds(tmp_path / "shared", download)
         portfolios.append(
             Portfolio(
                 settings,
-                feed,
+                SharedFeeds(tmp_path / "shared", download),
                 run=lambda work: work(),
                 today=lambda: TODAY,
-                shared_feeds=shared,
                 companies=CompanySheets(CompanyFeed(tmp_path / "companies", download)),
             )
         )

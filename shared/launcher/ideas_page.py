@@ -153,6 +153,10 @@ DOUBT_TEXTS = {
     "unknown_cause": (
         "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être."
     ),
+    "needs_update": (
+        "Il y a un argument de plus contre cette société, que cette version d'Iris ne sait pas "
+        "lire. Mets Iris à jour."
+    ),
 }
 _DEBT_WITHOUT_PROFIT = "Elle a des dettes, et aucun résultat pour les rembourser."
 # Aux États-Unis les comptes sont lus chaque trimestre, dans les documents officiels ; ailleurs,

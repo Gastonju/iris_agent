@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from modules.portfolio.adapters.published_trends import read_trends
-from modules.portfolio.adapters.shared_feeds import SharedFeed, SharedFeeds
+from modules.portfolio.adapters.shared_feeds import SharedFeeds
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.trend import Topic
@@ -155,24 +155,24 @@ class TestFeed:
         return {path.name: path.read_bytes() for path in staged.iterdir()}
 
     @staticmethod
-    def _feed(directory: Path, site: Mapping[str, bytes]) -> SharedFeed[Any]:
+    def _feeds(directory: Path, site: Mapping[str, bytes]) -> SharedFeeds:
         def download(address: str, _max_bytes: int) -> WebFile | None:
             data = site.get(address.rpartition("/")[2])
             return None if data is None else WebFile(address, data)
 
-        return SharedFeeds(directory, download).trends
+        return SharedFeeds(directory, download)
 
     def test_the_file_is_read_and_kept(self, tmp_path: Path) -> None:
         site = self._site(tmp_path / "robot")
-        received = self._feed(tmp_path / "pc", site).refresh(TODAY)
+        received = self._feeds(tmp_path / "pc", site).refresh(TODAY).trends
         assert received is not None
         assert received.content == dict.fromkeys(Currency, trend_book())
         assert "Market data by Sparcero" in received.notices[0]
         assert "© 2026 Euronext N.V." in received.notices[1]
         assert received.notices[2:] == ("Source: ECB statistics.", "ETF data by Sparcero.")
-        offline = self._feed(tmp_path / "pc", {})
-        assert offline.refresh(TODAY) is None
-        assert offline.saved(TODAY) == received
+        offline = self._feeds(tmp_path / "pc", {})
+        assert offline.refresh(TODAY).trends is None
+        assert offline.saved(TODAY).trends == received
 
     @pytest.mark.parametrize("name", ["sparcero_etfs", "ecb_rates", "sparcero_prices"])
     def test_nothing_is_shown_without_every_credit(self, tmp_path: Path, name: str) -> None:
@@ -180,4 +180,4 @@ class TestFeed:
         manifest = json.loads(site["manifest.json"])
         del manifest["sources"][name]
         site["manifest.json"] = json.dumps(manifest).encode()
-        assert self._feed(tmp_path / "pc", site).refresh(TODAY) is None
+        assert self._feeds(tmp_path / "pc", site).refresh(TODAY).trends is None

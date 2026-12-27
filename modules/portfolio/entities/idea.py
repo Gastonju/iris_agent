@@ -83,6 +83,13 @@ class Doubt(StrEnum):
     UNKNOWN_CAUSE = "unknown_cause"
     # Plus fort que le précédent : Iris n'a même pas pu lire ce que la société a annoncé.
     UNREAD_NEWS = "unread_news"
+    # Un argument ajouté depuis, que cet Iris ne sait pas dire. Jamais publié.
+    NEEDS_UPDATE = "needs_update"
+
+    @classmethod
+    def _missing_(cls, _value: object) -> Doubt:
+        # Le taire ferait paraître la société plus solide qu'elle ne l'est.
+        return cls.NEEDS_UPDATE
 
 
 @dataclass(frozen=True)

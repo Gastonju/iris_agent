@@ -60,7 +60,9 @@ def read_member(company: str, content: Mapping[str, Any], today: date) -> Compan
         UnreadableAccounts: Ses comptes sont abîmés.
     """
     entry = content.get(company)
-    if not isinstance(entry, Mapping) or set(entry) != _FIELDS or type(entry["sic"]) is not str:
+    if not isinstance(entry, Mapping) or not entry.keys() >= _FIELDS:
+        raise UnreadableGroup(f"{company} : forme inattendue")
+    if type(entry["sic"]) is not str:
         raise UnreadableGroup(f"{company} : forme inattendue")
     years, quarters = (
         read_company(company, entry[name]) if entry[name] is not None else None

@@ -216,8 +216,7 @@ def _change(*path: str | int, to: object) -> Callable[[dict[str, Any]], None]:
 @pytest.mark.parametrize(
     "change",
     [
-        _change("version", to=2),
-        _change("autre", to=1),
+        _change("version", to=0),
         _change("until", to="2027-01-01"),
         _change("first_week", to="2026-12-03"),
         _change("weeks", to=4),
@@ -312,7 +311,7 @@ def test_a_rate_is_that_of_the_day_or_of_the_day_before_never_an_old_one() -> No
 @pytest.mark.parametrize(
     "change",
     [
-        _change("version", to=2),
+        _change("version", to=0),
         _change("days", to=[]),
         _change("days", 2, to="2027-01-01"),
         _change("days", 1, to="1999-01-04"),

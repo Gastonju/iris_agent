@@ -67,6 +67,11 @@ class IdeasFeed:
         """
         return self._file.refresh(lambda content, notices: _edition(content, notices, today))
 
+    @property
+    def needs_update(self) -> bool:
+        """Vrai si le fichier en ligne est écrit pour un Iris plus récent."""
+        return self._file.needs_update
+
 
 def _edition(content: bytes, notices: tuple[str, ...], today: date) -> Edition:
     books = read_books(read_json(content), today)

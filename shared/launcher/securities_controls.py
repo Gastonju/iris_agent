@@ -111,6 +111,11 @@ class PortfolioControls(IdeasControls, Protocol):
     """Tout ce que la fenêtre d'Iris peut lire et changer du Portfolio."""
 
     @property
+    def needs_update(self) -> bool:
+        """Les nouvelles données sont écrites pour un Iris plus récent que celui-ci."""
+        ...
+
+    @property
     def securities(self) -> SecuritiesControls:
         """Recherche d'une action ou d'un ETF."""
         ...

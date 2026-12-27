@@ -307,8 +307,8 @@ class TestFile:
             ("accounts_day", "2026-09-15"),
             ("announcement_day", "2026-09-15"),
             ("arguments", []),
-            ("region", "mars"),
-            ("market", "european"),
+            ("region", 3),
+            ("market", None),
         ],
     )
     def test_idea_from_abroad_that_must_not_be_shown(self, field: str, value: object) -> None:
@@ -344,7 +344,7 @@ class TestFile:
         ("field", "value"),
         [
             ("arguments", []),
-            ("arguments", [{"doubt": "other", "value": None}]),
+            ("arguments", [{"doubt": 3, "value": None}]),
             ("accounts_source", "https://example.com/rapport"),
             ("announcement_source", "javascript:alert(1)"),
             ("announcement_source", FILING + '" onclick="x'),
@@ -383,7 +383,6 @@ class TestFile:
             ("prices_until", "2026-12-28"),
             ("steps", []),
             ("tracked", None),
-            ("extra", 1),
         ],
     )
     def test_file_as_a_whole(self, field: str, value: object) -> None:
@@ -402,15 +401,13 @@ class TestFile:
     @pytest.mark.parametrize(
         "change",
         [
-            {"version": 3},
-            {"extra": 1},
+            {"version": 0},
             {"books": {}},
             {"books": None},
             {"books": {"USD": "euros"}},
-            {"books": {"EUR": "euros", "SEK": "euros"}},
             {"books": {"EUR": "euros", "USD": {}}},
         ],
-        ids=["version", "champ", "vide", "absent", "sans euros", "inconnue", "dollars abîmés"],
+        ids=["version", "vide", "absent", "sans euros", "dollars abîmés"],
     )
     def test_books_as_a_whole(self, change: dict[str, Any]) -> None:
         books = change.get("books")

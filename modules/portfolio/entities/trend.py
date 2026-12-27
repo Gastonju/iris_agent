@@ -98,6 +98,13 @@ class Caveat(StrEnum):
     MANY_COUNTRIES = "many_countries"
     RATES = "rates"
     NOT_A_PLACEMENT = "not_a_placement"
+    # Une raison ajoutée depuis, que cet Iris ne sait pas dire. Jamais publiée.
+    NEEDS_UPDATE = "needs_update"
+
+    @classmethod
+    def _missing_(cls, _value: object) -> Caveat:
+        # La taire ferait paraître la tendance plus sûre qu'elle ne l'est.
+        return cls.NEEDS_UPDATE
 
 
 class KnownLink(StrEnum):

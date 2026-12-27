@@ -59,6 +59,10 @@ from shared.ui_theme.theme import Theme
 _NAME = "Portfolio"
 _TAB_GAP_PX = 24
 _OVERVIEW = "Vue d'ensemble"
+UPDATE_NOTICE = (
+    "Les nouvelles données sont écrites pour une version plus récente d'Iris. Mets Iris à jour : "
+    "celles affichées ici ne changeront plus."
+)
 # Titre de chaque onglet (texte source en français). Le premier s'ouvre d'abord.
 TABS = (_OVERVIEW, HOLDINGS, IDEAS, TRENDS, NEWS, ECONOMY, YOUNG, SECURITIES)
 
@@ -85,6 +89,9 @@ class PortfolioScreen(QWidget):
         self._layout.addWidget(build_module_breadcrumb(theme, _NAME, on_back))
         self._header, self._tabs, self._page = self._build_header(), QWidget(), QWidget()
         self._layout.addWidget(self._header)
+        self._update_notice = make_paragraph(tr(UPDATE_NOTICE), theme.amber_dark)
+        self._update_notice.setVisible(portfolio.needs_update)
+        self._layout.addWidget(self._update_notice)
         self._layout.addWidget(self._tabs)
         self._disclaimer = make_paragraph("", theme.slate_500, size=11)
         self._layout.addWidget(self._disclaimer)
@@ -219,6 +226,7 @@ class PortfolioScreen(QWidget):
 
     def _show_header(self) -> None:
         self._header = swap_widget(self._layout, self._header, self._build_header())
+        self._update_notice.setVisible(self._portfolio.needs_update)
 
     def _build_header(self) -> QWidget:
         """Nom, état et réglages sur une ligne. L'état change seul, quand les données arrivent."""

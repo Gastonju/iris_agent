@@ -83,7 +83,6 @@ class TestGroups:
         "spoil",
         [
             lambda entry: entry.pop("sic"),
-            lambda entry: entry.update(more=1),
             lambda entry: entry.update(sic=3571),
             lambda entry: entry.update(years=None),
         ],
@@ -140,8 +139,7 @@ class TestDirectory:
     @pytest.mark.parametrize(
         "spoil",
         [
-            lambda content: content.update(version=2),
-            lambda content: content.update(more=1),
+            lambda content: content.update(version=0),
             lambda content: content.update(companies={}),
             lambda content: content["companies"].update({"abc": ["35", []]}),
             lambda content: content["companies"].update({"012": ["35", []]}),
@@ -154,7 +152,7 @@ class TestDirectory:
             lambda content: content["companies"][APPLE][1][0].__setitem__(3, "guess"),
             lambda content: content["companies"][APPLE][1][0].__setitem__(4, ""),
             lambda content: content["companies"][APPLE][1][0].__setitem__(5, 1),
-            lambda content: content["companies"][APPLE][1][0].append(1),
+            lambda content: content["companies"][APPLE][1][0].pop(),
             lambda content: content["companies"].update({"9": content["companies"][APPLE]}),
         ],
     )

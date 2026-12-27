@@ -260,15 +260,21 @@ class _Bench:
         self.module = self.restart()
 
     def restart(self) -> Portfolio:
-        feed = IdeasFeed(self._folder / "pc", self.site)
         self.module = Portfolio(
             self.settings,
-            feed,
+            SharedFeeds(self._folder / "pc", self.site),
             run=self.waiting.append,
             today=lambda: self.today,
-            shared_feeds=SharedFeeds(self._folder / "shared", self.site),
         )
         self.module.changed.connect(self._count)
+        return self.module
+
+    def reopen(self) -> Portfolio:
+        """Rallume Iris : le module relit les copies de ce PC, sans rien demander encore."""
+        self.waiting.clear()
+        self.restart().start()
+        while self.waiting:
+            self.waiting.pop(0)()
         return self.module
 
     def _count(self) -> None:
@@ -323,9 +329,8 @@ class TestModule:
 
         monkeypatch.setattr(portfolio, "datetime", InNewYork)
         assert InNewYork.now().date() == TODAY - timedelta(1)
-        settings, feed = SettingsStore(tmp_path / "settings.json"), IdeasFeed(tmp_path / "pc", site)
-        shared = SharedFeeds(tmp_path / "shared", site)
-        module = Portfolio(settings, feed, run=lambda work: work(), shared_feeds=shared)
+        settings, feeds = SettingsStore(tmp_path / "settings.json"), SharedFeeds(tmp_path, site)
+        module = Portfolio(settings, feeds, run=lambda work: work())
         module._ask()
         assert module.book == book()
 
@@ -362,7 +367,7 @@ class TestModule:
     ) -> None:
         bench.receive()
         bench.site.files.clear()
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.status is ModuleStatus.RUNNING
         bench.work()
         assert bench.module.ideas == book().ideas
@@ -396,12 +401,13 @@ class TestModule:
         assert module.status is ModuleStatus.PAUSED
         assert module.ideas == ()
         assert not module._timer.isActive() and not module._soon.isActive()
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.status is ModuleStatus.PAUSED
         assert not bench.module._timer.isActive() and not bench.module._soon.isActive()
         bench.module.set_enabled(True)
+        bench.work()
         assert bench.module.ideas == book().ideas
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.status is ModuleStatus.RUNNING
 
 
@@ -425,8 +431,7 @@ class TestShownIdeas:
         assert module.chosen_themes == {Theme.HEALTH, Theme.MATERIALS}
         module.choose_theme("health", False)
         assert module.ideas == (mine,)
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.ideas == (mine,)
         module.choose_theme("materials", False)
         assert module.ideas == (chip, drug, mine)
@@ -442,8 +447,7 @@ class TestShownIdeas:
         assert module.ideas == ()
         module.choose_region("europe", True)
         assert module.ideas == (german,)
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.chosen_regions == {Region.FRANCE, Region.EUROPE}
         assert restarted.ideas == (german,)
 
@@ -491,8 +495,7 @@ class TestCurrency:
         assert module.currency == module.chosen_currency == Currency.DOLLAR
         assert (module.book, module.record.issued) == (in_dollars, 3)
         assert module.ideas == in_dollars.ideas
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.book == in_dollars
         restarted.choose_currency("EUR")
         assert restarted.book == book()
@@ -570,7 +573,7 @@ class TestTrends:
         bench.site.files.clear()
         bench.work()
         assert bench.module.trends == trend_book()
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.trends == trend_book()
 
     def test_old_prices_say_nothing_any_more(self, bench: _Bench) -> None:
@@ -590,8 +593,7 @@ class TestNewIdeas:
         assert module.new_ideas == 1
         module.mark_seen()
         assert module.new_ideas == 0
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.new_ideas == 0
 
     def test_new_accounts_make_a_new_idea(self, bench: _Bench) -> None:

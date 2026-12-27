@@ -21,7 +21,7 @@ from shared.launcher.ideas_page import DISCLAIMER, IdeasPage
 from shared.launcher.module_catalog import PORTFOLIO_KEY
 from shared.launcher.news_page import NewsPage
 from shared.launcher.overview_page import SECURITIES, OverviewPage
-from shared.launcher.portfolio_screen import TABS, PortfolioScreen
+from shared.launcher.portfolio_screen import TABS, UPDATE_NOTICE, PortfolioScreen
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
@@ -71,6 +71,21 @@ class TestWhereItIs:
         window = HomeWindow(portfolio=module)
         window.open_module_settings(PORTFOLIO_KEY)
         assert window.findChildren(PortfolioScreen)
+
+
+class TestNeedsUpdate:
+    """Des données trop récentes pour cet Iris : attendre ne sert à rien, il faut le dire."""
+
+    def test_it_is_said_above_the_tabs_as_soon_as_it_is_known(
+        self, module: Portfolio, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        screen = PortfolioScreen(theme_manager.current, module, lambda: None)
+        assert UPDATE_NOTICE not in shown_text(screen)
+        monkeypatch.setattr(Portfolio, "needs_update", property(lambda module: True))
+        module.changed.emit()
+        assert UPDATE_NOTICE in shown_text(screen)
+        shown_button(screen, "Tendances").click()
+        assert UPDATE_NOTICE in shown_text(screen)
 
 
 class TestTabs:

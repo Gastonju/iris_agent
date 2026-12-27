@@ -9,16 +9,13 @@ portefeuille, si elle en entre un, reste sur son PC et ne change rien aux idées
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from modules.portfolio.adapters.ideas_feed import Edition as IdeasEdition
-from modules.portfolio.adapters.ideas_feed import IdeasFeed
-from modules.portfolio.adapters.shared_feeds import Edition, SharedFeeds
+from modules.portfolio.adapters.shared_feeds import Received, SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook, Zone
@@ -63,42 +60,21 @@ def _today() -> date:
     return datetime.now(UTC).date()
 
 
-@dataclass(frozen=True)
-class _Received:
-    """Dernière édition de chaque fichier, `None` pour ce qui n'est jamais arrivé."""
-
-    ideas: IdeasEdition | None = None
-    trends: Edition[Mapping[Currency, TrendBook]] | None = None
-    news: Edition[NewsBook] | None = None
-    economy: Edition[EconomyBook] | None = None
-    young: Edition[YoungBook] | None = None
-
-    def updated(self, fresh: _Received) -> _Received:
-        """Garde l'ancienne édition de ce qui a manqué cette fois."""
-        return _Received(
-            fresh.ideas or self.ideas,
-            fresh.trends or self.trends,
-            fresh.news or self.news,
-            fresh.economy or self.economy,
-            fresh.young or self.young,
-        )
-
-
 class Portfolio(QObject):
     """Tout ce que le module montre, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
-    # Un `_Received`, émis par un autre fil.
+    # Des `Received`, émis par un autre fil : les copies de ce PC, puis ce qui vient d'Internet.
+    _opened = Signal(object)
     _received = Signal(object)
 
     def __init__(
         self,
         settings: SettingsStore,
-        feed: IdeasFeed | None = None,
+        feeds: SharedFeeds | None = None,
         run: Run | None = None,
         today: Callable[[], date] = _today,
         securities: SecurityCatalog | None = None,
-        shared_feeds: SharedFeeds | None = None,
         holdings: Holdings | None = None,
         companies: CompanySheets | None = None,
     ) -> None:
@@ -106,25 +82,26 @@ class Portfolio(QObject):
 
         Args:
             settings: Réglages de l'utilisateur.
-            feed: Où lire les idées.
+            feeds: Où lire les sociétés à étudier, les tendances, l'actualité, l'économie et les
+                jeunes sociétés.
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour, à l'heure universelle.
             securities: Recherche d'une action ou d'un ETF.
-            shared_feeds: Où lire les tendances, l'actualité, l'économie et les jeunes sociétés.
             holdings: Portefeuille de la personne.
             companies: Fiche d'une société.
         """
         super().__init__()
         self._settings, self._today = settings, today
-        self._feed, self._shared = feed or IdeasFeed(), shared_feeds or SharedFeeds()
+        self._feeds = feeds or SharedFeeds()
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
         self._companies = companies or CompanySheets(today=today)
         self._holdings = holdings or Holdings(run=self._run, today=today)
         self._holdings.use_basis(self._basis)
         self._price_sheets = PriceSheets(self._holdings.prices, self._basis)
-        self._known = _Received()
+        self._known = Received()
         self._is_on = self._is_asking = self._has_asked = False
+        self._opened.connect(self._on_opened)
         self._received.connect(self._on_received)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._ask)
@@ -161,6 +138,11 @@ class Portfolio(QObject):
         if self._known.ideas is not None:
             return ModuleStatus.RUNNING
         return ModuleStatus.UNAVAILABLE if self._has_asked else ModuleStatus.STARTING
+
+    @property
+    def needs_update(self) -> bool:
+        """Vrai si les données en ligne sont écrites pour un Iris plus récent que celui-ci."""
+        return self._is_on and self._known.needs_update
 
     @property
     def securities(self) -> SecurityCatalog:
@@ -378,15 +360,8 @@ class Portfolio(QObject):
     def _switch_on(self, delay_ms: int) -> None:
         self._is_on = True
         today = self._today()
-        saved = _Received(
-            self._feed.saved(today),
-            self._shared.trends.saved(today),
-            self._shared.news.saved(today),
-            self._shared.economy.saved(today),
-            self._shared.young.saved(today),
-        )
-        # Ce qui est déjà en mémoire est au moins aussi récent que la copie.
-        self._known = saved.updated(self._known)
+        # Relire toutes les copies prend une demi-seconde : la fenêtre ne doit pas l'attendre.
+        self._run(lambda: self._opened.emit(self._feeds.saved(today)))
         self._holdings.open()
         self._timer.start(_EVERY_MS)
         self._soon.start(delay_ms)
@@ -401,20 +376,21 @@ class Portfolio(QObject):
         self._run(lambda: self._fetch(today))
 
     def _fetch(self, today: date) -> None:
-        found = _Received()
+        found = Received()
         try:
-            found = _Received(
-                self._feed.refresh(today),
-                self._shared.trends.refresh(today),
-                self._shared.news.refresh(today),
-                self._shared.economy.refresh(today),
-                self._shared.young.refresh(today),
-            )
+            found = self._feeds.refresh(today)
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
             self._received.emit(found)
 
-    def _on_received(self, found: _Received) -> None:
+    def _on_opened(self, saved: Received) -> None:
+        # Ce qui est déjà en mémoire est au moins aussi récent que la copie.
+        known = saved.updated(self._known)
+        if known != self._known:
+            self._known = known
+            self.changed.emit()
+
+    def _on_received(self, found: Received) -> None:
         self._is_asking, self._has_asked = False, True
         self._known = self._known.updated(found)
         if found.ideas is None and self._is_on:

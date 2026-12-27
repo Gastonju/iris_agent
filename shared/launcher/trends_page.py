@@ -150,6 +150,10 @@ CAVEAT_TEXTS = {
         "Une devise ne rapporte rien toute seule. Son cours compte surtout pour ce que tu as déjà "
         "dans cette monnaie."
     ),
+    "needs_update": (
+        "Il y a une raison de plus de se méfier, que cette version d'Iris ne sait pas lire. Mets "
+        "Iris à jour."
+    ),
 }
 AGAINST_LABELS = {
     "EUR": "face à l'euro",

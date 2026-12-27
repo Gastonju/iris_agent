@@ -1,13 +1,15 @@
 """Passage strict entre les entités du module et un fichier JSON téléchargé.
 
-Rien n'est deviné : un champ en trop, un champ absent ou un nombre écrit en texte, et tout est
-refusé.
+Rien n'est deviné : un champ absent ou un nombre écrit en texte, et tout est refusé. Ce qu'une
+version plus récente d'Iris a ajouté est laissé de côté : un champ en plus, ou un élément de liste
+dont le code est inconnu. Sinon, le moindre ajout priverait de données les Iris déjà installés.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
+from contextlib import suppress
 from dataclasses import is_dataclass
 from datetime import date
 from enum import StrEnum
@@ -15,6 +17,17 @@ from types import NoneType, UnionType
 from typing import Any, get_args, get_origin, get_type_hints
 
 _LONGEST_TEXT = 200
+
+
+class UnknownCode(ValueError):
+    """Un code que cette version d'Iris ne connaît pas."""
+
+
+class NewerVersion(Exception):
+    """Un fichier écrit pour une version plus récente d'Iris.
+
+    Ce n'est pas une `ValueError` : le fichier est bon, c'est Iris qui est trop ancien.
+    """
 
 
 def plain(value: Any) -> Any:
@@ -41,10 +54,12 @@ def typed(kind: Any, value: Any) -> Any:
 
     Raises:
         ValueError: La valeur n'est pas de ce type.
+        UnknownCode: C'est un code inconnu. Dans une liste, l'élément qui le porte est laissé de
+            côté.
     """
     if is_dataclass(kind):
         fields = get_type_hints(kind)
-        require(set(value) == set(fields), "champs inattendus")
+        require_fields(value, fields)
         return kind(**{name: typed(hint, value[name]) for name, hint in fields.items()})  # type: ignore[operator]
     origin, inside = get_origin(kind), get_args(kind)
     if origin is UnionType:
@@ -52,9 +67,20 @@ def typed(kind: Any, value: Any) -> Any:
         return None if value is None else typed(wanted, value)
     if origin is tuple:
         require(isinstance(value, list), "liste attendue")
-        return tuple(typed(inside[0], item) for item in value)
+        items = []
+        for item in value:
+            with suppress(UnknownCode):
+                items.append(typed(inside[0], item))
+        return tuple(items)
     if origin is Mapping:
-        return {typed(inside[0], key): typed(inside[1], item) for key, item in value.items()}
+        require(isinstance(value, Mapping), "objet attendu")
+        pairs = {}
+        for key, item in value.items():
+            with suppress(UnknownCode):
+                # Le code d'abord : ce qu'il range peut avoir une forme inconnue elle aussi.
+                name = typed(inside[0], key)
+                pairs[name] = typed(inside[1], item)
+        return pairs
     if kind is float:
         require(type(value) in (int, float) and math.isfinite(value), "nombre attendu")
         return float(value)
@@ -64,8 +90,47 @@ def typed(kind: Any, value: Any) -> Any:
     if kind in (bool, int):
         require(type(value) is kind, "valeur inattendue")
         return value
-    # Une date ou un code : chacun refuse lui-même ce qu'il ne connaît pas.
-    return date.fromisoformat(value) if kind is date else kind(value)
+    require(isinstance(value, str), "date ou code attendu")
+    if kind is date:
+        return date.fromisoformat(value)
+    try:
+        return kind(value)
+    except ValueError as error:
+        raise UnknownCode(f"code inconnu : {value[:_LONGEST_TEXT]}") from error
+
+
+def require_version(content: Any, version: int, fields: Collection[str]) -> None:
+    """Vérifie l'enveloppe d'un fichier : sa version, et ce qu'il doit contenir.
+
+    Args:
+        content: Contenu du fichier.
+        version: Version que cet Iris sait lire.
+        fields: Champs qu'il doit avoir, en plus de sa version.
+
+    Raises:
+        ValueError: Il est abîmé, incomplet, ou d'une version inconnue.
+        NewerVersion: Il est écrit pour une version plus récente d'Iris.
+    """
+    require_fields(content, {"version"})
+    found = content["version"]
+    require(type(found) is int, "version illisible")
+    if found > version:
+        raise NewerVersion(f"version {found} au lieu de {version}")
+    require(found == version, "version inconnue")
+    require_fields(content, fields)
+
+
+def require_fields(content: Any, fields: Collection[str]) -> None:
+    """Refuse tout le fichier s'il manque un champ. Un champ en plus ne gêne pas.
+
+    Args:
+        content: Ce qui doit les contenir.
+        fields: Leurs noms.
+
+    Raises:
+        ValueError: Il en manque un.
+    """
+    require(isinstance(content, Mapping) and content.keys() >= {*fields}, "champs absents")
 
 
 def require(correct: bool, problem: str) -> None:

@@ -12,7 +12,7 @@ import binascii
 import json
 import os
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -151,6 +151,8 @@ class HoldingsFile:
 
 
 def _purchase(row: Any) -> Purchase:
+    # Un champ ajouté par un Iris plus récent serait perdu au prochain enregistrement.
+    require(set(row) == {field.name for field in fields(Purchase)}, "champs inattendus")
     purchase: Purchase = typed(Purchase, row)
     require(is_valid_isin(purchase.isin), "code ISIN")
     require(purchase.quantity > 0 <= purchase.price, "quantité ou prix")

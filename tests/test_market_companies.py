@@ -275,7 +275,7 @@ class TestChecks:
         content = read_json(path)
         check_dataset(path, COMPANY_DIRECTORY, TODAY)
         write_json(path, content | {"version": 9})
-        with pytest.raises(InvalidDataset, match="version inconnue"):
+        with pytest.raises(InvalidDataset, match="version plus récente"):
             check_dataset(path, COMPANY_DIRECTORY, TODAY)
 
     def test_a_business_may_lose_many_companies_at_once_but_not_the_whole_file(

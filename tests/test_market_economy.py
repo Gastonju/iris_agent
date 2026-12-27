@@ -483,8 +483,7 @@ class TestFile:
             None,
             [],
             {},
-            {"version": 2, "book": {}},
-            {**write_economy(economy_book()), "more": 1},
+            {"version": 1, "book": {}},
             {"version": 1, "book": {**write_economy(economy_book())["book"], "rates": "x"}},
         ],
     )

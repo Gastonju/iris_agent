@@ -17,6 +17,7 @@ from typing import Any, NoReturn
 
 from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
 from modules.portfolio.adapters.published_securities import read_securities
+from modules.portfolio.adapters.typed_json import NewerVersion
 from scripts.market_data import sources
 from scripts.market_data.record_checks import (
     Check,
@@ -338,7 +339,12 @@ def _check_json(text: str, family: Family, today: date) -> Content:
         raise InvalidDataset(f"fichier illisible (JSON) : {error}") from error
     if not isinstance(content, dict) or not content:
         raise InvalidDataset("fichier vide")
-    if wrong := family.check(content, today):
+    try:
+        wrong = family.check(content, today)
+    except NewerVersion as error:
+        # La tâche est revenue à un code plus ancien que ses propres fichiers.
+        raise InvalidDataset(f"écrit par une version plus récente : {error}") from error
+    if wrong:
         key, reason = next(iter(wrong.items()))
         raise InvalidDataset(f"{len(wrong)} contenus refusés, dont {key} : {reason}")
     return Content(family.count(content))
