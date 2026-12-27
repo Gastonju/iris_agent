@@ -14,7 +14,6 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from modules.portfolio.adapters.company_feed import with_quote
 from modules.portfolio.adapters.published_groups import read_member
 from modules.portfolio.adapters.published_histories import read_histories
 from modules.portfolio.adapters.published_quotes import read_directory
@@ -22,6 +21,7 @@ from modules.portfolio.adapters.published_young import read_young, write_young
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.young_company import Arrival, PrivateCompany, YoungBook
 from modules.portfolio.use_cases.measure_arrival import Debut, measure_arrival
+from modules.portfolio.use_cases.quote_company import with_quote
 from scripts.market_data.datasets import (
     COMPANY_DIRECTORY,
     COMPANY_GROUPS,
