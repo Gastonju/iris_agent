@@ -601,6 +601,10 @@ class NotesControls(Protocol):
         """Vrai si leur fichier ne s'ouvre plus."""
         ...
 
+    def open(self) -> None:
+        """Essaie de le lire, encore une fois s'il ne s'est pas ouvert."""
+        ...
+
     def find(self, isin: str) -> NoteItem | None:
         """Celle d'un titre."""
         ...
@@ -616,6 +620,10 @@ class NotesControls(Protocol):
 
 class HoldingsControls(Protocol):
     """Le portefeuille de la personne."""
+
+    def open(self) -> None:
+        """Essaie de le lire, encore une fois s'il ne s'est pas ouvert."""
+        ...
 
     @property
     def changed(self) -> Any:

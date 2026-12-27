@@ -144,10 +144,14 @@ def build_notes_card(
     layout.addWidget(make_paragraph(about, theme.slate_600))
     if holdings.notes.is_unreadable:
         text = tr(
-            "Iris n'arrive pas à ouvrir ce que tu avais écrit : la clé du fichier manque. Si tu "
-            "écris une nouvelle raison, l'ancien fichier est mis de côté, pas effacé."
+            "Iris n'arrive pas à ouvrir ce que tu avais écrit : un autre programme tient le "
+            "fichier, ou sa clé manque. Si tu écris une nouvelle raison et qu'il ne s'ouvre "
+            "toujours pas, il est mis de côté, pas effacé."
         )
         layout.addWidget(make_paragraph(text, theme.amber_dark))
+        again = _plain_button(theme, tr("Réessayer"))
+        again.clicked.connect(holdings.notes.open)
+        layout.addWidget(again, 0, Qt.AlignmentFlag.AlignLeft)
     notes = [(line, holdings.follow(line.isin)) for line in lines]
     without = [(line, followed) for line, followed in notes if followed is None]
     hidden = 0 if on_all is None else max(0, len(without) - _WITHOUT_REASON)

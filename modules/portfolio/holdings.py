@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, Signal
 from modules.portfolio.adapters.broker_files import read_broker_file
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 from modules.portfolio.adapters.holdings_file import HoldingsFile, LockedHoldings
+from modules.portfolio.adapters.typed_json import LONGEST_TEXT
 from modules.portfolio.entities.broker_statement import BrokerFileError, FileProblem, Statement
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Purchase
@@ -28,6 +29,7 @@ from modules.portfolio.entities.risk import Review
 from modules.portfolio.entities.security import SecurityKind
 from modules.portfolio.market_prices import MarketPrices, Run
 from modules.portfolio.notes import Notes
+from modules.portfolio.use_cases.clean_text import one_line
 from modules.portfolio.use_cases.follow_note import follow_note
 from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
 from modules.portfolio.use_cases.review_holdings import review_holdings
@@ -99,11 +101,15 @@ class Holdings(QObject):
         self._basis = basis
 
     def open(self) -> None:
-        """Lit les achats une fois, puis va chercher les cours du jour s'il y en a."""
+        """Lit les achats une fois, puis va chercher les cours du jour s'il y en a.
+
+        Un fichier qui ne s'est pas ouvert est essayé à nouveau : un antivirus ou une copie en ligne
+        le tient parfois quelques secondes.
+        """
         self._notes.open()
         if self._purchases is not None:
             self._ask()
-        elif not self._is_opening and not self._is_locked:
+        elif not self._is_opening:
             self._is_opening = True
             self._run(self._load)
 
@@ -202,7 +208,7 @@ class Holdings(QObject):
 
         Args:
             isin: Code du titre.
-            name: Son nom.
+            name: Son nom, coupé s'il est trop long.
             kind: Sa nature, parmi `SecurityKind`.
             quantity: Nombre de titres.
             price: Prix payé pour un titre.
@@ -217,9 +223,8 @@ class Holdings(QObject):
             raise ValueError("achat impossible")
         if currency not in self.currencies or (day is not None and day > today):
             raise ValueError("devise ou date impossible")
-        return Purchase(
-            uuid.uuid4().hex, isin, name, SecurityKind(kind), quantity, price, currency, day, today
-        )
+        name, nature = one_line(name, LONGEST_TEXT), SecurityKind(kind)
+        return Purchase(uuid.uuid4().hex, isin, name, nature, quantity, price, currency, day, today)
 
     def add(self, purchases: Sequence[Purchase], replacing: str = "") -> bool:
         """Enregistre des achats.
@@ -280,8 +285,11 @@ class Holdings(QObject):
             self._file.save(purchases)
         except LockedHoldings:
             return False
+        gone = {purchase.isin for purchase in self._purchases}
         self._purchases = purchases
-        self._notes.keep_only({purchase.isin for purchase in purchases})
+        # Seulement ce que la personne vient de retirer : après un nouveau départ, les raisons des
+        # titres qu'elle n'a pas encore entrés à nouveau l'attendent.
+        self._notes.forget(gone - {purchase.isin for purchase in purchases})
         self._ask()
         self.changed.emit()
         return True

@@ -26,7 +26,7 @@ from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.use_cases.explain_price import known_statement
 from modules.portfolio.use_cases.follow_note import follow_note
 from shared.i18n import DEFAULT_LANGUAGE, translator
-from shared.launcher import note_card
+from shared.launcher import holdings_page, note_card
 from shared.launcher.company_brief import write_company_brief
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.company_report import report_html
@@ -106,10 +106,13 @@ class TestFile:
     ) -> None:
         file = NotesFile(tmp_path, FakeVault())
         write = holdings_file.plain
-        monkeypatch.setattr(
-            holdings_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
-        )
-        file.save([_NOTE])
+        with monkeypatch.context() as patch:
+            # Écrit par un autre programme, qui ne vérifie rien.
+            patch.setattr(file, "_read", lambda row: row)
+            patch.setattr(
+                holdings_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
+            )
+            file.save([_NOTE])
         with pytest.raises(LockedHoldings):
             file.load()
 
@@ -236,13 +239,32 @@ class TestNotes:
         notes = _notes(tmp_path, FakeVault())
         assert notes.is_unreadable
         assert notes.find(LVMH) is None
-        notes.keep_only(())
+        notes.forget({LVMH})
         assert (tmp_path / "mes-raisons.bin").read_bytes() == before
         assert notes.write(APPLE, _WHY, "")
         assert not notes.is_unreadable
         kept = [path.read_bytes() for path in tmp_path.iterdir()]
         assert len(kept) == 2
         assert before in kept
+
+    @pytest.mark.parametrize("is_opened_again", [True, False])
+    def test_a_file_held_for_a_moment_loses_nothing(
+        self, qt_app: QApplication, tmp_path: Path, is_opened_again: bool
+    ) -> None:
+        del qt_app
+        vault = FakeVault()
+        _notes(tmp_path, vault).write(LVMH, _WHY, _DOUBT)
+        vault.is_answering = False
+        notes = _notes(tmp_path, vault)
+        assert notes.is_unreadable
+        vault.is_answering = True
+        if is_opened_again:
+            notes.open()
+            assert (notes.is_unreadable, notes.find(LVMH) is None) == (False, False)
+        assert notes.write(APPLE, _WHY, "")
+        again = _notes(tmp_path, vault)
+        assert None not in (again.find(LVMH), again.find(APPLE))
+        assert len(list(tmp_path.iterdir())) == 1
 
     def test_nothing_is_saved_before_they_are_read(
         self, qt_app: QApplication, tmp_path: Path
@@ -254,7 +276,7 @@ class TestNotes:
         early.open()
         # Enregistrer maintenant effacerait celles qui n'ont pas encore été lues.
         assert not early.write(APPLE, _WHY, "")
-        early.keep_only(())
+        early.forget({LVMH})
         assert _notes(tmp_path, vault).find(LVMH) is not None
 
 
@@ -453,6 +475,38 @@ class TestPage:
         assert module.holdings.notes.find(LVMH) is not None
         module.holdings.remove(second.key)
         assert module.holdings.notes.find(LVMH) is None
+
+    def test_starting_over_keeps_the_reasons_for_later(self, make: Make) -> None:
+        module = make()
+        holdings = module.holdings
+        bought = (purchase(LVMH, name="LVMH"), purchase(APPLE, name="Apple"))
+        assert holdings.add(bought)
+        assert holdings.notes.write(LVMH, _WHY, "") and holdings.notes.write(APPLE, _WHY, "")
+        assert holdings.start_over()
+        # Entrer à nouveau LVMH ne doit pas effacer ce qui est écrit sur Apple.
+        assert holdings.add(bought[:1])
+        assert holdings.notes.find(LVMH) and holdings.notes.find(APPLE)
+
+    def test_removing_the_last_purchase_warns_about_the_reason(
+        self, make: Make, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        module = make()
+        asked: list[str] = []
+
+        def refuse(_parent: object, _title: str, question: str, *_: str, **__: bool) -> bool:
+            asked.append(question)
+            return False
+
+        monkeypatch.setattr(holdings_page, "confirm", refuse)
+        first = purchase(LVMH, name="LVMH")
+        module.holdings.add([first])
+        page = _page(module)
+        page._remove(first)
+        module.holdings.notes.write(LVMH, _WHY, "")
+        page._remove(first)
+        module.holdings.add([replace(first, key="autre")])
+        page._remove(first)
+        assert ["sera effacé aussi" in question for question in asked] == [False, True, False]
 
     def test_text_that_looks_like_code_stays_text(self, make: Make) -> None:
         module = make()

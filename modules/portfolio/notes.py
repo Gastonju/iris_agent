@@ -51,8 +51,8 @@ class Notes(QObject):
         self._opened.connect(self._on_opened)
 
     def open(self) -> None:
-        """Les lit une fois, sans bloquer."""
-        if self._known is None and not self._is_opening and not self.is_unreadable:
+        """Les lit une fois, sans bloquer. Un fichier qui ne s'est pas ouvert est réessayé."""
+        if self._known is None and not self._is_opening:
             self._is_opening = True
             self._run(self._load)
 
@@ -75,6 +75,9 @@ class Notes(QObject):
         Returns:
             Faux si le PC a refusé : rien n'a changé.
         """
+        if self.is_unreadable:
+            # Un autre programme ne le tenait peut-être qu'un instant.
+            self._load()
         why, doubt = one_line(why, LONGEST_NOTE), one_line(doubt, LONGEST_NOTE)
         known, today = self.find(isin), self._today()
         others = {code: note for code, note in (self._known or {}).items() if code != isin}
@@ -97,13 +100,13 @@ class Notes(QObject):
             return False
         return self._save({**(self._known or {}), isin: replace(known, checked_on=self._today())})
 
-    def keep_only(self, isins: Collection[str]) -> None:
-        """Oublie les raisons des titres que la personne n'a plus.
+    def forget(self, isins: Collection[str]) -> None:
+        """Oublie les raisons des titres que la personne vient de retirer.
 
         Args:
-            isins: Codes de ceux qu'elle a encore.
+            isins: Leurs codes.
         """
-        kept = {code: note for code, note in (self._known or {}).items() if code in isins}
+        kept = {code: note for code, note in (self._known or {}).items() if code not in isins}
         if self._known is not None and len(kept) < len(self._known):
             self._save(kept)
 

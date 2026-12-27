@@ -16,7 +16,8 @@ from enum import StrEnum
 from types import NoneType, UnionType
 from typing import Any, get_args, get_origin, get_type_hints
 
-_LONGEST_TEXT = 200
+# Au-delà, un texte est refusé à la lecture : qui en enregistre un doit d'abord le couper.
+LONGEST_TEXT = 200
 
 
 class UnknownCode(ValueError):
@@ -85,7 +86,7 @@ def typed(kind: Any, value: Any) -> Any:
         require(type(value) in (int, float) and math.isfinite(value), "nombre attendu")
         return float(value)
     if kind is str:
-        require(type(value) is str and len(value) <= _LONGEST_TEXT, "texte attendu")
+        require(type(value) is str and len(value) <= LONGEST_TEXT, "texte attendu")
         return value
     if kind in (bool, int):
         require(type(value) is kind, "valeur inattendue")
@@ -96,7 +97,7 @@ def typed(kind: Any, value: Any) -> Any:
     try:
         return kind(value)
     except ValueError as error:
-        raise UnknownCode(f"code inconnu : {value[:_LONGEST_TEXT]}") from error
+        raise UnknownCode(f"code inconnu : {value[:LONGEST_TEXT]}") from error
 
 
 def require_version(content: Any, version: int, fields: Collection[str]) -> None:

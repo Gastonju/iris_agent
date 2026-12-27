@@ -94,11 +94,16 @@ class _SealedFile(Generic[_T]):
             items: Toute la liste.
 
         Raises:
-            LockedHoldings: Le trousseau refuse la clé, ou le disque le fichier.
+            LockedHoldings: Le trousseau refuse la clé, le disque le fichier, ou la prochaine
+                lecture refuserait un élément : mieux vaut le dire avant de remplacer l'ancien.
         """
+        content = json.dumps(plain(tuple(asdict(item) for item in items))).encode()
+        try:
+            tuple(map(self._read, json.loads(content)))
+        except (ValueError, TypeError) as error:
+            raise LockedHoldings("élément impossible à relire") from error
         key = self._key() or self._new_key()
         nonce = os.urandom(_NONCE_BYTES)
-        content = json.dumps(plain(tuple(asdict(item) for item in items))).encode()
         sealed = self._magic + nonce + AESGCM(key).encrypt(nonce, content, self._magic)
         temporary = self._path.with_suffix(".tmp")
         try:

@@ -200,10 +200,13 @@ def test_an_impossible_purchase_is_refused_even_with_the_right_key(
 ) -> None:
     file = HoldingsFile(tmp_path, FakeVault())
     write = holdings_file.plain
-    monkeypatch.setattr(
-        holdings_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
-    )
-    file.save(_bought()[:1])
+    with monkeypatch.context() as patch:
+        # Écrit par un autre programme, qui ne vérifie rien.
+        patch.setattr(file, "_read", lambda row: row)
+        patch.setattr(
+            holdings_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
+        )
+        file.save(_bought()[:1])
     with pytest.raises(LockedHoldings):
         file.load()
 
@@ -472,6 +475,48 @@ def test_starting_over_keeps_the_old_file(
     assert holdings.state is HoldingsState.EMPTY
     assert holdings.add([_new(holdings)])
     assert len(list((tmp_path / "pc").iterdir())) == 2
+
+
+def test_a_very_long_name_does_not_lock_the_portfolio(
+    qt_app: QApplication, tmp_path: Path, online: _Site
+) -> None:
+    """Un relevé peut donner un nom de 263 caractères, que la lecture refuserait ensuite."""
+    del qt_app
+    vault = FakeVault()
+    first = _holdings(tmp_path, online, vault)
+    first.open()
+    assert first.add([_new(first, name="Fonds " * 43 + "Monde")])
+    later = _holdings(tmp_path, online, vault)
+    later.open()
+    assert later.state is not HoldingsState.LOCKED
+    (kept,) = later.purchases
+    assert (len(kept.name), kept.name[-1]) == (200, "…")
+
+
+def test_what_could_not_be_read_again_never_replaces_the_file(tmp_path: Path) -> None:
+    file = HoldingsFile(tmp_path, FakeVault())
+    file.save(_bought())
+    with pytest.raises(LockedHoldings):
+        file.save(purchase(LVMH, name="x" * 201))
+    assert file.load() == _bought()
+
+
+def test_a_file_held_for_a_moment_is_tried_again(
+    qt_app: QApplication, tmp_path: Path, online: _Site
+) -> None:
+    del qt_app
+    vault = FakeVault()
+    first = _holdings(tmp_path, online, vault)
+    first.open()
+    first.add([_new(first)])
+    vault.is_answering = False
+    holdings = _holdings(tmp_path, online, vault)
+    holdings.open()
+    assert holdings.state is HoldingsState.LOCKED
+    vault.is_answering = True
+    holdings.open()
+    assert holdings.purchases == first.purchases
+    assert holdings.state is not HoldingsState.LOCKED
 
 
 def test_a_statement_is_read_without_saving_anything(

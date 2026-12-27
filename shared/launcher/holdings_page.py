@@ -306,15 +306,23 @@ class HoldingsPage(QWidget):
             border=theme.slate_200,
         )
         button.clicked.connect(self._start_over)
+        again = make_button(tr("Réessayer"), bg=theme.teal, fg=theme.white)
+        again.clicked.connect(self._holdings.open)
+        choices = QWidget()
+        row = QHBoxLayout(choices)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        row.addWidget(again)
+        row.addWidget(button)
         return build_message_card(
             theme,
             tr("Iris n'arrive pas à ouvrir ton portefeuille"),
             tr(
                 "Il est chiffré, et sa clé est rangée dans le coffre à mots de passe de ce PC. Ce "
-                "coffre ne répond pas, ou la clé n'y est plus. Redémarre d'abord ton ordinateur : "
-                "rien n'a été effacé."
+                "coffre ne répond pas, la clé n'y est plus, ou un autre programme tient le "
+                "fichier. Réessaie, puis redémarre ton ordinateur : rien n'a été effacé."
             ),
-            button,
+            choices,
         )
 
     def _start_over(self) -> None:
@@ -560,10 +568,17 @@ class HoldingsPage(QWidget):
 
     def _remove(self, purchase: PurchaseItem) -> None:
         question = tr("Iris oubliera cet achat de {name}. Rien ne change chez ton courtier.")
+        question = question.format(name=purchase.name)
+        others = [item for item in self._holdings.purchases if item.isin == purchase.isin]
+        if len(others) == 1 and self._holdings.notes.find(purchase.isin) is not None:
+            question += " " + tr(
+                "Ce que tu avais écrit sur ce titre sera effacé aussi. Pour changer un nombre ou "
+                "une date, choisis plutôt « Corriger »."
+            )
         is_agreed = confirm(
             self,
             tr("Retirer cet achat ?"),
-            question.format(name=purchase.name),
+            question,
             tr("Retirer"),
             is_final=True,
         )

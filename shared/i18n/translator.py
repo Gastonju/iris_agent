@@ -2585,11 +2585,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Write your reason, and what would change your mind. Iris will show you what has happened "
         "since, without saying whether you were right."
     ),
-    "Iris n'arrive pas à ouvrir ce que tu avais écrit : la clé du fichier manque. Si tu écris "
-    "une nouvelle raison, l'ancien fichier est mis de côté, pas effacé.": (
-        "Iris cannot open what you had written: the key of the file is missing. If you write a "
-        "new reason, the old file is set aside, not deleted."
-    ),
     "Écrire pourquoi": "Write why",
     "Ta raison de l'avoir": "Your reason for holding it",
     "Ce jour-là": "On that day",
@@ -2716,6 +2711,25 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce titre est dans plusieurs tableaux du relevé : vérifie qu'il n'est pas compté deux fois.": (
         "This security appears in several tables of the statement: check that it is not counted "
         "twice."
+    ),
+    "Iris n'arrive pas à ouvrir ce que tu avais écrit : un autre programme tient le fichier, ou "
+    "sa clé manque. Si tu écris une nouvelle raison et qu'il ne s'ouvre toujours pas, il est "
+    "mis de côté, pas effacé.": (
+        "Iris cannot open what you had written: another program is holding the file, or its key "
+        "is missing. If you write a new reason and it still does not open, it is set aside, not "
+        "deleted."
+    ),
+    "Il est chiffré, et sa clé est rangée dans le coffre à mots de passe de ce PC. Ce coffre ne "
+    "répond pas, la clé n'y est plus, ou un autre programme tient le fichier. Réessaie, puis "
+    "redémarre ton ordinateur : rien n'a été effacé.": (
+        "It is encrypted, and its key is kept in this PC's password vault. The vault does not "
+        "answer, the key is no longer there, or another program is holding the file. Try again, "
+        "then restart your computer: nothing has been deleted."
+    ),
+    "Ce que tu avais écrit sur ce titre sera effacé aussi. Pour changer un nombre ou une date, "
+    "choisis plutôt « Corriger ».": (
+        "What you had written about this security will be deleted too. To change a number or a "
+        "date, choose “Edit” instead."
     ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
@@ -3312,14 +3326,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "{names}"
     ),
     "Garder {name}": "Keep {name}",
-    (
-        "Il est chiffré, et sa clé est rangée dans le coffre à mots de passe de ce PC. Ce coffre "
-        "ne répond pas, ou la clé n'y est plus. Redémarre d'abord ton ordinateur : rien n'a été "
-        "effacé."
-    ): (
-        "It is encrypted, and its key is kept in this PC's password vault. The vault isn't "
-        "answering, or the key is gone. Restart your computer first: nothing has been deleted."
-    ),
     (
         "Il faut un an de cours pour au moins la moitié de ton argent. Un chiffre calculé sur "
         "moins de temps serait surtout du hasard."
