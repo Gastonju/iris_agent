@@ -58,7 +58,7 @@ from tests._ideas import (
     idea,
     tracked,
 )
-from tests._portfolio import shown_button, shown_text, started_portfolio
+from tests._portfolio import pick, shown_button, shown_text, started_portfolio
 from tests._statements import TODAY
 
 Make = Callable[..., Portfolio]
@@ -346,7 +346,7 @@ class TestCurrency:
         page = _page(make(in_dollars=in_dollars))
         said = shown_text(page)
         assert "60,00 €" in said and "les deux listes, et leurs bilans, peuvent différer" in said
-        shown_button(page, "Dollar").click()
+        pick(page, "Devise", "Dollar américain")
         said = shown_text(page)
         for text in (
             "63,00 $ le 24 décembre 2026, soit −48 % depuis les 120,00 $ du 30 septembre 2026.",
@@ -358,24 +358,25 @@ class TestCurrency:
         ):
             assert text in said, text
         assert "€" not in said
-        shown_button(page, "Euro").click()
+        pick(page, "Devise", "Euro")
         assert "60,00 €" in shown_text(page) and "$" not in shown_text(page)
 
     def test_a_currency_is_always_chosen(self, make: Make) -> None:
         page = _page(make(in_dollars=book()))
-        shown_button(page, "Euro").click()
-        assert (
-            shown_button(page, "Euro").isChecked() and not shown_button(page, "Dollar").isChecked()
-        )
+        pick(page, "Devise", "Euro")
+        assert shown_button(page, "Euro  ▾")
+        pick(page, "Devise", "Dollar américain")
+        assert shown_button(page, "Dollar américain  ▾")
 
-    def test_without_a_list_in_dollars_the_other_one_is_shown_and_it_is_said(
-        self, make: Make
+    @pytest.mark.parametrize("currency", ["Dollar américain", "Franc suisse", "Yen"])
+    def test_without_a_list_in_this_currency_the_other_one_is_shown_and_it_is_said(
+        self, make: Make, currency: str
     ) -> None:
         page = _page(make())
-        shown_button(page, "Dollar").click()
+        pick(page, "Devise", currency)
         said = shown_text(page)
-        assert "60,00 €" in said and "Pas encore de liste en dollars" in said
-        assert shown_button(page, "Dollar").isChecked()
+        assert "60,00 €" in said and "Voici la liste en euros." in said
+        assert shown_button(page, f"{currency}  ▾")
 
 
 class TestRecord:
@@ -526,9 +527,16 @@ def test_every_code_has_a_text() -> None:
     assert set(OBSTACLE_LABELS) == set(Obstacle)
     assert set(THEME_LABELS) == set(Theme)
     assert set(REGION_LABELS) == set(Region)
-    assert set(CURRENCY_LABELS) == set(ideas_page._SYMBOLS) == set(Currency)
+    assert set(CURRENCY_LABELS) == set(Currency) >= set(ideas_page._SYMBOLS)
     for texts in _MARKET_TEXTS:
         assert set(texts) == set(Market)
+
+
+def test_a_currency_without_a_well_known_sign_keeps_its_code() -> None:
+    """« ¥ » est aussi bien le yen que le yuan, et « $ » trois dollars."""
+    amounts = [ideas_page.money(1_234.5, code) for code in ("EUR", "USD", "JPY", "CAD")]
+    plain = [text.replace("\u202f", " ").replace("\xa0", " ") for text in amounts]
+    assert plain == ["1 234,50 €", "1 234,50 $", "1 234,50 JPY", "1 234,50 CAD"]
 
 
 def test_every_text_of_the_page_is_translated() -> None:

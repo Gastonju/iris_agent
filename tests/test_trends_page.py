@@ -31,7 +31,7 @@ from shared.launcher.trends_page import (
 )
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._ideas import book, edition
-from tests._portfolio import shown_button, shown_text, started_portfolio
+from tests._portfolio import pick, shown_button, shown_text, started_portfolio
 from tests._statements import TODAY
 from tests._trends import currency_trend, trend, trend_book
 
@@ -53,7 +53,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
         **changes: object,
     ) -> Portfolio:
         in_euros = trend_book(*trends, **changes)
-        books = {Currency.EURO: in_euros, Currency.DOLLAR: in_dollars or in_euros}
+        books = {**dict.fromkeys(Currency, in_euros), Currency.DOLLAR: in_dollars or in_euros}
         files = edition(tmp_path / f"robot{len(made)}", book(), trends=books)
         module = started_portfolio(
             tmp_path / f"pc{len(made)}", files if received else None, today=today
@@ -221,7 +221,7 @@ class TestOrderAndChoices:
         page = PortfolioScreen(theme_manager.current, make(in_dollars=dollars), lambda: None)
         shown_button(page, "Tendances").click()
         assert "+122 %" in shown_text(page)
-        shown_button(page, "Dollar").click()
+        pick(page, "Devise", "Dollar américain")
         said = shown_text(page)
         assert "+140 %" in said and "+31 %" in said and "face au dollar" in said
         assert "+122 %" not in said and "face à l'euro" not in said

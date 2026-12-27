@@ -4,7 +4,8 @@ Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
 tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
-les chiffres officiels de l'économie, et la liste des titres échangés en Europe.
+les chiffres officiels de l'économie, la liste des titres échangés en Europe, et leurs cours de
+chaque semaine.
 
 Usage :
     python -m scripts.market_data dossier
@@ -28,6 +29,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from modules.portfolio.adapters.published_rates import write_rates
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
@@ -50,6 +52,7 @@ from scripts.market_data import (
     french_accounts,
     futures_positions,
     gas_storage,
+    histories,
     ideas,
     listed_securities,
     living_costs,
@@ -85,6 +88,7 @@ from scripts.market_data.publish import (
     write_accounts,
     write_american_companies,
     write_american_tickers,
+    write_json,
     write_price_jumps,
     write_prices,
     write_quarters,
@@ -208,6 +212,10 @@ def main() -> int:
     _update_news(night, _update_trends(night, rates))
     _update_economy(night)
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
+    night.attempt(
+        sources.HISTORIES,
+        lambda report: histories.prepare_histories(_sparcero_key(), directory, today, report),
+    )
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
         return 1
@@ -321,12 +329,15 @@ def _update_america(night: _Night) -> None:
 
 
 def _read_rates(night: _Night) -> _Rates:
-    """Taux de change de chaque jour, vides si leur source a manqué."""
+    """Taux de change depuis les premiers cours connus, vides si leur source a manqué."""
     rates: dict[date, dict[str, float]] = {}
-    night.attempt(
-        sources.ECB_RATES,
-        lambda report: rates.update(ecb_rates.download_rates(night.today, report)),
-    )
+
+    def update(report: SourceReport) -> None:
+        found = ecb_rates.download_rates(night.today, report)
+        write_json(night.directory / datasets.EXCHANGE_RATES.file_name(), write_rates(found))
+        rates.update({d: known for d, known in found.items() if d >= ecb_rates.FIRST_PRICES})
+
+    night.attempt(sources.ECB_RATES, update)
     return rates
 
 

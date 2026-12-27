@@ -13,12 +13,15 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import tr
 from shared.launcher.economy_page import EconomyPage
+from shared.launcher.holdings_page import DISCLAIMER as HOLDINGS_DISCLAIMER
+from shared.launcher.holdings_page import HoldingsPage
 from shared.launcher.ideas_page import CURRENCY_LABELS, DISCLAIMER, IdeasPage
 from shared.launcher.module_catalog import PORTFOLIO_KEY
 from shared.launcher.module_screen import build_enabled_toggle
 from shared.launcher.news_page import NewsPage
 from shared.launcher.overview_page import (
     ECONOMY,
+    HOLDINGS,
     IDEAS,
     NEWS,
     SECURITIES,
@@ -30,7 +33,7 @@ from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import (
     build_module_breadcrumb,
-    make_chip,
+    make_choice_button,
     make_icon_badge,
     make_label,
     make_line,
@@ -45,7 +48,7 @@ from shared.ui_theme.theme import Theme
 _NAME = "Portfolio"
 _OVERVIEW = "Vue d'ensemble"
 # Titre de chaque onglet (texte source en français). Le premier s'ouvre d'abord.
-TABS = (_OVERVIEW, IDEAS, TRENDS, NEWS, ECONOMY, SECURITIES)
+TABS = (_OVERVIEW, HOLDINGS, IDEAS, TRENDS, NEWS, ECONOMY, SECURITIES)
 
 
 class PortfolioScreen(QWidget):
@@ -71,7 +74,8 @@ class PortfolioScreen(QWidget):
         self._header, self._tabs, self._page = self._build_header(), QWidget(), QWidget()
         self._layout.addWidget(self._header)
         self._layout.addWidget(self._tabs)
-        self._layout.addWidget(make_paragraph(tr(DISCLAIMER), theme.slate_500, size=11))
+        self._disclaimer = make_paragraph("", theme.slate_500, size=11)
+        self._layout.addWidget(self._disclaimer)
         self._layout.addWidget(self._page)
         self._layout.addStretch(1)
         self._open(_OVERVIEW)
@@ -85,10 +89,13 @@ class PortfolioScreen(QWidget):
             searched: Recherche tapée dans la vue d'ensemble, pour l'onglet des titres.
         """
         self._tabs = swap_widget(self._layout, self._tabs, self._build_tabs(chosen))
+        self._disclaimer.setText(tr(HOLDINGS_DISCLAIMER if chosen == HOLDINGS else DISCLAIMER))
         page = self._build_page(chosen, searched)
         self._page = swap_widget(self._layout, self._page, page)
 
     def _build_page(self, chosen: str, searched: str) -> QWidget:
+        if chosen == HOLDINGS:
+            return HoldingsPage(self._theme, self._portfolio)
         if chosen == IDEAS:
             return IdeasPage(self._theme, self._portfolio)
         if chosen == TRENDS:
@@ -145,14 +152,15 @@ class PortfolioScreen(QWidget):
         row.addWidget(make_status_pill(theme, portfolio.status))
         row.addStretch(1)
         if portfolio.status is not ModuleStatus.PAUSED:
-            for currency in portfolio.currencies:
-                is_chosen = currency == portfolio.chosen_currency
-                chip = make_chip(theme, tr(CURRENCY_LABELS[currency]), is_chosen)
-                chip.setToolTip(tr("Devise des cours, des idées et des tendances"))
-                chip.clicked.connect(
-                    lambda _=False, currency=currency: portfolio.choose_currency(currency)
-                )
-                row.addWidget(chip)
+            choice = make_choice_button(
+                theme,
+                {str(code): tr(CURRENCY_LABELS[code]) for code in portfolio.currencies},
+                portfolio.chosen_currency,
+                portfolio.choose_currency,
+            )
+            choice.setToolTip(tr("Devise des cours, des idées, des tendances et du portefeuille"))
+            choice.setAccessibleName(tr("Devise"))
+            row.addWidget(choice)
             row.addSpacing(8)
         toggle = build_enabled_toggle(theme, portfolio, lambda: None)
         toggle.setToolTip(tr("Module activé"))

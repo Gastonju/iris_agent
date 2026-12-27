@@ -369,6 +369,7 @@ class TestModule:
 
     def test_asks_once_at_a_time(self, bench: _Bench) -> None:
         bench.module.start()
+        bench.waiting.clear()  # Au départ, il ouvre aussi le portefeuille de la personne.
         bench.module._ask()
         bench.module._ask()
         assert len(bench.waiting) == 1
@@ -524,7 +525,10 @@ class TestTrends:
 
     @staticmethod
     def _publish(bench: _Bench, in_dollars: TrendBook | None = None) -> None:
-        books = {Currency.EURO: trend_book(), Currency.DOLLAR: in_dollars or trend_book()}
+        books = {
+            **dict.fromkeys(Currency, trend_book()),
+            Currency.DOLLAR: in_dollars or trend_book(),
+        }
         bench.site.put(edition(bench._folder / "robot", book(), trends=books))
 
     def test_they_come_with_the_ideas_and_say_their_sources(self, bench: _Bench) -> None:

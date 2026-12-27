@@ -134,7 +134,16 @@ CAVEAT_TEXTS = {
         "dans cette monnaie."
     ),
 }
-AGAINST_LABELS = {"EUR": "face à l'euro", "USD": "face au dollar"}
+AGAINST_LABELS = {
+    "EUR": "face à l'euro",
+    "USD": "face au dollar",
+    "GBP": "face à la livre sterling",
+    "CHF": "face au franc suisse",
+    "JPY": "face au yen",
+    "CAD": "face au dollar canadien",
+    "AUD": "face au dollar australien",
+    "CNY": "face au yuan",
+}
 
 
 def caveat_text(caveat: str, trend: TrendItem, world: GainsItem) -> str:

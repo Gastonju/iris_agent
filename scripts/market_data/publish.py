@@ -7,7 +7,7 @@ import gzip
 import io
 import json
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -455,6 +455,25 @@ def write_json(path: Path, content: Mapping[str, Any]) -> Path:
     """Écrit un fichier JSON compressé, dans un ordre qui ne dépend que du contenu."""
     text = json.dumps(content, ensure_ascii=False, sort_keys=True, indent=0, allow_nan=False)
     return _write(path, text)
+
+
+def family_files(directory: Path, family: Family) -> list[Path]:
+    """Fichiers d'une famille présents dans un dossier, dans l'ordre de leur nom."""
+    return [path for path in sorted(directory.iterdir()) if family.part_of(path.name) is not None]
+
+
+def read_rows(directory: Path, family: Family) -> Iterator[dict[str, str]]:
+    """Lignes de tous les tableaux d'une famille, chacune avec le nom de ses colonnes.
+
+    Raises:
+        ValueError: Aucun n'est là.
+    """
+    paths = family_files(directory, family)
+    if not paths:
+        raise ValueError(f"{family.file_name()} absent")
+    for path in paths:
+        text = gzip.decompress(path.read_bytes()).decode("utf-8")
+        yield from csv.DictReader(io.StringIO(text))
 
 
 def _read_prices(path: Path) -> list[DailyPrice]:

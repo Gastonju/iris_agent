@@ -178,8 +178,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "L'image entourée": "The circled picture",
     "Les prix montent moins vite depuis juin.": "Prices have been rising more slowly since June.",
     "Une société à étudier": "A company to look into",
-    "Et les tendances : matières premières, secteurs, pays, obligations, devises.": (
-        "And the trends: raw materials, sectors, countries, bonds, currencies."
+    "Et le risque de ton portefeuille, les tendances, l'actualité et l'économie.": (
+        "And your portfolio's risk, the trends, the news and the economy."
     ),
     "Ses ventes": "Its sales",
     "+79 % en un an": "+79% in a year",
@@ -243,21 +243,20 @@ _EN_TRANSLATIONS: dict[str, str] = {
     (
         "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont l'action a "
         "beaucoup baissé sans raison visible, avec leurs sources, ce qui contredit l'idée et le "
-        "bilan des anciennes. Montre aussi les tendances des matières premières, des secteurs, des "
-        "pays, des obligations d'État et des devises : ce qui bouge avec, de quoi se méfier, et "
-        "les ETF à étudier avec leurs frais. Dit de quels événements parle la presse, et ce que "
-        "les prix ont fait depuis. Donne les taux, la hausse des prix et les paris des fonds, en "
-        "chiffres officiels. Tu choisis l'euro ou le dollar. Retrouve une action ou un ETF avec "
-        "quelques lettres de son nom. Iris n'est pas un conseiller financier."
+        "bilan des anciennes. Mesure ton portefeuille, entré à la main ou depuis le relevé de "
+        "n'importe quel courtier : ce qu'il vaut, son risque, de quelles monnaies il dépend ; il "
+        "reste chiffré sur ton PC. Montre aussi les tendances des matières premières, des "
+        "secteurs, des pays, des obligations d'État et des devises, les événements dont parle la "
+        "presse, les taux et la hausse des prix en chiffres officiels. Iris n'est pas un "
+        "conseiller financier."
     ): (
         "Looks all over the world for companies whose sales are rising fast and whose share price "
         "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
-        "and how past ones turned out. Also shows the trends of raw materials, sectors, countries, "
-        "government bonds and currencies: what moves with them, what to be wary of, and the ETFs "
-        "to study with their fees. Tells which events the press covers, and what prices have done "
-        "since. Gives interest rates, inflation and what funds bet on, in official figures. You "
-        "choose euros or dollars. Finds a share or an ETF from a few letters of its name. Iris is "
-        "not a financial adviser."
+        "and how past ones turned out. Measures your portfolio, typed in or read from any "
+        "broker's statement: what it is worth, its risk, which currencies it depends on; it stays "
+        "encrypted on your PC. Also shows the trends of raw materials, sectors, countries, "
+        "government bonds and currencies, the events the press is talking about, interest rates "
+        "and inflation in official figures. Iris is not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -1531,18 +1530,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Asie": "Asia",
     "Reste du monde": "Rest of the world",
     "Tes marchés": "Your markets",
-    "Devise des cours, des idées et des tendances": "Currency of prices, ideas and trends",
     "Euro": "Euro",
-    "Dollar": "Dollar",
     (
         "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse n'y a "
         "pas la même taille : les deux listes, et leurs bilans, peuvent différer."
     ): (
         "Iris searches once in each currency. The dollar moves too, so a fall is not the same size "
         "in both: the two lists, and their track records, may differ."
-    ),
-    "Pas encore de liste en dollars : voici celle en euros.": (
-        "No list in dollars yet: this is the one in euros."
     ),
     "Cours : Sparcero, convertis au taux de la Banque centrale européenne.": (
         "Prices: Sparcero, converted at the European Central Bank rate."
@@ -2447,6 +2441,376 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Oil stocks, futures prices and other countries' rates are missing: no free source found "
         "allows showing them to everyone."
     ),
+    # Portfolio : ton portefeuille
+    "Ton portefeuille": "Your portfolio",
+    "Ampleur habituelle des mouvements sur un an": "Usual size of its moves over a year",
+    "Avec cet achat, sans rien enregistrer :": "With this purchase, nothing saved:",
+    "Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines.": (
+        "With today's portfolio, over the last {n} weeks."
+    ),
+    "Avec {n} semaines, sa vraie valeur se trouve entre {low} et {high}, 95 fois sur 100.": (
+        "With {n} weeks, its true value lies between {low} and {high}, 95 times out of 100."
+    ),
+    "Bouge-t-il plus que la bourse ?": "Does it move more than the market?",
+    (
+        "C'est ce que contiennent tes titres qui compte, pas la devise dans laquelle tu les as "
+        "achetés : un ETF américain acheté en euros dépend du dollar."
+    ): (
+        "What your securities hold is what matters, not the currency you bought them in: a US ETF "
+        "bought in euros depends on the dollar."
+    ),
+    "Ce prix est peut-être le cours du jour, pas celui que tu as payé : vérifie-le.": (
+        "This may be the day's price, not the one you paid: check it."
+    ),
+    "Ce qu'une mauvaise période te coûterait": "What a bad spell would cost you",
+    "Ce relevé ne se lit pas": "This statement can't be read",
+    "Ces semaines-là, il aurait perdu {loss} en moyenne.": (
+        "In those weeks, it would have lost {loss} on average."
+    ),
+    (
+        "Cette action a été divisée : une ancienne vaut {n} nouvelles. La quantité entrée n'en "
+        "tient sans doute pas compte : vérifie-la sur ton relevé."
+    ): (
+        "This share was split: one old share is worth {n} new ones. The quantity entered probably "
+        "doesn't reflect it: check your statement."
+    ),
+    "Choisir": "Choose",
+    "Coche au moins une ligne.": "Tick at least one line.",
+    "Corriger": "Edit",
+    "Corriger un achat": "Edit a purchase",
+    "Cours de clôture jusqu'au {day}, convertis au taux officiel du jour.": (
+        "Closing prices up to {day}, converted at the official rate of the day."
+    ),
+    (
+        "D'après le pays de chaque société et le nom de chaque fonds. Iris n'a pas la liste de ce "
+        "que contiennent les fonds : elle n'est pas gratuite."
+    ): (
+        "Based on each company's country and each fund's name. Iris doesn't have the list of what "
+        "funds hold: it isn't free."
+    ),
+    "D'autres titres correspondent : ajoute un mot, ou tape le code ISIN.": (
+        "Other securities match: add a word, or type the ISIN code."
+    ),
+    "Date d'achat, si tu la connais": "Purchase date, if you know it",
+    "De quelles monnaies il dépend": "Which currencies it depends on",
+    "Devise": "Currency",
+    "Devise des cours, des idées, des tendances et du portefeuille": (
+        "Currency of prices, ideas, trends and the portfolio"
+    ),
+    "Devise payée": "Currency paid",
+    "Diversification": "Diversification",
+    "Dont {price} venus du titre, et {exchange} de sa monnaie ({name}).": (
+        "Of which {price} came from the security, and {exchange} from its currency ({name})."
+    ),
+    "Elle a été rattrapée la semaine du {day}.": "It was recovered by the week of {day}.",
+    "Elle n'est pas encore rattrapée.": "It hasn't been recovered yet.",
+    "Enregistrer les lignes cochées": "Save the ticked lines",
+    (
+        "Entre tes actions et tes ETF, ou importe le relevé de ton courtier, quel qu'il soit : un "
+        "fichier CSV, Excel ou PDF avec les codes ISIN."
+    ): (
+        "Enter your shares and ETFs, or import a statement from your broker, whichever it is: a "
+        "CSV, Excel or PDF file with ISIN codes."
+    ),
+    "Entre tes actions et tes ETF, ou importe le relevé de ton courtier. Tout reste sur ton PC.": (
+        "Enter your shares and ETFs, or import a statement from your broker. Everything stays on "
+        "your PC."
+    ),
+    "Et si, demain…": "What if, tomorrow…",
+    "Gain non compté ici, faute de date d'achat pour convertir le prix payé : {names}": (
+        "Gain not counted here, as the price paid can't be converted without a purchase date: "
+        "{names}"
+    ),
+    "Garder {name}": "Keep {name}",
+    (
+        "Il est chiffré, et sa clé est rangée dans le coffre à mots de passe de ce PC. Ce coffre "
+        "ne répond pas, ou la clé n'y est plus. Redémarre d'abord ton ordinateur : rien n'a été "
+        "effacé."
+    ): (
+        "It is encrypted, and its key is kept in this PC's password vault. The vault isn't "
+        "answering, or the key is gone. Restart your computer first: nothing has been deleted."
+    ),
+    (
+        "Il faut un an de cours pour au moins la moitié de ton argent. Un chiffre calculé sur "
+        "moins de temps serait surtout du hasard."
+    ): (
+        "A year of prices is needed for at least half of your money. A figure computed on less "
+        "would mostly be chance."
+    ),
+    "Importer un relevé": "Import a statement",
+    "Inconnue": "Unknown",
+    (
+        "Iris connaît ce que rapporte un placement sans risque en euros et en dollars seulement. "
+        "Choisis l'une de ces deux devises en haut de l'écran pour ce calcul."
+    ): (
+        "Iris knows what a risk-free investment earns in euros and US dollars only. Pick one of "
+        "these two currencies at the top of the screen for this figure."
+    ),
+    (
+        "Iris montre alors ce qu'ils valent, ce qu'ils ont gagné, s'ils sont vraiment différents "
+        "les uns des autres, et ce que te coûterait une mauvaise période."
+    ): (
+        "Iris then shows what they are worth, what they have gained, whether they really differ "
+        "from one another, and what a bad spell would cost you."
+    ),
+    "Iris n'a pas retrouvé tous les nombres : complète-les.": (
+        "Iris didn't find every number: fill them in."
+    ),
+    "Iris n'arrive pas à ouvrir ton portefeuille": "Iris can't open your portfolio",
+    "Iris oubliera cet achat de {name}. Rien ne change chez ton courtier.": (
+        "Iris will forget this purchase of {name}. Nothing changes at your broker."
+    ),
+    "Je connais la date d'achat": "I know the purchase date",
+    (
+        "L'ancien fichier sera mis de côté, pas effacé. Mais sans sa clé, il restera sans doute "
+        "illisible : il faudra entrer tes achats à nouveau."
+    ): (
+        "The old file will be set aside, not deleted. But without its key it will probably stay "
+        "unreadable: you will have to enter your purchases again."
+    ),
+    "L'écart avec le fonds Monde est donc net sur cette période.": (
+        "So the gap with the World fund is clear over this period."
+    ),
+    "L'écart avec le fonds Monde peut donc n'être que du hasard.": (
+        "So the gap with the World fund may be nothing but chance."
+    ),
+    (
+        "Laissés de côté, car le relevé montre plus de ventes que d'achats : {codes}. Il lui "
+        "manque sans doute les années d'avant."
+    ): (
+        "Left out, as the statement shows more sales than purchases: {codes}. It is probably "
+        "missing the earlier years."
+    ),
+    (
+        "Le prix se compte sans les frais. Sans date, Iris ne peut pas comparer ton achat à un "
+        "fonds Monde, ni séparer l'effet du titre de celui de sa monnaie."
+    ): (
+        "The price excludes fees. Without a date, Iris can't compare your purchase with a World "
+        "fund, nor separate the security's effect from its currency's."
+    ),
+    (
+        "Le ratio de Sharpe compare ce qui a été gagné, au-delà d'un placement sans risque, à "
+        "l'ampleur des mouvements. Plus il est haut, mieux c'est."
+    ): (
+        "The Sharpe ratio compares what was gained, beyond a risk-free investment, with the size "
+        "of the moves. The higher the better."
+    ),
+    "Le relevé ne dit pas en quelle devise : vérifie-la.": (
+        "The statement doesn't say in which currency: check it."
+    ),
+    "Le rendement valait-il le risque ?": "Was the return worth the risk?",
+    "Le tien : {own}. Celui d'un fonds Monde, sur les mêmes semaines : {world}.": (
+        "Yours: {own}. A World fund's, over the same weeks: {world}."
+    ),
+    "Lecture du relevé…": "Reading the statement…",
+    "Les idées sont cherchées en euros et en dollars. Voici la liste en euros.": (
+        "Ideas are searched in euros and US dollars. Here is the list in euros."
+    ),
+    "Mouvement quand un fonds Monde bouge de 10 %": "Move when a World fund moves by 10%",
+    "Mouvements": "Moves",
+    "Nom de l'action ou de l'ETF, ou son code ISIN": "Name of the share or ETF, or its ISIN code",
+    "Où est ton argent": "Where your money is",
+    "Paris vraiment différents": "Truly different bets",
+    "Part du risque de la ligne la plus lourde": "Share of the risk carried by the heaviest line",
+    "Pas assez de recul pour mesurer le risque": "Not enough history to measure the risk",
+    "Pas de cours": "No price",
+    (
+        "Pour comparer : {cost} placés les mêmes jours dans un fonds Monde vaudraient {world}. "
+        "Placés dans tes titres, ils valent {value}."
+    ): (
+        "For comparison: {cost} put in a World fund on the same days would be worth {world}. Put "
+        "in your securities, it is worth {value}."
+    ),
+    "Prix payé par titre": "Price paid per share",
+    "Quand un fonds Monde bouge de 10 %, il bouge d'environ {move}.": (
+        "When a World fund moves by 10%, it moves by about {move}."
+    ),
+    "Quantité": "Quantity",
+    "Quantité : {n}": "Quantity: {n}",
+    "Recommencer un portefeuille vide": "Start an empty portfolio",
+    "Recommencer un portefeuille vide ?": "Start an empty portfolio?",
+    "Relevé": "Statement",
+    "Retirer cet achat ?": "Remove this purchase?",
+    "Achats": "Purchases",
+    "Ajouter un achat": "Add a purchase",
+    "Rien n'a changé": "Nothing has changed",
+    (
+        "Rien n'est encore enregistré. Compare chaque ligne avec ton relevé, corrige ce qui ne va "
+        "pas, et ne coche que ce qui est juste."
+    ): (
+        "Nothing is saved yet. Compare each line with your statement, fix what is wrong, and tick "
+        "only what is right."
+    ),
+    "Rien trouvé. Le plus sûr est le code ISIN, écrit sur le relevé du courtier.": (
+        "Nothing found. The safest is the ISIN code, written on your broker's statement."
+    ),
+    (
+        "Risque mesuré du {start} au {end}, en supposant que tu avais déjà ce portefeuille. Le "
+        "passé ne dit pas ce qui va arriver."
+    ): (
+        "Risk measured from {start} to {end}, as if you already had this portfolio. The past "
+        "doesn't tell what will happen."
+    ),
+    "Sa pire baisse aurait été de {share}, entre le {start} et le {end}.": (
+        "Its worst fall would have been {share}, between {start} and {end}."
+    ),
+    "Sans cours récent, donc hors du total : {names}": (
+        "No recent price, so not in the total: {names}"
+    ),
+    "Son cours a fait un saut que rien n'explique le {day}. Vérifie sa valeur chez ton courtier.": (
+        "Its price made an unexplained jump on {day}. Check its value with your broker."
+    ),
+    "Suis ce que tu as, et vois d'où vient ton risque": (
+        "Track what you own, and see where your risk comes from"
+    ),
+    "Tes achats sont chiffrés et ne quittent jamais ce PC. Ceci n'est pas un conseil.": (
+        "Your purchases are encrypted and never leave this PC. This is not advice."
+    ),
+    (
+        "Tes achats sont chiffrés et ne quittent jamais ce PC. Iris ne demande pas l'accès à ton "
+        "compte, ne passe aucun ordre, et ne montre ton portefeuille à aucune IA."
+    ): (
+        "Your purchases are encrypted and never leave this PC. Iris never asks for access to your "
+        "account, places no orders, and shows your portfolio to no AI."
+    ),
+    "Tes lignes sont-elles vraiment différentes ?": "Are your lines really different?",
+    "Tes titres": "Your securities",
+    "Titre absent de la liste d'Iris : il sera gardé, mais sans cours ni valeur.": (
+        "Not in Iris's list: it will be kept, but without a price or a value."
+    ),
+    "Titres entièrement revendus, laissés de côté : {n}.": "Securities fully sold, left out: {n}.",
+    (
+        "Titres trop récents, trop peu échangés ou au cours douteux, laissés hors de la mesure du "
+        "risque : {names}. Elle porte sur {share} de ton argent."
+    ): (
+        "Securities too recent, too rarely traded or with a doubtful price, left out of the risk "
+        "figures: {names}. They cover {share} of your money."
+    ),
+    "Trop peu de cours connus pour mesurer cet effet.": (
+        "Too few known prices to measure this effect."
+    ),
+    "Tu n'as que des fonds : aucune société ne pèse trop à elle seule.": (
+        "You only hold funds: no single company weighs too much."
+    ),
+    "Une semaine sur vingt, il aurait perdu plus de {loss}, soit {share}.": (
+        "One week in twenty, it would have lost more than {loss}, or {share}."
+    ),
+    "Une société pèse-t-elle trop ?": "Does one company weigh too much?",
+    "Vert jusqu'à 11 %, orange jusqu'à 15 %.": "Green up to 11%, amber up to 15%.",
+    (
+        "Vert jusqu'à 25 % du risque, orange jusqu'à 40 %. Un fonds ne compte pas : il contient "
+        "déjà beaucoup de sociétés."
+    ): (
+        "Green up to 25% of the risk, amber up to 40%. A fund doesn't count: it already holds many "
+        "companies."
+    ),
+    (
+        "Vert à partir de 3, orange à partir de 2. Des fonds qui suivent de près la bourse "
+        "mondiale sont verts aussi : ils sont aussi variés qu'elle."
+    ): (
+        "Green from 3, amber from 2. Funds that closely follow the world market are green too: "
+        "they are as varied as it is."
+    ),
+    "Voir l'effet sur le risque": "See the effect on risk",
+    "Vérifie ce qu'Iris a lu": "Check what Iris read",
+    "au moins {loss}": "at least {loss}",
+    "environ {loss}": "about {loss}",
+    "le {day}": "on {day}",
+    "protégé contre les mouvements des monnaies": "protected against currency moves",
+    "{change} cette semaine": "{change} this week",
+    "{gain} depuis tes achats": "{gain} since you bought",
+    "{gain} depuis tes achats, soit {share}, sans les dividendes ni les frais.": (
+        "{gain} since you bought, or {share}, without dividends or fees."
+    ),
+    "{name} : {state}": "{name}: {state}",
+    "{name} porte {risk} du risque, pour {weight} de l'argent.": (
+        "{name} carries {risk} of the risk, for {weight} of the money."
+    ),
+    "{n} lignes mesurées, qui bougent comme {bets} paris indépendants.": (
+        "{n} lines measured, moving like {bets} independent bets."
+    ),
+    "{n} à {price}, {when}": "{n} at {price}, {when}",
+    "{share} de l'argent": "{share} of the money",
+    "{share} du risque": "{share} of the risk",
+    "{what} : {before} aujourd'hui, {after} après.": "{what}: {before} today, {after} after.",
+    "à une date inconnue": "on an unknown date",
+    "Vérifie les nombres : une quantité au-dessus de zéro, un prix, et une date passée.": (
+        "Check the numbers: a quantity above zero, a price, and a past date."
+    ),
+    (
+        "Ton PC a refusé d'enregistrer : son coffre à mots de passe ou son disque ne répond pas. "
+        "Rien n'a changé."
+    ): (
+        "Your PC refused to save: its password vault or its disk isn't answering. Nothing has "
+        "changed."
+    ),
+    (
+        "Iris n'est pas un conseiller financier. Cette page décrit ce que tu as entré, sans rien "
+        "te recommander. La décision t'appartient."
+    ): (
+        "Iris is not a financial adviser. This page describes what you entered, without "
+        "recommending anything. The decision is yours."
+    ),
+    "Iris ouvre ton portefeuille…": "Iris is opening your portfolio…",
+    "Iris va chercher les cours…": "Iris is fetching the prices…",
+    (
+        "Tes achats sont enregistrés. La première fois, Iris télécharge les cours de tous les "
+        "titres qu'il suit, jamais seulement des tiens : personne ne peut deviner ce que tu as."
+    ): (
+        "Your purchases are saved. The first time, Iris downloads the prices of every security it "
+        "follows, never just yours: no one can guess what you own."
+    ),
+    "Les cours ne sont pas arrivés": "The prices haven't arrived",
+    (
+        "Tes achats sont bien enregistrés. Iris réessaiera tout seul dans quelques heures, si ton "
+        "ordinateur est connecté à Internet."
+    ): (
+        "Your purchases are saved. Iris will try again by itself in a few hours, if your computer "
+        "is online."
+    ),
+    "Bien": "Good",
+    "À surveiller": "Keep an eye on it",
+    "Attention": "Warning",
+    "Europe, hors zone euro ou mélangée": "Europe, outside the euro area or mixed",
+    "Asie et Pacifique": "Asia and Pacific",
+    "Monde entier": "Whole world",
+    "Inconnu": "Unknown",
+    "Plusieurs monnaies, ou inconnue": "Several currencies, or unknown",
+    "Bourses du monde : {fall}": "World stock markets: {fall}",
+    "{about} : {fall}": "{about}: {fall}",
+    (
+        "Iris lit les fichiers CSV, Excel (.xlsx) et PDF. Dans Excel, « Enregistrer sous » "
+        "transforme un ancien fichier .xls en .xlsx."
+    ): (
+        "Iris reads CSV, Excel (.xlsx) and PDF files. In Excel, “Save as” turns an old .xls file "
+        "into .xlsx."
+    ),
+    "Ce fichier est trop gros pour être un relevé.": "This file is too big to be a statement.",
+    "Ce fichier est protégé par un mot de passe. Enregistre-le sans, puis réessaie.": (
+        "This file is password-protected. Save it without one, then try again."
+    ),
+    "Ce fichier est abîmé, ou son contenu n'est pas celui d'un relevé.": (
+        "This file is damaged, or its content isn't a statement."
+    ),
+    (
+        "Aucun code ISIN dans ce fichier. Sans lui, Iris ne peut pas savoir de quels titres il "
+        "s'agit. Choisis un autre export chez ton courtier, ou ajoute tes achats à la main."
+    ): (
+        "No ISIN code in this file. Without it, Iris can't tell which securities these are. Pick "
+        "another export at your broker, or add your purchases by hand."
+    ),
+    "face à la livre sterling": "against the pound",
+    "face au franc suisse": "against the Swiss franc",
+    "face au yen": "against the yen",
+    "face au dollar canadien": "against the Canadian dollar",
+    "face au dollar australien": "against the Australian dollar",
+    "face au yuan": "against the yuan",
+    # Portfolio : éteint
+    "Active-le pour voir ton portefeuille. Tes achats sont toujours là.": (
+        "Turn it on to see your portfolio. Your purchases are still there."
+    ),
+    # Portfolio : vue d'ensemble du portefeuille
+    "Poids des sociétés": "Company weight",
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}

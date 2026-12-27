@@ -518,9 +518,7 @@ class TestModuleScenes:
         fall = 1 - prices[-1] / max(prices)
         assert f"−{fall:.0%}".replace("%", " % depuis son plus haut") in said
         assert {"Exemple fictif", "Ce qui contredit cette idée"} <= said
-        assert (
-            "Et les tendances : matières premières, secteurs, pays, obligations, devises." in said
-        )
+        assert "Et le risque de ton portefeuille, les tendances, l'actualité et l'économie." in said
 
 
 def _said(parent: QObject) -> set[str]:

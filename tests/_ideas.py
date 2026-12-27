@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from modules.portfolio.adapters.published_economy import write_economy
+from modules.portfolio.adapters.published_histories import write_histories
 from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.adapters.published_news import write_news
+from modules.portfolio.adapters.published_rates import write_rates
 from modules.portfolio.adapters.published_trends import write_trends
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
@@ -43,10 +45,18 @@ from modules.portfolio.entities.idea import (
     TradedPrice,
 )
 from modules.portfolio.entities.news import NewsBook
+from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.statement import StatementHistory, StatementKind
 from modules.portfolio.entities.trend import TrendBook
 from modules.portfolio.use_cases.prepare_statements import prepare_history
-from scripts.market_data.datasets import ECONOMY, IDEAS, NEWS, TRENDS
+from scripts.market_data.datasets import (
+    ECONOMY,
+    EXCHANGE_RATES,
+    HISTORIES,
+    IDEAS,
+    NEWS,
+    TRENDS,
+)
 from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
 from scripts.market_data.run_report import SourceReport
@@ -274,6 +284,8 @@ def edition(
     trends: Mapping[Currency, TrendBook] | None = None,
     news: NewsBook | None = None,
     economy: EconomyBook | None = None,
+    prices: HistoryBook | None = None,
+    rates: Mapping[date, Mapping[str, float]] | None = None,
 ) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et les fichiers qu'il cite."""
     books = {Currency.EURO: content}
@@ -288,6 +300,10 @@ def edition(
         write_json(prepared / NEWS.file_name(), write_news(news))
     if economy is not None:
         write_json(prepared / ECONOMY.file_name(), write_economy(economy))
+    if prices is not None:
+        write_json(prepared / HISTORIES.file_name(), write_histories(prices))
+    if rates is not None:
+        write_json(prepared / EXCHANGE_RATES.file_name(), write_rates(rates))
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})

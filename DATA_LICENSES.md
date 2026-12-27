@@ -32,6 +32,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | CFTC, paris des fonds (`cftc`) | `verified` | 2026-12-26 | Oui | Oui |
 | EIA, gaz en réserve (`eia`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
+| Cours de chaque semaine réunis par Iris (`histories`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 
 Ce que veut dire chaque statut :
 
@@ -111,8 +112,8 @@ Quatre usages à ne pas confondre :
 - **Fournisseur** : Sparcero, qui rassemble les transactions différées de bourses européennes.
 - **Données** : clôture du jour en euros des actions échangées en Europe, **sur six bourses
   seulement** (tableau plus bas). Prix non corrigés des divisions ni des dividendes. Ceux des
-  actions américaines sont publiés, depuis septembre 2025. Ceux des autres pays ne servent qu'à
-  chercher des idées : seuls le dernier cours et le plus haut d'une idée sont publiés.
+  actions américaines sont publiés jour par jour, depuis septembre 2025. Ceux de tous les autres
+  titres, un par semaine, dans les [cours de chaque semaine](#cours-de-chaque-semaine-réunis-par-iris--histories).
 - **Adresses** : `https://mifid.sparcero.com/api/1.0/files/last-prices.json.gz` et
   `https://mifid.sparcero.com/api/1.0/cgi/candles/`
 - **Republier** : permis. « *You may Redistribute the data, as long as you redistribute it free of
@@ -288,8 +289,10 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   is quoted […] and that the statistics (including metadata) are not modified* », « *irrespective of any
   subsequent commercial or non-commercial use* ».
 - **Données** : [taux de change de référence du jour](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
-  Ils servent à comparer la taille des sociétés, et à passer les cours en dollars, chacun au taux de
-  son jour, pour la liste d'idées en dollars. **Aucun taux n'est publié tel quel.**
+  Ils servent à comparer la taille des sociétés, à passer les cours dans une autre devise, chacun au
+  taux de son jour, et à dire à une personne ce qui, dans le gain d'un titre, vient de sa monnaie.
+  Tous les taux depuis 1999 sont republiés **sans aucun changement ni arrondi** (`exchange-rates.json.gz`),
+  comme la BCE le demande.
 - **Mention** : « Source: ECB statistics. »
 - **Exactitude** : ces taux sont publiés « *for information purposes only* ». La BCE déconseille fortement
   de s'en servir pour une transaction, ce qu'Iris ne fait pas.
@@ -484,6 +487,21 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : les chiffres des sept sources au-dessus, dans un seul fichier (`economy.json.gz`). Si
   l'une est en panne, ses derniers chiffres restent, avec leur date, puis disparaissent.
 - **Mentions** : celles des sept sources, toutes affichées en bas de l'onglet « Économie ».
+
+## Cours de chaque semaine réunis par Iris : `histories`
+
+- **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : le dernier cours en euros de chaque semaine, depuis septembre 2025, d'environ 8 400
+  actions et fonds (`histories.json.gz`). Ce sont des cours de Sparcero, sur les six bourses gardées
+  plus haut, dont cinq du groupe Euronext. Les divisions d'actions prouvées avec
+  les prix de référence de la SEC sont corrigées ; un saut inexpliqué coupe l'historique.
+- **À quoi ils servent** : à chiffrer le portefeuille d'une personne et son risque, sur son PC. Chaque
+  PC reçoit la liste entière : demander quelques titres seulement dirait à quelqu'un ce qu'elle a.
+- **Republier** : aux conditions de Sparcero et d'Euronext, avec leurs mentions, donc **pas dans une
+  offre payante sans leur accord**. Seuls les codes ISIN présents dans les données de Sparcero y sont.
+- **Mentions** : celles de Sparcero, d'Euronext, de la SEC et de la BCE, affichées en bas de l'onglet
+  « Ton portefeuille ».
 
 ---
 

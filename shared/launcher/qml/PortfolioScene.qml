@@ -121,7 +121,7 @@ Item {
     AppText {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 184
-        text: Tr.translate("Et les tendances : matières premières, secteurs, pays, obligations, devises.")
+        text: Tr.translate("Et le risque de ton portefeuille, les tendances, l'actualité et l'économie.")
         font.pixelSize: 13
         font.weight: Font.DemiBold
         color: Theme.sub

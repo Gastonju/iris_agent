@@ -407,7 +407,7 @@ class TestFile:
             {"books": {}},
             {"books": None},
             {"books": {"USD": "euros"}},
-            {"books": {"EUR": "euros", "GBP": "euros"}},
+            {"books": {"EUR": "euros", "SEK": "euros"}},
             {"books": {"EUR": "euros", "USD": {}}},
         ],
         ids=["version", "champ", "vide", "absent", "sans euros", "inconnue", "dollars abîmés"],
