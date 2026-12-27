@@ -584,6 +584,12 @@ def test_the_overview_shows_the_value_and_the_three_lights(make: Make) -> None:
         assert text in said, text
 
 
+def test_the_overview_names_what_its_total_leaves_out(make: Make) -> None:
+    owned = make(purchase(LVMH), purchase(TOTAL, name="TotalEnergies SE"))
+    page = OverviewPage(theme_manager.current, owned, on_open=print, on_search=print)
+    assert "Sans cours récent, donc hors du total : TotalEnergies SE" in shown_text(page)
+
+
 def test_ideas_do_not_depend_on_what_is_owned(make: Make) -> None:
     without, owner = make(), make(*_varied())
     assert owner.ideas == without.ideas
@@ -679,7 +685,7 @@ def test_every_code_has_a_text() -> None:
 
 def test_every_text_is_translated() -> None:
     texts = {
-        *(holdings_page.DISCLAIMER, holdings_page._SEVERAL_CURRENCIES),
+        *(holdings_page.DISCLAIMER, holdings_page.SEVERAL_CURRENCIES),
         *(holdings_form.IMPOSSIBLE, holdings_form.REFUSED),
         *(text for texts in STATE_TEXTS.values() for text in texts if text),
         *(LIGHT_TEXTS | PLACE_LABELS | SHOCK_TEXTS | PROBLEM_TEXTS | CURRENCY_LABELS).values(),

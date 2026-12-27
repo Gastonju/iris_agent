@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
-from shared.launcher.holdings_page import make_light_pill, why_no_holdings
+from shared.launcher.holdings_page import make_light_pill, summary_notes, why_no_holdings
 from shared.launcher.ideas_controls import IdeaItem
 from shared.launcher.ideas_page import (
     SHORT_PAST_WARNING,
@@ -180,6 +180,8 @@ class OverviewPage(QWidget):
             ):
                 row.addWidget(make_light_pill(theme, str(light), name))
         layout.addLayout(row)
+        for note in summary_notes(valuation):
+            layout.addWidget(make_paragraph(note, theme.amber_dark, size=12))
         return card
 
     # ─── Idées ────────────────────────────────────────────────────────────────

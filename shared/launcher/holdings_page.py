@@ -84,7 +84,7 @@ PLACE_LABELS = {
     "raw_materials": "Matières premières",
     "unknown": "Inconnu",
 }
-_SEVERAL_CURRENCIES = "Plusieurs monnaies, ou inconnue"
+SEVERAL_CURRENCIES = "Plusieurs monnaies, ou inconnue"
 SHOCK_TEXTS = {
     "world": "Bourses du monde : {fall}",
     "currency": "{about} : {fall}",
@@ -380,7 +380,7 @@ class HoldingsPage(QWidget):
                     theme.slate_600,
                 )
             )
-        for note in _summary_notes(valuation):
+        for note in summary_notes(valuation):
             layout.addWidget(make_paragraph(note, theme.amber_dark, size=12))
         layout.addLayout(self._add_buttons())
         return card
@@ -560,7 +560,7 @@ class HoldingsPage(QWidget):
         )
         shown = valuation.currencies[:_SHOWN_CURRENCIES]
         for part in shown:
-            name = currency_name(part.code) if part.code else tr(_SEVERAL_CURRENCIES)
+            name = currency_name(part.code) if part.code else tr(SEVERAL_CURRENCIES)
             layout.addWidget(self._bar(name, part.share))
         if rest := sum(part.share for part in valuation.currencies[len(shown) :]):
             layout.addWidget(self._bar(tr("Autres monnaies"), rest))
@@ -700,8 +700,12 @@ class HoldingsPage(QWidget):
         return make_paragraph("\n".join(texts), self._theme.slate_500, size=10)
 
 
-def _summary_notes(valuation: ValuationItem) -> list[str]:
-    """Ce qui manque dans les totaux."""
+def summary_notes(valuation: ValuationItem) -> list[str]:
+    """Ce qui manque dans les totaux, à montrer partout où ils sont écrits.
+
+    Args:
+        valuation: Ce que vaut le portefeuille.
+    """
     notes = []
     unpriced = [line.name for line in valuation.lines if line.value is None]
     if unpriced:
