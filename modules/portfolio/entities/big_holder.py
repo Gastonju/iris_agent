@@ -27,7 +27,8 @@ class HolderMoves:
     Attributes:
         more: Combien en ont plus qu'avant, y compris ceux qui n'en avaient pas.
         fewer: Combien en ont moins, y compris ceux qui n'en ont plus.
-        change: Évolution du nombre d'actions qu'ils détiennent ensemble.
+        change: Évolution du nombre d'actions qu'ils détiennent ensemble. Quand la société en a
+            plusieurs sortes, chacune compte pour son prix.
     """
 
     more: int

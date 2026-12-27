@@ -164,9 +164,9 @@ def read_archives(
     names = {manager: kept[-1].name for manager, kept in now.items()}
     both = now.keys() & before.keys()
     companies = {}
-    for company, title in _main_titles(held_now, codes).items():
-        found = sum_up_holders(held_now[title], held_before.get(title, {}), both, names)
-        if found:
+    for company, titles in _titles_of(held_now, codes).items():
+        pairs = [(held_now[title], held_before.get(title, {})) for title in titles]
+        if found := sum_up_holders(pairs, both, names):
             companies[company] = found
     return day, companies
 
@@ -276,11 +276,11 @@ def _read_positions(
     return held[True], held[False]
 
 
-def _main_titles(held: _Held, codes: Mapping[str, str]) -> dict[str, str]:
-    """Action la plus détenue de chaque société : certaines en ont plusieurs."""
-    titles: dict[str, str] = {}
-    for code in sorted(held, key=lambda code: (len(held[code]), code)):
-        titles[codes[code]] = code
+def _titles_of(held: _Held, codes: Mapping[str, str]) -> dict[str, list[str]]:
+    """Numéros des actions de chaque société : certaines en ont plusieurs sortes."""
+    titles: defaultdict[str, list[str]] = defaultdict(list)
+    for code in sorted(held):
+        titles[codes[code]].append(code)
     return titles
 
 

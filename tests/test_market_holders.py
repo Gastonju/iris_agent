@@ -40,7 +40,7 @@ def _same(shares: float = 100, price: float = 50) -> dict[int, Position]:
 def _sum_up(
     now: dict[int, Position], before: dict[int, Position], both: Iterable[int] = _MANAGERS
 ) -> CompanyHolders | None:
-    return sum_up_holders(now, before, set(both), _NAMES)
+    return sum_up_holders([(now, before)], set(both), _NAMES)
 
 
 # ─── Le calcul ────────────────────────────────────────────────────────────────
@@ -99,6 +99,37 @@ class TestSummary:
         for now, before in ((_same(), few), (_same(), {})):
             found = _sum_up(now, before)
             assert found is not None and found.moves is None
+
+    def test_every_kind_of_share_counts_for_its_price(self) -> None:
+        """Alphabet : 1 590,9 milliards avec une sorte d'action, 2 716,4 avec les deux."""
+        class_a, class_c = _same(100, 50), _same(10, 400)
+        found = sum_up_holders([(class_a, class_a), (class_c, class_c)], {*_MANAGERS}, _NAMES)
+        assert found is not None
+        assert (found.managers, found.value) == (20, 20 * (5_000 + 4_000))
+        assert found.largest[0] == BigHolder("Fonds 1", 9_000)
+        assert found.moves == HolderMoves(0, 0, 0.0)
+        # Vendre 10 actions à 400 et en acheter 10 à 50, c'est en avoir moins.
+        switched = (
+            class_a | {1: Position(110, 5_500)},
+            {manager: position for manager, position in class_c.items() if manager != 1},
+        )
+        pairs = [(switched[0], class_a), (switched[1], class_c)]
+        found = sum_up_holders(pairs, {*_MANAGERS}, _NAMES)
+        assert found is not None and found.moves is not None
+        assert (found.moves.more, found.moves.fewer) == (0, 1)
+        assert found.moves.change == pytest.approx((500 - 4_000) / (20 * 9_000))
+
+    def test_a_rare_or_new_kind_of_share_does_not_blur_the_main_one(self) -> None:
+        main, rare = _same(), {1: Position(1_000, 9_000_000)}
+        found = sum_up_holders([(rare, {}), (main, main)], {*_MANAGERS}, _NAMES)
+        assert found is not None and found.value == 20 * 5_000
+        # Une nouvelle sorte d'action compte dans le total, pas dans ce qui a changé.
+        found = sum_up_holders([(_same(1, 50), {}), (main, main)], {*_MANAGERS}, _NAMES)
+        assert found is not None and found.value == 20 * 5_050
+        assert found.moves == HolderMoves(0, 0, 0.0)
+        # Si c'est la principale qui est nouvelle, rien ne se compare.
+        found = sum_up_holders([(main, {}), (_same(1, 50), _same(1, 50))], {*_MANAGERS}, _NAMES)
+        assert found is not None and found.moves is None
 
     def test_too_few_managers_say_nothing(self) -> None:
         few = {manager: position for manager, position in _same().items() if manager < 10}
