@@ -25,6 +25,7 @@ from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
 from modules.planner.planner_db import PlannerDb
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
+from modules.portfolio.adapters.trends_feed import TrendsFeed
 from modules.portfolio.portfolio import Portfolio
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
@@ -146,7 +147,16 @@ def launch(
             return WebFile(address, path.read_bytes()) if path.exists() else None
 
         feed = IdeasFeed(tmp_path / "portfolio", download)
-        portfolios.append(Portfolio(settings, feed, run=lambda work: work(), today=lambda: TODAY))
+        trends = TrendsFeed(tmp_path / "trends", download)
+        portfolios.append(
+            Portfolio(
+                settings,
+                feed,
+                run=lambda work: work(),
+                today=lambda: TODAY,
+                trends_feed=trends,
+            )
+        )
         return portfolios[-1]
 
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:

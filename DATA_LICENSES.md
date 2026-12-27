@@ -20,6 +20,8 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Banque centrale européenne (`ecb_rates`) | `verified` | 2026-12-26 | Oui | Oui |
 | ESMA, liste des titres (`esma_securities`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Idées calculées par Iris (`ideas`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
+| Sparcero, frais des ETF (`sparcero_etfs`) | `restricted` | 2026-12-26 | Affichage seulement, dans un petit projet | **Non, sans leur offre Business** |
+| Tendances calculées par Iris (`trends`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 
 Ce que veut dire chaque statut :
 
@@ -322,6 +324,40 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Question ouverte, avant de les montrer à beaucoup de monde** : publier des idées sur des actions
   est encadré en Europe, même quand elles sont les mêmes pour tous et gratuites. L'avis de l'AMF ou
   d'un juriste est à demander. Ce registre ne le remplace pas.
+
+## Sparcero, frais des ETF : `sparcero_etfs`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : [conditions générales de Sparcero](https://sparcero.com/terms-and-conditions/). Voir aussi la
+  [documentation des ETF](https://sparcero.com/documentation/etf-details/).
+- **Données** : les frais annuels des 79 ETF et produits cotés que suivent les tendances. La liste
+  entière en compte plus de 16 000.
+- **Adresse** : `https://etfs.sparcero.com/api/1.0/files/etf-list.json`
+- **Afficher** : comme leurs comptes, permis dans un petit projet, avec la mention « ETF data by
+  Sparcero ».
+- **Redonner les données** : interdit « *as a competing data service* ». Iris ne publie **jamais la
+  liste** : seulement ces quelques frais. Elle contient aussi des codes CUSIP et SEDOL, protégés, qui
+  ne sont ni lus ni publiés.
+- **Nombre de demandes** : cinq par jour dans l'offre gratuite. Iris en fait une. En panne, les
+  tendances sortent quand même, et la page dit que les frais sont à vérifier.
+- **Clé** : la même que pour les comptes, avec les mêmes précautions.
+- **Exactitude** : « *Data may be incomplete or incorrect* ». Seul un total des frais est montré ;
+  quand le gérant ne donne que ses frais de gestion, plus bas que le total, Iris le dit inconnu.
+- **Limite commerciale** : la même que pour les comptes.
+- **Question ouverte** : les conditions ne nomment pas les données d'ETF à part. Iris leur applique la
+  règle la plus stricte de ce fournisseur.
+
+## Tendances calculées par Iris : `trends`
+
+- **Statut** : `restricted`, comme la plus stricte de leurs sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : pour chaque matière première, secteur, pays, emprunt d'État et devise, l'évolution de
+  son prix en pourcentage, et la force de ses liens avec les autres (`trends.json.gz`). Les cours de
+  Sparcero et les taux de la BCE servent au calcul : **aucun n'est publié**.
+- **Republier** : aux conditions des sources, avec leurs mentions, donc **pas dans une offre payante
+  sans l'accord de Sparcero et d'Euronext**.
+- **Question ouverte** : la même que pour les idées. L'avis de l'AMF ou d'un juriste est à demander
+  avant de les montrer à beaucoup de monde.
 
 ---
 

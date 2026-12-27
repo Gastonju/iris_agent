@@ -45,6 +45,7 @@ from tests._ideas import (
     MICROSOFT,
     book,
     candidate,
+    first_version,
     foreign,
     foreign_idea,
     listing,
@@ -333,17 +334,7 @@ class TestFile:
         """Les idées publiées avant la recherche hors des États-Unis restent dans le bilan."""
         answered = tracked("2", next_period_end=LAST_DAY, next_growth=0.4)
         now = book(tracked=(tracked(), answered))
-        content = self._content(now)
-        old = content | {"version": 1, "steps": content["steps"]["american"]}
-        for key in ("ideas", "tracked"):
-            old[key] = [
-                {name.replace("period_end", "quarter_end"): v for name, v in row.items()}
-                for row in content[key]
-            ]
-        for row in old["ideas"]:
-            for name in ("market", "region", "country", "theme"):
-                del row[name]
-            row["sic"] = "3674"
+        old = first_version(now)
         assert read_books(old, TODAY) == {Currency.EURO: now}
         assert now.ideas[0].region is Region.UNITED_STATES
         with pytest.raises(UnreadableIdeas):

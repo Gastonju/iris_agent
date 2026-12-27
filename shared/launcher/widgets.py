@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QSizePolicy,
@@ -183,6 +184,18 @@ def build_message_card(
     return card
 
 
+def make_line(theme: Theme) -> QWidget:
+    """Trait fin entre deux lignes d'une liste.
+
+    Args:
+        theme: Thème actif.
+    """
+    line = QFrame()
+    line.setFixedHeight(1)
+    line.setStyleSheet(f"background-color: {theme.slate_200}; border: none;")
+    return line
+
+
 def make_pill(
     text: str,
     *,
@@ -286,6 +299,43 @@ def make_button(text: str, *, bg: str, fg: str, border: str | None = None) -> QP
     return button
 
 
+def make_chip(theme: Theme, text: str, is_chosen: bool) -> QPushButton:
+    """Crée un choix à cocher, coloré quand il est pris.
+
+    Args:
+        theme: Thème actif.
+        text: Libellé.
+        is_chosen: Vrai s'il est coché.
+    """
+    chip = make_button(
+        text,
+        bg=theme.teal if is_chosen else theme.bg_card,
+        fg=theme.white if is_chosen else theme.slate_600,
+        border=theme.teal if is_chosen else theme.slate_200,
+    )
+    chip.setCheckable(True)
+    chip.setChecked(is_chosen)
+    return chip
+
+
+def swap_widget(layout: QLayout, old: QWidget, new: QWidget) -> QWidget:
+    """Met un élément à la place d'un autre, qui est détruit.
+
+    Args:
+        layout: Où ils sont rangés.
+        old: L'élément à retirer.
+        new: Celui qui prend sa place.
+
+    Returns:
+        Le nouvel élément.
+    """
+    layout.replaceWidget(old, new)
+    # `replaceWidget` ne détruit pas l'ancien, qui resterait affiché par-dessus.
+    old.hide()
+    old.deleteLater()
+    return new
+
+
 def make_text_field(theme: Theme, max_chars: int) -> QLineEdit:
     """Crée un champ de texte d'une ligne.
 
@@ -387,7 +437,12 @@ def build_module_breadcrumb(theme: Theme, name: str, on_back: Callable[[], None]
 
 
 def build_module_header(
-    theme: Theme, *, icon_key: str, name: str, status: ModuleStatus, toggle: QWidget
+    theme: Theme,
+    *,
+    icon_key: str,
+    name: str,
+    status: ModuleStatus,
+    toggle: QWidget,
 ) -> QWidget:
     """En-tête de la page de réglages d'un module : icône, nom, état, interrupteur.
 

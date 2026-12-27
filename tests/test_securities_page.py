@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.published_securities import UnreadableSecurities, read_securities
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed, SecurityList
+from modules.portfolio.adapters.trends_feed import TrendsFeed
 from modules.portfolio.entities.isin import isin_from_national_code
 from modules.portfolio.entities.security import Income, SecurityKind
 from modules.portfolio.portfolio import Portfolio
@@ -25,7 +26,7 @@ from shared.app_settings import SettingsStore
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import securities_page
-from shared.launcher.home_window import SCREEN_SECURITIES, HomeWindow
+from shared.launcher.home_window import SCREEN_PORTFOLIO_DETAIL, HomeWindow
 from shared.launcher.securities_page import INCOME_LABELS, KIND_LABELS, SecuritiesPage
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import theme_manager
@@ -115,7 +116,14 @@ class _Bench:
 
     def portfolio(self) -> Portfolio:
         ideas = IdeasFeed(self._folder / "ideas", lambda *_: None)
-        module = Portfolio(self.settings, ideas, run=lambda _: None, securities=self.catalog)
+        trends = TrendsFeed(self._folder / "trends", lambda *_: None)
+        module = Portfolio(
+            self.settings,
+            ideas,
+            run=lambda _: None,
+            securities=self.catalog,
+            trends_feed=trends,
+        )
         module.start()
         return module
 
@@ -402,7 +410,8 @@ class TestPage:
     def test_it_is_in_the_window_and_keeps_what_is_typed(self, bench: _Bench) -> None:
         bench.publish()
         window = HomeWindow(portfolio=bench.portfolio())
-        window._navigate(SCREEN_SECURITIES)
+        window._navigate(SCREEN_PORTFOLIO_DETAIL)
+        _buttons(window, "Actions et ETF")[0].click()
         bench.work()
         (page,) = window.findChildren(SecuritiesPage)
         _type(page, "loreal")
@@ -413,7 +422,7 @@ class TestPage:
     def test_without_the_module_there_is_no_page(self, qt_app: QApplication) -> None:
         del qt_app
         window = HomeWindow()
-        window._navigate(SCREEN_SECURITIES)
+        window._navigate(SCREEN_PORTFOLIO_DETAIL)
         assert window.findChildren(SecuritiesPage) == []
 
 

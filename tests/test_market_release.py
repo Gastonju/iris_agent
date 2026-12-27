@@ -6,7 +6,7 @@ import gzip
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
     Figure,
@@ -22,6 +23,7 @@ from modules.portfolio.entities.company_accounts import (
     Rejection,
 )
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Income, Security, SecurityKind
@@ -43,7 +45,9 @@ from scripts.market_data import (
     release,
     sec,
     sources,
+    sparcero_etfs,
     sparcero_prices,
+    trends,
     web,
     world_companies,
 )
@@ -57,6 +61,7 @@ from scripts.market_data.manifest import ManifestError, files_of, read_manifest
 from scripts.market_data.publish import (
     write_accounts,
     write_american_tickers,
+    write_json,
     write_price_jumps,
     write_prices,
     write_quarters,
@@ -64,11 +69,12 @@ from scripts.market_data.publish import (
 from scripts.market_data.release import ReleaseError
 from scripts.market_data.run_report import SourceReport, Status, overall_status
 from scripts.market_data.sources import Licence
+from tests._ideas import book, first_version, tracked
 from tests._market_samples import american_quarters, american_years, french_years, release_row
 
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
 _DAY = date(2026, 12, 23)
-_IDEAS_AND_THEIR_OWN_SOURCES = {"ecb_rates", "sparcero_accounts", "ideas"}
+_IDEAS_AND_THEIR_OWN_SOURCES = {"sparcero_accounts", "ideas"}
 _ETF = Security("LU1681048804", "Amundi S&P 500 UCITS ETF", SecurityKind.FUND, Income.KEPT, 9)
 _WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "market-data.yml"
 
@@ -414,6 +420,35 @@ class TestManifest:
             assert report.status is Status.PARTIAL
             assert second["quality"] == "partial_success"
 
+    def test_ideas_of_an_older_form_are_replaced_and_none_is_ever_lost(
+        self, tmp_path: Path
+    ) -> None:
+        """Une forme nouvelle, avec moins de rubriques, était prise pour un fichier amputé."""
+        path = tmp_path / datasets.IDEAS.file_name()
+        many = book(tracked=tuple(tracked(str(number)) for number in range(1, 11)))
+
+        def night(day: int, content: Mapping[str, Any]) -> tuple[dict[str, Any], Status]:
+            write_json(path, content)
+            report = SourceReport()
+            staged = _prepare(tmp_path, f"202612{day}T041700Z", 50, ideas=report)
+            found = read_manifest(staged / "manifest.json")
+            (staged / "manifest.json").replace(tmp_path / "manifest.json")
+            return found["datasets"]["ideas"], report.status
+
+        old = night(26, first_version(many))[0]
+        # L'édition en ligne le 26 décembre 2026 comptait les six rubriques du fichier.
+        online = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+        assert online["datasets"]["ideas"]["records"] == 10
+        online["datasets"]["ideas"]["records"] = 6
+        (tmp_path / "manifest.json").write_text(json.dumps(online), encoding="utf-8")
+
+        both = {Currency.EURO: many, Currency.DOLLAR: many}
+        new, status = night(27, write_books(both))
+        assert (new["records"], status) == (20, Status.SUCCESS)
+        assert new["sha256"] != old["sha256"]
+        shorter = {Currency.EURO: many, Currency.DOLLAR: book()}
+        assert night(28, write_books(shorter)) == (new, Status.PARTIAL)
+
 
 def _altered(*path: str, value: Any = None) -> Callable[[dict[str, Any]], None]:
     """Change une valeur d'un manifeste, ou l'enlève si aucune n'est donnée."""
@@ -655,6 +690,8 @@ class TestLicences:
             "sec_releases",
             "esma_securities",
             "ideas",
+            "sparcero_etfs",
+            "trends",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -1081,6 +1118,8 @@ class TestJob:
             (ecb_rates, "download_rates", source("rates", {_DAY: {"EUR": 1.0, "USD": 1.05}})),
             (world_companies, "read_candidates", source("world", [])),
             (ideas, "prepare_ideas", source("ideas", None)),
+            (sparcero_etfs, "download_fees", source("fees", {})),
+            (trends, "prepare_trends", source("trends", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
         )
         for module, name, fake in fakes:
@@ -1150,9 +1189,9 @@ class TestJob:
             "licence_max_age": -1,
         }
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
-        # Les cours frais, les idées et ce qui ne sert qu'à elles dépendent des autres : ils sont
-        # laissés de côté avant.
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 4
+        # Les cours frais, les idées, les tendances et ce qui ne sert qu'à elles dépendent des
+        # autres : ils sont laissés de côté avant.
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 5
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_uncertain_source_is_not_even_read(
@@ -1224,9 +1263,12 @@ class TestJob:
             (("sparcero",), {"sparcero_prices"}, _IDEAS_AND_THEIR_OWN_SOURCES),
             (("releases",), {"sec_releases"}, _IDEAS_AND_THEIR_OWN_SOURCES),
             # Sans le reste du monde, les idées américaines sortent quand même.
-            (("rates",), {"ecb_rates"}, {"sparcero_accounts"}),
+            (("rates",), {"ecb_rates"}, {"sparcero_accounts", "sparcero_etfs", "trends"}),
             (("world",), {"sparcero_accounts"}, set()),
             (("ideas",), {"ideas"}, set()),
+            # Sans les frais, les tendances sortent quand même.
+            (("fees",), {"sparcero_etfs"}, set()),
+            (("trends",), {"trends"}, set()),
             (("securities",), {"esma_securities"}, set()),
             (
                 ("sec", "france"),
@@ -1270,7 +1312,7 @@ class TestJob:
     def test_everything_down_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        everything = ("euronext", "france", "companies", "sec", "securities")
+        everything = ("euronext", "france", "companies", "sec", "rates", "securities")
         assert self._run(monkeypatch, tmp_path, down=everything) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
 
@@ -1292,7 +1334,11 @@ class TestJob:
                 "secret SEC_CONTACT absent",
                 {"sec_companies", "sec_accounts", "sec_reference_prices", "sec_releases"},
             ),
-            ({"key": ""}, "secret SPARCERO_API_KEY absent", {"sparcero_prices"}),
+            (
+                {"key": ""},
+                "secret SPARCERO_API_KEY absent",
+                {"sparcero_prices", "sparcero_etfs", "trends"},
+            ),
         ],
     )
     def test_missing_secret_is_named(

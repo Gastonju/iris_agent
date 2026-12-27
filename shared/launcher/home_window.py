@@ -52,7 +52,7 @@ from shared.launcher.article_reader_screen import (
 from shared.launcher.calendar_page import AccountControls, CalendarControls, CalendarPage
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.email_coach_screen import build_email_coach_screen
-from shared.launcher.ideas_page import IdeasPage, build_new_ideas_card, ideas_tile
+from shared.launcher.ideas_page import build_new_ideas_card, ideas_tile
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
@@ -71,6 +71,7 @@ from shared.launcher.module_screen import (
     build_module_row,
     module_tile,
 )
+from shared.launcher.portfolio_screen import PortfolioScreen
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import (
     POMODORO_PHASE_WORK,
@@ -83,7 +84,6 @@ from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
 from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.qml_title_bar_widget import TitleBarQmlWidget
 from shared.launcher.securities_controls import PortfolioControls
-from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.time_format import (
     SURVEILLANCE_END_HOUR,
     SURVEILLANCE_START_HOUR,
@@ -169,20 +169,19 @@ OVERVIEW_DAY_END_HOUR = 20
 SCREEN_CONSENTS = "consents"
 SCREEN_TODO = "todo"
 SCREEN_CALENDAR = "calendar"
-SCREEN_IDEAS = "ideas"
-SCREEN_SECURITIES = "securities"
 SCREEN_FOCUS_GUARD_DETAIL = "focus_guard_detail"
 SCREEN_WRITING_COACH_DETAIL = "writing_coach_detail"
 SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
 SCREEN_TUTOR_DETAIL = "tutor_detail"
 SCREEN_EMAIL_COACH_DETAIL = "email_coach_detail"
+SCREEN_PORTFOLIO_DETAIL = "portfolio_detail"
 # Page de réglages de chaque module décrit par `ModuleControls`.
 _MODULE_SCREENS = {
     WRITING_COACH_KEY: SCREEN_WRITING_COACH_DETAIL,
     EMAIL_COACH_KEY: SCREEN_EMAIL_COACH_DETAIL,
     ARTICLE_READER_KEY: SCREEN_ARTICLE_READER_DETAIL,
     TUTOR_KEY: SCREEN_TUTOR_DETAIL,
-    PORTFOLIO_KEY: SCREEN_IDEAS,
+    PORTFOLIO_KEY: SCREEN_PORTFOLIO_DETAIL,
 }
 # Accord demandé par chacun : titre et description (textes sources en français). Email Coach
 # n'en a pas à lui : il partage celui de Writing Coach.
@@ -841,8 +840,8 @@ class HomeWindow(QMainWindow):
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
         # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
-        # choisi, seraient perdus. Celles du Portfolio se mettent à jour seules.
-        kept = (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_IDEAS, SCREEN_SECURITIES)
+        # choisi, seraient perdus. Celle du Portfolio se met à jour seule.
+        kept = (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_PORTFOLIO_DETAIL)
         if self._active_screen not in kept:
             self._rebuild()
 
@@ -1269,10 +1268,6 @@ class HomeWindow(QMainWindow):
                 on_form=self._open_todo_form,
                 accounts=self._agenda_accounts,
             )
-        if self._active_screen == SCREEN_IDEAS and self._portfolio is not None:
-            return IdeasPage(theme, self._portfolio)
-        if self._active_screen == SCREEN_SECURITIES and self._portfolio is not None:
-            return SecuritiesPage(theme, self._portfolio)
         if self._active_screen == SCREEN_WRITING_COACH_DETAIL and self._writing_coach is not None:
             return build_writing_coach_screen(
                 theme,
@@ -1301,6 +1296,10 @@ class HomeWindow(QMainWindow):
                 on_back=lambda: self._navigate(SCREEN_MODULES),
                 on_changed=self._rebuild,
             )
+        if self._active_screen == SCREEN_PORTFOLIO_DETAIL and self._portfolio is not None:
+            return PortfolioScreen(
+                theme, self._portfolio, on_back=lambda: self._navigate(SCREEN_MODULES)
+            )
         return self._build_home_screen(theme)
 
     def _open_todo_form(self, start: date | TodoItem) -> None:
@@ -1328,7 +1327,7 @@ class HomeWindow(QMainWindow):
                 body_layout.addWidget(soon)
         if self._portfolio is not None:
             new_ideas = build_new_ideas_card(
-                theme, self._portfolio, lambda: self._navigate(SCREEN_IDEAS)
+                theme, self._portfolio, lambda: self._navigate(SCREEN_PORTFOLIO_DETAIL)
             )
             if new_ideas is not None:
                 body_layout.addWidget(new_ideas)
@@ -1343,14 +1342,9 @@ class HomeWindow(QMainWindow):
             planner_entries.append(("todo", tr("À faire"), SCREEN_TODO))
             if self._calendar is not None:
                 planner_entries.append(("meeting", tr("Calendrier"), SCREEN_CALENDAR))
-        portfolio_entries = []
-        if self._portfolio is not None:
-            portfolio_entries.append(("portfolio", tr("Idées"), SCREEN_IDEAS))
-            portfolio_entries.append(("search", tr("Actions et ETF"), SCREEN_SECURITIES))
         nav_entries: list[tuple[str, str, str]] = [
             ("home", tr("Accueil"), SCREEN_HOME),
             *planner_entries,
-            *portfolio_entries,
             ("chart", tr("Bilan"), SCREEN_OVERVIEW),
             ("grid", tr("Modules"), SCREEN_MODULES),
             ("shield", tr("Consentements"), SCREEN_CONSENTS),
@@ -1688,6 +1682,7 @@ class HomeWindow(QMainWindow):
                         on_configure=partial(self._navigate, _MODULE_SCREENS[module.key]),
                         on_changed=self._rebuild,
                         on_open=self._window_opener(module.key),
+                        is_settings_only=module.key != PORTFOLIO_KEY,
                     )
                 )
             elif module.is_active:

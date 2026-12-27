@@ -87,7 +87,7 @@ class TestEveryFamily:
     def test_every_json_family_has_its_own_check(self) -> None:
         checks = [family.check for family in datasets.FAMILIES if not family.columns]
         assert None not in checks
-        assert len(set(checks)) == len(checks) == 5
+        assert len(set(checks)) == len(checks) == 6
 
     def test_json_family_without_a_check_is_never_published(self, tmp_path: Path) -> None:
         family = Family("other.json.gz", datasets.AMERICAN_ACCOUNTS.source)

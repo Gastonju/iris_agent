@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any, Protocol
 
 from shared.launcher.ideas_controls import IdeasControls
+from shared.launcher.trends_controls import TrendBookItem
 from shared.module_status import ModuleStatus
 
 
@@ -106,4 +107,19 @@ class PortfolioControls(IdeasControls, Protocol):
     @property
     def securities(self) -> SecuritiesControls:
         """Recherche d'une action ou d'un ETF."""
+        ...
+
+    @property
+    def trends(self) -> TrendBookItem | None:
+        """Tendances dans la devise choisie, `None` si rien n'est encore arrivé."""
+        ...
+
+    @property
+    def are_trends_outdated(self) -> bool:
+        """Leurs cours sont trop vieux pour être montrés."""
+        ...
+
+    @property
+    def trend_notices(self) -> Sequence[str]:
+        """Mentions demandées par les fournisseurs de ces données."""
         ...

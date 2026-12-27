@@ -16,14 +16,17 @@ from PySide6.QtWidgets import QApplication
 from modules.portfolio import portfolio
 from modules.portfolio.adapters import published_file
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
+from modules.portfolio.adapters.trends_feed import TrendsFeed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import IdeaBook, Market, Region, SearchSteps, Theme
+from modules.portfolio.entities.trend import Gains, TrendBook
 from modules.portfolio.portfolio import Portfolio
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 from shared.web_file import WebFile
 from tests._ideas import LAST_DAY, book, edition, foreign_idea, idea, tracked
 from tests._statements import TODAY
+from tests._trends import trend_book
 
 _RELEASE = "https://github.com/Gastonju/iris_agent/releases/download/market-data/"
 
@@ -259,7 +262,11 @@ class _Bench:
     def restart(self) -> Portfolio:
         feed = IdeasFeed(self._folder / "pc", self.site)
         self.module = Portfolio(
-            self.settings, feed, run=self.waiting.append, today=lambda: self.today
+            self.settings,
+            feed,
+            run=self.waiting.append,
+            today=lambda: self.today,
+            trends_feed=TrendsFeed(self._folder / "trends", self.site),
         )
         self.module.changed.connect(self._count)
         return self.module
@@ -317,7 +324,8 @@ class TestModule:
         monkeypatch.setattr(portfolio, "datetime", InNewYork)
         assert InNewYork.now().date() == TODAY - timedelta(1)
         settings, feed = SettingsStore(tmp_path / "settings.json"), IdeasFeed(tmp_path / "pc", site)
-        module = Portfolio(settings, feed, run=lambda work: work())
+        trends = TrendsFeed(tmp_path / "trends", site)
+        module = Portfolio(settings, feed, run=lambda work: work(), trends_feed=trends)
         module._ask()
         assert module.book == book()
 
@@ -509,6 +517,65 @@ class TestCurrency:
     def test_a_damaged_choice_means_euros(self, bench: _Bench, saved: object) -> None:
         bench.settings.set("portfolio_currency", saved)
         assert bench.receive(in_dollars=book(ideas=())).currency is Currency.EURO
+
+
+class TestTrends:
+    """Un second fichier, qui peut manquer sans gêner les idées, et l'inverse."""
+
+    @staticmethod
+    def _publish(bench: _Bench, in_dollars: TrendBook | None = None) -> None:
+        books = {Currency.EURO: trend_book(), Currency.DOLLAR: in_dollars or trend_book()}
+        bench.site.put(edition(bench._folder / "robot", book(), trends=books))
+
+    def test_they_come_with_the_ideas_and_say_their_sources(self, bench: _Bench) -> None:
+        self._publish(bench)
+        bench.module.start()
+        assert (bench.module.trends, bench.module.trend_notices) == (None, ())
+        assert not bench.module.are_trends_outdated
+        bench.work()
+        assert bench.module.trends == trend_book()
+        assert "ETF data by Sparcero" in "\n".join(bench.module.trend_notices)
+        assert bench.changes == 1
+
+    def test_they_are_measured_again_in_the_chosen_currency(self, bench: _Bench) -> None:
+        dollars = trend_book(world=Gains(0.04, 0.06, 0.31))
+        self._publish(bench, dollars)
+        bench.module.start()
+        bench.work()
+        bench.module.choose_currency("USD")
+        assert bench.module.trends == dollars
+
+    def test_ideas_do_without_them(self, bench: _Bench) -> None:
+        module = bench.receive()
+        assert module.trends is None
+        assert module.ideas == book().ideas
+        assert module.status is ModuleStatus.RUNNING
+
+    def test_they_do_without_new_ideas(self, bench: _Bench) -> None:
+        self._publish(bench)
+        del bench.site.files[bench.site.data_name]
+        bench.module.start()
+        bench.work()
+        assert bench.module.trends == trend_book()
+        assert bench.module.book is None
+
+    def test_the_last_ones_stay_when_the_internet_is_gone(self, bench: _Bench) -> None:
+        self._publish(bench)
+        bench.module.start()
+        bench.work()
+        bench.site.files.clear()
+        bench.work()
+        assert bench.module.trends == trend_book()
+        bench.restart().start()
+        assert bench.module.trends == trend_book()
+
+    def test_old_prices_say_nothing_any_more(self, bench: _Bench) -> None:
+        self._publish(bench)
+        bench.module.start()
+        bench.work()
+        assert not bench.module.are_trends_outdated
+        bench.today = TODAY + timedelta(days=15)
+        assert bench.module.are_trends_outdated
 
 
 class TestNewIdeas:
