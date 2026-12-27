@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from modules.portfolio.entities.accounting_standard import US_GAAP
@@ -154,6 +154,9 @@ def test_ratios_do_not_depend_on_the_currency_unit(
 
 @_thorough
 @given(_COMPANIES)
+# Un compte à découvert, sans autre chiffre sur la trésorerie, puis avec.
+@example([{"cash": -1.0, "noncurrent_debt": 0.0}])
+@example([{"cash": -1.0, "cash_and_investments": 0.0, "noncurrent_debt": 0.0}])
 def test_accounting_identities_hold(years: list[dict[str, float]]) -> None:
     (statement, *_) = _history(years).years
     found = {quantity: find_amount(statement, quantity) for quantity in Measure}
@@ -169,7 +172,7 @@ def test_accounting_identities_hold(years: list[dict[str, float]]) -> None:
         treasury = raw[Figure.CASH] + raw.get(Figure.SHORT_TERM_INVESTMENTS, Decimal(0))
         if Figure.SHORT_TERM_INVESTMENTS not in raw:
             # Un seul chiffre pour les deux ne vaut que s'il comprend toute la trésorerie.
-            treasury = max(treasury, raw.get(Figure.CASH_AND_INVESTMENTS, Decimal(0)))
+            treasury = max(treasury, raw.get(Figure.CASH_AND_INVESTMENTS, treasury))
         assert values[Measure.NET_DEBT] == values[Measure.TOTAL_DEBT] - treasury
     if Measure.INVESTED_CAPITAL in values:
         owed = values[Measure.NET_DEBT_WITH_LEASES]
