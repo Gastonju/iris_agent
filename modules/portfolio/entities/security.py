@@ -36,6 +36,7 @@ class Security:
         places: Nombre de lieux d'Europe où il s'échange. Un grand nombre signale un titre connu.
         aliases: Mots que d'autres bourses emploient pour lui, en minuscules, comme « bmw » pour
             Bayerische Motoren Werke.
+        issuer: Code LEI de la société qui l'a émis, vide s'il n'est pas sûr.
     """
 
     isin: str
@@ -44,3 +45,4 @@ class Security:
     income: Income | None
     places: int
     aliases: tuple[str, ...] = ()
+    issuer: str = ""

@@ -241,16 +241,22 @@ def write_securities(day: date, securities: Iterable[Security], directory: Path)
         directory / SECURITIES.file_name(),
         SECURITIES,
         (
-            (s.isin, s.name, " ".join(s.aliases), s.kind, s.income or "", s.places, day)
+            (s.isin, s.name, " ".join(s.aliases), s.kind, s.income or "", s.places, day, s.issuer)
             for s in securities
         ),
     )
 
 
 def published_securities_day(directory: Path) -> date | None:
-    """Jour de la liste des titres déjà publiée, `None` s'il n'y en a pas."""
+    """Jour de la liste des titres déjà publiée.
+
+    Returns:
+        `None` s'il n'y en a pas, ou s'il lui manque une colonne ajoutée depuis : à refaire.
+    """
     rows = _read_table(directory / SECURITIES.file_name())
-    return date.fromisoformat(rows[0][-1]) if rows else None
+    if not rows or len(rows[0]) < len(SECURITIES.columns):
+        return None
+    return date.fromisoformat(rows[0][SECURITIES.columns.index("listed_on")])
 
 
 def write_releases(found: ReleaseDay, directory: Path) -> Path:

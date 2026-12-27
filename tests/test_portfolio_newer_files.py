@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -183,7 +184,10 @@ class TestAdditions:
         rows = list(csv.reader(io.StringIO(text)))
         wider = [[*row, "added_later" if rank == 0 else "1"] for rank, row in enumerate(rows)]
         assert read_securities("\n".join(map(",".join, wider))) == known
-        for damaged in ([row[:-1] for row in rows], [wider[0], *rows[1:]]):
+        # Une liste d'avant l'ajout du code des sociétés se lit encore.
+        older = read_securities("\n".join(",".join(row[:-1]) for row in rows))
+        assert older == (known[0], tuple(replace(each, issuer="") for each in known[1]))
+        for damaged in ([row[:-2] for row in rows], [wider[0], *rows[1:]]):
             with pytest.raises(ValueError):
                 read_securities("\n".join(map(",".join, damaged)))
 

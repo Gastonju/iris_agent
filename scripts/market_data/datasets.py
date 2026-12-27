@@ -15,8 +15,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NoReturn
 
+from modules.portfolio.adapters.published_securities import ADDED_COLUMNS, read_securities
 from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
-from modules.portfolio.adapters.published_securities import read_securities
 from modules.portfolio.adapters.typed_json import NewerVersion
 from scripts.market_data import sources
 from scripts.market_data.record_checks import (
@@ -63,6 +63,7 @@ class Family:
         pattern: Nom du fichier, avec `{part}` à la place de la partie.
         source: D'où viennent les données.
         columns: Colonnes d'un tableau CSV ; vide pour un fichier JSON.
+        added: Les dernières d'entre elles, absentes des fichiers préparés avant leur ajout.
         check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
         count: Nombre de lignes d'un fichier JSON, pour voir s'il en perd : ses entrées, sauf
             mention contraire.
@@ -87,6 +88,7 @@ class Family:
     history: timedelta = timedelta(0)
     part_shape: str = _PERIOD
     may_shrink: bool = False
+    added: tuple[str, ...] = ()
 
     def file_name(self, part: str = "") -> str:
         """Nom du fichier d'une partie, comme `2026-12`."""
@@ -202,6 +204,7 @@ SECURITIES = Family(
     days=("listed_on",),
     completed=True,
     reread=read_securities,
+    added=ADDED_COLUMNS,
 )
 # Ses entrées sont des rubriques : leur nombre change avec la version du fichier, et ne dirait pas
 # qu'une idée suivie a disparu du bilan.
@@ -312,7 +315,8 @@ def check_dataset(path: Path, family: Family, today: date) -> Content:
 
 def _check_table(text: str, family: Family) -> Content:
     table = csv.DictReader(io.StringIO(text))
-    if tuple(table.fieldnames or ()) != family.columns:
+    older = family.columns[: len(family.columns) - len(family.added)]
+    if tuple(table.fieldnames or ()) not in (family.columns, older):
         raise InvalidDataset("colonnes inattendues")
     records = 0
     days: set[str] = set()
