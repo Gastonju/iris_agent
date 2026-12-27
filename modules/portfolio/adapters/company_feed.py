@@ -1,7 +1,8 @@
 """De quoi faire la fiche d'une société : ses comptes, ceux de ses semblables, et leurs cours.
 
-Un PC télécharge le répertoire de toutes les sociétés, puis les comptes de tout un métier. La
-demande ne dit donc jamais quelle société intéresse la personne.
+Un PC télécharge le répertoire de toutes les sociétés, ce que tous les dirigeants achètent et
+vendent, puis les comptes de tout un métier. La demande ne dit donc jamais quelle société intéresse
+la personne.
 """
 
 from __future__ import annotations
@@ -20,15 +21,17 @@ from modules.portfolio.adapters.published_groups import (
     read_member,
     same_business,
 )
+from modules.portfolio.adapters.published_insiders import read_insiders
 from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, read_directory
 from modules.portfolio.adapters.shared_feeds import SharedFeed
+from modules.portfolio.entities.insider_trade import InsiderBook
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
 from modules.portfolio.entities.profile import CompanyRecord
 from modules.portfolio.entities.quote import Quote
 from modules.portfolio.use_cases.quote_company import with_quote
 from shared.web_file import web_file
 
-_DIRECTORY = "company-directory"
+_DIRECTORY, _INSIDERS = "company-directory", "insider-trades"
 _AMERICAN, _FRENCH = "accounts-us", "accounts"
 # Les cours, et la preuve des divisions d'actions, viennent de ces sources.
 _CREDITED = ("sparcero_prices", "euronext_prices", "sec_reference_prices", "ecb_rates")
@@ -68,6 +71,10 @@ class CompanyFeed:
         self.directory: SharedFeed[CompanyDirectory] = SharedFeed(
             PublishedFile(_DIRECTORY, _CREDITED, self._folder / _DIRECTORY, download),
             read_directory,
+        )
+        self.insiders: SharedFeed[InsiderBook] = SharedFeed(
+            PublishedFile(_INSIDERS, ("sec_insiders",), self._folder / _INSIDERS, download),
+            read_insiders,
         )
 
     def accounts(self, group: str) -> SharedFeed[Accounts]:

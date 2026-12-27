@@ -26,6 +26,7 @@ from modules.portfolio.adapters.published_index_funds import (
     UnreadableIndexFunds,
     read_index_funds,
 )
+from modules.portfolio.adapters.published_insiders import UnreadableInsiders, read_insiders
 from modules.portfolio.adapters.published_news import UnreadableNews, read_news
 from modules.portfolio.adapters.published_quotes import UnreadableDirectory, read_directory
 from modules.portfolio.adapters.published_rates import UnreadableRates, read_rates
@@ -237,6 +238,20 @@ def check_fund_contents(content: Mapping[str, Any], today: date) -> dict[str, st
     except UnreadableContents as error:
         return {"fund_contents": str(error)}
     return {}
+
+
+def check_insiders(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les opérations des dirigeants, en les relisant comme le fera l'application."""
+    try:
+        read_insiders(content, today)
+    except UnreadableInsiders as error:
+        return {"insiders": str(error)}
+    return {}
+
+
+def count_followed_companies(content: Mapping[str, Any]) -> int:
+    """Nombre de sociétés d'un fichier déjà contrôlé."""
+    return len(content["companies"])
 
 
 def check_index_funds(content: Mapping[str, Any], today: date) -> dict[str, str]:

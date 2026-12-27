@@ -37,6 +37,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | SEC, registre des dépôts (`sec_registers`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, levées de fonds (`sec_raises`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, contenu des fonds américains (`sec_funds`) | `verified` | 2026-12-27 | Oui | Oui |
+| SEC, achats et ventes des dirigeants (`sec_insiders`) | `verified` | 2026-12-27 | Oui | Oui |
 | ETF d'un même indice comparés par Iris (`index_funds`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 | CORDIS, sociétés aidées par l'Union (`cordis`) | `restricted` | 2026-12-26 | Les faits oui ; jamais le titre ni la description d'un projet | **Pas avant d'avoir la réponse sur les noms** |
 | Jeunes sociétés réunies par Iris (`young_companies`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
@@ -580,6 +581,30 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Exactitude** : un fonds européen qui suit le même indice peut contenir autre chose. La page écrit donc
   « estimation », donne la date du rapport, et dit quand il s'agit d'un indice voisin.
 - **Limite commerciale** : aucune trouvée chez la SEC.
+
+## SEC, achats et ventes des dirigeants : `sec_insiders`
+
+- **Statut** : `verified`, relu le 2026-12-27.
+- **Preuve** : la même page que pour les comptes des sociétés, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions) :
+  « *All Government-created content on sec.gov and EDGAR public filing content are free to access and
+  reuse.* »
+- **Données** : le « formulaire 4 », que les dirigeants et administrateurs déposent dans les deux jours
+  ouvrés quand ils achètent ou vendent des actions de leur société. Iris publie, pour chaque société de
+  son répertoire et sur six mois, le jour, le sens et le montant de ces opérations, et si elles étaient
+  prévues à l'avance par un calendrier (`insider-trades.json.gz`).
+- **Ce qui n'est jamais publié ni gardé : le nom de ces personnes**, leur adresse, leur fonction et leur
+  signature. Une marque de huit signes, différente d'une société à l'autre, sert seulement à compter une
+  personne une fois. Ces déclarations restent publiques à la SEC, et la fiche y mène.
+- **Ce qui n'y est pas** : les actions reçues comme salaire, les dons, les impôts payés en actions, les
+  opérations de moins de 10 000 dollars, celles d'un gros actionnaire qui ne dirige rien, et les
+  déclarations corrigées après coup (« 4/A »).
+- **Le silence n'est pas une réponse** : les dirigeants des groupes d'Europe, du Royaume-Uni, de Suisse, du
+  Canada, de Corée et du Chili en sont [dispensés par la SEC](https://www.federalregister.gov/documents/2026/03/10/2026-04613/order-granting-directors-and-officers-of-certain-foreign-private-issuers-an-exemption-from-the),
+  parce qu'ils déclarent dans leur pays. La fiche ne dit donc « aucun achat » que pour une société dont
+  les dirigeants ont déjà déposé quelque chose.
+- **Exactitude** : ces personnes remplissent elles-mêmes le formulaire. Un prix sans rapport avec le cours,
+  ou une date à venir, fait écarter la déclaration entière.
+- **Limite commerciale** : aucune trouvée.
 
 ## ETF d'un même indice comparés par Iris : `index_funds`
 

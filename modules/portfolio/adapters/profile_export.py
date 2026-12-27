@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
+from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
@@ -21,6 +22,7 @@ from modules.portfolio.entities.comparison import (
     PeerComparison,
     PeerMetric,
 )
+from modules.portfolio.entities.insider_trade import InsiderSummary
 from modules.portfolio.entities.insight import Insight, Trend
 from modules.portfolio.entities.metric import ENGINE_VERSION, Category, Metric
 from modules.portfolio.entities.price_story import Expectation
@@ -41,6 +43,10 @@ FORMAT_VERSION = 1
 DISCLAIMER = (
     "Iris n'est pas un conseiller financier. Cette fiche décrit des comptes publiés : elle ne dit "
     "ni d'acheter, ni de vendre."
+)
+# Toutes les déclarations des dirigeants d'une société, sur le site de la SEC.
+_INSIDERS_PAGE = (
+    "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={company}&type=4&owner=only"
 )
 SCOPE = "Comptes consolidés : la société et toutes ses filiales, jamais la maison mère seule."
 
@@ -387,6 +393,26 @@ def _quality(profile: FinancialProfile) -> Row:
             {"published": filing.published.isoformat(), "source": filing.source}
             for filing in sorted(filings, key=lambda f: (f.published, f.source), reverse=True)
         ],
+    }
+
+
+def export_insiders(summary: InsiderSummary, company: str) -> Row:
+    """Ce que les dirigeants ont acheté et vendu, en données simples.
+
+    Args:
+        summary: Leurs opérations.
+        company: Numéro de la société à la SEC.
+
+    Returns:
+        La période, le nombre de personnes et les montants en dollars de chaque côté, `None` si
+        personne n'y est, et l'adresse de leurs déclarations.
+    """
+    return {
+        "since": summary.since.isoformat(),
+        "until": summary.until.isoformat(),
+        "buyers": asdict(summary.buyers) if summary.buyers else None,
+        "sellers": asdict(summary.sellers) if summary.sellers else None,
+        "source": _INSIDERS_PAGE.format(company=company),
     }
 
 

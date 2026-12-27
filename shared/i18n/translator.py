@@ -2395,9 +2395,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Lire la fiche d'une société": "Read a company's sheet",
     "Comptes publiés, indicateurs comparés au passé et aux semblables, points à vérifier, vie "
-    "en bourse, limites et sources.": (
+    "en bourse, achats et ventes des dirigeants, limites et sources.": (
         "Published accounts, metrics compared with the past and with peers, points to check, life "
-        "on the stock market, limits and sources."
+        "on the stock market, purchases and sales by insiders, limits and sources."
     ),
     "Voir d'où vient un chiffre": "See where a figure comes from",
     "Pour un indicateur de la fiche : sa formule, les montants publiés qui le composent, et le "
@@ -2625,6 +2625,39 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Effacer": "Erase",
     "Voir les {n} titres": "See all {n} securities",
+    "Ce que font ses dirigeants": "What its insiders are doing",
+    "Du {start} au {end}, d'après leurs déclarations :": (
+        "From {start} to {end}, according to their filings:"
+    ),
+    "Un dirigeant ou administrateur a acheté des actions, pour {value}.": (
+        "One officer or director bought shares, for {value}."
+    ),
+    "{n} dirigeants ou administrateurs ont acheté des actions, pour {value}.": (
+        "{n} officers or directors bought shares, for {value}."
+    ),
+    "Aucun dirigeant ni administrateur n'a acheté d'actions.": (
+        "No officer or director bought shares."
+    ),
+    "Un dirigeant ou administrateur en a vendu, pour {value}.": (
+        "One officer or director sold some, for {value}."
+    ),
+    "{n} dirigeants ou administrateurs en ont vendu, pour {value}.": (
+        "{n} officers or directors sold some, for {value}."
+    ),
+    "Aucun n'en a vendu.": "None of them sold any.",
+    "Part prévue à l'avance par un calendrier : {share}.": (
+        "Share planned in advance on a schedule: {share}."
+    ),
+    "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une maison, ne pas tout "
+    "garder au même endroit. Un achat en dit un peu plus, sans rien garantir. Iris ne compte ni "
+    "les actions reçues comme salaire, ni les opérations de moins de 10 000 dollars. Un "
+    "administrateur déclare aussi celles d'un fonds qu'il représente.": (
+        "An insider sells for many reasons: paying a tax, buying a house, not keeping everything "
+        "in one place. A purchase says a little more, without guaranteeing anything. Iris counts "
+        "neither shares received as pay nor trades under 10,000 dollars. A director also reports "
+        "those of a fund they represent."
+    ),
+    "Voir leurs déclarations": "See their filings",
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

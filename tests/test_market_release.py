@@ -49,6 +49,7 @@ from scripts.market_data import (
     histories,
     ideas,
     index_funds,
+    insiders,
     legacy,
     listed_securities,
     living_costs,
@@ -1317,6 +1318,7 @@ class TestJob:
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
             (histories, "prepare_histories", write_prices_of_the_week),
             (fund_contents, "update_contents", source("funds", None)),
+            (insiders, "update_insiders", source("insiders", None)),
             (index_funds, "prepare_index_funds", source("index_funds", None)),
             (stock_debuts, "read_registers", source("registers", registers)),
             (private_raises, "read_raises", source("raises", Raises((raised(),), _DAY))),
@@ -1511,6 +1513,7 @@ class TestJob:
             # La comparaison des ETF attend le contenu des indices : celle d'hier reste en ligne.
             (("funds",), {"sec_funds"}, {"index_funds"}),
             (("index_funds",), {"index_funds"}, set()),
+            (("insiders",), {"sec_insiders"}, set()),
             (("registers",), {"sec_registers"}, {"sec_raises"}),
             (("raises",), {"sec_raises"}, set()),
             (("startups",), {"cordis"}, set()),
@@ -1560,7 +1563,7 @@ class TestJob:
         everything = (
             "euronext france companies sec rates securities press "
             "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
-            "funds registers young".split()
+            "funds registers young insiders".split()
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
@@ -1588,6 +1591,7 @@ class TestJob:
                     "sec_releases",
                     "sec_registers",
                     "sec_funds",
+                    "sec_insiders",
                 },
             ),
             (

@@ -41,6 +41,7 @@ from tests._companies import (
     COMPANIES,
     FIGMA,
     FIGMA_ISIN,
+    JPMORGAN_ISIN,
     LOREAL,
     MICROSOFT,
     MICROSOFT_ISIN,
@@ -324,6 +325,52 @@ class TestSheets:
         first()
         assert sheets.sheet is not None
         assert (sheets.sheet.code, sheets.sheet.status) == (TOTAL, ModuleStatus.RUNNING)
+
+    def test_it_says_what_insiders_did_only_when_that_is_known(self, bench: CompanyBench) -> None:
+        sheets = bench.opened()
+        for code, told in (
+            (APPLE_ISIN, True),
+            (MICROSOFT_ISIN, True),
+            # Ses dirigeants n'ont jamais rien déclaré : « aucun achat » serait une invention.
+            (JPMORGAN_ISIN, False),
+            (FIGMA_ISIN, False),
+            (TOTAL, False),
+        ):
+            sheets.show(code)
+            bench.work()
+            assert sheets.sheet is not None and sheets.sheet.status is ModuleStatus.RUNNING
+            assert ("insiders" in sheets.sheet.document) is told, code
+        sheets.show(APPLE_ISIN)
+        bench.work()
+        assert sheets.sheet.document["insiders"] == {
+            "since": "2026-10-01",
+            "until": "2026-12-23",
+            "buyers": {"people": 2, "value": 1_400_000, "planned": 0.0},
+            "sellers": {"people": 1, "value": 40_000_000, "planned": 0.75},
+            "source": (
+                "https://www.sec.gov/cgi-bin/browse-edgar"
+                "?action=getcompany&CIK=320193&type=4&owner=only"
+            ),
+        }
+
+    def test_what_insiders_did_joins_a_sheet_already_open(self, bench: CompanyBench) -> None:
+        bench.publish()
+        late = {name: data for name, data in bench.files.items() if "insider" in name}
+        assert late
+        for name in late:
+            del bench.files[name]
+        bench.sheets.open()
+        bench.work()
+        bench.sheets.show(APPLE_ISIN)
+        bench.work()
+        assert bench.sheets.sheet is not None
+        assert "insiders" not in bench.sheets.sheet.document
+        # Le lendemain, le fichier est là.
+        bench.files |= late
+        bench.today += timedelta(days=1)
+        bench.sheets.open()
+        bench.work()
+        assert "insiders" in bench.sheets.sheet.document
 
     def test_a_company_without_accounts_yet_is_unavailable(self, bench: CompanyBench) -> None:
         """Le jour d'avant son premier rapport, une société cotée n'a rien à montrer."""

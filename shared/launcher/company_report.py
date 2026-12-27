@@ -107,6 +107,7 @@ def report_html(texts: CompanyTexts, notices: Sequence[str]) -> str:
         _heading(tr("5. Ce qui peut changer")),
         *map(_paragraph, texts.ahead()),
         *_price_story(texts.study),
+        *_insiders(texts.study),
         *_changes(tr("Ce qui a changé en un an"), texts.year_changes()),
         *_changes(tr("Ce qui a changé au dernier trimestre"), texts.quarter_changes()),
         _heading(tr("À vérifier dans les comptes")),
@@ -135,6 +136,17 @@ def _price_story(study: StudyTexts) -> list[str]:
         needed = (tr("Ce qu'il faut"), *(needed for _, needed in needs.cases))
         parts.append(_table(titles, [needed]))
     return [*parts, *(_paragraph(note, "small") for note in needs.notes)]
+
+
+def _insiders(study: StudyTexts) -> list[str]:
+    sentences = study.insiders()
+    if not sentences:
+        return []
+    return [
+        _heading(tr("Ce que font ses dirigeants")),
+        *map(_paragraph, sentences),
+        _paragraph(f"{study.insiders_note()} {study.insiders_source}", "small"),
+    ]
 
 
 def _heading(text: str) -> str:

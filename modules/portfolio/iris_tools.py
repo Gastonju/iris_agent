@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum, auto
@@ -22,6 +23,7 @@ from modules.portfolio.adapters.securities_feed import SecuritiesFeed
 from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.company_dossier import Dossier, build_dossier
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.insider_trade import InsiderBook
 from modules.portfolio.entities.listed_company import CompanyDirectory
 from modules.portfolio.entities.risk import Review
 from modules.portfolio.holdings import review_in_market
@@ -131,10 +133,14 @@ class IrisTools:
         self._sources, self._writers = sources, writers
         self._may, self._currency, self._today = may, currency, today
         directory, market = sources.companies.directory, sources.market
+        insiders = sources.companies.insiders
         self._directory: _Daily[Edition[CompanyDirectory]] = _Daily(
             lambda day: directory.refresh(day) or directory.saved(day)
         )
         self._market: _Daily[Market] = _Daily(lambda day: market.refresh(day) or market.saved(day))
+        self._insiders: _Daily[Edition[InsiderBook]] = _Daily(
+            lambda day: insiders.refresh(day) or insiders.saved(day)
+        )
         self._search: _Daily[SecuritySearch] = _Daily(lambda _: self._read_securities())
 
     def all(self) -> tuple[Tool, ...]:
@@ -156,7 +162,7 @@ class IrisTools:
                 tr("Lire la fiche d'une société"),
                 tr(
                     "Comptes publiés, indicateurs comparés au passé et aux semblables, points à "
-                    "vérifier, vie en bourse, limites et sources."
+                    "vérifier, vie en bourse, achats et ventes des dirigeants, limites et sources."
                 ),
                 {"isin": isin},
                 lambda given: "\n\n".join(self._write(self._dossier(given["isin"]))),
@@ -210,11 +216,13 @@ class IrisTools:
         company = known.content.find(isin.strip().upper())
         if company is None:
             raise ToolRefusal(tr(_NO_COMPANY))
-        try:
-            market: Market | None = self._market.get(today)
-        except ToolRefusal:
-            # Sans les cours, la fiche garde tous ses comptes.
-            market = None
+        market: Market | None = None
+        insiders: Edition[InsiderBook] | None = None
+        # Sans les cours, ou sans les achats des dirigeants, la fiche garde tous ses comptes.
+        with suppress(ToolRefusal):
+            market = self._market.get(today)
+        with suppress(ToolRefusal):
+            insiders = self._insiders.get(today)
         try:
             dossier = build_dossier(
                 self._sources.companies,
@@ -223,6 +231,7 @@ class IrisTools:
                 known,
                 today,
                 market,
+                insiders,
                 (self._currency(), None),
             )
         except UnreadableCompany as error:

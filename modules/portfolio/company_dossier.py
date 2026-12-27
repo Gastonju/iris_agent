@@ -13,9 +13,10 @@ from typing import Any
 from modules.portfolio.adapters.company_feed import CompanyFeed, gather_company
 from modules.portfolio.adapters.holdings_feeds import Market
 from modules.portfolio.adapters.market_export import export_market
-from modules.portfolio.adapters.profile_export import export_profile
+from modules.portfolio.adapters.profile_export import export_insiders, export_profile
 from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.insider_trade import InsiderBook
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
 from modules.portfolio.entities.own_report import OwnAccounts, is_outdated
 from modules.portfolio.entities.price_story import MarketView
@@ -28,8 +29,9 @@ from modules.portfolio.use_cases.explain_price import explain_price
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from modules.portfolio.use_cases.quote_company import quote_from_history, with_quote
 from modules.portfolio.use_cases.read_prices import read_prices
+from modules.portfolio.use_cases.sum_up_insiders import sum_up_insiders
 
-_MARKET, _TICKERS, _OWN_REPORT = "market", "tickers", "own_report"
+_MARKET, _TICKERS, _OWN_REPORT, _INSIDERS = "market", "tickers", "own_report", "insiders"
 
 # Devise de la personne, et ce que l'argent sans risque y rapporte.
 Basis = tuple[Currency, float | None]
@@ -41,8 +43,9 @@ class Dossier:
 
     Attributes:
         document: En données simples, voir `profile_export`. Y sont joints ses codes en bourse, sa
-            vie en bourse quand les cours sont là, voir `market_export`, et ce qu'Iris a pu vérifier
-            quand les comptes viennent d'un rapport ouvert par la personne.
+            vie en bourse quand les cours sont là, voir `market_export`, ce que ses dirigeants
+            achètent et vendent s'ils le déclarent, et ce qu'Iris a pu vérifier quand les comptes
+            viennent d'un rapport ouvert par la personne.
         notices: Mentions à montrer avec lui.
         profile: La fiche dont vient ce document, pour la comparer à un jour passé.
     """
@@ -59,6 +62,7 @@ def build_dossier(
     known: Edition[CompanyDirectory],
     today: date,
     market: Market | None,
+    insiders: Edition[InsiderBook] | None,
     basis: Basis,
 ) -> Dossier | None:
     """Calcule le dossier d'une société. Bloquant : jamais sur le fil Qt.
@@ -70,6 +74,7 @@ def build_dossier(
         known: Répertoire de toutes les sociétés.
         today: Date du jour.
         market: Les cours, `None` s'ils ne sont pas là.
+        insiders: Ce que tous les dirigeants achètent et vendent, `None` s'il n'est pas là.
         basis: Devise de la personne, et son taux sans risque.
 
     Returns:
@@ -88,7 +93,15 @@ def build_dossier(
         return None
     isin = code if code in company.quotes else next(iter(company.quotes), code)
     notices = (*accounts.notices, *known.notices)
-    return _assemble(profile, found.record, isin, notices, market, basis)
+    dossier = _assemble(profile, found.record, isin, notices, market, basis)
+    traded = sum_up_insiders(insiders.content, company.company) if insiders else None
+    if insiders is None or traded is None:
+        return dossier
+    return replace(
+        dossier,
+        document={**dossier.document, _INSIDERS: export_insiders(traded, company.company)},
+        notices=tuple(dict.fromkeys((*dossier.notices, *insiders.notices))),
+    )
 
 
 def build_own_dossier(

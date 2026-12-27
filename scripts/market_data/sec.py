@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
+from xml.etree import ElementTree
 
 from modules.portfolio.use_cases.build_accounts import TaggedAmount
 from scripts.market_data.web import download
@@ -103,6 +104,26 @@ def read_register(text: str, forms: Collection[str]) -> Iterator[Deposit]:
         cik, name, form, filed, path = columns
         if place := _REPORT_PATH.fullmatch(path):
             yield Deposit(int(cik), name, place[1], date.fromisoformat(filed), form)
+
+
+def parse_xml(content: bytes) -> ElementTree.Element:
+    """Lit un formulaire déposé en XML, sans rien suivre de ce qu'il pourrait cacher.
+
+    Args:
+        content: Le formulaire.
+
+    Raises:
+        ValueError: Il est illisible, ou il définit des entités.
+    """
+    # L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui suit : il se trahit par ses
+    # caractères nuls.
+    if any(sign in content for sign in (b"\0", b"<!DOCTYPE", b"<!ENTITY")):
+        raise ValueError("rapport d'une forme inattendue")
+    try:
+        # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
+        return ElementTree.fromstring(content)  # noqa: S314  # nosec B314
+    except ElementTree.ParseError as error:
+        raise ValueError("rapport illisible") from error
 
 
 def tagged_amount(tag: str, unit: str, row: Mapping[str, Any]) -> TaggedAmount | None:

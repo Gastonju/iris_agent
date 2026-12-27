@@ -25,6 +25,7 @@ from modules.portfolio.company_dossier import (
     build_own_dossier,
 )
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.insider_trade import InsiderBook
 from modules.portfolio.entities.listed_company import CompanyDirectory
 from modules.portfolio.entities.profile import FinancialProfile
 from modules.portfolio.market_prices import MarketPrices
@@ -62,8 +63,10 @@ class CompanySheets(QObject):
     """Toutes les fiches possibles, une à la fois. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
-    # Répertoire arrivé, fin de sa recherche (vrai s'il est frais), fiche prête : d'un autre fil.
+    # Répertoire arrivé, opérations des dirigeants arrivées, fin de la recherche (vrai si le
+    # répertoire est frais), fiche prête : d'un autre fil.
     _arrived = Signal(object)
+    _told = Signal(object)
     _finished = Signal(bool)
     _built = Signal(int, object)
 
@@ -87,6 +90,7 @@ class CompanySheets(QObject):
         self._own = own_reports or OwnReports(today=today)
         self._run, self._today = run or _in_thread, today
         self._directory: _Directory | None = None
+        self._insiders: Edition[InsiderBook] | None = None
         self._is_busy = False
         self._received_on: date | None = None
         self._sheet: CompanySheet | None = None
@@ -94,6 +98,7 @@ class CompanySheets(QObject):
         self._prices: MarketPrices | None = None
         self._basis: Callable[[], Basis] = lambda: (Currency.EURO, None)
         self._arrived.connect(self._on_arrived)
+        self._told.connect(self._on_told)
         self._finished.connect(self._on_finished)
         self._built.connect(self._on_built)
         self._own.changed.connect(self.changed)
@@ -174,10 +179,13 @@ class CompanySheets(QObject):
         known, own, today = self._directory, self._own.find(code), self._today()
         company = known.content.find(code) if known else None
         market, basis = self._prices.market if self._prices else None, self._basis()
+        insiders = self._insiders
 
         def build() -> Dossier | None:
             if known is not None and company is not None:
-                return build_dossier(self._feed, company, code, known, today, market, basis)
+                return build_dossier(
+                    self._feed, company, code, known, today, market, insiders, basis
+                )
             return None if own is None else build_own_dossier(own, today, market, basis)
 
         self._turn += 1
@@ -191,6 +199,9 @@ class CompanySheets(QObject):
                 self._arrived.emit(saved)
             if fresh := self._feed.directory.refresh(today):
                 self._arrived.emit(fresh)
+            insiders = self._feed.insiders
+            if told := insiders.refresh(today) or (None if has_copy else insiders.saved(today)):
+                self._told.emit(told)
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
             self._finished.emit(fresh is not None)
@@ -210,6 +221,10 @@ class CompanySheets(QObject):
     def _on_arrived(self, directory: _Directory) -> None:
         self._directory = directory
         self.changed.emit()
+
+    def _on_told(self, insiders: Edition[InsiderBook]) -> None:
+        self._insiders = insiders
+        self.refresh()
 
     def _on_finished(self, is_fresh: bool) -> None:
         self._is_busy = False

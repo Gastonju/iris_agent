@@ -12,7 +12,11 @@ from typing import Any
 import pytest
 from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QWidget
 
-from modules.portfolio.adapters.profile_export import DISCLAIMER, export_profile
+from modules.portfolio.adapters.profile_export import (
+    DISCLAIMER,
+    export_insiders,
+    export_profile,
+)
 from modules.portfolio.entities import wording
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.currency import Currency
@@ -21,6 +25,7 @@ from modules.portfolio.use_cases.anomaly_catalog import ANOMALIES
 from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
 from modules.portfolio.use_cases.metric_catalog import CATALOG
 from modules.portfolio.use_cases.sector_catalog import sector_profile
+from modules.portfolio.use_cases.sum_up_insiders import sum_up_insiders
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.company_texts import COMPANY_TEXTS
 from shared.i18n.translator import _EN_TRANSLATIONS
@@ -39,9 +44,11 @@ from tests._companies import (
     COMPANIES,
     JPMORGAN,
     JPMORGAN_ISIN,
+    MICROSOFT,
     MICROSOFT_ISIN,
     TOTAL,
     CompanyBench,
+    insider_book,
 )
 from tests._ideas import book, edition, idea
 from tests._portfolio import shown_button, shown_text, started_portfolio
@@ -71,7 +78,33 @@ def _french_again() -> Iterator[None]:
 # ─── Les phrases ──────────────────────────────────────────────────────────────
 
 
+def _told(company: str = APPLE) -> dict[str, Any]:
+    known = sum_up_insiders(insider_book(), company)
+    assert known is not None
+    return _document(insiders=export_insiders(known, company))
+
+
 class TestTexts:
+    def test_what_insiders_bought_and_sold(self) -> None:
+        period, bought, sold = map(_plain, CompanyTexts(_told()).study.insiders())
+        assert period == "Du 1er octobre 2026 au 23 décembre 2026, d'après leurs déclarations :"
+        assert bought == (
+            "2 dirigeants ou administrateurs ont acheté des actions, pour ≈ 1,4 M USD."
+        )
+        assert sold == (
+            "Un dirigeant ou administrateur en a vendu, pour ≈ 40 M USD. "
+            "Part prévue à l'avance par un calendrier : 75 %."
+        )
+
+    def test_no_trade_is_said_and_silence_is_not(self) -> None:
+        _, bought, sold = CompanyTexts(_told(MICROSOFT)).study.insiders()
+        assert (bought, sold) == (
+            "Aucun dirigeant ni administrateur n'a acheté d'actions.",
+            "Aucun n'en a vendu.",
+        )
+        study = CompanyTexts(_document()).study
+        assert (study.insiders(), study.insiders_source) == ([], "")
+
     def test_who_the_company_is(self) -> None:
         texts = CompanyTexts(_document())
         assert texts.name == "Apple Inc."
@@ -259,6 +292,9 @@ class TestPage:
             "5. Ce qui peut changer",
             "Ce que son prix raconte",
             "Iris n'a pas de cours récent de cette action.",
+            "Ce que font ses dirigeants",
+            "Un dirigeant vend pour bien des raisons",
+            "Voir leurs déclarations",
             "Ce qui s'améliore",
             "Ce qui se dégrade",
             "À vérifier dans les comptes",
@@ -365,6 +401,18 @@ class TestPage:
         assert label.textFormat() is label.textFormat().PlainText
 
 
+def test_what_insiders_did_in_english(bench: CompanyBench) -> None:
+    translator.set_language("en")
+    said = shown_text(_page(bench))
+    for text in (
+        "What its insiders are doing",
+        "2 officers or directors bought shares, for ≈ 1.4m USD.",
+        "75%",
+    ):
+        assert text in said, text
+    assert "dirigeant" not in said
+
+
 def _labels(widget: QWidget) -> list[Any]:
     from PySide6.QtWidgets import QLabel
 
@@ -395,6 +443,11 @@ class TestReport:
         assert texts.disclaimer.replace("'", "&#x27;") in html
         assert "Source : X" in html and texts.report in html
         assert "Fiche calculée par Iris le " in html
+
+    def test_what_insiders_did_is_in_it_when_it_is_known(self) -> None:
+        told = report_html(CompanyTexts(_told()), ())
+        assert "Ce que font ses dirigeants" in told and "action=getcompany&amp;CIK=320193" in told
+        assert "Ce que font ses dirigeants" not in report_html(CompanyTexts(_document()), ())
 
     def test_a_pdf_is_written(self, qt_app: QApplication, tmp_path: Path) -> None:
         del qt_app
@@ -522,6 +575,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         texts.update(known.values())
     texts |= {*study._NEEDS.values(), *study._NO_EXPECTATION.values(), study._BOTH}
     texts |= {"Depuis son plus haut du {day}", "Depuis le {day}"}
+    texts |= {sentence for side in study._INSIDERS.values() for sentence in side}
     for source in (company_page, company_report, company_study, company_texts):
         for node in ast.walk(ast.parse(inspect.getsource(source))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":

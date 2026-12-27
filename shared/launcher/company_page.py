@@ -136,6 +136,7 @@ class CompanyPage(QWidget):
             *self._note(sheet),
             self._angles(texts),
             self._price_story(texts),
+            *self._insiders(texts),
             self._both_changes(texts),
             self._warnings(texts),
             self._years(texts),
@@ -321,6 +322,23 @@ class CompanyPage(QWidget):
                 grid.addWidget(label, 1, column, Qt.AlignmentFlag.AlignRight)
         self._sentences(layout, needs.notes)
         return card
+
+    def _insiders(self, texts: CompanyTexts) -> list[QWidget]:
+        """Ce que font ceux qui la connaissent le mieux, sans dire ce qu'il faudrait en conclure."""
+        theme, study = self._theme, texts.study
+        sentences = study.insiders()
+        if not sentences:
+            return []
+        card, layout = self._card(tr("Ce que font ses dirigeants"))
+        for sentence in sentences:
+            layout.addWidget(make_paragraph(sentence, theme.slate_900))
+        layout.addWidget(make_paragraph(study.insiders_note(), theme.slate_500, size=11))
+        link = (
+            f'<a href="{escape(study.insiders_source)}" style="color: {theme.teal}">'
+            f"{escape(tr('Voir leurs déclarations'))}</a>"
+        )
+        layout.addWidget(make_rich_text(link, theme.slate_600, size=12))
+        return [card]
 
     def _subtitle(self, layout: QVBoxLayout, text: str) -> None:
         layout.addWidget(make_line(self._theme))

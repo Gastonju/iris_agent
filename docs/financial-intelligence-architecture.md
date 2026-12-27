@@ -332,6 +332,20 @@ lecteur des comptes français, le lit sur ce PC, puis tout suit le même chemin.
 
 Le document porte alors `own_report` (`is_verified`, `is_outdated`), et n'annonce aucune prochaine date.
 
+## Ce que font ses dirigeants
+
+Le document porte `insiders` quand Iris sait ce que les dirigeants ont acheté ou vendu : la période lue
+(`since`, `until`), puis pour chaque côté (`buyers`, `sellers`) le nombre de personnes, le montant en
+dollars et la part prévue à l'avance, ou `null` si personne n'y est.
+
+- **La clé manque** pour une société qui ne dépose rien à la SEC, ou dont les dirigeants n'ont jamais rien
+  déclaré : ceux d'Europe, par exemple, en sont dispensés. « Aucun achat » serait alors une invention.
+- **Ce n'est pas un signal** : la fiche dit les faits et pourquoi un dirigeant vend d'ordinaire. Le tri des
+  « Sociétés à étudier » ne les lit pas, et rien n'a été essayé dans ce sens.
+- **Un seul fichier pour toutes les sociétés**, pris avec le répertoire : la demande ne dit pas laquelle
+  est lue. `scripts/market_data/insiders.py` le complète chaque nuit, un jour entier à la fois. Un jour
+  lu à moitié ne compterait que la moitié des ventes.
+
 ## La même fiche, lue par une IA
 
 `company_dossier.py` rassemble une fiche une seule fois, pour l'écran comme pour une IA.

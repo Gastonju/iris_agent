@@ -16,17 +16,29 @@ from typing import Any
 from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 from modules.portfolio.adapters.published_groups import group_of, write_member
+from modules.portfolio.adapters.published_insiders import write_insiders
 from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, write_directory
 from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import PriceKind
+from modules.portfolio.entities.insider_trade import (
+    FollowedInsiders,
+    InsiderBook,
+    InsiderTrade,
+    TradeKind,
+)
 from modules.portfolio.entities.listed_company import ListedCompany
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.quote import Quote
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.market_prices import MarketPrices
-from scripts.market_data.datasets import COMPANY_DIRECTORY, COMPANY_GROUPS, FRENCH_ACCOUNTS
+from scripts.market_data.datasets import (
+    COMPANY_DIRECTORY,
+    COMPANY_GROUPS,
+    FRENCH_ACCOUNTS,
+    INSIDERS,
+)
 from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
 from scripts.market_data.run_report import SourceReport
@@ -77,6 +89,28 @@ COMPANIES = (
 )
 
 
+def insider_book() -> InsiderBook:
+    """Apple : deux achats, dont un même homme deux fois, et une vente prévue d'avance."""
+    buy, sell = TradeKind.BUY, TradeKind.SELL
+    apple = (
+        InsiderTrade(date(2026, 9, 1), buy, "00000009", 900_000_000, False),  # Avant la période.
+        InsiderTrade(date(2026, 11, 3), buy, "0000000a", 40_000, False),
+        InsiderTrade(date(2026, 11, 9), buy, "0000000a", 60_000, False),
+        InsiderTrade(date(2026, 11, 9), buy, "0000000b", 1_300_000, False),
+        InsiderTrade(date(2026, 12, 1), sell, "0000000c", 30_000_000, True),
+        InsiderTrade(date(2026, 12, 2), sell, "0000000c", 10_000_000, False),
+    )
+    since = date(2026, 10, 1)
+    return InsiderBook(
+        QUOTED_ON,
+        {
+            APPLE: FollowedInsiders(since, True, apple),
+            MICROSOFT: FollowedInsiders(since, True, ()),
+            JPMORGAN: FollowedInsiders(since, False, ()),
+        },
+    )
+
+
 def group_files(companies: Iterable[ListedCompany]) -> dict[str, dict[str, Any]]:
     """Comptes de ces sociétés, rangés par métier."""
     found: dict[str, dict[str, Any]] = defaultdict(dict)
@@ -102,6 +136,7 @@ def write_companies(
         part = "" if group == FRENCH_GROUP else group
         write_json(prepared / family.file_name(part), content)
     write_json(prepared / COMPANY_DIRECTORY.file_name(), write_directory(known, rates))
+    write_json(prepared / INSIDERS.file_name(), write_insiders(insider_book()))
 
 
 def companies_edition(

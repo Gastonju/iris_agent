@@ -25,7 +25,7 @@ from modules.portfolio.entities.fund_contents import ContentsBook, HeldCompany, 
 from scripts.market_data.datasets import FUND_CONTENTS, SECURITIES
 from scripts.market_data.publish import read_json, read_rows, write_json
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.sec import ARCHIVES, HOST, MAX_LIST_BYTES
+from scripts.market_data.sec import ARCHIVES, HOST, MAX_LIST_BYTES, parse_xml
 from scripts.market_data.web import DownloadError, download
 
 logger = logging.getLogger(__name__)
@@ -246,7 +246,7 @@ def read_report(content: bytes, fund: Fund, page: str, known: Known, today: date
     Raises:
         ValueError: Le rapport est abîmé, ou n'est pas celui d'un fonds en actions.
     """
-    root = _parse(content)
+    root = parse_xml(content)
     about = root.find(f"{_TAG}formData/{_TAG}genInfo")
     if about is None or _text(about, "seriesId") != fund.series:
         raise ValueError("rapport d'un autre fonds")
@@ -273,18 +273,6 @@ def read_report(content: bytes, fund: Fund, page: str, known: Known, today: date
         countries=_shares_of((company.country, company.weight) for company in companies),
         currencies=_shares_of((line.currency, line.weight / total) for line in lines),
     )
-
-
-def _parse(content: bytes) -> ElementTree.Element:
-    # L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui suit : il se trahit par ses
-    # caractères nuls.
-    if any(sign in content for sign in (b"\0", b"<!DOCTYPE", b"<!ENTITY")):
-        raise ValueError("rapport d'une forme inattendue")
-    try:
-        # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
-        return ElementTree.fromstring(content)  # noqa: S314  # nosec B314
-    except ElementTree.ParseError as error:
-        raise ValueError("rapport illisible") from error
 
 
 def _shares(root: ElementTree.Element) -> Iterable[_Line]:

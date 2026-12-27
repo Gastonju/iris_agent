@@ -12,11 +12,12 @@ from datetime import date
 from typing import Any
 
 from shared.i18n import long_date, month_and_year, tr
-from shared.launcher.ideas_page import number, percent
+from shared.launcher.ideas_page import big_money, money, number, percent
 
 _YEAR = 52
 # En dessous, la monnaie ou le nombre d'actions n'ont presque rien changé.
 _NOTABLE = 0.01
+_MILLION, _DOLLAR = 1_000_000, "USD"
 _CASH, _PROFIT, _CAPITAL = "cash", "profit", "capital"
 
 Row = Mapping[str, Any]
@@ -57,6 +58,19 @@ _RANGES = {
     "sales": (
         "Depuis un an, elle s'est payée entre {low} et {high} fois ses ventes, et la moitié du "
         "temps plus de {middle}. Aujourd'hui : {now} fois."
+    ),
+}
+# Pour une personne, pour plusieurs, et pour aucune.
+_INSIDERS = {
+    "buyers": (
+        "Un dirigeant ou administrateur a acheté des actions, pour {value}.",
+        "{n} dirigeants ou administrateurs ont acheté des actions, pour {value}.",
+        "Aucun dirigeant ni administrateur n'a acheté d'actions.",
+    ),
+    "sellers": (
+        "Un dirigeant ou administrateur en a vendu, pour {value}.",
+        "{n} dirigeants ou administrateurs en ont vendu, pour {value}.",
+        "Aucun n'en a vendu.",
     ),
 }
 _NEEDS = {
@@ -120,6 +134,7 @@ class StudyTexts:
         """
         self._outlook: Row = document["outlook"]
         self._market: Row | None = document.get("market")
+        self._insiders: Row | None = document.get("insiders")
         self._currency: str = document["company_overview"]["currency"]
 
     def shares(self) -> str:
@@ -165,6 +180,40 @@ class StudyTexts:
         else:
             texts.append(tr("Moins d'un an de cours : Iris ne mesure pas encore son risque."))
         return texts
+
+    def insiders(self) -> list[str]:
+        """Ce que ses dirigeants ont acheté et vendu, vide si Iris ne le sait pas."""
+        known = self._insiders
+        if known is None:
+            return []
+        period = tr("Du {start} au {end}, d'après leurs déclarations :")
+        texts = [period.format(start=_day(known["since"]), end=_day(known["until"]))]
+        for side, (one, many, nobody) in _INSIDERS.items():
+            found = known[side]
+            if found is None:
+                texts.append(tr(nobody))
+                continue
+            text = tr(one if found["people"] == 1 else many)
+            text = text.format(n=found["people"], value=_dollars(found["value"]))
+            if found["planned"] >= _NOTABLE:
+                planned = tr("Part prévue à l'avance par un calendrier : {share}.")
+                text = f"{text} {planned.format(share=percent(found['planned']))}"
+            texts.append(text)
+        return texts
+
+    def insiders_note(self) -> str:
+        """Comment lire ces opérations, et ce qui n'y est pas compté."""
+        return tr(
+            "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une maison, ne pas "
+            "tout garder au même endroit. Un achat en dit un peu plus, sans rien garantir. Iris ne "
+            "compte ni les actions reçues comme salaire, ni les opérations de moins de 10 000 "
+            "dollars. Un administrateur déclare aussi celles d'un fonds qu'il représente."
+        )
+
+    @property
+    def insiders_source(self) -> str:
+        """Adresse de leurs déclarations, vide si Iris n'en connaît pas."""
+        return "" if self._insiders is None else str(self._insiders["source"])
 
     def ahead(self) -> list[str]:
         """Ce qui peut changer, et ce qu'Iris ne voit pas."""
@@ -302,6 +351,13 @@ def _signed(share: float, decimals: int = 0) -> str:
 def _times(text: str) -> str:
     value = float(text)
     return number(value, 0 if value >= 10 else 1)
+
+
+def _dollars(value: int) -> str:
+    """Montant approché : il vient de plusieurs opérations, chacune à son prix."""
+    if value >= _MILLION:
+        return f"≈ {big_money(value, _DOLLAR)}"
+    return f"≈ {money(round(value, -3), _DOLLAR, 0)}"
 
 
 def _day(text: str) -> str:

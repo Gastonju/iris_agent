@@ -431,6 +431,17 @@ SEC_FUNDS = Source(
     caveat="Holdings of American funds that follow the same index as many European ones, or a close"
     " one. The holdings of a European fund may differ.",
 )
+SEC_INSIDERS = Source(
+    "sec_insiders",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 27),
+    sec.NOTICE,
+    caveat="Purchases and sales are reported by the insiders themselves. The SEC does not check"
+    " them.",
+)
 INDEX_FUND_INPUTS = (ESMA_SECURITIES, HISTORIES, ECB_RATES, SEC_FUNDS, COMPANY_DIRECTORY)
 INDEX_FUNDS = Source(
     "index_funds",
@@ -489,6 +500,7 @@ SOURCES = (
     SEC_FUNDS,
     COMPANY_DIRECTORY,
     INDEX_FUNDS,
+    SEC_INSIDERS,
     *YOUNG_INPUTS,
     YOUNG_COMPANIES,
 )
