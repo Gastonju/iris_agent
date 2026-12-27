@@ -1,0 +1,413 @@
+"""Fiche d'un titre d'après ses cours : ce qu'elle calcule, et ce que la page en dit."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+from collections.abc import Callable, Iterator, Mapping
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication, QWidget
+
+from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.holding import Place
+from modules.portfolio.entities.price_history import HistoryBook, PriceHistory
+from modules.portfolio.entities.price_sheet import PriceSheet
+from modules.portfolio.entities.security import SecurityKind
+from modules.portfolio.portfolio import Portfolio
+from modules.portfolio.use_cases.read_prices import read_prices
+from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.i18n.translator import _EN_TRANSLATIONS
+from shared.launcher import price_chart, price_page
+from shared.launcher.company_page import CompanyPage
+from shared.launcher.holdings_page import HoldingsPage
+from shared.launcher.price_chart import PriceChart, scale_step
+from shared.launcher.price_page import PricePage, Title
+from shared.launcher.securities_page import SecuritiesPage
+from shared.launcher.trends_page import TrendsPage
+from shared.ui_theme.theme import THEMES, theme_manager
+from tests._holdings import (
+    LVMH,
+    SP500,
+    SP500_HEDGED,
+    SP500_HEDGED_NAME,
+    SP500_NAME,
+    UNTIL,
+    WORLD,
+    WORLD_NAME,
+    closes,
+    price_book,
+    purchase,
+    rate_book,
+    wave,
+)
+from tests._ideas import book, edition
+from tests._portfolio import shown_button, shown_text, started_portfolio
+from tests._securities import TOTAL, securities_edition
+from tests._trends import trend, trend_book
+
+Make = Callable[..., Portfolio]
+_YEAR = 52
+
+
+def _read(
+    prices: HistoryBook,
+    isin: str = SP500,
+    name: str = SP500_NAME,
+    kind: SecurityKind = SecurityKind.FUND,
+    currency: Currency = Currency.EURO,
+    **rates: object,
+) -> PriceSheet | None:
+    return read_prices(isin, name, kind, prices, rate_book(**rates), currency, 0.02)  # type: ignore[arg-type]
+
+
+def _sheet(prices: HistoryBook, **changes: object) -> PriceSheet:
+    found = _read(prices, **changes)  # type: ignore[arg-type]
+    assert found is not None
+    return found
+
+
+def _steady(step: float, weeks: int = 64) -> list[float]:
+    return closes([step] * weeks)
+
+
+# ─── Le calcul ────────────────────────────────────────────────────────────────
+
+
+class TestSheet:
+    def test_each_stretch_is_compared_with_the_world_on_the_same_weeks(self) -> None:
+        sheet = _sheet(price_book({SP500: _steady(0.01), WORLD: _steady(0.005)}))
+        assert [known.weeks for known in sheet.stretches] == [4, 26, 52]
+        for known in sheet.stretches:
+            assert known.own == pytest.approx(1.01**known.weeks - 1)
+            assert known.world == pytest.approx(1.005**known.weeks - 1)
+
+    def test_the_curves_start_from_zero_and_cover_one_year(self) -> None:
+        sheet = _sheet(price_book({SP500: _steady(0.01), WORLD: _steady(0.005)}))
+        assert len(sheet.weeks) == len(sheet.own_path) == len(sheet.world_path) == _YEAR + 1
+        assert (sheet.weeks[0], sheet.weeks[-1]) == (UNTIL - timedelta(weeks=_YEAR), UNTIL)
+        assert (sheet.own_path[0], sheet.world_path[0]) == (0, 0)
+        assert sheet.own_path[-1] == pytest.approx(sheet.stretches[-1].own)
+        assert sheet.world_path[-1] == pytest.approx(sheet.stretches[-1].world)
+
+    def test_a_fund_that_moves_twice_as_much(self) -> None:
+        sheet = _sheet(price_book({SP500: closes(wave(1, 0.02)), WORLD: closes(wave(1, 0.01))}))
+        assert sheet.shake == pytest.approx(2)
+        assert sheet.risk is not None
+        assert sheet.risk.beta == pytest.approx(2)
+        assert sheet.risk.world_share == pytest.approx(1)
+
+    def test_a_recent_title_has_no_year_and_no_risk(self) -> None:
+        young = closes(wave(1, weeks=10))
+        sheet = _sheet(price_book({SP500: young, WORLD: closes(wave(1))}))
+        month, half_year, year = sheet.stretches
+        assert month.own is not None
+        assert (half_year.own, year.own, sheet.risk, sheet.shake) == (None, None, None, None)
+        assert half_year.world is not None and year.world is not None
+        assert len(sheet.own_path) == len(sheet.world_path) == 11
+        assert (sheet.own_path[0], sheet.world_path[0]) == (0, 0)
+
+    def test_the_dollar_that_falls_is_in_the_price_of_an_american_fund(self) -> None:
+        """Le fonds ne bouge pas en dollars, et le dollar perd 10 % : en euros, il perd autant."""
+        fallen = UNTIL - timedelta(weeks=20)
+
+        def dollars(day: date) -> float:
+            return 1.0 if day < fallen else 1.0 / 0.9
+
+        prices = price_book({SP500: [100.0] * 44 + [90.0] * 21, WORLD: _steady(0)})
+        in_euros = _sheet(prices, USD=dollars)
+        in_dollars = _sheet(prices, currency=Currency.DOLLAR, USD=dollars)
+        assert in_euros.stretches[-1].own == pytest.approx(-0.1)
+        assert in_dollars.stretches[-1].own == pytest.approx(0)
+        assert (in_dollars.price, in_dollars.currency) == (pytest.approx(100), "USD")
+        assert in_euros.exposure.currency == "USD"
+
+    def test_a_protected_fund_no_longer_depends_on_the_dollar(self) -> None:
+        prices = price_book({SP500_HEDGED: closes(wave(1)), WORLD: closes(wave(2))})
+        sheet = _sheet(prices, isin=SP500_HEDGED, name=SP500_HEDGED_NAME)
+        assert sheet.exposure.is_hedged
+        assert (sheet.exposure.currency, sheet.exposure.place) == ("EUR", Place.UNITED_STATES)
+
+    def test_the_world_fund_is_not_compared_with_itself_as_if_it_were_another(self) -> None:
+        sheet = _sheet(price_book({WORLD: closes(wave(1))}), isin=WORLD, name=WORLD_NAME)
+        assert sheet.is_world and sheet.shake == pytest.approx(1)
+
+    @pytest.mark.parametrize("missing", [SP500, WORLD])
+    def test_without_a_recent_price_there_is_no_sheet(self, missing: str) -> None:
+        known = price_book({SP500: closes(wave(1)), WORLD: closes(wave(2))})
+        old = PriceHistory(UNTIL - timedelta(days=15), 100.0, known.histories[missing].closes)
+        for histories in (
+            {**known.histories, missing: old},
+            {isin: found for isin, found in known.histories.items() if isin != missing},
+        ):
+            assert _read(HistoryBook(known.until, known.weeks, histories)) is None
+
+    def test_a_world_that_does_not_move_measures_nothing(self) -> None:
+        sheet = _sheet(price_book({SP500: closes(wave(1)), WORLD: _steady(0)}))
+        assert sheet.shake is None
+
+    def test_the_week_in_progress_is_not_a_full_week(self) -> None:
+        """Un mercredi : le dernier cours est celui du jour, les évolutions s'arrêtent vendredi."""
+        prices = price_book({SP500: _steady(0.01), WORLD: _steady(0.01)}, UNTIL - timedelta(days=2))
+        sheet = _sheet(prices)
+        assert sheet.price == pytest.approx(100 * 1.01**64)
+        assert sheet.weeks[-1] == UNTIL - timedelta(weeks=1)
+        assert sheet.own_path[-1] == pytest.approx(1.01**_YEAR - 1)
+
+
+# ─── La courbe ────────────────────────────────────────────────────────────────
+
+
+class TestChart:
+    @pytest.mark.parametrize(
+        ("low", "high", "step"),
+        [(0, 0.1, 0.05), (-0.02, 0.02, 0.01), (0, 0.4, 0.1), (0, 0, 0.005), (-0.5, 3, 1)],
+    )
+    def test_the_marks_are_round_and_few(self, low: float, high: float, step: float) -> None:
+        assert scale_step(low, high) == pytest.approx(step)
+
+    def test_pointing_at_a_day_gives_both_figures(self, qt_app: QApplication) -> None:
+        days = [UNTIL - timedelta(weeks=n) for n in (2, 1, 0)]
+        chart = PriceChart(theme_manager.current, days, (0, 0.05, -0.1), (0, 0.01, 0.02))
+        chart.resize(400, 200)
+        assert chart.accessibleName().startswith("18 décembre 2026")
+        first = QPointF(0, 50)
+        move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            first,
+            chart.mapToGlobal(first),
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        qt_app.sendEvent(chart, move)
+        assert chart._pointed == 0
+        assert not chart.grab().isNull()
+        qt_app.sendEvent(chart, QEvent(QEvent.Type.Leave))
+        assert chart._pointed is None
+        said = chart.text_at(1).replace("\u202f", " ")
+        assert said == "11 décembre 2026 : +5,0 %, fonds Monde +1,0 %"
+
+    def test_flat_prices_can_be_drawn(self, qt_app: QApplication) -> None:
+        del qt_app
+        days = [UNTIL - timedelta(weeks=1), UNTIL]
+        assert not PriceChart(theme_manager.current, days, (0, 0), (0, 0)).grab().isNull()
+
+
+# ─── La page ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
+    """Construit un vrai module, avec ces cours en ligne."""
+    del qt_app
+    made: list[Portfolio] = []
+
+    def _make(
+        series: Mapping[str, list[float]] | None = None, received: bool = True, **files: object
+    ) -> Portfolio:
+        known = price_book(
+            series or {WORLD: closes(wave(1)), SP500: closes(wave(1, 0.02)), LVMH: closes(wave(2))}
+        )
+        units = {**dict.fromkeys(Currency, 1.25), "EUR": 1.0}
+        online = edition(
+            tmp_path / f"robot{len(made)}",
+            book(),
+            prices=known,
+            rates={week: units for week in known.weeks},
+            **files,
+        )
+        module = started_portfolio(
+            tmp_path / f"pc{len(made)}",
+            online if received else None,
+            securities=securities_edition(tmp_path / f"list{len(made)}"),
+        )
+        made.append(module)
+        return module
+
+    yield _make
+    for module in made:
+        module.stop()
+    translator.set_language(DEFAULT_LANGUAGE)
+
+
+def _nothing() -> None:
+    return None
+
+
+def _page(module: Portfolio, title: Title, theme: str = "light") -> PricePage:
+    return PricePage(THEMES[theme], module, title, on_back=_nothing, on_company=_nothing)
+
+
+_AMERICAN = Title(SP500, SP500_NAME, "fund", "kept")
+
+
+class TestPage:
+    def test_nothing_is_downloaded_before_a_sheet_is_asked(self, make: Make) -> None:
+        module = make()
+        assert not module.price_sheets.knows(SP500)
+        page = _page(module, _AMERICAN)
+        assert module.price_sheets.knows(SP500)
+        assert SP500_NAME in shown_text(page)
+        # Regarder une fiche ne crée pas un portefeuille.
+        assert module.holdings.purchases == ()
+
+    def test_a_fund_bought_in_euros_that_depends_on_the_dollar(self, make: Make) -> None:
+        said = shown_text(_page(make(), _AMERICAN))
+        for text in (
+            "ETF · garde ses dividendes · " + SP500,
+            "Endroit : États-Unis.",
+            "Monnaie : Dollar américain. Il en dépend même s'il s'achète en euros",
+            "2,0 fois",
+            "ceux du fonds Monde",
+            "Une semaine sur vingt, il a perdu plus de 2,0 %.",
+            "Il bouge presque toujours avec le fonds Monde (100 % de ses mouvements)",
+            "aucune source gratuite ne permet de les montrer",
+        ):
+            assert text in said, text
+
+    def test_the_figures_follow_the_chosen_currency(self, make: Make) -> None:
+        module = make()
+        page = _page(module, _AMERICAN)
+        before = module.price_sheets.read(SP500, SP500_NAME, "fund")
+        module.choose_currency(Currency.DOLLAR)
+        after = module.price_sheets.read(SP500, SP500_NAME, "fund")
+        assert before is not None and after is not None
+        assert after.price == pytest.approx(before.price * 1.25)
+        assert "celle que tu as choisie" in shown_text(page)
+
+    def test_the_fees_are_shown_when_iris_knows_them(self, make: Make) -> None:
+        topic = trend()
+        product = topic.products[0]
+        module = make(
+            {WORLD: closes(wave(1)), product.isin: closes(wave(2))},
+            trends=dict.fromkeys(Currency, trend_book(topic)),
+        )
+        said = shown_text(_page(module, Title(product.isin, product.name, "fund")))
+        assert "Ses frais : 0,49 % par an, déjà retirés de son cours." in said
+        assert "Ses frais par an. Ils sont retirés" in shown_text(_page(make(), _AMERICAN))
+
+    @pytest.mark.parametrize(
+        ("name", "is_warned"),
+        [
+            ("Xtrackers S&P 500 2x Leveraged Daily Swap UCITS ETF", True),
+            ("Xtrackers S&P 500 Inverse Daily Swap UCITS ETF", True),
+            (SP500_NAME, False),
+        ],
+    )
+    def test_a_daily_bet_is_pointed_out(self, make: Make, name: str, is_warned: bool) -> None:
+        said = shown_text(_page(make(), Title(SP500, name, "fund")))
+        assert ("Il n'est pas fait pour être gardé." in said) is is_warned
+
+    def test_a_company_without_accounts_says_so(self, make: Make) -> None:
+        said = shown_text(_page(make(), Title(LVMH, "LVMH", "share")))
+        assert "Ses ventes, ses bénéfices et ses dettes. Ils sont dans son rapport annuel" in said
+        assert "D'après son pays." in said
+        assert "Il ne suit presque pas la bourse mondiale : 0 % de ses mouvements" in said
+
+    def test_a_name_that_says_nothing_is_not_guessed(self, make: Make) -> None:
+        said = shown_text(_page(make(), Title(SP500, "Alpha Beta UCITS ETF", "fund")))
+        assert "Iris préfère ne pas deviner." in said
+
+    def test_too_young_for_a_risk(self, make: Make) -> None:
+        module = make({WORLD: closes(wave(1)), SP500: closes(wave(2, weeks=8))})
+        said = shown_text(_page(module, _AMERICAN))
+        assert "Pas assez de recul pour mesurer son risque" in said
+        assert "trop récent" in said and "Mouvements" not in said
+
+    def test_an_unknown_title_and_a_missing_file_are_not_the_same(self, make: Make) -> None:
+        unknown = Title("FR0000121972", "Schneider Electric SE", "share")
+        assert "Pas de cours récent" in shown_text(_page(make(), unknown))
+        page = _page(make(received=False), unknown)
+        assert "Les cours ne sont pas arrivés" in shown_text(page)
+        shown_button(page, "Réessayer").click()
+
+    @pytest.mark.parametrize("theme_name", sorted(THEMES))
+    def test_the_page_in_english_in_every_theme(self, make: Make, theme_name: str) -> None:
+        translator.set_language("en")
+        page = _page(make(), _AMERICAN, theme_name)
+        page.resize(900, 1400)
+        assert not page.grab().isNull()
+        said = shown_text(page)
+        for text in ("Its performance", "A World fund", "What it depends on", "Its risk"):
+            assert text in said, text
+
+    @pytest.mark.parametrize("module", [price_page, price_chart])
+    def test_every_text_is_translated(self, module: object) -> None:
+        source = ast.parse(inspect.getsource(module))  # type: ignore[arg-type]
+        asked = {
+            node.args[0].value
+            for node in ast.walk(source)
+            if isinstance(node, ast.Call)
+            and getattr(node.func, "id", "") == "tr"
+            and isinstance(node.args[0], ast.Constant)
+        }
+        assert asked
+        labels = set(price_page.STRETCH_LABELS.values())
+        missing = {text for text in asked | labels if text not in _EN_TRANSLATIONS}
+        assert not missing
+
+
+# ─── D'où elle s'ouvre ────────────────────────────────────────────────────────
+
+
+def _screen(module: Portfolio, tab: str) -> QWidget:
+    from shared.launcher.portfolio_screen import PortfolioScreen
+
+    screen = PortfolioScreen(theme_manager.current, module, on_back=_nothing)
+    shown_button(screen, tab).click()
+    return screen
+
+
+def _is_shown(screen: QWidget, kind: type[QWidget]) -> bool:
+    return any(page.isVisibleTo(screen) for page in screen.findChildren(kind))
+
+
+class TestWhereItOpens:
+    def test_from_the_search_and_back_to_it(self, make: Make) -> None:
+        module = make({WORLD: closes(wave(1)), TOTAL.isin: closes(wave(2))})
+        screen = _screen(module, "Actions et ETF")
+        field = screen.findChild(SecuritiesPage)._field
+        field.setText(TOTAL.isin)
+        field.returnPressed.emit()
+        shown_button(screen, "Voir sa fiche").click()
+        assert _is_shown(screen, PricePage) and not _is_shown(screen, CompanyPage)
+        shown_button(screen, "← Retour").click()
+        (page,) = [p for p in screen.findChildren(SecuritiesPage) if p.isVisibleTo(screen)]
+        assert page._field.text() == TOTAL.isin
+
+    def test_no_button_for_a_title_without_a_price(self, make: Make) -> None:
+        screen = _screen(make(), "Actions et ETF")
+        field = screen.findChild(SecuritiesPage)._field
+        field.setText(TOTAL.isin)
+        field.returnPressed.emit()
+        assert "TotalEnergies SE" in shown_text(screen)
+        with pytest.raises(StopIteration):
+            shown_button(screen, "Voir sa fiche")
+
+    def test_from_a_product_of_a_trend(self, make: Make) -> None:
+        topic = trend()
+        product = topic.products[0]
+        module = make(
+            {WORLD: closes(wave(1)), product.isin: closes(wave(2))},
+            trends=dict.fromkeys(Currency, trend_book(topic)),
+        )
+        screen = _screen(module, "Tendances")
+        shown_button(screen, "Détail").click()
+        shown_button(screen, "Voir sa fiche").click()
+        assert _is_shown(screen, PricePage) and product.name in shown_text(screen)
+        shown_button(screen, "← Retour").click()
+        assert _is_shown(screen, TrendsPage)
+
+    def test_from_a_line_of_the_portfolio(self, make: Make) -> None:
+        module = make()
+        assert module.holdings.add([purchase(LVMH, name="LVMH")])
+        screen = _screen(module, "Ton portefeuille")
+        shown_button(screen, "Fiche").click()
+        assert _is_shown(screen, PricePage) and "LVMH" in shown_text(screen)
+        shown_button(screen, "← Retour").click()
+        assert _is_shown(screen, HoldingsPage)

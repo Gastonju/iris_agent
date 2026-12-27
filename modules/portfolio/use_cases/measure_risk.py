@@ -68,14 +68,14 @@ def measure_risk(
         `None` si moins d'un an de cours est connu pour plus de la moitié de l'argent.
     """
     currency = Currency(valuation.currency)
-    changes = _changes(prices, rates, currency)
-    world = _values(prices.histories.get(WORLD_FUND), prices, changes)
+    changes = weekly_changes(prices, rates, currency)
+    world = _long_enough(prices.histories.get(WORLD_FUND), changes)
     if world is None:
         return None
     priced = [line for line in valuation.lines if line.weight]
     measured: list[_Measured] = []
     for line in priced:
-        found = _values(prices.histories.get(line.isin), prices, changes)
+        found = _long_enough(prices.histories.get(line.isin), changes)
         if found is not None:
             measured.append(_Measured(line, *found))
     covered = sum(known.line.weight or 0.0 for known in measured)
@@ -83,8 +83,8 @@ def measure_risk(
         return None
     start = max(world[0], *(known.start for known in measured))
     weeks = prices.weeks[start : prices.full_weeks]
-    returns = [_steps(known.values[start - known.start :]) for known in measured]
-    world_returns = _steps(world[1][start - world[0] :])
+    returns = [weekly_steps(known.values[start - known.start :]) for known in measured]
+    world_returns = weekly_steps(world[1][start - world[0] :])
     weights = [(known.line.weight or 0.0) / covered for known in measured]
     total = [
         sum(weight * own for weight, own in zip(weights, week, strict=True))
@@ -112,7 +112,7 @@ def measure_risk(
         left_out=tuple(line.name for line in valuation.lines if line.isin not in kept),
         lines=tuple(lines),
         bets=bets,
-        volatility=statistics.stdev(total) * math.sqrt(_WEEKS_A_YEAR),
+        volatility=yearly_volatility(total),
         bad_week=max(0.0, -worst[-1]),
         awful_week=max(0.0, -statistics.fmean(worst)),
         fall=_worst_fall(total, weeks),
@@ -129,23 +129,33 @@ def measure_risk(
     )
 
 
-def _changes(prices: HistoryBook, rates: RateBook, currency: Currency) -> tuple[float | None, ...]:
-    """Valeur d'un euro chaque vendredi, semaines finies seulement."""
+def weekly_changes(
+    prices: HistoryBook, rates: RateBook, currency: Currency
+) -> tuple[float | None, ...]:
+    """Valeur d'un euro chaque vendredi, semaines finies seulement.
+
+    Args:
+        prices: Cours de chaque semaine, en euros.
+        rates: Taux de change.
+        currency: Devise voulue.
+    """
     return tuple(
         rates.change(Currency.EURO, currency, week) for week in prices.weeks[: prices.full_weeks]
     )
 
 
-def _values(
-    known: PriceHistory | None, prices: HistoryBook, changes: Sequence[float | None]
-) -> tuple[int, tuple[float, ...]] | None:
+def weekly_values(
+    known: PriceHistory, changes: Sequence[float | None]
+) -> tuple[int, tuple[float, ...]]:
     """Valeur d'un titre chaque semaine, depuis la première où il n'y a plus de trou.
 
+    Args:
+        known: Ses cours, en euros.
+        changes: Valeur d'un euro chacune de ces semaines (voir `weekly_changes`).
+
     Returns:
-        L'index de cette semaine et les valeurs, `None` s'il y en a trop peu.
+        L'index de cette semaine et les valeurs, vides s'il ne s'échange plus.
     """
-    if known is None:
-        return None
     values: list[float] = []
     last, gap, start = None, 0, 0
     for index, change in enumerate(changes):
@@ -155,11 +165,35 @@ def _values(
             values, last, start = [], None, index + 1
             continue
         values.append(last * change)
-    return (start, tuple(values)) if len(values) > FEWEST_WEEKS else None
+    return start, tuple(values)
 
 
-def _steps(values: Sequence[float]) -> list[float]:
+def weekly_steps(values: Sequence[float]) -> list[float]:
+    """Variation d'une semaine à la suivante.
+
+    Args:
+        values: Valeurs de chaque semaine.
+    """
     return [after / before - 1 for before, after in pairwise(values)]
+
+
+def yearly_volatility(steps: Sequence[float]) -> float:
+    """Ampleur habituelle des mouvements sur un an.
+
+    Args:
+        steps: Variations de chaque semaine, deux au moins.
+    """
+    return statistics.stdev(steps) * math.sqrt(_WEEKS_A_YEAR)
+
+
+def _long_enough(
+    known: PriceHistory | None, changes: Sequence[float | None]
+) -> tuple[int, tuple[float, ...]] | None:
+    """Valeurs de chaque semaine, `None` s'il y en a trop peu pour mesurer un risque."""
+    if known is None:
+        return None
+    found = weekly_values(known, changes)
+    return found if len(found[1]) > FEWEST_WEEKS else None
 
 
 def _steady_covariance(returns: Sequence[_Returns]) -> _Matrix:

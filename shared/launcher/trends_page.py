@@ -6,10 +6,17 @@ baissent : ne garder que les gagnants donnerait une fausse idée des tendances.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from shared.i18n import long_date, tr
 from shared.launcher.economy_controls import PositionItem
@@ -17,7 +24,13 @@ from shared.launcher.ideas_page import number, percent
 from shared.launcher.links_card import LinksCard, verdict_text
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
-from shared.launcher.trends_controls import GainsItem, LinkItem, TrendBookItem, TrendItem
+from shared.launcher.trends_controls import (
+    GainsItem,
+    LinkItem,
+    ProductItem,
+    TrendBookItem,
+    TrendItem,
+)
 from shared.launcher.widgets import (
     Card,
     build_message_card,
@@ -265,15 +278,18 @@ def gain_or_dash(value: float | None) -> str:
 class TrendsPage(QWidget):
     """Les sujets suivis, ce qui a bougé ce mois-ci en premier."""
 
-    def __init__(self, theme: Theme, portfolio: PortfolioControls) -> None:
+    def __init__(
+        self, theme: Theme, portfolio: PortfolioControls, on_product: Callable[[str, str], None]
+    ) -> None:
         """Construit la page. Elle se met à jour seule quand le module change.
 
         Args:
             theme: Thème actif.
             portfolio: Le module.
+            on_product: Appelé avec le code et le nom d'un produit dont voir la fiche.
         """
         super().__init__()
-        self._theme, self._portfolio = theme, portfolio
+        self._theme, self._portfolio, self._on_product = theme, portfolio, on_product
         self._kind = ""
         self._shows_all = False
         self._opened: set[str] = set()
@@ -499,7 +515,17 @@ class TrendsPage(QWidget):
             grid.addWidget(
                 make_label(fee, color=theme.slate_600), row, 2, Qt.AlignmentFlag.AlignRight
             )
+            grid.addWidget(self._sheet_button(product), row, 3)
         return grid
+
+    def _sheet_button(self, product: ProductItem) -> QPushButton:
+        theme = self._theme
+        button = make_button(
+            tr("Voir sa fiche"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+        )
+        button.setAccessibleName(tr("Voir la fiche de {name}").format(name=product.name))
+        button.clicked.connect(lambda: self._on_product(product.isin, product.name))
+        return button
 
     def _study(self) -> QWidget:
         """L'étude derrière la mise en garde sur les thèmes à la mode."""

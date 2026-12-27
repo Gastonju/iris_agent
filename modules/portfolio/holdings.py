@@ -1,8 +1,7 @@
 """Portefeuille de la personne, pour la fenêtre d'Iris.
 
 Ses achats restent sur son PC, chiffrés. Pour les chiffrer, Iris télécharge les cours de tous les
-titres, jamais seulement des siens : personne ne peut donc deviner ce qu'elle possède. Rien n'est
-téléchargé tant qu'elle n'a rien entré.
+titres, jamais seulement des siens : personne ne peut donc deviner ce qu'elle possède.
 """
 
 from __future__ import annotations
@@ -10,7 +9,6 @@ from __future__ import annotations
 import threading
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -20,19 +18,16 @@ from PySide6.QtCore import QObject, Signal
 from modules.portfolio.adapters.broker_files import read_broker_file
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
 from modules.portfolio.adapters.holdings_file import HoldingsFile, LockedHoldings
-from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.entities.broker_statement import BrokerFileError, FileProblem, Statement
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.isin import is_valid_isin
-from modules.portfolio.entities.price_history import HistoryBook
-from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.risk import Review
 from modules.portfolio.entities.security import SecurityKind
+from modules.portfolio.market_prices import Market, MarketPrices, Run
 from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
 from modules.portfolio.use_cases.review_holdings import review_holdings
 
-Run = Callable[[Callable[[], None]], None]
 # Devise voulue, et ce que l'argent sans risque y rapporte.
 Basis = Callable[[], tuple[Currency, float | None]]
 
@@ -49,21 +44,12 @@ class HoldingsState(StrEnum):
     READY = "ready"
 
 
-@dataclass(frozen=True)
-class _Market:
-    """Cours et taux de change."""
-
-    prices: Edition[HistoryBook]
-    rates: Edition[RateBook]
-
-
 class Holdings(QObject):
     """Les achats de la personne et ce qu'ils valent. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
-    # Émis par un autre fil : les achats lus, les cours reçus, le relevé lu.
+    # Émis par un autre fil : les achats lus, le relevé lu.
     _opened = Signal(object)
-    _received = Signal(object, bool)
     _was_read = Signal(object)
 
     def __init__(
@@ -84,18 +70,16 @@ class Holdings(QObject):
         super().__init__()
         self._basis: Basis = lambda: (Currency.EURO, None)
         self._today = today
-        self._file, self._feeds = file or HoldingsFile(), feeds or HoldingsFeeds()
-        self._run = run or _in_thread
+        self._file, self._run = file or HoldingsFile(), run or _in_thread
+        self._prices = MarketPrices(feeds or HoldingsFeeds(), self._run, today)
         self._purchases: tuple[Purchase, ...] | None = None
-        self._market: _Market | None = None
-        self._is_locked = self._is_opening = self._is_asking = self._has_asked = False
-        self._received_on: date | None = None
+        self._is_locked = self._is_opening = False
         self._cached: tuple[object, Review] | None = None
         self.statement: Statement | None = None
         self.file_problem: FileProblem | None = None
         self.is_reading_file = False
         self._opened.connect(self._on_opened)
-        self._received.connect(self._on_received)
+        self._prices.changed.connect(self.changed)
         self._was_read.connect(self._on_read)
 
     def use_basis(self, basis: Basis) -> None:
@@ -115,6 +99,11 @@ class Holdings(QObject):
             self._run(self._load)
 
     @property
+    def prices(self) -> MarketPrices:
+        """Cours de tous les titres suivis, que les fiches lisent aussi."""
+        return self._prices
+
+    @property
     def state(self) -> HoldingsState:
         """Ce que l'écran peut montrer."""
         if self._is_locked:
@@ -123,9 +112,10 @@ class Holdings(QObject):
             return HoldingsState.READING
         if not self._purchases:
             return HoldingsState.EMPTY
-        if self._market is not None:
+        if self._prices.market is not None:
             return HoldingsState.READY
-        return HoldingsState.NO_PRICES if self._has_asked else HoldingsState.WAITING_FOR_PRICES
+        has_failed = self._prices.has_failed
+        return HoldingsState.NO_PRICES if has_failed else HoldingsState.WAITING_FOR_PRICES
 
     @property
     def purchases(self) -> tuple[Purchase, ...]:
@@ -135,24 +125,24 @@ class Holdings(QObject):
     @property
     def currencies(self) -> tuple[str, ...]:
         """Devises dans lesquelles un achat peut être entré, les plus courantes en premier."""
-        known = self._market.rates.content.currencies if self._market else ()
+        market = self._prices.market
+        known = market.rates.content.currencies if market else ()
         return tuple(dict.fromkeys((*Currency, *known)))
 
     @property
     def notices(self) -> tuple[str, ...]:
         """Mentions demandées par les fournisseurs des cours et des taux."""
-        if self._market is None:
-            return ()
-        return tuple(dict.fromkeys((*self._market.prices.notices, *self._market.rates.notices)))
+        return self._prices.notices
 
     @property
     def review(self) -> Review | None:
         """Le portefeuille chiffré, `None` tant qu'il est vide ou que les cours manquent."""
-        if not self._purchases or self._market is None:
+        market = self._prices.market
+        if not self._purchases or market is None:
             return None
-        basis = (self._purchases, self._market, self._basis())
+        basis = (self._purchases, market, self._basis())
         if self._cached is None or self._cached[0] != basis:
-            self._cached = (basis, self._review(self._purchases, self._market))
+            self._cached = (basis, self._review(self._purchases, market))
         return self._cached[1]
 
     def simulate(self, purchase: Purchase) -> Review | None:
@@ -161,11 +151,10 @@ class Holdings(QObject):
         Args:
             purchase: L'achat imaginé.
         """
-        if self._market is None:
-            return None
-        return self._review((*self.purchases, purchase), self._market)
+        market = self._prices.market
+        return None if market is None else self._review((*self.purchases, purchase), market)
 
-    def _review(self, purchases: Sequence[Purchase], market: _Market) -> Review:
+    def _review(self, purchases: Sequence[Purchase], market: Market) -> Review:
         currency, risk_free = self._basis()
         return review_holdings(
             purchases, market.prices.content, market.rates.content, currency, risk_free
@@ -283,30 +272,9 @@ class Holdings(QObject):
         self.changed.emit()
 
     def _ask(self) -> None:
-        """Va chercher les cours, une fois par jour."""
-        today = self._today()
-        if not self._purchases or self._is_asking or self._received_on == today:
-            return
-        self._is_asking = True
-        is_first = self._market is None
-        self._run(lambda: self._fetch(today, is_first))
-
-    def _fetch(self, today: date, is_first: bool) -> None:
-        fresh = None
-        try:
-            if is_first and (saved := self._feeds.saved(today)):
-                self._received.emit(_Market(*saved), False)
-            fresh = self._feeds.refresh(today)
-        finally:
-            # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
-            self._received.emit(None if fresh is None else _Market(*fresh), True)
-
-    def _on_received(self, market: _Market | None, is_last: bool) -> None:
-        self._market = market or self._market
-        if is_last:
-            self._is_asking, self._has_asked = False, True
-            self._received_on = self._today() if market else None
-        self.changed.emit()
+        """Va chercher les cours, sauf s'il n'y a rien à chiffrer."""
+        if self._purchases:
+            self._prices.ask()
 
     def _read(self, path: Path, currencies: Sequence[str], today: date) -> None:
         found: Statement | FileProblem = FileProblem.UNREADABLE

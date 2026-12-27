@@ -63,6 +63,7 @@ class SecuritiesPage(QWidget):
         text: str = "",
         *,
         on_company: Callable[[str, str], None],
+        on_title: Callable[[SecurityItem, str], None],
     ) -> None:
         """Construit la page, et demande la liste au module.
 
@@ -72,9 +73,11 @@ class SecuritiesPage(QWidget):
             text: Recherche déjà tapée dans la vue d'ensemble, ou avant d'ouvrir une fiche.
             on_company: Appelé avec le code d'une société dont voir la fiche, et la recherche en
                 cours, à retrouver au retour.
+            on_title: Appelé avec un titre dont voir les cours, et la recherche en cours.
         """
         super().__init__()
-        self._theme, self._portfolio, self._on_company = theme, portfolio, on_company
+        self._theme, self._portfolio = theme, portfolio
+        self._on_company, self._on_title = on_company, on_title
         self._securities = portfolio.securities
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -98,6 +101,7 @@ class SecuritiesPage(QWidget):
         self._field.returnPressed.connect(self._show)
         self._securities.changed.connect(self._show)
         portfolio.companies.changed.connect(self._show)
+        portfolio.price_sheets.changed.connect(self._show)
         portfolio.changed.connect(self._open)
         self._open()
 
@@ -110,6 +114,7 @@ class SecuritiesPage(QWidget):
         if self._portfolio.status is not ModuleStatus.PAUSED:
             self._securities.open()
             self._portfolio.companies.open()
+            self._portfolio.price_sheets.open()
         self._show()
 
     def _show(self) -> None:
@@ -236,10 +241,12 @@ class SecuritiesPage(QWidget):
         code = make_label(security.isin, color=theme.slate_700, size=13)
         code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(code)
-        if self._portfolio.companies.knows(security.isin):
+        # Les comptes d'abord, quand Iris les a : ils mènent aussi aux cours.
+        has_accounts = self._portfolio.companies.knows(security.isin)
+        if has_accounts or self._portfolio.price_sheets.knows(security.isin):
             sheet = make_button(tr("Voir sa fiche"), bg=theme.teal, fg=theme.white)
             sheet.setAccessibleName(tr("Voir la fiche de {name}").format(name=security.name))
-            sheet.clicked.connect(lambda: self._on_company(security.isin, self._field.text()))
+            sheet.clicked.connect(lambda: self._see(security, has_accounts))
             row.addWidget(sheet)
         copy = make_button(
             tr("Copier"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
@@ -248,6 +255,12 @@ class SecuritiesPage(QWidget):
         copy.clicked.connect(lambda: _copy(security.isin, copy))
         row.addWidget(copy)
         return row
+
+    def _see(self, security: SecurityItem, has_accounts: bool) -> None:
+        if has_accounts:
+            self._on_company(security.isin, self._field.text())
+        else:
+            self._on_title(security, self._field.text())
 
     def _small_print(self) -> QWidget:
         """D'où vient la liste, et ce qu'elle n'est pas."""
@@ -261,6 +274,15 @@ class SecuritiesPage(QWidget):
         )
         text = "\n".join((advice, listed, self._securities.notice))
         return make_paragraph(text, self._theme.slate_500, size=10)
+
+
+def is_daily_bet(name: str) -> bool:
+    """Vrai si le nom d'un fonds dit qu'il multiplie les mouvements, ou parie sur la baisse.
+
+    Args:
+        name: Son nom.
+    """
+    return _RISKY_FUND.search(name) is not None
 
 
 def _summary(result: SearchResultItem) -> str:
@@ -285,7 +307,7 @@ def _notes(shown: Sequence[SecurityItem]) -> list[str]:
                 "avec celui de ton courtier."
             )
         )
-    if any(security.kind == "fund" and _RISKY_FUND.search(security.name) for security in shown):
+    if any(security.kind == "fund" and is_daily_bet(security.name) for security in shown):
         notes.append(
             tr(
                 "« 2x », « Leveraged » ou « Inverse » : ces ETF multiplient les hausses et les "

@@ -68,7 +68,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
 
 
 def _page(module: Portfolio) -> TrendsPage:
-    return TrendsPage(theme_manager.current, module)
+    return TrendsPage(theme_manager.current, module, on_product=print)
 
 
 def _names(page: TrendsPage) -> list[str]:
@@ -292,7 +292,7 @@ def test_every_text_of_the_page_is_translated() -> None:
 @pytest.mark.parametrize("theme_name", sorted(THEMES))
 def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None:
     translator.set_language("en")
-    page = TrendsPage(THEMES[theme_name], make(trend()))
+    page = TrendsPage(THEMES[theme_name], make(trend()), on_product=print)
     shown_button(page, "Details").click()
     said = shown_text(page)
     for text in (

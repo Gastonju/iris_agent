@@ -37,7 +37,8 @@ from shared.launcher.overview_page import (
     YOUNG,
     OverviewPage,
 )
-from shared.launcher.securities_controls import PortfolioControls
+from shared.launcher.price_page import FUND, PricePage, Title
+from shared.launcher.securities_controls import PortfolioControls, SecurityItem
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import (
@@ -105,24 +106,61 @@ class PortfolioScreen(QWidget):
         self._page = swap_widget(self._layout, self._page, page)
 
     def _open_company(self, code: str, origin: str, searched: str = "") -> None:
-        """Montre la fiche d'une société, à la place de la page d'où elle est demandée.
+        """Montre les comptes d'une société, à la place de la page d'où ils sont demandés.
 
         Args:
             code: La société.
             origin: Onglet où revenir.
             searched: Recherche à y retrouver.
         """
+        share = self._find_share(code)
+
+        def see_prices() -> None:
+            if share is not None:
+                self._open_title(share, origin, searched)
+
         page = CompanyPage(
             self._theme,
             self._portfolio.companies,
             code,
             on_back=lambda: self._open(origin, searched),
+            on_prices=see_prices if share else None,
         )
         self._page = swap_widget(self._layout, self._page, page)
 
+    def _open_title(self, title: Title, origin: str, searched: str = "") -> None:
+        """Montre le cours d'un titre et son risque.
+
+        Args:
+            title: Le titre.
+            origin: Onglet où revenir.
+            searched: Recherche à y retrouver.
+        """
+        page = PricePage(
+            self._theme,
+            self._portfolio,
+            title,
+            on_back=lambda: self._open(origin, searched),
+            on_company=lambda: self._open_company(title.isin, origin, searched),
+        )
+        self._page = swap_widget(self._layout, self._page, page)
+
+    def _find_share(self, code: str) -> Title | None:
+        """L'action de ce code, si Iris suit son cours. Un numéro de la SEC n'en désigne aucune."""
+        if not self._portfolio.price_sheets.knows(code):
+            return None
+        found = self._portfolio.securities.find(code).securities
+        return next((_title_of(known) for known in found if known.isin == code), None)
+
     def _build_page(self, chosen: str, searched: str) -> QWidget:
         if chosen == HOLDINGS:
-            return HoldingsPage(self._theme, self._portfolio)
+            return HoldingsPage(
+                self._theme,
+                self._portfolio,
+                on_title=lambda line: self._open_title(
+                    Title(line.isin, line.name, line.kind), HOLDINGS
+                ),
+            )
         if chosen == IDEAS:
             return IdeasPage(
                 self._theme,
@@ -130,7 +168,11 @@ class PortfolioScreen(QWidget):
                 on_company=lambda code: self._open_company(code, IDEAS),
             )
         if chosen == TRENDS:
-            return TrendsPage(self._theme, self._portfolio)
+            return TrendsPage(
+                self._theme,
+                self._portfolio,
+                on_product=lambda isin, name: self._open_title(Title(isin, name, FUND), TRENDS),
+            )
         if chosen == NEWS:
             return NewsPage(self._theme, self._portfolio)
         if chosen == ECONOMY:
@@ -147,6 +189,7 @@ class PortfolioScreen(QWidget):
                 self._portfolio,
                 searched,
                 on_company=lambda code, text: self._open_company(code, SECURITIES, text),
+                on_title=lambda known, text: self._open_title(_title_of(known), SECURITIES, text),
             )
         return OverviewPage(
             self._theme,
@@ -211,6 +254,10 @@ class PortfolioScreen(QWidget):
         toggle.setToolTip(tr("Module activé"))
         row.addWidget(toggle)
         return header
+
+
+def _title_of(known: SecurityItem) -> Title:
+    return Title(known.isin, known.name, known.kind, known.income)
 
 
 def _make_tab(theme: Theme, text: str, is_chosen: bool) -> QPushButton:

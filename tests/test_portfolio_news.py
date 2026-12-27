@@ -158,6 +158,31 @@ class TestEffects:
         # Pas de prix : l'hypothèse reste, sans mesure.
         assert effects[Topic.KOREA].moves == {}
 
+    def test_spending_on_ai_is_followed_beyond_the_chips(self) -> None:
+        """La chaîne entière : les puces, les pays qui les fabriquent, l'électricité, le cuivre."""
+        followed = self._followed(semiconductors=0.5, power_grids=0.4, uranium=-0.4, copper=0.0)
+        effects = {e.topic: e for e in measure_effects(Event.AI_SPENDING, self._SINCE, followed)}
+        assert set(effects) == {
+            Topic.SEMICONDUCTORS,
+            Topic.TAIWAN,
+            Topic.KOREA,
+            Topic.POWER_GRIDS,
+            Topic.URANIUM,
+            Topic.COPPER,
+        }
+        verdicts = {
+            topic: effect.moves[Currency.EURO].verdict
+            for topic, effect in effects.items()
+            if effect.moves
+        }
+        # Un maillon qui baisse est montré comme les autres.
+        assert verdicts == {
+            Topic.SEMICONDUCTORS: Verdict.AS_EXPECTED,
+            Topic.POWER_GRIDS: Verdict.AS_EXPECTED,
+            Topic.URANIUM: Verdict.OPPOSITE,
+            Topic.COPPER: Verdict.UNCLEAR,
+        }
+
     def test_a_rising_market_proves_nothing(self) -> None:
         """Un prix qui monte exactement comme la bourse n'a pas réagi à l'événement."""
         world = self._jump(walk(1, 0.008), 0.3)

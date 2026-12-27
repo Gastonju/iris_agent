@@ -27,6 +27,7 @@ from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import TrendBook
 from modules.portfolio.entities.young_company import YoungBook
 from modules.portfolio.holdings import Holdings
+from modules.portfolio.price_sheets import PriceSheets
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
@@ -121,6 +122,7 @@ class Portfolio(QObject):
         self._companies = companies or CompanySheets(today=today)
         self._holdings = holdings or Holdings(run=self._run, today=today)
         self._holdings.use_basis(self._basis)
+        self._price_sheets = PriceSheets(self._holdings.prices, self._basis)
         self._known = _Received()
         self._is_on = self._is_asking = self._has_asked = False
         self._received.connect(self._on_received)
@@ -169,6 +171,11 @@ class Portfolio(QObject):
     def companies(self) -> CompanySheets:
         """Fiche d'une société."""
         return self._companies
+
+    @property
+    def price_sheets(self) -> PriceSheets:
+        """Fiche d'un titre d'après ses cours."""
+        return self._price_sheets
 
     @property
     def holdings(self) -> Holdings:

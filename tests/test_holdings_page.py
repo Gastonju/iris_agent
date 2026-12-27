@@ -118,7 +118,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
 
 
 def _page(module: Portfolio) -> HoldingsPage:
-    return HoldingsPage(theme_manager.current, module)
+    return HoldingsPage(theme_manager.current, module, on_title=print)
 
 
 def _settle() -> None:
@@ -570,7 +570,7 @@ def test_ideas_do_not_depend_on_what_is_owned(make: Make) -> None:
 @pytest.mark.parametrize("theme_name", sorted(THEMES))
 def test_in_english_in_every_theme(make: Make, theme_name: str) -> None:
     translator.set_language("en")
-    page = HoldingsPage(THEMES[theme_name], make(*_varied()))
+    page = HoldingsPage(THEMES[theme_name], make(*_varied()), on_title=print)
     said = shown_text(page)
     for text in (
         "€1,000",
