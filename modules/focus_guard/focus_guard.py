@@ -28,6 +28,7 @@ from modules.focus_guard.detector import (
     ActivityCategory,
     DistractionAlert,
     DistractionDetector,
+    activity_key,
     activity_label,
     categorize,
     is_ignorable_window,
@@ -134,7 +135,7 @@ class FocusGuard(QObject):
                 distrayantes déjà ouvertes, déclenché une fois à l'entrée en
                 Deep Work (remplaçable en test).
             verdict_cache: Persistance des verdicts IA (niveau 2) déjà rendus,
-                par libellé de fenêtre — survit aux redémarrages (remplaçable
+                par activité (`activity_key`) — survit aux redémarrages (remplaçable
                 en test). `None` = `SqliteActivityRepository()` réelle (défaut
                 différé au corps de la fonction, même raison que
                 `notification_controller`).
@@ -157,9 +158,9 @@ class FocusGuard(QObject):
         self._work_list_repo = work_list
         self._work_keys = work_list.load()
         self._run_in_background = run_in_background
-        # Une seule demande de verdict IA à la fois : (libellé, résultat à venir).
-        self._pending_verdict: tuple[str, Future[bool | None]] | None = None
-        # Secondes vues sur des fenêtres inconnues, en attente de leur verdict.
+        # Une seule demande de verdict IA à la fois : (fenêtre jugée, résultat à venir).
+        self._pending_verdict: tuple[ActiveWindow, Future[bool | None]] | None = None
+        # Par `activity_key` : secondes vues sur une fenêtre inconnue, en attente de son verdict.
         self._unresolved_s: dict[str, int] = {}
         self._verdict_retry_at: dict[str, datetime] = {}
 
@@ -425,8 +426,8 @@ class FocusGuard(QObject):
         expires_at = self._muted_until.get(scope)
         return expires_at is not None and now < expires_at
 
-    def _cached_verdict(self, label: str) -> bool | None:
-        """Dernier verdict IA (niveau 2) connu pour `label`, persisté (`VerdictCacheRepository`).
+    def _cached_verdict(self, key: str) -> bool | None:
+        """Dernier verdict IA (niveau 2) connu pour `key`, persisté (`VerdictCacheRepository`).
 
         Sans ce cache, rester sur LA MÊME fenêtre (ex. une vidéo YouTube
         regardée en entier) redemande un verdict à Groq à chaque fois que le
@@ -436,22 +437,22 @@ class FocusGuard(QObject):
         expiration : une fenêtre déjà tranchée, même un autre jour ou après
         un redémarrage, ne redemande plus jamais de verdict (retour de
         Gaston, 2026-12-15 : "pas besoin de refaire un appel API"). Changer
-        de vidéo/page change `label`, donc redemande naturellement un verdict
+        de vidéo/page change `key`, donc redemande naturellement un verdict
         frais — volontairement pas de cache "par site" (le site scope sert
         uniquement au mute, voir `site_scope_label`, pas à la classification :
         le contenu diffère d'une vidéo à l'autre sur un même site).
 
         Args:
-            label: Libellé exact de la fenêtre (`activity_label`).
+            key: Nom complet de l'activité (`activity_key`).
 
         Returns:
             Le verdict mis en cache, ou `None` s'il n'y en a pas.
         """
-        return self._verdict_cache_repo.get_cached_verdict(label)
+        return self._verdict_cache_repo.get_cached_verdict(key)
 
-    def _cache_verdict(self, label: str, verdict: bool) -> None:
-        """Mémorise durablement un verdict IA frais pour `label`."""
-        self._verdict_cache_repo.cache_verdict(label, verdict)
+    def _cache_verdict(self, key: str, verdict: bool) -> None:
+        """Mémorise durablement un verdict IA frais pour `key`."""
+        self._verdict_cache_repo.cache_verdict(key, verdict)
 
     def clear_verdict_cache(self) -> None:
         """Vide le cache de verdicts IA (réglage "Vider le cache", écran Réglages).
@@ -644,7 +645,7 @@ class FocusGuard(QObject):
             logger.info("Poll ignoré (fenêtre utilitaire sans contenu observable).")
             return
         label = activity_label(window) if window is not None else ""
-        category = self._resolve_category(window, label)
+        category = self._resolve_category(window)
         site_scope = site_scope_label(window) if window is not None else None
         elapsed_s = self._poll_elapsed_s(now)
 
@@ -655,8 +656,9 @@ class FocusGuard(QObject):
             self._forget_distraction()
         self._track_activity_time.record(category, label, elapsed_s, now)
         if window is not None and category is ActivityCategory.UNKNOWN:
-            self._unresolved_s[label] = self._unresolved_s.get(label, 0) + elapsed_s
-            self._request_verdict_if_due(window, label, now)
+            key = activity_key(window)
+            self._unresolved_s[key] = self._unresolved_s.get(key, 0) + elapsed_s
+            self._request_verdict_if_due(window, now)
 
         # Une fenêtre inconnue sans verdict n'alerte jamais : rien ne prouve
         # que c'est une distraction.
@@ -730,7 +732,7 @@ class FocusGuard(QObject):
             "Deep Work : distraction minimisée automatiquement, après %d s à l'écran.", on_screen_s
         )
 
-    def _resolve_category(self, window: ActiveWindow | None, label: str) -> ActivityCategory:
+    def _resolve_category(self, window: ActiveWindow | None) -> ActivityCategory:
         """Catégorie d'une fenêtre : choix de l'utilisateur, mots-clés, puis verdict IA connu."""
         if window is None:
             return ActivityCategory.UNKNOWN
@@ -739,12 +741,12 @@ class FocusGuard(QObject):
         category = categorize(window)
         if category is not ActivityCategory.UNKNOWN:
             return category
-        verdict = self._cached_verdict(label)
+        verdict = self._cached_verdict(activity_key(window))
         if verdict is None:
             return category
         return ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
 
-    def _request_verdict_if_due(self, window: ActiveWindow, label: str, now: datetime) -> None:
+    def _request_verdict_if_due(self, window: ActiveWindow, now: datetime) -> None:
         """Demande à l'IA, en arrière-plan, le verdict d'une fenêtre inconnue restée à l'écran.
 
         Demandé après quelques secondes (`AI_CLASSIFICATION_DELAY_S`), sans
@@ -754,15 +756,16 @@ class FocusGuard(QObject):
         """
         if self._pending_verdict is not None:
             return
-        retry_at = self._verdict_retry_at.get(label)
+        key = activity_key(window)
+        retry_at = self._verdict_retry_at.get(key)
         if retry_at is not None and now < retry_at:
             return
-        seen_long_enough = self._unresolved_s[label] >= constants.AI_CLASSIFICATION_DELAY_S
+        seen_long_enough = self._unresolved_s[key] >= constants.AI_CLASSIFICATION_DELAY_S
         if not seen_long_enough and not self._detector.should_alert(now, self.alert_threshold_s):
             return
-        context = _build_classification_context(window, label)
+        context = _build_classification_context(window, activity_label(window))
         ask = partial(self._classify_activity.confirm_verdict, context)
-        self._pending_verdict = (label, self._run_in_background(ask))
+        self._pending_verdict = (window, self._run_in_background(ask))
         # Réponse parfois immédiate (IA non configurée, exécution synchrone).
         self._collect_verdict(now)
 
@@ -770,7 +773,7 @@ class FocusGuard(QObject):
         """Applique la réponse de l'IA si elle est arrivée."""
         if self._pending_verdict is None:
             return
-        label, future = self._pending_verdict
+        window, future = self._pending_verdict
         if not future.done():
             return
         self._pending_verdict = None
@@ -778,11 +781,13 @@ class FocusGuard(QObject):
         if verdict is None:
             # Indisponible (réseau, consentement, clé) : pas de nouvelle
             # demande pour ce titre avant un moment.
-            self._verdict_retry_at[label] = now + timedelta(seconds=constants.ALERT_COOLDOWN_S)
+            self._verdict_retry_at[activity_key(window)] = now + timedelta(
+                seconds=constants.ALERT_COOLDOWN_S
+            )
             return
-        self._apply_verdict(label, verdict, now)
+        self._apply_verdict(window, verdict, now)
 
-    def _apply_verdict(self, label: str, verdict: bool, now: datetime) -> None:
+    def _apply_verdict(self, window: ActiveWindow, verdict: bool, now: datetime) -> None:
         """Mémorise un verdict IA et rattrape au bilan le temps vu avant son arrivée.
 
         Un verdict légitime retire aussi ce temps du chrono d'alerte (voir
@@ -790,13 +795,14 @@ class FocusGuard(QObject):
         distraction le conserve même si l'utilisateur change ensuite de fenêtre.
 
         Args:
-            label: Libellé de la fenêtre jugée.
+            window: Fenêtre jugée, peut-être déjà quittée.
             verdict: `True` si c'est une distraction.
             now: Horodatage courant.
         """
-        self._cache_verdict(label, verdict)
+        key, label = activity_key(window), activity_label(window)
+        self._cache_verdict(key, verdict)
         category = ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
-        waiting_s = self._unresolved_s.pop(label, 0)
+        waiting_s = self._unresolved_s.pop(key, 0)
         self._track_activity_time.record(category, label, waiting_s, now)
         event_kind = (
             EventKind.AI_CONFIRMED_DISTRACTING if verdict else EventKind.AI_CONFIRMED_PRODUCTIVE
@@ -805,7 +811,7 @@ class FocusGuard(QObject):
         logger.info("Verdict IA compté au bilan : %s, %d s d'attente.", category.value, waiting_s)
         session = self._detector.session
         # Fenêtre déjà quittée : son temps non résolu est déjà sorti de l'épisode.
-        if session.activity_label != label or not session.requires_ai_confirmation:
+        if session.activity_key != key or not session.requires_ai_confirmation:
             return
         if verdict:
             self._detector.mark_current_app_confirmed_distracting()

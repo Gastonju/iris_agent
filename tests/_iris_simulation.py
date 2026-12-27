@@ -22,6 +22,7 @@ from modules.focus_guard.capsule import Capsule
 from modules.focus_guard.dev_fast_mode import apply_fast_test_overrides
 from modules.focus_guard.focus_guard import FocusGuard
 from modules.focus_guard.popups import PopupPresenter
+from modules.focus_guard.use_cases.activity_classifier import ActivityClassifier
 from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
 from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
 from modules.focus_guard.use_cases.compute_monthly_summary import ComputeMonthlySummary
@@ -29,6 +30,7 @@ from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySu
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
 from modules.focus_guard.widgets import DistractionNotification
 from modules.focus_guard.window_watcher import ActiveWindow
+from shared.ask_ai import AiError
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from tests.test_focus_guard_activity import FakeActivityRepository
@@ -74,7 +76,11 @@ class _CautiousAi:
     ce bug.
     """
 
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
     def is_distracting(self, context: str) -> bool | None:
+        self.asked.append(context)
         return any(word in context for word in _ENTERTAINING)
 
 
@@ -120,13 +126,19 @@ class IrisSimulation:
     """Fait vivre Iris poll après poll, en fermant les popups comme leurs minuteurs."""
 
     def __init__(
-        self, tmp_path: Path, *, start: datetime = MORNING, verdicts: dict[str, bool] | None = None
+        self,
+        tmp_path: Path,
+        *,
+        start: datetime = MORNING,
+        verdicts: dict[str, bool] | None = None,
+        classifier: ActivityClassifier | None = None,
     ) -> None:
         self.now = start
         self.window: ActiveWindow | None = CODE
         self.minimized = 0
         self.shown: list[Shown] = []
-        self._ai_answers: list[tuple[datetime, Future[bool | None], bool | None]] = []
+        self.ai = _CautiousAi()
+        self._ai_answers: list[tuple[datetime, Future[bool | None], Callable[[], bool | None]]] = []
         self._opened_at: dict[Capsule, datetime] = {}
         self.repository = repository = FakeActivityRepository()
         consent = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
@@ -135,7 +147,7 @@ class IrisSimulation:
             compute_daily_summary=ComputeDailySummary(repository),
             compute_weekly_summary=ComputeWeeklySummary(repository),
             compute_monthly_summary=ComputeMonthlySummary(repository),
-            classify_activity=ClassifyActivity(consent, classifier=_CautiousAi()),
+            classify_activity=ClassifyActivity(consent, classifier=classifier or self.ai),
             work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
             window_provider=lambda: self.window,
             now_provider=lambda: self.now,
@@ -193,7 +205,11 @@ class IrisSimulation:
         self.now += timedelta(seconds=_POLL_S)
         for answer in [answer for answer in self._ai_answers if answer[0] <= self.now]:
             self._ai_answers.remove(answer)
-            answer[1].set_result(answer[2])
+            _, future, task = answer
+            try:
+                future.set_result(task())
+            except AiError as error:
+                future.set_exception(error)
         self._close_expired_popups()
         self.guard.poll_now()
 
@@ -223,7 +239,7 @@ class IrisSimulation:
     def _ask_ai(self, task: Callable[[], bool | None]) -> Future[bool | None]:
         future: Future[bool | None] = Future()
         due = self.now + timedelta(seconds=_AI_ANSWER_DELAY_S)
-        self._ai_answers.append((due, future, task()))
+        self._ai_answers.append((due, future, task))
         return future
 
     def _minimize(self) -> bool:

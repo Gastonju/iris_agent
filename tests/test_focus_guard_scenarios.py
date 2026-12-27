@@ -826,6 +826,69 @@ def test_the_deep_work_question_never_covers_another_popup(normal_iris: IrisSimu
     assert _put_away_popups(iris) == 1
 
 
+def _read(iris: IrisSimulation, pages: list[ActiveWindow], *, seconds_each: int = 60) -> None:
+    for page in pages:
+        iris.window = page
+        iris.run(seconds_each)
+
+
+# ─── Un verdict par page, même quand deux titres commencent pareil ───────────
+
+_SAME_START = "Compte rendu complet de la conférence annuelle des passionnés, "
+_LONG_DISTRACTION = ActiveWindow("chrome.exe", f"{_SAME_START}Série saison 2 - Google Chrome")
+_LONG_WORK = ActiveWindow("chrome.exe", f"{_SAME_START}Black-Scholes - Google Chrome")
+
+
+def test_two_pages_with_the_same_start_each_get_their_own_verdict(
+    normal_iris: IrisSimulation,
+) -> None:
+    assert len(_SAME_START) > constants.ACTIVITY_LABEL_MAX_LENGTH
+    iris = normal_iris
+    _read(iris, [_LONG_DISTRACTION, _LONG_WORK])
+
+    summary = iris.guard.daily_summary(iris.now.date())
+    assert len(iris.ai.asked) == 2
+    assert summary.distracting_seconds == pytest.approx(60, abs=4)
+    assert summary.productive_seconds == pytest.approx(60, abs=4)
+
+
+def test_a_page_not_judged_yet_never_inherits_the_alert_of_a_similar_one(
+    normal_iris: IrisSimulation,
+) -> None:
+    iris = normal_iris
+    iris.guard.set_mode(FocusMode.DEEP_WORK)
+    iris.window = _LONG_DISTRACTION
+    iris.run_until(lambda: iris.minimized == 1, within_s=_HOUR)
+    iris.window = _LONG_DISTRACTION
+    iris.run(4)
+    iris.guard.set_ai_consent(granted=False)
+
+    iris.window = _LONG_WORK
+    iris.run(5 * PUT_AWAY_S)
+
+    assert iris.minimized == 1
+
+
+@pytest.mark.parametrize(
+    ("window", "saved_as", "asked"),
+    [
+        (WORK["page inconnue"], "Modèle de Black-Scholes - Google Chrome", 0),
+        # Rangé sous un titre coupé : rien ne dit de quelle page il parlait.
+        (_LONG_WORK, f"{_SAME_START[:59]}…", 1),
+    ],
+)
+def test_verdicts_already_kept_still_count_when_they_name_one_page(
+    qt_app: QApplication, tmp_path: Path, window: ActiveWindow, saved_as: str, asked: int
+) -> None:
+    del qt_app
+    iris = IrisSimulation(tmp_path, verdicts={saved_as: True})
+    iris.connect_popups()
+
+    _read(iris, [window])
+
+    assert len(iris.ai.asked) == asked
+
+
 # ─── Journal du programme : aucun titre, aucun site ──────────────────────────
 
 
