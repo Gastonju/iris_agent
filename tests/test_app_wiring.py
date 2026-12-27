@@ -348,6 +348,63 @@ def test_the_work_button_fills_a_list_the_user_can_edit(
     assert restarted.guard.work_list == ()
 
 
+@pytest.mark.parametrize("mode", list(FocusMode))
+def test_focus_guard_stays_off_in_the_chosen_mode_after_a_restart(
+    launch: _Launch, mode: FocusMode
+) -> None:
+    iris, window = launch()
+    window._on_focus_guard_running_toggled(False)
+    window._on_focus_mode_changed(mode.value)
+    assert iris.guard.is_running is False
+
+    restarted, new_window = launch()
+
+    assert (restarted.guard.is_running, restarted.guard.mode) == (False, mode)
+    assert restarted.guard.pomodoro_phase is PomodoroPhase.IDLE
+    assert (new_window._focus_guard_running, new_window._focus_mode) == (False, mode.value)
+
+    new_window._on_focus_guard_running_toggled(True)
+    back_on, _window = launch()
+
+    assert (back_on.guard.is_running, back_on.guard.mode) == (True, mode)
+    in_pomodoro = mode is FocusMode.POMODORO
+    assert (back_on.guard.pomodoro_phase is PomodoroPhase.WORK) is in_pomodoro
+
+
+def test_quitting_iris_is_not_switching_focus_guard_off(launch: _Launch) -> None:
+    iris, _window = launch()
+    iris.guard.stop()  # ce que fait `aboutToQuit`
+
+    restarted, _new_window = launch()
+
+    assert restarted.guard.is_running is True
+
+
+def test_a_mode_left_from_a_popup_does_not_come_back_after_a_restart(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    iris, window = launch(fast=True)
+    _reach_the_question(qt_app, iris, window)
+    press(iris.popups.current, "Arrêter")
+
+    restarted, _new_window = launch()
+
+    assert restarted.guard.mode is FocusMode.MONITORING
+
+
+@pytest.mark.parametrize("damaged", [None, "", "deep work", 3, True, ["pomodoro"], {"a": 1}])
+def test_a_damaged_setting_starts_focus_guard_as_on_the_first_day(
+    launch: _Launch, tmp_path: Path, damaged: object
+) -> None:
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.set("focus_guard_enabled", damaged)
+    settings.set("focus_mode", damaged)
+
+    iris, _window = launch()
+
+    assert (iris.guard.is_running, iris.guard.mode) == (True, FocusMode.MONITORING)
+
+
 def _writing_coach(window: HomeWindow) -> WritingCoach:
     assert isinstance(window._writing_coach, WritingCoach)
     return window._writing_coach
