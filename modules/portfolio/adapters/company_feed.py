@@ -1,8 +1,8 @@
 """De quoi faire la fiche d'une société : ses comptes, ceux de ses semblables, et leurs cours.
 
-Un PC télécharge le répertoire de toutes les sociétés, ce que tous les dirigeants achètent et
-vendent, puis les comptes de tout un métier. La demande ne dit donc jamais quelle société intéresse
-la personne.
+Un PC télécharge le répertoire de toutes les sociétés, ce que tous les dirigeants et tous les
+grands fonds font de leurs actions, puis les comptes de tout un métier. La demande ne dit donc
+jamais quelle société intéresse la personne.
 """
 
 from __future__ import annotations
@@ -21,9 +21,11 @@ from modules.portfolio.adapters.published_groups import (
     read_member,
     same_business,
 )
+from modules.portfolio.adapters.published_holders import read_holders
 from modules.portfolio.adapters.published_insiders import read_insiders
 from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, read_directory
-from modules.portfolio.adapters.shared_feeds import SharedFeed
+from modules.portfolio.adapters.shared_feeds import Edition, SharedFeed
+from modules.portfolio.entities.big_holder import HolderBook
 from modules.portfolio.entities.insider_trade import InsiderBook
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
 from modules.portfolio.entities.profile import CompanyRecord
@@ -31,7 +33,8 @@ from modules.portfolio.entities.quote import Quote
 from modules.portfolio.use_cases.quote_company import with_quote
 from shared.web_file import web_file
 
-_DIRECTORY, _INSIDERS = "company-directory", "insider-trades"
+_DIRECTORY = "company-directory"
+_INSIDERS, _HOLDERS = "insider-trades", "big-holders"
 _AMERICAN, _FRENCH = "accounts-us", "accounts"
 # Les cours, et la preuve des divisions d'actions, viennent de ces sources.
 _CREDITED = ("sparcero_prices", "euronext_prices", "sec_reference_prices", "ecb_rates")
@@ -56,6 +59,19 @@ class CompanyFile:
     others: tuple[CompanyRecord, ...]
 
 
+@dataclass(frozen=True)
+class Voices:
+    """Ce que d'autres font des actions, pour toutes les sociétés.
+
+    Attributes:
+        insiders: Les dirigeants, `None` si leur fichier n'est pas là.
+        holders: Les grands gérants de fonds, de même.
+    """
+
+    insiders: Edition[InsiderBook] | None = None
+    holders: Edition[HolderBook] | None = None
+
+
 class CompanyFeed:
     """Le répertoire des sociétés et leurs comptes, en ligne et sur ce PC."""
 
@@ -72,10 +88,29 @@ class CompanyFeed:
             PublishedFile(_DIRECTORY, _CREDITED, self._folder / _DIRECTORY, download),
             read_directory,
         )
-        self.insiders: SharedFeed[InsiderBook] = SharedFeed(
+        self._insiders: SharedFeed[InsiderBook] = SharedFeed(
             PublishedFile(_INSIDERS, ("sec_insiders",), self._folder / _INSIDERS, download),
             read_insiders,
         )
+        self._holders: SharedFeed[HolderBook] = SharedFeed(
+            PublishedFile(_HOLDERS, ("sec_holders",), self._folder / _HOLDERS, download),
+            read_holders,
+        )
+
+    def voices(self, today: date) -> Voices | None:
+        """Ce que les dirigeants et les grands fonds font de toutes les actions.
+
+        Args:
+            today: Date du jour.
+
+        Returns:
+            Le fichier du jour, sinon la copie de ce PC. `None` si aucun des deux n'est là.
+        """
+        found = Voices(
+            self._insiders.refresh(today) or self._insiders.saved(today),
+            self._holders.refresh(today) or self._holders.saved(today),
+        )
+        return found if found != Voices() else None
 
     def accounts(self, group: str) -> SharedFeed[Accounts]:
         """Comptes de toutes les sociétés d'un métier.

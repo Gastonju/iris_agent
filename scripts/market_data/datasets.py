@@ -29,6 +29,7 @@ from scripts.market_data.record_checks import (
     check_french_years,
     check_fund_contents,
     check_histories,
+    check_holders,
     check_ideas,
     check_index_funds,
     check_insiders,
@@ -249,6 +250,14 @@ INSIDERS = Family(
     check=check_insiders,
     count=count_followed_companies,
 )
+# Relu une fois par mois : les autres nuits, le fichier de la veille reste.
+BIG_HOLDERS = Family(
+    "big-holders.json.gz",
+    sources.SEC_HOLDERS,
+    completed=True,
+    check=check_holders,
+    count=count_followed_companies,
+)
 INDEX_FUNDS = Family("index-funds.json.gz", sources.INDEX_FUNDS, check=check_index_funds)
 # Trois listes, trois sources : celle qui a manqué garde sa liste de la veille.
 YOUNG_COMPANIES = Family(
@@ -282,6 +291,7 @@ FAMILIES = (
     FUND_CONTENTS,
     INDEX_FUNDS,
     INSIDERS,
+    BIG_HOLDERS,
     YOUNG_COMPANIES,
 )
 

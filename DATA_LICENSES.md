@@ -38,6 +38,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | SEC, levées de fonds (`sec_raises`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, contenu des fonds américains (`sec_funds`) | `verified` | 2026-12-27 | Oui | Oui |
 | SEC, achats et ventes des dirigeants (`sec_insiders`) | `verified` | 2026-12-27 | Oui | Oui |
+| SEC, listes des grands gérants de fonds (`sec_holders`) | `verified` | 2026-12-27 | Oui | Oui |
 | ETF d'un même indice comparés par Iris (`index_funds`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 | CORDIS, sociétés aidées par l'Union (`cordis`) | `restricted` | 2026-12-26 | Les faits oui ; jamais le titre ni la description d'un projet | **Pas avant d'avoir la réponse sur les noms** |
 | Jeunes sociétés réunies par Iris (`young_companies`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
@@ -604,6 +605,28 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   les dirigeants ont déjà déposé quelque chose.
 - **Exactitude** : ces personnes remplissent elles-mêmes le formulaire. Un prix sans rapport avec le cours,
   ou une date à venir, fait écarter la déclaration entière.
+- **Limite commerciale** : aucune trouvée.
+
+## SEC, listes des grands gérants de fonds : `sec_holders`
+
+- **Statut** : `verified`, relu le 2026-12-27.
+- **Preuve** : la même page que pour les comptes des sociétés, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions) :
+  « *All Government-created content on sec.gov and EDGAR public filing content are free to access and
+  reuse.* »
+- **Données** : le « formulaire 13F ». Un gérant qui place plus de 100 millions de dollars en actions
+  cotées aux États-Unis donne sa liste à la SEC, 45 jours au plus après chaque trimestre. La SEC réunit
+  toutes ces listes dans [un fichier par trimestre](https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets).
+  Iris en publie, pour chaque société de son répertoire, combien de gérants la détiennent, pour combien
+  en tout, le nom et le montant des trois plus gros, combien en ont pris ou cédé en trois mois, et
+  l'évolution du nombre d'actions (`big-holders.json.gz`). Le nom est celui qu'ils ont déclaré : celui
+  d'une société de gestion, très rarement celui d'un gérant qui exerce sous son propre nom.
+- **Ce qui n'est jamais publié** : les numéros CUSIP. Ils appartiennent à une société qui les vend ; le
+  robot s'en sert seulement pour reconnaître les actions pendant la lecture.
+- **Ce qui n'y est pas** : les options, les obligations, les paris à la baisse, les fonds qui n'ont pas à
+  déposer cette liste (la plupart de ceux d'Europe), et une société dont moins de dix gérants parlent.
+- **Exactitude** : « *we cannot guarantee the accuracy of the data sets* ». Une ligne dont le prix déduit
+  n'est pas celui des autres gérants est écartée. Quand une action a été divisée ou a changé de numéro,
+  aucune comparaison n'est faite avec le trimestre d'avant.
 - **Limite commerciale** : aucune trouvée.
 
 ## ETF d'un même indice comparés par Iris : `index_funds`

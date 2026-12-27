@@ -16,10 +16,17 @@ from typing import Any
 from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 from modules.portfolio.adapters.published_groups import group_of, write_member
+from modules.portfolio.adapters.published_holders import write_holders
 from modules.portfolio.adapters.published_insiders import write_insiders
 from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, write_directory
 from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.company_sheets import CompanySheets
+from modules.portfolio.entities.big_holder import (
+    BigHolder,
+    CompanyHolders,
+    HolderBook,
+    HolderMoves,
+)
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import PriceKind
 from modules.portfolio.entities.insider_trade import (
@@ -34,6 +41,7 @@ from modules.portfolio.entities.quote import Quote
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.market_prices import MarketPrices
 from scripts.market_data.datasets import (
+    BIG_HOLDERS,
     COMPANY_DIRECTORY,
     COMPANY_GROUPS,
     FRENCH_ACCOUNTS,
@@ -111,6 +119,21 @@ def insider_book() -> InsiderBook:
     )
 
 
+def holder_book() -> HolderBook:
+    """Apple et Figma : la seconde vient d'arriver en bourse, rien n'est donc comparé."""
+    largest = (BigHolder("BLACKROCK, INC.", 385_000_000_000), BigHolder("<b>Petit</b>", 2_000_000))
+    return HolderBook(
+        read_on=date(2026, 12, 20),
+        filed_until=date(2026, 11, 30),
+        day=date(2026, 9, 30),
+        before=date(2026, 6, 30),
+        companies={
+            APPLE: CompanyHolders(6161, 3_153_000_000_000, largest, HolderMoves(2521, 3284, -0.02)),
+            FIGMA: CompanyHolders(12, 90_000_000, largest[1:], None),
+        },
+    )
+
+
 def group_files(companies: Iterable[ListedCompany]) -> dict[str, dict[str, Any]]:
     """Comptes de ces sociétés, rangés par métier."""
     found: dict[str, dict[str, Any]] = defaultdict(dict)
@@ -137,6 +160,7 @@ def write_companies(
         write_json(prepared / family.file_name(part), content)
     write_json(prepared / COMPANY_DIRECTORY.file_name(), write_directory(known, rates))
     write_json(prepared / INSIDERS.file_name(), write_insiders(insider_book()))
+    write_json(prepared / BIG_HOLDERS.file_name(), write_holders(holder_book()))
 
 
 def companies_edition(

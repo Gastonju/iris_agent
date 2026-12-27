@@ -346,6 +346,28 @@ dollars et la part prévue à l'avance, ou `null` si personne n'y est.
   est lue. `scripts/market_data/insiders.py` le complète chaque nuit, un jour entier à la fois. Un jour
   lu à moitié ne compterait que la moitié des ventes.
 
+## Ce que font les grands fonds
+
+Le document porte `holders` quand au moins dix gérants déclarent détenir l'action : le jour décrit (`day`,
+une fin de trimestre), leur nombre (`managers`), leur montant en dollars (`value`), les trois plus gros
+(`largest`), et `moves` : combien en ont pris (`more`), cédé (`fewer`), et l'évolution du nombre d'actions
+(`change`). `moves` vaut `null` si l'action n'est plus la même : divisée, ou renumérotée par une fusion.
+
+- **Les erreurs des listes** : une sur vingt donne ses montants en milliers de dollars, et quelques-unes
+  écrivent un montant à la place d'un nombre d'actions. Le prix déduit de chaque ligne est donc comparé à
+  celui du gérant du milieu (`use_cases/sum_up_holders.py`).
+- **Une liste absente n'est pas une vente** : seuls les gérants qui ont déposé leur liste aux deux
+  trimestres sont comparés.
+- **Reconnaître l'action** : les listes ne donnent que son numéro CUSIP. Il est contenu dans le code ISIN
+  d'une action américaine ou canadienne ; pour les autres (ASML, Accenture…), il est lu en face de leur
+  code en bourse dans un autre fichier de la SEC. Il n'est jamais publié.
+
+| Mesuré le 27 décembre 2026, sur les vrais fichiers | |
+|---|---|
+| Gérants | 8 881 au 30 septembre 2026, dont 8 792 avaient aussi donné leur liste au 30 juin |
+| Sociétés | 2 026 sur les 2 072 du répertoire qui déposent à la SEC, dont 29 sans comparaison |
+| Durée | 36 s quand il faut relire, moins d'une seconde les autres nuits |
+
 ## La même fiche, lue par une IA
 
 `company_dossier.py` rassemble une fiche une seule fois, pour l'écran comme pour une IA.

@@ -121,10 +121,7 @@ def download_prices(
         DownloadError: La page des fichiers ne répond pas.
         ValueError: Elle ne cite plus aucun fichier.
     """
-    page = download(_PAGE_URL, HOST, MAX_LIST_BYTES, contact).read().decode("utf-8", "replace")
-    links = {f"{year}-{month}{half}": path for path, year, month, half in _LINK.findall(page)}
-    if not links:
-        raise ValueError("page des prix de la SEC illisible")
+    links = _read_links(contact)
     codes = _codes_in_files(tickers)
     prices: dict[str, list[ReferencePrice]] = {}
     isins: dict[str, str] = {}
@@ -183,6 +180,40 @@ def download_prices(
         for ticker, row in titles.items()
     }
     return AmericanPrices(prices, isins, kinds)
+
+
+def latest_national_codes(contact: str, tickers: Collection[str]) -> dict[str, str]:
+    """Numéro CUSIP des titres vus dans le dernier fichier, pour les reconnaître ailleurs.
+
+    Ces numéros appartiennent à une société qui les vend : ils ne sont jamais publiés.
+
+    Args:
+        contact: Adresse e-mail que la SEC exige de tout programme.
+        tickers: Codes en bourse voulus.
+
+    Returns:
+        Le code en bourse de chaque numéro.
+
+    Raises:
+        DownloadError: La SEC ne répond pas.
+        ValueError: Un de ses fichiers n'a pas la forme attendue.
+    """
+    links, codes = _read_links(contact), _codes_in_files(tickers)
+    url = f"https://{HOST}{links[max(links)]}"
+    with download(url, HOST, _MAX_DOWNLOAD_BYTES, contact) as archive:
+        # Du plus ancien au plus récent : après une fusion, le nouveau titre garde le code.
+        rows = sorted(read_rows(archive), key=lambda row: row.day)
+    latest = {codes[row.code]: row.national_code for row in rows if row.code in codes}
+    return {national: ticker for ticker, national in latest.items()}
+
+
+def _read_links(contact: str) -> dict[str, str]:
+    """Adresse du fichier de chaque moitié de mois."""
+    page = download(_PAGE_URL, HOST, MAX_LIST_BYTES, contact).read().decode("utf-8", "replace")
+    links = {f"{year}-{month}{half}": path for path, year, month, half in _LINK.findall(page)}
+    if not links:
+        raise ValueError("page des prix de la SEC illisible")
+    return links
 
 
 def _one_price_a_day(prices: Iterable[ReferencePrice]) -> tuple[list[ReferencePrice], int]:

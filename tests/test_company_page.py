@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QWidget
 
 from modules.portfolio.adapters.profile_export import (
     DISCLAIMER,
+    export_holders,
     export_insiders,
     export_profile,
 )
@@ -32,6 +33,7 @@ from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import company_page, company_report, company_study, company_texts
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.company_report import report_html, save_report
+from shared.launcher.company_study import VoiceTexts
 from shared.launcher.company_texts import CATEGORY_LABELS, DASH, CompanyTexts
 from shared.launcher.ideas_page import IdeasPage, big_money
 from shared.launcher.overview_page import IDEAS
@@ -42,12 +44,14 @@ from tests._companies import (
     APPLE,
     APPLE_ISIN,
     COMPANIES,
+    FIGMA,
     JPMORGAN,
     JPMORGAN_ISIN,
     MICROSOFT,
     MICROSOFT_ISIN,
     TOTAL,
     CompanyBench,
+    holder_book,
     insider_book,
 )
 from tests._ideas import book, edition, idea
@@ -84,9 +88,17 @@ def _told(company: str = APPLE) -> dict[str, Any]:
     return _document(insiders=export_insiders(known, company))
 
 
+def _held(company: str) -> VoiceTexts:
+    (voice,) = CompanyTexts(
+        _document(holders=export_holders(holder_book(), company))
+    ).study.voices()
+    return voice
+
+
 class TestTexts:
     def test_what_insiders_bought_and_sold(self) -> None:
-        period, bought, sold = map(_plain, CompanyTexts(_told()).study.insiders())
+        (voice,) = CompanyTexts(_told()).study.voices()
+        period, bought, sold = map(_plain, voice.sentences)
         assert period == "Du 1er octobre 2026 au 23 décembre 2026, d'après leurs déclarations :"
         assert bought == (
             "2 dirigeants ou administrateurs ont acheté des actions, pour ≈ 1,4 M USD."
@@ -97,13 +109,28 @@ class TestTexts:
         )
 
     def test_no_trade_is_said_and_silence_is_not(self) -> None:
-        _, bought, sold = CompanyTexts(_told(MICROSOFT)).study.insiders()
+        (voice,) = CompanyTexts(_told(MICROSOFT)).study.voices()
+        _, bought, sold = voice.sentences
         assert (bought, sold) == (
             "Aucun dirigeant ni administrateur n'a acheté d'actions.",
             "Aucun n'en a vendu.",
         )
-        study = CompanyTexts(_document()).study
-        assert (study.insiders(), study.insiders_source) == ([], "")
+        assert CompanyTexts(_document()).study.voices() == ()
+
+    def test_what_big_funds_hold_and_changed(self) -> None:
+        held, moved = map(_plain, _held(APPLE).sentences)
+        assert held == (
+            "Au 30 septembre 2026, 6 161 grands gérants de fonds déclaraient en détenir, pour "
+            "≈ 3 153,0 Md USD en tout. Les plus gros : BLACKROCK, INC. (≈ 385,0 Md USD), "
+            "<b>Petit</b> (≈ 2,0 M USD)."
+        )
+        assert moved == (
+            "En trois mois, 2 521 en ont pris davantage et 3 284 ont réduit leur part. Nombre "
+            "d'actions qu'ils détiennent ensemble : −2,0 %."
+        )
+
+    def test_a_share_that_is_not_the_same_any_more_is_not_compared(self) -> None:
+        assert "Iris ne compare pas avec le précédent" in _held(FIGMA).sentences[1]
 
     def test_who_the_company_is(self) -> None:
         texts = CompanyTexts(_document())
@@ -295,6 +322,9 @@ class TestPage:
             "Ce que font ses dirigeants",
             "Un dirigeant vend pour bien des raisons",
             "Voir leurs déclarations",
+            "Ce que font les grands fonds",
+            "BLACKROCK, INC.",
+            "Voir les listes officielles",
             "Ce qui s'améliore",
             "Ce qui se dégrade",
             "À vérifier dans les comptes",
@@ -406,6 +436,9 @@ def test_what_insiders_did_in_english(bench: CompanyBench) -> None:
     said = shown_text(_page(bench))
     for text in (
         "What its insiders are doing",
+        "What big funds are doing",
+        "6,161 big fund managers reported holding some, worth ≈ 3,153.0bn USD in all.",
+        "Number of shares they hold together: −2.0%.",
         "2 officers or directors bought shares, for ≈ 1.4m USD.",
         "75%",
     ):
@@ -448,6 +481,10 @@ class TestReport:
         told = report_html(CompanyTexts(_told()), ())
         assert "Ce que font ses dirigeants" in told and "action=getcompany&amp;CIK=320193" in told
         assert "Ce que font ses dirigeants" not in report_html(CompanyTexts(_document()), ())
+
+    def test_the_name_of_a_fund_is_never_read_as_a_web_page(self) -> None:
+        texts = CompanyTexts(_document(holders=export_holders(holder_book(), APPLE)))
+        assert "&lt;b&gt;Petit&lt;/b&gt;" in report_html(texts, ())
 
     def test_a_pdf_is_written(self, qt_app: QApplication, tmp_path: Path) -> None:
         del qt_app

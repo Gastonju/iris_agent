@@ -21,6 +21,7 @@ from modules.portfolio.adapters.published_contents import UnreadableContents, re
 from modules.portfolio.adapters.published_economy import UnreadableEconomy, read_economy
 from modules.portfolio.adapters.published_groups import UnreadableGroup, read_member
 from modules.portfolio.adapters.published_histories import UnreadableHistories, read_histories
+from modules.portfolio.adapters.published_holders import UnreadableHolders, read_holders
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
 from modules.portfolio.adapters.published_index_funds import (
     UnreadableIndexFunds,
@@ -246,6 +247,15 @@ def check_insiders(content: Mapping[str, Any], today: date) -> dict[str, str]:
         read_insiders(content, today)
     except UnreadableInsiders as error:
         return {"insiders": str(error)}
+    return {}
+
+
+def check_holders(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les grands gérants, en les relisant comme le fera l'application."""
+    try:
+        read_holders(content, today)
+    except UnreadableHolders as error:
+        return {"holders": str(error)}
     return {}
 
 

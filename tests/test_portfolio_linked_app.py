@@ -225,6 +225,7 @@ class TestTools:
         assert "Source: U.S. Securities and Exchange Commission (EDGAR)." in sheet
         assert "https://www.sec.gov/" in sheet
         assert "## Ce que font ses dirigeants\nDu 1er octobre 2026 au 23 décembre 2026" in sheet
+        assert "## Ce que font les grands fonds\nAu 30 septembre 2026" in sheet
 
     def test_an_inexact_name_says_it_is_a_guess(self, bench: _Bench) -> None:
         assert "Rien ne correspond exactement" in bench.ask("search_securities", query="aple")

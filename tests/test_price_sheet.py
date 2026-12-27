@@ -24,9 +24,10 @@ from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.use_cases.read_prices import read_prices
 from shared.i18n import DEFAULT_LANGUAGE, long_date, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import fund_cards, price_chart, price_page
+from shared.launcher import fund_cards, live_price, price_chart, price_page
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.holdings_page import HoldingsPage
+from shared.launcher.live_price import build_live_link
 from shared.launcher.price_chart import PriceChart, scale_step
 from shared.launcher.price_page import PricePage, Title
 from shared.launcher.securities_page import SecuritiesPage
@@ -298,6 +299,22 @@ class TestPage:
         ):
             assert text in said, text
 
+    def test_the_live_price_is_a_link_and_nothing_else(self, make: Make) -> None:
+        page = _page(make(), _AMERICAN)
+        links = [
+            label
+            for label in page.findChildren(QLabel)
+            if "tradegatebsx" in label.text() and label.isVisibleTo(page)
+        ]
+        assert len(links) == 1
+        assert f"https://www.tradegatebsx.com/orderbuch.php?lang=en&amp;isin={SP500}" in (
+            links[0].text()
+        )
+        assert "Elle verra quel titre tu regardes." in shown_text(page)
+        # Une adresse ne se fabrique pas avec n'importe quoi.
+        for wrong in ("320193", "US0378331005&a=b", ""):
+            assert build_live_link(THEMES["light"], wrong) is None
+
     def test_what_is_inside_a_fund(self, make: Make) -> None:
         page = _page(make(contents=contents_book()), _WORLD)
         said = shown_text(page)
@@ -483,7 +500,7 @@ class TestPage:
         for text in ("Its performance", "A World fund", "What it depends on", "Its risk"):
             assert text in said, text
 
-    @pytest.mark.parametrize("module", [price_page, price_chart, fund_cards])
+    @pytest.mark.parametrize("module", [price_page, price_chart, fund_cards, live_price])
     def test_every_text_is_translated(self, module: object) -> None:
         source = ast.parse(inspect.getsource(module))  # type: ignore[arg-type]
         asked = {

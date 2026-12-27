@@ -15,7 +15,9 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, TypeVar
 
+from modules.portfolio.adapters.typed_json import plain
 from modules.portfolio.entities.anomaly import AnomalyCheck
+from modules.portfolio.entities.big_holder import HolderBook
 from modules.portfolio.entities.comparison import (
     Distribution,
     PastComparison,
@@ -45,6 +47,7 @@ DISCLAIMER = (
     "ni d'acheter, ni de vendre."
 )
 # Toutes les déclarations des dirigeants d'une société, sur le site de la SEC.
+_HOLDERS_PAGE = "https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets"
 _INSIDERS_PAGE = (
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={company}&type=4&owner=only"
 )
@@ -414,6 +417,23 @@ def export_insiders(summary: InsiderSummary, company: str) -> Row:
         "sellers": asdict(summary.sellers) if summary.sellers else None,
         "source": _INSIDERS_PAGE.format(company=company),
     }
+
+
+def export_holders(book: HolderBook, company: str) -> Row | None:
+    """Les grands gérants de fonds qui la détiennent, en données simples.
+
+    Args:
+        book: Ceux de toutes les sociétés.
+        company: Numéro de la société à la SEC.
+
+    Returns:
+        La fin du trimestre décrit, puis ce que dit `CompanyHolders`, et la page de leurs listes.
+        `None` si Iris n'en connaît pas.
+    """
+    known = book.companies.get(company)
+    if known is None:
+        return None
+    return {"day": book.day.isoformat(), **plain(asdict(known)), "source": _HOLDERS_PAGE}
 
 
 def _newer_period_end(profile: FinancialProfile) -> str | None:

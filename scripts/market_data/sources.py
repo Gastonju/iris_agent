@@ -442,6 +442,17 @@ SEC_INSIDERS = Source(
     caveat="Purchases and sales are reported by the insiders themselves. The SEC does not check"
     " them.",
 )
+SEC_HOLDERS = Source(
+    "sec_holders",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 27),
+    sec.NOTICE,
+    caveat="Holdings are reported by the managers themselves, up to 45 days after the end of each"
+    " quarter. The SEC does not guarantee their accuracy.",
+)
 INDEX_FUND_INPUTS = (ESMA_SECURITIES, HISTORIES, ECB_RATES, SEC_FUNDS, COMPANY_DIRECTORY)
 INDEX_FUNDS = Source(
     "index_funds",
@@ -501,6 +512,7 @@ SOURCES = (
     COMPANY_DIRECTORY,
     INDEX_FUNDS,
     SEC_INSIDERS,
+    SEC_HOLDERS,
     *YOUNG_INPUTS,
     YOUNG_COMPANIES,
 )

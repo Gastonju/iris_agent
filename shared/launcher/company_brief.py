@@ -11,7 +11,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from shared.i18n import tr
-from shared.launcher.company_study import StudyTexts
 from shared.launcher.company_texts import CATEGORY_LABELS, DASH, CompanyTexts, FigureTexts
 
 _ANGLES = (
@@ -78,7 +77,7 @@ def write_company_brief(
                 *needs.notes,
             ),
         ),
-        _part(tr("Ce que font ses dirigeants"), _insiders(study)),
+        *(_part(v.title, (*v.sentences, v.note, v.source)) for v in study.voices()),
         _part(
             tr("Ce qui a changé en un an"),
             (f"{change.title}. {change.reading}" for change in texts.year_changes()),
@@ -107,11 +106,6 @@ def _part(title: str, lines: Iterable[str]) -> str:
     """Un morceau, vide s'il n'a rien à dire."""
     kept = [line for line in lines if line]
     return "\n".join((f"## {title}", *kept)) if kept else ""
-
-
-def _insiders(study: StudyTexts) -> tuple[str, ...]:
-    sentences = study.insiders()
-    return (*sentences, study.insiders_note(), study.insiders_source) if sentences else ()
 
 
 def _figures(rows: Iterable[FigureTexts], shown: set[str], is_short: bool) -> list[str]:

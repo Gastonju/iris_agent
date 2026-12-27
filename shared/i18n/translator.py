@@ -2395,9 +2395,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Lire la fiche d'une société": "Read a company's sheet",
     "Comptes publiés, indicateurs comparés au passé et aux semblables, points à vérifier, vie "
-    "en bourse, achats et ventes des dirigeants, limites et sources.": (
+    "en bourse, ce qu'en font ses dirigeants et les grands fonds, limites et sources.": (
         "Published accounts, metrics compared with the past and with peers, points to check, life "
-        "on the stock market, purchases and sales by insiders, limits and sources."
+        "on the stock market, what its insiders and big funds are doing, limits and sources."
     ),
     "Voir d'où vient un chiffre": "See where a figure comes from",
     "Pour un indicateur de la fiche : sa formule, les montants publiés qui le composent, et le "
@@ -2658,6 +2658,36 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "those of a fund they represent."
     ),
     "Voir leurs déclarations": "See their filings",
+    "Ce que font les grands fonds": "What big funds are doing",
+    "Au {day}, {n} grands gérants de fonds déclaraient en détenir, pour {value} en tout. Les "
+    "plus gros : {names}.": (
+        "On {day}, {n} big fund managers reported holding some, worth {value} in all. The "
+        "largest: {names}."
+    ),
+    "L'action a été divisée, a changé de forme ou est arrivée en bourse pendant ce trimestre : "
+    "Iris ne compare pas avec le précédent.": (
+        "The share was split, changed form or joined the stock market during that quarter: Iris "
+        "makes no comparison with the previous one."
+    ),
+    "En trois mois, {more} en ont pris davantage et {fewer} ont réduit leur part. Nombre "
+    "d'actions qu'ils détiennent ensemble : {change}.": (
+        "In three months, {more} added to their holding and {fewer} cut theirs. Number of shares "
+        "they hold together: {change}."
+    ),
+    "Un gérant donne sa liste jusqu'à 45 jours après la fin du trimestre : tout a pu changer "
+    "depuis. Beaucoup suivent un indice et achètent sans juger la société. N'y sont ni les "
+    "paris à la baisse, ni la plupart des fonds européens.": (
+        "A manager files its list up to 45 days after the quarter ends: everything may have "
+        "changed since. Many follow an index and buy without judging the company. Neither bets on "
+        "a fall nor most European funds are included."
+    ),
+    "Voir les listes officielles": "See the official lists",
+    "Voir le cours en direct": "See the live price",
+    "Ouvre dans ton navigateur la page de la bourse Tradegate, à Berlin : en euros, en anglais. "
+    "Elle verra quel titre tu regardes.": (
+        "Opens the page of the Tradegate stock exchange, in Berlin, in your browser: in euros, in "
+        "English. It will see which security you are looking at."
+    ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

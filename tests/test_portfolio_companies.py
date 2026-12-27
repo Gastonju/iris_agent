@@ -326,7 +326,7 @@ class TestSheets:
         assert sheets.sheet is not None
         assert (sheets.sheet.code, sheets.sheet.status) == (TOTAL, ModuleStatus.RUNNING)
 
-    def test_it_says_what_insiders_did_only_when_that_is_known(self, bench: CompanyBench) -> None:
+    def test_it_says_what_others_did_only_when_that_is_known(self, bench: CompanyBench) -> None:
         sheets = bench.opened()
         for code, told in (
             (APPLE_ISIN, True),
@@ -340,8 +340,10 @@ class TestSheets:
             bench.work()
             assert sheets.sheet is not None and sheets.sheet.status is ModuleStatus.RUNNING
             assert ("insiders" in sheets.sheet.document) is told, code
+            assert ("holders" in sheets.sheet.document) is (code in (APPLE_ISIN, FIGMA_ISIN))
         sheets.show(APPLE_ISIN)
         bench.work()
+        assert sheets.sheet.document["holders"]["managers"] == 6161
         assert sheets.sheet.document["insiders"] == {
             "since": "2026-10-01",
             "until": "2026-12-23",
@@ -353,10 +355,14 @@ class TestSheets:
             ),
         }
 
-    def test_what_insiders_did_joins_a_sheet_already_open(self, bench: CompanyBench) -> None:
+    def test_what_others_did_joins_a_sheet_already_open(self, bench: CompanyBench) -> None:
         bench.publish()
-        late = {name: data for name, data in bench.files.items() if "insider" in name}
-        assert late
+        late = {
+            name: data
+            for name, data in bench.files.items()
+            if name.startswith(("insider-trades", "big-holders"))
+        }
+        assert len(late) == 2
         for name in late:
             del bench.files[name]
         bench.sheets.open()
@@ -364,13 +370,13 @@ class TestSheets:
         bench.sheets.show(APPLE_ISIN)
         bench.work()
         assert bench.sheets.sheet is not None
-        assert "insiders" not in bench.sheets.sheet.document
+        assert not {"insiders", "holders"} & bench.sheets.sheet.document.keys()
         # Le lendemain, le fichier est là.
         bench.files |= late
         bench.today += timedelta(days=1)
         bench.sheets.open()
         bench.work()
-        assert "insiders" in bench.sheets.sheet.document
+        assert {"insiders", "holders"} <= bench.sheets.sheet.document.keys()
 
     def test_a_company_without_accounts_yet_is_unavailable(self, bench: CompanyBench) -> None:
         """Le jour d'avant son premier rapport, une société cotée n'a rien à montrer."""

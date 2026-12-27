@@ -36,6 +36,7 @@ from scripts.market_data import (
     american_companies,
     american_prices,
     american_results,
+    big_holders,
     company_files,
     datasets,
     ecb_rates,
@@ -1319,6 +1320,7 @@ class TestJob:
             (histories, "prepare_histories", write_prices_of_the_week),
             (fund_contents, "update_contents", source("funds", None)),
             (insiders, "update_insiders", source("insiders", None)),
+            (big_holders, "update_holders", source("holders", None)),
             (index_funds, "prepare_index_funds", source("index_funds", None)),
             (stock_debuts, "read_registers", source("registers", registers)),
             (private_raises, "read_raises", source("raises", Raises((raised(),), _DAY))),
@@ -1514,6 +1516,7 @@ class TestJob:
             (("funds",), {"sec_funds"}, {"index_funds"}),
             (("index_funds",), {"index_funds"}, set()),
             (("insiders",), {"sec_insiders"}, set()),
+            (("holders",), {"sec_holders"}, set()),
             (("registers",), {"sec_registers"}, {"sec_raises"}),
             (("raises",), {"sec_raises"}, set()),
             (("startups",), {"cordis"}, set()),
@@ -1563,7 +1566,7 @@ class TestJob:
         everything = (
             "euronext france companies sec rates securities press "
             "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
-            "funds registers young insiders".split()
+            "funds registers young insiders holders".split()
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
@@ -1592,6 +1595,7 @@ class TestJob:
                     "sec_registers",
                     "sec_funds",
                     "sec_insiders",
+                    "sec_holders",
                 },
             ),
             (

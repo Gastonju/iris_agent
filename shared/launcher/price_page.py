@@ -23,6 +23,7 @@ from shared.launcher.fund_cards import (
 )
 from shared.launcher.holdings_page import PLACE_LABELS
 from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
+from shared.launcher.live_price import build_live_link
 from shared.launcher.own_report_card import OwnReportCard
 from shared.launcher.plugin_card import build_plugin_cards
 from shared.launcher.price_chart import PriceChart
@@ -227,6 +228,8 @@ class PricePage(QWidget):
         layout.addLayout(facts)
         if self._portfolio.securities.is_daily_bet(title.name, title.kind):
             layout.addWidget(make_paragraph(tr(DAILY_BET), theme.amber_dark, bold=True))
+        if live := build_live_link(theme, title.isin):
+            layout.addWidget(live)
         return card
 
     # ─── Son évolution ────────────────────────────────────────────────────────

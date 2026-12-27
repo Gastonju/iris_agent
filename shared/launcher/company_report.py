@@ -10,7 +10,7 @@ from PySide6.QtCore import QMarginsF, QSizeF
 from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
 from shared.i18n import tr
-from shared.launcher.company_study import StudyTexts
+from shared.launcher.company_study import StudyTexts, VoiceTexts
 from shared.launcher.company_texts import (
     CATEGORY_LABELS,
     ChangeTexts,
@@ -107,7 +107,7 @@ def report_html(texts: CompanyTexts, notices: Sequence[str]) -> str:
         _heading(tr("5. Ce qui peut changer")),
         *map(_paragraph, texts.ahead()),
         *_price_story(texts.study),
-        *_insiders(texts.study),
+        *(part for voice in texts.study.voices() for part in _voice(voice)),
         *_changes(tr("Ce qui a changé en un an"), texts.year_changes()),
         *_changes(tr("Ce qui a changé au dernier trimestre"), texts.quarter_changes()),
         _heading(tr("À vérifier dans les comptes")),
@@ -138,14 +138,11 @@ def _price_story(study: StudyTexts) -> list[str]:
     return [*parts, *(_paragraph(note, "small") for note in needs.notes)]
 
 
-def _insiders(study: StudyTexts) -> list[str]:
-    sentences = study.insiders()
-    if not sentences:
-        return []
+def _voice(voice: VoiceTexts) -> list[str]:
     return [
-        _heading(tr("Ce que font ses dirigeants")),
-        *map(_paragraph, sentences),
-        _paragraph(f"{study.insiders_note()} {study.insiders_source}", "small"),
+        _heading(voice.title),
+        *map(_paragraph, voice.sentences),
+        _paragraph(f"{voice.note} {voice.source}", "small"),
     ]
 
 

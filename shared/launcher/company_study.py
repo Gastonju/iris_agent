@@ -123,6 +123,25 @@ class NeedTexts:
     notes: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class VoiceTexts:
+    """Ce que d'autres font de l'action, sans dire ce qu'il faudrait en conclure.
+
+    Attributes:
+        title: Qui.
+        sentences: Les faits.
+        note: Comment les lire, et ce qui n'y est pas.
+        link: Ce que dit le lien vers la source.
+        source: Son adresse.
+    """
+
+    title: str
+    sentences: tuple[str, ...]
+    note: str
+    link: str
+    source: str
+
+
 class StudyTexts:
     """Les phrases sur le prix, sa vie en bourse et la suite."""
 
@@ -135,6 +154,7 @@ class StudyTexts:
         self._outlook: Row = document["outlook"]
         self._market: Row | None = document.get("market")
         self._insiders: Row | None = document.get("insiders")
+        self._holders: Row | None = document.get("holders")
         self._currency: str = document["company_overview"]["currency"]
 
     def shares(self) -> str:
@@ -181,11 +201,44 @@ class StudyTexts:
             texts.append(tr("Moins d'un an de cours : Iris ne mesure pas encore son risque."))
         return texts
 
-    def insiders(self) -> list[str]:
-        """Ce que ses dirigeants ont acheté et vendu, vide si Iris ne le sait pas."""
-        known = self._insiders
-        if known is None:
-            return []
+    def voices(self) -> tuple[VoiceTexts, ...]:
+        """Ce que ses dirigeants et les grands fonds font de ses actions, quand Iris le sait."""
+        found = []
+        if self._insiders is not None:
+            found.append(
+                VoiceTexts(
+                    title=tr("Ce que font ses dirigeants"),
+                    sentences=self._insider_texts(self._insiders),
+                    note=tr(
+                        "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une "
+                        "maison, ne pas tout garder au même endroit. Un achat en dit un peu plus, "
+                        "sans rien garantir. Iris ne compte ni les actions reçues comme salaire, "
+                        "ni les opérations de moins de 10 000 dollars. Un administrateur déclare "
+                        "aussi celles d'un fonds qu'il représente."
+                    ),
+                    link=tr("Voir leurs déclarations"),
+                    source=str(self._insiders["source"]),
+                )
+            )
+        if self._holders is not None:
+            found.append(
+                VoiceTexts(
+                    title=tr("Ce que font les grands fonds"),
+                    sentences=_holder_texts(self._holders),
+                    note=tr(
+                        "Un gérant donne sa liste jusqu'à 45 jours après la fin du trimestre : "
+                        "tout a pu changer depuis. Beaucoup suivent un indice et achètent sans "
+                        "juger la société. N'y sont ni les paris à la baisse, ni la plupart des "
+                        "fonds européens."
+                    ),
+                    link=tr("Voir les listes officielles"),
+                    source=str(self._holders["source"]),
+                )
+            )
+        return tuple(found)
+
+    @staticmethod
+    def _insider_texts(known: Row) -> tuple[str, ...]:
         period = tr("Du {start} au {end}, d'après leurs déclarations :")
         texts = [period.format(start=_day(known["since"]), end=_day(known["until"]))]
         for side, (one, many, nobody) in _INSIDERS.items():
@@ -199,21 +252,7 @@ class StudyTexts:
                 planned = tr("Part prévue à l'avance par un calendrier : {share}.")
                 text = f"{text} {planned.format(share=percent(found['planned']))}"
             texts.append(text)
-        return texts
-
-    def insiders_note(self) -> str:
-        """Comment lire ces opérations, et ce qui n'y est pas compté."""
-        return tr(
-            "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une maison, ne pas "
-            "tout garder au même endroit. Un achat en dit un peu plus, sans rien garantir. Iris ne "
-            "compte ni les actions reçues comme salaire, ni les opérations de moins de 10 000 "
-            "dollars. Un administrateur déclare aussi celles d'un fonds qu'il représente."
-        )
-
-    @property
-    def insiders_source(self) -> str:
-        """Adresse de leurs déclarations, vide si Iris n'en connaît pas."""
-        return "" if self._insiders is None else str(self._insiders["source"])
+        return tuple(texts)
 
     def ahead(self) -> list[str]:
         """Ce qui peut changer, et ce qu'Iris ne voit pas."""
@@ -351,6 +390,32 @@ def _signed(share: float, decimals: int = 0) -> str:
 def _times(text: str) -> str:
     value = float(text)
     return number(value, 0 if value >= 10 else 1)
+
+
+def _holder_texts(known: Row) -> tuple[str, ...]:
+    held = tr(
+        "Au {day}, {n} grands gérants de fonds déclaraient en détenir, pour {value} en tout. Les "
+        "plus gros : {names}."
+    ).format(
+        day=_day(known["day"]),
+        n=number(known["managers"], 0),
+        value=_dollars(known["value"]),
+        names=", ".join(f"{h['name']} ({_dollars(h['value'])})" for h in known["largest"]),
+    )
+    moves = known["moves"]
+    if moves is None:
+        return held, tr(
+            "L'action a été divisée, a changé de forme ou est arrivée en bourse pendant ce "
+            "trimestre : Iris ne compare pas avec le précédent."
+        )
+    return held, tr(
+        "En trois mois, {more} en ont pris davantage et {fewer} ont réduit leur part. Nombre "
+        "d'actions qu'ils détiennent ensemble : {change}."
+    ).format(
+        more=number(moves["more"], 0),
+        fewer=number(moves["fewer"], 0),
+        change=percent(moves["change"], signed=True, decimals=1),
+    )
 
 
 def _dollars(value: int) -> str:

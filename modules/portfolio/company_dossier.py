@@ -10,13 +10,16 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.company_feed import CompanyFeed, gather_company
+from modules.portfolio.adapters.company_feed import CompanyFeed, Voices, gather_company
 from modules.portfolio.adapters.holdings_feeds import Market
 from modules.portfolio.adapters.market_export import export_market
-from modules.portfolio.adapters.profile_export import export_insiders, export_profile
+from modules.portfolio.adapters.profile_export import (
+    export_holders,
+    export_insiders,
+    export_profile,
+)
 from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.entities.currency import Currency
-from modules.portfolio.entities.insider_trade import InsiderBook
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
 from modules.portfolio.entities.own_report import OwnAccounts, is_outdated
 from modules.portfolio.entities.price_story import MarketView
@@ -31,7 +34,8 @@ from modules.portfolio.use_cases.quote_company import quote_from_history, with_q
 from modules.portfolio.use_cases.read_prices import read_prices
 from modules.portfolio.use_cases.sum_up_insiders import sum_up_insiders
 
-_MARKET, _TICKERS, _OWN_REPORT, _INSIDERS = "market", "tickers", "own_report", "insiders"
+_MARKET, _TICKERS, _OWN_REPORT = "market", "tickers", "own_report"
+_INSIDERS, _HOLDERS = "insiders", "holders"
 
 # Devise de la personne, et ce que l'argent sans risque y rapporte.
 Basis = tuple[Currency, float | None]
@@ -43,9 +47,9 @@ class Dossier:
 
     Attributes:
         document: En données simples, voir `profile_export`. Y sont joints ses codes en bourse, sa
-            vie en bourse quand les cours sont là, voir `market_export`, ce que ses dirigeants
-            achètent et vendent s'ils le déclarent, et ce qu'Iris a pu vérifier quand les comptes
-            viennent d'un rapport ouvert par la personne.
+            vie en bourse quand les cours sont là, voir `market_export`, ce que ses dirigeants et
+            les grands fonds font de ses actions s'ils le déclarent, et ce qu'Iris a pu vérifier
+            quand les comptes viennent d'un rapport ouvert par la personne.
         notices: Mentions à montrer avec lui.
         profile: La fiche dont vient ce document, pour la comparer à un jour passé.
     """
@@ -62,7 +66,7 @@ def build_dossier(
     known: Edition[CompanyDirectory],
     today: date,
     market: Market | None,
-    insiders: Edition[InsiderBook] | None,
+    voices: Voices | None,
     basis: Basis,
 ) -> Dossier | None:
     """Calcule le dossier d'une société. Bloquant : jamais sur le fil Qt.
@@ -74,7 +78,7 @@ def build_dossier(
         known: Répertoire de toutes les sociétés.
         today: Date du jour.
         market: Les cours, `None` s'ils ne sont pas là.
-        insiders: Ce que tous les dirigeants achètent et vendent, `None` s'il n'est pas là.
+        voices: Ce que tous les dirigeants et les grands fonds font de leurs actions.
         basis: Devise de la personne, et son taux sans risque.
 
     Returns:
@@ -94,13 +98,21 @@ def build_dossier(
     isin = code if code in company.quotes else next(iter(company.quotes), code)
     notices = (*accounts.notices, *known.notices)
     dossier = _assemble(profile, found.record, isin, notices, market, basis)
-    traded = sum_up_insiders(insiders.content, company.company) if insiders else None
-    if insiders is None or traded is None:
-        return dossier
+    return _add_voices(dossier, company.company, voices or Voices())
+
+
+def _add_voices(dossier: Dossier, company: str, voices: Voices) -> Dossier:
+    """Joint ce que ses dirigeants et les grands fonds font de ses actions, s'ils le déclarent."""
+    told: dict[str, Any] = {}
+    notices = list(dossier.notices)
+    if voices.insiders and (traded := sum_up_insiders(voices.insiders.content, company)):
+        told[_INSIDERS] = export_insiders(traded, company)
+        notices += voices.insiders.notices
+    if voices.holders and (held := export_holders(voices.holders.content, company)):
+        told[_HOLDERS] = held
+        notices += voices.holders.notices
     return replace(
-        dossier,
-        document={**dossier.document, _INSIDERS: export_insiders(traded, company.company)},
-        notices=tuple(dict.fromkeys((*dossier.notices, *insiders.notices))),
+        dossier, document={**dossier.document, **told}, notices=tuple(dict.fromkeys(notices))
     )
 
 

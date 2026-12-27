@@ -5,8 +5,8 @@ prix de référence, divisions d'actions, métiers, cours frais en euros, annonc
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
 tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
 les chiffres officiels de l'économie, la liste des titres échangés en Europe, leurs cours de chaque
-semaine, de quoi faire la fiche d'une société, ce que ses dirigeants achètent et vendent, et les
-jeunes sociétés à surveiller.
+semaine, de quoi faire la fiche d'une société, ce que ses dirigeants achètent et vendent, quels
+grands fonds la détiennent, et les jeunes sociétés à surveiller.
 
 Usage :
     python -m scripts.market_data dossier
@@ -47,6 +47,7 @@ from scripts.market_data import (
     american_companies,
     american_prices,
     american_results,
+    big_holders,
     company_files,
     datasets,
     ecb_rates,
@@ -241,6 +242,7 @@ def main() -> int:
     # Les actions étrangères se trouvent dans la liste des titres, et leur cours dans l'historique.
     _update_company_files(night, rates)
     night.attempt(sources.SEC_INSIDERS, lambda report: _update_insiders(night, report))
+    night.attempt(sources.SEC_HOLDERS, lambda report: _update_holders(night, report))
     night.attempt(sources.SEC_FUNDS, lambda report: _update_fund_contents(night, report))
     _update_index_funds(night)
     _update_young_companies(night)
@@ -517,6 +519,13 @@ def _update_insiders(night: _Night, report: SourceReport) -> None:
     if not contact:
         raise ValueError(_NO_CONTACT)
     insiders.update_insiders(contact, night.directory, night.today, report)
+
+
+def _update_holders(night: _Night, report: SourceReport) -> None:
+    contact = os.environ.get("SEC_CONTACT", "").strip()
+    if not contact:
+        raise ValueError(_NO_CONTACT)
+    big_holders.update_holders(contact, night.directory, night.today, report)
 
 
 def _update_index_funds(night: _Night) -> None:
