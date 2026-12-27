@@ -13,7 +13,6 @@ import json
 import logging
 import re
 import zipfile
-import zlib
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -40,7 +39,7 @@ from scripts.market_data.sec import (
     tagged_amount,
     tidy_name,
 )
-from scripts.market_data.web import DownloadError, download
+from scripts.market_data.web import DAMAGED_ARCHIVE, DownloadError, download
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +181,7 @@ def read_companies(
                     accounts.quarters.append(latest)
                 else:
                     without_quarterly.append(str(cik))
-    except (zipfile.BadZipFile, zlib.error) as error:
+    except DAMAGED_ARCHIVE as error:
         raise ValueError("archive de la SEC abîmée") from error
     report.measure(
         companies_expected=len(companies),

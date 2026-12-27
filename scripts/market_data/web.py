@@ -8,6 +8,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
+import zlib
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,6 +19,16 @@ from typing import IO, Any
 from urllib.parse import urlencode, urlsplit
 
 logger = logging.getLogger(__name__)
+
+# Tout ce que `zipfile` lève en ouvrant ou en lisant une archive abîmée. Une seule de ces erreurs
+# oubliée par une source arrête toute la nuit.
+DAMAGED_ARCHIVE = (
+    zipfile.BadZipFile,
+    zlib.error,
+    EOFError,
+    NotImplementedError,
+    RuntimeError,
+)
 
 _TIMEOUT_S = 60
 # Un site qui envoie au compte-gouttes ne dépasse jamais le délai d'une lecture. Le plus gros

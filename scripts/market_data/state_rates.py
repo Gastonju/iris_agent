@@ -11,6 +11,7 @@ import io
 import math
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from modules.portfolio.entities.economy import Level, Rates, Zone
 from modules.portfolio.use_cases.follow_prices import known_day
@@ -152,4 +153,5 @@ def _share(text: str) -> float:
     value = float(text)
     if not math.isfinite(value):
         raise ValueError("taux illisible")
-    return round(value / _PERCENT, 6)
+    # Les chiffres de la BCE se republient tels quels : la virgule est déplacée, rien n'est arrondi.
+    return float(Decimal(text) / _PERCENT)

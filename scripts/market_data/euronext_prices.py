@@ -24,7 +24,7 @@ from typing import IO
 from modules.portfolio.entities.daily_price import DailyPrice
 from modules.portfolio.entities.isin import is_valid_isin
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.web import DownloadError, download
+from scripts.market_data.web import DAMAGED_ARCHIVE, DownloadError, download
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +96,7 @@ def download_closing_prices(today: date, report: SourceReport) -> list[DailyPric
         url = _URL.format(kind=kind, market=market)
         try:
             found = read_trades_file(download(url, _HOST, _MAX_DOWNLOAD_BYTES))
-        except (DownloadError, ValueError, zipfile.BadZipFile) as error:
+        except (*DAMAGED_ARCHIVE, DownloadError, ValueError) as error:
             logger.error("Euronext %s %s ignoré : %s", market, kind, error)
             report.miss(f"{market} {kind} : {error}")
             continue

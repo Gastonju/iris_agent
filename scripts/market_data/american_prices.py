@@ -13,7 +13,6 @@ import logging
 import math
 import re
 import zipfile
-import zlib
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
@@ -25,7 +24,7 @@ from modules.portfolio.entities.quote import ShareKind
 from scripts.market_data.american_share_kinds import share_kind
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import HOST, MAX_LIST_BYTES
-from scripts.market_data.web import DownloadError, download
+from scripts.market_data.web import DAMAGED_ARCHIVE, DownloadError, download
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +265,7 @@ def read_rows(archive: IO[bytes]) -> list[PriceRow]:
             if len(inside) != 1 or inside[0].file_size > _MAX_FILE_BYTES:
                 raise ValueError("contenu inattendu")
             text = files.read(inside[0]).decode("latin-1")
-    except (zipfile.BadZipFile, zlib.error) as error:
+    except DAMAGED_ARCHIVE as error:
         raise ValueError("archive abîmée") from error
     header, _, body = text.partition("\n")
     names = header.strip().split("|")

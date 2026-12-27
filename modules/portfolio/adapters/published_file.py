@@ -20,7 +20,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
-from modules.portfolio.adapters.typed_json import NewerVersion
+from modules.portfolio.adapters.typed_json import LARGEST_CONTENT, LARGEST_FILE, NewerVersion
 from shared.app_paths import app_data_dir
 from shared.web_file import WebFile, web_file
 
@@ -30,8 +30,6 @@ _RELEASE = "https://github.com/Gastonju/iris_agent/releases/download/market-data
 _MANIFEST = "manifest.json"
 _SCHEMA_VERSION = 1
 _LARGEST_MANIFEST = 1_000_000
-_LARGEST_FILE = 5_000_000
-_LARGEST_CONTENT = 50_000_000
 _LONGEST_NOTICE = 1_000
 
 _T = TypeVar("_T")
@@ -191,7 +189,7 @@ class PublishedFile:
         return content if _digest(content) == digest else None
 
     def _fetch(self, name: str) -> bytes | None:
-        file = self._download(_RELEASE + name, _LARGEST_FILE)
+        file = self._download(_RELEASE + name, LARGEST_FILE)
         return None if file is None else file.data
 
     def _save(self, manifest: bytes, name: str, content: bytes) -> None:
@@ -269,9 +267,9 @@ def _decompress(content: bytes) -> bytes:
     """Décompresse sans jamais dépasser une taille : quelques octets peuvent en cacher des Go."""
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(content)) as file:
-            data = file.read(_LARGEST_CONTENT + 1)
+            data = file.read(LARGEST_CONTENT + 1)
     except (OSError, EOFError, zlib.error) as error:
         raise UnreadableFile(f"fichier abîmé ({type(error).__name__})") from error
-    if len(data) > _LARGEST_CONTENT:
+    if len(data) > LARGEST_CONTENT:
         raise UnreadableFile("fichier trop grand")
     return data

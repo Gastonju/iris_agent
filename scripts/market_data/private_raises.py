@@ -12,7 +12,6 @@ import io
 import math
 import re
 import zipfile
-import zlib
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -22,7 +21,7 @@ from typing import IO
 from modules.portfolio.entities.young_company import Field, PrivateCompany
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import HOST, MAX_LIST_BYTES, Deposit
-from scripts.market_data.web import download
+from scripts.market_data.web import DAMAGED_ARCHIVE, download
 
 _PAGE_URL = f"https://{HOST}/data-research/sec-markets-data/form-d-data-sets"
 _LINK = re.compile(r'href="(/files/[\w/.-]*form-d-data-sets/(\d{4}q[1-4])_d\.zip)"')
@@ -46,7 +45,6 @@ _COLUMNS: Mapping[str, frozenset[str]] = {
         }
     ),
 }
-_DAMAGED = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 _YES = "true"
 # En dollars, sur un an. En dessous, des milliers de très petites sociétés.
 LEAST_RAISED = 10_000_000
@@ -177,7 +175,7 @@ def _read_quarter(archive: IO[bytes]) -> Iterator[_Notice]:
     try:
         with zipfile.ZipFile(archive) as files:
             submissions, issuers, offerings = (_read_table(files, name) for name in _TABLES)
-    except _DAMAGED as error:
+    except DAMAGED_ARCHIVE as error:
         raise ValueError("archive des levées de fonds abîmée") from error
     submitted = {row["ACCESSIONNUMBER"]: row for row in submissions if row["TESTORLIVE"] == "LIVE"}
     issued = {
