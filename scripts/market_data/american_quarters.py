@@ -11,7 +11,7 @@ from modules.portfolio.entities.accounting_standard import US_GAAP_QUARTERS
 from modules.portfolio.entities.company_accounts import SHARES
 from modules.portfolio.use_cases.build_quarters import DatedAmount, build_quarters
 from scripts.market_data.company_report import CompanyReport
-from scripts.market_data.sec import Deposit, tagged_amount
+from scripts.market_data.sec import Deposit, tagged_amount, tidy_name
 
 # Treize trimestres, plus l'année d'avant qui sert à repérer un changement de périmètre.
 _HISTORY_DAYS = 1_700
@@ -57,5 +57,5 @@ def read_quarters(
         return None
     # Le premier rapport à parler de ce trimestre : c'est celui qui l'a annoncé.
     published, number = min(reports[accounts.periods[0].end].items())
-    deposit = Deposit(cik, str(company["entityName"]).strip(), number, published)
+    deposit = Deposit(cik, tidy_name(str(company["entityName"])), number, published)
     return CompanyReport(str(cik), deposit.name, published, deposit.page, accounts, tickers)

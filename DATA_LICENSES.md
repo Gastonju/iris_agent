@@ -521,7 +521,9 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : pour chaque société dont Iris a les comptes et un cours en euros récent, ses codes ISIN,
   le dernier cours de chacun, les divisions d'actions prouvées par la SEC, et le fichier où sont ses
   comptes (`company-directory.json.gz`). S'y ajoutent les taux de la BCE des derniers jours, tels
-  quels. Le 26 décembre 2026 : 1 851 sociétés américaines et 288 françaises.
+  quels. Un groupe étranger qui dépose ses comptes à la SEC (ASML, Toyota…) y a aussi l'action de son
+  pays : Iris la reconnaît à son nom dans la liste de l'ESMA, et prend son cours dans l'historique de
+  Sparcero. Le 27 décembre 2026 : 2 364 sociétés, dont 292 françaises et 265 d'autres pays.
 - **À quoi il sert** : à faire la fiche d'une société, sur le PC. Chaque PC reçoit le répertoire entier,
   puis les comptes de tout un métier : la demande ne dit pas quelle société intéresse la personne.
 - **Ce qui n'y est pas** : les sociétés dont les comptes viennent de Sparcero. Les redonner tels quels

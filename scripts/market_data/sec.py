@@ -22,6 +22,11 @@ MAX_LIST_BYTES = 20_000_000
 _COMPANIES_URL = f"https://{HOST}/files/company_tickers_exchange.json"
 _REPORT_PATH = re.compile(r"edgar/data/\d+/(\d{10}-\d\d-\d{6})\.txt")
 _REGISTER_COLUMNS = 5
+# La SEC ajoute parfois au nom l'endroit où la société est enregistrée : « AMETEK INC/ »,
+# « CLOROX CO /DE/ », « Rivian Automotive, Inc. / DE ». « A/S » et « SA/NV » font partie du nom.
+_PLACE = re.compile(
+    r"(?<!\bSA)\s*/\s*(?:[A-Za-z]{2,4}|Cayman(?: Islands)?|Marshall Islands|Delaware)?\s*/?$"
+)
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,16 @@ class Deposit:
     def page(self) -> str:
         """Page lisible par tous, avec tous les documents du dépôt."""
         return f"{self.folder}/{self.number}-index.htm"
+
+
+def tidy_name(name: str) -> str:
+    """Nom d'une société tel qu'on l'écrit : sans espaces en trop ni lieu d'enregistrement.
+
+    Args:
+        name: Nom lu dans un fichier de la SEC.
+    """
+    words = " ".join(name.split())
+    return _PLACE.sub("", words) or words
 
 
 def download_companies(contact: str) -> dict[int, tuple[str, ...]]:

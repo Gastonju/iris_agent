@@ -301,21 +301,24 @@ refuse un indicateur, une raison ou une réserve sans traduction.
 1. **La nuit**, `scripts/market_data/company_files.py` range les comptes américains par grand métier
    (les deux premiers chiffres du code SIC), et écrit un répertoire : chaque société, ses titres, leur
    dernier cours en euros, et le fichier où sont ses comptes. Les comptes français ont déjà le leur.
+   Un groupe étranger qui dépose ses comptes à la SEC y a aussi l'action de son pays
+   (`use_cases/link_titles.py`) : aucun fichier libre ne donne la correspondance, elle se déduit donc
+   du nom, de la forme juridique et du pays, et seulement si une seule réponse est possible.
 2. **À l'ouverture** de « Idées » ou d'« Actions et ETF », le PC prend le répertoire (40 ko). Le bouton
    « Voir sa fiche » apparaît seulement pour les sociétés qui y sont.
 3. **Au clic**, il prend les comptes de tout le métier (2 Mo au plus), puis calcule la fiche et celles
    des semblables, hors du fil de l'interface.
 
-| Mesuré le 26 décembre 2026, sur les vrais fichiers | |
+| Mesuré les 26 et 27 décembre 2026, sur les vrais fichiers | |
 |---|---|
-| Sociétés avec une fiche | 2 139, dont 1 851 américaines et 288 françaises |
+| Sociétés avec une fiche | 2 364, dont 1 807 américaines, 292 françaises et 265 d'autres pays |
 | Fichiers par métier | 71, 13,3 Mo en tout, le plus gros 1,9 Mo |
 | Préparation, la nuit | 17 s, et 21 s pour tout relire avant de publier |
 | Fiche prête, une fois le fichier là | moins d'une seconde d'ordinaire, 2,4 s au pire (535 semblables) |
 
 La demande ne dit donc à personne quelle société est lue, seulement son métier. Une société d'un autre
-pays n'a pas de fiche : ses comptes viennent de Sparcero, dont les conditions ne permettent pas de les
-redonner.
+pays qui ne dépose rien à la SEC n'a pas de fiche : ses comptes viennent de Sparcero, dont les
+conditions ne permettent pas de les redonner.
 
 ## Devises
 

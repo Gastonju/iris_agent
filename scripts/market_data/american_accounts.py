@@ -38,6 +38,7 @@ from scripts.market_data.sec import (
     Deposit,
     read_register,
     tagged_amount,
+    tidy_name,
 )
 from scripts.market_data.web import DownloadError, download
 
@@ -213,7 +214,8 @@ def _annual_deposits(
                     ):
                         amounts[row["accn"], row["filed"]].append(amount)
         for (number, filed), found in amounts.items():
-            deposit = Deposit(cik, str(company["entityName"]), number, date.fromisoformat(filed))
+            name = tidy_name(str(company["entityName"]))
+            deposit = Deposit(cik, name, number, date.fromisoformat(filed))
             deposits.append((deposit, build_accounts(found, standard)))
     return deposits
 
@@ -260,7 +262,7 @@ def _company_report(
     deposit: Deposit, accounts: CompanyAccounts, tickers: tuple[str, ...]
 ) -> CompanyReport:
     return CompanyReport(
-        str(deposit.cik), deposit.name.strip(), deposit.published, deposit.page, accounts, tickers
+        str(deposit.cik), deposit.name, deposit.published, deposit.page, accounts, tickers
     )
 
 

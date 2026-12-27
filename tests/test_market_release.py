@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from modules.portfolio.adapters.published_histories import write_histories
 from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
@@ -25,6 +26,7 @@ from modules.portfolio.entities.company_accounts import (
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
+from modules.portfolio.entities.price_history import HistoryBook, PriceHistory
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Income, Security, SecurityKind
 from modules.portfolio.use_cases.find_splits import SplitEvidence
@@ -1276,6 +1278,14 @@ class TestJob:
         accounts = AmericanAccounts(years, [american_quarters("1")], {1: proof})
         fresh = DailyPrice(_APPLE, _DAY, 321.0, "EUR", "TGAT", 9_000)
         registers = Registers((DEBUT,), frozenset({1}))
+
+        def write_prices_of_the_week(*_: Any) -> None:
+            source("histories", None)()
+            week = date(2026, 12, 25)
+            known = {_ETF.isin: PriceHistory(_DAY, 100.0, (100.0,))}
+            book = HistoryBook(_DAY, (week,), known)
+            write_json(directory / datasets.HISTORIES.file_name(), write_histories(book))
+
         fakes = (
             (euronext_prices, "download_closing_prices", source("euronext", [_price()])),
             (french_accounts, "list_filings", source("france", [])),
@@ -1302,7 +1312,7 @@ class TestJob:
             (gas_storage, "read_gas_storage", source("eia", None)),
             (economy, "prepare_economy", source("economy", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
-            (histories, "prepare_histories", source("histories", None)),
+            (histories, "prepare_histories", write_prices_of_the_week),
             (fund_contents, "update_contents", source("funds", None)),
             (stock_debuts, "read_registers", source("registers", registers)),
             (private_raises, "read_raises", source("raises", Raises((raised(),), _DAY))),
@@ -1337,6 +1347,7 @@ class TestJob:
             "companies-us",
             "company-directory",
             "exchange-rates",
+            "histories",
             "price-jumps-us",
             "prices-euronext-2026-12",
             "prices-sparcero-2026-12",
@@ -1489,8 +1500,10 @@ class TestJob:
             # Sans les frais, les tendances sortent quand même.
             (("fees",), {"sparcero_etfs"}, set()),
             (("trends",), {"trends"}, set()),
-            # Sans elle, une société cotée passerait pour une société qui ne l'est pas.
-            (("securities",), {"esma_securities"}, {"cordis"}),
+            # Sans elle, une société cotée passerait pour une société qui ne l'est pas, et l'action
+            # d'un groupe étranger resterait sans nom.
+            (("securities",), {"esma_securities"}, {"cordis", "company_directory"}),
+            (("histories",), {"histories"}, {"company_directory"}),
             (("funds",), {"sec_funds"}, set()),
             (("registers",), {"sec_registers"}, {"sec_raises"}),
             (("raises",), {"sec_raises"}, set()),

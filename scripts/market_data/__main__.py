@@ -227,7 +227,6 @@ def main() -> int:
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
     rates = _read_rates(night)
-    _update_company_files(night, rates)
     _update_ideas(night, rates)
     _update_news(night, _update_trends(night, rates))
     _update_economy(night)
@@ -236,6 +235,8 @@ def main() -> int:
         sources.HISTORIES,
         lambda report: histories.prepare_histories(_sparcero_key(), directory, today, report),
     )
+    # Les actions étrangères se trouvent dans la liste des titres, et leur cours dans l'historique.
+    _update_company_files(night, rates)
     night.attempt(sources.SEC_FUNDS, lambda report: _update_fund_contents(night, report))
     _update_young_companies(night)
     if overall_status(night.reports) is Status.FAILED:

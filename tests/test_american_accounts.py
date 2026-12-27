@@ -187,6 +187,27 @@ class TestReading:
         assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
 
 
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        ("TOYOTA MOTOR CORP/", "TOYOTA MOTOR CORP"),
+        ("CLOROX CO /DE/", "CLOROX CO"),
+        ("Rivian Automotive, Inc. / DE", "Rivian Automotive, Inc."),
+        ("LENNAR CORP /NEW/", "LENNAR CORP"),
+        ("Troops, Inc. /Cayman Islands/", "Troops, Inc."),
+        ("WELLS        FARGO & COMPANY/MN", "WELLS FARGO & COMPANY"),
+        ("NOVAVAX,\xa0INC.", "NOVAVAX, INC."),
+        ("Anheuser-Busch InBev SA/NV", "Anheuser-Busch InBev SA/NV"),
+        ("NOVO NORDISK A/S", "NOVO NORDISK A/S"),
+        ("Quad/Graphics,\xa0Inc.", "Quad/Graphics, Inc."),
+        ("Cullen/Frost Bankers, Inc.", "Cullen/Frost Bankers, Inc."),
+        ("/DE/", "/DE/"),
+    ],
+)
+def test_a_name_loses_only_what_the_sec_added(written: str, shown: str) -> None:
+    assert sec.tidy_name(written) == shown
+
+
 class TestCoverage:
     """Chaque société attendue se retrouve quelque part : lue, absente ou refusée."""
 

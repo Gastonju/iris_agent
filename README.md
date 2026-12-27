@@ -326,7 +326,8 @@ La **fiche d'une société** (`shared/launcher/company_page.py`, `modules/portfo
 - **Un chiffre lu juste, ou pas du tout** : un chiffre absent est un tiret, avec la raison ; un chiffre approché porte « ≈ », avec la raison. La fiche ne dit ni d'acheter ni de vendre, ne donne ni note ni prix cible.
 - **Rapport en PDF** : « Enregistrer en PDF » écrit la même chose, sources comprises, là où on le demande.
 - **Personne ne sait laquelle est lue** : le PC télécharge les comptes de tout un métier, pas ceux d'une société.
-- **Limite** : 1 851 sociétés américaines et 288 françaises au 26 décembre 2026. Les comptes des autres pays ne peuvent pas être redonnés gratuitement : ces sociétés n'ont que la fiche de leur cours (voir ci-dessous). Les comptes français ne disent pas le métier : seules les banques et les assurances françaises sont comparées à d'autres.
+- **Lesquelles** : 2 364 sociétés au 27 décembre 2026, dont 1 807 américaines, 292 françaises et 265 groupes d'autres pays qui déposent aussi leurs comptes à la SEC (ASML, SAP, Toyota, Novo Nordisk, Shell, UBS, Alibaba…). Leur action européenne ou asiatique leur est reliée par le nom, la forme juridique et le pays ; au moindre doute, elle ne l'est pas.
+- **Limite** : les comptes des autres sociétés étrangères ne peuvent pas être redonnés gratuitement : elles n'ont que la fiche de leur cours (voir ci-dessous). Les comptes français ne disent pas le métier : seules les banques et les assurances françaises sont comparées à d'autres.
 
 La **fiche d'un titre d'après ses cours** (`shared/launcher/price_page.py`, `modules/portfolio/price_sheets.py`) existe pour chaque titre dont Iris suit le cours : 8 437 au 26 décembre 2026, dont 3 080 ETF et des actions de dizaines de pays (Norvège, Japon, Canada…). Elle s'ouvre depuis une recherche, un produit des tendances, une ligne du portefeuille ou la fiche d'une société.
 
