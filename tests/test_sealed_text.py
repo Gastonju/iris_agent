@@ -43,7 +43,7 @@ def test_a_changed_or_foreign_text_is_refused(sealing_vault: FakeVault) -> None:
     assert unseal(sealed, "other_key") is None
 
 
-@pytest.mark.parametrize("lost", ["", "abc", base64.b64encode(b"court").decode()])
+@pytest.mark.parametrize("lost", ["", "abc", "é", base64.b64encode(b"court").decode()])
 def test_a_damaged_key_opens_nothing_and_is_replaced(sealing_vault: FakeVault, lost: str) -> None:
     sealed = _sealed()
     sealing_vault.secrets[_KEY] = lost

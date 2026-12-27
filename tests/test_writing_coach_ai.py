@@ -19,6 +19,7 @@ from modules.writing_coach.writing_coach import WritingCoach
 from shared.ask_ai import AiError, AiProblem
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.mail_advice import MailAdvice
+from tests._holdings import FakeVault
 from tests._writing_coach_scene import (
     CLEAN,
     FAULT,
@@ -536,6 +537,19 @@ def test_an_ignored_fault_is_remembered_and_can_come_back(make_coach: MakeCoach)
     run_commands(restarted, watcher)
     assert watcher.brought_back == ["R:envoi"]
     assert make_coach(ai_allowed=None).ignored_faults == ()
+
+
+def test_ignoring_after_a_vault_failure_keeps_the_older_faults(
+    make_coach: MakeCoach, sealing_vault: FakeVault
+) -> None:
+    coach = make_coach(ai_allowed=False)
+    coach._ignore("IA:si ya")
+    sealing_vault.is_answering = False
+    restarted = make_coach(ai_allowed=False)
+    assert restarted.ignored_faults == ()
+    sealing_vault.is_answering = True
+    restarted._ignore("R:envoi")
+    assert make_coach(ai_allowed=None).ignored_faults == ("IA:si ya", "R:envoi")
 
 
 @pytest.mark.parametrize("saved", [None, "texte", {"a": 1}, [1, None]])

@@ -55,7 +55,7 @@ def _read(path: Path) -> dict[str, object]:
         content = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         logger.warning("Fichier de réglages illisible, valeurs par défaut.", exc_info=True)
         return {}
     return content if isinstance(content, dict) else {}

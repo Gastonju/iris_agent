@@ -11,7 +11,6 @@ la personne (`iris_mcp.py`) ne peut donc pas les ouvrir par erreur.
 from __future__ import annotations
 
 import base64
-import binascii
 import json
 import os
 from collections.abc import Callable, Sequence
@@ -133,7 +132,7 @@ class _SealedFile(Generic[_T]):
         saved = self._vault.read(self._key_name)
         try:
             key = base64.b64decode(saved or "", validate=True)
-        except binascii.Error:
+        except ValueError:
             return None
         return key if len(key) * 8 == _KEY_BITS else None
 

@@ -261,7 +261,9 @@ class WritingCoach(QObject):
 
     def _ignore(self, key: str) -> None:
         if key != ATTACHMENT_KEY and key not in self._ignored:
-            self._save_ignored((*self._ignored, key))
+            # Relue d'abord : muet au lancement, le trousseau a pu se remettre à répondre depuis.
+            kept = (*load_ignored(self._settings), *self._ignored, key)
+            self._save_ignored(tuple(dict.fromkeys(kept)))
         if self._session is not None:
             self._session.post(lambda watcher: watcher.ignore(key))
         self.changed.emit()

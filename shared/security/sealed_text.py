@@ -7,7 +7,6 @@ trousseau ne répond pas, il n'y a rien à écrire : jamais le texte en clair à
 from __future__ import annotations
 
 import base64
-import binascii
 import logging
 import os
 
@@ -68,6 +67,6 @@ def unseal(sealed: str, key_name: str) -> str | None:
 def _key(name: str) -> bytes | None:
     try:
         key = base64.b64decode(get_long_secret(name) or "", validate=True)
-    except binascii.Error:
+    except ValueError:
         return None
     return key if len(key) * 8 == _KEY_BITS else None
