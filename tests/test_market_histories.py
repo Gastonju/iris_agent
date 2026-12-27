@@ -73,6 +73,12 @@ class TestKeepWeeks:
         assert known.splits == (Split(date(2026, 12, 9), 10),)
         assert known.broken_on is None
 
+    def test_a_price_split_a_day_early_does_not_hide_the_weeks_before(self) -> None:
+        prices = _days(date(2026, 12, 3), 980, 1_000, 101, 100, 102)
+        split = PriceJump(date(2026, 12, 7), date(2026, 12, 8), Verdict.SPLIT, 10, "sec")
+        known = keep_weeks(prices, [split], _WEEKS)
+        assert (known.closes, known.broken_on) == ((100, 102, None), None)
+
     def test_a_reverse_split_works_the_other_way(self) -> None:
         split = PriceJump(date(2026, 12, 4), date(2026, 12, 7), Verdict.SPLIT, 0.1, "sec")
         known = keep_weeks({date(2026, 12, 4): 1.0, date(2026, 12, 7): 10.0}, [split], _WEEKS)

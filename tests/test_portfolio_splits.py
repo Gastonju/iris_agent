@@ -357,6 +357,31 @@ class TestAdjustedPrices:
         found = adjust_prices(_prices(100, 101, 50, 51), [jump], None)
         assert [p.close_split_adjusted for p in found] == [50, None, None, 51]
 
+    @pytest.mark.parametrize(
+        ("ratio", "values", "expected"),
+        [
+            (10, (1_000, 101, 100, 98), [100, None, 100, 98]),
+            (0.1, (1, 9.8, 10, 11), [10, None, 10, 11]),
+            (1.5, (90, 62, 60, 61), [60, None, 60, 61]),
+        ],
+    )
+    def test_an_exchange_that_splits_the_price_a_day_early_does_not_hide_the_past(
+        self, ratio: float, values: tuple[float, ...], expected: list[float | None]
+    ) -> None:
+        # Milan publie le dernier cours d'avant une division comme s'il était déjà divisé.
+        found = adjust_prices(_prices(*values), [_split(ratio)], None)
+        assert [p.close_raw for p in found] == list(values)
+        assert [p.close_split_adjusted for p in found] == pytest.approx(expected)
+
+    def test_a_fall_on_the_day_of_the_split_keeps_the_day_before(self) -> None:
+        # 100 devient 40 : une division par deux, et une vraie baisse de 20 %.
+        found = adjust_prices(_prices(100, 100, 40, 41), [_split(2)], None)
+        assert [p.close_split_adjusted for p in found] == [50, 50, 40, 41]
+
+    def test_a_split_after_the_last_price_changes_nothing_else(self) -> None:
+        found = adjust_prices(_prices(100, 101), [_split(2)], None)
+        assert [p.close_split_adjusted for p in found] == [50, 50.5]
+
     def test_same_scale_from_one_day_to_the_next(self) -> None:
         days = [date(2026, 1, 1) + timedelta(n) for n in range(50)]
         prices = {day: 100.0 + n for n, day in enumerate(days)}

@@ -12,7 +12,7 @@ from itertools import pairwise
 
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict, is_jump
 from modules.portfolio.entities.price_history import PriceHistory, Split, friday_of
-from modules.portfolio.use_cases.adjust_prices import is_real_move, shares_for_one
+from modules.portfolio.use_cases.adjust_prices import is_real_move, put_on_one_scale
 
 # Un cours sert à calculer des variations : cinq chiffres suffisent largement.
 _DIGITS = 5
@@ -29,12 +29,8 @@ def keep_weeks(
         weeks: Vendredi de chaque semaine voulue, dans l'ordre.
     """
     last = max(prices)
-    # Ce qui se passe au milieu d'une division n'a pas d'échelle sûre : ces jours sont retirés.
-    known = [
-        (day, prices[day] / shares)
-        for day in sorted(prices)
-        if (shares := shares_for_one(day, jumps)) is not None
-    ]
+    scaled = put_on_one_scale(prices, jumps)
+    known = [(day, price) for day, price in scaled.items() if price is not None]
     broken_on = max(
         (
             after
