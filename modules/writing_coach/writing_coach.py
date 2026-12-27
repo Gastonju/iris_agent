@@ -22,7 +22,7 @@ from modules.writing_coach.review_panel import PanelRequests, ReviewPanel
 from modules.writing_coach.session import CreateMailCheck, CreateReader, WritingSession
 from modules.writing_coach.text_field import create_text_field_reader
 from modules.writing_coach.underlines import Underlines
-from modules.writing_coach.watcher import DraftWatcher, Review
+from modules.writing_coach.watcher import ATTACHMENT_KEY, DraftWatcher, Review
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
@@ -260,7 +260,7 @@ class WritingCoach(QObject):
             self._show_marks(self._review)
 
     def _ignore(self, key: str) -> None:
-        if key not in self._ignored:
+        if key != ATTACHMENT_KEY and key not in self._ignored:
             self._save_ignored((*self._ignored, key))
         if self._session is not None:
             self._session.post(lambda watcher: watcher.ignore(key))
@@ -349,4 +349,7 @@ def _question(review: Review) -> tuple[str, str]:
 
 def _saved_keys(settings: SettingsStore) -> tuple[str, ...]:
     saved = settings.get(_IGNORED_SETTING)
-    return tuple(key for key in saved if isinstance(key, str)) if isinstance(saved, list) else ()
+    if not isinstance(saved, list):
+        return ()
+    # Avant, ignorer une pièce jointe valait pour tous les mails : cette clé ne compte plus.
+    return tuple(key for key in saved if isinstance(key, str) and key != ATTACHMENT_KEY)

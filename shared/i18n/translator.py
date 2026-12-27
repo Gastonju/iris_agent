@@ -803,10 +803,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Writing Coach (modules/writing_coach)
     "1 faute": "1 mistake",
     "Pièce jointe absente": "Missing attachment",
+    "Ignorer pour ce mail": "Dismiss for this email",
     "Ton message l'annonce, mais il n'y en a pas encore.": (
         "Your message mentions one, but there isn't any yet."
     ),
-    "pièce jointe oubliée": "forgotten attachment",
     "Pièce jointe oubliée": "Forgotten attachment",
     (
         "Si ton message annonce un fichier et qu'il n'y en a pas, un trombone apparaît sur "

@@ -421,16 +421,66 @@ def test_a_slow_application_is_left_in_peace(scene: Scene) -> None:
     assert len(scene.checked_mails) == looks + 1
 
 
-def test_an_ignored_warning_is_not_shown(scene: Scene) -> None:
+def _lacks_attachment(review: Review | None) -> bool:
+    assert review is not None
+    return review.mail.lacks_attachment
+
+
+def test_a_warning_is_ignored_until_the_end_of_this_mail(scene: Scene) -> None:
+    first = scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.mail = _FORGOTTEN
+    text = "Voici mon rapport ci-joint"
+    assert _lacks_attachment(scene.write(text))
+    scene.watcher.ignore(ATTACHMENT_KEY)
+    assert not _lacks_attachment(scene.wait(3))
+    # On continue d'écrire, au début, au milieu ou à la fin : c'est le même mail.
+    for text in (f"{text}, avec mes notes", f"Bonjour, {text}, avec mes notes"):
+        assert not _lacks_attachment(scene.write(text))
+
+    # Un autre mail ouvert en même temps est prévenu, et revenir au premier ne change rien.
+    scene.active = FakeField("autre mail", "Voici la facture ci-joint")
+    scene.watcher.tick()
+    assert _lacks_attachment(scene.wait(1))
+    scene.active = first
+    assert not _lacks_attachment(scene.wait(3))
+
+
+@pytest.mark.parametrize("emptied", [False, True])
+def test_the_next_mail_in_the_same_field_is_warned_again(scene: Scene, emptied: bool) -> None:
     scene.active = FakeField("mail")
     scene.watcher.tick()
     scene.mail = _FORGOTTEN
+    scene.write("Bonjour,\nVoici mon rapport ci-joint pour la réunion de lundi")
     scene.watcher.ignore(ATTACHMENT_KEY)
-    review = scene.write("Voici mon rapport ci-joint")
-    assert review is not None and not review.mail.lacks_attachment
-    scene.watcher.stop_ignoring(ATTACHMENT_KEY)
-    review = scene.wait(1)
-    assert review is not None and review.mail.lacks_attachment
+    if emptied:
+        scene.write("")
+    review = scene.write("Bonjour,\nLa facture du mois de mars est en pièce jointe")
+    assert _lacks_attachment(review)
+
+
+def test_a_warning_stays_ignored_after_a_correction(scene: Scene) -> None:
+    """« Appliquer » peut remplacer tout le texte : c'est toujours le même mail."""
+    scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.mail = _FORGOTTEN
+    text = "je vous envoi mon CV"
+    scene.write(text)
+    scene.watcher.ignore(ATTACHMENT_KEY)
+    everything = Fault(0, text, "Vous trouverez ci-joint mon parcours", "", "IA")
+    assert scene.watcher.apply(text, [everything])
+    assert not _lacks_attachment(scene.wait(1))
+
+
+def test_ignoring_without_an_active_field_changes_nothing(scene: Scene) -> None:
+    field = scene.active = FakeField("mail")
+    scene.watcher.tick()
+    scene.mail = _FORGOTTEN
+    scene.write("Voici mon rapport ci-joint")
+    scene.active = None
+    scene.watcher.ignore(ATTACHMENT_KEY)
+    scene.active = field
+    assert _lacks_attachment(scene.wait(3))
 
 
 def test_the_quoted_mail_does_not_announce_our_file(scene: Scene) -> None:

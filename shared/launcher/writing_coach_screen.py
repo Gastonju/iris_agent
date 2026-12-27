@@ -18,8 +18,6 @@ from shared.launcher.widgets import build_settings_row, build_settings_section, 
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
-# Un conseil d'Iris, à traduire. Les autres clés contiennent les mots de l'utilisateur.
-_IRIS_RULE = "IRIS"
 # Suivi du destinataire avec qui le ton familier convient (vide s'il est inconnu).
 _TONE_RULE = "TON"
 WRITING_AI_TITLE = "Relecture et reformulation par l'IA"
@@ -145,4 +143,4 @@ def _ignored_label(key: str) -> str:
     if rule == _TONE_RULE:
         about = tr("Ton familier avec {recipient}") if words else tr("Ton trop familier")
         return about.format(recipient=words)
-    return tr(words) if rule == _IRIS_RULE else words
+    return words
