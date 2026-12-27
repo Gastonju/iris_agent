@@ -10,6 +10,7 @@ import wave
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Barrier, Event, Thread
+from threading import enumerate as enumerate_threads
 from typing import Any
 
 import httpx
@@ -41,6 +42,14 @@ def _wait(is_done: Callable[[], bool]) -> None:
     loop.exec()
     timer.stop()
     assert is_done()
+
+
+def _join(name: str) -> None:
+    """Attend la fin d'un fil sans laisser tourner Qt : ce qu'il annonce reste en attente."""
+    for thread in enumerate_threads():
+        if thread.name == name:
+            thread.join(_WAIT_MS / 1000)
+            assert not thread.is_alive()
 
 
 # ─── File de son ─────────────────────────────────────────────────────────────
@@ -379,6 +388,19 @@ def test_a_cut_download_resumes(qt_app: QApplication, tmp_path: Path, site: _Sit
     assert site.ranges[-1] == "bytes=200-"
 
 
+def test_a_download_that_ends_as_it_is_stopped_says_nothing(
+    qt_app: QApplication, tmp_path: Path, site: _Site
+) -> None:
+    del qt_app, site
+    download, told = EarDownload(Ear(tmp_path / "ear")), []
+    download.start()
+    download.changed.connect(lambda: told.append(True))
+    _join("ear-download")
+    download.stop()
+    QApplication.processEvents()
+    assert told == [] and not download.has_failed
+
+
 def test_an_altered_model_is_refused(qt_app: QApplication, tmp_path: Path, site: _Site) -> None:
     del qt_app
     ear = Ear(tmp_path / "ear")
@@ -534,6 +556,17 @@ def test_an_hour_of_listening_survives_a_restart(desk: _Desk) -> None:
     before = len(desk.opened)
     found.resume()
     assert len(desk.opened) == before + 1
+
+
+def test_a_stopped_draft_never_starts_again_on_its_own(desk: _Desk) -> None:
+    desk.draft.add_files([desk.file("amphi.mp3")])
+    desk.opened[0].end()
+    # Tout est écrit, mais Qt ne l'a pas encore annoncé quand le Tutor s'éteint.
+    _join("note-taker")
+    desk.draft.stop()
+    QApplication.processEvents()
+    assert len(desk.opened) == 1
+    assert desk.draft.documents[0].state is DocumentState.WAITING
 
 
 def test_a_file_deleted_in_between_is_forgotten(desk: _Desk) -> None:
