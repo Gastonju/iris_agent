@@ -46,7 +46,7 @@ from modules.article_reader.reading import (
     SourceText,
 )
 from modules.article_reader.reading_view import MessageView, ReadingView, WaitingView
-from shared import figure_explainer
+from shared import figure_explainer, pdf_figures
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
@@ -964,6 +964,25 @@ def test_the_figures_of_a_pdf_are_read_with_its_text(
     assert source.find_quote("La courbe 2 monte puis redescend.") == Origin("", 2, True)
     first = Origin("Première page du cours.", 1)
     assert source.find_quote("Première page du cours.") == first
+
+
+def test_nothing_of_a_pdf_leaves_if_the_agreement_is_withdrawn_while_its_figures_are_drawn(
+    make_bench: Callable[..., Bench], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures = use_figure_ai(monkeypatch)
+    client = FakeGroq(_answer())
+    bench = make_bench(pdf=OpenPdf(7, path=_figure_pdf(tmp_path)))
+    bench.module._make_reader = lambda: GroqReader(cast(groq.Groq, client))
+    draw = pdf_figures._draw
+
+    def draw_slowly(*figure: Any) -> QImage:
+        bench.module.set_ai_consent(False)
+        return draw(*figure)
+
+    monkeypatch.setattr(pdf_figures, "_draw", draw_slowly)
+    _choose_on_page(bench, "Résumer")
+    assert not bench.module.ai_consent_granted
+    assert (figures.asked, client.requests) == ([], [])
 
 
 def test_without_the_ai_of_the_figures_the_text_is_still_read(tmp_path: Path) -> None:

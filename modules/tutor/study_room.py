@@ -306,7 +306,7 @@ class StudyRoom(QObject):
         except OSError:
             self.ask_for_course(MISSING_FILE_TEXT)
             return
-        self._study(key, lambda _cancelled: course_from_documents(documents), self._draft.clear)
+        self._study(key, partial(course_from_documents, documents), self._draft.clear)
 
     def _open_draft(self, near: QWidget) -> None:
         """Ouvre la fenêtre sur le cours en préparation, sur l'écran de `near`."""

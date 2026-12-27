@@ -18,6 +18,7 @@ from modules.tutor import (
     add_course_view,
     ai_desk,
     companion,
+    course_documents,
     flash_card,
     revision_view,
     session,
@@ -758,6 +759,42 @@ def test_withdrawing_the_consent_sends_no_picture_of_a_web_page_again(
     tutor = make_tutor(ai)
     screen = QApplication.primaryScreen()
     tutor.room.open_with_page("Solow", "Le texte de la page.", page, screen)
+    wait_for(qt_app, lambda: figures.refused == 1)
+    tutor.set_ai_consent(False)
+    _wait_for_the_ai_threads(qt_app)
+    assert (figures.asked, ai.texts) == ([], [])
+
+
+def test_withdrawing_the_consent_sends_no_photo_again(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    figures = use_figure_ai(monkeypatch, _BUSY)
+    monkeypatch.setattr(course_documents, "read_pictures", lambda pictures: [""] * len(pictures))
+    ai = FakeAi()
+    tutor = make_tutor(ai)
+    tutor.open_window()
+    photo = tmp_path / "tableau.png"
+    photo.write_bytes(diagram_png())
+    tutor.room._draft.add_files([photo])
+    _click(tutor.room.window, "Créer mon cours")
+    wait_for(qt_app, lambda: figures.refused == 1)
+    tutor.set_ai_consent(False)
+    _wait_for_the_ai_threads(qt_app)
+    assert (figures.asked, ai.texts) == ([], [])
+
+
+def test_withdrawing_the_consent_sends_no_picture_of_a_course_cut_again(
+    make_tutor: MakeTutor, qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trop de texte à côté de chaque page : le cours est redécoupé, avec ses schémas."""
+    figures = use_figure_ai(monkeypatch, _BUSY)
+    ai = FakeAi()
+    tutor = make_tutor(ai)
+    tutor.open_window()
+    path = write_pdf(tmp_path / "Solow.pdf", f"{sentence(_LONG_PAGE)}\n{curve()}")
+    tutor.room._draft.add_files([path])
+    tutor.room._draft.text = "\n".join([_LONG_PAGE] * 2)
+    _click(tutor.room.window, "Créer mon cours")
     wait_for(qt_app, lambda: figures.refused == 1)
     tutor.set_ai_consent(False)
     _wait_for_the_ai_threads(qt_app)
