@@ -29,11 +29,44 @@ PROBLEM_TEXTS = {
         "transforme un ancien fichier .xls en .xlsx."
     ),
     "too_big": "Ce fichier est trop gros pour être un relevé.",
+    "too_long": (
+        "Ce fichier est trop long pour être lu en entier, et une vente oubliée fausserait tout. "
+        "Exporte une période plus courte, ou la liste de ce que tu détiens."
+    ),
     "protected": "Ce fichier est protégé par un mot de passe. Enregistre-le sans, puis réessaie.",
     "unreadable": "Ce fichier est abîmé, ou son contenu n'est pas celui d'un relevé.",
     "no_isin": (
         "Aucun code ISIN dans ce fichier. Sans lui, Iris ne peut pas savoir de quels titres il "
         "s'agit. Choisis un autre export chez ton courtier, ou ajoute tes achats à la main."
+    ),
+}
+# Ce qu'il faut vérifier sur une ligne, et pourquoi.
+DOUBT_TEXTS = {
+    "today_price": (
+        "Ce prix est peut-être le cours du jour, pas celui que tu as payé : vérifie-le."
+    ),
+    "two_readings": (
+        "Un nombre de cette ligne se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un "
+        "peu plus de 1 dans un autre. Vérifie la quantité et le prix."
+    ),
+    "other_amount": (
+        "La quantité fois le cours ne donne pas le montant écrit à côté : vérifie ces nombres."
+    ),
+    "day_or_month": (
+        "Le relevé ne dit pas si cette date commence par le jour ou par le mois : vérifie-la."
+    ),
+    "moved": (
+        "Le relevé montre aussi un transfert, une division ou des actions gratuites pour ce "
+        "titre : vérifie la quantité et le prix payé."
+    ),
+    "maybe_sold": (
+        "Le relevé montre une date ou un prix de vente : tu as peut-être déjà revendu ce titre."
+    ),
+    "not_confirmed": (
+        "Le relevé ne dit pas clairement si un ordre a été exécuté en entier : vérifie la quantité."
+    ),
+    "twice": (
+        "Ce titre est dans plusieurs tableaux du relevé : vérifie qu'il n'est pas compté deux fois."
     ),
 }
 # Nature donnée à un titre absent de la liste officielle : Iris n'en a pas de cours non plus.
@@ -161,6 +194,12 @@ def _summary(statement: StatementItem) -> list[str]:
         texts.append(
             tr("Titres entièrement revendus, laissés de côté : {n}.").format(n=statement.sold)
         )
+    if statement.cancelled:
+        texts.append(
+            tr("Opérations annulées ou pas encore faites, laissées de côté : {n}.").format(
+                n=statement.cancelled
+            )
+        )
     if statement.unclear:
         texts.append(
             tr(
@@ -175,10 +214,7 @@ def _warnings(line: FoundLineItem, *, is_listed: bool) -> list[str]:
     texts = []
     if line.quantity is None or line.price is None:
         texts.append(tr("Iris n'a pas retrouvé tous les nombres : complète-les."))
-    elif not line.is_sure:
-        texts.append(
-            tr("Ce prix est peut-être le cours du jour, pas celui que tu as payé : vérifie-le.")
-        )
+    texts += [tr(DOUBT_TEXTS[doubt]) for doubt in line.doubts]
     if line.currency is None:
         texts.append(tr("Le relevé ne dit pas en quelle devise : vérifie-la."))
     if not is_listed:

@@ -14,7 +14,7 @@ from shared.i18n import tr, translator
 from shared.launcher.holdings_controls import PurchaseItem, ReviewItem
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.securities_controls import PortfolioControls, SecurityItem
-from shared.launcher.securities_page import INCOME_LABELS, KIND_LABELS, LONGEST_TEXT
+from shared.launcher.securities_page import DAILY_BET, INCOME_LABELS, KIND_LABELS, LONGEST_TEXT
 from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import (
     Card,
@@ -272,6 +272,8 @@ class PurchaseForm(QWidget):
         column.addWidget(
             make_paragraph(f"{security.name} · {security.isin}", theme.slate_900, bold=True)
         )
+        if self._portfolio.securities.is_daily_bet(security.name, security.kind):
+            column.addWidget(make_paragraph(tr(DAILY_BET), theme.amber_dark, bold=True))
         fields = PurchaseFields(
             theme,
             self._portfolio,

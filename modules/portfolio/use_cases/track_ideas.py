@@ -103,6 +103,21 @@ def update_book(
     return IdeaBook(today, max(days), search.steps, search.ideas, (*tracked, *fresh))
 
 
+def find_stop(stopped_on: date | None, books: Iterable[IdeaBook], today: date) -> date | None:
+    """Jour où Iris a cessé de montrer des sociétés, `None` si elle continue.
+
+    Args:
+        stopped_on: Ce jour, s'il est déjà connu. Il ne s'efface jamais : quelques bons mois après
+            une année perdante peuvent n'être que de la chance.
+        books: Bilan de chaque devise. Un seul perdant suffit, sinon changer de devise ferait
+            revenir les sociétés.
+        today: Jour du tri.
+    """
+    if stopped_on is not None:
+        return stopped_on
+    return today if any(judge(book.tracked, today).failed for book in books) else None
+
+
 def judge(tracked: Sequence[TrackedIdea], today: date) -> TrackRecord:
     """Fait le bilan des idées sorties, sans en oublier aucune.
 

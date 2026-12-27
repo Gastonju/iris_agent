@@ -13,7 +13,7 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, typed
+from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Market, Region, TrackedIdea
 from modules.portfolio.entities.isin import is_valid_isin
@@ -32,14 +32,35 @@ class UnreadableIdeas(ValueError):
     """Le fichier d'idées n'a pas la forme attendue."""
 
 
-def write_books(books: Mapping[Currency, IdeaBook]) -> dict[str, Any]:
+def write_books(
+    books: Mapping[Currency, IdeaBook], stopped_on: date | None = None
+) -> dict[str, Any]:
     """Prépare les bilans pour un fichier JSON.
 
     Args:
         books: Idées du jour et idées suivies, pour chaque devise.
+        stopped_on: Jour où Iris a cessé de montrer des sociétés, dans toutes les devises.
     """
     content = {currency: asdict(book) for currency, book in books.items()}
-    return {"version": VERSION, "books": plain(content)}
+    return {"version": VERSION, "stopped_on": plain(stopped_on), "books": plain(content)}
+
+
+def read_stop(content: Any, today: date) -> date | None:
+    """Relit le jour où Iris a cessé de montrer des sociétés, `None` si elle continue.
+
+    Args:
+        content: Contenu du fichier JSON. Les premières éditions n'avaient pas ce champ.
+        today: Date du jour.
+
+    Raises:
+        UnreadableIdeas: Ce jour est illisible, ou à venir.
+    """
+    try:
+        stopped_on: date | None = typed(date | None, content.get("stopped_on"))
+        require(stopped_on is None or stopped_on <= today, "arrêt à venir")
+    except (AttributeError, ValueError) as error:
+        raise UnreadableIdeas(f"{type(error).__name__} : {error}") from error
+    return stopped_on
 
 
 def read_books(content: Any, today: date) -> dict[Currency, IdeaBook]:
@@ -54,19 +75,19 @@ def read_books(content: Any, today: date) -> dict[Currency, IdeaBook]:
 
     Raises:
         UnreadableIdeas: Le fichier est abîmé, incomplet, ou d'une version inconnue.
+        NewerVersion: Cet Iris est trop ancien pour le lire.
     """
     try:
-        fields = dict(content)
-        version = fields.pop("version")
-        if version == 1:
-            fields = {"books": {Currency.EURO: _from_first_version(fields)}}
+        if content["version"] == 1:
+            found = {Currency.EURO: _from_first_version(content)}
         else:
-            require(version == VERSION, "version inconnue")
-        require(set(fields) == {"books"}, "champs inattendus")
-        books: dict[Currency, IdeaBook] = typed(Mapping[Currency, IdeaBook], fields["books"])
+            require_version(content, VERSION, {"books"})
+            found = {key: _with_new_fields(book) for key, book in content["books"].items()}
+        books: dict[Currency, IdeaBook] = typed(Mapping[Currency, IdeaBook], found)
         require(Currency.EURO in books, "bilan en euros absent")
         for book in books.values():
             _check_book(book, today)
+        read_stop(content, today)
     except (AttributeError, LookupError, TypeError, ValueError) as error:
         raise UnreadableIdeas(f"{type(error).__name__} : {error}") from error
     return books
@@ -80,6 +101,11 @@ def _check_book(book: IdeaBook, today: date) -> None:
         _check_tracked(tracked, book)
 
 
+def _with_new_fields(book: Mapping[str, Any]) -> dict[str, Any]:
+    """Complète un bilan d'avant la mesure de l'argent échangé."""
+    return {**book, "ideas": [{"traded_a_day": None, **idea} for idea in book["ideas"]]}
+
+
 def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
     """Relit un bilan d'avant la recherche hors des États-Unis : aucune idée ne doit se perdre."""
     ideas = [
@@ -89,6 +115,7 @@ def _from_first_version(fields: Mapping[str, Any]) -> dict[str, Any]:
             "region": Region.UNITED_STATES,
             "country": "",
             "theme": identify_theme(idea["sic"]),
+            "traded_a_day": None,
         }
         for idea in fields["ideas"]
     ]
@@ -120,6 +147,7 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
         require(idea.period_end < day <= book.searched_on, "dates dans le désordre")
     require(is_valid_isin(idea.isin), "code de titre impossible")
     require(0 < idea.price <= idea.high and idea.revenue > 0, "montant impossible")
+    require(idea.traded_a_day is None or idea.traded_a_day >= 0, "montant impossible")
     require(
         idea.period_end <= book.searched_on
         and idea.high_day <= idea.price_day <= book.prices_until,

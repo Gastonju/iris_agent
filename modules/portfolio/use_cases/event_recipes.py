@@ -13,11 +13,21 @@ from modules.portfolio.entities.news import Event
 from modules.portfolio.entities.trend import Topic
 
 _UP, _DOWN = True, False
+# La hausse des taux fait l'inverse de leur baisse : une seule liste, lue dans les deux sens.
+_RATE_CUTS: Mapping[Topic, bool] = {
+    Topic.EURO_BONDS: _UP,
+    Topic.AMERICAN_BONDS: _UP,
+    Topic.GOLD: _UP,
+    Topic.REAL_ESTATE: _UP,
+    Topic.BIOTECH: _UP,
+    Topic.CLEAN_ENERGY: _UP,
+    Topic.BANKS: _DOWN,
+}
 
 EXPECTED: Mapping[Event, Mapping[Topic, bool]] = {
     Event.OIL_ROUTE: {
         Topic.OIL: _UP,
-        Topic.GAS: _UP,
+        Topic.EUROPEAN_GAS: _UP,
         Topic.ENERGY: _UP,
         Topic.CANADIAN_DOLLAR: _UP,
         Topic.NORWEGIAN_KRONE: _UP,
@@ -33,22 +43,8 @@ EXPECTED: Mapping[Event, Mapping[Topic, bool]] = {
         Topic.URANIUM: _UP,
         Topic.COPPER: _UP,
     },
-    Event.RATE_CUTS: {
-        Topic.EURO_BONDS: _UP,
-        Topic.AMERICAN_BONDS: _UP,
-        Topic.GOLD: _UP,
-        Topic.REAL_ESTATE: _UP,
-        Topic.BIOTECH: _UP,
-        Topic.BANKS: _DOWN,
-    },
-    Event.RATE_HIKES: {
-        Topic.BANKS: _UP,
-        Topic.EURO_BONDS: _DOWN,
-        Topic.AMERICAN_BONDS: _DOWN,
-        Topic.GOLD: _DOWN,
-        Topic.REAL_ESTATE: _DOWN,
-        Topic.CLEAN_ENERGY: _DOWN,
-    },
+    Event.RATE_CUTS: _RATE_CUTS,
+    Event.RATE_HIKES: {topic: not rises for topic, rises in _RATE_CUTS.items()},
     Event.TRADE_WAR: {
         Topic.GOLD: _UP,
         Topic.CHINA: _DOWN,

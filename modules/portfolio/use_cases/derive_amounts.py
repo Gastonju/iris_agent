@@ -10,7 +10,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from decimal import Decimal
 
-from modules.portfolio.entities.accounting_standard import IFRS, WHOLE_COST_OF_SALES
+from modules.portfolio.entities.accounting_standard import (
+    IFRS,
+    WHOLE_COST_OF_SALES,
+    WHOLE_INVESTMENTS,
+)
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.metric import Average
 from modules.portfolio.entities.statement import (
@@ -36,6 +40,8 @@ _DAYS_IN_A_YEAR = 365
 _SMALL_SHARE_OF_INCOME = Decimal("0.01")
 # Une action préférentielle qui rapporterait plus par an n'est montrée qu'à sa valeur nominale.
 _HIGHEST_PREFERRED_RATE = Decimal("0.25")
+# En dessous, des actions détenues ne changent rien à l'argent disponible.
+_SMALL_SHARE_OF_FUNDS = Decimal("0.05")
 
 
 def find_amount(statement: Statement, wanted: Quantity | Average) -> Found:
@@ -380,11 +386,37 @@ def _debt_with_leases(statement: Statement) -> Found:
 
 
 def _liquid_funds(statement: Statement) -> Found:
+    """Trésorerie et placements qui se vendent vite.
+
+    La plupart des sociétés américaines étiquettent leurs placements quand elles en ont. En IFRS,
+    presque aucune ne le fait : leur absence ne dit donc rien, et le montant est approché.
+
+    Des actions d'autres sociétés ne sont jamais ajoutées : sous la même étiquette, les unes se
+    vendent demain, les autres sont gardées des années. Leur présence rend le montant approché.
+    """
     cash = _published(statement, Figure.CASH)
     investments = _published(statement, Figure.SHORT_TERM_INVESTMENTS)
-    if isinstance(investments, Gap):
-        return combine(Measure.LIQUID_FUNDS, [cash], (), Caveat.INVESTMENTS_NOT_SHOWN)
-    return combine(Measure.LIQUID_FUNDS, [cash, investments])
+    if isinstance(investments, Amount):
+        found = combine(Measure.LIQUID_FUNDS, [cash, investments])
+        is_whole = tags_of(investments) <= set(WHOLE_INVESTMENTS)
+        return found if is_whole else _without_listed_shares(statement, found)
+    whole = _published(statement, Figure.CASH_AND_INVESTMENTS)
+    # Quelques sociétés rangent sous cette étiquette une partie seulement de leur trésorerie.
+    if isinstance(cash, Amount) and isinstance(whole, Amount) and whole.value >= cash.value:
+        return _renamed(whole, Measure.LIQUID_FUNDS)
+    is_ifrs = statement.standard == IFRS.name
+    caveat = Caveat.INVESTMENTS_UNTAGGED if is_ifrs else Caveat.INVESTMENTS_NOT_SHOWN
+    return _without_listed_shares(statement, combine(Measure.LIQUID_FUNDS, [cash], (), caveat))
+
+
+def _without_listed_shares(statement: Statement, funds: Found) -> Found:
+    """Prévient quand la société détient des actions qui ne sont pas dans ce montant."""
+    shares = _published(statement, Figure.LISTED_SHARES)
+    if isinstance(funds, Gap) or isinstance(shares, Gap):
+        return funds
+    if shares.value <= funds.value * _SMALL_SHARE_OF_FUNDS:
+        return funds
+    return with_caveats(funds, Caveat.LISTED_SHARES_LEFT_OUT)
 
 
 def _net_debt(statement: Statement) -> Found:

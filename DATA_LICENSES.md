@@ -36,6 +36,10 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 | SEC, registre des dépôts (`sec_registers`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, levées de fonds (`sec_raises`) | `verified` | 2026-12-26 | Oui | Oui |
+| SEC, contenu des fonds américains (`sec_funds`) | `verified` | 2026-12-27 | Oui | Oui |
+| SEC, achats et ventes des dirigeants (`sec_insiders`) | `verified` | 2026-12-27 | Oui | Oui |
+| SEC, listes des grands gérants de fonds (`sec_holders`) | `verified` | 2026-12-27 | Oui | Oui |
+| ETF d'un même indice comparés par Iris (`index_funds`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 | CORDIS, sociétés aidées par l'Union (`cordis`) | `restricted` | 2026-12-26 | Les faits oui ; jamais le titre ni la description d'un projet | **Pas avant d'avoir la réponse sur les noms** |
 | Jeunes sociétés réunies par Iris (`young_companies`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 
@@ -66,6 +70,9 @@ Ce que veut dire chaque statut :
 - `NOTICE.txt` accompagne chaque édition et reprend toutes les mentions.
 - Aucun fichier de données n'est rangé dans l'historique du dépôt.
 - Les données gardent les conditions de leur source, quelles que soient celles du code.
+- **Une app que la personne a reliée**, comme Claude Desktop, lit les mêmes fiches qu'elle voit à l'écran,
+  une société à la fois, gratuitement. Chaque réponse porte les mentions de ses sources. Iris ne lui
+  donne ni les fichiers, ni une liste de cours.
 
 Quatre usages à ne pas confondre :
 
@@ -119,8 +126,9 @@ Quatre usages à ne pas confondre :
   seulement** (tableau plus bas). Prix non corrigés des divisions ni des dividendes. Ceux des
   actions américaines sont publiés jour par jour, depuis septembre 2025. Ceux de tous les autres
   titres, un par semaine, dans les [cours de chaque semaine](#cours-de-chaque-semaine-réunis-par-iris--histories).
-- **Adresses** : `https://mifid.sparcero.com/api/1.0/files/last-prices.json.gz` et
-  `https://mifid.sparcero.com/api/1.0/cgi/candles/`
+- **Adresses** : `https://mifid.sparcero.com/api/1.0/cgi/candles/`, où chaque titre est demandé sur
+  les six bourses, et `https://mifid.sparcero.com/api/1.0/files/last-prices.json.gz`, qui ne sert
+  que de contrôle : cette liste ne couvre que quatre jours.
 - **Republier** : permis. « *You may Redistribute the data, as long as you redistribute it free of
   charge.* »
 - **Mention** : « *Wherever you show this data, in an app, on a website or in a report, add a visible
@@ -128,7 +136,7 @@ Quatre usages à ne pas confondre :
 - **Limite commerciale** : « *You may not Resell the data.* » Cela comprend un droit d'accès général,
   ou un paiement pour l'afficher.
 - **Nombre de demandes** : 50 000 par jour et 2 Go par jour. Au-delà, réponse 429 avec
-  `Retry-After`, que le programme respecte.
+  `Retry-After`, que le programme respecte. La tâche de nuit en fait moins de 5 000.
 - **Clé** : un compte gratuit par personne, clé jamais partagée ni publiée. Elle ne sert donc qu'à
   la tâche de nuit : ni dans l'application, ni dans le relais, ni dans un fichier publié.
 - **Exactitude** : non garantie. Les jours que Sparcero marque incomplets ne sont pas publiés.
@@ -315,7 +323,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Fournisseur** : ESMA, l'autorité européenne des marchés financiers. Chaque bourse d'Europe doit
   lui déclarer les titres qu'elle échange (registre FIRDS).
 - **Données** : code ISIN, nom, nature (action, certificat d'action étrangère, ETF), ce que l'ETF fait
-  de ses dividendes, et nombre de bourses où il s'échange. Aucun cours, aucun code américain CUSIP ou
+  de ses dividendes, nombre de bourses où il s'échange, et, pour une action, le numéro officiel de la
+  société (code LEI). Aucun cours, aucun code américain CUSIP ou
   britannique SEDOL à part.
 - **Adresses** : `https://registers.esma.europa.eu/solr/esma_registers_firds_files/select` pour la
   liste des fichiers, puis `https://firds.esma.europa.eu/firds/…`
@@ -520,7 +529,9 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : pour chaque société dont Iris a les comptes et un cours en euros récent, ses codes ISIN,
   le dernier cours de chacun, les divisions d'actions prouvées par la SEC, et le fichier où sont ses
   comptes (`company-directory.json.gz`). S'y ajoutent les taux de la BCE des derniers jours, tels
-  quels. Le 26 décembre 2026 : 1 851 sociétés américaines et 288 françaises.
+  quels. Un groupe étranger qui dépose ses comptes à la SEC (ASML, Toyota…) y a aussi l'action de son
+  pays : Iris la reconnaît à son nom dans la liste de l'ESMA, et prend son cours dans l'historique de
+  Sparcero. Le 27 décembre 2026 : 2 364 sociétés, dont 292 françaises et 265 d'autres pays.
 - **À quoi il sert** : à faire la fiche d'une société, sur le PC. Chaque PC reçoit le répertoire entier,
   puis les comptes de tout un métier : la demande ne dit pas quelle société intéresse la personne.
 - **Ce qui n'y est pas** : les sociétés dont les comptes viennent de Sparcero. Les redonner tels quels
@@ -552,6 +563,87 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Exactitude** : les sociétés remplissent elles-mêmes cette déclaration, et la SEC écrit « *we cannot
   guarantee the accuracy of the data sets* ». La page le dit : c'est ce qu'elles ont déclaré.
 - **Limite commerciale** : aucune trouvée.
+
+## SEC, contenu des fonds américains : `sec_funds`
+
+- **Statut** : `verified`, relu le 2026-12-27.
+- **Preuve** : la même page que pour les comptes des sociétés, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions) :
+  « *All Government-created content on sec.gov and EDGAR public filing content are free to access and
+  reuse.* »
+- **Données** : les [rapports N-PORT](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets)
+  de 33 fonds américains, que chacun dépose quatre fois par an avec la liste de ses lignes. Iris publie
+  le nom de ces fonds, la date et le lien de chaque rapport, leurs 500 plus grosses sociétés avec leur
+  part, et la part de chaque pays et de chaque monnaie.
+- **Ce qui n'est jamais publié** : les numéros CUSIP, qui appartiennent à une société qui les vend, ni
+  un code ISIN lu dans ces rapports. Les seuls codes gardés sont déjà dans la liste de l'ESMA.
+- **Ce n'est pas la composition officielle d'un indice.** Les sociétés qui fabriquent les indices (MSCI,
+  S&P, FTSE Russell…) vendent leurs listes. Iris montre ce qu'un fonds a déclaré détenir, et cite le nom de
+  l'indice seulement pour dire ce que ce fonds suit. **À faire confirmer par un juriste avant une offre
+  payante**, avec le reste.
+- **Exactitude** : un fonds européen qui suit le même indice peut contenir autre chose. La page écrit donc
+  « estimation », donne la date du rapport, et dit quand il s'agit d'un indice voisin.
+- **Limite commerciale** : aucune trouvée chez la SEC.
+
+## SEC, achats et ventes des dirigeants : `sec_insiders`
+
+- **Statut** : `verified`, relu le 2026-12-27.
+- **Preuve** : la même page que pour les comptes des sociétés, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions) :
+  « *All Government-created content on sec.gov and EDGAR public filing content are free to access and
+  reuse.* »
+- **Données** : le « formulaire 4 », que les dirigeants et administrateurs déposent dans les deux jours
+  ouvrés quand ils achètent ou vendent des actions de leur société. Iris publie, pour chaque société de
+  son répertoire et sur six mois, le jour, le sens et le montant de ces opérations, et si elles étaient
+  prévues à l'avance par un calendrier (`insider-trades.json.gz`).
+- **Ce qui n'est jamais publié ni gardé : le nom de ces personnes**, leur adresse, leur fonction et leur
+  signature. Une marque de huit signes, différente d'une société à l'autre, sert seulement à compter une
+  personne une fois. Ces déclarations restent publiques à la SEC, et la fiche y mène.
+- **Ce qui n'y est pas** : les actions reçues comme salaire, les dons, les impôts payés en actions, les
+  opérations de moins de 10 000 dollars, celles d'un gros actionnaire qui ne dirige rien, et les
+  déclarations corrigées après coup (« 4/A »).
+- **Le silence n'est pas une réponse** : les dirigeants des groupes d'Europe, du Royaume-Uni, de Suisse, du
+  Canada, de Corée et du Chili en sont [dispensés par la SEC](https://www.federalregister.gov/documents/2026/03/10/2026-04613/order-granting-directors-and-officers-of-certain-foreign-private-issuers-an-exemption-from-the),
+  parce qu'ils déclarent dans leur pays. La fiche ne dit donc « aucun achat » que pour une société dont
+  les dirigeants ont déjà déposé quelque chose.
+- **Exactitude** : ces personnes remplissent elles-mêmes le formulaire. Un prix sans rapport avec le cours,
+  ou une date à venir, fait écarter la déclaration entière.
+- **Limite commerciale** : aucune trouvée.
+
+## SEC, listes des grands gérants de fonds : `sec_holders`
+
+- **Statut** : `verified`, relu le 2026-12-27.
+- **Preuve** : la même page que pour les comptes des sociétés, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions) :
+  « *All Government-created content on sec.gov and EDGAR public filing content are free to access and
+  reuse.* »
+- **Données** : le « formulaire 13F ». Un gérant qui place plus de 100 millions de dollars en actions
+  cotées aux États-Unis donne sa liste à la SEC, 45 jours au plus après chaque trimestre. La SEC réunit
+  toutes ces listes dans [un fichier par trimestre](https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets).
+  Iris en publie, pour chaque société de son répertoire, combien de gérants la détiennent, pour combien
+  en tout, le nom et le montant des trois plus gros, combien en ont pris ou cédé en trois mois, et
+  l'évolution du nombre d'actions (`big-holders.json.gz`). Le nom est celui qu'ils ont déclaré : celui
+  d'une société de gestion, très rarement celui d'un gérant qui exerce sous son propre nom.
+- **Ce qui n'est jamais publié** : les numéros CUSIP. Ils appartiennent à une société qui les vend ; le
+  robot s'en sert seulement pour reconnaître les actions pendant la lecture.
+- **Ce qui n'y est pas** : les options, les obligations, les paris à la baisse, les fonds qui n'ont pas à
+  déposer cette liste (la plupart de ceux d'Europe), et une société dont moins de dix gérants parlent.
+- **Exactitude** : « *we cannot guarantee the accuracy of the data sets* ». Une ligne dont le prix déduit
+  n'est pas celui des autres gérants est écartée. Quand une action a été divisée ou a changé de numéro,
+  aucune comparaison n'est faite avec le trimestre d'avant.
+- **Limite commerciale** : aucune trouvée.
+
+## ETF d'un même indice comparés par Iris : `index_funds`
+
+- **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : pour chaque ETF dont le nom dit clairement quel grand indice il suit, son écart par an
+  avec le milieu des autres et l'erreur possible, mesurés sur un an de cours ; et combien d'années de
+  bénéfices coûtent les sociétés de cet indice (`index-funds.json.gz`). Le 27 décembre 2026 : 428 ETF,
+  dont 149 comparés, et 4 indices. **Aucun cours n'y est.**
+- **Ce que ce n'est pas** : ni les frais annoncés par les fonds, ni un chiffre donné par ceux qui
+  fabriquent les indices. La page le dit.
+- **Republier** : ces chiffres sont calculés avec des cours de Sparcero, donc **pas dans une offre
+  payante sans son accord**.
+- **Mentions** : celles de l'ESMA, de la SEC, de l'État français, de Sparcero et de la BCE, affichées en
+  bas de la fiche du titre et du portefeuille.
 
 ## CORDIS, sociétés aidées par l'Union européenne : `cordis`
 

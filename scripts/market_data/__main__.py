@@ -5,7 +5,8 @@ prix de référence, divisions d'actions, métiers, cours frais en euros, annonc
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
 tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse,
 les chiffres officiels de l'économie, la liste des titres échangés en Europe, leurs cours de chaque
-semaine, de quoi faire la fiche d'une société, et les jeunes sociétés à surveiller.
+semaine, de quoi faire la fiche d'une société, ce que ses dirigeants achètent et vendent, quels
+grands fonds la détiennent, et les jeunes sociétés à surveiller.
 
 Usage :
     python -m scripts.market_data dossier
@@ -46,6 +47,7 @@ from scripts.market_data import (
     american_companies,
     american_prices,
     american_results,
+    big_holders,
     company_files,
     datasets,
     ecb_rates,
@@ -53,10 +55,13 @@ from scripts.market_data import (
     euronext_prices,
     european_startups,
     french_accounts,
+    fund_contents,
     futures_positions,
     gas_storage,
     histories,
     ideas,
+    index_funds,
+    insiders,
     listed_securities,
     living_costs,
     news,
@@ -111,7 +116,7 @@ from scripts.market_data.run_report import (
     overall_status,
     quality_report,
 )
-from scripts.market_data.sources import LICENCE_MAX_AGE_DAYS, Source
+from scripts.market_data.sources import LICENCE_MAX_AGE_DAYS, Source, licences_to_read_soon
 from scripts.market_data.web import DownloadError
 
 logger = logging.getLogger(__name__)
@@ -133,6 +138,8 @@ _SUNDAY = 6
 _REFERENCE_PRICES_DAYS = 170
 # Un exercice et quatre mois pour le publier, le délai légal en France.
 _OUTDATED_DAYS = 490
+# GitHub n'écrit que pour une nuit en rouge : elle finit donc en rouge ces jours-là, et eux seuls.
+_LICENCE_REMINDERS = {30, 14, 3}
 _NO_CONTACT = "secret SEC_CONTACT absent"
 _NO_KEY = "secret SPARCERO_API_KEY absent"
 _NO_RATES = "taux de change absents"
@@ -190,7 +197,8 @@ def main() -> int:
     """Lance la tâche.
 
     Returns:
-        0 si tout est à jour, `INCOMPLETE` si une source a manqué, 1 s'il n'y a rien à publier.
+        0 si tout est à jour, `INCOMPLETE` si une source a manqué ou si des licences sont à relire
+        bientôt, 1 s'il n'y a rien à publier.
     """
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     started, clock = datetime.now(UTC), time.monotonic()
@@ -223,7 +231,6 @@ def main() -> int:
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
     rates = _read_rates(night)
-    _update_company_files(night, rates)
     _update_ideas(night, rates)
     _update_news(night, _update_trends(night, rates))
     _update_economy(night)
@@ -232,6 +239,12 @@ def main() -> int:
         sources.HISTORIES,
         lambda report: histories.prepare_histories(_sparcero_key(), directory, today, report),
     )
+    # Les actions étrangères se trouvent dans la liste des titres, et leur cours dans l'historique.
+    _update_company_files(night, rates)
+    night.attempt(sources.SEC_INSIDERS, lambda report: _update_insiders(night, report))
+    night.attempt(sources.SEC_HOLDERS, lambda report: _update_holders(night, report))
+    night.attempt(sources.SEC_FUNDS, lambda report: _update_fund_contents(night, report))
+    _update_index_funds(night)
     _update_young_companies(night)
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
@@ -241,7 +254,9 @@ def main() -> int:
     except ManifestError as error:
         logger.error("Édition en ligne illisible, rien à publier : %s", error)
         return 1
-    return 0 if overall_status(night.reports) is Status.SUCCESS else INCOMPLETE
+    is_complete = overall_status(night.reports) is Status.SUCCESS
+    left = licences_to_read_soon(today, night.licence_max_age).values()
+    return 0 if is_complete and _LICENCE_REMINDERS.isdisjoint(left) else INCOMPLETE
 
 
 def _prepare_release(night: _Night, generation: str, clock: float) -> None:
@@ -275,11 +290,22 @@ def _prepare_release(night: _Night, generation: str, clock: float) -> None:
         ),
     }
     write_manifest(staged, generation, entries, night.reports, previous, documents)
-    table = as_table(night.reports)
+    soon = licences_to_read_soon(night.today, night.licence_max_age)
+    table = as_table(night.reports) + _licence_warning(soon)
     logger.info("Édition %s, %d fichiers, %d octets\n%s", generation, len(entries), size, table)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as page:
             page.write(table)
+
+
+def _licence_warning(soon: Mapping[str, int]) -> str:
+    if not soon:
+        return ""
+    return (
+        f"\n**À faire avant {min(soon.values())} jours** : relire les licences de "
+        f"{', '.join(sorted(soon))}, puis changer leur date dans `sources.py` et "
+        "`DATA_LICENSES.md`. Passé ce délai, ces fichiers ne seront plus mis à jour.\n"
+    )
 
 
 def _update_euronext(night: _Night, report: SourceReport) -> None:
@@ -478,6 +504,38 @@ def _update_economy(night: _Night) -> None:
     night.attempt(
         sources.ECONOMY,
         lambda report: economy.prepare_economy(night.directory, today, report, fresh),
+    )
+
+
+def _update_fund_contents(night: _Night, report: SourceReport) -> None:
+    contact = os.environ.get("SEC_CONTACT", "").strip()
+    if not contact:
+        raise ValueError(_NO_CONTACT)
+    fund_contents.update_contents(contact, night.directory, night.today, report)
+
+
+def _update_insiders(night: _Night, report: SourceReport) -> None:
+    contact = os.environ.get("SEC_CONTACT", "").strip()
+    if not contact:
+        raise ValueError(_NO_CONTACT)
+    insiders.update_insiders(contact, night.directory, night.today, report)
+
+
+def _update_holders(night: _Night, report: SourceReport) -> None:
+    contact = os.environ.get("SEC_CONTACT", "").strip()
+    if not contact:
+        raise ValueError(_NO_CONTACT)
+    big_holders.update_holders(contact, night.directory, night.today, report)
+
+
+def _update_index_funds(night: _Night) -> None:
+    """Compare les ETF d'un même indice. S'il manque une source, ceux d'hier restent en ligne."""
+    if absent := night.absent(sources.INDEX_FUND_INPUTS):
+        night.reports[sources.INDEX_FUNDS.name].skip(f"sources absentes : {absent}")
+        return
+    night.attempt(
+        sources.INDEX_FUNDS,
+        lambda report: index_funds.prepare_index_funds(night.directory, night.today, report),
     )
 
 

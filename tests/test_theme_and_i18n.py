@@ -1,11 +1,12 @@
 """Tests du gestionnaire de thèmes et du traducteur FR/EN (logique pure, sans fenêtre)."""
 
 from collections.abc import Iterator
+from datetime import date
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from shared.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, tr, translator
+from shared.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, long_date, tr, translator
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager
 
 
@@ -67,3 +68,21 @@ def test_default_language_is_french_passthrough() -> None:
 def test_supported_languages_contains_fr_and_en() -> None:
     """Les deux langues annoncées sont bien supportées."""
     assert set(SUPPORTED_LANGUAGES) == {"fr", "en"}
+
+
+@pytest.mark.parametrize(
+    ("language", "moment", "written"),
+    [
+        ("fr", date(2027, 3, 1), "1er mars 2027"),
+        ("fr", date(2027, 3, 2), "2 mars 2027"),
+        ("fr", date(2027, 3, 21), "21 mars 2027"),
+        ("en", date(2027, 3, 1), "1 March 2027"),
+    ],
+)
+def test_the_first_day_of_a_month(language: str, moment: date, written: str) -> None:
+    """Le français écrit « 1er mars », et aucun autre jour n'a de terminaison."""
+    translator.set_language(language)
+    try:
+        assert long_date(moment) == written
+    finally:
+        translator.set_language(DEFAULT_LANGUAGE)

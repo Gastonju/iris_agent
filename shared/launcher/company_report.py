@@ -10,6 +10,7 @@ from PySide6.QtCore import QMarginsF, QSizeF
 from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
 from shared.i18n import tr
+from shared.launcher.company_study import StudyTexts, VoiceTexts
 from shared.launcher.company_texts import (
     CATEGORY_LABELS,
     ChangeTexts,
@@ -19,6 +20,7 @@ from shared.launcher.company_texts import (
 
 _MARGIN_MM = 16.0
 _DOTS_PER_INCH = 96
+_PDF_END = b"%%EOF"
 _STYLE = """
 body { font-family: 'Segoe UI', 'Helvetica Neue', Arial; font-size: 9pt; color: #1e293b; }
 h1 { font-size: 18pt; margin-bottom: 0; }
@@ -44,8 +46,8 @@ def save_report(texts: CompanyTexts, notices: Sequence[str], path: Path) -> bool
     draft = path.with_name(f"{path.name}.part")
     try:
         _print(texts, notices, draft)
-        # Qt ne dit pas si l'écriture a réussi : un disque plein se voit ici.
-        if not draft.stat().st_size:
+        # Qt ne dit pas si l'écriture a réussi : un disque plein laisse un fichier sans sa fin.
+        if not draft.read_bytes().rstrip().endswith(_PDF_END):
             return False
         draft.replace(path)
         return True
@@ -89,10 +91,23 @@ def report_html(texts: CompanyTexts, notices: Sequence[str]) -> str:
         f"<h1>{escape(texts.name)}</h1>",
         _paragraph(texts.subtitle),
         _paragraph(texts.period),
+        _paragraph(texts.calculated),
         _paragraph(texts.disclaimer, "small"),
         f"<table width='100%' cellpadding='4'><tr>{facts}</tr></table>",
-        _heading(tr("Ce qu'il faut regarder d'abord")),
-        _figures(texts.essentials()),
+        _heading(tr("1. Son activité")),
+        _figures(texts.angle("activity")),
+        _heading(tr("2. Sa santé financière")),
+        _figures(texts.angle("health")),
+        _paragraph(texts.study.shares()),
+        _heading(tr("3. Son prix")),
+        _figures(texts.angle("price")),
+        _paragraph(texts.study.usual_price()),
+        _heading(tr("4. Sa vie en bourse")),
+        *map(_paragraph, texts.study.behaviour()),
+        _heading(tr("5. Ce qui peut changer")),
+        *map(_paragraph, texts.ahead()),
+        *_price_story(texts.study),
+        *(part for voice in texts.study.voices() for part in _voice(voice)),
         *_changes(tr("Ce qui a changé en un an"), texts.year_changes()),
         *_changes(tr("Ce qui a changé au dernier trimestre"), texts.quarter_changes()),
         _heading(tr("À vérifier dans les comptes")),
@@ -106,10 +121,29 @@ def report_html(texts: CompanyTexts, notices: Sequence[str]) -> str:
     parts += [
         _heading(tr("Limites et sources")),
         *(_paragraph(text, "small") for text in (texts.peers_text(), *texts.limits())),
-        _paragraph(f"{tr('Rapport officiel :')} {texts.report}", "small"),
+        _paragraph(texts.source, "small"),
         *(_paragraph(notice, "small") for notice in notices),
     ]
     return f"<body>{''.join(parts)}</body>"
+
+
+def _price_story(study: StudyTexts) -> list[str]:
+    needs = study.needs()
+    parts = [_heading(tr("Ce que son prix raconte")), *map(_paragraph, study.moves())]
+    parts.append(_paragraph(needs.intro))
+    if needs.cases:
+        titles = ("", *(wanted for wanted, _ in needs.cases))
+        needed = (tr("Ce qu'il faut"), *(needed for _, needed in needs.cases))
+        parts.append(_table(titles, [needed]))
+    return [*parts, *(_paragraph(note, "small") for note in needs.notes)]
+
+
+def _voice(voice: VoiceTexts) -> list[str]:
+    return [
+        _heading(voice.title),
+        *map(_paragraph, voice.sentences),
+        _paragraph(f"{voice.note} {voice.source}", "small"),
+    ]
 
 
 def _heading(text: str) -> str:
@@ -117,6 +151,8 @@ def _heading(text: str) -> str:
 
 
 def _paragraph(text: str, style: str = "") -> str:
+    if not text:
+        return ""
     return f"<p class='{style}'>{escape(text)}</p>"
 
 

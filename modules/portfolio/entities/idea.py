@@ -83,6 +83,19 @@ class Doubt(StrEnum):
     UNKNOWN_CAUSE = "unknown_cause"
     # Plus fort que le précédent : Iris n'a même pas pu lire ce que la société a annoncé.
     UNREAD_NEWS = "unread_news"
+    # Un argument ajouté depuis, que cet Iris ne sait pas dire. Jamais publié.
+    NEEDS_UPDATE = "needs_update"
+
+    @classmethod
+    def _missing_(cls, _value: object) -> Doubt:
+        # Le taire ferait paraître la société plus solide qu'elle ne l'est.
+        return cls.NEEDS_UPDATE
+
+
+# Ils disent ce qu'Iris ignore, pas ce qui ne va pas : seuls, ils ne contredisent rien.
+_VAGUE_DOUBTS = frozenset(
+    {Doubt.MAYBE_BOUGHT, Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS, Doubt.NEEDS_UPDATE}
+)
 
 
 @dataclass(frozen=True)
@@ -207,6 +220,8 @@ class Idea:
         arguments: Ce qui contredit l'idée, le plus fort en premier. Jamais vide.
         next_accounts_by: Jour où ses prochains comptes doivent être sortis, d'après la loi.
         moves_with: Autres idées du jour dont l'action bouge comme la sienne : un seul pari.
+        traded_a_day: Argent échangé un jour ordinaire du dernier mois, là où vient le cours, dans
+            la devise de la liste. `None` dans un fichier d'avant cette mesure.
     """
 
     company: str
@@ -237,6 +252,16 @@ class Idea:
     arguments: tuple[Argument, ...]
     next_accounts_by: date
     moves_with: tuple[str, ...] = ()
+    traded_a_day: float | None = None
+
+    @property
+    def can_be_shown(self) -> bool:
+        """A-t-elle un document officiel daté, et un argument précis contre elle ?
+
+        Sans l'un des deux, la personne n'aurait rien pour juger. Elle reste suivie au bilan.
+        """
+        is_argued = any(argument.doubt not in _VAGUE_DOUBTS for argument in self.arguments)
+        return is_argued and bool(self.accounts_source) and self.accounts_day is not None
 
     @property
     def fall(self) -> float:
@@ -274,7 +299,7 @@ class SearchSteps:
 
 @dataclass(frozen=True)
 class IdeaSearch:
-    """Résultat d'un tri : les idées du jour, la plus appuyée en premier, et leur compte.
+    """Résultat d'un tri : les idées du jour, par ordre alphabétique, et leur compte.
 
     Un marché dont les données manquent ce jour-là n'est pas dans `steps`.
     """
@@ -295,7 +320,7 @@ class TrackedIdea:
         found_on: Jour où l'idée est sortie.
         period_end: Trimestre ou semestre qui l'a fait sortir.
         growth: Hausse des ventes cette période-là.
-        among_first: Vrai si elle faisait partie des trois affichées d'office ce jour-là.
+        among_first: Vrai si elle pouvait être affichée ce jour-là, sans choix de la personne.
         price_day: Jour du cours de départ.
         price: Cours de départ, dans la devise de la liste.
         measured_on: Jour du dernier cours qui a servi à la mesurer.
@@ -352,7 +377,7 @@ class IdeaBook:
         searched_on: Jour du dernier tri.
         prices_until: Dernier jour de cours connu.
         steps: Compte des étapes de ce tri, pour chaque marché cherché ce jour-là.
-        ideas: Idées du jour, la plus appuyée en premier.
+        ideas: Idées du jour, par ordre alphabétique.
         tracked: Toutes les idées sorties depuis le début, de la plus ancienne à la plus récente.
     """
 

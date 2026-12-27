@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 
 from modules.portfolio.entities.currency import Currency
+
+# Durée de l'évolution « sur un mois ».
+MONTH = timedelta(days=30)
 
 
 class TrendKind(StrEnum):
@@ -23,7 +26,9 @@ class Topic(StrEnum):
     """Ce qu'Iris suit. La liste est fixe : un sujet qui déçoit n'en disparaît pas."""
 
     OIL = "oil"
+    # Celui des États-Unis. Le gaz voyage mal : son prix ne suit pas celui de l'Europe.
     GAS = "gas"
+    EUROPEAN_GAS = "european_gas"
     GOLD = "gold"
     SILVER = "silver"
     PLATINUM = "platinum"
@@ -98,6 +103,13 @@ class Caveat(StrEnum):
     MANY_COUNTRIES = "many_countries"
     RATES = "rates"
     NOT_A_PLACEMENT = "not_a_placement"
+    # Une raison ajoutée depuis, que cet Iris ne sait pas dire. Jamais publiée.
+    NEEDS_UPDATE = "needs_update"
+
+    @classmethod
+    def _missing_(cls, _value: object) -> Caveat:
+        # La taire ferait paraître la tendance plus sûre qu'elle ne l'est.
+        return cls.NEEDS_UPDATE
 
 
 class KnownLink(StrEnum):
@@ -264,3 +276,8 @@ class TrendBook:
     trends: tuple[Trend, ...]
     checks: tuple[LinkCheck, ...]
     other_currency: Currency
+
+    @property
+    def month_start(self) -> date:
+        """Premier jour du mois mesuré."""
+        return self.prices_until - MONTH

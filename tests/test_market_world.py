@@ -324,7 +324,9 @@ class TestProfiles:
         ]
 
     @pytest.mark.parametrize(
-        "content", [b"x", gzip.compress(b"[]")[:-9], gzip.compress(b"[{}]"), gzip.compress(b"[3]")]
+        "content",
+        [b"x", gzip.compress(b"[]")[:-9], gzip.compress(b"[{}]"), gzip.compress(b"[3]")],
+        ids=["page web", "coupé", "sans champ", "un nombre"],
     )
     def test_unexpected_answer(self, monkeypatch: pytest.MonkeyPatch, content: bytes) -> None:
         with pytest.raises(ValueError, match="illisible"):
@@ -594,7 +596,7 @@ class TestOfficialCheck:
         self._official(night, 400 * _M)
         night.run()
         reason = night.report.rejected[_TOTAL]
-        assert reason == "exercice 2025-12-31 : 50% d'écart avec les ventes officielles"
+        assert reason == "exercice 2025-12-31 : plus de 2% d'écart avec les ventes officielles"
 
     def test_american_filings_check_foreign_companies_too(self, night: _Night) -> None:
         night.profiles[1] = replace(night.profiles[1], cik=1234)

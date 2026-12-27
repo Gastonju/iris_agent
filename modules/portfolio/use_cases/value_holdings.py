@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.fund_contents import ContentsBook
 from modules.portfolio.entities.holding import (
+    Exposure,
     Line,
     LineGain,
     Purchase,
@@ -25,13 +27,19 @@ from modules.portfolio.entities.holding import (
 from modules.portfolio.entities.price_history import HistoryBook, PriceHistory, friday_of
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.use_cases.find_exposure import find_exposure
+from modules.portfolio.use_cases.look_inside import currencies_of, look_inside, places_of
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND
 
 _WEEK = timedelta(days=7)
 
 
 def value_holdings(
-    purchases: Sequence[Purchase], prices: HistoryBook, rates: RateBook, currency: Currency
+    purchases: Sequence[Purchase],
+    prices: HistoryBook,
+    rates: RateBook,
+    currency: Currency,
+    contents: ContentsBook | None = None,
+    hidden_hedges: Collection[str] = (),
 ) -> Valuation:
     """Chiffre chaque ligne, puis l'ensemble.
 
@@ -40,17 +48,23 @@ def value_holdings(
         prices: Cours de chaque semaine, en euros.
         rates: Taux de change.
         currency: Devise voulue.
+        contents: Ce que contiennent les grands indices, `None` si ce n'est pas arrivé.
+        hidden_hedges: Codes des fonds protégés contre les monnaies sans que leur nom le dise.
     """
     by_isin: defaultdict[str, list[Purchase]] = defaultdict(list)
     for purchase in purchases:
         by_isin[purchase.isin].append(purchase)
-    lines = [_line(tuple(bought), prices, rates, currency) for bought in by_isin.values()]
+    lines = [
+        _line(tuple(bought), _exposure(bought[-1], hidden_hedges), prices, rates, currency)
+        for bought in by_isin.values()
+    ]
     total = sum(line.value or 0.0 for line in lines)
     if total:
         lines = [
             line if line.value is None else replace(line, weight=line.value / total)
             for line in lines
         ]
+    opened = [(line, look_inside(line.name, line.kind, contents)) for line in lines]
     counted = [line for line in lines if line.gain and line.gain.currency == currency]
     return Valuation(
         currency=currency,
@@ -60,13 +74,26 @@ def value_holdings(
         cost=sum(line.cost or 0.0 for line in counted),
         gain=sum(line.gain.amount for line in counted if line.gain),
         world=_compare_with_world(purchases, prices, rates, currency),
-        currencies=_slices(lines, lambda line: line.exposure.currency or ""),
-        places=_slices(lines, lambda line: line.exposure.place),
+        currencies=_slices((line.weight, currencies_of(line, inside)) for line, inside in opened),
+        places=_slices((line.weight, places_of(line, inside)) for line, inside in opened),
     )
 
 
+def _exposure(purchase: Purchase, hidden_hedges: Collection[str]) -> Exposure:
+    """De quoi dépend ce titre, d'après son nom et ce que ses cours ont montré."""
+    known = find_exposure(purchase.isin, purchase.name, purchase.kind)
+    if purchase.isin not in hidden_hedges:
+        return known
+    # La monnaie d'arrivée n'est pas dite non plus : mieux vaut ne pas la deviner.
+    return replace(known, currency=None, is_hedged=True)
+
+
 def _line(
-    purchases: tuple[Purchase, ...], prices: HistoryBook, rates: RateBook, currency: Currency
+    purchases: tuple[Purchase, ...],
+    exposure: Exposure,
+    prices: HistoryBook,
+    rates: RateBook,
+    currency: Currency,
 ) -> Line:
     latest = purchases[-1]
     line = Line(
@@ -75,7 +102,7 @@ def _line(
         kind=latest.kind,
         purchases=purchases,
         quantity=sum(purchase.quantity for purchase in purchases),
-        exposure=find_exposure(latest.isin, latest.name, latest.kind),
+        exposure=exposure,
     )
     known = prices.histories.get(latest.isin)
     now = rates.change(Currency.EURO, currency, prices.until)
@@ -181,7 +208,7 @@ def _missing_split(purchase: Purchase, prices: HistoryBook, rates: RateBook) -> 
         return after
     # Le prix payé dit si la personne a entré les actions d'avant ou celles d'après.
     change = rates.change(purchase.currency, Currency.EURO, start)
-    close = _price_before(known, prices.weeks, start)
+    close = price_before(known, prices.weeks, start)
     if change is None or close is None or not purchase.price:
         return after * before
     gap = math.log(purchase.price * change / close)
@@ -202,7 +229,7 @@ def _compare_with_world(
         paid = _paid_once(purchase, rates, currency)
         if purchase.day is None or paid is None or not prices.is_alive(purchase.isin):
             continue
-        start = _price_before(world, prices.weeks, purchase.day)
+        start = price_before(world, prices.weeks, purchase.day)
         then = rates.change(Currency.EURO, currency, purchase.day)
         if start is None or then is None:
             continue
@@ -213,8 +240,17 @@ def _compare_with_world(
     return WorldComparison(cost, value, world_value, min(days)) if days else None
 
 
-def _price_before(known: PriceHistory, weeks: Sequence[date], day: date) -> float | None:
-    """Cours du dernier vendredi avant un jour, ou de ce jour-là."""
+def price_before(known: PriceHistory, weeks: Sequence[date], day: date) -> float | None:
+    """Cours du dernier vendredi avant un jour, ou de ce jour-là.
+
+    Args:
+        known: Cours du titre.
+        weeks: Vendredi de chaque semaine.
+        day: Le jour.
+
+    Returns:
+        `None` s'il n'a pas été échangé cette semaine-là, ou si ce jour est trop ancien.
+    """
     return next(
         (
             close
@@ -225,12 +261,17 @@ def _price_before(known: PriceHistory, weeks: Sequence[date], day: date) -> floa
     )
 
 
-def _slices(lines: Iterable[Line], code_of: Callable[[Line], str]) -> tuple[Slice, ...]:
-    """Regroupe les lignes qui ont une valeur, la plus grosse part en premier."""
+def _slices(lines: Iterable[tuple[float | None, Mapping[str, float]]]) -> tuple[Slice, ...]:
+    """Regroupe les lignes qui ont une valeur, la plus grosse part en premier.
+
+    Args:
+        lines: Poids de chaque ligne, et la part de chaque code dans cette ligne.
+    """
     shares: defaultdict[str, float] = defaultdict(float)
-    for line in lines:
-        if line.weight is not None:
-            shares[code_of(line)] += line.weight
+    for weight, parts in lines:
+        if weight is not None:
+            for code, share in parts.items():
+                shares[code] += weight * share
     return tuple(
         Slice(code, share) for code, share in sorted(shares.items(), key=lambda item: -item[1])
     )

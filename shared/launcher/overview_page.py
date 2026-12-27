@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
-from shared.launcher.holdings_page import make_light_pill, why_no_holdings
+from shared.launcher.holdings_page import make_light_pill, summary_notes, why_no_holdings
 from shared.launcher.ideas_controls import IdeaItem
 from shared.launcher.ideas_page import (
     SHORT_PAST_WARNING,
@@ -53,11 +53,12 @@ from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 # Titres des autres onglets (textes sources en français, à traduire avec `tr()`).
-IDEAS, TRENDS, NEWS = "Idées", "Tendances", "Actualité"
+IDEAS, TRENDS, NEWS = "Sociétés à étudier", "Tendances", "Actualité"
 ECONOMY, YOUNG, SECURITIES = "Économie", "Jeunes sociétés", "Actions et ETF"
 HOLDINGS = "Ton portefeuille"
 _IDEAS_SHARE, _TRENDS_SHARE = 3, 2
 _EVENTS_SHOWN = 3
+_COMPANIES_SHOWN = 3
 
 
 class OverviewPage(QWidget):
@@ -115,7 +116,7 @@ class OverviewPage(QWidget):
         is_paused = self._portfolio.status is ModuleStatus.PAUSED
         self._search.setVisible(not is_paused)
         if is_paused:
-            text = tr("Iris ne va plus chercher ni idées, ni tendances.")
+            text = tr("Iris ne va plus chercher ni sociétés, ni tendances.")
             layout.addWidget(build_paused_card(self._theme, self._portfolio, text))
         else:
             layout.addWidget(self._holdings())
@@ -179,21 +180,30 @@ class OverviewPage(QWidget):
             ):
                 row.addWidget(make_light_pill(theme, str(light), name))
         layout.addLayout(row)
+        for note in summary_notes(valuation):
+            layout.addWidget(make_paragraph(note, theme.amber_dark, size=12))
         return card
 
     # ─── Idées ────────────────────────────────────────────────────────────────
 
     def _ideas(self) -> QWidget:
-        card, layout = self._card(tr("Idées à étudier"), IDEAS)
+        card, layout = self._card(tr(IDEAS), IDEAS)
         why = why_no_idea(self._portfolio)
         if why:
             self._add_reason(layout, why)
         else:
             warning = tr(SHORT_PAST_WARNING)
             layout.addWidget(make_paragraph(warning, self._theme.amber_dark, size=12))
-            for idea in self._portfolio.ideas:
+            for idea in self._portfolio.ideas[:_COMPANIES_SHOWN]:
                 layout.addWidget(make_line(self._theme))
                 self._add_idea(layout, idea)
+            others = len(self._portfolio.ideas) - _COMPANIES_SHOWN
+            if others > 0:
+                text = tr(
+                    "Et {n} autres. Les sociétés sont par ordre alphabétique, sans classement."
+                )
+                more = make_paragraph(text.format(n=others), self._theme.slate_500, size=12)
+                layout.addWidget(more)
             self._portfolio.mark_seen()
         layout.addStretch(1)
         return card

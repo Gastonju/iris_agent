@@ -99,7 +99,7 @@ def download_releases(
     """
     totals = {"days_read": 0, "filings_read": 0, "releases": 0, "filings_missed": 0}
     report.measure(**totals)
-    for day, url in _registers(contact, since, today):
+    for day, url in daily_registers(contact, since, today):
         unresolved = known_days.get(day)
         if unresolved is not None and not unresolved:
             continue
@@ -125,8 +125,21 @@ def download_releases(
         yield ReleaseDay(day, tuple(releases), missed)
 
 
-def _registers(contact: str, since: date, today: date) -> Iterator[tuple[date, str]]:
-    """Registres publiés depuis ce jour. Un jour férié n'en a pas."""
+def daily_registers(contact: str, since: date, today: date) -> Iterator[tuple[date, str]]:
+    """Registres publiés depuis ce jour. Un jour férié n'en a pas.
+
+    Args:
+        contact: Adresse e-mail que la SEC exige de tout programme.
+        since: Premier jour voulu.
+        today: Date du jour.
+
+    Yields:
+        Un jour, et l'adresse de la liste de tous ses dépôts.
+
+    Raises:
+        DownloadError: La SEC ne répond pas.
+        ValueError: La liste des registres n'a pas le format attendu.
+    """
     year, quarter = since.year, (since.month + 2) // 3
     while (year, quarter) <= (today.year, (today.month + 2) // 3):
         folder = _REGISTERS_URL.format(year=year, quarter=quarter)

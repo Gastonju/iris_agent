@@ -10,7 +10,13 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, require_different, typed
+from modules.portfolio.adapters.typed_json import (
+    plain,
+    require,
+    require_different,
+    require_version,
+    typed,
+)
 from modules.portfolio.entities.economy import EconomyBook, Level, Rates
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
@@ -43,10 +49,10 @@ def read_economy(content: Any, today: date) -> EconomyBook:
 
     Raises:
         UnreadableEconomy: Le fichier est abîmé, vide, ou d'une version inconnue.
+        NewerVersion: Cet Iris est trop ancien pour le lire.
     """
     try:
-        require(set(content) == {"version", "book"}, "champs inattendus")
-        require(content["version"] == VERSION, "version inconnue")
+        require_version(content, VERSION, {"book"})
         book: EconomyBook = typed(EconomyBook, content["book"])
         _check_book(book, today)
     except (AttributeError, LookupError, TypeError, ValueError) as error:

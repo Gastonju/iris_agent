@@ -168,7 +168,7 @@ def test_the_upgrade_teaser_forgets_what_is_already_open(
     assert "Tutor" in HomeWindow()._upgrade_teaser()
     teaser = HomeWindow(tutor=tutor)._upgrade_teaser()
     assert "Tutor" not in teaser
-    assert "5 autres modules" in teaser
+    assert "4 autres modules" in teaser
 
 
 def test_the_module_stays_locked_where_it_does_not_exist(qt_app: QApplication) -> None:

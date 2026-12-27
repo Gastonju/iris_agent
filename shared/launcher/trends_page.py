@@ -23,6 +23,15 @@ from shared.launcher.economy_controls import PositionItem
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.links_card import LinksCard, verdict_text
 from shared.launcher.module_screen import build_paused_card
+from shared.launcher.raw_material_texts import (
+    PRODUCERS,
+    RAW_MATERIAL,
+    build_contract_grid,
+    producers_text,
+    study_text,
+    switch_text,
+    vault_text,
+)
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.trends_controls import (
     GainsItem,
@@ -56,6 +65,7 @@ _LINKS = "links"
 # En dessous de 20 % d'écart, la Bourse n'est ni calme ni agitée.
 _AGITATED, _QUIET = 1.2, 0.8
 _FASHION = "fashion"
+_CONTRACTS = "contracts"
 _FASHION_STUDY = "https://www.nber.org/papers/w28369"
 
 # Textes sources en français, à traduire avec `tr()`.
@@ -68,7 +78,8 @@ KIND_LABELS = {
 }
 TOPIC_LABELS = {
     "oil": "Pétrole",
-    "gas": "Gaz naturel",
+    "gas": "Gaz naturel américain",
+    "european_gas": "Gaz naturel européen",
     "gold": "Or",
     "silver": "Argent (métal)",
     "platinum": "Platine",
@@ -130,7 +141,7 @@ CAVEAT_TEXTS = {
         "{world}."
     ),
     "shaky": "Son prix bouge {times} fois plus que le fonds Monde, à la hausse comme à la baisse.",
-    "contracts": (
+    _CONTRACTS: (
         "Ces produits suivent des contrats à terme, pas la matière elle-même : leur résultat peut "
         "s'éloigner beaucoup du prix dont parlent les journaux."
     ),
@@ -149,6 +160,10 @@ CAVEAT_TEXTS = {
     "not_a_placement": (
         "Une devise ne rapporte rien toute seule. Son cours compte surtout pour ce que tu as déjà "
         "dans cette monnaie."
+    ),
+    "needs_update": (
+        "Il y a une raison de plus de se méfier, que cette version d'Iris ne sait pas lire. Mets "
+        "Iris à jour."
     ),
 }
 AGAINST_LABELS = {
@@ -185,6 +200,12 @@ def crowd_text(position: PositionItem) -> str:
     Args:
         position: Leur relevé.
     """
+    # Un rang de 1 serait écrit « 100 % des semaines » : autant dire jamais vu.
+    share = round(position.rank, 2)
+    if share >= 1:
+        return tr("Jamais aussi acheteurs depuis trois ans.")
+    if share <= 0:
+        return tr("Jamais aussi peu acheteurs depuis trois ans.")
     if position.rank >= 0.5:
         return tr("Plus acheteurs que {share} des semaines depuis trois ans.").format(
             share=percent(position.rank)
@@ -479,6 +500,22 @@ class TrendsPage(QWidget):
         if trend.products:
             add(tr("Produits à étudier"), ())
             layout.addLayout(self._products(trend))
+        if trend.products and _CONTRACTS in trend.caveats:
+            fees = tr(
+                "Frais annoncés, sans le coût de l'échange avec la banque qui s'y ajoute chaque "
+                "année : le total est écrit dans le document d'informations clés du produit."
+            )
+            layout.addWidget(make_paragraph(fees, theme.slate_600, size=12))
+        if trend.kind == RAW_MATERIAL:
+            producers = PRODUCERS.get(trend.topic)
+            other = producers_text(tr(TOPIC_LABELS[producers]) if producers else "")
+            study = self._portfolio.contract_study(trend.topic)
+            first = vault_text() if study is None else switch_text()
+            add(tr("Ce que tu achètes vraiment"), (first,))
+            if study is not None:
+                layout.addLayout(build_contract_grid(theme, study))
+                layout.addWidget(make_paragraph(study_text(study), theme.slate_600, size=12))
+            layout.addWidget(make_paragraph(other, theme.slate_900))
         layout.addWidget(make_paragraph(_origin(trend), theme.slate_500, size=11))
         if _FASHION in trend.caveats:
             layout.addWidget(self._study())
@@ -543,11 +580,11 @@ class TrendsPage(QWidget):
         layout.setContentsMargins(0, 6, 0, 0)
         layout.setSpacing(8)
         limits = tr(
-            "Cours jusqu'au {day}. Iris ne sait pas pourquoi un prix bouge : l'onglet « Actualité "
-            "» donne des pistes, pas des preuves. Un lien mesuré n'est pas une cause, et il peut "
-            "se défaire. Les sujets sont les mêmes pour tous, et aucun n'est retiré quand il "
-            "baisse."
-        ).format(day=long_date(book.prices_until))
+            "« 1 mois » va du {start} au {day}, dernier jour de cours connu. Iris ne sait pas "
+            "pourquoi un prix bouge : l'onglet « Actualité » donne des pistes, pas des preuves. Un "
+            "lien mesuré n'est pas une cause, et il peut se défaire. Les sujets sont les mêmes "
+            "pour tous, et aucun n'est retiré quand il baisse."
+        ).format(start=long_date(book.month_start), day=long_date(book.prices_until))
         layout.addWidget(make_paragraph(limits, theme.slate_600, size=12))
         notices = "\n".join(self._portfolio.trend_notices)
         layout.addWidget(make_paragraph(notices, theme.slate_500, size=10))

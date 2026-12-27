@@ -1,7 +1,8 @@
 """Retrouve une action ou un ETF avec quelques lettres de son nom, ou avec son code ISIN.
 
 Le nom exact n'est pas nécessaire : « sp500 », « msci world acc » ou « total energies » suffisent.
-Une faute de frappe est rattrapée seulement quand rien ne correspond à ce qui est écrit.
+Une marque ou un code court très connu mène droit à son titre. Une faute de frappe est rattrapée
+seulement quand rien ne correspond à ce qui est écrit.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from itertools import accumulate
 
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.security import Income, Security, SecurityKind
+from modules.portfolio.use_cases.find_daily_bets import is_daily_bet
+from modules.portfolio.use_cases.nicknames import NICKNAMES
 
 MOST_RESULTS = 20
 SHORTEST_TEXT = 2
@@ -110,11 +113,18 @@ class SecuritySearch:
             return SearchResult()
         if _ISIN_START.fullmatch(code) and (found := self._coded(code)):
             return SearchResult(found[:MOST_RESULTS], len(found))
-        if found := self._named([{word} for word in wanted], "".join(wanted)):
+        whole = "".join(wanted)
+        found = self._named([{word} for word in wanted], whole)
+        if whole in NICKNAMES:
+            known = self._coded(NICKNAMES[whole])
+            found = (*known, *(security for security in found if security not in known))
+        if found:
             return SearchResult(found[:MOST_RESULTS], len(found))
         if _WHOLE_ISIN.fullmatch(code):
             return SearchResult(is_mistyped_isin=True)
-        found = self._named([self._likely(word) for word in wanted], "".join(wanted))
+        likely = self._named([self._likely(word) for word in wanted], whole)
+        # Une faute de frappe ne doit jamais mener à un pari risqué que personne n'a demandé.
+        found = tuple(s for s in likely if not is_daily_bet(s.name, s.kind))
         return SearchResult(found[:MOST_RESULTS], len(found), is_guess=bool(found))
 
     def _coded(self, start: str) -> tuple[Security, ...]:
@@ -143,7 +153,17 @@ class SecuritySearch:
         if len(word) < _SHORTEST_GUESSED:
             return {word}
         known = self._vocabulary.get(word[0], ())
-        return {word, *get_close_matches(word, known, _MOST_GUESSES, _LEAST_LIKENESS)}
+        swapped = {
+            other
+            for position in range(len(word) - 1)
+            if (other := _swapped(word, position)) in self._vocabulary.get(other[0], ())
+        }
+        return {word, *swapped, *get_close_matches(word, known, _MOST_GUESSES, _LEAST_LIKENESS)}
+
+
+def _swapped(word: str, position: int) -> str:
+    """Le mot, deux lettres voisines échangées : « lmvh » devient « lvmh »."""
+    return f"{word[:position]}{word[position + 1]}{word[position]}{word[position + 2 :]}"
 
 
 def _entry(security: Security) -> _Entry:

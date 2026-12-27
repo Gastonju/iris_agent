@@ -15,8 +15,9 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, NoReturn
 
+from modules.portfolio.adapters.published_securities import ADDED_COLUMNS, read_securities
 from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
-from modules.portfolio.adapters.published_securities import read_securities
+from modules.portfolio.adapters.typed_json import NewerVersion
 from scripts.market_data import sources
 from scripts.market_data.record_checks import (
     Check,
@@ -26,13 +27,19 @@ from scripts.market_data.record_checks import (
     check_company_groups,
     check_economy,
     check_french_years,
+    check_fund_contents,
     check_histories,
+    check_holders,
     check_ideas,
+    check_index_funds,
+    check_insiders,
     check_news,
     check_rates,
     check_releases,
     check_trends,
     check_young_companies,
+    count_followed_companies,
+    count_indexes,
     count_tracked_ideas,
 )
 from scripts.market_data.sources import Source
@@ -59,6 +66,7 @@ class Family:
         pattern: Nom du fichier, avec `{part}` à la place de la partie.
         source: D'où viennent les données.
         columns: Colonnes d'un tableau CSV ; vide pour un fichier JSON.
+        added: Les dernières d'entre elles, absentes des fichiers préparés avant leur ajout.
         check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
         count: Nombre de lignes d'un fichier JSON, pour voir s'il en perd : ses entrées, sauf
             mention contraire.
@@ -83,6 +91,7 @@ class Family:
     history: timedelta = timedelta(0)
     part_shape: str = _PERIOD
     may_shrink: bool = False
+    added: tuple[str, ...] = ()
 
     def file_name(self, part: str = "") -> str:
         """Nom du fichier d'une partie, comme `2026-12`."""
@@ -198,6 +207,7 @@ SECURITIES = Family(
     days=("listed_on",),
     completed=True,
     reread=read_securities,
+    added=ADDED_COLUMNS,
 )
 # Ses entrées sont des rubriques : leur nombre change avec la version du fichier, et ne dirait pas
 # qu'une idée suivie a disparu du bilan.
@@ -224,6 +234,31 @@ ECONOMY = Family("economy.json.gz", sources.ECONOMY, completed=True, check=check
 # Seulement pour qui a rempli son portefeuille : l'application ne les demande pas avant.
 EXCHANGE_RATES = Family("exchange-rates.json.gz", sources.ECB_RATES, check=check_rates)
 HISTORIES = Family("histories.json.gz", sources.HISTORIES, check=check_histories)
+# Un rapport par trimestre et par fonds : ceux d'avant restent.
+FUND_CONTENTS = Family(
+    "fund-contents.json.gz",
+    sources.SEC_FUNDS,
+    completed=True,
+    check=check_fund_contents,
+    count=count_indexes,
+)
+# Six mois ne se relisent pas en une nuit : le fichier de la veille est complété.
+INSIDERS = Family(
+    "insider-trades.json.gz",
+    sources.SEC_INSIDERS,
+    completed=True,
+    check=check_insiders,
+    count=count_followed_companies,
+)
+# Relu une fois par mois : les autres nuits, le fichier de la veille reste.
+BIG_HOLDERS = Family(
+    "big-holders.json.gz",
+    sources.SEC_HOLDERS,
+    completed=True,
+    check=check_holders,
+    count=count_followed_companies,
+)
+INDEX_FUNDS = Family("index-funds.json.gz", sources.INDEX_FUNDS, check=check_index_funds)
 # Trois listes, trois sources : celle qui a manqué garde sa liste de la veille.
 YOUNG_COMPANIES = Family(
     "young-companies.json.gz",
@@ -253,6 +288,10 @@ FAMILIES = (
     ECONOMY,
     EXCHANGE_RATES,
     HISTORIES,
+    FUND_CONTENTS,
+    INDEX_FUNDS,
+    INSIDERS,
+    BIG_HOLDERS,
     YOUNG_COMPANIES,
 )
 
@@ -297,7 +336,8 @@ def check_dataset(path: Path, family: Family, today: date) -> Content:
 
 def _check_table(text: str, family: Family) -> Content:
     table = csv.DictReader(io.StringIO(text))
-    if tuple(table.fieldnames or ()) != family.columns:
+    older = family.columns[: len(family.columns) - len(family.added)]
+    if tuple(table.fieldnames or ()) not in (family.columns, older):
         raise InvalidDataset("colonnes inattendues")
     records = 0
     days: set[str] = set()
@@ -338,7 +378,12 @@ def _check_json(text: str, family: Family, today: date) -> Content:
         raise InvalidDataset(f"fichier illisible (JSON) : {error}") from error
     if not isinstance(content, dict) or not content:
         raise InvalidDataset("fichier vide")
-    if wrong := family.check(content, today):
+    try:
+        wrong = family.check(content, today)
+    except NewerVersion as error:
+        # La tâche est revenue à un code plus ancien que ses propres fichiers.
+        raise InvalidDataset(f"écrit par une version plus récente : {error}") from error
+    if wrong:
         key, reason = next(iter(wrong.items()))
         raise InvalidDataset(f"{len(wrong)} contenus refusés, dont {key} : {reason}")
     return Content(family.count(content))

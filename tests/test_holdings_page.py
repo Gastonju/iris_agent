@@ -14,8 +14,9 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QPushButton
 
-from modules.portfolio.entities.broker_statement import FileProblem
+from modules.portfolio.entities.broker_statement import FileProblem, LineDoubt
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.fund_contents import ContentsBook
 from modules.portfolio.entities.holding import Place, Purchase
 from modules.portfolio.entities.price_history import HistoryBook, Split
 from modules.portfolio.entities.risk import Light, ShockKind
@@ -23,9 +24,9 @@ from modules.portfolio.holdings import HoldingsState
 from modules.portfolio.portfolio import Portfolio
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import holdings_form, holdings_import, holdings_page
+from shared.launcher import fund_cards, holdings_form, holdings_import, holdings_page
 from shared.launcher.holdings_form import PurchaseForm, plain_number, typed_number
-from shared.launcher.holdings_import import PROBLEM_TEXTS, StatementReview
+from shared.launcher.holdings_import import DOUBT_TEXTS, PROBLEM_TEXTS, StatementReview
 from shared.launcher.holdings_page import (
     LIGHT_TEXTS,
     PLACE_LABELS,
@@ -36,10 +37,12 @@ from shared.launcher.holdings_page import (
 from shared.launcher.ideas_page import CURRENCY_LABELS
 from shared.launcher.overview_page import OverviewPage
 from shared.launcher.portfolio_screen import PortfolioScreen
+from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._economy import economy_book
+from tests._funds import contents_book, held, index_contents
 from tests._holdings import (
     APPLE,
     LVMH,
@@ -90,6 +93,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
         received: bool = True,
         rates: Mapping[str, float] | None = None,
         vault: FakeVault | None = None,
+        contents: ContentsBook | None = None,
     ) -> Portfolio:
         known = prices or _prices()
         units = {**dict.fromkeys(Currency, 1.25), "EUR": 1.0, "NOK": 11.5, **(rates or {})}
@@ -99,6 +103,7 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
             economy=economy_book(),
             prices=known,
             rates={week: units for week in known.weeks},
+            contents=contents,
         )
         module = started_portfolio(
             tmp_path / f"pc{len(made)}",
@@ -303,6 +308,30 @@ def test_what_is_left_out_of_the_risk_is_named(make: Make) -> None:
     prices = price_book({WORLD: closes(wave(1)), LVMH: closes(wave(2)[:20])})
     said = shown_text(_page(make(fund(quantity=9), purchase(LVMH, name="LVMH"), prices=prices)))
     assert "laissés hors de la mesure du risque : LVMH. Elle porte sur 90 % de ton argent." in said
+
+
+def test_the_losses_say_how_little_they_rest_on(make: Make) -> None:
+    said = shown_text(_page(make(*_varied())))
+    assert "C'est une seule période : une autre, plus agitée" in said
+    assert "reposent sur les 4 pires semaines seulement" in said
+
+
+def test_the_margin_of_the_reward_says_what_it_assumes(make: Make) -> None:
+    said = shown_text(_page(make(*_varied())))
+    assert "95 fois sur 100" in said
+    assert "suppose des semaines qui ne dépendent pas l'une de l'autre" in said
+
+
+def test_a_fund_made_for_a_single_day_is_pointed_out_before_and_after_the_purchase(
+    make: Make,
+) -> None:
+    bet = "Xtrackers S&P 500 2x Leveraged Daily Swap UCITS ETF"
+    assert DAILY_BET in shown_text(_page(make(fund(SP500, bet, quantity=1))))
+    assert DAILY_BET not in shown_text(_page(make(fund(SP500, SP500_NAME, quantity=1))))
+    form = _open_form(_page(make()), "2x leveraged")
+    assert DAILY_BET not in shown_text(form)
+    shown_button(form, "Choisir").click()
+    assert DAILY_BET in shown_text(form)
 
 
 def test_the_reward_says_when_it_may_be_chance_and_when_it_is_unknown(make: Make) -> None:
@@ -561,6 +590,12 @@ def test_the_overview_shows_the_value_and_the_three_lights(make: Make) -> None:
         assert text in said, text
 
 
+def test_the_overview_names_what_its_total_leaves_out(make: Make) -> None:
+    owned = make(purchase(LVMH), purchase(TOTAL, name="TotalEnergies SE"))
+    page = OverviewPage(theme_manager.current, owned, on_open=print, on_search=print)
+    assert "Sans cours récent, donc hors du total : TotalEnergies SE" in shown_text(page)
+
+
 def test_ideas_do_not_depend_on_what_is_owned(make: Make) -> None:
     without, owner = make(), make(*_varied())
     assert owner.ideas == without.ideas
@@ -583,24 +618,87 @@ def test_in_english_in_every_theme(make: Make, theme_name: str) -> None:
         assert text in said, text
 
 
+class TestOpenedFunds:
+    """Ce que la personne possède vraiment, une fois ses fonds ouverts."""
+
+    def test_each_company_with_the_ways_it_is_owned(self, make: Make) -> None:
+        module = make(*_varied(), contents=contents_book())
+        said = shown_text(_page(module))
+        assert "Ce que tu possèdes vraiment (estimation)" in said
+        # 200 € en direct sur 1 000, et 20 % des 400 € du fonds Monde.
+        assert "NVIDIA Corp.\n20,0 % en direct et à travers un fonds\n28,0 %" in said
+        assert "Source: U.S. Securities and Exchange Commission (EDGAR)." in said
+        # Un seul fonds : rien à comparer.
+        assert "Tes fonds se ressemblent-ils ?" not in said
+
+    @pytest.mark.parametrize(
+        ("name", "expected", "is_warned"),
+        [
+            (SP500_NAME, f"{WORLD_NAME} et {SP500_NAME} : au moins 50 % en commun.", False),
+            (
+                "Amundi MSCI World UCITS ETF Acc",
+                f"{WORLD_NAME} et Amundi MSCI World UCITS ETF Acc suivent le même indice.",
+                True,
+            ),
+        ],
+    )
+    def test_funds_that_look_alike(
+        self, make: Make, name: str, expected: str, is_warned: bool
+    ) -> None:
+        module = make(fund(quantity=2), fund(SP500, name), contents=contents_book())
+        said = shown_text(_page(module))
+        assert expected in said
+        assert ("presque identiques" in said) is is_warned
+
+    def test_two_nearly_identical_funds_are_said_to_be(self, make: Make) -> None:
+        book_ = ContentsBook({"msci-world": index_contents(held("Apple Inc.", 0.9, "US", APPLE))})
+        module = make(
+            fund(), fund(SP500, "Vanguard FTSE Developed World UCITS ETF"), contents=book_
+        )
+        said = shown_text(_page(module))
+        assert "autour de 90 % en commun" in said
+        assert "avoir les deux n'étale pas plus ton risque" in said
+
+    def test_a_fund_that_could_not_be_opened_is_named(self, make: Make) -> None:
+        module = make(fund(), fund(SP500, "Fonds sans indice connu"), contents=contents_book())
+        said = shown_text(_page(module))
+        assert "Contenu inconnu, donc non compté : Fonds sans indice connu. Soit 50 %" in said
+
+    def test_without_the_file_the_page_is_as_before(self, make: Make) -> None:
+        said = shown_text(_page(make(*_varied())))
+        assert "Ce que tu possèdes vraiment" not in said
+        assert "Où est ton argent" in said
+
+    def test_a_long_list_of_currencies_is_cut(self, make: Make) -> None:
+        codes = ("USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "HKD")
+        shares = dict(zip(codes, (0.3, 0.2, 0.15, 0.1, 0.09, 0.07, 0.05, 0.04), strict=True))
+        book_ = ContentsBook({"msci-world": index_contents(currencies=shares)})
+        said = shown_text(_page(make(fund(), contents=book_)))
+        assert "Autres monnaies\n9 %" in said
+        assert "Dollar canadien" in said and "Dollar de Hong Kong" not in said
+
+
 def test_every_code_has_a_text() -> None:
     """Un code sans texte ferait tomber la page le jour où il apparaît."""
     assert set(PLACE_LABELS) == set(Place)
     assert set(LIGHT_TEXTS) == set(Light)
     assert set(SHOCK_TEXTS) == set(ShockKind)
     assert set(PROBLEM_TEXTS) == set(FileProblem)
+    assert set(DOUBT_TEXTS) == set(LineDoubt)
     shown_elsewhere = {HoldingsState.LOCKED, HoldingsState.EMPTY, HoldingsState.READY}
     assert set(STATE_TEXTS) == set(HoldingsState) - shown_elsewhere
 
 
 def test_every_text_is_translated() -> None:
     texts = {
-        *(holdings_page.DISCLAIMER, holdings_page._SEVERAL_CURRENCIES),
+        *(holdings_page.DISCLAIMER, holdings_page.SEVERAL_CURRENCIES),
         *(holdings_form.IMPOSSIBLE, holdings_form.REFUSED),
         *(text for texts in STATE_TEXTS.values() for text in texts if text),
         *(LIGHT_TEXTS | PLACE_LABELS | SHOCK_TEXTS | PROBLEM_TEXTS | CURRENCY_LABELS).values(),
+        *DOUBT_TEXTS.values(),
+        *fund_cards._OTHER_CURRENCIES.values(),
     }
-    for source in (holdings_page, holdings_form, holdings_import):
+    for source in (fund_cards, holdings_page, holdings_form, holdings_import):
         for node in ast.walk(ast.parse(inspect.getsource(source))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
                 (argument,) = node.args

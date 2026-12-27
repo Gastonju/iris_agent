@@ -243,9 +243,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "sentence, answers your questions and reads aloud."
     ),
     (
-        "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont l'action a "
-        "beaucoup baissé sans raison visible, avec leurs sources, ce qui contredit l'idée et le "
-        "bilan des anciennes. Fait la fiche d'une société, à garder en PDF. Mesure ton "
+        "Cherche des sociétés dont les ventes montent fort et dont l'action a beaucoup baissé sans "
+        "raison visible, avec leurs sources, les arguments contre et le bilan des anciennes. "
+        "Presque toutes celles qu'il montre sont américaines : ailleurs, le document officiel "
+        "manque. Fait la fiche d'une société, à garder en PDF. Mesure ton "
         "portefeuille, entré à la main ou depuis le relevé de n'importe quel courtier : ce qu'il "
         "vaut, son risque, de quelles monnaies il dépend ; il reste chiffré sur ton PC. Montre "
         "aussi les tendances des matières premières, des secteurs, des pays, des obligations "
@@ -253,9 +254,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "prix en chiffres officiels, et de jeunes sociétés à surveiller. Iris n'est pas un "
         "conseiller financier."
     ): (
-        "Looks all over the world for companies whose sales are rising fast and whose share price "
-        "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
-        "and how past ones turned out. Builds a company sheet you can keep as a PDF. Measures "
+        "Looks for companies whose sales are rising fast and whose share price has fallen a lot "
+        "for no visible reason, with their sources, the case against them and how past ones "
+        "turned out. Nearly all those it shows are American: elsewhere, the official document is "
+        "missing. Builds a company sheet you can keep as a PDF. Measures "
         "your portfolio, typed in or read from any broker's statement: what it is worth, its "
         "risk, which currencies it depends on; it stays encrypted on your PC. Also shows the "
         "trends of raw materials, sectors, countries, government bonds and currencies, the events "
@@ -1521,11 +1523,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "study plan, a mind map, a podcast, quizzes and flashcards, and explains it to you. Your "
         "courses, flashcards and weak spots stay on your computer."
     ),
-    # Page « Idées » (shared/launcher/ideas_page.py)
-    "Idées": "Ideas",
-    "Leurs ventes montent fort, leur action a beaucoup baissé, et Iris n'a pas trouvé pourquoi.": (
+    # Page « Sociétés à étudier » (shared/launcher/ideas_page.py)
+    "Sociétés à étudier": "Companies to study",
+    (
+        "Leurs ventes montent fort, leur action a beaucoup baissé, et Iris n'a pas trouvé "
+        "pourquoi. Dix au plus, par ordre alphabétique : ce n'est pas un classement."
+    ): (
         "Their sales are rising fast, their share price has fallen a lot, and Iris did not find "
-        "out why."
+        "out why. Ten at most, in alphabetical order: this is not a ranking."
+    ),
+    "Échanges": "Trading",
+    "Environ {amount} par jour en Europe. Moins il y en a, moins ce cours est sûr.": (
+        "About {amount} a day in Europe. The less there is, the less reliable this price."
     ),
     "Filtrer": "Filter",
     "États-Unis": "United States",
@@ -1622,24 +1631,31 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.": (
         "Iris could not find why the share price fell; someone else may know."
     ),
+    (
+        "Il y a un argument de plus contre cette société, que cette version d'Iris ne sait pas "
+        "lire. Mets Iris à jour."
+    ): (
+        "There is one more argument against this company, which this version of Iris cannot read. "
+        "Update Iris."
+    ),
     "Elle a des dettes, et aucun résultat pour les rembourser.": (
         "It has debts, and no earnings to pay them back."
     ),
-    "idée à étudier": "idea to look into",
-    "idées à étudier": "ideas to look into",
-    "Une nouvelle idée à étudier": "One new idea to look into",
-    "{n} nouvelles idées à étudier": "{n} new ideas to look into",
-    "Avec leurs sources et ce qui les contredit.": (
-        "With their sources and what speaks against them."
-    ),
+    "société à étudier": "company to study",
+    "sociétés à étudier": "companies to study",
+    "Une nouvelle société à étudier": "One new company to study",
+    "{n} nouvelles sociétés à étudier": "{n} new companies to study",
+    "Avec leurs sources et les arguments contre.": "With their sources and the case against.",
     "Voir": "View",
     "{n}\u202f%": "{n}%",
     "{n} Md {currency}": "{n}bn {currency}",
     "{n} M {currency}": "{n}m {currency}",
     "Portfolio est en pause": "Portfolio is paused",
-    "Iris ne va plus chercher d'idées.": "Iris no longer looks for ideas.",
-    "Iris va chercher les idées…": "Iris is fetching the ideas…",
-    "Pas encore d'idées": "No ideas yet",
+    "Iris ne va plus chercher de sociétés à étudier.": (
+        "Iris no longer looks for companies to study."
+    ),
+    "Iris va chercher les sociétés à étudier…": "Iris is fetching the companies to study…",
+    "Rien à étudier pour l'instant": "Nothing to study yet",
     (
         "Iris n'a rien reçu pour l'instant. Il réessaiera tout seul dans quelques heures, si ton "
         "ordinateur est connecté à Internet."
@@ -1647,25 +1663,43 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Iris has not received anything yet. It will try again by itself in a few hours, if your "
         "computer is connected to the Internet."
     ),
-    "Rien de solide cette semaine": "Nothing solid this week",
-    "Aucune idée dans tes choix en ce moment. C'est normal : Iris préfère se taire.": (
-        "No idea among your choices right now. That's normal: Iris would rather stay quiet."
+    "Rien à étudier cette semaine": "Nothing to study this week",
+    "Aucune société dans tes choix en ce moment. C'est normal.": (
+        "No company among your choices right now. That's normal."
+    ),
+    (
+        "Des sociétés ont passé le tri, mais il leur manque un document officiel ou un argument "
+        "précis contre elles : sans l'un des deux, tu ne pourrais pas juger."
+    ): (
+        "Some companies made it through the checks, but lack an official document or a specific "
+        "argument against them: without either, you would have nothing to judge by."
+    ),
+    (
+        "Sans raison visible mais pas montrées : {n}. Il leur manque un document officiel, ou un "
+        "argument précis contre elles. Elles sont suivies dans le bilan, comme les autres."
+    ): (
+        "No visible reason, but not shown: {n}. They lack an official document, or a specific "
+        "argument against them. They are followed in the record, like the others."
     ),
     "Aucune société n'a passé le tri. C'est normal : Iris préfère se taire.": (
         "No company made it through the checks. That's normal: Iris would rather stay quiet."
     ),
     "Des cours trop vieux": "Prices are too old",
     (
-        "Les derniers cours reçus datent du {day}. Les idées reviendront avec des cours plus "
-        "récents."
-    ): ("The latest prices received date from {day}. Ideas will be back with more recent prices."),
-    "Iris ne propose plus d'idées": "Iris no longer suggests ideas",
-    (
-        "Suivies pendant un an, elles n'ont pas fait mieux qu'un simple fonds qui achète le monde "
-        "entier. Leur bilan complet reste affiché dans « Idées »."
+        "Les derniers cours reçus datent du {day}. Les sociétés à étudier reviendront avec des "
+        "cours plus récents."
     ): (
-        "Followed for a year, they did no better than a simple fund that buys the whole world. "
-        'Their full record stays in "Ideas".'
+        "The latest prices received date from {day}. The companies to study will be back with "
+        "more recent prices."
+    ),
+    "Iris ne montre plus de sociétés à étudier": "Iris no longer shows companies to study",
+    (
+        "Décidé le {day} : suivies pendant un an, elles n'avaient pas fait mieux qu'un simple "
+        "fonds qui achète le monde entier. Leur bilan complet reste affiché dans « Sociétés à "
+        "étudier »."
+    ): (
+        "Decided on {day}: followed for a year, they had done no better than a simple fund that "
+        'buys the whole world. Their full record stays in "Companies to study".'
     ),
     "Ventes": "Sales",
     (
@@ -1703,8 +1737,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Commandes": "Orders",
     "Direction": "Management",
     "Elle dit avoir relevé ses prévisions.": "It says it has raised its forecast.",
-    "Ce qui contredit cette idée": "What speaks against this idea",
-    "Ce qui prouverait qu'elle est fausse": "What would prove it wrong",
+    "Les arguments contre": "The case against",
+    "Ce qui montrerait que sa croissance ne tient pas": (
+        "What would show that its growth is not holding"
+    ),
     (
         "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
         "doivent sortir avant le {day} environ."
@@ -1726,9 +1762,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "D'après {accounts} et {announcement}.": "Based on {accounts} and {announcement}.",
     "Chiffres relevés par Sparcero. Document officiel : {accounts}.": (
         "Figures taken by Sparcero. Official document: {accounts}."
-    ),
-    "Chiffres relevés par Sparcero, sans lien public ni date de sortie.": (
-        "Figures taken by Sparcero, with no public link or release date."
     ),
     "À lire aussi, car Iris ne l'a pas lue : {announcement}.": (
         "Also worth reading, as Iris has not read it: {announcement}."
@@ -1753,8 +1786,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "whose share price has fallen a lot, with recent accounts"
     ),
     "dont les ventes montent en plus fort": "whose sales are also rising fast",
-    "Des données ont manqué ce jour-là : aucune idée n'y a été cherchée.": (
-        "Some data was missing that day: no idea was looked for there."
+    "Des données ont manqué ce jour-là : Iris n'y a rien cherché.": (
+        "Some data was missing that day: Iris did not search there."
     ),
     "Ce qui a écarté les autres (parfois plusieurs raisons à la fois) :": (
         "What ruled out the others (sometimes several reasons at once):"
@@ -1768,21 +1801,23 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Iris part des actions qui ont un cours en euros, et lit les comptes de celles qui ont "
-        "beaucoup baissé, 300 au plus. Ces chiffres sont relevés par Sparcero dans les rapports, "
-        "chaque semestre. Iris n'y lit aucune annonce."
+        "beaucoup baissé, 300 au plus : les moins échangées sont laissées de côté. Ces chiffres "
+        "sont relevés par Sparcero dans les rapports, chaque semestre. Iris n'y lit aucune annonce."
     ): (
         "Iris starts from shares that have a price in euros, and reads the accounts of those that "
-        "have fallen a lot, 300 at most. Sparcero takes these figures from the reports, every "
-        "half-year. Iris reads no announcements there."
+        "have fallen a lot, 300 at most: the least traded are left out. Sparcero takes these "
+        "figures from the reports, every half-year. Iris reads no announcements there."
     ),
-    "Ce que les idées sont devenues": "What became of the ideas",
-    "Voir les {n} idées": "View all {n} ideas",
+    "Ce que les sociétés trouvées sont devenues": "What became of the companies found",
+    "Voir les {n} sociétés": "View all {n} companies",
     (
-        "Toutes les idées du tri sont suivies un an, pas seulement les trois affichées. Le fonds "
-        "Monde achète plus de mille grandes sociétés. L'action est comptée sans ses dividendes."
+        "Toutes les sociétés du tri sont suivies un an, pas seulement celles affichées. Le fonds "
+        "Monde achète plus de mille grandes sociétés. L'action est comptée sans ses dividendes, "
+        "alors que le fonds garde les siens : la comparaison est un peu sévère avec elle."
     ): (
-        "Every idea on the list is followed for a year, not just the three shown. The World fund "
-        "buys more than a thousand large companies. Share price changes leave out dividends."
+        "Every company found is followed for a year, not just those shown. The World fund buys "
+        "more than a thousand large companies. Share price changes leave out dividends, while the "
+        "fund keeps its own: the comparison is a little harsh on the share."
     ),
     "Société": "Company",
     "Trouvée le": "Found on",
@@ -1790,8 +1825,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Action depuis": "Share since",
     "Fonds Monde depuis": "World fund since",
     "trop tôt": "too early",
-    "« Trop tôt » : aucun cours n'est encore sorti depuis qu'Iris a trouvé cette idée.": (
-        '"Too early": no new price has come out since Iris found this idea.'
+    "« Trop tôt » : aucun cours n'est encore sorti depuis qu'Iris a trouvé cette société.": (
+        '"Too early": no new price has come out since Iris found this company.'
     ),
     "pas encore sortis": "not out yet",
     "pas calculables": "cannot be computed",
@@ -1810,8 +1845,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "With a date: Iris has received no price for this share since that day."
     ),
     "Résultat incertain pour {n}, compté quand même.": "Uncertain result for {n}, still counted.",
-    "Aucune idée n'est encore sortie.": "No idea has come out yet.",
-    "Idées trouvées depuis le début : {n}.": "Ideas found since the start: {n}.",
+    "Aucune société n'a encore été trouvée.": "No company has been found yet.",
+    "Sociétés trouvées depuis le début : {n}.": "Companies found since the start: {n}.",
     "Comptes suivants connus pour {n} : la croissance a tenu {held} fois.": (
         "Next accounts known for {n}: growth held {held} times."
     ),
@@ -1835,8 +1870,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Find a share or an ETF: its name, or its ISIN code"
     ),
     "Chercher": "Search",
-    "Iris ne va plus chercher ni idées, ni tendances.": "Iris no longer looks for ideas or trends.",
-    "Idées à étudier": "Ideas to study",
+    "Iris ne va plus chercher ni sociétés, ni tendances.": (
+        "Iris no longer looks for companies or trends."
+    ),
+    "Et {n} autres. Les sociétés sont par ordre alphabétique, sans classement.": (
+        "And {n} more. Companies are in alphabetical order, not ranked."
+    ),
     "Ventes : {growth} sur un an.\nAction : {fall} depuis son plus haut, au {day}.": (
         "Sales: {growth} in a year.\nShare price: {fall} from its high, as of {day}."
     ),
@@ -1947,8 +1986,22 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "A currency earns nothing by itself. Its rate mostly matters for what you already hold in "
         "that money."
     ),
+    (
+        "Il y a une raison de plus de se méfier, que cette version d'Iris ne sait pas lire. Mets "
+        "Iris à jour."
+    ): (
+        "There is one more reason to be wary, which this version of Iris cannot read. Update Iris."
+    ),
+    (
+        "Les nouvelles données sont écrites pour une version plus récente d'Iris. Mets Iris à "
+        "jour : celles affichées ici ne changeront plus."
+    ): (
+        "The new data is written for a more recent version of Iris. Update Iris: what is shown "
+        "here will not change any more."
+    ),
     "Pétrole": "Oil",
-    "Gaz naturel": "Natural gas",
+    "Gaz naturel américain": "US natural gas",
+    "Gaz naturel européen": "European natural gas",
     "Or": "Gold",
     "Argent (métal)": "Silver",
     "Platine": "Platinum",
@@ -1987,6 +2040,733 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Obligations américaines": "US bonds",
     "Dollar américain": "US dollar",
     "Livre sterling": "Pound sterling",
+    "Ce qu'il y a dedans (estimation)": "What's inside (estimate)",
+    "{n} sociétés. Les {top} plus grosses pèsent {share} du fonds.": (
+        "{n} companies. The {top} largest make up {share} of the fund."
+    ),
+    "Les plus grosses sociétés": "The largest companies",
+    "Monnaies": "Currencies",
+    "Pays inconnu": "Unknown country",
+    "Le reste": "The rest",
+    "D'après {fund}, un fonds américain qui suit le même indice, {index} : {report}.": (
+        "Based on {fund}, a US fund that tracks the same index, {index}: {report}."
+    ),
+    "D'après {fund}, un fonds américain qui suit un indice voisin de {index} : les plus gros "
+    "noms sont les mêmes, les parts peuvent différer. Source : {report}.": (
+        "Based on {fund}, a US fund that tracks an index close to {index}: the biggest names are "
+        "the same, the shares may differ. Source: {report}."
+    ),
+    "son rapport du {day}": "its report of {day}",
+    "Cet ETF reçoit sans doute le résultat de l'indice par contrat (« swap ») : il peut détenir "
+    "d'autres actions, mais c'est bien l'indice qui fait bouger son cours.": (
+        "This ETF probably receives the index's result through a contract (a “swap”): it may hold "
+        "other shares, but the index is what moves its price."
+    ),
+    "Ce que tu possèdes vraiment (estimation)": "What you really own (estimate)",
+    "Iris ouvre tes fonds et additionne chaque société. Les {n} plus grosses pèsent {share} de "
+    "ton argent.": (
+        "Iris opens your funds and adds up each company. The {n} largest make up {share} of your "
+        "money."
+    ),
+    "{share} en direct": "{share} directly",
+    "à travers un fonds": "through one fund",
+    "à travers {n} fonds": "through {n} funds",
+    " et ": " and ",
+    "Tes fonds se ressemblent-ils ?": "Are your funds alike?",
+    "{first} et {second} suivent le même indice.": "{first} and {second} track the same index.",
+    "{first} et {second} : au moins {share} en commun.": (
+        "{first} and {second}: at least {share} in common."
+    ),
+    "Quand deux fonds sont presque identiques, avoir les deux n'étale pas plus ton risque.": (
+        "When two funds are almost identical, holding both doesn't spread your risk any further."
+    ),
+    "D'après des fonds américains qui suivent les mêmes indices que les tiens, ou des indices "
+    "voisins. Le détail et la date sont dans la fiche de chaque fonds.": (
+        "Based on US funds that track the same indexes as yours, or close ones. The details and "
+        "the date are on each fund's page."
+    ),
+    "Contenu inconnu, donc non compté : {names}. Soit {share} de ton argent.": (
+        "Contents unknown, so not counted: {names}. That is {share} of your money."
+    ),
+    "Autres monnaies": "Other currencies",
+    "Couronne danoise": "Danish krone",
+    "Couronne suédoise": "Swedish krona",
+    "Dollar de Hong Kong": "Hong Kong dollar",
+    "Dollar de Singapour": "Singapore dollar",
+    "Dollar taïwanais": "Taiwan dollar",
+    "Won sud-coréen": "South Korean won",
+    "D'après le pays de chaque société. Pour un fonds, d'après son contenu si Iris connaît son "
+    "indice, sinon d'après son nom.": (
+        "Based on each company's country. For a fund, based on what it holds if Iris knows its "
+        "index, otherwise on its name."
+    ),
+    "D'après le nom du fonds : Iris ne connaît pas son contenu.": (
+        "Based on the fund's name: Iris doesn't know what it holds."
+    ),
+    "Sa liste exacte, sa taille et l'écart avec son indice : aucune source gratuite ne permet "
+    "de les montrer ici. Ils sont sur le site de la société qui gère le fonds.": (
+        "Its exact list, its size and the gap with its index: no free source allows showing them "
+        "here. They are on the website of the company that runs the fund."
+    ),
+    "Ce qu'il contient : Iris ouvre seulement les fonds qui suivent un grand indice, sans "
+    "filtre ni sélection. Sa liste, sa taille et l'écart avec son indice sont sur le site de la "
+    "société qui gère le fonds.": (
+        "What it holds: Iris only opens funds that track a major index, with no filter or "
+        "selection. Its list, its size and the gap with its index are on the website of the "
+        "company that runs the fund."
+    ),
+    "{first} et {second} : autour de {share} en commun.": (
+        "{first} and {second}: around {share} in common."
+    ),
+    "Calculé par Iris avec les derniers comptes publiés, sur {share} du fonds.": (
+        "Worked out by Iris from the latest published accounts, on {share} of the fund."
+    ),
+    "Ce que coûtent ses sociétés": "What its companies cost",
+    "Ensemble, les sociétés du {index} valent {n} fois leurs bénéfices d'un an : c'est le "
+    "nombre d'années de bénéfices actuels contenues dans leur prix.": (
+        "Together, the companies in the {index} are worth {n} times one year of their profits: "
+        "that is how many years of current profit their price contains."
+    ),
+    "Pour comparer : {others}.": "To compare: {others}.",
+    "Un chiffre plus haut veut dire que les acheteurs attendent plus de croissance, pas que "
+    "c'est trop cher. Un chiffre bas n'est pas forcément une bonne affaire.": (
+        "A higher figure means buyers expect more growth, not that it is too expensive. A low "
+        "figure is not necessarily a good deal."
+    ),
+    "{index} : Iris en connaît {n} autres.": "{index}: Iris knows {n} others.",
+    "{index} : Iris en connaît un autre.": "{index}: Iris knows one other.",
+    "Les ETF du même indice": "ETFs on the same index",
+    "Écart par an": "Gap per year",
+    "échangé sur {n} marchés": "traded on {n} venues",
+    "annule les mouvements du dollar": "cancels out the dollar's moves",
+    "Les plus échangés d'abord : ce n'est pas un classement. L'écart est mesuré sur un an de "
+    "cours, par rapport au milieu de ceux qui gardent leurs dividendes. Il vient surtout des "
+    "frais, et l'erreur possible est entre parenthèses. Pour ceux qui versent leurs dividendes, "
+    "les cours seuls ne le disent pas.": (
+        "The most widely traded come first: this is not a ranking. The gap is measured over one "
+        "year of prices, against the middle of those that keep their dividends. It mostly comes "
+        "from fees, and the possible error is in brackets. For those that pay out their "
+        "dividends, prices alone cannot tell."
+    ),
+    "Attention : celui-ci annule les mouvements du dollar, et son nom ne le dit pas clairement. "
+    "Iris l'a vu dans ses cours : il ne suit pas les autres.": (
+        "Careful: this one cancels out the dollar's moves, and its name does not clearly say so. "
+        "Iris saw it in its prices: it does not follow the others."
+    ),
+    "Iris n'a pas assez de cours pour comparer celui-ci aux autres.": (
+        "Iris does not have enough prices to compare this one with the others."
+    ),
+    "Celui-ci verse ses dividendes : ses cours seuls ne disent pas s'il suit bien son indice.": (
+        "This one pays out its dividends: its prices alone do not tell whether it follows its "
+        "index well."
+    ),
+    "Celui-ci a fait comme les autres : l'écart mesuré sur un an est trop petit pour être sûr.": (
+        "This one did the same as the others: the gap measured over a year is too small to be "
+        "certain."
+    ),
+    "Celui-ci fait {gap} de plus par an que le milieu des autres, à {margin} près.": (
+        "This one does {gap} more per year than the middle of the others, give or take {margin}."
+    ),
+    "Celui-ci fait {gap} de moins par an que le milieu des autres, à {margin} près.": (
+        "This one does {gap} less per year than the middle of the others, give or take {margin}."
+    ),
+    "C'est trop pour des frais : il verse peut-être ses dividendes, ou annule les mouvements "
+    "d'une monnaie. Vérifie dans son document d'informations clés.": (
+        "That is too much for fees: it may pay out its dividends, or cancel out a currency's "
+        "moves. Check its key information document."
+    ),
+    "Son nom ne le dit pas : Iris l'a vu dans ses cours.": (
+        "Its name does not say so: Iris saw it in its prices."
+    ),
+    "C'est un indice voisin de celui de cet ETF, {index}.": (
+        "It is close to the index of this ETF, {index}."
+    ),
+    "Ces produits gardent le métal dans un coffre : ils suivent son prix, moins leurs frais. Il "
+    "n'y a pas de contrat à renouveler.": (
+        "These products keep the metal in a vault: they follow its price, minus their fees. There "
+        "is no contract to renew."
+    ),
+    "Un contrat à terme a une date de fin. Presque chaque mois, le produit vend celui qui finit "
+    "et achète le suivant. Si le suivant coûte plus cher, il en achète un peu moins à chaque "
+    "fois : il perd, même quand le prix ne bouge pas.": (
+        "A futures contract has an end date. Almost every month, the product sells the one that "
+        "ends and buys the next. If the next one costs more, it buys a little less each time: it "
+        "loses money, even when the price does not move."
+    ),
+    "Acheter les sociétés qui en vendent, c'est autre chose : leur action dépend aussi de leurs "
+    "coûts, de leurs dettes et de toute la bourse.": (
+        "Buying the companies that sell it is another matter: their shares also depend on their "
+        "costs, their debts and the whole stock market."
+    ),
+    "Voir le sujet « {topic} ».": "See the topic “{topic}”.",
+    "Résultat du produit après un an": "The product's result after one year",
+    "l'argent qui attend, placé à {rate} par an comme un prêt de trois mois à l'État": (
+        "the money on hold, invested at {rate} per year like a three-month loan to the government"
+    ),
+    "Cas imaginés et calculés par Iris, pas une prévision.": (
+        "Made-up cases worked out by Iris, not a forecast."
+    ),
+    "Compté : {parts}.": "Counted: {parts}.",
+    "Iris n'a pas le vrai écart du jour : aucune source gratuite ne permet de redonner les prix "
+    "à terme.": (
+        "Iris does not have today's real gap: no free source allows futures prices to be passed on."
+    ),
+    "Prix stable": "Price unchanged",
+    "Prix {change}": "Price {change}",
+    "Le contrat suivant coûte autant": "The next contract costs the same",
+    "Le contrat suivant coûte {share} de plus, chaque mois": (
+        "The next contract costs {share} more, every month"
+    ),
+    "Le contrat suivant coûte {share} de moins, chaque mois": (
+        "The next contract costs {share} less, every month"
+    ),
+    "Ce que tu achètes vraiment": "What you are really buying",
+    "Iris marche sans aucun plug-in. Ceux que tu ajoutes restent éteints tant que tu ne les "
+    "allumes pas, ne lancent aucun programme, et ne voient jamais tes montants ni tes quantités.": (
+        "Iris works without any plug-in. The ones you add stay off until you turn them on, never "
+        "run a program, and never see your amounts or quantities."
+    ),
+    "Quand tu lui poseras une question, Claude pourra lire les fiches d'Iris. Ce qu'il lit part "
+    "chez Anthropic, avec ton compte Claude. Ton portefeuille n'en fait pas partie. Claude te "
+    "demandera de confirmer l'installation.": (
+        "When you ask Claude something, it will be able to read Iris's company sheets. What it "
+        "reads goes to Anthropic, under your Claude account. Your portfolio is not included. "
+        "Claude will ask you to confirm the installation."
+    ),
+    "La part de chaque titre, tes devises et ton risque partiront chez Anthropic quand tu "
+    "poseras une question sur ton portefeuille. Tes montants et tes quantités restent sur ce PC.": (
+        "The share of each holding, your currencies and your risk will go to Anthropic when you "
+        "ask about your portfolio. Your amounts and quantities stay on this computer."
+    ),
+    "Lire la répartition de ton portefeuille": "Read how your portfolio is split",
+    "Accès coupé : Claude ne peut plus rien lire dans Iris. Pour finir, retire l'extension « "
+    "Iris » dans les réglages de Claude.": (
+        "Access removed: Claude can no longer read anything in Iris. To finish, remove the “Iris” "
+        "extension in Claude's settings."
+    ),
+    "Quand tu cliqueras sur « Appliquer » sous une fiche, le texte de cette méthode et la fiche "
+    "publique de la société partiront à l'IA d'Iris (Groq). Ton portefeuille n'est jamais "
+    "envoyé. Iris n'a pas vérifié cette méthode.": (
+        "When you click “Apply” under a company sheet, the text of this method and the company's "
+        "public sheet will go to Iris's AI (Groq). Your portfolio is never sent. Iris has not "
+        "checked this method."
+    ),
+    "Iris n'a aucun lien avec ces sites et n'en a pas besoin. Leur prix et leurs conditions ne "
+    "dépendent que d'eux.": (
+        "Iris has no link with these sites and does not need them. Their prices and terms are "
+        "theirs alone."
+    ),
+    "Allume seulement ce que tu veux pouvoir lui demander.": (
+        "Turn on only what you want to be able to ask it."
+    ),
+    "Relier Iris à Claude": "Link Iris to Claude",
+    "Claude Desktop peut lire les fiches d'Iris, avec la source de chaque chiffre, et t'en "
+    "faire un rapport. Tu utilises ton propre compte Claude : Iris n'y a pas accès.": (
+        "Claude Desktop can read Iris's company sheets, with the source of every figure, and "
+        "write you a report. You use your own Claude account: Iris has no access to it."
+    ),
+    "Cette copie d'Iris ne peut pas être reliée à une autre app.": (
+        "This copy of Iris cannot be linked to another app."
+    ),
+    "Relier": "Link",
+    "Réglages copiés. Colle-les dans les réglages « MCP » de l'autre app : elle lira les mêmes "
+    "choses que Claude, avec les mêmes accords.": (
+        "Settings copied. Paste them into the “MCP” settings of the other app: it will read the "
+        "same things as Claude, under the same permissions."
+    ),
+    "Méthodes d'analyse": "Analysis methods",
+    "Son auteur ne dit pas sous quelle licence.": "Its author does not state a licence.",
+    "Ajouter une méthode": "Add a method",
+    "Méthodes (*.md *.txt)": "Methods (*.md *.txt)",
+    "Tes sources de données": "Your data sources",
+    "Si tu as un compte chez un fournisseur de données, Iris peut lui poser une question sur "
+    "une société. Son site donne une adresse « MCP » et une clé. Ta clé reste dans le coffre de "
+    "ton système, et n'est envoyée qu'à lui.": (
+        "If you have an account with a data provider, Iris can ask it about a company. Its site "
+        "gives you an “MCP” address and a key. Your key stays in your system's vault and is sent "
+        "only to that provider."
+    ),
+    "Adresse, comme https://…/mcp": "Address, such as https://…/mcp",
+    "Adresse de la source": "Source address",
+    "Ta clé": "Your key",
+    "Débrancher": "Disconnect",
+    "Lire les fiches des sociétés": "Read company sheets",
+    "Les comptes publiés, les cours et leurs sources. Rien sur toi.": (
+        "Published accounts, prices and their sources. Nothing about you."
+    ),
+    "En pourcentages seulement : ni montant, ni quantité, ni prix payé.": (
+        "In percentages only: no amount, quantity or price paid."
+    ),
+    "Relier à Claude": "Link to Claude",
+    "Iris n'a pas pu écrire le fichier d'installation.": (
+        "Iris could not write the installation file."
+    ),
+    "Autoriser « {name} »": "Allow “{name}”",
+    "Connexion…": "Connecting…",
+    "Brancher": "Connect",
+    "Installer dans Claude": "Install in Claude",
+    "Copier pour une autre app": "Copy for another app",
+    "Claude s'ouvre et te demande de confirmer. Si rien ne s'ouvre, installe ce fichier depuis "
+    "Claude Desktop : Réglages, Extensions, Paramètres avancés, Installer une extension.\n{path}": (
+        "Claude opens and asks you to confirm. If nothing opens, install this file from Claude "
+        "Desktop: Settings, Extensions, Advanced settings, Install Extension.\n{path}"
+    ),
+    "Autoriser": "Allow",
+    "Celles publiées par Anthropic, sous licence libre": (
+        "Those published by Anthropic, under a free licence"
+    ),
+    "Licence : {name}": "Licence: {name}",
+    "Ce qui suit n'est pas écrit par Iris.": "What follows is not written by Iris.",
+    "Le site ne reçoit que ta clé et ce qui est écrit dans la case.": (
+        "The site receives only your key and what is written in the box."
+    ),
+    "Lire sa fiche avec une méthode": "Read its sheet with a method",
+    "Demander à une de tes sources": "Ask one of your sources",
+    "Demander": "Ask",
+    "Tes plug-ins": "Your plug-ins",
+    "Écrit par une IA d'après la fiche d'Iris, avec la méthode « {name} ». Chaque chiffre a été "
+    "retrouvé dans la fiche, mais le raisonnement peut être faux : compare-le à ce qui est "
+    "au-dessus.": (
+        "Written by an AI from Iris's sheet, with the “{name}” method. Every figure was found in "
+        "the sheet, but the reasoning may be wrong: compare it with what is above."
+    ),
+    "{tool} : « {sent} » envoyé à {source}.": "{tool}: “{sent}” sent to {source}.",
+    "La méthode demande aussi, et la fiche ne dit pas : {list}.": (
+        "The method also asks for, and the sheet does not say: {list}."
+    ),
+    "Phrases retirées par Iris : {n}. Elles donnaient un chiffre absent de la fiche, un conseil "
+    "ou un lien.": (
+        "Sentences removed by Iris: {n}. They gave a figure that is not in the sheet, a "
+        "recommendation or a link."
+    ),
+    "Demander « {name} »": "Ask “{name}”",
+    "Appliquer « {name} »": "Apply “{name}”",
+    "L'IA lit la fiche…": "The AI is reading the sheet…",
+    "Le site prépare sa réponse…": "The site is preparing its answer…",
+    "Réponse de {source}, telle quelle. Iris ne l'a pas vérifiée et ne s'en sert dans aucun "
+    "calcul.": (
+        "Answer from {source}, as is. Iris has not checked it and uses it in no calculation."
+    ),
+    "Plug-ins": "Plug-ins",
+    "Relier Claude, ajouter une méthode ou une source de données": (
+        "Link Claude, add a method or a data source"
+    ),
+    "Santé et prix, en une phrase": "Health and price, in one sentence",
+    "Inconnu : {names}.": "Unknown: {names}.",
+    "son habitude": "its usual level",
+    "ses semblables": "its peers",
+    "Iris connaît le contenu de {share} de l'argent.": (
+        "Iris knows what {share} of the money is invested in."
+    ),
+    "Iris ne transmet ni quantité, ni montant, ni prix payé.": (
+        "Iris passes on no quantity, amount or price paid."
+    ),
+    "Répartition du portefeuille": "How the portfolio is split",
+    "Régions": "Regions",
+    "À travers tes fonds": "Through your funds",
+    "Risque": "Risk",
+    "Trop peu de recul pour le mesurer.": "Too little history to measure it.",
+    "pas de cours": "no price",
+    "Mesuré sur {n} semaines, pour {share} de l'argent.": (
+        "Measured over {n} weeks, for {share} of the money."
+    ),
+    "Ampleur habituelle des mouvements sur un an : {share}.": (
+        "Usual size of moves over a year: {share}."
+    ),
+    "Perte dépassée une semaine sur vingt : {share}.": "Loss exceeded one week in twenty: {share}.",
+    "Quand un fonds Monde bouge de 1 %, il bouge de {n} %.": (
+        "When a World fund moves by 1%, it moves by {n}%."
+    ),
+    "Nombre de paris vraiment différents : {n}.": "Number of truly different bets: {n}.",
+    "Code ISIN du titre, donné par « search_securities ».": (
+        "ISIN code of the security, given by “search_securities”."
+    ),
+    "Rien ne correspond exactement. Titres dont le nom ressemble :": (
+        "No exact match. Securities with a similar name:"
+    ),
+    "Aucun titre trouvé.": "No security found.",
+    "Chercher une action ou un ETF": "Search for a share or an ETF",
+    "Trouve un titre par son nom ou son code ISIN, et dit si Iris a les comptes de la société.": (
+        "Finds a security by its name or ISIN code, and says whether Iris has the company's "
+        "accounts."
+    ),
+    "Lire la fiche d'une société": "Read a company's sheet",
+    "Comptes publiés, indicateurs comparés au passé et aux semblables, points à vérifier, vie "
+    "en bourse, ce qu'en font ses dirigeants et les grands fonds, limites et sources.": (
+        "Published accounts, metrics compared with the past and with peers, points to check, life "
+        "on the stock market, what its insiders and big funds are doing, limits and sources."
+    ),
+    "Voir d'où vient un chiffre": "See where a figure comes from",
+    "Pour un indicateur de la fiche : sa formule, les montants publiés qui le composent, et le "
+    "rapport officiel de chacun.": (
+        "For a metric of the sheet: its formula, the published amounts it is made of, and the "
+        "official report of each."
+    ),
+    "Lire la répartition du portefeuille": "Read how the portfolio is split",
+    "Part de chaque titre, monnaies, régions et risque du portefeuille de la personne, en "
+    "pourcentages. Demande un accord à part, donné dans Iris.": (
+        "Share of each holding, currencies, regions and risk of the person's portfolio, in "
+        "percentages. Needs a separate permission, given in Iris."
+    ),
+    "nom": "name",
+    "nature": "kind",
+    "comptes": "accounts",
+    "oui": "yes",
+    "non": "no",
+    "La personne n'a rien entré dans son portefeuille.": (
+        "The person has not entered anything in their portfolio."
+    ),
+    "Nom ou code ISIN.": "Name or ISIN code.",
+    "Nom de l'indicateur, tel que la fiche l'écrit.": (
+        "Name of the metric, as written in the sheet."
+    ),
+    "Iris n'arrive pas à ouvrir le portefeuille.": "Iris cannot open the portfolio.",
+    "Indicateur inconnu. Ceux de cette fiche : {names}": (
+        "Unknown metric. Those of this sheet: {names}"
+    ),
+    "Son code en bourse, comme « AAPL »": "Its ticker, such as “AAPL”",
+    "Son code ISIN": "Its ISIN code",
+    "Son nom": "Its name",
+    "Cette adresse ne convient pas. Elle commence par « https:// », et la clé va dans son "
+    "propre champ, jamais dans l'adresse.": (
+        "This address will not do. It starts with “https://”, and the key goes in its own field, "
+        "never in the address."
+    ),
+    "Ce site ne répond pas. Vérifie l'adresse et ta connexion.": (
+        "This site does not answer. Check the address and your connection."
+    ),
+    "Ce site refuse ta clé, ou ton abonnement ne donne pas droit à cette demande.": (
+        "This site refuses your key, or your plan does not cover this request."
+    ),
+    "La limite de ton compte chez cette source est atteinte. Réessaie plus tard.": (
+        "Your account with this source has reached its limit. Try again later."
+    ),
+    "Iris n'arrive pas à lire la réponse de ce site.": "Iris cannot read this site's answer.",
+    "Ce site n'a aucun outil qu'Iris puisse employer : il en faut un qui se contente de lire, "
+    "et à qui il suffit de nommer une société.": (
+        "This site has no tool Iris can use: it needs one that only reads, and only needs the "
+        "name of a company."
+    ),
+    "Dix sources au plus. Débranches-en une d'abord.": "Ten sources at most. Disconnect one first.",
+    "Iris n'a pas pu enregistrer cette source sur ce PC.": (
+        "Iris could not save this source on this computer."
+    ),
+    "Ce fichier ne se lit pas. Choisis un fichier texte, souvent « SKILL.md ».": (
+        "This file cannot be read. Choose a text file, often “SKILL.md”."
+    ),
+    "Ce fichier ne contient pas de consignes.": "This file contains no instructions.",
+    "Cette méthode est trop longue pour l'IA d'Iris : 14 000 caractères au plus.": (
+        "This method is too long for Iris's AI: 14,000 characters at most."
+    ),
+    "Tu as déjà cette méthode.": "You already have this method.",
+    "Trente méthodes au plus. Retires-en une d'abord.": "Thirty methods at most. Remove one first.",
+    "Iris n'a pas pu enregistrer cette méthode sur ce PC.": (
+        "Iris could not save this method on this computer."
+    ),
+    "Iris donne des faits vérifiés sur des sociétés et des ETF : comptes publiés, cours, "
+    "risque. Cherche d'abord le titre, puis lis sa fiche. Chaque chiffre cité doit venir d'Iris "
+    "ou porter sa propre source. Si un chiffre manque, dis-le, ne l'invente pas. Iris n'est pas "
+    "un conseiller financier : ne dis ni d'acheter, ni de vendre.": (
+        "Iris gives verified facts about companies and ETFs: published accounts, prices, risk. "
+        "Search for the security first, then read its sheet. Every figure quoted must come from "
+        "Iris or carry its own source. If a figure is missing, say so, do not make it up. Iris is "
+        "not a financial adviser: do not say to buy or to sell."
+    ),
+    "La personne n'a pas autorisé cet accès, ou l'a retiré. Elle peut le donner dans Iris : "
+    "Portfolio, puis le bouton « Plug-ins ».": (
+        "The person has not allowed this access, or has removed it. They can grant it in Iris: "
+        "Portfolio, then the “Plug-ins” button."
+    ),
+    "Iris n'a pas les comptes de ce titre. Utilise « search_securities » pour trouver un titre "
+    "dont « comptes » vaut oui.": (
+        "Iris does not have the accounts of this security. Use “search_securities” to find one "
+        "whose “accounts” says yes."
+    ),
+    "Les données ne sont pas encore sur ce PC, et Iris n'arrive pas à les télécharger.": (
+        "The data is not on this PC yet, and Iris cannot download it."
+    ),
+    "Les comptes de cette société ne se lisent pas.": "This company's accounts cannot be read.",
+    "Aucun exercice complet n'est publié : Iris n'a pas de fiche.": (
+        "No full financial year has been published: Iris has no sheet."
+    ),
+    "Fiches de sociétés vérifiées par Iris, avec la source de chaque chiffre.": (
+        "Company sheets verified by Iris, with the source of every figure."
+    ),
+    "Claude peut chercher une action ou un ETF, lire la fiche d'une société calculée sur ton "
+    "PC, et voir d'où vient chaque chiffre. Tout est en lecture seule. La répartition de ton "
+    "portefeuille n'est lisible, en pourcentages, que si tu l'acceptes dans Iris. Tu peux "
+    "couper l'accès dans Iris à tout moment.": (
+        "Claude can search for a share or an ETF, read a company's sheet computed on your "
+        "computer, and see where each figure comes from. Everything is read-only. How your "
+        "portfolio is split can be read, in percentages, only if you allow it in Iris. You can "
+        "remove access in Iris at any time."
+    ),
+    "Ce paquet ne contient aucun programme. Claude lance celui d'Iris, déjà installé sur ce PC "
+    ":\n{program}\n": (
+        "This package contains no program. Claude runs the one from Iris, already installed on "
+        "this computer:\n{program}\n"
+    ),
+    "Son rapport annuel, ouvert par toi": "Its annual report, opened by you",
+    "Ouvrir ses comptes": "Open its accounts",
+    "Exercices lus : {years}.": "Financial years read: {years}.",
+    "Un rapport plus récent met la fiche à jour. Celui de l'année d'avant lui ajoute une année.": (
+        "A newer report updates the sheet. The one from the year before adds a year to it."
+    ),
+    "Iris n'a pas les comptes de cette société : aucune source gratuite ne lui permet de les "
+    "partager. Mais une société cotée en Europe doit publier son rapport annuel dans un fichier "
+    "que les programmes savent lire.": (
+        "Iris does not have this company's accounts: no free source lets it share them. But a "
+        "company listed in Europe must publish its annual report in a file that programs can read."
+    ),
+    "Sur son site, cherche « ESEF » ou « XHTML » près du rapport annuel, télécharge le fichier "
+    "(.zip, .xbri ou .xhtml), puis ouvre-le ici. Il reste sur ce PC.": (
+        "On its website, look for “ESEF” or “XHTML” next to the annual report, download the file "
+        "(.zip, .xbri or .xhtml), then open it here. It stays on this PC."
+    ),
+    "Ouvrir son rapport annuel": "Open its annual report",
+    "Ouvrir un autre rapport": "Open another report",
+    "C'est la bonne société : le garder": "It is the right company: keep it",
+    "Rapports officiels (*.zip *.xbri *.xhtml *.html)": (
+        "Official reports (*.zip *.xbri *.xhtml *.html)"
+    ),
+    "Iris lit le rapport…": "Iris is reading the report…",
+    "Iris n'a pas trouvé de comptes dans ce fichier. Il lui faut le fichier officiel, souvent un "
+    ".zip, pas le PDF ni un aperçu.": (
+        "Iris found no accounts in this file. It needs the official file, often a .zip, not the "
+        "PDF nor a preview."
+    ),
+    "Les chiffres de ce fichier se contredisent : Iris préfère ne pas s'en servir.": (
+        "The figures in this file contradict each other: Iris prefers not to use them."
+    ),
+    "Le numéro officiel écrit dans ce fichier n'est pas celui de cette société. C'est peut-être "
+    "le rapport d'une autre, ou celui d'une filiale. Il arrive aussi qu'une société se trompe "
+    "de numéro : regarde le nom sur la première page.": (
+        "The official number written in this file is not this company's. It may be the report of "
+        "another company, or of a subsidiary. Companies also sometimes write the wrong number: "
+        "check the name on the first page."
+    ),
+    "Iris n'a pas pu enregistrer ces comptes sur ce PC.": (
+        "Iris could not save these accounts on this PC."
+    ),
+    "Exercice terminé le {end}, lu dans le rapport que tu as ouvert.": (
+        "Financial year ended {end}, read in the report you opened."
+    ),
+    "Le numéro officiel écrit dedans est bien celui de cette société.": (
+        "The official number written in it is indeed this company's."
+    ),
+    "Iris n'a pas pu vérifier que c'est bien celui de cette société.": (
+        "Iris could not check that it is this company's."
+    ),
+    "un fichier ouvert sur ce PC.": "a file opened on this PC.",
+    "Un rapport plus récent est déjà sorti : tant que tu ne l'as pas ouvert, Iris ne compare "
+    "pas le cours à ces comptes.": (
+        "A more recent report is already out: until you open it, Iris does not compare the price "
+        "with these accounts."
+    ),
+    "comptes trop anciens": "accounts too old",
+    "Iris n'a pas pu l'enregistrer : le coffre à mots de passe de ce PC ne répond pas.": (
+        "Iris could not save it: this PC's password vault is not answering."
+    ),
+    "Pourquoi tu as {name}": "Why you hold {name}",
+    "Une phrase suffit. Écrite maintenant, elle te dira plus tard si ta raison tenait, sans que "
+    "ta mémoire l'arrange. Elle est chiffrée sur ce PC : aucune IA ne la lit.": (
+        "One sentence is enough. Written now, it will tell you later whether your reason held, "
+        "without your memory tidying it up. It is encrypted on this PC: no AI reads it."
+    ),
+    "Pourquoi je l'ai": "Why I hold it",
+    "Exemple : ses ventes grandissent plus vite que celles de ses concurrents.": (
+        "Example: its sales grow faster than its competitors'."
+    ),
+    "Ce qui me ferait changer d'avis": "What would change my mind",
+    "Exemple : si ses ventes ralentissent deux trimestres de suite.": (
+        "Example: if its sales slow down two quarters in a row."
+    ),
+    "Pourquoi tu les as": "Why you hold them",
+    "Écris ta raison, et ce qui te ferait changer d'avis. Iris te montrera ce qui s'est passé "
+    "depuis, sans dire si tu avais raison.": (
+        "Write your reason, and what would change your mind. Iris will show you what has happened "
+        "since, without saying whether you were right."
+    ),
+    "Écrire pourquoi": "Write why",
+    "Ta raison de l'avoir": "Your reason for holding it",
+    "Ce jour-là": "On that day",
+    "Iris ne dit pas si ta raison tient encore : ces chiffres sont là pour t'aider.": (
+        "Iris does not say whether your reason still holds: these figures are there to help you."
+    ),
+    "« {text} »": "“{text}”",
+    "Ce qui te ferait changer d'avis : « {text} »": "What would change your mind: “{text}”",
+    "Relue pour la dernière fois le {day}. Est-ce toujours vrai ?": (
+        "Last reread on {day}. Is it still true?"
+    ),
+    "Écrit le {day}.": "Written on {day}.",
+    "Trop tôt, ou pas de cours, pour dire ce que le titre a fait.": (
+        "Too early, or no price, to say what it has done."
+    ),
+    "Depuis, son cours : {own}.": "Since then, its price: {own}.",
+    "Toujours vrai": "Still true",
+    "Retient que tu l'as relue aujourd'hui": "Records that you reread it today",
+    "Iris ne connaît pas les comptes publiés à cette date.": (
+        "Iris does not know the accounts published at that date."
+    ),
+    "Aucun nouveau compte n'est sorti depuis.": "No new accounts have come out since.",
+    "Comptes connus ce jour-là : douze mois jusqu'au {then}. Aujourd'hui : {now}.": (
+        "Accounts known on that day: twelve months to {then}. Today: {now}."
+    ),
+    "Effacer": "Erase",
+    "Voir les {n} titres": "See all {n} securities",
+    "Ce que font ses dirigeants": "What its insiders are doing",
+    "Du {start} au {end}, d'après leurs déclarations :": (
+        "From {start} to {end}, according to their filings:"
+    ),
+    "Un dirigeant ou administrateur a acheté des actions, pour {value}.": (
+        "One officer or director bought shares, for {value}."
+    ),
+    "{n} dirigeants ou administrateurs ont acheté des actions, pour {value}.": (
+        "{n} officers or directors bought shares, for {value}."
+    ),
+    "Aucun dirigeant ni administrateur n'a acheté d'actions.": (
+        "No officer or director bought shares."
+    ),
+    "Un dirigeant ou administrateur en a vendu, pour {value}.": (
+        "One officer or director sold some, for {value}."
+    ),
+    "{n} dirigeants ou administrateurs en ont vendu, pour {value}.": (
+        "{n} officers or directors sold some, for {value}."
+    ),
+    "Aucun n'en a vendu.": "None of them sold any.",
+    "Part prévue à l'avance par un calendrier : {share}.": (
+        "Share planned in advance on a schedule: {share}."
+    ),
+    "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une maison, ne pas tout "
+    "garder au même endroit. Un achat en dit un peu plus, sans rien garantir. Iris ne compte ni "
+    "les actions reçues comme salaire, ni les opérations de moins de 10 000 dollars. Un "
+    "administrateur déclare aussi celles d'un fonds qu'il représente.": (
+        "An insider sells for many reasons: paying a tax, buying a house, not keeping everything "
+        "in one place. A purchase says a little more, without guaranteeing anything. Iris counts "
+        "neither shares received as pay nor trades under 10,000 dollars. A director also reports "
+        "those of a fund they represent."
+    ),
+    "Voir leurs déclarations": "See their filings",
+    "Ce que font les grands fonds": "What big funds are doing",
+    "Au {day}, {n} grands gérants de fonds déclaraient en détenir, pour {value} en tout. Les "
+    "plus gros : {names}.": (
+        "On {day}, {n} big fund managers reported holding some, worth {value} in all. The "
+        "largest: {names}."
+    ),
+    "L'action a été divisée, a changé de forme ou est arrivée en bourse pendant ce trimestre : "
+    "Iris ne compare pas avec le précédent.": (
+        "The share was split, changed form or joined the stock market during that quarter: Iris "
+        "makes no comparison with the previous one."
+    ),
+    "En trois mois, {more} en ont pris davantage et {fewer} ont réduit leur part. Nombre "
+    "d'actions qu'ils détiennent ensemble : {change}.": (
+        "In three months, {more} added to their holding and {fewer} cut theirs. Number of shares "
+        "they hold together: {change}."
+    ),
+    "Un gérant donne sa liste jusqu'à 45 jours après la fin du trimestre : tout a pu changer "
+    "depuis. Beaucoup suivent un indice et achètent sans juger la société. N'y sont ni les "
+    "paris à la baisse, ni la plupart des fonds européens.": (
+        "A manager files its list up to 45 days after the quarter ends: everything may have "
+        "changed since. Many follow an index and buy without judging the company. Neither bets on "
+        "a fall nor most European funds are included."
+    ),
+    "Voir les listes officielles": "See the official lists",
+    "Voir le cours en direct": "See the live price",
+    "Ouvre dans ton navigateur la page de la bourse Tradegate, à Berlin : en euros, en anglais. "
+    "Elle verra quel titre tu regardes.": (
+        "Opens the page of the Tradegate stock exchange, in Berlin, in your browser: in euros, in "
+        "English. It will see which security you are looking at."
+    ),
+    "Ce calcul suppose des semaines qui ne dépendent pas l'une de l'autre. Avec une crise au "
+    "milieu, la vraie fourchette est plus large.": (
+        "This assumes weeks that do not depend on each other. With a crisis in the middle, the "
+        "true range is wider."
+    ),
+    "Un texte qui dit comment lire une société. L'IA d'Iris l'applique à la fiche. Iris retire "
+    "les phrases où il reconnaît un chiffre absent de la fiche, un conseil ou un lien, mais ce "
+    "contrôle ne voit pas tout.": (
+        "A text that says how to read a company. Iris's AI applies it to the sheet. Iris removes "
+        "the sentences where it recognises a figure missing from the sheet, advice or a link, but "
+        "this check does not catch everything."
+    ),
+    "trésorerie et placements réunis": "cash and investments together",
+    "actions d'autres sociétés": "shares of other companies",
+    "Trésorerie + placements à court terme, s'ils sont publiés ; sinon trésorerie et placements "
+    "réunis.": (
+        "Cash + short-term investments, when they are published; otherwise cash and investments "
+        "together."
+    ),
+    "Elle détient aussi des actions d'autres sociétés, qui ne sont pas comptées ici : elle a "
+    "peut-être plus d'argent disponible, donc moins de dette nette.": (
+        "It also holds shares of other companies, which are not counted here: it may have more "
+        "cash available, and so less net debt."
+    ),
+    "Le relevé montre une date ou un prix de vente : tu as peut-être déjà revendu ce titre.": (
+        "The statement shows a sale date or price: you may already have sold this security."
+    ),
+    "Le relevé ne dit pas clairement si un ordre a été exécuté en entier : vérifie la quantité.": (
+        "The statement does not clearly say whether an order was fully executed: check quantity."
+    ),
+    "Ce titre est dans plusieurs tableaux du relevé : vérifie qu'il n'est pas compté deux fois.": (
+        "This security appears in several tables of the statement: check that it is not counted "
+        "twice."
+    ),
+    "Iris n'arrive pas à ouvrir ce que tu avais écrit : un autre programme tient le fichier, ou "
+    "sa clé manque. Si tu écris une nouvelle raison et qu'il ne s'ouvre toujours pas, il est "
+    "mis de côté, pas effacé.": (
+        "Iris cannot open what you had written: another program is holding the file, or its key "
+        "is missing. If you write a new reason and it still does not open, it is set aside, not "
+        "deleted."
+    ),
+    "Il est chiffré, et sa clé est rangée dans le coffre à mots de passe de ce PC. Ce coffre ne "
+    "répond pas, la clé n'y est plus, ou un autre programme tient le fichier. Réessaie, puis "
+    "redémarre ton ordinateur : rien n'a été effacé.": (
+        "It is encrypted, and its key is kept in this PC's password vault. The vault does not "
+        "answer, the key is no longer there, or another program is holding the file. Try again, "
+        "then restart your computer: nothing has been deleted."
+    ),
+    "Ce que tu avais écrit sur ce titre sera effacé aussi. Pour changer un nombre ou une date, "
+    "choisis plutôt « Corriger ».": (
+        "What you had written about this security will be deleted too. To change a number or a "
+        "date, choose “Edit” instead."
+    ),
+    "Toutes les quatre heures, Iris demande à GitHub ses fichiers communs, les mêmes pour tout "
+    "le monde. GitHub voit l'adresse Internet de ton PC. Ton portefeuille et tes recherches ne "
+    "partent jamais. Ouvrir la fiche d'une société américaine demande les comptes de tout son "
+    "métier : GitHub peut voir ce métier, jamais la société. L'éteindre met le module en pause.": (
+        "Every four hours, Iris asks GitHub for its shared files, the same for everyone. GitHub "
+        "sees your PC's Internet address. Your portfolio and your searches never leave. Opening "
+        "the sheet of an American company asks for the accounts of its whole line of business: "
+        "GitHub can see that line of business, never the company. Switching this off pauses the "
+        "module."
+    ),
+    "Hors des États-Unis, Iris trouve des sociétés, mais presque jamais le document officiel "
+    "qu'il exige pour les montrer. Il les suit seulement dans le bilan.": (
+        "Outside the United States, Iris finds companies, but almost never the official document "
+        "it requires before showing them. It only follows them in the track record."
+    ),
+    "En un an, en {currency} : {own}, contre {world} pour un fonds Monde. L'action est comptée "
+    "sans ses dividendes, alors que le fonds garde les siens : c'est un peu sévère avec elle.": (
+        "Over a year, in {currency}: {own}, against {world} for a World fund. The share is "
+        "counted without its dividends, while the fund keeps its own: this is a little harsh on "
+        "the share."
+    ),
+    "Depuis, son cours : {own}, contre {world} pour un fonds Monde. Le fonds garde ses "
+    "dividendes, ceux de ton titre ne sont pas comptés : c'est un peu sévère avec lui.": (
+        "Since then, its price: {own}, against {world} for a World fund. The fund keeps its "
+        "dividends, those of your security are not counted: this is a little harsh on it."
+    ),
+    "Pour comparer : {cost} placés les mêmes jours dans un fonds Monde vaudraient {world}. "
+    "Placés dans tes titres, ils valent {value}, sans les dividendes que tu as reçus. Le fonds, "
+    "lui, garde les siens.": (
+        "For comparison: {cost} put in a World fund on the same days would be worth {world}. Put "
+        "in your securities, it is worth {value}, without the dividends you received. The fund "
+        "keeps its own."
+    ),
+    "En {currency}, sans les dividendes versés par ce titre. Le fonds Monde, lui, garde les "
+    "siens.": (
+        "In {currency}, without the dividends this security paid out. The World fund keeps its own."
+    ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",
@@ -2031,12 +2811,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Rien trouvé": "Nothing found",
     (
-        "Essaie avec moins de mots, ou avec le nom de la société plutôt que celui de sa marque : "
-        "Google, par exemple, appartient à Alphabet. Le plus sûr est le code ISIN, écrit sur le "
-        "relevé de ton courtier."
+        "Essaie avec moins de mots, ou avec le nom de la société plutôt que celui de sa marque. "
+        "Parmi les codes courts, comme CW8 ou AAPL, Iris ne connaît que les plus courants. Le plus "
+        "sûr est le code ISIN, écrit sur le relevé de ton courtier."
     ): (
-        "Try fewer words, or the name of the company rather than its brand: Google, for instance, "
-        "belongs to Alphabet. The safest way is the ISIN code, written on your broker's statement."
+        "Try fewer words, or the name of the company rather than its brand. Among short codes, "
+        "such as CW8 or AAPL, Iris only knows the most common ones. The safest way is the ISIN "
+        "code, written on your broker's statement."
     ),
     "Le code ISIN": "The ISIN code",
     (
@@ -2093,11 +2874,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "dividends."
     ),
     (
-        "« 2x », « Leveraged » ou « Inverse » : ces ETF multiplient les hausses et les pertes, ou "
-        "parient sur la baisse. Ils sont faits pour un jour, pas pour épargner."
+        "« 2x », « Leveraged », « Inverse », « Short » ou « Bear » : ces ETF multiplient les "
+        "hausses et les pertes, ou parient sur la baisse. Ils sont faits pour un jour, pas pour "
+        "épargner."
     ): (
-        "“2x”, “Leveraged” or “Inverse”: these ETFs multiply gains and losses, or bet on a fall. "
-        "They are made for a single day, not for saving."
+        "“2x”, “Leveraged”, “Inverse”, “Short” or “Bear”: these ETFs multiply gains and losses, or "
+        "bet on a fall. They are made for a single day, not for saving."
     ),
     # Onglet « Actualité » (shared/launcher/news_page.py) et liens vers la presse
     "Robotique": "Robotics",
@@ -2109,13 +2891,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "regulators: the reason for a fall may be there."
     ),
     (
-        "Cours jusqu'au {day}. Iris ne sait pas pourquoi un prix bouge : l'onglet « Actualité » "
-        "donne des pistes, pas des preuves. Un lien mesuré n'est pas une cause, et il peut se "
-        "défaire. Les sujets sont les mêmes pour tous, et aucun n'est retiré quand il baisse."
+        "« 1 mois » va du {start} au {day}, dernier jour de cours connu. Iris ne sait pas pourquoi "
+        "un prix bouge : l'onglet « Actualité » donne des pistes, pas des preuves. Un lien mesuré "
+        "n'est pas une cause, et il peut se défaire. Les sujets sont les mêmes pour tous, et aucun "
+        "n'est retiré quand il baisse."
     ): (
-        'Prices up to {day}. Iris does not know why a price moves: the "News" tab gives leads, not '
-        "proof. A measured link is not a cause, and it can break. The topics are the same for "
-        "everyone, and none is removed when it falls."
+        '"1 month" runs from {start} to {day}, the last day with known prices. Iris does not know '
+        'why a price moves: the "News" tab gives leads, not proof. A measured link is not a cause, '
+        "and it can break. The topics are the same for everyone, and none is removed when it falls."
     ),
     "Actualité": "News",
     "Dans l'actualité": "In the news",
@@ -2132,6 +2915,20 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ): (
         "Iris has received nothing these past few days. It will try again by itself in a few "
         "hours, if your computer is online."
+    ),
+    (
+        "La source qui relève la presse est en panne. Ton ordinateur n'y est pour rien : "
+        "l'actualité reviendra toute seule."
+    ): (
+        "The source that collects the press is down. Your computer has nothing to do with it: the "
+        "news will come back by itself."
+    ),
+    (
+        "Frais annoncés, sans le coût de l'échange avec la banque qui s'y ajoute chaque année : le "
+        "total est écrit dans le document d'informations clés du produit."
+    ): (
+        "Announced fees, without the cost of the swap with the bank, added every year: the total "
+        "is written in the product's key information document."
     ),
     (
         "Un sujet dont on parle n'est pas un sujet qui rapporte. Iris sépare ce que la presse "
@@ -2155,14 +2952,19 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce qu'on peut en supposer": "What can be assumed from it",
     "Ce que les prix ont fait depuis": "What prices have done since",
     (
-        "« Comme prévu » ou « À l'inverse » : le mouvement dépasse ce que ce prix fait d'habitude, "
-        "une fois retiré celui de toute la bourse. Même « Comme prévu » ne prouve pas que "
-        "l'événement en est la cause."
+        "« Comme prévu » ou « À l'inverse » : le mouvement dépasse nettement ce que ce prix fait "
+        "d'habitude, une fois retiré celui de toute la bourse. « Plutôt » : le hasard en fait "
+        "autant une fois sur trois. Même « Comme prévu » ne prouve pas que l'événement en est la "
+        "cause. Dans une autre devise, le résultat peut changer : le cours de la devise compte "
+        "aussi."
     ): (
-        '"As expected" or "Opposite": the move is bigger than what this price usually does, once '
-        'the whole market\'s move is removed. Even "As expected" does not prove that the event is '
-        "the cause."
+        '"As expected" or "Opposite": the move is clearly bigger than what this price usually '
+        'does, once the whole market\'s move is removed. "Rather": chance alone does as much one '
+        'time in three. Even "As expected" does not prove that the event is the cause. In another '
+        "currency the result can change: the exchange rate counts too."
     ),
+    "Plutôt comme prévu": "Rather as expected",
+    "Plutôt à l'inverse": "Rather the opposite",
     "Ce qui rendrait ces suppositions fausses": "What would make these assumptions wrong",
     "Attendu": "Expected",
     "Prix": "Price",
@@ -2180,13 +2982,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au {day}. "
-        "Iris compte les titres et ne lit pas les articles : un titre peut se tromper, et un même "
-        "texte repris par plusieurs sites n'est compté qu'une fois. La liste des événements et des "
-        "suppositions est écrite d'avance, la même pour tous."
+        "Iris compte les titres et ne lit pas les articles : un titre peut se tromper. Elle les "
+        "range d'après leurs mots : environ un sur quinze est mal rangé. Un même titre repris par "
+        "plusieurs sites n'est compté qu'une fois, sauf s'il est réécrit. La liste des événements "
+        "et des suppositions est écrite d'avance, la même pour tous."
     ): (
         "Based on {titles} headlines in English, read on {sites} sites around the world up to "
-        "{day}. Iris counts headlines and does not read the articles: a headline can be wrong, and "
-        "the same text carried by several sites is counted once. The list of events and "
+        "{day}. Iris counts headlines and does not read the articles: a headline can be wrong. It "
+        "sorts them by their words: about one in fifteen is in the wrong place. The same headline "
+        "carried by several sites is counted once, unless it is rewritten. The list of events and "
         "assumptions is written in advance, the same for everyone."
     ),
     "On commence à en parler": "Starting to be noticed",
@@ -2344,11 +3148,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Iris does not know the ten-year rate of a year ago."
     ),
     (
-        "Une fois l'inflation attendue retirée, il reste {rate} par an. Plus ce chiffre monte, "
-        "plus l'or, qui ne verse rien, a de la concurrence."
+        "Sur dix ans, une fois retirée la hausse des prix qu'attendent les marchés, il reste "
+        "{rate} par an. Plus ce chiffre monte, plus l'or, qui ne verse rien, a de la concurrence."
     ): (
-        "Once expected inflation is taken out, {rate} a year is left. The higher this figure, the "
-        "more competition for gold, which pays nothing."
+        "Over ten years, once the price rises that markets expect are taken out, {rate} a year is "
+        "left. The higher this figure, the more competition for gold, which pays nothing."
     ),
     (
         "Prêter deux ans rapporte plus que prêter dix ans. C'est rare, et cela a souvent précédé "
@@ -2383,16 +3187,23 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un an plus tôt": "A year earlier",
     "Où sont les fonds qui parient": "Where hedge funds stand",
     (
-        "Chaque semaine, les États-Unis publient ce que les fonds spéculatifs ont acheté et vendu "
-        "à terme. Quand ils penchent beaucoup plus que d'habitude d'un côté, un changement d'avis "
-        "peut faire bouger le prix très vite dans l'autre sens."
+        "Deux fois par semaine, les États-Unis publient ce que les fonds spéculatifs ont acheté et "
+        "vendu à terme. Quand ils penchent beaucoup plus que d'habitude d'un côté, un changement "
+        "d'avis peut faire bouger le prix très vite dans l'autre sens."
     ): (
-        "Every week, the United States publishes what hedge funds have bought and sold on futures "
-        "markets. When they lean much further than usual to one side, a change of mind can move "
-        "the price very fast the other way."
+        "Twice a week, the United States publishes what hedge funds have bought and sold on "
+        "futures markets. When they lean much further than usual to one side, a change of mind can "
+        "move the price very fast the other way."
     ),
     "Bien plus acheteurs que d'habitude": "Buying far more than usual",
     "Bien moins acheteurs que d'habitude": "Buying far less than usual",
+    "Cours et chiffres de la bourse": "Stock market prices and figures",
+    "Au {day}": "As of {day}",
+    "Relevé du {day}": "Count of {day}",
+    "Iris n'a rien reçu de plus récent.": "Iris has received nothing newer.",
+    "Jamais aussi acheteurs depuis trois ans.": "Never bought this much in three years.",
+    "Jamais aussi peu acheteurs depuis trois ans.": "Never bought this little in three years.",
+    "« Un mois » va du {start} au {end}.": '"One month" runs from {start} to {end}.',
     "Plus acheteurs que {share} des semaines depuis trois ans.": (
         "Buying more than in {share} of the weeks of the past three years."
     ),
@@ -2442,9 +3253,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ton portefeuille": "Your portfolio",
     "Ampleur habituelle des mouvements sur un an": "Usual size of its moves over a year",
     "Avec cet achat, sans rien enregistrer :": "With this purchase, nothing saved:",
-    "Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines.": (
-        "With today's portfolio, over the last {n} weeks."
+    (
+        "Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines. C'est une seule "
+        "période : une autre, plus agitée, donnerait des pertes plus fortes."
+    ): (
+        "With today's portfolio, over the last {n} weeks. This is a single period: a rougher one "
+        "would give bigger losses."
     ),
+    (
+        "Ces pertes reposent sur les {n} pires semaines seulement : ce sont des ordres de "
+        "grandeur, pas des limites."
+    ): ("These losses rest on the {n} worst weeks only: they are rough figures, not limits."),
     "Avec {n} semaines, sa vraie valeur se trouve entre {low} et {high}, 95 fois sur 100.": (
         "With {n} weeks, its true value lies between {low} and {high}, 95 times out of 100."
     ),
@@ -2458,6 +3277,30 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Ce prix est peut-être le cours du jour, pas celui que tu as payé : vérifie-le.": (
         "This may be the day's price, not the one you paid: check it."
+    ),
+    (
+        "Un nombre de cette ligne se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un "
+        "peu plus de 1 dans un autre. Vérifie la quantité et le prix."
+    ): (
+        "A number on this line can be read two ways: “1,234” is 1234 in one country, and a little "
+        "over 1 in another. Check the quantity and the price."
+    ),
+    "La quantité fois le cours ne donne pas le montant écrit à côté : vérifie ces nombres.": (
+        "The quantity times the price does not give the amount written beside it: check these "
+        "numbers."
+    ),
+    "Le relevé ne dit pas si cette date commence par le jour ou par le mois : vérifie-la.": (
+        "The statement does not say whether this date starts with the day or the month: check it."
+    ),
+    (
+        "Le relevé montre aussi un transfert, une division ou des actions gratuites pour ce "
+        "titre : vérifie la quantité et le prix payé."
+    ): (
+        "The statement also shows a transfer, a split or free shares for this security: check the "
+        "quantity and the price paid."
+    ),
+    "Opérations annulées ou pas encore faites, laissées de côté : {n}.": (
+        "Orders cancelled or not carried out yet, left out: {n}."
     ),
     "Ce qu'une mauvaise période te coûterait": "What a bad spell would cost you",
     "Ce relevé ne se lit pas": "This statement can't be read",
@@ -2478,21 +3321,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Cours de clôture jusqu'au {day}, convertis au taux officiel du jour.": (
         "Closing prices up to {day}, converted at the official rate of the day."
     ),
-    (
-        "D'après le pays de chaque société et le nom de chaque fonds. Iris n'a pas la liste de ce "
-        "que contiennent les fonds : elle n'est pas gratuite."
-    ): (
-        "Based on each company's country and each fund's name. Iris doesn't have the list of what "
-        "funds hold: it isn't free."
-    ),
     "D'autres titres correspondent : ajoute un mot, ou tape le code ISIN.": (
         "Other securities match: add a word, or type the ISIN code."
     ),
     "Date d'achat, si tu la connais": "Purchase date, if you know it",
     "De quelles monnaies il dépend": "Which currencies it depends on",
     "Devise": "Currency",
-    "Devise des cours, des idées, des tendances et du portefeuille": (
-        "Currency of prices, ideas, trends and the portfolio"
+    "Devise des cours, des sociétés, des tendances et du portefeuille": (
+        "Currency of prices, companies, trends and the portfolio"
     ),
     "Devise payée": "Currency paid",
     "Diversification": "Diversification",
@@ -2519,14 +3355,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "{names}"
     ),
     "Garder {name}": "Keep {name}",
-    (
-        "Il est chiffré, et sa clé est rangée dans le coffre à mots de passe de ce PC. Ce coffre "
-        "ne répond pas, ou la clé n'y est plus. Redémarre d'abord ton ordinateur : rien n'a été "
-        "effacé."
-    ): (
-        "It is encrypted, and its key is kept in this PC's password vault. The vault isn't "
-        "answering, or the key is gone. Restart your computer first: nothing has been deleted."
-    ),
     (
         "Il faut un an de cours pour au moins la moitié de ton argent. Un chiffre calculé sur "
         "moins de temps serait surtout du hasard."
@@ -2600,8 +3428,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Yours: {own}. A World fund's, over the same weeks: {world}."
     ),
     "Lecture du relevé…": "Reading the statement…",
-    "Les idées sont cherchées en euros et en dollars. Voici la liste en euros.": (
-        "Ideas are searched in euros and US dollars. Here is the list in euros."
+    "Iris cherche en euros et en dollars. Voici la liste en euros.": (
+        "Iris searches in euros and US dollars. Here is the list in euros."
     ),
     "Mouvement quand un fonds Monde bouge de 10 %": "Move when a World fund moves by 10%",
     "Mouvements": "Moves",
@@ -2611,13 +3439,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Part du risque de la ligne la plus lourde": "Share of the risk carried by the heaviest line",
     "Pas assez de recul pour mesurer le risque": "Not enough history to measure the risk",
     "Pas de cours": "No price",
-    (
-        "Pour comparer : {cost} placés les mêmes jours dans un fonds Monde vaudraient {world}. "
-        "Placés dans tes titres, ils valent {value}."
-    ): (
-        "For comparison: {cost} put in a World fund on the same days would be worth {world}. Put "
-        "in your securities, it is worth {value}."
-    ),
     "Prix payé par titre": "Price paid per share",
     "Quand un fonds Monde bouge de 10 %, il bouge d'environ {move}.": (
         "When a World fund moves by 10%, it moves by about {move}."
@@ -2783,6 +3604,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "into .xlsx."
     ),
     "Ce fichier est trop gros pour être un relevé.": "This file is too big to be a statement.",
+    (
+        "Ce fichier est trop long pour être lu en entier, et une vente oubliée fausserait tout. "
+        "Exporte une période plus courte, ou la liste de ce que tu détiens."
+    ): (
+        "This file is too long to be read in full, and a missed sale would make everything wrong. "
+        "Export a shorter period, or the list of what you hold."
+    ),
     "Ce fichier est protégé par un mot de passe. Enregistre-le sans, puis réessaie.": (
         "This file is password-protected. Save it without one, then try again."
     ),
@@ -2977,6 +3805,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Exercice terminé le {end}, comptes publiés le {day}.": (
         "Financial year ended {end}, accounts published on {day}."
     ),
+    "Iris connaît aussi ses chiffres jusqu'au {day}, mais il lui manque une période d'avant pour "
+    "en faire douze mois : cette fiche est donc en retard.": (
+        "Iris also knows its figures up to {day}, but an earlier period is missing to make twelve "
+        "months of them: this sheet is therefore behind."
+    ),
+    "Fiche calculée par Iris le {day}.": "Sheet calculated by Iris on {day}.",
     "normes comptables américaines": "US accounting standards",
     "normes comptables internationales": "international accounting standards",
     "comptes en {currency}": "accounts in {currency}",
@@ -2988,7 +3822,166 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Bénéfice": "Profit",
     "Argent encaissé par l'activité": "Cash brought in by the business",
     "Total de ce que la société possède": "Everything the company owns",
-    "Ce qu'il faut regarder d'abord": "What to look at first",
+    "La société sous cinq angles": "The company from five angles",
+    "1. Son activité": "1. Its business",
+    "2. Sa santé financière": "2. Its financial health",
+    "3. Son prix": "3. Its price",
+    "4. Sa vie en bourse": "4. Its life on the stock market",
+    "5. Ce qui peut changer": "5. What may change",
+    "Points à vérifier dans ses comptes : {n}, détaillés plus bas.": (
+        "Points to check in its accounts: {n}, detailed below."
+    ),
+    "Ce que son prix raconte": "What its price tells you",
+    "Pourquoi il a bougé": "Why it moved",
+    "Ce qu'il suppose": "What it assumes",
+    "Ce qu'il faut": "What it takes",
+    "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque date. Une "
+    "vente ou une perte exceptionnelle peut le fausser.": (
+        "Calculated by Iris, for a constant number of shares, with the accounts already out on "
+        "each date. A one-off sale or loss can distort it."
+    ),
+    "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses bénéfices "
+    "ont fait {results}, et le prix payé pour un même bénéfice {multiple} : de {before} à "
+    "{now} fois.": (
+        "{start}, its price has {moved} by {change} (in {currency}). Over the same time, its "
+        "profits did {results}, and the price paid for each unit of profit {multiple}: from "
+        "{before} to {now} times."
+    ),
+    "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses ventes ont "
+    "fait {results}, et le prix payé pour les mêmes ventes {multiple} : de {before} à {now} "
+    "fois. Elle n'a pas de bénéfice à comparer.": (
+        "{start}, its price has {moved} by {change} (in {currency}). Over the same time, its "
+        "sales did {results}, and the price paid for each unit of sales {multiple}: from {before} "
+        "to {now} times. It has no profit to compare with."
+    ),
+    "Depuis son plus haut du {day}": "Since its high of {day}",
+    "Depuis le {day}": "Since {day}",
+    "baissé": "fallen",
+    "monté": "risen",
+    "Ses résultats publiés n'expliquent donc pas cette baisse : les acheteurs attendent moins de "
+    "la suite, ou trouvaient l'action trop chère. Iris ne sait pas s'ils ont raison.": (
+        "So its published results do not explain this fall: buyers expect less from the future, "
+        "or found the share too expensive. Iris does not know whether they are right."
+    ),
+    "Cette baisse suit donc surtout celle de ses résultats.": (
+        "So this fall mostly follows the fall in its results."
+    ),
+    "Cette hausse vient donc surtout d'un prix payé plus cher, pas de ses résultats : elle repose "
+    "sur ce que les acheteurs attendent.": (
+        "So this rise mostly comes from buyers paying more, not from its results: it rests on "
+        "what they expect."
+    ),
+    "Cette hausse suit donc surtout celle de ses résultats.": (
+        "So this rise mostly follows the rise in its results."
+    ),
+    "Ses résultats et ce que les acheteurs acceptent de payer y sont tous deux pour beaucoup.": (
+        "Its results and what buyers are willing to pay both have a lot to do with it."
+    ),
+    "Depuis un an, elle s'est payée entre {low} et {high} fois ses bénéfices, et la moitié du "
+    "temps plus de {middle}. Aujourd'hui : {now} fois.": (
+        "Over the past year, it has sold for between {low} and {high} times its profits, and half "
+        "the time for more than {middle}. Today: {now} times."
+    ),
+    "Depuis un an, elle s'est payée entre {low} et {high} fois ses ventes, et la moitié du temps "
+    "plus de {middle}. Aujourd'hui : {now} fois.": (
+        "Over the past year, it has sold for between {low} and {high} times its sales, and half "
+        "the time for more than {middle}. Today: {now} times."
+    ),
+    "Un acheteur paie aujourd'hui pour l'argent que la société laissera demain. Voici de combien "
+    "cet argent libre doit grandir chaque année pendant {years} ans, puis de {later} ensuite, "
+    "pour que le prix d'aujourd'hui rapporte :": (
+        "A buyer pays today for the cash the company will leave tomorrow. Here is how much this "
+        "free cash must grow each year for {years} years, then by {later} afterwards, for today's "
+        "price to earn:"
+    ),
+    "Ses comptes ne donnent pas son argent libre : Iris part de ses bénéfices. Voici de combien "
+    "ils doivent grandir chaque année pendant {years} ans, puis de {later} ensuite, pour que le "
+    "prix d'aujourd'hui rapporte :": (
+        "Its accounts do not give its free cash, so Iris starts from its profits. Here is how "
+        "much they must grow each year for {years} years, then by {later} afterwards, for today's "
+        "price to earn:"
+    ),
+    "Une banque ou un assureur se compare à son capital. Voici ce que ce capital doit rapporter "
+    "durablement, avec une croissance de {later} par an, pour que le prix d'aujourd'hui "
+    "rapporte :": (
+        "A bank or an insurer is compared with its equity. Here is what this equity must earn "
+        "over the long run, growing by {later} a year, for today's price to earn:"
+    ),
+    "Données insuffisantes : il manque un cours récent, ou un bénéfice, pour lire ce que le prix "
+    "suppose.": (
+        "Not enough data: a recent price or a profit is missing to read what the price assumes."
+    ),
+    "La société dépense plus d'argent qu'elle n'en encaisse. Son prix repose entièrement sur des "
+    "gains à venir, qu'Iris ne sait pas chiffrer.": (
+        "The company spends more cash than it takes in. Its price rests entirely on future gains, "
+        "which Iris cannot put a number on."
+    ),
+    "Dans l'immobilier, les achats d'immeubles faussent ce calcul : Iris ne le fait pas.": (
+        "In real estate, buying buildings distorts this calculation, so Iris does not make it."
+    ),
+    "Son prix est trop loin de ce qu'elle gagne aujourd'hui pour que ce calcul ait un sens.": (
+        "Its price is too far from what it earns today for this calculation to mean anything."
+    ),
+    "Nombre d'actions : {change} en un an. Chacune donne droit à une part plus petite.": (
+        "Number of shares: {change} in a year. Each one is entitled to a smaller part."
+    ),
+    "Nombre d'actions : {change} en un an. Chacune donne droit à une part plus grande.": (
+        "Number of shares: {change} in a year. Each one is entitled to a larger part."
+    ),
+    "Iris n'a pas de cours récent de cette action.": "Iris has no recent price for this share.",
+    "Pire baisse : {share}, du {start} au {end}. Rattrapée depuis.": (
+        "Worst fall: {share}, from {start} to {end}. Recovered since."
+    ),
+    "Pire baisse : {share}, du {start} au {end}. Pas encore rattrapée.": (
+        "Worst fall: {share}, from {start} to {end}. Not recovered yet."
+    ),
+    "Ses mouvements valent {n} fois ceux d'un fonds Monde.": (
+        "Its moves are {n} times those of a World fund."
+    ),
+    "Moins d'un an de cours : Iris ne mesure pas encore son risque.": (
+        "Less than a year of prices: Iris does not measure its risk yet."
+    ),
+    "Prochains comptes : vers {month}, si elle garde son rythme habituel.": (
+        "Next accounts: around {month}, if it keeps its usual pace."
+    ),
+    "Iris ne voit ni ses parts de marché, ni ses commandes, ni un procès, un rachat ou une "
+    "nouvelle règle. Son rapport officiel et l'actualité en parlent.": (
+        "Iris does not see its market share, its orders, a lawsuit, a takeover or a new rule. Its "
+        "official report and the news talk about them."
+    ),
+    "Pour qui compte en {currency}, la monnaie a ajouté {part} : {total} en tout.": (
+        "For someone counting in {currency}, the currency added {part}: {total} in all."
+    ),
+    "Pour qui compte en {currency}, la monnaie a ôté {part} : {total} en tout.": (
+        "For someone counting in {currency}, the currency took away {part}: {total} in all."
+    ),
+    "{share} par an": "{share} a year",
+    "Son capital rapporte aujourd'hui {actual}.": "Its equity earns {actual} today.",
+    "Ses ventes ont fait {actual} par an depuis {years} ans.": (
+        "Its sales did {actual} a year over {years} years."
+    ),
+    "Ses ventes ont fait {actual} depuis un an.": "Its sales did {actual} over a year.",
+    "Attention : sa part d'argent libre vaut {n} fois son habitude cette année. Avec une année "
+    "ordinaire, le résultat serait très différent.": (
+        "Careful: its share of free cash is {n} times its usual level this year. With an ordinary "
+        "year, the result would be very different."
+    ),
+    "Attention : ses bénéfices suivent le prix d'une matière première. Une seule année est un "
+    "mauvais point de départ.": (
+        "Careful: its profits follow the price of a commodity. A single year is a poor starting "
+        "point."
+    ),
+    "Une partie du bénéfice doit être réinvestie : la croissance nécessaire est donc plus haute "
+    "que ces chiffres.": (
+        "Part of the profit has to be reinvested, so the growth needed is higher than these "
+        "figures."
+    ),
+    "Si tu penses qu'elle fera durablement moins, ce calcul dit que son prix est trop haut pour "
+    "ce gain. Ce n'est ni une prévision ni un prix juste : tout dépend de ces hypothèses.": (
+        "If you think it will do less over the long run, this calculation says its price is too "
+        "high for that gain. It is neither a forecast nor a fair price: everything depends on "
+        "these assumptions."
+    ),
     "Choisi d'après son métier.": "Chosen for its business.",
     "Son habitude": "Its usual level",
     "Ses semblables": "Similar companies",
@@ -3159,7 +4152,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Voir ses comptes": "See its accounts",
     "{day} : {own}, fonds Monde {world}": "{day}: {own}, World fund {world}",
     "Son évolution": "Its performance",
-    "En {currency}, sans les dividendes versés.": "In {currency}, without the dividends paid out.",
     "Ce titre": "This one",
     "Un fonds Monde": "A World fund",
     "Son cours a fait un saut que rien n'explique le {day} : tout ce qui est avant a été retiré.": (
@@ -3250,9 +4242,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "nothing else moves, it loses 10% too."
     ),
     "Monnaie : {currency}, celle que tu as choisie.": "Currency: {currency}, the one you chose.",
-    "D'après le nom du fonds. Sa composition exacte n'est pas gratuite.": (
-        "Based on the fund's name. Its exact holdings are not free."
-    ),
     (
         "D'après son pays. Une grande société vend dans le monde entier : elle dépend donc aussi "
         "d'autres monnaies."
@@ -3325,13 +4314,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "money even if the market is back where it started. It is not made to be kept."
     ),
     (
-        "Sa composition exacte, sa taille et l'écart avec son indice : aucune source gratuite ne "
-        "permet de les montrer ici. Ils sont sur le site de la société qui gère le fonds."
-    ): (
-        "Its exact holdings, its size and its gap with its index: no free source allows them to be "
-        "shown here. They are on the website of the company that runs the fund."
-    ),
-    (
         "Ses frais et ce qu'il suit sont aussi dans son « document d'informations clés », trois "
         "pages que ton courtier doit te donner avant l'achat."
     ): (
@@ -3341,15 +4323,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Ce que le tri des idées a donné sur le passé.
     (
         "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à "
-        "2025. Sur les 105 sociétés américaines trouvées, 37 seulement ont fait mieux, un an "
+        "2025. Sur les 106 sociétés américaines trouvées, 36 seulement ont fait mieux, un an "
         "après, qu'un fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 15 points de "
-        "moins, et une sur cinq a perdu la moitié de sa valeur. Ce sont des sociétés à étudier, "
-        "pas de bonnes affaires."
+        "moins (marge d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec "
+        "les dividendes, l'écart serait un peu plus grand. Ce sont des sociétés à étudier, pas de "
+        "bonnes affaires."
     ): (
         "Before you read: Iris ran this search again on the past, month by month, from 2012 to "
-        "2025. Of the 105 US companies it found, only 37 did better a year later than a fund that "
-        "tracks the 500 largest. On average they did 15 points worse, and one in five lost half "
-        "its value. These are companies to study, not bargains."
+        "2025. Of the 106 US companies it found, only 36 did better a year later than a fund that "
+        "tracks the 500 largest. On average they did 15 points worse (margin of error: 5 to 26), "
+        "and one in five lost half its value. With dividends, the gap would be slightly wider. "
+        "These are companies to study, not bargains."
     ),
     (
         "Refait sur le passé, ce tri a donné en moyenne de moins bons résultats qu'un fonds large. "
@@ -3424,7 +4408,10 @@ tr = translator.translate
 def long_date(moment: date) -> str:
     """Date en toutes lettres dans la langue de l'interface : « 24 décembre 2026 »."""
     day = QDate(moment.year, moment.month, moment.day)
-    return QLocale(translator.language).toString(day, "d MMMM yyyy")
+    # Le français écrit « 1er mars », mais « 2 mars ».
+    is_first = moment.day == 1 and translator.language == DEFAULT_LANGUAGE
+    pattern = "d'er' MMMM yyyy" if is_first else "d MMMM yyyy"
+    return QLocale(translator.language).toString(day, pattern)
 
 
 def month_and_year(moment: date) -> str:

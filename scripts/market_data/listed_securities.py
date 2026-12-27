@@ -21,6 +21,7 @@ from urllib.parse import urlencode
 from xml.parsers import expat
 
 from modules.portfolio.entities.isin import is_valid_isin
+from modules.portfolio.entities.lei import is_valid_lei
 from modules.portfolio.entities.security import Income, Security, SecurityKind
 from modules.portfolio.use_cases.search_securities import name_words
 from scripts.market_data.run_report import SourceReport
@@ -95,6 +96,7 @@ class _Listing:
 
     code: str
     names: dict[str, str] = field(default_factory=dict)
+    issuers: Counter[str] = field(default_factory=Counter)
 
 
 def download_securities(
@@ -130,7 +132,8 @@ def download_securities(
     if len(found) < _FEWEST_SECURITIES:
         raise ValueError(f"liste coupée : {len(found)} titres")
     funds = sum(security.kind is SecurityKind.FUND for security in found)
-    report.measure(securities=len(found), funds=funds)
+    named = sum(bool(security.issuer) for security in found)
+    report.measure(securities=len(found), funds=funds, issuers=named)
     return day, found
 
 
@@ -239,6 +242,8 @@ class _Reader:
             return
         listing = self._listings.setdefault(isin, _Listing(code))
         listing.names.setdefault(row.get("place", ""), name)
+        if is_valid_lei(issuer := row.get("issuer", "").strip()):
+            listing.issuers[issuer] += 1
 
 
 # Balise utile, d'après celle qui la contient : deux d'entre elles s'appellent « Id ».
@@ -247,6 +252,7 @@ _WANTED = {
     ("FinInstrmGnlAttrbts", "FullNm"): "name",
     ("FinInstrmGnlAttrbts", "ClssfctnTp"): "code",
     ("TradgVnRltdAttrbts", "Id"): "place",
+    ("RefData", "Issr"): "issuer",
 }
 
 
@@ -294,7 +300,17 @@ def _security(isin: str, listing: _Listing, aliases: tuple[str, ...]) -> Securit
         _income(listing) if kind is SecurityKind.FUND else None,
         len(listing.names),
         aliases,
+        _issuer(listing.issuers) if kind is SecurityKind.SHARE else "",
     )
+
+
+def _issuer(said: Counter[str]) -> str:
+    """Code de la société, si plus de la moitié des bourses donnent le même.
+
+    Pour un certificat ou un fonds, ce serait celui de la banque ou du gérant : il n'est pas gardé.
+    """
+    issuer, count = max(said.items(), key=lambda known: known[1], default=("", 0))
+    return issuer if 2 * count > said.total() else ""
 
 
 def _best_name(names: Mapping[str, str]) -> str:

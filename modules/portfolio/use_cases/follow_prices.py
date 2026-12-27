@@ -17,7 +17,7 @@ from modules.portfolio.entities.corporate_action import PriceJump, is_jump
 from modules.portfolio.use_cases.adjust_prices import (
     adjust_prices,
     is_real_move,
-    shares_for_one,
+    put_on_one_scale,
 )
 
 _HIGH_WINDOW = timedelta(days=183)
@@ -104,9 +104,9 @@ def measure_gain(
     if first is None or last is None:
         return None
     known = [
-        (day, prices[day] / shares)
-        for day in sorted(prices)
-        if first <= day <= last and (shares := shares_for_one(day, jumps)) is not None
+        (day, price)
+        for day, price in put_on_one_scale(prices, jumps).items()
+        if first <= day <= last and price is not None
     ]
     if not known or known[0][0] != first:
         return None

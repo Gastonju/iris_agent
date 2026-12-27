@@ -187,7 +187,11 @@ class TestPrices:
         # Sans la première moitié de novembre, le début de la seconde n'a pas de date sûre.
         assert (found, complete) == ({}, False)
 
-    @pytest.mark.parametrize("content", [b"<html>", _half(header="A|B|C|D|E|F"), _half(header="A")])
+    @pytest.mark.parametrize(
+        "content",
+        [b"<html>", _half(header="A|B|C|D|E|F"), _half(header="A")],
+        ids=["page", "autres colonnes", "une colonne"],
+    )
     def test_unexpected_file_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, content: bytes
     ) -> None:

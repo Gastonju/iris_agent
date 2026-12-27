@@ -12,22 +12,31 @@ from typing import Any
 import pytest
 from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QWidget
 
-from modules.portfolio.adapters.profile_export import DISCLAIMER, export_profile
+from modules.portfolio.adapters.profile_export import (
+    DISCLAIMER,
+    export_holders,
+    export_insiders,
+    export_profile,
+)
 from modules.portfolio.entities import wording
 from modules.portfolio.entities.business import BusinessType
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.use_cases.anomaly_catalog import ANOMALIES
 from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
 from modules.portfolio.use_cases.metric_catalog import CATALOG
 from modules.portfolio.use_cases.sector_catalog import sector_profile
+from modules.portfolio.use_cases.sum_up_insiders import sum_up_insiders
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.company_texts import COMPANY_TEXTS
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import company_page, company_report, company_texts
+from shared.launcher import company_page, company_report, company_study, company_texts
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.company_report import report_html, save_report
+from shared.launcher.company_study import VoiceTexts
 from shared.launcher.company_texts import CATEGORY_LABELS, DASH, CompanyTexts
 from shared.launcher.ideas_page import IdeasPage, big_money
+from shared.launcher.overview_page import IDEAS
 from shared.launcher.portfolio_screen import PortfolioScreen
 from shared.launcher.securities_page import SecuritiesPage
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -35,11 +44,15 @@ from tests._companies import (
     APPLE,
     APPLE_ISIN,
     COMPANIES,
+    FIGMA,
     JPMORGAN,
     JPMORGAN_ISIN,
+    MICROSOFT,
     MICROSOFT_ISIN,
     TOTAL,
     CompanyBench,
+    holder_book,
+    insider_book,
 )
 from tests._ideas import book, edition, idea
 from tests._portfolio import shown_button, shown_text, started_portfolio
@@ -69,13 +82,76 @@ def _french_again() -> Iterator[None]:
 # ─── Les phrases ──────────────────────────────────────────────────────────────
 
 
+def _told(company: str = APPLE) -> dict[str, Any]:
+    known = sum_up_insiders(insider_book(), company)
+    assert known is not None
+    return _document(insiders=export_insiders(known, company))
+
+
+def _held(company: str) -> VoiceTexts:
+    (voice,) = CompanyTexts(
+        _document(holders=export_holders(holder_book(), company))
+    ).study.voices()
+    return voice
+
+
 class TestTexts:
+    def test_what_insiders_bought_and_sold(self) -> None:
+        (voice,) = CompanyTexts(_told()).study.voices()
+        period, bought, sold = map(_plain, voice.sentences)
+        assert period == "Du 1er octobre 2026 au 23 décembre 2026, d'après leurs déclarations :"
+        assert bought == (
+            "2 dirigeants ou administrateurs ont acheté des actions, pour ≈ 1,4 M USD."
+        )
+        assert sold == (
+            "Un dirigeant ou administrateur en a vendu, pour ≈ 40 M USD. "
+            "Part prévue à l'avance par un calendrier : 75 %."
+        )
+
+    def test_no_trade_is_said_and_silence_is_not(self) -> None:
+        (voice,) = CompanyTexts(_told(MICROSOFT)).study.voices()
+        _, bought, sold = voice.sentences
+        assert (bought, sold) == (
+            "Aucun dirigeant ni administrateur n'a acheté d'actions.",
+            "Aucun n'en a vendu.",
+        )
+        assert CompanyTexts(_document()).study.voices() == ()
+
+    def test_what_big_funds_hold_and_changed(self) -> None:
+        held, moved = map(_plain, _held(APPLE).sentences)
+        assert held == (
+            "Au 30 septembre 2026, 6 161 grands gérants de fonds déclaraient en détenir, pour "
+            "≈ 3 153,0 Md USD en tout. Les plus gros : BLACKROCK, INC. (≈ 385,0 Md USD), "
+            "<b>Petit</b> (≈ 2,0 M USD)."
+        )
+        assert moved == (
+            "En trois mois, 2 521 en ont pris davantage et 3 284 ont réduit leur part. Nombre "
+            "d'actions qu'ils détiennent ensemble : −2,0 %."
+        )
+
+    def test_a_share_that_is_not_the_same_any_more_is_not_compared(self) -> None:
+        assert "Iris ne compare pas avec le précédent" in _held(FIGMA).sentences[1]
+
     def test_who_the_company_is(self) -> None:
         texts = CompanyTexts(_document())
         assert texts.name == "Apple Inc."
         assert texts.subtitle == "Technologie · comptes en USD · normes comptables américaines"
         assert "26 septembre 2026" in texts.period
         assert texts.report.startswith("https://www.sec.gov/")
+
+    def test_a_sheet_behind_its_latest_quarter_says_so(self) -> None:
+        document = _document()
+        assert "en retard" not in CompanyTexts(document).period
+        document["data_quality"]["dates"]["newer_period_end"] = "2026-12-20"
+        texts = CompanyTexts(document)
+        assert "ses chiffres jusqu'au 20 décembre 2026" in texts.period
+        assert "jusqu&#x27;au 20 décembre 2026" in report_html(texts, ())
+
+    def test_a_french_net_debt_is_shown_as_approximate(self) -> None:
+        texts = CompanyTexts(_document(_AIR_FRANCE))
+        (debt,) = (row for row in texts.category("solvency") if row.name == "Dette nette")
+        assert debt.value.startswith("≈ ")
+        assert "placements à court terme ne sont pas repérables" in debt.note
 
     def test_a_french_company_does_not_claim_a_business(self) -> None:
         texts = CompanyTexts(_document(TOTAL))
@@ -100,12 +176,23 @@ class TestTexts:
         assert CompanyTexts(document).facts()[0] == ("Dernier cours", DASH, "aucun récent")
 
     def test_the_figures_of_its_business_come_first(self) -> None:
-        bank = [row.name for row in CompanyTexts(_document(JPMORGAN)).essentials()]
-        assert "Coefficient d'exploitation" in bank
-        assert "Marge brute" not in bank
-        factory = [row.name for row in CompanyTexts(_document()).essentials()]
+        bank = [row.name for row in CompanyTexts(_document(JPMORGAN)).angle("activity")]
+        assert bank[0] == "Coefficient d'exploitation" and "Marge brute" not in bank
+        factory = [row.name for row in CompanyTexts(_document()).angle("activity")]
         assert "Marge brute" in factory and "Coefficient d'exploitation" not in factory
         assert len(factory) == len(set(factory))
+
+    def test_each_angle_has_its_own_figures(self) -> None:
+        texts = CompanyTexts(_document())
+        angles = [[row.name for row in texts.angle(a)] for a in ("activity", "health", "price")]
+        assert "Dette nette / EBITDA" in angles[1] and "Cours / bénéfice (PER)" in angles[2]
+        every = [name for angle in angles for name in angle]
+        assert len(every) == len(set(every))
+
+    def test_what_is_ahead_names_what_iris_cannot_see(self) -> None:
+        checks, *_, blind = CompanyTexts(_document(_RIVIAN)).ahead()
+        assert checks.startswith("Points à vérifier dans ses comptes : ")
+        assert "Iris ne voit ni ses parts de marché" in blind
 
     def test_what_makes_no_sense_in_a_business_is_not_listed(self) -> None:
         document = _document(JPMORGAN)
@@ -227,7 +314,17 @@ class TestPage:
         for text in (
             "Apple Inc.",
             "300,00 €",
-            "Ce qu'il faut regarder d'abord",
+            "La société sous cinq angles",
+            "1. Son activité",
+            "5. Ce qui peut changer",
+            "Ce que son prix raconte",
+            "Iris n'a pas de cours récent de cette action.",
+            "Ce que font ses dirigeants",
+            "Un dirigeant vend pour bien des raisons",
+            "Voir leurs déclarations",
+            "Ce que font les grands fonds",
+            "BLACKROCK, INC.",
+            "Voir les listes officielles",
             "Ce qui s'améliore",
             "Ce qui se dégrade",
             "À vérifier dans les comptes",
@@ -239,6 +336,43 @@ class TestPage:
         ):
             assert text in said, text
         assert "Iris prépare la fiche…" not in said
+
+    def test_prices_join_the_sheet_when_they_arrive(self, bench: CompanyBench) -> None:
+        bench.opened()
+        bench.give_prices()
+        page = CompanyPage(theme_manager.current, bench.sheets, APPLE_ISIN, on_back=lambda: None)
+        bench.work()
+        said = shown_text(page)
+        assert "Depuis son plus haut du" in said and "Depuis un an, elle s'est payée" in said
+        assert "Pire baisse : −50 %" in said
+        assert "Cours d'essai" in said
+
+    def test_another_currency_changes_the_whole_story(self, bench: CompanyBench) -> None:
+        bench.opened()
+        bench.give_prices()
+        page = CompanyPage(theme_manager.current, bench.sheets, APPLE_ISIN, on_back=lambda: None)
+        bench.work()
+        assert "En un an, en EUR" in shown_text(page)
+        bench.currency = Currency.DOLLAR
+        bench.sheets.refresh()
+        # La fiche d'avant reste affichée pendant le calcul.
+        assert "En un an, en EUR" in shown_text(page)
+        bench.work()
+        assert "En un an, en USD" in shown_text(page)
+
+    def test_a_late_sheet_never_replaces_a_newer_one(self, bench: CompanyBench) -> None:
+        bench.opened()
+        bench.give_prices()
+        bench.sheets.show(APPLE_ISIN)
+        ask, without_prices = bench.waiting
+        bench.waiting.clear()
+        ask()
+        without_prices()
+        assert bench.sheets.sheet is not None and "market" not in bench.sheets.sheet.document
+        bench.work()
+        assert "market" in bench.sheets.sheet.document
+        without_prices()
+        assert "market" in bench.sheets.sheet.document
 
     def test_the_official_report_is_one_click_away(self, bench: CompanyBench) -> None:
         links = [label.text() for label in _labels(_page(bench)) if "<a href" in label.text()]
@@ -297,6 +431,21 @@ class TestPage:
         assert label.textFormat() is label.textFormat().PlainText
 
 
+def test_what_insiders_did_in_english(bench: CompanyBench) -> None:
+    translator.set_language("en")
+    said = shown_text(_page(bench))
+    for text in (
+        "What its insiders are doing",
+        "What big funds are doing",
+        "6,161 big fund managers reported holding some, worth ≈ 3,153.0bn USD in all.",
+        "Number of shares they hold together: −2.0%.",
+        "2 officers or directors bought shares, for ≈ 1.4m USD.",
+        "75%",
+    ):
+        assert text in said, text
+    assert "dirigeant" not in said
+
+
 def _labels(widget: QWidget) -> list[Any]:
     from PySide6.QtWidgets import QLabel
 
@@ -326,6 +475,16 @@ class TestReport:
         assert all(label in html for label in ("Rentabilité", "Dette", "Prix en bourse"))
         assert texts.disclaimer.replace("'", "&#x27;") in html
         assert "Source : X" in html and texts.report in html
+        assert "Fiche calculée par Iris le " in html
+
+    def test_what_insiders_did_is_in_it_when_it_is_known(self) -> None:
+        told = report_html(CompanyTexts(_told()), ())
+        assert "Ce que font ses dirigeants" in told and "action=getcompany&amp;CIK=320193" in told
+        assert "Ce que font ses dirigeants" not in report_html(CompanyTexts(_document()), ())
+
+    def test_the_name_of_a_fund_is_never_read_as_a_web_page(self) -> None:
+        texts = CompanyTexts(_document(holders=export_holders(holder_book(), APPLE)))
+        assert "&lt;b&gt;Petit&lt;/b&gt;" in report_html(texts, ())
 
     def test_a_pdf_is_written(self, qt_app: QApplication, tmp_path: Path) -> None:
         del qt_app
@@ -343,8 +502,12 @@ class TestReport:
         path.write_bytes(b"ancien")
         texts = CompanyTexts(_document())
         assert not save_report(texts, (), tmp_path / "absent" / "rapport.pdf")
-        monkeypatch.setattr(company_report, "_print", lambda *args: args[2].touch())
-        assert not save_report(texts, (), path)
+        # Un disque plein : rien d'écrit, ou un début de fichier.
+        for written in (b"", b"%PDF-1.4\n1 0 obj"):
+            monkeypatch.setattr(
+                company_report, "_print", lambda *args, w=written: args[2].write_bytes(w)
+            )
+            assert not save_report(texts, (), path)
         assert path.read_bytes() == b"ancien"
         assert [found.name for found in tmp_path.iterdir()] == [path.name]
 
@@ -400,7 +563,7 @@ def _shows(screen: QWidget, kind: type[QWidget]) -> bool:
 class TestWay:
     def test_from_an_idea_and_back(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)
-        shown_button(screen, "Idées").click()
+        shown_button(screen, IDEAS).click()
         buttons = [
             button
             for button in screen.findChildren(QPushButton)
@@ -444,7 +607,13 @@ class TestWay:
 
 def test_every_text_of_the_page_is_translated() -> None:
     texts = {*CATEGORY_LABELS.values(), *(title for title, _ in company_texts._YEARLY_FIGURES)}
-    for source in (company_page, company_report, company_texts):
+    study = company_study
+    for known in (study._MOVES, study._FALL_CAUSES, study._RISE_CAUSES, study._RANGES):
+        texts.update(known.values())
+    texts |= {*study._NEEDS.values(), *study._NO_EXPECTATION.values(), study._BOTH}
+    texts |= {"Depuis son plus haut du {day}", "Depuis le {day}"}
+    texts |= {sentence for side in study._INSIDERS.values() for sentence in side}
+    for source in (company_page, company_report, company_study, company_texts):
         for node in ast.walk(ast.parse(inspect.getsource(source))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
                 (argument,) = node.args

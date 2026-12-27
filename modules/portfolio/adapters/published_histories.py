@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import require
+from modules.portfolio.adapters.typed_json import require, require_version
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.price_history import HistoryBook, PriceHistory, Split, friday_of
 
@@ -63,11 +63,10 @@ def read_histories(content: Any, today: date) -> HistoryBook:
 
     Raises:
         UnreadableHistories: Le fichier est abîmé, vide, ou d'une version inconnue.
+        NewerVersion: Cet Iris est trop ancien pour le lire.
     """
     try:
-        fields = {"version", "until", "first_week", "weeks", "histories"}
-        require(set(content) == fields, "champs inattendus")
-        require(content["version"] == VERSION, "version inconnue")
+        require_version(content, VERSION, {"until", "first_week", "weeks", "histories"})
         until, first = (date.fromisoformat(content[name]) for name in ("until", "first_week"))
         weeks = tuple(first + _WEEK * n for n in range(content["weeks"]))
         require(until <= today and bool(weeks), "dates impossibles")
@@ -84,7 +83,7 @@ def read_histories(content: Any, today: date) -> HistoryBook:
 
 def _read(isin: str, known: Sequence[Any], weeks: int, until: date) -> PriceHistory:
     require(is_valid_isin(isin), "code de titre impossible")
-    day, price, closes, splits, broken_on = known
+    day, price, closes, splits, broken_on, *_newer = known
     require(len(closes) <= weeks and _is_price(price), "cours impossible")
     require(all(close is None or _is_price(close) for close in closes), "cours impossible")
     found = PriceHistory(

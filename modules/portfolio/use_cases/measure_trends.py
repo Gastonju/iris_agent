@@ -12,6 +12,7 @@ from itertools import pairwise
 from modules.portfolio.entities.corporate_action import is_jump
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.trend import (
+    MONTH,
     Caveat,
     Gains,
     Link,
@@ -36,7 +37,7 @@ from modules.portfolio.use_cases.measure_links import (
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND
 from modules.portfolio.use_cases.trend_recipes import RECIPES, Recipe
 
-_YEAR, _HALF_YEAR, _MONTH = timedelta(days=365), timedelta(days=182), timedelta(days=30)
+_YEAR, _HALF_YEAR = timedelta(days=365), timedelta(days=182)
 # Le premier cours d'une période peut tomber quelques jours plus tôt : un jour férié, un week-end.
 HISTORY = _YEAR + OLDEST_NEIGHBOUR
 # Une année compte environ 255 jours de bourse. Un produit qui s'échange peu en a moins.
@@ -163,7 +164,7 @@ def _follow(
         candidates = [("", known)]
     else:
         candidates = [
-            (isin, convert_closes(prices.get(isin, {}), to_currency)) for isin in recipe.products
+            (isin, convert_closes(prices.get(isin, {}), to_currency)) for isin in recipe.measures
         ]
     for isin, found in candidates:
         recent = _recent(found)
@@ -201,7 +202,7 @@ def _gains(prices: _Prices) -> Gains:
         gain = measure_gain(prices, (), last - period, last)
         return None if gain is None else gain.value
 
-    return Gains(since(_MONTH), since(_HALF_YEAR), since(_YEAR))
+    return Gains(since(MONTH), since(_HALF_YEAR), since(_YEAR))
 
 
 def _products(

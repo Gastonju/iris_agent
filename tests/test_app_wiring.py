@@ -25,7 +25,6 @@ from modules.focus_guard.pomodoro import PomodoroPhase
 from modules.focus_guard.widgets import CyclesFinishedNotification, DistractionNotification
 from modules.planner.planner_db import PlannerDb
 from modules.portfolio.adapters.company_feed import CompanyFeed
-from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.portfolio import Portfolio
@@ -39,6 +38,7 @@ from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
     FOCUS_MODE_POMODORO,
+    MARKET_DATA_TITLE,
     SCREEN_ARTICLE_READER_DETAIL,
     SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
@@ -148,15 +148,12 @@ def launch(
             path = tmp_path / "online" / address.rpartition("/")[2]
             return WebFile(address, path.read_bytes()) if path.exists() else None
 
-        feed = IdeasFeed(tmp_path / "portfolio", download)
-        shared = SharedFeeds(tmp_path / "shared", download)
         portfolios.append(
             Portfolio(
                 settings,
-                feed,
+                SharedFeeds(tmp_path / "shared", download),
                 run=lambda work: work(),
                 today=lambda: TODAY,
-                shared_feeds=shared,
                 companies=CompanySheets(CompanyFeed(tmp_path / "companies", download)),
             )
         )
@@ -467,6 +464,22 @@ def test_article_reader_starts_with_iris_and_stays_off_when_the_user_says_so(
     assert _writing_coach(new_window).status is not ModuleStatus.PAUSED
 
 
+def test_asking_for_market_files_is_shown_and_can_be_stopped_in_the_consents(
+    launch: _Launch,
+) -> None:
+    _iris, window = launch()
+    window._navigate(SCREEN_CONSENTS)
+    assert _consent_toggle(window, MARKET_DATA_TITLE).isChecked()
+    said = [label.text() for label in window.findChildren(QLabel)]
+    assert any("GitHub voit l'adresse Internet de ton PC" in text for text in said)
+
+    _consent_toggle(window, MARKET_DATA_TITLE).toggled.emit(False)
+
+    assert window._portfolio is not None
+    assert window._portfolio.status is ModuleStatus.PAUSED
+    assert not _consent_toggle(window, MARKET_DATA_TITLE).isChecked()
+
+
 def test_the_reading_agreement_can_be_withdrawn_in_the_consents(
     launch: _Launch, qt_app: QApplication
 ) -> None:
@@ -492,7 +505,7 @@ def test_an_idea_found_while_iris_is_running_is_announced(
 
     def is_announced() -> bool:
         said = [label.text() for label in window.findChildren(QLabel)]
-        return "Une nouvelle idée à étudier" in said
+        return "Une nouvelle société à étudier" in said
 
     assert not is_announced()
     edition(tmp_path, book()).rename(tmp_path / "online")

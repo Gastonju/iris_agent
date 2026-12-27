@@ -31,7 +31,7 @@ from modules.portfolio.use_cases.measure_attention import (
     measure_share,
     measure_usual,
 )
-from modules.portfolio.use_cases.measure_effects import measure_effects
+from modules.portfolio.use_cases.measure_effects import _judge, measure_effects
 from modules.portfolio.use_cases.measure_trends import Followed
 from tests._ideas import LAST_DAY
 from tests._news import READ_UNTIL, attention, counts, event, headline, news_book
@@ -115,6 +115,15 @@ class TestStartOfAnEvent:
         assert find_start(year, _SUBJECT, READ_UNTIL) is None
         assert find_start({}, _SUBJECT, READ_UNTIL) is None
 
+    def test_background_noise_is_not_a_start(self) -> None:
+        """Un peu cité toute l'année, puis cinquante fois plus depuis vingt et un jours."""
+        year = counts(_SUBJECT, usual=1, lately=50, days_lately=21)
+        assert find_start(year, _SUBJECT, READ_UNTIL) == READ_UNTIL - timedelta(20)
+
+    def test_an_event_that_lasted_most_of_the_year_keeps_its_start(self) -> None:
+        year = counts(_SUBJECT, usual=0, lately=5, days_lately=280)
+        assert find_start(year, _SUBJECT, READ_UNTIL) == READ_UNTIL - timedelta(279)
+
     def test_an_old_event_starts_a_year_ago_at_most(self) -> None:
         year = counts(_SUBJECT, usual=5, lately=5)
         assert find_start(year, _SUBJECT, READ_UNTIL) == READ_UNTIL - timedelta(363)
@@ -141,18 +150,18 @@ class TestEffects:
         return {Currency.EURO: Followed(world, topics)}
 
     def test_an_oil_crisis_has_winners_and_losers(self) -> None:
-        followed = self._followed(oil=0.6, japan=-0.4, india=0.5, gas=0.0)
+        followed = self._followed(oil=0.6, japan=-0.4, india=0.5, european_gas=0.0)
         effects = {e.topic: e for e in measure_effects(Event.OIL_ROUTE, self._SINCE, followed)}
         assert set(effects) == set(EXPECTED[Event.OIL_ROUTE])
         verdicts = {
             topic: effects[topic].moves[Currency.EURO].verdict
-            for topic in (Topic.OIL, Topic.JAPAN, Topic.INDIA, Topic.GAS)
+            for topic in (Topic.OIL, Topic.JAPAN, Topic.INDIA, Topic.EUROPEAN_GAS)
         }
         assert verdicts == {
             Topic.OIL: Verdict.AS_EXPECTED,
             Topic.JAPAN: Verdict.AS_EXPECTED,
             Topic.INDIA: Verdict.OPPOSITE,
-            Topic.GAS: Verdict.UNCLEAR,
+            Topic.EUROPEAN_GAS: Verdict.UNCLEAR,
         }
         assert effects[Topic.OIL].rises and not effects[Topic.JAPAN].rises
         # Pas de prix : l'hypothèse reste, sans mesure.
@@ -182,6 +191,31 @@ class TestEffects:
             Topic.URANIUM: Verdict.OPPOSITE,
             Topic.COPPER: Verdict.UNCLEAR,
         }
+
+    @pytest.mark.parametrize(
+        ("deviations", "expected"),
+        [
+            (0.9, Verdict.UNCLEAR),
+            (1.5, Verdict.LEANS_EXPECTED),
+            (-1.5, Verdict.LEANS_OPPOSITE),
+            (1.99, Verdict.LEANS_EXPECTED),
+            (2.0, Verdict.AS_EXPECTED),
+            (-2.0, Verdict.OPPOSITE),
+        ],
+    )
+    def test_two_deviations_to_conclude(self, deviations: float, expected: Verdict) -> None:
+        """Le hasard dépasse un écart-type une fois sur trois."""
+        assert _judge(deviations * 0.03, 0.03) is expected
+
+    def test_rates_going_up_are_the_opposite_of_rates_going_down(self) -> None:
+        cuts, hikes = EXPECTED[Event.RATE_CUTS], EXPECTED[Event.RATE_HIKES]
+        assert cuts.keys() == hikes.keys()
+        assert all(hikes[topic] is not rises for topic, rises in cuts.items())
+
+    def test_the_oil_route_moves_european_gas(self) -> None:
+        """Le gaz américain a baissé de 11 % pendant que l'européen doublait."""
+        assert Topic.EUROPEAN_GAS in EXPECTED[Event.OIL_ROUTE]
+        assert Topic.GAS not in EXPECTED[Event.OIL_ROUTE]
 
     def test_a_rising_market_proves_nothing(self) -> None:
         """Un prix qui monte exactement comme la bourse n'a pas réagi à l'événement."""
@@ -276,12 +310,30 @@ class TestCompanyNames:
             "Airbusses are not a thing",
         ]
         names = {"1": "Celsius Holdings, Inc.", "2": "Airbus SE", "3": "Gap Inc.", "4": "Boeing Co"}
-        assert find_names(names, titles) == {"2": (titles[2], titles[3])}
+        assert find_names(names, {}, titles) == {}
+        told = [f"{title} as shares jump" for title in titles]
+        assert find_names(names, {}, told) == {"2": (told[2], told[3])}
+
+    @pytest.mark.parametrize(
+        ("name", "ticker", "other", "stock"),
+        [
+            ("Oppenheimer Holdings Inc.", "OPY", "Oppenheimer wins seven Oscars", "Q3 profit"),
+            ("Oshkosh Corp", "OSK", "Snow closes schools in Oshkosh", "raises its guidance"),
+            ("Cohen Inc", "COHN", "Cohen testifies before the committee", "(NYSE: COHN)"),
+            ("Viking Holdings Ltd", "VIK", "Viking grave found in Norway", "stock slides"),
+            ("Orion S.A.", "OEC", "Orion capsule circles the Moon", "CEO steps down"),
+        ],
+    )
+    def test_a_one_word_name_counts_only_when_the_title_is_about_stocks(
+        self, name: str, ticker: str, other: str, stock: str
+    ) -> None:
+        good = f"{name.split()[0]} {stock}"
+        assert find_names({"1": name}, {"1": ticker}, [other, good]) == {"1": (good,)}
 
     def test_a_name_must_be_whole_and_look_like_a_name(self) -> None:
         names = {"1": "Rocket Lab Corp"}
         titles = ["Fire in a lab", "Rocket Lab launches again", "Rocket Labs grow"]
-        assert find_names(names, titles) == {"1": ("Rocket Lab launches again",)}
+        assert find_names(names, {}, titles) == {"1": ("Rocket Lab launches again",)}
 
 
 @pytest.mark.parametrize(
@@ -333,7 +385,6 @@ class TestPublishedFile:
             news_book(attention=(attention(headlines=(headline(),) * 6),)),
             news_book(events=(event(), event())),
             news_book(events=(event(headlines=()),)),
-            news_book(events=(event(effects=()),)),
             news_book(events=(event(since=READ_UNTIL + timedelta(1)),)),
             news_book(events=(event(since=READ_UNTIL - timedelta(400)),)),
             news_book(companies={"1": ()}),
@@ -343,7 +394,7 @@ class TestPublishedFile:
         with pytest.raises(UnreadableNews):
             read_news(write_news(book), TODAY)
 
-    @pytest.mark.parametrize("content", [None, [], {}, {"version": 2, "book": {}}, {"version": 1}])
+    @pytest.mark.parametrize("content", [None, [], {}, {"version": 1, "book": {}}, {"version": 1}])
     def test_another_form_is_refused(self, content: object) -> None:
         with pytest.raises(UnreadableNews):
             read_news(content, TODAY)

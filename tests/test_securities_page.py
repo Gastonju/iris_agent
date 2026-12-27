@@ -15,7 +15,6 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.portfolio.adapters.company_feed import CompanyFeed
-from modules.portfolio.adapters.ideas_feed import IdeasFeed
 from modules.portfolio.adapters.published_securities import UnreadableSecurities, read_securities
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed, SecurityList
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
@@ -70,7 +69,8 @@ class TestReading:
             "",
             _HEADER,
             f"{_LINE}\n{_FUND}",
-            f"{_HEADER},more\n{_LINE},1",
+            f"{_HEADER},more\n{_LINE}",
+            f"{_HEADER}\n{_LINE},1",
             f"{_HEADER}\n{_LINE},1",
             f"{_HEADER}\nFR0000120271,TotalEnergies SE",
             f"{_HEADER}\n{_LINE}\n{_LINE}",
@@ -117,14 +117,11 @@ class _Bench:
         return self.catalog
 
     def portfolio(self) -> Portfolio:
-        ideas = IdeasFeed(self._folder / "ideas", lambda *_: None)
-        shared = SharedFeeds(self._folder / "shared", lambda *_: None)
         module = Portfolio(
             self.settings,
-            ideas,
+            SharedFeeds(self._folder / "shared", lambda *_: None),
             run=lambda _: None,
             securities=self.catalog,
-            shared_feeds=shared,
             companies=CompanySheets(
                 CompanyFeed(self._folder / "companies", self._offline), run=lambda work: work()
             ),

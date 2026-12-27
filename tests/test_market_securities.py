@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import gzip
 import io
 import json
 import zipfile
+from collections.abc import Iterable
+from dataclasses import replace
 from datetime import date, timedelta
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from modules.portfolio.adapters.published_securities import read_securities
 from modules.portfolio.entities.security import Income, Security, SecurityKind
 from scripts.market_data import listed_securities
 from scripts.market_data.datasets import InvalidDataset, check_dataset, family_of
@@ -25,6 +30,8 @@ _TOTAL, _APPLE, _TESCO = "FR0000120271", "US0378331005", "GB00BLGZ9862"
 _SP500, _WORLD = "LU1681048804", "IE00B4L5Y983"
 _SHARE, _RECEIPT, _KEPT, _PAID, _SILENT = "ESVUFN", "EDSXFR", "CEOGES", "CEOIES", "CEOJES"
 
+_TOTAL_LEI, _APPLE_LEI = "529900S21EQ1BO4ESM68", "HWUPKR0MPOU8FGXBT394"
+
 _Row = tuple[str, str, str, str]
 
 
@@ -32,13 +39,13 @@ def _row(isin: str, name: str, code: str = _SHARE, place: str = "XPAR") -> _Row:
     return isin, name, code, place
 
 
-def _text(*rows: _Row, before: str = "") -> bytes:
+def _text(*rows: _Row, before: str = "", issuers: Iterable[str] = ()) -> bytes:
     """Une liste de la même forme que les vraies : trois balises différentes s'y nomment « Id »."""
     lines = "".join(
         f"<RefData><FinInstrmGnlAttrbts><Id>{isin}</Id><FullNm>{name}</FullNm><ShrtNm>X</ShrtNm>"
-        f"<ClssfctnTp>{code}</ClssfctnTp></FinInstrmGnlAttrbts><Issr>X</Issr>"
+        f"<ClssfctnTp>{code}</ClssfctnTp></FinInstrmGnlAttrbts><Issr>{issuer}</Issr>"
         f"<TradgVnRltdAttrbts><Id>{place}</Id></TradgVnRltdAttrbts></RefData>"
-        for isin, name, code, place in rows
+        for (isin, name, code, place), issuer in zip_longest(rows, issuers, fillvalue="X")
     )
     return (
         f'<?xml version="1.0" encoding="UTF-8"?>{before}<BizData xmlns="urn:x">'
@@ -89,9 +96,11 @@ def _read(
     return listed_securities.download_securities(last_day, today, report), report
 
 
-def _securities(monkeypatch: pytest.MonkeyPatch, *rows: _Row) -> dict[str, Security]:
+def _securities(
+    monkeypatch: pytest.MonkeyPatch, *rows: _Row, issuers: Iterable[str] = ()
+) -> dict[str, Security]:
     """Titres lus dans une liste faite de ces lignes, par code."""
-    site = _Esma({_FUNDS: _zip(_text()), _SHARES: _zip(_text(*rows))})
+    site = _Esma({_FUNDS: _zip(_text()), _SHARES: _zip(_text(*rows, issuers=issuers))})
     found, _ = _read(monkeypatch, site)
     assert found is not None
     return {security.isin: security for security in found[1]}
@@ -119,7 +128,12 @@ class TestList:
                 Security(_APPLE, "Apple Inc.", SecurityKind.SHARE, None, 1),
             ],
         )
-        assert report.coverage == {"list_day": "2026-12-26", "securities": 3, "funds": 1}
+        assert report.coverage == {
+            "list_day": "2026-12-26",
+            "securities": 3,
+            "funds": 1,
+            "issuers": 0,
+        }
         assert report.problems == []
 
     def test_asks_the_files_of_the_last_month_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -206,6 +220,7 @@ class TestArchive:
             _zip(_text(_row(_TOTAL, "Total"))[:-20]),
             _zip(b"pas du XML"),
         ],
+        ids=["page", "vide", "sans fichier", "deux fichiers", "coupé", "autre format"],
     )
     def test_damaged_archive(self, monkeypatch: pytest.MonkeyPatch, content: bytes) -> None:
         with pytest.raises(ValueError):
@@ -351,11 +366,42 @@ class TestSecurity:
         assert _securities(monkeypatch, _row(_TOTAL, "Total Dist"))[_TOTAL].income is None
 
 
+class TestIssuer:
+    """Le numéro mondial de la société, pour reconnaître son rapport officiel."""
+
+    @pytest.mark.parametrize(
+        ("said", "issuer"),
+        [
+            ((_TOTAL_LEI,), _TOTAL_LEI),
+            ((_TOTAL_LEI, _APPLE_LEI, _TOTAL_LEI), _TOTAL_LEI),
+            # Une bourse contre une autre : rien ne dit laquelle se trompe.
+            ((_TOTAL_LEI, _APPLE_LEI), ""),
+            (("529900S21EQ1BO4ESM86", _TOTAL_LEI), _TOTAL_LEI),
+            (("529900S21EQ1BO4ESM86", ""), ""),
+        ],
+    )
+    def test_most_exchanges_must_agree(
+        self, monkeypatch: pytest.MonkeyPatch, said: tuple[str, ...], issuer: str
+    ) -> None:
+        rows = [_row(_TOTAL, "TotalEnergies SE", place=f"XX{n}") for n in range(len(said))]
+        assert _securities(monkeypatch, *rows, issuers=said)[_TOTAL].issuer == issuer
+
+    @pytest.mark.parametrize("code", [_RECEIPT, _KEPT])
+    def test_the_bank_or_the_manager_is_not_the_company(
+        self, monkeypatch: pytest.MonkeyPatch, code: str
+    ) -> None:
+        row = _row(_APPLE, "Apple Inc.", code)
+        assert _securities(monkeypatch, row, issuers=[_APPLE_LEI])[_APPLE].issuer == ""
+
+
 class TestFile:
     """Le fichier publié."""
 
     _LIST = (
-        Security(_TOTAL, "TotalEnergies SE", SecurityKind.SHARE, None, 12, ("total", "tte")),
+        Security(
+            *(_TOTAL, "TotalEnergies SE", SecurityKind.SHARE, None, 12, ("total", "tte")),
+            issuer=_TOTAL_LEI,
+        ),
         Security(_SP500, 'Amundi "S&P 500", Acc', SecurityKind.FUND, Income.KEPT, 9),
     )
 
@@ -367,6 +413,27 @@ class TestFile:
         content = check_dataset(path, family, _DAY)
         assert (content.records, content.last_day) == (2, "2026-12-26")
         assert published_securities_day(tmp_path) == _DAY
+        text = gzip.decompress(path.read_bytes()).decode()
+        assert read_securities(text) == (_DAY, self._LIST)
+
+    def test_list_written_before_the_issuers_is_made_again(self, tmp_path: Path) -> None:
+        path = write_securities(_DAY, self._LIST[1:], tmp_path)
+        lines = gzip.decompress(path.read_bytes()).decode().splitlines()
+        older = "\n".join(line.rpartition(",")[0] for line in lines)
+        path.write_bytes(gzip.compress(older.encode()))
+        family = family_of(path.name)
+        assert family is not None
+        # Elle reste publiable si l'ESMA ne répond pas cette nuit-là.
+        assert check_dataset(path, family, _DAY).records == 1
+        assert published_securities_day(tmp_path) is None
+
+    def test_impossible_issuer_is_refused(self, tmp_path: Path) -> None:
+        wrong = replace(self._LIST[0], issuer="529900S21EQ1BO4ESM86")
+        path = write_securities(_DAY, [wrong], tmp_path)
+        family = family_of(path.name)
+        assert family is not None
+        with pytest.raises(InvalidDataset, match="code de société"):
+            check_dataset(path, family, _DAY)
 
     def test_new_list_replaces_the_old_one(self, tmp_path: Path) -> None:
         write_securities(_DAY - timedelta(days=7), self._LIST, tmp_path)

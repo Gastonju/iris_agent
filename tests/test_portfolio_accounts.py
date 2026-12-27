@@ -248,6 +248,19 @@ class TestReadEsef:
         with pytest.raises(ReportError, match="trop gros"):
             read_report(_page(_PROFIT))
 
+    def test_figures_hidden_one_inside_the_other_are_refused(self) -> None:
+        # Un demi-méga de texte, ajouté à 450 chiffres ouverts, prenait trente secondes.
+        nested = '<ix:nonFraction name="ifrs-full:Revenue" contextRef="c" unitRef="u">'
+        body = nested * 450 + "1" * 1_000 + "</ix:nonFraction>" * 450
+        with pytest.raises(ReportError, match="mal formée"):
+            read_report(_page(_PROFIT, body))
+
+    def test_an_endless_figure_is_left_out(self) -> None:
+        figures = read_report(_page(_PROFIT)).periods[0].figures
+        endless = _PROFIT.replace("ProfitLoss", "Revenue").replace(">10<", f">{'1' * 5_000}<")
+        assert endless.count("1" * 5_000) == 1
+        assert read_report(_page(_PROFIT, endless)).periods[0].figures == figures
+
     def test_broken_archive_is_refused_without_a_crash(self) -> None:
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as files:

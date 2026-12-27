@@ -38,20 +38,28 @@ LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\French.nlf"
 LangString IRIS_IS_OPEN ${LANG_ENGLISH} "Iris is open. Right-click its icon near the clock, choose Quit, then click Retry."
 LangString IRIS_IS_OPEN ${LANG_FRENCH} "Iris est ouvert. Fais un clic droit sur son icône près de l'horloge, choisis Quitter, puis clique sur Réessayer."
+LangString CLAUDE_IS_OPEN ${LANG_ENGLISH} "Claude is using Iris. Quit Claude, then click Retry."
+LangString CLAUDE_IS_OPEN ${LANG_FRENCH} "Claude se sert d'Iris. Quitte Claude, puis clique sur Réessayer."
 
 ; Les fichiers d'un programme ouvert ne se remplacent pas : on demande de le fermer,
 ; sans jamais le tuer.
-!macro WaitUntilIrisIsClosed
-  retry:
-  IfFileExists "$INSTDIR\iris-agent.exe" 0 closed
+!macro WaitUntilClosed NAME MESSAGE
+  retry_${MESSAGE}:
+  IfFileExists "$INSTDIR\${NAME}.exe" 0 closed_${MESSAGE}
   ClearErrors
-  FileOpen $0 "$INSTDIR\iris-agent.exe" a
-  IfErrors 0 free
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(IRIS_IS_OPEN)" /SD IDCANCEL IDRETRY retry
+  FileOpen $0 "$INSTDIR\${NAME}.exe" a
+  IfErrors 0 free_${MESSAGE}
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(${MESSAGE})" /SD IDCANCEL IDRETRY retry_${MESSAGE}
   Abort
-  free:
+  free_${MESSAGE}:
   FileClose $0
-  closed:
+  closed_${MESSAGE}:
+!macroend
+
+!macro WaitUntilIrisIsClosed
+  !insertmacro WaitUntilClosed "iris-agent" IRIS_IS_OPEN
+  ; Lancé par Claude, même quand la fenêtre d'Iris est fermée.
+  !insertmacro WaitUntilClosed "iris-mcp" CLAUDE_IS_OPEN
 !macroend
 
 Page directory
@@ -98,6 +106,7 @@ Section "Uninstall"
   ; Seulement ce qu'Iris a installé : le dossier choisi peut contenir autre chose.
   RMDir /r "$INSTDIR\_internal"
   Delete "$INSTDIR\iris-agent.exe"
+  Delete "$INSTDIR\iris-mcp.exe"
   Delete "$INSTDIR\shared.key"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

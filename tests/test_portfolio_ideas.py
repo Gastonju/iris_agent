@@ -12,6 +12,7 @@ from modules.portfolio.entities.company_accounts import Figure, Rejection
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.idea import (
     Announcement,
+    Argument,
     Candidate,
     Doubt,
     Idea,
@@ -23,8 +24,9 @@ from modules.portfolio.entities.idea import (
     TradedPrice,
 )
 from modules.portfolio.entities.statement import StatementHistory
-from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas
+from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas, has_fallen
 from modules.portfolio.use_cases.follow_prices import (
+    Decline,
     measure_decline,
     measure_gain,
     moves_together,
@@ -38,9 +40,11 @@ from tests._ideas import (
     LAST_DAY,
     MICROSOFT,
     candidate,
+    foreign_idea,
     idea,
     listing,
     prices,
+    proven_idea,
     quarters,
 )
 from tests._statements import TODAY, filed_quarters, filed_years
@@ -389,21 +393,19 @@ class TestDoubts:
 
 
 class TestChoice:
-    """Trois idées au plus, jamais deux fois le même pari, et le même ordre pour tous."""
+    """Dix au plus, toutes avec leurs preuves, par ordre alphabétique : jamais un classement."""
 
     def test_order(self) -> None:
         backlog = quarters({"order_backlog": 30 * _M}, {"order_backlog": 20 * _M})
         raised = _said("Raises full-year guidance")
-        large = quarters(sales=tuple(2 * sale for sale in (160, 150, 140, 130, *(100,) * 5)))
         candidates = [
-            candidate("plain", 1),
-            candidate("large", 2, history=large),
-            candidate("raised", 3, announcements=raised),
-            candidate("both", 4, announcements=raised, history=backlog),
+            candidate("1", 1, name="beta"),
+            candidate("2", 2, name="Alpha", announcements=raised, history=backlog),
+            candidate("3", 3, name="Gamma", announcements=raised),
         ]
-        expected = ["both", "raised", "large", "plain"]
         for given in (candidates, candidates[::-1]):
-            assert [found.company for found in find_ideas(given, TODAY).ideas] == expected
+            found = find_ideas(given, TODAY).ideas
+            assert [shown.name for shown in found] == ["Alpha", "beta", "Gamma"]
 
     def test_shares_that_move_together_are_one_bet(self) -> None:
         twins = [candidate("1", 1), candidate("2", 1), candidate("3", 7)]
@@ -416,16 +418,56 @@ class TestChoice:
         search = find_ideas([candidate("1", 1), candidate("2", listings=(short,))], TODAY)
         assert [found.moves_with for found in search.ideas] == [("2",), ("1",)]
 
-    def test_three_at_most_and_different(self) -> None:
+    @pytest.mark.parametrize(("link", "together"), [(0.399, ()), (0.4, ()), (0.401, ("2",))])
+    def test_the_same_bet_starts_above_its_limit(
+        self, monkeypatch: pytest.MonkeyPatch, link: float, together: tuple[str, ...]
+    ) -> None:
+        name = "modules.portfolio.use_cases.find_ideas.moves_together"
+        monkeypatch.setattr(name, lambda *_: link)
+        search = find_ideas([candidate("1", 1), candidate("2", 7)], TODAY)
+        assert next(i for i in search.ideas if i.company == "1").moves_with == together
+
+    def test_ten_at_most_the_latest_accounts_then_by_name(self) -> None:
+        first = date(2026, 11, 1)
         ideas = [
-            idea("1", moves_with=("2",)),
-            idea("2", moves_with=("1", "3")),
-            idea("3", moves_with=("2",)),
-            idea("4"),
-            idea("5"),
+            idea(str(n), name=f"Company {chr(76 - n)}", accounts_day=first + timedelta(n % 12))
+            for n in range(12)
         ]
-        assert [found.company for found in choose_ideas(ideas)] == ["1", "3", "4"]
+        shown = choose_ideas(ideas)
+        # Les deux comptes les plus anciens sont laissés, et l'ordre est celui des noms.
+        assert [found.name[-1] for found in shown] == list("ABCDEFGHIJ")
+        assert choose_ideas(reversed(ideas)) == shown
         assert choose_ideas([]) == ()
+
+    def test_two_that_move_together_are_both_shown(self) -> None:
+        # En choisir une serait la dire meilleure que l'autre : la page dit que c'est un seul pari.
+        twins = (idea("1", moves_with=("2",)), idea("2", moves_with=("1",)))
+        assert choose_ideas(twins) == twins
+
+    @pytest.mark.parametrize(
+        "doubts",
+        [
+            (Doubt.UNKNOWN_CAUSE,),
+            (Doubt.UNREAD_NEWS,),
+            (Doubt.MAYBE_BOUGHT, Doubt.UNREAD_NEWS),
+            (Doubt.UNKNOWN_CAUSE, Doubt.NEEDS_UPDATE),
+        ],
+    )
+    def test_not_knowing_is_not_an_argument(self, doubts: tuple[Doubt, ...]) -> None:
+        vague = tuple(Argument(doubt) for doubt in doubts)
+        assert choose_ideas([idea(arguments=vague)]) == ()
+        real = (Argument(Doubt.PILING_STOCKS, 0.9), *vague)
+        assert len(choose_ideas([idea(arguments=real)])) == 1
+
+    def test_a_company_without_its_official_document_is_not_shown(self) -> None:
+        real = (Argument(Doubt.WHOLE_SECTOR, -0.4),)
+        assert choose_ideas([foreign_idea(arguments=real)]) == ()
+        shown = proven_idea()
+        assert choose_ideas([shown]) == (shown,)
+
+    def test_what_is_traded_in_a_day(self) -> None:
+        found = _only(candidate())
+        assert found.traded_a_day == 5_000.0
 
 
 class TestPrices:
@@ -533,6 +575,10 @@ class TestPrices:
         assert (found.value, found.is_worst_case) == (pytest.approx(0.1), False)
         assert measure_gain(series, (split,), days[1], days[2]) is None
 
+    @pytest.mark.parametrize(("price", "expected"), [(70.01, False), (70.0, True), (69.99, True)])
+    def test_thirty_per_cent_lost_is_enough(self, price: float, expected: bool) -> None:
+        assert has_fallen(Decline(LAST_DAY, price, LAST_DAY, 100.0)) is expected
+
     def test_two_months_without_prices_are_not_one_step(self) -> None:
         # Les deux actions ont pris 30 % pendant le trou : un hasard, pas un lien.
         first, second = (
@@ -589,6 +635,10 @@ class TestGuidance:
             "Increased 2026 disposition volume guidance to a new range",
             "Raises 2026 capital expenditure guidance",
             "reaffirms its full-year outlook",
+            "we expect demand to remain tempered until the outlook for farm income improves",
+            "Adjusting EPS guidance to reflect lower interest expense and higher margins",
+            "we no longer provide quarterly free cash flow guidance",
+            "takes a long view; the economic forecast is missing",
             "Sales increased 12%.\nOutlook",
             "",
         ],
@@ -614,6 +664,30 @@ class TestGuidance:
             "EPS is expected to be lower than the prior guidance range",
             "Updated 2026 guidance to reflect near-term headwinds",
             "updating our full-year outlook to reflect softer sales trends",
+            "The Company is pausing its full-year outlook given the uncertain environment",
+            "Management tempers its fiscal 2026 forecast",
+            "We have tempered our outlook for the second half",
+            "Full-year guidance was downgraded to reflect market conditions",
+            "Downgrades its annual forecast",
+            "Third-quarter sales fell short of our guidance",
+            "We now believe results will come in short of the outlook we shared in May",
+            "Revenue missed our guidance for the quarter",
+            "has rescinded its 2026 guidance",
+            "We are pulling back our full-year outlook",
+            "scaling back our growth outlook for the year",
+            "walked back its 2026 guidance",
+            "brings down its full-year outlook",
+            "we took down our fourth quarter forecast",
+            "a more cautious outlook for the fourth quarter",
+            "led by a more conservative outlook for the holidays",
+            "Our 2026 guidance is on hold",
+            "Softens its outlook for the year",
+            "revising our full-year 2026 revenue outlook to reflect lower, near-term volume "
+            "expectations, and increasing the midpoint of our margin guidance",
+            "refining its full-year 2026 revenue guidance to primarily reflect lower third quarter "
+            "book-and-ship revenue",
+            "Free cash flow is now expected to be slightly positive, compared to prior guidance of "
+            "more than $50 million",
         ],
     )
     def test_lowered(self, text: str) -> None:
@@ -638,6 +712,8 @@ class TestGuidance:
             "to 4.0%",
             "Gross margin is expected to move 170 to 220 basis points versus the prior expectation "
             "of 220 to 270 basis points",
+            "Full-year revenue is now expected between 400 and 420, down from 450 to 470.",
+            "We now anticipate sales of $1.2 billion to $1.3 billion, down from $1.45 billion",
         ],
     )
     def test_lowered_in_figures(self, text: str) -> None:
@@ -651,6 +727,8 @@ class TestGuidance:
             "services growth expected to be at or below the low end of that range",
             "now expects adjusted EBITDA to finish in the lower half of the prior guidance range",
             "expects full-year EBITDA to be below the low end of its previously given range",
+            "we are narrowing our guidance to the lower half of the range",
+            "narrows its full-year revenue outlook toward the low end",
         ],
     )
     def test_low_end_of_the_range(self, text: str) -> None:
@@ -694,9 +772,13 @@ class TestGuidance:
             "expects EBITDA of ($10.0 million), compared to prior guidance of ($14.5 million)",
             "sales expected to be down 1%, versus prior guidance of down 2%",
             "expects leverage at the low end of the range",
+            "Capital expenditures are now expected to be $92 million, down from $95 million",
+            "narrowing our capital expenditure guidance to the low end of the range",
+            "sales are now expected to decline 2%, down from 5%",
             # Le passé, une date, un renvoi, ou deux choses sans rapport.
             "expects sales of $10 million, down from $12 million in the previous quarter",
             "Expected sales of $10 million, versus the previous year's $12 million",
+            "now expects sales of $1.0 million, down from $1.2 million in 2025",
             "Expects data in 2026 and gives its initial 2027 outlook",
             "expects cash of $12 million, prior to the $15 million range announced",
             "expects a $4 million deal under the previous $90 million range",

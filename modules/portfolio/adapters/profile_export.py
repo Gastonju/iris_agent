@@ -9,21 +9,26 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
+from dataclasses import asdict
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, TypeVar
 
+from modules.portfolio.adapters.typed_json import plain
 from modules.portfolio.entities.anomaly import AnomalyCheck
+from modules.portfolio.entities.big_holder import HolderBook
 from modules.portfolio.entities.comparison import (
     Distribution,
     PastComparison,
     PeerComparison,
     PeerMetric,
 )
+from modules.portfolio.entities.insider_trade import InsiderSummary
 from modules.portfolio.entities.insight import Insight, Trend
 from modules.portfolio.entities.metric import ENGINE_VERSION, Category, Metric
-from modules.portfolio.entities.profile import FinancialProfile
+from modules.portfolio.entities.price_story import Expectation
+from modules.portfolio.entities.profile import EarlierView, FinancialProfile
 from modules.portfolio.entities.statement import Amount, Caveat, Quantity, Reason, Statement
 from modules.portfolio.entities.wording import (
     BUSINESS_NAMES,
@@ -33,12 +38,18 @@ from modules.portfolio.entities.wording import (
     REASONS,
     REJECTIONS,
 )
+from modules.portfolio.use_cases.expect_growth import GROWTH_YEARS, LATER_GROWTH
 
 # À augmenter si une clé change de nom ou de sens. En ajouter une ne casse aucun lecteur.
 FORMAT_VERSION = 1
 DISCLAIMER = (
     "Iris n'est pas un conseiller financier. Cette fiche décrit des comptes publiés : elle ne dit "
     "ni d'acheter, ni de vendre."
+)
+# Toutes les déclarations des dirigeants d'une société, sur le site de la SEC.
+_HOLDERS_PAGE = "https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets"
+_INSIDERS_PAGE = (
+    "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={company}&type=4&owner=only"
 )
 SCOPE = "Comptes consolidés : la société et toutes ses filiales, jamais la maison mère seule."
 
@@ -54,7 +65,7 @@ class Nature(StrEnum):
 
 
 def export_profile(profile: FinancialProfile) -> Row:
-    """Range une fiche dans ses onze parties.
+    """Range une fiche dans ses douze parties.
 
     Args:
         profile: Fiche calculée.
@@ -72,7 +83,20 @@ def export_profile(profile: FinancialProfile) -> Row:
         **{category.value: _category(profile, category) for category in Category},
         "historical_trends": [_trend(t, _past_of(profile, t)) for t in profile.trends],
         "financial_insights": _insights(profile),
+        "outlook": _outlook(profile),
         "data_quality": _quality(profile),
+    }
+
+
+def export_earlier_view(view: EarlierView) -> Row:
+    """Ce que ses comptes disaient un jour passé, avec les mêmes lignes que la fiche.
+
+    Args:
+        view: Calculé par `look_back`.
+    """
+    return {
+        "period": _period(view.statement),
+        "metrics": [_metric(metric) for metric in view.metrics],
     }
 
 
@@ -259,6 +283,32 @@ def _insight(insight: Insight) -> Row:
     }
 
 
+def _outlook(profile: FinancialProfile) -> Row:
+    """Ce qui regarde la suite : jamais une prévision, seulement ce que le prix suppose."""
+    return {
+        "expectation": profile.expectation and _expectation(profile.expectation),
+        "share_growth": write_share(profile.share_growth),
+        "next_report": profile.next_report and profile.next_report.isoformat(),
+    }
+
+
+def _expectation(found: Expectation) -> Row:
+    return {
+        "method": found.method.value,
+        "cases": [
+            {"wanted": write_share(case.wanted), "needed": write_share(case.needed)}
+            for case in found.cases
+        ],
+        "growth_years": GROWTH_YEARS,
+        "later_growth": write_share(LATER_GROWTH),
+        "actual": write_share(found.actual),
+        "actual_years": found.actual_years,
+        "unusual": write_share(found.unusual),
+        "is_cyclical": found.is_cyclical,
+        "reason": found.reason and found.reason.value,
+    }
+
+
 def _anomaly(check: AnomalyCheck) -> Row:
     return {
         "id": check.rule.id,
@@ -324,12 +374,13 @@ def _quality(profile: FinancialProfile) -> Row:
     filings = {each.filing for each in (*history.years, *history.quarters)}
     return {
         "scope": SCOPE,
-        # Quatre dates différentes, jamais confondues.
+        # Des dates différentes, jamais confondues.
         "dates": {
             "period_end": profile.statement.end.isoformat(),
             "published": profile.statement.filing.published.isoformat(),
             "price": quote and quote.day.isoformat(),
             "calculated_on": profile.day.isoformat(),
+            "newer_period_end": _newer_period_end(profile),
         },
         "metrics_by_status": _count(metric.status.value for metric in metrics),
         "metrics_by_confidence": _count(m.confidence.value for m in metrics if m.confidence),
@@ -346,6 +397,49 @@ def _quality(profile: FinancialProfile) -> Row:
             for filing in sorted(filings, key=lambda f: (f.published, f.source), reverse=True)
         ],
     }
+
+
+def export_insiders(summary: InsiderSummary, company: str) -> Row:
+    """Ce que les dirigeants ont acheté et vendu, en données simples.
+
+    Args:
+        summary: Leurs opérations.
+        company: Numéro de la société à la SEC.
+
+    Returns:
+        La période, le nombre de personnes et les montants en dollars de chaque côté, `None` si
+        personne n'y est, et l'adresse de leurs déclarations.
+    """
+    return {
+        "since": summary.since.isoformat(),
+        "until": summary.until.isoformat(),
+        "buyers": asdict(summary.buyers) if summary.buyers else None,
+        "sellers": asdict(summary.sellers) if summary.sellers else None,
+        "source": _INSIDERS_PAGE.format(company=company),
+    }
+
+
+def export_holders(book: HolderBook, company: str) -> Row | None:
+    """Les grands gérants de fonds qui la détiennent, en données simples.
+
+    Args:
+        book: Ceux de toutes les sociétés.
+        company: Numéro de la société à la SEC.
+
+    Returns:
+        La fin du trimestre décrit, puis ce que dit `CompanyHolders`, et la page de leurs listes.
+        `None` si Iris n'en connaît pas.
+    """
+    known = book.companies.get(company)
+    if known is None:
+        return None
+    return {"day": book.day.isoformat(), **plain(asdict(known)), "source": _HOLDERS_PAGE}
+
+
+def _newer_period_end(profile: FinancialProfile) -> str | None:
+    """Fin d'un trimestre plus récent que les douze mois mesurés, faute d'avoir ceux d'avant."""
+    end = max((quarter.end for quarter in profile.history.quarters), default=None)
+    return end.isoformat() if end and end > profile.statement.end else None
 
 
 def _count(names: Iterable[str]) -> dict[str, int]:
@@ -366,6 +460,15 @@ def _texts(found: Iterable[_Key], texts: Mapping[_Key, str]) -> list[Row]:
 
 def _days(period: tuple[date, date]) -> list[str]:
     return [day.isoformat() for day in period]
+
+
+def write_share(value: float | None) -> str | None:
+    """Part ou multiple tiré d'un cours, à quatre décimales : la suite n'aurait aucun sens.
+
+    Args:
+        value: Le nombre, `None` s'il est inconnu.
+    """
+    return None if value is None else _text(Decimal(f"{value:.4f}"))
 
 
 def _optional(value: Decimal | None) -> str | None:

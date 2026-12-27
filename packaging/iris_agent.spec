@@ -1,5 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Spec PyInstaller : gèle main.py en exécutable autonome (mode onedir).
+"""Spec PyInstaller : gèle Iris en exécutables autonomes (mode onedir).
+
+Deux programmes dans le même dossier, qui partagent leurs fichiers : `iris-agent` est Iris, et
+`iris-mcp` est la petite partie que Claude lance pour lire ses fiches (`iris_mcp.py`).
 
 Partagée entre tous les OS cibles (Windows/macOS/Linux) — un seul fichier,
 jamais de spec dupliquée par OS : seule la commande qui l'invoque
@@ -59,44 +62,53 @@ if sys.platform == "win32":
     )
     os.environ["PATH"] = os.pathsep.join(str(folder) for folder in dll_folders)
 
-a = Analysis(
-    [str(PROJECT_ROOT / "main.py")],
-    pathex=[str(PROJECT_ROOT)],
-    binaries=[],
-    # Même place que dans le dépôt : le code les cherche à côté de son propre fichier.
-    datas=[
+
+def freeze(script, name, datas):
+    """Gèle un programme, et rend ce qu'il faut mettre dans le dossier commun."""
+    a = Analysis(
+        [str(PROJECT_ROOT / script)],
+        pathex=[str(PROJECT_ROOT)],
+        binaries=[],
+        datas=datas,
+        hiddenimports=[],
+        hookspath=[str(PROJECT_ROOT / "packaging" / "hooks")],
+        hooksconfig={},
+        runtime_hooks=[],
+        excludes=[],
+        noarchive=False,
+    )
+    exe = EXE(
+        PYZ(a.pure),
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name=name,
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        # Aucun des deux n'ouvre de fenêtre noire : Claude parle au second par des tuyaux.
+        console=False,
+        icon=str(PROJECT_ROOT / "assets" / "icon" / "icon.png"),
+    )
+    return exe, a.binaries, a.datas
+
+
+# Même place que dans le dépôt : le code les cherche à côté de son propre fichier.
+iris = freeze(
+    "main.py",
+    "iris-agent",
+    [
         (str(PROJECT_ROOT / "assets" / "icon" / "icon.png"), "assets/icon"),
         (str(PROJECT_ROOT / "shared" / "launcher" / "qml"), "shared/launcher/qml"),
         (str(PROJECT_ROOT / "packaging" / "THIRD_PARTY_NOTICES.txt"), "."),
         *private_datas,
     ],
-    hiddenimports=[],
-    hookspath=[str(PROJECT_ROOT / "packaging" / "hooks")],
-    hooksconfig={},
-    runtime_hooks=[],
-    excludes=[],
-    noarchive=False,
-)
-pyz = PYZ(a.pure)
-
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name="iris-agent",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=False,
-    icon=str(PROJECT_ROOT / "assets" / "icon" / "icon.png"),
 )
 
 coll = COLLECT(
-    exe,
-    a.binaries,
-    a.datas,
+    *iris,
+    *freeze("iris_mcp.py", "iris-mcp", []),
     *prepared,
     strip=False,
     upx=False,

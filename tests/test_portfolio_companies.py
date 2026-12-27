@@ -41,6 +41,7 @@ from tests._companies import (
     COMPANIES,
     FIGMA,
     FIGMA_ISIN,
+    JPMORGAN_ISIN,
     LOREAL,
     MICROSOFT,
     MICROSOFT_ISIN,
@@ -83,7 +84,6 @@ class TestGroups:
         "spoil",
         [
             lambda entry: entry.pop("sic"),
-            lambda entry: entry.update(more=1),
             lambda entry: entry.update(sic=3571),
             lambda entry: entry.update(years=None),
         ],
@@ -140,8 +140,7 @@ class TestDirectory:
     @pytest.mark.parametrize(
         "spoil",
         [
-            lambda content: content.update(version=2),
-            lambda content: content.update(more=1),
+            lambda content: content.update(version=0),
             lambda content: content.update(companies={}),
             lambda content: content["companies"].update({"abc": ["35", []]}),
             lambda content: content["companies"].update({"012": ["35", []]}),
@@ -154,7 +153,7 @@ class TestDirectory:
             lambda content: content["companies"][APPLE][1][0].__setitem__(3, "guess"),
             lambda content: content["companies"][APPLE][1][0].__setitem__(4, ""),
             lambda content: content["companies"][APPLE][1][0].__setitem__(5, 1),
-            lambda content: content["companies"][APPLE][1][0].append(1),
+            lambda content: content["companies"][APPLE][1][0].pop(),
             lambda content: content["companies"].update({"9": content["companies"][APPLE]}),
         ],
     )
@@ -327,6 +326,58 @@ class TestSheets:
         assert sheets.sheet is not None
         assert (sheets.sheet.code, sheets.sheet.status) == (TOTAL, ModuleStatus.RUNNING)
 
+    def test_it_says_what_others_did_only_when_that_is_known(self, bench: CompanyBench) -> None:
+        sheets = bench.opened()
+        for code, told in (
+            (APPLE_ISIN, True),
+            (MICROSOFT_ISIN, True),
+            # Ses dirigeants n'ont jamais rien déclaré : « aucun achat » serait une invention.
+            (JPMORGAN_ISIN, False),
+            (FIGMA_ISIN, False),
+            (TOTAL, False),
+        ):
+            sheets.show(code)
+            bench.work()
+            assert sheets.sheet is not None and sheets.sheet.status is ModuleStatus.RUNNING
+            assert ("insiders" in sheets.sheet.document) is told, code
+            assert ("holders" in sheets.sheet.document) is (code in (APPLE_ISIN, FIGMA_ISIN))
+        sheets.show(APPLE_ISIN)
+        bench.work()
+        assert sheets.sheet.document["holders"]["managers"] == 6161
+        assert sheets.sheet.document["insiders"] == {
+            "since": "2026-10-01",
+            "until": "2026-12-23",
+            "buyers": {"people": 2, "value": 1_400_000, "planned": 0.0},
+            "sellers": {"people": 1, "value": 40_000_000, "planned": 0.75},
+            "source": (
+                "https://www.sec.gov/cgi-bin/browse-edgar"
+                "?action=getcompany&CIK=320193&type=4&owner=only"
+            ),
+        }
+
+    def test_what_others_did_joins_a_sheet_already_open(self, bench: CompanyBench) -> None:
+        bench.publish()
+        late = {
+            name: data
+            for name, data in bench.files.items()
+            if name.startswith(("insider-trades", "big-holders"))
+        }
+        assert len(late) == 2
+        for name in late:
+            del bench.files[name]
+        bench.sheets.open()
+        bench.work()
+        bench.sheets.show(APPLE_ISIN)
+        bench.work()
+        assert bench.sheets.sheet is not None
+        assert not {"insiders", "holders"} & bench.sheets.sheet.document.keys()
+        # Le lendemain, le fichier est là.
+        bench.files |= late
+        bench.today += timedelta(days=1)
+        bench.sheets.open()
+        bench.work()
+        assert {"insiders", "holders"} <= bench.sheets.sheet.document.keys()
+
     def test_a_company_without_accounts_yet_is_unavailable(self, bench: CompanyBench) -> None:
         """Le jour d'avant son premier rapport, une société cotée n'a rien à montrer."""
         sheets = bench.opened()
@@ -346,7 +397,7 @@ class TestSheets:
             raise UnreadableCompany("abîmée")
 
         with monkeypatch.context() as patch:
-            patch.setattr("modules.portfolio.company_sheets.gather_company", broken)
+            patch.setattr("modules.portfolio.company_dossier.gather_company", broken)
             sheets.show(APPLE_ISIN)
             bench.work()
         assert sheets.sheet is not None and sheets.sheet.status is ModuleStatus.UNAVAILABLE

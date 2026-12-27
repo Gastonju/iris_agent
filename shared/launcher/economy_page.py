@@ -6,7 +6,8 @@ habitude et jamais comme une annonce : ces chiffres sont connus de tous, donc d�
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import date, timedelta
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPaintEvent
@@ -43,6 +44,8 @@ _TRACK_PX, _TRACK_HEIGHT_PX, _DOT_PX = 160, 14, 10.0
 # Les banques centrales visent 2 % de hausse des prix par an, aux États-Unis comme en Europe.
 _TARGET = 0.02
 _USUAL = "usual"
+# Au-delà, un chiffre qui sort chaque jour, ou deux fois par semaine, n'est plus le dernier.
+_OLD_RATES, _OLD_BETS = timedelta(days=7), timedelta(days=10)
 
 # Textes sources en français, à traduire avec `tr()`.
 ZONE_LABELS = {"euro_area": "Zone euro", "united_states": "États-Unis"}
@@ -121,15 +124,18 @@ def points(change: float, *, signed: bool = False) -> str:
 class EconomyPage(QWidget):
     """Les taux, la hausse des prix, la croissance, et où sont les fonds qui parient."""
 
-    def __init__(self, theme: Theme, portfolio: PortfolioControls) -> None:
+    def __init__(
+        self, theme: Theme, portfolio: PortfolioControls, today: Callable[[], date] = date.today
+    ) -> None:
         """Construit la page. Elle se met à jour seule quand le module change.
 
         Args:
             theme: Thème actif.
             portfolio: Le module.
+            today: Date du jour.
         """
         super().__init__()
-        self._theme, self._portfolio = theme, portfolio
+        self._theme, self._portfolio, self._today = theme, portfolio, today
         self._shows_all = False
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -202,8 +208,7 @@ class EconomyPage(QWidget):
         )
         grid = self._grid(layout, (tr("3 mois"), tr("2 ans"), tr("10 ans")))
         for row, rates in enumerate(zones, start=1):
-            name = make_label(tr(ZONE_LABELS[rates.zone]), color=self._theme.slate_900, bold=True)
-            grid.addWidget(name, row, 0, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(self._zone(rates), row, 0, Qt.AlignmentFlag.AlignTop)
             for column, level in enumerate(
                 (rates.short, rates.two_years, rates.ten_years), start=1
             ):
@@ -218,6 +223,28 @@ class EconomyPage(QWidget):
             layout.addWidget(make_line(self._theme))
             layout.addWidget(make_paragraph(gap, self._theme.slate_900))
         return card
+
+    def _zone(self, rates: RatesItem) -> QWidget:
+        """Une zone, et la date de ses chiffres : la plus ancienne, s'ils n'ont pas tous la même."""
+        cell = QWidget()
+        layout = QVBoxLayout(cell)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        name = tr(ZONE_LABELS[rates.zone])
+        layout.addWidget(make_label(name, color=self._theme.slate_900, bold=True))
+        levels = (rates.short, rates.two_years, rates.ten_years, rates.policy, rates.real)
+        oldest = min(level.day for level in levels if level is not None)
+        text = tr("Au {day}").format(day=long_date(oldest))
+        layout.addWidget(self._dated(text, oldest, _OLD_RATES))
+        return cell
+
+    def _dated(self, text: str, day: date, longest: timedelta) -> QWidget:
+        """Texte avec sa date, signalé quand Iris aurait dû recevoir plus récent."""
+        theme = self._theme
+        if self._today() - day <= longest:
+            return make_paragraph(text, theme.slate_500, size=11)
+        late = tr("Iris n'a rien reçu de plus récent.")
+        return make_paragraph(f"{text}. {late}", theme.amber_dark, size=11)
 
     def _level(self, level: LevelItem) -> QWidget:
         """Un taux, et son évolution sur un an en dessous."""
@@ -278,9 +305,9 @@ class EconomyPage(QWidget):
         card, layout = self._card(
             tr("Où sont les fonds qui parient"),
             tr(
-                "Chaque semaine, les États-Unis publient ce que les fonds spéculatifs ont acheté "
-                "et vendu à terme. Quand ils penchent beaucoup plus que d'habitude d'un côté, un "
-                "changement d'avis peut faire bouger le prix très vite dans l'autre sens."
+                "Deux fois par semaine, les États-Unis publient ce que les fonds spéculatifs ont "
+                "acheté et vendu à terme. Quand ils penchent beaucoup plus que d'habitude d'un "
+                "côté, un changement d'avis peut faire bouger le prix très vite dans l'autre sens."
             ),
         )
         ranked = sorted(book.positions, key=lambda found: abs(found.rank - 0.5), reverse=True)
@@ -341,6 +368,8 @@ class EconomyPage(QWidget):
             Qt.AlignmentFlag.AlignLeft,
         )
         row.addWidget(make_paragraph(crowd_text(position), theme.slate_600, size=12), 1, 0, 1, 2)
+        counted = tr("Relevé du {day}").format(day=long_date(position.day))
+        row.addWidget(self._dated(counted, position.day, _OLD_BETS), 2, 0, 1, 2)
         row.addWidget(RankTrack(theme, position.rank), 0, 2, 2, 1)
         layout.addLayout(row)
 
@@ -432,8 +461,9 @@ def _rate_texts(rates: RatesItem) -> list[str]:
     texts.append(tr(RATE_TEXTS[ten.direction]).format(change=change))
     if rates.real is not None:
         text = tr(
-            "Une fois l'inflation attendue retirée, il reste {rate} par an. Plus ce chiffre monte, "
-            "plus l'or, qui ne verse rien, a de la concurrence."
+            "Sur dix ans, une fois retirée la hausse des prix qu'attendent les marchés, il reste "
+            "{rate} par an. Plus ce chiffre monte, plus l'or, qui ne verse rien, a de la "
+            "concurrence."
         )
         texts.append(text.format(rate=percent(rates.real.value, decimals=1)))
     if rates.is_inverted:

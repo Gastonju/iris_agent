@@ -7,6 +7,7 @@ correction incertaine n'est pas faite : le prix corrigé est alors absent, jamai
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -49,10 +50,8 @@ def adjust_prices(
     paid_after = 1.0  # Part du prix qui reste une fois ôtés les dividendes versés depuis.
     split_known, dividends_known = True, dividends is not None
     newer: tuple[date, float] | None = None
-    for day in sorted(prices, reverse=True):
+    for day, adjusted in reversed(put_on_one_scale(prices, jumps).items()):
         raw = prices[day]
-        ratio = shares_for_one(day, jumps)
-        adjusted = raw / ratio if ratio is not None else None
         if adjusted is not None:
             if newer and is_jump(adjusted, newer[1]) and not is_real_move(day, newer[0], jumps):
                 split_known = False
@@ -68,13 +67,42 @@ def adjust_prices(
     return found[::-1]
 
 
-def shares_for_one(day: date, jumps: Collection[PriceJump]) -> float | None:
-    """Actions d'aujourd'hui pour une action de ce jour-là, `None` au milieu d'une division.
+def put_on_one_scale(
+    prices: Mapping[date, float], jumps: Collection[PriceJump]
+) -> dict[date, float | None]:
+    """Corrige chaque prix des divisions d'actions qui l'ont suivi.
 
     Args:
-        day: Jour passé.
+        prices: Prix bruts, par jour de bourse.
         jumps: Sauts de prix du titre.
+
+    Returns:
+        Les prix, du plus ancien au plus récent. `None` : ce jour-là n'a pas d'échelle sûre. C'est
+        le cas au milieu d'une division, et la veille si le prix est déjà divisé : la bourse de
+        Milan le publie souvent ainsi.
     """
+    found: dict[date, float | None] = {}
+    for day in sorted(prices):
+        shares = _shares_for_one(day, jumps)
+        found[day] = prices[day] / shares if shares is not None else None
+    for jump in jumps:
+        if jump.verdict is Verdict.SPLIT and _is_split_too_early(prices, jump):
+            found[jump.last_old_day] = None
+    return found
+
+
+def _is_split_too_early(prices: Mapping[date, float], split: PriceJump) -> bool:
+    """Vrai si le prix de la veille ressemble plus au nouveau prix qu'à l'ancien."""
+    eve = prices.get(split.last_old_day)
+    first = min((day for day in prices if day >= split.first_new_day), default=None)
+    if eve is None or first is None:
+        return False
+    change = math.log(prices[first] / eve)
+    return abs(change) < abs(change + math.log(split.ratio))
+
+
+def _shares_for_one(day: date, jumps: Collection[PriceJump]) -> float | None:
+    """Actions d'aujourd'hui pour une action de ce jour-là, `None` au milieu d'une division."""
     ratio = 1.0
     for jump in jumps:
         if jump.verdict is not Verdict.SPLIT or day >= jump.first_new_day:

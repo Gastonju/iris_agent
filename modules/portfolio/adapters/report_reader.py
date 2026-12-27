@@ -13,7 +13,7 @@ import re
 import shutil
 import zipfile
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
@@ -24,6 +24,7 @@ from xml.parsers import expat
 
 from modules.portfolio.entities.accounting_standard import IFRS, US_GAAP, AccountingStandard
 from modules.portfolio.entities.company_accounts import SHARES, CompanyAccounts
+from modules.portfolio.entities.lei import is_valid_lei
 from modules.portfolio.use_cases.build_accounts import TaggedAmount, build_accounts
 
 logger = logging.getLogger(__name__)
@@ -40,12 +41,18 @@ _COMMA_DECIMAL = {"numcommadecimal", "numdotcomma", "numspacecomma"}
 _DOT_DECIMAL = {"", "numdotdecimal", "numcommadot", "numspacedot"}
 _ZERO = {"fixedzero", "zerodash", "numdash"}
 
+# Registre des codes LEI : la SEC numérote les sociétés autrement.
+_LEI_SCHEME = "http://standards.iso.org/iso/17442"
 _XSI_NIL = "http://www.w3.org/2001/XMLSchema-instance nil"
 _REPORT_SUFFIXES = (".xhtml", ".html", ".htm")
 _ARCHIVE_SUFFIXES = (".zip", ".xbri")
 _MAX_REPORT_BYTES = 400_000_000
 # Balises ouvertes les unes dans les autres : un vrai rapport reste loin de cette limite.
 _MAX_DEPTH = 500
+# Chaque texte s'ajoute à tous les chiffres ouverts : des milliers, l'un dans l'autre, prendraient
+# des minutes. Un vrai rapport en imbrique deux ou trois.
+_MOST_OPEN_FACTS = 20
+_LONGEST_NUMBER = 1_000
 # Ce que lève une archive abîmée, chiffrée ou compressée autrement, selon l'endroit du défaut.
 _BROKEN_ARCHIVE = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 _CHUNK_BYTES = 1 << 20
@@ -146,6 +153,7 @@ class _TaggedPage:
         self._units: dict[str, str] = {}
         self._facts: list[_Fact] = []
         self._open_facts: list[_Fact] = []
+        self._issuers: set[str] = set()
         self._context = _Context()
         self._unit = ""
         self._text: list[str] | None = None
@@ -188,8 +196,13 @@ class _TaggedPage:
         for _, standard in _STANDARDS:
             amounts = (self._tagged_amount(f) for f in self._facts if f.standard is standard)
             if accounts := build_accounts((a for a in amounts if a is not None), standard):
-                return accounts
+                return replace(accounts, issuer=self._issuer())
         raise ReportError("aucun exercice étiqueté")
+
+    def _issuer(self) -> str:
+        """Code de la société, vide si le rapport n'en donne pas un seul de correct."""
+        issuer = self._issuers.pop() if len(self._issuers) == 1 else ""
+        return issuer if is_valid_lei(issuer) else ""
 
     def _tagged_amount(self, fact: _Fact) -> TaggedAmount | None:
         """Chiffre avec sa période et sa devise, ou `None` s'il ne concerne pas tout le groupe."""
@@ -219,7 +232,7 @@ class _TaggedPage:
 
     def _on_start(self, name: str, attributes: dict[str, str]) -> None:
         self._depth += 1
-        if self._depth > _MAX_DEPTH:
+        if self._depth > _MAX_DEPTH or len(self._open_facts) > _MOST_OPEN_FACTS:
             raise ValueError("balises trop imbriquées")
         uri, _, tag = name.rpartition(" ")
         if (standard := _standard(uri)) and tag in standard.tags:
@@ -238,12 +251,16 @@ class _TaggedPage:
                 self._context.detailed = True
             case "startDate" | "endDate" | "instant" | "measure":
                 self._text = []
+            case "identifier" if attributes.get("scheme") == _LEI_SCHEME:
+                self._text = []
 
     def _on_text(self, text: str) -> None:
         if self._text is not None:
             self._text.append(text)
         for fact in self._open_facts:
-            fact.text += text
+            # Un texte trop long n'est pas un nombre : il est laissé de côté, sans être recopié.
+            if len(fact.text) <= _LONGEST_NUMBER:
+                fact.text += text
 
     def _on_end(self, name: str) -> None:
         self._depth -= 1
@@ -259,6 +276,8 @@ class _TaggedPage:
             case "startDate" | "endDate" | "instant" as kind:
                 # Certains outils écrivent aussi l'heure : 2025-12-31T00:00:00.
                 self._context.dates[kind] = date.fromisoformat(self._take_text()[:10])
+            case "identifier" if self._text is not None:
+                self._issuers.add(self._take_text())
             case "measure":
                 measure = self._take_text()
                 name_only = measure.rpartition(":")[2]
@@ -281,7 +300,7 @@ def _standard(uri: str) -> AccountingStandard | None:
 def _amount(fact: _Fact) -> float | None:
     """Valeur d'un chiffre en unités entières, ou `None` s'il est vide ou écrit autrement."""
     attributes = fact.attributes
-    if attributes.get(_XSI_NIL) in ("true", "1"):
+    if attributes.get(_XSI_NIL) in ("true", "1") or len(fact.text) > _LONGEST_NUMBER:
         return None
     if fact.bare:
         return _number(fact.text.strip())

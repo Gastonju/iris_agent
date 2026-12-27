@@ -12,7 +12,7 @@ from datetime import date
 from itertools import pairwise
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import require
+from modules.portfolio.adapters.typed_json import require, require_version
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.rate_book import RateBook
 
@@ -49,10 +49,10 @@ def read_rates(content: Any, today: date) -> RateBook:
 
     Raises:
         UnreadableRates: Le fichier est abîmé, vide, ou d'une version inconnue.
+        NewerVersion: Cet Iris est trop ancien pour le lire.
     """
     try:
-        require(set(content) == {"version", "days", "rates"}, "champs inattendus")
-        require(content["version"] == VERSION, "version inconnue")
+        require_version(content, VERSION, {"days", "rates"})
         days = tuple(map(date.fromisoformat, content["days"]))
         require(bool(days) and days[-1] <= today, "dates impossibles")
         require(all(before < after for before, after in pairwise(days)), "dates en désordre")

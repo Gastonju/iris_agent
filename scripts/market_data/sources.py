@@ -30,6 +30,8 @@ from scripts.market_data import (
 
 # Des conditions changent sans prévenir : au-delà, il faut les relire avant de publier du neuf.
 LICENCE_MAX_AGE_DAYS = 180
+# Passé cet âge, la source n'est plus publiée : le compte rendu l'annonce avant.
+_LICENCE_WARNING_DAYS = 30
 
 _SEC = "U.S. Securities and Exchange Commission"
 _REPOSITORY = "https://github.com/Gastonju/iris_agent"
@@ -89,6 +91,15 @@ class Source:
             return "droit de redistribuer non confirmé"
         age = (today - self.checked).days
         return f"licence relue il y a {age} jours, à refaire" if age > max_age_days else ""
+
+    def days_left(self, today: date, max_age_days: int) -> int:
+        """Jours pendant lesquels cette source reste publiable sans relire sa licence.
+
+        Args:
+            today: Jour en cours.
+            max_age_days: Âge au-delà duquel une licence est à relire.
+        """
+        return max_age_days - (today - self.checked).days
 
     def notice(self, year: str) -> str:
         """Mention à afficher cette année-là."""
@@ -375,6 +386,8 @@ DIRECTORY_INPUTS = (
     SEC_REFERENCE_PRICES,
     SEC_COMPANIES,
     ECB_RATES,
+    ESMA_SECURITIES,
+    HISTORIES,
 )
 COMPANY_DIRECTORY = Source(
     "company_directory",
@@ -406,6 +419,51 @@ SEC_RAISES = Source(
     date(2026, 12, 26),
     sec.NOTICE,
     caveat="Form D notices are written by the companies themselves. The SEC does not check them.",
+)
+SEC_FUNDS = Source(
+    "sec_funds",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 27),
+    sec.NOTICE,
+    caveat="Holdings of American funds that follow the same index as many European ones, or a close"
+    " one. The holdings of a European fund may differ.",
+)
+SEC_INSIDERS = Source(
+    "sec_insiders",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 27),
+    sec.NOTICE,
+    caveat="Purchases and sales are reported by the insiders themselves. The SEC does not check"
+    " them.",
+)
+SEC_HOLDERS = Source(
+    "sec_holders",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 27),
+    sec.NOTICE,
+    caveat="Holdings are reported by the managers themselves, up to 45 days after the end of each"
+    " quarter. The SEC does not guarantee their accuracy.",
+)
+INDEX_FUND_INPUTS = (ESMA_SECURITIES, HISTORIES, ECB_RATES, SEC_FUNDS, COMPANY_DIRECTORY)
+INDEX_FUNDS = Source(
+    "index_funds",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/scripts/market_data/index_funds.py",
+    max((source.licence for source in INDEX_FUND_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in INDEX_FUND_INPUTS),
+    "Index funds compared by Iris from delayed market data. Not investment advice.",
+    caveat="Gaps between funds are measured on weekly prices, with a margin of error. They are not"
+    " the fees published by the funds.",
 )
 # Les faits sont libres de réutilisation. Le titre et la description des projets restent aux
 # sociétés : ils ne sont ni gardés, ni publiés.
@@ -450,7 +508,22 @@ SOURCES = (
     *ECONOMY_INPUTS,
     ECONOMY,
     HISTORIES,
+    SEC_FUNDS,
     COMPANY_DIRECTORY,
+    INDEX_FUNDS,
+    SEC_INSIDERS,
+    SEC_HOLDERS,
     *YOUNG_INPUTS,
     YOUNG_COMPANIES,
 )
+
+
+def licences_to_read_soon(today: date, max_age_days: int) -> dict[str, int]:
+    """Jours qui restent aux licences bientôt à relire, par nom de source.
+
+    Args:
+        today: Jour en cours.
+        max_age_days: Âge au-delà duquel une licence est à relire.
+    """
+    left = {source.name: source.days_left(today, max_age_days) for source in SOURCES}
+    return {name: days for name, days in left.items() if 0 <= days <= _LICENCE_WARNING_DAYS}

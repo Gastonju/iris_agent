@@ -108,8 +108,12 @@ class PriceChart(QWidget):
             top, bottom = self._marks[-1], self._marks[0]
             painter.drawLine(self._at(self._pointed, top), self._at(self._pointed, bottom))
         shown = last if self._pointed is None else self._pointed
-        for path, color in ((self._world, theme.slate_400), (self._own, theme.teal)):
-            pen = QPen(QColor(color), _LINE_PX)
+        for path, color, style in (
+            # En pointillés : les deux courbes se distinguent aussi sans les couleurs.
+            (self._world, theme.slate_400, Qt.PenStyle.DashLine),
+            (self._own, theme.teal, Qt.PenStyle.SolidLine),
+        ):
+            pen = QPen(QColor(color), _LINE_PX, style)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)

@@ -2,7 +2,8 @@
 
 Chaque PC télécharge le même fichier public : rien n'est envoyé, ni compte ni portefeuille. Le
 manifeste dit quel fichier lire et quelle est son empreinte. Un fichier abîmé, coupé ou écrit pour
-une autre version d'Iris est refusé en entier, et la copie d'avant reste en place.
+une autre version d'Iris est refusé en entier, et la copie d'avant reste en place. S'il est écrit
+pour une version plus récente, `needs_update` le dit : attendre ne servirait à rien.
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ import logging
 import re
 import zlib
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
+from modules.portfolio.adapters.typed_json import NewerVersion
 from shared.app_paths import app_data_dir
 from shared.web_file import WebFile, web_file
 
@@ -46,6 +49,15 @@ def portfolio_dir() -> Path:
     return app_data_dir() / "portfolio"
 
 
+def universal_today() -> date:
+    """Date du jour à l'heure universelle, celle des fichiers publiés.
+
+    Quand ils sortent, vers 5 h à Paris, il est encore la veille à New York : avec la date locale,
+    Iris y refuserait une édition qui semble venir du lendemain.
+    """
+    return datetime.now(UTC).date()
+
+
 def read_json(content: bytes) -> Any:
     """Lit un texte JSON venu d'Internet.
 
@@ -61,8 +73,46 @@ def read_json(content: bytes) -> Any:
         raise UnreadableFile(f"JSON illisible ({type(error).__name__})") from error
 
 
+class OneManifest:
+    """Téléchargement qui ne demande le manifeste qu'une fois par tour, pour plusieurs fichiers.
+
+    Tous ses lecteurs voient ainsi la même édition, et des milliers de PC demandent cinq fois moins
+    au site.
+    """
+
+    def __init__(self, download: Download = web_file) -> None:
+        """Ne télécharge rien encore.
+
+        Args:
+            download: Va chercher une adresse, sans dépasser une taille.
+        """
+        self._download = download
+        self._manifest: WebFile | None = None
+
+    def __call__(self, address: str, max_bytes: int) -> WebFile | None:
+        """Va chercher une adresse, ou redonne le manifeste de ce tour.
+
+        Args:
+            address: Ce qu'il faut télécharger.
+            max_bytes: Taille à ne pas dépasser.
+        """
+        if address != _RELEASE + _MANIFEST:
+            return self._download(address, max_bytes)
+        if self._manifest is None:
+            self._manifest = self._download(address, max_bytes)
+        return self._manifest
+
+    def forget(self) -> None:
+        """Commence un nouveau tour : le manifeste sera redemandé."""
+        self._manifest = None
+
+
 class PublishedFile:
-    """Un des fichiers publiés, en ligne et sur ce PC."""
+    """Un des fichiers publiés, en ligne et sur ce PC.
+
+    Attributes:
+        needs_update: Vrai si le fichier en ligne est écrit pour un Iris plus récent.
+    """
 
     def __init__(
         self,
@@ -82,6 +132,7 @@ class PublishedFile:
             credited_if_cited: Sources dont la mention suit les autres quand le manifeste les
                 cite. Une édition d'avant leur arrivée ne les connaît pas.
         """
+        self.needs_update = False
         self._dataset, self._credited = dataset, credited
         self._credited_if_cited = credited_if_cited
         self._directory, self._download = directory, download
@@ -100,7 +151,7 @@ class PublishedFile:
             return self._read(manifest, content, read)
         except FileNotFoundError:
             return None
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, NewerVersion) as error:
             logger.warning("Copie de « %s » illisible : %s.", self._dataset, type(error).__name__)
             return None
 
@@ -123,9 +174,11 @@ class PublishedFile:
             if content is None:
                 return None
             edition = self._read(manifest, content, read)
-        except ValueError as error:
+        except (ValueError, NewerVersion) as error:
+            self.needs_update = isinstance(error, NewerVersion)
             logger.warning("« %s » en ligne refusé : %s.", self._dataset, error)
             return None
+        self.needs_update = False
         self._save(received.data, name, content)
         return edition
 
@@ -160,10 +213,14 @@ class PublishedFile:
 
         Raises:
             UnreadableFile: Le manifeste est abîmé, ou ne le cite pas.
+            NewerVersion: Il est écrit pour un Iris plus récent.
         """
         try:
-            if manifest["schema_version"] != _SCHEMA_VERSION:
-                raise UnreadableFile("manifeste d'une autre version")
+            version = manifest["schema_version"]
+            if type(version) is int and version > _SCHEMA_VERSION:
+                raise NewerVersion(f"manifeste de version {version}")
+            if version != _SCHEMA_VERSION:
+                raise UnreadableFile("manifeste d'une version inconnue")
             entry = manifest["datasets"][self._dataset]
             name, digest = entry["file"], entry["sha256"]
         except (KeyError, TypeError) as error:
@@ -177,6 +234,7 @@ class PublishedFile:
 
         Raises:
             ValueError: L'un des deux n'est pas celui attendu.
+            NewerVersion: L'un des deux est écrit pour un Iris plus récent.
         """
         if _digest(content) != self._cited_file(manifest)[1]:
             raise UnreadableFile("empreinte différente")

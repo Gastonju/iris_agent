@@ -167,6 +167,9 @@ def test_accounting_identities_hold(years: list[dict[str, float]]) -> None:
         assert gap == raw[Figure.DEPRECIATION_AMORTIZATION]
     if Measure.NET_DEBT in values:
         treasury = raw[Figure.CASH] + raw.get(Figure.SHORT_TERM_INVESTMENTS, Decimal(0))
+        if Figure.SHORT_TERM_INVESTMENTS not in raw:
+            # Un seul chiffre pour les deux ne vaut que s'il comprend toute la trésorerie.
+            treasury = max(treasury, raw.get(Figure.CASH_AND_INVESTMENTS, Decimal(0)))
         assert values[Measure.NET_DEBT] == values[Measure.TOTAL_DEBT] - treasury
     if Measure.INVESTED_CAPITAL in values:
         owed = values[Measure.NET_DEBT_WITH_LEASES]

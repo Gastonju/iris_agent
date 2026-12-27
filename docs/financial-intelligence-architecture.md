@@ -30,7 +30,7 @@ Le moteur s'ajoute par-dessus. Côté tâche de nuit, il ne demande que des exte
 | Métier et pays des sociétés américaines | Un fichier de plus, `companies-us.csv.gz` |
 | Dire si un titre est une action ou un certificat | Un fichier de plus, `share-kinds-us.csv.gz` |
 
-Rien n'a encore été publié avec ce format : aucun lecteur existant ne peut être surpris.
+Ces changements ne font qu'ajouter. Iris ignore un nom qu'elle ne connaît pas, et demande une mise à jour si un fichier a une forme plus récente que la sienne.
 
 ## Les couches
 
@@ -227,7 +227,7 @@ document = export_profile(build_financial_profile(record, today, others))
 `others` sert aux comparaisons : donner les sociétés du même code SIC suffit. Sans aucun compte de douze
 mois, `build_financial_profile` répond `None`.
 
-Le document a toujours ces onze parties, dans cet ordre :
+Le document a toujours ces douze parties, dans cet ordre :
 
 | Clé | Contenu |
 |---|---|
@@ -236,9 +236,30 @@ Le document a toujours ces onze parties, dans cet ordre :
 | `profitability`, `growth`, `liquidity`, `solvency`, `cash_flow`, `valuation` | `metrics` sur douze mois, `latest_quarter` sur le dernier trimestre |
 | `historical_trends` | Exercices qui se suivent, sens, et place dans le passé de la société |
 | `financial_insights` | `observations`, `anomalies`, `peers` |
+| `outlook` | `expectation` (ce que le prix suppose), `share_growth` (nombre d'actions en un an), `next_report` (prochains comptes, estimés) |
 | `data_quality` | Quatre dates, rapports lus, nombre d'indicateurs par statut et par confiance, chiffres manquants et ce qu'ils empêchent, réserves |
 
-S'y ajoutent `format_version`, `engine_version`, `calculated_on` et `disclaimer`.
+S'y ajoutent `format_version`, `engine_version`, `calculated_on` et `disclaimer`, puis `market` quand
+les cours sont là (`export_market`) : ses mouvements face à un fonds Monde, pourquoi son cours a bougé,
+et la place de son prix parmi ceux d'un an, dans la devise de la personne.
+
+**Pourquoi un cours a bougé** (`explain_price`). Un cours est un multiple fois un bénéfice. Son mouvement
+est donc exactement celui des bénéfices, fois celui du multiple, puis celui de la monnaie :
+`1 + total = (1 + bénéfices) × (1 + multiple) × (1 + monnaie)`. À chaque date, seuls les comptes déjà
+sortis servent. Iris ne conclut pas si le nombre d'actions a changé de plus de 10 % en un an, ou s'il y a
+moins de treize semaines de cours. Sans bénéfice, les ventes le remplacent.
+
+**Ce que le prix suppose** (`expect_growth`). Le calcul part du prix, qui est connu, et cherche la
+croissance qui le justifie : dix ans à ce rythme, puis 2 % par an.
+
+| Métier | Lecture | Sans résultat |
+|---|---|---|
+| La plupart | Trésorerie libre, sinon bénéfice (la croissance trouvée est alors un minimum) | Elle dépense plus qu'elle n'encaisse, ou le prix est trop loin de ses gains |
+| Banque, assurance, crédit | Rentabilité du capital : `capital × (gain voulu − 2 %) + 2 %` | Pas de capital publié |
+| Énergie | Comme la plupart, avec un avertissement : une année ne suffit pas | |
+| Immobilier | Aucune | Toujours : les achats d'immeubles faussent la trésorerie libre |
+
+Trois gains voulus, 7, 9 et 11 % par an : ce sont des choix, sans probabilité.
 
 **Preuve.** Chaque montant dit s'il est `reported` (écrit dans un rapport, ou cours d'une bourse) ou
 `derived` (calculé), et `estimated` s'il est approché. Un montant calculé contient sa formule et ses
@@ -280,21 +301,86 @@ refuse un indicateur, une raison ou une réserve sans traduction.
 1. **La nuit**, `scripts/market_data/company_files.py` range les comptes américains par grand métier
    (les deux premiers chiffres du code SIC), et écrit un répertoire : chaque société, ses titres, leur
    dernier cours en euros, et le fichier où sont ses comptes. Les comptes français ont déjà le leur.
-2. **À l'ouverture** de « Idées » ou d'« Actions et ETF », le PC prend le répertoire (40 ko). Le bouton
+   Un groupe étranger qui dépose ses comptes à la SEC y a aussi l'action de son pays
+   (`use_cases/link_titles.py`) : aucun fichier libre ne donne la correspondance, elle se déduit donc
+   du nom, de la forme juridique et du pays, et seulement si une seule réponse est possible.
+2. **À l'ouverture** de « Sociétés à étudier » ou d'« Actions et ETF », le PC prend le répertoire (40 ko). Le bouton
    « Voir sa fiche » apparaît seulement pour les sociétés qui y sont.
 3. **Au clic**, il prend les comptes de tout le métier (2 Mo au plus), puis calcule la fiche et celles
    des semblables, hors du fil de l'interface.
 
-| Mesuré le 26 décembre 2026, sur les vrais fichiers | |
+| Mesuré les 26 et 27 décembre 2026, sur les vrais fichiers | |
 |---|---|
-| Sociétés avec une fiche | 2 139, dont 1 851 américaines et 288 françaises |
+| Sociétés avec une fiche | 2 364, dont 1 807 américaines, 292 françaises et 265 d'autres pays |
 | Fichiers par métier | 71, 13,3 Mo en tout, le plus gros 1,9 Mo |
 | Préparation, la nuit | 17 s, et 21 s pour tout relire avant de publier |
 | Fiche prête, une fois le fichier là | moins d'une seconde d'ordinaire, 2,4 s au pire (535 semblables) |
 
-La demande ne dit donc à personne quelle société est lue, seulement son métier. Une société d'un autre
-pays n'a pas de fiche : ses comptes viennent de Sparcero, dont les conditions ne permettent pas de les
-redonner.
+La demande ne dit donc à personne quelle société est lue, seulement son métier.
+
+Une société d'un autre pays qui ne dépose rien à la SEC n'a pas de comptes ici : ceux de Sparcero ne
+peuvent pas être redonnés. Si elle est cotée en Europe, la personne peut ouvrir elle-même son rapport
+annuel officiel, au format ESEF (`own_reports.py`, `use_cases/add_report.py`). `report_reader.py`, le
+lecteur des comptes français, le lit sur ce PC, puis tout suit le même chemin. Trois prudences :
+
+- **La bonne société** : le code LEI écrit dans le rapport est comparé à celui que l'ESMA donne pour
+  l'action. S'ils diffèrent, Iris demande : sur 30 vrais rapports français, un portait celui d'une filiale.
+- **La date** : le fichier ne dit pas quel jour il est sorti. Iris retient le plus tard que la loi
+  permet, quatre mois après la fin de l'exercice. Une division d'actions entre les deux est douteuse,
+  donc aucune valeur en bourse n'est calculée.
+- **L'âge** : une fois passé le délai du rapport suivant, le cours n'est plus comparé à ces comptes.
+
+Le document porte alors `own_report` (`is_verified`, `is_outdated`), et n'annonce aucune prochaine date.
+
+## Ce que font ses dirigeants
+
+Le document porte `insiders` quand Iris sait ce que les dirigeants ont acheté ou vendu : la période lue
+(`since`, `until`), puis pour chaque côté (`buyers`, `sellers`) le nombre de personnes, le montant en
+dollars et la part prévue à l'avance, ou `null` si personne n'y est.
+
+- **La clé manque** pour une société qui ne dépose rien à la SEC, ou dont les dirigeants n'ont jamais rien
+  déclaré : ceux d'Europe, par exemple, en sont dispensés. « Aucun achat » serait alors une invention.
+- **Ce n'est pas un signal** : la fiche dit les faits et pourquoi un dirigeant vend d'ordinaire. Le tri des
+  « Sociétés à étudier » ne les lit pas, et rien n'a été essayé dans ce sens.
+- **Un seul fichier pour toutes les sociétés**, pris avec le répertoire : la demande ne dit pas laquelle
+  est lue. `scripts/market_data/insiders.py` le complète chaque nuit, un jour entier à la fois. Un jour
+  lu à moitié ne compterait que la moitié des ventes.
+
+## Ce que font les grands fonds
+
+Le document porte `holders` quand au moins dix gérants déclarent détenir l'action : le jour décrit (`day`,
+une fin de trimestre), leur nombre (`managers`), leur montant en dollars (`value`), les trois plus gros
+(`largest`), et `moves` : combien en ont pris (`more`), cédé (`fewer`), et l'évolution du nombre d'actions
+(`change`). `moves` vaut `null` si l'action n'est plus la même : divisée, ou renumérotée par une fusion.
+
+- **Les erreurs des listes** : une sur vingt donne ses montants en milliers de dollars, et quelques-unes
+  écrivent un montant à la place d'un nombre d'actions. Le prix déduit de chaque ligne est donc comparé à
+  celui du gérant du milieu (`use_cases/sum_up_holders.py`).
+- **Une liste absente n'est pas une vente** : seuls les gérants qui ont déposé leur liste aux deux
+  trimestres sont comparés.
+- **Reconnaître l'action** : les listes ne donnent que son numéro CUSIP. Il est contenu dans le code ISIN
+  d'une action américaine ou canadienne ; pour les autres (ASML, Accenture…), il est lu en face de leur
+  code en bourse dans un autre fichier de la SEC. Il n'est jamais publié.
+
+| Mesuré le 27 décembre 2026, sur les vrais fichiers | |
+|---|---|
+| Gérants | 8 881 au 30 septembre 2026, dont 8 792 avaient aussi donné leur liste au 30 juin |
+| Sociétés | 2 026 sur les 2 072 du répertoire qui déposent à la SEC, dont 29 sans comparaison |
+| Durée | 36 s quand il faut relire, moins d'une seconde les autres nuits |
+
+## La même fiche, lue par une IA
+
+`company_dossier.py` rassemble une fiche une seule fois, pour l'écran comme pour une IA.
+`shared/launcher/company_brief.py` l'écrit en texte, avec les phrases de l'écran : une IA lit donc les
+mêmes chiffres, les mêmes réserves et les mêmes sources qu'une personne.
+
+| Qui la lit | Comment | Ce qui protège |
+|---|---|---|
+| L'app Claude de la personne | `iris_mcp.py` offre des outils en lecture seule (`iris_tools.py`, `adapters/mcp_server.py`), par l'entrée et la sortie du programme, sans port | Accord revérifié à chaque demande ; un second pour la répartition du portefeuille, en pourcentages |
+| L'IA d'Iris, avec une méthode ajoutée | `adapters/method_writer.py`, derrière `shared/ask_ai.py` | `use_cases/check_answer.py` retire toute phrase dont un nombre n'est pas dans la fiche, tout conseil et tout lien ; l'IA n'a aucun outil |
+
+Une source de données branchée par la personne (`data_sources.py`, `adapters/mcp_client.py`) ne passe pas
+par le moteur : sa réponse est montrée à part, et n'entre dans aucun calcul.
 
 ## Devises
 
@@ -306,7 +392,7 @@ taux est fourni avec sa date et sa source ; il figure alors dans la preuve.
 - Aucun conseil d'achat ou de vente, aucune note globale, aucun prix cible.
 - Aucune prévision, aucun multiple sur bénéfice futur.
 - Aucune explication causale : « peut indiquer », « à vérifier ».
-- Aucun appel à une IA. Une IA pourra plus tard reformuler les constats, jamais changer un chiffre.
+- Aucun appel à une IA. Une IA peut lire la fiche et la commenter (ci-dessous), jamais changer un chiffre.
 - Aucun téléchargement : c'est `adapters/company_feed.py` qui apporte les comptes et les cours.
 
 ## Coût et vitesse
@@ -328,3 +414,4 @@ société. Aucun service payant. Pas de cache : une fiche se refait en 23 millis
 | 7 | [Validation sur de vraies sociétés](financial-intelligence-validation.md) | fait |
 | 8 | Fiche exportée, contrat avec l'écran et documentation | fait |
 | 9 | Fiche à l'écran et en PDF, en français et en anglais | fait |
+| 10 | Fiche lue par Claude, ou par l'IA d'Iris avec une méthode ajoutée | fait |

@@ -7,6 +7,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
+from shared.launcher.fund_controls import OwnershipItem
+
 
 class PurchaseItem(Protocol):
     """Un achat."""
@@ -317,6 +319,11 @@ class RewardItem(Protocol):
         """Celui d'un fonds Monde."""
         ...
 
+    @property
+    def is_clear(self) -> bool:
+        """L'écart entre les deux est trop grand pour n'être que du hasard."""
+        ...
+
 
 class RiskItem(Protocol):
     """Risque du portefeuille."""
@@ -369,6 +376,11 @@ class RiskItem(Protocol):
     @property
     def awful_week(self) -> float:
         """Perte moyenne de ces semaines-là."""
+        ...
+
+    @property
+    def bad_weeks(self) -> int:
+        """Nombre de semaines d'où viennent ces deux pertes."""
         ...
 
     @property
@@ -449,6 +461,11 @@ class ReviewItem(Protocol):
         """Ce que coûteraient de mauvaises nouvelles."""
         ...
 
+    @property
+    def ownership(self) -> OwnershipItem | None:
+        """Ce que la personne possède à travers ses fonds, `None` si aucun n'a pu être ouvert."""
+        ...
+
 
 class FoundLineItem(Protocol):
     """Un achat lu dans un relevé."""
@@ -484,8 +501,13 @@ class FoundLineItem(Protocol):
         ...
 
     @property
+    def doubts(self) -> Sequence[str]:
+        """Ce qui empêche d'en être sûr, parmi `holdings_import.DOUBT_TEXTS`."""
+        ...
+
+    @property
     def is_sure(self) -> bool:
-        """Faux si un nombre est peut-être mal lu."""
+        """Vrai si tout est lu, et sans aucun doute."""
         ...
 
 
@@ -507,9 +529,101 @@ class StatementItem(Protocol):
         """Titres vendus sans que l'achat soit dans le relevé."""
         ...
 
+    @property
+    def cancelled(self) -> int:
+        """Opérations annulées ou pas encore faites."""
+        ...
+
+
+class NoteItem(Protocol):
+    """Pourquoi la personne a un titre."""
+
+    @property
+    def isin(self) -> str:
+        """Code du titre."""
+        ...
+
+    @property
+    def why(self) -> str:
+        """Sa raison, vide si elle n'a écrit que ce qui la ferait changer d'avis."""
+        ...
+
+    @property
+    def doubt(self) -> str:
+        """Ce qui la ferait changer d'avis, vide si elle ne l'a pas dit."""
+        ...
+
+    @property
+    def written_on(self) -> date:
+        """Jour où elle l'a écrite la première fois."""
+        ...
+
+    @property
+    def checked_on(self) -> date:
+        """Dernier jour où elle l'a relue."""
+        ...
+
+
+class FollowedNoteItem(Protocol):
+    """Une raison, et ce que le cours a fait depuis."""
+
+    @property
+    def note(self) -> NoteItem:
+        """Elle."""
+        ...
+
+    @property
+    def own(self) -> float | None:
+        """Évolution du titre, `None` s'il est trop tôt ou sans cours."""
+        ...
+
+    @property
+    def world(self) -> float | None:
+        """Celle d'un fonds Monde."""
+        ...
+
+    @property
+    def is_stale(self) -> bool:
+        """Vrai s'il est temps de la relire."""
+        ...
+
+
+class NotesControls(Protocol):
+    """Toutes ces raisons."""
+
+    @property
+    def changed(self) -> Any:
+        """Signal Qt sans argument."""
+        ...
+
+    @property
+    def is_unreadable(self) -> bool:
+        """Vrai si leur fichier ne s'ouvre plus."""
+        ...
+
+    def open(self) -> None:
+        """Essaie de le lire, encore une fois s'il ne s'est pas ouvert."""
+        ...
+
+    def find(self, isin: str) -> NoteItem | None:
+        """Celle d'un titre."""
+        ...
+
+    def write(self, isin: str, why: str, doubt: str) -> bool:
+        """En enregistre une, ou l'efface si tout est vide. Faux si le PC a refusé."""
+        ...
+
+    def confirm(self, isin: str) -> bool:
+        """Retient que la personne l'a relue aujourd'hui."""
+        ...
+
 
 class HoldingsControls(Protocol):
     """Le portefeuille de la personne."""
+
+    def open(self) -> None:
+        """Essaie de le lire, encore une fois s'il ne s'est pas ouvert."""
+        ...
 
     @property
     def changed(self) -> Any:
@@ -544,6 +658,15 @@ class HoldingsControls(Protocol):
     @property
     def statement(self) -> StatementItem | None:
         """Relevé lu, à valider."""
+        ...
+
+    @property
+    def notes(self) -> NotesControls:
+        """Pourquoi la personne a chaque titre."""
+        ...
+
+    def follow(self, isin: str) -> FollowedNoteItem | None:
+        """Ce qu'elle a écrit pour un titre, et ce que son cours a fait depuis."""
         ...
 
     @property

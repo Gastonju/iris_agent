@@ -143,6 +143,28 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             state=_state(WRITING_COACH_KEY),
             plan=Plan.FREE,
         ),
+        ModuleInfo(
+            # Gratuit tant qu'Euronext et Sparcero n'ont pas donné leur accord écrit : personne ne
+            # doit payer pour voir leurs cours, même indirectement (voir `DATA_LICENSES.md`).
+            key=PORTFOLIO_KEY,
+            name="Portfolio",
+            tagline="Te trouve des sociétés à étudier, sources comprises.",
+            long_description=(
+                "Cherche des sociétés dont les ventes montent fort et dont l'action a beaucoup "
+                "baissé sans raison visible, avec leurs sources, les arguments contre et le bilan "
+                "des anciennes. Presque toutes celles qu'il montre sont américaines : ailleurs, le "
+                "document officiel manque. Fait la fiche d'une société, à garder en PDF. Mesure "
+                "ton portefeuille, entré à la main ou depuis le relevé de n'importe quel courtier "
+                ": ce qu'il vaut, son risque, de quelles monnaies il dépend ; il reste chiffré sur "
+                "ton PC. Montre aussi les tendances des matières premières, des secteurs, des "
+                "pays, des obligations d'État et des devises, les événements dont parle la presse, "
+                "les taux et la hausse des prix en chiffres officiels, et de jeunes sociétés à "
+                "surveiller. Iris n'est pas un conseiller financier."
+            ),
+            icon="portfolio",
+            state=_state(PORTFOLIO_KEY),
+            plan=Plan.FREE,
+        ),
     )
     pro_modules = (
         ModuleInfo(
@@ -186,27 +208,6 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             ),
             icon="article",
             state=_state(ARTICLE_READER_KEY),
-            plan=Plan.PRO,
-        ),
-        ModuleInfo(
-            # TODO: verrouiller avec le plan Pro dès que l'abonnement existe (`shared/billing`), et
-            # pas avant l'accord écrit d'Euronext et de Sparcero (voir `DATA_LICENSES.md`).
-            key=PORTFOLIO_KEY,
-            name="Portfolio",
-            tagline="Te trouve des sociétés à étudier, sources comprises.",
-            long_description=(
-                "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont "
-                "l'action a beaucoup baissé sans raison visible, avec leurs sources, ce qui "
-                "contredit l'idée et le bilan des anciennes. Fait la fiche d'une société, à garder "
-                "en PDF. Mesure ton portefeuille, entré à la main ou depuis le relevé de n'importe "
-                "quel courtier : ce qu'il vaut, son risque, de quelles monnaies il dépend ; il "
-                "reste chiffré sur ton PC. Montre aussi les tendances des matières premières, des "
-                "secteurs, des pays, des obligations d'État et des devises, les événements dont "
-                "parle la presse, les taux et la hausse des prix en chiffres officiels, et de "
-                "jeunes sociétés à surveiller. Iris n'est pas un conseiller financier."
-            ),
-            icon="portfolio",
-            state=_state(PORTFOLIO_KEY),
             plan=Plan.PRO,
         ),
     )

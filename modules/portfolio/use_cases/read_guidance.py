@@ -4,7 +4,7 @@ Les hausses sont annoncées en toutes lettres. Les baisses se cachent : « révi
 de la fourchette », ou deux montants que le lecteur doit comparer lui-même. Dans le doute, une
 prévision est donc lue comme abaissée : une idée de moins vaut mieux qu'une raison manquée.
 
-Essai du 26 décembre 2026 sur 3 822 annonces : 513 hausses et 204 baisses. Toutes les tournures
+Essai du 27 décembre 2026 sur 3 822 annonces : 511 hausses et 209 baisses. Toutes les tournures
 inhabituelles ont été relues, et celles qui parlaient d'autre chose ont servi d'exemples. Restent
 hors de portée les anciennes et nouvelles prévisions données dans un tableau.
 """
@@ -33,15 +33,37 @@ _OTHER_SUBJECT = re.compile(
 )
 _LOWERED = re.compile(
     r"\b(?:lower(?:s|ed|ing)|reduc(?:es|ed|ing)|cut(?:s|ting)?|withdraw\w*|suspend\w*"
-    r"|trim(?:s|med|ming)|slash(?:es|ed|ing)|moderat(?:es?|ed|ing))\b"
+    r"|trim(?:s|med|ming)|slash(?:es|ed|ing)|moderat(?:es?|ed|ing)|paus(?:es?|ed|ing)"
+    r"|temper(?:s|ing|ed (?:its|our|the))|downgrad(?:es?|ed|ing)|rescind(?:s|ed|ing)?"
+    r"|soften(?:s|ed|ing)"
+    r"|(?:pull|scal|dial|walk)(?:es|s|ed|ing) back|(?:brings?|bringing|brought|tak(?:es?|ing)|took)"
+    r" down|more (?:cautious|conservative))\b"
     rf"[^.\n]{{0,60}}\b{_FORECAST}\b"
+    # « En dessous de nos prévisions », pour un trimestre passé ou à venir.
+    rf"|\b(?:f(?:a|e)ll(?:s|ing)?|came|com(?:es?|ing)) (?:in |\w+ly )?short of\b"
+    rf"[^.\n]{{0,40}}\b{_FORECAST}\b"
+    rf"|\bmiss(?:es|ed|ing)?\b[^.;\n]{{0,25}}\b{_FORECAST}\b"
     rf"|(?<!table )\b(?:below|lower than)\b[^.\n]{{0,40}}\b{_FORECAST}\b"
-    rf"|\b{_FORECAST}\b[^.;\n]{{0,30}}\b(?:lowered|reduced|cut|withdrawn|suspended|downwards?)\b"
+    rf"|\b{_FORECAST}\b[^.;\n]{{0,30}}\b(?:lowered|reduced|cut|withdrawn|suspended|downwards?"
+    r"|downgraded|tempered|paused|rescinded|on hold)\b"
     rf"|\bno longer (?:expects?|anticipates?)\b[^.;\n]{{0,30}}\b(?:achieve|meet|reach)\b"
     # « Mises à jour pour tenir compte d'une demande plus faible. »
     rf"|\b(?:updat|adjust)(?:es?|ed|ing)\b[^.;\n]{{0,40}}\b{_FORECAST}\b[^.;\n]{{0,15}}"
     r"\bto (?:reflect|account for)\b[^.;\n]{0,80}"
-    r"\b(?:headwinds?|soft(?:er|ness)|weak(?:er|ness)|pressures?)\b",
+    r"\b(?:headwinds?|soft(?:er|ness)|weak(?:er|ness)|pressures?)\b"
+    # « Désormais à peine positive, contre plus de 50 millions prévus auparavant. »
+    r"|\b(?:slightly positive|break-?\s?even|negative)\b[^.;\n]{0,15}"
+    r"\b(?:compared (?:to|with)|versus|vs\.?|from)\b[^.;\n]{0,15}"
+    rf"\b(?:prior|previous|original|initial)\b[^.;\n]{{0,30}}\b(?:{_FORECAST}|range|estimate)\b"
+    r"(?! of (?:a )?(?:loss|negative))",
+    re.I,
+)
+# « Revues pour tenir compte de ventes plus faibles. » Des impôts ou des intérêts plus faibles, eux,
+# sont une bonne nouvelle.
+_REFLECTS_LOWER = re.compile(
+    rf"\b(?:updat|adjust|refin|revis)(?:es?|ed|ing)\b[^.;\n]{{0,80}}\b{_FORECAST}\b[^.;\n]{{0,15}}"
+    r"\bto (?:\w+ly )?(?:reflect|account for) (?:a )?(?:lower|reduced|slower)\b([^.;\n]{0,60}?)"
+    r"\b(?:revenues?|sales|volumes?|orders|bookings|shipments|prices|pricing|margins?|growth)\b",
     re.I,
 )
 # « Nous attendons le bas de la fourchette ». Relever ce bas est une bonne nouvelle, et « même au
@@ -50,6 +72,12 @@ _LOW_END = re.compile(
     r"\b(?:expect(?:s|ed)?|anticipate[sd]?|project(?:s|ed)?|target(?:s|ing)?|likely|track)\b"
     rf"({_SAME_SENTENCE}{{0,100}}?)(?<!even )\b(?:at|near|towards?|around|closer to|in|meet|below) "
     r"the (?:low|lower|bottom)[ -](?:end|half)\b(?! or)",
+    re.I,
+)
+# « Nous resserrons nos prévisions vers la moitié basse. »
+_NARROWED = re.compile(
+    rf"\bnarrow(?:s|ed|ing)\b({_SAME_SENTENCE}{{0,100}}?)\b(?:to|towards?|into) "
+    r"the (?:low|lower|bottom)[ -](?:end|half)\b",
     re.I,
 )
 # Une direction qui relève ses prévisions le dit. Relues une par une, les annonces de prévisions
@@ -77,6 +105,14 @@ _NUMBER_AND_UNIT = re.compile(rf"(\d[\d,]*(?:\.\d+)?)\s?({_UNIT})?", re.I)
 _OLD_FORECAST = re.compile(
     r"\b(?:prior|previous(?:ly)?|original|initial)\b(?! to\b)"
     rf"(?P<said>[^\d$.;\n]{{0,70}})(?P<old>{_RANGE})",
+    re.I,
+)
+# « Désormais attendu entre 400 et 420, contre 450 à 470. » Suivi d'une période, le second montant
+# serait celui d'un trimestre passé.
+_NOW_DOWN = re.compile(
+    r"\bnow (?:\w+ly )?(?:expect|anticipat|project|estimat|forecast|target)\w*\b"
+    rf"{_SAME_SENTENCE}{{0,150}}?\bdown from (?:between |a range of |approximately )?{_RANGE}"
+    r"(?=\s*(?:[;)\n]|[,.](?!\d)|$|previously\b|before\b))",
     re.I,
 )
 _SENTENCE_END = re.compile(r"[;\n]|\.(?!\d)")
@@ -133,15 +169,23 @@ def read_guidance(texts: Iterable[str]) -> Guidance:
 
 
 def _says_lower(text: str) -> bool:
-    low_end = (found[1] for found in _LOW_END.finditer(text))
-    return bool(_LOWERED.search(text)) or any(not _OTHER_SUBJECT.search(said) for said in low_end)
+    rules = (_LOW_END, _NARROWED, _REFLECTS_LOWER)
+    others = [found[1] for rule in rules for found in rule.finditer(text)]
+    lower = (_sentence_until(text, found) + found[0] for found in _NOW_DOWN.finditer(text))
+    others += [said for said in lower if not _OTHER_WAY.search(said)]
+    return bool(_LOWERED.search(text)) or any(not _OTHER_SUBJECT.search(said) for said in others)
+
+
+def _sentence_until(text: str, found: re.Match[str]) -> str:
+    """Début de la phrase, jusqu'à ce qui a été trouvé."""
+    start = max(0, found.start() - _LONGEST_SENTENCE)
+    return _SENTENCE_END.split(text[start : found.start()])[-1]
 
 
 def _changes(text: str) -> Iterator[float]:
     """Nouvelles prévisions divisées par les anciennes, quand l'annonce donne les deux montants."""
     for found in _OLD_FORECAST.finditer(text):
-        start = max(0, found.start() - _LONGEST_SENTENCE)
-        before = _SENTENCE_END.split(text[start : found.start()])[-1]
+        before = _sentence_until(text, found)
         said = before + found["said"]
         if _PAST.search(found["said"]) or _OTHER_SUBJECT.search(said) or _OTHER_WAY.search(said):
             continue

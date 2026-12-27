@@ -9,25 +9,27 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt
+from PySide6.QtCore import QStandardPaths, Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
 from shared.launcher.confirm_dialog import confirm
+from shared.launcher.fund_cards import build_ownership_card, currency_name
 from shared.launcher.holdings_controls import (
     LineItem,
     PurchaseItem,
     ReviewItem,
     RiskItem,
     ShockItem,
-    SliceItem,
     ValuationItem,
 )
 from shared.launcher.holdings_form import REFUSED, PurchaseForm, plain_number
 from shared.launcher.holdings_import import PROBLEM_TEXTS, StatementReview
-from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
+from shared.launcher.ideas_page import money, number, percent
 from shared.launcher.module_screen import build_paused_card
+from shared.launcher.note_card import NoteForm, build_notes_card
 from shared.launcher.securities_controls import PortfolioControls
+from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.widgets import (
     Card,
     LabeledProgress,
@@ -38,6 +40,7 @@ from shared.launcher.widgets import (
     make_line,
     make_paragraph,
     make_pill,
+    scroll_to,
     swap_widget,
 )
 from shared.module_status import ModuleStatus
@@ -48,6 +51,8 @@ _FUND = "fund"
 _GREEN, _AMBER, _RED = "green", "amber", "red"
 # Le fichier des courtiers, et rien d'autre.
 _FILES = "(*.csv *.txt *.tsv *.xlsx *.pdf)"
+# Au-delà, une carte de barres devient une longue liste.
+_SHOWN_CURRENCIES = 6
 # Un effet de change plus petit que cela n'apprend rien.
 _CLEAR_EXCHANGE = 0.005
 
@@ -81,7 +86,7 @@ PLACE_LABELS = {
     "raw_materials": "Matières premières",
     "unknown": "Inconnu",
 }
-_SEVERAL_CURRENCIES = "Plusieurs monnaies, ou inconnue"
+SEVERAL_CURRENCIES = "Plusieurs monnaies, ou inconnue"
 SHOCK_TEXTS = {
     "world": "Bourses du monde : {fall}",
     "currency": "{about} : {fall}",
@@ -149,6 +154,7 @@ class HoldingsPage(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(14)
+        self._shows_all_reasons = False
         # Ce que la personne est en train de remplir : jamais effacé par l'arrivée de cours.
         self._work: QWidget = QWidget()
         self._is_working = False
@@ -193,7 +199,18 @@ class HoldingsPage(QWidget):
 
     # ─── Ajouter ──────────────────────────────────────────────────────────────
 
-    def _work_on(self, widget: PurchaseForm | StatementReview) -> None:
+    def _write_note(self, line: LineItem) -> None:
+        form = NoteForm(self._theme, self._holdings, line.isin, line.name)
+        self._work_on(form)
+        form.setFocus()
+        # Le bouton est loin sous la carte : sans cela, rien ne semblerait se passer.
+        QTimer.singleShot(0, form, lambda: scroll_to(form))
+
+    def _show_all_reasons(self) -> None:
+        self._shows_all_reasons = True
+        self._show()
+
+    def _work_on(self, widget: PurchaseForm | StatementReview | NoteForm) -> None:
         widget.closed.connect(self._stop_working)
         self._work = swap_widget(self._layout, self._work, widget)
         self._is_working = True
@@ -289,15 +306,23 @@ class HoldingsPage(QWidget):
             border=theme.slate_200,
         )
         button.clicked.connect(self._start_over)
+        again = make_button(tr("Réessayer"), bg=theme.teal, fg=theme.white)
+        again.clicked.connect(self._holdings.open)
+        choices = QWidget()
+        row = QHBoxLayout(choices)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        row.addWidget(again)
+        row.addWidget(button)
         return build_message_card(
             theme,
             tr("Iris n'arrive pas à ouvrir ton portefeuille"),
             tr(
                 "Il est chiffré, et sa clé est rangée dans le coffre à mots de passe de ce PC. Ce "
-                "coffre ne répond pas, ou la clé n'y est plus. Redémarre d'abord ton ordinateur : "
-                "rien n'a été effacé."
+                "coffre ne répond pas, la clé n'y est plus, ou un autre programme tient le "
+                "fichier. Réessaie, puis redémarre ton ordinateur : rien n'a été effacé."
             ),
-            button,
+            choices,
         )
 
     def _start_over(self) -> None:
@@ -322,6 +347,15 @@ class HoldingsPage(QWidget):
         if risk is not None:
             widgets.append(self._lights(valuation, risk))
         widgets.append(self._lines(valuation, risk))
+        widgets.append(
+            build_notes_card(
+                self._theme,
+                self._holdings,
+                valuation.lines,
+                None if self._is_working else self._write_note,
+                None if self._shows_all_reasons else self._show_all_reasons,
+            )
+        )
         columns = QWidget()
         row = QHBoxLayout(columns)
         row.setContentsMargins(0, 0, 0, 0)
@@ -329,6 +363,8 @@ class HoldingsPage(QWidget):
         row.addWidget(self._currencies(valuation), 1)
         row.addWidget(self._places(valuation), 1)
         widgets.append(columns)
+        if review.ownership is not None:
+            widgets.append(build_ownership_card(self._theme, review.ownership))
         if risk is None:
             widgets.append(self._too_young())
         else:
@@ -363,7 +399,8 @@ class HoldingsPage(QWidget):
         if world is not None:
             text = tr(
                 "Pour comparer : {cost} placés les mêmes jours dans un fonds Monde vaudraient "
-                "{world}. Placés dans tes titres, ils valent {value}."
+                "{world}. Placés dans tes titres, ils valent {value}, sans les dividendes que tu "
+                "as reçus. Le fonds, lui, garde les siens."
             )
             layout.addWidget(
                 make_paragraph(
@@ -375,7 +412,7 @@ class HoldingsPage(QWidget):
                     theme.slate_600,
                 )
             )
-        for note in _summary_notes(valuation):
+        for note in summary_notes(valuation):
             layout.addWidget(make_paragraph(note, theme.amber_dark, size=12))
         layout.addLayout(self._add_buttons())
         return card
@@ -474,6 +511,8 @@ class HoldingsPage(QWidget):
         layout.addLayout(row)
         if exchange := _exchange_text(line):
             layout.addWidget(make_paragraph(exchange, theme.slate_600, size=12))
+        if self._portfolio.securities.is_daily_bet(line.name, line.kind):
+            layout.addWidget(make_paragraph(tr(DAILY_BET), theme.amber_dark, size=12))
         for warning in _line_warnings(line):
             layout.addWidget(make_paragraph(warning, theme.amber_dark, size=12))
         if is_open:
@@ -530,10 +569,17 @@ class HoldingsPage(QWidget):
 
     def _remove(self, purchase: PurchaseItem) -> None:
         question = tr("Iris oubliera cet achat de {name}. Rien ne change chez ton courtier.")
+        question = question.format(name=purchase.name)
+        others = [item for item in self._holdings.purchases if item.isin == purchase.isin]
+        if len(others) == 1 and self._holdings.notes.find(purchase.isin) is not None:
+            question += " " + tr(
+                "Ce que tu avais écrit sur ce titre sera effacé aussi. Pour changer un nombre ou "
+                "une date, choisis plutôt « Corriger »."
+            )
         is_agreed = confirm(
             self,
             tr("Retirer cet achat ?"),
-            question.format(name=purchase.name),
+            question,
             tr("Retirer"),
             is_final=True,
         )
@@ -551,9 +597,12 @@ class HoldingsPage(QWidget):
                 "les as achetés : un ETF américain acheté en euros dépend du dollar."
             ),
         )
-        for part in valuation.currencies:
-            name = CURRENCY_LABELS.get(part.code, part.code)
-            layout.addWidget(self._bar(tr(name) if part.code else tr(_SEVERAL_CURRENCIES), part))
+        shown = valuation.currencies[:_SHOWN_CURRENCIES]
+        for part in shown:
+            name = currency_name(part.code) if part.code else tr(SEVERAL_CURRENCIES)
+            layout.addWidget(self._bar(name, part.share))
+        if rest := sum(part.share for part in valuation.currencies[len(shown) :]):
+            layout.addWidget(self._bar(tr("Autres monnaies"), rest))
         layout.addStretch(1)
         return card
 
@@ -561,21 +610,21 @@ class HoldingsPage(QWidget):
         card, layout = self._card(
             tr("Où est ton argent"),
             tr(
-                "D'après le pays de chaque société et le nom de chaque fonds. Iris n'a pas la "
-                "liste de ce que contiennent les fonds : elle n'est pas gratuite."
+                "D'après le pays de chaque société. Pour un fonds, d'après son contenu si Iris "
+                "connaît son indice, sinon d'après son nom."
             ),
         )
         for part in valuation.places:
-            layout.addWidget(self._bar(tr(PLACE_LABELS[part.code]), part))
+            layout.addWidget(self._bar(tr(PLACE_LABELS[part.code]), part.share))
         layout.addStretch(1)
         return card
 
-    def _bar(self, name: str, part: SliceItem) -> QWidget:
+    def _bar(self, name: str, share: float) -> QWidget:
         theme = self._theme
         return LabeledProgress(
             name,
-            percent(part.share),
-            part.share,
+            percent(share),
+            share,
             bar_color=theme.teal,
             label_color=theme.slate_700,
             value_color=theme.slate_600,
@@ -600,13 +649,19 @@ class HoldingsPage(QWidget):
         theme, currency = self._theme, valuation.currency
         card, layout = self._card(
             tr("Ce qu'une mauvaise période te coûterait"),
-            tr("Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines.").format(
-                n=risk.weeks
-            ),
+            tr(
+                "Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines. C'est une "
+                "seule période : une autre, plus agitée, donnerait des pertes plus fortes."
+            ).format(n=risk.weeks),
         )
         measured = valuation.value * risk.covered
         for text in _bad_week_texts(risk, measured, currency):
             layout.addWidget(make_paragraph(text, theme.slate_700))
+        rough = tr(
+            "Ces pertes reposent sur les {n} pires semaines seulement : ce sont des ordres de "
+            "grandeur, pas des limites."
+        )
+        layout.addWidget(make_paragraph(rough.format(n=risk.bad_weeks), theme.slate_500, size=12))
         if shocks:
             layout.addWidget(make_line(theme))
             title = tr("Et si, demain…")
@@ -614,10 +669,8 @@ class HoldingsPage(QWidget):
         for shock in shocks:
             row = QHBoxLayout()
             row.setSpacing(12)
-            about = CURRENCY_LABELS.get(shock.about, shock.about)
-            text = tr(SHOCK_TEXTS[shock.kind]).format(
-                fall=percent(-shock.fall), about=tr(about) if shock.kind == "currency" else about
-            )
+            about = currency_name(shock.about) if shock.kind == "currency" else shock.about
+            text = tr(SHOCK_TEXTS[shock.kind]).format(fall=percent(-shock.fall), about=about)
             row.addWidget(make_paragraph(text, theme.slate_700), 1)
             loss = money(-shock.loss, currency, 0)
             # Des fonds mélangent plusieurs monnaies : leur part de celle-ci n'est pas connue.
@@ -650,13 +703,18 @@ class HoldingsPage(QWidget):
         layout.addWidget(make_paragraph(text, theme.slate_900, bold=True))
         proof = (
             tr("L'écart avec le fonds Monde peut donc n'être que du hasard.")
-            if reward.low <= reward.world <= reward.high
+            if not reward.is_clear
             else tr("L'écart avec le fonds Monde est donc net sur cette période.")
         )
         margin = tr(
             "Avec {n} semaines, sa vraie valeur se trouve entre {low} et {high}, 95 fois sur 100."
         ).format(n=risk.weeks, low=number(reward.low, 2), high=number(reward.high, 2))
         layout.addWidget(make_paragraph(f"{margin} {proof}", theme.slate_700))
+        limit = tr(
+            "Ce calcul suppose des semaines qui ne dépendent pas l'une de l'autre. Avec une crise "
+            "au milieu, la vraie fourchette est plus large."
+        )
+        layout.addWidget(make_paragraph(limit, theme.slate_500, size=12))
         return card
 
     def _small_print(self, valuation: ValuationItem, risk: RiskItem | None) -> QWidget:
@@ -686,8 +744,12 @@ class HoldingsPage(QWidget):
         return make_paragraph("\n".join(texts), self._theme.slate_500, size=10)
 
 
-def _summary_notes(valuation: ValuationItem) -> list[str]:
-    """Ce qui manque dans les totaux."""
+def summary_notes(valuation: ValuationItem) -> list[str]:
+    """Ce qui manque dans les totaux, à montrer partout où ils sont écrits.
+
+    Args:
+        valuation: Ce que vaut le portefeuille.
+    """
     notes = []
     unpriced = [line.name for line in valuation.lines if line.value is None]
     if unpriced:
@@ -762,7 +824,7 @@ def _exchange_text(line: LineItem) -> str:
     return tr("Dont {price} venus du titre, et {exchange} de sa monnaie ({name}).").format(
         price=money(gain.from_price, gain.currency, 0, signed=True),
         exchange=money(gain.from_exchange, gain.currency, 0, signed=True),
-        name=tr(CURRENCY_LABELS.get(own, own)),
+        name=currency_name(own),
     )
 
 

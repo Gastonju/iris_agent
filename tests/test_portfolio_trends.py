@@ -34,6 +34,7 @@ from tests._trends import (
 )
 
 _WTI, _ENERGY, _GOLD = "GB00B15KXV33", "LU1834988278", "FR0013416716"
+_OTHER_BRENT = "IE00BVFZGD11"
 _SP500 = "IE00BFMXXD54"
 _WORLD = walk(1, 0.008, 0.0005)
 # Un point de moins en un an qu'un fonds Monde qui monte de 0,05 % par jour.
@@ -139,9 +140,15 @@ class TestPrices:
             "old": walk(2, 0.02, last=LAST_DAY - timedelta(8)),
             "absent": {},
         }[problem]
-        found = _measure({BRENT: spoiled, _WTI: walk(3, 0.02)})[Topic.OIL]
-        assert found.measured_with == _WTI
+        found = _measure({BRENT: spoiled, _OTHER_BRENT: walk(3, 0.02)})[Topic.OIL]
+        assert found.measured_with == _OTHER_BRENT
         assert Topic.OIL not in _measure({BRENT: spoiled})
+
+    def test_a_subject_never_changes_market_without_saying_so(self) -> None:
+        """Sans le Brent, pas de pétrole : le remplacer par celui du Texas tromperait."""
+        assert Topic.OIL not in _measure({_WTI: walk(3, 0.02)})
+        found = _measure({BRENT: walk(2, 0.02), _WTI: walk(3, 0.02)})[Topic.OIL]
+        assert {product.isin for product in found.products} == {BRENT, _WTI}
 
     def test_a_product_nobody_trades_any_more_is_not_shown(self) -> None:
         gone = walk(3, 0.02, last=LAST_DAY - timedelta(8))
@@ -221,6 +228,17 @@ class TestRecipes:
             assert bool(recipe.currency) is (recipe.kind is TrendKind.CURRENCY)
             assert bool(recipe.products) is not bool(recipe.currency)
 
+    def test_american_and_european_gas_are_two_subjects(self) -> None:
+        american, european = RECIPES[Topic.GAS], RECIPES[Topic.EUROPEAN_GAS]
+        assert not any("European" in name for name in american.products.values())
+        assert all("European" in name for name in european.products.values())
+
+    def test_a_neighbour_is_shown_but_never_measured(self) -> None:
+        for recipe in RECIPES.values():
+            assert recipe.neighbours <= recipe.products.keys()
+            assert set(recipe.measures) == recipe.products.keys() - recipe.neighbours
+            assert bool(recipe.measures) is not bool(recipe.currency)
+
     def test_products_are_real_codes_used_once(self) -> None:
         codes = [isin for recipe in RECIPES.values() for isin in recipe.products]
         assert all(map(is_valid_isin, codes))
@@ -283,8 +301,7 @@ class TestFile:
     @pytest.mark.parametrize(
         ("path", "value"),
         [
-            ("version", 2),
-            ("extra", 1),
+            ("version", 0),
             ("books", {}),
             ("books.EUR", None),
             ("books.GBP", {}),
@@ -294,8 +311,8 @@ class TestFile:
             ("books.EUR.world.year", float("nan")),
             ("books.EUR.unrest", 0),
             ("books.EUR.other_currency", "XYZ"),
-            ("books.EUR.checks.0.link", "moon_and_tides"),
-            ("books.EUR.checks.0.state", "certain"),
+            ("books.EUR.checks.0.link", 3),
+            ("books.EUR.checks.0.state", None),
             ("books.EUR.checks.0.second", "oil"),
             ("books.EUR.checks.0.low", 0.6),
             ("books.EUR.checks.0.high", 0.5),
@@ -304,11 +321,11 @@ class TestFile:
             ("books.EUR.checks.0.elsewhere", 1.1),
             ("books.EUR.checks.0.steps", 0),
             ("books.EUR.checks.0.ahead", "gold"),
-            ("books.EUR.trends.0.topic", "moon"),
+            ("books.EUR.trends.0.topic", 3),
             ("books.EUR.trends.0.topic", "canadian_dollar"),
             ("books.EUR.trends.0.kind", "currency"),
             ("books.EUR.trends.1.kind", "sector"),
-            ("books.EUR.trends.0.caveats.0", "unknown"),
+            ("books.EUR.trends.0.caveats", []),
             ("books.EUR.trends.0.gains.month", "0.1"),
             ("books.EUR.trends.0.gains.month", -2),
             ("books.EUR.trends.0.links.0.strength", 1.01),

@@ -263,6 +263,18 @@ class TestTime:
         assert exported["profitability"]["latest_quarter"]
         assert _metrics(export_profile(_profile()))["revenue_growth_3y"]["value"] == "0"
 
+    def test_a_newer_quarter_that_could_not_be_used_is_said(self) -> None:
+        """Tesla : ses trimestres de 2026 sont connus, mais pas le dernier de 2025."""
+        years = filed_years(*[_SHOP] * 2)
+        quarters = filed_quarters(*[_QUARTER] * 5)
+        whole = export_profile(_profile(history=prepare_history(years, quarters, TODAY)))
+        assert whole["data_quality"]["dates"]["newer_period_end"] is None
+        periods = quarters.accounts.periods
+        holed = replace(quarters, accounts=replace(quarters.accounts, periods=periods[:2]))
+        late = export_profile(_profile(history=prepare_history(years, holed, TODAY)))
+        assert late["company_overview"]["period"]["end"] == "2025-12-31"
+        assert late["data_quality"]["dates"]["newer_period_end"] == "2026-09-30"
+
     def test_the_same_balance_sheet_is_commented_once(self) -> None:
         richer = {"assets": 800.0, "liabilities": 400.0, "current_assets": 300.0}
         before = {"assets": 800.0, "liabilities": 400.0, "current_assets": 200.0}

@@ -18,6 +18,7 @@ from modules.portfolio.adapters.published_ideas import (
     VERSION,
     UnreadableIdeas,
     read_books,
+    read_stop,
     write_books,
 )
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
@@ -36,6 +37,7 @@ from modules.portfolio.entities.idea import (
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
 from scripts.market_data import datasets, ideas
+from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
 from tests._ideas import (
     APPLE,
@@ -48,6 +50,7 @@ from tests._ideas import (
     first_version,
     foreign,
     foreign_idea,
+    idea,
     listing,
     prices,
     quarters,
@@ -74,8 +77,8 @@ def _followed(
 ) -> TrackedIdea:
     known = [found or candidate(), candidate("other")]
     after = update_book(book(tracked=(before,)), _NOTHING, known, _FUND, today)
-    (idea,) = after.tracked
-    return idea
+    (followed,) = after.tracked
+    return followed
 
 
 class TestTracking:
@@ -83,16 +86,20 @@ class TestTracking:
 
     def test_first_night(self) -> None:
         found = _update(None, candidate())
-        (idea,) = found.tracked
+        (first,) = found.tracked
         assert (found.searched_on, found.prices_until) == (TODAY, LAST_DAY)
-        assert (idea.found_on, idea.price_day, idea.measured_on) == (TODAY, LAST_DAY, LAST_DAY)
-        assert (idea.price, idea.gain, idea.fund_gain) == (found.ideas[0].price, 0.0, 0.0)
-        assert (idea.growth, idea.held, idea.among_first) == (pytest.approx(0.6), None, True)
+        assert (first.found_on, first.price_day, first.measured_on) == (TODAY, LAST_DAY, LAST_DAY)
+        assert (first.price, first.gain, first.fund_gain) == (found.ideas[0].price, 0.0, 0.0)
+        assert (first.growth, first.held) == (pytest.approx(0.6), None)
 
-    def test_every_idea_is_tracked_not_only_the_three_shown(self) -> None:
-        # Quatre fois la même action : un seul pari est affiché, quatre sont suivis.
-        found = _update(None, *(candidate(str(i)) for i in range(4)))
-        assert [idea.among_first for idea in found.tracked] == [True, False, False, False]
+    def test_every_idea_is_tracked_even_those_not_shown(self) -> None:
+        # Sans argument précis contre elle, une société n'est pas montrée. Elle est suivie.
+        heavy = quarters({"receivables": 90 * 1e6}, {"receivables": 40 * 1e6})
+        found = _update(None, candidate("1"), candidate("2", history=heavy))
+        assert [(idea.company, idea.among_first) for idea in found.tracked] == [
+            ("1", False),
+            ("2", True),
+        ]
 
     def test_same_company_is_not_counted_twice_in_a_year(self) -> None:
         first = _update(None, candidate())
@@ -307,8 +314,8 @@ class TestFile:
             ("accounts_day", "2026-09-15"),
             ("announcement_day", "2026-09-15"),
             ("arguments", []),
-            ("region", "mars"),
-            ("market", "european"),
+            ("region", 3),
+            ("market", None),
         ],
     )
     def test_idea_from_abroad_that_must_not_be_shown(self, field: str, value: object) -> None:
@@ -330,10 +337,23 @@ class TestFile:
         with pytest.raises(UnreadableIdeas, match="source manquante"):
             self._read(content, TODAY)
 
+    def test_an_edition_from_before_these_fields_is_read(self) -> None:
+        """Le fichier déjà en ligne n'a ni date d'arrêt, ni argent échangé."""
+        content = json.loads(json.dumps(write_books({Currency.EURO: book()})))
+        del content["stopped_on"], content["books"]["EUR"]["ideas"][0]["traded_a_day"]
+        assert read_stop(content, TODAY) is None
+        assert read_books(content, TODAY)[Currency.EURO].ideas == (idea(traded_a_day=None),)
+
+    @pytest.mark.parametrize("stopped_on", ["2027-01-01", "hier", 3, True])
+    def test_a_wrong_stop_is_refused(self, stopped_on: object) -> None:
+        content = write_books({Currency.EURO: book()}) | {"stopped_on": stopped_on}
+        with pytest.raises(UnreadableIdeas):
+            read_books(content, TODAY)
+
     def test_first_version_keeps_every_idea(self) -> None:
         """Les idées publiées avant la recherche hors des États-Unis restent dans le bilan."""
         answered = tracked("2", next_period_end=LAST_DAY, next_growth=0.4)
-        now = book(tracked=(tracked(), answered))
+        now = book(tracked=(tracked(), answered), ideas=(idea(traded_a_day=None),))
         old = first_version(now)
         assert read_books(old, TODAY) == {Currency.EURO: now}
         assert now.ideas[0].region is Region.UNITED_STATES
@@ -344,7 +364,7 @@ class TestFile:
         ("field", "value"),
         [
             ("arguments", []),
-            ("arguments", [{"doubt": "other", "value": None}]),
+            ("arguments", [{"doubt": 3, "value": None}]),
             ("accounts_source", "https://example.com/rapport"),
             ("announcement_source", "javascript:alert(1)"),
             ("announcement_source", FILING + '" onclick="x'),
@@ -383,7 +403,6 @@ class TestFile:
             ("prices_until", "2026-12-28"),
             ("steps", []),
             ("tracked", None),
-            ("extra", 1),
         ],
     )
     def test_file_as_a_whole(self, field: str, value: object) -> None:
@@ -402,15 +421,13 @@ class TestFile:
     @pytest.mark.parametrize(
         "change",
         [
-            {"version": 3},
-            {"extra": 1},
+            {"version": 0},
             {"books": {}},
             {"books": None},
             {"books": {"USD": "euros"}},
-            {"books": {"EUR": "euros", "SEK": "euros"}},
             {"books": {"EUR": "euros", "USD": {}}},
         ],
-        ids=["version", "champ", "vide", "absent", "sans euros", "inconnue", "dollars abîmés"],
+        ids=["version", "vide", "absent", "sans euros", "dollars abîmés"],
     )
     def test_books_as_a_whole(self, change: dict[str, Any]) -> None:
         books = change.get("books")
@@ -528,10 +545,10 @@ class TestNight:
 
     def test_idea_found_in_the_files(self, night: Path) -> None:
         found, report = self._prepare(night)
-        (idea,) = found.ideas
-        assert (idea.ticker, idea.name) == ("T1", "Company Inc.")
-        assert idea.theme is Theme.ELECTRONICS
-        assert (idea.guidance_raised, idea.price) == (True, pytest.approx(60.0))
+        (shown,) = found.ideas
+        assert (shown.ticker, shown.name) == ("T1", "Company Inc.")
+        assert shown.theme is Theme.ELECTRONICS
+        assert (shown.guidance_raised, shown.price) == (True, pytest.approx(60.0))
         assert found.tracked[0].fund_gain == 0.0
         assert report.coverage["EUR_ideas"] == report.coverage["EUR_american_examined"] == 1
         # Sans les taux de change, aucune liste en dollars.
@@ -587,9 +604,9 @@ class TestNight:
         books = self._published(night)
         assert len(books[Currency.EURO].ideas) == report.coverage["EUR_ideas"] == in_euros
         assert len(books[Currency.DOLLAR].ideas) == report.coverage["USD_ideas"] == in_dollars
-        for idea in books[Currency.DOLLAR].ideas:
-            assert idea.price == pytest.approx(last * end, rel=0.05)
-            assert idea.revenue == 160e6
+        for shown in books[Currency.DOLLAR].ideas:
+            assert shown.price == pytest.approx(last * end, rel=0.05)
+            assert shown.revenue == 160e6
 
     def test_a_night_without_rates_keeps_the_book_in_dollars(self, night: Path) -> None:
         ideas.prepare_ideas(night, TODAY, SourceReport(), (), self._rates())
@@ -640,8 +657,47 @@ class TestNight:
         with pytest.raises(ValueError, match="1 sociétés"):
             ideas.prepare_ideas(night, TODAY, SourceReport())
 
-    def test_missing_fund_is_reported(self, night: Path) -> None:
-        _table(night, datasets.EURONEXT_PRICES, "2026-12")
-        found, report = self._prepare(night)
-        assert found.tracked[0].fund_gain is None
-        assert report.problems == ["cours du fonds Monde absent"]
+    @pytest.mark.parametrize(("oldest", "stops"), [(10, False), (11, True), (None, True)])
+    def test_nothing_is_published_without_the_world_fund(
+        self, night: Path, oldest: int | None, stops: bool
+    ) -> None:
+        """Sans lui, aucune idée ne serait plus jugée, et rien n'arrêterait plus la page."""
+        self._prepare(night)
+        before = (night / "ideas.json.gz").read_bytes()
+        rows = [
+            {"isin": WORLD_FUND, "day": day, "close": 100, "currency": "EUR", "turnover": 1}
+            for day in _FUND
+            if oldest is not None and day <= TODAY - timedelta(oldest)
+        ]
+        _table(night, datasets.EURONEXT_PRICES, "2026-12", *rows)
+        if stops:
+            with pytest.raises(ValueError, match="fonds Monde"):
+                self._prepare(night)
+            assert (night / "ideas.json.gz").read_bytes() == before
+        else:
+            self._prepare(night)
+
+    def test_the_stop_is_the_same_in_every_currency_and_never_goes_away(self, night: Path) -> None:
+        """Perdant en euros et gagnant en dollars : changer de devise ramenait les idées."""
+        start = TODAY - timedelta(365)
+
+        def followed(gain: float) -> IdeaBook:
+            found = [
+                tracked(str(n), found_on=start, price_day=start, gain=gain, fund_gain=0.1)
+                for n in range(20)
+            ]
+            return book(tracked=tuple(found))
+
+        path = night / "ideas.json.gz"
+        books = {Currency.EURO: followed(0.0), Currency.DOLLAR: followed(0.3)}
+        write_json(path, write_books(books))
+        ideas.prepare_ideas(night, TODAY, SourceReport(), rates=self._rates())
+        assert read_stop(read_json(path), TODAY) == TODAY
+        # Un an plus tard, le bilan est redevenu bon : la date reste.
+        write_json(path, write_books({Currency.EURO: followed(0.3)}, date(2026, 12, 1)))
+        ideas.prepare_ideas(night, TODAY, SourceReport())
+        assert read_stop(read_json(path), TODAY) == date(2026, 12, 1)
+        # Et un bilan gagnant n'arrête rien.
+        write_json(path, write_books({Currency.EURO: followed(0.3)}))
+        ideas.prepare_ideas(night, TODAY, SourceReport())
+        assert read_stop(read_json(path), TODAY) is None

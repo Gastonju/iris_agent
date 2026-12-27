@@ -37,12 +37,14 @@ from shared.launcher.overview_page import (
     YOUNG,
     OverviewPage,
 )
+from shared.launcher.plugins_page import PluginsPage
 from shared.launcher.price_page import FUND, PricePage, Title
 from shared.launcher.securities_controls import PortfolioControls, SecurityItem
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import (
     build_module_breadcrumb,
+    make_button,
     make_choice_button,
     make_icon_badge,
     make_label,
@@ -59,6 +61,10 @@ from shared.ui_theme.theme import Theme
 _NAME = "Portfolio"
 _TAB_GAP_PX = 24
 _OVERVIEW = "Vue d'ensemble"
+UPDATE_NOTICE = (
+    "Les nouvelles données sont écrites pour une version plus récente d'Iris. Mets Iris à jour : "
+    "celles affichées ici ne changeront plus."
+)
 # Titre de chaque onglet (texte source en français). Le premier s'ouvre d'abord.
 TABS = (_OVERVIEW, HOLDINGS, IDEAS, TRENDS, NEWS, ECONOMY, YOUNG, SECURITIES)
 
@@ -85,6 +91,9 @@ class PortfolioScreen(QWidget):
         self._layout.addWidget(build_module_breadcrumb(theme, _NAME, on_back))
         self._header, self._tabs, self._page = self._build_header(), QWidget(), QWidget()
         self._layout.addWidget(self._header)
+        self._update_notice = make_paragraph(tr(UPDATE_NOTICE), theme.amber_dark)
+        self._update_notice.setVisible(portfolio.needs_update)
+        self._layout.addWidget(self._update_notice)
         self._layout.addWidget(self._tabs)
         self._disclaimer = make_paragraph("", theme.slate_500, size=11)
         self._layout.addWidget(self._disclaimer)
@@ -103,6 +112,12 @@ class PortfolioScreen(QWidget):
         self._tabs = swap_widget(self._layout, self._tabs, self._build_tabs(chosen))
         self._disclaimer.setText(tr(HOLDINGS_DISCLAIMER if chosen == HOLDINGS else DISCLAIMER))
         page = self._build_page(chosen, searched)
+        self._page = swap_widget(self._layout, self._page, page)
+
+    def _open_plugins(self) -> None:
+        """Montre les plug-ins. Aucun onglet n'est alors choisi : chacun ramène à sa page."""
+        self._tabs = swap_widget(self._layout, self._tabs, self._build_tabs(""))
+        page = PluginsPage(self._theme, self._portfolio.plugins)
         self._page = swap_widget(self._layout, self._page, page)
 
     def _open_company(self, code: str, origin: str, searched: str = "") -> None:
@@ -125,6 +140,8 @@ class PortfolioScreen(QWidget):
             code,
             on_back=lambda: self._open(origin, searched),
             on_prices=see_prices if share else None,
+            plugins=self._portfolio.plugins,
+            holdings=self._portfolio.holdings,
         )
         self._page = swap_widget(self._layout, self._page, page)
 
@@ -219,6 +236,7 @@ class PortfolioScreen(QWidget):
 
     def _show_header(self) -> None:
         self._header = swap_widget(self._layout, self._header, self._build_header())
+        self._update_notice.setVisible(self._portfolio.needs_update)
 
     def _build_header(self) -> QWidget:
         """Nom, état et réglages sur une ligne. L'état change seul, quand les données arrivent."""
@@ -239,6 +257,13 @@ class PortfolioScreen(QWidget):
         row.addWidget(make_label(_NAME, color=theme.slate_900, size=20, bold=True))
         row.addWidget(make_status_pill(theme, portfolio.status))
         row.addStretch(1)
+        plugins = make_button(
+            tr("Plug-ins"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+        )
+        plugins.setToolTip(tr("Relier Claude, ajouter une méthode ou une source de données"))
+        plugins.clicked.connect(lambda: self._open_plugins())
+        row.addWidget(plugins)
+        row.addSpacing(8)
         if portfolio.status is not ModuleStatus.PAUSED:
             choice = make_choice_button(
                 theme,
@@ -246,7 +271,9 @@ class PortfolioScreen(QWidget):
                 portfolio.chosen_currency,
                 portfolio.choose_currency,
             )
-            choice.setToolTip(tr("Devise des cours, des idées, des tendances et du portefeuille"))
+            choice.setToolTip(
+                tr("Devise des cours, des sociétés, des tendances et du portefeuille")
+            )
             choice.setAccessibleName(tr("Devise"))
             row.addWidget(choice)
             row.addSpacing(8)

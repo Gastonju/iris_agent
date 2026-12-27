@@ -191,7 +191,7 @@ def build_ai_consent_row(
         controls.set_ai_consent(granted)
         on_changed()
 
-    toggle = _toggle(theme, controls.ai_consent_granted, set_ai_consent)
+    toggle = make_toggle(theme, controls.ai_consent_granted, set_ai_consent)
     return build_settings_row(theme, tr(title), tr(description), toggle)
 
 
@@ -210,7 +210,7 @@ def build_enabled_toggle(
         controls.set_enabled(enabled)
         on_changed()
 
-    return _toggle(theme, controls.status is not ModuleStatus.PAUSED, set_enabled)
+    return make_toggle(theme, controls.status is not ModuleStatus.PAUSED, set_enabled)
 
 
 def build_paused_card(theme: Theme, controls: ModuleControls, text: str) -> QWidget:
@@ -227,7 +227,14 @@ def build_paused_card(theme: Theme, controls: ModuleControls, text: str) -> QWid
     return build_message_card(theme, title, text, button)
 
 
-def _toggle(theme: Theme, checked: bool, on_toggled: Callable[[bool], None]) -> ToggleSwitch:
+def make_toggle(theme: Theme, checked: bool, on_toggled: Callable[[bool], None]) -> ToggleSwitch:
+    """Interrupteur aux couleurs du thème.
+
+    Args:
+        theme: Thème actif.
+        checked: Vrai s'il est allumé.
+        on_toggled: Appelé avec son nouvel état.
+    """
     toggle = ToggleSwitch(
         checked=checked, on_color=theme.teal, off_color=theme.slate_200, knob_color=theme.white
     )

@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from modules.portfolio import portfolio
 from modules.portfolio.adapters import published_file
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
@@ -24,7 +23,7 @@ from modules.portfolio.portfolio import Portfolio
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
 from shared.web_file import WebFile
-from tests._ideas import LAST_DAY, book, edition, foreign_idea, idea, tracked
+from tests._ideas import LAST_DAY, book, edition, foreign_idea, idea, proven_idea, tracked
 from tests._statements import TODAY
 from tests._trends import trend_book
 
@@ -260,15 +259,21 @@ class _Bench:
         self.module = self.restart()
 
     def restart(self) -> Portfolio:
-        feed = IdeasFeed(self._folder / "pc", self.site)
         self.module = Portfolio(
             self.settings,
-            feed,
+            SharedFeeds(self._folder / "pc", self.site),
             run=self.waiting.append,
             today=lambda: self.today,
-            shared_feeds=SharedFeeds(self._folder / "shared", self.site),
         )
         self.module.changed.connect(self._count)
+        return self.module
+
+    def reopen(self) -> Portfolio:
+        """Rallume Iris : le module relit les copies de ce PC, sans rien demander encore."""
+        self.waiting.clear()
+        self.restart().start()
+        while self.waiting:
+            self.waiting.pop(0)()
         return self.module
 
     def _count(self) -> None:
@@ -321,11 +326,10 @@ class TestModule:
                 moment = datetime(2026, 12, 26, 4, 30, tzinfo=UTC)
                 return moment.astimezone(tz or timezone(timedelta(hours=-5)))
 
-        monkeypatch.setattr(portfolio, "datetime", InNewYork)
+        monkeypatch.setattr(published_file, "datetime", InNewYork)
         assert InNewYork.now().date() == TODAY - timedelta(1)
-        settings, feed = SettingsStore(tmp_path / "settings.json"), IdeasFeed(tmp_path / "pc", site)
-        shared = SharedFeeds(tmp_path / "shared", site)
-        module = Portfolio(settings, feed, run=lambda work: work(), shared_feeds=shared)
+        settings, feeds = SettingsStore(tmp_path / "settings.json"), SharedFeeds(tmp_path, site)
+        module = Portfolio(settings, feeds, run=lambda work: work())
         module._ask()
         assert module.book == book()
 
@@ -362,7 +366,7 @@ class TestModule:
     ) -> None:
         bench.receive()
         bench.site.files.clear()
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.status is ModuleStatus.RUNNING
         bench.work()
         assert bench.module.ideas == book().ideas
@@ -396,22 +400,25 @@ class TestModule:
         assert module.status is ModuleStatus.PAUSED
         assert module.ideas == ()
         assert not module._timer.isActive() and not module._soon.isActive()
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.status is ModuleStatus.PAUSED
         assert not bench.module._timer.isActive() and not bench.module._soon.isActive()
         bench.module.set_enabled(True)
+        bench.work()
         assert bench.module.ideas == book().ideas
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.status is ModuleStatus.RUNNING
 
 
 class TestShownIdeas:
-    """Trois au plus, et aucune quand il n'y a rien d'honnête à montrer."""
+    """Dix au plus, et aucune quand il n'y a rien d'honnête à montrer."""
 
-    def test_three_at_most_and_never_the_same_bet(self, bench: _Bench) -> None:
-        many = tuple(idea(str(n), moves_with=("1",) if n == 2 else ()) for n in range(1, 7))
-        module = bench.receive(ideas=many)
-        assert [shown.company for shown in module.ideas] == ["1", "3", "4"]
+    def test_ten_at_most_and_only_with_their_proofs(self, bench: _Bench) -> None:
+        many = tuple(idea(f"{n:02}") for n in range(1, 13))
+        module = bench.receive(ideas=(foreign_idea("00"), *many))
+        assert [shown.company for shown in module.ideas] == [f"{n:02}" for n in range(1, 11)]
+        # Celle qui n'a pas de document officiel reste dans ce qui est publié.
+        assert module.book is not None and module.book.ideas[0].company == "00"
 
     def test_themes_hide_ideas_without_changing_them(self, bench: _Bench) -> None:
         chip, drug = idea("1"), idea("2", theme=Theme.HEALTH)
@@ -425,15 +432,14 @@ class TestShownIdeas:
         assert module.chosen_themes == {Theme.HEALTH, Theme.MATERIALS}
         module.choose_theme("health", False)
         assert module.ideas == (mine,)
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.ideas == (mine,)
         module.choose_theme("materials", False)
         assert module.ideas == (chip, drug, mine)
 
     def test_parts_of_the_world_hide_ideas_too(self, bench: _Bench) -> None:
-        american, german = idea("1"), foreign_idea("2")
-        french = foreign_idea("3", region=Region.FRANCE, theme=Theme.HEALTH)
+        american, german = idea("1"), proven_idea("2")
+        french = proven_idea("3", region=Region.FRANCE, theme=Theme.HEALTH)
         module = bench.receive(ideas=(american, german, french))
         assert module.ideas == (american, german, french)
         module.choose_region("france", True)
@@ -442,8 +448,7 @@ class TestShownIdeas:
         assert module.ideas == ()
         module.choose_region("europe", True)
         assert module.ideas == (german,)
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.chosen_regions == {Region.FRANCE, Region.EUROPE}
         assert restarted.ideas == (german,)
 
@@ -461,18 +466,16 @@ class TestShownIdeas:
         assert module.is_outdated and not module.ideas
         assert module.book is not None
 
-    @pytest.mark.parametrize(("gain", "count", "shown"), [(0.02, 20, 0), (0.03, 20, 1), (0, 19, 1)])
-    def test_ideas_stop_when_a_year_shows_they_are_worth_nothing(
-        self, bench: _Bench, gain: float, count: int, shown: int
-    ) -> None:
-        """Règle publique : vingt idées suivies un an, et pas mieux que le fonds Monde."""
-        year_ago = TODAY - timedelta(days=365)
-        old = tuple(
-            tracked(str(n), found_on=year_ago, price_day=year_ago, gain=gain, fund_gain=0.02)
-            for n in range(count)
-        )
-        module = bench.receive(tracked=old)
-        assert len(module.ideas) == shown
+    def test_ideas_stop_the_day_the_night_job_says_so(self, bench: _Bench, tmp_path: Path) -> None:
+        """Le même jour pour tous, dans toutes les devises, et le bilan reste lisible."""
+        bench.site.put(edition(tmp_path / "stop", book(), in_dollars=book(), stopped_on=LAST_DAY))
+        bench.module.start()
+        bench.work()
+        for currency in Currency:
+            bench.module.choose_currency(currency)
+            assert (bench.module.stopped_on, bench.module.ideas) == (LAST_DAY, ())
+            assert bench.module.record.issued == 1
+        assert bench.reopen().stopped_on == LAST_DAY
 
 
 class TestCurrency:
@@ -491,19 +494,10 @@ class TestCurrency:
         assert module.currency == module.chosen_currency == Currency.DOLLAR
         assert (module.book, module.record.issued) == (in_dollars, 3)
         assert module.ideas == in_dollars.ideas
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.book == in_dollars
         restarted.choose_currency("EUR")
         assert restarted.book == book()
-
-    def test_a_failure_in_one_currency_does_not_hide_the_other(self, bench: _Bench) -> None:
-        year_ago = TODAY - timedelta(days=365)
-        failed = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
-        module = bench.receive(in_dollars=book(tracked=failed))
-        assert module.ideas
-        module.choose_currency("USD")
-        assert module.record.failed and not module.ideas
 
     def test_euros_until_the_other_list_arrives(self, bench: _Bench) -> None:
         module = bench.receive()
@@ -570,7 +564,7 @@ class TestTrends:
         bench.site.files.clear()
         bench.work()
         assert bench.module.trends == trend_book()
-        bench.restart().start()
+        bench.reopen()
         assert bench.module.trends == trend_book()
 
     def test_old_prices_say_nothing_any_more(self, bench: _Bench) -> None:
@@ -590,8 +584,7 @@ class TestNewIdeas:
         assert module.new_ideas == 1
         module.mark_seen()
         assert module.new_ideas == 0
-        restarted = bench.restart()
-        restarted.start()
+        restarted = bench.reopen()
         assert restarted.new_ideas == 0
 
     def test_new_accounts_make_a_new_idea(self, bench: _Bench) -> None:

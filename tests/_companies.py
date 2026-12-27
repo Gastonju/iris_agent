@@ -14,19 +14,45 @@ from pathlib import Path
 from typing import Any
 
 from modules.portfolio.adapters.company_feed import CompanyFeed
+from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 from modules.portfolio.adapters.published_groups import group_of, write_member
+from modules.portfolio.adapters.published_holders import write_holders
+from modules.portfolio.adapters.published_insiders import write_insiders
 from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, write_directory
+from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.company_sheets import CompanySheets
+from modules.portfolio.entities.big_holder import (
+    BigHolder,
+    CompanyHolders,
+    HolderBook,
+    HolderMoves,
+)
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import PriceKind
+from modules.portfolio.entities.insider_trade import (
+    FollowedInsiders,
+    InsiderBook,
+    InsiderTrade,
+    TradeKind,
+)
 from modules.portfolio.entities.listed_company import ListedCompany
+from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.quote import Quote
-from scripts.market_data.datasets import COMPANY_DIRECTORY, COMPANY_GROUPS, FRENCH_ACCOUNTS
+from modules.portfolio.entities.rate_book import RateBook
+from modules.portfolio.market_prices import MarketPrices
+from scripts.market_data.datasets import (
+    BIG_HOLDERS,
+    COMPANY_DIRECTORY,
+    COMPANY_GROUPS,
+    FRENCH_ACCOUNTS,
+    INSIDERS,
+)
 from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sources import SOURCES
 from shared.web_file import WebFile
+from tests._holdings import WORLD, price_book, rate_book
 from tests._reference_reports import reference_entries
 from tests._statements import TODAY
 
@@ -71,6 +97,43 @@ COMPANIES = (
 )
 
 
+def insider_book() -> InsiderBook:
+    """Apple : deux achats, dont un même homme deux fois, et une vente prévue d'avance."""
+    buy, sell = TradeKind.BUY, TradeKind.SELL
+    apple = (
+        InsiderTrade(date(2026, 9, 1), buy, "00000009", 900_000_000, False),  # Avant la période.
+        InsiderTrade(date(2026, 11, 3), buy, "0000000a", 40_000, False),
+        InsiderTrade(date(2026, 11, 9), buy, "0000000a", 60_000, False),
+        InsiderTrade(date(2026, 11, 9), buy, "0000000b", 1_300_000, False),
+        InsiderTrade(date(2026, 12, 1), sell, "0000000c", 30_000_000, True),
+        InsiderTrade(date(2026, 12, 2), sell, "0000000c", 10_000_000, False),
+    )
+    since = date(2026, 10, 1)
+    return InsiderBook(
+        QUOTED_ON,
+        {
+            APPLE: FollowedInsiders(since, True, apple),
+            MICROSOFT: FollowedInsiders(since, True, ()),
+            JPMORGAN: FollowedInsiders(since, False, ()),
+        },
+    )
+
+
+def holder_book() -> HolderBook:
+    """Apple et Figma : la seconde vient d'arriver en bourse, rien n'est donc comparé."""
+    largest = (BigHolder("BLACKROCK, INC.", 385_000_000_000), BigHolder("<b>Petit</b>", 2_000_000))
+    return HolderBook(
+        read_on=date(2026, 12, 20),
+        filed_until=date(2026, 11, 30),
+        day=date(2026, 9, 30),
+        before=date(2026, 6, 30),
+        companies={
+            APPLE: CompanyHolders(6161, 3_153_000_000_000, largest, HolderMoves(2521, 3284, -0.02)),
+            FIGMA: CompanyHolders(12, 90_000_000, largest[1:], None),
+        },
+    )
+
+
 def group_files(companies: Iterable[ListedCompany]) -> dict[str, dict[str, Any]]:
     """Comptes de ces sociétés, rangés par métier."""
     found: dict[str, dict[str, Any]] = defaultdict(dict)
@@ -96,6 +159,8 @@ def write_companies(
         part = "" if group == FRENCH_GROUP else group
         write_json(prepared / family.file_name(part), content)
     write_json(prepared / COMPANY_DIRECTORY.file_name(), write_directory(known, rates))
+    write_json(prepared / INSIDERS.file_name(), write_insiders(insider_book()))
+    write_json(prepared / BIG_HOLDERS.file_name(), write_holders(holder_book()))
 
 
 def companies_edition(
@@ -113,6 +178,29 @@ def companies_edition(
     return {path.name: path.read_bytes() for path in staged.iterdir()}
 
 
+class _Prices(HoldingsFeeds):
+    """Des cours en mémoire : ceux d'Apple tombent de moitié, puis remontent un peu."""
+
+    def __init__(self, book: HistoryBook, rates: RateBook) -> None:
+        self._found = Market(Edition(book, ("Cours d'essai",)), Edition(rates, ()))
+
+    def saved(self, today: date) -> None:
+        del today
+
+    def refresh(self, today: date) -> Market:
+        del today
+        return self._found
+
+
+def market_feeds() -> HoldingsFeeds:
+    """Une année de cours d'Apple et du fonds Monde."""
+    closes = {
+        APPLE_ISIN: [360.0] * 30 + [400.0] * 10 + [200.0] * 23 + [300.0],
+        WORLD: [100.0] * 64,
+    }
+    return _Prices(price_book(closes), rate_book(USD=1.25))
+
+
 class CompanyBench:
     """Les fiches, devant un site en mémoire. Les travaux lents attendent `work()`."""
 
@@ -122,6 +210,7 @@ class CompanyBench:
         self.waiting: list[Callable[[], None]] = []
         self.today = TODAY
         self.changes = 0
+        self.currency = Currency.EURO
         self._folder = folder
         self.sheets = self.restart()
 
@@ -147,6 +236,11 @@ class CompanyBench:
         self.sheets.open()
         self.work()
         return self.sheets
+
+    def give_prices(self) -> None:
+        """Branche les cours d'une année (voir `market_feeds`). Ils arrivent à `work()`."""
+        self.prices = MarketPrices(market_feeds(), self.waiting.append, lambda: self.today)
+        self.sheets.use_market(self.prices, lambda: (self.currency, None))
 
     def _download(self, address: str, max_bytes: int) -> WebFile | None:
         name = address.rpartition("/")[2]

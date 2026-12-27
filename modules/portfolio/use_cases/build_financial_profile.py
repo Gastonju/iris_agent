@@ -20,6 +20,8 @@ from modules.portfolio.use_cases.compare_companies import (
     find_peers,
 )
 from modules.portfolio.use_cases.detect_anomalies import detect_anomalies
+from modules.portfolio.use_cases.expect_growth import expect_growth
+from modules.portfolio.use_cases.explain_price import next_report, share_growth
 from modules.portfolio.use_cases.find_trends import find_trend
 from modules.portfolio.use_cases.interpret_metrics import interpret
 from modules.portfolio.use_cases.measure_company import describe_company, measure_company
@@ -51,6 +53,11 @@ def build_financial_profile(
     of_year = _measure_fiscal_year(history, statement, company.business)
     same_length = history.of_kind(statement.kind)
     quarters = history.quarters
+    past = tuple(
+        found
+        for definition in definitions_for(StatementKind.YEAR)
+        if (found := compare_with_past(definition, history.years, company.business))
+    )
     return FinancialProfile(
         today,
         company,
@@ -67,15 +74,14 @@ def build_financial_profile(
             for definition in definitions_for(StatementKind.YEAR)
             if (trend := find_trend(definition, history.years, company.business))
         ),
-        tuple(
-            past
-            for definition in definitions_for(StatementKind.YEAR)
-            if (past := compare_with_past(definition, history.years, company.business))
-        ),
+        past,
         _insights(same_length, quarters, company.business),
         detect_anomalies(same_length, company.business)
         + detect_anomalies(quarters, company.business),
         _compare(company, metrics, others, today),
+        expect_growth({**metrics, **of_year}, past, company.business),
+        share_growth(statement, history),
+        next_report(history, today),
     )
 
 

@@ -105,6 +105,16 @@ def test_a_big_line_carries_more_risk_than_money() -> None:
     assert risk.concentration is Light.RED
 
 
+@pytest.mark.parametrize(
+    ("weight", "expected"),
+    [(0.249, Light.GREEN), (0.251, Light.AMBER), (0.399, Light.AMBER), (0.401, Light.RED)],
+)
+def test_the_company_light_follows_its_written_limits(weight: float, expected: Light) -> None:
+    # La société bouge comme le fonds : sa part du risque est celle de son argent.
+    risk = _risk({APPLE: weight, WORLD: 1 - weight}, {APPLE: closes(wave(1))})
+    assert risk.concentration is expected
+
+
 def test_a_line_that_moves_the_other_way_calms_the_rest() -> None:
     down = [-step for step in wave(2, 0.004)]
     risk = _risk({APPLE: 0.5, LVMH: 0.5}, {APPLE: closes(wave(2)), LVMH: closes(down)})
@@ -238,6 +248,24 @@ def test_the_reward_is_the_sharpe_ratio_and_its_margin() -> None:
         pytest.approx((weekly - margin) * _YEAR),
         pytest.approx((weekly + margin) * _YEAR),
     )
+
+
+def test_a_gap_is_clear_only_beyond_the_luck_of_both() -> None:
+    """Deux titres sans lien : la marge de l'un ne suffit pas, l'autre a aussi sa part de hasard."""
+    margin = 1.96 / math.sqrt(64)
+    for gap, is_clear in ((1.2, False), (1.8, True)):
+        # Le fonds Monde ne rapporte rien ; ce titre, `gap` fois la marge d'un seul ratio.
+        steps = [step + gap * margin * 0.02 for step in wave(2, 0.02)]
+        prices = {WORLD: closes(wave(1)), LVMH: closes(steps)}
+        reward = _risk({LVMH: 1.0}, prices, risk_free=0.0).reward
+        assert reward is not None and not reward.low <= reward.world <= reward.high
+        assert reward.is_clear is is_clear
+    same = _risk({WORLD: 1.0}, {WORLD: closes(wave(1))}, risk_free=0.0).reward
+    assert same is not None and not same.is_clear
+
+
+def test_the_bad_weeks_are_counted() -> None:
+    assert _risk({WORLD: 1.0}, {}).bad_weeks == math.ceil(0.05 * 64)
 
 
 def test_without_a_risk_free_rate_there_is_no_reward() -> None:

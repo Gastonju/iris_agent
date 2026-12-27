@@ -7,25 +7,13 @@ n'en a besoin.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import date
 
 from PySide6.QtCore import QObject, Signal
 
-from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
-from modules.portfolio.adapters.shared_feeds import Edition
-from modules.portfolio.entities.price_history import HistoryBook
-from modules.portfolio.entities.rate_book import RateBook
+from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 
 Run = Callable[[Callable[[], None]], None]
-
-
-@dataclass(frozen=True)
-class Market:
-    """Cours et taux de change."""
-
-    prices: Edition[HistoryBook]
-    rates: Edition[RateBook]
 
 
 class MarketPrices(QObject):
@@ -62,10 +50,8 @@ class MarketPrices(QObject):
 
     @property
     def notices(self) -> tuple[str, ...]:
-        """Mentions demandées par les fournisseurs des cours et des taux."""
-        if self._market is None:
-            return ()
-        return tuple(dict.fromkeys((*self._market.prices.notices, *self._market.rates.notices)))
+        """Mentions demandées par les fournisseurs de ces données."""
+        return () if self._market is None else self._market.notices
 
     def ask(self) -> None:
         """Lit la copie de ce PC, puis va chercher les cours du jour, une fois par jour."""
@@ -80,11 +66,11 @@ class MarketPrices(QObject):
         fresh = None
         try:
             if is_first and (saved := self._feeds.saved(today)):
-                self._received.emit(Market(*saved), False)
+                self._received.emit(saved, False)
             fresh = self._feeds.refresh(today)
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
-            self._received.emit(None if fresh is None else Market(*fresh), True)
+            self._received.emit(fresh, True)
 
     def _on_received(self, market: Market | None, is_last: bool) -> None:
         self._market = market or self._market

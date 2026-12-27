@@ -513,7 +513,9 @@ COMPANY_TEXTS: dict[str, str] = {
     "Cet indicateur n'a pas de sens pour le métier de cette société.": (
         "This indicator makes no sense for this company's business."
     ),
-    "Aucun cours n'est disponible.": "No price is available.",
+    "Aucun cours ne peut être rapproché de ces comptes.": (
+        "No price can be compared with these accounts."
+    ),
     "Le dernier cours est plus ancien que la sortie des comptes.": (
         "The last price is older than the release of the accounts."
     ),
@@ -611,6 +613,11 @@ COMPANY_TEXTS: dict[str, str] = {
     "Les loyers à payer ne sont pas publiés.": "Leases to be paid are not published.",
     "Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs.": (
         "No short-term investment is published: perhaps none, perhaps stored elsewhere."
+    ),
+    "Ses placements à court terme ne sont pas repérables dans ses comptes : elle a peut-être "
+    "plus d'argent disponible, donc moins de dette nette.": (
+        "Its short-term investments cannot be identified in its accounts: it may have more cash "
+        "available, and so less net debt."
     ),
     "Les achats de logiciels et de brevets ne sont pas publiés.": (
         "Purchases of software and patents are not published."

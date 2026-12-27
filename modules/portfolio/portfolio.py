@@ -9,27 +9,28 @@ portefeuille, si elle en entre un, reste sur son PC et ne change rien aux idées
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from collections.abc import Callable
+from datetime import date, timedelta
 from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from modules.portfolio.adapters.ideas_feed import Edition as IdeasEdition
-from modules.portfolio.adapters.ideas_feed import IdeasFeed
-from modules.portfolio.adapters.shared_feeds import Edition, SharedFeeds
+from modules.portfolio.adapters.published_file import universal_today
+from modules.portfolio.adapters.shared_feeds import Received, SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
-from modules.portfolio.entities.currency import Currency
-from modules.portfolio.entities.economy import EconomyBook, Zone
+from modules.portfolio.entities.contract_study import ContractStudy
+from modules.portfolio.entities.currency import Currency, saved_currency
+from modules.portfolio.entities.economy import EconomyBook, Level, Zone
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
 from modules.portfolio.entities.news import NewsBook
-from modules.portfolio.entities.trend import TrendBook
+from modules.portfolio.entities.trend import Caveat, Topic, TrendBook
 from modules.portfolio.entities.young_company import YoungBook
 from modules.portfolio.holdings import Holdings
+from modules.portfolio.plugins import Plugins
 from modules.portfolio.price_sheets import PriceSheets
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
+from modules.portfolio.use_cases.imagine_contracts import imagine_contracts
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
@@ -37,7 +38,7 @@ from shared.module_status import ModuleStatus
 _ENABLED_SETTING = "portfolio_enabled"
 _THEMES_SETTING = "portfolio_themes"
 _REGIONS_SETTING = "portfolio_regions"
-_CURRENCY_SETTING = "portfolio_currency"
+CURRENCY_SETTING = "portfolio_currency"
 _SEEN_SETTING = "portfolio_seen_ideas"
 # Le fichier change une fois par jour de bourse ; un PC est souvent rallumé entre-temps.
 _EVERY_MS = 4 * 60 * 60 * 1000
@@ -54,77 +55,53 @@ _ZONES = {Currency.EURO: Zone.EURO_AREA, Currency.DOLLAR: Zone.UNITED_STATES}
 Run = Callable[[Callable[[], None]], None]
 
 
-def _today() -> date:
-    """Date du jour à l'heure universelle, celle des fichiers publiés.
-
-    Quand ils sortent, vers 5 h à Paris, il est encore la veille à New York : avec la date locale,
-    Iris y refuserait une édition qui semble venir du lendemain.
-    """
-    return datetime.now(UTC).date()
-
-
-@dataclass(frozen=True)
-class _Received:
-    """Dernière édition de chaque fichier, `None` pour ce qui n'est jamais arrivé."""
-
-    ideas: IdeasEdition | None = None
-    trends: Edition[Mapping[Currency, TrendBook]] | None = None
-    news: Edition[NewsBook] | None = None
-    economy: Edition[EconomyBook] | None = None
-    young: Edition[YoungBook] | None = None
-
-    def updated(self, fresh: _Received) -> _Received:
-        """Garde l'ancienne édition de ce qui a manqué cette fois."""
-        return _Received(
-            fresh.ideas or self.ideas,
-            fresh.trends or self.trends,
-            fresh.news or self.news,
-            fresh.economy or self.economy,
-            fresh.young or self.young,
-        )
-
-
 class Portfolio(QObject):
     """Tout ce que le module montre, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
     changed = Signal()
-    # Un `_Received`, émis par un autre fil.
+    # Des `Received`, émis par un autre fil : les copies de ce PC, puis ce qui vient d'Internet.
+    _opened = Signal(object)
     _received = Signal(object)
 
     def __init__(
         self,
         settings: SettingsStore,
-        feed: IdeasFeed | None = None,
+        feeds: SharedFeeds | None = None,
         run: Run | None = None,
-        today: Callable[[], date] = _today,
+        today: Callable[[], date] = universal_today,
         securities: SecurityCatalog | None = None,
-        shared_feeds: SharedFeeds | None = None,
         holdings: Holdings | None = None,
         companies: CompanySheets | None = None,
+        plugins: Plugins | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
         Args:
             settings: Réglages de l'utilisateur.
-            feed: Où lire les idées.
+            feeds: Où lire les sociétés à étudier, les tendances, l'actualité, l'économie et les
+                jeunes sociétés.
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour, à l'heure universelle.
             securities: Recherche d'une action ou d'un ETF.
-            shared_feeds: Où lire les tendances, l'actualité, l'économie et les jeunes sociétés.
             holdings: Portefeuille de la personne.
             companies: Fiche d'une société.
+            plugins: Ce que la personne a branché.
         """
         super().__init__()
         self._settings, self._today = settings, today
-        self._feed, self._shared = feed or IdeasFeed(), shared_feeds or SharedFeeds()
+        self._feeds = feeds or SharedFeeds()
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
         self._companies = companies or CompanySheets(today=today)
+        self._plugins = plugins or Plugins()
         self._holdings = holdings or Holdings(run=self._run, today=today)
         self._holdings.use_basis(self._basis)
         self._price_sheets = PriceSheets(self._holdings.prices, self._basis)
-        self._known = _Received()
+        self._companies.use_market(self._holdings.prices, self._basis)
+        self._companies.own_reports.use_issuers(self._securities.issuer_of)
+        self._known = Received()
         self._is_on = self._is_asking = self._has_asked = False
+        self._opened.connect(self._on_opened)
         self._received.connect(self._on_received)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._ask)
@@ -163,6 +140,11 @@ class Portfolio(QObject):
         return ModuleStatus.UNAVAILABLE if self._has_asked else ModuleStatus.STARTING
 
     @property
+    def needs_update(self) -> bool:
+        """Vrai si les données en ligne sont écrites pour un Iris plus récent que celui-ci."""
+        return self._is_on and self._known.needs_update
+
+    @property
     def securities(self) -> SecurityCatalog:
         """Recherche d'une action ou d'un ETF."""
         return self._securities
@@ -182,16 +164,24 @@ class Portfolio(QObject):
         """Portefeuille de la personne."""
         return self._holdings
 
+    @property
+    def plugins(self) -> Plugins:
+        """Ce que la personne a branché : Claude, des méthodes, des sources de données."""
+        return self._plugins
+
     def _basis(self) -> tuple[Currency, float | None]:
         """Devise choisie, et ce que l'argent sans risque y a rapporté depuis un an."""
         currency = self.chosen_currency
-        zone = _ZONES.get(currency)
-        rates = self.economy.rates if self.economy else ()
-        short = next((known.short for known in rates if known.zone is zone), None)
+        short = self._short_rate(_ZONES.get(currency))
         if short is None:
             return currency, None
         start = short.value if short.year_ago is None else short.year_ago
         return currency, (start + short.value) / 2
+
+    def _short_rate(self, zone: Zone | None) -> Level | None:
+        """Ce que rapporte l'argent sans risque dans une zone, `None` si Iris ne le sait pas."""
+        rates = self.economy.rates if self.economy else ()
+        return next((known.short for known in rates if known.zone is zone), None)
 
     @property
     def trends(self) -> TrendBook | None:
@@ -203,6 +193,25 @@ class Portfolio(QObject):
     def are_trends_outdated(self) -> bool:
         """Vrai si leurs cours sont trop vieux pour dire quoi que ce soit."""
         return self.trends is not None and self._is_too_old(self.trends.prices_until)
+
+    def contract_study(self, topic: str) -> ContractStudy | None:
+        """Cas imaginés pour les produits d'un sujet qui suivent des contrats à terme.
+
+        Args:
+            topic: Le sujet.
+
+        Returns:
+            `None` si ses produits n'en suivent pas.
+        """
+        trends = self.trends.trends if self.trends else ()
+        trend = next((known for known in trends if known.topic == topic), None)
+        if trend is None or Caveat.CONTRACTS not in trend.caveats:
+            return None
+        # Seul le gaz européen se négocie en euros : les autres contrats sont en dollars.
+        is_in_euros = trend.topic is Topic.EUROPEAN_GAS
+        rate = self._short_rate(Zone.EURO_AREA if is_in_euros else Zone.UNITED_STATES)
+        fee = next((p.fee for p in trend.products if p.isin == trend.measured_with), None)
+        return imagine_contracts(None if rate is None else rate.value, fee)
 
     @property
     def trend_notices(self) -> tuple[str, ...]:
@@ -257,9 +266,8 @@ class Portfolio(QObject):
 
     @property
     def chosen_currency(self) -> Currency:
-        """Devise choisie. Sans choix : l'euro, celle des bourses où les cours sont lus."""
-        saved = self._settings.get(_CURRENCY_SETTING)
-        return next((known for known in Currency if known == saved), Currency.EURO)
+        """Devise choisie, l'euro sans choix."""
+        return saved_currency(self._settings.get(CURRENCY_SETTING))
 
     @property
     def currency(self) -> Currency:
@@ -273,7 +281,8 @@ class Portfolio(QObject):
         Args:
             currency: L'une de `currencies`.
         """
-        self._settings.set(_CURRENCY_SETTING, Currency(currency).value)
+        self._settings.set(CURRENCY_SETTING, Currency(currency).value)
+        self._companies.refresh()
         self.changed.emit()
 
     @property
@@ -287,6 +296,11 @@ class Portfolio(QObject):
         return judge(self.book.tracked if self.book else (), self._today())
 
     @property
+    def stopped_on(self) -> date | None:
+        """Jour où Iris a cessé de montrer des sociétés, le même dans toutes les devises."""
+        return None if self._known.ideas is None else self._known.ideas.stopped_on
+
+    @property
     def is_outdated(self) -> bool:
         """Vrai si les derniers cours reçus sont trop vieux pour montrer des idées."""
         return self.book is not None and self._is_too_old(self.book.prices_until)
@@ -296,11 +310,11 @@ class Portfolio(QObject):
 
     @property
     def ideas(self) -> tuple[Idea, ...]:
-        """Idées à montrer : trois au plus, parmi ce qui est choisi, et jamais le même pari.
+        """Idées à montrer : dix au plus, parmi ce qui est choisi, toutes avec leurs preuves.
 
         Aucune si les cours sont trop vieux, ou si un an de suivi a montré qu'elles ne valent rien.
         """
-        if not self._is_on or self.book is None or self.is_outdated or self.record.failed:
+        if not self._is_on or self.book is None or self.is_outdated or self.stopped_on:
             return ()
         themes, regions = self.chosen_themes, self.chosen_regions
         return choose_ideas(
@@ -378,15 +392,8 @@ class Portfolio(QObject):
     def _switch_on(self, delay_ms: int) -> None:
         self._is_on = True
         today = self._today()
-        saved = _Received(
-            self._feed.saved(today),
-            self._shared.trends.saved(today),
-            self._shared.news.saved(today),
-            self._shared.economy.saved(today),
-            self._shared.young.saved(today),
-        )
-        # Ce qui est déjà en mémoire est au moins aussi récent que la copie.
-        self._known = saved.updated(self._known)
+        # Relire toutes les copies prend une demi-seconde : la fenêtre ne doit pas l'attendre.
+        self._run(lambda: self._opened.emit(self._feeds.saved(today)))
         self._holdings.open()
         self._timer.start(_EVERY_MS)
         self._soon.start(delay_ms)
@@ -401,20 +408,21 @@ class Portfolio(QObject):
         self._run(lambda: self._fetch(today))
 
     def _fetch(self, today: date) -> None:
-        found = _Received()
+        found = Received()
         try:
-            found = _Received(
-                self._feed.refresh(today),
-                self._shared.trends.refresh(today),
-                self._shared.news.refresh(today),
-                self._shared.economy.refresh(today),
-                self._shared.young.refresh(today),
-            )
+            found = self._feeds.refresh(today)
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
             self._received.emit(found)
 
-    def _on_received(self, found: _Received) -> None:
+    def _on_opened(self, saved: Received) -> None:
+        # Ce qui est déjà en mémoire est au moins aussi récent que la copie.
+        known = saved.updated(self._known)
+        if known != self._known:
+            self._known = known
+            self.changed.emit()
+
+    def _on_received(self, found: Received) -> None:
         self._is_asking, self._has_asked = False, True
         self._known = self._known.updated(found)
         if found.ideas is None and self._is_on:

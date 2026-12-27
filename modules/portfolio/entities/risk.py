@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
+from modules.portfolio.entities.fund_contents import Ownership
 from modules.portfolio.entities.holding import Valuation
 
 
@@ -60,12 +61,14 @@ class Reward:
         low: Bas de la fourchette où se trouve sa vraie valeur 95 fois sur 100.
         high: Haut de cette fourchette.
         world: Celui d'un fonds Monde sur les mêmes semaines.
+        is_clear: L'écart entre les deux est trop grand pour n'être que du hasard, 95 fois sur 100.
     """
 
     value: float
     low: float
     high: float
     world: float
+    is_clear: bool
 
 
 @dataclass(frozen=True)
@@ -83,6 +86,7 @@ class Risk:
         volatility: Ampleur habituelle des mouvements sur un an.
         bad_week: Perte dépassée une semaine sur vingt, en part de l'argent.
         awful_week: Perte moyenne de ces semaines-là.
+        bad_weeks: Nombre de semaines d'où viennent ces deux pertes.
         fall: Pire baisse, `None` s'il n'y en a pas eu.
         beta: Mouvement quand un fonds Monde bouge de 1.
         world_share: Part des mouvements expliquée par ceux de ce fonds.
@@ -102,6 +106,7 @@ class Risk:
     volatility: float
     bad_week: float
     awful_week: float
+    bad_weeks: int
     fall: Fall | None
     beta: float
     world_share: float
@@ -144,8 +149,11 @@ class Review:
         valuation: Ce qu'il vaut, et de quoi il dépend.
         risk: Son risque, `None` s'il y a trop peu de recul.
         shocks: Ce que coûteraient de mauvaises nouvelles.
+        ownership: Ce que la personne possède vraiment à travers ses fonds, `None` si aucun n'a pu
+            être ouvert.
     """
 
     valuation: Valuation
     risk: Risk | None
     shocks: tuple[Shock, ...]
+    ownership: Ownership | None = None

@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 
 from shared.i18n import long_date, tr
+from shared.launcher.company_study import StudyTexts
 from shared.launcher.ideas_page import big_money, money, number, one_line, percent
 
 DASH = "–"
@@ -44,8 +45,27 @@ _YEARLY_FIGURES = (
     ("Argent encaissé par l'activité", ("operating_cash_flow",)),
     ("Total de ce que la société possède", ("assets",)),
 )
-# À regarder dans tous les métiers, en plus des indicateurs du sien.
-_PRICE_METRICS = ("price_to_earnings", "ev_to_ebitda", "free_cash_flow_yield")
+# Trois des cinq angles, avec ce qui se regarde dans tous les métiers, en plus des indicateurs du
+# sien. Les deux autres, la bourse et la suite, sont des phrases.
+_ANGLES = {
+    "activity": (
+        ("profitability", "growth", "cash_flow"),
+        (
+            "revenue_growth",
+            "operating_margin",
+            "return_on_invested_capital",
+            "free_cash_flow_margin",
+        ),
+    ),
+    "health": (
+        ("solvency", "liquidity"),
+        ("net_debt_to_ebitda", "interest_coverage", "current_ratio"),
+    ),
+    "price": (
+        ("valuation",),
+        ("price_to_earnings", "ev_to_ebitda", "free_cash_flow_yield"),
+    ),
+}
 _FACT_METRIC = "market_cap"
 
 
@@ -103,11 +123,12 @@ class WarningTexts:
 class CompanyTexts:
     """Tout ce que dit une fiche, prêt à être affiché."""
 
-    def __init__(self, document: Row) -> None:
+    def __init__(self, document: Row, earlier: Row | None = None) -> None:
         """Range la fiche pour la lire vite.
 
         Args:
             document: La fiche.
+            earlier: Ce que ses comptes disaient le jour qui intéresse la personne (voir `since`).
 
         Raises:
             ValueError: Elle est écrite pour une autre version d'Iris.
@@ -134,6 +155,10 @@ class CompanyTexts:
         }
         peers = self._findings["peers"] or {"metrics": (), "companies": (), "caveats": ()}
         self._peers: Row = peers
+        self.study = StudyTexts(document)
+        # Absent quand les comptes viennent d'Iris.
+        self._own_report: Row | None = document.get("own_report")
+        self._earlier = earlier
         self._peer_values = {m["id"]: m["peers"]["median"] for m in peers["metrics"] if m["peers"]}
 
     # ─── Qui et quand ─────────────────────────────────────────────────────────
@@ -163,28 +188,62 @@ class CompanyTexts:
 
     @property
     def period(self) -> str:
-        """Douze mois sur lesquels porte la fiche, et jour de leur publication."""
+        """Douze mois sur lesquels porte la fiche, jour de leur publication, et leur retard."""
         period = self._overview["period"]
+        if self._own_report is not None:
+            text = tr("Exercice terminé le {end}, lu dans le rapport que tu as ouvert.")
+            checked = (
+                tr("Le numéro officiel écrit dedans est bien celui de cette société.")
+                if self._own_report["is_verified"]
+                else tr("Iris n'a pas pu vérifier que c'est bien celui de cette société.")
+            )
+            newer = tr(
+                "Un rapport plus récent est déjà sorti : tant que tu ne l'as pas ouvert, Iris ne "
+                "compare pas le cours à ces comptes."
+            )
+            parts = [text.format(end=_day(period["end"])), checked]
+            return " ".join([*parts, newer] if self._own_report["is_outdated"] else parts)
         text = (
             tr("Douze mois jusqu'au {end}, d'après ses derniers trimestres. Publiés le {day}.")
             if period["kind"] == _TRAILING_YEAR
             else tr("Exercice terminé le {end}, comptes publiés le {day}.")
         )
-        return text.format(end=_day(period["end"]), day=_day(period["published"]))
+        text = text.format(end=_day(period["end"]), day=_day(period["published"]))
+        newer = self._document["data_quality"]["dates"]["newer_period_end"]
+        if newer is None:
+            return text
+        late = tr(
+            "Iris connaît aussi ses chiffres jusqu'au {day}, mais il lui manque une période "
+            "d'avant pour en faire douze mois : cette fiche est donc en retard."
+        )
+        return f"{text} {late.format(day=_day(newer))}"
+
+    @property
+    def calculated(self) -> str:
+        """Jour du calcul : une fiche enregistrée vieillit."""
+        day = _day(self._document["calculated_on"])
+        return tr("Fiche calculée par Iris le {day}.").format(day=day)
 
     @property
     def report(self) -> str:
-        """Adresse du rapport officiel d'où viennent les chiffres."""
-        return str(self._overview["period"]["source"])
+        """Adresse du rapport officiel, vide si la personne l'a ouvert elle-même."""
+        return "" if self._own_report is not None else str(self._overview["period"]["source"])
+
+    @property
+    def source(self) -> str:
+        """D'où viennent les chiffres."""
+        return f"{tr('Rapport officiel :')} {self.report or tr('un fichier ouvert sur ce PC.')}"
 
     def facts(self) -> list[tuple[str, str, str]]:
         """Les quatre montants à connaître d'abord : nom, valeur, précision."""
         price, value = self._overview["price"], self._metrics[_FACT_METRIC]
+        is_old = self._own_report is not None and self._own_report["is_outdated"]
+        missing = tr("comptes trop anciens") if is_old else tr("aucun récent")
         found = [
             (
                 tr("Dernier cours"),
                 money(float(price["value"]), price["currency"]) if price else DASH,
-                tr("le {day}").format(day=_day(price["day"])) if price else tr("aucun récent"),
+                tr("le {day}").format(day=_day(price["day"])) if price else missing,
             ),
             (
                 tr("Valeur en bourse"),
@@ -208,10 +267,52 @@ class CompanyTexts:
 
     # ─── Indicateurs ──────────────────────────────────────────────────────────
 
-    def essentials(self) -> list[FigureTexts]:
-        """Ce qu'il faut regarder d'abord dans ce métier, puis son prix."""
-        wanted = dict.fromkeys((*self._overview["key_metrics"], *_PRICE_METRICS))
-        return self._rows(self._metrics[name] for name in wanted if name in self._metrics)
+    def angle(self, angle: str) -> list[FigureTexts]:
+        """Ce qu'il faut regarder d'abord sous un angle : d'abord ce qui compte dans son métier.
+
+        Args:
+            angle: L'un de `_ANGLES`.
+        """
+        return self._rows(self._angle_metrics(angle))
+
+    def _angle_metrics(self, angle: str) -> list[Row]:
+        categories, common = _ANGLES[angle]
+        known = {m["id"] for category in categories for m in self._document[category]["metrics"]}
+        wanted = dict.fromkeys((*self._overview["key_metrics"], *common))
+        return [self._metrics[name] for name in wanted if name in known]
+
+    def since(self) -> tuple[list[tuple[str, str, str]], str]:
+        """Ses comptes connus le jour où la personne a écrit sa raison, et ceux d'aujourd'hui.
+
+        Returns:
+            Nom, valeur d'alors et valeur d'aujourd'hui des indicateurs à regarder d'abord, puis une
+            phrase qui dit quelles périodes sont comparées. Aucun indicateur s'il n'y a rien à
+            comparer.
+        """
+        if self._earlier is None:
+            return [], tr("Iris ne connaît pas les comptes publiés à cette date.")
+        then, now = self._earlier["period"]["end"], self._overview["period"]["end"]
+        if then >= now:
+            return [], tr("Aucun nouveau compte n'est sorti depuis.")
+        before = {metric["id"]: metric for metric in self._earlier["metrics"]}
+        rows = [
+            (tr(metric["name"]), self._value(old), self._value(metric))
+            for angle in ("activity", "health")
+            for metric in self._angle_metrics(angle)
+            if metric["value"] is not None
+            and (old := before.get(metric["id"])) is not None
+            and old["value"] is not None
+        ]
+        text = tr("Comptes connus ce jour-là : douze mois jusqu'au {then}. Aujourd'hui : {now}.")
+        return rows, text.format(then=_day(then), now=_day(now))
+
+    def ahead(self) -> list[str]:
+        """Ce qui peut changer, et combien de points sont à vérifier dans ses comptes."""
+        found = sum(check["outcome"] == _FOUND for check in self._findings["anomalies"])
+        if not found:
+            return self.study.ahead()
+        text = tr("Points à vérifier dans ses comptes : {n}, détaillés plus bas.")
+        return [text.format(n=found), *self.study.ahead()]
 
     def category(self, category: str) -> list[FigureTexts]:
         """Tous les indicateurs d'une partie de la fiche.

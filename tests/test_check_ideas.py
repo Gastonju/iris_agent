@@ -263,6 +263,20 @@ class TestPrices:
         found = _of_company(read_past_prices([path], workers=1), "GROW", "GROWING INC")
         assert sorted(found.values()) == [11.0, 25.0]
 
+    def test_two_kinds_of_shares_are_never_mixed(self, tmp_path: Path) -> None:
+        days = [date(2019, 1, 2) + timedelta(n) for n in range(60)]
+        path = _price_file(
+            tmp_path,
+            "201901a",
+            *(f"{day:%Y%m%d}|111111111|GROW|5|GROWING INC;CL A|10.00" for day in days),
+            # L'autre sorte n'a de prix que les jours où la première n'en a pas.
+            *(f"{day:%Y%m%d}|444444444|GROW|5|GROWING INC;CL C|7.00" for day in days[::10]),
+            "20190615|444444444|GROW|5|GROWING INC;CL C|7.00",
+            "20190616|444444444|GROW|5|GROWING INC;CL C|7.00",
+        )
+        found = _of_company(read_past_prices([path], workers=1), "GROW", "GROWING INC")
+        assert set(found.values()) == {10.0} and max(found) < date(2019, 4, 1)
+
     def test_the_fund(self, past: PastPrices) -> None:
         assert list(past.of_code("WRLD").values()) == [50.0, 60.0]
 

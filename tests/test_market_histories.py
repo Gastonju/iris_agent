@@ -73,6 +73,12 @@ class TestKeepWeeks:
         assert known.splits == (Split(date(2026, 12, 9), 10),)
         assert known.broken_on is None
 
+    def test_a_price_split_a_day_early_does_not_hide_the_weeks_before(self) -> None:
+        prices = _days(date(2026, 12, 3), 980, 1_000, 101, 100, 102)
+        split = PriceJump(date(2026, 12, 7), date(2026, 12, 8), Verdict.SPLIT, 10, "sec")
+        known = keep_weeks(prices, [split], _WEEKS)
+        assert (known.closes, known.broken_on) == ((100, 102, None), None)
+
     def test_a_reverse_split_works_the_other_way(self) -> None:
         split = PriceJump(date(2026, 12, 4), date(2026, 12, 7), Verdict.SPLIT, 0.1, "sec")
         known = keep_weeks({date(2026, 12, 4): 1.0, date(2026, 12, 7): 10.0}, [split], _WEEKS)
@@ -148,6 +154,19 @@ class TestNight:
         assert book.histories[APPLE].closes == (None, 22, None, None)
         assert report.coverage["weeks"] == 4
 
+    def test_a_security_that_stopped_trading_leaves_the_file(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        series = {
+            WORLD: {date(2026, 12, 23): 100.0},
+            LVMH: {date(2026, 12, 9): 50.0},  # Quatorze jours avant : encore utile.
+            APPLE: {date(2026, 12, 8): 20.0},
+        }
+        report = _night(monkeypatch, tmp_path, series)
+        book = read_histories(read_json(tmp_path / HISTORIES.file_name()), TODAY)
+        assert set(book.histories) == {WORLD, LVMH}
+        assert report.coverage["securities_kept"] == 2
+
     def test_splits_proven_for_american_shares_are_used(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -180,9 +199,12 @@ class TestNight:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Séparées, la plus active ne pourrait plus être choisie."""
-        monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 3)
-        series = [("A", "1"), ("A", "2"), ("B", "1"), ("B", "2"), ("C", "1"), ("D", "1")]
-        assert list(sparcero_prices._batches(series)) == [series[:2], series[2:5], series[5:]]
+        monkeypatch.setattr(sparcero_prices, "_SERIES_AT_ONCE", 5)
+        monkeypatch.setattr(sparcero_prices, "ALLOWED_VENUES", frozenset("21"))
+        assert list(sparcero_prices._batches(["C", "A", "B", "A"])) == [
+            [("A", "1"), ("A", "2"), ("B", "1"), ("B", "2")],
+            [("C", "1"), ("C", "2")],
+        ]
 
 
 # ─── Le fichier des cours ─────────────────────────────────────────────────────
@@ -216,8 +238,7 @@ def _change(*path: str | int, to: object) -> Callable[[dict[str, Any]], None]:
 @pytest.mark.parametrize(
     "change",
     [
-        _change("version", to=2),
-        _change("autre", to=1),
+        _change("version", to=0),
         _change("until", to="2027-01-01"),
         _change("first_week", to="2026-12-03"),
         _change("weeks", to=4),
@@ -312,7 +333,7 @@ def test_a_rate_is_that_of_the_day_or_of_the_day_before_never_an_old_one() -> No
 @pytest.mark.parametrize(
     "change",
     [
-        _change("version", to=2),
+        _change("version", to=0),
         _change("days", to=[]),
         _change("days", 2, to="2027-01-01"),
         _change("days", 1, to="1999-01-04"),

@@ -19,3 +19,15 @@ class Currency(StrEnum):
     CANADIAN_DOLLAR = "CAD"
     AUSTRALIAN_DOLLAR = "AUD"
     YUAN = "CNY"
+
+
+def saved_currency(value: object) -> Currency:
+    """Devise enregistrée dans les réglages.
+
+    Args:
+        value: Ce qu'ils contiennent, qui a pu être modifié à la main.
+
+    Returns:
+        L'euro sans choix valable : c'est la devise des bourses où les cours sont lus.
+    """
+    return next((known for known in Currency if known == value), Currency.EURO)

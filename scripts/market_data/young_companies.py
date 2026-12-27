@@ -103,7 +103,9 @@ def measure_arrivals(directory: Path, debuts: Iterable[Debut], today: date) -> t
             continue
         isin, quote = next(iter(company.quotes.items()))
         record = replace(record, name=_STATE_MARK.sub("", record.name))
-        arrival = measure_arrival(debut, with_quote(record, quote, known), isin, histories, today)
+        arrival = measure_arrival(
+            debut, with_quote(record, quote, known.rates), isin, histories, today
+        )
         if arrival:
             found.append(arrival)
     return tuple(found)

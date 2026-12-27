@@ -22,14 +22,20 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import tr
+from shared.launcher.company_brief import write_company_brief
 from shared.launcher.company_controls import CompaniesControls, CompanySheetItem
 from shared.launcher.company_report import save_report
+from shared.launcher.company_study import VoiceTexts
 from shared.launcher.company_texts import (
     CATEGORY_LABELS,
     ChangeTexts,
     CompanyTexts,
     FigureTexts,
 )
+from shared.launcher.holdings_controls import HoldingsControls
+from shared.launcher.note_card import build_company_note
+from shared.launcher.plugin_card import build_plugin_cards
+from shared.launcher.plugins_controls import PluginsControls
 from shared.launcher.widgets import (
     Card,
     build_message_card,
@@ -59,6 +65,8 @@ class CompanyPage(QWidget):
         code: str,
         on_back: Callable[[], None],
         on_prices: Callable[[], None] | None = None,
+        plugins: PluginsControls | None = None,
+        holdings: HoldingsControls | None = None,
     ) -> None:
         """Construit la page, et demande la fiche au module.
 
@@ -68,10 +76,12 @@ class CompanyPage(QWidget):
             code: Celle à montrer.
             on_back: Appelé pour revenir à la page d'avant.
             on_prices: Appelé pour voir le cours de son action, `None` si Iris ne le suit pas.
+            plugins: Ce que la personne a branché.
+            holdings: Son portefeuille, pour lui rappeler pourquoi elle a cette action.
         """
         super().__init__()
         self._theme, self._companies, self._code = theme, companies, code
-        self._on_prices = on_prices
+        self._on_prices, self._plugins, self._holdings = on_prices, plugins, holdings
         self._category = next(iter(CATEGORY_LABELS))
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -85,6 +95,8 @@ class CompanyPage(QWidget):
         self._layout.addWidget(self._body)
         self._layout.addStretch(1)
         companies.changed.connect(self._show)
+        if holdings is not None:
+            holdings.notes.changed.connect(self._show)
         companies.show(code)
         self._show()
 
@@ -122,13 +134,26 @@ class CompanyPage(QWidget):
             ]
         return [
             self._header(texts, sheet),
-            self._essentials(texts),
+            *self._note(sheet),
+            self._angles(texts),
+            self._price_story(texts),
+            *map(self._voice, texts.study.voices()),
             self._both_changes(texts),
             self._warnings(texts),
             self._years(texts),
             self._all_figures(texts),
+            *self._plugin_card(texts, sheet),
             self._small_print(texts, sheet),
         ]
+
+    def _note(self, sheet: CompanySheetItem) -> list[QWidget]:
+        """Ce que la personne a écrit de cette société. Ni le PDF ni l'IA ne le reçoivent."""
+        followed = self._holdings.follow(self._code) if self._holdings else None
+        if self._holdings is None or followed is None:
+            return []
+        earlier = self._companies.look_back(followed.note.written_on)
+        texts = CompanyTexts(sheet.document, earlier)
+        return [build_company_note(self._theme, self._holdings, followed, texts)]
 
     def _no_sheet(self) -> QWidget:
         button = make_button(tr("Réessayer"), bg=self._theme.teal, fg=self._theme.white)
@@ -172,11 +197,12 @@ class CompanyPage(QWidget):
             facts.addLayout(self._fact(title, value, note), 1)
         layout.addLayout(facts)
         layout.addWidget(make_line(theme))
-        link = (
-            f'<a href="{escape(texts.report)}" style="color: {theme.teal}">'
-            f"{escape(tr('Voir le rapport officiel'))}</a>"
-        )
-        period = f"{escape(texts.period)} {link}"
+        period = escape(texts.period)
+        if texts.report:
+            period += (
+                f' <a href="{escape(texts.report)}" style="color: {theme.teal}">'
+                f"{escape(tr('Voir le rapport officiel'))}</a>"
+            )
         layout.addWidget(make_rich_text(period, theme.slate_600, size=12))
         return card
 
@@ -244,7 +270,8 @@ class CompanyPage(QWidget):
                 place = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
                 grid.addWidget(label, line, column, place)
 
-    def _essentials(self, texts: CompanyTexts) -> QWidget:
+    def _angles(self, texts: CompanyTexts) -> QWidget:
+        """Les cinq angles sur une seule carte : aucun ne se lit sans les autres."""
         explanation = tr(
             "« Son habitude » est le milieu de ses exercices précédents, « Ses semblables » celui "
             "des sociétés du même métier. Un prix plus bas que les autres n'est pas forcément une "
@@ -253,10 +280,69 @@ class CompanyPage(QWidget):
         if texts.has_known_business:
             chosen = tr("Choisi d'après son métier.")
             explanation = f"{chosen} {explanation}"
-        card, layout = self._card(tr("Ce qu'il faut regarder d'abord"), explanation)
-        self._figures(layout, texts.essentials())
+        card, layout = self._card(tr("La société sous cinq angles"), explanation)
+        study = texts.study
+        for title, angle, sentence in (
+            (tr("1. Son activité"), "activity", ""),
+            (tr("2. Sa santé financière"), "health", study.shares()),
+            (tr("3. Son prix"), "price", study.usual_price()),
+        ):
+            self._subtitle(layout, title)
+            self._figures(layout, texts.angle(angle))
+            if sentence:
+                layout.addWidget(make_paragraph(sentence, self._theme.slate_600, size=12))
+        for title, sentences in (
+            (tr("4. Sa vie en bourse"), study.behaviour()),
+            (tr("5. Ce qui peut changer"), texts.ahead()),
+        ):
+            self._subtitle(layout, title)
+            self._sentences(layout, sentences)
         layout.addWidget(make_paragraph(texts.peers_text(), self._theme.slate_500, size=11))
         return card
+
+    def _price_story(self, texts: CompanyTexts) -> QWidget:
+        """L'écart entre ses résultats et son cours : c'est lui qu'il faut comprendre."""
+        theme, study = self._theme, texts.study
+        card, layout = self._card(tr("Ce que son prix raconte"))
+        if moves := study.moves():
+            self._subtitle(layout, tr("Pourquoi il a bougé"))
+            self._sentences(layout, moves)
+            note = tr(
+                "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque "
+                "date. Une vente ou une perte exceptionnelle peut le fausser."
+            )
+            layout.addWidget(make_paragraph(note, theme.slate_500, size=11))
+        self._subtitle(layout, tr("Ce qu'il suppose"))
+        needs = study.needs()
+        layout.addWidget(make_paragraph(needs.intro, theme.slate_900))
+        if needs.cases:
+            grid = self._grid(layout, [wanted for wanted, _ in needs.cases])
+            grid.addWidget(make_paragraph(tr("Ce qu'il faut"), theme.slate_900, bold=True), 1, 0)
+            for column, (_, needed) in enumerate(needs.cases, start=1):
+                label = make_label(needed, color=theme.slate_900, size=13, bold=True)
+                grid.addWidget(label, 1, column, Qt.AlignmentFlag.AlignRight)
+        self._sentences(layout, needs.notes)
+        return card
+
+    def _voice(self, voice: VoiceTexts) -> QWidget:
+        theme = self._theme
+        card, layout = self._card(voice.title)
+        for sentence in voice.sentences:
+            layout.addWidget(make_paragraph(sentence, theme.slate_900))
+        layout.addWidget(make_paragraph(voice.note, theme.slate_500, size=11))
+        link = (
+            f'<a href="{escape(voice.source)}" style="color: {theme.teal}">{escape(voice.link)}</a>'
+        )
+        layout.addWidget(make_rich_text(link, theme.slate_600, size=12))
+        return card
+
+    def _subtitle(self, layout: QVBoxLayout, text: str) -> None:
+        layout.addWidget(make_line(self._theme))
+        layout.addWidget(make_label(text, color=self._theme.teal, size=13, bold=True))
+
+    def _sentences(self, layout: QVBoxLayout, sentences: Sequence[str]) -> None:
+        for sentence in sentences:
+            layout.addWidget(make_paragraph(sentence, self._theme.slate_700))
 
     def _all_figures(self, texts: CompanyTexts) -> QWidget:
         card, layout = self._card(tr("Tous les chiffres"))
@@ -338,6 +424,22 @@ class CompanyPage(QWidget):
             layout.addWidget(make_paragraph(warning.limits, theme.slate_600, size=12))
         layout.addWidget(make_paragraph(texts.checks_text(), theme.slate_600, size=12))
         return card
+
+    # ─── Ce que la personne a branché ─────────────────────────────────────────
+
+    def _plugin_card(self, texts: CompanyTexts, sheet: CompanySheetItem) -> list[QWidget]:
+        if self._plugins is None:
+            return []
+        tickers = sheet.document.get("tickers") or ("",)
+        names = {"name": texts.name, "ticker": str(tickers[0])}
+        # Un numéro de la SEC n'a que des chiffres.
+        if not sheet.code.isdigit():
+            names["isin"] = sheet.code
+
+        def facts() -> Sequence[str]:
+            return write_company_brief(sheet.document, sheet.notices, is_short=True)
+
+        return build_plugin_cards(self._theme, self._plugins, sheet.code, names, facts)
 
     # ─── Limites et sources ───────────────────────────────────────────────────
 

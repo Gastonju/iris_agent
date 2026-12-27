@@ -187,6 +187,27 @@ class TestReading:
         assert report.accounts.periods[0].figures == {Figure.NET_INCOME_GROUP: 10}
 
 
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        ("TOYOTA MOTOR CORP/", "TOYOTA MOTOR CORP"),
+        ("CLOROX CO /DE/", "CLOROX CO"),
+        ("Rivian Automotive, Inc. / DE", "Rivian Automotive, Inc."),
+        ("LENNAR CORP /NEW/", "LENNAR CORP"),
+        ("Troops, Inc. /Cayman Islands/", "Troops, Inc."),
+        ("WELLS        FARGO & COMPANY/MN", "WELLS FARGO & COMPANY"),
+        ("NOVAVAX,\xa0INC.", "NOVAVAX, INC."),
+        ("Anheuser-Busch InBev SA/NV", "Anheuser-Busch InBev SA/NV"),
+        ("NOVO NORDISK A/S", "NOVO NORDISK A/S"),
+        ("Quad/Graphics,\xa0Inc.", "Quad/Graphics, Inc."),
+        ("Cullen/Frost Bankers, Inc.", "Cullen/Frost Bankers, Inc."),
+        ("/DE/", "/DE/"),
+    ],
+)
+def test_a_name_loses_only_what_the_sec_added(written: str, shown: str) -> None:
+    assert sec.tidy_name(written) == shown
+
+
 class TestCoverage:
     """Chaque société attendue se retrouve quelque part : lue, absente ou refusée."""
 
@@ -286,6 +307,15 @@ class TestSplitEvidence:
         facts = {"us-gaap": _tags(**{average: {"shares": [_row(100), _row(900), _row(7, _Y2024)]}})}
         _, averages = read_split_evidence({"facts": facts}).shares
         assert sorted(count.number for count in averages) == [100, 900]
+
+    def test_a_period_given_again_a_year_later_keeps_its_two_numbers(self) -> None:
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        later = {"accn": "0000001234-27-000001", "filed": "2027-02-20"}
+        rows = [_row(100), _row(1_000, **later), _row(1_010, ("2026-01-01", "2026-12-31"), **later)]
+        evidence = read_split_evidence({"facts": {"us-gaap": _tags(**{average: {"shares": rows}})}})
+        ((first, second),) = evidence.periods
+        assert (first.filed, first.number) == (date(2026, 2, 20), 100)
+        assert (second.filed, second.number) == (date(2027, 2, 20), 1_000)
 
     def test_report_without_its_number_is_not_a_proof(self) -> None:
         row = _row(100, (None, "2026-02-10"))

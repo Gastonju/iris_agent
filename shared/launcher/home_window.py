@@ -190,6 +190,13 @@ _AI_CONSENTS = {
     ARTICLE_READER_KEY: (READING_AI_TITLE, READING_AI_DESCRIPTION),
     TUTOR_KEY: (TUTOR_AI_TITLE, TUTOR_AI_DESCRIPTION),
 }
+MARKET_DATA_TITLE = "Cours et chiffres de la bourse"
+MARKET_DATA_DESCRIPTION = (
+    "Toutes les quatre heures, Iris demande à GitHub ses fichiers communs, les mêmes pour tout le "
+    "monde. GitHub voit l'adresse Internet de ton PC. Ton portefeuille et tes recherches ne "
+    "partent jamais. Ouvrir la fiche d'une société américaine demande les comptes de tout son "
+    "métier : GitHub peut voir ce métier, jamais la société. L'éteindre met le module en pause."
+)
 DANGER_TEXT = "#DC2626"
 POMODORO_WORK_MIN_DEFAULT = 25
 POMODORO_SHORT_BREAK_MIN_DEFAULT = 5
@@ -2418,7 +2425,7 @@ class HomeWindow(QMainWindow):
         return banner
 
     def _build_granted_consents_section(self, theme: Theme) -> QWidget:
-        """Construit la section "Accordés" (classification IA, puis IA des autres modules).
+        """Construit la section "Accordés" (classification IA, IA des autres modules, réseau).
 
         La détection locale niveau 1 (`modules/focus_guard/detector.categorize`,
         titre/process de la fenêtre active) n'apparaît pas ici : rien ne
@@ -2462,6 +2469,20 @@ class HomeWindow(QMainWindow):
                     meta=tr("Actif") if granted else tr("Désactivé"),
                     checked=granted,
                     on_toggled=partial(self._on_module_ai_consent_toggled, controls),
+                )
+            )
+        if self._portfolio is not None:
+            is_on = self._portfolio.status is not ModuleStatus.PAUSED
+            rows.append(
+                self._build_granted_consent_row(
+                    theme,
+                    icon_key="portfolio",
+                    title=tr(MARKET_DATA_TITLE),
+                    module_label="Portfolio",
+                    description=tr(MARKET_DATA_DESCRIPTION),
+                    meta=tr("Actif") if is_on else tr("Désactivé"),
+                    checked=is_on,
+                    on_toggled=partial(self._on_module_toggled, self._portfolio),
                 )
             )
         return build_settings_section(theme, tr("Accordés"), rows)

@@ -11,7 +11,7 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, typed
+from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.trend import Gains, LinkCheck, Trend, TrendBook, TrendKind
@@ -48,10 +48,10 @@ def read_trends(content: Any, today: date) -> dict[Currency, TrendBook]:
 
     Raises:
         UnreadableTrends: Le fichier est abîmé, incomplet, ou d'une version inconnue.
+        NewerVersion: Cet Iris est trop ancien pour le lire.
     """
     try:
-        require(set(content) == {"version", "books"}, "champs inattendus")
-        require(content["version"] == VERSION, "version inconnue")
+        require_version(content, VERSION, {"books"})
         books: dict[Currency, TrendBook] = typed(Mapping[Currency, TrendBook], content["books"])
         require(set(books) == set(Currency), "devise absente")
         for book in books.values():

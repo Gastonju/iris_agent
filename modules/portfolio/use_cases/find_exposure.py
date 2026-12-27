@@ -1,8 +1,9 @@
 """Dit de quelle monnaie et de quel endroit dépend un titre, d'après son code et son nom.
 
-La composition des fonds n'a pas de source gratuite. Leur nom suit celui de leur indice, et suffit
-souvent ; sinon, la réponse est « inconnu », jamais une supposition. Deux pièges sont évités : la
-devise écrite à la fin d'un nom (« USD Acc ») est celle des parts, pas celle de ce qu'il contient ;
+Le contenu des fonds n'est connu que pour les grands indices (voir `look_inside`). Pour les autres,
+leur nom suit celui de leur indice, et suffit souvent ; sinon, la réponse est « inconnu », jamais
+une supposition. Deux pièges sont évités : la devise écrite à la fin d'un nom (« USD Acc ») est
+celle des parts, pas celle de ce qu'il contient ;
 et beaucoup de sociétés sont enregistrées aux îles Caïmans ou en Irlande sans y avoir d'activité.
 """
 
@@ -34,6 +35,7 @@ _COUNTRIES: dict[str, tuple[str, Place]] = {
     "HK": ("HKD", Place.ASIA),
     "SG": ("SGD", Place.ASIA),
     "KR": ("KRW", Place.ASIA),
+    "TW": ("TWD", Place.ASIA),
     "IN": ("INR", Place.ASIA),
     "ID": ("IDR", Place.ASIA),
     "MY": ("MYR", Place.ASIA),
@@ -65,12 +67,17 @@ _OTHER_HEDGE = re.compile(
     r"\b(?:interest rate|tail|inflation|beta)[- ]+(?:hedged?|hdg)\b|\bhedged equity\b",
     re.IGNORECASE,
 )
-# Le fonds annule les mouvements des monnaies : « EUR Hedged », « hedged to USD », « hEUR ».
-_CODE = "EUR|USD|GBP|CHF|JPY|CAD|AUD|EURO|€"
-_HEDGED = _words(rf"hedged?|(?:pf)?hdg|hed|(?:{_CODE})[ -]?H|h(?:{_CODE})")
+# Le fonds annule les mouvements des monnaies : « EUR Hedged », « hedged to USD », « hEUR »,
+# « EUR (H) », « [H EUR] », « MXN Acc (H) ». Mais pas « China A-H », ni « Janus H High Yield ».
+_CODE = "EUR|USD|GBP|CHF|JPY|CAD|AUD|MXN|SEK|NOK|DKK|PLN|SGD|EURO|€"
+_HEDGED = re.compile(
+    rf"(?<![A-Z])(?:hedge?d?|(?:pf)?hdg|hed|(?:{_CODE})[ -]?H|(?<!-)h ?(?:{_CODE}))(?![A-Z])"
+    r"|\(H\)",
+    re.IGNORECASE,
+)
 _HEDGED_TO = re.compile(
-    rf"(?<![A-Z])({_CODE})[ -]*(?:hed|hdg|H(?![A-Z]))|(?:hedged?|hdg)[ -]*(?:to )?({_CODE})"
-    rf"|(?<![A-Z])h({_CODE})(?![A-Z])",
+    rf"(?<![A-Z])({_CODE})(?: (?:acc|dis|dist))?[ -]*(?:hed|hdg|\(H\)|H(?![A-Z]))"
+    rf"|(?:hedged?|hdg)[ -]*(?:to )?({_CODE})|(?<![A-Z-])h ?({_CODE})(?![A-Z])",
     re.IGNORECASE,
 )
 _SPELLINGS = {"EURO": "EUR", "€": "EUR"}
@@ -155,6 +162,17 @@ def find_exposure(isin: str, name: str, kind: SecurityKind) -> Exposure:
         return Exposure(Place.UNKNOWN)
     currency, place = _COUNTRIES[isin[:2]]
     return Exposure(place, currency)
+
+
+def find_place(country: str) -> Place:
+    """Endroit où ranger une société d'un fonds.
+
+    Args:
+        country: Son pays, en deux lettres, vide s'il est inconnu.
+    """
+    if not country:
+        return Place.UNKNOWN
+    return _COUNTRIES[country][1] if country in _COUNTRIES else Place.ELSEWHERE
 
 
 def _of_fund(name: str) -> Exposure:

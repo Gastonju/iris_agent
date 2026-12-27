@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
+from xml.etree import ElementTree
 
 from modules.portfolio.use_cases.build_accounts import TaggedAmount
 from scripts.market_data.web import download
@@ -22,6 +23,11 @@ MAX_LIST_BYTES = 20_000_000
 _COMPANIES_URL = f"https://{HOST}/files/company_tickers_exchange.json"
 _REPORT_PATH = re.compile(r"edgar/data/\d+/(\d{10}-\d\d-\d{6})\.txt")
 _REGISTER_COLUMNS = 5
+# La SEC ajoute parfois au nom l'endroit où la société est enregistrée : « AMETEK INC/ »,
+# « CLOROX CO /DE/ », « Rivian Automotive, Inc. / DE ». « A/S » et « SA/NV » font partie du nom.
+_PLACE = re.compile(
+    r"(?<!\bSA)\s*/\s*(?:[A-Za-z]{2,4}|Cayman(?: Islands)?|Marshall Islands|Delaware)?\s*/?$"
+)
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,16 @@ class Deposit:
     def page(self) -> str:
         """Page lisible par tous, avec tous les documents du dépôt."""
         return f"{self.folder}/{self.number}-index.htm"
+
+
+def tidy_name(name: str) -> str:
+    """Nom d'une société tel qu'on l'écrit : sans espaces en trop ni lieu d'enregistrement.
+
+    Args:
+        name: Nom lu dans un fichier de la SEC.
+    """
+    words = " ".join(name.split())
+    return _PLACE.sub("", words) or words
 
 
 def download_companies(contact: str) -> dict[int, tuple[str, ...]]:
@@ -88,6 +104,26 @@ def read_register(text: str, forms: Collection[str]) -> Iterator[Deposit]:
         cik, name, form, filed, path = columns
         if place := _REPORT_PATH.fullmatch(path):
             yield Deposit(int(cik), name, place[1], date.fromisoformat(filed), form)
+
+
+def parse_xml(content: bytes) -> ElementTree.Element:
+    """Lit un formulaire déposé en XML, sans rien suivre de ce qu'il pourrait cacher.
+
+    Args:
+        content: Le formulaire.
+
+    Raises:
+        ValueError: Il est illisible, ou il définit des entités.
+    """
+    # L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui suit : il se trahit par ses
+    # caractères nuls.
+    if any(sign in content for sign in (b"\0", b"<!DOCTYPE", b"<!ENTITY")):
+        raise ValueError("rapport d'une forme inattendue")
+    try:
+        # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
+        return ElementTree.fromstring(content)  # noqa: S314  # nosec B314
+    except ElementTree.ParseError as error:
+        raise ValueError("rapport illisible") from error
 
 
 def tagged_amount(tag: str, unit: str, row: Mapping[str, Any]) -> TaggedAmount | None:

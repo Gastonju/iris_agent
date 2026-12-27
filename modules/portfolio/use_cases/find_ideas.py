@@ -39,7 +39,7 @@ from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 
-MOST_IDEAS = 3
+MOST_SHOWN = 10
 _AMERICAN_CURRENCY = "USD"
 _OLDEST_PRICE = timedelta(days=7)
 _RECENT_TRADES = timedelta(days=30)
@@ -49,7 +49,6 @@ _LEAST_TRADED = 1_000
 _LEAST_SALES = 100_000_000
 _LEAST_GROWTH = Decimal("0.25")
 _LEAST_FALL = -0.30
-_BACKLOG_UP = 0.10
 # Trois chiffres d'un code SIC : assez précis pour un métier, assez large pour avoir des voisins.
 _SECTOR_DIGITS = 3
 _FEWEST_NEIGHBOURS = 5
@@ -89,12 +88,11 @@ class _Priced:
 
 @dataclass(frozen=True)
 class _Case(_Priced):
-    """Une société dont les comptes le sont aussi. `yearly_sales` sert à comparer les tailles."""
+    """Une société dont les comptes le sont aussi."""
 
     business: BusinessType
     revenue: Decimal
     growth: Decimal
-    yearly_sales: float
 
     @property
     def quarters(self) -> tuple[Statement, ...]:
@@ -114,8 +112,8 @@ def find_ideas(
             devise n'y est pas est laissée de côté.
 
     Returns:
-        Les idées, la plus appuyée en premier, et le compte des étapes. Une liste vide est une
-        réponse normale : aucun seuil ne baisse pour la remplir.
+        Les idées, par ordre alphabétique, et le compte des étapes. Une liste vide est une réponse
+        normale : aucun seuil ne baisse pour la remplir.
     """
     rates = rates or {}
     markets: dict[Market, list[_Priced]] = defaultdict(list)
@@ -140,36 +138,30 @@ def find_ideas(
             obstacles.update(found)
             if not found:
                 cases.append(case)
-                ideas.append(_describe(case, falls.get(_sector(case.candidate))))
+                ideas.append(_describe(case, falls.get(_sector(case.candidate)), today))
         first, second = (growing, both) if market is Market.AMERICAN else (both, fallen)
         steps[market] = SearchSteps(len(known), len(first), len(second), dict(obstacles))
     together = _same_bets(cases)
-    sales = {case.candidate.company: case.yearly_sales for case in cases}
-    ranked = sorted(
-        (replace(idea, moves_with=together[idea.company]) for idea in ideas),
-        key=lambda idea: (-_support(idea), -sales[idea.company]),
-    )
-    return IdeaSearch(tuple(ranked), steps)
+    linked = [replace(idea, moves_with=together[idea.company]) for idea in ideas]
+    return IdeaSearch(tuple(sorted(linked, key=_by_name)), steps)
 
 
-def choose_ideas(ideas: Sequence[Idea]) -> tuple[Idea, ...]:
-    """Garde quelques idées, sans jamais prendre deux fois le même pari.
+def choose_ideas(ideas: Iterable[Idea]) -> tuple[Idea, ...]:
+    """Garde celles qui ont de quoi être jugées, par ordre alphabétique, sans classement.
 
-    Une partie du monde pas encore représentée passe d'abord : deux idées du même pays se
-    ressemblent plus que deux idées de deux continents.
+    Le tri refait sur le passé perd contre un fonds large : rien ne permet de dire laquelle est la
+    meilleure. S'il y en a trop, celles dont les comptes sont les plus récents restent.
 
     Args:
-        ideas: Idées, la plus appuyée en premier.
+        ideas: Idées d'un tri, dans n'importe quel ordre.
     """
-    chosen: list[Idea] = []
-    waiting = list(ideas)
-    while waiting and len(chosen) < MOST_IDEAS:
-        regions = {idea.region for idea in chosen}
-        idea = next((idea for idea in waiting if idea.region not in regions), waiting[0])
-        waiting.remove(idea)
-        if not any(other.company in idea.moves_with for other in chosen):
-            chosen.append(idea)
-    return tuple(chosen)
+    ready = sorted((idea for idea in ideas if idea.can_be_shown), key=_by_name)
+    latest = sorted(ready, key=lambda idea: idea.accounts_day or date.min, reverse=True)
+    return tuple(sorted(latest[:MOST_SHOWN], key=_by_name))
+
+
+def _by_name(idea: Idea) -> tuple[str, str]:
+    return idea.name.casefold(), idea.company
 
 
 def has_fallen(decline: Decline) -> bool:
@@ -215,9 +207,7 @@ def _read_accounts(priced: _Priced, today: date, rates: Mapping[str, float]) -> 
     if (sales if is_american else in_euros) < _LEAST_SALES:
         return None
     business = identify_business(_widest(history), candidate.sic)
-    return _Case(
-        candidate, priced.listing, priced.decline, business, revenue.value, growth, in_euros
-    )
+    return _Case(candidate, priced.listing, priced.decline, business, revenue.value, growth)
 
 
 def _widest(history: StatementHistory) -> Statement:
@@ -229,11 +219,16 @@ def _most_traded(listings: Iterable[Listing], today: date) -> Listing | None:
     """Titre le plus échangé d'une société, s'il s'échange assez pour avoir un vrai cours."""
     best, most = None, 0.0
     for listing in listings:
-        recent = [p.turnover for d, p in listing.prices.items() if d >= today - _RECENT_TRADES]
+        recent = _recent_trades(listing, today)
         fresh = any(day >= today - _OLDEST_PRICE for day in listing.prices)
         if fresh and statistics.median(recent) >= _LEAST_TRADED and sum(recent) > most:
             best, most = listing, sum(recent)
     return best
+
+
+def _recent_trades(listing: Listing, today: date) -> list[float]:
+    """Argent échangé chacun des jours de bourse du dernier mois."""
+    return [p.turnover for day, p in listing.prices.items() if day >= today - _RECENT_TRADES]
 
 
 def closes(listing: Listing) -> Mapping[date, float]:
@@ -276,17 +271,11 @@ def _same_bets(cases: Sequence[_Case]) -> dict[str, tuple[str, ...]]:
     return {company: tuple(sorted(others)) for company, others in together.items()}
 
 
-def _support(idea: Idea) -> int:
-    """Nombre d'appuis d'une idée : la direction, et les commandes."""
-    backlog_up = idea.backlog_growth is not None and idea.backlog_growth > _BACKLOG_UP
-    return idea.guidance_raised + backlog_up
-
-
-def _describe(case: _Case, sector_fall: float | None) -> Idea:
+def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
     """Fige tout ce qui sera montré.
 
     Aux États-Unis rien n'est vide : `find_obstacles` a écarté ces cas. Ailleurs, un rapport sans
-    adresse publique n'a pas non plus de date connue, et la page le dit.
+    adresse publique n'a pas non plus de date connue : la société est suivie, mais pas montrée.
     """
     candidate, quarters, abroad = case.candidate, case.quarters, case.candidate.abroad
     latest = quarters[0]
@@ -324,6 +313,7 @@ def _describe(case: _Case, sector_fall: float | None) -> Idea:
         high=case.decline.high,
         arguments=find_doubts(candidate.history, case.business, sector_fall, candidate.market),
         next_accounts_by=_next_deadline(candidate.history, _PACE[candidate.market]),
+        traded_a_day=statistics.median(_recent_trades(case.listing, today)),
     )
 
 

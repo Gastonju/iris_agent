@@ -232,7 +232,7 @@ class TestFile:
 
     @pytest.mark.parametrize(
         "content",
-        [None, [], {}, {"version": 2, "book": {}}, {"version": 1, "book": {"arrivals": 3}}],
+        [None, [], {}, {"version": 1, "book": {}}, {"version": 1, "book": {"arrivals": 3}}],
     )
     def test_another_shape_is_refused(self, content: Any) -> None:
         with pytest.raises(UnreadableYoungCompanies):

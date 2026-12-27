@@ -31,6 +31,10 @@ on:
       rollback_to:
         description: "Remettre une ancienne édition en service (ex. 20261226T041755Z), sans rien relire"
         required: false
+      rollback_ideas:
+        description: "Avec ses idées d'alors : celles publiées depuis disparaissent du bilan public"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -164,4 +168,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EDITION: ${{ inputs.rollback_to }}
-        run: python -m scripts.market_data.release rollback "$EDITION"
+          WITH_ITS_IDEAS: ${{ inputs.rollback_ideas }}
+        run: |
+          options=("$EDITION")
+          if [ "$WITH_ITS_IDEAS" = "true" ]; then options+=(--with-its-ideas); fi
+          python -m scripts.market_data.release rollback "${options[@]}"

@@ -190,12 +190,55 @@ class TrendItem(Protocol):
         ...
 
 
+class ContractCaseItem(Protocol):
+    """Un an avec le même écart entre un contrat à terme et le suivant."""
+
+    @property
+    def gap(self) -> float:
+        """Ce que le contrat suivant coûte de plus : 0,01 pour 1 % de plus."""
+        ...
+
+    @property
+    def results(self) -> Sequence[float]:
+        """Gain du produit, pour chaque évolution du prix."""
+        ...
+
+
+class ContractStudyItem(Protocol):
+    """Cas imaginés pour un produit qui suit des contrats à terme."""
+
+    @property
+    def interest(self) -> float | None:
+        """Ce que rapporte en un an l'argent qui attend, `None` s'il n'est pas compté."""
+        ...
+
+    @property
+    def fee(self) -> float | None:
+        """Frais d'un an, `None` s'ils ne sont pas comptés."""
+        ...
+
+    @property
+    def price_changes(self) -> Sequence[float]:
+        """Évolutions du prix imaginées."""
+        ...
+
+    @property
+    def cases(self) -> Sequence[ContractCaseItem]:
+        """Les cas."""
+        ...
+
+
 class TrendBookItem(Protocol):
     """Tous les sujets, dans la devise choisie."""
 
     @property
     def prices_until(self) -> date:
         """Dernier jour de cours connu."""
+        ...
+
+    @property
+    def month_start(self) -> date:
+        """Premier jour du mois mesuré."""
         ...
 
     @property

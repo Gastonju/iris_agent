@@ -28,6 +28,9 @@ _MORE, _LESS = 2.0, 0.5
 _CLEAR = 2.0
 _SPOKEN_OF = 0.5  # Titres pour mille : en dessous, un événement passe inaperçu.
 _SMOOTH_WEEKS = 4
+# Une semaine sur cinq est plus calme que celle-ci : c'est le bruit de fond, même quand un événement
+# a duré les trois quarts de l'année.
+_QUIET_RANK = 5
 
 Counts = Mapping[date, Mapping[str, int]]
 """Titres de chaque jour, par sujet, et `ALL_TITLES`."""
@@ -115,7 +118,8 @@ def find_stage(counts: Counts, subject: str, last: date, already_up: Collection[
 def find_start(counts: Counts, event: str, last: date) -> date | None:
     """Cherche depuis quand la presse parle d'un événement presque sans arrêt.
 
-    Une semaine calme n'y met pas fin : c'est la moyenne de quatre semaines qui compte.
+    Une semaine calme n'y met pas fin : c'est la moyenne de quatre semaines qui compte. Le bruit de
+    fond n'est pas un début : il faut deux fois plus de titres que dans les semaines calmes.
 
     Args:
         counts: Titres comptés, par jour.
@@ -124,7 +128,8 @@ def find_start(counts: Counts, event: str, last: date) -> date | None:
 
     Returns:
         Le premier jour de la première semaine où elle en parlait, un an en arrière au plus. `None`
-        si elle n'en parle pas cette semaine.
+        si elle n'en parle pas cette semaine. Quand elle en parle autant toute l'année, aucune
+        semaine n'est calme : l'événement a un an au moins.
     """
     weeks: list[float] = []
     for back in range(HISTORY // WEEK):
@@ -135,11 +140,14 @@ def find_start(counts: Counts, event: str, last: date) -> date | None:
         weeks.append(share)
     if not weeks or weeks[0] < _SPOKEN_OF:
         return None
+    noticed = max(_SPOKEN_OF, _MORE * sorted(weeks)[len(weeks) // _QUIET_RANK])
+    if statistics.fmean(weeks[:_SMOOTH_WEEKS]) < noticed:
+        noticed = _SPOKEN_OF
     first = 0
     for back in range(1, len(weeks)):
-        if statistics.fmean(weeks[back : back + _SMOOTH_WEEKS]) < _SPOKEN_OF:
+        if statistics.fmean(weeks[back : back + _SMOOTH_WEEKS]) < noticed:
             break
-        if weeks[back] >= _SPOKEN_OF:
+        if weeks[back] >= noticed:
             first = back
     return last - (first + 1) * WEEK + _DAY
 

@@ -166,6 +166,16 @@ class IdeaItem(Protocol):
         """Autres sociétés du tri dont l'action bouge comme la sienne."""
         ...
 
+    @property
+    def traded_a_day(self) -> float | None:
+        """Argent échangé un jour ordinaire en Europe, dans la devise `IdeasControls.currency`."""
+        ...
+
+    @property
+    def can_be_shown(self) -> bool:
+        """Elle a un document officiel daté, et un argument précis contre elle."""
+        ...
+
 
 class TrackedItem(Protocol):
     """Une idée passée, et ce qu'elle est devenue."""
@@ -332,11 +342,6 @@ class RecordItem(Protocol):
         """Assez d'idées ont un an pour en tirer quelque chose."""
         ...
 
-    @property
-    def failed(self) -> bool:
-        """Elles ne valent pas mieux que le fonds Monde."""
-        ...
-
 
 class IdeasControls(ModuleControls, Protocol):
     """Ce que la fenêtre d'Iris peut lire et changer du Portfolio."""
@@ -353,12 +358,17 @@ class IdeasControls(ModuleControls, Protocol):
 
     @property
     def ideas(self) -> Sequence[IdeaItem]:
-        """Idées à montrer, trois au plus."""
+        """Idées à montrer, dix au plus, par ordre alphabétique."""
         ...
 
     @property
     def record(self) -> RecordItem:
         """Bilan de toutes les idées."""
+        ...
+
+    @property
+    def stopped_on(self) -> date | None:
+        """Jour où Iris a cessé d'en montrer, parce qu'elles ne valaient pas le fonds Monde."""
         ...
 
     @property

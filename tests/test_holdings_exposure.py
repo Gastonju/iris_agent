@@ -68,6 +68,39 @@ def test_a_hedged_fund_no_longer_depends_on_the_currencies_it_holds(
 
 
 @pytest.mark.parametrize(
+    ("name", "currency"),
+    [
+        ("Robeco 3D US Equity UCITS ETF EUR(H) Acc", "EUR"),
+        ("AXA IM ICE US Treasury +25Y UCITS ETF MXN Acc (H)", "MXN"),
+        ("AXA IM ICE US Treasury 0-1Y UCITS ETF MXN Acc (H)", "MXN"),
+        ("BNP Paribas Easy ESG Enhanced US UCITS ETF [UCITS ETF H EUR, C]", "EUR"),
+        ("BNP Paribas Easy II Nasdaq 100 UCITS ETF EUR (H) Acc", "EUR"),
+        ("BNP Paribas Easy ESG Enhanced Japan UCITS ETF [UCITS ETF H EUR, C]", "EUR"),
+        ("Allianz Smart US Equity Active UCITS ETF - EUR (H) Acc", "EUR"),
+        ("BNP Paribas Easy MSCI USA Min TE UCITS ETF H EUR", "EUR"),
+        ("BNP Paribas Easy S&P 500 II - UCITS ETF H EUR Cap", "EUR"),
+    ],
+)
+def test_a_lone_h_also_means_hedged(name: str, currency: str) -> None:
+    found = find_exposure("IE00B3ZW0K18", name, _FUND)
+    assert (found.is_hedged, found.currency) == (True, currency)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Xtrackers Harvest FTSE China A-H 50 UCITS ETF",
+        "Wealth Invest Janus H High Yield Obl",
+        "iShs III-iShs US.Eq.H.Inc.ETF",
+        "Invesco S&P 500 Equal Weight H",
+        "Amundi USA H Shares UCITS ETF USD",
+    ],
+)
+def test_an_h_that_means_something_else_is_not_a_hedge(name: str) -> None:
+    assert not find_exposure("IE00B5BMR087", name, _FUND).is_hedged
+
+
+@pytest.mark.parametrize(
     "name",
     [
         "Xtrackers USD Corporate Bond Interest Rate Hedged UCITS ETF",

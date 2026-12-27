@@ -7,11 +7,17 @@ seule valeur impossible, ou une adresse douteuse, et il est refusé en entier.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date, timedelta
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, require_different, typed
+from modules.portfolio.adapters.typed_json import (
+    plain,
+    require,
+    require_different,
+    require_version,
+    typed,
+)
 from modules.portfolio.entities.news import (
     Attention,
     EventReport,
@@ -50,11 +56,13 @@ def read_news(content: Any, today: date) -> NewsBook:
 
     Raises:
         UnreadableNews: Le fichier est abîmé, incomplet, ou d'une version inconnue.
+        NewerVersion: Cet Iris est trop ancien pour le lire.
     """
     try:
-        require(set(content) == {"version", "book"}, "champs inattendus")
-        require(content["version"] == VERSION, "version inconnue")
+        require_version(content, VERSION, {"book"})
         book: NewsBook = typed(NewsBook, content["book"])
+        # Toutes ses hypothèses peuvent porter sur des sujets que cet Iris ne connaît pas encore.
+        book = replace(book, events=tuple(report for report in book.events if report.effects))
         _check_book(book, today)
     except (AttributeError, LookupError, TypeError, ValueError) as error:
         raise UnreadableNews(f"{type(error).__name__} : {error}") from error
@@ -90,7 +98,6 @@ def _check_event(report: EventReport, last: date) -> None:
     # Un événement est un fait rapporté : sans article à ouvrir, il n'est pas montré.
     require(bool(report.headlines), "événement sans article")
     _check_headlines(report.headlines, last)
-    require(bool(report.effects), "événement sans hypothèse")
     require_different([effect.topic for effect in report.effects], "hypothèse en double")
     moves = [move for effect in report.effects for move in effect.moves.values()]
     require(all(move.gain >= -1 and move.world >= -1 for move in moves), "évolution impossible")

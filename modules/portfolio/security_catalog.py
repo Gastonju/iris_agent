@@ -14,6 +14,8 @@ from datetime import date
 from PySide6.QtCore import QObject, Signal
 
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed, SecurityList
+from modules.portfolio.entities.security import SecurityKind
+from modules.portfolio.use_cases.find_daily_bets import is_daily_bet
 from modules.portfolio.use_cases.search_securities import SearchResult, SecuritySearch
 from shared.module_status import ModuleStatus
 
@@ -97,6 +99,23 @@ class SecurityCatalog(QObject):
             text: Ce que la personne a tapé.
         """
         return self._ready.search.find(text) if self._ready else SearchResult()
+
+    def issuer_of(self, isin: str) -> str:
+        """Code LEI de la société d'une action, vide s'il est inconnu.
+
+        Args:
+            isin: Code de l'action.
+        """
+        return next((known.issuer for known in self.find(isin).securities), "")
+
+    def is_daily_bet(self, name: str, kind: str) -> bool:
+        """Vrai pour un fonds qui multiplie les mouvements de la bourse, ou parie sur sa baisse.
+
+        Args:
+            name: Son nom.
+            kind: Sa nature, parmi `SecurityKind`.
+        """
+        return is_daily_bet(name, SecurityKind(kind))
 
     def _load(self, known: date | None) -> None:
         has_received = False

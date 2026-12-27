@@ -35,8 +35,9 @@ _DATA_FORMATS = {"csv.gz", "json.gz"}
 _DOCUMENT_FORMATS = {"json", "txt"}
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _VALID = "valid"
-# Un fichier qui perd d'un coup un cinquième de ses lignes trahit une lecture ratée.
+# Un fichier qui perd un cinquième de ses lignes trahit une lecture ratée, même en plusieurs nuits.
 _SMALLEST_SHARE = 0.8
+_RECENT_VERSIONS = 7
 
 
 class ManifestError(Exception):
@@ -218,6 +219,10 @@ def _check_manifest(manifest: Mapping[str, Any]) -> None:
         _require(entry["file"].partition(".")[0] == name, f"{name} : fichier d'un autre nom")
         _require(entry["source"] in known, f"{name} : source inconnue")
         _require(_is_whole(entry["records"], least=0), f"{name} : nombre de lignes impossible")
+        _require(
+            all(_is_whole(number, least=0) for number in entry.get("recent_records", [])),
+            f"{name} : anciens nombres de lignes impossibles",
+        )
         _require(entry["validation"] == _VALID, f"{name} : fichier non vérifié")
         for day in filter(None, (entry["first_day"], entry["last_day"])):
             date.fromisoformat(day)
@@ -263,14 +268,19 @@ def _dataset(
     """Décrit un fichier de données vérifié.
 
     Raises:
-        InvalidDataset: Fichier abîmé, faux, ou bien plus court que la veille.
+        InvalidDataset: Fichier abîmé, faux, ou bien plus court que ces dernières nuits.
     """
     content = check_dataset(path, family, today)
-    has_shrunk = known and content.records < _SMALLEST_SHARE * known["records"]
-    if known and has_shrunk and not family.may_shrink:
-        raise InvalidDataset(f"{content.records} lignes au lieu de {known['records']}")
-    details = {"source": family.source.name, **asdict(content), "validation": _VALID}
-    return _file(path, generation, known) | details
+    # Une édition d'avant ce programme ne donne que son propre nombre de lignes.
+    recent = known.get("recent_records", [known["records"]]) if known else []
+    most = max(recent, default=0)
+    if content.records < _SMALLEST_SHARE * most and not family.may_shrink:
+        raise InvalidDataset(f"{content.records} lignes au lieu de {most}")
+    described = _file(path, generation, known)
+    if described["generation"] == generation:
+        recent = [content.records, *recent][:_RECENT_VERSIONS]
+    details = {"source": family.source.name, **asdict(content), "recent_records": recent}
+    return described | details | {"validation": _VALID}
 
 
 def _file(path: Path, generation: str, known: Mapping[str, Any] | None) -> dict[str, Any]:
