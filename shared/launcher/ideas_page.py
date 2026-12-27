@@ -32,7 +32,9 @@ from shared.launcher.ideas_controls import (
     TrackedItem,
 )
 from shared.launcher.module_screen import build_paused_card, module_tile
+from shared.launcher.press_links import make_company_press
 from shared.launcher.qml_data_adapter import TileStatus
+from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.widgets import (
     Card,
     build_message_card,
@@ -42,6 +44,7 @@ from shared.launcher.widgets import (
     make_label,
     make_paragraph,
     make_pill,
+    make_rich_text,
     style_frame,
     swap_widget,
 )
@@ -356,18 +359,13 @@ def make_sources(theme: Theme, idea: IdeaItem, currency: str) -> QLabel:
         else tr("Cours : Sparcero.")
     )
     text = escape(" ".join(parts)).format(accounts=accounts, announcement=announcement)
-    label = make_paragraph("", theme.slate_500, size=11)
-    label.setTextFormat(Qt.TextFormat.RichText)
-    label.setText(text)
-    label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
-    label.setOpenExternalLinks(True)
-    return label
+    return make_rich_text(text, theme.slate_500, size=11)
 
 
 class IdeasPage(QWidget):
     """Les idées du moment, comment elles ont été trouvées, et ce que les autres sont devenues."""
 
-    def __init__(self, theme: Theme, ideas: IdeasControls) -> None:
+    def __init__(self, theme: Theme, ideas: PortfolioControls) -> None:
         """Construit la page. Elle se met à jour seule quand le module change.
 
         Args:
@@ -443,8 +441,21 @@ class IdeasPage(QWidget):
         neighbours = self._neighbours(idea, book)
         if neighbours:
             layout.addWidget(make_paragraph(neighbours, theme.slate_600, size=12))
+        layout.addLayout(self._press(idea))
         layout.addWidget(make_sources(theme, idea, self._ideas.currency))
         return card
+
+    def _press(self, idea: IdeaItem) -> QVBoxLayout:
+        """Ce que la presse dit de la société : la raison de la baisse est peut-être là."""
+        theme, news = self._theme, self._ideas.news
+        cited = news.companies.get(idea.company, ()) if news else ()
+        layout = QVBoxLayout()
+        layout.setSpacing(4)
+        title = tr("Dans la presse cette semaine") if cited else tr("Dans la presse")
+        layout.addWidget(make_label(title, color=theme.slate_500, size=12, bold=True))
+        for label in make_company_press(theme, one_line(idea.name), cited):
+            layout.addWidget(label)
+        return layout
 
     def _facts(self, idea: IdeaItem) -> QGridLayout:
         facts = [
@@ -623,8 +634,8 @@ class IdeasPage(QWidget):
                 missing = tr("Des données ont manqué ce jour-là : aucune idée n'y a été cherchée.")
                 layout.addWidget(make_paragraph(missing, theme.slate_700, size=12))
         limits = tr(
-            "Iris ne lit ni la presse, ni les décisions de justice ou des autorités : la raison "
-            "d'une baisse peut s'y trouver."
+            "Iris lit des titres de presse, mais ni les articles, ni les décisions de justice ou "
+            "des autorités : la raison d'une baisse peut s'y trouver."
         )
         currencies = tr(
             "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse n'y "

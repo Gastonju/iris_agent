@@ -31,6 +31,8 @@ Voir `.claude/registry.md` (Blocages, "Crash rare").
 from __future__ import annotations
 
 import gc
+import re
+import socket
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -105,6 +107,20 @@ def _no_real_web_site(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(web_file, "_is_public", lambda _: True)
     web_figures.web_figures.cache_clear()
     course._web_pdf.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test ne va sur Internet : il s'arrête net au lieu d'y attendre une réponse."""
+    resolve = socket.getaddrinfo
+
+    def resolve_here(host: str | None, *others: Any, **options: Any) -> Any:
+        # Une adresse déjà en chiffres ne demande rien à personne.
+        if host and host != "localhost" and not re.fullmatch(r"[\d.]+|[\da-fA-F:.]*:.*", host):
+            raise AssertionError(f"ce test lit un vrai site : {host}")
+        return resolve(host, *others, **options)
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve_here)
 
 
 @pytest.fixture(scope="session")

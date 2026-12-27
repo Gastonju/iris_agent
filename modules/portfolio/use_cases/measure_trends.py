@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import combinations, pairwise
 
@@ -59,6 +60,47 @@ _Prices = Mapping[date, float]
 _Rates = Mapping[date, Mapping[str, float]]
 
 
+@dataclass(frozen=True)
+class Followed:
+    """Prix comparables d'un bout à l'autre, dans une devise.
+
+    Attributes:
+        world: Ceux du fonds Monde.
+        topics: Pour chaque sujet mesurable, le code du produit suivi, vide pour une devise, et ses
+            prix.
+    """
+
+    world: _Prices
+    topics: Mapping[Topic, tuple[str, _Prices]]
+
+
+def follow_topics(prices: Mapping[str, _Prices], rates: _Rates, currency: Currency) -> Followed:
+    """Choisit le prix qui suit chaque sujet, et le passe dans une devise.
+
+    Args:
+        prices: Cours en euros de chaque produit et du fonds Monde, par code ISIN et par jour.
+        rates: Unités de chaque devise pour un euro, par jour. L'euro y est, à 1.
+        currency: Devise voulue.
+
+    Returns:
+        Les sujets mesurables. Il manque la devise elle-même, et ce dont les cours sont absents,
+        trop vieux, trop rares ou coupés par une division de parts.
+
+    Raises:
+        ValueError: Le fonds Monde n'a pas de cours utilisable : rien ne peut lui être comparé.
+    """
+    to_currency = {day: known[currency] for day, known in rates.items()}
+    world = _recent(convert_closes(prices.get(WORLD_FUND, {}), to_currency))
+    if not world or not _is_usable(world, max(world)):
+        raise ValueError("cours du fonds Monde absents ou inutilisables")
+    found = {
+        topic: _follow(recipe, prices, rates, to_currency, max(world))
+        for topic, recipe in RECIPES.items()
+        if recipe.currency != currency
+    }
+    return Followed(world, {topic: known for topic, known in found.items() if known is not None})
+
+
 def measure_trends(
     prices: Mapping[str, _Prices],
     rates: _Rates,
@@ -74,32 +116,21 @@ def measure_trends(
         currency: Devise où tout est mesuré.
 
     Returns:
-        Les sujets mesurables. Il manque la devise elle-même, et ce dont les cours sont absents,
-        trop vieux, trop rares ou coupés par une division de parts.
+        Les sujets mesurables (voir `follow_topics`).
 
     Raises:
         ValueError: Le fonds Monde n'a pas de cours utilisable : rien ne peut lui être comparé.
     """
-    to_currency = {day: known[currency] for day, known in rates.items()}
-    world = _recent(convert_closes(prices.get(WORLD_FUND, {}), to_currency))
-    if not world or not _is_usable(world, max(world)):
-        raise ValueError("cours du fonds Monde absents ou inutilisables")
-    last = max(world)
-    followed: dict[Topic, tuple[str, _Prices]] = {}
-    for topic, recipe in RECIPES.items():
-        if recipe.currency == currency:
-            continue
-        found = _follow(recipe, prices, rates, to_currency, last)
-        if found is not None:
-            followed[topic] = found
-    series = {topic: known for topic, (_, known) in followed.items()}
+    followed = follow_topics(prices, rates, currency)
+    world, last = followed.world, max(followed.world)
+    series = {topic: known for topic, (_, known) in followed.topics.items()}
     links = _measure_links(series, world)
     benchmark = _gains(world)
     # Un produit sans cours récent ne s'achète plus, ou presque : son fonds a pu fermer.
     alive = {isin for isin, known in prices.items() if known and _is_recent(known, last)}
     trends = (
         _describe(topic, isin, known, (world, benchmark), links, _products(topic, alive, fees))
-        for topic, (isin, known) in followed.items()
+        for topic, (isin, known) in followed.topics.items()
     )
     return TrendBook(last, benchmark, tuple(trend for trend in trends if trend is not None))
 

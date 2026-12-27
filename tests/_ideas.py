@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from modules.portfolio.adapters.published_ideas import write_books
+from modules.portfolio.adapters.published_news import write_news
 from modules.portfolio.adapters.published_trends import write_trends
 from modules.portfolio.entities.company_accounts import (
     CompanyAccounts,
@@ -39,10 +40,11 @@ from modules.portfolio.entities.idea import (
     TrackedIdea,
     TradedPrice,
 )
+from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.statement import StatementHistory, StatementKind
 from modules.portfolio.entities.trend import TrendBook
 from modules.portfolio.use_cases.prepare_statements import prepare_history
-from scripts.market_data.datasets import IDEAS, TRENDS
+from scripts.market_data.datasets import IDEAS, NEWS, TRENDS
 from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
 from scripts.market_data.run_report import SourceReport
@@ -268,6 +270,7 @@ def edition(
     generation: str = "20261226T041755Z",
     in_dollars: IdeaBook | None = None,
     trends: Mapping[Currency, TrendBook] | None = None,
+    news: NewsBook | None = None,
 ) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et les fichiers qu'il cite."""
     books = {Currency.EURO: content}
@@ -278,6 +281,8 @@ def edition(
     write_json(prepared / IDEAS.file_name(), write_books(books))
     if trends is not None:
         write_json(prepared / TRENDS.file_name(), write_trends(trends))
+    if news is not None:
+        write_json(prepared / NEWS.file_name(), write_news(news))
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})

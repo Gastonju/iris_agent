@@ -34,6 +34,7 @@ from scripts.market_data.datasets import (
     AMERICAN_RELEASES,
     AMERICAN_SHARE_KINDS,
     AMERICAN_TICKERS,
+    PRESS_COUNTS,
     SEC_REFERENCE_PRICES,
     SECURITIES,
     Family,
@@ -189,6 +190,42 @@ def published_companies_day(directory: Path) -> date | None:
     """Dépôt le plus récent parmi les fiches déjà publiées, `None` s'il n'y en a pas."""
     rows = _read_table(directory / AMERICAN_COMPANIES.file_name())
     return max((date.fromisoformat(row[3]) for row in rows), default=None)
+
+
+def write_press_counts(
+    counts: Mapping[date, Mapping[str, int]], reading: int, directory: Path
+) -> Path:
+    """Écrit le nombre de titres de presse de chaque jour, par sujet.
+
+    Args:
+        counts: Titres comptés. Un sujet dont personne n'a parlé ce jour-là n'a pas de ligne.
+        reading: Version des motifs qui les ont comptés.
+        directory: Dossier de sortie.
+    """
+    return _write_table(
+        directory / PRESS_COUNTS.file_name(),
+        PRESS_COUNTS,
+        (
+            (day, subject, titles, reading)
+            for day, found in sorted(counts.items())
+            for subject, titles in sorted(found.items())
+            if titles
+        ),
+    )
+
+
+def published_press_counts(reading: int, directory: Path) -> dict[date, dict[str, int]]:
+    """Titres comptés les nuits passées, sans ceux d'une autre version des motifs.
+
+    Args:
+        reading: Version actuelle des motifs.
+        directory: Dossier des fichiers déjà publiés.
+    """
+    counts: dict[date, dict[str, int]] = {}
+    for day, subject, titles, version in _read_table(directory / PRESS_COUNTS.file_name()):
+        if version == str(reading):
+            counts.setdefault(date.fromisoformat(day), {})[subject] = int(titles)
+    return counts
 
 
 def write_securities(day: date, securities: Iterable[Security], directory: Path) -> Path:

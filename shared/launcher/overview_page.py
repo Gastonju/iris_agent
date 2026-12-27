@@ -21,6 +21,9 @@ from shared.launcher.ideas_page import (
     why_no_idea,
 )
 from shared.launcher.module_screen import build_paused_card
+from shared.launcher.news_controls import EventItem
+from shared.launcher.news_page import EVENT_TEXTS, make_stage_pill, why_no_news
+from shared.launcher.press_links import make_headline
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.securities_page import LONGEST_TEXT
 from shared.launcher.trends_controls import GainsItem, TrendItem
@@ -47,12 +50,13 @@ from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 # Titres des autres onglets (textes sources en français, à traduire avec `tr()`).
-IDEAS, TRENDS, SECURITIES = "Idées", "Tendances", "Actions et ETF"
+IDEAS, TRENDS, NEWS, SECURITIES = "Idées", "Tendances", "Actualité", "Actions et ETF"
 _IDEAS_SHARE, _TRENDS_SHARE = 3, 2
+_EVENTS_SHOWN = 3
 
 
 class OverviewPage(QWidget):
-    """Une recherche, les idées du moment, et ce qui bouge."""
+    """Une recherche, les idées du moment, ce qui bouge, et l'actualité."""
 
     def __init__(
         self,
@@ -113,6 +117,7 @@ class OverviewPage(QWidget):
             columns.addWidget(self._ideas(), _IDEAS_SHARE)
             columns.addWidget(self._trends(), _TRENDS_SHARE)
             layout.addLayout(columns)
+            layout.addWidget(self._news())
             layout.addWidget(self._notices())
         self._body = swap_widget(self._layout, self._body, body)
 
@@ -221,7 +226,38 @@ class OverviewPage(QWidget):
         block.addWidget(make_paragraph(strongest, self._theme.amber_dark, size=12))
         layout.addLayout(block)
 
+    # ─── Actualité ────────────────────────────────────────────────────────────
+
+    def _news(self) -> QWidget:
+        """Les événements dont on parle le plus. Leurs suites possibles sont dans l'onglet."""
+        card, layout = self._card(tr("Dans l'actualité"), NEWS)
+        why, book = why_no_news(self._portfolio), self._portfolio.news
+        if why or book is None:
+            self._add_reason(layout, why or ("", ""))
+            return card
+        for event in book.events[:_EVENTS_SHOWN]:
+            layout.addWidget(make_line(self._theme))
+            self._add_event(layout, event)
+        if not book.events:
+            text = tr("Aucun des événements suivis ne revient dans la presse cette semaine.")
+            layout.addWidget(make_paragraph(text, self._theme.slate_600))
+        return card
+
+    def _add_event(self, layout: QVBoxLayout, event: EventItem) -> None:
+        theme = self._theme
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        name = tr(EVENT_TEXTS[event.event][0])
+        top.addWidget(make_label(name, color=theme.slate_900, size=14, bold=True))
+        top.addWidget(make_stage_pill(theme, event.stage))
+        top.addStretch(1)
+        layout.addLayout(top)
+        layout.addWidget(make_headline(theme, event.headlines[0]))
+
     def _notices(self) -> QWidget:
         """Mentions des fournisseurs, mot pour mot, une seule fois chacune."""
-        every = dict.fromkeys((*self._portfolio.notices, *self._portfolio.trend_notices))
+        portfolio = self._portfolio
+        every = dict.fromkeys(
+            (*portfolio.notices, *portfolio.trend_notices, *portfolio.news_notices)
+        )
         return make_paragraph("\n".join(every), self._theme.slate_500, size=10)

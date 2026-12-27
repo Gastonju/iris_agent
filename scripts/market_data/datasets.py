@@ -24,6 +24,7 @@ from scripts.market_data.record_checks import (
     check_american_years,
     check_french_years,
     check_ideas,
+    check_news,
     check_releases,
     check_trends,
     count_tracked_ideas,
@@ -190,6 +191,16 @@ IDEAS = Family(
     count=count_tracked_ideas,
 )
 TRENDS = Family("trends.json.gz", sources.TRENDS, check=check_trends)
+# Une année de comptes, pour savoir ce qui est habituel : l'application ne lit que `NEWS`.
+PRESS_COUNTS = Family(
+    "press-counts.csv.gz",
+    sources.PRESS,
+    ("day", "subject", "titles", "reading"),
+    numbers=("titles", "reading"),
+    days=("day",),
+    completed=True,
+)
+NEWS = Family("news.json.gz", sources.NEWS, check=check_news)
 FAMILIES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -205,6 +216,8 @@ FAMILIES = (
     SECURITIES,
     IDEAS,
     TRENDS,
+    PRESS_COUNTS,
+    NEWS,
 )
 
 

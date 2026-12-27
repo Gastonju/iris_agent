@@ -15,6 +15,7 @@ from scripts.market_data import (
     ecb_rates,
     euronext_prices,
     french_accounts,
+    gdelt,
     listed_securities,
     sec,
     sparcero_accounts,
@@ -242,6 +243,32 @@ TRENDS = Source(
     caveat="The same list for everyone. Two prices that move together do not explain each other,"
     " and the link can disappear.",
 )
+# GDELT permet tout usage, mais les titres restent à leurs journaux : peu sont montrés, chacun avec
+# le lien vers son article.
+PRESS = Source(
+    "press",
+    "The GDELT Project",
+    "https://www.gdeltproject.org/data.html",
+    Licence.RESTRICTED,
+    "https://www.gdeltproject.org/about.html",
+    date(2026, 12, 26),
+    gdelt.NOTICE,
+    caveat="Titles belong to their publishers. Iris counts them and links to a few articles, whose"
+    " text it does not read. Counts come from a sample of English-language titles.",
+)
+# Sans cours, la presse sort quand même : les hypothèses y sont alors sans mesure.
+NEWS_INPUTS = (PRESS, EURONEXT_PRICES, SPARCERO_PRICES, ECB_RATES)
+NEWS = Source(
+    "news",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/modules/portfolio/use_cases/measure_attention.py",
+    max((source.licence for source in NEWS_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in NEWS_INPUTS),
+    "Press attention computed by Iris. Not investment advice.",
+    caveat="What people talk about is not what is worth buying. Expected effects are hypotheses,"
+    " the same for everyone.",
+)
 SOURCES = (
     EURONEXT_PRICES,
     SPARCERO_PRICES,
@@ -256,4 +283,6 @@ SOURCES = (
     IDEAS,
     SPARCERO_ETFS,
     TRENDS,
+    PRESS,
+    NEWS,
 )

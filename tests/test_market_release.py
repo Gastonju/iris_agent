@@ -42,6 +42,8 @@ from scripts.market_data import (
     legacy,
     listed_securities,
     manifest,
+    news,
+    press,
     release,
     sec,
     sources,
@@ -692,6 +694,8 @@ class TestLicences:
             "ideas",
             "sparcero_etfs",
             "trends",
+            "press",
+            "news",
         }
         for licence in Licence:
             changed = replace(sources.SEC_ACCOUNTS, licence=licence)
@@ -1120,6 +1124,8 @@ class TestJob:
             (ideas, "prepare_ideas", source("ideas", None)),
             (sparcero_etfs, "download_fees", source("fees", {})),
             (trends, "prepare_trends", source("trends", None)),
+            (press, "read_press", source("press", None)),
+            (news, "prepare_news", source("news", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
         )
         for module, name, fake in fakes:
@@ -1182,7 +1188,9 @@ class TestJob:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
-        everything = "euronext france companies accounts prices sparcero releases rates".split()
+        everything = (
+            "euronext france companies accounts prices sparcero releases rates press".split()
+        )
         blocked = {
             "down": (*everything, "securities"),
             "error": AssertionError("source lue"),
@@ -1191,7 +1199,7 @@ class TestJob:
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
         # Les cours frais, les idées, les tendances et ce qui ne sert qu'à elles dépendent des
         # autres : ils sont laissés de côté avant.
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 5
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 6
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     def test_uncertain_source_is_not_even_read(
@@ -1312,7 +1320,7 @@ class TestJob:
     def test_everything_down_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        everything = ("euronext", "france", "companies", "sec", "rates", "securities")
+        everything = ("euronext", "france", "companies", "sec", "rates", "securities", "press")
         assert self._run(monkeypatch, tmp_path, down=everything) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
 

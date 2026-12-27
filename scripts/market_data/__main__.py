@@ -3,8 +3,8 @@
 Cours d'Euronext, comptes français, et pour les États-Unis : comptes par an et par trimestre,
 prix de référence, divisions d'actions, métiers, cours frais en euros, annonces de résultats. Et,
 avec tout cela et les sociétés du reste du monde, les idées à étudier et leur bilan. À part, les
-tendances des matières premières, des secteurs, des pays et des devises, et la liste des titres
-échangés en Europe.
+tendances des matières premières, des secteurs, des pays et des devises, ce dont parle la presse, et
+la liste des titres échangés en Europe.
 
 Usage :
     python -m scripts.market_data dossier
@@ -31,6 +31,7 @@ from pathlib import Path
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Candidate
+from modules.portfolio.entities.trend import Caveat
 from modules.portfolio.use_cases.find_splits import (
     SplitEvidence,
     confirmed_by_main_security,
@@ -47,6 +48,8 @@ from scripts.market_data import (
     french_accounts,
     ideas,
     listed_securities,
+    news,
+    press,
     sec,
     sources,
     sparcero_etfs,
@@ -196,7 +199,7 @@ def main() -> int:
     _update_america(night)
     rates = _read_rates(night)
     _update_ideas(night, rates)
-    _update_trends(night, rates)
+    _update_news(night, _update_trends(night, rates))
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
@@ -353,12 +356,12 @@ def _update_ideas(night: _Night, rates: _Rates) -> None:
     )
 
 
-def _update_trends(night: _Night, rates: _Rates) -> None:
+def _update_trends(night: _Night, rates: _Rates) -> trends.MeasuredTrends | None:
     """Mesure les tendances. Sans taux de change, celles d'hier restent en ligne."""
     if not rates:
         for source in (sources.SPARCERO_ETFS, sources.TRENDS):
             night.reports[source.name].skip(_NO_RATES)
-        return
+        return None
     fees: dict[str, float] = {}
     night.attempt(
         sources.SPARCERO_ETFS,
@@ -366,10 +369,38 @@ def _update_trends(night: _Night, rates: _Rates) -> None:
             sparcero_etfs.download_fees(_sparcero_key(), trends.PRODUCTS, report)
         ),
     )
+    measured: list[trends.MeasuredTrends] = []
     night.attempt(
         sources.TRENDS,
-        lambda report: trends.prepare_trends(
-            _sparcero_key(), night.directory, night.today, report, rates, fees
+        lambda report: measured.append(
+            trends.prepare_trends(
+                _sparcero_key(), night.directory, night.today, report, rates, fees
+            )
+        ),
+    )
+    return measured[0] if measured else None
+
+
+def _update_news(night: _Night, measured: trends.MeasuredTrends | None) -> None:
+    """Lit la presse. Sans cours cette nuit, ses événements sont publiés sans mesure."""
+    read: list[press.PressYear] = []
+    night.attempt(
+        sources.PRESS,
+        lambda report: read.append(press.read_press(night.directory, night.today, report)),
+    )
+    if not read:
+        night.reports[sources.NEWS.name].skip("presse absente")
+        return
+    book = measured.books[Currency.EURO] if measured else None
+    night.attempt(
+        sources.NEWS,
+        lambda report: news.prepare_news(
+            night.directory,
+            night.today,
+            report,
+            read[0],
+            measured.followed if measured else {},
+            [t.topic for t in book.trends if Caveat.ALREADY_UP in t.caveats] if book else (),
         ),
     )
 

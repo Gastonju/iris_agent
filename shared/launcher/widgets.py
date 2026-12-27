@@ -150,6 +150,22 @@ def make_paragraph(text: str, color: str, *, size: int = 13, bold: bool = False)
     return label
 
 
+def make_rich_text(html: str, color: str, *, size: int = 13) -> QLabel:
+    """Crée un texte dont les liens s'ouvrent dans le navigateur.
+
+    Args:
+        html: Texte à afficher. Ce qui vient d'ailleurs doit déjà être passé par `html.escape`.
+        color: Couleur du texte hors des liens (hex).
+        size: Taille de police en pixels.
+    """
+    label = make_paragraph("", color, size=size)
+    label.setTextFormat(Qt.TextFormat.RichText)
+    label.setText(html)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+    label.setOpenExternalLinks(True)
+    return label
+
+
 def fill_card(card: QWidget, spacing: int = 10) -> QVBoxLayout:
     """Colonne où ranger le contenu d'une carte de texte.
 
@@ -703,14 +719,13 @@ class FocusRing(QWidget):
 class HourlyBars(QWidget):
     """Graphique en barres verticales (ex. concentration par heure)."""
 
-    _BAR_GAP_PX = 8.0
-
     def __init__(
         self,
         values: list[tuple[float, str]],
         *,
         tooltips: list[str] | None = None,
         height: int = 96,
+        gap: float = 8.0,
         parent: QWidget | None = None,
     ) -> None:
         """Crée le graphique.
@@ -720,11 +735,13 @@ class HourlyBars(QWidget):
             tooltips: Texte affiché au survol de chaque barre (même ordre/
                 longueur que `values`), ou `None` pour aucune info-bulle.
             height: Hauteur du widget en pixels.
+            gap: Écart entre deux barres, en pixels.
             parent: Widget parent, le cas échéant.
         """
         super().__init__(parent)
         self._values = values
         self._tooltips = tooltips
+        self._gap = gap
         self.setMinimumHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
@@ -744,14 +761,14 @@ class HourlyBars(QWidget):
 
         for index, (value, color) in enumerate(self._values):
             bar_height = max(2.0, self.height() * max(0.0, min(1.0, value)))
-            x = index * (bar_width + self._BAR_GAP_PX)
+            x = index * (bar_width + self._gap)
             y = self.height() - bar_height
             painter.setBrush(QColor(color))
             painter.drawRoundedRect(QRectF(x, y, bar_width, bar_height), radius, radius)
         painter.end()
 
     def _bar_width(self, bar_count: int) -> float:
-        total_gap = self._BAR_GAP_PX * (bar_count - 1)
+        total_gap = self._gap * (bar_count - 1)
         return (self.width() - total_gap) / bar_count
 
     def _bar_index_at(self, x: float) -> int | None:
@@ -760,7 +777,7 @@ class HourlyBars(QWidget):
         if bar_count == 0:
             return None
         bar_width = self._bar_width(bar_count)
-        index, x_in_bar = divmod(x, bar_width + self._BAR_GAP_PX)
+        index, x_in_bar = divmod(x, bar_width + self._gap)
         if not (0 <= x_in_bar <= bar_width):
             return None
         if not (0 <= index < bar_count):

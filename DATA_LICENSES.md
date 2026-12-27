@@ -22,6 +22,8 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Idées calculées par Iris (`ideas`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | Sparcero, frais des ETF (`sparcero_etfs`) | `restricted` | 2026-12-26 | Affichage seulement, dans un petit projet | **Non, sans leur offre Business** |
 | Tendances calculées par Iris (`trends`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
+| GDELT, titres de presse (`press`) | `restricted` | 2026-12-26 | Les comptes oui ; des titres, seulement quelques-uns avec leur lien | **Pas avant un avis de juriste sur les titres** |
+| Actualité calculée par Iris (`news`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 
 Ce que veut dire chaque statut :
 
@@ -358,6 +360,40 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   sans l'accord de Sparcero et d'Euronext**.
 - **Question ouverte** : la même que pour les idées. L'avis de l'AMF ou d'un juriste est à demander
   avant de les montrer à beaucoup de monde.
+
+## Titres de presse relevés par GDELT : `press`
+
+- **Statut** : `restricted`, vérifié le 2026-12-26.
+- **Preuve** : https://www.gdeltproject.org/about.html
+- **Ce que le texte permet** : « *unlimited and unrestricted use for any academic, commercial, or
+  governmental use of any kind without fee* », et redonner les données, avec la mention et un lien.
+- **Données** : les relevés publics GKG 2.1, déposés toutes les quinze minutes, sans clé. Iris en lit
+  huit par jour pour la dernière semaine et un par jour pour le reste de l'année, puis ne garde que
+  des nombres de titres par jour et par sujet (`press-counts.csv.gz`).
+- **Pourquoi `restricted`** : GDELT ne possède pas les titres, qui restent à leurs journaux. Iris n'en
+  montre que quelques-uns par sujet, avec le nom du site et le lien vers l'article. Le texte des
+  articles n'est ni lu, ni gardé, ni résumé.
+- **Sites montrés** : seulement une liste écrite à la main d'agences et de journaux reconnus. Les
+  autres sont comptés, jamais proposés : on y trouve des communiqués payés et des copies.
+- **Mention** : « *Press titles found by The GDELT Project (https://www.gdeltproject.org/).* »
+- **Exactitude** : un échantillon de titres en anglais, reconnus par des mots. Il sert à comparer un
+  mois à l'autre, pas à compter juste.
+- **Question ouverte** : dans l'Union, les éditeurs ont un droit propre sur leurs articles. Un lien et
+  de très courts extraits en sont exclus, mais un titre entier n'est pas nommé à part. À demander à un
+  juriste avant une offre payante.
+
+## Actualité calculée par Iris : `news`
+
+- **Statut** : `restricted`, comme la plus stricte de leurs sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : la place de chaque sujet dans la presse, les événements en cours, quelques titres avec
+  leur lien, et l'évolution en pourcentage des prix que ces événements devraient toucher
+  (`news.json.gz`). **Aucun cours n'y est publié.**
+- **Republier** : aux conditions des sources, avec leurs mentions, donc **pas dans une offre payante
+  sans l'accord de Sparcero et d'Euronext**.
+- **Question ouverte** : la même que pour les idées. Les suppositions sur un événement sont écrites
+  d'avance et les mêmes pour tous ; l'avis de l'AMF ou d'un juriste est à demander avant de les
+  montrer à beaucoup de monde.
 
 ---
 

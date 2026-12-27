@@ -15,7 +15,8 @@ from shared.i18n import tr
 from shared.launcher.ideas_page import CURRENCY_LABELS, DISCLAIMER, IdeasPage
 from shared.launcher.module_catalog import PORTFOLIO_KEY
 from shared.launcher.module_screen import build_enabled_toggle
-from shared.launcher.overview_page import IDEAS, SECURITIES, TRENDS, OverviewPage
+from shared.launcher.news_page import NewsPage
+from shared.launcher.overview_page import IDEAS, NEWS, SECURITIES, TRENDS, OverviewPage
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
@@ -36,7 +37,7 @@ from shared.ui_theme.theme import Theme
 _NAME = "Portfolio"
 _OVERVIEW = "Vue d'ensemble"
 # Titre de chaque onglet (texte source en français). Le premier s'ouvre d'abord.
-TABS = (_OVERVIEW, IDEAS, TRENDS, SECURITIES)
+TABS = (_OVERVIEW, IDEAS, TRENDS, NEWS, SECURITIES)
 
 
 class PortfolioScreen(QWidget):
@@ -84,6 +85,8 @@ class PortfolioScreen(QWidget):
             return IdeasPage(self._theme, self._portfolio)
         if chosen == TRENDS:
             return TrendsPage(self._theme, self._portfolio)
+        if chosen == NEWS:
+            return NewsPage(self._theme, self._portfolio)
         if chosen == SECURITIES:
             return SecuritiesPage(self._theme, self._portfolio, searched)
         return OverviewPage(

@@ -37,6 +37,7 @@ class Topic(StrEnum):
     BATTERIES = "batteries"
     SEMICONDUCTORS = "semiconductors"
     ARTIFICIAL_INTELLIGENCE = "artificial_intelligence"
+    ROBOTICS = "robotics"
     CYBERSECURITY = "cybersecurity"
     QUANTUM = "quantum"
     SPACE = "space"

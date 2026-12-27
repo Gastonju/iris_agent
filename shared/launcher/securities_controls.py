@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any, Protocol
 
 from shared.launcher.ideas_controls import IdeasControls
+from shared.launcher.news_controls import NewsBookItem
 from shared.launcher.trends_controls import TrendBookItem
 from shared.module_status import ModuleStatus
 
@@ -121,5 +122,15 @@ class PortfolioControls(IdeasControls, Protocol):
 
     @property
     def trend_notices(self) -> Sequence[str]:
+        """Mentions demandées par les fournisseurs de ces données."""
+        ...
+
+    @property
+    def news(self) -> NewsBookItem | None:
+        """Ce dont parle la presse, `None` si rien n'est arrivé ou si c'est trop vieux."""
+        ...
+
+    @property
+    def news_notices(self) -> Sequence[str]:
         """Mentions demandées par les fournisseurs de ces données."""
         ...
