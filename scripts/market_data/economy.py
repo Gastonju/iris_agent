@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
@@ -12,6 +13,8 @@ from modules.portfolio.use_cases.update_economy import update_economy
 from scripts.market_data.datasets import ECONOMY
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
+
+logger = logging.getLogger(__name__)
 
 
 def prepare_economy(
@@ -29,7 +32,7 @@ def prepare_economy(
         ValueError: Il ne reste aucun chiffre récent.
     """
     path = directory / ECONOMY.file_name()
-    book = read_economy(read_json(path), today) if path.exists() else EconomyBook()
+    book = _known(path, today)
     for found in (*fresh, EconomyBook()):
         book = update_economy(book, found, today)
     if book.is_empty:
@@ -42,3 +45,14 @@ def prepare_economy(
         positions=len(book.positions),
         gas=int(book.gas is not None),
     )
+
+
+def _known(path: Path, today: date) -> EconomyBook:
+    """Chiffres déjà publiés, aucun la première fois ou si leur forme a changé depuis."""
+    if not path.exists():
+        return EconomyBook()
+    try:
+        return read_economy(read_json(path), today)
+    except ValueError as error:
+        logger.warning("Chiffres de la veille illisibles, tout est relu : %s", error)
+        return EconomyBook()

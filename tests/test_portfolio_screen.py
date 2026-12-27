@@ -26,6 +26,7 @@ from shared.launcher.qml_sidebar_widget import SidebarQmlWidget
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import ToggleSwitch
+from shared.launcher.young_page import YoungPage
 from shared.ui_theme.theme import theme_manager
 from tests._ideas import book, edition, idea
 from tests._portfolio import shown_button, shown_text, started_portfolio
@@ -85,6 +86,7 @@ class TestTabs:
             TrendsPage,
             NewsPage,
             EconomyPage,
+            YoungPage,
             SecuritiesPage,
         )
         for title, page in zip(TABS, pages, strict=True):

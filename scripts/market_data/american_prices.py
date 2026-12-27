@@ -13,6 +13,7 @@ import logging
 import math
 import re
 import zipfile
+import zlib
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
@@ -231,7 +232,7 @@ def _read_rows(archive: IO[bytes]) -> list[_Row]:
             if len(inside) != 1 or inside[0].file_size > _MAX_FILE_BYTES:
                 raise ValueError("contenu inattendu")
             text = files.read(inside[0]).decode("latin-1")
-    except zipfile.BadZipFile as error:
+    except (zipfile.BadZipFile, zlib.error) as error:
         raise ValueError("archive abîmée") from error
     header, _, body = text.partition("\n")
     names = header.strip().split("|")

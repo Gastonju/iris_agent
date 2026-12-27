@@ -26,12 +26,13 @@ _REGISTER_COLUMNS = 5
 
 @dataclass(frozen=True)
 class Deposit:
-    """Document déposé à la SEC par une société, reconnu par son numéro."""
+    """Document déposé à la SEC par une société, reconnu par son numéro. `form` dit sa sorte."""
 
     cik: int
     name: str
     number: str
     published: date
+    form: str = ""
 
     @property
     def folder(self) -> str:
@@ -84,9 +85,9 @@ def read_register(text: str, forms: Collection[str]) -> Iterator[Deposit]:
         columns = line.split("|")
         if len(columns) != _REGISTER_COLUMNS or columns[2] not in forms:
             continue
-        cik, name, _, filed, path = columns
+        cik, name, form, filed, path = columns
         if place := _REPORT_PATH.fullmatch(path):
-            yield Deposit(int(cik), name, place[1], date.fromisoformat(filed))
+            yield Deposit(int(cik), name, place[1], date.fromisoformat(filed), form)
 
 
 def tagged_amount(tag: str, unit: str, row: Mapping[str, Any]) -> TaggedAmount | None:

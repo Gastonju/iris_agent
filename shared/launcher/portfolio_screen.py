@@ -9,7 +9,14 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QPushButton,
+    QSizePolicy,
+    QSpacerItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from shared.i18n import tr
 from shared.launcher.company_page import CompanyPage
@@ -27,6 +34,7 @@ from shared.launcher.overview_page import (
     NEWS,
     SECURITIES,
     TRENDS,
+    YOUNG,
     OverviewPage,
 )
 from shared.launcher.securities_controls import PortfolioControls
@@ -43,13 +51,15 @@ from shared.launcher.widgets import (
     style_frame,
     swap_widget,
 )
+from shared.launcher.young_page import YoungPage
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 _NAME = "Portfolio"
+_TAB_GAP_PX = 24
 _OVERVIEW = "Vue d'ensemble"
 # Titre de chaque onglet (texte source en français). Le premier s'ouvre d'abord.
-TABS = (_OVERVIEW, HOLDINGS, IDEAS, TRENDS, NEWS, ECONOMY, SECURITIES)
+TABS = (_OVERVIEW, HOLDINGS, IDEAS, TRENDS, NEWS, ECONOMY, YOUNG, SECURITIES)
 
 
 class PortfolioScreen(QWidget):
@@ -125,6 +135,12 @@ class PortfolioScreen(QWidget):
             return NewsPage(self._theme, self._portfolio)
         if chosen == ECONOMY:
             return EconomyPage(self._theme, self._portfolio)
+        if chosen == YOUNG:
+            return YoungPage(
+                self._theme,
+                self._portfolio,
+                on_company=lambda code: self._open_company(code, YOUNG),
+            )
         if chosen == SECURITIES:
             return SecuritiesPage(
                 self._theme,
@@ -145,8 +161,11 @@ class PortfolioScreen(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         row = QHBoxLayout()
-        row.setSpacing(24)
+        row.setSpacing(0)
         for title in TABS:
+            if row.count():
+                # Se resserre quand la fenêtre est étroite.
+                row.addSpacerItem(QSpacerItem(_TAB_GAP_PX, 0, QSizePolicy.Policy.Maximum))
             tab = _make_tab(self._theme, tr(title), title == chosen)
             tab.clicked.connect(lambda _=False, title=title: self._open(title))
             row.addWidget(tab)

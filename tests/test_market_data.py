@@ -6,6 +6,8 @@ import gzip
 import io
 import json
 import logging
+import subprocess
+import sys
 import urllib.error
 import zipfile
 from collections.abc import Callable
@@ -500,3 +502,18 @@ def _use_opener(monkeypatch: pytest.MonkeyPatch, answer: Callable[..., Any]) -> 
     """Remplace le réseau par cette réponse."""
     opener = SimpleNamespace(open=answer)
     monkeypatch.setattr(web.urllib.request, "build_opener", lambda *_: opener)
+
+
+@pytest.mark.parametrize("module", ["scripts.market_data.__main__", "scripts.market_data.release"])
+def test_the_night_starts_with_python_alone(module: str) -> None:
+    """GitHub la lance sans rien installer : une bibliothèque de trop, et plus rien ne sort."""
+    root = Path(__file__).resolve().parent.parent
+    # `-S` cache les bibliothèques installées sur ce PC.
+    started = subprocess.run(
+        [sys.executable, "-S", "-c", f"import {module}"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert started.returncode == 0, started.stderr

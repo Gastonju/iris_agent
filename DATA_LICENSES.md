@@ -34,6 +34,10 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
 | Cours de chaque semaine réunis par Iris (`histories`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
+| SEC, registre des dépôts (`sec_registers`) | `verified` | 2026-12-26 | Oui | Oui |
+| SEC, levées de fonds (`sec_raises`) | `verified` | 2026-12-26 | Oui | Oui |
+| CORDIS, sociétés aidées par l'Union (`cordis`) | `restricted` | 2026-12-26 | Les faits oui ; jamais le titre ni la description d'un projet | **Pas avant d'avoir la réponse sur les noms** |
+| Jeunes sociétés réunies par Iris (`young_companies`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 
 Ce que veut dire chaque statut :
 
@@ -526,6 +530,59 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Mentions** : celles de la SEC ou de l'État français, de Sparcero, d'Euronext et de la BCE,
   affichées en bas de la fiche et à la fin du rapport à enregistrer.
 
+## SEC, registre des dépôts : `sec_registers`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : la même page que pour ses comptes, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions).
+- **Données** : la [liste de tous les documents déposés](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data),
+  un fichier par trimestre. Iris y cherche les entrées en bourse, et n'en publie que le numéro de la
+  société, le jour de son prospectus et le lien vers l'original. **Jamais le texte du prospectus.**
+- **Limite commerciale** : aucune trouvée.
+
+## SEC, levées de fonds : `sec_raises`
+
+- **Statut** : `verified`, relu le 2026-12-26.
+- **Preuve** : le [catalogue officiel des données de la SEC](https://www.sec.gov/data.json) range les
+  « *Form D Data Sets* » (numéro 24001) dans ses données publiques, avec pour licence
+  [usa.gov/government-copyright](https://www.usa.gov/government-copyright).
+- **Données** : [un fichier par trimestre](https://www.sec.gov/data-research/sec-markets-data/form-d-data-sets).
+  Iris n'y garde que les sociétés qui ont vendu leurs propres actions pour 10 millions de dollars ou
+  plus en un an : nom, pays, domaine, année de création, somme reçue, date et lien. **Les noms des
+  dirigeants et les adresses, présents dans ces fichiers, ne sont ni gardés ni publiés.**
+- **Exactitude** : les sociétés remplissent elles-mêmes cette déclaration, et la SEC écrit « *we cannot
+  guarantee the accuracy of the data sets* ». La page le dit : c'est ce qu'elles ont déclaré.
+- **Limite commerciale** : aucune trouvée.
+
+## CORDIS, sociétés aidées par l'Union européenne : `cordis`
+
+- **Statut** : `restricted`, relu le 2026-12-26.
+- **Preuve** : la [notice juridique de CORDIS](https://cordis.europa.eu/about/legal). Ce qui appartient à
+  l'Union est réutilisable (CC BY 4.0), même dans un commerce, avec la source et les changements. Le
+  [catalogue de l'Union](https://data.europa.eu/data/datasets/cordis-eu-research-projects-under-horizon-europe-2021-2027)
+  range ce fichier sous sa décision de réutilisation 2011/833/UE.
+- **Données** : les sociétés choisies depuis trois ans par l'Accélérateur du Conseil européen de
+  l'innovation. Iris publie le nom, le pays, le domaine, la somme, la date et le lien.
+- **Ce qui n'est jamais repris** : le titre et l'objectif des projets. La notice dit que ces textes,
+  écrits par les sociétés, « *may only be used according to the terms and conditions applicable to the
+  respective grant* ».
+- **Question ouverte** : la notice met à part les noms et les logos protégés. Citer le nom d'une
+  société pour parler d'elle est l'usage normal d'un nom, mais aucun texte ne le dit. D'où
+  `restricted`.
+- **Mention** : « *CORDIS, © European Union. Facts selected and reorganised by Iris.* », affichée en bas
+  de l'onglet « Jeunes sociétés ».
+
+## Jeunes sociétés réunies par Iris : `young_companies`
+
+- **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : trois listes (`young-companies.json.gz`) : les entrées en bourse américaines de moins de
+  deux ans dont l'action a un cours en Europe, les levées de fonds et les sociétés aidées par
+  l'Union. Le 26 décembre 2026 : 37, 892 et 344 sociétés.
+- **Republier** : le cours des sociétés cotées vient de Sparcero, donc **pas dans une offre payante sans
+  son accord**. Les deux autres listes n'en contiennent aucun.
+- **Mentions** : celles de la SEC, de CORDIS, de Sparcero, d'Euronext et de la BCE, affichées en bas de
+  l'onglet « Jeunes sociétés ».
+
 ---
 
 ## Sources écartées
@@ -547,6 +604,14 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 | OCDE, Agence internationale de l'énergie | Conditions différentes selon les séries, pas encore étudiées une par une |
 | [FAO](https://www.fao.org/faostat/en/#home) | Données libres, mais interdites dans tout ce qui fait la promotion d'une entreprise |
 | Office européen des brevets | Contrat et quotas ; pas de droit simple de redonner les données |
+
+Étudiées pour les jeunes sociétés, et pas lues :
+
+| Source | Pourquoi |
+|---|---|
+| Crunchbase, PitchBook, Dealroom | Bases privées. Aucun droit de republier gratuitement trouvé. Conditions pas étudiées en détail |
+| ESMA, pour les entrées en bourse en Europe | Sa date est celle de la dernière bourse ajoutée, pas celle de la première : de vieilles sociétés passeraient pour nouvelles |
+| Texte des prospectus américains (S-1, 424B4) | Écrit par les sociétés, long et sans format commun. Iris donne le lien |
 
 Étudiées pour compléter Sparcero hors des États-Unis, et gardées en réserve :
 

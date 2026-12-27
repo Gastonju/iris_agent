@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import zipfile
+import zlib
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -180,7 +181,7 @@ def read_companies(
                     accounts.quarters.append(latest)
                 else:
                     without_quarterly.append(str(cik))
-    except zipfile.BadZipFile as error:
+    except (zipfile.BadZipFile, zlib.error) as error:
         raise ValueError("archive de la SEC abîmée") from error
     report.measure(
         companies_expected=len(companies),

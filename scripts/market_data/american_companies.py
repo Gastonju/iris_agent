@@ -13,6 +13,7 @@ import io
 import logging
 import re
 import zipfile
+import zlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -128,7 +129,7 @@ def _read_profiles(archive: IO[bytes]) -> Iterator[CompanyProfile]:
             if files.getinfo(_REPORTS_FILE).file_size > _MAX_FILE_BYTES:
                 raise ValueError("contenu trop gros")
             text = files.read(_REPORTS_FILE).decode("utf-8")
-    except (zipfile.BadZipFile, KeyError) as error:
+    except (zipfile.BadZipFile, zlib.error, KeyError) as error:
         raise ValueError("archive abîmée") from error
     table = csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE)
     if not {"cik", "sic", "countryinc", "countryba", "filed"} <= set(table.fieldnames or ()):

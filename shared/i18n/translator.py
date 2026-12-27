@@ -250,7 +250,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "vaut, son risque, de quelles monnaies il dépend ; il reste chiffré sur ton PC. Montre "
         "aussi les tendances des matières premières, des secteurs, des pays, des obligations "
         "d'État et des devises, les événements dont parle la presse, les taux et la hausse des "
-        "prix en chiffres officiels. Iris n'est pas un conseiller financier."
+        "prix en chiffres officiels, et de jeunes sociétés à surveiller. Iris n'est pas un "
+        "conseiller financier."
     ): (
         "Looks all over the world for companies whose sales are rising fast and whose share price "
         "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
@@ -258,8 +259,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "your portfolio, typed in or read from any broker's statement: what it is worth, its "
         "risk, which currencies it depends on; it stays encrypted on your PC. Also shows the "
         "trends of raw materials, sectors, countries, government bonds and currencies, the events "
-        "the press is talking about, interest rates and inflation in official figures. Iris is "
-        "not a financial adviser."
+        "the press is talking about, interest rates and inflation in official figures, and young "
+        "companies to watch. Iris is not a financial adviser."
     ),
     "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
@@ -3041,6 +3042,114 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce qui manque ou reste approché": "What is missing or approximate",
     "Limites et sources": "Limits and sources",
     "Dernier cours": "Latest price",
+    # Portfolio, jeunes sociétés
+    "Jeunes sociétés": "Young companies",
+    "Technologie": "Technology",
+    "Énergie et environnement": "Energy and environment",
+    "Agriculture et alimentation": "Farming and food",
+    "Autre": "Other",
+    "Ses ventes baissent.": "Its sales are falling.",
+    "Elle perd de l'argent.": "It loses money.",
+    "À ce rythme, son argent disponible tient {months} mois.": (
+        "At this pace, its cash lasts {months} months."
+    ),
+    "À ce rythme, son argent disponible tient moins de deux mois.": (
+        "At this pace, its cash lasts less than two months."
+    ),
+    (
+        "Elle vaut {years} années de ventes. En moyenne, celles qui en valaient plus de 40 ont "
+        "fait bien moins bien que la bourse dans les trois ans."
+    ): (
+        "It is worth {years} years of sales. On average, those worth more than 40 did much worse "
+        "than the stock market over the next three years."
+    ),
+    "Iris va chercher les jeunes sociétés…": "Iris is getting the young companies…",
+    "Pas encore de jeunes sociétés": "No young companies yet",
+    "Iris ne va plus chercher les jeunes sociétés.": "Iris no longer looks for young companies.",
+    "Une jeune société promet beaucoup et a peu prouvé": (
+        "A young company promises a lot and has proved little"
+    ),
+    (
+        "Sur 9 195 entrées en bourse américaines de 1975 à 2021, 60 % valaient moins trois ans "
+        "après leur premier jour ({study})."
+    ): (
+        "Of 9,195 US stock-market arrivals from 1975 to 2021, 60% were worth less three years "
+        "after their first day ({study})."
+    ),
+    "étude de Jay Ritter, université de Floride": "study by Jay Ritter, University of Florida",
+    (
+        "Une levée de fonds prouve que quelqu'un y a cru, pas que la société réussira. Aucune "
+        "liste n'est rangée de la meilleure à la moins bonne."
+    ): (
+        "Raising money proves that someone believed in it, not that the company will succeed. No "
+        "list runs from best to worst."
+    ),
+    "Tous les domaines": "All fields",
+    "Domaine": "Field",
+    "Aucune société de ce domaine dans cette liste.": "No company from this field in this list.",
+    "Voir {n} sociétés de plus": "Show {n} more companies",
+    "Voir la dernière": "Show the last one",
+    "En bourse depuis moins de deux ans": "Listed for less than two years",
+    (
+        "Entrées en bourse aux États-Unis, dont les actions s'achètent aussi en Europe. La plus "
+        "récente d'abord."
+    ): (
+        "Arrivals on the US stock market whose shares can also be bought in Europe. Most recent "
+        "first."
+    ),
+    (
+        "Les premiers actionnaires ont souvent le droit de vendre 180 jours après l'entrée en "
+        "bourse, donc vers le {day}. Ce jour-là, le cours peut baisser. La vraie date est dans le "
+        "prospectus."
+    ): (
+        "Early shareholders are often allowed to sell 180 days after the listing, so around {day}. "
+        "The price can fall that day. The actual date is in the prospectus."
+    ),
+    "{field} · prospectus du {day}": "{field} · prospectus of {day}",
+    "Prospectus officiel": "Official prospectus",
+    "Comptes au {end}, sur {n} mois. Cours du {day}.": (
+        "Accounts to {end}, over {n} months. Price of {day}."
+    ),
+    "Déclarations jusqu'au {day}.": "Filings up to {day}.",
+    "Pas en bourse : elles ont levé des fonds": "Not listed: they raised money",
+    "Déclaration": "Filing",
+    (
+        "Des sociétés dont l'invention est risquée, choisies par un jury de l'Union européenne qui "
+        "leur donne jusqu'à 2,5 millions d'euros. La plus récente d'abord. Leurs actions ne "
+        "s'achètent pas chez un courtier."
+    ): (
+        "Companies with a risky invention, chosen by a European Union jury that gives them up to "
+        "2.5 million euros. Most recent first. Their shares cannot be bought from a broker."
+    ),
+    "Pas en bourse : l'Europe les aide": "Not listed: Europe supports them",
+    "Page du projet": "Project page",
+    "créée en {year}": "founded in {year}",
+    (
+        "Il manque les entrées en bourse en Europe et en Asie, et les levées de fonds déclarées "
+        "ailleurs qu'aux États-Unis : aucune source gratuite trouvée ne permet de les montrer à "
+        "tout le monde. Les sociétés sans cours en Europe n'apparaissent pas non plus."
+    ): (
+        "Stock-market arrivals in Europe and Asia are missing, and so is money raised outside the "
+        "United States: no free source was found that allows showing them to everyone. Companies "
+        "without a price in Europe are not shown either."
+    ),
+    "inconnu": "unknown",
+    "Résultat": "Profit or loss",
+    "{change} depuis {month}": "{change} since {month}",
+    (
+        "Ce que des sociétés ont déclaré aux États-Unis avoir reçu en un an, la plus grosse somme "
+        "d'abord. Leurs actions ne s'achètent pas chez un courtier. Leurs ventes et leur valeur ne "
+        "sont pas publiques : Iris ne les devine pas. Depuis, certaines ont pu être rachetées ou "
+        "fermer."
+    ): (
+        "What companies told the US authorities they received in one year, largest amount first. "
+        "Their shares cannot be bought from a broker. Their sales and value are not public: Iris "
+        "does not guess them. Some may have been bought or closed since."
+    ),
+    "Elle n'a rien vendu sur cette période.": "It sold nothing over this period.",
+    "Sa fiche complète viendra quand elle aura publié un an de comptes.": (
+        "Its full sheet will come once it has published a year of accounts."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS}

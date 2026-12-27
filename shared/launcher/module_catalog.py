@@ -202,8 +202,8 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
                 "quel courtier : ce qu'il vaut, son risque, de quelles monnaies il dépend ; il "
                 "reste chiffré sur ton PC. Montre aussi les tendances des matières premières, des "
                 "secteurs, des pays, des obligations d'État et des devises, les événements dont "
-                "parle la presse, les taux et la hausse des prix en chiffres officiels. Iris n'est "
-                "pas un conseiller financier."
+                "parle la presse, les taux et la hausse des prix en chiffres officiels, et de "
+                "jeunes sociétés à surveiller. Iris n'est pas un conseiller financier."
             ),
             icon="portfolio",
             state=_state(PORTFOLIO_KEY),
