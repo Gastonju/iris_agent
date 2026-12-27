@@ -324,7 +324,9 @@ class TestProfiles:
         ]
 
     @pytest.mark.parametrize(
-        "content", [b"x", gzip.compress(b"[]")[:-9], gzip.compress(b"[{}]"), gzip.compress(b"[3]")]
+        "content",
+        [b"x", gzip.compress(b"[]")[:-9], gzip.compress(b"[{}]"), gzip.compress(b"[3]")],
+        ids=["page web", "coupé", "sans champ", "un nombre"],
     )
     def test_unexpected_answer(self, monkeypatch: pytest.MonkeyPatch, content: bytes) -> None:
         with pytest.raises(ValueError, match="illisible"):

@@ -165,7 +165,11 @@ class TestDebuts:
         stock_debuts.read_registers("iris@example.com", date(2027, 1, 2), report)
         assert "2026/QTR4" in asked[-1]
 
-    @pytest.mark.parametrize("content", [b"<html>", gzip.compress(b"autre chose"), b"\x1f\x8b\x08"])
+    @pytest.mark.parametrize(
+        "content",
+        [b"<html>", gzip.compress(b"autre chose"), b"\x1f\x8b\x08"],
+        ids=["page web", "autre chose", "coupé"],
+    )
     def test_another_format_stops_the_step(
         self, monkeypatch: pytest.MonkeyPatch, report: SourceReport, content: bytes
     ) -> None:

@@ -157,7 +157,11 @@ class TestDatasetCheck:
         with pytest.raises(InvalidDataset):
             self._check(_csv(tmp_path / "accounts.json.gz", text))
 
-    @pytest.mark.parametrize("content", [b"", b"<html>", gzip.compress(b"abc" * 99)[:-9]])
+    @pytest.mark.parametrize(
+        "content",
+        [b"", b"<html>", gzip.compress(b"abc" * 99)[:-9]],
+        ids=["vide", "page web", "coupé"],
+    )
     def test_broken_file(self, tmp_path: Path, content: bytes) -> None:
         path = tmp_path / "accounts.json.gz"
         path.write_bytes(content)
