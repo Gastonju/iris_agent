@@ -19,7 +19,7 @@ from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher.overview_page import IDEAS, TRENDS, OverviewPage
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._ideas import FILING, book, edition, idea
-from tests._portfolio import shown_button, shown_text, started_portfolio
+from tests._portfolio import shown_button, shown_text, started_portfolio, told_text
 from tests._statements import TODAY
 from tests._trends import currency_trend, trend, trend_book
 
@@ -64,9 +64,8 @@ class TestIdeas:
         page = _page(make(ideas=(idea(arguments=doubts),)))
         said = shown_text(page)
         for text in (
-            "Company Inc. (ABC), États-Unis",
-            "Ventes : +60 % sur un an.",
-            "Action : −40 % depuis son plus haut, au 24 décembre 2026.",
+            "Company Inc. (ABC)\nÉtats-Unis\n+60 %\nventes sur un an",
+            "−40 %\ndepuis son plus haut, au 24 décembre 2026",
             "Ce que ses clients lui doivent monte plus vite que ses ventes : +90 % sur un an.",
             "ses comptes du 5 novembre 2026",
             "Market data by Sparcero.",
@@ -99,12 +98,13 @@ class TestTrends:
             Topic.CHINA, kind=TrendKind.COUNTRY, gains=Gains(-0.09, -0.1, 0.5), links=()
         )
         same = trend_book(trend(), gold, falling, currency_trend())
-        said = shown_text(_page(make(dict.fromkeys(Currency, same))))
+        page = _page(make(dict.fromkeys(Currency, same)))
+        said = shown_text(page)
         for text in ("Pétrole", "+6 %", "Chine", "−9 %", "Dollar canadien", "face à l'euro"):
             assert text in said, text
         assert "Or" not in said.splitlines()
-        assert "Déjà +122 % en un an" in said and "Une devise ne rapporte rien" in said
-        assert "Pour comparer : le fonds Monde" in said and "+5 %" in said
+        assert "déjà +122 % en un an" in said and "ne rapporte rien toute seule" in said
+        assert "Fonds Monde\npour comparer\n+5 %" in said
         assert "Cours jusqu'au 24 décembre 2026." in said
 
     def test_old_prices_hide_both_and_say_it(self, make: Make) -> None:
@@ -167,10 +167,10 @@ def test_in_english_in_every_theme(make: Make, theme_name: str) -> None:
     page = OverviewPage(
         THEMES[theme_name], make(), on_open=lambda tab: None, on_search=lambda text: None
     )
-    said = shown_text(page)
+    said = told_text(page)
     for text in (
-        "Share price: −40% from its high, as of 24 December 2026.",
-        "Already +122% in a year: much of the rise may be over.",
+        "−40%\nsince its high, on 24 December 2026",
+        "already +122% in a year",
         "Prices up to 24 December 2026.",
     ):
         assert text in said, text

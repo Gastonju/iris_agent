@@ -17,6 +17,7 @@ class FigureAi:
 
     def __init__(self, *failures: AiError) -> None:
         self.asked: list[list[int]] = []
+        self.refused = 0
         self.kinds: dict[int, str] = {}
         self._failures = list(failures)
 
@@ -32,6 +33,7 @@ class FigureAi:
         del rules, schema, max_tokens
         assert 0 < len(pictures) <= MAX_PICTURES
         if self._failures:
+            self.refused += 1
             raise self._failures.pop(0)
         pages = [int(line.split()[1]) for line in text.splitlines()[1:]]
         self.asked.append(pages)

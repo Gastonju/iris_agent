@@ -10,7 +10,6 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
-import zlib
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
@@ -20,7 +19,7 @@ from typing import IO
 from modules.portfolio.entities.young_company import Field, PrivateCompany
 from modules.portfolio.use_cases.find_names import short_name
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.web import download
+from scripts.market_data.web import DAMAGED_ARCHIVE, download
 
 NOTICE = "European start-ups: CORDIS, © European Union. Facts selected and reorganised by Iris."
 
@@ -35,7 +34,6 @@ _COLUMNS = {
     _ORGANISATIONS: {"projectID", "organisationID", "name", "country", "role", "activityType"},
     _FIELDS_OF_SCIENCE: {"projectID", "euroSciVocPath"},
 }
-_DAMAGED = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 # Accélérateur : l'aide va à une seule société, déjà créée.
 _SCHEME = "HORIZON-EIC-ACC"
 _STOPPED = "TERMINATED"
@@ -159,7 +157,7 @@ def _read_archive(archive: IO[bytes], today: date) -> list[PrivateCompany]:
                 for row in _rows(files, _ORGANISATIONS)
                 if row["projectID"] in projects and row["role"] == "coordinator"
             ]
-    except _DAMAGED as error:
+    except DAMAGED_ARCHIVE as error:
         raise ValueError("archive de CORDIS abîmée") from error
     latest: dict[str, tuple[_Project, PrivateCompany]] = {}
     for row in owners:

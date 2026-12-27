@@ -17,14 +17,14 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | SEC, métiers et pays (`sec_companies`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, annonces de résultats (`sec_releases`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | info-financiere.gouv.fr (`french_accounts`) | `verified` | 2026-12-26 | Oui | Oui |
-| Banque centrale européenne (`ecb_rates`) | `verified` | 2026-12-26 | Oui | Oui |
+| Banque centrale européenne (`ecb_rates`) | `verified` | 2026-12-27 | Oui | Oui, en disant à l'acheteur que c'est gratuit à la BCE |
 | ESMA, liste des titres (`esma_securities`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Idées calculées par Iris (`ideas`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | Sparcero, frais des ETF (`sparcero_etfs`) | `restricted` | 2026-12-26 | Affichage seulement, dans un petit projet | **Non, sans leur offre Business** |
 | Tendances calculées par Iris (`trends`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | GDELT, titres de presse (`press`) | `restricted` | 2026-12-26 | Les comptes oui ; des titres, seulement quelques-uns avec leur lien | **Pas avant un avis de juriste sur les titres** |
 | Actualité calculée par Iris (`news`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
-| BCE, taux des États et taux directeur (`ecb_yields`) | `verified` | 2026-12-26 | Oui | Oui |
+| BCE, taux des États et taux directeur (`ecb_yields`) | `verified` | 2026-12-27 | Oui | Oui, en disant à l'acheteur que c'est gratuit à la BCE |
 | Trésor américain, taux (`us_treasury`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Eurostat, hausse des prix (`eurostat`) | `verified` | 2026-12-26 | Oui | Oui |
 | BLS, prix américains (`bls`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
@@ -299,20 +299,32 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 
 ## Banque centrale européenne : `ecb_rates`
 
-- **Statut** : `verified`, relu le 2026-12-26.
+- **Statut** : `verified`, relu le 2026-12-27.
 - **Preuve** : [politique de réutilisation des statistiques](https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html) :
   « *All publicly available ESCB statistics may be reused free of charge on the condition that the source
   is quoted […] and that the statistics (including metadata) are not modified* », « *irrespective of any
-  subsequent commercial or non-commercial use* ».
+  subsequent commercial or non-commercial use* ». Cette page renvoie aux
+  [conditions du site](https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html),
+  relues le 2026-12-27, qui en ajoutent deux :
+  - un chiffre transformé doit le dire : « *If the information is modified by the user (e.g. by seasonal
+    adjustment of statistical data or calculation of growth rates) this must be stated explicitly* » ;
+  - dans un document vendu, « *the natural or legal person publishing the information must inform buyers,
+    both before they pay any subscription or fee and each time they access the information taken from
+    this website, that the information may be obtained free of charge through this website* ».
 - **Données** : [taux de change de référence du jour](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
   Ils servent à comparer la taille des sociétés, à passer les cours dans une autre devise, chacun au
   taux de son jour, et à dire à une personne ce qui, dans le gain d'un titre, vient de sa monnaie.
-  Tous les taux depuis 1999 sont republiés **sans aucun changement ni arrondi** (`exchange-rates.json.gz`),
-  comme la BCE le demande.
+  Ceux de tous les jours depuis 1999, pour les devises que la BCE suit encore, sont republiés **sans
+  aucun calcul ni arrondi** (`exchange-rates.json.gz`), comme la BCE le demande.
+- **Ce qu'Iris en calcule** : la hausse ou la baisse d'une devise, et tout montant passé d'une monnaie à
+  l'autre. Les écrans le disent (« Tendances », « Ton portefeuille », fiche d'un titre) ; la BCE n'est citée
+  que pour les taux.
 - **Mention** : « Source: ECB statistics. »
 - **Exactitude** : ces taux sont publiés « *for information purposes only* ». La BCE déconseille fortement
   de s'en servir pour une transaction, ce qu'Iris ne fait pas.
-- **Limite commerciale** : aucune trouvée.
+- **Dans une offre payante** : permis, à condition de dire à l'acheteur, **avant qu'il paie et chaque fois
+  qu'il voit ces taux**, qu'ils sont gratuits sur le site de la BCE. Iris ne le dit pas encore : à faire
+  avant la première offre payante. La même règle vaut pour `ecb_yields`.
 
 ## ESMA, liste des titres : `esma_securities`
 
@@ -425,11 +437,14 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 
 ## BCE, taux des États et taux directeur : `ecb_yields`
 
-- **Statut** : `verified`, relu le 2026-12-26.
+- **Statut** : `verified`, relu le 2026-12-27.
 - **Preuve** : la même [politique de réutilisation](https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html)
-  que pour ses taux de change : gratuit, commercial compris, source citée, chiffres non modifiés.
+  et les mêmes conditions du site que pour ses taux de change : gratuit, commercial compris, source citée,
+  chiffres non modifiés, acheteur prévenu dans une offre payante.
 - **Données** : taux à trois mois, deux ans et dix ans des États de la zone euro notés AAA, et taux des
-  dépôts des banques à la BCE. Le dernier jour, et celui d'un an plus tôt.
+  dépôts des banques à la BCE. Le dernier jour, et celui d'un an plus tôt. Republiés **sans arrondi** ;
+  l'écran les montre avec une ou deux décimales.
+- **Ce qu'Iris en calcule** : l'évolution sur un an, et l'écart avec le taux américain. L'onglet « Économie » le dit.
 - **Adresse** : `https://data-api.ecb.europa.eu/service/data/…`, sans clé.
 - **Mention** : « Source: ECB statistics. »
 

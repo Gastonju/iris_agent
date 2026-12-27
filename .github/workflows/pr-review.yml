@@ -76,8 +76,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             Une revue automatique a signalé un vrai problème sur cette pull
-            request, trop gros ou trop sensible (Portfolio, Finance Tracker,
-            Autonomous Actions, Billing, sécurité) pour laisser un modèle
+            request, trop gros ou trop sensible (argent, sécurité, clés,
+            accords, comptes, contrôles de ce dépôt) pour laisser un modèle
             gratuit corriger seul. Lis la remarque de revue déjà posée sur un
             fichier de cette PR (sans la marquer comme résolue), corrige les
             problèmes réels qu'elle liste en respectant les règles du projet (YAGNI > KISS > DRY, type hints

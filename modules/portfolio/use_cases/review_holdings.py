@@ -11,6 +11,7 @@ from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.risk import Review, Risk, Shock, ShockKind
 from modules.portfolio.entities.security import SecurityKind
+from modules.portfolio.use_cases.follow_value import WeeklyValues, follow_value
 from modules.portfolio.use_cases.look_inside import find_ownership
 from modules.portfolio.use_cases.measure_risk import measure_risk
 from modules.portfolio.use_cases.value_holdings import value_holdings
@@ -43,7 +44,15 @@ def review_holdings(
     valuation = value_holdings(purchases, prices, rates, currency, contents, hidden_hedges)
     risk = measure_risk(valuation, prices, rates, risk_free)
     ownership = find_ownership(valuation.lines, contents)
-    return Review(valuation, risk, tuple(_shocks(valuation, risk)), ownership)
+    weekly = WeeklyValues(prices, rates, currency)
+    return Review(
+        valuation,
+        risk,
+        tuple(_shocks(valuation, risk)),
+        ownership,
+        follow_value(purchases, prices, rates, currency, weekly),
+        {line.isin: trail for line in valuation.lines if (trail := weekly.last_year(line.isin))},
+    )
 
 
 def _shocks(valuation: Valuation, risk: Risk | None) -> Iterator[Shock]:

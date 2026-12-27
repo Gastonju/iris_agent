@@ -9,6 +9,7 @@ signal `finished` du QML pour marquer la présentation comme vue.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
@@ -212,15 +213,22 @@ class _OnboardingConsentBridge(QObject):
 
     answered = Signal()
 
-    def __init__(self, consent_manager: ConsentManager, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        consent_manager: ConsentManager,
+        on_answer: Callable[[ConsentFeature, bool], None],
+        parent: QObject | None = None,
+    ) -> None:
         """Garde une référence vers le gestionnaire de consentements.
 
         Args:
             consent_manager: Cas d'usage partagé avec les modules.
+            on_answer: Reçoit chaque réponse, une fois écrite.
             parent: Parent Qt optionnel.
         """
         super().__init__(parent)
         self._consent_manager = consent_manager
+        self._on_answer = on_answer
 
     @Slot(result="QVariantList")
     def aiUses(self) -> list[dict[str, str]]:  # noqa: N802 - nom lu par QML
@@ -245,6 +253,7 @@ class _OnboardingConsentBridge(QObject):
             granted: `True` si l'utilisateur accepte l'envoi à l'IA.
         """
         self._consent_manager.set_consent(ConsentFeature(feature), granted=granted)
+        self._on_answer(ConsentFeature(feature), granted)
         self.answered.emit()
 
     def _all_answered(self) -> bool:
@@ -295,6 +304,9 @@ class OnboardingWizard(QMainWindow):
     """Fenêtre de présentation, affichée une seule fois avant l'écran d'accueil."""
 
     completed = Signal()
+    # Accord et réponse (`ConsentFeature`, `bool`) : un module en marche doit arrêter ce qui est
+    # déjà en route quand son accord est retiré.
+    ai_consent_answered = Signal(object, bool)
 
     def __init__(
         self,
@@ -373,7 +385,7 @@ class OnboardingWizard(QMainWindow):
         self._translator_bridge = TranslatorBridge(parent=self._quick_widget)
         self._window_bridge = _OnboardingWindowBridge(self, parent=self._quick_widget)
         self._consent_bridge = _OnboardingConsentBridge(
-            self._consent_manager, parent=self._quick_widget
+            self._consent_manager, self.ai_consent_answered.emit, parent=self._quick_widget
         )
         self._ready_bridge = _OnboardingReadyBridge(parent=self._quick_widget)
         context = self._quick_widget.engine().rootContext()

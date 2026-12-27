@@ -16,7 +16,6 @@ import io
 import logging
 import re
 import zipfile
-import zlib
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
@@ -35,7 +34,7 @@ from scripts.market_data.datasets import AMERICAN_ACCOUNTS, BIG_HOLDERS, COMPANY
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sec import HOST, MAX_LIST_BYTES
-from scripts.market_data.web import download
+from scripts.market_data.web import DAMAGED_ARCHIVE, download
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +46,6 @@ _LINK = re.compile(
 _READ_AGAIN = timedelta(days=30)
 _MAX_ARCHIVE_BYTES = 400_000_000
 _MAX_TABLE_BYTES = 2_000_000_000
-_DAMAGED = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 # 8 881 gérants et 2 000 sociétés le 27 décembre 2026.
 _FEWEST_LISTS = 4_000
 _FEWEST_COMPANIES = 800
@@ -159,7 +157,7 @@ def read_archives(
                 for filing in kept
             }
             held_now, held_before = _read_positions(files, wanted, codes)
-    except _DAMAGED as error:
+    except DAMAGED_ARCHIVE as error:
         raise ValueError("archive des grands gérants abîmée") from error
     names = {manager: kept[-1].name for manager, kept in now.items()}
     both = now.keys() & before.keys()

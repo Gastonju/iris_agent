@@ -35,7 +35,7 @@ from shared.launcher.company_page import CompanyPage
 from shared.launcher.company_report import report_html, save_report
 from shared.launcher.company_study import VoiceTexts
 from shared.launcher.company_texts import CATEGORY_LABELS, DASH, CompanyTexts
-from shared.launcher.ideas_page import IdeasPage, big_money
+from shared.launcher.ideas_page import IdeasPage, big_money, percent
 from shared.launcher.overview_page import IDEAS
 from shared.launcher.portfolio_screen import PortfolioScreen
 from shared.launcher.securities_page import SecuritiesPage
@@ -267,6 +267,15 @@ class TestTexts:
         sales = dict(rows)["Ventes"]
         assert _plain(sales[-1]) == "478,8 Md USD" and len(sales) == len(years)
 
+    def test_what_is_drawn_and_what_is_written_are_the_same_amounts(self) -> None:
+        texts = CompanyTexts(_document())
+        drawn = texts.yearly_amounts()
+        assert [(amount.title, list(amount.texts)) for amount in drawn] == texts.years()[1]
+        for amount in drawn:
+            assert len(amount.years) == len(amount.amounts) == len(amount.texts)
+            for value, text in zip(amount.amounts, amount.texts, strict=True):
+                assert text == (DASH if value is None else big_money(value, "USD"))
+
     def test_a_year_in_another_currency_is_not_put_beside_the_others(self) -> None:
         document = deepcopy(_document())
         count = len(CompanyTexts(document).years()[0])
@@ -320,7 +329,6 @@ class TestPage:
             "Ce que son prix raconte",
             "Iris n'a pas de cours récent de cette action.",
             "Ce que font ses dirigeants",
-            "Un dirigeant vend pour bien des raisons",
             "Voir leurs déclarations",
             "Ce que font les grands fonds",
             "BLACKROCK, INC.",
@@ -336,6 +344,7 @@ class TestPage:
         ):
             assert text in said, text
         assert "Iris prépare la fiche…" not in said
+        assert "Un dirigeant vend pour bien des raisons" in said
 
     def test_prices_join_the_sheet_when_they_arrive(self, bench: CompanyBench) -> None:
         bench.opened()
@@ -346,6 +355,22 @@ class TestPage:
         assert "Depuis son plus haut du" in said and "Depuis un an, elle s'est payée" in said
         assert "Pire baisse : −50 %" in said
         assert "Cours d'essai" in said
+
+    def test_a_move_is_drawn_with_the_numbers_it_is_told_with(self, bench: CompanyBench) -> None:
+        bench.opened()
+        bench.give_prices()
+        bench.sheets.show(APPLE_ISIN)
+        bench.work()
+        assert bench.sheets.sheet is not None
+        study = CompanyTexts(bench.sheets.sheet.document).study
+        drawn, told = study.drawn_moves(), study.moves()
+        assert drawn and len(drawn) == len(told)
+        for move, sentence in zip(drawn, told, strict=True):
+            assert sentence.startswith(move.since) and sentence.endswith(move.reading)
+            for _, change, text in move.parts:
+                assert _plain(text).startswith(_plain(percent(change, signed=True)))
+                # « a baissé de 12 % » : le sens est dit par un mot, pas par un signe.
+                assert percent(abs(change)).lstrip("+") in sentence
 
     def test_another_currency_changes_the_whole_story(self, bench: CompanyBench) -> None:
         bench.opened()

@@ -280,6 +280,27 @@ def test_moving_between_months_and_days() -> None:
     assert "Janvier 2028" in _texts(page)
 
 
+@pytest.mark.parametrize("is_synced", [False, True])
+def test_an_open_page_follows_midnight(is_synced: bool) -> None:
+    page = _page(FakeCalendar())
+    page._today = lambda: date(2027, 1, 1)
+    if is_synced:
+        # Un compte vient de se synchroniser : la page s'est déjà remise à jour.
+        page._show()
+    page.follow_day()
+    assert "Vendredi 1 janvier 2027" in _texts(page)
+    assert [c._day for c in page._cells if c.is_today or c.isChecked()] == [date(2027, 1, 1)]
+
+
+def test_midnight_does_not_leave_the_chosen_day() -> None:
+    page, chosen = _page(FakeCalendar()), date(2026, 12, 30)
+    next(cell for cell in page._cells if cell._day == chosen).click()
+    page._today = lambda: date(2026, 12, 26)
+    page.follow_day()
+    assert [cell._day for cell in page._cells if cell.isChecked()] == [chosen]
+    assert [cell._day for cell in page._cells if cell.is_today] == [date(2026, 12, 26)]
+
+
 def test_adding_or_changing_a_task_opens_the_form() -> None:
     asked: list[date | TodoItem] = []
     day = date(2026, 12, 30)

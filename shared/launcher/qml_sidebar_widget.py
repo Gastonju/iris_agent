@@ -48,7 +48,7 @@ class SidebarQmlWidget(QQuickWidget):
         Args:
             sidebar_payload: Données attendues par `Sidebar.qml`
                 (`navItems`, `surveillanceLabel`, `planBadgeLabel`,
-                `planName`, `planDescription`, `upgradeLabel` — voir
+                `planName`, `planDescription` — voir
                 `HomeWindow._build_sidebar`).
             on_nav_requested: Appelé avec la clé d'écran cliquée (signal
                 `navRequested` de `Sidebar.qml`).

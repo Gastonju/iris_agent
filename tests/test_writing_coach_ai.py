@@ -30,6 +30,8 @@ from tests._writing_coach_scene import (
     button,
     buttons,
     click_badge,
+    never_ask,
+    nothing_was_sent,  # noqa: F401
     run_commands,
     show,
     texts,
@@ -334,6 +336,13 @@ def test_typing_never_sends_anything(qt_app: QApplication, make_coach: MakeCoach
     for review in (REVIEW, _LONG_CLEAN, None, REVIEW):
         show(coach, review)
     qt_app.processEvents()
+
+
+def test_a_text_sent_by_mistake_is_noticed(make_coach: MakeCoach) -> None:
+    """Le module attrape l'erreur de l'IA : sans ce compte, aucun test ne la verrait."""
+    _open(make_coach(ai_allowed=True))
+    with pytest.raises(AssertionError, match="un texte est parti"):
+        never_ask.check()
 
 
 def test_one_text_is_sent_only_once(qt_app: QApplication, make_coach: MakeCoach) -> None:

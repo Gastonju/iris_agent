@@ -29,7 +29,8 @@ from modules.portfolio.entities.young_company import YoungBook
 from shared.web_file import web_file
 
 _T = TypeVar("_T")
-# Mentions que ces fournisseurs demandent partout où leurs données sont montrées.
+# Mentions que ces fournisseurs demandent partout où leurs données sont montrées. La BCE veut aussi
+# qu'un chiffre calculé à partir des siens le dise : c'est la mention d'Iris lui-même.
 _PRICES = ("sparcero_prices", "euronext_prices", "ecb_rates")
 _STATISTICS = ("ecb_yields", "us_treasury", "eurostat", "bls", "world_bank", "cftc", "eia")
 _YOUNG = ("sec_registers", "sec_accounts", "sec_raises", "cordis", *_PRICES)
@@ -137,9 +138,11 @@ class SharedFeeds:
 
         self._ideas = IdeasFeed(folder, self._manifest)
         self._trends: SharedFeed[Mapping[Currency, TrendBook]] = SharedFeed(
-            file("trends", (*_PRICES, "sparcero_etfs")), read_trends
+            file("trends", (*_PRICES, "sparcero_etfs", "trends")), read_trends
         )
-        self._news: SharedFeed[NewsBook] = SharedFeed(file("news", ("press", *_PRICES)), read_news)
+        self._news: SharedFeed[NewsBook] = SharedFeed(
+            file("news", ("press", *_PRICES, "news")), read_news
+        )
         self._economy: SharedFeed[EconomyBook] = SharedFeed(
             file("economy", _STATISTICS), read_economy
         )

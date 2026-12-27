@@ -22,7 +22,8 @@ from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".github" / "scripts"))
+_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT / ".github" / "scripts"))
 
 import review_pr  # noqa: E402
 
@@ -183,7 +184,7 @@ class TestPrDiff:
 
 class TestDiffStats:
     def test_counts_added_and_deleted_lines_per_file(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        numstat = "3\t1\tmodules/focus_guard/focus_guard.py\n5\t0\ttests/test_x.py\n"
+        numstat = "3\t1\tmodules/focus_guard/focus_guard.py\x005\t0\ttests/test_x.py\x00"
         monkeypatch.setattr(
             subprocess,
             "run",
@@ -194,7 +195,7 @@ class TestDiffStats:
         assert total == 3 + 1 + 5 + 0
 
     def test_weighs_a_binary_file_heavily(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        numstat = "-\t-\tassets/icon/icon.ico\n"
+        numstat = "-\t-\tassets/icon/icon.ico\0"
         monkeypatch.setattr(
             subprocess,
             "run",
@@ -203,6 +204,43 @@ class TestDiffStats:
         files, total = review_pr._diff_stats("base", "head")
         assert files == ["assets/icon/icon.ico"]
         assert total == review_pr.BINARY_FILE_LINE_WEIGHT
+
+    def test_a_file_moved_out_of_a_sensitive_folder_stays_sensitive(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Avec le vrai `git` : c'est lui qui résume un déplacement en `{ancien => nouveau}`."""
+        monkeypatch.chdir(tmp_path)
+
+        def git(*arguments: str) -> str:
+            author = ("-c", "user.name=test", "-c", "user.email=test@example.invalid")
+            done = subprocess.run(
+                ["git", *author, *arguments], capture_output=True, text=True, check=True
+            )
+            return done.stdout.strip()
+
+        git("init", "-q")
+        (tmp_path / "relay").mkdir()
+        (tmp_path / "relay" / "worker.mjs").write_text("ligne\n" * 20, encoding="utf-8")
+        git("add", ".")
+        git("commit", "-q", "-m", "avant")
+        before = git("rev-parse", "HEAD")
+        (tmp_path / "docs").mkdir()
+        git("mv", "relay/worker.mjs", "docs/worker.mjs")
+        git("commit", "-q", "-m", "après")
+
+        moved = git("rev-parse", "HEAD")
+        files, _ = review_pr._diff_stats(before, moved)
+        assert sorted(files) == ["docs/worker.mjs", "relay/worker.mjs"]
+        assert review_pr._route(files, 2, has_issues=True) == "claude"
+
+        # `git` écrit un nom accentué entre guillemets : il n'était plus reconnu.
+        (tmp_path / "relay").mkdir(exist_ok=True)
+        (tmp_path / "relay" / "clé.mjs").write_text("ligne\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-q", "-m", "accent")
+        files, total = review_pr._diff_stats(moved, git("rev-parse", "HEAD"))
+        assert (files, total) == (["relay/clé.mjs"], 1)
+        assert review_pr._route(files, total, has_issues=True) == "claude"
 
 
 class TestRoute:
@@ -223,11 +261,34 @@ class TestRoute:
             == "claude"
         )
 
-    def test_claude_for_a_sensitive_path_even_when_small(self) -> None:
-        assert (
-            review_pr._route(["modules/portfolio/entities/position.py"], 2, has_issues=True)
-            == "claude"
-        )
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "modules/portfolio/entities/position.py",
+            "relay/worker.mjs",
+            ".github/scripts/review_pr.py",
+            ".github/workflows/ci.yml",
+            "shared/iris_memory/use_cases/manage_consent.py",
+            "shared/billing/__init__.py",
+            "shared/ai_client.py",
+            "scripts/export_shared_key.py",
+            "modules/planner/adapters/sign_in.py",
+            "Shared/Security/keys.py",
+            "scripts/market_data/release.py",
+            "packaging/iris_agent.spec",
+            "modules/tutor/ai_desk.py",
+        ],
+    )
+    def test_claude_for_a_sensitive_path_even_when_small(self, path: str) -> None:
+        assert review_pr._route(["main.py", path], 2, has_issues=True) == "claude"
+
+    @pytest.mark.parametrize("path", review_pr.SENSITIVE_PATH_PREFIXES)
+    def test_every_sensitive_path_still_exists(self, path: str) -> None:
+        """Un chemin renommé ou supprimé sort de la liste sans bruit : ce test le signale."""
+        found = _ROOT / path
+        is_there = found.is_dir() if path.endswith("/") else found.is_file()
+        assert is_there, f"{path} : corriger SENSITIVE_PATH_PREFIXES"
+        assert path == path.casefold(), "Une majuscule ne serait jamais reconnue."
 
     def test_at_the_exact_threshold_still_routes_to_gemini(self) -> None:
         assert (
@@ -491,7 +552,9 @@ class TestMain:
     ) -> None:
         self._set_common_env(monkeypatch, tmp_path)
         monkeypatch.setattr(review_pr, "_pr_diff", lambda base, head: "+print('x')")
-        files = ["{old => new}/x.py", "a.py"]
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "a.py").touch()
+        files = ["moved_away.py", "a.py"]
         monkeypatch.setattr(review_pr, "_diff_stats", lambda base, head: (files, 5))
         monkeypatch.setattr(
             review_pr,
@@ -558,13 +621,15 @@ class TestAttemptGeminiAutofix:
         )
         monkeypatch.setattr(review_pr, "_run_lint_gate", lambda paths: True)
         monkeypatch.setattr(
-            review_pr, "_commit_and_push_fix", lambda paths, model, ref: "deadbeef1234"
+            review_pr,
+            "_commit_and_push_fix",
+            lambda paths, model, ref: "deadbeef1234",  # pragma: allowlist secret
         )
         posted = []
         monkeypatch.setattr(review_pr, "_post_comment", lambda *a, **k: posted.append(a))
 
         review_pr._attempt_gemini_autofix(
-            api_key="key",
+            api_key="key",  # pragma: allowlist secret
             rules="règles",
             diff="+x",
             review_text="revue",
@@ -603,7 +668,7 @@ class TestAttemptGeminiAutofix:
         monkeypatch.setattr(review_pr, "_commit_and_push_fix", fake_commit_and_push)
 
         review_pr._attempt_gemini_autofix(
-            api_key="key",
+            api_key="key",  # pragma: allowlist secret
             rules="règles",
             diff="+x",
             review_text="revue",
@@ -627,7 +692,7 @@ class TestAttemptGeminiAutofix:
         monkeypatch.setattr(review_pr, "_post_comment", lambda *a, **k: posted.append(a))
 
         review_pr._attempt_gemini_autofix(
-            api_key="key",
+            api_key="key",  # pragma: allowlist secret
             rules="règles",
             diff="+x",
             review_text="revue",

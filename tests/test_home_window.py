@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any, cast
 
 import pytest
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QMetaMethod, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QCloseEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -566,6 +566,47 @@ def test_wheel_lets_a_confirmed_direction_change_through(qt_app: QApplication) -
     consumed = window.eventFilter(scroll.viewport(), _wheel_event(120))
 
     assert consumed is False
+
+
+def test_no_button_promises_what_iris_does_not_do(qt_app: QApplication) -> None:
+    """Un bouton sans effet trompe la personne, surtout quand il promet d'effacer ses données."""
+    window = HomeWindow()
+    for screen in (SCREEN_HOME, SCREEN_SETTINGS, SCREEN_MODULES, SCREEN_CONSENTS):
+        window._navigate(screen)
+        deaf = [
+            button.text()
+            for button in window.findChildren(QPushButton)
+            if button.isVisibleTo(window)
+            and not button.isSignalConnected(QMetaMethod.fromSignal(button.clicked))
+        ]
+        assert deaf == [], screen
+
+
+def test_clearing_the_history_asks_first(
+    qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    answers = iter([False, True, True])
+    results = iter([False, True])
+    monkeypatch.setattr(home_window, "confirm", lambda *_, **__: next(answers))
+
+    def clear() -> bool:
+        calls.append("effacé")
+        return next(results)
+
+    window = HomeWindow(on_history_cleared=clear)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+
+    def click() -> list[str]:
+        shown = [b for b in window.findChildren(QPushButton) if b.text() == "Effacer l'historique"]
+        shown[-1].click()
+        return [label.text() for label in window.findChildren(QLabel)]
+
+    problem = "Iris n'a pas pu effacer l'historique. Réessaie dans un instant."
+    assert problem not in click() and calls == []
+    assert problem in click() and calls == ["effacé"]
+    click()
+    assert calls == ["effacé", "effacé"] and not window._is_history_stuck
 
 
 def test_overview_screen_has_no_export_button(qt_app: QApplication) -> None:

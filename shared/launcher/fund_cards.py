@@ -14,6 +14,12 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
 from shared.i18n import long_date, tr
 from shared.launcher.country_names import country_of
+from shared.launcher.dashboard import (
+    RankedBar,
+    make_chart_card,
+    make_legend,
+    make_ranked_bars,
+)
 from shared.launcher.fund_controls import (
     IndexFundItem,
     IndexPriceItem,
@@ -186,14 +192,28 @@ def build_ownership_card(theme: Theme, ownership: OwnershipItem) -> Card:
         theme: Thème actif.
         ownership: Ce qu'elle possède.
     """
-    total = percent(sum(company.share for company in ownership.largest))
-    note = tr(
-        "Iris ouvre tes fonds et additionne chaque société. Les {n} plus grosses pèsent {share} de "
-        "ton argent."
-    ).format(n=len(ownership.largest), share=total)
-    card, layout = _card(theme, tr("Ce que tu possèdes vraiment (estimation)"), note)
-    for company in ownership.largest:
-        layout.addLayout(_row(theme, company.name, company.share, _ways(company)))
+    note = tr("Iris ouvre tes fonds et additionne chaque société.")
+    if len(ownership.largest) > 1:
+        total = percent(sum(company.share for company in ownership.largest))
+        weight = tr("Les {n} plus grosses pèsent {share} de ton argent.")
+        note = f"{note} {weight.format(n=len(ownership.largest), share=total)}"
+    title = tr("Ce que tu possèdes vraiment (estimation)")
+    card, layout = make_chart_card(theme, title, info=" ".join((note, *_limits(ownership))))
+    names = ((tr("En direct"), theme.chart[0]), (tr("À travers tes fonds"), theme.chart[1]))
+    layout.addWidget(make_legend(theme, names))
+    bars = [
+        RankedBar(
+            company.name,
+            company.share,
+            percent(company.share, decimals=1),
+            # Écrit aussi : les deux couleurs se confondent pour certains yeux.
+            _ways(company) if company.direct else "",
+            first=company.direct,
+            detail=_ways(company),
+        )
+        for company in ownership.largest
+    ]
+    layout.addWidget(make_ranked_bars(theme, bars))
     if ownership.overlaps:
         layout.addWidget(make_line(theme))
         layout.addWidget(
@@ -207,8 +227,9 @@ def build_ownership_card(theme: Theme, ownership: OwnershipItem) -> Card:
                 "ton risque."
             )
             layout.addWidget(make_paragraph(text, theme.amber_dark, size=12))
-    for text in _limits(ownership):
-        layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
+    if ownership.unknown:
+        layout.addWidget(make_paragraph(_limits(ownership)[-1], theme.slate_500, size=12))
+    layout.addStretch(1)
     return card
 
 
@@ -224,14 +245,10 @@ def _column(theme: Theme, title: str, parts: Iterable[tuple[str, float]]) -> QVB
     column = QVBoxLayout()
     column.setSpacing(6)
     column.addWidget(make_label(title, color=theme.slate_500, size=12, bold=True))
-    for name, share in parts:
-        column.addLayout(_row(theme, name, share))
+    bars = [RankedBar(name, share, percent(share, decimals=1)) for name, share in parts]
+    column.addWidget(make_ranked_bars(theme, bars))
     column.addStretch(1)
     return column
-
-
-def _row(theme: Theme, name: str, share: float, note: str = "") -> QHBoxLayout:
-    return _line(theme, name, note, percent(share, decimals=1))
 
 
 def _line(theme: Theme, name: str, note: str, figure: str) -> QHBoxLayout:

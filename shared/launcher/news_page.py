@@ -13,6 +13,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
+from shared.launcher.charts import Bar
+from shared.launcher.dashboard import (
+    Figure,
+    make_chart_card,
+    make_figure_card,
+    make_row,
+    make_section,
+)
 from shared.launcher.ideas_page import number
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.news_controls import (
@@ -45,6 +53,7 @@ _BARS_PX, _BARS_HEIGHT_PX, _BAR_GAP_PX = 104, 30, 3.0
 _FIGURE_PX, _COLUMN_GAP_PX = 74, 12
 # Assez pour « Fermer » et « Articles », dans les deux langues : les colonnes restent alignées.
 _MORE_PX = 84
+_EFFECT_PX = 150
 # La presse n'est comptée que sur un an : un événement plus vieux n'a pas de vrai début.
 _ONE_YEAR = timedelta(days=350)
 
@@ -128,6 +137,7 @@ EVENT_TEXTS = {
     ),
 }
 # Du plus inhabituel au plus ordinaire.
+_RISING = ("overheated", "accelerating", "emerging")
 _STAGE_ORDER = ("overheated", "accelerating", "emerging", "declining", "mainstream", "steady")
 
 
@@ -221,21 +231,45 @@ class NewsPage(QWidget):
         why, book = why_no_news(self._portfolio), self._portfolio.news
         if why or book is None:
             return [build_message_card(self._theme, *(why or ("", "")))]
-        intro = tr(
-            "Un sujet dont on parle n'est pas un sujet qui rapporte. Iris sépare ce que la presse "
-            "rapporte, ce qu'on peut en supposer, et ce que les prix ont vraiment fait."
-        )
         return [
-            make_paragraph(intro, self._theme.slate_500),
-            self._title(tr("Événements en cours")),
+            self._figures(book),
+            make_section(self._theme, "article", tr("Événements en cours")),
             *self._events(book),
-            self._title(tr("Les sujets dont on parle")),
+            make_section(self._theme, "chart", tr("Les sujets dont on parle")),
             self._subjects(book),
             self._small_print(book),
         ]
 
-    def _title(self, text: str) -> QLabel:
-        return make_label(text, color=self._theme.slate_900, size=15, bold=True)
+    def _figures(self, book: NewsBookItem) -> QWidget:
+        """Ce qui a été lu, et ce qui en ressort."""
+        rising = sum(item.stage in _RISING for item in book.attention)
+        figures = (
+            Figure(
+                tr("Événements en cours"),
+                str(len(book.events)),
+                tr("sur {n} suivis").format(n=len(EVENT_TEXTS)),
+                info=tr(
+                    "Iris sépare ce que la presse rapporte, ce qu'on peut en supposer, et ce que "
+                    "les prix ont vraiment fait."
+                ),
+            ),
+            Figure(
+                tr("Sujets en hausse"),
+                str(rising),
+                tr("sur {n} suivis").format(n=len(book.attention)),
+            ),
+            Figure(
+                tr("Titres lus"),
+                number(book.titles, 0),
+                tr("jusqu'au {day}").format(day=long_date(book.read_until)),
+            ),
+            Figure(tr("Sites lus"), number(book.sites, 0), tr("du monde entier")),
+        )
+        cards = [
+            make_figure_card(self._theme, figure, is_strong=index == 0)
+            for index, figure in enumerate(figures)
+        ]
+        return make_row(*cards)
 
     def _more(self, key: str, closed: str, name: str) -> QWidget:
         """Bouton qui ouvre ou ferme un détail."""
@@ -257,27 +291,40 @@ class NewsPage(QWidget):
         if not book.events:
             text = tr("Aucun des événements suivis ne revient dans la presse cette semaine.")
             return [build_message_card(self._theme, tr("Rien de net"), text)]
-        return [self._event_card(event, book) for event in book.events]
+        rows: list[QWidget] = []
+        largest = max(event.sites for event in book.events)
+        for start in range(0, len(book.events), 2):
+            pair = book.events[start : start + 2]
+            cards = [self._event_card(event, book, largest) for event in pair]
+            # Seule sur sa ligne, une carte garde sa largeur.
+            rows.append(make_row(*cards, *([QWidget()] if len(cards) == 1 else ())))
+            rows += [self._event_detail(event) for event in pair if event.event in self._opened]
+        return rows
 
-    def _event_card(self, event: EventItem, book: NewsBookItem) -> QWidget:
+    def _event_card(self, event: EventItem, book: NewsBookItem, largest: int) -> QWidget:
+        """L'événement en un coup d'œil : combien de sites en parlent, et un article."""
+        theme, name = self._theme, tr(EVENT_TEXTS[event.event][0])
+        card, layout = make_chart_card(
+            theme, name, action=self._more(event.event, tr("Détail"), name)
+        )
+        count = QHBoxLayout()
+        count.setSpacing(8)
+        sites = make_label(number(event.sites, 0), color=theme.slate_900, size=22, bold=True)
+        count.addWidget(sites)
+        reported = tr("sites cette semaine, {since}").format(since=since_text(event, book))
+        count.addWidget(make_paragraph(reported, theme.slate_600, size=12), 1)
+        layout.addLayout(count)
+        layout.addWidget(Bar(theme, event.sites, largest, theme.chart[0]))
+        layout.addWidget(make_stage_pill(theme, event.stage), 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(make_headline(theme, event.headlines[0]))
+        layout.addStretch(1)
+        return card
+
+    def _event_detail(self, event: EventItem) -> QWidget:
+        """Ce que la presse dit, ce qu'on suppose, et ce que les prix ont fait."""
         theme = self._theme
         name, mechanism, falsified_by = EVENT_TEXTS[event.event]
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
-        top = QHBoxLayout()
-        top.setSpacing(8)
-        top.addWidget(make_label(tr(name), color=theme.slate_900, size=14, bold=True))
-        top.addWidget(make_stage_pill(theme, event.stage))
-        top.addStretch(1)
-        top.addWidget(self._more(event.event, tr("Détail"), tr(name)))
-        layout.addLayout(top)
-        reported = tr("{sites} sites en ont parlé cette semaine, {since}.").format(
-            sites=event.sites, since=since_text(event, book)
-        )
-        layout.addWidget(make_paragraph(reported, theme.slate_600, size=12))
-        if event.event not in self._opened:
-            layout.addWidget(make_headline(theme, event.headlines[0]))
-            return card
+        card, layout = make_chart_card(theme, tr(name))
         self._add_block(layout, tr("Ce que la presse rapporte"))
         for headline in event.headlines:
             layout.addWidget(make_headline(theme, headline))
@@ -309,9 +356,11 @@ class NewsPage(QWidget):
         grid.setVerticalSpacing(6)
         grid.setColumnStretch(0, 1)
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-        titles = ("", tr("Attendu"), tr("Prix"), tr("Fonds Monde"), "")
+        titles = ("", tr("Attendu"), "", tr("Prix"), tr("Fonds Monde"), "")
         for column, title in enumerate(titles):
             grid.addWidget(make_label(title, color=theme.slate_500, size=11), 0, column, right)
+        moves = [effect.moves.get(self._portfolio.chosen_currency) for effect in effects]
+        largest = max((abs(move.gain or 0.0) for move in moves if move), default=0.0)
         for row, effect in enumerate(sorted(effects, key=lambda item: not item.rises), start=1):
             name = make_label(tr(TOPIC_LABELS[effect.topic]), color=theme.slate_900, size=13)
             grid.addWidget(name, row, 0)
@@ -320,14 +369,19 @@ class NewsPage(QWidget):
             move = effect.moves.get(self._portfolio.chosen_currency)
             if move is None:
                 missing = make_label(tr("pas mesurable"), color=theme.slate_500)
-                grid.addWidget(missing, row, 2, 1, 3, right)
+                grid.addWidget(missing, row, 2, 1, 4, right)
                 continue
+            value = move.gain or 0.0
+            color = theme.chart[3 if value < 0 else 0]
+            bar = Bar(theme, value, largest, color, is_signed=True)
+            bar.setFixedWidth(_EFFECT_PX)
+            grid.addWidget(bar, row, 2)
             gain = make_label(gain_or_dash(move.gain), color=theme.slate_900, size=13, bold=True)
-            grid.addWidget(gain, row, 2, right)
+            grid.addWidget(gain, row, 3, right)
             grid.addWidget(
-                make_label(gain_or_dash(move.world), color=theme.slate_600), row, 3, right
+                make_label(gain_or_dash(move.world), color=theme.slate_600), row, 4, right
             )
-            grid.addWidget(self._verdict(move.verdict), row, 4, right)
+            grid.addWidget(self._verdict(move.verdict), row, 5, right)
         return grid
 
     def _verdict(self, verdict: str) -> QLabel:
@@ -342,6 +396,8 @@ class NewsPage(QWidget):
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = fill_card(card)
+        caution = tr("Un sujet dont on parle n'est pas un sujet qui rapporte.")
+        layout.addWidget(make_paragraph(caution, theme.slate_600, size=12))
         titles = QHBoxLayout()
         titles.setSpacing(_COLUMN_GAP_PX)
         titles.addStretch(1)
@@ -432,7 +488,7 @@ class NewsPage(QWidget):
         limits = tr(
             "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au "
             "{day}. Iris compte les titres et ne lit pas les articles : un titre peut se tromper. "
-            "Elle les range d'après leurs mots : environ un sur quinze est mal rangé. Un même "
+            "Ils sont rangés d'après leurs mots : environ un sur quinze est mal rangé. Un même "
             "titre repris par plusieurs sites n'est compté qu'une fois, sauf s'il est réécrit. La "
             "liste des événements et des suppositions est écrite d'avance, la même pour tous."
         ).format(

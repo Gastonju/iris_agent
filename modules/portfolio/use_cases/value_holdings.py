@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from modules.portfolio.entities.currency import Currency
@@ -31,6 +31,18 @@ from modules.portfolio.use_cases.look_inside import currencies_of, look_inside, 
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND
 
 _WEEK = timedelta(days=7)
+# Un petit titre s'échange rarement : il ne doit pas cacher la semaine de tous les autres.
+_ENOUGH_TRADED = 0.9
+
+
+@dataclass(frozen=True)
+class ComparedPurchase:
+    """Un achat, et les parts d'un fonds Monde que la même somme aurait payées ce jour-là."""
+
+    purchase: Purchase
+    day: date
+    paid: float
+    world_units: float
 
 
 def value_holdings(
@@ -76,6 +88,8 @@ def value_holdings(
         world=_compare_with_world(purchases, prices, rates, currency),
         currencies=_slices((line.weight, currencies_of(line, inside)) for line, inside in opened),
         places=_slices((line.weight, places_of(line, inside)) for line, inside in opened),
+        week_change=_whole_week(lines),
+        week_start=prices.weeks[-2] if len(prices.weeks) > 1 else None,
     )
 
 
@@ -198,6 +212,15 @@ def _week_change(
     return known.price * now / (before * then) - 1
 
 
+def _whole_week(lines: Iterable[Line]) -> float | None:
+    """Évolution de l'ensemble cette semaine, sur les titres qui ont été échangés."""
+    traded = [(line, line.week_change) for line in lines if line.week_change is not None]
+    if sum(line.weight or 0.0 for line, _change in traded) < _ENOUGH_TRADED:
+        return None
+    now = sum(line.value or 0.0 for line, _change in traded)
+    return now / sum((line.value or 0.0) / (1 + change) for line, change in traded) - 1
+
+
 def _missing_split(purchase: Purchase, prices: HistoryBook, rates: RateBook) -> float:
     """Division d'actions que la quantité entrée ne compte sans doute pas, 1 s'il n'y en a pas."""
     known = prices.histories[purchase.isin]
@@ -219,12 +242,37 @@ def _compare_with_world(
     purchases: Iterable[Purchase], prices: HistoryBook, rates: RateBook, currency: Currency
 ) -> WorldComparison | None:
     """Place les mêmes sommes, les mêmes jours, dans un fonds Monde."""
-    world = prices.histories.get(WORLD_FUND)
+    compared = comparable_purchases(purchases, prices, rates, currency)
     now = rates.change(Currency.EURO, currency, prices.until)
-    if world is None or now is None or not prices.is_alive(WORLD_FUND):
+    if not compared or now is None:
         return None
-    cost = value = world_value = 0.0
-    days: list[date] = []
+    world = prices.histories[WORLD_FUND].price
+    return WorldComparison(
+        cost=sum(bought.paid for bought in compared),
+        value=sum(
+            bought.purchase.quantity * prices.histories[bought.purchase.isin].price * now
+            for bought in compared
+        ),
+        world_value=sum(bought.world_units * world * now for bought in compared),
+        since=min(bought.day for bought in compared),
+    )
+
+
+def comparable_purchases(
+    purchases: Iterable[Purchase], prices: HistoryBook, rates: RateBook, currency: Currency
+) -> list[ComparedPurchase]:
+    """Achats qu'un fonds Monde aurait pu remplacer : datés, et d'un jour aux cours connus.
+
+    Args:
+        purchases: Tous les achats.
+        prices: Cours de chaque semaine, en euros.
+        rates: Taux de change.
+        currency: Devise des sommes payées.
+    """
+    world = prices.histories.get(WORLD_FUND)
+    if world is None or not prices.is_alive(WORLD_FUND):
+        return []
+    compared = []
     for purchase in purchases:
         paid = _paid_once(purchase, rates, currency)
         if purchase.day is None or paid is None or not prices.is_alive(purchase.isin):
@@ -233,11 +281,8 @@ def _compare_with_world(
         then = rates.change(Currency.EURO, currency, purchase.day)
         if start is None or then is None:
             continue
-        days.append(purchase.day)
-        cost += paid
-        value += purchase.quantity * prices.histories[purchase.isin].price * now
-        world_value += paid * world.price * now / (start * then)
-    return WorldComparison(cost, value, world_value, min(days)) if days else None
+        compared.append(ComparedPurchase(purchase, purchase.day, paid, paid / (start * then)))
+    return compared
 
 
 def price_before(known: PriceHistory, weeks: Sequence[date], day: date) -> float | None:

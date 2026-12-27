@@ -13,6 +13,7 @@ from PySide6.QtGui import QGuiApplication, QShowEvent
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr, translator
+from shared.launcher.dashboard import Figure, make_figure_card, make_row
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import (
     PortfolioControls,
@@ -190,30 +191,35 @@ class SecuritiesPage(QWidget):
 
     def _help(self) -> QWidget:
         """Ce qu'il faut savoir avant de choisir, tant que rien n'est cherché."""
-        theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
-        for title, text in (
-            (
+        day = self._securities.listed_on
+        figures = (
+            Figure(
+                tr("Titres dans la liste"),
+                QLocale(translator.language).toString(self._securities.count),
+                tr("échangés en Europe, au {day}").format(day=long_date(day) if day else "–"),
+            ),
+            Figure(
                 tr("Le code ISIN"),
+                tr("12 signes"),
                 tr(
-                    "Chaque action et chaque ETF a un code de 12 signes, unique au monde. Deux "
-                    "ETF peuvent avoir presque le même nom : c'est leur code qui les distingue. "
-                    "Compare toujours celui d'Iris avec celui de ton courtier."
+                    "Unique au monde. Deux ETF peuvent avoir presque le même nom : c'est leur code "
+                    "qui les distingue. Compare toujours celui d'Iris avec celui de ton courtier."
                 ),
             ),
-            (
+            Figure(
                 tr("Les dividendes d'un ETF"),
+                tr("Acc ou Dist"),
                 tr(
-                    "Certains les gardent et les réinvestissent tout seuls : leur nom contient "
-                    "souvent « Acc ». D'autres te les versent : « Dist ». Ajoute « acc » ou "
-                    "« dist » à ta recherche pour ne voir que les uns ou les autres."
+                    "« Acc » : il les garde et les réinvestit tout seul. « Dist » : il te les "
+                    "verse. Ajoute l'un des deux à ta recherche pour ne voir que ceux-là."
                 ),
             ),
-        ):
-            layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
-            layout.addWidget(make_paragraph(text, theme.slate_600))
-        return card
+        )
+        cards = [
+            make_figure_card(self._theme, figure, is_strong=index == 0)
+            for index, figure in enumerate(figures)
+        ]
+        return make_row(*cards)
 
     def _results(self, result: SearchResultItem) -> QWidget:
         theme, shown = self._theme, result.securities

@@ -21,8 +21,12 @@ class ActivityClassifier(Protocol):
                 voir `adapters/groq_activity_classifier.py`).
 
         Returns:
-            `True`/`False` si l'IA a pu trancher, `None` si indisponible
-            (erreur réseau, timeout, réponse hors format attendu) —
-            l'appelant décide alors du repli (fail-open).
+            `True`/`False` si l'IA a pu trancher, `None` sinon (réponse trop
+            longue à venir ou hors format attendu) — l'appelant décide alors du
+            repli (fail-open).
+
+        Raises:
+            AiError: L'IA n'a rien reçu ou rien voulu faire : pas de réseau, ou
+                limite atteinte (`shared/ask_ai.py`).
         """
         ...

@@ -27,7 +27,7 @@ from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.note import FollowedNote
 from modules.portfolio.entities.risk import Review
 from modules.portfolio.entities.security import SecurityKind
-from modules.portfolio.market_prices import MarketPrices, Run
+from modules.portfolio.market_prices import OLDEST_PRICES, MarketPrices, Run
 from modules.portfolio.notes import Notes
 from modules.portfolio.use_cases.clean_text import one_line
 from modules.portfolio.use_cases.follow_note import follow_note
@@ -181,6 +181,12 @@ class Holdings(QObject):
         if self._cached is None or self._cached[0] != basis:
             self._cached = (basis, self._review(self._purchases, market))
         return self._cached[1]
+
+    @property
+    def has_old_prices(self) -> bool:
+        """Vrai si les cours datent trop pour dire ce que le portefeuille vaut aujourd'hui."""
+        review = self.review
+        return review is not None and self._today() - review.valuation.until > OLDEST_PRICES
 
     def simulate(self, purchase: Purchase) -> Review | None:
         """Ce que deviendrait le portefeuille avec un achat de plus. Rien n'est enregistré.

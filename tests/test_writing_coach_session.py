@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -103,6 +104,7 @@ class Desk:
 @pytest.fixture
 def desk(qt_app: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Desk]:
     monkeypatch.setattr(session_module, "_TICK_S", 0.01)
+    monkeypatch.setattr(session_module, "_ERROR_PAUSE_S", 0.02)
     made = Desk(tmp_path)
     yield made
     made.coach.stop()
@@ -222,6 +224,91 @@ def test_nothing_runs_on_an_unsupported_system(qt_app: QApplication, desk: Desk)
     desk.coach.start()
     wait_for(qt_app, lambda: desk.coach.status is ModuleStatus.UNAVAILABLE)
     assert desk.tools[0].start_count == 0
+
+
+def _fail(*_anything: object) -> Any:
+    """Une erreur que personne n'attendait, et qui contient le texte de l'utilisateur."""
+    raise RuntimeError(TEXT)
+
+
+def test_one_error_does_not_stop_the_reading(
+    qt_app: QApplication,
+    desk: Desk,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    coach = desk.coach
+    coach.start()
+    desk.write(qt_app, TEXT)
+    wait_for(qt_app, coach.badge.isVisible)
+    with monkeypatch.context() as broken:
+        broken.setattr(desk.field, "area", _fail)
+        wait_for(qt_app, lambda: not coach.badge.isVisible())
+    wait_for(qt_app, coach.badge.isVisible)
+    assert coach.status is ModuleStatus.RUNNING
+    assert "RuntimeError" in caplog.text
+    assert TEXT not in caplog.text
+
+
+def test_errors_that_go_on_are_announced_until_the_reading_works_again(
+    qt_app: QApplication, desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    coach = desk.coach
+    coach.start()
+    desk.write(qt_app, TEXT)
+    wait_for(qt_app, coach.badge.isVisible)
+    with monkeypatch.context() as broken:
+        broken.setattr(desk.field, "text", _fail)
+        wait_for(qt_app, lambda: coach.status is ModuleStatus.UNAVAILABLE)
+        assert not coach.badge.isVisible()
+    wait_for(qt_app, lambda: _is_running(coach))
+    wait_for(qt_app, coach.badge.isVisible)
+
+
+def test_an_error_is_not_tried_again_at_full_speed(
+    qt_app: QApplication, desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_module, "_ERROR_PAUSE_S", 60)
+    tries: list[None] = []
+    monkeypatch.setattr(desk.field, "text", lambda: _fail(tries.append(None)))
+    desk.coach.start()
+    wait_for(qt_app, lambda: bool(tries))
+    time.sleep(0.2)
+    assert len(tries) == 1
+    # Et l'arrêt n'attend pas la fin de la pause.
+    session = desk.coach._session
+    assert session is not None
+    desk.coach.stop()
+    assert not session._thread.is_alive()
+
+
+@pytest.mark.parametrize("step", ["_create_reader", "_create_mail_check"])
+def test_a_failed_start_is_announced(
+    qt_app: QApplication,
+    desk: Desk,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    step: str,
+) -> None:
+    monkeypatch.setattr(desk.coach, step, _fail)
+    desk.coach.start()
+    wait_for(qt_app, lambda: desk.coach.status is ModuleStatus.UNAVAILABLE)
+    assert "RuntimeError" in caplog.text
+    assert TEXT not in caplog.text
+
+
+def test_an_error_during_a_correction_is_explained(
+    qt_app: QApplication, desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    coach = desk.coach
+    coach.start()
+    desk.write(qt_app, TEXT)
+    wait_for(qt_app, coach.badge.isVisible)
+    click_badge(coach)
+    monkeypatch.setattr(desk.field, "replace", _fail)
+    button(coach, "Appliquer").click()
+    wait_for(qt_app, lambda: any("n'a pas pu tout corriger" in text for text in texts(coach)))
+    assert coach.status is ModuleStatus.RUNNING
 
 
 def test_a_stopped_session_can_no_longer_show_anything(qt_app: QApplication, desk: Desk) -> None:

@@ -11,14 +11,11 @@ from collections.abc import Iterable
 from shared.i18n import long_date, tr
 from shared.launcher.fund_cards import currency_name
 from shared.launcher.fund_controls import OwnershipItem
+from shared.launcher.holdings_cards import PLACE_LABELS, SEVERAL_CURRENCIES
 from shared.launcher.holdings_controls import ReviewItem, RiskItem, ShockItem
-from shared.launcher.holdings_page import (
-    DISCLAIMER,
-    PLACE_LABELS,
-    SEVERAL_CURRENCIES,
-    SHOCK_TEXTS,
-)
+from shared.launcher.holdings_page import DISCLAIMER
 from shared.launcher.ideas_page import number, percent
+from shared.launcher.risk_cards import SHOCK_TEXTS
 
 _CURRENCY = "currency"
 

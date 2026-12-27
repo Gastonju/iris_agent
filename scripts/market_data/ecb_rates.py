@@ -2,7 +2,8 @@
 
 Ils servent à comparer la taille de sociétés qui comptent en devises différentes, à passer les cours
 dans une autre devise, chacun au taux de son jour, et à séparer dans un portefeuille ce qui vient du
-titre de ce qui vient de sa monnaie. Ils sont republiés sans aucun changement.
+titre de ce qui vient de sa monnaie. Ils sont republiés sans arrondi ni calcul, pour les
+devises que la BCE suit encore : seule la mise en forme du fichier est propre à Iris.
 """
 
 from __future__ import annotations
@@ -11,13 +12,12 @@ import csv
 import io
 import math
 import zipfile
-import zlib
 from collections.abc import Iterable
 from datetime import date, timedelta
 
 from modules.portfolio.entities.currency import Currency
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.web import download
+from scripts.market_data.web import DAMAGED_ARCHIVE, download
 
 NOTICE = "Source: ECB statistics."
 
@@ -68,7 +68,7 @@ def _read_file() -> str:
             if files.getinfo(_FILE).file_size > _MAX_FILE_BYTES:
                 raise ValueError("taux de la BCE : contenu trop gros")
             return files.read(_FILE).decode("utf-8")
-    except (zipfile.BadZipFile, zlib.error, KeyError) as error:
+    except (*DAMAGED_ARCHIVE, KeyError) as error:
         raise ValueError("taux de la BCE : archive abîmée") from error
 
 

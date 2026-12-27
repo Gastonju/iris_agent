@@ -19,7 +19,6 @@ Item {
     property string planBadgeLabel: ""
     property string planName: ""
     property string planDescription: ""
-    property string upgradeLabel: ""
 
     readonly property int navItemHeight: 36
 
@@ -161,26 +160,6 @@ Item {
                 color: Theme.tealSurfaceBorderStrong
                 font.pixelSize: 11
                 wrapMode: Text.WordWrap
-            }
-
-            Item {
-                width: 1
-                height: 5
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 32
-                radius: 8
-                color: Theme.accentText
-
-                AppText {
-                    anchors.centerIn: parent
-                    text: root.upgradeLabel
-                    color: Theme.accent
-                    font.pixelSize: 12
-                    font.weight: Font.Bold
-                }
             }
         }
     }

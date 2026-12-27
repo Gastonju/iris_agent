@@ -6,14 +6,33 @@ qui s'achète et ce qui ne s'achète pas ne sont jamais dans la même liste.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from html import escape
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from shared.i18n import long_date, month_and_year, tr
+from shared.launcher.charts import Bar, Donut, Part
 from shared.launcher.country_names import country_name
+from shared.launcher.dashboard import (
+    GAP_PX,
+    Figure,
+    RankedBar,
+    make_change,
+    make_chart_card,
+    make_figure_card,
+    make_ranked_bars,
+    make_row,
+)
 from shared.launcher.ideas_page import big_money, money, number, one_line, percent
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
@@ -41,9 +60,11 @@ _ALL_FIELDS = ""
 _ARRIVALS, _RAISED, _AIDED = "arrivals", "raised", "aided"
 _SHOWN_FIRST = 6
 _SHOWN_MORE = 20
-_FIGURE_PX, _PRICE_PX, _COLUMN_GAP_PX = 96, 136, 12
+_FIGURE_PX, _PRICE_PX, _COLUMN_GAP_PX = 116, 170, 12
 # Une trésorerie qui tient plus longtemps n'apprend rien sur le risque.
 _TWO_MONTHS = 2
+# Part des entrées en bourse qui valaient moins trois ans après, dans cette étude.
+_FALLEN = 0.6
 _STUDY = "https://site.warrington.ufl.edu/ritter/files/IPOs-long-run-returns-on-IPOs.pdf"
 
 # Textes sources en français, à traduire avec `tr()`.
@@ -66,7 +87,16 @@ FLAG_TEXTS = {
         "fait bien moins bien que la bourse dans les trois ans."
     ),
 }
+# Les mêmes, en deux ou trois mots : la phrase se lit en passant la souris.
+FLAG_LABELS = {
+    "no_sales": "Aucune vente",
+    "falling_sales": "Ventes en baisse",
+    "loses_money": "Perd de l'argent",
+    "short_cash": "Argent pour {months} mois",
+    "very_expensive": "Vaut {years} ans de ventes",
+}
 _ALMOST_NO_CASH = "À ce rythme, son argent disponible tient moins de deux mois."
+_ALMOST_NO_CASH_LABEL = "Argent pour moins de deux mois"
 
 
 def why_no_young(portfolio: PortfolioControls) -> tuple[str, str] | None:
@@ -92,10 +122,24 @@ def flag_text(flag: str, arrival: ArrivalItem) -> str:
         flag: Parmi `FLAG_TEXTS`.
         arrival: La société.
     """
+    return _flag(flag, arrival, FLAG_TEXTS, _ALMOST_NO_CASH)
+
+
+def flag_label(flag: str, arrival: ArrivalItem) -> str:
+    """Le même signal, en deux ou trois mots.
+
+    Args:
+        flag: Parmi `FLAG_LABELS`.
+        arrival: La société.
+    """
+    return _flag(flag, arrival, FLAG_LABELS, _ALMOST_NO_CASH_LABEL)
+
+
+def _flag(flag: str, arrival: ArrivalItem, texts: Mapping[str, str], almost_none: str) -> str:
     months, years = arrival.cash_months or 0.0, arrival.price_to_sales or 0.0
     if flag == "short_cash" and months < _TWO_MONTHS:
-        return tr(_ALMOST_NO_CASH)
-    return tr(FLAG_TEXTS[flag]).format(months=number(int(months), 0), years=number(years, 0))
+        return tr(almost_none)
+    return tr(texts[flag]).format(months=number(int(months), 0), years=number(years, 0))
 
 
 class YoungPage(QWidget):
@@ -143,33 +187,74 @@ class YoungPage(QWidget):
             return [build_message_card(self._theme, *(why or ("", "")))]
         return [
             self._warning(),
+            self._figures(book),
             self._filter_row(book),
             self._arrivals(book),
-            self._raised(book),
-            self._aided(book),
+            make_row(self._raised(book), self._aided(book)),
             self._small_print(),
         ]
 
     def _warning(self) -> QWidget:
         """Ce qu'il faut savoir avant de regarder la liste."""
         theme = self._theme
-        card = Card(bg=theme.amber_surface, border=theme.amber_surface, shadow=False)
-        layout = fill_card(card, spacing=6)
+        card = Card(bg=theme.amber_surface, border=theme.amber_surface_border, shadow=False)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        fallen = Part(tr("Valaient moins"), _FALLEN, percent(_FALLEN), theme.chart[1])
+        row.addWidget(Donut(theme, (fallen,), percent(_FALLEN), size=92))
+        texts = QVBoxLayout()
+        texts.setSpacing(5)
         title = tr("Une jeune société promet beaucoup et a peu prouvé")
-        layout.addWidget(make_paragraph(title, theme.amber_dark, size=15, bold=True))
+        texts.addWidget(make_paragraph(title, theme.amber_dark, size=15, bold=True))
         fact = escape(
             tr(
                 "Sur 9 195 entrées en bourse américaines de 1975 à 2021, 60\u202f% valaient moins "
                 "trois ans après leur premier jour ({study})."
             )
         ).format(study=self._link(tr("étude de Jay Ritter, université de Floride"), _STUDY))
-        layout.addWidget(make_rich_text(fact, theme.slate_900))
+        texts.addWidget(make_rich_text(fact, theme.slate_900, size=12))
         text = tr(
             "Une levée de fonds prouve que quelqu'un y a cru, pas que la société réussira. Aucune "
             "liste n'est rangée de la meilleure à la moins bonne."
         )
-        layout.addWidget(make_paragraph(text, theme.slate_900))
+        texts.addWidget(make_paragraph(text, theme.slate_900, size=12))
+        row.addLayout(texts, 1)
+        fill_card(card).addLayout(row)
         return card
+
+    def _figures(self, book: YoungBookItem) -> QWidget:
+        """Combien de sociétés, et dans quels domaines."""
+        theme = self._theme
+        losing = sum("loses_money" in arrival.red_flags for arrival in book.arrivals)
+        figures = [
+            Figure(
+                tr("Entrées en bourse"),
+                number(len(book.arrivals), 0),
+                tr("dont au moins {n} en perte").format(n=losing),
+            ),
+            Figure(
+                tr("Levées de fonds"), number(len(book.raised), 0), tr("aux États-Unis, en un an")
+            ),
+            Figure(
+                tr("Aidées par l'Europe"), number(len(book.aided), 0), tr("choisies par un jury")
+            ),
+        ]
+        fields = [arrival.field for arrival in book.arrivals]
+        fields += [company.field for company in book.raised]
+        fields += [company.field for company in book.aided]
+        card, layout = make_chart_card(theme, tr("Leurs domaines"))
+        bars = [
+            RankedBar(tr(FIELD_LABELS[field]), count, number(count, 0))
+            for field, count in Counter(fields).most_common()
+        ]
+        layout.addWidget(make_ranked_bars(theme, bars), 1)
+        column = QWidget()
+        cards = QVBoxLayout(column)
+        cards.setContentsMargins(0, 0, 0, 0)
+        cards.setSpacing(GAP_PX)
+        for index, figure in enumerate(figures):
+            cards.addWidget(make_figure_card(theme, figure, is_strong=index == 0), 1)
+        return make_row(column, card, stretches=(1, 2))
 
     # ─── Domaine ──────────────────────────────────────────────────────────────
 
@@ -201,16 +286,8 @@ class YoungPage(QWidget):
 
     def _card(self, title: str, count: int, explanation: str) -> tuple[Card, QVBoxLayout]:
         theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
-        top = QHBoxLayout()
-        top.setSpacing(8)
-        top.addWidget(make_label(title, color=theme.slate_900, size=15, bold=True))
-        top.addWidget(make_pill(number(count, 0), fg=theme.slate_600, bg=theme.slate_100, size=11))
-        top.addStretch(1)
-        layout.addLayout(top)
-        layout.addWidget(make_paragraph(explanation, theme.slate_600))
-        return card, layout
+        pill = make_pill(number(count, 0), fg=theme.slate_600, bg=theme.slate_100, size=11)
+        return make_chart_card(theme, title, info=explanation, action=pill)
 
     def _add_more_button(self, layout: QVBoxLayout, section: str, count: int, title: str) -> None:
         """Bouton pour la suite d'une liste : des centaines de lignes d'un coup figeraient Iris."""
@@ -250,7 +327,10 @@ class YoungPage(QWidget):
             len(found),
             tr(
                 "Entrées en bourse aux États-Unis, dont les actions s'achètent aussi en Europe. La "
-                "plus récente d'abord."
+                "plus récente d'abord. Les premiers actionnaires ont souvent le droit de vendre "
+                "180 jours après l'entrée en bourse : ce jour-là, le cours peut baisser. La vraie "
+                "date est dans le prospectus. La fiche complète d'une société vient quand elle a "
+                "publié un an de comptes."
             ),
         )
         for arrival in found[: self._shown[_ARRIVALS]]:
@@ -269,19 +349,26 @@ class YoungPage(QWidget):
         ):
             row.addWidget(self._figure(width, *figure), 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(row)
-        if arrival.red_flags:
-            said = " ".join(flag_text(flag, arrival) for flag in arrival.red_flags)
-            layout.addWidget(make_paragraph(said, theme.amber_dark, size=12))
+        signals = QHBoxLayout()
+        signals.setSpacing(6)
+        for flag in arrival.red_flags:
+            pill = make_pill(
+                flag_label(flag, arrival), fg=theme.amber_dark, bg=theme.amber_surface, size=11
+            )
+            # La phrase entière en passant la souris.
+            pill.setToolTip(flag_text(flag, arrival))
+            pill.setAccessibleDescription(flag_text(flag, arrival))
+            signals.addWidget(pill)
         if arrival.usual_unlock > arrival.price_day:
             text = tr(
-                "Les premiers actionnaires ont souvent le droit de vendre 180 jours après "
-                "l'entrée en bourse, donc vers le {day}. Ce jour-là, le cours peut baisser. La "
-                "vraie date est dans le prospectus."
-            ).format(day=long_date(arrival.usual_unlock))
-            layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
-        if not arrival.has_sheet:
-            text = tr("Sa fiche complète viendra quand elle aura publié un an de comptes.")
-            layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
+                "Premiers actionnaires souvent libres de vendre vers le {day}. La vraie date est "
+                "dans le prospectus."
+            )
+            text = text.format(day=long_date(arrival.usual_unlock))
+            signals.addWidget(make_paragraph(text, theme.slate_600, size=12), 1)
+        else:
+            signals.addStretch(1)
+        layout.addLayout(signals)
         layout.addLayout(self._links(arrival))
 
     def _names(self, arrival: ArrivalItem) -> QVBoxLayout:
@@ -297,22 +384,20 @@ class YoungPage(QWidget):
         names.addStretch(1)
         return names
 
-    def _figure(self, width: int, title: str, value: str, detail: str) -> QWidget:
-        """Un chiffre, son nom au-dessus et ce qui l'accompagne en dessous."""
+    def _figure(self, width: int, title: str, value: str, detail: str, move: float) -> QWidget:
+        """Un chiffre, son nom au-dessus et son évolution en dessous."""
         theme = self._theme
         cell = QWidget()
         cell.setFixedWidth(width)
         layout = QVBoxLayout(cell)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(1)
-        for text, color, size in (
-            (title, theme.slate_500, 11),
-            (value, theme.slate_900, 14),
-            (detail, theme.slate_600, 11),
-        ):
-            label = make_paragraph(text, color, size=size, bold=text is value)
-            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
-            layout.addWidget(label)
+        right = Qt.AlignmentFlag.AlignRight
+        layout.addWidget(make_label(title, color=theme.slate_500, size=11), 0, right)
+        layout.addWidget(make_label(value, color=theme.slate_900, size=16, bold=True), 0, right)
+        if detail:
+            layout.addWidget(make_change(theme, detail, move), 0, right)
+        layout.addStretch(1)
         return cell
 
     def _links(self, arrival: ArrivalItem) -> QHBoxLayout:
@@ -347,15 +432,14 @@ class YoungPage(QWidget):
         until = book.raised_until
         explanation = tr(
             "Ce que des sociétés ont déclaré aux États-Unis avoir reçu en un an, la plus grosse "
-            "somme d'abord. Leurs actions ne s'achètent pas chez un courtier. Leurs ventes et leur "
-            "valeur ne sont pas publiques : Iris ne les devine pas. Depuis, certaines ont pu être "
-            "rachetées ou fermer."
+            "somme d'abord. Leurs ventes et leur valeur ne sont pas publiques : Iris ne les devine "
+            "pas. Depuis, certaines ont pu être rachetées ou fermer."
         )
         if until is not None:
             explanation += " " + tr("Déclarations jusqu'au {day}.").format(day=long_date(until))
         return self._private(
             _RAISED,
-            tr("Pas en bourse : elles ont levé des fonds"),
+            tr("Elles ont levé des fonds"),
             explanation,
             book.raised,
             tr("Déclaration"),
@@ -364,12 +448,11 @@ class YoungPage(QWidget):
     def _aided(self, book: YoungBookItem) -> QWidget:
         explanation = tr(
             "Des sociétés dont l'invention est risquée, choisies par un jury de l'Union "
-            "européenne qui leur donne jusqu'à 2,5 millions d'euros. La plus récente d'abord. "
-            "Leurs actions ne s'achètent pas chez un courtier."
+            "européenne qui leur donne jusqu'à 2,5 millions d'euros. La plus récente d'abord."
         )
         return self._private(
             _AIDED,
-            tr("Pas en bourse : l'Europe les aide"),
+            tr("L'Europe les aide"),
             explanation,
             book.aided,
             tr("Page du projet"),
@@ -385,35 +468,36 @@ class YoungPage(QWidget):
     ) -> QWidget:
         found = [company for company in companies if self._is_wanted(company.field)]
         card, layout = self._card(title, len(found), explanation)
-        for company in found[: self._shown[section]]:
+        apart = tr("Pas en bourse : leurs actions ne s'achètent pas chez un courtier.")
+        layout.addWidget(make_paragraph(apart, self._theme.slate_600, size=12))
+        shown = found[: self._shown[section]]
+        largest = max((company.amount for company in shown), default=0.0)
+        for company in shown:
             layout.addWidget(make_line(self._theme))
-            layout.addLayout(self._private_row(company, link))
+            layout.addLayout(self._private_row(company, link, largest))
         self._add_more_button(layout, section, len(found), title)
+        layout.addStretch(1)
         return card
 
-    def _private_row(self, company: PrivateCompanyItem, link: str) -> QHBoxLayout:
+    def _private_row(self, company: PrivateCompanyItem, link: str, largest: float) -> QGridLayout:
         theme, name = self._theme, one_line(company.name)
-        texts = QVBoxLayout()
-        texts.setSpacing(2)
-        texts.addWidget(make_paragraph(name, theme.slate_900, size=14, bold=True))
         details = [tr(FIELD_LABELS[company.field])]
         if company.country:
             details.insert(0, country_name(company.country))
         if company.founded is not None:
             details.append(tr("créée en {year}").format(year=company.founded))
-        texts.addWidget(make_paragraph(" · ".join(details), theme.slate_600, size=12))
-        row = QHBoxLayout()
-        row.setSpacing(_COLUMN_GAP_PX)
-        row.addLayout(texts, 1)
-        right = QVBoxLayout()
-        right.setSpacing(2)
-        amount = make_label(
-            big_money(company.amount, company.currency), color=theme.slate_900, size=14, bold=True
-        )
+        row = QGridLayout()
+        row.setHorizontalSpacing(_COLUMN_GAP_PX)
+        row.setVerticalSpacing(3)
+        row.setColumnStretch(0, 1)
+        right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+        amount = big_money(company.amount, company.currency)
+        row.addWidget(make_paragraph(name, theme.slate_900, size=13, bold=True), 0, 0)
+        row.addWidget(make_label(amount, color=theme.slate_900, size=14, bold=True), 0, 1, right)
+        row.addWidget(Bar(theme, company.amount, largest, theme.chart[0]), 1, 0, 1, 2)
+        row.addWidget(make_paragraph(" · ".join(details), theme.slate_600, size=11), 2, 0, 1, 2)
         origin = f"{self._link(link, company.page)} · {escape(long_date(company.day))}"
-        for label in (amount, self._one_line_link(origin)):
-            right.addWidget(label, 0, Qt.AlignmentFlag.AlignRight)
-        row.addLayout(right)
+        row.addWidget(self._one_line_link(origin), 3, 0, 1, 2)
         return row
 
     def _one_line_link(self, html: str) -> QLabel:
@@ -443,23 +527,20 @@ class YoungPage(QWidget):
         return block
 
 
-def _figures(arrival: ArrivalItem) -> tuple[tuple[str, str, str], ...]:
-    """Ventes, résultat et cours : leur nom, leur valeur, et de quoi les juger."""
-    growth = tr("{change} en un an")
-    sales = (
-        tr("Ventes"),
-        _amount(arrival.sales, arrival.currency),
-        ""
-        if arrival.growth is None
-        else growth.format(change=percent(arrival.growth, signed=True)),
-    )
-    profit = (tr("Résultat"), _amount(arrival.profit, arrival.currency), "")
-    change = ""
+def _figures(arrival: ArrivalItem) -> tuple[tuple[str, str, str, float], ...]:
+    """Ventes, résultat et cours : leur nom, leur valeur, et leur évolution."""
+    growth, change = "", ""
+    if arrival.growth is not None:
+        growth = tr("{change} en un an").format(change=percent(arrival.growth, signed=True))
     if arrival.change is not None and arrival.change_since is not None:
         change = tr("{change} depuis {month}").format(
             change=percent(arrival.change, signed=True), month=month_and_year(arrival.change_since)
         )
-    return sales, profit, (tr("Dernier cours"), money(arrival.price, _EURO), change)
+    return (
+        (tr("Ventes"), _amount(arrival.sales, arrival.currency), growth, arrival.growth or 0.0),
+        (tr("Résultat"), _amount(arrival.profit, arrival.currency), "", 0.0),
+        (tr("Dernier cours"), money(arrival.price, _EURO), change, arrival.change or 0.0),
+    )
 
 
 def _amount(amount: float | None, currency: str) -> str:

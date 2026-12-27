@@ -206,7 +206,7 @@ ECB_RATES = Source(
     Licence.VERIFIED,
     "https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/"
     "html/usage_policy.en.html",
-    date(2026, 12, 26),
+    date(2026, 12, 27),
     ecb_rates.NOTICE,
 )
 # Reproduire ce registre est permis en citant la source, sauf les droits d'autrui : ceux qui portent
@@ -292,7 +292,7 @@ ECB_YIELDS = Source(
     "https://data.ecb.europa.eu/data/datasets/YC",
     Licence.VERIFIED,
     ECB_RATES.evidence,
-    date(2026, 12, 26),
+    date(2026, 12, 27),
     state_rates.ECB_NOTICE,
 )
 # Le catalogue du gouvernement américain range ces taux dans le domaine public ; le site du Trésor

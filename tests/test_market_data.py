@@ -65,10 +65,14 @@ def _trade(time: str, price: str, **changes: str) -> str:
     )
 
 
+def _archive_text(*trades: str, columns: str = _COLUMNS) -> str:
+    return "\n".join(("(c) Euronext", columns, *trades)) + "\n"
+
+
 def _archive(*trades: str, columns: str = _COLUMNS) -> io.BytesIO:
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as files:
-        files.writestr("Trades.csv", "\n".join(("(c) Euronext", columns, *trades)) + "\n")
+        files.writestr("Trades.csv", _archive_text(*trades, columns=columns))
     archive.seek(0)
     return archive
 
@@ -220,6 +224,25 @@ class TestEuronextPrices:
         assert report.problems == ["OSL EQUITIES : panne", "OSL ETFS_FUNDS : panne"]
         assert report.status is Status.PARTIAL
         assert "Euronext OSL" in caplog.text
+
+    def test_a_damaged_archive_does_not_stop_the_others(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        good = io.BytesIO()
+        with zipfile.ZipFile(good, "w", zipfile.ZIP_DEFLATED) as files:
+            files.writestr("Trades.csv", _archive_text(_trade("10:00:00", "50")))
+        damaged = bytearray(good.getvalue())
+        # Le contenu compressé suit l'en-tête : 30 octets, puis le nom du fichier.
+        damaged[30 + len("Trades.csv")] = 0xFF
+
+        def fake_download(url: str, *_: Any) -> io.BytesIO:
+            return io.BytesIO(damaged if url.endswith("/OSL") else good.getvalue())
+
+        monkeypatch.setattr(euronext_prices, "download", fake_download)
+        report = SourceReport()
+        prices = euronext_prices.download_closing_prices(_TODAY, report)
+        assert len(report.problems) == 2 and all("OSL" in problem for problem in report.problems)
+        assert len(prices) == len(euronext_prices.FILES) - 2
 
     def test_session_of_the_day_is_not_a_close(self, monkeypatch: pytest.MonkeyPatch) -> None:
         archive = _archive(_trade("10:00:00", "50")).getvalue()
