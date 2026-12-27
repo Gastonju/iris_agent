@@ -4,6 +4,7 @@ import sys
 
 import pytest
 
+from scripts.market_data.sources import SOURCES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
@@ -29,12 +30,12 @@ def test_build_catalog_returns_free_pro_premium_in_order() -> None:
 
 
 def test_build_catalog_matches_plan_grid_module_count() -> None:
-    """Le nombre de modules par plan correspond à la grille de `projet.md` (2/4/4)."""
+    """Le nombre de modules par plan correspond à la grille de `projet.md` (3/3/4)."""
     sections = build_catalog(_EVERY_MODULE)
 
     counts = {section.plan: len(section.modules) for section in sections}
 
-    assert counts == {Plan.FREE: 2, Plan.PRO: 4, Plan.PREMIUM: 4}
+    assert counts == {Plan.FREE: 3, Plan.PRO: 3, Plan.PREMIUM: 4}
 
 
 @pytest.mark.parametrize(
@@ -42,7 +43,7 @@ def test_build_catalog_matches_plan_grid_module_count() -> None:
     [
         (
             "win32",
-            ["focus_guard", "writing_coach", "email_coach", "tutor", "article_reader", "portfolio"],
+            ["focus_guard", "writing_coach", "portfolio", "email_coach", "tutor", "article_reader"],
         ),
         ("darwin", ["focus_guard", "portfolio"]),
         ("linux", ["focus_guard", "portfolio"]),
@@ -69,6 +70,13 @@ def test_a_finished_module_is_not_sold_where_it_does_not_work() -> None:
     """Hors de Windows, Article Reader est « Bientôt », pas « Débloque avec Pro »."""
     modules = {m.key: m for section in build_catalog(frozenset()) for m in section.modules}
     assert modules["article_reader"].is_soon
+
+
+def test_prices_that_nobody_may_sell_stay_in_the_free_plan() -> None:
+    """Euronext et Sparcero prêtent leurs cours à condition que personne ne paie pour les voir."""
+    assert any(source.free_use_only for source in SOURCES), "à revoir : tout est vendable"
+    plans = {m.key: m.plan for section in build_catalog(_EVERY_MODULE) for m in section.modules}
+    assert plans[PORTFOLIO_KEY] is Plan.FREE
 
 
 def test_locked_modules_belong_to_pro_or_premium() -> None:

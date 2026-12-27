@@ -30,7 +30,12 @@ from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import ideas_page
 from shared.launcher.country_names import country_name
-from shared.launcher.home_window import SCREEN_HOME, SCREEN_PORTFOLIO_DETAIL, HomeWindow
+from shared.launcher.home_window import (
+    MARKET_DATA_TITLE,
+    SCREEN_HOME,
+    SCREEN_PORTFOLIO_DETAIL,
+    HomeWindow,
+)
 from shared.launcher.ideas_page import (
     CURRENCY_LABELS,
     DISCLAIMER,
@@ -139,8 +144,8 @@ class TestIdeaCard:
 
     def test_the_bad_result_on_the_past_is_said_before_any_idea(self, make: Make) -> None:
         said = shown_text(_page(make()))
-        assert "37 seulement ont fait mieux" in said
-        assert said.index("37 seulement") < said.index("Company Inc.")
+        assert "36 seulement ont fait mieux" in said
+        assert said.index("36 seulement") < said.index("Company Inc.")
 
     def test_the_official_documents_are_one_click_away(self, make: Make) -> None:
         announcement = FILING.replace("0001-index", "0002-index")
@@ -547,7 +552,10 @@ class TestWindow:
     def test_it_asks_for_no_ai_consent(self, make: Make) -> None:
         window = HomeWindow(portfolio=make())
         window._navigate("consents")
-        assert "Portfolio" not in shown_text(window)
+        said = shown_text(window)
+        # Le seul accord qui le concerne est celui d'aller chercher ses fichiers.
+        assert said.count("Portfolio") == 1
+        assert f"{MARKET_DATA_TITLE}\nPortfolio" in said
 
 
 def test_every_code_has_a_text() -> None:

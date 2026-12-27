@@ -38,6 +38,7 @@ from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
     FOCUS_MODE_POMODORO,
+    MARKET_DATA_TITLE,
     SCREEN_ARTICLE_READER_DETAIL,
     SCREEN_CONSENTS,
     SCREEN_FOCUS_GUARD_DETAIL,
@@ -461,6 +462,22 @@ def test_article_reader_starts_with_iris_and_stays_off_when_the_user_says_so(
     assert _article_reader(new_window).status is ModuleStatus.PAUSED
     # Les autres modules n'ont pas bougé.
     assert _writing_coach(new_window).status is not ModuleStatus.PAUSED
+
+
+def test_asking_for_market_files_is_shown_and_can_be_stopped_in_the_consents(
+    launch: _Launch,
+) -> None:
+    _iris, window = launch()
+    window._navigate(SCREEN_CONSENTS)
+    assert _consent_toggle(window, MARKET_DATA_TITLE).isChecked()
+    said = [label.text() for label in window.findChildren(QLabel)]
+    assert any("GitHub voit l'adresse Internet de ton PC" in text for text in said)
+
+    _consent_toggle(window, MARKET_DATA_TITLE).toggled.emit(False)
+
+    assert window._portfolio is not None
+    assert window._portfolio.status is ModuleStatus.PAUSED
+    assert not _consent_toggle(window, MARKET_DATA_TITLE).isChecked()
 
 
 def test_the_reading_agreement_can_be_withdrawn_in_the_consents(

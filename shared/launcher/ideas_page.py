@@ -67,9 +67,9 @@ DISCLAIMER = (
 # Résultat de `python -m scripts.check_ideas`, le 27 décembre 2026. À refaire si le tri change.
 PAST_WARNING = (
     "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à 2025. "
-    "Sur les 105 sociétés américaines trouvées, 37 seulement ont fait mieux, un an après, qu'un "
+    "Sur les 106 sociétés américaines trouvées, 36 seulement ont fait mieux, un an après, qu'un "
     "fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 15 points de moins (marge "
-    "d'erreur : de 4 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec les dividendes, "
+    "d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec les dividendes, "
     "l'écart serait un peu plus grand. Ce sont des sociétés à étudier, pas de bonnes affaires."
 )
 SHORT_PAST_WARNING = (

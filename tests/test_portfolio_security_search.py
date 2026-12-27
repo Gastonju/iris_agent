@@ -6,7 +6,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.security import Security
+from modules.portfolio.use_cases.nicknames import NICKNAMES
 from modules.portfolio.use_cases.search_securities import (
     MOST_RESULTS,
     SearchResult,
@@ -35,10 +37,14 @@ from tests._securities import (
     TOTAL_GABON,
     WORLD,
     WORLD_UNSURE,
+    fund,
     share,
 )
 
 _SEARCH = SecuritySearch(ALL)
+LVMH = share("FR0000121014", "LVMH Moet Hennessy Louis Vuitton SE", 46)
+TESLA = share("US88160R1014", "Tesla Inc.", 40)
+APPLE_DOUBLE = fund("US25461A8740", "Direxion Daily AAPL Bull 2X Shares", 50)
 
 
 @pytest.mark.parametrize(
@@ -99,6 +105,35 @@ def test_isin_code(typed: str, found: tuple[Security, ...]) -> None:
     assert _SEARCH.find(typed) == SearchResult(found, len(found))
 
 
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        ("sephora", LVMH),
+        ("Louis Vuitton", LVMH),
+        ("CW8", WORLD),
+        ("sxr8", SP500),
+        # Taper le code court d'une action ne doit pas mener d'abord au fonds qui la double.
+        ("aapl", APPLE),
+    ],
+)
+def test_a_brand_or_a_short_code_leads_to_its_security(typed: str, found: Security) -> None:
+    result = SecuritySearch((*ALL, LVMH, APPLE_DOUBLE)).find(typed)
+    assert result.securities[0] == found
+    assert not result.is_guess
+
+
+def test_a_nickname_absent_from_the_list_finds_nothing() -> None:
+    assert _SEARCH.find("instagram") == SearchResult()
+    # « us » n'est pas un surnom : il ne ramène pas tous les codes américains.
+    assert _SEARCH.find("us").securities == (STAPLES,)
+
+
+def test_every_nickname_leads_to_a_real_code() -> None:
+    assert all(is_valid_isin(isin) for isin in NICKNAMES.values())
+    # Un mot qui ne survivrait pas à la mise en minuscules sans accent ne serait jamais trouvé.
+    assert all(name_words(word) == (word,) for word in NICKNAMES)
+
+
 def test_a_mistake_in_a_code_is_said() -> None:
     assert _SEARCH.find("FR0000120272") == SearchResult(is_mistyped_isin=True)
     # Zéro remplacé par la lettre O.
@@ -118,12 +153,24 @@ def test_a_right_code_of_an_unknown_security_is_said() -> None:
         ("aple", APPLE),
         ("bayerishe", BMW),
         ("totl energies", TOTAL),
+        # Deux lettres voisines échangées, même la première.
+        ("lmvh", LVMH),
+        ("vlmh", LVMH),
+        ("tesal", TESLA),
     ],
 )
 def test_a_typing_mistake_is_guessed(typed: str, found: Security) -> None:
-    result = _SEARCH.find(typed)
+    result = SecuritySearch((*ALL, LVMH, TESLA)).find(typed)
     assert result.is_guess
     assert result.securities[0] == found
+
+
+def test_a_guess_is_never_a_risky_bet() -> None:
+    """Celui qui tape « nvdia » cherche une société, pas un fonds qui double ses mouvements."""
+    double = fund("US25461A2628", "Direxion Daily NVIDIA Bull 2X Shares", 50)
+    assert SecuritySearch((double,)).find("nvdia") == SearchResult()
+    # Écrit en entier, il est montré, avec sa mise en garde.
+    assert SecuritySearch((double,)).find("nvidia bull").securities == (double,)
 
 
 @pytest.mark.parametrize(

@@ -181,8 +181,8 @@ class SecuritiesPage(QWidget):
             title = tr("Rien trouvé")
             advice = tr(
                 "Essaie avec moins de mots, ou avec le nom de la société plutôt que celui de sa "
-                "marque : Google, par exemple, appartient à Alphabet. Le plus sûr est le code "
-                "ISIN, écrit sur le relevé de ton courtier."
+                "marque. Parmi les codes courts, comme CW8 ou AAPL, Iris ne connaît que les plus "
+                "courants. Le plus sûr est le code ISIN, écrit sur le relevé de ton courtier."
             )
         else:
             return [self._help()]

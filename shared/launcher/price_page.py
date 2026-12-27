@@ -6,8 +6,9 @@ taille. Rien n'y est jugé bon à acheter ou à vendre.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
@@ -33,7 +34,7 @@ from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 FUND = "fund"
-_YEAR = 52
+_MONTH, _YEAR = 4, 52
 _COLUMN_PX = 104
 _DASH = "–"
 # Au-delà, deux placements montent et baissent presque ensemble (part des mouvements expliquée).
@@ -41,7 +42,7 @@ _ALMOST_THE_SAME = 0.9
 _LOOSE = 0.25
 
 # Textes sources en français, à traduire avec `tr()`.
-STRETCH_LABELS = {4: "Un mois", 26: "Six mois", 52: "Un an"}
+STRETCH_LABELS = {_MONTH: "Un mois", 26: "Six mois", _YEAR: "Un an"}
 
 
 @dataclass(frozen=True)
@@ -331,9 +332,18 @@ class PricePage(QWidget):
                 "Dernier cours connu : {day}, converti au taux officiel. Évolutions d'un vendredi "
                 "à l'autre. Ceci n'est pas un conseil."
             ).format(day=long_date(sheet.price_day)),
+            *_month_text(sheet.weeks),
             *self._portfolio.price_sheets.notices,
         ]
         return make_paragraph("\n".join(texts), self._theme.slate_500, size=10)
+
+
+def _month_text(weeks: Sequence[date]) -> list[str]:
+    """Les vendredis entre lesquels « un mois » est mesuré, rien si le titre est trop récent."""
+    if len(weeks) <= _MONTH:
+        return []
+    text = tr("« Un mois » va du {start} au {end}.")
+    return [text.format(start=long_date(weeks[-1 - _MONTH]), end=long_date(weeks[-1]))]
 
 
 def _change(value: float | None) -> str:

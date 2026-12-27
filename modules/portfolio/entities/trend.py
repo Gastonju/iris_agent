@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 
 from modules.portfolio.entities.currency import Currency
+
+# Durée de l'évolution « sur un mois ».
+MONTH = timedelta(days=30)
 
 
 class TrendKind(StrEnum):
@@ -273,3 +276,8 @@ class TrendBook:
     trends: tuple[Trend, ...]
     checks: tuple[LinkCheck, ...]
     other_currency: Currency
+
+    @property
+    def month_start(self) -> date:
+        """Premier jour du mois mesuré."""
+        return self.prices_until - MONTH

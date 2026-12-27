@@ -191,6 +191,12 @@ def crowd_text(position: PositionItem) -> str:
     Args:
         position: Leur relevé.
     """
+    # Un rang de 1 serait écrit « 100 % des semaines » : autant dire jamais vu.
+    share = round(position.rank, 2)
+    if share >= 1:
+        return tr("Jamais aussi acheteurs depuis trois ans.")
+    if share <= 0:
+        return tr("Jamais aussi peu acheteurs depuis trois ans.")
     if position.rank >= 0.5:
         return tr("Plus acheteurs que {share} des semaines depuis trois ans.").format(
             share=percent(position.rank)
@@ -555,11 +561,11 @@ class TrendsPage(QWidget):
         layout.setContentsMargins(0, 6, 0, 0)
         layout.setSpacing(8)
         limits = tr(
-            "Cours jusqu'au {day}. Iris ne sait pas pourquoi un prix bouge : l'onglet « Actualité "
-            "» donne des pistes, pas des preuves. Un lien mesuré n'est pas une cause, et il peut "
-            "se défaire. Les sujets sont les mêmes pour tous, et aucun n'est retiré quand il "
-            "baisse."
-        ).format(day=long_date(book.prices_until))
+            "« 1 mois » va du {start} au {day}, dernier jour de cours connu. Iris ne sait pas "
+            "pourquoi un prix bouge : l'onglet « Actualité » donne des pistes, pas des preuves. Un "
+            "lien mesuré n'est pas une cause, et il peut se défaire. Les sujets sont les mêmes "
+            "pour tous, et aucun n'est retiré quand il baisse."
+        ).format(start=long_date(book.month_start), day=long_date(book.prices_until))
         layout.addWidget(make_paragraph(limits, theme.slate_600, size=12))
         notices = "\n".join(self._portfolio.trend_notices)
         layout.addWidget(make_paragraph(notices, theme.slate_500, size=10))

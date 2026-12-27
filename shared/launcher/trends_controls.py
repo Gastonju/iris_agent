@@ -199,6 +199,11 @@ class TrendBookItem(Protocol):
         ...
 
     @property
+    def month_start(self) -> date:
+        """Premier jour du mois mesuré."""
+        ...
+
+    @property
     def world(self) -> GainsItem:
         """Évolution du fonds Monde, qui sert de comparaison."""
         ...

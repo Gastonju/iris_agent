@@ -21,7 +21,7 @@ from modules.portfolio.entities.price_sheet import PriceSheet
 from modules.portfolio.entities.security import SecurityKind
 from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.use_cases.read_prices import read_prices
-from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.i18n import DEFAULT_LANGUAGE, long_date, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import price_chart, price_page
 from shared.launcher.company_page import CompanyPage
@@ -320,6 +320,15 @@ class TestPage:
     def test_a_daily_bet_is_pointed_out(self, make: Make, name: str, is_warned: bool) -> None:
         said = shown_text(_page(make(), Title(SP500, name, "fund")))
         assert ("Il n'est pas fait pour être gardé." in said) is is_warned
+
+    def test_one_month_says_from_which_day_to_which(self, make: Make) -> None:
+        module = make()
+        said = shown_text(_page(module, _AMERICAN))
+        sheet = module.price_sheets.read(SP500, SP500_NAME, "fund")
+        assert sheet is not None
+        start, end = long_date(sheet.weeks[-5]), long_date(sheet.weeks[-1])
+        assert sheet.weeks[-1] - sheet.weeks[-5] == timedelta(weeks=4)
+        assert f"« Un mois » va du {start} au {end}." in said
 
     def test_a_company_without_accounts_says_so(self, make: Make) -> None:
         said = shown_text(_page(make(), Title(LVMH, "LVMH", "share")))

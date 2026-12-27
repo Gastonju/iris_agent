@@ -30,7 +30,7 @@ Le moteur s'ajoute par-dessus. Côté tâche de nuit, il ne demande que des exte
 | Métier et pays des sociétés américaines | Un fichier de plus, `companies-us.csv.gz` |
 | Dire si un titre est une action ou un certificat | Un fichier de plus, `share-kinds-us.csv.gz` |
 
-Rien n'a encore été publié avec ce format : aucun lecteur existant ne peut être surpris.
+Ces changements ne font qu'ajouter. Iris ignore un nom qu'elle ne connaît pas, et demande une mise à jour si un fichier a une forme plus récente que la sienne.
 
 ## Les couches
 

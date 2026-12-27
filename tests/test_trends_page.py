@@ -300,6 +300,6 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
         "Already +122% in a year: much of the rise may be over.",
         "In the same direction: Energy companies (0.65).",
         "0.49% in fees a year",
-        "Prices up to 24 December 2026.",
+        "runs from 24 November 2026 to 24 December 2026",
     ):
         assert text in said, text

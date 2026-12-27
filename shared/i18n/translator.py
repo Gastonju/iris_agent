@@ -2082,12 +2082,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Rien trouvé": "Nothing found",
     (
-        "Essaie avec moins de mots, ou avec le nom de la société plutôt que celui de sa marque : "
-        "Google, par exemple, appartient à Alphabet. Le plus sûr est le code ISIN, écrit sur le "
-        "relevé de ton courtier."
+        "Essaie avec moins de mots, ou avec le nom de la société plutôt que celui de sa marque. "
+        "Parmi les codes courts, comme CW8 ou AAPL, Iris ne connaît que les plus courants. Le plus "
+        "sûr est le code ISIN, écrit sur le relevé de ton courtier."
     ): (
-        "Try fewer words, or the name of the company rather than its brand: Google, for instance, "
-        "belongs to Alphabet. The safest way is the ISIN code, written on your broker's statement."
+        "Try fewer words, or the name of the company rather than its brand. Among short codes, "
+        "such as CW8 or AAPL, Iris only knows the most common ones. The safest way is the ISIN "
+        "code, written on your broker's statement."
     ),
     "Le code ISIN": "The ISIN code",
     (
@@ -2161,13 +2162,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "regulators: the reason for a fall may be there."
     ),
     (
-        "Cours jusqu'au {day}. Iris ne sait pas pourquoi un prix bouge : l'onglet « Actualité » "
-        "donne des pistes, pas des preuves. Un lien mesuré n'est pas une cause, et il peut se "
-        "défaire. Les sujets sont les mêmes pour tous, et aucun n'est retiré quand il baisse."
+        "« 1 mois » va du {start} au {day}, dernier jour de cours connu. Iris ne sait pas pourquoi "
+        "un prix bouge : l'onglet « Actualité » donne des pistes, pas des preuves. Un lien mesuré "
+        "n'est pas une cause, et il peut se défaire. Les sujets sont les mêmes pour tous, et aucun "
+        "n'est retiré quand il baisse."
     ): (
-        'Prices up to {day}. Iris does not know why a price moves: the "News" tab gives leads, not '
-        "proof. A measured link is not a cause, and it can break. The topics are the same for "
-        "everyone, and none is removed when it falls."
+        '"1 month" runs from {start} to {day}, the last day with known prices. Iris does not know '
+        'why a price moves: the "News" tab gives leads, not proof. A measured link is not a cause, '
+        "and it can break. The topics are the same for everyone, and none is removed when it falls."
     ),
     "Actualité": "News",
     "Dans l'actualité": "In the news",
@@ -2417,11 +2419,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Iris does not know the ten-year rate of a year ago."
     ),
     (
-        "Une fois l'inflation attendue retirée, il reste {rate} par an. Plus ce chiffre monte, "
-        "plus l'or, qui ne verse rien, a de la concurrence."
+        "Sur dix ans, une fois retirée la hausse des prix qu'attendent les marchés, il reste "
+        "{rate} par an. Plus ce chiffre monte, plus l'or, qui ne verse rien, a de la concurrence."
     ): (
-        "Once expected inflation is taken out, {rate} a year is left. The higher this figure, the "
-        "more competition for gold, which pays nothing."
+        "Over ten years, once the price rises that markets expect are taken out, {rate} a year is "
+        "left. The higher this figure, the more competition for gold, which pays nothing."
     ),
     (
         "Prêter deux ans rapporte plus que prêter dix ans. C'est rare, et cela a souvent précédé "
@@ -2456,16 +2458,30 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un an plus tôt": "A year earlier",
     "Où sont les fonds qui parient": "Where hedge funds stand",
     (
-        "Chaque semaine, les États-Unis publient ce que les fonds spéculatifs ont acheté et vendu "
-        "à terme. Quand ils penchent beaucoup plus que d'habitude d'un côté, un changement d'avis "
-        "peut faire bouger le prix très vite dans l'autre sens."
+        "Deux fois par semaine, les États-Unis publient ce que les fonds spéculatifs ont acheté et "
+        "vendu à terme. Quand ils penchent beaucoup plus que d'habitude d'un côté, un changement "
+        "d'avis peut faire bouger le prix très vite dans l'autre sens."
     ): (
-        "Every week, the United States publishes what hedge funds have bought and sold on futures "
-        "markets. When they lean much further than usual to one side, a change of mind can move "
-        "the price very fast the other way."
+        "Twice a week, the United States publishes what hedge funds have bought and sold on "
+        "futures markets. When they lean much further than usual to one side, a change of mind can "
+        "move the price very fast the other way."
     ),
     "Bien plus acheteurs que d'habitude": "Buying far more than usual",
     "Bien moins acheteurs que d'habitude": "Buying far less than usual",
+    "Cours et chiffres de la bourse": "Stock market prices and figures",
+    "Toutes les quatre heures, Iris demande à GitHub ses fichiers communs, les mêmes pour tout "
+    "le monde. GitHub voit l'adresse Internet de ton PC. Ton portefeuille et tes recherches ne "
+    "partent jamais. L'éteindre met le module en pause.": (
+        "Every four hours, Iris asks GitHub for its shared files, the same for everyone. GitHub "
+        "sees your PC's Internet address. Your portfolio and your searches never leave. Switching "
+        "this off pauses the module."
+    ),
+    "Au {day}": "As of {day}",
+    "Relevé du {day}": "Count of {day}",
+    "Iris n'a rien reçu de plus récent.": "Iris has received nothing newer.",
+    "Jamais aussi acheteurs depuis trois ans.": "Never bought this much in three years.",
+    "Jamais aussi peu acheteurs depuis trois ans.": "Never bought this little in three years.",
+    "« Un mois » va du {start} au {end}.": '"One month" runs from {start} to {end}.',
     "Plus acheteurs que {share} des semaines depuis trois ans.": (
         "Buying more than in {share} of the weeks of the past three years."
     ),
@@ -3621,15 +3637,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Ce que le tri des idées a donné sur le passé.
     (
         "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à "
-        "2025. Sur les 105 sociétés américaines trouvées, 37 seulement ont fait mieux, un an "
+        "2025. Sur les 106 sociétés américaines trouvées, 36 seulement ont fait mieux, un an "
         "après, qu'un fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 15 points de "
-        "moins (marge d'erreur : de 4 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec "
+        "moins (marge d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec "
         "les dividendes, l'écart serait un peu plus grand. Ce sont des sociétés à étudier, pas de "
         "bonnes affaires."
     ): (
         "Before you read: Iris ran this search again on the past, month by month, from 2012 to "
-        "2025. Of the 105 US companies it found, only 37 did better a year later than a fund that "
-        "tracks the 500 largest. On average they did 15 points worse (margin of error: 4 to 26), "
+        "2025. Of the 106 US companies it found, only 36 did better a year later than a fund that "
+        "tracks the 500 largest. On average they did 15 points worse (margin of error: 5 to 26), "
         "and one in five lost half its value. With dividends, the gap would be slightly wider. "
         "These are companies to study, not bargains."
     ),
@@ -3706,7 +3722,10 @@ tr = translator.translate
 def long_date(moment: date) -> str:
     """Date en toutes lettres dans la langue de l'interface : « 24 décembre 2026 »."""
     day = QDate(moment.year, moment.month, moment.day)
-    return QLocale(translator.language).toString(day, "d MMMM yyyy")
+    # Le français écrit « 1er mars », mais « 2 mars ».
+    is_first = moment.day == 1 and translator.language == DEFAULT_LANGUAGE
+    pattern = "d'er' MMMM yyyy" if is_first else "d MMMM yyyy"
+    return QLocale(translator.language).toString(day, pattern)
 
 
 def month_and_year(moment: date) -> str:
