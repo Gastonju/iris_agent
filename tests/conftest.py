@@ -149,13 +149,21 @@ def qt_app() -> QApplication:
     return QApplication([])
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_cleaning_from_another_thread() -> Iterator[None]:
+    """Python ne ramasse plus de lui-même les objets que les tests abandonnent.
+
+    Il le ferait depuis n'importe quel fil. Détruit hors du fil de Qt, un objet laisse son minuteur
+    inscrit, et Qt plante en le réveillant. Le ménage se fait à la fin de chaque fichier.
+    """
+    gc.disable()
+    yield
+    gc.enable()
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _throw_qt_objects_away() -> Iterator[None]:
-    """Jette sur le fil de Qt les objets que les tests d'un fichier ont abandonnés.
-
-    Sinon Python peut les ramasser plus tard, depuis un fil de travail d'un autre fichier. Leurs
-    minuteurs restent alors inscrits, et Qt plante en réveillant un objet qui n'existe plus.
-    """
+    """Jette, sur le fil de Qt, les objets que les tests d'un fichier ont abandonnés."""
     yield
     gc.collect()
 
