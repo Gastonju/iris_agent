@@ -39,6 +39,10 @@ def sum_up_insiders(book: InsiderBook, company: str) -> InsiderSummary | None:
 def _side(trades: Sequence[InsiderTrade]) -> InsiderSide | None:
     if not trades:
         return None
-    value = sum(trade.value for trade in trades)
-    planned = sum(trade.value for trade in trades if trade.is_planned)
+    # Trois administrateurs du même fonds déclarent chacun la même vente de ce fonds. Deux ventes
+    # directes du même montant sont, elles, bien deux ventes : le même jour de paie, souvent.
+    counted = [trade for trade in trades if not trade.is_indirect]
+    counted += {(trade.day, trade.value): trade for trade in trades if trade.is_indirect}.values()
+    value = sum(trade.value for trade in counted)
+    planned = sum(trade.value for trade in counted if trade.is_planned)
     return InsiderSide(len({trade.who for trade in trades}), value, planned / value)

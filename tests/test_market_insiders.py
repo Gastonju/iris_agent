@@ -37,14 +37,22 @@ _FILED = date(2026, 12, 22)
 _QUOTES = {APPLE: 300.0}
 
 
-def _row(code: str = "S", shares: str = "1000", price: str = "310.5", day: str = "") -> str:
+def _row(
+    code: str = "S",
+    shares: str = "1000",
+    price: str = "310.5",
+    day: str = "",
+    ownership: str = "D",
+) -> str:
     return f"""<nonDerivativeTransaction>
         <transactionDate><value>{day or "2026-12-21"}</value></transactionDate>
         <transactionCoding><transactionCode>{code}</transactionCode></transactionCoding>
         <transactionAmounts>
           <transactionShares><value>{shares}</value></transactionShares>
           <transactionPricePerShare><value>{price}</value></transactionPricePerShare>
-        </transactionAmounts></nonDerivativeTransaction>"""
+        </transactionAmounts>
+        <ownershipNature><directOrIndirectOwnership><value>{ownership}</value>
+        </directOrIndirectOwnership></ownershipNature></nonDerivativeTransaction>"""
 
 
 def _owner(number: str = "0001111111", **roles: str) -> str:
@@ -101,6 +109,12 @@ class TestFiling:
     def test_the_parts_of_one_sale_are_added_up(self) -> None:
         (sale,) = _read(_filing(_row(shares="100", price="300"), _row(shares="50.5", price="301")))
         assert sale.value == round(100 * 300 + 50.5 * 301)
+
+    def test_what_belongs_to_a_fund_is_apart(self) -> None:
+        own, through_fund = _read(_filing(_row(), _row(shares="50", price="300", ownership="I")))
+        assert (own.value, own.is_indirect) == (310_500, False)
+        assert (through_fund.value, through_fund.is_indirect) == (15_000, True)
+        assert own.who == through_fund.who
 
     def test_small_automatic_purchases_do_not_count(self) -> None:
         assert _read(_filing(_row("P", "33.3", "300"))) == ()
@@ -385,6 +399,7 @@ class TestFile:
             (("companies", APPLE, 2, 0, 3), 1.5),
             (("companies", APPLE, 2, 0, 3), 10**12),
             (("companies", APPLE, 2, 0, 4), 1),
+            (("companies", APPLE, 2, 0, 5), None),
             (("companies", APPLE, 2, 0), ["2026-12-01"]),
             (("version",), 0),
         ],
@@ -403,7 +418,7 @@ class TestFile:
     def test_what_a_newer_iris_added_is_left_aside(self) -> None:
         content: Any = write_insiders(insider_book())
         rows = content["companies"][APPLE][2]
-        rows.append(["2026-12-01", "swap", "0000000a", 5, False])
+        rows.append(["2026-12-01", "swap", "0000000a", 5, False, False])
         rows[0].append("champ nouveau")
         content["companies"][APPLE].append("champ nouveau")
         assert read_insiders(content, _TODAY) == insider_book()
@@ -421,6 +436,27 @@ class TestSummary:
         assert found is not None
         assert found.buyers == InsiderSide(2, 1_400_000, 0.0)
         assert found.sellers == InsiderSide(1, 40_000_000, 0.75)
+
+    def test_a_sale_declared_by_several_people_counts_once(self) -> None:
+        """Roivant : trois administrateurs déclarent la même vente de 41,68 millions d'un fonds."""
+        day, until = date(2026, 12, 18), date(2026, 12, 24)
+
+        def value(*trades: InsiderTrade) -> tuple[int, int]:
+            known = FollowedInsiders(date(2026, 10, 1), True, trades)
+            found = sum_up_insiders(InsiderBook(until, {APPLE: known}), APPLE)
+            assert found is not None and found.sellers is not None
+            return found.sellers.people, found.sellers.value
+
+        def sale(who: str, is_indirect: bool, amount: int = 41_680_000) -> InsiderTrade:
+            return InsiderTrade(day, TradeKind.SELL, who, amount, False, is_indirect)
+
+        assert value(sale("0000000a", True), sale("0000000b", True)) == (2, 41_680_000)
+        assert value(sale("0000000a", True), sale("0000000b", True, 5)) == (2, 41_680_005)
+        # Deux dirigeants payés le même jour vendent chacun leurs 399 actions.
+        assert value(sale("0000000a", False, 34_870), sale("0000000b", False, 34_870)) == (
+            2,
+            69_740,
+        )
 
     def test_no_trade_is_known_and_silence_is_not(self) -> None:
         book = insider_book()

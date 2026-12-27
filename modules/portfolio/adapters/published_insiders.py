@@ -78,13 +78,19 @@ def read_insiders(content: Any, today: date) -> InsiderBook:
 
 
 def _write(trade: InsiderTrade) -> list[Any]:
-    return [trade.day.isoformat(), str(trade.kind), trade.who, trade.value, trade.is_planned]
+    return [
+        *(trade.day.isoformat(), str(trade.kind), trade.who, trade.value),
+        *(trade.is_planned, trade.is_indirect),
+    ]
 
 
 def _read(row: Sequence[Any], until: date) -> InsiderTrade:
-    day, kind, who, value, is_planned, *_ = row
-    trade = InsiderTrade(date.fromisoformat(day), TradeKind(kind), who, value, is_planned)
+    day, kind, who, value, is_planned, is_indirect, *_ = row
+    trade = InsiderTrade(
+        date.fromisoformat(day), TradeKind(kind), who, value, is_planned, is_indirect
+    )
     require(trade.day <= until, "opération à venir")
-    require(bool(_WHO.fullmatch(who)) and type(is_planned) is bool, "opération illisible")
+    require(bool(_WHO.fullmatch(who)), "opération illisible")
+    require(type(is_planned) is type(is_indirect) is bool, "opération illisible")
     require(type(value) is int and 0 < value <= _LARGEST, "montant impossible")
     return trade

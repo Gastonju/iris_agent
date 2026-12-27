@@ -60,6 +60,7 @@ _MAX_MISSED = 5
 _REPORT = re.compile(rb"<XML>\s*(.*?)\s*</XML>", re.S)
 _KINDS = {"P": TradeKind.BUY, "S": TradeKind.SELL}
 _YES = frozenset({"1", "true"})
+_INDIRECT = "I"
 _ISO_DAY = len("2026-12-24")
 # En dessous, ce sont surtout des dividendes réinvestis d'office.
 _LEAST_VALUE = 10_000
@@ -247,7 +248,7 @@ def read_filing(content: bytes, published: date, quotes: Mapping[str, float]) ->
         return _Filing(company, ())
     mark = hashlib.sha256(f"{company}:{int(who)}".encode()).hexdigest()[:8]
     is_planned = _text(root, "aff10b5One") in _YES
-    values: dict[tuple[date, TradeKind], float] = defaultdict(float)
+    values: dict[tuple[date, TradeKind, bool], float] = defaultdict(float)
     for row in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
         kind = _KINDS.get(_text(row, "transactionCoding/transactionCode"))
         amounts = "transactionAmounts/transaction"
@@ -261,12 +262,13 @@ def read_filing(content: bytes, published: date, quotes: Mapping[str, float]) ->
             raise ValueError("opération datée d'après sa déclaration")
         if price > _MOST_ABOVE_QUOTE * quotes.get(company, math.inf):
             raise ValueError("prix sans rapport avec le cours")
-        values[day, kind] += shares * price
+        nature = _text(row, "ownershipNature/directOrIndirectOwnership/value")
+        values[day, kind, nature == _INDIRECT] += shares * price
     return _Filing(
         company,
         tuple(
-            InsiderTrade(day, kind, mark, round(value), is_planned)
-            for (day, kind), value in values.items()
+            InsiderTrade(day, kind, mark, round(value), is_planned, is_indirect)
+            for (day, kind, is_indirect), value in values.items()
             if value >= _LEAST_VALUE
         ),
     )

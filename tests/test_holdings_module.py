@@ -497,7 +497,7 @@ def test_what_could_not_be_read_again_never_replaces_the_file(tmp_path: Path) ->
     file = HoldingsFile(tmp_path, FakeVault())
     file.save(_bought())
     with pytest.raises(LockedHoldings):
-        file.save(purchase(LVMH, name="x" * 201))
+        file.save([purchase(LVMH, name="x" * 201)])
     assert file.load() == _bought()
 
 

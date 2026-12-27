@@ -22,12 +22,17 @@ class TradeKind(StrEnum):
 class InsiderTrade:
     """Opérations d'un dirigeant ou d'un administrateur, le même jour et dans le même sens.
 
+    Ce qu'il détient lui-même et ce qu'il détient à travers un fonds sont deux opérations.
+
     Attributes:
         day: Jour de l'opération.
         kind: Achat ou vente.
-        who: Marque de la personne, pour compter les gens sans les nommer.
+        who: Marque de la personne, pour compter les gens sans les nommer. Elle vient de son numéro
+            public à la SEC, où son nom figure de toute façon.
         value: Montant approché, en dollars.
         is_planned: Vrai si un calendrier la prévoyait à l'avance.
+        is_indirect: Vrai si les titres sont à un fonds, une société ou un proche. Plusieurs
+            dirigeants déclarent alors parfois la même opération.
     """
 
     day: date
@@ -35,6 +40,7 @@ class InsiderTrade:
     who: str
     value: int
     is_planned: bool
+    is_indirect: bool = False
 
 
 @dataclass(frozen=True)
