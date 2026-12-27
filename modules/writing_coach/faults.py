@@ -109,7 +109,9 @@ _TITLES = frozenset({"monsieur", "madame", "mademoiselle"})
 # italien, anglais et allemand. Son début, jusqu'au numéro du jour.
 _REPLY_DATE = (
     r"(?:(?:Le|El|Il(?:\s+giorno)?)\s+"
-    r"(?:(?:lun|mar|mer|mié|jeu|jue|gio|ven|vie|sam|sáb|sab|dim|dom)\w*[.,]{0,2}\s+)?"
+    r"(?:(?:lun(?:di|es|edì)?|mar(?:di|tes|tedì)?|mer(?:credi|coledì)?|mié(?:rcoles)?|jeu(?:di)?"
+    r"|jue(?:ves)?|gio(?:vedì)?|ven(?:dredi|erdì)?|vie(?:rnes)?|sam(?:edi)?|sáb(?:ado)?|sab(?:ato)?"
+    r"|dim(?:anche)?|dom(?:ingo|enica)?)[.,]{0,2}\s+)?"
     r"|On\s+(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun"
     r"|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*[.,]{0,2}\s+){0,2}"
     r"|Am\s+(?:(?:Mo|Di|Mi|Do|Fr|Sa|So)\w*[.,]{0,2}\s+(?:den\s+)?)?)"
@@ -120,10 +122,11 @@ _REST = rf"(?:(?!{_REPLY_DATE})[^\n])"
 # « 10:02 », ou « 10 h 02 » au Québec.
 _HOUR = r"\d{1,2}\s?[:h]\s?\d{2}"
 _YEAR = r"20\d{2}"
-# « I wrote » : l'utilisateur parle de lui.
+# « I wrote », « il a écrit » : une phrase de l'utilisateur. Un en-tête, lui, donne un nom.
 _WROTE = (
-    r"\s(?:a\s+écrit|escribió|ha\s+scritto|(?<!\bI\s)(?<!\bwe\s)wrote"
-    r"|schrieb\s+(?!ich\b)[^:]{1,120})\s*:"
+    r"\s(?:(?<!\bil\s)(?<!\belle\s)(?<!\bon\s)a\s+écrit|escribió|ha\s+scritto"
+    r"|(?<!\bI\s)(?<!\bwe\s)(?<!\byou\s)(?<!\bhe\s)(?<!\bshe\s)(?<!\bthey\s)wrote"
+    r"|schrieb\s++(?!(?:ich|wir|er|sie)\b)[^:\s][^:]{0,119})\s*+:"
 )
 # Début d'un mail cité sous la réponse. Sans ancre de début de ligne : certaines
 # applis ne rendent pas le saut de ligne qui précède. `++` : sans ça, une longue ligne de
@@ -133,7 +136,8 @@ _QUOTE_START = re.compile(
     # 12 mars 2024, la banque a écrit : les taux… » est une phrase de l'utilisateur.
     rf"{_REPLY_DATE}{_REST}{{0,60}}?(?:{_HOUR}{_REST}{{0,200}}?{_WROTE}"
     rf"|(?:{_HOUR}|{_YEAR}){_REST}{{0,200}}?(?:\n{_REST}{{0,200}}?)?{_WROTE}[^\S\n]*\n)"
-    r"|(?<!-)-{2,}+\s*+(?i:Message (?:d['’]origine|transféré)|(?:Original|Forwarded) Message"
+    # Avec sa majuscule : « -- original message to send tomorrow » est une note de l'utilisateur.
+    r"|(?<!-)-{2,}+\s*+(?:Message (?:d['’]origine|transféré)|(?:Original|Forwarded) [Mm]essage"
     r"|Mensaje (?:original|reenviado)|(?:Ursprüngliche|Weitergeleitete) Nachricht"
     r"|Messaggio (?:originale|inoltrato))"
     r"|(?:^|\n)_{10,}"

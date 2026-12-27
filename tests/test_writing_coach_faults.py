@@ -556,6 +556,12 @@ def test_the_block_above_an_outlook_mail_is_recognised(header: str) -> None:
         "Le 3 mars à 10:02 je serai là.\nPaul a écrit : il vient aussi.",
         "El lunes escribió: llego tarde.",
         "Am 3. März 2026 um 10:02 schrieb ich: wir sind spät.",
+        "Am 3. März 2026 um 10:02 schrieb  er: wir sind spät.",
+        "On 3 May 2024 at 10:00 you wrote: the rate is 3. I thinks not.",
+        "On 3 May 2024 at 10:00 they wrote:\nthe rate is 3.",
+        "Le 3 mai 2024 à 10:00 il a écrit : le taux est de 3.",
+        "Il vient 2 fois, à 10h30 et 14h00. Paul a écrit : ok pour moi.",
+        "Hi,\n-- original message to send tomorrow\nI thinks we is ready.",
     ],
 )
 def test_ordinary_text_is_kept_whole(text: str) -> None:
@@ -569,6 +575,23 @@ def test_ordinary_text_is_kept_whole(text: str) -> None:
 )
 def test_a_strange_text_never_blocks_the_reading(text: str) -> None:
     """Le mail cité vient de n'importe qui. Mal écrite, la recherche y passerait des minutes."""
+    assert own_text(text) == text
+
+
+@pytest.mark.parametrize("blank", [" ", "\n"], ids=["espaces", "lignes vides"])
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Am 3. März um 10:02 schrieb ",
+        "Le 3 mars à 10:02 Paul a écrit",
+        "On May 3 at 10:02 Paul wrote",
+        "El 3 mar a las 10:02 Paul escribió",
+        "Il 3 mar alle 10:02 Paul ha scritto",
+    ],
+)
+def test_an_unfinished_header_never_blocks_the_reading(header: str, blank: str) -> None:
+    """Un en-tête sans deux points, puis des pages vides : Iris y passait dix secondes."""
+    text = f"{header}{blank * 100_000}Danke"
     assert own_text(text) == text
 
 
