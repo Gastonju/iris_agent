@@ -8,7 +8,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -394,6 +394,13 @@ def _night(folder: Path, number: int, close: float) -> Path:
     return _prepare(directory, f"202612{number:02d}T041700Z", close)
 
 
+def _go_back(number: int, after: int, **options: bool) -> str:
+    """Remet en service l'édition de ce jour, à midi le jour de la dernière nuit."""
+    noon = datetime(2026, 12, after, 12, tzinfo=UTC)
+    release.rollback(f"202612{number:02d}T041700Z", noon, **options)
+    return f"202612{after:02d}T120000Z"
+
+
 class TestManifest:
     """La liste des fichiers, avec leur empreinte."""
 
@@ -444,6 +451,37 @@ class TestManifest:
             assert report.status is Status.PARTIAL
             assert second["quality"] == "partial_success"
 
+    def test_a_slow_loss_is_seen_too(self, tmp_path: Path) -> None:
+        name, online = "accounts-us.json.gz", tmp_path / "manifest.json"
+        count, statuses = 100, []
+        for day in range(1, 15):
+            (tmp_path / name).unlink(missing_ok=True)
+            write_accounts(map(american_years, map(str, range(1, count + 1))), tmp_path / name)
+            report = SourceReport()
+            staged = _prepare(tmp_path, f"202612{day:02d}T041700Z", 50, sec_accounts=report)
+            (staged / "manifest.json").replace(online)
+            statuses.append(report.status)
+            # Chaque nuit, un peu moins d'un cinquième de moins que la veille.
+            count = count * 81 // 100
+        assert statuses[:3] == [Status.SUCCESS, Status.SUCCESS, Status.PARTIAL]
+        assert set(statuses[2:]) == {Status.PARTIAL}
+        entry = read_manifest(online)["datasets"]["accounts-us"]
+        assert (entry["records"], entry["recent_records"]) == (81, [81, 100])
+
+    def test_only_recent_editions_say_how_long_a_file_was(self, tmp_path: Path) -> None:
+        online = tmp_path / "manifest.json"
+        name = "accounts-us.json.gz"
+        counts = (100, 85, 86, 85, 86, 85, 86, 85, 75)
+        for day, count in enumerate(counts, start=1):
+            (tmp_path / name).unlink(missing_ok=True)
+            write_accounts(map(american_years, map(str, range(1, count + 1))), tmp_path / name)
+            report = SourceReport()
+            staged = _prepare(tmp_path, f"202612{day:02d}T041700Z", 50, sec_accounts=report)
+            assert report.status is Status.SUCCESS
+            (staged / "manifest.json").replace(online)
+        found = read_manifest(online)["datasets"]["accounts-us"]["recent_records"]
+        assert found == [75, 85, 86, 85, 86, 85, 86]
+
     def test_ideas_of_an_older_form_are_replaced_and_none_is_ever_lost(
         self, tmp_path: Path
     ) -> None:
@@ -464,6 +502,7 @@ class TestManifest:
         online = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
         assert online["datasets"]["ideas"]["records"] == 10
         online["datasets"]["ideas"]["records"] = 6
+        del online["datasets"]["ideas"]["recent_records"]
         (tmp_path / "manifest.json").write_text(json.dumps(online), encoding="utf-8")
 
         both = {Currency.EURO: many, Currency.DOLLAR: many}
@@ -544,6 +583,7 @@ _MALFORMED = {
     "taille vraie": _altered(*_ENTRY, "bytes", value=True),
     "lignes négatives": _altered(*_ENTRY, "records", value=-1),
     "lignes écrites": _altered(*_ENTRY, "records", value="1"),
+    "anciennes lignes écrites": _altered(*_ENTRY, "recent_records", value=[1, "1"]),
     "sans source du fichier": _altered(*_ENTRY, "source"),
     "source du fichier inconnue": _altered(*_ENTRY, "source", value="yahoo"),
     "non vérifié": _altered(*_ENTRY, "validation", value="unknown"),
@@ -611,7 +651,7 @@ class TestMalformedManifest:
         github.put("manifest-20261226T041700Z.json", content)
         before = dict(github.files)
         with pytest.raises(ManifestError, match="autre édition"):
-            release.rollback("20261226T041700Z")
+            _go_back(26, after=27)
         assert github.files == before
 
 
@@ -679,6 +719,19 @@ class TestLicences:
         assert "181 jours" in source.refusal(date(2026, 11, 29), 180)
         assert source.refusal(date(2026, 11, 29), 181) == ""
         assert "31 jours" in source.refusal(date(2026, 7, 2), 30)
+
+    @pytest.mark.parametrize(
+        ("age", "left"),
+        [(149, None), (150, 30), (166, 14), (177, 3), (180, 0), (181, None)],
+    )
+    def test_the_end_of_a_licence_is_announced_a_month_before(
+        self, monkeypatch: pytest.MonkeyPatch, age: int, left: int | None
+    ) -> None:
+        source = replace(sources.EURONEXT_PRICES, checked=_DAY - timedelta(age))
+        fresh = replace(sources.SEC_ACCOUNTS, checked=_DAY)
+        monkeypatch.setattr(sources, "SOURCES", (source, fresh))
+        found = sources.licences_to_read_soon(_DAY, sources.LICENCE_MAX_AGE_DAYS)
+        assert found == ({} if left is None else {"euronext_prices": left})
 
     def test_age_limit_of_the_command_line_reaches_the_edition(self, tmp_path: Path) -> None:
         write_prices([_price()], datasets.EURONEXT_PRICES, tmp_path)
@@ -883,10 +936,14 @@ class TestPublication:
         for number in (25, 26):
             release.publish(_night(tmp_path, number, number))
         staged = _night(tmp_path, 27, 51)
-        github.before_upload = lambda: release.rollback("20261225T041700Z")
+        github.before_upload = lambda: _go_back(25, after=26)
         with pytest.raises(ReleaseError, match="entre-temps"):
             release.publish(staged)
-        assert github.read_as_the_app()["generation"] == "20261225T041700Z"
+        found = github.read_as_the_app()
+        assert found["generation"] == "20261226T120000Z"
+        assert (
+            found["datasets"] == github.read_edition("manifest-20261225T041700Z.json")["datasets"]
+        )
 
     def test_failed_night_publishes_nothing(self, github: _GitHub, tmp_path: Path) -> None:
         release.publish(_night(tmp_path, 26, 50))
@@ -911,9 +968,12 @@ class TestPublication:
         github.read_as_the_app()
         # Chacune des sept éditions gardées peut vraiment être remise en service.
         assert len(github.kept()) == 7
-        for generation in github.kept():
-            release.rollback(generation)
-            assert github.read_as_the_app()["generation"] == generation
+        for number in range(13, 20):
+            before = dict(github.files)
+            _go_back(number, after=20)
+            wanted = github.read_edition(f"manifest-202612{number}T041700Z.json")
+            assert github.read_as_the_app()["datasets"] == wanted["datasets"]
+            github.files = before
 
     def test_cleaning_after_a_rollback_keeps_what_the_active_edition_uses(
         self, github: _GitHub, tmp_path: Path
@@ -921,11 +981,11 @@ class TestPublication:
         for number in range(10, 17):
             release.publish(_night(tmp_path, number, 50 + number))
         oldest = github.kept()[0]
-        release.rollback(oldest)
+        again = _go_back(10, after=16)
         # La nuit suivante reprend les prix de la plus ancienne, que plus aucune autre ne cite.
         release.publish(_night(tmp_path, 17, 60))
         active = github.read_as_the_app()
-        assert active["previous_generation"] == oldest
+        assert active["previous_generation"] == again
         assert oldest not in github.kept()
         assert f"manifest-{oldest}.json" in github.deleted
         assert active["datasets"]["prices-euronext-2026-12"]["generation"] == oldest
@@ -964,11 +1024,86 @@ class TestPublication:
         release.publish(_night(tmp_path, 26, 50))
         first = github.read_as_the_app()
         release.publish(_night(tmp_path, 27, 9_999))
-        release.rollback("20261226T041700Z")
-        assert github.read_as_the_app() == first
+        again = _go_back(26, after=27)
+        found = github.read_as_the_app()
+        assert (found["generation"], found["previous_generation"]) == (again, "20261227T041700Z")
+        assert found["datasets"] == first["datasets"]
+        assert found["documents"] == first["documents"]
+        # Archivée d'abord, comme n'importe quelle nuit.
+        assert github.sent[-2:] == [f"manifest-{again}.json", "manifest.json"]
         # La nuit suivante repart de l'édition remise en service.
         release.publish(_night(tmp_path, 28, 51))
-        assert github.read_as_the_app()["previous_generation"] == "20261226T041700Z"
+        assert github.read_as_the_app()["previous_generation"] == again
+
+    def _publish_ideas(self, folder: Path, number: int, count: int) -> None:
+        """Une nuit dont le bilan public compte ces idées."""
+        directory = folder / f"night{number}"
+        release.fetch(directory, date(2026, 12, 13))
+        path = directory / datasets.IDEAS.file_name()
+        known = tuple(tracked(str(name)) for name in range(count))
+        write_json(path, write_books({Currency.EURO: book(tracked=known)}))
+        release.publish(_prepare(directory, f"202612{number}T041700Z", number))
+
+    def _count_ideas(self, folder: Path, number: int) -> int:
+        """Idées que la nuit de ce jour reprend de l'édition en ligne."""
+        directory = folder / f"night{number}"
+        release.fetch(directory, date(2026, 12, 13))
+        found = json.loads(gzip.decompress((directory / "ideas.json.gz").read_bytes()))
+        return sum(len(content["tracked"]) for content in found["books"].values())
+
+    @pytest.mark.parametrize(("with_its_ideas", "kept"), [(False, 13), (True, 10)])
+    def test_no_followed_company_is_lost_by_going_back(
+        self, github: _GitHub, tmp_path: Path, with_its_ideas: bool, kept: int
+    ) -> None:
+        self._publish_ideas(tmp_path, 26, 10)
+        first = github.read_as_the_app()["datasets"]
+        self._publish_ideas(tmp_path, 27, 13)
+        _go_back(26, after=27, with_its_ideas=with_its_ideas)
+        found = github.read_as_the_app()["datasets"]
+        prices = "prices-euronext-2026-12"
+        assert found[prices] == first[prices]
+        assert self._count_ideas(tmp_path, 28) == kept
+
+    @pytest.mark.parametrize("leaves_a_rest", [False, True], ids=["rien", "un reste"])
+    def test_line_cut_while_going_back_never_breaks_the_reading(
+        self, tmp_path: Path, leaves_a_rest: bool
+    ) -> None:
+        for cut in range(5):
+            fake = _GitHub()
+            fake.leaves_a_rest = leaves_a_rest
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(release, "_gh", fake)
+                folder = tmp_path / str(cut)
+                self._publish_ideas(folder, 26, 10)
+                self._publish_ideas(folder, 27, 13)
+                fake.writes, fake.cut_after = 0, cut
+                try:
+                    _go_back(26, after=27)
+                    finished = True
+                except ReleaseError:
+                    finished = False
+                seen = fake.read_as_the_app()
+                again = seen["generation"] == "20261227T120000Z"
+                assert again or seen["generation"] == "20261227T041700Z"
+                assert again or not finished
+                # La nuit suivante repart de ce que l'application lisait, sans perdre une idée.
+                fake.cut_after = None
+                assert self._count_ideas(folder, 28) == 13
+                release.publish(_prepare(folder / "night28", "20261228T041700Z", 28))
+                last = fake.read_as_the_app()
+                assert last["previous_generation"] == seen["generation"]
+                assert not [name for name, row in fake.files.items() if row[2] != "uploaded"]
+        assert finished
+
+    def test_going_back_before_the_last_edition_is_refused(
+        self, github: _GitHub, tmp_path: Path
+    ) -> None:
+        for number in (26, 27):
+            release.publish(_night(tmp_path, number, number))
+        before = dict(github.files)
+        with pytest.raises(ReleaseError, match="précède"):
+            _go_back(26, after=26)
+        assert github.files == before
 
     @pytest.mark.parametrize("content", [b"{", b"{}", b"[]"])
     def test_going_back_repairs_a_corrupted_current_manifest(
@@ -982,10 +1117,10 @@ class TestPublication:
         with pytest.raises(ManifestError):
             release.publish(staged)
         assert github.files == before
-        release.rollback("20261226T041700Z")
-        assert github.read_as_the_app() == first
+        again = _go_back(26, after=27)
+        assert github.read_as_the_app()["datasets"] == first["datasets"]
         release.publish(_night(tmp_path, 28, 52))
-        assert github.read_as_the_app()["previous_generation"] == "20261226T041700Z"
+        assert github.read_as_the_app()["previous_generation"] == again
 
     def test_going_back_to_an_incomplete_edition_changes_nothing(
         self, github: _GitHub, tmp_path: Path
@@ -996,7 +1131,7 @@ class TestPublication:
         del github.files[lost]
         before = dict(github.files)
         with pytest.raises(ReleaseError, match="absent"):
-            release.rollback("20261226T041700Z")
+            _go_back(26, after=27)
         assert github.files == before
 
     @pytest.mark.parametrize("name", ["20261201T041700Z", "../x", ""])
@@ -1006,7 +1141,7 @@ class TestPublication:
         release.publish(_night(tmp_path, 26, 50))
         before = dict(github.files)
         with pytest.raises(ReleaseError, match="introuvable"):
-            release.rollback(name)
+            release.rollback(name, datetime(2026, 12, 26, 12, tzinfo=UTC))
         assert github.files == before
 
     def test_online_file_that_changed_stops_the_night(
@@ -1252,6 +1387,25 @@ class TestJob:
         # dépendent des autres : ils sont laissés de côté avant.
         assert caplog.text.count("à refaire") == len(sources.SOURCES) - 9
         assert not (tmp_path / "release" / "manifest.json").exists()
+
+    @pytest.mark.parametrize(
+        ("left", "code"), [(30, job.INCOMPLETE), (29, 0), (14, job.INCOMPLETE), (0, 0)]
+    )
+    def test_licences_soon_to_read_again_are_announced(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        left: int,
+        code: int,
+    ) -> None:
+        """Chaque nuit dans le tableau, et en rouge, donc par e-mail, trois fois seulement."""
+        caplog.set_level("INFO")
+        found = {"euronext_prices": left}
+        monkeypatch.setattr(job, "licences_to_read_soon", lambda *_: found)
+        assert self._run(monkeypatch, tmp_path) == code
+        assert f"À faire avant {left} jours** : relire les licences de euronext" in caplog.text
+        assert (tmp_path / "release" / "manifest.json").exists()
 
     def test_uncertain_source_is_not_even_read(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

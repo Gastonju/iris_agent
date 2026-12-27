@@ -111,7 +111,7 @@ from scripts.market_data.run_report import (
     overall_status,
     quality_report,
 )
-from scripts.market_data.sources import LICENCE_MAX_AGE_DAYS, Source
+from scripts.market_data.sources import LICENCE_MAX_AGE_DAYS, Source, licences_to_read_soon
 from scripts.market_data.web import DownloadError
 
 logger = logging.getLogger(__name__)
@@ -133,6 +133,8 @@ _SUNDAY = 6
 _REFERENCE_PRICES_DAYS = 170
 # Un exercice et quatre mois pour le publier, le délai légal en France.
 _OUTDATED_DAYS = 490
+# GitHub n'écrit que pour une nuit en rouge : elle finit donc en rouge ces jours-là, et eux seuls.
+_LICENCE_REMINDERS = {30, 14, 3}
 _NO_CONTACT = "secret SEC_CONTACT absent"
 _NO_KEY = "secret SPARCERO_API_KEY absent"
 _NO_RATES = "taux de change absents"
@@ -190,7 +192,8 @@ def main() -> int:
     """Lance la tâche.
 
     Returns:
-        0 si tout est à jour, `INCOMPLETE` si une source a manqué, 1 s'il n'y a rien à publier.
+        0 si tout est à jour, `INCOMPLETE` si une source a manqué ou si des licences sont à relire
+        bientôt, 1 s'il n'y a rien à publier.
     """
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     started, clock = datetime.now(UTC), time.monotonic()
@@ -241,7 +244,9 @@ def main() -> int:
     except ManifestError as error:
         logger.error("Édition en ligne illisible, rien à publier : %s", error)
         return 1
-    return 0 if overall_status(night.reports) is Status.SUCCESS else INCOMPLETE
+    is_complete = overall_status(night.reports) is Status.SUCCESS
+    left = licences_to_read_soon(today, night.licence_max_age).values()
+    return 0 if is_complete and _LICENCE_REMINDERS.isdisjoint(left) else INCOMPLETE
 
 
 def _prepare_release(night: _Night, generation: str, clock: float) -> None:
@@ -275,11 +280,22 @@ def _prepare_release(night: _Night, generation: str, clock: float) -> None:
         ),
     }
     write_manifest(staged, generation, entries, night.reports, previous, documents)
-    table = as_table(night.reports)
+    soon = licences_to_read_soon(night.today, night.licence_max_age)
+    table = as_table(night.reports) + _licence_warning(soon)
     logger.info("Édition %s, %d fichiers, %d octets\n%s", generation, len(entries), size, table)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a", encoding="utf-8") as page:
             page.write(table)
+
+
+def _licence_warning(soon: Mapping[str, int]) -> str:
+    if not soon:
+        return ""
+    return (
+        f"\n**À faire avant {min(soon.values())} jours** : relire les licences de "
+        f"{', '.join(sorted(soon))}, puis changer leur date dans `sources.py` et "
+        "`DATA_LICENSES.md`. Passé ce délai, ces fichiers ne seront plus mis à jour.\n"
+    )
 
 
 def _update_euronext(night: _Night, report: SourceReport) -> None:

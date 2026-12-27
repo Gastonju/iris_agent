@@ -27,6 +27,9 @@ PackedPrices: TypeAlias = "tuple[array[int], array[float]]"
 
 # Une société dépose parfois ses comptes un peu avant ou un peu après la vie de son titre.
 _MARGIN_DAYS = 120
+# Quand une société change de numéro, l'ancien traîne quelques semaines dans les livraisons en
+# retard. Au-delà, ce sont deux sortes d'actions : leurs prix ne se suivent pas.
+_LONGEST_HANDOVER_DAYS = 45
 
 
 @dataclass
@@ -61,7 +64,9 @@ class PastPrices:
         """Prix d'une société, d'un titre à l'autre quand son numéro a changé.
 
         Un code en bourse resservi plus tard à une autre société ne compte pas : le titre doit
-        avoir vécu en même temps que les comptes, et porter le nom de la société.
+        avoir vécu en même temps que les comptes, et porter le nom de la société. Quand elle a
+        plusieurs sortes d'actions en même temps, seule la plus suivie est gardée : un achat
+        commencé sur l'une ne se termine pas sur l'autre.
 
         Args:
             codes: Codes en bourse que ses rapports ont portés.
@@ -86,8 +91,7 @@ class PastPrices:
                 ):
                     found.add(number)
         prices: dict[int, set[float]] = {}
-        for number in found:
-            title = self.titles[number]
+        for title in _one_after_the_other([self.titles[number] for number in found]):
             for day, price in zip(title.days, title.prices, strict=True):
                 prices.setdefault(day, set()).add(price)
         sure = [(day, seen.pop()) for day, seen in sorted(prices.items()) if len(seen) == 1]
@@ -102,6 +106,19 @@ class PastPrices:
             title = self.titles[number]
             prices |= unpack((title.days, title.prices))
         return dict(sorted(prices.items()))
+
+
+def _one_after_the_other(titles: Iterable[PastTitle]) -> list[PastTitle]:
+    """Garde les titres qui se succèdent, le plus suivi d'abord."""
+    kept: list[PastTitle] = []
+    for title in sorted(titles, key=lambda title: (-len(title.days), min(title.lives))):
+        if title.days and all(
+            min(title.days[-1], other.days[-1]) - max(title.days[0], other.days[0])
+            <= _LONGEST_HANDOVER_DAYS
+            for other in kept
+        ):
+            kept.append(title)
+    return kept
 
 
 def unpack(prices: PackedPrices) -> dict[date, float]:

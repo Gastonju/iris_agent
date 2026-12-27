@@ -23,8 +23,10 @@ from modules.portfolio.adapters.report_reader import ReportError
 from modules.portfolio.entities.company_accounts import CompanyAccounts, Figure, FiscalPeriod
 from modules.portfolio.entities.daily_price import DailyPrice, most_active
 from scripts.market_data import (
+    datasets,
     euronext_prices,
     french_accounts,
+    publish,
     web,
 )
 from scripts.market_data.company_report import CompanyReport
@@ -275,8 +277,23 @@ class TestFrenchAccounts:
         assert [(f.isin, f.name) for f in filings] == [(_TOTAL, "TOTAL"), (_EQUINOR, "TOTAL")]
         assert ["offset=0" in asked[0], "offset=100" in asked[1]] == [True, True]
 
-    def test_unexpected_answer_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(french_accounts, "download", lambda *_: io.BytesIO(b'{"error": 1}'))
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            {"error": 1},
+            [],
+            {"results": [None]},
+            {"results": [[]]},
+            {"results": [], "total_count": None},
+            {"results": [], "total_count": "beaucoup"},
+        ],
+        ids=json.dumps,
+    )
+    def test_unexpected_answer_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, answer: Any
+    ) -> None:
+        content = json.dumps(answer).encode()
+        monkeypatch.setattr(french_accounts, "download", lambda *_: io.BytesIO(content))
         with pytest.raises(ValueError, match="illisible"):
             french_accounts.list_filings(date(2026, 1, 1))
 
@@ -302,6 +319,26 @@ def _rows(path: Path) -> list[str]:
     """Lignes d'un fichier de cours, sans la provenance."""
     lines = gzip.decompress(path.read_bytes()).decode().splitlines()[1:]
     return [line.rsplit(",", 3)[0] for line in lines]
+
+
+_GOOD = gzip.compress(b'{"a": 1}', mtime=0)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [_GOOD[:-9], _GOOD[:12] + b"\xff\xff" + _GOOD[14:], _GOOD[:-8] + bytes(8), b"abc", b""],
+    ids=["coupé", "abîmé", "somme fausse", "autre chose", "vide"],
+)
+def test_damaged_file_of_a_past_night_is_an_ordinary_failure(
+    tmp_path: Path, content: bytes
+) -> None:
+    """`ValueError` : la source est notée en panne, et la nuit continue."""
+    path = tmp_path / datasets.SECURITIES.file_name()
+    path.write_bytes(content)
+    with pytest.raises(ValueError):
+        publish.read_json(path)
+    with pytest.raises(ValueError, match="abîmé|absent"):
+        list(publish.read_rows(tmp_path, datasets.SECURITIES))
 
 
 class TestLateFrenchReports:

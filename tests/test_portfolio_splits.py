@@ -46,6 +46,15 @@ def _shares(after: float) -> list[ShareCount]:
     return [_count(_BEFORE, 1_000), _count(_AFTER, after)]
 
 
+def _period(before: float, after: float, number: int = 0) -> list[ShareCount]:
+    """Moyenne d'une période passée, d'après un rapport d'avant le saut puis un d'après."""
+    period = date(2026, 9, 30) - timedelta(91 * number)
+    return [
+        _count(period, before, filing=f"avant {number}", filed=_BEFORE),
+        _count(period, after, filing=f"après {number}", filed=_AFTER),
+    ]
+
+
 class TestVerdict:
     """Une division se prouve, elle ne se devine pas."""
 
@@ -93,6 +102,7 @@ class TestVerdict:
             ((100, 101, 50), 2.0, None),
             ((100, 101, 10), 10.0, 1_010),
             ((100, 101, 10), 10.0, 100),
+            ((100, 101, 33.5), None, 3_000),
         ],
         ids=[
             "quatre fois plus d'actions, prix divisé par deux",
@@ -101,6 +111,7 @@ class TestVerdict:
             "krach en face d'une division par deux encore citée",
             "division déclarée, mais autant d'actions qu'avant",
             "division déclarée, mais dix fois moins d'actions",
+            "effondrement, et trois fois plus d'actions émises",
         ],
     )
     def test_weak_or_contrary_proofs_prove_nothing(
@@ -116,23 +127,73 @@ class TestVerdict:
     @pytest.mark.parametrize(
         ("declared", "shares", "ratio", "proof"),
         [
-            (None, [_shares(24_200)], 25, "share_count"),
             (25.0, [], 25, "declared_ratio"),
             (25.0, [_shares(16_000)], 25, "declared_ratio"),
-            (None, [[_count(_BEFORE, 1_000)], _shares(25_100)], 25, "share_count"),
+            (25.0, [_shares(24_200)], 25, "declared_ratio+share_count"),
+            (25.0, [[_count(_BEFORE, 1_000)], _shares(25_100)], 25, "declared_ratio+share_count"),
         ],
-        ids=["actions rachetées", "étiquette seule", "moyenne trompeuse", "seconde mesure"],
+        ids=["étiquette seule", "moyenne trompeuse", "actions rachetées", "seconde mesure"],
     )
-    def test_one_proof_is_enough_for_a_big_split(
-        self,
-        declared: float | None,
-        shares: list[list[ShareCount]],
-        ratio: float,
-        proof: str,
+    def test_declared_ratio_is_enough_for_a_big_split(
+        self, declared: float, shares: list[list[ShareCount]], ratio: float, proof: str
     ) -> None:
-        evidence = SplitEvidence([(_REPORT, declared)] if declared else [], shares)
+        evidence = SplitEvidence([(_REPORT, declared)], shares)
         (jump,) = explain_jumps(_prices(4_100, 4_194, 176), evidence)
         assert (jump.verdict, jump.ratio, jump.evidence) == (Verdict.SPLIT, ratio, proof)
+
+    @pytest.mark.parametrize(
+        ("prices", "periods", "ratio"),
+        [
+            ((4_100, 4_194, 176), [_period(32_510_000, 812_480_000)], 25),
+            ((0.5, 0.51, 5.2), [_period(8_000, 800), _period(6_001, 600, 1)], 0.1),
+            ((90, 90, 60.5), [_period(1_000, 1_500)], 1.5),
+            # Le plus ancien rapport compte aussi une division d'avant.
+            ((0.5, 0.51, 2.1), [_period(8_000, 2_000), _period(90_000, 1_800, 1)], 0.25),
+        ],
+        ids=["25 pour 1", "1 pour 10", "3 pour 2", "deux divisions de suite"],
+    )
+    def test_rewritten_past_proves_a_split(
+        self, prices: tuple[float, ...], periods: list[list[ShareCount]], ratio: float
+    ) -> None:
+        # Des actions vendues entre-temps : le nombre du jour ne tombe plus juste, le passé si.
+        shares = [_shares(1_000 * ratio * 1.4)]
+        (jump,) = explain_jumps(_prices(*prices), SplitEvidence([], shares, periods))
+        assert (jump.verdict, jump.evidence) == (Verdict.SPLIT, "share_count")
+        assert jump.ratio == pytest.approx(ratio)
+
+    @pytest.mark.parametrize(
+        "periods",
+        [
+            [_period(1_000, 1_000)],
+            [_period(1_000, 3_200)],
+            [_period(1_000, 3_000), _period(1_000, 3_300, 1)],
+            [_period(1_000, 10_000)],
+            [_period(1_000, 1_100)],
+        ],
+        ids=[
+            "passé inchangé",
+            "pas une division entière",
+            "deux périodes qui se contredisent",
+            "autre division",
+            "passé à peine corrigé",
+        ],
+    )
+    def test_collapse_with_many_new_shares_is_not_a_split(
+        self, periods: list[list[ShareCount]]
+    ) -> None:
+        evidence = SplitEvidence([], [_shares(3_000)], periods)
+        (jump,) = explain_jumps(_prices(100, 101, 33.5), evidence)
+        assert (jump.verdict, jump.ratio) == (Verdict.UNKNOWN, 1)
+
+    def test_same_number_of_shares_contradicts_a_rewritten_past(self) -> None:
+        evidence = SplitEvidence([], [_shares(1_000)], [_period(1_000, 3_000)])
+        assert explain_jumps(_prices(100, 101, 33.5), evidence)[0].verdict is Verdict.UNKNOWN
+
+    def test_report_of_another_moment_rewrites_nothing(self) -> None:
+        # Les deux rapports sont sortis avant le saut : leur correction parle d'autre chose.
+        early = [_count(_DAYS[0], n, filed=_BEFORE - timedelta(n)) for n in (10, 30)]
+        evidence = SplitEvidence([], [_shares(3_000)], [early])
+        assert explain_jumps(_prices(100, 101, 33.5), evidence)[0].verdict is Verdict.UNKNOWN
 
     def test_ordinary_days_have_no_jump(self) -> None:
         assert explain_jumps(_prices(100, 80, 100, 130), SplitEvidence()) == []

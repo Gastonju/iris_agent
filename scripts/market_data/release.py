@@ -3,7 +3,7 @@
 Usage :
     python -m scripts.market_data.release fetch dossier --since 2026-12-16
     python -m scripts.market_data.release publish dossier
-    python -m scripts.market_data.release rollback 20261226T041755Z
+    python -m scripts.market_data.release rollback 20261226T041755Z [--with-its-ideas]
 
 Tant que le nouveau manifeste n'est pas en place, l'application lit l'édition précédente, dont
 aucun fichier n'est touché. Une coupure à n'importe quel moment ne casse donc rien. Les accès à
@@ -20,18 +20,19 @@ import shutil
 import subprocess
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 from scripts.market_data import legacy
-from scripts.market_data.datasets import family_of
+from scripts.market_data.datasets import IDEAS, family_of
 from scripts.market_data.manifest import (
     MANIFEST_FILE,
     ManifestError,
     check_file,
     files_of,
+    generation_name,
     original_name,
     read_manifest,
 )
@@ -45,6 +46,7 @@ _TIMEOUT_S = 900
 _KEPT_GENERATIONS = 7
 # GitHub en accepte mille par version.
 _MAX_ASSETS = 1_000
+_IDEAS = IDEAS.file_name().partition(".")[0]
 _ARCHIVED_MANIFEST = re.compile(r"manifest-(\d{8}T\d{6}Z)\.json")
 _UPLOADS_AT_ONCE = 50
 
@@ -142,27 +144,57 @@ def publish(staged: Path) -> None:
     _forget_old_generations(release)
 
 
-def rollback(generation: str) -> None:
+def rollback(generation: str, moment: datetime, with_its_ideas: bool = False) -> None:
     """Remet en service une édition précédente, dont les fichiers sont encore en ligne.
+
+    Son contenu devient une édition nouvelle, mise en place comme celle d'une nuit : une coupure
+    laisse l'ancienne ou la nouvelle, jamais rien, et la nuit suivante repart de la bonne.
 
     Args:
         generation: Son nom, comme `20261226T041755Z`.
+        moment: Heure du retour, qui donne son nom à l'édition nouvelle.
+        with_its_ideas: Reprendre aussi les idées de cette édition. Celles publiées depuis
+            disparaissent alors du bilan public : à garder pour un fichier d'idées faux.
 
     Raises:
         ReleaseError: Cette édition n'est plus en ligne, ou plus entière.
     """
     release = _find_release()
     assets = _list_assets(release) if release is not None else {}
-    name = f"manifest-{generation}.json"
-    if name not in _archived(assets):
+    archived = _archived(assets)
+    name, current = f"manifest-{generation}.json", generation_name(moment)
+    if name not in archived:
         raise ReleaseError(f"édition {generation} introuvable")
+    if f"manifest-{current}.json" <= archived[0]:
+        raise ReleaseError(f"l'heure du retour, {current}, précède la dernière édition")
     with TemporaryDirectory() as folder:
         _download([name], Path(folder))
         manifest = _read_archived(Path(folder) / name)
-        _check_online(manifest, assets)
-        path = (Path(folder) / name).replace(Path(folder) / MANIFEST_FILE)
-        _gh("release", "upload", _TAG, str(path), "--clobber")
-    logger.info("Édition %s remise en service", generation)
+        latest = _latest_readable(assets, Path(folder))
+        if not with_its_ideas and (ideas := latest["datasets"].get(_IDEAS)):
+            manifest["datasets"][_IDEAS] = ideas
+        manifest |= {"generation": current, "previous_generation": latest["generation"]}
+        path = Path(folder) / MANIFEST_FILE
+        path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        _check_online(read_manifest(path), assets)
+        _point_to(path, current, assets)
+    logger.info("Édition %s remise en service, sous le nom %s", generation, current)
+
+
+def _latest_readable(assets: dict[str, _Asset], directory: Path) -> dict[str, Any]:
+    """Manifeste en service ou, s'il est abîmé, le plus récent de ceux qui se lisent."""
+    try:
+        if current := _current_manifest(assets, directory):
+            return current
+    except ManifestError as error:
+        logger.warning("Manifeste en service illisible : %s", error)
+    for name in _archived(assets):
+        _download([name], directory)
+        try:
+            return _read_archived(directory / name)
+        except ManifestError as error:
+            logger.warning("%s laissé de côté : %s", name, error)
+    raise ReleaseError("aucune édition lisible")
 
 
 def _current_manifest(assets: dict[str, _Asset], directory: Path) -> dict[str, Any] | None:
@@ -322,7 +354,9 @@ def main() -> int:
     fetching.add_argument("directory", type=Path)
     fetching.add_argument("--since", type=date.fromisoformat, required=True)
     actions.add_parser("publish").add_argument("directory", type=Path)
-    actions.add_parser("rollback").add_argument("generation")
+    going_back = actions.add_parser("rollback")
+    going_back.add_argument("generation")
+    going_back.add_argument("--with-its-ideas", action="store_true")
     options = parser.parse_args()
     try:
         match options.action:
@@ -331,7 +365,7 @@ def main() -> int:
             case "publish":
                 publish(options.directory)
             case _:
-                rollback(options.generation)
+                rollback(options.generation, datetime.now(UTC), options.with_its_ideas)
     except (ReleaseError, ManifestError, ValueError) as error:
         logger.error("%s : %s", options.action, error)
         return 1

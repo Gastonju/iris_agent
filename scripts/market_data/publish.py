@@ -7,6 +7,7 @@ import gzip
 import io
 import json
 import logging
+import zlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
@@ -444,10 +445,14 @@ def write_text(path: Path, text: str) -> Path:
 
 
 def read_json(path: Path) -> dict[str, Any]:
-    """Contenu d'un fichier déjà publié, vide s'il n'existe pas encore."""
+    """Contenu d'un fichier déjà publié, vide s'il n'existe pas encore.
+
+    Raises:
+        ValueError: Le fichier est coupé ou abîmé.
+    """
     if not path.exists():
         return {}
-    content: dict[str, Any] = json.loads(gzip.decompress(path.read_bytes()))
+    content: dict[str, Any] = json.loads(_unpack(path))
     return content
 
 
@@ -471,14 +476,13 @@ def read_rows(directory: Path, family: Family, last: int = 0) -> Iterator[dict[s
         last: Nombre de tableaux à lire, les plus récents. Tous par défaut.
 
     Raises:
-        ValueError: Aucun n'est là.
+        ValueError: Aucun n'est là, ou l'un d'eux est abîmé.
     """
     paths = family_files(directory, family)[-last:]
     if not paths:
         raise ValueError(f"{family.file_name()} absent")
     for path in paths:
-        text = gzip.decompress(path.read_bytes()).decode("utf-8")
-        yield from csv.DictReader(io.StringIO(text))
+        yield from csv.DictReader(io.StringIO(_unpack(path)))
 
 
 def _read_prices(path: Path) -> list[DailyPrice]:
@@ -500,8 +504,22 @@ def _read_table(path: Path) -> list[list[str]]:
     """Lignes d'un tableau déjà publié, sans l'en-tête ; aucune s'il n'existe pas encore."""
     if not path.exists():
         return []
-    text = gzip.decompress(path.read_bytes()).decode("utf-8")
-    return list(csv.reader(io.StringIO(text)))[1:]
+    return list(csv.reader(io.StringIO(_unpack(path))))[1:]
+
+
+def _unpack(path: Path) -> str:
+    """Texte d'un fichier compressé.
+
+    Raises:
+        ValueError: Il est coupé ou abîmé.
+    """
+    content = path.read_bytes()
+    if not content:  # Python le lirait comme un texte vide, donc comme un tableau sans ligne.
+        raise ValueError(f"{path.name} abîmé (vide)")
+    try:
+        return gzip.decompress(content).decode("utf-8")
+    except (gzip.BadGzipFile, EOFError, zlib.error) as error:
+        raise ValueError(f"{path.name} abîmé ({type(error).__name__})") from error
 
 
 def _write_table(path: Path, family: Family, rows: Iterable[Sequence[Any]]) -> Path:

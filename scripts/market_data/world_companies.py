@@ -308,7 +308,8 @@ def _contradiction(halves: CompanyAccounts, official: CompanyAccounts | None) ->
     """Compare le dernier exercice officiel à ses deux semestres, vide si rien ne cloche.
 
     Un exercice plus ancien a pu être corrigé depuis, sans que personne se soit trompé. La réponse
-    finit dans le rapport de qualité, qui est public : aucun chiffre de Sparcero n'y figure.
+    finit dans le rapport de qualité, qui est public : aucun chiffre de Sparcero n'y figure, ni
+    l'écart exact, qui permettrait de le retrouver.
     """
     if official is None or official.currency != halves.currency or not official.periods:
         return ""
@@ -325,7 +326,7 @@ def _contradiction(halves: CompanyAccounts, official: CompanyAccounts | None) ->
     gap = abs(sum(known) / sales - 1)
     if gap <= _LARGEST_GAP:
         return ""
-    return f"exercice {year.end} : {gap:.0%} d'écart avec les ventes officielles"
+    return f"exercice {year.end} : plus de {_LARGEST_GAP:.0%} d'écart avec les ventes officielles"
 
 
 def _french_documents(

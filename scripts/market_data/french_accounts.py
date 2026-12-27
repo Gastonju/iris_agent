@@ -106,10 +106,13 @@ def _list(kinds: Collection[str], since: date, more: str = "") -> Iterator[Filin
     while offset < total:
         url = _LIST_URL + urlencode({**question, "offset": offset})
         page = json.load(download(url, _LIST_HOST, _MAX_LIST_BYTES))
-        if not isinstance(page, dict) or not isinstance(page.get("results"), list):
+        rows = page.get("results") if isinstance(page, dict) else None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise ValueError("liste des rapports illisible")
-        total = int(page.get("total_count", 0))
-        yield from (filing for row in page["results"] if (filing := _filing(row)))
+        total = page.get("total_count", 0)
+        if type(total) is not int:
+            raise ValueError("nombre de rapports illisible")
+        yield from (filing for row in rows if (filing := _filing(row)))
         offset += _PAGE_SIZE
 
 

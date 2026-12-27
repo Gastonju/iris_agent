@@ -30,6 +30,8 @@ from scripts.market_data import (
 
 # Des conditions changent sans prévenir : au-delà, il faut les relire avant de publier du neuf.
 LICENCE_MAX_AGE_DAYS = 180
+# Passé cet âge, la source n'est plus publiée : le compte rendu l'annonce avant.
+_LICENCE_WARNING_DAYS = 30
 
 _SEC = "U.S. Securities and Exchange Commission"
 _REPOSITORY = "https://github.com/Gastonju/iris_agent"
@@ -89,6 +91,15 @@ class Source:
             return "droit de redistribuer non confirmé"
         age = (today - self.checked).days
         return f"licence relue il y a {age} jours, à refaire" if age > max_age_days else ""
+
+    def days_left(self, today: date, max_age_days: int) -> int:
+        """Jours pendant lesquels cette source reste publiable sans relire sa licence.
+
+        Args:
+            today: Jour en cours.
+            max_age_days: Âge au-delà duquel une licence est à relire.
+        """
+        return max_age_days - (today - self.checked).days
 
     def notice(self, year: str) -> str:
         """Mention à afficher cette année-là."""
@@ -454,3 +465,14 @@ SOURCES = (
     *YOUNG_INPUTS,
     YOUNG_COMPANIES,
 )
+
+
+def licences_to_read_soon(today: date, max_age_days: int) -> dict[str, int]:
+    """Jours qui restent aux licences bientôt à relire, par nom de source.
+
+    Args:
+        today: Jour en cours.
+        max_age_days: Âge au-delà duquel une licence est à relire.
+    """
+    left = {source.name: source.days_left(today, max_age_days) for source in SOURCES}
+    return {name: days for name, days in left.items() if 0 <= days <= _LICENCE_WARNING_DAYS}

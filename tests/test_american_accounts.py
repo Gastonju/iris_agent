@@ -287,6 +287,15 @@ class TestSplitEvidence:
         _, averages = read_split_evidence({"facts": facts}).shares
         assert sorted(count.number for count in averages) == [100, 900]
 
+    def test_a_period_given_again_a_year_later_keeps_its_two_numbers(self) -> None:
+        average = "WeightedAverageNumberOfDilutedSharesOutstanding"
+        later = {"accn": "0000001234-27-000001", "filed": "2027-02-20"}
+        rows = [_row(100), _row(1_000, **later), _row(1_010, ("2026-01-01", "2026-12-31"), **later)]
+        evidence = read_split_evidence({"facts": {"us-gaap": _tags(**{average: {"shares": rows}})}})
+        ((first, second),) = evidence.periods
+        assert (first.filed, first.number) == (date(2026, 2, 20), 100)
+        assert (second.filed, second.number) == (date(2027, 2, 20), 1_000)
+
     def test_report_without_its_number_is_not_a_proof(self) -> None:
         row = _row(100, (None, "2026-02-10"))
         del row["accn"]

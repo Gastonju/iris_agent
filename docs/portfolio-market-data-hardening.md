@@ -183,7 +183,7 @@ sources ──► prepare (lecture seule) ──► contrôle ──► release/
 - **Deux publications à la fois** : le fichier GitHub Actions les met à la file (`concurrency`). Si l'une
   passait quand même, l'autre le voit avant d'envoyer, puis juste avant de basculer, et s'arrête.
 - **Un manifeste douteux arrête tout** avant le premier téléchargement et le premier effacement.
-- **Retour en arrière** : *Actions → Market data → Run workflow*, champ `rollback_to`.
+- **Retour en arrière** : *Actions → Market data → Run workflow*, champ `rollback_to`. L'ancien contenu devient une édition nouvelle, avec le bilan d'idées le plus récent ; `rollback_ideas` reprend aussi les idées d'alors, et efface donc celles publiées depuis.
 - **Fichiers par mois**, et non plus par jour, pour les cours et les annonces : GitHub accepte 1 000
   fichiers par version, et l'ancien rythme l'aurait atteint en neuf mois environ.
 

@@ -39,7 +39,21 @@ def read_split_evidence(company: Mapping[str, Any], first_year: int = _FIRST_YEA
         for row in _rows(facts.get("dei", {}), _SHARES, first_year)
     ]
     averages = _averages(accounts, first_year)
-    return SplitEvidence(sorted(ratios), [_positive(counted), _positive(averages)])
+    return SplitEvidence(
+        sorted(ratios),
+        [_positive(counted), _positive(averages)],
+        # Un rapport redonne la même période un an plus tard : il faut aussi le premier des deux.
+        _periods(accounts, first_year - 1),
+    )
+
+
+def _periods(accounts: Mapping[str, Any], first_year: int) -> list[list[ShareCount]]:
+    """Moyenne de chaque période que plusieurs rapports ont donnée."""
+    found: dict[tuple[str, str], list[ShareCount]] = defaultdict(list)
+    for row in _rows(accounts, _AVERAGE_SHARES, first_year):
+        if row["val"] > 0:
+            found[row["start"], row["end"]].append(_share_count(row, _day(row, "end")))
+    return [counts for counts in found.values() if len(counts) > 1]
 
 
 def _averages(accounts: Mapping[str, Any], first_year: int) -> Iterator[ShareCount]:
