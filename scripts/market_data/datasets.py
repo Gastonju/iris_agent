@@ -9,7 +9,7 @@ import json
 import math
 import re
 import zlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -27,6 +27,7 @@ from scripts.market_data.record_checks import (
     check_news,
     check_releases,
     check_trends,
+    count_tracked_ideas,
 )
 from scripts.market_data.sources import Source
 
@@ -52,6 +53,8 @@ class Family:
         source: D'où viennent les données.
         columns: Colonnes d'un tableau CSV ; vide pour un fichier JSON.
         check: Contrôle du contenu d'un fichier JSON. Sans lui, ce fichier n'est pas publiable.
+        count: Nombre de lignes d'un fichier JSON, pour voir s'il en perd : ses entrées, sauf
+            mention contraire.
         reread: Lecture d'un tableau par l'application elle-même. Lève `ValueError`.
         numbers: Colonnes qui contiennent toujours un nombre positif.
         days: Colonnes qui contiennent toujours une date.
@@ -66,6 +69,7 @@ class Family:
     days: tuple[str, ...] = ()
     completed: bool = False
     check: Check | None = None
+    count: Callable[[Mapping[str, Any]], int] = len
     reread: Callable[[str], object] | None = None
     history: timedelta = timedelta(0)
 
@@ -177,7 +181,15 @@ SECURITIES = Family(
     completed=True,
     reread=read_securities,
 )
-IDEAS = Family("ideas.json.gz", sources.IDEAS, completed=True, check=check_ideas)
+# Ses entrées sont des rubriques : leur nombre change avec la version du fichier, et ne dirait pas
+# qu'une idée suivie a disparu du bilan.
+IDEAS = Family(
+    "ideas.json.gz",
+    sources.IDEAS,
+    completed=True,
+    check=check_ideas,
+    count=count_tracked_ideas,
+)
 TRENDS = Family("trends.json.gz", sources.TRENDS, check=check_trends)
 # Une année de comptes, pour savoir ce qui est habituel : l'application ne lit que `NEWS`.
 PRESS_COUNTS = Family(
@@ -293,7 +305,7 @@ def _check_json(text: str, family: Family, today: date) -> Content:
     if wrong := family.check(content, today):
         key, reason = next(iter(wrong.items()))
         raise InvalidDataset(f"{len(wrong)} contenus refusés, dont {key} : {reason}")
-    return Content(len(content))
+    return Content(family.count(content))
 
 
 def _refuse_constant(name: str) -> NoReturn:

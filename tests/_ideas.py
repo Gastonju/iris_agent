@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 from modules.portfolio.adapters.published_ideas import write_books
 from modules.portfolio.adapters.published_news import write_news
@@ -245,6 +246,22 @@ def book(**changes: object) -> IdeaBook:
         tracked=(tracked(),),
     )
     return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def first_version(content: IdeaBook) -> dict[str, Any]:
+    """Le même bilan, écrit comme avant la recherche hors des États-Unis."""
+    new = write_books({Currency.EURO: content})["books"][Currency.EURO]
+    old = new | {"version": 1, "steps": new["steps"]["american"]}
+    for key in ("ideas", "tracked"):
+        old[key] = [
+            {name.replace("period_end", "quarter_end"): value for name, value in row.items()}
+            for row in new[key]
+        ]
+    for row in old["ideas"]:
+        for name in ("market", "region", "country", "theme"):
+            del row[name]
+        row["sic"] = "3674"
+    return old
 
 
 def edition(
