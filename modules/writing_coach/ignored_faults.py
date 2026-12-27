@@ -35,7 +35,7 @@ def load_ignored(settings: SettingsStore) -> tuple[str, ...]:
 
 def save_ignored(settings: SettingsStore, keys: tuple[str, ...]) -> None:
     """Remplace la liste. Trousseau muet : rien n'est écrit, elle vaut jusqu'à la fermeture."""
-    sealed = seal(json.dumps(keys), _KEY_NAME) if keys else []
+    sealed: object = seal(json.dumps(keys), _KEY_NAME) if keys else []
     if sealed is None:
         logger.warning("Fautes ignorées non enregistrées : trousseau indisponible.")
         return
