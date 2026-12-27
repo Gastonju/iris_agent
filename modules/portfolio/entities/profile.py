@@ -13,6 +13,7 @@ from modules.portfolio.entities.comparison import (
 )
 from modules.portfolio.entities.insight import Insight, Trend
 from modules.portfolio.entities.metric import Metric
+from modules.portfolio.entities.price_story import Expectation
 from modules.portfolio.entities.quote import ExchangeRate, Quote
 from modules.portfolio.entities.sector import SectorProfile
 from modules.portfolio.entities.statement import Statement, StatementHistory
@@ -58,6 +59,9 @@ class FinancialProfile:
         insights: Constats rédigés.
         anomalies: Vérifications, y compris celles qui n'ont pas pu être faites.
         peers: Position parmi des sociétés semblables, `None` si on n'en a donné aucune.
+        expectation: Ce que son prix suppose de la suite.
+        share_growth: Évolution du nombre de ses actions en un an, `None` si elle n'est pas sûre.
+        next_report: Jour vers lequel ses prochains comptes devraient sortir, `None` si inconnu.
     """
 
     day: date
@@ -73,3 +77,6 @@ class FinancialProfile:
     insights: tuple[Insight, ...] = ()
     anomalies: tuple[AnomalyCheck, ...] = ()
     peers: PeerComparison | None = None
+    expectation: Expectation | None = None
+    share_growth: float | None = None
+    next_report: date | None = None

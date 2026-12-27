@@ -14,19 +14,25 @@ from pathlib import Path
 from typing import Any
 
 from modules.portfolio.adapters.company_feed import CompanyFeed
+from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
 from modules.portfolio.adapters.published_groups import group_of, write_member
 from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, write_directory
+from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import PriceKind
 from modules.portfolio.entities.listed_company import ListedCompany
+from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.quote import Quote
+from modules.portfolio.entities.rate_book import RateBook
+from modules.portfolio.market_prices import MarketPrices
 from scripts.market_data.datasets import COMPANY_DIRECTORY, COMPANY_GROUPS, FRENCH_ACCOUNTS
 from scripts.market_data.manifest import stage, write_manifest
 from scripts.market_data.publish import write_json
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sources import SOURCES
 from shared.web_file import WebFile
+from tests._holdings import WORLD, price_book, rate_book
 from tests._reference_reports import reference_entries
 from tests._statements import TODAY
 
@@ -113,6 +119,20 @@ def companies_edition(
     return {path.name: path.read_bytes() for path in staged.iterdir()}
 
 
+class _Prices(HoldingsFeeds):
+    """Des cours en mémoire : ceux d'Apple tombent de moitié, puis remontent un peu."""
+
+    def __init__(self, book: HistoryBook, rates: RateBook) -> None:
+        self._found = Edition(book, ("Cours d'essai",)), Edition(rates, ())
+
+    def saved(self, today: date) -> None:
+        del today
+
+    def refresh(self, today: date) -> tuple[Edition[HistoryBook], Edition[RateBook]]:
+        del today
+        return self._found
+
+
 class CompanyBench:
     """Les fiches, devant un site en mémoire. Les travaux lents attendent `work()`."""
 
@@ -122,6 +142,7 @@ class CompanyBench:
         self.waiting: list[Callable[[], None]] = []
         self.today = TODAY
         self.changes = 0
+        self.currency = Currency.EURO
         self._folder = folder
         self.sheets = self.restart()
 
@@ -147,6 +168,16 @@ class CompanyBench:
         self.sheets.open()
         self.work()
         return self.sheets
+
+    def give_prices(self) -> None:
+        """Branche les cours d'une année d'Apple et du fonds Monde. Ils arrivent à `work()`."""
+        closes = {
+            APPLE_ISIN: [360.0] * 30 + [400.0] * 10 + [200.0] * 23 + [300.0],
+            WORLD: [100.0] * 64,
+        }
+        feeds = _Prices(price_book(closes), rate_book(USD=1.25))
+        self.prices = MarketPrices(feeds, self.waiting.append, lambda: self.today)
+        self.sheets.use_market(self.prices, lambda: (self.currency, None))
 
     def _download(self, address: str, max_bytes: int) -> WebFile | None:
         name = address.rpartition("/")[2]

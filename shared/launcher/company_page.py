@@ -122,7 +122,8 @@ class CompanyPage(QWidget):
             ]
         return [
             self._header(texts, sheet),
-            self._essentials(texts),
+            self._angles(texts),
+            self._price_story(texts),
             self._both_changes(texts),
             self._warnings(texts),
             self._years(texts),
@@ -244,7 +245,8 @@ class CompanyPage(QWidget):
                 place = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
                 grid.addWidget(label, line, column, place)
 
-    def _essentials(self, texts: CompanyTexts) -> QWidget:
+    def _angles(self, texts: CompanyTexts) -> QWidget:
+        """Les cinq angles sur une seule carte : aucun ne se lit sans les autres."""
         explanation = tr(
             "« Son habitude » est le milieu de ses exercices précédents, « Ses semblables » celui "
             "des sociétés du même métier. Un prix plus bas que les autres n'est pas forcément une "
@@ -253,10 +255,57 @@ class CompanyPage(QWidget):
         if texts.has_known_business:
             chosen = tr("Choisi d'après son métier.")
             explanation = f"{chosen} {explanation}"
-        card, layout = self._card(tr("Ce qu'il faut regarder d'abord"), explanation)
-        self._figures(layout, texts.essentials())
+        card, layout = self._card(tr("La société sous cinq angles"), explanation)
+        study = texts.study
+        for title, angle, sentence in (
+            (tr("1. Son activité"), "activity", ""),
+            (tr("2. Sa santé financière"), "health", study.shares()),
+            (tr("3. Son prix"), "price", study.usual_price()),
+        ):
+            self._subtitle(layout, title)
+            self._figures(layout, texts.angle(angle))
+            if sentence:
+                layout.addWidget(make_paragraph(sentence, self._theme.slate_600, size=12))
+        for title, sentences in (
+            (tr("4. Sa vie en bourse"), study.behaviour()),
+            (tr("5. Ce qui peut changer"), texts.ahead()),
+        ):
+            self._subtitle(layout, title)
+            self._sentences(layout, sentences)
         layout.addWidget(make_paragraph(texts.peers_text(), self._theme.slate_500, size=11))
         return card
+
+    def _price_story(self, texts: CompanyTexts) -> QWidget:
+        """L'écart entre ses résultats et son cours : c'est lui qu'il faut comprendre."""
+        theme, study = self._theme, texts.study
+        card, layout = self._card(tr("Ce que son prix raconte"))
+        if moves := study.moves():
+            self._subtitle(layout, tr("Pourquoi il a bougé"))
+            self._sentences(layout, moves)
+            note = tr(
+                "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque "
+                "date. Une vente ou une perte exceptionnelle peut le fausser."
+            )
+            layout.addWidget(make_paragraph(note, theme.slate_500, size=11))
+        self._subtitle(layout, tr("Ce qu'il suppose"))
+        needs = study.needs()
+        layout.addWidget(make_paragraph(needs.intro, theme.slate_900))
+        if needs.cases:
+            grid = self._grid(layout, [wanted for wanted, _ in needs.cases])
+            grid.addWidget(make_paragraph(tr("Ce qu'il faut"), theme.slate_900, bold=True), 1, 0)
+            for column, (_, needed) in enumerate(needs.cases, start=1):
+                label = make_label(needed, color=theme.slate_900, size=13, bold=True)
+                grid.addWidget(label, 1, column, Qt.AlignmentFlag.AlignRight)
+        self._sentences(layout, needs.notes)
+        return card
+
+    def _subtitle(self, layout: QVBoxLayout, text: str) -> None:
+        layout.addWidget(make_line(self._theme))
+        layout.addWidget(make_label(text, color=self._theme.teal, size=13, bold=True))
+
+    def _sentences(self, layout: QVBoxLayout, sentences: Sequence[str]) -> None:
+        for sentence in sentences:
+            layout.addWidget(make_paragraph(sentence, self._theme.slate_700))
 
     def _all_figures(self, texts: CompanyTexts) -> QWidget:
         card, layout = self._card(tr("Tous les chiffres"))

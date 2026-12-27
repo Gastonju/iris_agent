@@ -99,6 +99,7 @@ class Portfolio(QObject):
         self._holdings = holdings or Holdings(run=self._run, today=today)
         self._holdings.use_basis(self._basis)
         self._price_sheets = PriceSheets(self._holdings.prices, self._basis)
+        self._companies.use_market(self._holdings.prices, self._basis)
         self._known = Received()
         self._is_on = self._is_asking = self._has_asked = False
         self._opened.connect(self._on_opened)
@@ -256,6 +257,7 @@ class Portfolio(QObject):
             currency: L'une de `currencies`.
         """
         self._settings.set(_CURRENCY_SETTING, Currency(currency).value)
+        self._companies.refresh()
         self.changed.emit()
 
     @property

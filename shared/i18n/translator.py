@@ -3106,7 +3106,169 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Bénéfice": "Profit",
     "Argent encaissé par l'activité": "Cash brought in by the business",
     "Total de ce que la société possède": "Everything the company owns",
-    "Ce qu'il faut regarder d'abord": "What to look at first",
+    "La société sous cinq angles": "The company from five angles",
+    "1. Son activité": "1. Its business",
+    "2. Sa santé financière": "2. Its financial health",
+    "3. Son prix": "3. Its price",
+    "4. Sa vie en bourse": "4. Its life on the stock market",
+    "5. Ce qui peut changer": "5. What may change",
+    "Points à vérifier dans ses comptes : {n}, détaillés plus bas.": (
+        "Points to check in its accounts: {n}, detailed below."
+    ),
+    "Ce que son prix raconte": "What its price tells you",
+    "Pourquoi il a bougé": "Why it moved",
+    "Ce qu'il suppose": "What it assumes",
+    "Ce qu'il faut": "What it takes",
+    "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque date. Une "
+    "vente ou une perte exceptionnelle peut le fausser.": (
+        "Calculated by Iris, for a constant number of shares, with the accounts already out on "
+        "each date. A one-off sale or loss can distort it."
+    ),
+    "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses bénéfices "
+    "ont fait {results}, et le prix payé pour un euro de bénéfice {multiple} : de {before} à "
+    "{now} fois.": (
+        "{start}, its price has {moved} by {change} (in {currency}). Over the same time, its "
+        "profits did {results}, and the price paid for each unit of profit {multiple}: from "
+        "{before} to {now} times."
+    ),
+    "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses ventes ont "
+    "fait {results}, et le prix payé pour un euro de ventes {multiple} : de {before} à {now} "
+    "fois. Elle n'a pas de bénéfice à comparer.": (
+        "{start}, its price has {moved} by {change} (in {currency}). Over the same time, its "
+        "sales did {results}, and the price paid for each unit of sales {multiple}: from {before} "
+        "to {now} times. It has no profit to compare with."
+    ),
+    "Depuis son plus haut du {day}": "Since its high of {day}",
+    "Depuis le {day}": "Since {day}",
+    "baissé": "fallen",
+    "monté": "risen",
+    "Ses résultats publiés n'expliquent donc pas cette baisse : les acheteurs attendent moins de "
+    "la suite, ou trouvaient l'action trop chère. Iris ne sait pas s'ils ont raison.": (
+        "So its published results do not explain this fall: buyers expect less from the future, "
+        "or found the share too expensive. Iris does not know whether they are right."
+    ),
+    "Cette baisse suit donc surtout celle de ses résultats.": (
+        "So this fall mostly follows the fall in its results."
+    ),
+    "Cette hausse vient donc surtout d'un prix payé plus cher, pas de ses résultats : elle repose "
+    "sur ce que les acheteurs attendent.": (
+        "So this rise mostly comes from buyers paying more, not from its results: it rests on "
+        "what they expect."
+    ),
+    "Cette hausse suit donc surtout celle de ses résultats.": (
+        "So this rise mostly follows the rise in its results."
+    ),
+    "Ses résultats et ce que les acheteurs acceptent de payer y sont tous deux pour beaucoup.": (
+        "Its results and what buyers are willing to pay both have a lot to do with it."
+    ),
+    "Depuis un an, elle s'est payée entre {low} et {high} fois ses bénéfices, et la moitié du "
+    "temps plus de {middle}. Aujourd'hui : {now} fois.": (
+        "Over the past year, it has sold for between {low} and {high} times its profits, and half "
+        "the time for more than {middle}. Today: {now} times."
+    ),
+    "Depuis un an, elle s'est payée entre {low} et {high} fois ses ventes, et la moitié du temps "
+    "plus de {middle}. Aujourd'hui : {now} fois.": (
+        "Over the past year, it has sold for between {low} and {high} times its sales, and half "
+        "the time for more than {middle}. Today: {now} times."
+    ),
+    "Un acheteur paie aujourd'hui pour l'argent que la société laissera demain. Voici de combien "
+    "cet argent libre doit grandir chaque année pendant {years} ans, puis de {later} ensuite, "
+    "pour que le prix d'aujourd'hui rapporte :": (
+        "A buyer pays today for the cash the company will leave tomorrow. Here is how much this "
+        "free cash must grow each year for {years} years, then by {later} afterwards, for today's "
+        "price to earn:"
+    ),
+    "Ses comptes ne donnent pas son argent libre : Iris part de ses bénéfices. Voici de combien "
+    "ils doivent grandir chaque année pendant {years} ans, puis de {later} ensuite, pour que le "
+    "prix d'aujourd'hui rapporte :": (
+        "Its accounts do not give its free cash, so Iris starts from its profits. Here is how "
+        "much they must grow each year for {years} years, then by {later} afterwards, for today's "
+        "price to earn:"
+    ),
+    "Une banque ou un assureur se compare à son capital. Voici ce que ce capital doit rapporter "
+    "durablement, avec une croissance de {later} par an, pour que le prix d'aujourd'hui "
+    "rapporte :": (
+        "A bank or an insurer is compared with its equity. Here is what this equity must earn "
+        "over the long run, growing by {later} a year, for today's price to earn:"
+    ),
+    "Données insuffisantes : il manque un cours récent, ou un bénéfice, pour lire ce que le prix "
+    "suppose.": (
+        "Not enough data: a recent price or a profit is missing to read what the price assumes."
+    ),
+    "La société dépense plus d'argent qu'elle n'en encaisse. Son prix repose entièrement sur des "
+    "gains à venir, qu'Iris ne sait pas chiffrer.": (
+        "The company spends more cash than it takes in. Its price rests entirely on future gains, "
+        "which Iris cannot put a number on."
+    ),
+    "Dans l'immobilier, les achats d'immeubles faussent ce calcul : Iris ne le fait pas.": (
+        "In real estate, buying buildings distorts this calculation, so Iris does not make it."
+    ),
+    "Son prix est trop loin de ce qu'elle gagne aujourd'hui pour que ce calcul ait un sens.": (
+        "Its price is too far from what it earns today for this calculation to mean anything."
+    ),
+    "Nombre d'actions : {change} en un an. Chacune donne droit à une part plus petite.": (
+        "Number of shares: {change} in a year. Each one is entitled to a smaller part."
+    ),
+    "Nombre d'actions : {change} en un an. Chacune donne droit à une part plus grande.": (
+        "Number of shares: {change} in a year. Each one is entitled to a larger part."
+    ),
+    "Iris n'a pas de cours récent de cette action.": "Iris has no recent price for this share.",
+    "En un an, en {currency} : {own}, contre {world} pour un fonds Monde, sans les dividendes.": (
+        "Over a year, in {currency}: {own}, against {world} for a World fund, without dividends."
+    ),
+    "Pire baisse : {share}, du {start} au {end}. Rattrapée depuis.": (
+        "Worst fall: {share}, from {start} to {end}. Recovered since."
+    ),
+    "Pire baisse : {share}, du {start} au {end}. Pas encore rattrapée.": (
+        "Worst fall: {share}, from {start} to {end}. Not recovered yet."
+    ),
+    "Ses mouvements valent {n} fois ceux d'un fonds Monde.": (
+        "Its moves are {n} times those of a World fund."
+    ),
+    "Moins d'un an de cours : Iris ne mesure pas encore son risque.": (
+        "Less than a year of prices: Iris does not measure its risk yet."
+    ),
+    "Prochains comptes : vers {month}, si elle garde son rythme habituel.": (
+        "Next accounts: around {month}, if it keeps its usual pace."
+    ),
+    "Iris ne voit ni ses parts de marché, ni ses commandes, ni un procès, un rachat ou une "
+    "nouvelle règle. Son rapport officiel et l'actualité en parlent.": (
+        "Iris does not see its market share, its orders, a lawsuit, a takeover or a new rule. Its "
+        "official report and the news talk about them."
+    ),
+    "Pour qui compte en {currency}, la monnaie a ajouté {part} : {total} en tout.": (
+        "For someone counting in {currency}, the currency added {part}: {total} in all."
+    ),
+    "Pour qui compte en {currency}, la monnaie a ôté {part} : {total} en tout.": (
+        "For someone counting in {currency}, the currency took away {part}: {total} in all."
+    ),
+    "{share} par an": "{share} a year",
+    "Son capital rapporte aujourd'hui {actual}.": "Its equity earns {actual} today.",
+    "Ses ventes ont fait {actual} par an depuis {years} ans.": (
+        "Its sales did {actual} a year over {years} years."
+    ),
+    "Ses ventes ont fait {actual} depuis un an.": "Its sales did {actual} over a year.",
+    "Attention : sa part d'argent libre vaut {n} fois son habitude cette année. Avec une année "
+    "ordinaire, le résultat serait très différent.": (
+        "Careful: its share of free cash is {n} times its usual level this year. With an ordinary "
+        "year, the result would be very different."
+    ),
+    "Attention : ses bénéfices suivent le prix d'une matière première. Une seule année est un "
+    "mauvais point de départ.": (
+        "Careful: its profits follow the price of a commodity. A single year is a poor starting "
+        "point."
+    ),
+    "Une partie du bénéfice doit être réinvestie : la croissance nécessaire est donc plus haute "
+    "que ces chiffres.": (
+        "Part of the profit has to be reinvested, so the growth needed is higher than these "
+        "figures."
+    ),
+    "Si tu penses qu'elle fera durablement moins, ce calcul dit que son prix est trop haut pour "
+    "ce gain. Ce n'est ni une prévision ni un prix juste : tout dépend de ces hypothèses.": (
+        "If you think it will do less over the long run, this calculation says its price is too "
+        "high for that gain. It is neither a forecast nor a fair price: everything depends on "
+        "these assumptions."
+    ),
     "Choisi d'après son métier.": "Chosen for its business.",
     "Son habitude": "Its usual level",
     "Ses semblables": "Similar companies",

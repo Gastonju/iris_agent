@@ -227,7 +227,7 @@ document = export_profile(build_financial_profile(record, today, others))
 `others` sert aux comparaisons : donner les sociétés du même code SIC suffit. Sans aucun compte de douze
 mois, `build_financial_profile` répond `None`.
 
-Le document a toujours ces onze parties, dans cet ordre :
+Le document a toujours ces douze parties, dans cet ordre :
 
 | Clé | Contenu |
 |---|---|
@@ -236,9 +236,30 @@ Le document a toujours ces onze parties, dans cet ordre :
 | `profitability`, `growth`, `liquidity`, `solvency`, `cash_flow`, `valuation` | `metrics` sur douze mois, `latest_quarter` sur le dernier trimestre |
 | `historical_trends` | Exercices qui se suivent, sens, et place dans le passé de la société |
 | `financial_insights` | `observations`, `anomalies`, `peers` |
+| `outlook` | `expectation` (ce que le prix suppose), `share_growth` (nombre d'actions en un an), `next_report` (prochains comptes, estimés) |
 | `data_quality` | Quatre dates, rapports lus, nombre d'indicateurs par statut et par confiance, chiffres manquants et ce qu'ils empêchent, réserves |
 
-S'y ajoutent `format_version`, `engine_version`, `calculated_on` et `disclaimer`.
+S'y ajoutent `format_version`, `engine_version`, `calculated_on` et `disclaimer`, puis `market` quand
+les cours sont là (`export_market`) : ses mouvements face à un fonds Monde, pourquoi son cours a bougé,
+et la place de son prix parmi ceux d'un an, dans la devise de la personne.
+
+**Pourquoi un cours a bougé** (`explain_price`). Un cours est un multiple fois un bénéfice. Son mouvement
+est donc exactement celui des bénéfices, fois celui du multiple, puis celui de la monnaie :
+`1 + total = (1 + bénéfices) × (1 + multiple) × (1 + monnaie)`. À chaque date, seuls les comptes déjà
+sortis servent. Iris ne conclut pas si le nombre d'actions a changé de plus de 10 % en un an, ou s'il y a
+moins de treize semaines de cours. Sans bénéfice, les ventes le remplacent.
+
+**Ce que le prix suppose** (`expect_growth`). Le calcul part du prix, qui est connu, et cherche la
+croissance qui le justifie : dix ans à ce rythme, puis 2 % par an.
+
+| Métier | Lecture | Sans résultat |
+|---|---|---|
+| La plupart | Trésorerie libre, sinon bénéfice (la croissance trouvée est alors un minimum) | Elle dépense plus qu'elle n'encaisse, ou le prix est trop loin de ses gains |
+| Banque, assurance, crédit | Rentabilité du capital : `capital × (gain voulu − 2 %) + 2 %` | Pas de capital publié |
+| Énergie | Comme la plupart, avec un avertissement : une année ne suffit pas | |
+| Immobilier | Aucune | Toujours : les achats d'immeubles faussent la trésorerie libre |
+
+Trois gains voulus, 7, 9 et 11 % par an : ce sont des choix, sans probabilité.
 
 **Preuve.** Chaque montant dit s'il est `reported` (écrit dans un rapport, ou cours d'une bourse) ou
 `derived` (calculé), et `estimated` s'il est approché. Un montant calculé contient sa formule et ses

@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 
 from shared.i18n import long_date, tr
+from shared.launcher.company_study import StudyTexts
 from shared.launcher.ideas_page import big_money, money, number, one_line, percent
 
 DASH = "–"
@@ -44,8 +45,27 @@ _YEARLY_FIGURES = (
     ("Argent encaissé par l'activité", ("operating_cash_flow",)),
     ("Total de ce que la société possède", ("assets",)),
 )
-# À regarder dans tous les métiers, en plus des indicateurs du sien.
-_PRICE_METRICS = ("price_to_earnings", "ev_to_ebitda", "free_cash_flow_yield")
+# Trois des cinq angles, avec ce qui se regarde dans tous les métiers, en plus des indicateurs du
+# sien. Les deux autres, la bourse et la suite, sont des phrases.
+_ANGLES = {
+    "activity": (
+        ("profitability", "growth", "cash_flow"),
+        (
+            "revenue_growth",
+            "operating_margin",
+            "return_on_invested_capital",
+            "free_cash_flow_margin",
+        ),
+    ),
+    "health": (
+        ("solvency", "liquidity"),
+        ("net_debt_to_ebitda", "interest_coverage", "current_ratio"),
+    ),
+    "price": (
+        ("valuation",),
+        ("price_to_earnings", "ev_to_ebitda", "free_cash_flow_yield"),
+    ),
+}
 _FACT_METRIC = "market_cap"
 
 
@@ -134,6 +154,7 @@ class CompanyTexts:
         }
         peers = self._findings["peers"] or {"metrics": (), "companies": (), "caveats": ()}
         self._peers: Row = peers
+        self.study = StudyTexts(document)
         self._peer_values = {m["id"]: m["peers"]["median"] for m in peers["metrics"] if m["peers"]}
 
     # ─── Qui et quand ─────────────────────────────────────────────────────────
@@ -222,10 +243,24 @@ class CompanyTexts:
 
     # ─── Indicateurs ──────────────────────────────────────────────────────────
 
-    def essentials(self) -> list[FigureTexts]:
-        """Ce qu'il faut regarder d'abord dans ce métier, puis son prix."""
-        wanted = dict.fromkeys((*self._overview["key_metrics"], *_PRICE_METRICS))
-        return self._rows(self._metrics[name] for name in wanted if name in self._metrics)
+    def angle(self, angle: str) -> list[FigureTexts]:
+        """Ce qu'il faut regarder d'abord sous un angle : d'abord ce qui compte dans son métier.
+
+        Args:
+            angle: L'un de `_ANGLES`.
+        """
+        categories, common = _ANGLES[angle]
+        known = {m["id"] for category in categories for m in self._document[category]["metrics"]}
+        wanted = dict.fromkeys((*self._overview["key_metrics"], *common))
+        return self._rows(self._metrics[name] for name in wanted if name in known)
+
+    def ahead(self) -> list[str]:
+        """Ce qui peut changer, et combien de points sont à vérifier dans ses comptes."""
+        found = sum(check["outcome"] == _FOUND for check in self._findings["anomalies"])
+        if not found:
+            return self.study.ahead()
+        text = tr("Points à vérifier dans ses comptes : {n}, détaillés plus bas.")
+        return [text.format(n=found), *self.study.ahead()]
 
     def category(self, category: str) -> list[FigureTexts]:
         """Tous les indicateurs d'une partie de la fiche.

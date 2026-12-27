@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QWidget
 from modules.portfolio.adapters.profile_export import DISCLAIMER, export_profile
 from modules.portfolio.entities import wording
 from modules.portfolio.entities.business import BusinessType
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.use_cases.anomaly_catalog import ANOMALIES
 from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
@@ -23,7 +24,7 @@ from modules.portfolio.use_cases.sector_catalog import sector_profile
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.company_texts import COMPANY_TEXTS
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import company_page, company_report, company_texts
+from shared.launcher import company_page, company_report, company_study, company_texts
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.company_report import report_html, save_report
 from shared.launcher.company_texts import CATEGORY_LABELS, DASH, CompanyTexts
@@ -115,12 +116,23 @@ class TestTexts:
         assert CompanyTexts(document).facts()[0] == ("Dernier cours", DASH, "aucun récent")
 
     def test_the_figures_of_its_business_come_first(self) -> None:
-        bank = [row.name for row in CompanyTexts(_document(JPMORGAN)).essentials()]
-        assert "Coefficient d'exploitation" in bank
-        assert "Marge brute" not in bank
-        factory = [row.name for row in CompanyTexts(_document()).essentials()]
+        bank = [row.name for row in CompanyTexts(_document(JPMORGAN)).angle("activity")]
+        assert bank[0] == "Coefficient d'exploitation" and "Marge brute" not in bank
+        factory = [row.name for row in CompanyTexts(_document()).angle("activity")]
         assert "Marge brute" in factory and "Coefficient d'exploitation" not in factory
         assert len(factory) == len(set(factory))
+
+    def test_each_angle_has_its_own_figures(self) -> None:
+        texts = CompanyTexts(_document())
+        angles = [[row.name for row in texts.angle(a)] for a in ("activity", "health", "price")]
+        assert "Dette nette / EBITDA" in angles[1] and "Cours / bénéfice (PER)" in angles[2]
+        every = [name for angle in angles for name in angle]
+        assert len(every) == len(set(every))
+
+    def test_what_is_ahead_names_what_iris_cannot_see(self) -> None:
+        checks, *_, blind = CompanyTexts(_document(_RIVIAN)).ahead()
+        assert checks.startswith("Points à vérifier dans ses comptes : ")
+        assert "Iris ne voit ni ses parts de marché" in blind
 
     def test_what_makes_no_sense_in_a_business_is_not_listed(self) -> None:
         document = _document(JPMORGAN)
@@ -242,7 +254,11 @@ class TestPage:
         for text in (
             "Apple Inc.",
             "300,00 €",
-            "Ce qu'il faut regarder d'abord",
+            "La société sous cinq angles",
+            "1. Son activité",
+            "5. Ce qui peut changer",
+            "Ce que son prix raconte",
+            "Iris n'a pas de cours récent de cette action.",
             "Ce qui s'améliore",
             "Ce qui se dégrade",
             "À vérifier dans les comptes",
@@ -254,6 +270,43 @@ class TestPage:
         ):
             assert text in said, text
         assert "Iris prépare la fiche…" not in said
+
+    def test_prices_join_the_sheet_when_they_arrive(self, bench: CompanyBench) -> None:
+        bench.opened()
+        bench.give_prices()
+        page = CompanyPage(theme_manager.current, bench.sheets, APPLE_ISIN, on_back=lambda: None)
+        bench.work()
+        said = shown_text(page)
+        assert "Depuis son plus haut du" in said and "Depuis un an, elle s'est payée" in said
+        assert "Pire baisse : −50 %" in said
+        assert "Cours d'essai" in said
+
+    def test_another_currency_changes_the_whole_story(self, bench: CompanyBench) -> None:
+        bench.opened()
+        bench.give_prices()
+        page = CompanyPage(theme_manager.current, bench.sheets, APPLE_ISIN, on_back=lambda: None)
+        bench.work()
+        assert "En un an, en EUR" in shown_text(page)
+        bench.currency = Currency.DOLLAR
+        bench.sheets.refresh()
+        # La fiche d'avant reste affichée pendant le calcul.
+        assert "En un an, en EUR" in shown_text(page)
+        bench.work()
+        assert "En un an, en USD" in shown_text(page)
+
+    def test_a_late_sheet_never_replaces_a_newer_one(self, bench: CompanyBench) -> None:
+        bench.opened()
+        bench.give_prices()
+        bench.sheets.show(APPLE_ISIN)
+        ask, without_prices = bench.waiting
+        bench.waiting.clear()
+        ask()
+        without_prices()
+        assert bench.sheets.sheet is not None and "market" not in bench.sheets.sheet.document
+        bench.work()
+        assert "market" in bench.sheets.sheet.document
+        without_prices()
+        assert "market" in bench.sheets.sheet.document
 
     def test_the_official_report_is_one_click_away(self, bench: CompanyBench) -> None:
         links = [label.text() for label in _labels(_page(bench)) if "<a href" in label.text()]
@@ -464,7 +517,12 @@ class TestWay:
 
 def test_every_text_of_the_page_is_translated() -> None:
     texts = {*CATEGORY_LABELS.values(), *(title for title, _ in company_texts._YEARLY_FIGURES)}
-    for source in (company_page, company_report, company_texts):
+    study = company_study
+    for known in (study._MOVES, study._FALL_CAUSES, study._RISE_CAUSES, study._RANGES):
+        texts.update(known.values())
+    texts |= {*study._NEEDS.values(), *study._NO_EXPECTATION.values(), study._BOTH}
+    texts |= {"Depuis son plus haut du {day}", "Depuis le {day}"}
+    for source in (company_page, company_report, company_study, company_texts):
         for node in ast.walk(ast.parse(inspect.getsource(source))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
                 (argument,) = node.args

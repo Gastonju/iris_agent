@@ -23,6 +23,7 @@ from modules.portfolio.entities.comparison import (
 )
 from modules.portfolio.entities.insight import Insight, Trend
 from modules.portfolio.entities.metric import ENGINE_VERSION, Category, Metric
+from modules.portfolio.entities.price_story import Expectation
 from modules.portfolio.entities.profile import FinancialProfile
 from modules.portfolio.entities.statement import Amount, Caveat, Quantity, Reason, Statement
 from modules.portfolio.entities.wording import (
@@ -33,6 +34,7 @@ from modules.portfolio.entities.wording import (
     REASONS,
     REJECTIONS,
 )
+from modules.portfolio.use_cases.expect_growth import GROWTH_YEARS, LATER_GROWTH
 
 # À augmenter si une clé change de nom ou de sens. En ajouter une ne casse aucun lecteur.
 FORMAT_VERSION = 1
@@ -54,7 +56,7 @@ class Nature(StrEnum):
 
 
 def export_profile(profile: FinancialProfile) -> Row:
-    """Range une fiche dans ses onze parties.
+    """Range une fiche dans ses douze parties.
 
     Args:
         profile: Fiche calculée.
@@ -72,6 +74,7 @@ def export_profile(profile: FinancialProfile) -> Row:
         **{category.value: _category(profile, category) for category in Category},
         "historical_trends": [_trend(t, _past_of(profile, t)) for t in profile.trends],
         "financial_insights": _insights(profile),
+        "outlook": _outlook(profile),
         "data_quality": _quality(profile),
     }
 
@@ -259,6 +262,32 @@ def _insight(insight: Insight) -> Row:
     }
 
 
+def _outlook(profile: FinancialProfile) -> Row:
+    """Ce qui regarde la suite : jamais une prévision, seulement ce que le prix suppose."""
+    return {
+        "expectation": profile.expectation and _expectation(profile.expectation),
+        "share_growth": write_share(profile.share_growth),
+        "next_report": profile.next_report and profile.next_report.isoformat(),
+    }
+
+
+def _expectation(found: Expectation) -> Row:
+    return {
+        "method": found.method.value,
+        "cases": [
+            {"wanted": write_share(case.wanted), "needed": write_share(case.needed)}
+            for case in found.cases
+        ],
+        "growth_years": GROWTH_YEARS,
+        "later_growth": write_share(LATER_GROWTH),
+        "actual": write_share(found.actual),
+        "actual_years": found.actual_years,
+        "unusual": write_share(found.unusual),
+        "is_cyclical": found.is_cyclical,
+        "reason": found.reason and found.reason.value,
+    }
+
+
 def _anomaly(check: AnomalyCheck) -> Row:
     return {
         "id": check.rule.id,
@@ -373,6 +402,15 @@ def _texts(found: Iterable[_Key], texts: Mapping[_Key, str]) -> list[Row]:
 
 def _days(period: tuple[date, date]) -> list[str]:
     return [day.isoformat() for day in period]
+
+
+def write_share(value: float | None) -> str | None:
+    """Part ou multiple tiré d'un cours, à quatre décimales : la suite n'aurait aucun sens.
+
+    Args:
+        value: Le nombre, `None` s'il est inconnu.
+    """
+    return None if value is None else _text(Decimal(f"{value:.4f}"))
 
 
 def _optional(value: Decimal | None) -> str | None:
