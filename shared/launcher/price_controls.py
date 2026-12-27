@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any, Protocol
 
+from shared.launcher.fund_controls import InsideItem
 from shared.launcher.holdings_controls import RiskItem
 from shared.module_status import ModuleStatus
 
@@ -109,6 +110,11 @@ class PriceSheetItem(Protocol):
     @property
     def is_world(self) -> bool:
         """C'est lui, le fonds Monde."""
+        ...
+
+    @property
+    def inside(self) -> InsideItem | None:
+        """Ce qu'il contient, si c'est un fonds dont Iris connaît l'indice."""
         ...
 
 

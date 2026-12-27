@@ -14,18 +14,18 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QVBoxLayout
 
 from shared.i18n import long_date, tr
 from shared.launcher.confirm_dialog import confirm
+from shared.launcher.fund_cards import build_ownership_card, currency_name
 from shared.launcher.holdings_controls import (
     LineItem,
     PurchaseItem,
     ReviewItem,
     RiskItem,
     ShockItem,
-    SliceItem,
     ValuationItem,
 )
 from shared.launcher.holdings_form import REFUSED, PurchaseForm, plain_number
 from shared.launcher.holdings_import import PROBLEM_TEXTS, StatementReview
-from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
+from shared.launcher.ideas_page import money, number, percent
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.securities_page import DAILY_BET
@@ -49,6 +49,8 @@ _FUND = "fund"
 _GREEN, _AMBER, _RED = "green", "amber", "red"
 # Le fichier des courtiers, et rien d'autre.
 _FILES = "(*.csv *.txt *.tsv *.xlsx *.pdf)"
+# Au-delà, une carte de barres devient une longue liste.
+_SHOWN_CURRENCIES = 6
 # Un effet de change plus petit que cela n'apprend rien.
 _CLEAR_EXCHANGE = 0.005
 
@@ -330,6 +332,8 @@ class HoldingsPage(QWidget):
         row.addWidget(self._currencies(valuation), 1)
         row.addWidget(self._places(valuation), 1)
         widgets.append(columns)
+        if review.ownership is not None:
+            widgets.append(build_ownership_card(self._theme, review.ownership))
         if risk is None:
             widgets.append(self._too_young())
         else:
@@ -554,9 +558,12 @@ class HoldingsPage(QWidget):
                 "les as achetés : un ETF américain acheté en euros dépend du dollar."
             ),
         )
-        for part in valuation.currencies:
-            name = CURRENCY_LABELS.get(part.code, part.code)
-            layout.addWidget(self._bar(tr(name) if part.code else tr(_SEVERAL_CURRENCIES), part))
+        shown = valuation.currencies[:_SHOWN_CURRENCIES]
+        for part in shown:
+            name = currency_name(part.code) if part.code else tr(_SEVERAL_CURRENCIES)
+            layout.addWidget(self._bar(name, part.share))
+        if rest := sum(part.share for part in valuation.currencies[len(shown) :]):
+            layout.addWidget(self._bar(tr("Autres monnaies"), rest))
         layout.addStretch(1)
         return card
 
@@ -564,21 +571,21 @@ class HoldingsPage(QWidget):
         card, layout = self._card(
             tr("Où est ton argent"),
             tr(
-                "D'après le pays de chaque société et le nom de chaque fonds. Iris n'a pas la "
-                "liste de ce que contiennent les fonds : elle n'est pas gratuite."
+                "D'après le pays de chaque société. Pour un fonds, d'après son contenu si Iris "
+                "connaît son indice, sinon d'après son nom."
             ),
         )
         for part in valuation.places:
-            layout.addWidget(self._bar(tr(PLACE_LABELS[part.code]), part))
+            layout.addWidget(self._bar(tr(PLACE_LABELS[part.code]), part.share))
         layout.addStretch(1)
         return card
 
-    def _bar(self, name: str, part: SliceItem) -> QWidget:
+    def _bar(self, name: str, share: float) -> QWidget:
         theme = self._theme
         return LabeledProgress(
             name,
-            percent(part.share),
-            part.share,
+            percent(share),
+            share,
             bar_color=theme.teal,
             label_color=theme.slate_700,
             value_color=theme.slate_600,
@@ -623,10 +630,8 @@ class HoldingsPage(QWidget):
         for shock in shocks:
             row = QHBoxLayout()
             row.setSpacing(12)
-            about = CURRENCY_LABELS.get(shock.about, shock.about)
-            text = tr(SHOCK_TEXTS[shock.kind]).format(
-                fall=percent(-shock.fall), about=tr(about) if shock.kind == "currency" else about
-            )
+            about = currency_name(shock.about) if shock.kind == "currency" else shock.about
+            text = tr(SHOCK_TEXTS[shock.kind]).format(fall=percent(-shock.fall), about=about)
             row.addWidget(make_paragraph(text, theme.slate_700), 1)
             loss = money(-shock.loss, currency, 0)
             # Des fonds mélangent plusieurs monnaies : leur part de celle-ci n'est pas connue.
@@ -771,7 +776,7 @@ def _exchange_text(line: LineItem) -> str:
     return tr("Dont {price} venus du titre, et {exchange} de sa monnaie ({name}).").format(
         price=money(gain.from_price, gain.currency, 0, signed=True),
         exchange=money(gain.from_exchange, gain.currency, 0, signed=True),
-        name=tr(CURRENCY_LABELS.get(own, own)),
+        name=currency_name(own),
     )
 
 

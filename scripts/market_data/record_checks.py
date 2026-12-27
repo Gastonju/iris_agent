@@ -17,6 +17,7 @@ from itertools import pairwise
 from typing import Any
 
 from modules.portfolio.adapters.published_accounts import UnreadableAccounts
+from modules.portfolio.adapters.published_contents import UnreadableContents, read_contents
 from modules.portfolio.adapters.published_economy import UnreadableEconomy, read_economy
 from modules.portfolio.adapters.published_groups import UnreadableGroup, read_member
 from modules.portfolio.adapters.published_histories import UnreadableHistories, read_histories
@@ -223,6 +224,20 @@ def check_young_companies(content: Mapping[str, Any], today: date) -> dict[str, 
     except UnreadableYoungCompanies as error:
         return {"young": str(error)}
     return {}
+
+
+def check_fund_contents(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle le contenu des indices, en le relisant comme le fera l'application."""
+    try:
+        read_contents(content, today)
+    except UnreadableContents as error:
+        return {"fund_contents": str(error)}
+    return {}
+
+
+def count_indexes(content: Mapping[str, Any]) -> int:
+    """Nombre d'indices d'un fichier déjà contrôlé."""
+    return len(content["book"]["indexes"])
 
 
 def check_rates(content: Mapping[str, Any], today: date) -> dict[str, str]:

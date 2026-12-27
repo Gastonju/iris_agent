@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Place
@@ -31,6 +31,7 @@ from shared.launcher.price_page import PricePage, Title
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
 from shared.ui_theme.theme import THEMES, theme_manager
+from tests._funds import FUND_PAGE, contents_book
 from tests._holdings import (
     LVMH,
     SP500,
@@ -262,6 +263,7 @@ def _page(module: Portfolio, title: Title, theme: str = "light") -> PricePage:
 
 
 _AMERICAN = Title(SP500, SP500_NAME, "fund", "kept")
+_WORLD = Title(WORLD, WORLD_NAME, "fund", "kept")
 
 
 class TestPage:
@@ -284,9 +286,44 @@ class TestPage:
             "ceux du fonds Monde",
             "Une semaine sur vingt, il a perdu plus de 2,0 %.",
             "Il bouge presque toujours avec le fonds Monde (100 % de ses mouvements)",
-            "aucune source gratuite ne permet de les montrer",
+            "D'après le nom du fonds : Iris ne connaît pas son contenu.",
+            "Iris ouvre seulement les fonds qui suivent un grand indice",
         ):
             assert text in said, text
+
+    def test_what_is_inside_a_fund(self, make: Make) -> None:
+        page = _page(make(contents=contents_book()), _WORLD)
+        said = shown_text(page)
+        for text in (
+            "Ce qu'il y a dedans (estimation)",
+            "100 sociétés. Les 3 plus grosses pèsent 60 % du fonds.",
+            "Apple Inc.\n30,0 %",
+            "Pays\nÉtats-Unis\n50,0 %\nJapon\n30,0 %\nFrance\n12,0 %\nPays inconnu",
+            "Monnaies\nDollar américain\n60,0 %",
+            "un fonds américain qui suit le même indice, MSCI World",
+            "son rapport du 31 août 2026",
+            "aucune source gratuite ne permet de les montrer",
+            "Source: U.S. Securities and Exchange Commission (EDGAR).",
+        ):
+            assert text in said, text
+        assert "Iris ne connaît pas son contenu" not in said and "swap" not in said
+        assert any(f'href="{FUND_PAGE}"' in label.text() for label in page.findChildren(QLabel))
+
+    def test_one_country_needs_no_list_of_countries(self, make: Make) -> None:
+        said = shown_text(_page(make(contents=contents_book()), _AMERICAN))
+        assert "Les plus grosses sociétés" in said
+        assert "Pays\n" not in said and "Monnaies\n" not in said
+
+    @pytest.mark.parametrize(
+        ("name", "text"),
+        [
+            ("Amundi MSCI USA UCITS ETF", "qui suit un indice voisin de MSCI USA"),
+            ("Amundi PEA S&P 500 UCITS ETF Acc", "reçoit sans doute le résultat de l'indice par"),
+        ],
+    )
+    def test_what_the_estimate_is_worth(self, make: Make, name: str, text: str) -> None:
+        module = make(contents=contents_book())
+        assert text in shown_text(_page(module, Title(SP500, name, "fund", "kept")))
 
     def test_the_figures_follow_the_chosen_currency(self, make: Make) -> None:
         module = make()

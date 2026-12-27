@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, Signal
 
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
 from modules.portfolio.adapters.shared_feeds import Edition
+from modules.portfolio.entities.fund_contents import ContentsBook
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.rate_book import RateBook
 
@@ -22,10 +23,23 @@ Run = Callable[[Callable[[], None]], None]
 
 @dataclass(frozen=True)
 class Market:
-    """Cours et taux de change."""
+    """Cours, taux de change, et ce que contiennent les grands indices.
+
+    Attributes:
+        prices: Cours de chaque semaine.
+        rates: Taux de change.
+        contents: Contenu des indices, `None` s'il n'est jamais arrivé : tout le reste marche sans.
+    """
 
     prices: Edition[HistoryBook]
     rates: Edition[RateBook]
+    contents: Edition[ContentsBook] | None = None
+
+    @property
+    def notices(self) -> tuple[str, ...]:
+        """Mentions demandées par leurs fournisseurs, une seule fois chacune."""
+        received = (self.prices, self.rates, self.contents)
+        return tuple(dict.fromkeys(text for part in received if part for text in part.notices))
 
 
 class MarketPrices(QObject):
@@ -62,10 +76,8 @@ class MarketPrices(QObject):
 
     @property
     def notices(self) -> tuple[str, ...]:
-        """Mentions demandées par les fournisseurs des cours et des taux."""
-        if self._market is None:
-            return ()
-        return tuple(dict.fromkeys((*self._market.prices.notices, *self._market.rates.notices)))
+        """Mentions demandées par les fournisseurs de ces données."""
+        return () if self._market is None else self._market.notices
 
     def ask(self) -> None:
         """Lit la copie de ce PC, puis va chercher les cours du jour, une fois par jour."""

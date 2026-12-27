@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from modules.portfolio.adapters.published_contents import read_contents, write_contents
 from modules.portfolio.adapters.published_economy import read_economy, write_economy
 from modules.portfolio.adapters.published_groups import UnreadableGroup, read_member
 from modules.portfolio.adapters.published_histories import read_histories, write_histories
@@ -36,6 +37,7 @@ from modules.portfolio.entities.trend import Caveat
 from shared.web_file import WebFile
 from tests._companies import american, group_files
 from tests._economy import economy_book
+from tests._funds import contents_book
 from tests._holdings import FULL_YEAR, WORLD, closes, price_book, wave
 from tests._ideas import APPLE, book, edition, idea
 from tests._news import news_book
@@ -54,6 +56,7 @@ _FILES: dict[str, tuple[dict[str, Any], Callable[..., Any]]] = {
     "news": (write_news(news_book()), read_news),
     "economy": (write_economy(economy_book()), read_economy),
     "young": (write_young(young_book()), read_young),
+    "contents": (write_contents(contents_book()), read_contents),
     "rates": (write_rates(rates()), read_rates),
     "histories": (
         write_histories(price_book({WORLD: closes(wave(1, weeks=FULL_YEAR))})),
@@ -89,7 +92,7 @@ class TestAdditions:
         content, read = _content(name)
         assert read(content | {"added_later": 1}, TODAY) == read(content, TODAY)
 
-    @pytest.mark.parametrize("name", ["ideas", "trends", "news", "economy", "young"])
+    @pytest.mark.parametrize("name", ["ideas", "trends", "news", "economy", "young", "contents"])
     def test_one_more_field_at_every_level(self, name: str) -> None:
         content, read = _content(name)
         assert read(_with_extras(content), TODAY) == read(content, TODAY)

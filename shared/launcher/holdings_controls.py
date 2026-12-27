@@ -7,6 +7,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
+from shared.launcher.fund_controls import OwnershipItem
+
 
 class PurchaseItem(Protocol):
     """Un achat."""
@@ -457,6 +459,11 @@ class ReviewItem(Protocol):
     @property
     def shocks(self) -> Sequence[ShockItem]:
         """Ce que coûteraient de mauvaises nouvelles."""
+        ...
+
+    @property
+    def ownership(self) -> OwnershipItem | None:
+        """Ce que la personne possède à travers ses fonds, `None` si aucun n'a pu être ouvert."""
         ...
 
 

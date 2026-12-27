@@ -1,7 +1,7 @@
 """Fiche d'un titre d'après ses cours : un ETF, ou une action dont Iris n'a pas les comptes.
 
-La page dit aussi ce qu'Iris ne sait pas d'un fonds, faute de source gratuite : sa composition et sa
-taille. Rien n'y est jugé bon à acheter ou à vendre.
+La page montre ce que contient un fonds quand Iris reconnaît son indice, et dit ce qu'Iris ne sait
+pas. Rien n'y est jugé bon à acheter ou à vendre.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
+from shared.launcher.fund_cards import build_inside_card, currency_name
 from shared.launcher.holdings_page import PLACE_LABELS
 from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
 from shared.launcher.price_chart import PriceChart
@@ -120,8 +121,10 @@ class PricePage(QWidget):
         title, sheets = self._title, self._portfolio.price_sheets
         sheet = sheets.read(title.isin, title.name, title.kind)
         if sheet is not None:
-            cards = (self._header, self._path, self._exposure, self._risk, self._to_check)
-            return [*(build(sheet) for build in cards), self._small_print(sheet)]
+            cards = [self._header(sheet), self._path(sheet), self._exposure(sheet)]
+            if sheet.inside is not None:
+                cards.append(build_inside_card(self._theme, sheet.inside))
+            return [*cards, self._risk(sheet), self._to_check(sheet), self._small_print(sheet)]
         if sheets.status is ModuleStatus.STARTING:
             return [build_message_card(self._theme, tr("Iris va chercher les cours…"), "")]
         if sheets.status is ModuleStatus.UNAVAILABLE:
@@ -274,13 +277,12 @@ class PricePage(QWidget):
     # ─── À vérifier ───────────────────────────────────────────────────────────
 
     def _to_check(self, sheet: PriceSheetItem) -> QWidget:
-        del sheet
         card, layout = self._card(tr("Ce qu'Iris ne sait pas, et où le trouver"))
-        for text in self._gaps():
+        for text in self._gaps(is_opened=sheet.inside is not None):
             layout.addWidget(make_paragraph(text, self._theme.slate_700))
         return card
 
-    def _gaps(self) -> list[str]:
+    def _gaps(self, is_opened: bool) -> list[str]:
         if self._title.kind != FUND:
             if self._portfolio.companies.knows(self._title.isin):
                 return [
@@ -303,9 +305,14 @@ class PricePage(QWidget):
                 "suivent la même chose, c'est la première différence à regarder."
             ),
             tr(
-                "Sa composition exacte, sa taille et l'écart avec son indice : aucune source "
-                "gratuite ne permet de les montrer ici. Ils sont sur le site de la société qui "
-                "gère le fonds."
+                "Sa liste exacte, sa taille et l'écart avec son indice : aucune source gratuite ne "
+                "permet de les montrer ici. Ils sont sur le site de la société qui gère le fonds."
+            )
+            if is_opened
+            else tr(
+                "Ce qu'il contient : Iris ouvre seulement les fonds qui suivent un grand indice, "
+                "sans filtre ni sélection. Sa liste, sa taille et l'écart avec son indice sont sur "
+                "le site de la société qui gère le fonds."
             ),
             tr(
                 "Ses frais et ce qu'il suit sont aussi dans son « document d'informations clés », "
@@ -396,7 +403,7 @@ def _exposure_texts(sheet: PriceSheetItem, is_fund: bool) -> list[str]:
         ]
     texts = [tr("Endroit : {place}.").format(place=tr(PLACE_LABELS[known.place]))]
     code = known.currency
-    name = tr(CURRENCY_LABELS.get(code, code)) if code else ""
+    name = currency_name(code) if code else ""
     if known.is_hedged:
         texts.append(
             tr(
@@ -421,7 +428,8 @@ def _exposure_texts(sheet: PriceSheetItem, is_fund: bool) -> list[str]:
     else:
         texts.append(tr("Monnaie : {currency}, celle que tu as choisie.").format(currency=name))
     if is_fund:
-        texts.append(tr("D'après le nom du fonds. Sa composition exacte n'est pas gratuite."))
+        if sheet.inside is None:
+            texts.append(tr("D'après le nom du fonds : Iris ne connaît pas son contenu."))
     elif code is not None:
         texts.append(
             tr(

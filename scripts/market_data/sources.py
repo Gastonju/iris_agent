@@ -418,6 +418,17 @@ SEC_RAISES = Source(
     sec.NOTICE,
     caveat="Form D notices are written by the companies themselves. The SEC does not check them.",
 )
+SEC_FUNDS = Source(
+    "sec_funds",
+    _SEC,
+    "https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets",
+    Licence.VERIFIED,
+    _SEC_REUSE,
+    date(2026, 12, 27),
+    sec.NOTICE,
+    caveat="Holdings of American funds that follow the same index as many European ones, or a close"
+    " one. The holdings of a European fund may differ.",
+)
 # Les faits sont libres de réutilisation. Le titre et la description des projets restent aux
 # sociétés : ils ne sont ni gardés, ni publiés.
 CORDIS = Source(
@@ -461,6 +472,7 @@ SOURCES = (
     *ECONOMY_INPUTS,
     ECONOMY,
     HISTORIES,
+    SEC_FUNDS,
     COMPANY_DIRECTORY,
     *YOUNG_INPUTS,
     YOUNG_COMPANIES,

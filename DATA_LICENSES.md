@@ -36,6 +36,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 | SEC, registre des dépôts (`sec_registers`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, levées de fonds (`sec_raises`) | `verified` | 2026-12-26 | Oui | Oui |
+| SEC, contenu des fonds américains (`sec_funds`) | `verified` | 2026-12-27 | Oui | Oui |
 | CORDIS, sociétés aidées par l'Union (`cordis`) | `restricted` | 2026-12-26 | Les faits oui ; jamais le titre ni la description d'un projet | **Pas avant d'avoir la réponse sur les noms** |
 | Jeunes sociétés réunies par Iris (`young_companies`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 
@@ -552,6 +553,26 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Exactitude** : les sociétés remplissent elles-mêmes cette déclaration, et la SEC écrit « *we cannot
   guarantee the accuracy of the data sets* ». La page le dit : c'est ce qu'elles ont déclaré.
 - **Limite commerciale** : aucune trouvée.
+
+## SEC, contenu des fonds américains : `sec_funds`
+
+- **Statut** : `verified`, relu le 2026-12-27.
+- **Preuve** : la même page que pour les comptes des sociétés, [questions fréquentes de la SEC](https://www.sec.gov/about/webmaster-frequently-asked-questions) :
+  « *All Government-created content on sec.gov and EDGAR public filing content are free to access and
+  reuse.* »
+- **Données** : les [rapports N-PORT](https://www.sec.gov/data-research/sec-markets-data/form-n-port-data-sets)
+  de 33 fonds américains, que chacun dépose quatre fois par an avec la liste de ses lignes. Iris publie
+  le nom de ces fonds, la date et le lien de chaque rapport, leurs 500 plus grosses sociétés avec leur
+  part, et la part de chaque pays et de chaque monnaie.
+- **Ce qui n'est jamais publié** : les numéros CUSIP, qui appartiennent à une société qui les vend, ni
+  un code ISIN lu dans ces rapports. Les seuls codes gardés sont déjà dans la liste de l'ESMA.
+- **Ce n'est pas la composition officielle d'un indice.** Les sociétés qui fabriquent les indices (MSCI,
+  S&P, FTSE Russell…) vendent leurs listes. Iris montre ce qu'un fonds a déclaré détenir, et cite le nom de
+  l'indice seulement pour dire ce que ce fonds suit. **À faire confirmer par un juriste avant une offre
+  payante**, avec le reste.
+- **Exactitude** : un fonds européen qui suit le même indice peut contenir autre chose. La page écrit donc
+  « estimation », donne la date du rapport, et dit quand il s'agit d'un indice voisin.
+- **Limite commerciale** : aucune trouvée chez la SEC.
 
 ## CORDIS, sociétés aidées par l'Union européenne : `cordis`
 

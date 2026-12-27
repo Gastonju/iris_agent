@@ -26,7 +26,9 @@ VERSION = 1
 _CIK = re.compile(r"[1-9]\d{0,9}")
 _CURRENCY = re.compile(r"[A-Z]{3}")
 # Les seules pages vers lesquelles la page d'Iris peut envoyer.
-_FILING = re.compile(r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d{18}/[\d-]{20}-index\.htm")
+FILING_PAGE = re.compile(
+    r"https://www\.sec\.gov/Archives/edgar/data/\d+/\d{18}/[\d-]{20}-index\.htm"
+)
 _PROJECT = re.compile(r"https://cordis\.europa\.eu/project/id/\d{6,12}")
 _FIRST_YEAR = 1900
 _LONGEST_PERIOD_MONTHS = 13
@@ -76,7 +78,7 @@ def _check_book(book: YoungBook, today: date) -> None:
     require_different([arrival.company for arrival in book.arrivals], "société en double")
     for arrival in book.arrivals:
         _check_arrival(arrival, today)
-    for companies, page in ((book.raised, _FILING), (book.aided, _PROJECT)):
+    for companies, page in ((book.raised, FILING_PAGE), (book.aided, _PROJECT)):
         require_different([company.page for company in companies], "document en double")
         for company in companies:
             _check_private(company, page, today)
@@ -85,7 +87,7 @@ def _check_book(book: YoungBook, today: date) -> None:
 def _check_arrival(arrival: Arrival, today: date) -> None:
     require(bool(_CIK.fullmatch(arrival.company)), "code de société impossible")
     require(is_valid_isin(arrival.isin) and bool(arrival.name.strip()), "société mal décrite")
-    require(bool(_FILING.fullmatch(arrival.page)), "adresse inattendue")
+    require(bool(FILING_PAGE.fullmatch(arrival.page)), "adresse inattendue")
     require(bool(_CURRENCY.fullmatch(arrival.currency)), "devise impossible")
     require(max(arrival.day, arrival.accounts_end, arrival.price_day) <= today, "date impossible")
     require(1 <= arrival.months <= _LONGEST_PERIOD_MONTHS, "durée impossible")

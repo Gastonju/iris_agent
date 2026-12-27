@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QLocale
+
 from shared.i18n import translator
 
 _FRENCH = {
@@ -28,6 +30,7 @@ _FRENCH = {
     "Denmark": "Danemark",
     "Egypt": "Égypte",
     "Estonia": "Estonie",
+    "Faroe Islands": "Îles Féroé",
     "Finland": "Finlande",
     "Georgia": "Géorgie",
     "Germany": "Allemagne",
@@ -78,6 +81,27 @@ _FRENCH = {
     "United States": "États-Unis",
     "Vietnam": "Viêt Nam",
 }
+
+
+# Qt donne à ces pays un nom que presque personne n'emploie.
+_USUAL = {
+    "Czechia": "Czech Republic",
+    "Hong Kong SAR China": "Hong Kong",
+    "Türkiye": "Turkey",
+}
+
+
+def country_of(code: str) -> str:
+    """Nom d'un pays dans la langue d'Iris, d'après son code.
+
+    Args:
+        code: Ses deux lettres, comme `FR`. Un code inconnu est rendu tel quel.
+    """
+    territory = QLocale.codeToTerritory(code)
+    if territory is QLocale.Country.AnyTerritory:
+        return code
+    english = QLocale.territoryToString(territory)
+    return country_name(_USUAL.get(english, english))
 
 
 def country_name(english: str) -> str:

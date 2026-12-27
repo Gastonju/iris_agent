@@ -41,6 +41,7 @@ from scripts.market_data import (
     euronext_prices,
     european_startups,
     french_accounts,
+    fund_contents,
     futures_positions,
     gas_storage,
     histories,
@@ -1302,6 +1303,7 @@ class TestJob:
             (economy, "prepare_economy", source("economy", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
             (histories, "prepare_histories", source("histories", None)),
+            (fund_contents, "update_contents", source("funds", None)),
             (stock_debuts, "read_registers", source("registers", registers)),
             (private_raises, "read_raises", source("raises", Raises((raised(),), _DAY))),
             (european_startups, "read_startups", source("startups", (aided(),))),
@@ -1375,7 +1377,7 @@ class TestJob:
         everything = (
             "euronext france companies accounts prices sparcero releases rates press "
             "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
-            "registers raises startups young".split()
+            "funds registers raises startups young".split()
         )
         blocked = {
             "down": (*everything, "securities"),
@@ -1489,6 +1491,7 @@ class TestJob:
             (("trends",), {"trends"}, set()),
             # Sans elle, une société cotée passerait pour une société qui ne l'est pas.
             (("securities",), {"esma_securities"}, {"cordis"}),
+            (("funds",), {"sec_funds"}, set()),
             (("registers",), {"sec_registers"}, {"sec_raises"}),
             (("raises",), {"sec_raises"}, set()),
             (("startups",), {"cordis"}, set()),
@@ -1538,7 +1541,7 @@ class TestJob:
         everything = (
             "euronext france companies sec rates securities press "
             "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
-            "registers young".split()
+            "funds registers young".split()
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
@@ -1565,6 +1568,7 @@ class TestJob:
                     "sec_reference_prices",
                     "sec_releases",
                     "sec_registers",
+                    "sec_funds",
                 },
             ),
             (

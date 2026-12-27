@@ -2038,6 +2038,84 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Obligations américaines": "US bonds",
     "Dollar américain": "US dollar",
     "Livre sterling": "Pound sterling",
+    "Ce qu'il y a dedans (estimation)": "What's inside (estimate)",
+    "{n} sociétés. Les {top} plus grosses pèsent {share} du fonds.": (
+        "{n} companies. The {top} largest make up {share} of the fund."
+    ),
+    "Les plus grosses sociétés": "The largest companies",
+    "Monnaies": "Currencies",
+    "Pays inconnu": "Unknown country",
+    "Le reste": "The rest",
+    "D'après {fund}, un fonds américain qui suit le même indice, {index} : {report}.": (
+        "Based on {fund}, a US fund that tracks the same index, {index}: {report}."
+    ),
+    "D'après {fund}, un fonds américain qui suit un indice voisin de {index} : les plus gros "
+    "noms sont les mêmes, les parts peuvent différer. Source : {report}.": (
+        "Based on {fund}, a US fund that tracks an index close to {index}: the biggest names are "
+        "the same, the shares may differ. Source: {report}."
+    ),
+    "son rapport du {day}": "its report of {day}",
+    "Cet ETF reçoit sans doute le résultat de l'indice par contrat (« swap ») : il peut détenir "
+    "d'autres actions, mais c'est bien l'indice qui fait bouger son cours.": (
+        "This ETF probably receives the index's result through a contract (a “swap”): it may hold "
+        "other shares, but the index is what moves its price."
+    ),
+    "Ce que tu possèdes vraiment (estimation)": "What you really own (estimate)",
+    "Iris ouvre tes fonds et additionne chaque société. Les {n} plus grosses pèsent {share} de "
+    "ton argent.": (
+        "Iris opens your funds and adds up each company. The {n} largest make up {share} of your "
+        "money."
+    ),
+    "{share} en direct": "{share} directly",
+    "à travers un fonds": "through one fund",
+    "à travers {n} fonds": "through {n} funds",
+    " et ": " and ",
+    "Tes fonds se ressemblent-ils ?": "Are your funds alike?",
+    "{first} et {second} suivent le même indice.": "{first} and {second} track the same index.",
+    "{first} et {second} : au moins {share} en commun.": (
+        "{first} and {second}: at least {share} in common."
+    ),
+    "Quand deux fonds sont presque identiques, avoir les deux n'étale pas plus ton risque.": (
+        "When two funds are almost identical, holding both doesn't spread your risk any further."
+    ),
+    "D'après des fonds américains qui suivent les mêmes indices que les tiens, ou des indices "
+    "voisins. Le détail et la date sont dans la fiche de chaque fonds.": (
+        "Based on US funds that track the same indexes as yours, or close ones. The details and "
+        "the date are on each fund's page."
+    ),
+    "Contenu inconnu, donc non compté : {names}. Soit {share} de ton argent.": (
+        "Contents unknown, so not counted: {names}. That is {share} of your money."
+    ),
+    "Autres monnaies": "Other currencies",
+    "Couronne danoise": "Danish krone",
+    "Couronne suédoise": "Swedish krona",
+    "Dollar de Hong Kong": "Hong Kong dollar",
+    "Dollar de Singapour": "Singapore dollar",
+    "Dollar taïwanais": "Taiwan dollar",
+    "Won sud-coréen": "South Korean won",
+    "D'après le pays de chaque société. Pour un fonds, d'après son contenu si Iris connaît son "
+    "indice, sinon d'après son nom.": (
+        "Based on each company's country. For a fund, based on what it holds if Iris knows its "
+        "index, otherwise on its name."
+    ),
+    "D'après le nom du fonds : Iris ne connaît pas son contenu.": (
+        "Based on the fund's name: Iris doesn't know what it holds."
+    ),
+    "Sa liste exacte, sa taille et l'écart avec son indice : aucune source gratuite ne permet "
+    "de les montrer ici. Ils sont sur le site de la société qui gère le fonds.": (
+        "Its exact list, its size and the gap with its index: no free source allows showing them "
+        "here. They are on the website of the company that runs the fund."
+    ),
+    "Ce qu'il contient : Iris ouvre seulement les fonds qui suivent un grand indice, sans "
+    "filtre ni sélection. Sa liste, sa taille et l'écart avec son indice sont sur le site de la "
+    "société qui gère le fonds.": (
+        "What it holds: Iris only opens funds that track a major index, with no filter or "
+        "selection. Its list, its size and the gap with its index are on the website of the "
+        "company that runs the fund."
+    ),
+    "{first} et {second} : autour de {share} en commun.": (
+        "{first} and {second}: around {share} in common."
+    ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",
@@ -2598,13 +2676,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Corriger un achat": "Edit a purchase",
     "Cours de clôture jusqu'au {day}, convertis au taux officiel du jour.": (
         "Closing prices up to {day}, converted at the official rate of the day."
-    ),
-    (
-        "D'après le pays de chaque société et le nom de chaque fonds. Iris n'a pas la liste de ce "
-        "que contiennent les fonds : elle n'est pas gratuite."
-    ): (
-        "Based on each company's country and each fund's name. Iris doesn't have the list of what "
-        "funds hold: it isn't free."
     ),
     "D'autres titres correspondent : ajoute un mot, ou tape le code ISIN.": (
         "Other securities match: add a word, or type the ISIN code."
@@ -3546,9 +3617,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "nothing else moves, it loses 10% too."
     ),
     "Monnaie : {currency}, celle que tu as choisie.": "Currency: {currency}, the one you chose.",
-    "D'après le nom du fonds. Sa composition exacte n'est pas gratuite.": (
-        "Based on the fund's name. Its exact holdings are not free."
-    ),
     (
         "D'après son pays. Une grande société vend dans le monde entier : elle dépend donc aussi "
         "d'autres monnaies."
@@ -3619,13 +3687,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ): (
         "This fund multiplies each day's moves, or bets on a fall. After a few weeks, it can lose "
         "money even if the market is back where it started. It is not made to be kept."
-    ),
-    (
-        "Sa composition exacte, sa taille et l'écart avec son indice : aucune source gratuite ne "
-        "permet de les montrer ici. Ils sont sur le site de la société qui gère le fonds."
-    ): (
-        "Its exact holdings, its size and its gap with its index: no free source allows them to be "
-        "shown here. They are on the website of the company that runs the fund."
     ),
     (
         "Ses frais et ce qu'il suit sont aussi dans son « document d'informations clés », trois "

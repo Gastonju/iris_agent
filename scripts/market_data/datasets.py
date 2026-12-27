@@ -27,6 +27,7 @@ from scripts.market_data.record_checks import (
     check_company_groups,
     check_economy,
     check_french_years,
+    check_fund_contents,
     check_histories,
     check_ideas,
     check_news,
@@ -34,6 +35,7 @@ from scripts.market_data.record_checks import (
     check_releases,
     check_trends,
     check_young_companies,
+    count_indexes,
     count_tracked_ideas,
 )
 from scripts.market_data.sources import Source
@@ -225,6 +227,14 @@ ECONOMY = Family("economy.json.gz", sources.ECONOMY, completed=True, check=check
 # Seulement pour qui a rempli son portefeuille : l'application ne les demande pas avant.
 EXCHANGE_RATES = Family("exchange-rates.json.gz", sources.ECB_RATES, check=check_rates)
 HISTORIES = Family("histories.json.gz", sources.HISTORIES, check=check_histories)
+# Un rapport par trimestre et par fonds : ceux d'avant restent.
+FUND_CONTENTS = Family(
+    "fund-contents.json.gz",
+    sources.SEC_FUNDS,
+    completed=True,
+    check=check_fund_contents,
+    count=count_indexes,
+)
 # Trois listes, trois sources : celle qui a manqué garde sa liste de la veille.
 YOUNG_COMPANIES = Family(
     "young-companies.json.gz",
@@ -254,6 +264,7 @@ FAMILIES = (
     ECONOMY,
     EXCHANGE_RATES,
     HISTORIES,
+    FUND_CONTENTS,
     YOUNG_COMPANIES,
 )
 

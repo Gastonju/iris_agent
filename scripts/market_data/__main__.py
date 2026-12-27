@@ -53,6 +53,7 @@ from scripts.market_data import (
     euronext_prices,
     european_startups,
     french_accounts,
+    fund_contents,
     futures_positions,
     gas_storage,
     histories,
@@ -235,6 +236,7 @@ def main() -> int:
         sources.HISTORIES,
         lambda report: histories.prepare_histories(_sparcero_key(), directory, today, report),
     )
+    night.attempt(sources.SEC_FUNDS, lambda report: _update_fund_contents(night, report))
     _update_young_companies(night)
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
@@ -495,6 +497,13 @@ def _update_economy(night: _Night) -> None:
         sources.ECONOMY,
         lambda report: economy.prepare_economy(night.directory, today, report, fresh),
     )
+
+
+def _update_fund_contents(night: _Night, report: SourceReport) -> None:
+    contact = os.environ.get("SEC_CONTACT", "").strip()
+    if not contact:
+        raise ValueError(_NO_CONTACT)
+    fund_contents.update_contents(contact, night.directory, night.today, report)
 
 
 def _update_young_companies(night: _Night) -> None:

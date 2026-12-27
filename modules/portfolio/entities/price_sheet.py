@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from modules.portfolio.entities.fund_contents import Inside
 from modules.portfolio.entities.holding import Exposure
 from modules.portfolio.entities.risk import Risk
 from modules.portfolio.entities.security import SecurityKind
@@ -46,6 +47,7 @@ class PriceSheet:
         risk: Son risque, comme s'il était seul dans un portefeuille. `None` pour la même raison.
         broken_on: Jour d'un saut de prix que rien n'explique.
         is_world: Vrai si c'est lui, le fonds Monde.
+        inside: Ce qu'il contient, si c'est un fonds dont Iris connaît l'indice.
     """
 
     isin: str
@@ -63,3 +65,4 @@ class PriceSheet:
     risk: Risk | None
     broken_on: date | None
     is_world: bool
+    inside: Inside | None = None

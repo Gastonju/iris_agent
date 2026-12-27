@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.fund_contents import ContentsBook
 from modules.portfolio.entities.holding import Purchase, Valuation
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.risk import Review, Risk, Shock, ShockKind
 from modules.portfolio.entities.security import SecurityKind
+from modules.portfolio.use_cases.look_inside import find_ownership
 from modules.portfolio.use_cases.measure_risk import measure_risk
 from modules.portfolio.use_cases.value_holdings import value_holdings
 
@@ -24,6 +26,7 @@ def review_holdings(
     rates: RateBook,
     currency: Currency,
     risk_free: float | None,
+    contents: ContentsBook | None = None,
 ) -> Review:
     """Chiffre un portefeuille, son risque, et ce que lui coûteraient de mauvaises nouvelles.
 
@@ -33,10 +36,12 @@ def review_holdings(
         rates: Taux de change.
         currency: Devise voulue.
         risk_free: Ce que rapporte l'argent sans risque dans cette devise, `None` si inconnu.
+        contents: Ce que contiennent les grands indices, `None` si ce n'est pas arrivé.
     """
-    valuation = value_holdings(purchases, prices, rates, currency)
+    valuation = value_holdings(purchases, prices, rates, currency, contents)
     risk = measure_risk(valuation, prices, rates, risk_free)
-    return Review(valuation, risk, tuple(_shocks(valuation, risk)))
+    ownership = find_ownership(valuation.lines, contents)
+    return Review(valuation, risk, tuple(_shocks(valuation, risk)), ownership)
 
 
 def _shocks(valuation: Valuation, risk: Risk | None) -> Iterator[Shock]:

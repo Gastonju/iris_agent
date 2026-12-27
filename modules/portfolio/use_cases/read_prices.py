@@ -7,12 +7,14 @@ donc à une fiche et au portefeuille de la personne.
 from __future__ import annotations
 
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.fund_contents import ContentsBook
 from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.price_sheet import PriceSheet, Stretch
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.risk import Risk
 from modules.portfolio.entities.security import SecurityKind
+from modules.portfolio.use_cases.look_inside import look_inside
 from modules.portfolio.use_cases.measure_risk import (
     weekly_changes,
     weekly_steps,
@@ -34,6 +36,7 @@ def read_prices(
     rates: RateBook,
     currency: Currency,
     risk_free: float | None,
+    contents: ContentsBook | None = None,
 ) -> PriceSheet | None:
     """Prépare la fiche d'un titre.
 
@@ -45,6 +48,7 @@ def read_prices(
         rates: Taux de change.
         currency: Devise voulue.
         risk_free: Ce que rapporte l'argent sans risque dans cette devise, `None` si inconnu.
+        contents: Ce que contiennent les grands indices, `None` si ce n'est pas arrivé.
 
     Returns:
         `None` si Iris n'a pas de cours récent de ce titre, ou du fonds Monde.
@@ -79,6 +83,7 @@ def read_prices(
         risk=risk,
         broken_on=line.broken_on,
         is_world=isin == WORLD_FUND,
+        inside=look_inside(name, kind, contents),
     )
 
 

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
+from modules.portfolio.entities.fund_contents import Ownership
 from modules.portfolio.entities.holding import Valuation
 
 
@@ -148,8 +149,11 @@ class Review:
         valuation: Ce qu'il vaut, et de quoi il dépend.
         risk: Son risque, `None` s'il y a trop peu de recul.
         shocks: Ce que coûteraient de mauvaises nouvelles.
+        ownership: Ce que la personne possède vraiment à travers ses fonds, `None` si aucun n'a pu
+            être ouvert.
     """
 
     valuation: Valuation
     risk: Risk | None
     shocks: tuple[Shock, ...]
+    ownership: Ownership | None = None

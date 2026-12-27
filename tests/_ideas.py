@@ -11,6 +11,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from modules.portfolio.adapters.published_contents import write_contents
 from modules.portfolio.adapters.published_economy import write_economy
 from modules.portfolio.adapters.published_histories import write_histories
 from modules.portfolio.adapters.published_ideas import write_books
@@ -29,6 +30,7 @@ from modules.portfolio.entities.company_accounts import (
 from modules.portfolio.entities.corporate_action import PriceJump
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
+from modules.portfolio.entities.fund_contents import ContentsBook
 from modules.portfolio.entities.idea import (
     Abroad,
     Announcement,
@@ -55,6 +57,7 @@ from modules.portfolio.use_cases.prepare_statements import prepare_history
 from scripts.market_data.datasets import (
     ECONOMY,
     EXCHANGE_RATES,
+    FUND_CONTENTS,
     HISTORIES,
     IDEAS,
     NEWS,
@@ -304,6 +307,7 @@ def edition(
     rates: Mapping[date, Mapping[str, float]] | None = None,
     companies: Iterable[ListedCompany] | None = None,
     young: YoungBook | None = None,
+    contents: ContentsBook | None = None,
     stopped_on: date | None = None,
 ) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et les fichiers qu'il cite."""
@@ -327,6 +331,8 @@ def edition(
         write_companies(prepared, companies)
     if young is not None:
         write_json(prepared / YOUNG_COMPANIES.file_name(), write_young(young))
+    if contents is not None:
+        write_json(prepared / FUND_CONTENTS.file_name(), write_contents(contents))
     reports = {source.name: SourceReport() for source in SOURCES}
     datasets = stage(prepared, staged, generation, reports, None)
     write_manifest(staged, generation, datasets, reports, None, {})
