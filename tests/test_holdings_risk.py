@@ -105,6 +105,16 @@ def test_a_big_line_carries_more_risk_than_money() -> None:
     assert risk.concentration is Light.RED
 
 
+@pytest.mark.parametrize(
+    ("weight", "expected"),
+    [(0.249, Light.GREEN), (0.251, Light.AMBER), (0.399, Light.AMBER), (0.401, Light.RED)],
+)
+def test_the_company_light_follows_its_written_limits(weight: float, expected: Light) -> None:
+    # La société bouge comme le fonds : sa part du risque est celle de son argent.
+    risk = _risk({APPLE: weight, WORLD: 1 - weight}, {APPLE: closes(wave(1))})
+    assert risk.concentration is expected
+
+
 def test_a_line_that_moves_the_other_way_calms_the_rest() -> None:
     down = [-step for step in wave(2, 0.004)]
     risk = _risk({APPLE: 0.5, LVMH: 0.5}, {APPLE: closes(wave(2)), LVMH: closes(down)})

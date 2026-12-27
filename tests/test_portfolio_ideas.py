@@ -24,8 +24,9 @@ from modules.portfolio.entities.idea import (
     TradedPrice,
 )
 from modules.portfolio.entities.statement import StatementHistory
-from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas
+from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas, has_fallen
 from modules.portfolio.use_cases.follow_prices import (
+    Decline,
     measure_decline,
     measure_gain,
     moves_together,
@@ -417,6 +418,15 @@ class TestChoice:
         search = find_ideas([candidate("1", 1), candidate("2", listings=(short,))], TODAY)
         assert [found.moves_with for found in search.ideas] == [("2",), ("1",)]
 
+    @pytest.mark.parametrize(("link", "together"), [(0.399, ()), (0.4, ()), (0.401, ("2",))])
+    def test_the_same_bet_starts_above_its_limit(
+        self, monkeypatch: pytest.MonkeyPatch, link: float, together: tuple[str, ...]
+    ) -> None:
+        name = "modules.portfolio.use_cases.find_ideas.moves_together"
+        monkeypatch.setattr(name, lambda *_: link)
+        search = find_ideas([candidate("1", 1), candidate("2", 7)], TODAY)
+        assert next(i for i in search.ideas if i.company == "1").moves_with == together
+
     def test_ten_at_most_the_latest_accounts_then_by_name(self) -> None:
         first = date(2026, 11, 1)
         ideas = [
@@ -564,6 +574,10 @@ class TestPrices:
         assert found is not None
         assert (found.value, found.is_worst_case) == (pytest.approx(0.1), False)
         assert measure_gain(series, (split,), days[1], days[2]) is None
+
+    @pytest.mark.parametrize(("price", "expected"), [(70.01, False), (70.0, True), (69.99, True)])
+    def test_thirty_per_cent_lost_is_enough(self, price: float, expected: bool) -> None:
+        assert has_fallen(Decline(LAST_DAY, price, LAST_DAY, 100.0)) is expected
 
     def test_two_months_without_prices_are_not_one_step(self) -> None:
         # Les deux actions ont pris 30 % pendant le trou : un hasard, pas un lien.
