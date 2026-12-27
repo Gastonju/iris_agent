@@ -25,8 +25,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import partial
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QFontMetrics, QWheelEvent
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QFontMetrics, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from shared.app_paths import app_data_dir
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
 from shared.launcher.article_reader_screen import (
     READING_AI_DESCRIPTION,
@@ -496,6 +497,7 @@ class HomeWindow(QMainWindow):
         on_clear_cache: Callable[[], None] | None = None,
         work_list_provider: Callable[[], tuple[str, ...]] | None = None,
         on_work_item_removed: Callable[[str], None] | None = None,
+        on_history_cleared: Callable[[], bool] | None = None,
         on_replay_onboarding: Callable[[], None] | None = None,
         minimize_to_tray_on_close: bool = True,
         on_minimize_to_tray_toggled: Callable[[bool], None] | None = None,
@@ -601,6 +603,9 @@ class HomeWindow(QMainWindow):
                 travail ». `None` = liste vide.
             on_work_item_removed: Appelé avec l'élément que l'utilisateur
                 retire de cette liste (écran détail Focus Guard).
+            on_history_cleared: Efface tout l'historique de Focus Guard, après
+                confirmation. Rend faux si c'est impossible. `None` masque le
+                bouton.
             on_replay_onboarding: Appelé quand l'utilisateur demande à revoir
                 la présentation de premier lancement (réglage "Revoir la
                 présentation", écran "Réglages"). `None` masque le réglage.
@@ -657,6 +662,8 @@ class HomeWindow(QMainWindow):
         self._on_clear_cache_callback = on_clear_cache
         self._work_list_provider = work_list_provider
         self._on_work_item_removed_callback = on_work_item_removed
+        self._on_history_cleared = on_history_cleared
+        self._is_history_stuck = False
         self._on_replay_onboarding_callback = on_replay_onboarding
         # Décide si `closeEvent` masque la fenêtre (Iris continue en
         # arrière-plan, voir `shared.launcher.tray_icon.AppTrayIcon`) ou ferme
@@ -851,6 +858,9 @@ class HomeWindow(QMainWindow):
         kept = (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_PORTFOLIO_DETAIL)
         if self._active_screen not in kept:
             self._rebuild()
+            return
+        for page in (*self.findChildren(TodoPage), *self.findChildren(CalendarPage)):
+            page.follow_day()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
         """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
@@ -1373,12 +1383,11 @@ class HomeWindow(QMainWindow):
             "planBadgeLabel": tr("Plan actuel"),
             "planName": tr("Free"),
             "planDescription": self._upgrade_teaser(),
-            "upgradeLabel": tr("Passer à Pro"),
         }
         return SidebarQmlWidget(payload, on_nav_requested=self._navigate_from_qml, parent=self)
 
     def _upgrade_teaser(self) -> str:
-        """Texte d'accroche de mise à niveau, calculé depuis le catalogue réel.
+        """Ce qu'apporteront les prochaines offres, calculé depuis le catalogue réel.
 
         Évite un texte figé qui pourrait diverger du nombre réel de modules
         verrouillés (ex. après ajout d'un nouveau module au catalogue).
@@ -1392,7 +1401,7 @@ class HomeWindow(QMainWindow):
         if len(locked_modules) < 2:
             return ""
         first, second, *rest = locked_modules
-        return tr("Débloque {a}, {b} et {n} autres modules.").format(
+        return tr("Plus tard, avec Pro et Premium : {a}, {b} et {n} autres modules.").format(
             a=first.name, b=second.name, n=len(rest)
         )
 
@@ -1441,7 +1450,6 @@ class HomeWindow(QMainWindow):
                 dot_color=theme.green,
             )
         )
-        layout.addWidget(make_button(tr("Passer à Pro"), bg=theme.slate_900, fg=theme.white))
         return bar
 
     # ------------------------------------------------------------------ #
@@ -1646,8 +1654,10 @@ class HomeWindow(QMainWindow):
         plan_row = build_settings_row(
             theme,
             tr("Plan"),
-            tr("{plan} · {count} modules inclus").format(plan=tr("Free"), count=included),
-            make_button(tr("Passer à Pro"), bg=theme.teal, fg=theme.white),
+            tr("{plan} · {count} modules inclus. Pro et Premium n'existent pas encore.").format(
+                plan=tr("Free"), count=included
+            ),
+            QWidget(),
         )
         return build_settings_section(theme, tr("Compte"), [plan_row])
 
@@ -1723,7 +1733,7 @@ class HomeWindow(QMainWindow):
         soon_text = (
             tr("{n} bientôt disponible") if soon == 1 else tr("{n} bientôt disponibles")
         ).format(n=soon)
-        locked_text = tr("{n} à débloquer").format(n=locked)
+        locked_text = tr("{n} plus tard").format(n=locked)
         return f"{active_text} · {soon_text} · {locked_text}"
 
     def _build_module_filter_tabs(self, theme: Theme) -> QWidget:
@@ -1934,14 +1944,9 @@ class HomeWindow(QMainWindow):
             make_pill(section.plan.value.upper(), fg=badge_text, bg=badge_bg, size=11, bold=True)
         )
 
-        if module.is_soon:
-            layout.addWidget(
-                make_button(
-                    tr("M'avertir"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
-                )
-            )
-        else:
-            layout.addWidget(make_button(tr("Débloquer"), bg=theme.slate_900, fg=theme.white))
+        layout.addWidget(
+            make_pill(tr("Bientôt"), fg=theme.slate_500, bg=theme.slate_100, size=11, bold=True)
+        )
         return row
 
     def _build_plan_comparison(self, theme: Theme) -> QWidget:
@@ -1990,12 +1995,10 @@ class HomeWindow(QMainWindow):
         header = QHBoxLayout()
         header.addWidget(make_label(section.plan.value, color=text_color, size=16, bold=True))
         header.addStretch(1)
-        if is_current:
-            header.addWidget(
-                make_pill(
-                    tr("Plan actuel"), fg=theme.teal, bg=theme.teal_tint_active, size=10, bold=True
-                )
-            )
+        badge = tr("Plan actuel") if is_current else tr("Bientôt")
+        header.addWidget(
+            make_pill(badge, fg=theme.teal, bg=theme.teal_tint_active, size=10, bold=True)
+        )
         layout.addLayout(header)
 
         count = self._plan_cumulative_count(section.plan)
@@ -2012,12 +2015,6 @@ class HomeWindow(QMainWindow):
             layout.addWidget(make_label(module.name, color=text_color, size=12))
 
         layout.addStretch(1)
-        if not is_current:
-            label = tr("Passer à {plan}").format(plan=section.plan.value)
-            button_bg = theme.white if is_premium else theme.teal
-            button_fg = theme.slate_900 if is_premium else theme.white
-            button = make_button(label, bg=button_bg, fg=button_fg)
-            layout.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
         return card
 
     # ------------------------------------------------------------------ #
@@ -2360,15 +2357,7 @@ class HomeWindow(QMainWindow):
     # ------------------------------------------------------------------ #
 
     def _build_consents_screen(self, theme: Theme) -> QWidget:
-        """Construit l'écran "Consentements".
-
-        Les bascules, "Révoquer", "Exporter mes données" et "Tout effacer"
-        sont des contrôles de présentation uniquement : `shared/iris_memory`
-        (stockage réel des consentements) n'existe pas encore. CLAUDE.md
-        interdit toute suppression de données sans confirmation explicite
-        — quand ce stockage existera, "Tout effacer" devra ouvrir une
-        boîte de confirmation avant d'agir, jamais s'exécuter au clic.
-        """
+        """Construit l'écran "Consentements"."""
         content = QWidget()
         style_frame(content, "ui-consents-screen", f"background-color: {theme.bg_app};")
         layout = QVBoxLayout(content)
@@ -2584,29 +2573,18 @@ class HomeWindow(QMainWindow):
         return row
 
     def _build_consent_data_section(self, theme: Theme) -> QWidget:
-        """Construit la section "Tes données" (export / effacement)."""
-        control = QWidget()
-        control_row = QHBoxLayout(control)
-        control_row.setContentsMargins(0, 0, 0, 0)
-        control_row.setSpacing(8)
-        control_row.addWidget(
-            make_button(
-                tr("Exporter mes données"),
-                bg=theme.bg_card,
-                fg=theme.slate_700,
-                border=theme.slate_200,
-            )
+        """Construit la section "Tes données" : où elles sont, et de quoi les voir."""
+        open_folder = make_button(
+            tr("Ouvrir le dossier"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
         )
-        control_row.addWidget(
-            make_button(tr("Tout effacer"), bg=theme.bg_card, fg=DANGER_TEXT, border=DANGER_TEXT)
+        open_folder.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(app_data_dir())))
         )
         row = build_settings_row(
             theme,
             tr("Mémoire locale d'Iris"),
-            tr("Consentements, préférences et historique Focus Guard · {size}").format(
-                size=tr("2,4 Mo")
-            ),
-            control,
+            tr("Tes réglages, tes accords et ce que retiennent les modules, dans un seul dossier."),
+            open_folder,
         )
         return build_settings_section(theme, tr("Tes données"), [row])
 
@@ -2618,13 +2596,6 @@ class HomeWindow(QMainWindow):
         """Construit la page de réglages du module Focus Guard.
 
         Accessible depuis le bouton "Configurer" de l'écran "Modules".
-        Tous les contrôles (horaires, mode, durées Pomodoro, bascules) sont
-        des valeurs de présentation : Focus Guard n'a pas encore de
-        configuration persistante réelle, voir `_build_module_hero_row`.
-        "Effacer l'historique" reste inerte pour la même raison que "Tout
-        effacer" sur l'écran "Consentements" (CLAUDE.md interdit toute
-        suppression de données sans confirmation explicite, et ce stockage
-        n'existe pas encore).
         """
         content = QWidget()
         style_frame(content, "ui-focus-guard-detail-screen", f"background-color: {theme.bg_app};")
@@ -2659,7 +2630,8 @@ class HomeWindow(QMainWindow):
                 theme, tr("Toujours du travail"), self._build_work_list_rows(theme)
             )
         )
-        layout.addWidget(self._build_focus_guard_data_section(theme))
+        if self._on_history_cleared is not None:
+            layout.addWidget(self._build_focus_guard_data_section(theme))
         layout.addStretch(1)
         return content
 
@@ -3026,15 +2998,29 @@ class HomeWindow(QMainWindow):
 
     def _build_focus_guard_data_section(self, theme: Theme) -> QWidget:
         """Construit la section "Données du module" (historique + effacement)."""
-        row = build_settings_row(
-            theme,
-            tr("Historique Focus Guard"),
-            tr("Sessions, distractions et classifications enregistrées localement."),
-            make_button(
-                tr("Effacer l'historique"), bg=theme.bg_card, fg=DANGER_TEXT, border=DANGER_TEXT
-            ),
+        clear = make_button(
+            tr("Effacer l'historique"), bg=theme.bg_card, fg=DANGER_TEXT, border=DANGER_TEXT
         )
+        clear.clicked.connect(self._clear_history)
+        text = "Sessions, distractions et classifications enregistrées localement."
+        if self._is_history_stuck:
+            text = "Iris n'a pas pu effacer l'historique. Réessaie dans un instant."
+        row = build_settings_row(theme, tr("Historique Focus Guard"), tr(text), clear)
         return build_settings_section(theme, tr("Données du module"), [row])
+
+    def _clear_history(self) -> None:
+        """Efface l'historique de Focus Guard, après avoir demandé."""
+        question = tr(
+            "Tes bilans du jour, de la semaine et du mois repartiront de zéro. Ta liste « Toujours "
+            "du travail » ne change pas. C'est définitif."
+        )
+        title = tr("Effacer l'historique de Focus Guard ?")
+        if self._on_history_cleared is None or not confirm(
+            self, title, question, tr("Effacer"), is_final=True
+        ):
+            return
+        self._is_history_stuck = not self._on_history_cleared()
+        self._refresh_live_data()
 
     # ------------------------------------------------------------------ #
     # Section héro (bilan Focus Guard)
