@@ -205,6 +205,33 @@ class TestDiffStats:
         assert files == ["assets/icon/icon.ico"]
         assert total == review_pr.BINARY_FILE_LINE_WEIGHT
 
+    def test_a_file_moved_out_of_a_sensitive_folder_stays_sensitive(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Avec le vrai `git` : c'est lui qui résume un déplacement en `{ancien => nouveau}`."""
+        monkeypatch.chdir(tmp_path)
+
+        def git(*arguments: str) -> str:
+            author = ("-c", "user.name=test", "-c", "user.email=test@example.invalid")
+            done = subprocess.run(
+                ["git", *author, *arguments], capture_output=True, text=True, check=True
+            )
+            return done.stdout.strip()
+
+        git("init", "-q")
+        (tmp_path / "relay").mkdir()
+        (tmp_path / "relay" / "worker.mjs").write_text("ligne\n" * 20, encoding="utf-8")
+        git("add", ".")
+        git("commit", "-q", "-m", "avant")
+        before = git("rev-parse", "HEAD")
+        (tmp_path / "docs").mkdir()
+        git("mv", "relay/worker.mjs", "docs/worker.mjs")
+        git("commit", "-q", "-m", "après")
+
+        files, _ = review_pr._diff_stats(before, git("rev-parse", "HEAD"))
+        assert sorted(files) == ["docs/worker.mjs", "relay/worker.mjs"]
+        assert review_pr._route(files, 2, has_issues=True) == "claude"
+
 
 class TestRoute:
     def test_none_when_the_review_found_no_issue(self) -> None:
@@ -233,15 +260,20 @@ class TestRoute:
             ".github/workflows/ci.yml",
             "shared/iris_memory/use_cases/manage_consent.py",
             "shared/billing/__init__.py",
+            "shared/ai_client.py",
+            "scripts/export_shared_key.py",
+            "modules/planner/adapters/sign_in.py",
         ],
     )
     def test_claude_for_a_sensitive_path_even_when_small(self, path: str) -> None:
         assert review_pr._route(["main.py", path], 2, has_issues=True) == "claude"
 
-    @pytest.mark.parametrize("folder", review_pr.SENSITIVE_PATH_PREFIXES)
-    def test_every_sensitive_folder_still_exists(self, folder: str) -> None:
-        """Un dossier renommé ou supprimé sort de la liste sans bruit : ce test le signale."""
-        assert (_ROOT / folder).is_dir(), f"{folder} : corriger SENSITIVE_PATH_PREFIXES"
+    @pytest.mark.parametrize("path", review_pr.SENSITIVE_PATH_PREFIXES)
+    def test_every_sensitive_path_still_exists(self, path: str) -> None:
+        """Un chemin renommé ou supprimé sort de la liste sans bruit : ce test le signale."""
+        found = _ROOT / path
+        is_there = found.is_dir() if path.endswith("/") else found.is_file()
+        assert is_there, f"{path} : corriger SENSITIVE_PATH_PREFIXES"
 
     def test_at_the_exact_threshold_still_routes_to_gemini(self) -> None:
         assert (
@@ -505,7 +537,9 @@ class TestMain:
     ) -> None:
         self._set_common_env(monkeypatch, tmp_path)
         monkeypatch.setattr(review_pr, "_pr_diff", lambda base, head: "+print('x')")
-        files = ["{old => new}/x.py", "a.py"]
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "a.py").touch()
+        files = ["moved_away.py", "a.py"]
         monkeypatch.setattr(review_pr, "_diff_stats", lambda base, head: (files, 5))
         monkeypatch.setattr(
             review_pr,

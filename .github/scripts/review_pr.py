@@ -58,7 +58,7 @@ RULES_PATH = Path(__file__).resolve().parent.parent / "pr-review-rules.md"
 # qu'aucun chemin ci-dessous n'est touché — sinon c'est Claude (voir
 # `_route`). Modules qui touchent à l'argent/une API volatile/la sécurité
 # (mêmes raisons que le découpage entities/use_cases/adapters, voir
-# CLAUDE.md), jamais corrigés tout seuls par un modèle gratuit. Un dossier
+# CLAUDE.md), jamais corrigés tout seuls par un modèle gratuit. Un chemin
 # cité qui n'existe plus fait échouer `tests/test_pr_review_script.py`.
 SENSITIVE_PATH_PREFIXES = (
     "modules/portfolio/",
@@ -67,6 +67,11 @@ SENSITIVE_PATH_PREFIXES = (
     "shared/billing/",
     "shared/security/",
     "shared/iris_memory/",  # les accords de l'utilisateur
+    "shared/ai_client.py",  # ce qui part vers l'IA, et la clé
+    "modules/planner/adapters/",  # l'accès aux comptes Google et Outlook
+    "scripts/export_shared_key.py",
+    "scripts/import_api_key_from_env.py",
+    "scripts/grant_consent.py",
     "relay/",  # le serveur qui détient la clé de l'IA
     ".github/",  # les contrôles eux-mêmes, dont cette liste
 )
@@ -128,7 +133,9 @@ def _diff_stats(base_sha: str, head_sha: str) -> tuple[list[str], int]:
         compte possible, voir la constante).
     """
     result = subprocess.run(
-        ["git", "diff", "--numstat", f"{base_sha}...{head_sha}"],
+        # Sans `--no-renames`, un fichier déplacé s'écrit `{ancien => nouveau}/x` : ni son
+        # ancien chemin ni le nouveau ne seraient reconnus comme sensibles.
+        ["git", "diff", "--numstat", "--no-renames", f"{base_sha}...{head_sha}"],
         capture_output=True,
         text=True,
         check=True,
@@ -585,8 +592,8 @@ def main() -> None:
             repo,
             pr_number,
             body,
-            # `ancien => nouveau` (fichier renommé) n'est pas un chemin pour GitHub.
-            path=next((file for file in changed_files if " => " not in file), changed_files[0]),
+            # GitHub ne connaît plus l'ancien chemin d'un fichier déplacé.
+            path=next((file for file in changed_files if Path(file).exists()), changed_files[0]),
             head_sha=head_sha,
             github_token=github_token,
         )
