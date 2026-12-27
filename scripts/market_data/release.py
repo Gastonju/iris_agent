@@ -173,6 +173,9 @@ def rollback(generation: str, moment: datetime, with_its_ideas: bool = False) ->
         latest = _latest_readable(assets, Path(folder))
         if not with_its_ideas and (ideas := latest["datasets"].get(_IDEAS)):
             manifest["datasets"][_IDEAS] = ideas
+            # L'édition reprise ne connaît pas forcément leurs sources : sans elles, l'application
+            # refuserait ces idées.
+            manifest["sources"] = latest["sources"] | manifest["sources"]
         manifest |= {"generation": current, "previous_generation": latest["generation"]}
         path = Path(folder) / MANIFEST_FILE
         path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

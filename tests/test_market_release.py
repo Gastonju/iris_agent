@@ -1072,6 +1072,23 @@ class TestPublication:
         assert found[prices] == first[prices]
         assert self._count_ideas(tmp_path, 28) == kept
 
+    def test_going_back_keeps_the_sources_that_the_ideas_mention(
+        self, github: _GitHub, tmp_path: Path
+    ) -> None:
+        """L'édition reprise a pu être faite avant l'arrivée d'une source citée depuis."""
+        self._publish_ideas(tmp_path, 26, 10)
+        self._publish_ideas(tmp_path, 27, 13)
+        latest = github.read_as_the_app()
+        name = "manifest-20261226T041700Z.json"
+        former = json.loads(github.files[name][1])
+        missing = next(iter(former["sources"]))
+        del former["sources"][missing]
+        github.put(name, json.dumps(former).encode())
+        _go_back(26, after=27)
+        found = github.read_as_the_app()
+        assert found["datasets"]["ideas"] == latest["datasets"]["ideas"]
+        assert found["sources"][missing] == latest["sources"][missing]
+
     @pytest.mark.parametrize("leaves_a_rest", [False, True], ids=["rien", "un reste"])
     def test_line_cut_while_going_back_never_breaks_the_reading(
         self, tmp_path: Path, leaves_a_rest: bool
