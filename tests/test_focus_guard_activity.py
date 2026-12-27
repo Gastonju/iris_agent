@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
+from modules.focus_guard.constants import EVENT_LOG_DISPLAY_LIMIT
 from modules.focus_guard.detector import ActivityCategory
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
@@ -58,6 +59,10 @@ class FakeActivityRepository:
 
     def get_day_events(self, day: date) -> list[EventLogEntry]:
         return list(self.events_by_day.get(day, []))
+
+    def count_ai_verdicts(self, day: date) -> int:
+        alert = EventKind.ALERT_SENT
+        return sum(event.kind is not alert for event in self.events_by_day.get(day, []))
 
     def clear_history(self) -> None:
         self.rows_by_day.clear()
@@ -370,6 +375,20 @@ def test_sqlite_repository_works_end_to_end_with_real_use_cases(tmp_path: Path) 
     summary = ComputeDailySummary(repository).execute(_DAY)
 
     assert summary.concentration_pct == 83
+
+
+def test_sqlite_repository_counts_the_ai_verdicts_of_a_day(tmp_path: Path) -> None:
+    """Tous, au-delà de la limite d'affichage du journal, et sans les alertes."""
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    morning = datetime(2026, 10, 15, 9, 0)
+    for number in range(EVENT_LOG_DISPLAY_LIMIT + 5):
+        repository.add_event(morning, EventKind.AI_CONFIRMED_PRODUCTIVE, f"Page {number}")
+    repository.add_event(morning, EventKind.AI_CONFIRMED_DISTRACTING, "Jeu")
+    repository.add_event(morning, EventKind.ALERT_SENT, "Jeu")
+    repository.add_event(morning - timedelta(days=1), EventKind.AI_CONFIRMED_PRODUCTIVE, "Hier")
+
+    assert repository.count_ai_verdicts(_DAY) == EVENT_LOG_DISPLAY_LIMIT + 6
+    assert repository.count_ai_verdicts(_DAY + timedelta(days=1)) == 0
 
 
 def test_sqlite_repository_clear_history_leaves_no_title_in_the_file(tmp_path: Path) -> None:

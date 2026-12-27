@@ -13,9 +13,10 @@ from __future__ import annotations
 import logging
 import re
 
-from groq import Groq
+import groq
 
 from modules.focus_guard import constants
+from shared.ask_ai import AiError, AiProblem
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,8 @@ logger = logging.getLogger(__name__)
 # `registry.md` → Apprentissages, 2026-12-13), donc chaque repli évité ici
 # compte.
 _VERDICT_RE = re.compile(r"\bOUI\b|\bNON\b")
+
+_ONE_DAY_S = 24 * 3600
 
 _SYSTEM_PROMPT = (
     "Tu juges si une activité sur ordinateur est une distraction ou un travail "
@@ -52,7 +55,7 @@ _SYSTEM_PROMPT = (
 class GroqActivityClassifier:
     """Arbitre une activité ambiguë via un appel Groq texte (niveau 2)."""
 
-    def __init__(self, client: Groq) -> None:
+    def __init__(self, client: groq.Groq) -> None:
         """Garde le client Groq.
 
         Args:
@@ -67,9 +70,11 @@ class GroqActivityClassifier:
             context: Contexte textuel (process, titre, tâche en cours).
 
         Returns:
-            `True`/`False` si tranché, `None` en cas d'erreur réseau/timeout
-            ou de réponse hors format strict attendu (l'appelant décide du
-            repli — fail-open, jamais de propagation d'exception ici).
+            `True`/`False` si tranché, `None` si l'IA a mis trop longtemps, a échoué ou a
+            répondu hors du format attendu (l'appelant décide du repli).
+
+        Raises:
+            AiError: L'IA n'a rien reçu ou rien voulu faire : pas de réseau, ou limite atteinte.
         """
         try:
             completion = self._client.chat.completions.create(
@@ -87,8 +92,24 @@ class GroqActivityClassifier:
             logger.warning(
                 "Appel Groq (classification niveau 2) en échec : %s.", type(error).__name__
             )
+            if isinstance(error, groq.RateLimitError):
+                raise AiError(AiProblem.LIMIT_REACHED, _retry_after_s(error)) from None
+            # Sans réponse à temps, l'IA a pu travailler : la demande compte.
+            if isinstance(error, groq.APIConnectionError) and not isinstance(
+                error, groq.APITimeoutError
+            ):
+                raise AiError(AiProblem.OFFLINE) from None
             return None
-        return _parse_verdict(completion.choices[0].message.content)
+        return _parse_verdict(completion.choices[0].message.content if completion.choices else None)
+
+
+def _retry_after_s(error: groq.RateLimitError) -> float | None:
+    """Attente demandée par l'IA, `None` si elle est absente ou n'a pas de sens."""
+    try:
+        wait_s = float(error.response.headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
+    return wait_s if 0 <= wait_s <= _ONE_DAY_S else None
 
 
 def _parse_verdict(content: str | None) -> bool | None:

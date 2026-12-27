@@ -13,10 +13,13 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import groq
+import httpx
 import pytest
 from PySide6.QtWidgets import QApplication
 
 from modules.focus_guard import constants, popups
+from modules.focus_guard.adapters.groq_activity_classifier import GroqActivityClassifier
 from modules.focus_guard.detector import work_key
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
@@ -42,7 +45,7 @@ from tests._iris_simulation import (
 _REST = (PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK, PomodoroPhase.FINISHED)
 _HOUR = 3600
 # Temps que met l'IA à juger un site inconnu, délai avant la question compris.
-_FIRST_VERDICT_S = 8
+_FIRST_VERDICT_S = constants.AI_CLASSIFICATION_DELAY_S + 4
 _WORK_BUTTON = "C'est du travail"
 
 _Start = Callable[[], IrisSimulation]
@@ -826,10 +829,168 @@ def test_the_deep_work_question_never_covers_another_popup(normal_iris: IrisSimu
     assert _put_away_popups(iris) == 1
 
 
+# ─── Demandes à l'IA : la limite du jour est commune à tous les modules ──────
+
+# Ce que le relais accorde à une personne, tous modules réunis (`relay/worker.mjs`).
+_RELAY_DAILY_REQUESTS = 50
+
+
+def _pages(count: int) -> list[ActiveWindow]:
+    return [
+        ActiveWindow("chrome.exe", f"Chapitre {number} du cours - Google Chrome")
+        for number in range(count)
+    ]
+
+
 def _read(iris: IrisSimulation, pages: list[ActiveWindow], *, seconds_each: int = 60) -> None:
     for page in pages:
         iris.window = page
         iris.run(seconds_each)
+
+
+def _classifier(answer: Callable[[httpx.Request], httpx.Response]) -> GroqActivityClassifier:
+    """Le vrai classifieur et le vrai client Groq, sans réseau."""
+    transport = httpx.MockTransport(answer)
+    return GroqActivityClassifier(
+        groq.Groq(api_key="essai", max_retries=0, http_client=httpx.Client(transport=transport))
+    )
+
+
+def test_a_day_of_reading_leaves_the_ai_to_the_other_modules(normal_iris: IrisSimulation) -> None:
+    """60 pages lues valaient 60 demandes, plus que ce qu'une personne a par jour."""
+    iris = normal_iris
+
+    _read(iris, _pages(60))
+
+    # Moins de la moitié : le jour du relais et celui du PC ne changent pas à la même heure.
+    assert 0 < len(iris.ai.asked) < _RELAY_DAILY_REQUESTS / 2
+    # Sans réponse, une page reste inconnue : ni alerte, ni temps de distraction.
+    summary = iris.guard.daily_summary(iris.now.date())
+    assert summary.distracting_seconds == 0
+    assert summary.productive_seconds == pytest.approx(60 * len(iris.ai.asked), abs=4)
+    assert iris.alerts == []
+
+
+def test_the_ai_is_asked_again_the_next_day_without_yesterdays_time(
+    normal_iris: IrisSimulation,
+) -> None:
+    iris = normal_iris
+    *read_today, last_page = _pages(40)
+    _read(iris, read_today)
+    _read(iris, [last_page], seconds_each=2 * _HOUR)
+    asked_today = len(iris.ai.asked)
+    assert not any(last_page.title in context for context in iris.ai.asked)
+
+    iris.now += timedelta(days=1)
+    _read(iris, [last_page])
+
+    assert len(iris.ai.asked) == asked_today + 1
+    assert iris.guard.daily_summary(iris.now.date()).productive_seconds <= 60
+
+
+def test_restarting_iris_does_not_give_more_requests(
+    normal_iris: IrisSimulation, tmp_path: Path
+) -> None:
+    first_pages, other_pages = _pages(60)[:30], _pages(60)[30:]
+    _read(normal_iris, first_pages)
+
+    restarted = IrisSimulation(tmp_path, start=normal_iris.now)
+    restarted.connect_popups()
+    restarted.repository.events_by_day = normal_iris.repository.events_by_day
+    _read(restarted, other_pages)
+
+    assert restarted.ai.asked == []
+
+
+@pytest.mark.parametrize("mode", list(FocusMode))
+def test_a_page_only_crossed_is_never_sent_to_the_ai(
+    normal_iris: IrisSimulation, mode: FocusMode
+) -> None:
+    """Même juste après une distraction : Deep Work demandait alors dès le premier relevé."""
+    iris = normal_iris
+    iris.guard.set_mode(mode)
+    iris.window = YOUTUBE_HOME
+    iris.run(PUT_AWAY_S)
+
+    _read(iris, _pages(20), seconds_each=8)
+
+    assert iris.ai.asked == []
+
+
+@pytest.mark.parametrize("retry_after", [{"retry-after": "30000"}, {}, {"retry-after": "demain"}])
+def test_once_the_daily_limit_is_reached_nothing_is_asked_until_tomorrow(
+    qt_app: QApplication, tmp_path: Path, retry_after: dict[str, str]
+) -> None:
+    del qt_app
+    received: list[httpx.Request] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        received.append(request)
+        return httpx.Response(429, headers=retry_after, json={"error": {}})
+
+    iris = IrisSimulation(tmp_path, classifier=_classifier(refuse))
+    iris.connect_popups()
+
+    _read(iris, _pages(10), seconds_each=600)
+    assert len(received) == 1
+    assert iris.alerts == []
+
+    iris.now += timedelta(days=1)
+    _read(iris, _pages(1))
+    assert len(received) == 2
+
+
+def test_a_short_pause_asked_by_the_ai_does_not_cost_the_whole_day(
+    qt_app: QApplication, tmp_path: Path
+) -> None:
+    """Un autre module vient d'user la limite de la minute, pas celle du jour."""
+    del qt_app
+    received: list[httpx.Request] = []
+
+    def refuse_once(request: httpx.Request) -> httpx.Response:
+        received.append(request)
+        if len(received) == 1:
+            return httpx.Response(429, headers={"retry-after": "20"}, json={"error": {}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "NON"}}]})
+
+    iris = IrisSimulation(tmp_path, classifier=_classifier(refuse_once))
+    iris.connect_popups()
+
+    _read(iris, _pages(3))
+
+    assert len(received) == 3
+    assert iris.guard.daily_summary(iris.now.date()).productive_seconds >= 100
+
+
+@pytest.mark.parametrize("reason", ["offline", "limit", "refused"])
+def test_a_request_the_ai_never_served_is_not_counted(
+    qt_app: QApplication, tmp_path: Path, reason: str
+) -> None:
+    """Une matinée sans réseau, ou sans accord, n'use pas les demandes de l'après-midi."""
+    del qt_app
+    received: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if in_trouble and reason == "offline":
+            raise httpx.ConnectError("sans réseau", request=request)
+        if in_trouble:
+            return httpx.Response(429, headers={"retry-after": "20"}, json={"error": {}})
+        received.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "NON"}}]})
+
+    iris = IrisSimulation(tmp_path, classifier=_classifier(answer))
+    iris.connect_popups()
+    morning, afternoon = _pages(60)[:30], _pages(60)[30:]
+    in_trouble = True
+    iris.guard.set_ai_consent(granted=reason != "refused")
+    _read(iris, morning)
+    assert received == []
+
+    in_trouble = False
+    iris.guard.set_ai_consent(granted=True)
+    _read(iris, afternoon)
+
+    assert len(received) == constants.AI_MAX_DAILY_REQUESTS
 
 
 # ─── Un verdict par page, même quand deux titres commencent pareil ───────────

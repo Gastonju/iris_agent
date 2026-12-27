@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 
 from modules.focus_guard.use_cases.activity_classifier import ActivityClassifier
+from shared.ask_ai import AiError
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 
@@ -49,6 +50,9 @@ class ClassifyActivity:
         Returns:
             `True`/`False` si l'IA (ou l'absence d'IA) a pu trancher, `None` si
             indisponible (pas de classifieur, consentement refusé, ou erreur IA).
+
+        Raises:
+            AiError: Pas de réseau, ou limite de l'IA atteinte (voir `ActivityClassifier`).
         """
         if self._classifier is None:
             logger.info("Classification IA indisponible (aucune clé configurée) — repli.")
@@ -80,7 +84,10 @@ class ClassifyActivity:
         Returns:
             `True` si l'IA confirme une distraction (ou en repli), `False` sinon.
         """
-        verdict = self.confirm_verdict(context)
+        try:
+            verdict = self.confirm_verdict(context)
+        except AiError:
+            verdict = None
         return default_if_unavailable if verdict is None else verdict
 
     def is_consent_granted(self) -> bool:

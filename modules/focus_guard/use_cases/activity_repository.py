@@ -61,6 +61,10 @@ class ActivityRepository(Protocol):
         """Lit le journal d'un jour, du plus récent au plus ancien."""
         ...
 
+    def count_ai_verdicts(self, day: date) -> int:
+        """Compte les verdicts rendus par l'IA un jour donné."""
+        ...
+
     def clear_history(self) -> None:
         """Efface l'activité, les alertes, le journal et les verdicts IA de tous les jours.
 

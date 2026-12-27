@@ -169,6 +169,19 @@ class SqliteActivityRepository:
                 for moment_text, kind_text, label in cursor.fetchall()
             ]
 
+    def count_ai_verdicts(self, day: date) -> int:
+        """Compte les verdicts rendus par l'IA un jour donné."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) FROM event_log WHERE day = ? AND kind IN (?, ?)",
+                (
+                    day.isoformat(),
+                    EventKind.AI_CONFIRMED_DISTRACTING.value,
+                    EventKind.AI_CONFIRMED_PRODUCTIVE.value,
+                ),
+            ).fetchone()
+        return int(row[0])
+
     def get_cached_verdict(self, label: str) -> bool | None:
         """Dernier verdict IA connu pour `label`, ou `None` si jamais classé."""
         with self._connect() as connection:

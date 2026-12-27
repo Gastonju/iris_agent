@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from modules.focus_guard.detector import ActivityCategory
 from modules.focus_guard.entities.event_log import EventKind
@@ -52,6 +52,10 @@ class TrackActivityTime:
             now: Horodatage de l'événement.
         """
         self._repository.add_event(now, kind, label)
+
+    def count_ai_verdicts(self, day: date) -> int:
+        """Compte les verdicts rendus par l'IA un jour donné, Iris relancée ou non."""
+        return self._repository.count_ai_verdicts(day)
 
     def clear_history(self) -> None:
         """Efface tout ce qui a été enregistré, tous jours confondus.

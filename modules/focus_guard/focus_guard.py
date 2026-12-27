@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from concurrent.futures import Future
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -62,6 +62,7 @@ from modules.focus_guard.window_actions import (
 )
 from modules.focus_guard.window_watcher import ActiveWindow, get_active_window
 from shared.ai_client import connect_to_ai
+from shared.ask_ai import AiError, AiProblem
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 
@@ -163,6 +164,10 @@ class FocusGuard(QObject):
         # Par `activity_key` : secondes vues sur une fenêtre inconnue, en attente de son verdict.
         self._unresolved_s: dict[str, int] = {}
         self._verdict_retry_at: dict[str, datetime] = {}
+        # Demandes faites à l'IA ce jour-là, et moment avant lequel ne plus rien lui demander.
+        self._ai_day: date | None = None
+        self._ai_requests = 0
+        self._ai_stopped_until = datetime.min
 
         self._detector = DistractionDetector()
         self._pomodoro = PomodoroTimer()
@@ -752,22 +757,61 @@ class FocusGuard(QObject):
         Demandé après quelques secondes (`AI_CLASSIFICATION_DELAY_S`), sans
         attendre le seuil d'alerte : sinon le bilan n'affichait rien de cette
         fenêtre pendant une heure. Le verdict est ensuite gardé (voir
-        `_cached_verdict`), donc un seul appel par titre de fenêtre.
+        `_cached_verdict`), donc un seul appel par titre de fenêtre. Une fois les
+        demandes du jour épuisées (`_may_ask_ai`), une fenêtre reste inconnue : ni
+        alerte, ni temps au bilan.
         """
         if self._pending_verdict is not None:
+            return
+        if not self._may_ask_ai(now):
+            # Sinon le temps d'aujourd'hui tomberait d'un bloc dans le bilan de demain.
+            self._unresolved_s.clear()
             return
         key = activity_key(window)
         retry_at = self._verdict_retry_at.get(key)
         if retry_at is not None and now < retry_at:
             return
-        seen_long_enough = self._unresolved_s[key] >= constants.AI_CLASSIFICATION_DELAY_S
-        if not seen_long_enough and not self._detector.should_alert(now, self.alert_threshold_s):
+        # Le seuil d'alerte n'est plus court que dans les sessions raccourcies de `--fast`.
+        if self._unresolved_s[key] < min(
+            constants.AI_CLASSIFICATION_DELAY_S, self.alert_threshold_s
+        ):
             return
         context = _build_classification_context(window, activity_label(window))
         ask = partial(self._classify_activity.confirm_verdict, context)
+        if self.ai_consent_granted:
+            self._ai_requests += 1
+            if self._ai_requests == constants.AI_MAX_DAILY_REQUESTS:
+                logger.info("Dernière demande à l'IA pour aujourd'hui.")
         self._pending_verdict = (window, self._run_in_background(ask))
         # Réponse parfois immédiate (IA non configurée, exécution synchrone).
         self._collect_verdict(now)
+
+    def _may_ask_ai(self, now: datetime) -> bool:
+        """Indique si Focus Guard peut encore faire une demande à l'IA aujourd'hui.
+
+        Les demandes d'une personne sont comptées tous modules réunis : lire
+        soixante pages ne doit pas priver les autres modules de l'IA.
+        """
+        if now.date() != self._ai_day:
+            self._ai_day = now.date()
+            # Relu dans le journal : relancer Iris ne redonne pas de demandes.
+            self._ai_requests = self._track_activity_time.count_ai_verdicts(self._ai_day)
+        return now >= self._ai_stopped_until and self._ai_requests < constants.AI_MAX_DAILY_REQUESTS
+
+    def _record_refusal(self, error: AiError, now: datetime) -> None:
+        """Rend une demande que l'IA n'a pas servie, et s'arrête si sa limite du jour est atteinte.
+
+        Args:
+            error: Raison donnée par l'IA.
+            now: Horodatage courant.
+        """
+        self._ai_requests -= 1
+        if error.problem is not AiProblem.LIMIT_REACHED:
+            return
+        if error.retry_after_s is not None and error.retry_after_s <= constants.AI_SHORT_WAIT_S:
+            return
+        self._ai_stopped_until = _next_utc_midnight(now)
+        logger.info("Limite du jour de l'IA atteinte : plus aucune demande avant demain.")
 
     def _collect_verdict(self, now: datetime) -> None:
         """Applique la réponse de l'IA si elle est arrivée."""
@@ -777,7 +821,11 @@ class FocusGuard(QObject):
         if not future.done():
             return
         self._pending_verdict = None
-        verdict = future.result()
+        try:
+            verdict = future.result()
+        except AiError as error:
+            self._record_refusal(error, now)
+            verdict = None
         if verdict is None:
             # Indisponible (réseau, consentement, clé) : pas de nouvelle
             # demande pour ce titre avant un moment.
@@ -922,6 +970,12 @@ class FocusGuard(QObject):
         elapsed = round((now - self._last_poll_at).total_seconds())
         self._last_poll_at = now
         return max(0, elapsed)
+
+
+def _next_utc_midnight(now: datetime) -> datetime:
+    """Moment où le relais remet ses compteurs à zéro, à l'heure de ce PC."""
+    tomorrow = now.astimezone(UTC).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, time.min, UTC).astimezone().replace(tzinfo=None)
 
 
 def _build_classification_context(window: ActiveWindow | None, label: str) -> str:

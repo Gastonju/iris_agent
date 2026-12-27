@@ -11,6 +11,8 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 
+from shared.ask_ai import AiError
+
 logger = logging.getLogger(__name__)
 
 BackgroundRunner = Callable[[Callable[[], bool | None]], "Future[bool | None]"]
@@ -26,13 +28,16 @@ def run_in_thread(task: Callable[[], bool | None]) -> Future[bool | None]:
         task: Appel à exécuter.
 
     Returns:
-        Le résultat à venir, `None` si `task` a échoué.
+        Le résultat à venir : la réponse de `task`, son `AiError`, ou `None` pour tout autre
+        échec.
     """
     future: Future[bool | None] = Future()
 
     def _run() -> None:
         try:
             future.set_result(task())
+        except AiError as error:
+            future.set_exception(error)
         except Exception as error:
             # Le type seul : le message d'une erreur peut réciter le titre envoyé à l'IA.
             logger.warning("Classification en arrière-plan en échec : %s.", type(error).__name__)
