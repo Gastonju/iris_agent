@@ -19,9 +19,12 @@ monkeypatch en test.
 
 from __future__ import annotations
 
+import os
 import platform
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
+
+from modules.focus_guard.constants import IRIS_PROCESS_NAME
 
 if TYPE_CHECKING:
     import Xlib.display
@@ -52,7 +55,6 @@ class _WindowsWindowReader:
     """Implémentation Windows, via `win32gui`/`win32process` + `psutil`."""
 
     def active_window(self) -> ActiveWindow | None:
-        import psutil
         import win32gui
         import win32process
 
@@ -60,10 +62,9 @@ class _WindowsWindowReader:
         if not hwnd:
             return None
         title = win32gui.GetWindowText(hwnd)
-        try:
-            _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            process_name = psutil.Process(pid).name()
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        _, pid = win32process.GetWindowThreadProcessId(hwnd)
+        process_name = _process_name(pid)
+        if process_name is None:
             return None
         return ActiveWindow(process_name=process_name, title=title)
 
@@ -72,7 +73,6 @@ class _LinuxWindowReader:
     """Implémentation Linux, via les propriétés EWMH du gestionnaire de fenêtres X11."""
 
     def active_window(self) -> ActiveWindow | None:
-        import psutil
         import Xlib.display
         import Xlib.X
 
@@ -86,11 +86,8 @@ class _LinuxWindowReader:
         window = display.create_resource_object("window", prop.value[0])
 
         pid = window_pid(display, window)
-        if pid is None:
-            return None
-        try:
-            process_name = psutil.Process(pid).name()
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        process_name = None if pid is None else _process_name(pid)
+        if process_name is None:
             return None
 
         return ActiveWindow(process_name=process_name, title=window_title(display, window))
@@ -101,6 +98,19 @@ class _MacWindowReader:
 
     def active_window(self) -> ActiveWindow | None:
         return None
+
+
+def _process_name(pid: int) -> str | None:
+    """Nom du programme `pid`, ou `None` s'il est fermé ou protégé."""
+    import psutil
+
+    if pid == os.getpid():
+        return IRIS_PROCESS_NAME
+    try:
+        name: str = psutil.Process(pid).name()
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        return None
+    return name
 
 
 def window_pid(display: Xlib.display.Display, window: Window) -> int | None:

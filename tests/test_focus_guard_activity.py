@@ -377,6 +377,24 @@ def test_sqlite_repository_works_end_to_end_with_real_use_cases(tmp_path: Path) 
     assert summary.concentration_pct == 83
 
 
+def test_the_former_names_of_iris_become_one_app(tmp_path: Path) -> None:
+    """Deux lignes « Iris » dans le bilan de Gaston, une par langue (2026-12-27)."""
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    browser_tabs = ("Iris — Wikipédia - Google Chrome", "Iris — fleur — Mozilla Firefox")
+    iris = ("Iris — personal agent", "Iris — agent personnel", "Iris — Question 1", "Tutor", "Iris")
+    for seconds, label in enumerate((*iris, *browser_tabs), 1):
+        repository.add_activity_seconds(_DAY, 9, ActivityCategory.PRODUCTIVE, label, seconds)
+    repository.add_event(datetime(2026, 10, 15, 9), EventKind.AI_CONFIRMED_PRODUCTIVE, iris[0])
+
+    day = ComputeDailySummary(repository).execute(_DAY)
+    week = ComputeWeeklySummary(repository).execute(_DAY)
+
+    apps = [(app.label, app.seconds) for app in day.top_productive_apps]
+    assert apps == [("Iris", 15), (browser_tabs[1], 7), (browser_tabs[0], 6)]
+    assert week.top_productive_apps == day.top_productive_apps
+    assert [event.label for event in day.events] == ["Iris"]
+
+
 def test_sqlite_repository_counts_the_ai_verdicts_of_a_day(tmp_path: Path) -> None:
     """Tous, au-delà de la limite d'affichage du journal, et sans les alertes."""
     repository = SqliteActivityRepository(tmp_path / "activity.db")

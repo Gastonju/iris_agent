@@ -142,12 +142,18 @@ GROQ_MAX_RESPONSE_TOKENS = 60
 # "ambiguë" : YouTube, Vimeo, Twitch, Discord, WhatsApp... servent aussi bien à
 # travailler qu'à se distraire, l'IA tranche d'après le titre.
 
+# Nom sous lequel Iris se voit, installée ou lancée par Python : celui de son programme.
+IRIS_PROCESS_NAME = "iris-agent"
+IRIS_NAME = "Iris"
+
 # Applications de bureau de travail, reconnues au nom exact du processus (aucun
 # faux positif par sous-chaîne). Jamais distrayantes, même si leur titre cite un
 # site distrayant (classeur "Netflix - valorisation", message Slack...).
 # Les noms Linux (sans suffixe `.exe`) cohabitent avec les noms Windows, même
 # convention que `BROWSER_PROCESS_NAMES` ci-dessous.
 WORK_APPS: dict[str, str] = {
+    # Un seul nom pour toutes ses fenêtres : leurs titres changent avec l'écran et la langue.
+    IRIS_PROCESS_NAME: IRIS_NAME,
     # Développement.
     "code.exe": "VS Code",
     "code": "VS Code",

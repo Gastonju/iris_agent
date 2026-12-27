@@ -9,12 +9,15 @@ donnée financière ou de santé.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
-from modules.focus_guard.constants import ACTIVITY_DB_PATH, EVENT_LOG_DISPLAY_LIMIT
+from modules.focus_guard.constants import ACTIVITY_DB_PATH, EVENT_LOG_DISPLAY_LIMIT, IRIS_NAME
 from modules.focus_guard.detector import ActivityCategory
 from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
 from modules.focus_guard.use_cases.activity_repository import ActivityRow
@@ -59,6 +62,11 @@ _CLEAR_HISTORY_SQL = (
     "DELETE FROM event_log",
     "DELETE FROM verdict_cache",
 )
+
+
+# Jusqu'au 2026-12-27, chaque fenêtre d'Iris était notée sous son titre, dans la langue du moment.
+# Un onglet de navigateur finit par « - Google Chrome » ou « — Mozilla Firefox » : laissé tel quel.
+_FORMER_IRIS_LABEL_RE = re.compile(r"Tutor|Iris — [^-—…]+")
 
 
 class SqliteActivityRepository:
@@ -126,12 +134,8 @@ class SqliteActivityRepository:
                 (start_day.isoformat(), end_day.isoformat()),
             )
             rows_by_day: dict[date, list[ActivityRow]] = defaultdict(list)
-            for day_text, hour, category, label, seconds in cursor.fetchall():
-                rows_by_day[date.fromisoformat(day_text)].append(
-                    ActivityRow(
-                        hour=hour, category=ActivityCategory(category), label=label, seconds=seconds
-                    )
-                )
+            for day_text, *row in cursor.fetchall():
+                rows_by_day[date.fromisoformat(day_text)].append(_row_from_sql(row))
         return dict(rows_by_day)
 
     def get_alert_counts_range(self, start_day: date, end_day: date) -> dict[date, int]:
@@ -164,7 +168,7 @@ class SqliteActivityRepository:
                 EventLogEntry(
                     moment=datetime.fromisoformat(moment_text),
                     kind=EventKind(kind_text),
-                    label=label,
+                    label=_current_label(label),
                 )
                 for moment_text, kind_text, label in cursor.fetchall()
             ]
@@ -219,6 +223,10 @@ class SqliteActivityRepository:
         connection.execute("VACUUM")
 
 
-def _row_from_sql(row: tuple[int, str, str, int]) -> ActivityRow:
+def _row_from_sql(row: Sequence[Any]) -> ActivityRow:
     hour, category, label, seconds = row
-    return ActivityRow(hour=hour, category=ActivityCategory(category), label=label, seconds=seconds)
+    return ActivityRow(hour, ActivityCategory(category), _current_label(label), seconds)
+
+
+def _current_label(label: str) -> str:
+    return IRIS_NAME if _FORMER_IRIS_LABEL_RE.fullmatch(label) else label
