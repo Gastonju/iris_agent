@@ -461,6 +461,24 @@ class FocusGuard(QObject):
         self._verdict_cache_repo.clear_all_verdicts()
         self._verdict_retry_at.clear()
 
+    def clear_history(self) -> None:
+        """Efface tout l'historique : activité, alertes, journal et verdicts de l'IA.
+
+        La liste « Pages et applis de travail » et les réglages restent : la
+        personne les a choisis.
+
+        Raises:
+            sqlite3.Error: Effacement impossible, par exemple base occupée. La
+                mémoire d'Iris est alors inchangée ; recommencer suffit.
+        """
+        self._track_activity_time.clear_history()
+        self._interrupt_observation()
+        # Une réponse encore attendue de l'IA parlerait d'une page oubliée.
+        self._pending_verdict = None
+        self._verdict_retry_at.clear()
+        self._last_alert_site_scope = None
+        self._last_put_away_key = None
+
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
 

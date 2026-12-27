@@ -59,6 +59,11 @@ class FakeActivityRepository:
     def get_day_events(self, day: date) -> list[EventLogEntry]:
         return list(self.events_by_day.get(day, []))
 
+    def clear_history(self) -> None:
+        self.rows_by_day.clear()
+        self.alert_counts.clear()
+        self.events_by_day.clear()
+
 
 # ─── DailySummary (entité) ──────────────────────────────────────────────────
 
@@ -365,3 +370,31 @@ def test_sqlite_repository_works_end_to_end_with_real_use_cases(tmp_path: Path) 
     summary = ComputeDailySummary(repository).execute(_DAY)
 
     assert summary.concentration_pct == 83
+
+
+def test_sqlite_repository_clear_history_leaves_no_title_in_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "activity.db"
+    repository = SqliteActivityRepository(path)
+    moment = datetime(2026, 10, 15, 10, 0)
+    for number in range(50):
+        title = f"Page confidentielle {number}"
+        repository.add_activity_seconds(_DAY, 10, ActivityCategory.PRODUCTIVE, title, 60)
+        repository.add_event(moment, EventKind.AI_CONFIRMED_PRODUCTIVE, title)
+        repository.cache_verdict(title, False)
+    repository.add_alert(_DAY)
+    # Une ligne déjà supprimée laisse aussi sa trace dans le fichier.
+    repository.clear_all_verdicts()
+    assert b"confidentielle" in path.read_bytes()
+
+    repository.clear_history()
+
+    assert b"confidentielle" not in path.read_bytes()
+    assert repository.get_day_rows(_DAY) == []
+    assert repository.get_day_events(_DAY) == []
+    assert repository.get_alert_count(_DAY) == 0
+    # Les tables sont toujours là : le suivi reprend aussitôt.
+    repository.add_activity_seconds(_DAY, 10, ActivityCategory.PRODUCTIVE, "VS Code", 60)
+    repository.add_event(moment, EventKind.ALERT_SENT, "Jeu")
+    repository.add_alert(_DAY)
+    repository.cache_verdict("Page", True)
+    assert len(SqliteActivityRepository(path).get_day_rows(_DAY)) == 1

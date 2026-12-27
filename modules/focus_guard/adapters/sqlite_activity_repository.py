@@ -53,6 +53,13 @@ _CREATE_TABLES_SQL = (
     """,
 )
 
+_CLEAR_HISTORY_SQL = (
+    "DELETE FROM activity_log",
+    "DELETE FROM alert_log",
+    "DELETE FROM event_log",
+    "DELETE FROM verdict_cache",
+)
+
 
 class SqliteActivityRepository:
     """Stocke l'activité brute de Focus Guard dans un fichier SQLite local."""
@@ -183,6 +190,20 @@ class SqliteActivityRepository:
         """Vide le cache de verdicts IA entièrement (réglage "Vider le cache")."""
         with self._connect() as connection:
             connection.execute("DELETE FROM verdict_cache")
+
+    def clear_history(self) -> None:
+        """Efface l'activité, les alertes, le journal et les verdicts IA, en gardant les tables.
+
+        Raises:
+            sqlite3.Error: Effacement impossible, par exemple base occupée. Soit rien n'est
+                effacé, soit les lignes le sont mais des traces restent dans le fichier :
+                recommencer convient dans les deux cas.
+        """
+        with self._connect() as connection:
+            for statement in _CLEAR_HISTORY_SQL:
+                connection.execute(statement)
+        # Sans ça, les anciens titres resteraient lisibles dans le fichier.
+        connection.execute("VACUUM")
 
 
 def _row_from_sql(row: tuple[int, str, str, int]) -> ActivityRow:

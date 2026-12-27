@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import datetime, timedelta
@@ -13,17 +14,21 @@ from PySide6.QtWidgets import QApplication
 from modules.focus_guard import constants, focus_guard
 from modules.focus_guard.adapters.sqlite_activity_repository import SqliteActivityRepository
 from modules.focus_guard.adapters.sqlite_work_list_repository import SqliteWorkListRepository
+from modules.focus_guard.background import BackgroundRunner
 from modules.focus_guard.detector import ActivityCategory, DistractionAlert
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.entities.event_log import EventKind
 from modules.focus_guard.focus_guard import FocusGuard
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
+from modules.focus_guard.use_cases.activity_classifier import ActivityClassifier
+from modules.focus_guard.use_cases.activity_repository import ActivityRepository
 from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
 from modules.focus_guard.use_cases.compute_daily_summary import ComputeDailySummary
 from modules.focus_guard.use_cases.compute_monthly_summary import ComputeMonthlySummary
 from modules.focus_guard.use_cases.compute_weekly_summary import ComputeWeeklySummary
 from modules.focus_guard.use_cases.track_activity_time import TrackActivityTime
+from modules.focus_guard.use_cases.verdict_cache_repository import VerdictCacheRepository
 from modules.focus_guard.window_watcher import ActiveWindow
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -132,10 +137,13 @@ def _build_focus_guard(
     notification_controller: _FakeNotificationController | None = None,
     minimize_distraction: _FakeMinimizer | None = None,
     minimize_all_distracting: _FakeAllDistractingMinimizer | None = None,
-    verdict_cache: _FakeVerdictCacheRepository | None = None,
+    verdict_cache: VerdictCacheRepository | None = None,
+    repository: ActivityRepository | None = None,
+    classifier: ActivityClassifier | None = None,
+    run_in_background: BackgroundRunner | None = None,
 ) -> FocusGuard:
     del qt_app  # nécessaire pour que FocusGuard (QObject) existe, pas utilisé directement
-    repository = FakeActivityRepository()
+    repository = repository or FakeActivityRepository()
     consent_manager = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
     return FocusGuard(
         track_activity_time=TrackActivityTime(repository),
@@ -143,14 +151,14 @@ def _build_focus_guard(
         compute_weekly_summary=ComputeWeeklySummary(repository),
         compute_monthly_summary=ComputeMonthlySummary(repository),
         work_list=SqliteWorkListRepository(tmp_path / "work_list.db"),
-        classify_activity=ClassifyActivity(consent_manager, classifier=None),
+        classify_activity=ClassifyActivity(consent_manager, classifier),
         window_provider=window_box,
         now_provider=clock,
         notification_controller=notification_controller or _FakeNotificationController(),
         minimize_distraction=minimize_distraction or _FakeMinimizer(),
         minimize_all_distracting=minimize_all_distracting or _FakeAllDistractingMinimizer(),
         verdict_cache=verdict_cache or _FakeVerdictCacheRepository(),
-        run_in_background=_run_now,
+        run_in_background=run_in_background or _run_now,
     )
 
 
@@ -1948,3 +1956,95 @@ def test_an_unavailable_ai_is_not_asked_again_at_every_poll(
     _poll_through(guard, clock, 60)
 
     assert runner.asked == 1
+
+
+# ─── Effacer l'historique ───────────────────────────────────────────────────
+
+_FILM = ActiveWindow("chrome.exe", "Film du soir - Netflix")
+_COURSE = ActiveWindow("chrome.exe", "Cours de finance - Google Chrome")
+
+
+def test_clear_history_forgets_everything_but_the_work_list(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    clock = _Clock(_WORK_HOUR)
+    today = _WORK_HOUR.date()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_FILM),
+        qt_app=qt_app,
+        repository=repository,
+        verdict_cache=repository,
+    )
+    alerts: list[DistractionAlert] = []
+    guard.alert_triggered.connect(alerts.append)
+    guard.mark_as_work(_COURSE.title)
+    repository.cache_verdict("Une page", True)
+    _poll_through(guard, clock, constants.DISTRACTION_THRESHOLD_FREE_S + 60)
+    assert len(alerts) == guard.daily_summary(today).alert_count == 1
+
+    guard.clear_history()
+
+    summary = guard.daily_summary(today)
+    assert (summary.tracked_seconds, summary.alert_count, summary.events) == (0, 0, ())
+    assert repository.get_cached_verdict("Une page") is None
+    assert guard.work_list == (_COURSE.title,)
+    # Ni le temps ni l'alerte de l'épisode effacé ne reviennent par la mémoire d'Iris.
+    _poll_through(guard, clock, constants.ALERT_COOLDOWN_S + 60)
+    assert guard.daily_summary(today).tracked_seconds <= constants.ALERT_COOLDOWN_S + 60
+    assert len(alerts) == 1
+
+
+def test_clear_history_drops_the_answer_still_expected_from_the_ai(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    repository = SqliteActivityRepository(tmp_path / "activity.db")
+    clock = _Clock(_WORK_HOUR)
+    answer: Future[bool | None] = Future()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_COURSE),
+        qt_app=qt_app,
+        repository=repository,
+        verdict_cache=repository,
+        run_in_background=lambda _task: answer,
+    )
+    _run_at_real_pace(guard, clock, 60)
+
+    guard.clear_history()
+    answer.set_result(True)
+    guard.poll_now()
+
+    assert repository.get_cached_verdict(_COURSE.title) is None
+    assert guard.daily_summary(_WORK_HOUR.date()).events == ()
+
+
+def test_clear_history_says_when_the_database_is_busy(
+    tmp_path: Path, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "activity.db"
+    # Sans les 5 s pendant lesquelles SQLite attend que la base se libère.
+    monkeypatch.setattr(
+        SqliteActivityRepository, "_connect", lambda _self: sqlite3.connect(path, timeout=0)
+    )
+    repository = SqliteActivityRepository(path)
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=clock,
+        window_box=_WindowBox(_FILM),
+        qt_app=qt_app,
+        repository=repository,
+    )
+    _run_at_real_pace(guard, clock, 20)
+    other_program = sqlite3.connect(path)
+    other_program.execute("BEGIN EXCLUSIVE")
+
+    with pytest.raises(sqlite3.Error):
+        guard.clear_history()
+
+    other_program.close()
+    assert guard.daily_summary(_WORK_HOUR.date()).distracting_seconds > 0

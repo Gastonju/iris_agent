@@ -52,3 +52,11 @@ class TrackActivityTime:
             now: Horodatage de l'événement.
         """
         self._repository.add_event(now, kind, label)
+
+    def clear_history(self) -> None:
+        """Efface tout ce qui a été enregistré, tous jours confondus.
+
+        Raises:
+            sqlite3.Error: Effacement impossible, par exemple base occupée.
+        """
+        self._repository.clear_history()

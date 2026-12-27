@@ -60,3 +60,11 @@ class ActivityRepository(Protocol):
     def get_day_events(self, day: date) -> list[EventLogEntry]:
         """Lit le journal d'un jour, du plus récent au plus ancien."""
         ...
+
+    def clear_history(self) -> None:
+        """Efface l'activité, les alertes, le journal et les verdicts IA de tous les jours.
+
+        Raises:
+            sqlite3.Error: Effacement impossible, par exemple base occupée.
+        """
+        ...
