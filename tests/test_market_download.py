@@ -228,6 +228,16 @@ class TestLimits:
         with pytest.raises(web.DownloadError, match="trop gros"):
             web.download(_URL, _HOST, 100)
 
+    def test_a_site_that_trickles_is_given_up(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        moments = iter([0.0, 0.0, web._LONGEST_DOWNLOAD_S - 1.0, web._LONGEST_DOWNLOAD_S + 1.0])
+        monkeypatch.setattr(web, "_CHUNK_BYTES", 1)
+        monkeypatch.setattr(web.time, "monotonic", lambda: next(moments))
+        asked = _answer(monkeypatch, _Answer(b"contenu"))
+        with pytest.raises(web.DownloadError, match="trop lent"):
+            web.download(_URL, _HOST, 100)
+        # Le redemander prendrait autant de temps.
+        assert len(asked) == 1
+
     def test_truncated_file_is_asked_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cut, whole = _Answer(b"con", Content_Length="7"), _Answer(b"contenu", Content_Length="7")
         asked = _answer(monkeypatch, cut, whole)

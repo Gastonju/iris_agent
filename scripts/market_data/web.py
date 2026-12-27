@@ -19,6 +19,9 @@ from urllib.parse import urlencode, urlsplit
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_S = 60
+# Un site qui envoie au compte-gouttes ne dépasse jamais le délai d'une lecture. Le plus gros
+# fichier, celui de la SEC, arrive en quelques minutes.
+_LONGEST_DOWNLOAD_S = 1_800
 _ATTEMPTS = 4
 _FIRST_WAIT_S = 5
 # Un site qui demande d'attendre plus longtemps ne répondra pas cette nuit.
@@ -225,6 +228,7 @@ def _download_once(
     _traffic.wait_turn(host)
     _traffic.count(host, requests=1)
     content = SpooledTemporaryFile(_MEMORY_BYTES)
+    deadline = time.monotonic() + _LONGEST_DOWNLOAD_S
     with opener.open(request, timeout=_TIMEOUT_S) as answer:
         _check_address(answer.url, host)
         expected = _announced_bytes(answer.headers)
@@ -235,6 +239,8 @@ def _download_once(
             _traffic.count(host, size=len(chunk))
             if content.tell() > max_bytes:
                 raise DownloadError(f"fichier trop gros sur {host}")
+            if time.monotonic() > deadline:
+                raise DownloadError(f"{host} trop lent")
     # Une connexion coupée ne lève pas d'erreur toute seule quand on lit par morceaux.
     if expected is not None and content.tell() != expected:
         raise ConnectionError("fichier coupé")
