@@ -6,6 +6,7 @@ import ast
 import inspect
 from collections.abc import Callable, Iterator, Mapping
 from datetime import date, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -191,6 +192,23 @@ class TestChart:
         assert chart._pointed is None
         said = chart.text_at(1).replace("\u202f", " ")
         assert said == "11 décembre 2026 : +5,0 %, fonds Monde +1,0 %"
+
+    def test_the_two_lines_differ_without_their_colours(self, qt_app: QApplication) -> None:
+        del qt_app
+        days = [UNTIL - timedelta(weeks=1), UNTIL]
+        own, world = 0.037, 0.013
+        chart = PriceChart(theme_manager.current, days, (own, own), (world, world))
+        chart.resize(400, 200)
+        image = chart.grab().toImage()
+
+        def gaps(value: float) -> int:
+            left, right = chart._at(0, value), chart._at(1, value)
+            columns = range(round(left.x()) + 5, round(right.x()) - 15)
+            row = [image.pixelColor(x, round(left.y())).name() for x in columns]
+            return sum(before != after for before, after in pairwise(row))
+
+        assert gaps(own) == 0
+        assert gaps(world) > 20
 
     def test_flat_prices_can_be_drawn(self, qt_app: QApplication) -> None:
         del qt_app

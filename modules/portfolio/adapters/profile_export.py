@@ -324,12 +324,13 @@ def _quality(profile: FinancialProfile) -> Row:
     filings = {each.filing for each in (*history.years, *history.quarters)}
     return {
         "scope": SCOPE,
-        # Quatre dates différentes, jamais confondues.
+        # Des dates différentes, jamais confondues.
         "dates": {
             "period_end": profile.statement.end.isoformat(),
             "published": profile.statement.filing.published.isoformat(),
             "price": quote and quote.day.isoformat(),
             "calculated_on": profile.day.isoformat(),
+            "newer_period_end": _newer_period_end(profile),
         },
         "metrics_by_status": _count(metric.status.value for metric in metrics),
         "metrics_by_confidence": _count(m.confidence.value for m in metrics if m.confidence),
@@ -346,6 +347,12 @@ def _quality(profile: FinancialProfile) -> Row:
             for filing in sorted(filings, key=lambda f: (f.published, f.source), reverse=True)
         ],
     }
+
+
+def _newer_period_end(profile: FinancialProfile) -> str | None:
+    """Fin d'un trimestre plus récent que les douze mois mesurés, faute d'avoir ceux d'avant."""
+    end = max((quarter.end for quarter in profile.history.quarters), default=None)
+    return end.isoformat() if end and end > profile.statement.end else None
 
 
 def _count(names: Iterable[str]) -> dict[str, int]:

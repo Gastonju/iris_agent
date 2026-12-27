@@ -288,6 +288,10 @@ CAVEATS = {
     Caveat.INVESTMENTS_NOT_SHOWN: (
         "Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs."
     ),
+    Caveat.INVESTMENTS_UNTAGGED: (
+        "Ses placements à court terme ne sont pas repérables dans ses comptes : elle a peut-être "
+        "plus d'argent disponible, donc moins de dette nette."
+    ),
     Caveat.INTANGIBLES_NOT_SHOWN: "Les achats de logiciels et de brevets ne sont pas publiés.",
     Caveat.INTEREST_OUTSIDE_OPERATIONS: (
         "Les intérêts payés sont rangés dans le financement : ce montant est avant intérêts."

@@ -3037,6 +3037,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Exercice terminé le {end}, comptes publiés le {day}.": (
         "Financial year ended {end}, accounts published on {day}."
     ),
+    "Iris connaît aussi ses chiffres jusqu'au {day}, mais il lui manque une période d'avant pour "
+    "en faire douze mois : cette fiche est donc en retard.": (
+        "Iris also knows its figures up to {day}, but an earlier period is missing to make twelve "
+        "months of them: this sheet is therefore behind."
+    ),
+    "Fiche calculée par Iris le {day}.": "Sheet calculated by Iris on {day}.",
     "normes comptables américaines": "US accounting standards",
     "normes comptables internationales": "international accounting standards",
     "comptes en {currency}": "accounts in {currency}",

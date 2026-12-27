@@ -612,6 +612,11 @@ COMPANY_TEXTS: dict[str, str] = {
     "Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs.": (
         "No short-term investment is published: perhaps none, perhaps stored elsewhere."
     ),
+    "Ses placements à court terme ne sont pas repérables dans ses comptes : elle a peut-être "
+    "plus d'argent disponible, donc moins de dette nette.": (
+        "Its short-term investments cannot be identified in its accounts: it may have more cash "
+        "available, and so less net debt."
+    ),
     "Les achats de logiciels et de brevets ne sont pas publiés.": (
         "Purchases of software and patents are not published."
     ),

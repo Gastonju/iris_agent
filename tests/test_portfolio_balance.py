@@ -273,6 +273,18 @@ class TestCash:
         assert found.caveats == {Caveat.INVESTMENTS_NOT_SHOWN}
         assert found.confidence is Confidence.MEDIUM
 
+    def test_untagged_investments_make_an_estimate_in_ifrs_only(self) -> None:
+        """LVMH : 11,5 milliards de dette nette calculés, 6,9 publiés par la société."""
+        figures = {"debt": 500, "cash": 120}
+        american = _amount(Measure.NET_DEBT, figures)
+        international = _amount(Measure.NET_DEBT, figures, IFRS.name)
+        assert _value(american) == (380, {Caveat.INVESTMENTS_NOT_SHOWN})
+        assert _value(international) == (380, {Caveat.INVESTMENTS_UNTAGGED})
+        assert isinstance(american, Amount) and not american.estimated
+        assert isinstance(international, Amount) and international.estimated
+        known = _amount(Measure.NET_DEBT, {**figures, "short_term_investments": 80}, IFRS.name)
+        assert _value(known) == (300, set())
+
     def test_software_and_patents_join_the_equipment(self) -> None:
         figures = {"capex_tangible": 60, "capex_intangible": 15}
         assert _value(_amount(Measure.CAPITAL_EXPENDITURE, figures)) == (75, set())

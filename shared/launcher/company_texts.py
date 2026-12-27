@@ -163,14 +163,28 @@ class CompanyTexts:
 
     @property
     def period(self) -> str:
-        """Douze mois sur lesquels porte la fiche, et jour de leur publication."""
+        """Douze mois sur lesquels porte la fiche, jour de leur publication, et leur retard."""
         period = self._overview["period"]
         text = (
             tr("Douze mois jusqu'au {end}, d'après ses derniers trimestres. Publiés le {day}.")
             if period["kind"] == _TRAILING_YEAR
             else tr("Exercice terminé le {end}, comptes publiés le {day}.")
         )
-        return text.format(end=_day(period["end"]), day=_day(period["published"]))
+        text = text.format(end=_day(period["end"]), day=_day(period["published"]))
+        newer = self._document["data_quality"]["dates"]["newer_period_end"]
+        if newer is None:
+            return text
+        late = tr(
+            "Iris connaît aussi ses chiffres jusqu'au {day}, mais il lui manque une période "
+            "d'avant pour en faire douze mois : cette fiche est donc en retard."
+        )
+        return f"{text} {late.format(day=_day(newer))}"
+
+    @property
+    def calculated(self) -> str:
+        """Jour du calcul : une fiche enregistrée vieillit."""
+        day = _day(self._document["calculated_on"])
+        return tr("Fiche calculée par Iris le {day}.").format(day=day)
 
     @property
     def report(self) -> str:

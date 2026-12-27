@@ -1004,6 +1004,7 @@ avec sa raison.
 | `some_leases_counted_in_debt` | non | La dette publiée comprend certains loyers. |
 | `leases_not_shown` | oui | Les loyers à payer ne sont pas publiés. |
 | `short_term_investments_not_shown` | non | Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs. |
+| `short_term_investments_never_tagged` | oui | Ses placements à court terme ne sont pas repérables dans ses comptes : elle a peut-être plus d'argent disponible, donc moins de dette nette. |
 | `intangible_purchases_not_shown` | non | Les achats de logiciels et de brevets ne sont pas publiés. |
 | `interest_paid_outside_operating_cash_flow` | non | Les intérêts payés sont rangés dans le financement : ce montant est avant intérêts. |
 | `rents_paid_outside_operating_cash_flow` | non | En IFRS, les loyers payés sont rangés dans le financement : ce montant est avant loyers. |

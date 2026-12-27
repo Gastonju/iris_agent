@@ -77,6 +77,20 @@ class TestTexts:
         assert "26 septembre 2026" in texts.period
         assert texts.report.startswith("https://www.sec.gov/")
 
+    def test_a_sheet_behind_its_latest_quarter_says_so(self) -> None:
+        document = _document()
+        assert "en retard" not in CompanyTexts(document).period
+        document["data_quality"]["dates"]["newer_period_end"] = "2026-12-20"
+        texts = CompanyTexts(document)
+        assert "ses chiffres jusqu'au 20 décembre 2026" in texts.period
+        assert "jusqu&#x27;au 20 décembre 2026" in report_html(texts, ())
+
+    def test_a_french_net_debt_is_shown_as_approximate(self) -> None:
+        texts = CompanyTexts(_document(_AIR_FRANCE))
+        (debt,) = (row for row in texts.category("solvency") if row.name == "Dette nette")
+        assert debt.value.startswith("≈ ")
+        assert "placements à court terme ne sont pas repérables" in debt.note
+
     def test_a_french_company_does_not_claim_a_business(self) -> None:
         texts = CompanyTexts(_document(TOTAL))
         assert not texts.has_known_business
@@ -326,6 +340,7 @@ class TestReport:
         assert all(label in html for label in ("Rentabilité", "Dette", "Prix en bourse"))
         assert texts.disclaimer.replace("'", "&#x27;") in html
         assert "Source : X" in html and texts.report in html
+        assert "Fiche calculée par Iris le " in html
 
     def test_a_pdf_is_written(self, qt_app: QApplication, tmp_path: Path) -> None:
         del qt_app
@@ -343,8 +358,12 @@ class TestReport:
         path.write_bytes(b"ancien")
         texts = CompanyTexts(_document())
         assert not save_report(texts, (), tmp_path / "absent" / "rapport.pdf")
-        monkeypatch.setattr(company_report, "_print", lambda *args: args[2].touch())
-        assert not save_report(texts, (), path)
+        # Un disque plein : rien d'écrit, ou un début de fichier.
+        for written in (b"", b"%PDF-1.4\n1 0 obj"):
+            monkeypatch.setattr(
+                company_report, "_print", lambda *args, w=written: args[2].write_bytes(w)
+            )
+            assert not save_report(texts, (), path)
         assert path.read_bytes() == b"ancien"
         assert [found.name for found in tmp_path.iterdir()] == [path.name]
 

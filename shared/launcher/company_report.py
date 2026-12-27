@@ -19,6 +19,7 @@ from shared.launcher.company_texts import (
 
 _MARGIN_MM = 16.0
 _DOTS_PER_INCH = 96
+_PDF_END = b"%%EOF"
 _STYLE = """
 body { font-family: 'Segoe UI', 'Helvetica Neue', Arial; font-size: 9pt; color: #1e293b; }
 h1 { font-size: 18pt; margin-bottom: 0; }
@@ -44,8 +45,8 @@ def save_report(texts: CompanyTexts, notices: Sequence[str], path: Path) -> bool
     draft = path.with_name(f"{path.name}.part")
     try:
         _print(texts, notices, draft)
-        # Qt ne dit pas si l'écriture a réussi : un disque plein se voit ici.
-        if not draft.stat().st_size:
+        # Qt ne dit pas si l'écriture a réussi : un disque plein laisse un fichier sans sa fin.
+        if not draft.read_bytes().rstrip().endswith(_PDF_END):
             return False
         draft.replace(path)
         return True
@@ -89,6 +90,7 @@ def report_html(texts: CompanyTexts, notices: Sequence[str]) -> str:
         f"<h1>{escape(texts.name)}</h1>",
         _paragraph(texts.subtitle),
         _paragraph(texts.period),
+        _paragraph(texts.calculated),
         _paragraph(texts.disclaimer, "small"),
         f"<table width='100%' cellpadding='4'><tr>{facts}</tr></table>",
         _heading(tr("Ce qu'il faut regarder d'abord")),

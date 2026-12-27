@@ -199,16 +199,16 @@ class PricePage(QWidget):
         if len(sheet.weeks) > 1:
             legend = QHBoxLayout()
             legend.setSpacing(16)
-            for name, color in (
-                (tr("Ce titre"), theme.teal),
-                (tr("Un fonds Monde"), theme.slate_400),
+            for name, color, line in (
+                (tr("Ce titre"), theme.teal, "solid"),
+                (tr("Un fonds Monde"), theme.slate_400, "dashed"),
             ):
                 key = QHBoxLayout()
                 key.setSpacing(6)
                 mark = QWidget()
-                mark.setFixedSize(14, 3)
+                mark.setFixedSize(18, 2)
                 mark.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-                mark.setStyleSheet(f"background-color: {color}; border-radius: 1px;")
+                mark.setStyleSheet(f"border: none; border-top: 2px {line} {color};")
                 key.addWidget(mark)
                 key.addWidget(make_label(name, color=theme.slate_600, size=12))
                 legend.addLayout(key)

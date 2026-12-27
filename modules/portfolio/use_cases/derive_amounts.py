@@ -380,10 +380,17 @@ def _debt_with_leases(statement: Statement) -> Found:
 
 
 def _liquid_funds(statement: Statement) -> Found:
+    """Trésorerie et placements qui se vendent vite.
+
+    Une société américaine étiquette ses placements quand elle en a. En IFRS, presque aucune ne le
+    fait : leur absence ne dit donc rien, et le montant est approché.
+    """
     cash = _published(statement, Figure.CASH)
     investments = _published(statement, Figure.SHORT_TERM_INVESTMENTS)
     if isinstance(investments, Gap):
-        return combine(Measure.LIQUID_FUNDS, [cash], (), Caveat.INVESTMENTS_NOT_SHOWN)
+        is_ifrs = statement.standard == IFRS.name
+        caveat = Caveat.INVESTMENTS_UNTAGGED if is_ifrs else Caveat.INVESTMENTS_NOT_SHOWN
+        return combine(Measure.LIQUID_FUNDS, [cash], (), caveat)
     return combine(Measure.LIQUID_FUNDS, [cash, investments])
 
 
