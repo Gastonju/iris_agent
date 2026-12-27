@@ -488,6 +488,29 @@ def test_a_sheet_that_would_fill_the_memory_is_refused(
     assert caught.value.problem is FileProblem.TOO_BIG
 
 
+@pytest.mark.parametrize(
+    ("limit", "rows", "problem"),
+    [
+        ("_MOST_CELLS", "<row><c/><c/></row>" * 6, FileProblem.TOO_LONG),
+        ("_MOST_PARTS_OF_A_ROW", f"<row>{'<c/>' * 11}</row>", FileProblem.UNREADABLE),
+    ],
+    ids=["trop de cellules", "une ligne sans fin"],
+)
+def test_a_small_file_that_unfolds_into_millions_of_cells_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    rows: str,
+    problem: FileProblem,
+) -> None:
+    path = _workbook(tmp_path / "piege.xlsx", rows)
+    assert read_broker_file(path)
+    monkeypatch.setattr(broker_files, limit, 10)
+    with pytest.raises(BrokerFileError) as caught:
+        read_broker_file(path)
+    assert caught.value.problem is problem
+
+
 def test_a_cell_placed_absurdly_far_does_not_create_all_the_others(tmp_path: Path) -> None:
     rows = '<row><c r="A1"><v>1</v></c><c r="ZZZ1"><v>2</v></c></row>' * 3
     assert read_broker_file(_workbook(tmp_path / "loin.xlsx", rows)) == [[1.0]] * 3

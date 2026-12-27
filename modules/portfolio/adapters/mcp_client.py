@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any, TypeVar
@@ -34,6 +35,13 @@ _TIMEOUT = httpx.Timeout(10.0, read=30.0)
 _DEADLINE_S = 45.0
 _LARGEST_ANSWER = 2_000_000
 _LONGEST_ADDRESS, _LONGEST_KEY = 300, 4_000
+# Dans un chemin, un long mélange de lettres et de chiffres est presque toujours une clé :
+# « /s/8f3a1c5e/mcp ». Un chemin ordinaire est fait de mots, parfois suivis d'une version.
+_HIDDEN_KEY = re.compile(
+    r"(?=[a-z]*\d[a-z]*\d)(?=\d*[a-z]\d*[a-z])[a-z\d]{8,}|[a-z\d]{30,}"
+    r"|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}",
+    re.IGNORECASE,
+)
 _MOST_PAGES = 10
 _EVENTS = "text/event-stream"
 _SESSION = "Mcp-Session-Id"
@@ -69,6 +77,7 @@ def clean_address(text: str) -> str:
     text = text.strip()
     parts = split_address(text)
     is_plain = not (parts.username or parts.password or parts.query or parts.fragment)
+    is_plain = is_plain and not _HIDDEN_KEY.search(parts.path)
     if parts.scheme != "https" or not parts.hostname or not is_plain:
         return ""
     is_typed = text.isascii() and text.isprintable() and " " not in text

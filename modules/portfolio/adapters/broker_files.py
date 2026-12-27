@@ -1,13 +1,15 @@
 """Ouvre le fichier exporté par un courtier : CSV, Excel ou PDF.
 
-Un fichier reçu d'ailleurs n'est jamais sûr : sa taille est bornée avant d'être lue, et les
-définitions qu'un XML peut cacher sont refusées. Rien n'y est exécuté, rien n'en est gardé. Un
-fichier trop long est refusé en entier : sans ses dernières lignes, des ventes manqueraient.
+Un fichier reçu d'ailleurs n'est jamais sûr : sa taille est bornée avant d'être lue, un classeur est
+parcouru ligne par ligne, et les définitions qu'un XML peut cacher sont refusées. Rien n'y est
+exécuté, rien n'en est gardé. Un fichier trop long est refusé en entier : sans ses dernières lignes,
+des ventes manqueraient.
 """
 
 from __future__ import annotations
 
 import csv
+import io
 import re
 import zipfile
 import zlib
@@ -29,6 +31,9 @@ SUFFIXES = (".csv", ".txt", ".tsv", ".xlsx", ".pdf")
 _LARGEST_FILE = 20_000_000
 _LARGEST_SHEET = 50_000_000
 _MOST_ROWS = 50_000
+# Un classeur de 30 Ko peut se déplier en millions de cellules vides.
+_MOST_CELLS = 1_000_000
+_MOST_PARTS_OF_A_ROW = 100_000
 # Une cellule placée très loin à droite obligerait à créer toutes celles d'avant.
 _MOST_COLUMNS = 200
 _MOST_PAGES = 60
@@ -121,17 +126,36 @@ def _read_workbook(path: Path) -> list[list[Cell]]:
             texts = _shared_texts(book) if "xl/sharedStrings.xml" in names else []
             dates = _date_styles(book) if "xl/styles.xml" in names else frozenset()
             sheets = sorted(name for name in names if name.startswith("xl/worksheets/sheet"))
-            rows = chain.from_iterable(
-                _sheet_rows(_parse(book, name), texts, dates) for name in sheets
-            )
-            return _all_rows(rows)
+            found = chain.from_iterable(_elements(book, name, "row") for name in sheets)
+            return _all_rows(_sheet_rows(found, texts, dates))
     except (zipfile.BadZipFile, zlib.error, ElementTree.ParseError, ValueError, KeyError) as error:
         raise BrokerFileError(FileProblem.UNREADABLE) from error
     except RuntimeError as error:  # Un classeur protégé par un mot de passe.
         raise BrokerFileError(FileProblem.PROTECTED) from error
 
 
-def _parse(book: zipfile.ZipFile, name: str) -> ElementTree.Element:
+def _elements(book: zipfile.ZipFile, name: str, tag: str) -> Iterator[ElementTree.Element]:
+    """Éléments de cette sorte, l'un après l'autre : chacun est oublié avant le suivant."""
+    parts = 0
+    # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
+    content = io.StringIO(_safe_xml(book, name))
+    for _, element in ElementTree.iterparse(content):  # noqa: S314  # nosec B314
+        parts += 1
+        if parts > _MOST_PARTS_OF_A_ROW:
+            raise ValueError("une seule ligne trop longue")
+        if element.tag == f"{_MAIN}{tag}":
+            yield element
+            element.clear()
+            parts = 0
+
+
+def _safe_xml(book: zipfile.ZipFile, name: str) -> str:
+    """Une partie du classeur, sans rien de caché.
+
+    Raises:
+        BrokerFileError: Elle est trop grosse.
+        ValueError: Elle contient des définitions, ou n'est pas en UTF-8.
+    """
     if book.getinfo(name).file_size > _LARGEST_SHEET:
         raise BrokerFileError(FileProblem.TOO_BIG)
     # Excel écrit en UTF-8. L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui suit : il
@@ -139,38 +163,40 @@ def _parse(book: zipfile.ZipFile, name: str) -> ElementTree.Element:
     content = book.read(name).decode("utf-8-sig")
     if any(sign in content for sign in ("\0", "<!DOCTYPE", "<!ENTITY")):
         raise ValueError("définitions refusées")
-    # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
-    return ElementTree.fromstring(content)  # noqa: S314  # nosec B314
+    return content
 
 
 def _shared_texts(book: zipfile.ZipFile) -> list[str]:
     return [
         "".join(part.text or "" for part in item.iter(f"{_MAIN}t"))
-        for item in _parse(book, "xl/sharedStrings.xml").iter(f"{_MAIN}si")
+        for item in _elements(book, "xl/sharedStrings.xml", "si")
     ]
 
 
 def _date_styles(book: zipfile.ZipFile) -> frozenset[int]:
     """Numéros des styles qui affichent une date."""
-    styles = _parse(book, "xl/styles.xml")
     custom = {
         int(known.get("numFmtId", "0"))
-        for known in styles.iter(f"{_MAIN}numFmt")
+        for known in _elements(book, "xl/styles.xml", "numFmt")
         if _DATE_LETTERS.search(_NOT_A_FORMAT.sub("", known.get("formatCode", "")))
     }
-    formats = styles.find(f"{_MAIN}cellXfs")
+    formats = next(_elements(book, "xl/styles.xml", "cellXfs"), ())
     return frozenset(
         index
-        for index, style in enumerate(formats if formats is not None else ())
+        for index, style in enumerate(formats)
         if int(style.get("numFmtId", "0")) in _DATE_FORMATS | custom
     )
 
 
 def _sheet_rows(
-    sheet: ElementTree.Element, texts: Sequence[str], dates: frozenset[int]
+    rows: Iterable[ElementTree.Element], texts: Sequence[str], dates: frozenset[int]
 ) -> Iterator[list[Cell]]:
-    for row in sheet.iter(f"{_MAIN}row"):
+    count = 0
+    for row in rows:
         cells: list[Cell] = []
+        count += len(row)
+        if count > _MOST_CELLS:
+            raise BrokerFileError(FileProblem.TOO_LONG)
         for cell in row.iter(f"{_MAIN}c"):
             # Excel n'écrit pas les cellules vides : leur place vient de la référence.
             index = _column(cell.get("r", ""), len(cells))

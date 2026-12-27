@@ -186,8 +186,12 @@ class TestTalk:
         assert _problem(lambda: list_tools(_ADDRESS, "")) is SourceProblem.UNREADABLE
 
     def test_an_endless_answer_is_cut(self, site: _Site, monkeypatch: pytest.MonkeyPatch) -> None:
+        def ask() -> str:
+            return call_tool(_ADDRESS, "", "facts", {"ticker": "ABC"})
+
+        assert ask() == "Ventes de ABC : 12"
         monkeypatch.setattr(mcp_client, "_LARGEST_ANSWER", 100)
-        assert _problem(lambda: call_tool(_ADDRESS, "", "facts", {})) is SourceProblem.UNREADABLE
+        assert _problem(ask) is SourceProblem.UNREADABLE
 
     def test_a_question_back_to_the_person_is_not_relayed(self, site: _Site) -> None:
         def ask_back(request: httpx.Request) -> httpx.Response:
@@ -241,6 +245,9 @@ _STREAM = "text/event-stream; charset=utf-8"
         "https://donnees.test/mcp?apikey=abc",
         "https://donnees.test/mcp#cle",
         "https://nom:cle@donnees.test/mcp",  # pragma: allowlist secret
+        "https://donnees.test/api/s/8f3a1c5e9b7d2f4a6c8e/mcp",
+        "https://donnees.test/v1/550e8400-e29b-41d4-a716-446655440000/mcp",
+        f"https://donnees.test/{'abcdefgh' * 6}/mcp",
         "https://donnees.test/m cp",
         "https://donnéés.test/mcp",
         "https://[::1",
@@ -255,6 +262,15 @@ def test_an_address_that_hides_a_key_or_is_not_safe_is_refused(text: str) -> Non
 @pytest.mark.parametrize("text", [f"  {_ADDRESS}\n", "donnees.test/mcp"])
 def test_a_plain_address_is_kept_and_completed(text: str) -> None:
     assert clean_address(text) == _ADDRESS
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", "/", "/server/mcp", "/v20260728/financial-datasets-server-v2/mcp", "/mcp-2026-07-28/"],
+)
+def test_a_path_made_of_words_is_not_taken_for_a_key(path: str) -> None:
+    address = f"https://mcp.donnees.test{path}"
+    assert clean_address(address) == address
 
 
 # ─── Choisir les outils ───────────────────────────────────────────────────────

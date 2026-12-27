@@ -49,6 +49,10 @@ _ARCHIVE_SUFFIXES = (".zip", ".xbri")
 _MAX_REPORT_BYTES = 400_000_000
 # Balises ouvertes les unes dans les autres : un vrai rapport reste loin de cette limite.
 _MAX_DEPTH = 500
+# Chaque texte s'ajoute à tous les chiffres ouverts : des milliers, l'un dans l'autre, prendraient
+# des minutes. Un vrai rapport en imbrique deux ou trois.
+_MOST_OPEN_FACTS = 20
+_LONGEST_NUMBER = 1_000
 # Ce que lève une archive abîmée, chiffrée ou compressée autrement, selon l'endroit du défaut.
 _BROKEN_ARCHIVE = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 _CHUNK_BYTES = 1 << 20
@@ -228,7 +232,7 @@ class _TaggedPage:
 
     def _on_start(self, name: str, attributes: dict[str, str]) -> None:
         self._depth += 1
-        if self._depth > _MAX_DEPTH:
+        if self._depth > _MAX_DEPTH or len(self._open_facts) > _MOST_OPEN_FACTS:
             raise ValueError("balises trop imbriquées")
         uri, _, tag = name.rpartition(" ")
         if (standard := _standard(uri)) and tag in standard.tags:
@@ -254,7 +258,9 @@ class _TaggedPage:
         if self._text is not None:
             self._text.append(text)
         for fact in self._open_facts:
-            fact.text += text
+            # Un texte trop long n'est pas un nombre : il est laissé de côté, sans être recopié.
+            if len(fact.text) <= _LONGEST_NUMBER:
+                fact.text += text
 
     def _on_end(self, name: str) -> None:
         self._depth -= 1
@@ -294,7 +300,7 @@ def _standard(uri: str) -> AccountingStandard | None:
 def _amount(fact: _Fact) -> float | None:
     """Valeur d'un chiffre en unités entières, ou `None` s'il est vide ou écrit autrement."""
     attributes = fact.attributes
-    if attributes.get(_XSI_NIL) in ("true", "1"):
+    if attributes.get(_XSI_NIL) in ("true", "1") or len(fact.text) > _LONGEST_NUMBER:
         return None
     if fact.bare:
         return _number(fact.text.strip())
