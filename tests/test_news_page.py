@@ -122,6 +122,7 @@ class TestSubjects:
         said = shown_text(page)
         assert "7,5 titres sur 1 000 ce mois-ci, contre 3,1 d'habitude." in said
         assert "+122 %" in said and "On en parle de plus en plus" in said
+        assert "Un sujet dont on parle n'est pas un sujet qui rapporte." in said
         # Le pétrole n'a pas de cours cette nuit : un tiret, jamais un zéro.
         assert "–" in said.splitlines()
 

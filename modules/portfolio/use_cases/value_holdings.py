@@ -89,6 +89,7 @@ def value_holdings(
         currencies=_slices((line.weight, currencies_of(line, inside)) for line, inside in opened),
         places=_slices((line.weight, places_of(line, inside)) for line, inside in opened),
         week_change=_whole_week(lines),
+        week_start=prices.weeks[-2] if len(prices.weeks) > 1 else None,
     )
 
 

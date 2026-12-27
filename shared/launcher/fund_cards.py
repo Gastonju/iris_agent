@@ -206,6 +206,8 @@ def build_ownership_card(theme: Theme, ownership: OwnershipItem) -> Card:
             company.name,
             company.share,
             percent(company.share, decimals=1),
+            # Écrit aussi : les deux couleurs se confondent pour certains yeux.
+            _ways(company) if company.direct else "",
             first=company.direct,
             detail=_ways(company),
         )

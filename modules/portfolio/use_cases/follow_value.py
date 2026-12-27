@@ -80,7 +80,9 @@ def follow_value(
     if not compared:
         return None
     world_start, world = weekly.of(WORLD_FUND)
-    ranks = [bisect_left(weekly.days, bought.day) for bought in compared]
+    # Un achat fait après la dernière séance entre au dernier point : il compte dans la valeur.
+    today = len(weekly.days) - 1
+    ranks = [min(bisect_left(weekly.days, bought.day), today) for bought in compared]
     first = max(min(ranks), world_start)
     for bought, rank in zip(compared, ranks, strict=True):
         start, _values = weekly.of(bought.purchase.isin)

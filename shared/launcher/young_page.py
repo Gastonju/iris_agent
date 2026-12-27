@@ -230,7 +230,7 @@ class YoungPage(QWidget):
             Figure(
                 tr("Entrées en bourse"),
                 number(len(book.arrivals), 0),
-                tr("dont {n} qui perdent de l'argent").format(n=losing),
+                tr("dont au moins {n} en perte").format(n=losing),
             ),
             Figure(
                 tr("Levées de fonds"), number(len(book.raised), 0), tr("aux États-Unis, en un an")
@@ -360,7 +360,10 @@ class YoungPage(QWidget):
             pill.setAccessibleDescription(flag_text(flag, arrival))
             signals.addWidget(pill)
         if arrival.usual_unlock > arrival.price_day:
-            text = tr("Premiers actionnaires libres de vendre vers le {day}.")
+            text = tr(
+                "Premiers actionnaires souvent libres de vendre vers le {day}. La vraie date est "
+                "dans le prospectus."
+            )
             text = text.format(day=long_date(arrival.usual_unlock))
             signals.addWidget(make_paragraph(text, theme.slate_600, size=12), 1)
         else:

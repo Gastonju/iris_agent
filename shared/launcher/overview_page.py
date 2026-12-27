@@ -159,13 +159,15 @@ class OverviewPage(QWidget):
             return [card, make_row(self._trends(), self._news())]
         valuation, risk = review.valuation, review.risk
         widgets = [build_figures(theme, review)]
-        if notes := summary_notes(valuation):
+        if notes := summary_notes(holdings, valuation):
             widgets.append(build_notes(theme, notes))
+        if not valuation.value:
+            return [*widgets, make_row(self._trends(), self._news())]
         titles = build_titles_card(theme, valuation, self._see(HOLDINGS))
         if review.path is None:
             widgets.append(titles)
         else:
-            path = build_path_card(theme, review.path, valuation.currency)
+            path = build_path_card(theme, valuation, review.path)
             widgets.append(make_row(path, titles, stretches=(3, 2)))
         if risk is None:
             return [*widgets, make_row(self._trends(), self._news())]
@@ -230,13 +232,13 @@ class OverviewPage(QWidget):
     def _trends(self) -> QWidget:
         """Un sujet par famille : celui qui sort le plus de l'ordinaire, en hausse ou en baisse."""
         why, book = why_no_trend(self._portfolio), self._portfolio.trends
-        info = (
+        until = (
             ""
             if book is None
             else tr("Cours jusqu'au {day}.").format(day=long_date(book.prices_until))
         )
         card, layout = make_chart_card(
-            self._theme, tr("Ce qui bouge depuis un mois"), info=info, action=self._see(TRENDS)
+            self._theme, tr("Ce qui bouge depuis un mois"), note=until, action=self._see(TRENDS)
         )
         if why or book is None:
             self._add_reason(layout, why or ("", ""))

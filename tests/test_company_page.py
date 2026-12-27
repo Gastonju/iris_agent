@@ -55,7 +55,7 @@ from tests._companies import (
     insider_book,
 )
 from tests._ideas import book, edition, idea
-from tests._portfolio import shown_button, shown_text, started_portfolio, told_text
+from tests._portfolio import shown_button, shown_text, started_portfolio
 from tests._reference_reports import reference_record
 from tests._securities import securities_edition
 from tests._statements import TODAY
@@ -344,7 +344,7 @@ class TestPage:
         ):
             assert text in said, text
         assert "Iris prépare la fiche…" not in said
-        assert "Un dirigeant vend pour bien des raisons" in told_text(page)
+        assert "Un dirigeant vend pour bien des raisons" in said
 
     def test_prices_join_the_sheet_when_they_arrive(self, bench: CompanyBench) -> None:
         bench.opened()

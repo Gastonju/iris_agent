@@ -32,7 +32,7 @@ from shared.launcher.securities_page import INCOME_LABELS, KIND_LABELS, Securiti
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import theme_manager
 from shared.web_file import WebFile
-from tests._portfolio import told_text
+from tests._portfolio import shown_text
 from tests._securities import (
     ALL,
     LISTED_ON,
@@ -292,7 +292,7 @@ class TestPage:
     """Le code et les dividendes sont toujours là : le nom ne suffit pas pour un ETF."""
 
     def test_before_typing_it_explains_the_code(self, bench: _Bench) -> None:
-        said = told_text(_open(bench))
+        said = shown_text(_open(bench))
         for text in (
             "Le code ISIN\n12 signes",
             "Unique au monde. Deux ETF peuvent avoir presque le même nom",

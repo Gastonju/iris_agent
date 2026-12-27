@@ -235,7 +235,8 @@ class PricePage(QWidget):
 
     def _path(self, sheet: PriceSheetItem) -> list[QWidget]:
         """Sa courbe, puis ses gains à côté de ceux d'un fonds Monde."""
-        theme, parts = self._theme, []
+        theme = self._theme
+        parts: list[QWidget] = []
         names = [(tr("Ce titre"), theme.chart[0])]
         if not sheet.is_world:
             names.append((tr("Fonds Monde"), theme.slate_400))
@@ -273,7 +274,8 @@ class PricePage(QWidget):
     def _gains(self, sheet: PriceSheetItem, names: Sequence[tuple[str, str]]) -> QWidget:
         """Ses gains à côté de ceux du fonds Monde, pour chaque durée."""
         theme = self._theme
-        card, layout = make_chart_card(theme, tr("Face au fonds Monde"))
+        note = tr("Ses dividendes ne sont pas comptés. Le fonds Monde, lui, garde les siens.")
+        card, layout = make_chart_card(theme, tr("Face au fonds Monde"), note=note)
         gains = [gain for known in sheet.stretches for gain in (known.own, known.world)]
         largest = max((abs(gain) for gain in gains if gain is not None), default=0.0)
         for known in sheet.stretches:
@@ -299,6 +301,8 @@ class PricePage(QWidget):
             row.setSpacing(18)
             code = known.currency
             money_name = currency_name(code) if code else tr("Plusieurs monnaies")
+            if known.is_hedged and not code:
+                money_name = tr("Plusieurs, mais protégé")
             for name, value in (
                 (tr("Endroit"), tr(PLACE_LABELS[known.place])),
                 (tr("Monnaie"), money_name[:1].upper() + money_name[1:]),
@@ -328,7 +332,7 @@ class PricePage(QWidget):
                 ),
             )
         note = tr("Mesuré sur {n} semaines. Le passé ne dit pas ce qui va arriver.")
-        card, layout = make_chart_card(theme, tr("Son risque"), info=note.format(n=risk.weeks))
+        card, layout = make_chart_card(theme, tr("Son risque"), note=note.format(n=risk.weeks))
         losses = [
             (tr("Une semaine sur vingt"), risk.bad_week, tr("il a perdu plus que cela")),
             (tr("Ces semaines-là"), risk.awful_week, tr("perte moyenne")),

@@ -200,6 +200,7 @@ class EconomyPage(QWidget):
                     "Ce que rapporte l'argent prêté à un État pendant dix ans : le minimum à "
                     "battre pour un placement risqué."
                 ),
+                long_date(rates.ten_years.day),
             )
             for rates in book.rates
         ]
@@ -209,6 +210,7 @@ class EconomyPage(QWidget):
                 found.level,
                 1,
                 _inflation_text(),
+                month_and_year(found.level.day),
             )
             for found in book.inflation
             if found.place in _MAIN_PLACES
@@ -222,11 +224,11 @@ class EconomyPage(QWidget):
             )
         )
 
-    def _figure(self, title: str, level: LevelItem, decimals: int, info: str) -> Figure:
-        note = ""
+    def _figure(self, title: str, level: LevelItem, decimals: int, info: str, day: str) -> Figure:
+        note = day
         if level.year_ago is not None:
             change = points(level.value - level.year_ago, signed=True)
-            note = tr("{change} en un an").format(change=change)
+            note = f"{tr('{change} en un an').format(change=change)} · {day}"
         return Figure(title, percent(level.value, decimals=decimals), note, info=info)
 
     # ─── Taux ─────────────────────────────────────────────────────────────────
@@ -234,11 +236,12 @@ class EconomyPage(QWidget):
     def _rates(self, zones: Sequence[RatesItem]) -> QWidget:
         """Une carte par zone, à la même échelle : leurs barres se comparent."""
         levels = [(rates.short, rates.two_years, rates.ten_years) for rates in zones]
-        highest = max(level.value for zone in levels for level in zone)
+        values = [level.value for zone in levels for level in zone]
+        ends = (min(values), max(values))
         gap = _gap_text(zones)
-        return make_row(*(self._zone(rates, highest, gap) for rates in zones))
+        return make_row(*(self._zone(rates, ends, gap) for rates in zones))
 
-    def _zone(self, rates: RatesItem, highest: float, gap: str) -> QWidget:
+    def _zone(self, rates: RatesItem, ends: tuple[float, float], gap: str) -> QWidget:
         theme = self._theme
         title = tr("Ce que rapporte l'argent prêté · {zone}").format(
             zone=tr(ZONE_LABELS[rates.zone])
@@ -254,12 +257,13 @@ class EconomyPage(QWidget):
         ):
             note = ""
             if level.year_ago is not None:
-                note = tr("{change} en un an").format(
-                    change=points(level.value - level.year_ago, signed=True)
-                )
+                note = points(level.value - level.year_ago, signed=True)
             text = percent(level.value, decimals=2)
             columns.append(Column(name, level.value, text, theme.chart[0], note))
-        layout.addWidget(Columns(theme, columns, highest=highest))
+        layout.addWidget(Columns(theme, columns, lowest=ends[0], highest=ends[1]))
+        if any(column.note for column in columns):
+            text = tr("Sous chaque barre : son évolution en un an.")
+            layout.addWidget(make_paragraph(text, theme.slate_500, size=11))
         if rates.policy is not None:
             text = tr("La banque centrale paie {rate} à l'argent que les banques lui laissent.")
             text = text.format(rate=percent(rates.policy.value, decimals=2))
@@ -305,11 +309,15 @@ class EconomyPage(QWidget):
             )
         target = Level(_TARGET, tr("objectif {rate}").format(rate=percent(_TARGET)))
         layout.addWidget(Columns(theme, columns, height=180, level=target))
-        months = sorted({found.level.day for found in book.inflation})
-        text = tr("Derniers chiffres connus : {month}.").format(month=month_and_year(months[-1]))
-        if months[0] != months[-1]:
-            text = tr("Derniers chiffres connus : {first} à {last}, selon le pays.").format(
-                first=month_and_year(months[0]), last=month_and_year(months[-1])
+        newest = month_and_year(max(found.level.day for found in book.inflation))
+        text = tr("Derniers chiffres connus : {month}.").format(month=newest)
+        months = (
+            (tr(PLACE_LABELS.get(found.place, found.place)), month_and_year(found.level.day))
+            for found in book.inflation
+        )
+        if older := ", ".join(f"{place} ({month})" for place, month in months if month != newest):
+            text = tr("Derniers chiffres connus : {month}, sauf {older}.").format(
+                month=newest, older=older
             )
         layout.addWidget(make_paragraph(text, theme.slate_500, size=11))
         return card
@@ -407,9 +415,10 @@ class EconomyPage(QWidget):
             self._theme,
             tr("La croissance des pays"),
             info=tr(
-                "Dernière année complète connue. Un pays qui grandit vite ne donne pas forcément "
-                "une bourse qui monte : ce que tout le monde attend est déjà dans les prix."
+                "Dernière année complète connue. Ce que tout le monde attend est déjà dans les "
+                "prix."
             ),
+            note=tr("Un pays qui grandit vite n'a pas forcément une bourse qui monte."),
         )
         ranked = sorted(countries, key=lambda country: country.growth, reverse=True)
         bars = [

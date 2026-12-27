@@ -33,6 +33,7 @@ from shared.launcher.holdings_cards import (
     title_colors,
 )
 from shared.launcher.holdings_controls import (
+    HoldingsControls,
     LineItem,
     PurchaseItem,
     ReviewItem,
@@ -41,7 +42,7 @@ from shared.launcher.holdings_controls import (
 )
 from shared.launcher.holdings_form import REFUSED, PurchaseForm, plain_number
 from shared.launcher.holdings_import import PROBLEM_TEXTS, StatementReview
-from shared.launcher.ideas_page import money, percent
+from shared.launcher.ideas_page import money, percent, short_money
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.note_card import NoteForm, build_notes_card
 from shared.launcher.risk_cards import (
@@ -73,6 +74,10 @@ _FUND = "fund"
 _FILES = "(*.csv *.txt *.tsv *.xlsx *.pdf)"
 # Colonnes de la liste des titres.
 _TRAIL_PX, _FIGURE_PX = 84, 78
+# En dessous, le nom d'un ETF tiendrait sur cinq lignes : les chiffres passent sous lui.
+_NAME_PX = 240
+# Au-delà, la liste repousserait tous les dessins hors de l'écran.
+_TITLES_SHOWN = 10
 # Un effet de change plus petit que cela n'apprend rien.
 _CLEAR_EXCHANGE = 0.005
 
@@ -138,7 +143,7 @@ class HoldingsPage(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(14)
-        self._shows_all_reasons = False
+        self._shows_all_reasons = self._shows_all_titles = False
         # Ce que la personne est en train de remplir : jamais effacé par l'arrivée de cours.
         self._work: QWidget = QWidget()
         self._is_working = False
@@ -190,6 +195,10 @@ class HoldingsPage(QWidget):
         # Le bouton est loin sous la carte : sans cela, rien ne semblerait se passer.
         QTimer.singleShot(0, form, lambda: scroll_to(form))
 
+    def _show_all_titles(self) -> None:
+        self._shows_all_titles = True
+        self._show()
+
     def _show_all_reasons(self) -> None:
         self._shows_all_reasons = True
         self._show()
@@ -221,10 +230,10 @@ class HoldingsPage(QWidget):
         theme, row = self._theme, QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        is_reading = self._holdings.is_reading_file or self._holdings.statement is not None
+        is_reading, is_read = self._holdings.is_reading_file, self._holdings.statement is not None
         text = tr("Lecture du relevé…") if is_reading else tr("Importer un relevé")
         choose = make_button(text, bg=theme.teal, fg=theme.white)
-        choose.setEnabled(not is_reading and not self._is_working)
+        choose.setEnabled(not is_reading and not is_read and not self._is_working)
         choose.clicked.connect(self._choose_file)
         add = make_button(
             tr("Ajouter un achat"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
@@ -331,24 +340,15 @@ class HoldingsPage(QWidget):
         buttons = QWidget()
         buttons.setLayout(self._add_buttons())
         widgets = [buttons, build_figures(theme, review)]
-        if notes := summary_notes(valuation):
+        if notes := summary_notes(self._holdings, valuation):
             widgets.append(build_notes(theme, notes))
         if review.path is not None:
-            widgets.append(build_path_card(theme, review.path, valuation.currency))
-        widgets += [
-            self._lines(review),
-            make_section(theme, "chart", tr("Répartition")),
-            make_row(build_titles_card(theme, valuation), build_currencies_card(theme, valuation)),
-        ]
-        places = build_places_card(theme, valuation)
-        owned = review.ownership
-        widgets.append(
-            places
-            if owned is None
-            else make_row(places, build_ownership_card(theme, owned), stretches=(2, 3))
-        )
-        widgets.append(make_section(theme, "shield", tr("Ton risque")))
-        widgets += self._risk(review) if risk is not None else [self._too_young()]
+            widgets.append(build_path_card(theme, valuation, review.path))
+        widgets.append(self._lines(review))
+        if valuation.value:
+            widgets += self._shares(review)
+            widgets.append(make_section(theme, "shield", tr("Ton risque")))
+            widgets += self._risk(review) if risk is not None else [self._too_young()]
         widgets += [
             build_notes_card(
                 theme,
@@ -375,6 +375,18 @@ class HoldingsPage(QWidget):
             build_origin_card(theme, valuation, risk),
         ]
 
+    def _shares(self, review: ReviewItem) -> list[QWidget]:
+        """Comment l'argent se partage : titres, monnaies, endroits, sociétés des fonds."""
+        theme, valuation = self._theme, review.valuation
+        places, owned = build_places_card(theme, valuation), review.ownership
+        return [
+            make_section(theme, "chart", tr("Répartition")),
+            make_row(build_titles_card(theme, valuation), build_currencies_card(theme, valuation)),
+            places
+            if owned is None
+            else make_row(places, build_ownership_card(theme, owned), stretches=(2, 3)),
+        ]
+
     # ─── Les lignes ───────────────────────────────────────────────────────────
 
     def _lines(self, review: ReviewItem) -> QWidget:
@@ -382,13 +394,23 @@ class HoldingsPage(QWidget):
         card, layout = make_chart_card(
             self._theme,
             tr("Tes titres"),
-            info=tr("La petite courbe montre un an de cours, semaine après semaine."),
+            info=tr("La petite courbe montre son cours, semaine après semaine, sur un an au plus."),
         )
         colors = title_colors(self._theme, valuation.lines)
-        for line in valuation.lines:
+        lines = valuation.lines if self._shows_all_titles else valuation.lines[:_TITLES_SHOWN]
+        for line in lines:
             layout.addWidget(make_line(self._theme))
             trail = review.trails.get(line.isin, ())
             self._add_line(layout, line, valuation.currency, trail, colors[line.isin])
+        if len(lines) < len(valuation.lines):
+            more = make_button(
+                tr("Voir les {n} titres").format(n=len(valuation.lines)),
+                bg=self._theme.bg_card,
+                fg=self._theme.slate_700,
+                border=self._theme.slate_200,
+            )
+            more.clicked.connect(self._show_all_titles)
+            layout.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
         return card
 
     def _add_line(
@@ -400,8 +422,12 @@ class HoldingsPage(QWidget):
         color: str,
     ) -> None:
         theme = self._theme
-        row = QHBoxLayout()
-        row.setSpacing(12)
+        title, figures = QWidget(), QWidget()
+        title.setMinimumWidth(_NAME_PX)
+        row, numbers = QHBoxLayout(title), QHBoxLayout(figures)
+        for part in (row, numbers):
+            part.setContentsMargins(0, 0, 0, 0)
+            part.setSpacing(12)
         middle = Qt.AlignmentFlag.AlignVCenter
         row.addWidget(make_dot(color), 0, middle)
         texts = QVBoxLayout()
@@ -410,14 +436,17 @@ class HoldingsPage(QWidget):
         texts.addWidget(make_paragraph(_place_text(line), theme.slate_600, size=12))
         row.addLayout(texts, 1)
         room = (
-            Sparkline(theme, trail, tr("Un an de cours"), color, height=30) if trail else QWidget()
+            Sparkline(theme, trail, tr("Son cours, un an au plus"), color, height=30)
+            if trail
+            else QWidget()
         )
         room.setFixedWidth(_TRAIL_PX)
         row.addWidget(room, 0, middle)
-        self._add_figures(row, line, currency)
+        numbers.addStretch(1)
+        self._add_figures(numbers, line, currency)
         for button in self._line_buttons(line):
-            row.addWidget(button, 0, middle)
-        layout.addLayout(row)
+            numbers.addWidget(button, 0, middle)
+        layout.addWidget(make_row(title, figures, stretches=(1, 0)))
         if self._portfolio.securities.is_daily_bet(line.name, line.kind):
             layout.addWidget(make_paragraph(tr(DAILY_BET), theme.amber_dark, size=12))
         for warning in _line_warnings(line):
@@ -455,14 +484,14 @@ class HoldingsPage(QWidget):
             row.addWidget(make_label(tr("Pas de cours"), color=theme.slate_600, size=12))
             return
         dash = make_label("–", color=theme.slate_600, size=12)
-        value = money(line.value, currency, 0)
+        value = short_money(line.value, currency)
         weight = "" if line.weight is None else percent(line.weight)
         columns = [(make_label(value, color=theme.slate_900, size=13, bold=True), weight)]
         if (gain := line.gain) is None:
             columns.append((dash, ""))
         else:
             share = percent(gain.share, signed=True, decimals=1)
-            amount = money(gain.amount, gain.currency, 0, signed=True)
+            amount = short_money(gain.amount, gain.currency, signed=True)
             columns.append((make_change(theme, share, gain.amount), amount))
         if (week := line.week_change) is not None:
             text = percent(week, signed=True, decimals=1)
@@ -512,7 +541,9 @@ class HoldingsPage(QWidget):
         return button
 
     def _correct(self, purchase: PurchaseItem) -> None:
-        self._work_on(PurchaseForm(self._theme, self._portfolio, purchase))
+        form = PurchaseForm(self._theme, self._portfolio, purchase)
+        self._work_on(form)
+        QTimer.singleShot(0, form, lambda: scroll_to(form))
 
     def _remove(self, purchase: PurchaseItem) -> None:
         question = tr("Iris oubliera cet achat de {name}. Rien ne change chez ton courtier.")
@@ -573,13 +604,17 @@ class HoldingsPage(QWidget):
         return make_paragraph("\n".join(texts), self._theme.slate_500, size=10)
 
 
-def summary_notes(valuation: ValuationItem) -> list[str]:
+def summary_notes(holdings: HoldingsControls, valuation: ValuationItem) -> list[str]:
     """Ce qui manque dans les totaux, à montrer partout où ils sont écrits.
 
     Args:
-        valuation: Ce que vaut le portefeuille.
+        holdings: Le portefeuille.
+        valuation: Ce qu'il vaut.
     """
     notes = []
+    if holdings.has_old_prices:
+        old = tr("Iris n'a reçu aucun cours depuis le {day} : ces chiffres ne sont plus à jour.")
+        notes.append(old.format(day=long_date(valuation.until)))
     unpriced = [line.name for line in valuation.lines if line.value is None]
     if unpriced:
         notes.append(
@@ -589,6 +624,7 @@ def summary_notes(valuation: ValuationItem) -> list[str]:
         line.name
         for line in valuation.lines
         if line.value is not None
+        and any(purchase.price for purchase in line.purchases)
         and (line.gain is None or line.gain.currency != valuation.currency)
     ]
     if undated:
@@ -616,8 +652,8 @@ def _exchange_text(line: LineItem) -> str:
         return ""
     own = line.exposure.currency or ""
     return tr("Dont {price} venus du titre, et {exchange} de sa monnaie ({name}).").format(
-        price=money(gain.from_price, gain.currency, 0, signed=True),
-        exchange=money(gain.from_exchange, gain.currency, 0, signed=True),
+        price=short_money(gain.from_price, gain.currency, signed=True),
+        exchange=short_money(gain.from_exchange, gain.currency, signed=True),
         name=currency_name(own),
     )
 

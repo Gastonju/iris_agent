@@ -1533,8 +1533,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "courses, flashcards and weak spots stay on your computer."
     ),
     # Page « Sociétés à étudier » (shared/launcher/ideas_page.py)
-    "À savoir avant de lire : ce même tri, refait sur le passé": (
-        "Before you read: this same search, run again on the past"
+    "À savoir avant de lire : ce même tri, refait de 2012 à 2025": (
+        "Before you read: this same search, run again from 2012 to 2025"
     ),
     (
         "sociétés ont fait mieux, un an après, qu'un fonds qui suit les 500 plus grandes "
@@ -1891,15 +1891,23 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "en un mois": "in a month",
     "en six mois": "in six months",
     "en un an": "in a year",
-    "déjà {year} en un an": "already {year} in a year",
-    "{fall} depuis son plus haut": "{fall} since its high",
+    "déjà {year} en un an, peut-être trop tard": "already {year} in a year, maybe too late",
+    "{fall} depuis son plus haut de six mois, et la baisse peut continuer": (
+        "{fall} since its six-month high, and the fall may go on"
+    ),
     "moins bien que le fonds Monde sur un an": "worse than the World fund over a year",
     "bouge {times} fois plus que le fonds Monde": "moves {times} times as much as the World fund",
     "contrats à terme, pas la matière elle-même": "futures contracts, not the material itself",
     "ni dividende ni intérêt": "neither dividend nor interest",
-    "thème à la mode": "fashionable theme",
-    "un seul secteur": "a single sector",
-    "un seul pays": "a single country",
+    "à la mode : en moyenne, ces thèmes ont ensuite fait moins bien que la bourse": (
+        "fashionable: on average, such themes then did worse than the stock market"
+    ),
+    "un seul secteur : une mauvaise nouvelle le touche en entier": (
+        "a single sector: one piece of bad news hits all of it"
+    ),
+    "un seul pays : sa politique et sa monnaie pèsent sur tout": (
+        "a single country: its politics and its currency weigh on everything"
+    ),
     "une seule partie du monde": "only one part of the world",
     "baisse quand les taux montent": "falls when rates rise",
     "ne rapporte rien toute seule": "earns nothing by itself",
@@ -1924,10 +1932,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Aucun sujet de cette famille n'a pu être mesuré cette nuit.": (
         "No topic of this family could be measured last night."
     ),
-    (
-        "En premier, ce qui a bougé plus que d'habitude ce mois-ci. À étudier, pas à suivre les "
-        "yeux fermés."
-    ): ("First, whatever moved more than usual this month. To study, not to follow blindly."),
+    "En premier, ce qui a bougé plus que d'habitude ce mois-ci.": (
+        "First, whatever moved more than usual this month."
+    ),
+    "À étudier, pas à suivre les yeux fermés.": "To study, not to follow blindly.",
     "1 mois": "1 month",
     "6 mois": "6 months",
     "1 an": "1 year",
@@ -2658,14 +2666,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Part prévue à l'avance par un calendrier : {share}.": (
         "Share planned in advance on a schedule: {share}."
     ),
-    "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une maison, ne pas tout "
-    "garder au même endroit. Un achat en dit un peu plus, sans rien garantir. Iris ne compte ni "
-    "les actions reçues comme salaire, ni les opérations de moins de 10 000 dollars. Un "
+    "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une maison, ne pas "
+    "tout garder au même endroit.": (
+        "An insider sells for many reasons: paying a tax, buying a house, not keeping "
+        "everything in one place."
+    ),
+    "Un achat en dit un peu plus qu'une vente, sans rien garantir. Iris ne compte ni les "
+    "actions reçues comme salaire, ni les opérations de moins de 10 000 dollars. Un "
     "administrateur déclare aussi celles d'un fonds qu'il représente.": (
-        "An insider sells for many reasons: paying a tax, buying a house, not keeping everything "
-        "in one place. A purchase says a little more, without guaranteeing anything. Iris counts "
-        "neither shares received as pay nor trades under 10,000 dollars. A director also reports "
-        "those of a fund they represent."
+        "A purchase says a little more than a sale, without guaranteeing anything. Iris counts "
+        "neither shares received as pay nor trades under 10,000 dollars. A director also "
+        "reports those of a fund they represent."
     ),
     "Voir leurs déclarations": "See their filings",
     "Ce que font les grands fonds": "What big funds are doing",
@@ -2685,11 +2696,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "they hold together: {change}."
     ),
     "Un gérant donne sa liste jusqu'à 45 jours après la fin du trimestre : tout a pu changer "
-    "depuis. Beaucoup suivent un indice et achètent sans juger la société. N'y sont ni les "
-    "paris à la baisse, ni la plupart des fonds européens.": (
+    "depuis.": (
         "A manager files its list up to 45 days after the quarter ends: everything may have "
-        "changed since. Many follow an index and buy without judging the company. Neither bets on "
-        "a fall nor most European funds are included."
+        "changed since."
+    ),
+    "Beaucoup suivent un indice et achètent sans juger la société. N'y sont ni les paris à "
+    "la baisse, ni la plupart des fonds européens.": (
+        "Many follow an index and buy without judging the company. Neither bets on a fall nor "
+        "most European funds are included."
     ),
     "Voir les listes officielles": "See the official lists",
     "Voir le cours en direct": "See the live price",
@@ -2921,6 +2935,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un sujet dont on parle n'est pas un sujet qui rapporte.": (
         "A topic people talk about is not a topic that pays."
     ),
+    "Ses dividendes ne sont pas comptés. Le fonds Monde, lui, garde les siens.": (
+        "Its dividends are not counted. The World fund keeps its own."
+    ),
+    "Plusieurs, mais protégé": "Several, but protected",
     "Robotique": "Robotics",
     (
         "Iris lit des titres de presse, mais ni les articles, ni les décisions de justice ou des "
@@ -3008,18 +3026,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Aucun article à proposer cette semaine parmi les sites qu'Iris reconnaît.": (
         "No article to offer this week among the sites Iris recognises."
     ),
-    (
-        "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au {day}. "
-        "Iris compte les titres et ne lit pas les articles : un titre peut se tromper. Elle les "
-        "range d'après leurs mots : environ un sur quinze est mal rangé. Un même titre repris par "
-        "plusieurs sites n'est compté qu'une fois, sauf s'il est réécrit. La liste des événements "
-        "et des suppositions est écrite d'avance, la même pour tous."
-    ): (
+    "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au "
+    "{day}. Iris compte les titres et ne lit pas les articles : un titre peut se tromper. "
+    "Ils sont rangés d'après leurs mots : environ un sur quinze est mal rangé. Un même titre "
+    "repris par plusieurs sites n'est compté qu'une fois, sauf s'il est réécrit. La liste "
+    "des événements et des suppositions est écrite d'avance, la même pour tous.": (
         "Based on {titles} headlines in English, read on {sites} sites around the world up to "
-        "{day}. Iris counts headlines and does not read the articles: a headline can be wrong. It "
-        "sorts them by their words: about one in fifteen is in the wrong place. The same headline "
-        "carried by several sites is counted once, unless it is rewritten. The list of events and "
-        "assumptions is written in advance, the same for everyone."
+        "{day}. Iris counts headlines and does not read the articles: a headline can be wrong. "
+        "They are sorted by their words: about one in fifteen is in the wrong place. The same "
+        "headline carried by several sites is counted once, unless it is rewritten. The list "
+        "of events and assumptions is written in advance, the same for everyone."
     ),
     "On commence à en parler": "Starting to be noticed",
     "On en parle de plus en plus": "More and more talked about",
@@ -3142,8 +3158,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Derniers chiffres connus : {month}.": "Latest known figures: {month}.",
     "avant {rate}": "was {rate}",
     "objectif {rate}": "target {rate}",
-    "Derniers chiffres connus : {first} à {last}, selon le pays.": (
-        "Latest known figures: {first} to {last}, depending on the country."
+    "Derniers chiffres connus : {month}, sauf {older}.": (
+        "Latest known figures: {month}, except {older}."
     ),
     "{year} · prix {rate}": "{year} · prices {rate}",
     "{year} · prix {rate} en {other}": "{year} · prices {rate} in {other}",
@@ -3277,12 +3293,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Les paris des fonds spéculatifs": "Hedge funds' bets",
     "La croissance des pays": "Growth by country",
-    (
-        "Dernière année complète connue. Un pays qui grandit vite ne donne pas forcément une "
-        "bourse qui monte : ce que tout le monde attend est déjà dans les prix."
-    ): (
-        "Latest full year known. A country that grows fast does not always make its stock market "
-        "rise: what everyone expects is already in prices."
+    "Dernière année complète connue. Ce que tout le monde attend est déjà dans les prix.": (
+        "Latest full year known. What everyone expects is already in prices."
+    ),
+    "Un pays qui grandit vite n'a pas forcément une bourse qui monte.": (
+        "A country that grows fast does not always have a rising stock market."
     ),
     "Croissance": "Growth",
     (
@@ -3298,13 +3313,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "cours du {day}": "prices of {day}",
     "Cette semaine": "This week",
     "semaine": "week",
-    "depuis vendredi dernier": "since last Friday",
+    "Trop peu de tes titres ont été échangés.": "Too few of your securities were traded.",
+    "Aucun de tes titres n'a de cours récent.": "None of your securities has a recent price.",
     "Mouvement des cours depuis la fin de la semaine d'avant.": (
         "Price moves since the end of the week before."
     ),
     "Depuis tes achats": "Since your purchases",
-    "Gain ou perte depuis tes achats, sans les dividendes ni les frais.": (
-        "Gain or loss since your purchases, without dividends or fees."
+    "Sans les dividendes ni les frais.": "Without dividends or fees.",
+    "Tes dividendes n'y sont pas comptés, ceux du fonds si.": (
+        "Your dividends are not counted, those of the fund are."
     ),
     "Face au fonds Monde": "Against the World fund",
     "Il faut la date de tes achats pour comparer.": (
@@ -3312,18 +3329,23 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Ta valeur, semaine après semaine": "Your value, week after week",
     "Ton gain, semaine après semaine": "Your gain, week after week",
-    "Ton gain, ces dernières semaines": "Your gain, these past weeks",
+    "Ce que valaient tes titres d'aujourd'hui, ces dernières semaines": (
+        "What today's securities were worth, these past weeks"
+    ),
     "L'écart, semaine après semaine": "The gap, week after week",
     "Ton argent, semaine après semaine": "Your money, week after week",
-    (
-        "Chaque achat entre dans la courbe le jour où il a été fait. Le fonds Monde reçoit "
-        "le même argent, les mêmes jours. Un achat sans date, ou d'avant les premiers cours"
-        " connus, n'y est pas."
-    ): (
-        "Each purchase enters the curve on the day it was made. The World fund gets the "
-        "same money, on the same days. A purchase without a date, or older than the first "
-        "known prices, is left out."
+    "Chaque achat entre dans la courbe le jour où il a été fait. Elle commence quand tous "
+    "les cours sont connus. Le fonds Monde reçoit le même argent, les mêmes jours.": (
+        "Each purchase enters the curve on the day it was made. The curve starts once every "
+        "price is known. The World fund gets the same money, on the same days."
     ),
+    "Cette courbe finit à {shown}, sur {value} : un achat sans date, ou d'avant les premiers "
+    "cours connus, n'y est pas.": (
+        "This curve ends at {shown}, out of {value}: a purchase without a date, or older than "
+        "the first known prices, is left out."
+    ),
+    "titre": "security",
+    "moins de 1 %": "less than 1%",
     "Le même argent dans un fonds Monde": "The same money in a World fund",
     "Ce que tu as payé": "What you paid",
     "{day} : tes titres {own}, fonds Monde {world}, payé {paid}": (
@@ -3335,9 +3357,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Par endroit": "By place",
     "Les autres": "The others",
     "Ton risque": "Your risk",
-    "Un an de cours": "A year of prices",
-    "La petite courbe montre un an de cours, semaine après semaine.": (
-        "The small curve shows a year of prices, week after week."
+    "Son cours, un an au plus": "Its price, over a year at most",
+    "La petite courbe montre son cours, semaine après semaine, sur un an au plus.": (
+        "The small curve shows its price, week after week, over a year at most."
     ),
     "En direct": "Directly",
     "Le tien : {own}": "Yours: {own}",
@@ -3347,7 +3369,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "One week in twenty, it would have lost more than this, or {share}."
     ),
     "Les pires semaines": "The worst weeks",
-    "Perte moyenne de ces semaines-là.": "Average loss in those weeks.",
+    "Perte moyenne de ces semaines-là. Un ordre de grandeur, pas une limite.": (
+        "Average loss in those weeks. A rough size, not a limit."
+    ),
     "Sa pire baisse": "Its worst fall",
     "Entre le {start} et le {end}.": "Between {start} and {end}.",
     "Rattrapée la semaine du {day}.": "Recovered in the week of {day}.",
@@ -3366,12 +3390,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "and their share of this one is not known."
     ),
     "D'où vient ton risque": "Where your risk comes from",
-    (
-        "Part de chaque titre dans les mouvements de l'ensemble. Un titre peut peser peu "
-        "dans ton argent et beaucoup dans ton risque."
-    ): (
-        "Each security's share of the moves of the whole. A security can weigh little in "
-        "your money and a lot in your risk."
+    "Part de chaque titre dans les mouvements de l'ensemble, parmi ceux dont le risque a pu "
+    "être mesuré. Un titre peut peser peu dans ton argent et beaucoup dans ton risque.": (
+        "Each security's share of the moves of the whole, among those whose risk could be "
+        "measured. A security can weigh little in your money and a lot in your risk."
     ),
     "Part du risque": "Share of the risk",
     "Part de l'argent": "Share of the money",
@@ -3620,7 +3642,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "You only hold funds: no single company weighs too much."
     ),
     "Une société pèse-t-elle trop ?": "Does one company weigh too much?",
-    "Vert jusqu'à 11 %, orange jusqu'à 15 %.": "Green up to 11%, amber up to 15%.",
+    "Vert jusqu'à 1,1 fois ses mouvements, orange jusqu'à 1,5 fois.": (
+        "Green up to 1.1 times its moves, amber up to 1.5 times."
+    ),
+    "Iris n'a pas les cours qu'il faut pour comparer.": (
+        "Iris does not have the prices needed to compare."
+    ),
+    "Iris n'a reçu aucun cours depuis le {day} : ces chiffres ne sont plus à jour.": (
+        "Iris has received no prices since {day}: these figures are out of date."
+    ),
+    "Sous chaque barre : son évolution en un an.": "Under each bar: how it moved in a year.",
     (
         "Vert jusqu'à 25 % du risque, orange jusqu'à 40 %. Un fonds ne compte pas : il contient "
         "déjà beaucoup de sociétés."
@@ -3628,13 +3659,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Green up to 25% of the risk, amber up to 40%. A fund doesn't count: it already holds many "
         "companies."
     ),
-    (
-        "Vert à partir de 3, orange à partir de 2. Des fonds qui suivent de près la bourse "
-        "mondiale sont verts aussi : ils sont aussi variés qu'elle."
-    ): (
-        "Green from 3, amber from 2. Funds that closely follow the world market are green too: "
-        "they are as varied as it is."
+    "Vert à partir de 3, orange à partir de 2. Avec surtout des fonds, jamais rouge : chacun "
+    "contient déjà beaucoup de sociétés. Des fonds qui suivent de près la bourse mondiale "
+    "sont verts : ils sont aussi variés qu'elle.": (
+        "Green from 3, amber from 2. With mostly funds, never red: each one already holds many "
+        "companies. Funds that closely follow the world market are green: they are as varied "
+        "as it is."
     ),
+    "{bets} sur {n}": "{bets} out of {n}",
     "Voir l'effet sur le risque": "See the effect on risk",
     "Vérifie ce qu'Iris a lu": "Check what Iris read",
     "au moins {loss}": "at least {loss}",
@@ -3957,10 +3989,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce que son prix raconte": "What its price tells you",
     "Ce qu'il suppose": "What it assumes",
     "Ce qu'il faut": "What it takes",
-    "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque date. Une "
-    "vente ou une perte exceptionnelle peut le fausser.": (
+    "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque date.": (
         "Calculated by Iris, for a constant number of shares, with the accounts already out on "
-        "each date. A one-off sale or loss can distort it."
+        "each date."
+    ),
+    "Une vente ou une perte exceptionnelle peut fausser ces calculs.": (
+        "A one-off sale or loss can distort these calculations."
     ),
     "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses bénéfices "
     "ont fait {results}, et le prix payé pour un même bénéfice {multiple} : de {before} à "
@@ -4161,7 +4195,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Portfolio, jeunes sociétés
     "Valaient moins": "Were worth less",
     "Entrées en bourse": "Stock market arrivals",
-    "dont {n} qui perdent de l'argent": "{n} of them losing money",
+    "dont au moins {n} en perte": "at least {n} of them losing money",
     "Levées de fonds": "Funds raised",
     "aux États-Unis, en un an": "in the United States, in a year",
     "Aidées par l'Europe": "Helped by Europe",
@@ -4178,8 +4212,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Argent pour {months} mois": "Cash for {months} months",
     "Argent pour moins de deux mois": "Cash for under two months",
     "Vaut {years} ans de ventes": "Worth {years} years of sales",
-    "Premiers actionnaires libres de vendre vers le {day}.": (
-        "Early shareholders free to sell around {day}."
+    "Premiers actionnaires souvent libres de vendre vers le {day}. La vraie date est dans le "
+    "prospectus.": (
+        "Early shareholders often free to sell around {day}. The real date is in the prospectus."
     ),
     (
         "Entrées en bourse aux États-Unis, dont les actions s'achètent aussi en Europe. La "

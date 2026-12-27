@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Place
@@ -545,6 +546,29 @@ class TestWhereItOpens:
         shown_button(screen, "← Retour").click()
         (page,) = [p for p in screen.findChildren(SecuritiesPage) if p.isVisibleTo(screen)]
         assert page._field.text() == TOTAL.isin
+
+    def test_a_sheet_opens_at_its_top_and_back_finds_the_same_place(self, make: Make) -> None:
+        module = make()
+        assert module.holdings.add([purchase(LVMH, name="LVMH")])
+        screen = _screen(module, "Ton portefeuille")
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setWidget(screen)
+        area.resize(900, 400)
+        area.show()
+        QApplication.processEvents()
+        place = area.verticalScrollBar()
+        place.setValue(300)
+        shown_button(screen, "Fiche").click()
+        QApplication.processEvents()
+        assert place.value() == 0
+        place.setValue(120)
+        shown_button(screen, "← Retour").click()
+        QTest.qWait(50)
+        assert _is_shown(screen, HoldingsPage) and place.value() == 300
+        # Un autre onglet, lui, s'ouvre en haut.
+        shown_button(screen, "Tendances").click()
+        assert place.value() == 0
 
     def test_no_button_for_a_title_without_a_price(self, make: Make) -> None:
         screen = _screen(make(), "Actions et ETF")

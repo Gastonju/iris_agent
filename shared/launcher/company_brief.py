@@ -77,7 +77,7 @@ def write_company_brief(
                 *needs.notes,
             ),
         ),
-        *(_part(v.title, (*v.sentences, v.note, v.source)) for v in study.voices()),
+        *(_part(v.title, (*v.sentences, v.caution, v.note, v.source)) for v in study.voices()),
         _part(
             tr("Ce qui a changé en un an"),
             (f"{change.title}. {change.reading}" for change in texts.year_changes()),

@@ -106,6 +106,13 @@ def test_the_scale_holds_every_value() -> None:
     assert len(chart._marks) <= 6
 
 
+@pytest.mark.parametrize(("lowest", "start"), [(50.0, 0.0), (80.0, 80.0)])
+def test_a_filled_curve_that_halves_is_measured_from_zero(lowest: float, start: float) -> None:
+    series = [Series("a", (100.0, 90.0, lowest, 90.0, 100.0), _FIRST, is_filled=True)]
+    chart = LineChart(_THEME, _DAYS, series, str, str)
+    assert chart._marks[0] == start
+
+
 def test_a_flat_curve_is_drawn_all_the_same() -> None:
     assert _columns_of(_drawn(_chart([100.0] * 5), 400), _FIRST)
 
@@ -214,6 +221,12 @@ def _zones(limits: tuple[float, float]) -> list[int]:
     return [seen[len(seen) // 2] for seen in found]
 
 
+def test_a_zone_that_cannot_be_reached_is_not_drawn() -> None:
+    image = _drawn(ZoneBar(_THEME, 1.0, (3.0, 0.0), 6.0, ""))
+    assert not _columns_of(image, _THEME.red)
+    assert _columns_of(image, _THEME.amber) and _columns_of(image, _THEME.green)
+
+
 def test_the_red_zone_is_on_the_side_that_is_bad() -> None:
     green, amber, red = _zones((2, 3))
     assert green < amber < red
@@ -270,6 +283,15 @@ def test_a_loss_hangs_below_zero() -> None:
     above, below = _tall(image, 0, 2), _tall(image, 1, 2, _SECOND)
     assert max(above) <= min(below) + 1
     assert len(above) == pytest.approx(len(below), abs=2)
+
+
+def test_two_charts_to_compare_share_their_zero() -> None:
+    column = [Column("a", 5, "5", _FIRST)]
+    alone, compared = (
+        _tall(_drawn(Columns(_THEME, column, highest=5, lowest=low)), 0, 1) for low in (0.0, -5.0)
+    )
+    # La place d'une barre vers le bas est gardée, même quand ce graphique n'en a pas.
+    assert max(compared) < max(alone)
 
 
 def test_two_charts_to_compare_share_their_height() -> None:

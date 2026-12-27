@@ -187,6 +187,7 @@ class Valuation:
         places: Part de chaque endroit.
         week_change: Évolution depuis la fin de la semaine d'avant, `None` si une part sensible du
             portefeuille n'a pas été échangée cette semaine.
+        week_start: Ce jour-là, `None` s'il n'y a qu'une semaine de cours.
     """
 
     currency: str
@@ -199,3 +200,4 @@ class Valuation:
     currencies: tuple[Slice, ...]
     places: tuple[Slice, ...]
     week_change: float | None = None
+    week_start: date | None = None

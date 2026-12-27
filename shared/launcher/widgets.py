@@ -377,11 +377,21 @@ def scroll_to(widget: QWidget) -> None:
     Args:
         widget: L'élément à montrer.
     """
+    area = scroll_area_of(widget)
+    if area is not None:
+        area.ensureWidgetVisible(widget)
+
+
+def scroll_area_of(widget: QWidget) -> QScrollArea | None:
+    """La page qui défile et contient cet élément, `None` s'il n'est dans aucune.
+
+    Args:
+        widget: L'élément.
+    """
     area = widget.parentWidget()
     while area is not None and not isinstance(area, QScrollArea):
         area = area.parentWidget()
-    if area is not None:
-        area.ensureWidgetVisible(widget)
+    return area
 
 
 def swap_widget(layout: QLayout, old: QWidget, new: QWidget) -> QWidget:

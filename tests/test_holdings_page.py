@@ -6,18 +6,20 @@ import ast
 import inspect
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QPushButton
+from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QPushButton, QWidget
 
 from modules.portfolio.entities.broker_statement import FileProblem, LineDoubt
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.fund_contents import ContentsBook
-from modules.portfolio.entities.holding import Place, Purchase
+from modules.portfolio.entities.holding import Place, Purchase, Slice
+from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.price_history import HistoryBook, Split
 from modules.portfolio.entities.risk import Light, ShockKind
 from modules.portfolio.holdings import HoldingsState
@@ -34,14 +36,15 @@ from shared.launcher import (
     holdings_page,
     risk_cards,
 )
-from shared.launcher.holdings_cards import PLACE_LABELS, SEVERAL_CURRENCIES
+from shared.launcher.charts import Sparkline, ZoneBar
+from shared.launcher.holdings_cards import PLACE_LABELS, SEVERAL_CURRENCIES, build_places_card
 from shared.launcher.holdings_form import PurchaseForm, plain_number, typed_number
 from shared.launcher.holdings_import import DOUBT_TEXTS, PROBLEM_TEXTS, StatementReview
 from shared.launcher.holdings_page import STATE_TEXTS, HoldingsPage
 from shared.launcher.ideas_page import CURRENCY_LABELS
 from shared.launcher.overview_page import OverviewPage
 from shared.launcher.portfolio_screen import PortfolioScreen
-from shared.launcher.risk_cards import LIGHT_TEXTS, SHOCK_TEXTS
+from shared.launcher.risk_cards import LIGHT_TEXTS, SHOCK_TEXTS, build_gauges
 from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
@@ -71,6 +74,9 @@ from tests._securities import securities_edition
 
 Make = Callable[..., Portfolio]
 _BOUGHT_ON = date(2025, 12, 19)
+VALUE_CURVE = "Ta valeur, semaine après semaine"
+GAIN_CURVE = "Ton gain, semaine après semaine"
+WEEK_CURVE = "Ce que valaient tes titres d'aujourd'hui, ces dernières semaines"
 
 
 def _prices() -> HistoryBook:
@@ -216,19 +222,18 @@ def test_value_gain_risk_and_what_is_not_counted(make: Make) -> None:
     assert review is not None and review.risk is not None
     assert "1 000 €" in said.splitlines()
     for text in (
-        "sans les dividendes ni les frais",
         "placés les mêmes jours dans un fonds Monde vaudraient",
         "Vert jusqu'à 25 % du risque, orange jusqu'à 40 %.",
     ):
         assert text in told, text
     for text in (
-        "Depuis tes achats\n−0,3 %\n▼ −3 €",
-        "Cette semaine\n−0,6 %",
-        "Face au fonds Monde\n0 €",
+        "Depuis tes achats\n−0,3 %\n▼ −3,21 €\nSans les dividendes ni les frais.",
+        "Cette semaine\n−0,6 %\ndepuis le 11 décembre 2026",
+        "Face au fonds Monde\n−0,48 €\n▼ −0,1 %\nTes dividendes n'y sont pas comptés",
         # Trois sociétés et un fonds qui ne suivent pas les mêmes ondes : 1 / (0,4² + 3 x 0,2²).
         "4 lignes mesurées, qui bougent comme 3,6 paris indépendants.",
         "Quand un fonds Monde bouge de 10 %, il bouge d'environ 4,0 %.",
-        "Une mauvaise semaine\n−6 €\nUne semaine sur vingt, il aurait perdu plus que cela",
+        "Une mauvaise semaine\n−6,00 €\nUne semaine sur vingt, il aurait perdu plus que cela",
         "Bourses du monde : −20 %",
         "environ −80 €",
         "Risque mesuré du",
@@ -244,10 +249,11 @@ def test_value_gain_risk_and_what_is_not_counted(make: Make) -> None:
 
 def test_a_date_that_is_missing_is_said_not_guessed(make: Make) -> None:
     bought = purchase(APPLE, name="Apple Inc.", currency="USD", day=None)
-    said = told_text(_page(make(bought)))
+    page = _page(make(bought))
+    said = shown_text(page)
     note = "Gain non compté ici, faute de date d'achat pour convertir le prix payé : Apple Inc."
     assert note in said
-    assert "Depuis tes achats\n–" in said and "Pour comparer" not in said
+    assert "Depuis tes achats\n–" in said and "Pour comparer" not in told_text(page)
     assert "Il faut la date de tes achats pour comparer." in said
 
 
@@ -356,7 +362,7 @@ def test_the_reward_says_when_it_may_be_chance_and_when_it_is_unknown(make: Make
     said = shown_text(page)
     assert "Le tien : −0,62" in said and "Fonds Monde : −0,33" in said
     assert "L'écart avec le fonds Monde peut n'être que du hasard." in said
-    assert "95 fois sur 100" in told_text(page)
+    assert "95 fois sur 100" in said
     pick(page, "Devise", "Franc suisse")
     said = told_text(page)
     assert "1 250 CHF" in said
@@ -595,20 +601,159 @@ def test_closing_the_file_window_does_nothing(make: Make, monkeypatch: pytest.Mo
 # ─── Partout ailleurs ─────────────────────────────────────────────────────────
 
 
-def test_the_overview_shows_the_value_and_the_three_lights(make: Make) -> None:
-    page = OverviewPage(
-        theme_manager.current, make(*_varied()), on_open=lambda tab: None, on_search=lambda t: None
+def _overview(module: Portfolio) -> OverviewPage:
+    return OverviewPage(theme_manager.current, module, on_open=print, on_search=print)
+
+
+def _small_curves(page: QWidget) -> dict[str, tuple[float, ...]]:
+    """Chaque petite courbe affichée, sous ce qu'elle dit montrer."""
+    return {
+        found.accessibleName(): tuple(found._values)
+        for found in page.findChildren(Sparkline)
+        if found.isVisibleTo(page)
+    }
+
+
+class TestSmallCurves:
+    """Une petite courbe finit sur le gros chiffre au-dessus d'elle, ou n'est pas montrée."""
+
+    @pytest.mark.parametrize("build", [_page, _overview], ids=["portefeuille", "ensemble"])
+    def test_they_end_on_their_figure(
+        self, make: Make, build: Callable[[Portfolio], QWidget]
+    ) -> None:
+        module = make(purchase(LVMH, 2, 90.0, name="LVMH"), purchase(APPLE, 1, 50.0))
+        review = module.holdings.review
+        assert review is not None
+        valuation, curves = review.valuation, _small_curves(build(module))
+        assert curves[VALUE_CURVE][-1] == pytest.approx(valuation.value)
+        assert curves[GAIN_CURVE][-1] == pytest.approx(valuation.gain / valuation.cost)
+        assert curves[WEEK_CURVE][-1] == pytest.approx(valuation.value)
+        assert curves[WEEK_CURVE][-2] == pytest.approx(
+            valuation.value / (1 + (valuation.week_change or 0.0))
+        )
+
+    @pytest.mark.parametrize("build", [_page, _overview], ids=["portefeuille", "ensemble"])
+    def test_a_purchase_they_miss_hides_them_and_is_said(
+        self, make: Make, build: Callable[[Portfolio], QWidget]
+    ) -> None:
+        page = build(make(*_varied()))
+        assert not {VALUE_CURVE, GAIN_CURVE} & set(_small_curves(page))
+        assert "Cette courbe finit à 800 €, sur 1 000 € : un achat sans date" in shown_text(page)
+
+    def test_nothing_is_said_when_nothing_is_missing(self, make: Make) -> None:
+        assert "Cette courbe finit à" not in shown_text(_page(make(purchase(LVMH))))
+
+    @pytest.mark.parametrize("build", [_page, _overview], ids=["portefeuille", "ensemble"])
+    def test_a_share_received_for_free(
+        self, make: Make, build: Callable[[Portfolio], QWidget]
+    ) -> None:
+        free = purchase(LVMH, 1, 0.0, name="LVMH")
+        said = shown_text(build(make(free)))
+        assert "Depuis tes achats\n–" in said and "faute de date" not in said
+        # Un achat payé ensuite : les semaines d'avant n'ont pas de gain en pourcentage.
+        later = purchase(LVMH, 1, 100.0, name="LVMH", day=date(2026, 3, 6))
+        page = build(make(free, later))
+        curve = _small_curves(page)[GAIN_CURVE]
+        assert "Depuis tes achats\n+" in shown_text(page)
+        assert len(curve) == (UNTIL - date(2026, 3, 6)).days // 7 + 1
+
+    def test_a_free_share_next_to_a_paid_one(self, make: Make) -> None:
+        # Elle n'entre pas dans le gain, mais elle est dans la courbe : les deux se contrediraient.
+        page = _page(make(purchase(LVMH, 1, 0.0), purchase(APPLE, 1, 90.0)))
+        curves = _small_curves(page)
+        assert VALUE_CURVE in curves and GAIN_CURVE not in curves
+
+    def test_the_last_weeks_do_not_jump_with_a_purchase(self, make: Make) -> None:
+        added = purchase(LVMH, 50, 100.0, day=UNTIL - timedelta(days=3))
+        page = _page(make(purchase(LVMH, 1, 100.0), added))
+        weeks = _small_curves(page)[WEEK_CURVE]
+        assert max(weeks) < 1.1 * min(weeks)
+
+
+class TestMissingPrices:
+    """Ce qu'Iris n'a pas est écrit en clair, jamais compté pour zéro."""
+
+    @pytest.mark.parametrize("build", [_page, _overview], ids=["portefeuille", "ensemble"])
+    def test_without_any_price_there_is_no_value(
+        self, make: Make, build: Callable[[Portfolio], QWidget]
+    ) -> None:
+        said = shown_text(build(make(purchase(TOTAL, name="TotalEnergies SE"))))
+        assert "Valeur\n–\nAucun de tes titres n'a de cours récent." in said
+        assert "0 €" not in said and "Par titre" not in said and "Ton risque" not in said
+        assert "Sans cours récent, donc hors du total : TotalEnergies SE" in said
+
+    @pytest.mark.parametrize("build", [_page, _overview], ids=["portefeuille", "ensemble"])
+    def test_old_prices_are_said(self, make: Make, build: Callable[[Portfolio], QWidget]) -> None:
+        module = make(purchase(LVMH))
+        note = "Iris n'a reçu aucun cours depuis le 18 décembre 2026"
+        assert note not in shown_text(build(module))
+        module.holdings._today = lambda: UNTIL + timedelta(days=11)
+        assert note in shown_text(build(module))
+
+
+def test_a_long_list_opens_in_one_click(make: Make) -> None:
+    codes = [code for code in (f"FR{rank:010d}" for rank in range(120)) if is_valid_isin(code)]
+    assert len(codes) == 12
+    prices = price_book({WORLD: closes(wave(1)), **{code: closes(wave(2)) for code in codes}})
+    page = _page(make(*(purchase(code, name=f"Titre {code}") for code in codes), prices=prices))
+    assert shown_text(page).count("Quantité : ") == 10
+    shown_button(page, "Voir les 12 titres").click()
+    assert shown_text(page).count("Quantité : ") == 12
+
+
+def test_both_parts_of_the_origin_of_the_risk_are_about_the_same_money(make: Make) -> None:
+    # NVIDIA est trop jeune pour être mesurée : son argent ne compte dans aucune des deux parts.
+    prices = price_book(
+        {
+            WORLD: closes(wave(1)),
+            LVMH: closes(wave(2)),
+            APPLE: closes(wave(3)),
+            NVIDIA: closes(wave(4)[:20]),
+        }
     )
-    said = shown_text(page)
+    price = {isin: known.price for isin, known in prices.histories.items()}
+    bought = (purchase(code, 100 / price[code], name=code) for code in (LVMH, APPLE, NVIDIA))
+    said = shown_text(_page(make(*bought, prices=prices)))
+    assert said.count("50 % pour 50 %") == 2
+
+
+def test_small_places_are_counted_together(qt_app: QApplication) -> None:
+    del qt_app
+    shares = {"world": 0.99, "europe": 0.004, "asia": 0.004, "emerging": 0.002}
+    places = tuple(Slice(Place(code), share) for code, share in shares.items())
+    valuation = SimpleNamespace(places=places)
+    said = shown_text(build_places_card(theme_manager.current, valuation))  # type: ignore[arg-type]
+    assert "Monde entier\n99 %" in said and "Les autres\n1 %" in said and "Europe" not in said
+
+
+@pytest.mark.parametrize(("bets", "light"), [(1.6, Light.AMBER), (1.6, Light.RED)])
+def test_the_scale_of_the_bets_never_contradicts_its_light(
+    make: Make, bets: float, light: Light
+) -> None:
+    review = make(*_varied()).holdings.review
+    assert review is not None and review.risk is not None
+    risk = replace(review.risk, bets=bets, diversification=light)
+    row = build_gauges(theme_manager.current, review.valuation, risk)
+    limits = [found._limits for found in row.findChildren(ZoneBar)][1]
+    # Avec surtout des fonds, le voyant reste orange : il n'y a pas non plus de zone rouge.
+    assert (limits[1] > bets) is (light is Light.RED)
+
+
+def test_the_overview_shows_the_value_and_the_three_lights(make: Make) -> None:
+    said = shown_text(_overview(make(*_varied())))
     assert "1 000 €" in said
-    for text in ("Poids des sociétés : bien", "Diversification : bien", "Mouvements : bien"):
+    for text in (
+        "Poids des sociétés\n14 %\nBien",
+        "Diversification\n3,6 sur 4\nBien",
+        "Mouvements\n0,40 fois\nBien",
+    ):
         assert text in said, text
 
 
 def test_the_overview_names_what_its_total_leaves_out(make: Make) -> None:
     owned = make(purchase(LVMH), purchase(TOTAL, name="TotalEnergies SE"))
-    page = OverviewPage(theme_manager.current, owned, on_open=print, on_search=print)
-    assert "Sans cours récent, donc hors du total : TotalEnergies SE" in shown_text(page)
+    said = shown_text(_overview(owned))
+    assert "Sans cours récent, donc hors du total : TotalEnergies SE" in said
 
 
 def test_ideas_do_not_depend_on_what_is_owned(make: Make) -> None:
@@ -643,8 +788,7 @@ class TestOpenedFunds:
         said = shown_text(page)
         assert "Ce que tu possèdes vraiment (estimation)" in said
         # 200 € en direct sur 1 000, et 20 % des 400 € du fonds Monde.
-        assert "NVIDIA Corp.\n28,0 %" in said
-        assert "20,0 % en direct et à travers un fonds" in told_text(page)
+        assert "NVIDIA Corp.\n20,0 % en direct et à travers un fonds\n28,0 %" in said
         assert "Source: U.S. Securities and Exchange Commission (EDGAR)." in said
         # Un seul fonds : rien à comparer.
         assert "Tes fonds se ressemblent-ils ?" not in said
@@ -691,7 +835,7 @@ class TestOpenedFunds:
         codes = ("USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "HKD")
         shares = dict(zip(codes, (0.3, 0.2, 0.15, 0.1, 0.09, 0.07, 0.05, 0.04), strict=True))
         book_ = ContentsBook({"msci-world": index_contents(currencies=shares)})
-        said = told_text(_page(make(fund(), contents=book_)))
+        said = shown_text(_page(make(fund(), contents=book_)))
         assert "Franc suisse\n9 %\nAutres monnaies\n16 %" in said
         assert "Dollar canadien" not in said
 

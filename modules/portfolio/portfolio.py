@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date
 from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -26,6 +26,7 @@ from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import Caveat, Topic, TrendBook
 from modules.portfolio.entities.young_company import YoungBook
 from modules.portfolio.holdings import Holdings
+from modules.portfolio.market_prices import OLDEST_PRICES
 from modules.portfolio.plugins import Plugins
 from modules.portfolio.price_sheets import PriceSheets
 from modules.portfolio.security_catalog import SecurityCatalog
@@ -46,8 +47,6 @@ _EVERY_MS = 4 * 60 * 60 * 1000
 _FIRST_MS = 10_000
 # Au démarrage du PC, le Wi-Fi n'est souvent pas encore prêt.
 _RETRY_MS = 10 * 60 * 1000
-# Les bourses ferment quatre jours de suite au plus. Au-delà, un cours ne dit plus rien.
-_OLDEST_PRICES = timedelta(days=10)
 _MOST_REMEMBERED = 200
 # Zones dont Iris suit les taux : ailleurs, elle ne sait pas ce que rapporte l'argent sans risque.
 _ZONES = {Currency.EURO: Zone.EURO_AREA, Currency.DOLLAR: Zone.UNITED_STATES}
@@ -306,7 +305,7 @@ class Portfolio(QObject):
         return self.book is not None and self._is_too_old(self.book.prices_until)
 
     def _is_too_old(self, last_prices: date) -> bool:
-        return self._today() - last_prices > _OLDEST_PRICES
+        return self._today() - last_prices > OLDEST_PRICES
 
     @property
     def ideas(self) -> tuple[Idea, ...]:

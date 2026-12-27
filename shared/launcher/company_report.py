@@ -142,7 +142,7 @@ def _voice(voice: VoiceTexts) -> list[str]:
     return [
         _heading(voice.title),
         *map(_paragraph, voice.sentences),
-        _paragraph(f"{voice.note} {voice.source}", "small"),
+        _paragraph(f"{voice.caution} {voice.note} {voice.source}", "small"),
     ]
 
 

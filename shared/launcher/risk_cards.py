@@ -25,7 +25,7 @@ from shared.launcher.dashboard import (
 )
 from shared.launcher.fund_cards import currency_name
 from shared.launcher.holdings_controls import RewardItem, RiskItem, ShockItem, ValuationItem
-from shared.launcher.ideas_page import money, number, percent
+from shared.launcher.ideas_page import number, percent, short_money
 from shared.launcher.widgets import Card, make_label, make_paragraph, make_pill
 from shared.ui_theme.theme import Theme
 
@@ -62,17 +62,15 @@ class _Gauge:
     end: float
 
 
-def make_light_pill(theme: Theme, light: str, name: str = "") -> QWidget:
+def make_light_pill(theme: Theme, light: str) -> QWidget:
     """Pastille d'un voyant. Son texte dit la même chose que sa couleur.
 
     Args:
         theme: Thème actif.
         light: Voyant, parmi `LIGHT_TEXTS`.
-        name: Ce qu'il mesure, déjà traduit.
     """
-    text = tr(LIGHT_TEXTS[light])
     return make_pill(
-        tr("{name} : {state}").format(name=name, state=text.lower()) if name else text,
+        tr(LIGHT_TEXTS[light]),
         fg=theme.slate_700,
         bg=theme.slate_100,
         dot_color={_GREEN: theme.green, _AMBER: theme.amber, _RED: theme.red}[light],
@@ -117,8 +115,10 @@ def build_short_gauges(
     card, layout = make_chart_card(theme, tr("Ton risque"), action=action)
     for gauge in _gauges(valuation, risk):
         row = QHBoxLayout()
-        row.addWidget(make_label(gauge.figure, color=theme.slate_900, size=18, bold=True), 1)
-        row.addWidget(make_light_pill(theme, gauge.light, gauge.name))
+        row.setSpacing(10)
+        row.addWidget(make_paragraph(gauge.name, theme.slate_700, size=12, bold=True), 1)
+        row.addWidget(make_label(gauge.figure, color=theme.slate_900, size=16, bold=True))
+        row.addWidget(make_light_pill(theme, gauge.light))
         layout.addLayout(row)
         if gauge.value is not None:
             layout.addWidget(ZoneBar(theme, gauge.value, gauge.limits, gauge.end, gauge.rule))
@@ -132,6 +132,8 @@ def _gauges(valuation: ValuationItem, risk: RiskItem) -> list[_Gauge]:
     light = str(risk.diversification)
     # Des fonds qui suivent le monde entier bougent comme un seul pari, sans être un danger.
     is_wide = light == _GREEN and risk.bets < BETS[0]
+    # Avec surtout des fonds, le voyant ne passe jamais au rouge : l'échelle non plus.
+    limits = (BETS[0], 0.0) if light == _AMBER and risk.bets < BETS[1] else BETS
     return [
         _Gauge(
             str(risk.concentration),
@@ -151,29 +153,30 @@ def _gauges(valuation: ValuationItem, risk: RiskItem) -> list[_Gauge]:
             light,
             tr("Diversification"),
             tr("Tes lignes sont-elles vraiment différentes ?"),
-            number(risk.bets, 1),
+            tr("{bets} sur {n}").format(bets=number(risk.bets, 1), n=len(risk.lines)),
             tr("Une seule ligne mesurée, donc un seul pari.")
             if len(risk.lines) == 1
             else tr("{n} lignes mesurées, qui bougent comme {bets} paris indépendants.").format(
                 n=len(risk.lines), bets=number(risk.bets, 1)
             ),
             tr(
-                "Vert à partir de 3, orange à partir de 2. Des fonds qui suivent de près la "
-                "bourse mondiale sont verts aussi : ils sont aussi variés qu'elle."
+                "Vert à partir de 3, orange à partir de 2. Avec surtout des fonds, jamais rouge : "
+                "chacun contient déjà beaucoup de sociétés. Des fonds qui suivent de près la "
+                "bourse mondiale sont verts : ils sont aussi variés qu'elle."
             ),
             None if is_wide else risk.bets,
-            BETS,
+            limits,
             BETS_END,
         ),
         _Gauge(
             str(risk.movement),
             tr("Mouvements"),
             tr("Bouge-t-il plus que la bourse ?"),
-            percent(risk.beta / 10, decimals=1),
+            tr("{n} fois").format(n=number(risk.beta, 2)),
             tr("Quand un fonds Monde bouge de 10 %, il bouge d'environ {move}.").format(
                 move=percent(risk.beta / 10, decimals=1)
             ),
-            tr("Vert jusqu'à 11 %, orange jusqu'à 15 %."),
+            tr("Vert jusqu'à 1,1 fois ses mouvements, orange jusqu'à 1,5 fois."),
             risk.beta,
             MOVES,
             MOVES_END,
@@ -216,7 +219,7 @@ def build_losses(theme: Theme, valuation: ValuationItem, risk: RiskItem) -> QWid
     figures = [
         Figure(
             tr("Une mauvaise semaine"),
-            money(-measured * risk.bad_week, currency, 0),
+            short_money(-measured * risk.bad_week, currency),
             tr("Une semaine sur vingt, il aurait perdu plus que cela, soit {share}.").format(
                 share=percent(risk.bad_week, decimals=1)
             ),
@@ -224,8 +227,8 @@ def build_losses(theme: Theme, valuation: ValuationItem, risk: RiskItem) -> QWid
         ),
         Figure(
             tr("Les pires semaines"),
-            money(-measured * risk.awful_week, currency, 0),
-            tr("Perte moyenne de ces semaines-là."),
+            short_money(-measured * risk.awful_week, currency),
+            tr("Perte moyenne de ces semaines-là. Un ordre de grandeur, pas une limite."),
             info=rough,
         ),
     ]
@@ -270,7 +273,7 @@ def build_shocks_card(theme: Theme, currency: str, shocks: Sequence[ShockItem]) 
     for shock in shocks:
         is_currency = shock.kind == _CURRENCY
         about = currency_name(shock.about) if is_currency else shock.about
-        loss = money(-shock.loss, currency, 0)
+        loss = short_money(-shock.loss, currency)
         shown = tr("au moins {loss}") if is_currency else tr("environ {loss}")
         text = tr(SHOCK_TEXTS[shock.kind]).format(fall=percent(-shock.fall), about=about)
         bars.append(RankedBar(text, shock.loss, shown.format(loss=loss), color=theme.chart[3]))
@@ -291,21 +294,25 @@ def build_origin_card(theme: Theme, valuation: ValuationItem, risk: RiskItem) ->
         theme,
         tr("D'où vient ton risque"),
         info=tr(
-            "Part de chaque titre dans les mouvements de l'ensemble. Un titre peut peser peu dans "
-            "ton argent et beaucoup dans ton risque."
+            "Part de chaque titre dans les mouvements de l'ensemble, parmi ceux dont le risque a "
+            "pu être mesuré. Un titre peut peser peu dans ton argent et beaucoup dans ton risque."
         ),
     )
     weights = {line.isin: line.weight or 0.0 for line in valuation.lines}
+    measured = sum(weights[line.isin] for line in risk.lines) or 1.0
+    # Les deux parts se comparent : elles portent sur le même argent, celui qui a été mesuré.
+    shares = [(line.name, line.share, weights[line.isin] / measured) for line in risk.lines]
+    if rest := shares[_SHOWN_LINES:]:
+        others = (tr("Les autres"), sum(line[1] for line in rest), sum(line[2] for line in rest))
+        shares = [*shares[:_SHOWN_LINES], others]
     bars = [
         RankedBar(
-            line.name,
-            max(0.0, line.share),
-            tr("{risk} pour {weight}").format(
-                risk=percent(line.share), weight=percent(weights[line.isin])
-            ),
-            mark=weights[line.isin],
+            name,
+            max(0.0, share),
+            tr("{risk} pour {weight}").format(risk=percent(share), weight=percent(weight)),
+            mark=weight,
         )
-        for line in risk.lines[:_SHOWN_LINES]
+        for name, share, weight in shares
     ]
     names = ((tr("Part du risque"), theme.chart[0]), (tr("Part de l'argent"), theme.slate_700))
     layout.addWidget(make_legend(theme, names))
@@ -342,7 +349,10 @@ def build_reward_card(theme: Theme, risk: RiskItem) -> Card:
         layout.addStretch(1)
         return card
     layout.addWidget(make_label(number(reward.value, 2), color=theme.slate_900, size=25, bold=True))
-    layout.addWidget(_reward_bar(theme, reward, risk.weeks))
+    margin = tr(
+        "Avec {n} semaines, sa vraie valeur se trouve entre {low} et {high}, 95 fois sur 100."
+    ).format(n=risk.weeks, low=number(reward.low, 2), high=number(reward.high, 2))
+    layout.addWidget(_reward_bar(theme, reward, margin))
     world = tr("Fonds Monde : {world}").format(world=number(reward.world, 2))
     own = tr("Le tien : {own}").format(own=number(reward.value, 2))
     layout.addWidget(make_legend(theme, ((own, theme.chart[0]), (world, theme.slate_500))))
@@ -351,16 +361,13 @@ def build_reward_card(theme: Theme, risk: RiskItem) -> Card:
         if not reward.is_clear
         else tr("L'écart avec le fonds Monde est net sur cette période.")
     )
-    layout.addWidget(make_paragraph(proof, theme.slate_600, size=12))
+    layout.addWidget(make_paragraph(f"{margin} {proof}", theme.slate_600, size=12))
     layout.addStretch(1)
     return card
 
 
-def _reward_bar(theme: Theme, reward: RewardItem, weeks: int) -> RangeBar:
+def _reward_bar(theme: Theme, reward: RewardItem, margin: str) -> RangeBar:
     known = (reward.low, reward.high, reward.world, 0.0)
-    margin = tr(
-        "Avec {n} semaines, sa vraie valeur se trouve entre {low} et {high}, 95 fois sur 100."
-    ).format(n=weeks, low=number(reward.low, 2), high=number(reward.high, 2))
     room = (max(known) - min(known)) * 0.08
     ends = (min(known) - room, max(known) + room)
     likely = (reward.low, reward.high)

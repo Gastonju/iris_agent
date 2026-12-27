@@ -48,6 +48,7 @@ from shared.launcher.ideas_page import (
     ideas_tile,
     percent,
     record_text,
+    short_money,
 )
 from shared.launcher.module_catalog import PORTFOLIO_KEY
 from shared.launcher.portfolio_screen import PortfolioScreen
@@ -286,6 +287,15 @@ def test_a_percentage_has_a_sign_only_when_it_moves(share: float, expected: str)
     assert percent(share, signed=True).replace("\u202f", " ") == expected
 
 
+@pytest.mark.parametrize(
+    ("amount", "expected"),
+    [(-3.21, "−3,21 €"), (9.99, "+9,99 €"), (10.4, "+10 €"), (1e4, "+10 000 €")],
+)
+def test_cents_are_written_only_when_they_matter(amount: float, expected: str) -> None:
+    written = short_money(amount, "EUR", signed=True)
+    assert written.replace("\u202f", " ").replace("\xa0", " ") == expected
+
+
 class TestNothingToShow:
     """Se taire est normal, et la page dit pourquoi."""
 
@@ -354,7 +364,7 @@ class TestSearch:
         obstacles = {Obstacle.OPERATING_LOSS: 27, Obstacle.DILUTION: 35}
         steps = {Market.AMERICAN: SearchSteps(1_005, 263, 98, obstacles)}
         said = shown_text(_page(make(steps=steps)))
-        for text in ("1 005", "263", "98", "Tri du 26 décembre 2026"):
+        for text in ("1 005", "263", "98", "Tri du 26 décembre 2026", ideas_page._PAST_LIMITS):
             assert text in said, text
         # Le plus fréquent d'abord.
         assert "beaucoup de nouvelles actions créées\n35\nune perte dans leur activité\n27" in said

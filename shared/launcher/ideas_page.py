@@ -102,6 +102,7 @@ REGION_LABELS = {
     "elsewhere": "Reste du monde",
 }
 _AT_HOME = "united_states"
+_POCKET_MONEY = 10
 _RARE_ELSEWHERE = (
     "Hors des États-Unis, Iris trouve des sociétés, mais presque jamais le document officiel qu'il "
     "exige pour les montrer. Il les suit seulement dans le bilan."
@@ -335,6 +336,17 @@ def money(amount: float, currency: str, decimals: int = 2, *, signed: bool = Fal
     return f"{sign}{text}".strip()
 
 
+def short_money(amount: float, currency: str, *, signed: bool = False) -> str:
+    """Somme sans centimes, sauf si elle est si petite qu'eux seuls comptent.
+
+    Args:
+        amount: La somme.
+        currency: Sa devise, en trois lettres.
+        signed: Écrit aussi le signe d'un gain.
+    """
+    return money(amount, currency, 0 if abs(amount) >= _POCKET_MONEY else 2, signed=signed)
+
+
 def big_money(amount: float, currency: str) -> str:
     """Grosse somme en milliards ou en millions, comme « 12,3 Md USD ».
 
@@ -518,7 +530,7 @@ class IdeasPage(QWidget):
     def _past(self) -> QWidget:
         """Ce que ce tri a donné sur le passé : à lire avant la première société."""
         theme = self._theme
-        title = tr("À savoir avant de lire : ce même tri, refait sur le passé")
+        title = tr("À savoir avant de lire : ce même tri, refait de 2012 à 2025")
         card, layout = make_chart_card(theme, title, info=tr(PAST_WARNING))
         ahead = _past_part(tr("Mieux que le fonds"), _PAST_AHEAD, theme.chart[0])
         behind = _past_part(tr("Moins bien"), _PAST_FOUND - _PAST_AHEAD, theme.chart[3])
@@ -553,11 +565,8 @@ class IdeasPage(QWidget):
         layout = fill_card(card, spacing=12)
         top = QHBoxLayout()
         top.setSpacing(8)
-        name = make_label(one_line(idea.name), color=theme.slate_900, size=16, bold=True)
-        top.addWidget(name)
-        for text in (idea.ticker, idea_country(idea), tr(THEME_LABELS[idea.theme])):
-            top.addWidget(make_pill(text, fg=theme.slate_600, bg=theme.slate_100, size=11))
-        top.addStretch(1)
+        name = make_paragraph(one_line(idea.name), theme.slate_900, size=16, bold=True)
+        top.addWidget(name, 1)
         if self._ideas.companies.knows(idea.company):
             sheet = make_button(
                 tr("Voir sa fiche"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
@@ -566,6 +575,12 @@ class IdeasPage(QWidget):
             sheet.clicked.connect(lambda: self._on_company(idea.company))
             top.addWidget(sheet)
         layout.addLayout(top)
+        kinds = QHBoxLayout()
+        kinds.setSpacing(8)
+        for text in (idea.ticker, idea_country(idea), tr(THEME_LABELS[idea.theme])):
+            kinds.addWidget(make_pill(text, fg=theme.slate_600, bg=theme.slate_100, size=11))
+        kinds.addStretch(1)
+        layout.addLayout(kinds)
         layout.addLayout(self._facts(idea))
         layout.addWidget(make_row(self._against(idea), self._what_next(idea), stretches=(3, 2)))
         if more := " ".join(filter(None, (self._more_facts(idea), self._neighbours(idea)))):
@@ -795,17 +810,12 @@ class IdeasPage(QWidget):
         limits, layout = make_chart_card(
             theme,
             tr("Les limites de ce tri"),
-            info=" ".join(
-                (
-                    tr(
-                        "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une "
-                        "baisse n'y a pas la même taille : les deux listes, et leurs bilans, "
-                        "peuvent différer."
-                    ),
-                    tr(_PAST_LIMITS),
-                )
+            info=tr(
+                "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse "
+                "n'y a pas la même taille : les deux listes, et leurs bilans, peuvent différer."
             ),
         )
+        texts.append(tr(_PAST_LIMITS))
         texts.append(
             tr(
                 "Iris lit des titres de presse, mais ni les articles, ni les décisions de justice "

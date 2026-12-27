@@ -255,6 +255,10 @@ class ValuationItem(Protocol):
     def week_change(self) -> float | None:
         """Évolution cette semaine, `None` si trop peu de titres ont été échangés."""
 
+    @property
+    def week_start(self) -> date | None:
+        """Fin de la semaine d'avant, d'où part cette évolution."""
+
 
 class PathItem(Protocol):
     """Les achats comparés au fonds Monde, semaine après semaine."""
@@ -685,6 +689,11 @@ class HoldingsControls(Protocol):
     @property
     def review(self) -> ReviewItem | None:
         """Le portefeuille chiffré."""
+        ...
+
+    @property
+    def has_old_prices(self) -> bool:
+        """Vrai si ses cours datent trop pour dire ce qu'il vaut aujourd'hui."""
         ...
 
     @property

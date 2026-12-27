@@ -27,6 +27,7 @@ from scripts.market_data.living_costs import COUNTRIES, EURO_PLACES
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import economy_page
+from shared.launcher.charts import Columns
 from shared.launcher.economy_page import (
     CROWD_LABELS,
     GAP_TEXTS,
@@ -80,11 +81,12 @@ class TestRates:
             "Taux à 10 ans · Zone euro\n3,30 %\n+0,3 point en un an",
             "Taux à 10 ans · États-Unis\n5,04 %\n+0,9 point en un an",
             "La banque centrale paie 2,75 % à l'argent que les banques lui laissent.",
+            "Sous chaque barre : son évolution en un an.",
         ):
             assert text in said, text
         for text in (
             "C'est le minimum à battre",
-            "3 mois 2,79 % +0,8 point en un an, 2 ans 3,03 % +0,9 point en un an",
+            "3 mois 2,79 % +0,8 point, 2 ans 3,03 % +0,9 point",
             "À dix ans, le taux a monté de 0,9 point en un an.",
             "Sur dix ans, une fois retirée la hausse des prix qu'attendent les marchés, il reste "
             "2,9 % par an",
@@ -159,7 +161,7 @@ class TestPricesAndGrowth:
         assert said.index("Inde") < said.index("Chine") < said.index("+2,2 %")
         # Les prix américains datent d'un an de plus que la croissance : c'est écrit.
         assert "2025 · prix +2,9 % en 2024" in said or "2025 · prix +3,0 % en 2024" in said
-        assert "Un pays qui grandit vite ne donne pas forcément une bourse qui monte" in told
+        assert "Un pays qui grandit vite n'a pas forcément une bourse qui monte." in said
 
     def test_months_that_differ_are_both_said(self, make: Make) -> None:
         both = (
@@ -167,7 +169,16 @@ class TestPricesAndGrowth:
             Inflation("US", level(0.03, None, date(2026, 10, 31))),
         )
         said = shown_text(_page(make(EconomyBook(inflation=both))))
-        assert "octobre 2026 à novembre 2026, selon le pays." in said
+        assert "Derniers chiffres connus : novembre 2026, sauf États-Unis (octobre 2026)." in said
+
+    def test_two_zones_are_drawn_on_the_same_scale_even_below_zero(self, make: Make) -> None:
+        zones = (rates(short=level(-0.005, 0.01)), euro_rates())
+        page = _page(make(replace(economy_book(), rates=zones)))
+        drawn = [
+            found for found in page.findChildren(Columns) if "3 mois" in found.accessibleName()
+        ]
+        assert len(drawn) == 2
+        assert {(found._highest, found._lowest) for found in drawn} == {(0.0504, -0.005)}
 
     def test_an_unknown_past_is_left_out_not_a_zero(self, make: Make) -> None:
         only = EconomyBook(inflation=(Inflation("FR", level(0.031, None, MONTH)),))

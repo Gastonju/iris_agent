@@ -105,7 +105,7 @@ class TestTrends:
         assert "Or" not in said.splitlines()
         assert "déjà +122 % en un an" in said and "ne rapporte rien toute seule" in said
         assert "Fonds Monde\npour comparer\n+5 %" in said
-        assert "Cours jusqu'au 24 décembre 2026." in told_text(page)
+        assert "Cours jusqu'au 24 décembre 2026." in said
 
     def test_old_prices_hide_both_and_say_it(self, make: Make) -> None:
         said = shown_text(_page(make(today=TODAY + timedelta(days=30))))

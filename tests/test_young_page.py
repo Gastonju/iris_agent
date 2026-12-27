@@ -78,6 +78,11 @@ class TestArrivals:
         ):
             assert text in said, text
 
+    def test_losses_are_a_minimum_because_some_are_unknown(self, make: Make) -> None:
+        arrivals = (arrival(), arrival("2", profit=-5e6), arrival("3", profit=None))
+        said = shown_text(_page(make(young_book(arrivals=arrivals))))
+        assert "Entrées en bourse\n3\ndont au moins 1 en perte" in said
+
     def test_an_unknown_figure_is_said_to_be_unknown(self, make: Make) -> None:
         only = arrival(sales=None, growth=None, profit=None, change=None, change_since=None)
         said = shown_text(_page(make(young_book(arrivals=(only,)))))
@@ -112,8 +117,8 @@ class TestArrivals:
     def test_the_day_early_shareholders_can_sell_is_said_before_it_comes(self, make: Make) -> None:
         soon = arrival(day=date(2026, 7, 31))
         page = _page(make(young_book(arrivals=(soon,))))
-        said = "Premiers actionnaires libres de vendre vers le"
-        assert f"{said} 27 janvier 2027." in shown_text(page)
+        said = "Premiers actionnaires souvent libres de vendre vers le"
+        assert f"{said} 27 janvier 2027. La vraie date est dans le prospectus." in shown_text(page)
         assert "180 jours après l'entrée en bourse" in told_text(page)
         # Entrée le 12 juin : ce jour est passé.
         assert said not in shown_text(_page(make(young_book())))

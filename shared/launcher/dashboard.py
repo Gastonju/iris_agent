@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from shared.i18n import tr
 from shared.launcher.charts import Bar, Donut, Part, Sparkline
+from shared.launcher.fit_row import FitRow
 from shared.launcher.widgets import (
     CARD_RADIUS_PX,
     Card,
@@ -128,18 +129,17 @@ def make_section(theme: Theme, icon: str, title: str) -> QWidget:
 
 
 def make_row(*widgets: QWidget, stretches: Sequence[int] = ()) -> QWidget:
-    """Range des cartes côte à côte.
+    """Range des cartes côte à côte, sur plusieurs lignes si la fenêtre est trop étroite.
 
     Args:
         *widgets: Les cartes, de gauche à droite.
-        stretches: Largeur de chacune par rapport aux autres. Égales par défaut.
+        stretches: Largeur de chacune par rapport aux autres (voir `FitRow`).
     """
     line = QWidget()
-    row = QHBoxLayout(line)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(GAP_PX)
-    for index, widget in enumerate(widgets):
-        row.addWidget(widget, stretches[index] if stretches else 1)
+    row = FitRow(GAP_PX, stretches)
+    line.setLayout(row)
+    for widget in widgets:
+        row.addWidget(widget)
     return line
 
 
@@ -169,6 +169,8 @@ def make_figure_card(
     hint = _hint(theme, figure.info, soft) if figure.info else None
     top = QHBoxLayout()
     top.setSpacing(6)
+    # Les gros chiffres d'une rangée restent alignés, avec ou sans « i ».
+    top.addStrut(_INFO_PX)
     top.addWidget(make_paragraph(figure.title, soft, size=12, bold=True), 1)
     if hint is not None:
         top.addWidget(hint[0], 0, Qt.AlignmentFlag.AlignTop)
@@ -203,7 +205,7 @@ def make_change(theme: Theme, text: str, move: float, color: str = "") -> QLabel
 
 
 def make_chart_card(
-    theme: Theme, title: str, *, info: str = "", action: QWidget | None = None
+    theme: Theme, title: str, *, info: str = "", note: str = "", action: QWidget | None = None
 ) -> tuple[Card, QVBoxLayout]:
     """Carte d'un graphique : son titre, son « i », et de quoi en ouvrir plus.
 
@@ -211,6 +213,7 @@ def make_chart_card(
         theme: Thème actif.
         title: Titre, déjà traduit.
         info: Explication, derrière le « i ».
+        note: Mise en garde : une ligne sous le titre, lue sans rien ouvrir.
         action: Bouton à droite du titre.
     """
     card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
@@ -225,6 +228,8 @@ def make_chart_card(
     if action is not None:
         top.addWidget(action, 0, middle)
     layout.addLayout(top)
+    if note:
+        layout.addWidget(make_paragraph(note, theme.slate_600, size=12))
     if hint is not None:
         layout.addWidget(hint[1])
     return card, layout
@@ -283,19 +288,35 @@ def make_dot(color: str) -> QWidget:
     return dot
 
 
-def make_legend(theme: Theme, names: Iterable[tuple[str, str]]) -> QWidget:
+def _make_dashes(color: str) -> QWidget:
+    """Deux traits, pour une courbe en tirets : elle se reconnaît aussi sans la couleur."""
+    dashes = QFrame()
+    dashes.setFixedSize(16, 10)
+    row = QHBoxLayout(dashes)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(4)
+    for _ in range(2):
+        dash = QFrame()
+        dash.setFixedSize(6, 3)
+        dash.setStyleSheet(f"background-color: {color}; border: none;")
+        row.addWidget(dash)
+    return dashes
+
+
+def make_legend(theme: Theme, names: Iterable[tuple[str, str]], *, dashed: str = "") -> QWidget:
     """Noms des courbes d'un graphique, sur une ligne.
 
     Args:
         theme: Thème actif.
         names: Nom et couleur de chacune.
+        dashed: Nom de celle qui est dessinée en tirets.
     """
     legend = QWidget()
     row = QHBoxLayout(legend)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(6)
     for name, color in names:
-        row.addWidget(make_dot(color))
+        row.addWidget(_make_dashes(color) if name == dashed else make_dot(color))
         row.addWidget(make_label(name, color=theme.slate_700, size=12))
         row.addSpacing(12)
     row.addStretch(1)
@@ -339,7 +360,8 @@ def make_ranked_bars(
         theme: Thème actif.
         bars: Les lignes, dans l'ordre où les montrer.
         is_signed: Vrai si les barres partent du milieu, à droite ou à gauche de zéro.
-        largest: Valeur d'une barre pleine. La plus grande de la liste par défaut.
+        largest: Valeur d'une barre pleine, dont on voit alors toute la piste. Par défaut, la plus
+            grande de la liste, sans piste : elle ne vaut pas « tout ».
     """
     block = QWidget()
     grid = QGridLayout(block)
@@ -367,6 +389,7 @@ def make_ranked_bars(
             is_signed=is_signed,
             first=bar.first,
             mark=bar.mark,
+            has_track=largest > 0,
         )
         drawn.setToolTip(bar.detail)
         grid.addWidget(drawn, index, 1, middle)

@@ -35,6 +35,7 @@ _FOOT_PX, _TOP_PX, _END_PX, _SCALE_GAP_PX = 22, 8, 10, 8
 _MOST_STEPS = 4
 _STEPS = (1.0, 2.0, 5.0)
 _ZERO = 1e-9
+_HALF_GONE = 0.6
 # Opacité, sur 255, de la surface sous une courbe : en haut, puis en bas.
 _FILL_TOP, _FILL_BOTTOM = 70, 6
 _GAP_PX = 2.0
@@ -143,6 +144,9 @@ class LineChart(_Drawing):
         self.setMouseTracking(True)
         lowest = min(min(line.values) for line in series)
         highest = max(max(line.values) for line in series)
+        if any(line.is_filled for line in series) and 0 < lowest < _HALF_GONE * highest:
+            # Une surface part de zéro, sinon la moitié de l'argent aurait l'air d'avoir disparu.
+            lowest = 0.0
         step = scale_step(lowest, highest)
         low, high = math.floor(lowest / step + _ZERO), math.ceil(highest / step - _ZERO)
         self._marks = [rank * step for rank in range(low, max(high, low + 1) + 1)]
@@ -191,7 +195,7 @@ class LineChart(_Drawing):
             left, right = self._at(0, mark), self._at(last, mark)
             # Le zéro ressort : au-dessus on gagne, en dessous on perd.
             is_zero = abs(mark) < _ZERO
-            painter.setPen(QPen(QColor(theme.slate_300 if is_zero else theme.divider), 1))
+            painter.setPen(QPen(QColor(theme.slate_300 if is_zero else theme.track_bg), 1))
             painter.drawLine(left, right)
             painter.setPen(QColor(theme.slate_500))
             room = QRectF(0, left.y() - 8, self._left - _SCALE_GAP_PX, 16)
@@ -367,6 +371,7 @@ class Bar(_Drawing):
         is_signed: bool = False,
         first: float | None = None,
         mark: float | None = None,
+        has_track: bool = True,
     ) -> None:
         """Prépare le dessin.
 
@@ -380,12 +385,14 @@ class Bar(_Drawing):
             first: Début de la barre à garder dans sa couleur : la suite prend la deuxième des
                 graphiques. `None` pour une seule couleur.
             mark: Autre valeur, montrée par un trait, à comparer avec celle-ci.
+            has_track: Vrai pour montrer aussi ce qui manque jusqu'à la barre pleine.
         """
         super().__init__(theme, _BAR_PX if mark is None else _BAR_PX + 6, spoken)
         self._first = None if first is None or value <= 0 else min(1.0, first / value)
         self._mark = None if mark is None or largest <= 0 else min(1.0, mark / largest)
         self._share = min(1.0, abs(value) / largest) if largest > 0 else 0.0
         self._is_left, self._is_signed, self._color = value < 0, is_signed, color
+        self._has_track = has_track
         self.setMinimumWidth(40)
 
     def paintEvent(self, event: QPaintEvent | None) -> None:
@@ -402,8 +409,9 @@ class Bar(_Drawing):
             left = middle - length if self._is_left else middle
             shape = QRectF(left, 0, length, height)
         else:
-            painter.setBrush(QColor(self._theme.track_bg))
-            painter.drawRoundedRect(QRectF(0, 0, width, height), radius, radius)
+            if self._has_track:
+                painter.setBrush(QColor(self._theme.track_bg))
+                painter.drawRoundedRect(QRectF(0, 0, width, height), radius, radius)
             shape = QRectF(0, 0, width * self._share, height)
         # Une valeur minuscule reste visible, une valeur nulle ne dessine rien.
         if self._share > 0:
@@ -445,7 +453,8 @@ class ZoneBar(_Drawing):
         Args:
             theme: Thème actif.
             value: La mesure.
-            limits: Où commencent l'orange et le rouge. À l'envers si plus haut veut dire mieux.
+            limits: Où commencent l'orange et le rouge. À l'envers si plus haut veut dire mieux ;
+                avec zéro en second, il n'y a alors pas de rouge.
             end: Fin de l'échelle, qui commence à zéro. Au-delà, le repère reste au bord.
             spoken: Ce que cela veut dire, en mots.
         """
@@ -470,11 +479,14 @@ class ZoneBar(_Drawing):
         clip.addRoundedRect(QRectF(0, top, width, height), height / 2, height / 2)
         painter.setClipPath(clip)
         for color, left, right in zip(colors, edges[:-1], edges[1:], strict=True):
+            if right <= left:
+                continue
             painter.setBrush(QColor(color))
             gap = _GAP_PX if right < width else 0.0
             painter.drawRect(QRectF(left, top, right - left - gap, height))
         painter.setClipping(False)
-        x = min(max(self._value / self._end, 0.0), 1.0) * (width - 14) + 7
+        # Au bord, le repère reste entier. Partout ailleurs, il est pile sur sa valeur.
+        x = min(max(self._value / self._end * width, 7.0), width - 7.0)
         painter.setBrush(QColor(theme.slate_900))
         painter.setPen(QPen(QColor(theme.bg_card), _LINE_PX))
         painter.drawEllipse(QPointF(x, top + height / 2), 6.5, 6.5)
@@ -597,6 +609,7 @@ class Columns(_Drawing):
         *,
         height: int = 150,
         highest: float = 0.0,
+        lowest: float = 0.0,
         level: Level | None = None,
     ) -> None:
         """Prépare le dessin.
@@ -607,11 +620,13 @@ class Columns(_Drawing):
             height: Hauteur en pixels.
             highest: Valeur en haut du dessin, la même pour deux graphiques à comparer. La plus
                 grande des barres par défaut.
+            lowest: Valeur tout en bas, de la même façon.
             level: Ligne à montrer en travers.
         """
         spoken = ", ".join(" ".join((c.name, c.text, c.note)).strip() for c in columns)
         super().__init__(theme, height, spoken)
-        self._columns, self._highest, self._level = columns, highest, level
+        self._columns, self._level = columns, level
+        self._highest, self._lowest = highest, lowest
         self.setMinimumWidth(40 * len(columns))
 
     def paintEvent(self, event: QPaintEvent | None) -> None:
@@ -620,7 +635,8 @@ class Columns(_Drawing):
         theme, painter = self._theme, self._painter()
         known = [column.value for column in self._columns if column.value is not None]
         limit = self._level.value if self._level else 0.0
-        high, low = max((0.0, self._highest, limit, *known)), min((0.0, *known))
+        high = max((0.0, self._highest, limit, *known))
+        low = min((0.0, self._lowest, *known))
         has_notes = any(column.note for column in self._columns)
         text_px, name_px = 18.0, 34.0 if has_notes else 20.0
         # Une barre vers le bas a sa valeur en dessous d'elle : il lui faut aussi sa place.
@@ -651,13 +667,14 @@ class Columns(_Drawing):
             painter.drawText(QRectF(x, above, slot, text_px), centre, column.text)
             self._write_in(painter, _TEXT_PX)
             painter.setPen(QColor(theme.slate_600))
-            name = painter.fontMetrics().elidedText(
-                column.name, Qt.TextElideMode.ElideRight, int(slot) - 4
+            name, note = (
+                painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(slot) - 4)
+                for text in (column.name, column.note)
             )
             foot = self.height() - name_px + 3
             painter.drawText(QRectF(x, foot, slot, 15), centre, name)
             painter.setPen(QColor(theme.slate_500))
-            painter.drawText(QRectF(x, foot + 15, slot, 15), centre, column.note)
+            painter.drawText(QRectF(x, foot + 15, slot, 15), centre, note)
         painter.setPen(QPen(QColor(theme.slate_300), 1))
         painter.drawLine(QPointF(0, zero), QPointF(self.width(), zero))
         if self._level is not None:

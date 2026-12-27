@@ -150,6 +150,7 @@ class VoiceTexts:
     Attributes:
         title: Qui.
         sentences: Les faits.
+        caution: Le piège à éviter en les lisant, en une phrase.
         note: Comment les lire, et ce qui n'y est pas.
         link: Ce que dit le lien vers la source.
         source: Son adresse.
@@ -157,6 +158,7 @@ class VoiceTexts:
 
     title: str
     sentences: tuple[str, ...]
+    caution: str
     note: str
     link: str
     source: str
@@ -247,12 +249,15 @@ class StudyTexts:
                 VoiceTexts(
                     title=tr("Ce que font ses dirigeants"),
                     sentences=self._insider_texts(self._insiders),
-                    note=tr(
+                    caution=tr(
                         "Un dirigeant vend pour bien des raisons : payer un impôt, acheter une "
-                        "maison, ne pas tout garder au même endroit. Un achat en dit un peu plus, "
-                        "sans rien garantir. Iris ne compte ni les actions reçues comme salaire, "
-                        "ni les opérations de moins de 10 000 dollars. Un administrateur déclare "
-                        "aussi celles d'un fonds qu'il représente."
+                        "maison, ne pas tout garder au même endroit."
+                    ),
+                    note=tr(
+                        "Un achat en dit un peu plus qu'une vente, sans rien garantir. Iris ne "
+                        "compte ni les actions reçues comme salaire, ni les opérations de moins de "
+                        "10 000 dollars. Un administrateur déclare aussi celles d'un fonds qu'il "
+                        "représente."
                     ),
                     link=tr("Voir leurs déclarations"),
                     source=str(self._insiders["source"]),
@@ -263,11 +268,13 @@ class StudyTexts:
                 VoiceTexts(
                     title=tr("Ce que font les grands fonds"),
                     sentences=_holder_texts(self._holders),
-                    note=tr(
+                    caution=tr(
                         "Un gérant donne sa liste jusqu'à 45 jours après la fin du trimestre : "
-                        "tout a pu changer depuis. Beaucoup suivent un indice et achètent sans "
-                        "juger la société. N'y sont ni les paris à la baisse, ni la plupart des "
-                        "fonds européens."
+                        "tout a pu changer depuis."
+                    ),
+                    note=tr(
+                        "Beaucoup suivent un indice et achètent sans juger la société. N'y sont ni "
+                        "les paris à la baisse, ni la plupart des fonds européens."
                     ),
                     link=tr("Voir les listes officielles"),
                     source=str(self._holders["source"]),

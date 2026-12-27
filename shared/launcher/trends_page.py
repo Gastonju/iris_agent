@@ -22,6 +22,7 @@ from shared.i18n import long_date, tr
 from shared.launcher.charts import Bar
 from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card, make_row
 from shared.launcher.economy_controls import PositionItem
+from shared.launcher.fit_row import FitRow
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.links_card import LinksCard, verdict_text
 from shared.launcher.module_screen import build_paused_card
@@ -60,6 +61,8 @@ _SHOWN_FIRST = 8
 _SHOWN_FIRST_PER_KIND = 2
 # Assez pour « −100 % » et pour « Fermer », dans les deux langues : les colonnes restent alignées.
 _FIGURE_PX, _MORE_PX, _COLUMN_GAP_PX, _BAR_PX = 58, 78, 12, 190
+# Plus étroit, le nom d'un sujet passe au-dessus de ses chiffres.
+_NAME_PX = 230
 CURRENCY = "currency"
 _LINKS = "links"
 # En dessous de 20 % d'écart, la Bourse n'est ni calme ni agitée.
@@ -168,15 +171,15 @@ CAVEAT_TEXTS = {
 }
 # Les mêmes en quelques mots, à côté d'un chiffre. La phrase entière est dans le détail.
 SHORT_CAVEATS = {
-    "already_up": "déjà {year} en un an",
-    "turned": "{fall} depuis son plus haut",
+    "already_up": "déjà {year} en un an, peut-être trop tard",
+    "turned": "{fall} depuis son plus haut de six mois, et la baisse peut continuer",
     "behind_world": "moins bien que le fonds Monde sur un an",
     "shaky": "bouge {times} fois plus que le fonds Monde",
     _CONTRACTS: "contrats à terme, pas la matière elle-même",
     "no_income": "ni dividende ni intérêt",
-    _FASHION: "thème à la mode",
-    "one_sector": "un seul secteur",
-    "one_country": "un seul pays",
+    _FASHION: "à la mode : en moyenne, ces thèmes ont ensuite fait moins bien que la bourse",
+    "one_sector": "un seul secteur : une mauvaise nouvelle le touche en entier",
+    "one_country": "un seul pays : sa politique et sa monnaie pèsent sur tout",
     "many_countries": "une seule partie du monde",
     "rates": "baisse quand les taux montent",
     "not_a_placement": "ne rapporte rien toute seule",
@@ -412,15 +415,13 @@ class TrendsPage(QWidget):
     # ─── Choix ────────────────────────────────────────────────────────────────
 
     def _kinds(self) -> QWidget:
-        kinds = QWidget()
-        row = QHBoxLayout(kinds)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        for kind, label in {"": "Tout", **KIND_LABELS, _LINKS: "Liens vérifiés"}.items():
+        kinds, labels = QWidget(), {"": "Tout", **KIND_LABELS, _LINKS: "Liens vérifiés"}
+        row = FitRow(8, [0] * len(labels))
+        kinds.setLayout(row)
+        for kind, label in labels.items():
             chip = make_chip(self._theme, tr(label), kind == self._kind)
             chip.clicked.connect(lambda _=False, kind=kind: self._choose_kind(kind))
             row.addWidget(chip)
-        row.addStretch(1)
         return kinds
 
     def _choose_kind(self, kind: str) -> None:
@@ -446,10 +447,8 @@ class TrendsPage(QWidget):
         card, layout = make_chart_card(
             theme,
             tr("Ce qui bouge depuis un mois"),
-            info=tr(
-                "En premier, ce qui a bougé plus que d'habitude ce mois-ci. À étudier, pas à "
-                "suivre les yeux fermés."
-            ),
+            info=tr("En premier, ce qui a bougé plus que d'habitude ce mois-ci."),
+            note=tr("À étudier, pas à suivre les yeux fermés."),
         )
         titles = QHBoxLayout()
         titles.setSpacing(_COLUMN_GAP_PX)
@@ -484,9 +483,14 @@ class TrendsPage(QWidget):
         self, layout: QVBoxLayout, trend: TrendItem, world: GainsItem, largest: float
     ) -> None:
         theme = self._theme
-        row = QHBoxLayout()
+        about, figures = QWidget(), QWidget()
+        about.setMinimumWidth(_NAME_PX)
+        row = QHBoxLayout(figures)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(_COLUMN_GAP_PX)
-        texts = QVBoxLayout()
+        row.addStretch(1)
+        texts = QVBoxLayout(about)
+        texts.setContentsMargins(0, 0, 0, 0)
         texts.setSpacing(3)
         title = QHBoxLayout()
         title.setSpacing(8)
@@ -498,7 +502,6 @@ class TrendsPage(QWidget):
         texts.addLayout(title)
         strongest = caveat_text(trend.caveats[0], trend, world, SHORT_CAVEATS)
         texts.addWidget(make_paragraph(strongest, theme.amber_dark, size=12))
-        row.addLayout(texts, 1)
         month = trend.gains.month or 0.0
         bar = Bar(theme, month, largest, theme.chart[3 if month < 0 else 0], is_signed=True)
         bar.setFixedWidth(_BAR_PX)
@@ -515,7 +518,7 @@ class TrendsPage(QWidget):
         more.setAccessibleName(f"{more.text()} : {name}")
         more.clicked.connect(lambda: self._toggle(trend.topic))
         row.addWidget(more)
-        layout.addLayout(row)
+        layout.addWidget(make_row(about, figures, stretches=(1, 0)))
         if is_open:
             self._add_detail(layout, trend, world)
 

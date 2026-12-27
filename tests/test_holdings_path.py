@@ -48,6 +48,18 @@ def test_the_curve_ends_on_the_figures_written_next_to_it() -> None:
     assert review.path.world[-1] == pytest.approx(world.world_value)
 
 
+def test_a_purchase_made_after_the_last_session_is_in_the_last_point() -> None:
+    bought = [
+        purchase(LVMH, 2, 100.0, day=UNTIL - 4 * _WEEK),
+        purchase(LVMH, 1, 140.0, day=UNTIL + timedelta(days=2)),
+    ]
+    review = _review(bought, price_book({LVMH: _LVMH, WORLD: _WORLD}))
+    assert review.path is not None
+    assert review.path.own == (200, 220, 240, 260, 420)
+    assert review.path.own[-1] == review.valuation.value
+    assert review.path.paid[-1] == review.valuation.cost
+
+
 def test_the_curve_follows_the_chosen_currency() -> None:
     dollars = rate_book(USD=lambda day: 1.0 if day <= UNTIL - _WEEK else 1.2)
     prices = price_book({LVMH: _LVMH, WORLD: _WORLD})
@@ -94,6 +106,8 @@ def test_the_week_of_the_whole_adds_up_what_each_line_did() -> None:
     held = [purchase(LVMH, 1), purchase(APPLE, 2)]
     valuation = value_holdings(held, prices, rate_book(), Currency.EURO)
     assert valuation.week_change == pytest.approx(230 / 220 - 1)
+    # Le jour d'où part cette évolution : il est écrit à côté.
+    assert valuation.week_start == UNTIL - _WEEK
 
 
 def test_the_week_of_the_whole_is_unknown_when_a_large_part_was_not_traded() -> None:

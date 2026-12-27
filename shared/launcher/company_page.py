@@ -398,12 +398,14 @@ class CompanyPage(QWidget):
         """L'écart entre ses résultats et son cours : c'est lui qu'il faut comprendre."""
         moves = [self._move(move) for move in texts.study.drawn_moves()]
         needs = self._needs(texts.study.needs())
-        return [make_row(*moves), needs] if moves else [needs]
+        if not moves:
+            return [needs]
+        caution = tr("Une vente ou une perte exceptionnelle peut fausser ces calculs.")
+        return [make_row(*moves), make_paragraph(caution, self._theme.slate_600, size=12), needs]
 
     def _move(self, move: MoveTexts) -> QWidget:
         info = tr(
-            "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque date. "
-            "Une vente ou une perte exceptionnelle peut le fausser."
+            "Calcul d'Iris, à nombre d'actions égal, avec les comptes déjà sortis à chaque date."
         )
         card, layout = make_chart_card(self._theme, move.since, info=info)
         # Le dernier nombre est long (« −36 %, de 66 à 42 fois ») : sa fin va sous le nom.
@@ -439,6 +441,7 @@ class CompanyPage(QWidget):
         theme = self._theme
         card, layout = make_chart_card(theme, voice.title, info=voice.note)
         self._sentences(layout, voice.sentences)
+        layout.addWidget(make_paragraph(voice.caution, theme.slate_600, size=12))
         link = (
             f'<a href="{escape(voice.source)}" style="color: {theme.teal}">{escape(voice.link)}</a>'
         )

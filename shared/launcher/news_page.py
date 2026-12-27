@@ -257,7 +257,6 @@ class NewsPage(QWidget):
                 tr("Sujets en hausse"),
                 str(rising),
                 tr("sur {n} suivis").format(n=len(book.attention)),
-                info=tr("Un sujet dont on parle n'est pas un sujet qui rapporte."),
             ),
             Figure(
                 tr("Titres lus"),
@@ -397,6 +396,8 @@ class NewsPage(QWidget):
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = fill_card(card)
+        caution = tr("Un sujet dont on parle n'est pas un sujet qui rapporte.")
+        layout.addWidget(make_paragraph(caution, theme.slate_600, size=12))
         titles = QHBoxLayout()
         titles.setSpacing(_COLUMN_GAP_PX)
         titles.addStretch(1)
@@ -487,7 +488,7 @@ class NewsPage(QWidget):
         limits = tr(
             "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au "
             "{day}. Iris compte les titres et ne lit pas les articles : un titre peut se tromper. "
-            "Elle les range d'après leurs mots : environ un sur quinze est mal rangé. Un même "
+            "Ils sont rangés d'après leurs mots : environ un sur quinze est mal rangé. Un même "
             "titre repris par plusieurs sites n'est compté qu'une fois, sauf s'il est réécrit. La "
             "liste des événements et des suppositions est écrite d'avance, la même pour tous."
         ).format(
