@@ -350,6 +350,7 @@ class TestRaises:
                 "colonnes",
             ),
         ],
+        ids=["page", "archive", "sans tables", "autres colonnes"],
     )
     def test_another_format_stops_the_step(
         self,
@@ -500,6 +501,7 @@ class TestStartups:
             (_archive({"other.csv": ""}), "absent"),
             (_archive({"project.csv": "a;b\n"}), "colonnes"),
         ],
+        ids=["page", "sans projets", "autres colonnes"],
     )
     def test_another_format_stops_the_step(
         self, monkeypatch: pytest.MonkeyPatch, report: SourceReport, content: bytes, reason: str

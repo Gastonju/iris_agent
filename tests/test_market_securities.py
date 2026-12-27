@@ -220,6 +220,7 @@ class TestArchive:
             _zip(_text(_row(_TOTAL, "Total"))[:-20]),
             _zip(b"pas du XML"),
         ],
+        ids=["page", "vide", "sans fichier", "deux fichiers", "coupé", "autre format"],
     )
     def test_damaged_archive(self, monkeypatch: pytest.MonkeyPatch, content: bytes) -> None:
         with pytest.raises(ValueError):
