@@ -64,6 +64,8 @@ from shared.ai_client import connect_to_ai
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 
+# Jamais un titre de fenêtre ni un nom de site ici : ce journal n'est pas protégé, et ils
+# disent ce que la personne lit. L'écran « Bilan » les montre.
 logger = logging.getLogger(__name__)
 
 # Phases sans travail attendu : `FINISHED` attend la réponse de l'utilisateur.
@@ -639,9 +641,7 @@ class FocusGuard(QObject):
             # picture" de Chrome/Edge quand on quitte un onglet vidéo pour un
             # autre) : on ignore le poll entièrement plutôt que de la
             # catégoriser, voir `constants.IGNORED_WINDOW_TITLES`.
-            logger.info(
-                "Poll ignoré (fenêtre utilitaire sans contenu observable) : %s.", window.title
-            )
+            logger.info("Poll ignoré (fenêtre utilitaire sans contenu observable).")
             return
         label = activity_label(window) if window is not None else ""
         category = self._resolve_category(window, label)
@@ -679,7 +679,10 @@ class FocusGuard(QObject):
             return
         if muted:
             self._detector.record_silent_check(now)
-            logger.info("Alerte ignorée (mise en pause par l'utilisateur) : %s.", label)
+            logger.info(
+                "Alerte ignorée (mise en pause par l'utilisateur) : %d s de distraction.",
+                self._detector.session.total_distracted_s(),
+            )
             return
         alert_index = self._detector.session.alerts_sent
         self._detector.record_alert_sent(now)
@@ -709,7 +712,8 @@ class FocusGuard(QObject):
         """
         if self._on_screen_since is None:
             self._on_screen_since = now
-        if (now - self._on_screen_since).total_seconds() < self.alert_threshold_s:
+        on_screen_s = int((now - self._on_screen_since).total_seconds())
+        if on_screen_s < self.alert_threshold_s:
             return
         self._minimize_distraction()
         self._on_screen_since = None
@@ -722,7 +726,9 @@ class FocusGuard(QObject):
         self._put_away_label = label
         self._track_activity_time.record_event(EventKind.ALERT_SENT, label, now)
         self._track_activity_time.record_alert(now)
-        logger.info("Deep Work : distraction minimisée automatiquement (%s).", label)
+        logger.info(
+            "Deep Work : distraction minimisée automatiquement, après %d s à l'écran.", on_screen_s
+        )
 
     def _resolve_category(self, window: ActiveWindow | None, label: str) -> ActivityCategory:
         """Catégorie d'une fenêtre : choix de l'utilisateur, mots-clés, puis verdict IA connu."""
@@ -790,14 +796,13 @@ class FocusGuard(QObject):
         """
         self._cache_verdict(label, verdict)
         category = ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
-        self._track_activity_time.record(category, label, self._unresolved_s.pop(label, 0), now)
+        waiting_s = self._unresolved_s.pop(label, 0)
+        self._track_activity_time.record(category, label, waiting_s, now)
         event_kind = (
             EventKind.AI_CONFIRMED_DISTRACTING if verdict else EventKind.AI_CONFIRMED_PRODUCTIVE
         )
         self._track_activity_time.record_event(event_kind, label, now)
-        logger.info(
-            "Verdict IA (niveau 2) : %s — %s.", "distraction" if verdict else "légitime", label
-        )
+        logger.info("Verdict IA compté au bilan : %s, %d s d'attente.", category.value, waiting_s)
         session = self._detector.session
         # Fenêtre déjà quittée : son temps non résolu est déjà sorti de l'épisode.
         if session.activity_label != label or not session.requires_ai_confirmation:
@@ -821,7 +826,11 @@ class FocusGuard(QObject):
         """
         alert = self._build_alert(window, level=min(alert_index, 2))
         self._track_activity_time.record_alert(now)
-        logger.info("Alerte Focus Guard déclenchée : %s", alert.app_label)
+        logger.info(
+            "Alerte Focus Guard déclenchée : niveau %d, %d s de distraction.",
+            alert.level,
+            alert.total_s,
+        )
         self.alert_triggered.emit(alert)
 
     def _build_alert(self, window: ActiveWindow, *, level: int) -> DistractionAlert:

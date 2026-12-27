@@ -82,8 +82,11 @@ class GroqActivityClassifier:
                 reasoning_effort="low",
                 include_reasoning=False,
             )
-        except Exception:
-            logger.warning("Appel Groq (classification niveau 2) en échec — repli.", exc_info=True)
+        except Exception as error:
+            # Le type seul : le message d'erreur de Groq peut réciter le titre envoyé.
+            logger.warning(
+                "Appel Groq (classification niveau 2) en échec : %s.", type(error).__name__
+            )
             return None
         return _parse_verdict(completion.choices[0].message.content)
 

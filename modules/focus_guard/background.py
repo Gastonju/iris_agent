@@ -33,8 +33,9 @@ def run_in_thread(task: Callable[[], bool | None]) -> Future[bool | None]:
     def _run() -> None:
         try:
             future.set_result(task())
-        except Exception:
-            logger.warning("Classification en arrière-plan en échec.", exc_info=True)
+        except Exception as error:
+            # Le type seul : le message d'une erreur peut réciter le titre envoyé à l'IA.
+            logger.warning("Classification en arrière-plan en échec : %s.", type(error).__name__)
             future.set_result(None)
 
     threading.Thread(target=_run, name="iris-ai", daemon=True).start()

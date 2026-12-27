@@ -222,6 +222,18 @@ def test_run_in_thread_returns_the_answer_or_none_on_failure() -> None:
     assert run_in_thread(_fail).result(timeout=5) is None
 
 
+def test_a_failure_in_the_background_never_logs_what_was_sent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def _fail() -> bool:
+        raise RuntimeError("Titre de page confidentiel")
+
+    run_in_thread(_fail).result(timeout=5)
+
+    assert "RuntimeError" in caplog.text
+    assert "confidentiel" not in caplog.text
+
+
 def test_the_address_of_a_request_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -> None:
     """Elle contient le code d'accès du relais, ou l'adresse e-mail de l'utilisateur."""
     caplog.set_level(logging.INFO)

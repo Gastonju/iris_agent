@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import groq
+import httpx
 import pytest
 
 from modules.focus_guard.adapters.groq_activity_classifier import (
@@ -12,6 +15,7 @@ from modules.focus_guard.adapters.groq_activity_classifier import (
     _parse_verdict,
 )
 from modules.focus_guard.use_cases.classify_activity import ClassifyActivity
+from shared.ask_ai import AiError
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
@@ -157,3 +161,32 @@ def test_is_distracting_returns_none_on_network_error() -> None:
 
     classifier._client.chat.completions.create = _raise  # type: ignore[method-assign]
     assert classifier.is_distracting("contexte") is None
+
+
+_CONTEXT = "Titre de fenêtre complet : Page confidentielle."
+
+
+def _classifier(answer: Callable[[httpx.Request], httpx.Response]) -> GroqActivityClassifier:
+    """Le vrai client Groq, sans réseau."""
+    transport = httpx.MockTransport(answer)
+    return GroqActivityClassifier(
+        groq.Groq(api_key="essai", max_retries=0, http_client=httpx.Client(transport=transport))
+    )
+
+
+@pytest.mark.parametrize("status", [400, 401, 429, 500])
+def test_an_error_of_the_ai_never_puts_the_title_in_the_log(
+    caplog: pytest.LogCaptureFixture, status: int
+) -> None:
+    """Le message d'erreur de Groq peut réciter le texte envoyé."""
+    caplog.set_level(logging.INFO)
+    classifier = _classifier(
+        lambda _: httpx.Response(status, json={"error": {"message": f"refusé : {_CONTEXT}"}})
+    )
+    try:
+        assert classifier.is_distracting(_CONTEXT) is None
+    except AiError as error:
+        assert status == 429
+        assert "confidentielle" not in str(error)
+    assert "Error" in caplog.text
+    assert "confidentielle" not in caplog.text

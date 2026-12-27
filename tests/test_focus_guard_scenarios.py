@@ -7,6 +7,7 @@ Pomodoro avec `--fast`, ni sur l'accueil de YouTube (retour de Gaston, 2026-12-2
 
 from __future__ import annotations
 
+import logging
 import random
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -823,3 +824,33 @@ def test_the_deep_work_question_never_covers_another_popup(normal_iris: IrisSimu
     assert first is not None
     assert iris.popups.current is first
     assert _put_away_popups(iris) == 1
+
+
+# ─── Journal du programme : aucun titre, aucun site ──────────────────────────
+
+
+@pytest.mark.parametrize("mode", list(FocusMode))
+@pytest.mark.parametrize("window", DISTRACTIONS.values(), ids=DISTRACTIONS.keys())
+def test_the_log_never_names_what_was_on_screen(
+    normal_iris: IrisSimulation,
+    caplog: pytest.LogCaptureFixture,
+    mode: FocusMode,
+    window: ActiveWindow,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    iris = normal_iris
+    iris.guard.set_mode(mode)
+    iris.window = window
+    if mode is FocusMode.DEEP_WORK:
+        iris.run_until(lambda: iris.minimized == 1, within_s=_HOUR)
+    else:
+        iris.run_until(lambda: bool(iris.alerts), within_s=2 * _HOUR)
+        press(iris.popups.current, f"Ignorer {constants.ALERT_SNOOZE_MINUTES} min")
+        iris.run(2 * constants.ALERT_COOLDOWN_S)
+    iris.window = ActiveWindow("chrome.exe", "Picture-in-picture")
+    iris.run(4)
+
+    names = ("YouTube", "Instagram", "Movix", "Crunchyroll", "Steam", "Picture-in-picture")
+    for private in (window.title, *names, "cheating", "Série saison"):
+        assert private.lower() not in caplog.text.lower()
+    assert "istraction" in caplog.text, "rien n'est noté : le test ne vérifie rien"
