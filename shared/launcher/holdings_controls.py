@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
@@ -250,6 +250,30 @@ class ValuationItem(Protocol):
     @property
     def places(self) -> Sequence[SliceItem]:
         """Part de chaque endroit."""
+
+    @property
+    def week_change(self) -> float | None:
+        """Évolution cette semaine, `None` si trop peu de titres ont été échangés."""
+
+
+class PathItem(Protocol):
+    """Les achats comparés au fonds Monde, semaine après semaine."""
+
+    @property
+    def days(self) -> Sequence[date]:
+        """Un jour par semaine, le dernier est aujourd'hui."""
+
+    @property
+    def paid(self) -> Sequence[float]:
+        """Ce qui avait été payé ce jour-là."""
+
+    @property
+    def own(self) -> Sequence[float]:
+        """Ce que ces titres valaient."""
+
+    @property
+    def world(self) -> Sequence[float]:
+        """Ce que vaudrait le même argent dans un fonds Monde."""
         ...
 
 
@@ -464,6 +488,14 @@ class ReviewItem(Protocol):
     @property
     def ownership(self) -> OwnershipItem | None:
         """Ce que la personne possède à travers ses fonds, `None` si aucun n'a pu être ouvert."""
+
+    @property
+    def path(self) -> PathItem | None:
+        """Sa valeur semaine après semaine, `None` si une courbe ne montrerait rien."""
+
+    @property
+    def trails(self) -> Mapping[str, Sequence[float]]:
+        """Valeur d'un titre chaque semaine depuis un an, par code ISIN."""
         ...
 
 
