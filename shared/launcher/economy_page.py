@@ -14,6 +14,15 @@ from PySide6.QtGui import QColor, QPainter, QPaintEvent
 from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, month_and_year, tr
+from shared.launcher.charts import Column, Columns, Level
+from shared.launcher.dashboard import (
+    Figure,
+    RankedBar,
+    make_chart_card,
+    make_figure_card,
+    make_ranked_bars,
+    make_row,
+)
 from shared.launcher.economy_controls import (
     CountryItem,
     EconomyBookItem,
@@ -26,9 +35,7 @@ from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.trends_page import TOPIC_LABELS, crowd_text
 from shared.launcher.widgets import (
-    Card,
     build_message_card,
-    fill_card,
     make_button,
     make_label,
     make_line,
@@ -44,6 +51,7 @@ _TRACK_PX, _TRACK_HEIGHT_PX, _DOT_PX = 160, 14, 10.0
 # Les banques centrales visent 2 % de hausse des prix par an, aux États-Unis comme en Europe.
 _TARGET = 0.02
 _USUAL = "usual"
+_MAIN_PLACES = ("EA", "US")
 # Au-delà, un chiffre qui sort chaque jour, ou deux fois par semaine, n'est plus le dernier.
 _OLD_RATES, _OLD_BETS = timedelta(days=7), timedelta(days=10)
 
@@ -81,6 +89,10 @@ RATE_TEXTS = {
     "stable": "À dix ans, le taux n'a presque pas bougé en un an.",
     "unknown": "Iris ne connaît pas le taux à dix ans d'il y a un an.",
 }
+_INVERTED = (
+    "Prêter deux ans rapporte plus que prêter dix ans. C'est rare, et cela a souvent "
+    "précédé un ralentissement, sans jamais dire quand."
+)
 CROWD_LABELS = {
     "more_buying": "Bien plus acheteurs que d'habitude",
     "less_buying": "Bien moins acheteurs que d'habitude",
@@ -160,83 +172,107 @@ class EconomyPage(QWidget):
         why, book = why_no_economy(self._portfolio), self._portfolio.economy
         if why or book is None:
             return [build_message_card(self._theme, *(why or ("", "")))]
-        intro = tr(
-            "Les chiffres officiels qui pèsent sur presque tous les placements. Tout le monde les "
-            "connaît déjà : ils servent à comprendre, pas à deviner la suite."
-        )
-        cards = (
-            self._rates(book.rates) if book.rates else None,
-            self._inflation(book) if book.inflation else None,
-            self._positions(book) if book.positions or book.gas else None,
-            self._countries(book.countries) if book.countries else None,
-        )
-        return [
-            make_paragraph(intro, self._theme.slate_500),
-            *(card for card in cards if card is not None),
-            self._small_print(),
+        cards: list[QWidget] = []
+        if figures := self._figures(book):
+            cards.append(figures)
+        if book.rates:
+            cards.append(self._rates(book.rates))
+        if book.inflation:
+            cards.append(self._inflation(book))
+        halves = [
+            *([self._countries(book.countries)] if book.countries else ()),
+            *([self._positions(book)] if book.positions or book.gas else ()),
         ]
+        if halves:
+            cards.append(make_row(*halves))
+        return [*cards, self._small_print()]
 
-    def _card(self, title: str, explanation: str) -> tuple[Card, QVBoxLayout]:
-        theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
-        layout.addWidget(make_paragraph(title, theme.slate_900, size=15, bold=True))
-        layout.addWidget(make_paragraph(explanation, theme.slate_600))
-        return card, layout
+    # ─── Les chiffres du jour ─────────────────────────────────────────────────
 
-    def _grid(self, layout: QVBoxLayout, titles: Sequence[str]) -> QGridLayout:
-        """Tableau dont la première colonne prend toute la place, et les autres sont à droite."""
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(28)
-        grid.setVerticalSpacing(8)
-        grid.setColumnStretch(0, 1)
-        for column, title in enumerate(titles, start=1):
-            label = make_label(title, color=self._theme.slate_500, size=11)
-            grid.addWidget(label, 0, column, Qt.AlignmentFlag.AlignRight)
-        layout.addLayout(grid)
-        return grid
+    def _figures(self, book: EconomyBookItem) -> QWidget | None:
+        """Le taux à dix ans et la hausse des prix, des deux côtés de l'Atlantique."""
+        figures = [
+            self._figure(
+                tr("Taux à 10 ans · {zone}").format(zone=tr(ZONE_LABELS[rates.zone])),
+                rates.ten_years,
+                2,
+                tr(
+                    "Ce que rapporte l'argent prêté à un État pendant dix ans : le minimum à "
+                    "battre pour un placement risqué."
+                ),
+            )
+            for rates in book.rates
+        ]
+        figures += [
+            self._figure(
+                tr("Hausse des prix · {zone}").format(zone=tr(PLACE_LABELS[found.place])),
+                found.level,
+                1,
+                _inflation_text(),
+            )
+            for found in book.inflation
+            if found.place in _MAIN_PLACES
+        ]
+        if not figures:
+            return None
+        return make_row(
+            *(
+                make_figure_card(self._theme, figure, is_strong=index == 0)
+                for index, figure in enumerate(figures)
+            )
+        )
+
+    def _figure(self, title: str, level: LevelItem, decimals: int, info: str) -> Figure:
+        note = ""
+        if level.year_ago is not None:
+            change = points(level.value - level.year_ago, signed=True)
+            note = tr("{change} en un an").format(change=change)
+        return Figure(title, percent(level.value, decimals=decimals), note, info=info)
 
     # ─── Taux ─────────────────────────────────────────────────────────────────
 
     def _rates(self, zones: Sequence[RatesItem]) -> QWidget:
-        card, layout = self._card(
-            tr("Ce que rapporte l'argent prêté aux États"),
-            tr(
-                "C'est le minimum à battre : un placement risqué qui rapporte moins ne paie pas "
-                "son risque."
-            ),
-        )
-        grid = self._grid(layout, (tr("3 mois"), tr("2 ans"), tr("10 ans")))
-        for row, rates in enumerate(zones, start=1):
-            grid.addWidget(self._zone(rates), row, 0, Qt.AlignmentFlag.AlignTop)
-            for column, level in enumerate(
-                (rates.short, rates.two_years, rates.ten_years), start=1
-            ):
-                grid.addWidget(self._level(level), row, column, Qt.AlignmentFlag.AlignRight)
-        for rates in zones:
-            layout.addWidget(make_line(self._theme))
-            title = make_label(tr(ZONE_LABELS[rates.zone]), color=self._theme.slate_500, size=12)
-            layout.addWidget(title)
-            for text in _rate_texts(rates):
-                layout.addWidget(make_paragraph(text, self._theme.slate_900))
-        if gap := _gap_text(zones):
-            layout.addWidget(make_line(self._theme))
-            layout.addWidget(make_paragraph(gap, self._theme.slate_900))
-        return card
+        """Une carte par zone, à la même échelle : leurs barres se comparent."""
+        levels = [(rates.short, rates.two_years, rates.ten_years) for rates in zones]
+        highest = max(level.value for zone in levels for level in zone)
+        gap = _gap_text(zones)
+        return make_row(*(self._zone(rates, highest, gap) for rates in zones))
 
-    def _zone(self, rates: RatesItem) -> QWidget:
-        """Une zone, et la date de ses chiffres : la plus ancienne, s'ils n'ont pas tous la même."""
-        cell = QWidget()
-        layout = QVBoxLayout(cell)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        name = tr(ZONE_LABELS[rates.zone])
-        layout.addWidget(make_label(name, color=self._theme.slate_900, bold=True))
-        levels = (rates.short, rates.two_years, rates.ten_years, rates.policy, rates.real)
-        oldest = min(level.day for level in levels if level is not None)
+    def _zone(self, rates: RatesItem, highest: float, gap: str) -> QWidget:
+        theme = self._theme
+        title = tr("Ce que rapporte l'argent prêté · {zone}").format(
+            zone=tr(ZONE_LABELS[rates.zone])
+        )
+        card, layout = make_chart_card(
+            theme, title, info=" ".join(filter(None, (*_rate_texts(rates), gap)))
+        )
+        columns = []
+        for name, level in (
+            (tr("3 mois"), rates.short),
+            (tr("2 ans"), rates.two_years),
+            (tr("10 ans"), rates.ten_years),
+        ):
+            note = ""
+            if level.year_ago is not None:
+                note = tr("{change} en un an").format(
+                    change=points(level.value - level.year_ago, signed=True)
+                )
+            text = percent(level.value, decimals=2)
+            columns.append(Column(name, level.value, text, theme.chart[0], note))
+        layout.addWidget(Columns(theme, columns, highest=highest))
+        if rates.policy is not None:
+            text = tr("La banque centrale paie {rate} à l'argent que les banques lui laissent.")
+            text = text.format(rate=percent(rates.policy.value, decimals=2))
+            layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
+        if rates.is_inverted:
+            layout.addWidget(make_paragraph(tr(_INVERTED), theme.amber_dark, size=12))
+        known = (rates.short, rates.two_years, rates.ten_years, rates.policy, rates.real)
+        # La plus ancienne, si les chiffres n'ont pas tous la même date.
+        oldest = min(level.day for level in known if level is not None)
         text = tr("Au {day}").format(day=long_date(oldest))
         layout.addWidget(self._dated(text, oldest, _OLD_RATES))
-        return cell
+        layout.addStretch(1)
+        return card
 
     def _dated(self, text: str, day: date, longest: timedelta) -> QWidget:
         """Texte avec sa date, signalé quand Iris aurait dû recevoir plus récent."""
@@ -246,65 +282,47 @@ class EconomyPage(QWidget):
         late = tr("Iris n'a rien reçu de plus récent.")
         return make_paragraph(f"{text}. {late}", theme.amber_dark, size=11)
 
-    def _level(self, level: LevelItem) -> QWidget:
-        """Un taux, et son évolution sur un an en dessous."""
-        theme = self._theme
-        cell = QWidget()
-        layout = QVBoxLayout(cell)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        value = make_label(percent(level.value, decimals=2), color=theme.slate_900, bold=True)
-        layout.addWidget(value, 0, Qt.AlignmentFlag.AlignRight)
-        if level.year_ago is not None:
-            change = points(level.value - level.year_ago, signed=True)
-            text = tr("{change} en un an").format(change=change)
-            layout.addWidget(make_label(text, color=theme.slate_500, size=11))
-        return cell
-
     # ─── Prix ─────────────────────────────────────────────────────────────────
 
     def _inflation(self, book: EconomyBookItem) -> QWidget:
-        card, layout = self._card(
-            tr("La hausse des prix"),
-            tr(
-                "Les banques centrales visent {target} par an. Quand les prix montent plus vite, "
-                "elles gardent souvent des taux élevés, et l'argent qui dort perd de sa valeur."
-            ).format(target=percent(_TARGET)),
-        )
-        grid = self._grid(layout, (tr("Sur un an"), tr("Un an plus tôt"), tr("Mois")))
-        for row, found in enumerate(book.inflation, start=1):
-            theme, level = self._theme, found.level
-            is_high = level.value > _TARGET + _POINT
-            self._fill_row(
-                grid,
-                row,
-                tr(PLACE_LABELS.get(found.place, found.place)),
-                (
-                    (percent(level.value, decimals=1), theme.amber_dark if is_high else ""),
-                    ("–" if level.year_ago is None else percent(level.year_ago, decimals=1), ""),
-                    (month_and_year(level.day), ""),
-                ),
-            )
-        return card
-
-    def _fill_row(
-        self, grid: QGridLayout, row: int, name: str, cells: Sequence[tuple[str, str]]
-    ) -> None:
-        """Une ligne : son nom, puis chaque texte avec sa couleur, vide pour la couleur normale."""
         theme = self._theme
-        grid.addWidget(make_label(name, color=theme.slate_900), row, 0)
-        for column, (text, color) in enumerate(cells, start=1):
-            label = make_label(text, color=color or theme.slate_700, bold=column == 1)
-            grid.addWidget(label, row, column, Qt.AlignmentFlag.AlignRight)
+        card, layout = make_chart_card(
+            theme, tr("La hausse des prix sur un an"), info=_inflation_text()
+        )
+        columns = []
+        for found in book.inflation:
+            level = found.level
+            is_high = level.value > _TARGET + _POINT
+            before = "" if level.year_ago is None else percent(level.year_ago, decimals=1)
+            columns.append(
+                Column(
+                    tr(PLACE_LABELS.get(found.place, found.place)),
+                    level.value,
+                    percent(level.value, decimals=1),
+                    theme.chart[1 if is_high else 0],
+                    tr("avant {rate}").format(rate=before) if before else "",
+                )
+            )
+        target = Level(_TARGET, tr("objectif {rate}").format(rate=percent(_TARGET)))
+        layout.addWidget(Columns(theme, columns, height=180, level=target))
+        months = sorted({found.level.day for found in book.inflation})
+        text = tr("Derniers chiffres connus : {month}.").format(month=month_and_year(months[-1]))
+        if months[0] != months[-1]:
+            text = tr("Derniers chiffres connus : {first} à {last}, selon le pays.").format(
+                first=month_and_year(months[0]), last=month_and_year(months[-1])
+            )
+        layout.addWidget(make_paragraph(text, theme.slate_500, size=11))
+        return card
 
     # ─── Paris des fonds ──────────────────────────────────────────────────────
 
     def _positions(self, book: EconomyBookItem) -> QWidget:
         """Les sujets où ils penchent le plus d'abord, les autres sur demande."""
         theme = self._theme
-        card, layout = self._card(
+        card, layout = make_chart_card(
+            theme,
             tr("Où sont les fonds qui parient"),
-            tr(
+            info=tr(
                 "Deux fois par semaine, les États-Unis publient ce que les fonds spéculatifs ont "
                 "acheté et vendu à terme. Quand ils penchent beaucoup plus que d'habitude d'un "
                 "côté, un changement d'avis peut faire bouger le prix très vite dans l'autre sens."
@@ -313,9 +331,12 @@ class EconomyPage(QWidget):
         ranked = sorted(book.positions, key=lambda found: abs(found.rank - 0.5), reverse=True)
         crowded = [found for found in ranked if found.crowd != _USUAL]
         shown = ranked if self._shows_all else crowded
+        days = {position.day for position in shown}
         for position in shown:
             layout.addWidget(make_line(theme))
-            self._add_position(layout, position)
+            self._add_position(layout, position, is_dated=len(days) > 1)
+        if len(days) == 1:
+            layout.addWidget(self._counted_on(days.pop()))
         if not shown:
             text = tr("Aucun sujet suivi n'est dans ce cas cette semaine.")
             layout.addWidget(make_paragraph(text, theme.slate_600))
@@ -347,7 +368,11 @@ class EconomyPage(QWidget):
         self._shows_all = True
         self._show()
 
-    def _add_position(self, layout: QVBoxLayout, position: PositionItem) -> None:
+    def _counted_on(self, day: date) -> QWidget:
+        counted = tr("Relevé du {day}").format(day=long_date(day))
+        return self._dated(counted, day, _OLD_BETS)
+
+    def _add_position(self, layout: QVBoxLayout, position: PositionItem, *, is_dated: bool) -> None:
         theme = self._theme
         row = QGridLayout()
         row.setHorizontalSpacing(16)
@@ -356,6 +381,7 @@ class EconomyPage(QWidget):
         name = tr(TOPIC_LABELS[position.topic])
         row.addWidget(make_label(name, color=theme.slate_900, bold=True), 0, 0)
         is_crowded = position.crowd != _USUAL
+        row.addWidget(RankTrack(theme, position.rank), 0, 2, Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(
             make_pill(
                 tr(CROWD_LABELS[position.crowd]),
@@ -363,44 +389,41 @@ class EconomyPage(QWidget):
                 fg=theme.amber_dark if is_crowded else theme.slate_600,
                 size=11,
             ),
+            1,
             0,
             1,
+            3,
             Qt.AlignmentFlag.AlignLeft,
         )
-        row.addWidget(make_paragraph(crowd_text(position), theme.slate_600, size=12), 1, 0, 1, 2)
-        counted = tr("Relevé du {day}").format(day=long_date(position.day))
-        row.addWidget(self._dated(counted, position.day, _OLD_BETS), 2, 0, 1, 2)
-        row.addWidget(RankTrack(theme, position.rank), 0, 2, 2, 1)
+        row.addWidget(make_paragraph(crowd_text(position), theme.slate_600, size=12), 2, 0, 1, 3)
+        if is_dated:
+            row.addWidget(self._counted_on(position.day), 3, 0, 1, 3)
         layout.addLayout(row)
 
     # ─── Pays ─────────────────────────────────────────────────────────────────
 
     def _countries(self, countries: Sequence[CountryItem]) -> QWidget:
-        card, layout = self._card(
+        card, layout = make_chart_card(
+            self._theme,
             tr("La croissance des pays"),
-            tr(
+            info=tr(
                 "Dernière année complète connue. Un pays qui grandit vite ne donne pas forcément "
                 "une bourse qui monte : ce que tout le monde attend est déjà dans les prix."
             ),
         )
-        grid = self._grid(layout, (tr("Croissance"), tr("Hausse des prix"), tr("Année")))
         ranked = sorted(countries, key=lambda country: country.growth, reverse=True)
-        for row, country in enumerate(ranked, start=1):
-            prices = "–"
-            if country.inflation is not None:
-                prices = percent(country.inflation, decimals=1)
-                if country.inflation_year != country.growth_year:
-                    prices += f" ({country.inflation_year})"
-            self._fill_row(
-                grid,
-                row,
+        bars = [
+            RankedBar(
                 tr(PLACE_LABELS.get(country.code, country.code)),
-                (
-                    (percent(country.growth, signed=True, decimals=1), ""),
-                    (prices, ""),
-                    (str(country.growth_year), ""),
-                ),
+                country.growth,
+                percent(country.growth, signed=True, decimals=1),
+                _country_note(country),
             )
+            for country in ranked
+        ]
+        falls = any(country.growth < 0 for country in countries)
+        layout.addWidget(make_ranked_bars(self._theme, bars, is_signed=falls))
+        layout.addStretch(1)
         return card
 
     def _small_print(self) -> QWidget:
@@ -414,7 +437,11 @@ class EconomyPage(QWidget):
             "Il manque les réserves de pétrole, les prix à terme et les taux des autres pays : "
             "aucune source gratuite trouvée ne permet de les montrer à tout le monde."
         )
-        layout.addWidget(make_paragraph(limits, theme.slate_600, size=12))
+        use = tr(
+            "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas "
+            "à deviner la suite."
+        )
+        layout.addWidget(make_paragraph(f"{use} {limits}", theme.slate_600, size=12))
         notices = "\n".join(self._portfolio.economy_notices)
         layout.addWidget(make_paragraph(notices, theme.slate_500, size=10))
         return block
@@ -450,12 +477,35 @@ class RankTrack(QWidget):
         painter.end()
 
 
+def _inflation_text() -> str:
+    return tr(
+        "Les banques centrales visent {target} par an. Quand les prix montent plus vite, "
+        "elles gardent souvent des taux élevés, et l'argent qui dort perd de sa valeur."
+    ).format(target=percent(_TARGET))
+
+
+def _country_note(country: CountryItem) -> str:
+    """Année du chiffre, et hausse des prix quand elle est connue."""
+    if country.inflation is None:
+        return str(country.growth_year)
+    text = tr("{year} · prix {rate}")
+    if country.inflation_year != country.growth_year:
+        text = tr("{year} · prix {rate} en {other}")
+    return text.format(
+        year=country.growth_year,
+        rate=percent(country.inflation, signed=True, decimals=1),
+        other=country.inflation_year,
+    )
+
+
 def _rate_texts(rates: RatesItem) -> list[str]:
     """Ce que les taux d'une zone changent d'habitude pour les autres placements."""
-    texts = []
-    if rates.policy is not None:
-        text = tr("La banque centrale paie {rate} à l'argent que les banques lui laissent.")
-        texts.append(text.format(rate=percent(rates.policy.value, decimals=2)))
+    texts = [
+        tr(
+            "C'est le minimum à battre : un placement risqué qui rapporte moins ne paie pas "
+            "son risque."
+        )
+    ]
     ten = rates.ten_years
     change = points(abs(ten.value - (ten.value if ten.year_ago is None else ten.year_ago)))
     texts.append(tr(RATE_TEXTS[ten.direction]).format(change=change))
@@ -466,13 +516,6 @@ def _rate_texts(rates: RatesItem) -> list[str]:
             "concurrence."
         )
         texts.append(text.format(rate=percent(rates.real.value, decimals=1)))
-    if rates.is_inverted:
-        texts.append(
-            tr(
-                "Prêter deux ans rapporte plus que prêter dix ans. C'est rare, et cela a souvent "
-                "précédé un ralentissement, sans jamais dire quand."
-            )
-        )
     return texts
 
 

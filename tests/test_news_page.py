@@ -77,7 +77,7 @@ class TestEvents:
         page = _page(make(news_book()))
         said = shown_text(page)
         assert "Attaques sur la route du pétrole" in said and "On en parle moins" in said
-        assert "34 sites en ont parlé cette semaine, depuis le 28 février 2026." in said
+        assert "34\nsites cette semaine, depuis le 28 février 2026" in said
         assert 'href="https://www.reuters.com/markets/hormuz-1"' in _links(page)
         assert "Ce qu'on peut en supposer" not in said
 
@@ -227,7 +227,7 @@ class TestElsewhere:
 
     def test_an_idea_nobody_wrote_about(self, make: Make) -> None:
         page = IdeasPage(theme_manager.current, make(news_book()), on_company=print)
-        assert "Dans la presse" in shown_text(page)
+        assert "Dans la presse" not in shown_text(page)
         assert "Chercher des articles sur Alphatronics Inc." in _links(page)
 
 
@@ -258,7 +258,7 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
     shown_button(page, "Details").click()
     said = shown_text(page)
     for text in (
-        "34 sites covered it this week, since 28 February 2026.",
+        "34\nsites this week, since 28 February 2026",
         "What can be assumed from it",
         "As expected",
         "7.5 headlines in 1,000 this month, against 3.1 usually.",

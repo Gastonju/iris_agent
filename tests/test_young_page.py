@@ -19,11 +19,17 @@ from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import young_page
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.portfolio_screen import PortfolioScreen
-from shared.launcher.young_page import FIELD_LABELS, FLAG_TEXTS, YoungPage, flag_text
+from shared.launcher.young_page import (
+    FIELD_LABELS,
+    FLAG_LABELS,
+    FLAG_TEXTS,
+    YoungPage,
+    flag_text,
+)
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._companies import APPLE, APPLE_ISIN, american
 from tests._ideas import book, edition, idea
-from tests._portfolio import pick, shown_button, shown_text, started_portfolio
+from tests._portfolio import pick, shown_button, shown_text, started_portfolio, told_text
 from tests._young import aided, arrival, filing_page, raised, young_book
 
 Make = Callable[..., Portfolio]
@@ -64,9 +70,9 @@ class TestArrivals:
         for text in (
             "Alpha Robotics Inc.",
             "Technologie · prospectus du 12 juin 2026",
-            "209 M USD\n+45 % en un an",
+            "209 M USD\n▲ +45 % en un an",
             "10 M USD",
-            "16,82 €\n−15 % depuis juin 2026",
+            "16,82 €\n▼ −15 % depuis juin 2026",
             "Comptes au 30 septembre 2026, sur 3 mois. Cours du 23 décembre 2026.",
             "Prospectus officiel",
         ):
@@ -76,19 +82,25 @@ class TestArrivals:
         only = arrival(sales=None, growth=None, profit=None, change=None, change_since=None)
         said = shown_text(_page(make(young_book(arrivals=(only,)))))
         assert said.count("inconnu\n") == 2
-        assert "en un an\n" not in said and "depuis juin" not in said
+        assert "% en un an" not in said and "depuis juin" not in said
 
     def test_no_sales_at_all_is_a_plain_zero(self, make: Make) -> None:
-        said = shown_text(_page(make(young_book(arrivals=(arrival(sales=0.0, growth=None),)))))
-        assert "Ventes\n0\n" in said and "Elle n'a rien vendu sur cette période." in said
+        page = _page(make(young_book(arrivals=(arrival(sales=0.0, growth=None),))))
+        assert "Ventes\n0\n" in shown_text(page) and "Aucune vente\n" in shown_text(page)
+        assert "Elle n'a rien vendu sur cette période." in told_text(page)
 
     def test_warnings_are_written_out(self, make: Make) -> None:
         troubled = arrival(growth=-0.2, profit=-30e6, cash_months=8.7, price_to_sales=62.4)
-        said = shown_text(_page(make(young_book(arrivals=(troubled,)))))
-        assert (
-            "Ses ventes baissent. Elle perd de l'argent. À ce rythme, son argent disponible tient "
-            "8 mois. Elle vaut 62 années de ventes." in said
-        )
+        page = _page(make(young_book(arrivals=(troubled,))))
+        short = ("Ventes en baisse", "Perd de l'argent", "Argent pour 8 mois")
+        assert set((*short, "Vaut 62 ans de ventes")) <= set(shown_text(page).splitlines())
+        for text in (
+            "Ses ventes baissent.",
+            "Elle perd de l'argent.",
+            "À ce rythme, son argent disponible tient 8 mois.",
+            "Elle vaut 62 années de ventes.",
+        ):
+            assert text in told_text(page), text
 
     @pytest.mark.parametrize(
         ("months", "expected"),
@@ -100,9 +112,11 @@ class TestArrivals:
     def test_the_day_early_shareholders_can_sell_is_said_before_it_comes(self, make: Make) -> None:
         soon = arrival(day=date(2026, 7, 31))
         page = _page(make(young_book(arrivals=(soon,))))
-        assert "donc vers le 27 janvier 2027" in shown_text(page)
+        said = "Premiers actionnaires libres de vendre vers le"
+        assert f"{said} 27 janvier 2027." in shown_text(page)
+        assert "180 jours après l'entrée en bourse" in told_text(page)
         # Entrée le 12 juin : ce jour est passé.
-        assert "180 jours" not in shown_text(_page(make(young_book())))
+        assert said not in shown_text(_page(make(young_book())))
 
     def test_its_sheet_opens_only_when_there_is_one(self, make: Make) -> None:
         opened: list[str] = []
@@ -112,38 +126,42 @@ class TestArrivals:
         for without in (arrival(APPLE, has_sheet=False), arrival("999")):
             page = _page(make(young_book(arrivals=(without,))))
             assert "Voir sa fiche" not in {b.text() for b in page.findChildren(QPushButton)}
-        page = _page(make(young_book(arrivals=(arrival(APPLE, has_sheet=False),))))
-        assert "Sa fiche complète viendra quand elle aura publié un an de comptes." in shown_text(
-            page
-        )
+        why = "La fiche complète d'une société vient quand elle a publié un an de comptes."
+        assert why in told_text(page)
 
 
 class TestPrivateCompanies:
     def test_startup_funding_is_shown_apart_without_guessing_the_rest(self, make: Make) -> None:
         """Levée de fonds connue, ventes et valeur inconnues, et rien à acheter en bourse."""
-        said = shown_text(_page(make(young_book())))
-        raising = said[said.index("Pas en bourse : elles ont levé") : said.index("l'Europe les")]
+        page = _page(make(young_book()))
+        said, told = shown_text(page), told_text(page)
         for text in (
-            "Leurs actions ne s'achètent pas chez un courtier.",
             "Leurs ventes et leur valeur ne sont pas publiques : Iris ne les devine pas.",
             "Déclarations jusqu'au 30 septembre 2026.",
-            "Bravo Fusion Inc.",
+        ):
+            assert text in told, text
+        raising = said[said.index("Elles ont levé des fonds") : said.index("L'Europe les aide")]
+        for text in (
+            "Pas en bourse : leurs actions ne s'achètent pas chez un courtier.",
+            "Bravo Fusion Inc.\n1,3 Md USD",
             "États-Unis · Énergie et environnement · créée en 2022",
-            "1,3 Md USD\nDéclaration · 9 septembre 2026",
+            "Déclaration · 9 septembre 2026",
         ):
             assert text in raising, text
         assert "Résultat" not in raising and "Dernier cours" not in raising
         assert "Alpha Robotics" not in raising
 
     def test_the_european_list_says_who_chose_them(self, make: Make) -> None:
-        said = shown_text(_page(make(young_book())))
-        assert "choisies par un jury de l'Union européenne" in said
-        assert "France · Santé\n2,5 M EUR\nPage du projet · 30 mai 2026" in said
+        page = _page(make(young_book()))
+        said = shown_text(page)
+        assert "Aidées par l'Europe\n1\nchoisies par un jury" in said
+        assert "choisies par un jury de l'Union européenne" in told_text(page)
+        assert "2,5 M EUR\nFrance · Santé\nPage du projet · 30 mai 2026" in said
 
     def test_an_unknown_country_or_year_leaves_no_hole(self, make: Make) -> None:
         only = raised(country="", founded=None)
         said = shown_text(_page(make(young_book(raised=(only,)))))
-        assert "Bravo Fusion Inc.\nÉnergie et environnement\n" in said
+        assert "Bravo Fusion Inc.\n1,3 Md USD\nÉnergie et environnement\n" in said
 
     def test_a_name_is_never_read_as_code(self, make: Make) -> None:
         name = '<a href="https://example.com">Clique</a>'
@@ -243,11 +261,11 @@ def test_the_sheet_of_a_young_company_leads_back_to_the_list(make: Make) -> None
 def test_every_code_has_a_text() -> None:
     """Un code sans texte ferait tomber la page le jour où il apparaît."""
     assert set(FIELD_LABELS) == set(Field)
-    assert set(FLAG_TEXTS) == set(RedFlag)
+    assert set(FLAG_TEXTS) == set(FLAG_LABELS) == set(RedFlag)
 
 
 def test_every_text_of_the_page_is_translated() -> None:
-    texts = {"Jeunes sociétés", young_page._ALMOST_NO_CASH}
+    texts = {"Jeunes sociétés", young_page._ALMOST_NO_CASH, young_page._ALMOST_NO_CASH_LABEL}
     for node in ast.walk(ast.parse(inspect.getsource(young_page))):
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
             texts |= {
@@ -255,7 +273,7 @@ def test_every_text_of_the_page_is_translated() -> None:
                 for part in ast.walk(node.args[0])
                 if isinstance(part, ast.Constant) and isinstance(part.value, str)
             }
-    for labels in (FIELD_LABELS, FLAG_TEXTS):
+    for labels in (FIELD_LABELS, FLAG_TEXTS, FLAG_LABELS):
         texts |= set(labels.values())
     assert len(texts) > 40
     assert texts <= set(_EN_TRANSLATIONS), texts - set(_EN_TRANSLATIONS)

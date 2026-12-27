@@ -35,6 +35,11 @@ _MOVES = {
         "{now} fois. Elle n'a pas de bénéfice à comparer."
     ),
 }
+# Ce qui est dessiné à côté du cours : les résultats, puis le prix payé pour eux.
+_MOVE_PARTS = {
+    "profit": ("Ses bénéfices", "Le prix payé pour un même bénéfice"),
+    "sales": ("Ses ventes", "Le prix payé pour les mêmes ventes"),
+}
 _FALL_CAUSES = {
     "multiple": (
         "Ses résultats publiés n'expliquent donc pas cette baisse : les acheteurs attendent moins "
@@ -124,6 +129,21 @@ class NeedTexts:
 
 
 @dataclass(frozen=True)
+class MoveTexts:
+    """Un mouvement du cours, à dessiner à côté de celui des résultats.
+
+    Attributes:
+        since: Depuis quand.
+        parts: Nom, évolution et évolution écrite : le cours, les résultats, le prix payé.
+        reading: Ce que cela veut dire.
+    """
+
+    since: str
+    parts: tuple[tuple[str, float, str], ...]
+    reading: str
+
+
+@dataclass(frozen=True)
 class VoiceTexts:
     """Ce que d'autres font de l'action, sans dire ce qu'il faudrait en conclure.
 
@@ -173,20 +193,37 @@ class StudyTexts:
 
     def behaviour(self) -> list[str]:
         """Sa vie en bourse, d'après ses seuls cours."""
-        known = self._market and self._market["behaviour"]
-        if not self._market or not known:
-            return [tr("Iris n'a pas de cours récent de cette action.")]
-        texts = []
-        year = next(s for s in known["stretches"] if s["weeks"] == _YEAR)
-        own, world = _number(year["own"]), _number(year["world"])
-        if own is not None and world is not None:
+        texts = self.falls()
+        if self._market and (year := self.last_year()) is not None:
             text = tr(
                 "En un an, en {currency} : {own}, contre {world} pour un fonds Monde. L'action est "
                 "comptée sans ses dividendes, alors que le fonds garde les siens : c'est un peu "
                 "sévère avec elle."
             )
-            currency = self._market["currency"]
-            texts.append(text.format(currency=currency, own=_signed(own), world=_signed(world)))
+            own, world = (_signed(gain) for gain in year)
+            texts.insert(0, text.format(currency=self.currency, own=own, world=world))
+        return texts
+
+    @property
+    def currency(self) -> str:
+        """Devise des cours, vide sans cours."""
+        return str(self._market["currency"]) if self._market else ""
+
+    def last_year(self) -> tuple[float, float] | None:
+        """Ce que l'action et un fonds Monde ont fait en un an, `None` si l'un manque."""
+        known = self._market and self._market["behaviour"]
+        if not known:
+            return None
+        year = next(s for s in known["stretches"] if s["weeks"] == _YEAR)
+        own, world = _number(year["own"]), _number(year["world"])
+        return None if own is None or world is None else (own, world)
+
+    def falls(self) -> list[str]:
+        """Sa pire baisse et la taille de ses mouvements, ou pourquoi Iris n'en dit rien."""
+        known = self._market and self._market["behaviour"]
+        if not known:
+            return [tr("Iris n'a pas de cours récent de cette action.")]
+        texts = []
         if (fall := known["worst_fall"]) is not None:
             text = (
                 tr("Pire baisse : {share}, du {start} au {end}. Rattrapée depuis.")
@@ -282,12 +319,37 @@ class StudyTexts:
         """Pourquoi son cours a bougé, un paragraphe par départ."""
         return [self._move(move) for move in self._market["moves"]] if self._market else []
 
+    def drawn_moves(self) -> list[MoveTexts]:
+        """Les mêmes mouvements que `moves`, avec leurs nombres."""
+        return [self._drawn_move(move) for move in self._market["moves"]] if self._market else []
+
+    def _drawn_move(self, move: Row) -> MoveTexts:
+        results, multiple = _MOVE_PARTS[move["base"]]
+        paid = tr("{change}, de {before} à {now} fois").format(
+            change=_signed(float(move["multiple_change"])),
+            before=_times(move["multiple_before"]),
+            now=_times(move["multiple_now"]),
+        )
+        name = tr("Son cours, en {currency}").format(currency=self._currency)
+        return MoveTexts(
+            _move_start(move),
+            (
+                (name, float(move["change"]), _signed(float(move["change"]))),
+                (
+                    tr(results),
+                    float(move["results_change"]),
+                    _signed(float(move["results_change"])),
+                ),
+                (tr(multiple), float(move["multiple_change"]), paid),
+            ),
+            " ".join(self._move_causes(move)),
+        )
+
     def _move(self, move: Row) -> str:
         change = float(move["change"])
-        start = "Depuis son plus haut du {day}" if move["is_from_peak"] else "Depuis le {day}"
         texts = [
             tr(_MOVES[move["base"]]).format(
-                start=tr(start).format(day=_day(move["since"])),
+                start=_move_start(move),
                 moved=tr("baissé") if change < 0 else tr("monté"),
                 change=percent(abs(change)),
                 currency=self._currency,
@@ -297,6 +359,11 @@ class StudyTexts:
                 now=_times(move["multiple_now"]),
             )
         ]
+        return " ".join([*texts, *self._move_causes(move)])
+
+    def _move_causes(self, move: Row) -> list[str]:
+        """Ce qui explique ce mouvement, et la part de la monnaie."""
+        texts, change = [], float(move["change"])
         causes = _FALL_CAUSES if change < 0 else _RISE_CAUSES
         if move["cause"] != "none":
             texts.append(tr(causes.get(move["cause"], _BOTH)))
@@ -314,7 +381,7 @@ class StudyTexts:
                     total=_signed(float(move["total_change"])),
                 )
             )
-        return " ".join(texts)
+        return texts
 
     def needs(self) -> NeedTexts:
         """Ce que le prix d'aujourd'hui suppose de la suite."""
@@ -334,6 +401,11 @@ class StudyTexts:
             for case in known["cases"]
         )
         return NeedTexts(intro, cases, tuple(_need_notes(known)))
+
+
+def _move_start(move: Row) -> str:
+    start = "Depuis son plus haut du {day}" if move["is_from_peak"] else "Depuis le {day}"
+    return tr(start).format(day=_day(move["since"]))
 
 
 def _need_notes(known: Row) -> list[str]:

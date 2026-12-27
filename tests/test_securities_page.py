@@ -32,6 +32,7 @@ from shared.launcher.securities_page import INCOME_LABELS, KIND_LABELS, Securiti
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import theme_manager
 from shared.web_file import WebFile
+from tests._portfolio import told_text
 from tests._securities import (
     ALL,
     LISTED_ON,
@@ -291,10 +292,12 @@ class TestPage:
     """Le code et les dividendes sont toujours là : le nom ne suffit pas pour un ETF."""
 
     def test_before_typing_it_explains_the_code(self, bench: _Bench) -> None:
-        said = _said(_open(bench))
+        said = told_text(_open(bench))
         for text in (
-            "Chaque action et chaque ETF a un code de 12 signes, unique au monde.",
-            "Ajoute « acc » ou « dist » à ta recherche",
+            "Le code ISIN\n12 signes",
+            "Unique au monde. Deux ETF peuvent avoir presque le même nom",
+            "Les dividendes d'un ETF\nAcc ou Dist",
+            "Ajoute l'un des deux à ta recherche",
             "Iris n'est pas un conseiller financier",
             f"Liste du 26 décembre 2026 : {len(ALL)} titres échangés en Europe.",
             "Source: ESMA, FIRDS register.",

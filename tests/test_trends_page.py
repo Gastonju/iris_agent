@@ -24,6 +24,7 @@ from shared.launcher.trends_page import (
     AGAINST_LABELS,
     CAVEAT_TEXTS,
     KIND_LABELS,
+    SHORT_CAVEATS,
     TOPIC_LABELS,
     TrendsPage,
     caveat_text,
@@ -87,9 +88,16 @@ class TestCard:
     def test_what_contradicts_it_is_there_without_a_click(self, make: Make) -> None:
         said = shown_text(_page(make()))
         assert "Pétrole" in said and "+122 %" in said and "+46 %" in said and "+6 %" in said
-        assert "Déjà +122 % en un an : une grande partie de la hausse est peut-être passée." in said
-        assert "Une devise ne rapporte rien toute seule." in said
-        assert "Pour comparer : le fonds Monde" in said and "+18 %" in said
+        assert "déjà +122 % en un an" in said and "ne rapporte rien toute seule" in said
+        assert "Fonds Monde\n+18 %\nen un an" in said
+
+    def test_the_whole_warning_is_in_the_detail(self, make: Make) -> None:
+        page = _page(make(trend()))
+        shown_button(page, "Détail").click()
+        assert (
+            "Déjà +122 % en un an : une grande partie de la hausse est peut-être passée."
+            in shown_text(page)
+        )
 
     def test_the_detail_opens_and_closes(self, make: Make) -> None:
         page = _page(make(trend()))
@@ -326,7 +334,7 @@ def test_every_code_has_a_text() -> None:
     """Un code sans texte ferait tomber la page le jour où il apparaît."""
     assert set(TOPIC_LABELS) == set(Topic)
     assert set(KIND_LABELS) == set(TrendKind)
-    assert set(CAVEAT_TEXTS) == set(Caveat)
+    assert set(CAVEAT_TEXTS) == set(SHORT_CAVEATS) == set(Caveat)
     assert set(AGAINST_LABELS) == set(Currency)
     assert len(set(TOPIC_LABELS.values())) == len(Topic)
 
@@ -338,7 +346,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
             if isinstance(node.args[0], ast.Constant):
                 texts.add(node.args[0].value)
-    for labels in (TOPIC_LABELS, KIND_LABELS, CAVEAT_TEXTS, AGAINST_LABELS):
+    for labels in (TOPIC_LABELS, KIND_LABELS, CAVEAT_TEXTS, SHORT_CAVEATS, AGAINST_LABELS):
         texts |= set(labels.values())
     assert len(texts) > 90
     assert texts <= set(_EN_TRANSLATIONS), texts - set(_EN_TRANSLATIONS)

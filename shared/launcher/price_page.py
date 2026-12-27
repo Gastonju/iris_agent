@@ -11,9 +11,18 @@ from dataclasses import dataclass
 from datetime import date
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
+from shared.launcher.dashboard import (
+    Figure,
+    RankedBar,
+    make_chart_card,
+    make_figure_card,
+    make_legend,
+    make_ranked_bars,
+    make_row,
+)
 from shared.launcher.fund_cards import (
     HIDDEN_HEDGE,
     build_index_price_card,
@@ -21,7 +30,7 @@ from shared.launcher.fund_cards import (
     build_peers_card,
     currency_name,
 )
-from shared.launcher.holdings_page import PLACE_LABELS
+from shared.launcher.holdings_cards import PLACE_LABELS
 from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
 from shared.launcher.live_price import build_live_link
 from shared.launcher.own_report_card import OwnReportCard
@@ -36,7 +45,6 @@ from shared.launcher.widgets import (
     fill_card,
     make_button,
     make_label,
-    make_line,
     make_paragraph,
     swap_widget,
 )
@@ -45,7 +53,6 @@ from shared.ui_theme.theme import Theme
 
 FUND, _SHARE = "fund", "share"
 _MONTH, _YEAR = 4, 52
-_COLUMN_PX = 104
 _DASH = "–"
 # Au-delà, deux placements montent et baissent presque ensemble (part des mouvements expliquée).
 _ALMOST_THE_SAME = 0.9
@@ -132,7 +139,12 @@ class PricePage(QWidget):
         title, sheets = self._title, self._portfolio.price_sheets
         sheet = sheets.read(title.isin, title.name, title.kind)
         if sheet is not None:
-            cards = [self._header(sheet), self._path(sheet), self._exposure(sheet)]
+            cards = [
+                self._header(),
+                self._facts(sheet),
+                *self._path(sheet),
+                make_row(self._exposure(sheet), self._risk(sheet)),
+            ]
             if sheet.inside is not None:
                 cards.append(build_inside_card(self._theme, sheet.inside))
                 if sheet.index_price is not None:
@@ -151,7 +163,7 @@ class PricePage(QWidget):
                 reports = self._portfolio.companies.own_reports
                 cards.append(OwnReportCard(self._theme, reports, title.isin, title.name))
             names = {"isin": title.isin, "name": title.name}
-            cards += [self._risk(sheet), self._to_check(sheet)]
+            cards.append(self._to_check(sheet))
             cards += build_plugin_cards(self._theme, self._portfolio.plugins, title.isin, names)
             return [*cards, self._small_print(sheet)]
         if sheets.status is ModuleStatus.STARTING:
@@ -187,16 +199,7 @@ class PricePage(QWidget):
         is_missing = not companies.knows(title.isin) and reports.is_possible(title.isin)
         return is_missing or bool(reports.years(title.isin))
 
-    def _card(self, title: str, note: str = "") -> tuple[Card, QVBoxLayout]:
-        theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
-        layout.addWidget(make_label(title, color=theme.slate_900, size=15, bold=True))
-        if note:
-            layout.addWidget(make_paragraph(note, theme.slate_600, size=12))
-        return card, layout
-
-    def _header(self, sheet: PriceSheetItem) -> QWidget:
+    def _header(self) -> QWidget:
         theme, title = self._theme, self._title
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = fill_card(card, spacing=12)
@@ -215,112 +218,143 @@ class PricePage(QWidget):
             accounts.clicked.connect(self._on_company)
             top.addWidget(accounts, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(top)
-        facts = QHBoxLayout()
-        facts.setSpacing(24)
-        for name, value, note in _facts(sheet):
-            column = QVBoxLayout()
-            column.setSpacing(2)
-            column.addWidget(make_label(name, color=theme.slate_500, size=12))
-            column.addWidget(make_paragraph(value, theme.slate_900, size=17, bold=True))
-            column.addWidget(make_paragraph(note, theme.slate_500, size=11))
-            column.addStretch(1)
-            facts.addLayout(column, 1)
-        layout.addLayout(facts)
         if self._portfolio.securities.is_daily_bet(title.name, title.kind):
             layout.addWidget(make_paragraph(tr(DAILY_BET), theme.amber_dark, bold=True))
         if live := build_live_link(theme, title.isin):
             layout.addWidget(live)
         return card
 
+    def _facts(self, sheet: PriceSheetItem) -> QWidget:
+        cards = [
+            make_figure_card(self._theme, Figure(*fact), is_strong=index == 0)
+            for index, fact in enumerate(_facts(sheet))
+        ]
+        return make_row(*cards)
+
     # ─── Son évolution ────────────────────────────────────────────────────────
 
-    def _path(self, sheet: PriceSheetItem) -> QWidget:
-        theme = self._theme
+    def _path(self, sheet: PriceSheetItem) -> list[QWidget]:
+        """Sa courbe, puis ses gains à côté de ceux d'un fonds Monde."""
+        theme, parts = self._theme, []
+        names = [(tr("Ce titre"), theme.chart[0])]
+        if not sheet.is_world:
+            names.append((tr("Fonds Monde"), theme.slate_400))
         note = tr(
             "En {currency}, sans les dividendes versés par ce titre. Le fonds Monde, lui, garde "
             "les siens."
         ).format(currency=tr(CURRENCY_LABELS[sheet.currency]).lower())
-        card, layout = self._card(tr("Son évolution"), note)
         if len(sheet.weeks) > 1:
-            legend = QHBoxLayout()
-            legend.setSpacing(16)
-            for name, color, line in (
-                (tr("Ce titre"), theme.teal, "solid"),
-                (tr("Un fonds Monde"), theme.slate_400, "dashed"),
-            ):
-                key = QHBoxLayout()
-                key.setSpacing(6)
-                mark = QWidget()
-                mark.setFixedSize(18, 2)
-                mark.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-                mark.setStyleSheet(f"border: none; border-top: 2px {line} {color};")
-                key.addWidget(mark)
-                key.addWidget(make_label(name, color=theme.slate_600, size=12))
-                legend.addLayout(key)
-            legend.addStretch(1)
-            layout.addLayout(legend)
+            card, layout = make_chart_card(theme, tr("Son évolution"), info=note)
+            layout.addWidget(make_legend(theme, names))
             layout.addWidget(PriceChart(theme, sheet.weeks, sheet.own_path, sheet.world_path))
-            layout.addWidget(make_line(theme))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(6)
-        grid.setColumnStretch(0, 1)
-        rows = [("", tr("Ce titre"), tr("Un fonds Monde"))]
-        rows += [
-            (tr(STRETCH_LABELS[known.weeks]), _change(known.own), _change(known.world))
-            for known in sheet.stretches
-        ]
-        for row, texts in enumerate(rows):
-            for column, text in enumerate(texts):
-                color = theme.slate_900 if row and column else theme.slate_600
-                label = make_label(text, color=color, size=13, bold=bool(row and column))
-                if column:
-                    label.setMinimumWidth(_COLUMN_PX)
-                    label.setAlignment(Qt.AlignmentFlag.AlignRight)
-                grid.addWidget(label, row, column)
-        layout.addLayout(grid)
+            layout.addStretch(1)
+            parts.append(card)
+        parts.append(self._own_gains(sheet) if sheet.is_world else self._gains(sheet, names))
+        cards = [make_row(*parts, stretches=(2, 1) if len(parts) > 1 else ())]
         if sheet.broken_on is not None:
             text = tr(
                 "Son cours a fait un saut que rien n'explique le {day} : tout ce qui est avant a "
                 "été retiré."
             ).format(day=long_date(sheet.broken_on))
-            layout.addWidget(make_paragraph(text, theme.amber_dark, size=12))
+            cards.append(make_paragraph(text, theme.amber_dark, size=12))
+        return cards
+
+    def _own_gains(self, sheet: PriceSheetItem) -> QWidget:
+        """Les gains du fonds Monde lui-même : il n'a rien à quoi se comparer."""
+        card, layout = make_chart_card(self._theme, tr("Ses gains"))
+        bars = [
+            RankedBar(tr(STRETCH_LABELS[known.weeks]), known.own or 0.0, _change(known.own))
+            for known in sheet.stretches
+        ]
+        layout.addWidget(make_ranked_bars(self._theme, bars, is_signed=True))
+        layout.addStretch(1)
+        return card
+
+    def _gains(self, sheet: PriceSheetItem, names: Sequence[tuple[str, str]]) -> QWidget:
+        """Ses gains à côté de ceux du fonds Monde, pour chaque durée."""
+        theme = self._theme
+        card, layout = make_chart_card(theme, tr("Face au fonds Monde"))
+        gains = [gain for known in sheet.stretches for gain in (known.own, known.world)]
+        largest = max((abs(gain) for gain in gains if gain is not None), default=0.0)
+        for known in sheet.stretches:
+            stretch = tr(STRETCH_LABELS[known.weeks])
+            layout.addWidget(make_label(stretch, color=theme.slate_600, size=12, bold=True))
+            bars = [
+                RankedBar(name, gain or 0.0, _change(gain), color=color)
+                for (name, color), gain in zip(names, (known.own, known.world), strict=True)
+            ]
+            # À la même échelle d'une durée à l'autre : une petite barre reste petite.
+            layout.addWidget(make_ranked_bars(theme, bars, is_signed=True, largest=largest))
+        layout.addStretch(1)
         return card
 
     # ─── De quoi il dépend ────────────────────────────────────────────────────
 
     def _exposure(self, sheet: PriceSheetItem) -> QWidget:
-        card, layout = self._card(tr("De quoi il dépend"))
+        """Le pays et la monnaie en grand, puis ce qu'il faut en comprendre."""
+        theme, known = self._theme, sheet.exposure
+        card, layout = make_chart_card(theme, tr("De quoi il dépend"))
+        if known.place != "unknown":
+            row = QHBoxLayout()
+            row.setSpacing(18)
+            code = known.currency
+            money_name = currency_name(code) if code else tr("Plusieurs monnaies")
+            for name, value in (
+                (tr("Endroit"), tr(PLACE_LABELS[known.place])),
+                (tr("Monnaie"), money_name[:1].upper() + money_name[1:]),
+            ):
+                block = QVBoxLayout()
+                block.setSpacing(1)
+                block.addWidget(make_label(name, color=theme.slate_500, size=12))
+                block.addWidget(make_paragraph(value, theme.slate_900, size=16, bold=True))
+                row.addLayout(block, 1)
+            layout.addLayout(row)
         for text in _exposure_texts(sheet, self._title.kind == FUND):
-            layout.addWidget(make_paragraph(text, self._theme.slate_700))
+            layout.addWidget(make_paragraph(text, theme.slate_700, size=12))
+        layout.addStretch(1)
         return card
 
     # ─── Son risque ───────────────────────────────────────────────────────────
 
     def _risk(self, sheet: PriceSheetItem) -> QWidget:
-        if sheet.risk is None:
+        theme, risk = self._theme, sheet.risk
+        if risk is None:
             return build_message_card(
-                self._theme,
+                theme,
                 tr("Pas assez de recul pour mesurer son risque"),
                 tr(
                     "Il faut un an de cours sans trou. Un chiffre calculé sur moins de temps "
                     "serait surtout du hasard."
                 ),
             )
-        note = tr("Mesuré sur {n} semaines. Le passé ne dit pas ce qui va arriver.").format(
-            n=sheet.risk.weeks
-        )
-        card, layout = self._card(tr("Son risque"), note)
+        note = tr("Mesuré sur {n} semaines. Le passé ne dit pas ce qui va arriver.")
+        card, layout = make_chart_card(theme, tr("Son risque"), info=note.format(n=risk.weeks))
+        losses = [
+            (tr("Une semaine sur vingt"), risk.bad_week, tr("il a perdu plus que cela")),
+            (tr("Ces semaines-là"), risk.awful_week, tr("perte moyenne")),
+        ]
+        if risk.fall is not None:
+            period = tr("du {start} au {end}").format(
+                start=long_date(risk.fall.start), end=long_date(risk.fall.end)
+            )
+            losses.append((tr("Pire baisse"), risk.fall.share, period))
+        bars = [
+            RankedBar(name, loss, percent(-loss, decimals=1), detail, color=theme.chart[3])
+            for name, loss, detail in losses
+        ]
+        layout.addWidget(make_ranked_bars(theme, bars))
         for text in _risk_texts(sheet):
-            layout.addWidget(make_paragraph(text, self._theme.slate_700))
+            layout.addWidget(make_paragraph(text, theme.slate_700, size=12))
+        layout.addStretch(1)
         return card
 
     # ─── À vérifier ───────────────────────────────────────────────────────────
 
     def _to_check(self, sheet: PriceSheetItem) -> QWidget:
-        card, layout = self._card(tr("Ce qu'Iris ne sait pas, et où le trouver"))
+        title = tr("Ce qu'Iris ne sait pas, et où le trouver")
+        card, layout = make_chart_card(self._theme, title)
         for text in self._gaps(is_opened=sheet.inside is not None):
-            layout.addWidget(make_paragraph(text, self._theme.slate_700))
+            layout.addWidget(make_paragraph(text, self._theme.slate_700, size=12))
         return card
 
     def _gaps(self, is_opened: bool) -> list[str]:
@@ -442,7 +476,7 @@ def _exposure_texts(sheet: PriceSheetItem, is_fund: bool) -> list[str]:
                 "activité. Iris préfère ne pas deviner de quelle monnaie elle dépend."
             )
         ]
-    texts = [tr("Endroit : {place}.").format(place=tr(PLACE_LABELS[known.place]))]
+    texts = []
     code = known.currency
     name = currency_name(code) if code else ""
     if known.is_hedged:
@@ -464,12 +498,12 @@ def _exposure_texts(sheet: PriceSheetItem, is_fund: bool) -> list[str]:
     elif code != sheet.currency:
         texts.append(
             tr(
-                "Monnaie : {currency}. Il en dépend même s'il s'achète en euros : si elle perd "
-                "10 % et que rien d'autre ne bouge, il perd 10 % aussi."
-            ).format(currency=name)
+                "Il dépend de cette monnaie même s'il s'achète en euros : si elle perd 10 % et que "
+                "rien d'autre ne bouge, il perd 10 % aussi."
+            )
         )
     else:
-        texts.append(tr("Monnaie : {currency}, celle que tu as choisie.").format(currency=name))
+        texts.append(tr("C'est la monnaie que tu as choisie."))
     if is_fund:
         if sheet.inside is None:
             texts.append(tr("D'après le nom du fonds : Iris ne connaît pas son contenu."))
@@ -487,23 +521,7 @@ def _risk_texts(sheet: PriceSheetItem) -> list[str]:
     risk = sheet.risk
     if risk is None:
         return []
-    texts = [
-        tr(
-            "Une semaine sur vingt, il a perdu plus de {share}. Ces semaines-là, la perte moyenne "
-            "était de {average}."
-        ).format(
-            share=percent(risk.bad_week, decimals=1), average=percent(risk.awful_week, decimals=1)
-        )
-    ]
-    if risk.fall is not None:
-        lowest = tr("Sa pire baisse a été de {share}, entre le {start} et le {end}.")
-        texts.append(
-            lowest.format(
-                share=percent(risk.fall.share, decimals=1),
-                start=long_date(risk.fall.start),
-                end=long_date(risk.fall.end),
-            )
-        )
+    texts = []
     if sheet.is_world:
         texts.append(tr("C'est le fonds Monde auquel Iris compare tout le reste."))
         return texts

@@ -24,19 +24,24 @@ from modules.portfolio.holdings import HoldingsState
 from modules.portfolio.portfolio import Portfolio
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import fund_cards, holdings_form, holdings_import, holdings_page
+from shared.launcher import (
+    dashboard,
+    fund_cards,
+    holdings_brief,
+    holdings_cards,
+    holdings_form,
+    holdings_import,
+    holdings_page,
+    risk_cards,
+)
+from shared.launcher.holdings_cards import PLACE_LABELS, SEVERAL_CURRENCIES
 from shared.launcher.holdings_form import PurchaseForm, plain_number, typed_number
 from shared.launcher.holdings_import import DOUBT_TEXTS, PROBLEM_TEXTS, StatementReview
-from shared.launcher.holdings_page import (
-    LIGHT_TEXTS,
-    PLACE_LABELS,
-    SHOCK_TEXTS,
-    STATE_TEXTS,
-    HoldingsPage,
-)
+from shared.launcher.holdings_page import STATE_TEXTS, HoldingsPage
 from shared.launcher.ideas_page import CURRENCY_LABELS
 from shared.launcher.overview_page import OverviewPage
 from shared.launcher.portfolio_screen import PortfolioScreen
+from shared.launcher.risk_cards import LIGHT_TEXTS, SHOCK_TEXTS
 from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
@@ -61,7 +66,7 @@ from tests._holdings import (
     wave,
 )
 from tests._ideas import book, edition
-from tests._portfolio import pick, shown_button, shown_text, started_portfolio
+from tests._portfolio import pick, shown_button, shown_text, started_portfolio, told_text
 from tests._securities import securities_edition
 
 Make = Callable[..., Portfolio]
@@ -205,18 +210,25 @@ def test_a_lost_key_erases_nothing_without_an_answer(
 
 def test_value_gain_risk_and_what_is_not_counted(make: Make) -> None:
     module = make(*_varied())
-    said = shown_text(_page(module))
+    page = _page(module)
+    said, told = shown_text(page), told_text(page)
     review = module.holdings.review
     assert review is not None and review.risk is not None
     assert "1 000 €" in said.splitlines()
     for text in (
         "sans les dividendes ni les frais",
         "placés les mêmes jours dans un fonds Monde vaudraient",
+        "Vert jusqu'à 25 % du risque, orange jusqu'à 40 %.",
+    ):
+        assert text in told, text
+    for text in (
+        "Depuis tes achats\n−0,3 %\n▼ −3 €",
+        "Cette semaine\n−0,6 %",
+        "Face au fonds Monde\n0 €",
         # Trois sociétés et un fonds qui ne suivent pas les mêmes ondes : 1 / (0,4² + 3 x 0,2²).
         "4 lignes mesurées, qui bougent comme 3,6 paris indépendants.",
         "Quand un fonds Monde bouge de 10 %, il bouge d'environ 4,0 %.",
-        "Vert jusqu'à 25 % du risque, orange jusqu'à 40 %.",
-        "Une semaine sur vingt, il aurait perdu plus de",
+        "Une mauvaise semaine\n−6 €\nUne semaine sur vingt, il aurait perdu plus que cela",
         "Bourses du monde : −20 %",
         "environ −80 €",
         "Risque mesuré du",
@@ -232,15 +244,16 @@ def test_value_gain_risk_and_what_is_not_counted(make: Make) -> None:
 
 def test_a_date_that_is_missing_is_said_not_guessed(make: Make) -> None:
     bought = purchase(APPLE, name="Apple Inc.", currency="USD", day=None)
-    said = shown_text(_page(make(bought)))
+    said = told_text(_page(make(bought)))
     note = "Gain non compté ici, faute de date d'achat pour convertir le prix payé : Apple Inc."
     assert note in said
-    assert "depuis tes achats" not in said and "Pour comparer" not in said
+    assert "Depuis tes achats\n–" in said and "Pour comparer" not in said
+    assert "Il faut la date de tes achats pour comparer." in said
 
 
 def test_an_american_fund_bought_in_euros_shows_the_dollar(make: Make) -> None:
     said = shown_text(_page(make(fund(SP500, SP500_NAME)))).splitlines()
-    names = said[said.index("De quelles monnaies il dépend") :]
+    names = said[said.index("Par monnaie") : said.index("Ton risque")]
     assert "Dollar américain" in names and "Euro" not in names
     assert "États-Unis" in names
     # Le reste de la page ne nomme pas de société : il n'y en a pas.
@@ -261,7 +274,9 @@ def test_the_part_of_the_currency_is_told_apart(make: Make, tmp_path: Path) -> N
     files = edition(tmp_path / "suite", book(), prices=prices, rates=weeks)
     other = started_portfolio(tmp_path / "autre", files)
     other.holdings.add(module.holdings.purchases)
-    said = shown_text(_page(other))
+    page = _page(other)
+    shown_button(page, "Achats").click()
+    said = shown_text(page)
     other.stop()
     review = other.holdings.review
     assert review is not None
@@ -311,13 +326,13 @@ def test_what_is_left_out_of_the_risk_is_named(make: Make) -> None:
 
 
 def test_the_losses_say_how_little_they_rest_on(make: Make) -> None:
-    said = shown_text(_page(make(*_varied())))
+    said = told_text(_page(make(*_varied())))
     assert "C'est une seule période : une autre, plus agitée" in said
     assert "reposent sur les 4 pires semaines seulement" in said
 
 
 def test_the_margin_of_the_reward_says_what_it_assumes(make: Make) -> None:
-    said = shown_text(_page(make(*_varied())))
+    said = told_text(_page(make(*_varied())))
     assert "95 fois sur 100" in said
     assert "suppose des semaines qui ne dépendent pas l'une de l'autre" in said
 
@@ -339,11 +354,11 @@ def test_the_reward_says_when_it_may_be_chance_and_when_it_is_unknown(make: Make
     page = PortfolioScreen(theme_manager.current, module, lambda: None)
     shown_button(page, "Ton portefeuille").click()
     said = shown_text(page)
-    assert "Celui d'un fonds Monde, sur les mêmes semaines" in said
-    assert "95 fois sur 100" in said
-    assert "L'écart avec le fonds Monde peut donc n'être que du hasard." in said
+    assert "Le tien : −0,62" in said and "Fonds Monde : −0,33" in said
+    assert "L'écart avec le fonds Monde peut n'être que du hasard." in said
+    assert "95 fois sur 100" in told_text(page)
     pick(page, "Devise", "Franc suisse")
-    said = shown_text(page)
+    said = told_text(page)
     assert "1 250 CHF" in said
     assert "en euros et en dollars seulement" in said and "95 fois sur 100" not in said
 
@@ -610,7 +625,8 @@ def test_in_english_in_every_theme(make: Make, theme_name: str) -> None:
     for text in (
         "€1,000",
         "4 lines measured, moving like 3.6 independent bets.",
-        "Which currencies it depends on",
+        "By currency\nUS dollar",
+        "One week in twenty, it would have lost more than this",
         "World stock markets: −20%",
         "This is not advice.",
         WORLD_NAME,
@@ -623,10 +639,12 @@ class TestOpenedFunds:
 
     def test_each_company_with_the_ways_it_is_owned(self, make: Make) -> None:
         module = make(*_varied(), contents=contents_book())
-        said = shown_text(_page(module))
+        page = _page(module)
+        said = shown_text(page)
         assert "Ce que tu possèdes vraiment (estimation)" in said
         # 200 € en direct sur 1 000, et 20 % des 400 € du fonds Monde.
-        assert "NVIDIA Corp.\n20,0 % en direct et à travers un fonds\n28,0 %" in said
+        assert "NVIDIA Corp.\n28,0 %" in said
+        assert "20,0 % en direct et à travers un fonds" in told_text(page)
         assert "Source: U.S. Securities and Exchange Commission (EDGAR)." in said
         # Un seul fonds : rien à comparer.
         assert "Tes fonds se ressemblent-ils ?" not in said
@@ -667,15 +685,15 @@ class TestOpenedFunds:
     def test_without_the_file_the_page_is_as_before(self, make: Make) -> None:
         said = shown_text(_page(make(*_varied())))
         assert "Ce que tu possèdes vraiment" not in said
-        assert "Où est ton argent" in said
+        assert "Par endroit" in said
 
     def test_a_long_list_of_currencies_is_cut(self, make: Make) -> None:
         codes = ("USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "HKD")
         shares = dict(zip(codes, (0.3, 0.2, 0.15, 0.1, 0.09, 0.07, 0.05, 0.04), strict=True))
         book_ = ContentsBook({"msci-world": index_contents(currencies=shares)})
-        said = shown_text(_page(make(fund(), contents=book_)))
-        assert "Autres monnaies\n9 %" in said
-        assert "Dollar canadien" in said and "Dollar de Hong Kong" not in said
+        said = told_text(_page(make(fund(), contents=book_)))
+        assert "Franc suisse\n9 %\nAutres monnaies\n16 %" in said
+        assert "Dollar canadien" not in said
 
 
 def test_every_code_has_a_text() -> None:
@@ -691,14 +709,15 @@ def test_every_code_has_a_text() -> None:
 
 def test_every_text_is_translated() -> None:
     texts = {
-        *(holdings_page.DISCLAIMER, holdings_page.SEVERAL_CURRENCIES),
+        *(holdings_page.DISCLAIMER, SEVERAL_CURRENCIES),
         *(holdings_form.IMPOSSIBLE, holdings_form.REFUSED),
         *(text for texts in STATE_TEXTS.values() for text in texts if text),
         *(LIGHT_TEXTS | PLACE_LABELS | SHOCK_TEXTS | PROBLEM_TEXTS | CURRENCY_LABELS).values(),
         *DOUBT_TEXTS.values(),
         *fund_cards._OTHER_CURRENCIES.values(),
     }
-    for source in (fund_cards, holdings_page, holdings_form, holdings_import):
+    sources = (dashboard, holdings_brief, holdings_cards, risk_cards)
+    for source in (*sources, fund_cards, holdings_page, holdings_form, holdings_import):
         for node in ast.walk(ast.parse(inspect.getsource(source))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
                 (argument,) = node.args

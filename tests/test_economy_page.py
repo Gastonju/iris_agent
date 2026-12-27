@@ -41,7 +41,7 @@ from shared.launcher.trends_page import TrendsPage
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._economy import MONTH, economy_book, euro_rates, level, position, rates
 from tests._ideas import book, edition, idea
-from tests._portfolio import shown_button, shown_text, started_portfolio
+from tests._portfolio import shown_button, shown_text, started_portfolio, told_text
 from tests._trends import trend, trend_book
 
 Make = Callable[..., Portfolio]
@@ -74,38 +74,42 @@ def _page(module: Portfolio, today: date = date(2026, 12, 27)) -> EconomyPage:
 
 class TestRates:
     def test_each_zone_says_what_its_rates_usually_change(self, make: Make) -> None:
-        said = shown_text(_page(make(economy_book())))
+        page = _page(make(economy_book()))
+        said, told = shown_text(page), told_text(page)
+        for text in (
+            "Taux à 10 ans · Zone euro\n3,30 %\n+0,3 point en un an",
+            "Taux à 10 ans · États-Unis\n5,04 %\n+0,9 point en un an",
+            "La banque centrale paie 2,75 % à l'argent que les banques lui laissent.",
+        ):
+            assert text in said, text
         for text in (
             "C'est le minimum à battre",
-            "3,30 %",
-            "+0,3 point en un an",
-            "5,04 %",
-            "La banque centrale paie 2,75 % à l'argent que les banques lui laissent.",
+            "3 mois 2,79 % +0,8 point en un an, 2 ans 3,03 % +0,9 point en un an",
             "À dix ans, le taux a monté de 0,9 point en un an.",
             "Sur dix ans, une fois retirée la hausse des prix qu'attendent les marchés, il reste "
             "2,9 % par an",
             "Placé trois mois, l'argent rapporte 1,7 point de plus en dollars qu'en euros.",
             "si le dollar baisse, il peut tout reprendre",
         ):
-            assert text in said, text
+            assert text in told, text
         assert "Prêter deux ans rapporte plus" not in said
 
     def test_the_gap_can_favour_the_euro(self, make: Make) -> None:
         zones = (euro_rates(), rates(short=level(0.01, 0.01)))
-        said = shown_text(_page(make(replace(economy_book(), rates=zones))))
+        said = told_text(_page(make(replace(economy_book(), rates=zones))))
         assert "1,8 point de plus en euros qu'en dollars" in said
 
     def test_one_zone_alone_is_compared_with_nothing(self, make: Make) -> None:
         only = replace(economy_book(), rates=(rates(two_years=level(0.055, 0.03)),))
-        said = shown_text(_page(make(only)))
+        said = told_text(_page(make(only)))
         assert "Placé trois mois" not in said
         assert "sans jamais dire quand" in said
 
     def test_an_unknown_past_is_said(self, make: Make) -> None:
         zone = rates(ten_years=level(0.05), short=level(0.04), two_years=level(0.045))
-        said = shown_text(_page(make(EconomyBook(rates=(zone,)))))
+        said = told_text(_page(make(EconomyBook(rates=(zone,)))))
         assert "Iris ne connaît pas le taux à dix ans d'il y a un an." in said
-        assert "en un an\n" not in said
+        assert "point en un an" not in said
 
     @pytest.mark.parametrize(
         ("change", "expected"),
@@ -124,15 +128,21 @@ class TestDates:
         shown_button(page, "Voir les 3 sujets").click()
         said = shown_text(page)
         # Les chiffres américains n'ont pas tous la même date : la plus ancienne est écrite.
-        assert "Zone euro\nAu 24 décembre 2026" in said
-        assert "États-Unis\nAu 22 décembre 2026" in said
-        assert said.count("Relevé du 21 décembre 2026") == 3
+        euro, dollar = (said.index(f"prêté · {zone}") for zone in ("Zone euro", "États-Unis"))
+        assert euro < said.index("Au 24 décembre 2026") < dollar < said.index("Au 22 décembre 2026")
+        # Une seule date pour les trois paris : ils sont du même jour.
+        assert said.count("Relevé du 21 décembre 2026") == 1
         assert "plus récent" not in said
+
+    def test_bets_counted_on_different_days_each_say_theirs(self, make: Make) -> None:
+        older = replace(position(Topic.REAL, 0.16, 0.94), day=date(2026, 12, 14))
+        said = shown_text(_page(make(EconomyBook(positions=(position(), older)))))
+        assert "Relevé du 21 décembre 2026" in said and "Relevé du 14 décembre 2026" in said
 
     @pytest.mark.parametrize(
         ("today", "late"),
-        # Sept jours pour les deux zones de taux, dix pour les deux paris montrés.
-        [(date(2026, 12, 31), 0), (date(2027, 1, 1), 4)],
+        # Sept jours pour les deux zones de taux, dix pour les paris, qui ont la même date.
+        [(date(2026, 12, 31), 0), (date(2027, 1, 1), 3)],
     )
     def test_old_figures_are_pointed_out(self, make: Make, today: date, late: int) -> None:
         said = shown_text(_page(make(economy_book()), today))
@@ -141,17 +151,29 @@ class TestDates:
 
 class TestPricesAndGrowth:
     def test_prices_with_their_month_and_countries_by_growth(self, make: Make) -> None:
-        said = shown_text(_page(make(economy_book())))
-        assert "3,7 %\n2,1 %\nnovembre 2026" in said
+        page = _page(make(economy_book()))
+        said, told = shown_text(page), told_text(page)
+        assert "Hausse des prix · Zone euro\n3,7 %\n+1,6 point en un an" in said
+        assert "Zone euro 3,7 % avant 2,1 %, États-Unis 3,7 % avant 2,7 %" in told
+        assert "Derniers chiffres connus : novembre 2026." in said
         assert said.index("Inde") < said.index("Chine") < said.index("+2,2 %")
         # Les prix américains datent d'un an de plus que la croissance : c'est écrit.
-        assert "3,0 % (2024)" in said or "2,9 % (2024)" in said
-        assert "Un pays qui grandit vite ne donne pas forcément une bourse qui monte" in said
+        assert "2025 · prix +2,9 % en 2024" in said or "2025 · prix +3,0 % en 2024" in said
+        assert "Un pays qui grandit vite ne donne pas forcément une bourse qui monte" in told
 
-    def test_an_unknown_past_is_a_dash_not_a_zero(self, make: Make) -> None:
+    def test_months_that_differ_are_both_said(self, make: Make) -> None:
+        both = (
+            Inflation("FR", level(0.031, None, MONTH)),
+            Inflation("US", level(0.03, None, date(2026, 10, 31))),
+        )
+        said = shown_text(_page(make(EconomyBook(inflation=both))))
+        assert "octobre 2026 à novembre 2026, selon le pays." in said
+
+    def test_an_unknown_past_is_left_out_not_a_zero(self, make: Make) -> None:
         only = EconomyBook(inflation=(Inflation("FR", level(0.031, None, MONTH)),))
-        said = shown_text(_page(make(only)))
-        assert "France\n3,1 %\n–\nnovembre 2026" in said
+        said = told_text(_page(make(only)))
+        assert "France 3,1 %" in said and "avant " not in said
+        assert "novembre 2026" in said
         assert "Ce que rapporte l'argent" not in said and "La croissance des pays" not in said
 
 

@@ -64,13 +64,14 @@ from tests._ideas import (
     proven_idea,
     tracked,
 )
-from tests._portfolio import pick, shown_button, shown_text, started_portfolio
+from tests._portfolio import pick, shown_button, shown_text, started_portfolio, told_text
 from tests._statements import TODAY
 
 Make = Callable[..., Portfolio]
 _MARKET_TEXTS = (
     ideas_page.MARKET_TITLES,
     ideas_page.SALES_TEXTS,
+    ideas_page.PERIOD_NAMES,
     ideas_page.MARGIN_TEXTS,
     ideas_page.PROOF_TEXTS,
     ideas_page.COVERAGE_TEXTS,
@@ -126,10 +127,12 @@ class TestIdeaCard:
         for text in (
             DISCLAIMER,
             "Company Inc.",
-            "160 M USD au trimestre fini le 30 septembre 2026, soit +60 % sur un an, après +50 %",
-            "60,00 € le 24 décembre 2026, soit −40 % depuis les 100,00 € du 30 septembre 2026.",
-            "20,0 % des ventes, contre 18,0 % un an plus tôt.",
-            "Environ 5 000 € par jour en Europe.",
+            "Hausse des ventes sur un an\n+60 %\n160 M USD au trimestre fini le 30 septembre 2026",
+            "Trimestre d'avant\n+50 %\nDernier trimestre\n+60 %",
+            "Baisse de l'action\n−40 %\ndu 30 septembre 2026 au 24 décembre 2026",
+            "Au plus haut\n100,00 €\nDernier cours\n60,00 €",
+            "20,0 %\npart des ventes qui lui reste\nUn an plus tôt\n18,0 %",
+            "Environ 5 000 € échangés par jour en Europe",
             "Les arguments contre",
             "Toutes les sociétés du même métier baissent",
             "Iris n'a pas trouvé pourquoi l'action a baissé",
@@ -140,17 +143,30 @@ class TestIdeaCard:
             "© 2026 Euronext N.V.",
         ):
             assert text in said, text
-        assert "Commandes" not in said and "Direction" not in said
+        assert "Commandes" not in said and "Sa direction" not in said
 
     def test_the_bad_result_on_the_past_is_said_before_any_idea(self, make: Make) -> None:
-        said = shown_text(_page(make()))
-        assert "36 seulement ont fait mieux" in said
-        assert said.index("36 seulement") < said.index("Company Inc.")
+        page = _page(make())
+        said = shown_text(page)
+        found = "36 / 106\nsociétés ont fait mieux, un an après, qu'un fonds"
+        limit = "Ce sont des sociétés à étudier, pas de bonnes affaires."
+        assert said.index(found) < said.index(limit) < said.index("Company Inc.")
+        assert ideas_page.PAST_WARNING in told_text(page)
+
+    def test_the_big_figures_say_the_same_as_the_warning(self) -> None:
+        """Ils sont écrits à deux endroits : en changer un seul tromperait."""
+        warning = ideas_page.PAST_WARNING
+        assert f"Sur les {ideas_page._PAST_FOUND} sociétés" in warning
+        assert f"{ideas_page._PAST_AHEAD} seulement ont fait mieux" in warning
+        (lead, margin), (half, lost) = ideas_page.PAST_FIGURES
+        assert lead == "−15 points" and "15 points de moins" in warning
+        assert "de 5 à 26" in margin and "de 5 à 26" in warning
+        assert half == "1 sur 5" and f"une sur cinq {lost}" in warning
 
     def test_the_official_documents_are_one_click_away(self, make: Make) -> None:
         announcement = FILING.replace("0001-index", "0002-index")
         page = _page(make(ideas=(idea(announcement_source=announcement),)))
-        *_, sources = (label for label in page.findChildren(QLabel) if "<a " in label.text())
+        (sources,) = (label for label in page.findChildren(QLabel) if FILING in label.text())
         assert sources.openExternalLinks()
         assert f'href="{FILING}"' in sources.text()
         assert f'href="{announcement}"' in sources.text()
@@ -165,8 +181,8 @@ class TestIdeaCard:
 
     def test_orders_and_forecast_are_shown_when_known(self, make: Make) -> None:
         said = shown_text(_page(make(ideas=(idea(backlog_growth=0.572, guidance_raised=True),))))
-        assert "+57 % sur un an pour celles qui restent à livrer." in said
-        assert "Elle dit avoir relevé ses prévisions." in said
+        assert "Commandes à livrer : +57 % sur un an." in said
+        assert "Sa direction dit avoir relevé ses prévisions." in said
 
     def test_large_sales_are_readable(self, make: Make) -> None:
         assert "54,9 Md USD" in shown_text(_page(make(ideas=(idea(revenue=54_937e6),))))
@@ -200,9 +216,9 @@ class TestIdeaFromAbroad:
         said = shown_text(_page(make(ideas=(proven_idea(),))))
         for text in (
             "Allemagne",
-            "160 M EUR au semestre fini le 30 juin 2026, soit +60 % sur un an, après +50 % au "
-            "semestre d'avant.",
-            "Avant intérêts et impôt, gains exceptionnels compris.",
+            "+60 %\n160 M EUR au semestre fini le 30 juin 2026",
+            "Semestre d'avant\n+50 %\nDernier semestre\n+60 %",
+            "20,0 %\navant intérêts et impôt, gains exceptionnels compris",
             "Iris n'a lu aucune de ses annonces",
             "moins de 30 % au prochain semestre",
             "Chiffres relevés par Sparcero. Document officiel : ses comptes du 15 septembre 2026.",
@@ -233,7 +249,9 @@ class TestIdeaFromAbroad:
             "Document officiel : ses comptes du 15 septembre 2026. À lire aussi, car Iris ne l'a "
             "pas lue : son annonce du 20 octobre 2026."
         ) in shown_text(page)
-        *_, sources = (label for label in page.findChildren(QLabel) if "<a " in label.text())
+        (sources,) = (
+            label for label in page.findChildren(QLabel) if FRENCH_DOCUMENT in label.text()
+        )
         assert f'href="{FRENCH_DOCUMENT}"' in sources.text()
         assert f'href="{news}"' in sources.text()
 
@@ -327,7 +345,7 @@ class TestNothingToShow:
         said = shown_text(_page(make(tracked=old, stopped_on=LAST_DAY)))
         assert "Iris ne montre plus de sociétés à étudier" in said and "60,00 €" not in said
         assert "Décidé le 24 décembre 2026" in said
-        assert "Écart moyen avec lui : −12,0 points." in said
+        assert "−12,0 points\nd'écart moyen avec ce fonds" in said
         assert "Tes thèmes" not in said
 
 
@@ -338,9 +356,8 @@ class TestSearch:
         said = shown_text(_page(make(steps=steps)))
         for text in ("1 005", "263", "98", "Tri du 26 décembre 2026"):
             assert text in said, text
-        assert (
-            "beaucoup de nouvelles actions créées (35) · une perte dans leur activité (27)" in said
-        )
+        # Le plus fréquent d'abord.
+        assert "beaucoup de nouvelles actions créées\n35\nune perte dans leur activité\n27" in said
 
     def test_each_market_has_its_own_search(self, make: Make) -> None:
         steps = {
@@ -382,11 +399,13 @@ class TestCurrency:
         )
         page = _page(make(in_dollars=in_dollars))
         said = shown_text(page)
-        assert "60,00 €" in said and "les deux listes, et leurs bilans, peuvent différer" in said
+        assert "60,00 €" in said
+        assert "les deux listes, et leurs bilans, peuvent différer" in told_text(page)
         pick(page, "Devise", "Dollar américain")
         said = shown_text(page)
         for text in (
-            "63,00 $ le 24 décembre 2026, soit −48 % depuis les 120,00 $ du 30 septembre 2026.",
+            "−48 %\ndu 30 septembre 2026 au 24 décembre 2026",
+            "Au plus haut\n120,00 $\nDernier cours\n63,00 $",
             "160 M USD au trimestre",
             "convertis au taux de la Banque centrale européenne",
             "Source: ECB statistics.",
@@ -472,26 +491,26 @@ class TestRecord:
 
     def test_it_never_concludes_too_early(self, make: Make) -> None:
         assert record_text(make(tracked=()).record) == "Aucune société n'a encore été trouvée."
-        early = record_text(make().record)
-        assert early == (
-            "Sociétés trouvées depuis le début : 1. Aucune société n'a encore publié ses comptes "
-            "suivants. Aucune n'a encore été suivie un an. C'est encore trop peu pour conclure : "
-            "la chance peut tout expliquer."
-        )
+        early = make()
+        chance = "C'est encore trop peu pour conclure : la chance peut tout expliquer."
+        assert record_text(early.record) == chance
+        assert _record(early) == ["1", "–", "–", "–"] and chance in shown_text(_page(early))
         year_ago = TODAY - timedelta(days=365)
         good = tracked(found_on=year_ago, price_day=year_ago, gain=0.1, next_growth=0.5)
         assert "trop peu" in record_text(make(tracked=(good,) * 19).record)
-        enough = record_text(make(tracked=(good,) * 20).record)
-        assert enough == (
-            "Sociétés trouvées depuis le début : 20. Comptes suivants connus pour 20 : la "
-            "croissance a tenu 20 fois. Suivies un an : 20, dont 20 qui ont fait mieux que le "
-            "fonds Monde. "
-            "Écart moyen avec lui : +8,0 points."
-        )
-        doubtful = (replace(good, is_stale=True), *(good,) * 19)
-        assert record_text(make(tracked=doubtful).record).endswith(
-            "+8,0 points. Résultat incertain pour 1, compté quand même."
-        )
+        enough = make(tracked=(good,) * 20)
+        assert _record(enough) == ["20", "20 / 20", "20 / 20", "+8,0 points"]
+        assert record_text(enough.record) == ""
+        doubtful = make(tracked=(replace(good, is_stale=True), *(good,) * 19))
+        assert _record(doubtful)[-1] == "+8,0 points"
+        assert record_text(doubtful.record) == "Résultat incertain pour 1, compté quand même."
+
+
+def _record(module: Portfolio) -> list[str]:
+    """Les quatre gros chiffres du bilan : chacun est juste avant ce qu'il veut dire."""
+    said = shown_text(_page(module)).splitlines()
+    notes = ("trouvées depuis", "ont gardé leur", "ont fait mieux que", "d'écart moyen")
+    return [said[next(i for i, t in enumerate(said) if t.startswith(n)) - 1] for n in notes]
 
 
 class TestWindow:
@@ -592,13 +611,19 @@ def test_every_text_of_the_page_is_translated() -> None:
     }
     texts |= {*THEME_LABELS.values(), *OBSTACLE_LABELS.values(), *DOUBT_TEXTS.values()}
     texts |= {DISCLAIMER, ideas_page._DEBT_WITHOUT_PROFIT}
+    texts |= {ideas_page.PAST_WARNING, ideas_page.SHORT_PAST_WARNING}
+    texts |= {text for figure in ideas_page.PAST_FIGURES for text in figure}
     texts |= {*ideas_page.TRACKED_TITLES}
     texts |= {*REGION_LABELS.values(), *CURRENCY_LABELS.values(), "sans raison visible"}
     texts |= {"ses comptes du {day}", "son annonce du {day}"}
-    texts |= {text for market in _MARKET_TEXTS for text in market.values()}
+    texts |= {text for market in _MARKET_TEXTS for told in market.values() for text in _all(told)}
     texts |= {label for labels in ideas_page.STEP_LABELS.values() for label in labels}
     assert len(texts) > 80
     assert texts <= set(_EN_TRANSLATIONS), texts - set(_EN_TRANSLATIONS)
+
+
+def _all(told: str | tuple[str, ...]) -> tuple[str, ...]:
+    return (told,) if isinstance(told, str) else told
 
 
 @pytest.mark.parametrize("theme_name", sorted(THEMES))
@@ -609,8 +634,9 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
     shown_button(screen, "Companies to study").click()
     said = shown_text(screen)
     for text in (
-        "€60.00 on 24 December 2026: −40% since the €100.00 of 30 September 2026.",
-        "1.2bn USD in the quarter ended 30 September 2026: +60% in a year",
+        "−40%\nfrom 30 September 2026 to 24 December 2026\nAt its high\n€100.00",
+        "Sales growth over a year\n+60%\n1.2bn USD in the quarter ended 30 September 2026",
+        "36 / 106\ncompanies did better, a year later, than a fund",
         "Iris is not a financial adviser.",
         "Based on its accounts of 5 November 2026",
     ):

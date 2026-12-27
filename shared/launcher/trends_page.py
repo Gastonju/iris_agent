@@ -6,7 +6,7 @@ baissent : ne garder que les gagnants donnerait une fausse idée des tendances.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import long_date, tr
+from shared.launcher.charts import Bar
+from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card, make_row
 from shared.launcher.economy_controls import PositionItem
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.links_card import LinksCard, verdict_text
@@ -41,9 +43,7 @@ from shared.launcher.trends_controls import (
     TrendItem,
 )
 from shared.launcher.widgets import (
-    Card,
     build_message_card,
-    fill_card,
     make_button,
     make_chip,
     make_label,
@@ -59,8 +59,8 @@ _SHOWN_FIRST = 8
 # Dans « Tout » : assez pour comparer, sans qu'une famille prenne toute la place.
 _SHOWN_FIRST_PER_KIND = 2
 # Assez pour « −100 % » et pour « Fermer », dans les deux langues : les colonnes restent alignées.
-_FIGURE_PX, _MORE_PX, _COLUMN_GAP_PX = 58, 78, 12
-_CURRENCY = "currency"
+_FIGURE_PX, _MORE_PX, _COLUMN_GAP_PX, _BAR_PX = 58, 78, 12, 190
+CURRENCY = "currency"
 _LINKS = "links"
 # En dessous de 20 % d'écart, la Bourse n'est ni calme ni agitée.
 _AGITATED, _QUIET = 1.2, 0.8
@@ -74,7 +74,7 @@ KIND_LABELS = {
     "sector": "Secteurs",
     "country": "Pays",
     "bond": "Obligations d'État",
-    _CURRENCY: "Devises",
+    CURRENCY: "Devises",
 }
 TOPIC_LABELS = {
     "oil": "Pétrole",
@@ -166,6 +166,22 @@ CAVEAT_TEXTS = {
         "Iris à jour."
     ),
 }
+# Les mêmes en quelques mots, à côté d'un chiffre. La phrase entière est dans le détail.
+SHORT_CAVEATS = {
+    "already_up": "déjà {year} en un an",
+    "turned": "{fall} depuis son plus haut",
+    "behind_world": "moins bien que le fonds Monde sur un an",
+    "shaky": "bouge {times} fois plus que le fonds Monde",
+    _CONTRACTS: "contrats à terme, pas la matière elle-même",
+    "no_income": "ni dividende ni intérêt",
+    _FASHION: "thème à la mode",
+    "one_sector": "un seul secteur",
+    "one_country": "un seul pays",
+    "many_countries": "une seule partie du monde",
+    "rates": "baisse quand les taux montent",
+    "not_a_placement": "ne rapporte rien toute seule",
+    "needs_update": "mets Iris à jour pour en savoir plus",
+}
 AGAINST_LABELS = {
     "EUR": "face à l'euro",
     "USD": "face au dollar",
@@ -178,15 +194,18 @@ AGAINST_LABELS = {
 }
 
 
-def caveat_text(caveat: str, trend: TrendItem, world: GainsItem) -> str:
+def caveat_text(
+    caveat: str, trend: TrendItem, world: GainsItem, texts: Mapping[str, str] = CAVEAT_TEXTS
+) -> str:
     """Phrase qui dit de se méfier, avec ses chiffres.
 
     Args:
         caveat: Laquelle, parmi `CAVEAT_TEXTS`.
         trend: Le sujet.
         world: Évolution du fonds Monde.
+        texts: Phrases entières, ou `SHORT_CAVEATS`.
     """
-    return tr(CAVEAT_TEXTS[caveat]).format(
+    return tr(texts[caveat]).format(
         year=gain_or_dash(trend.gains.year),
         world=gain_or_dash(world.year),
         fall=percent(trend.fall),
@@ -222,7 +241,7 @@ def family_text(trend: TrendItem, currency: str) -> str:
         trend: Le sujet.
         currency: Devise choisie, parmi `AGAINST_LABELS`.
     """
-    return tr(AGAINST_LABELS[currency] if trend.kind == _CURRENCY else KIND_LABELS[trend.kind])
+    return tr(AGAINST_LABELS[currency] if trend.kind == CURRENCY else KIND_LABELS[trend.kind])
 
 
 def why_no_trend(portfolio: PortfolioControls) -> tuple[str, str] | None:
@@ -359,18 +378,36 @@ class TrendsPage(QWidget):
                 if self._kind
                 else first_of_each_kind(ranked, _SHOWN_FIRST_PER_KIND)
             )
-        order = tr(
-            "En premier, ce qui a bougé plus que d'habitude ce mois-ci. À étudier, pas à suivre "
-            "les yeux fermés."
-        )
-        widgets = [
-            make_paragraph(f"{unrest_text(book.unrest)} {order}", self._theme.slate_500),
-            self._kinds(),
-            self._table(shown, book.world),
-        ]
+        widgets = [self._figures(book), self._kinds(), self._table(shown, book.world)]
         if len(shown) < len(ranked):
             widgets.append(self._show_all_button(len(ranked)))
         return [*widgets, self._small_print(book)]
+
+    def _figures(self, book: TrendBookItem) -> QWidget:
+        """Le fonds Monde, à battre, et l'humeur de la bourse."""
+        theme, world = self._theme, book.world
+        about = tr("Un fonds qui achète le monde entier : c'est lui qu'il faut battre.")
+        cards = [
+            make_figure_card(
+                theme,
+                Figure(tr("Fonds Monde"), gain_or_dash(value), title, info=about),
+                is_strong=index == 0,
+            )
+            for index, (title, value) in enumerate(
+                (
+                    (tr("en un mois"), world.month),
+                    (tr("en six mois"), world.half_year),
+                    (tr("en un an"), world.year),
+                )
+            )
+        ]
+        unrest = Figure(
+            tr("Agitation de la bourse"),
+            tr("{n} fois").format(n=number(book.unrest, 1)),
+            tr("sur trois mois, face à l'année"),
+            info=unrest_text(book.unrest),
+        )
+        return make_row(*cards, make_figure_card(theme, unrest))
 
     # ─── Choix ────────────────────────────────────────────────────────────────
 
@@ -404,10 +441,16 @@ class TrendsPage(QWidget):
     # ─── Un sujet ─────────────────────────────────────────────────────────────
 
     def _table(self, trends: Sequence[TrendItem], world: GainsItem) -> QWidget:
-        """Un sujet par ligne, sous le fonds Monde : c'est lui qu'il faut battre."""
+        """Un sujet par ligne : une barre pour le mois, puis les trois durées."""
         theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
+        card, layout = make_chart_card(
+            theme,
+            tr("Ce qui bouge depuis un mois"),
+            info=tr(
+                "En premier, ce qui a bougé plus que d'habitude ce mois-ci. À étudier, pas à "
+                "suivre les yeux fermés."
+            ),
+        )
         titles = QHBoxLayout()
         titles.setSpacing(_COLUMN_GAP_PX)
         titles.addStretch(1)
@@ -415,16 +458,10 @@ class TrendsPage(QWidget):
             titles.addWidget(self._figure(make_label(title, color=theme.slate_500, size=11)))
         titles.addSpacing(_MORE_PX + _COLUMN_GAP_PX)
         layout.addLayout(titles)
-        reference = QHBoxLayout()
-        reference.setSpacing(_COLUMN_GAP_PX)
-        name = tr("Pour comparer : le fonds Monde")
-        reference.addWidget(make_label(name, color=theme.slate_600, bold=True), 1)
-        self._add_figures(reference, world)
-        reference.addSpacing(_MORE_PX + _COLUMN_GAP_PX)
-        layout.addLayout(reference)
+        largest = max((abs(trend.gains.month or 0.0) for trend in trends), default=0.0)
         for trend in trends:
             layout.addWidget(make_line(theme))
-            self._add_topic(layout, trend, world)
+            self._add_topic(layout, trend, world, largest)
         if not trends:
             text = tr("Aucun sujet de cette famille n'a pu être mesuré cette nuit.")
             layout.addWidget(make_line(theme))
@@ -443,7 +480,9 @@ class TrendsPage(QWidget):
             figure = make_label(text, color=self._theme.slate_900, size=14, bold=True)
             row.addWidget(self._figure(figure))
 
-    def _add_topic(self, layout: QVBoxLayout, trend: TrendItem, world: GainsItem) -> None:
+    def _add_topic(
+        self, layout: QVBoxLayout, trend: TrendItem, world: GainsItem, largest: float
+    ) -> None:
         theme = self._theme
         row = QHBoxLayout()
         row.setSpacing(_COLUMN_GAP_PX)
@@ -457,9 +496,13 @@ class TrendsPage(QWidget):
         title.addWidget(make_label(family, color=theme.slate_500, size=11))
         title.addStretch(1)
         texts.addLayout(title)
-        strongest = caveat_text(trend.caveats[0], trend, world)
+        strongest = caveat_text(trend.caveats[0], trend, world, SHORT_CAVEATS)
         texts.addWidget(make_paragraph(strongest, theme.amber_dark, size=12))
         row.addLayout(texts, 1)
+        month = trend.gains.month or 0.0
+        bar = Bar(theme, month, largest, theme.chart[3 if month < 0 else 0], is_signed=True)
+        bar.setFixedWidth(_BAR_PX)
+        row.addWidget(bar)
         self._add_figures(row, trend.gains)
         is_open = trend.topic in self._opened
         more = make_button(
@@ -489,9 +532,7 @@ class TrendsPage(QWidget):
             for text in texts:
                 layout.addWidget(make_paragraph(text, theme.slate_900))
 
-        if len(trend.caveats) > 1:
-            others = [caveat_text(caveat, trend, world) for caveat in trend.caveats[1:]]
-            add(tr("À savoir aussi"), others)
+        add(tr("À savoir"), [caveat_text(caveat, trend, world) for caveat in trend.caveats])
         add(tr("Ce qui bouge en même temps"), [*_link_texts(trend), *self._known_links(trend)])
         economy = self._portfolio.economy
         for position in economy.positions if economy else ():
