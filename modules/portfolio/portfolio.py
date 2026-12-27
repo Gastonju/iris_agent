@@ -10,21 +10,23 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from modules.portfolio.adapters.published_file import universal_today
 from modules.portfolio.adapters.shared_feeds import Received, SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.entities.contract_study import ContractStudy
-from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.currency import Currency, saved_currency
 from modules.portfolio.entities.economy import EconomyBook, Level, Zone
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
 from modules.portfolio.entities.news import NewsBook
 from modules.portfolio.entities.trend import Caveat, Topic, TrendBook
 from modules.portfolio.entities.young_company import YoungBook
 from modules.portfolio.holdings import Holdings
+from modules.portfolio.plugins import Plugins
 from modules.portfolio.price_sheets import PriceSheets
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
@@ -36,7 +38,7 @@ from shared.module_status import ModuleStatus
 _ENABLED_SETTING = "portfolio_enabled"
 _THEMES_SETTING = "portfolio_themes"
 _REGIONS_SETTING = "portfolio_regions"
-_CURRENCY_SETTING = "portfolio_currency"
+CURRENCY_SETTING = "portfolio_currency"
 _SEEN_SETTING = "portfolio_seen_ideas"
 # Le fichier change une fois par jour de bourse ; un PC est souvent rallumé entre-temps.
 _EVERY_MS = 4 * 60 * 60 * 1000
@@ -53,15 +55,6 @@ _ZONES = {Currency.EURO: Zone.EURO_AREA, Currency.DOLLAR: Zone.UNITED_STATES}
 Run = Callable[[Callable[[], None]], None]
 
 
-def _today() -> date:
-    """Date du jour à l'heure universelle, celle des fichiers publiés.
-
-    Quand ils sortent, vers 5 h à Paris, il est encore la veille à New York : avec la date locale,
-    Iris y refuserait une édition qui semble venir du lendemain.
-    """
-    return datetime.now(UTC).date()
-
-
 class Portfolio(QObject):
     """Tout ce que le module montre, pour la fenêtre d'Iris. Tout s'appelle depuis le fil Qt."""
 
@@ -75,10 +68,11 @@ class Portfolio(QObject):
         settings: SettingsStore,
         feeds: SharedFeeds | None = None,
         run: Run | None = None,
-        today: Callable[[], date] = _today,
+        today: Callable[[], date] = universal_today,
         securities: SecurityCatalog | None = None,
         holdings: Holdings | None = None,
         companies: CompanySheets | None = None,
+        plugins: Plugins | None = None,
     ) -> None:
         """Prépare le module, éteint (voir `start`).
 
@@ -91,6 +85,7 @@ class Portfolio(QObject):
             securities: Recherche d'une action ou d'un ETF.
             holdings: Portefeuille de la personne.
             companies: Fiche d'une société.
+            plugins: Ce que la personne a branché.
         """
         super().__init__()
         self._settings, self._today = settings, today
@@ -98,6 +93,7 @@ class Portfolio(QObject):
         self._run = run or _in_thread
         self._securities = securities or SecurityCatalog()
         self._companies = companies or CompanySheets(today=today)
+        self._plugins = plugins or Plugins()
         self._holdings = holdings or Holdings(run=self._run, today=today)
         self._holdings.use_basis(self._basis)
         self._price_sheets = PriceSheets(self._holdings.prices, self._basis)
@@ -166,6 +162,11 @@ class Portfolio(QObject):
     def holdings(self) -> Holdings:
         """Portefeuille de la personne."""
         return self._holdings
+
+    @property
+    def plugins(self) -> Plugins:
+        """Ce que la personne a branché : Claude, des méthodes, des sources de données."""
+        return self._plugins
 
     def _basis(self) -> tuple[Currency, float | None]:
         """Devise choisie, et ce que l'argent sans risque y a rapporté depuis un an."""
@@ -264,9 +265,8 @@ class Portfolio(QObject):
 
     @property
     def chosen_currency(self) -> Currency:
-        """Devise choisie. Sans choix : l'euro, celle des bourses où les cours sont lus."""
-        saved = self._settings.get(_CURRENCY_SETTING)
-        return next((known for known in Currency if known == saved), Currency.EURO)
+        """Devise choisie, l'euro sans choix."""
+        return saved_currency(self._settings.get(CURRENCY_SETTING))
 
     @property
     def currency(self) -> Currency:
@@ -280,7 +280,7 @@ class Portfolio(QObject):
         Args:
             currency: L'une de `currencies`.
         """
-        self._settings.set(_CURRENCY_SETTING, Currency(currency).value)
+        self._settings.set(CURRENCY_SETTING, Currency(currency).value)
         self._companies.refresh()
         self.changed.emit()
 

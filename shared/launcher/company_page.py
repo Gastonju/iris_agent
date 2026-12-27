@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import tr
+from shared.launcher.company_brief import write_company_brief
 from shared.launcher.company_controls import CompaniesControls, CompanySheetItem
 from shared.launcher.company_report import save_report
 from shared.launcher.company_texts import (
@@ -30,6 +31,8 @@ from shared.launcher.company_texts import (
     CompanyTexts,
     FigureTexts,
 )
+from shared.launcher.plugin_card import build_plugin_cards
+from shared.launcher.plugins_controls import PluginsControls
 from shared.launcher.widgets import (
     Card,
     build_message_card,
@@ -59,6 +62,7 @@ class CompanyPage(QWidget):
         code: str,
         on_back: Callable[[], None],
         on_prices: Callable[[], None] | None = None,
+        plugins: PluginsControls | None = None,
     ) -> None:
         """Construit la page, et demande la fiche au module.
 
@@ -68,10 +72,11 @@ class CompanyPage(QWidget):
             code: Celle à montrer.
             on_back: Appelé pour revenir à la page d'avant.
             on_prices: Appelé pour voir le cours de son action, `None` si Iris ne le suit pas.
+            plugins: Ce que la personne a branché.
         """
         super().__init__()
         self._theme, self._companies, self._code = theme, companies, code
-        self._on_prices = on_prices
+        self._on_prices, self._plugins = on_prices, plugins
         self._category = next(iter(CATEGORY_LABELS))
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -128,6 +133,7 @@ class CompanyPage(QWidget):
             self._warnings(texts),
             self._years(texts),
             self._all_figures(texts),
+            *self._plugin_card(texts, sheet),
             self._small_print(texts, sheet),
         ]
 
@@ -387,6 +393,22 @@ class CompanyPage(QWidget):
             layout.addWidget(make_paragraph(warning.limits, theme.slate_600, size=12))
         layout.addWidget(make_paragraph(texts.checks_text(), theme.slate_600, size=12))
         return card
+
+    # ─── Ce que la personne a branché ─────────────────────────────────────────
+
+    def _plugin_card(self, texts: CompanyTexts, sheet: CompanySheetItem) -> list[QWidget]:
+        if self._plugins is None:
+            return []
+        tickers = sheet.document.get("tickers") or ("",)
+        names = {"name": texts.name, "ticker": str(tickers[0])}
+        # Un numéro de la SEC n'a que des chiffres.
+        if not sheet.code.isdigit():
+            names["isin"] = sheet.code
+
+        def facts() -> Sequence[str]:
+            return write_company_brief(sheet.document, sheet.notices, is_short=True)
+
+        return build_plugin_cards(self._theme, self._plugins, sheet.code, names, facts)
 
     # ─── Limites et sources ───────────────────────────────────────────────────
 

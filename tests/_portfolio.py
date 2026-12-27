@@ -14,14 +14,31 @@ from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
 from modules.portfolio.adapters.holdings_file import HoldingsFile
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
+from modules.portfolio.claude_link import ClaudeLink, LinkPermissions
 from modules.portfolio.company_sheets import CompanySheets
+from modules.portfolio.data_sources import DataSources
 from modules.portfolio.holdings import Holdings
+from modules.portfolio.methods import Methods
+from modules.portfolio.plugins import Plugins
 from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.security_catalog import SecurityCatalog
 from shared.app_settings import SettingsStore
+from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.web_file import WebFile
 from tests._holdings import FakeVault
 from tests._statements import TODAY
+
+
+def plugins_in(folder: Path, vault: FakeVault | None = None) -> Plugins:
+    """Des plug-ins gardés dans ce dossier, dont les travaux lents se font tout de suite."""
+    folder.mkdir(parents=True, exist_ok=True)
+    consents = ConsentManager(SqliteConsentRepository(folder / "consents.db"))
+    return Plugins(
+        ClaudeLink(LinkPermissions(consents), folder, ("python", "iris_mcp.py")),
+        Methods(folder, run=lambda work: work()),
+        DataSources(folder, run=lambda work: work(), vault=vault or FakeVault()),
+    )
 
 
 def started_portfolio(
@@ -72,6 +89,7 @@ def started_portfolio(
             run=lambda work: work(),
             today=lambda: today,
         ),
+        plugins=plugins_in(folder, vault),
     )
     module.start()
     module._ask()

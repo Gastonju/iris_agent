@@ -37,12 +37,14 @@ from shared.launcher.overview_page import (
     YOUNG,
     OverviewPage,
 )
+from shared.launcher.plugins_page import PluginsPage
 from shared.launcher.price_page import FUND, PricePage, Title
 from shared.launcher.securities_controls import PortfolioControls, SecurityItem
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import (
     build_module_breadcrumb,
+    make_button,
     make_choice_button,
     make_icon_badge,
     make_label,
@@ -112,6 +114,12 @@ class PortfolioScreen(QWidget):
         page = self._build_page(chosen, searched)
         self._page = swap_widget(self._layout, self._page, page)
 
+    def _open_plugins(self) -> None:
+        """Montre les plug-ins. Aucun onglet n'est alors choisi : chacun ramène à sa page."""
+        self._tabs = swap_widget(self._layout, self._tabs, self._build_tabs(""))
+        page = PluginsPage(self._theme, self._portfolio.plugins)
+        self._page = swap_widget(self._layout, self._page, page)
+
     def _open_company(self, code: str, origin: str, searched: str = "") -> None:
         """Montre les comptes d'une société, à la place de la page d'où ils sont demandés.
 
@@ -132,6 +140,7 @@ class PortfolioScreen(QWidget):
             code,
             on_back=lambda: self._open(origin, searched),
             on_prices=see_prices if share else None,
+            plugins=self._portfolio.plugins,
         )
         self._page = swap_widget(self._layout, self._page, page)
 
@@ -247,6 +256,13 @@ class PortfolioScreen(QWidget):
         row.addWidget(make_label(_NAME, color=theme.slate_900, size=20, bold=True))
         row.addWidget(make_status_pill(theme, portfolio.status))
         row.addStretch(1)
+        plugins = make_button(
+            tr("Plug-ins"), bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200
+        )
+        plugins.setToolTip(tr("Relier Claude, ajouter une méthode ou une source de données"))
+        plugins.clicked.connect(lambda: self._open_plugins())
+        row.addWidget(plugins)
+        row.addSpacing(8)
         if portfolio.status is not ModuleStatus.PAUSED:
             choice = make_choice_button(
                 theme,

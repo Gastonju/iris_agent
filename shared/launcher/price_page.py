@@ -23,6 +23,7 @@ from shared.launcher.fund_cards import (
 )
 from shared.launcher.holdings_page import PLACE_LABELS
 from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
+from shared.launcher.plugin_card import build_plugin_cards
 from shared.launcher.price_chart import PriceChart
 from shared.launcher.price_controls import PriceSheetItem
 from shared.launcher.securities_controls import PortfolioControls
@@ -142,7 +143,10 @@ class PricePage(QWidget):
                     )
             if sheet.peers is not None and sheet.peers.others:
                 cards.append(build_peers_card(self._theme, sheet.peers))
-            return [*cards, self._risk(sheet), self._to_check(sheet), self._small_print(sheet)]
+            names = {"isin": title.isin, "name": title.name}
+            cards += [self._risk(sheet), self._to_check(sheet)]
+            cards += build_plugin_cards(self._theme, self._portfolio.plugins, title.isin, names)
+            return [*cards, self._small_print(sheet)]
         if sheets.status is ModuleStatus.STARTING:
             return [build_message_card(self._theme, tr("Iris va chercher les cours…"), "")]
         if sheets.status is ModuleStatus.UNAVAILABLE:

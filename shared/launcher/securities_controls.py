@@ -11,6 +11,7 @@ from shared.launcher.economy_controls import EconomyBookItem
 from shared.launcher.holdings_controls import HoldingsControls
 from shared.launcher.ideas_controls import IdeasControls
 from shared.launcher.news_controls import NewsBookItem
+from shared.launcher.plugins_controls import PluginsControls
 from shared.launcher.price_controls import PriceSheetsControls
 from shared.launcher.trends_controls import ContractStudyItem, TrendBookItem
 from shared.launcher.young_controls import YoungBookItem
@@ -137,6 +138,11 @@ class PortfolioControls(IdeasControls, Protocol):
     @property
     def holdings(self) -> HoldingsControls:
         """Portefeuille de la personne."""
+        ...
+
+    @property
+    def plugins(self) -> PluginsControls:
+        """Ce que la personne a branché : Claude, des méthodes, des sources de données."""
         ...
 
     @property
