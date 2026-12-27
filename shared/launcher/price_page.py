@@ -18,7 +18,7 @@ from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
 from shared.launcher.price_chart import PriceChart
 from shared.launcher.price_controls import PriceSheetItem
 from shared.launcher.securities_controls import PortfolioControls
-from shared.launcher.securities_page import INCOME_LABELS, KIND_LABELS, is_daily_bet
+from shared.launcher.securities_page import DAILY_BET, INCOME_LABELS, KIND_LABELS
 from shared.launcher.widgets import (
     Card,
     build_message_card,
@@ -184,13 +184,8 @@ class PricePage(QWidget):
             column.addStretch(1)
             facts.addLayout(column, 1)
         layout.addLayout(facts)
-        if title.kind == FUND and is_daily_bet(title.name):
-            warning = tr(
-                "Ce fonds multiplie les mouvements de chaque jour, ou parie sur la baisse. Au bout "
-                "de quelques semaines, il peut perdre même si la bourse est revenue à son point de "
-                "départ. Il n'est pas fait pour être gardé."
-            )
-            layout.addWidget(make_paragraph(warning, theme.amber_dark, bold=True))
+        if self._portfolio.securities.is_daily_bet(title.name, title.kind):
+            layout.addWidget(make_paragraph(tr(DAILY_BET), theme.amber_dark, bold=True))
         return card
 
     # ─── Son évolution ────────────────────────────────────────────────────────
@@ -475,7 +470,7 @@ def _risk_texts(sheet: PriceSheetItem) -> list[str]:
                 "Rendement comparé au risque (ratio de Sharpe) : {own}, contre {world} pour le "
                 "fonds Monde. Cet écart peut n'être que du hasard."
             )
-            if reward.low <= reward.world <= reward.high
+            if not reward.is_clear
             else tr(
                 "Rendement comparé au risque (ratio de Sharpe) : {own}, contre {world} pour le "
                 "fonds Monde. L'écart est net sur cette période."

@@ -2113,11 +2113,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "dividends."
     ),
     (
-        "« 2x », « Leveraged » ou « Inverse » : ces ETF multiplient les hausses et les pertes, ou "
-        "parient sur la baisse. Ils sont faits pour un jour, pas pour épargner."
+        "« 2x », « Leveraged », « Inverse », « Short » ou « Bear » : ces ETF multiplient les "
+        "hausses et les pertes, ou parient sur la baisse. Ils sont faits pour un jour, pas pour "
+        "épargner."
     ): (
-        "“2x”, “Leveraged” or “Inverse”: these ETFs multiply gains and losses, or bet on a fall. "
-        "They are made for a single day, not for saving."
+        "“2x”, “Leveraged”, “Inverse”, “Short” or “Bear”: these ETFs multiply gains and losses, or "
+        "bet on a fall. They are made for a single day, not for saving."
     ),
     # Onglet « Actualité » (shared/launcher/news_page.py) et liens vers la presse
     "Robotique": "Robotics",
@@ -2462,9 +2463,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ton portefeuille": "Your portfolio",
     "Ampleur habituelle des mouvements sur un an": "Usual size of its moves over a year",
     "Avec cet achat, sans rien enregistrer :": "With this purchase, nothing saved:",
-    "Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines.": (
-        "With today's portfolio, over the last {n} weeks."
+    (
+        "Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines. C'est une seule "
+        "période : une autre, plus agitée, donnerait des pertes plus fortes."
+    ): (
+        "With today's portfolio, over the last {n} weeks. This is a single period: a rougher one "
+        "would give bigger losses."
     ),
+    (
+        "Ces pertes reposent sur les {n} pires semaines seulement : ce sont des ordres de "
+        "grandeur, pas des limites."
+    ): ("These losses rest on the {n} worst weeks only: they are rough figures, not limits."),
     "Avec {n} semaines, sa vraie valeur se trouve entre {low} et {high}, 95 fois sur 100.": (
         "With {n} weeks, its true value lies between {low} and {high}, 95 times out of 100."
     ),
@@ -2478,6 +2487,30 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Ce prix est peut-être le cours du jour, pas celui que tu as payé : vérifie-le.": (
         "This may be the day's price, not the one you paid: check it."
+    ),
+    (
+        "Un nombre de cette ligne se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un "
+        "peu plus de 1 dans un autre. Vérifie la quantité et le prix."
+    ): (
+        "A number on this line can be read two ways: “1,234” is 1234 in one country, and a little "
+        "over 1 in another. Check the quantity and the price."
+    ),
+    "La quantité fois le cours ne donne pas le montant écrit à côté : vérifie ces nombres.": (
+        "The quantity times the price does not give the amount written beside it: check these "
+        "numbers."
+    ),
+    "Le relevé ne dit pas si cette date commence par le jour ou par le mois : vérifie-la.": (
+        "The statement does not say whether this date starts with the day or the month: check it."
+    ),
+    (
+        "Le relevé montre aussi un transfert, une division ou des actions gratuites pour ce "
+        "titre : vérifie la quantité et le prix payé."
+    ): (
+        "The statement also shows a transfer, a split or free shares for this security: check the "
+        "quantity and the price paid."
+    ),
+    "Opérations annulées ou pas encore faites, laissées de côté : {n}.": (
+        "Orders cancelled or not carried out yet, left out: {n}."
     ),
     "Ce qu'une mauvaise période te coûterait": "What a bad spell would cost you",
     "Ce relevé ne se lit pas": "This statement can't be read",
@@ -2803,6 +2836,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "into .xlsx."
     ),
     "Ce fichier est trop gros pour être un relevé.": "This file is too big to be a statement.",
+    (
+        "Ce fichier est trop long pour être lu en entier, et une vente oubliée fausserait tout. "
+        "Exporte une période plus courte, ou la liste de ce que tu détiens."
+    ): (
+        "This file is too long to be read in full, and a missed sale would make everything wrong. "
+        "Export a shorter period, or the list of what you hold."
+    ),
     "Ce fichier est protégé par un mot de passe. Enregistre-le sans, puis réessaie.": (
         "This file is password-protected. Save it without one, then try again."
     ),

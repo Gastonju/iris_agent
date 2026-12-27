@@ -65,12 +65,17 @@ _OTHER_HEDGE = re.compile(
     r"\b(?:interest rate|tail|inflation|beta)[- ]+(?:hedged?|hdg)\b|\bhedged equity\b",
     re.IGNORECASE,
 )
-# Le fonds annule les mouvements des monnaies : « EUR Hedged », « hedged to USD », « hEUR ».
-_CODE = "EUR|USD|GBP|CHF|JPY|CAD|AUD|EURO|€"
-_HEDGED = _words(rf"hedged?|(?:pf)?hdg|hed|(?:{_CODE})[ -]?H|h(?:{_CODE})")
+# Le fonds annule les mouvements des monnaies : « EUR Hedged », « hedged to USD », « hEUR »,
+# « EUR (H) », « [H EUR] », « MXN Acc (H) ». Mais pas « China A-H », ni « Janus H High Yield ».
+_CODE = "EUR|USD|GBP|CHF|JPY|CAD|AUD|MXN|SEK|NOK|DKK|PLN|SGD|EURO|€"
+_HEDGED = re.compile(
+    rf"(?<![A-Z])(?:hedged?|(?:pf)?hdg|hed|(?:{_CODE})[ -]?H|(?<!-)h ?(?:{_CODE}))(?![A-Z])"
+    r"|\(H\)",
+    re.IGNORECASE,
+)
 _HEDGED_TO = re.compile(
-    rf"(?<![A-Z])({_CODE})[ -]*(?:hed|hdg|H(?![A-Z]))|(?:hedged?|hdg)[ -]*(?:to )?({_CODE})"
-    rf"|(?<![A-Z])h({_CODE})(?![A-Z])",
+    rf"(?<![A-Z])({_CODE})(?: (?:acc|dis|dist))?[ -]*(?:hed|hdg|\(H\)|H(?![A-Z]))"
+    rf"|(?:hedged?|hdg)[ -]*(?:to )?({_CODE})|(?<![A-Z-])h ?({_CODE})(?![A-Z])",
     re.IGNORECASE,
 )
 _SPELLINGS = {"EURO": "EUR", "€": "EUR"}

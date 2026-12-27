@@ -6,7 +6,6 @@ donc toujours le code ISIN, seul à ne désigner qu'un titre, et ce que l'ETF fa
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QLocale, Qt, QTimer
@@ -37,10 +36,13 @@ from shared.ui_theme.theme import Theme
 LONGEST_TEXT = 80
 # Le temps de taper la lettre suivante : la page ne clignote pas à chaque touche.
 _DELAY_MS = 150
-# ETF qui multiplient les mouvements de la bourse, ou qui parient sur sa baisse.
-_RISKY_FUND = re.compile(r"\b(?:-?[2-9]x|leveraged?|inverse)\b", re.IGNORECASE)
 
 # Textes sources en français, à traduire avec `tr()`.
+DAILY_BET = (
+    "Ce fonds multiplie les mouvements de chaque jour, ou parie sur la baisse. Au bout de "
+    "quelques semaines, il peut perdre même si la bourse est revenue à son point de départ. Il "
+    "n'est pas fait pour être gardé."
+)
 KIND_LABELS = {
     "share": "Action d'une société",
     "receipt": "Certificat qui représente une action",
@@ -222,7 +224,10 @@ class SecuritiesPage(QWidget):
             if position:
                 layout.addWidget(make_line(theme))
             layout.addLayout(self._row(security))
-        for note in _notes(shown):
+        has_daily_bet = any(
+            self._securities.is_daily_bet(security.name, security.kind) for security in shown
+        )
+        for note in _notes(shown, has_daily_bet=has_daily_bet):
             layout.addWidget(make_paragraph(note, theme.slate_500, size=12))
         return card
 
@@ -276,15 +281,6 @@ class SecuritiesPage(QWidget):
         return make_paragraph(text, self._theme.slate_500, size=10)
 
 
-def is_daily_bet(name: str) -> bool:
-    """Vrai si le nom d'un fonds dit qu'il multiplie les mouvements, ou parie sur la baisse.
-
-    Args:
-        name: Son nom.
-    """
-    return _RISKY_FUND.search(name) is not None
-
-
 def _summary(result: SearchResultItem) -> str:
     """Ce que montrent les lignes : tout, le début, ou des noms qui ressemblent."""
     shown = len(result.securities)
@@ -297,7 +293,7 @@ def _summary(result: SearchResultItem) -> str:
     return tr("1 titre trouvé") if shown == 1 else tr("{n} titres trouvés").format(n=shown)
 
 
-def _notes(shown: Sequence[SecurityItem]) -> list[str]:
+def _notes(shown: Sequence[SecurityItem], *, has_daily_bet: bool) -> list[str]:
     """Pièges à signaler, seulement s'ils sont à l'écran."""
     notes = []
     if len({security.name for security in shown}) < len(shown):
@@ -307,11 +303,12 @@ def _notes(shown: Sequence[SecurityItem]) -> list[str]:
                 "avec celui de ton courtier."
             )
         )
-    if any(security.kind == "fund" and is_daily_bet(security.name) for security in shown):
+    if has_daily_bet:
         notes.append(
             tr(
-                "« 2x », « Leveraged » ou « Inverse » : ces ETF multiplient les hausses et les "
-                "pertes, ou parient sur la baisse. Ils sont faits pour un jour, pas pour épargner."
+                "« 2x », « Leveraged », « Inverse », « Short » ou « Bear » : ces ETF multiplient "
+                "les hausses et les pertes, ou parient sur la baisse. Ils sont faits pour un jour, "
+                "pas pour épargner."
             )
         )
     if any(security.income == "unknown" for security in shown):

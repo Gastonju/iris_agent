@@ -12,6 +12,7 @@ class FileProblem(StrEnum):
 
     UNSUPPORTED = "unsupported"
     TOO_BIG = "too_big"
+    TOO_LONG = "too_long"
     PROTECTED = "protected"
     UNREADABLE = "unreadable"
     NO_ISIN = "no_isin"
@@ -26,6 +27,16 @@ class BrokerFileError(Exception):
         self.problem = problem
 
 
+class LineDoubt(StrEnum):
+    """Pourquoi une ligne lue est à vérifier avant d'être gardée."""
+
+    TODAY_PRICE = "today_price"
+    TWO_READINGS = "two_readings"
+    OTHER_AMOUNT = "other_amount"
+    DAY_OR_MONTH = "day_or_month"
+    MOVED = "moved"
+
+
 @dataclass(frozen=True)
 class FoundLine:
     """Un achat lu dans un relevé.
@@ -37,7 +48,7 @@ class FoundLine:
         price: Prix payé pour un titre, `None` si le relevé ne le dit pas.
         currency: Sa devise, `None` si le relevé ne la dit pas.
         day: Jour de l'achat, `None` si le relevé ne le dit pas.
-        is_sure: Faux si le prix lu est peut-être le cours du jour, ou si un nombre semble mal lu.
+        doubts: Ce qui empêche d'en être sûr.
     """
 
     isin: str
@@ -46,7 +57,12 @@ class FoundLine:
     price: float | None
     currency: str | None
     day: date | None
-    is_sure: bool
+    doubts: tuple[LineDoubt, ...] = ()
+
+    @property
+    def is_sure(self) -> bool:
+        """Vrai si tout est lu, et sans aucun doute."""
+        return self.quantity is not None and self.price is not None and not self.doubts
 
 
 @dataclass(frozen=True)
@@ -58,8 +74,10 @@ class Statement:
         sold: Titres entièrement revendus, laissés de côté.
         unclear: Codes des titres dont le relevé montre plus de ventes que d'achats : il lui manque
             le début de l'histoire.
+        cancelled: Opérations annulées ou refusées, laissées de côté.
     """
 
     lines: tuple[FoundLine, ...]
     sold: int = 0
     unclear: tuple[str, ...] = ()
+    cancelled: int = 0

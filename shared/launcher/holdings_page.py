@@ -28,6 +28,7 @@ from shared.launcher.holdings_import import PROBLEM_TEXTS, StatementReview
 from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
 from shared.launcher.module_screen import build_paused_card
 from shared.launcher.securities_controls import PortfolioControls
+from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.widgets import (
     Card,
     LabeledProgress,
@@ -474,6 +475,8 @@ class HoldingsPage(QWidget):
         layout.addLayout(row)
         if exchange := _exchange_text(line):
             layout.addWidget(make_paragraph(exchange, theme.slate_600, size=12))
+        if self._portfolio.securities.is_daily_bet(line.name, line.kind):
+            layout.addWidget(make_paragraph(tr(DAILY_BET), theme.amber_dark, size=12))
         for warning in _line_warnings(line):
             layout.addWidget(make_paragraph(warning, theme.amber_dark, size=12))
         if is_open:
@@ -600,13 +603,19 @@ class HoldingsPage(QWidget):
         theme, currency = self._theme, valuation.currency
         card, layout = self._card(
             tr("Ce qu'une mauvaise période te coûterait"),
-            tr("Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines.").format(
-                n=risk.weeks
-            ),
+            tr(
+                "Avec ton portefeuille d'aujourd'hui, sur les {n} dernières semaines. C'est une "
+                "seule période : une autre, plus agitée, donnerait des pertes plus fortes."
+            ).format(n=risk.weeks),
         )
         measured = valuation.value * risk.covered
         for text in _bad_week_texts(risk, measured, currency):
             layout.addWidget(make_paragraph(text, theme.slate_700))
+        rough = tr(
+            "Ces pertes reposent sur les {n} pires semaines seulement : ce sont des ordres de "
+            "grandeur, pas des limites."
+        )
+        layout.addWidget(make_paragraph(rough.format(n=risk.bad_weeks), theme.slate_500, size=12))
         if shocks:
             layout.addWidget(make_line(theme))
             title = tr("Et si, demain…")
@@ -650,7 +659,7 @@ class HoldingsPage(QWidget):
         layout.addWidget(make_paragraph(text, theme.slate_900, bold=True))
         proof = (
             tr("L'écart avec le fonds Monde peut donc n'être que du hasard.")
-            if reward.low <= reward.world <= reward.high
+            if not reward.is_clear
             else tr("L'écart avec le fonds Monde est donc net sur cette période.")
         )
         margin = tr(

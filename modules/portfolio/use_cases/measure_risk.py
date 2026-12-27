@@ -31,6 +31,8 @@ _LONGEST_GAP = 2
 LEAST_COVERED = 0.5
 _BAD_WEEKS = 0.05
 _NINETY_FIVE = 1.96
+# Deux séries identiques ne diffèrent que par les arrondis du calcul.
+_ROUNDING = 1e-9
 
 # Part du risque portée par une seule société. Un fonds en contient des dizaines : il ne compte pas.
 CROWDED_LINE, TOO_CROWDED_LINE = 0.25, 0.4
@@ -115,6 +117,7 @@ def measure_risk(
         volatility=yearly_volatility(total),
         bad_week=max(0.0, -worst[-1]),
         awful_week=max(0.0, -statistics.fmean(worst)),
+        bad_weeks=len(worst),
         fall=_worst_fall(total, weeks),
         beta=beta,
         world_share=world_share,
@@ -295,14 +298,26 @@ def _worst_fall(total: _Returns, weeks: Sequence[date]) -> Fall | None:
 
 
 def _reward(total: _Returns, world: _Returns, risk_free: float) -> Reward | None:
-    """Ratio de Sharpe sur un an, et sa marge d'erreur (Lo, 2002)."""
+    """Ratio de Sharpe sur un an, sa marge d'erreur (Lo, 2002), et son écart avec le fonds Monde.
+
+    Les deux ratios bougent souvent ensemble : leur écart a sa propre marge (Memmel, 2003). La
+    fourchette de l'un ne suffit pas, l'autre a aussi sa part de hasard.
+    """
     known = [_weekly_reward(own, risk_free) for own in (total, world)]
     own, other = known
     if own is None or other is None:
         return None
     margin = _NINETY_FIVE * math.sqrt((1 + own**2 / 2) / len(total))
-    year = math.sqrt(_WEEKS_A_YEAR)
-    return Reward(own * year, (own - margin) * year, (own + margin) * year, other * year)
+    year, link = math.sqrt(_WEEKS_A_YEAR), statistics.correlation(total, world)
+    doubt = 2 - 2 * link + (own**2 + other**2 - 2 * own * other * link**2) / 2
+    return Reward(
+        value=own * year,
+        low=(own - margin) * year,
+        high=(own + margin) * year,
+        world=other * year,
+        is_clear=abs(own - other)
+        > _NINETY_FIVE * math.sqrt(max(0.0, doubt) / len(total)) + _ROUNDING,
+    )
 
 
 def _weekly_reward(returns: _Returns, risk_free: float) -> float | None:

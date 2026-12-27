@@ -14,7 +14,7 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QPushButton
 
-from modules.portfolio.entities.broker_statement import FileProblem
+from modules.portfolio.entities.broker_statement import FileProblem, LineDoubt
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Place, Purchase
 from modules.portfolio.entities.price_history import HistoryBook, Split
@@ -25,7 +25,7 @@ from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import holdings_form, holdings_import, holdings_page
 from shared.launcher.holdings_form import PurchaseForm, plain_number, typed_number
-from shared.launcher.holdings_import import PROBLEM_TEXTS, StatementReview
+from shared.launcher.holdings_import import DOUBT_TEXTS, PROBLEM_TEXTS, StatementReview
 from shared.launcher.holdings_page import (
     LIGHT_TEXTS,
     PLACE_LABELS,
@@ -36,6 +36,7 @@ from shared.launcher.holdings_page import (
 from shared.launcher.ideas_page import CURRENCY_LABELS
 from shared.launcher.overview_page import OverviewPage
 from shared.launcher.portfolio_screen import PortfolioScreen
+from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -303,6 +304,24 @@ def test_what_is_left_out_of_the_risk_is_named(make: Make) -> None:
     prices = price_book({WORLD: closes(wave(1)), LVMH: closes(wave(2)[:20])})
     said = shown_text(_page(make(fund(quantity=9), purchase(LVMH, name="LVMH"), prices=prices)))
     assert "laissés hors de la mesure du risque : LVMH. Elle porte sur 90 % de ton argent." in said
+
+
+def test_the_losses_say_how_little_they_rest_on(make: Make) -> None:
+    said = shown_text(_page(make(*_varied())))
+    assert "C'est une seule période : une autre, plus agitée" in said
+    assert "reposent sur les 4 pires semaines seulement" in said
+
+
+def test_a_fund_made_for_a_single_day_is_pointed_out_before_and_after_the_purchase(
+    make: Make,
+) -> None:
+    bet = "Xtrackers S&P 500 2x Leveraged Daily Swap UCITS ETF"
+    assert DAILY_BET in shown_text(_page(make(fund(SP500, bet, quantity=1))))
+    assert DAILY_BET not in shown_text(_page(make(fund(SP500, SP500_NAME, quantity=1))))
+    form = _open_form(_page(make()), "2x leveraged")
+    assert DAILY_BET not in shown_text(form)
+    shown_button(form, "Choisir").click()
+    assert DAILY_BET in shown_text(form)
 
 
 def test_the_reward_says_when_it_may_be_chance_and_when_it_is_unknown(make: Make) -> None:
@@ -589,6 +608,7 @@ def test_every_code_has_a_text() -> None:
     assert set(LIGHT_TEXTS) == set(Light)
     assert set(SHOCK_TEXTS) == set(ShockKind)
     assert set(PROBLEM_TEXTS) == set(FileProblem)
+    assert set(DOUBT_TEXTS) == set(LineDoubt)
     shown_elsewhere = {HoldingsState.LOCKED, HoldingsState.EMPTY, HoldingsState.READY}
     assert set(STATE_TEXTS) == set(HoldingsState) - shown_elsewhere
 
@@ -599,6 +619,7 @@ def test_every_text_is_translated() -> None:
         *(holdings_form.IMPOSSIBLE, holdings_form.REFUSED),
         *(text for texts in STATE_TEXTS.values() for text in texts if text),
         *(LIGHT_TEXTS | PLACE_LABELS | SHOCK_TEXTS | PROBLEM_TEXTS | CURRENCY_LABELS).values(),
+        *DOUBT_TEXTS.values(),
     }
     for source in (holdings_page, holdings_form, holdings_import):
         for node in ast.walk(ast.parse(inspect.getsource(source))):

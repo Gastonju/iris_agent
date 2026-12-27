@@ -6,6 +6,7 @@ titres, jamais seulement des siens : personne ne peut donc deviner ce qu'elle po
 
 from __future__ import annotations
 
+import math
 import threading
 import uuid
 from collections.abc import Callable, Sequence
@@ -185,7 +186,7 @@ class Holdings(QObject):
             ValueError: Une valeur est impossible.
         """
         today = self._today()
-        if not is_valid_isin(isin) or not quantity > 0 or not price >= 0:
+        if not is_valid_isin(isin) or not 0 < quantity < math.inf or not 0 <= price < math.inf:
             raise ValueError("achat impossible")
         if currency not in self.currencies or (day is not None and day > today):
             raise ValueError("devise ou date impossible")
@@ -280,7 +281,7 @@ class Holdings(QObject):
         found: Statement | FileProblem = FileProblem.UNREADABLE
         try:
             statement = read_broker_lines(read_broker_file(path), currencies, today)
-            has_code = statement.lines or statement.sold or statement.unclear
+            has_code = statement.lines or statement.sold or statement.unclear or statement.cancelled
             found = statement if has_code else FileProblem.NO_ISIN
         except BrokerFileError as error:
             found = error.problem

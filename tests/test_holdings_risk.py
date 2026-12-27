@@ -240,6 +240,24 @@ def test_the_reward_is_the_sharpe_ratio_and_its_margin() -> None:
     )
 
 
+def test_a_gap_is_clear_only_beyond_the_luck_of_both() -> None:
+    """Deux titres sans lien : la marge de l'un ne suffit pas, l'autre a aussi sa part de hasard."""
+    margin = 1.96 / math.sqrt(64)
+    for gap, is_clear in ((1.2, False), (1.8, True)):
+        # Le fonds Monde ne rapporte rien ; ce titre, `gap` fois la marge d'un seul ratio.
+        steps = [step + gap * margin * 0.02 for step in wave(2, 0.02)]
+        prices = {WORLD: closes(wave(1)), LVMH: closes(steps)}
+        reward = _risk({LVMH: 1.0}, prices, risk_free=0.0).reward
+        assert reward is not None and not reward.low <= reward.world <= reward.high
+        assert reward.is_clear is is_clear
+    same = _risk({WORLD: 1.0}, {WORLD: closes(wave(1))}, risk_free=0.0).reward
+    assert same is not None and not same.is_clear
+
+
+def test_the_bad_weeks_are_counted() -> None:
+    assert _risk({WORLD: 1.0}, {}).bad_weeks == math.ceil(0.05 * 64)
+
+
 def test_without_a_risk_free_rate_there_is_no_reward() -> None:
     assert _risk({WORLD: 1.0}, {}).reward is None
 

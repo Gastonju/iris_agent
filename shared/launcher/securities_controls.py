@@ -106,6 +106,10 @@ class SecuritiesControls(Protocol):
         """Cherche un titre par son nom ou son code."""
         ...
 
+    def is_daily_bet(self, name: str, kind: str) -> bool:
+        """Vrai pour un fonds qui multiplie les mouvements, ou qui parie sur la baisse."""
+        ...
+
 
 class PortfolioControls(IdeasControls, Protocol):
     """Tout ce que la fenêtre d'Iris peut lire et changer du Portfolio."""

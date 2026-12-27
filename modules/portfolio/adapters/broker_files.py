@@ -1,7 +1,8 @@
 """Ouvre le fichier exporté par un courtier : CSV, Excel ou PDF.
 
 Un fichier reçu d'ailleurs n'est jamais sûr : sa taille est bornée avant d'être lue, et les
-définitions qu'un XML peut cacher sont refusées. Rien n'y est exécuté, rien n'en est gardé.
+définitions qu'un XML peut cacher sont refusées. Rien n'y est exécuté, rien n'en est gardé. Un
+fichier trop long est refusé en entier : sans ses dernières lignes, des ventes manqueraient.
 """
 
 from __future__ import annotations
@@ -11,15 +12,18 @@ import re
 import zipfile
 import zlib
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import date, timedelta
 from itertools import chain, islice
 from pathlib import Path
+from typing import TypeVar
 from xml.etree import ElementTree
 
 from modules.portfolio.entities.broker_statement import BrokerFileError, FileProblem
 from modules.portfolio.use_cases.read_cells import Cell
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, read_pdf
+
+_AnyCell = TypeVar("_AnyCell", bound=Cell)
 
 SUFFIXES = (".csv", ".txt", ".tsv", ".xlsx", ".pdf")
 _LARGEST_FILE = 20_000_000
@@ -45,7 +49,7 @@ def read_broker_file(path: Path) -> list[list[Cell]]:
         path: Fichier choisi par la personne.
 
     Raises:
-        BrokerFileError: Il est trop gros, protégé, abîmé ou d'une autre sorte.
+        BrokerFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte.
     """
     suffix = path.suffix.lower()
     if suffix not in SUFFIXES:
@@ -68,7 +72,7 @@ def _read_text(data: bytes) -> list[list[Cell]]:
     tables = []
     for delimiter in _DELIMITERS:
         try:
-            rows = list(islice(csv.reader(text.splitlines(), delimiter=delimiter), _MOST_ROWS))
+            rows = _all_rows(csv.reader(text.splitlines(), delimiter=delimiter))
         except csv.Error:
             continue
         widths = Counter(len(row) for row in rows if len(row) > 1)
@@ -78,6 +82,14 @@ def _read_text(data: bytes) -> list[list[Cell]]:
         raise BrokerFileError(FileProblem.UNREADABLE)
     best = max(tables, key=lambda table: table[0])[1]
     return [list(row) for row in best]
+
+
+def _all_rows(rows: Iterable[list[_AnyCell]]) -> list[list[_AnyCell]]:
+    """Toutes les lignes, ou une erreur : jamais une partie sans le dire."""
+    read = list(islice(rows, _MOST_ROWS + 1))
+    if len(read) > _MOST_ROWS:
+        raise BrokerFileError(FileProblem.TOO_LONG)
+    return read
 
 
 def _decode(data: bytes) -> str:
@@ -91,11 +103,13 @@ def _decode(data: bytes) -> str:
 
 def _read_pdf(path: Path) -> list[list[Cell]]:
     try:
-        pages = read_pdf(path, with_formulas=False, max_pages=_MOST_PAGES)
+        pages = read_pdf(path, with_formulas=False, max_pages=_MOST_PAGES + 1)
     except PdfError as error:
         is_locked = error.problem is PdfProblem.PROTECTED
         problem = FileProblem.PROTECTED if is_locked else FileProblem.UNREADABLE
         raise BrokerFileError(problem) from error
+    if len(pages) > _MOST_PAGES:
+        raise BrokerFileError(FileProblem.TOO_LONG)
     return [[line] for page in pages for line in page.splitlines() if line.strip()]
 
 
@@ -110,7 +124,7 @@ def _read_workbook(path: Path) -> list[list[Cell]]:
             rows = chain.from_iterable(
                 _sheet_rows(_parse(book, name), texts, dates) for name in sheets
             )
-            return list(islice(rows, _MOST_ROWS))
+            return _all_rows(rows)
     except (zipfile.BadZipFile, zlib.error, ElementTree.ParseError, ValueError, KeyError) as error:
         raise BrokerFileError(FileProblem.UNREADABLE) from error
     except RuntimeError as error:  # Un classeur protégé par un mot de passe.

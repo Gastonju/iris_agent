@@ -2,7 +2,8 @@
 
 Les colonnes se reconnaissent à leur intitulé, en français, en anglais ou en allemand. Deux sortes
 de relevés existent : la liste de ce qui est détenu, et la liste des opérations, dont les ventes
-sont déduites. Rien n'est enregistré ici : la personne vérifie chaque ligne avant.
+sont déduites. Rien n'est enregistré ici : la personne vérifie chaque ligne avant. Un nombre ou une
+date qui se lit de deux façons n'est jamais deviné en silence : la ligne porte son doute.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from datetime import date
 from enum import StrEnum
 from itertools import combinations
 
-from modules.portfolio.entities.broker_statement import FoundLine, Statement
+from modules.portfolio.entities.broker_statement import FoundLine, LineDoubt, Statement
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.use_cases.read_cells import (
     Cell,
@@ -36,6 +37,7 @@ class _Field(StrEnum):
     PRICE = "price"
     AMOUNT = "amount"
     CURRENCY = "currency"
+    STATUS = "status"
     SIDE = "side"
     DAY = "day"
     NAME = "name"
@@ -115,6 +117,7 @@ _TITLES: Mapping[_Field, tuple[str, ...]] = {
         "time",
         "datum",
     ),
+    _Field.STATUS: ("statut", "status", "etat"),
     _Field.SIDE: (
         "sens",
         "buy sell",
@@ -179,6 +182,30 @@ _TITLES: Mapping[_Field, tuple[str, ...]] = {
 }
 _BUY = re.compile(r"\b(?:achat|acquisition|souscription|buy|bought|purchase|kauf|savings plan)\b")
 _SELL = re.compile(r"\b(?:vente|cession|sell|sold|sale|verkauf)\b")
+# Ni acheté ni vendu : l'ordre n'a pas été exécuté.
+_NOT_DONE = re.compile(
+    r"\b(?:annul|cancel|rejet|reject|refus|expir|storn|abgelehnt|verfallen|pending|attente"
+    r"|non execut|unfilled|failed|echou)"
+)
+# Des titres qui arrivent, partent ou se multiplient sans achat ni vente.
+_MOVE = re.compile(
+    r"\b(?:transfer|livraison|umbuchung|einbuchung|ausbuchung|ubertrag|division|split|regroupement"
+    r"|attribution|gratuit|fusion|merger|spin|bonus)"
+)
+_GOING_OUT = re.compile(r"\b(?:sortant|sortie|out|outgoing|withdrawal|retrait|ausbuchung|abgang)")
+# Une colonne de gains n'est ni un prix, ni un montant.
+_GAIN = re.compile(r"\b(?:plus value|moins value|gain|profit|perte|pnl|p l|variation|performance)")
+# Un jour qui n'est pas celui de l'achat : édition du relevé, paiement, cours…
+_OTHER_DAY = re.compile(
+    r"\b(?:report|rapport|valeur|value|settle|reglement|livraison|echeance|expiry|maturity|cours"
+    r"|quote|price|paiement|payment|valuta|holding period)"
+)
+# Dans la liste de ce qui est détenu, une simple « Date » est celle du relevé.
+_PURCHASE_DAY = re.compile(r"\b(?:achat|acquisition|purchase|open|trade|execution|operation|kauf)")
+# Intitulés de pays qui écrivent le jour avant le mois.
+_DAY_FIRST_TITLE = re.compile(
+    r"\b(?:quantite|qte|devise|libelle|montant|sens|cours|anzahl|stuck|wahrung|kurs|bezeichnung)\b"
+)
 _HEADER_ROWS = 40
 _SMALLEST_QUANTITY = 1e-6
 # Frais et taux de change écartent un peu le montant ; un nombre mal lu l'écarte de cent ou mille.
@@ -193,11 +220,15 @@ _REST_OF_THOUSANDS = re.compile(r"\d{3}(?:[.,]\d+)?")
 
 @dataclass(frozen=True)
 class _Trade:
-    """Une opération : `quantity` est toujours positive."""
+    """Une opération : `quantity` est toujours positive.
+
+    `is_move` : les titres arrivent, partent ou se multiplient sans achat ni vente.
+    """
 
     line: FoundLine
     quantity: float
-    is_sell: bool
+    is_out: bool
+    is_move: bool = False
 
 
 @dataclass(frozen=True)
@@ -236,33 +267,65 @@ class _Table:
         return None if value is None else abs(value)
 
     def trade(self, row: Row) -> _Trade | None:
-        """Achat ou vente d'une ligne, `None` si ce n'en est pas une."""
+        """Achat, vente ou transfert d'une ligne, `None` si ce n'en est pas une."""
         isin = _isin_in(str(self.cell(row, _Field.ISIN)))
         quantity = self.habits.number(self.cell(row, _Field.QUANTITY))
-        side = simple_text(str(self.cell(row, _Field.SIDE))) if self.is_history else ""
-        is_sell = bool(_SELL.search(side))
-        is_other = bool(side) and not is_sell and not _BUY.search(side)
+        side = self._side(row)
+        is_sell, is_buy = bool(_SELL.search(side)), bool(_BUY.search(side))
+        is_move = not is_sell and not is_buy and bool(_MOVE.search(side))
+        is_other = bool(side) and not (is_sell or is_buy or is_move)
         if isin is None or not quantity or is_other:
             # Une ligne de total, un dividende, des frais : rien à voir avec ce qui est détenu.
             return None
         size = abs(quantity)
         price, source = self._price(row, size)
         currency, scale = self._currency(row, source)
-        price = None if price is None else price * scale
-        day = self.habits.day(self.cell(row, _Field.DAY))
-        amount = self.number(row, _Field.AMOUNT)
         line = FoundLine(
             isin=isin,
             name=" ".join(str(self.cell(row, _Field.NAME)).split()),
             quantity=size,
-            price=price,
+            price=None if price is None else price * scale,
             currency=currency,
-            day=day if day and day <= self.today else None,
-            is_sure=price is not None
-            and (self.is_history or source in (_Field.PAID_PRICE, _Field.PAID_TOTAL))
-            and _fits(size, price, amount if source is _Field.PRICE else None),
+            day=self._day(row),
+            doubts=tuple(self._doubts(row, size, source)),
         )
+        if is_move:
+            # Le prix écrit à côté est celui du jour du transfert, pas celui qui a été payé.
+            line = replace(line, price=None, currency=None, doubts=(LineDoubt.MOVED,))
+            return _Trade(line, size, quantity < 0 or bool(_GOING_OUT.search(side)), is_move=True)
         return _Trade(line, size, is_sell or quantity < 0)
+
+    def is_not_done(self, row: Row) -> bool:
+        """Vrai pour une opération annulée, refusée, ou qui attend encore."""
+        status = simple_text(str(self.cell(row, _Field.STATUS)))
+        return bool(_NOT_DONE.search(status) or _NOT_DONE.search(self._side(row)))
+
+    def _side(self, row: Row) -> str:
+        return simple_text(str(self.cell(row, _Field.SIDE))) if self.is_history else ""
+
+    def _day(self, row: Row) -> date | None:
+        """Jour de l'achat, `None` s'il n'est pas écrit ou s'il n'est pas encore passé."""
+        title = simple_text(str(self.header[self.columns.get(_Field.DAY, 0)]))
+        if not self.is_history and not _PURCHASE_DAY.search(title):
+            return None
+        day = self.habits.day(self.cell(row, _Field.DAY))
+        return day if day and day <= self.today else None
+
+    def _doubts(self, row: Row, quantity: float, source: _Field) -> Iterable[LineDoubt]:
+        """Ce qui empêche d'être sûr d'une ligne."""
+        if not self.is_history and source not in (_Field.PAID_PRICE, _Field.PAID_TOTAL):
+            yield LineDoubt.TODAY_PRICE
+        read = (_Field.QUANTITY, source)
+        if any(self.habits.has_two_readings(self.cell(row, field)) for field in read):
+            yield LineDoubt.TWO_READINGS
+        # Le cours et le montant sont souvent là, même quand le prix payé vient d'ailleurs.
+        price, amount = self.number(row, _Field.PRICE), self.number(row, _Field.AMOUNT)
+        if price and amount and source is not _Field.AMOUNT:
+            scale = self._currency(row, _Field.PRICE)[1]
+            if not _fits(quantity, price * scale, amount):
+                yield LineDoubt.OTHER_AMOUNT
+        if self._day(row) and self.habits.has_two_days(self.cell(row, _Field.DAY)):
+            yield LineDoubt.DAY_OR_MONTH
 
     def _price(self, row: Row, quantity: float) -> tuple[float | None, _Field]:
         """Prix d'un titre, et la colonne d'où il vient."""
@@ -305,15 +368,24 @@ def read_broker_lines(rows: Sequence[Row], currencies: Iterable[str], today: dat
         columns = _find_columns(row)
         if _Field.ISIN in columns and _Field.QUANTITY in columns:
             table, below = _Table(row, columns, habits, known, today), rows[index + 1 :]
+            if any(_DAY_FIRST_TITLE.search(simple_text(str(title))) for title in row):
+                # Un mois écrit en premier se serait déjà trahi par un « 25 » en second.
+                table = replace(table, habits=replace(habits, is_order_sure=True))
             table = replace(table, is_history=table.lists_trades(below))
-            return _hold([trade for row in below if (trade := table.trade(row))])
+            done = [row for row in below if not table.is_not_done(row)]
+            statement = _hold([trade for row in done if (trade := table.trade(row))])
+            return replace(statement, cancelled=len(below) - len(done))
     return Statement(tuple(_read_text([str(cell) for row in rows for cell in row], habits, known)))
 
 
 def _find_columns(row: Row) -> dict[_Field, int]:
     """Associe chaque champ à sa colonne : les intitulés exacts d'abord, puis ceux qui précisent."""
     titles = [simple_text(cell) if isinstance(cell, str) else "" for cell in row]
-    free = {index: f" {title} " for index, title in enumerate(titles) if title}
+    free = {
+        index: f" {title} "
+        for index, title in enumerate(titles)
+        if title and not _GAIN.search(title) and not str(row[index]).lstrip().startswith("+")
+    }
     found: dict[_Field, int] = {}
     for is_exact in (True, False):
         for field, words in _TITLES.items():
@@ -322,6 +394,7 @@ def _find_columns(row: Row) -> dict[_Field, int]:
                 for word in words
                 for index, title in free.items()
                 if (title == f" {word} " if is_exact else f" {word} " in title)
+                and not (field is _Field.DAY and _OTHER_DAY.search(title))
             )
             if field not in found and (match := next(matches, None)) is not None:
                 found[field] = match
@@ -334,23 +407,28 @@ def _isin_in(text: str) -> str | None:
     return next((word for word in words if is_valid_isin(word)), None)
 
 
-def _fits(quantity: float, price: float, amount: float | None) -> bool:
+def _fits(quantity: float, price: float, amount: float) -> bool:
     """Vrai si le montant n'est pas cent ou mille fois trop grand pour ce prix."""
-    if not amount:
-        return True
     return 1 / _FAR_FROM_AMOUNT < quantity * price / amount < _FAR_FROM_AMOUNT
 
 
 def _hold(trades: Sequence[_Trade]) -> Statement:
-    """Rejoue les opérations : une vente réduit tous les achats d'avant dans la même proportion."""
+    """Rejoue les opérations : une vente réduit tous les achats d'avant dans la même proportion.
+
+    Un transfert ne dit ni ce qui a été payé, ni si les titres sont encore à la personne : toutes
+    les lignes de ce titre sont alors à vérifier.
+    """
     days = [trade.line.day for trade in trades if trade.line.day]
     if days and days[0] > days[-1]:
         trades = trades[::-1]
     held: defaultdict[str, list[FoundLine]] = defaultdict(list)
     unclear: list[str] = []
+    moved = {trade.line.isin for trade in trades if trade.is_move}
     for trade in sorted(trades, key=lambda trade: trade.line.day or date.min):
         isin = trade.line.isin
-        if not trade.is_sell:
+        if trade.is_move and trade.is_out:
+            continue
+        if not trade.is_out:
             held[isin].append(trade.line)
             continue
         owned = sum(line.quantity or 0.0 for line in held[isin])
@@ -363,7 +441,14 @@ def _hold(trades: Sequence[_Trade]) -> Statement:
             if left > _SMALLEST_QUANTITY
         ]
     return Statement(
-        lines=tuple(line for isin, lines in held.items() if isin not in unclear for line in lines),
+        lines=tuple(
+            replace(line, doubts=tuple(dict.fromkeys((*line.doubts, LineDoubt.MOVED))))
+            if isin in moved
+            else line
+            for isin, lines in held.items()
+            if isin not in unclear
+            for line in lines
+        ),
         sold=sum(not lines and isin not in unclear for isin, lines in held.items()),
         unclear=tuple(unclear),
     )
@@ -384,9 +469,8 @@ def _read_text(
         )
         if isin not in found or found[isin].quantity is None:
             code, scale = currency or (None, 1.0)
-            found[isin] = FoundLine(
-                isin, "", quantity, None if price is None else price * scale, code, None, False
-            )
+            paid = None if price is None else price * scale
+            found[isin] = FoundLine(isin, "", quantity, paid, code, None, (LineDoubt.TODAY_PRICE,))
     return found.values()
 
 

@@ -317,6 +317,11 @@ class RewardItem(Protocol):
         """Celui d'un fonds Monde."""
         ...
 
+    @property
+    def is_clear(self) -> bool:
+        """L'écart entre les deux est trop grand pour n'être que du hasard."""
+        ...
+
 
 class RiskItem(Protocol):
     """Risque du portefeuille."""
@@ -369,6 +374,11 @@ class RiskItem(Protocol):
     @property
     def awful_week(self) -> float:
         """Perte moyenne de ces semaines-là."""
+        ...
+
+    @property
+    def bad_weeks(self) -> int:
+        """Nombre de semaines d'où viennent ces deux pertes."""
         ...
 
     @property
@@ -484,8 +494,13 @@ class FoundLineItem(Protocol):
         ...
 
     @property
+    def doubts(self) -> Sequence[str]:
+        """Ce qui empêche d'en être sûr, parmi `holdings_import.DOUBT_TEXTS`."""
+        ...
+
+    @property
     def is_sure(self) -> bool:
-        """Faux si un nombre est peut-être mal lu."""
+        """Vrai si tout est lu, et sans aucun doute."""
         ...
 
 
@@ -505,6 +520,11 @@ class StatementItem(Protocol):
     @property
     def unclear(self) -> Sequence[str]:
         """Titres vendus sans que l'achat soit dans le relevé."""
+        ...
+
+    @property
+    def cancelled(self) -> int:
+        """Opérations annulées ou pas encore faites."""
         ...
 
 

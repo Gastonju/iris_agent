@@ -6,8 +6,10 @@ seule ne le dit pas : c'est l'ensemble du fichier qui le montre.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -26,6 +28,10 @@ _MONTHS = {
     **{"juin": 6, "jun": 6, "juil": 7, "jul": 7, "aug": 8, "aou": 8, "sep": 9, "oct": 10},
     **{"okt": 10, "nov": 11, "dec": 12, "dez": 12},
 }
+_MONTHS_IN_YEAR = 12
+_LETTER = re.compile(r"[^\W\d_]")
+# « 12,50 EUR » : pas plus de lettres qu'une devise.
+_CURRENCY_LETTERS = 3
 _CODE = re.compile(r"(?<![A-Za-z])([A-Z]{3}|GBp|GBx)(?![A-Za-z])")
 _SYMBOLS = {"€": "EUR", "$": "USD", "£": "GBP"}
 
@@ -48,21 +54,50 @@ class Habits:
     Attributes:
         decimal: Signe placé avant les décimales.
         month_first: Vrai si le mois est écrit avant le jour, comme aux États-Unis.
+        is_decimal_sure: Faux si rien dans le fichier ne le prouve.
+        is_order_sure: Faux si rien dans le fichier ne dit si le jour vient avant le mois.
     """
 
     decimal: str = "."
     month_first: bool = False
+    is_decimal_sure: bool = True
+    is_order_sure: bool = True
+
+    def has_two_readings(self, cell: Cell) -> bool:
+        """Vrai pour « 1,234 » dans un fichier où rien ne dit si la virgule sépare des milliers.
+
+        Args:
+            cell: Un nombre.
+        """
+        if self.is_decimal_sure or not isinstance(cell, str):
+            return False
+        digits = _digits(cell)
+        return digits is not None and "." in digits.replace(",", ".") and not _sure_decimal(digits)
+
+    def has_two_days(self, cell: Cell) -> bool:
+        """Vrai pour « 03/05/2026 » dans un fichier où rien ne dit lequel des deux est le jour.
+
+        Args:
+            cell: Une date.
+        """
+        if self.is_order_sure or not isinstance(cell, str) or _ISO_DATE.search(cell):
+            return False
+        found = _NUMERIC_DATE.search(cell)
+        return found is not None and int(found[1]) != int(found[2])
 
     def number(self, cell: Cell) -> float | None:
         """Nombre d'une cellule, avec son signe.
 
         Args:
             cell: La cellule. Une devise peut suivre ou précéder le nombre.
+
+        Returns:
+            Le nombre, `None` s'il n'y en a pas ou s'il est infini.
         """
         if isinstance(cell, date):
             return None
         if isinstance(cell, int | float):
-            return float(cell)
+            return float(cell) if math.isfinite(cell) else None
         found = _NUMBER.search(cell)
         if found is None:
             return None
@@ -72,9 +107,12 @@ class Habits:
         thousands = "." if self.decimal == "," else ","
         digits = digits.replace(thousands, "").replace(self.decimal, ".")
         try:
-            return -float(digits) if is_negative else float(digits)
+            value = float(digits)
         except ValueError:
             return None
+        if not math.isfinite(value):
+            return None
+        return -value if is_negative else value
 
     def day(self, cell: Cell) -> date | None:
         """Date d'une cellule.
@@ -100,21 +138,33 @@ def find_habits(cells: Iterable[Cell]) -> Habits:
     Args:
         cells: Toutes ses cellules.
     """
-    texts = [cell for cell in cells if isinstance(cell, str)]
-    votes = {".": 0, ",": 0}
-    firsts, seconds = [0], [0]
-    for text in texts:
-        numeric_date = _NUMERIC_DATE.search(text)
-        if numeric_date:
+    # Un nombre seul dans sa cellule prouve quelque chose ; le « 1.5 » d'un nom de fonds, non.
+    alone: Counter[str] = Counter()
+    in_words: Counter[str] = Counter()
+    firsts, seconds, has_dotted_day = [0], [0], False
+    for text in cells:
+        if not isinstance(text, str):
+            continue
+        if numeric_date := _NUMERIC_DATE.search(text):
             firsts.append(int(numeric_date[1]))
             seconds.append(int(numeric_date[2]))
-        elif found := _NUMBER.search(text):
-            if mark := _sure_decimal(_NOT_DIGITS.sub("", found[0]).strip("-+−().,")):
-                votes[mark] += 1
-    return Habits(
-        decimal="," if votes[","] > votes["."] else ".",
-        month_first=max(seconds) > 12 >= max(firsts),
-    )
+            # Personne n'écrit « 03.05.2026 » en commençant par le mois.
+            has_dotted_day = has_dotted_day or "." in numeric_date[0]
+        elif (digits := _digits(text)) and (mark := _sure_decimal(digits)):
+            is_alone = len(_LETTER.findall(text)) <= _CURRENCY_LETTERS
+            (alone if is_alone else in_words)[mark] += 1
+    votes = alone or in_words
+    decimal = "," if votes[","] > votes["."] else "."
+    month_first = max(seconds) > _MONTHS_IN_YEAR >= max(firsts)
+    # Là où la virgule précède les décimales, le jour précède toujours le mois.
+    day_first = max(firsts) > _MONTHS_IN_YEAR or has_dotted_day or bool(alone) and decimal == ","
+    return Habits(decimal, month_first, bool(alone), month_first or day_first)
+
+
+def _digits(text: str) -> str | None:
+    """Chiffres, points et virgules du premier nombre d'un texte."""
+    found = _NUMBER.search(text)
+    return None if found is None else _NOT_DIGITS.sub("", found[0]).strip("-+−().,")
 
 
 def _sure_decimal(digits: str) -> str | None:
