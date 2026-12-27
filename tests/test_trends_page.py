@@ -104,6 +104,7 @@ class TestCard:
             "JE00B78CGV99",
             "0,49 % de frais par an",
             "frais à vérifier",
+            "Frais annoncés, sans le coût de l'échange avec la banque",
             "Mesuré avec WisdomTree Brent Crude Oil, sans les dividendes versés, "
             "jusqu'au 24 décembre 2026.",
         ):

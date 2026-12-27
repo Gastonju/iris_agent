@@ -131,11 +131,13 @@ def _companies(directory: Path, today: date, press: PressYear) -> dict[str, tupl
     """Articles de la semaine qui citent une société des idées du jour."""
     path = directory / IDEAS.file_name()
     books = read_books(read_json(path), today) if path.exists() else {}
-    names = {idea.company: idea.name for book in books.values() for idea in book.ideas}
+    ideas = {idea.company: idea for book in books.values() for idea in book.ideas}
+    names = {company: idea.name for company, idea in ideas.items()}
+    tickers = {company: idea.ticker for company, idea in ideas.items()}
     by_text = {title.text: (day, title) for day, title in press.week}
     cited = {
         company: choose_headlines(_shown([by_text[text] for text in texts]))
-        for company, texts in find_names(names, by_text).items()
+        for company, texts in find_names(names, tickers, by_text).items()
     }
     return {company: headlines for company, headlines in cited.items() if headlines}
 

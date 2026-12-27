@@ -48,6 +48,9 @@ class Verdict(StrEnum):
 
     AS_EXPECTED = "as_expected"
     OPPOSITE = "opposite"
+    # Le hasard seul en fait autant une fois sur trois : un signe, pas une conclusion.
+    LEANS_EXPECTED = "leans_expected"
+    LEANS_OPPOSITE = "leans_opposite"
     # Le mouvement ne dépasse pas ce que ce prix fait d'habitude.
     UNCLEAR = "unclear"
 

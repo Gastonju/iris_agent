@@ -1968,7 +1968,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "here will not change any more."
     ),
     "Pétrole": "Oil",
-    "Gaz naturel": "Natural gas",
+    "Gaz naturel américain": "US natural gas",
+    "Gaz naturel européen": "European natural gas",
     "Or": "Gold",
     "Argent (métal)": "Silver",
     "Platine": "Platinum",
@@ -2155,6 +2156,20 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "hours, if your computer is online."
     ),
     (
+        "La source qui relève la presse est en panne. Ton ordinateur n'y est pour rien : "
+        "l'actualité reviendra toute seule."
+    ): (
+        "The source that collects the press is down. Your computer has nothing to do with it: the "
+        "news will come back by itself."
+    ),
+    (
+        "Frais annoncés, sans le coût de l'échange avec la banque qui s'y ajoute chaque année : le "
+        "total est écrit dans le document d'informations clés du produit."
+    ): (
+        "Announced fees, without the cost of the swap with the bank, added every year: the total "
+        "is written in the product's key information document."
+    ),
+    (
         "Un sujet dont on parle n'est pas un sujet qui rapporte. Iris sépare ce que la presse "
         "rapporte, ce qu'on peut en supposer, et ce que les prix ont vraiment fait."
     ): (
@@ -2176,14 +2191,19 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ce qu'on peut en supposer": "What can be assumed from it",
     "Ce que les prix ont fait depuis": "What prices have done since",
     (
-        "« Comme prévu » ou « À l'inverse » : le mouvement dépasse ce que ce prix fait d'habitude, "
-        "une fois retiré celui de toute la bourse. Même « Comme prévu » ne prouve pas que "
-        "l'événement en est la cause."
+        "« Comme prévu » ou « À l'inverse » : le mouvement dépasse nettement ce que ce prix fait "
+        "d'habitude, une fois retiré celui de toute la bourse. « Plutôt » : le hasard en fait "
+        "autant une fois sur trois. Même « Comme prévu » ne prouve pas que l'événement en est la "
+        "cause. Dans une autre devise, le résultat peut changer : le cours de la devise compte "
+        "aussi."
     ): (
-        '"As expected" or "Opposite": the move is bigger than what this price usually does, once '
-        'the whole market\'s move is removed. Even "As expected" does not prove that the event is '
-        "the cause."
+        '"As expected" or "Opposite": the move is clearly bigger than what this price usually '
+        'does, once the whole market\'s move is removed. "Rather": chance alone does as much one '
+        'time in three. Even "As expected" does not prove that the event is the cause. In another '
+        "currency the result can change: the exchange rate counts too."
     ),
+    "Plutôt comme prévu": "Rather as expected",
+    "Plutôt à l'inverse": "Rather the opposite",
     "Ce qui rendrait ces suppositions fausses": "What would make these assumptions wrong",
     "Attendu": "Expected",
     "Prix": "Price",
@@ -2201,13 +2221,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au {day}. "
-        "Iris compte les titres et ne lit pas les articles : un titre peut se tromper, et un même "
-        "texte repris par plusieurs sites n'est compté qu'une fois. La liste des événements et des "
-        "suppositions est écrite d'avance, la même pour tous."
+        "Iris compte les titres et ne lit pas les articles : un titre peut se tromper. Elle les "
+        "range d'après leurs mots : environ un sur quinze est mal rangé. Un même titre repris par "
+        "plusieurs sites n'est compté qu'une fois, sauf s'il est réécrit. La liste des événements "
+        "et des suppositions est écrite d'avance, la même pour tous."
     ): (
         "Based on {titles} headlines in English, read on {sites} sites around the world up to "
-        "{day}. Iris counts headlines and does not read the articles: a headline can be wrong, and "
-        "the same text carried by several sites is counted once. The list of events and "
+        "{day}. Iris counts headlines and does not read the articles: a headline can be wrong. It "
+        "sorts them by their words: about one in fifteen is in the wrong place. The same headline "
+        "carried by several sites is counted once, unless it is rewritten. The list of events and "
         "assumptions is written in advance, the same for everyone."
     ),
     "On commence à en parler": "Starting to be noticed",

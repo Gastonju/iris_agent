@@ -56,6 +56,7 @@ _LINKS = "links"
 # En dessous de 20 % d'écart, la Bourse n'est ni calme ni agitée.
 _AGITATED, _QUIET = 1.2, 0.8
 _FASHION = "fashion"
+_CONTRACTS = "contracts"
 _FASHION_STUDY = "https://www.nber.org/papers/w28369"
 
 # Textes sources en français, à traduire avec `tr()`.
@@ -68,7 +69,8 @@ KIND_LABELS = {
 }
 TOPIC_LABELS = {
     "oil": "Pétrole",
-    "gas": "Gaz naturel",
+    "gas": "Gaz naturel américain",
+    "european_gas": "Gaz naturel européen",
     "gold": "Or",
     "silver": "Argent (métal)",
     "platinum": "Platine",
@@ -130,7 +132,7 @@ CAVEAT_TEXTS = {
         "{world}."
     ),
     "shaky": "Son prix bouge {times} fois plus que le fonds Monde, à la hausse comme à la baisse.",
-    "contracts": (
+    _CONTRACTS: (
         "Ces produits suivent des contrats à terme, pas la matière elle-même : leur résultat peut "
         "s'éloigner beaucoup du prix dont parlent les journaux."
     ),
@@ -483,6 +485,12 @@ class TrendsPage(QWidget):
         if trend.products:
             add(tr("Produits à étudier"), ())
             layout.addLayout(self._products(trend))
+        if trend.products and _CONTRACTS in trend.caveats:
+            fees = tr(
+                "Frais annoncés, sans le coût de l'échange avec la banque qui s'y ajoute chaque "
+                "année : le total est écrit dans le document d'informations clés du produit."
+            )
+            layout.addWidget(make_paragraph(fees, theme.slate_600, size=12))
         layout.addWidget(make_paragraph(_origin(trend), theme.slate_500, size=11))
         if _FASHION in trend.caveats:
             layout.addWidget(self._study())

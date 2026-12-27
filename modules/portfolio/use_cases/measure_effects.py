@@ -15,8 +15,9 @@ from modules.portfolio.use_cases.follow_prices import common_steps, measure_gain
 from modules.portfolio.use_cases.measure_trends import Followed
 
 _FEWEST_STEPS = 60
-# Écart-type de ce que ce prix fait d'habitude en autant de jours : en dessous, rien d'inhabituel.
-_CLEAR = 1.0
+# En écarts-types de ce que ce prix fait d'habitude en autant de jours. Le hasard dépasse un
+# écart-type une fois sur trois, et deux une fois sur vingt.
+_LEANING, _CLEAR = 1.0, 2.0
 
 
 def measure_effects(
@@ -66,11 +67,16 @@ def _measure_move(
     usual = statistics.linear_regression([w for _, w in steps], [own for own, _ in steps])
     noise = statistics.stdev(own - usual.slope * w for own, w in steps) * math.sqrt(len(recent))
     own_move = math.log1p(ours.value) - usual.slope * math.log1p(theirs.value)
-    if not noise or abs(own_move) < _CLEAR * noise:
-        verdict = Verdict.UNCLEAR
-    else:
-        verdict = Verdict.AS_EXPECTED if (own_move > 0) == rises else Verdict.OPPOSITE
-    return Move(ours.value, theirs.value, verdict)
+    return Move(ours.value, theirs.value, _judge(own_move if rises else -own_move, noise))
+
+
+def _judge(move: float, noise: float) -> Verdict:
+    """Compare un mouvement, compté dans le sens attendu, à ce que ce prix fait d'habitude."""
+    if not noise or abs(move) < _LEANING * noise:
+        return Verdict.UNCLEAR
+    if abs(move) < _CLEAR * noise:
+        return Verdict.LEANS_EXPECTED if move > 0 else Verdict.LEANS_OPPOSITE
+    return Verdict.AS_EXPECTED if move > 0 else Verdict.OPPOSITE
 
 
 def _from(prices: Mapping[date, float], since: date) -> dict[date, float]:

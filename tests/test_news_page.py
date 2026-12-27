@@ -173,9 +173,16 @@ class TestSafety:
 
 
 class TestNothingToShow:
-    def test_nothing_received(self, make: Make) -> None:
+    def test_a_source_down_is_not_blamed_on_the_connection(self, make: Make) -> None:
         said = shown_text(_page(make()))
-        assert "Pas d'actualité récente" in said and "Il réessaiera tout seul" in said
+        assert "Pas d'actualité récente" in said and "Ton ordinateur n'y est pour rien" in said
+        assert "connecté à Internet" not in said
+
+    def test_nothing_received_at_all(self, make: Make) -> None:
+        module = make()
+        module._known = type(module._known)()
+        said = shown_text(_page(module))
+        assert "Pas d'actualité récente" in said and "connecté à Internet" in said
 
     def test_old_news_is_not_news(self, make: Make) -> None:
         page = _page(make(news_book(), today=TODAY + timedelta(days=15)))

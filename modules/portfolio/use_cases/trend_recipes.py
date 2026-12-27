@@ -3,7 +3,8 @@
 Les produits ont été choisis le 26 décembre 2026 parmi ceux qui s'échangent sur une bourse dont les
 cours peuvent être redonnés, en gardant les plus échangés. Aucun ne multiplie les mouvements, aucun
 ne parie sur la baisse. Le premier de la liste donne le prix du sujet ; si ses cours sont
-inutilisables, c'est le suivant.
+inutilisables, c'est le suivant du même marché. Un produit d'un marché voisin (le blé pour les
+produits agricoles) est proposé, mais ne donne jamais ce prix : le sujet changerait sans le dire.
 """
 
 from __future__ import annotations
@@ -23,28 +24,38 @@ class Recipe:
         caveats: Pièges qui ne dépendent pas des cours.
         products: Nom de chaque produit coté, par code ISIN.
         currency: Code de la devise, pour ce qui n'a pas de produit.
+        neighbours: Codes des produits d'un marché voisin, qui ne donnent jamais le prix du sujet.
     """
 
     kind: TrendKind
     caveats: tuple[Caveat, ...]
     products: Mapping[str, str]
     currency: str = ""
+    neighbours: frozenset[str] = frozenset()
+
+    @property
+    def measures(self) -> tuple[str, ...]:
+        """Codes des produits qui peuvent donner le prix du sujet, dans l'ordre à essayer."""
+        return tuple(isin for isin in self.products if isin not in self.neighbours)
 
 
-def _contracts(products: Mapping[str, str]) -> Recipe:
-    return Recipe(TrendKind.RAW_MATERIAL, (Caveat.CONTRACTS, Caveat.NO_INCOME), products)
+def _contracts(products: Mapping[str, str], *neighbours: str) -> Recipe:
+    caveats = (Caveat.CONTRACTS, Caveat.NO_INCOME)
+    return Recipe(TrendKind.RAW_MATERIAL, caveats, products, neighbours=frozenset(neighbours))
 
 
 def _metal(products: Mapping[str, str]) -> Recipe:
     return Recipe(TrendKind.RAW_MATERIAL, (Caveat.NO_INCOME,), products)
 
 
-def _sector(products: Mapping[str, str]) -> Recipe:
-    return Recipe(TrendKind.SECTOR, (Caveat.ONE_SECTOR,), products)
+def _sector(products: Mapping[str, str], *neighbours: str) -> Recipe:
+    caveats = (Caveat.ONE_SECTOR,)
+    return Recipe(TrendKind.SECTOR, caveats, products, neighbours=frozenset(neighbours))
 
 
-def _fashion(products: Mapping[str, str]) -> Recipe:
-    return Recipe(TrendKind.SECTOR, (Caveat.FASHION, Caveat.ONE_SECTOR), products)
+def _fashion(products: Mapping[str, str], *neighbours: str) -> Recipe:
+    caveats = (Caveat.FASHION, Caveat.ONE_SECTOR)
+    return Recipe(TrendKind.SECTOR, caveats, products, neighbours=frozenset(neighbours))
 
 
 def _country(products: Mapping[str, str]) -> Recipe:
@@ -55,8 +66,8 @@ def _countries(products: Mapping[str, str]) -> Recipe:
     return Recipe(TrendKind.COUNTRY, (Caveat.MANY_COUNTRIES,), products)
 
 
-def _bonds(products: Mapping[str, str]) -> Recipe:
-    return Recipe(TrendKind.BOND, (Caveat.RATES,), products)
+def _bonds(products: Mapping[str, str], *neighbours: str) -> Recipe:
+    return Recipe(TrendKind.BOND, (Caveat.RATES,), products, neighbours=frozenset(neighbours))
 
 
 def _currency(code: str) -> Recipe:
@@ -67,16 +78,13 @@ RECIPES: Mapping[Topic, Recipe] = {
     Topic.OIL: _contracts(
         {
             "JE00B78CGV99": "WisdomTree Brent Crude Oil",
-            "GB00B15KXV33": "WisdomTree WTI Crude Oil",
             "IE00BVFZGD11": "WisdomTree Bloomberg Brent Crude Oil",
-        }
+            "GB00B15KXV33": "WisdomTree WTI Crude Oil",
+        },
+        "GB00B15KXV33",
     ),
-    Topic.GAS: _contracts(
-        {
-            "JE00BN7KB334": "WisdomTree Natural Gas",
-            "XS2872233403": "WisdomTree European Natural Gas",
-        }
-    ),
+    Topic.GAS: _contracts({"JE00BN7KB334": "WisdomTree Natural Gas"}),
+    Topic.EUROPEAN_GAS: _contracts({"XS2872233403": "WisdomTree European Natural Gas"}),
     Topic.GOLD: _metal(
         {
             "FR0013416716": "Amundi Physical Gold ETC",
@@ -96,13 +104,15 @@ RECIPES: Mapping[Topic, Recipe] = {
         {
             "GB00B15KYH63": "WisdomTree Agriculture",
             "JE00BN7KB664": "WisdomTree Wheat",
-        }
+        },
+        "JE00BN7KB664",
     ),
     Topic.ENERGY: _sector(
         {
             "LU1834988278": "Amundi STOXX Europe 600 Energy Screened UCITS ETF Acc",
             "IE000J0LN0R5": "Amundi S&P World Energy Screened UCITS ETF Acc",
-        }
+        },
+        "IE000J0LN0R5",
     ),
     Topic.GOLD_MINERS: _sector(
         {
@@ -169,13 +179,16 @@ RECIPES: Mapping[Topic, Recipe] = {
             "IE000YYE6WK5": "VanEck Defense UCITS ETF",
             "IE0002Y8CX98": "WisdomTree Europe Defence UCITS ETF Acc",
             "LU3047998896": "BNP Paribas Easy Bloomberg Europe Defense UCITS ETF",
-        }
+        },
+        "IE0002Y8CX98",
+        "LU3047998896",
     ),
     Topic.HEALTH: _sector(
         {
             "LU0533033238": "Amundi MSCI World Health Care UCITS ETF Acc",
             "LU1834986900": "Amundi STOXX Europe 600 Healthcare UCITS ETF Acc",
-        }
+        },
+        "LU1834986900",
     ),
     Topic.BIOTECH: _sector({"IE00BQ70R696": "Invesco NASDAQ Biotech UCITS ETF Acc"}),
     Topic.BANKS: _sector(
@@ -260,13 +273,15 @@ RECIPES: Mapping[Topic, Recipe] = {
         {
             "LU1287023185": "Amundi Euro Government Bond 7-10Y UCITS ETF Acc",
             "LU1287023268": "Amundi Euro Government Bond 15+Y UCITS ETF Acc",
-        }
+        },
+        "LU1287023268",
     ),
     Topic.AMERICAN_BONDS: _bonds(
         {
             "LU1407887915": "Amundi US Treasury Bond 7-10Y UCITS ETF Acc",
             "LU1407890620": "Amundi US Treasury Bond Long Dated UCITS ETF Dist",
-        }
+        },
+        "LU1407890620",
     ),
     Topic.EURO: _currency("EUR"),
     Topic.DOLLAR: _currency("USD"),

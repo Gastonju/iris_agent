@@ -23,7 +23,9 @@ class Topic(StrEnum):
     """Ce qu'Iris suit. La liste est fixe : un sujet qui déçoit n'en disparaît pas."""
 
     OIL = "oil"
+    # Celui des États-Unis. Le gaz voyage mal : son prix ne suit pas celui de l'Europe.
     GAS = "gas"
+    EUROPEAN_GAS = "european_gas"
     GOLD = "gold"
     SILVER = "silver"
     PLATINUM = "platinum"

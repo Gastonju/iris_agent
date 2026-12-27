@@ -78,6 +78,8 @@ STAGE_TEXTS = {
 VERDICT_LABELS = {
     "as_expected": "Comme prévu",
     "opposite": "À l'inverse",
+    "leans_expected": "Plutôt comme prévu",
+    "leans_opposite": "Plutôt à l'inverse",
     "unclear": "Pas net",
 }
 # Pour chaque événement : son nom, le mécanisme, et ce qui rendrait la suite fausse.
@@ -139,6 +141,12 @@ def why_no_news(portfolio: PortfolioControls) -> tuple[str, str] | None:
         return None
     if portfolio.status is ModuleStatus.STARTING:
         return tr("Iris va chercher l'actualité…"), ""
+    if portfolio.trends is not None and not portfolio.are_trends_outdated:
+        # Le reste est bien arrivé : ce n'est pas la connexion de la personne.
+        return tr("Pas d'actualité récente"), tr(
+            "La source qui relève la presse est en panne. Ton ordinateur n'y est pour rien : "
+            "l'actualité reviendra toute seule."
+        )
     return tr("Pas d'actualité récente"), tr(
         "Iris n'a rien reçu ces derniers jours. Il réessaiera tout seul dans quelques heures, si "
         "ton ordinateur est connecté à Internet."
@@ -278,9 +286,11 @@ class NewsPage(QWidget):
         self._add_block(layout, tr("Ce que les prix ont fait depuis"))
         layout.addLayout(self._effects(event.effects))
         note = tr(
-            "« Comme prévu » ou « À l'inverse » : le mouvement dépasse ce que ce prix fait "
-            "d'habitude, une fois retiré celui de toute la bourse. Même « Comme prévu » ne prouve "
-            "pas que l'événement en est la cause."
+            "« Comme prévu » ou « À l'inverse » : le mouvement dépasse nettement ce que ce prix "
+            "fait d'habitude, une fois retiré celui de toute la bourse. « Plutôt » : le hasard en "
+            "fait autant une fois sur trois. Même « Comme prévu » ne prouve pas que l'événement en "
+            "est la cause. Dans une autre devise, le résultat peut changer : le cours de la devise "
+            "compte aussi."
         )
         layout.addWidget(make_paragraph(note, theme.slate_500, size=11))
         self._add_block(layout, tr("Ce qui rendrait ces suppositions fausses"))
@@ -421,9 +431,10 @@ class NewsPage(QWidget):
         layout.setSpacing(8)
         limits = tr(
             "D'après {titles} titres en anglais, lus sur {sites} sites du monde entier jusqu'au "
-            "{day}. Iris compte les titres et ne lit pas les articles : un titre peut se tromper, "
-            "et un même texte repris par plusieurs sites n'est compté qu'une fois. La liste des "
-            "événements et des suppositions est écrite d'avance, la même pour tous."
+            "{day}. Iris compte les titres et ne lit pas les articles : un titre peut se tromper. "
+            "Elle les range d'après leurs mots : environ un sur quinze est mal rangé. Un même "
+            "titre repris par plusieurs sites n'est compté qu'une fois, sauf s'il est réécrit. La "
+            "liste des événements et des suppositions est écrite d'avance, la même pour tous."
         ).format(
             titles=number(book.titles, 0),
             sites=number(book.sites, 0),

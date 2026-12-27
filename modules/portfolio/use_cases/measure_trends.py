@@ -163,7 +163,7 @@ def _follow(
         candidates = [("", known)]
     else:
         candidates = [
-            (isin, convert_closes(prices.get(isin, {}), to_currency)) for isin in recipe.products
+            (isin, convert_closes(prices.get(isin, {}), to_currency)) for isin in recipe.measures
         ]
     for isin, found in candidates:
         recent = _recent(found)

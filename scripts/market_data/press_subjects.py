@@ -13,12 +13,33 @@ from modules.portfolio.entities.news import Event
 from modules.portfolio.entities.trend import Topic
 
 # À augmenter dès qu'un motif change : les jours comptés avec l'ancien sont alors relus.
-READING = 1
+READING = 2
 
 _ARTIFICIAL_INTELLIGENCE = r"\bA\.?I\.?\b(?! Jazeera)"
-_BIG_MONEY = r"(?i:\b(?:b|tr)illions?\b|\d ?bn\b|\bcapex\b|\bspending\b|\bpower demand\b)"
+# « 226 billion parameters » compte la taille d'un modèle, pas de l'argent.
+_NOT_MONEY = (
+    r"(?![ -](?:param|token|user|gallon|lit(?:er|re)|people|view|download|device|transistor|quer"
+    r"|message|time|year|record|image|video|password)\w*)"
+)
+_BIG_MONEY = (
+    rf"(?i:\b(?:b|tr)illions?\b{_NOT_MONEY}|\d ?bn\b|\bcapex\b|\bspending\b|\bpower demand\b)"
+)
 _DATA_CENTRES = r"(?i:\bdata cent(?:er|re)s?\b|\bhyperscalers?\b|\bnvidia\b|\bopenai\b)"
 _RATES = r"(?:interest |key |policy |benchmark |repo |main )rates?"
+# « Rate hike » est aussi une hausse du prix de l'eau ou de l'électricité.
+_BILLS = (
+    r"(?!.*\b(?:utilit\w+|water|sewer|electric\w*|insur\w*|premiums?|ratepayers?|customers?"
+    r"|\w*power|hydro|natural gas|xcel|peco|duke energy|pg&e|city council|savings rate)\b)"
+)
+_GAS = r"natural gas|f?lng|gas (?:suppl|storage|pipeline|field|export|import|market)\w*"
+_EUROPE = (
+    r"europe\w*|eu|ttf|dutch|netherlands|german\w*|brit(?:ain|ish)|uk|norw\w+|ital\w+|fr(?:ance|ench)"
+    r"|spain|spanish|nord stream|russia\w*|ukrain\w*"
+)
+_AMERICA = (
+    r"henry hub|u\.s\.?|america\w*|united states|texas|permian|appalachia\w*|marcellus|haynesville"
+    r"|louisiana|eia"
+)
 _CHIPS = r"(?:chips?|semiconductors?|nvidia|asml|rare[- ]earths?|critical minerals?)"
 _BAN = r"(?:ban(?:s|ned)?|curbs?|restrict\w*|smuggl\w*|export (?:control|rule|licen[cs]e)s?)"
 
@@ -35,8 +56,15 @@ TOPICS: Mapping[Topic, re.Pattern[str]] = {
         r"|field|giant|compan|major|rig|sanction|futures)\w*|(?:price|barrel)s? of oil"
         r"|oil (?:rises|falls|jumps|drops|slips|gains|climbs|surges|soars|slides|steady|settles)"
     ),
-    Topic.GAS: _words(
-        r"natural gas|f?lng|gas (?:suppl|storage|pipeline|field|export|import|market)\w*"
+    Topic.GAS: re.compile(
+        rf"(?i)^(?=.*\b(?:{_GAS})\b)(?=.*\b(?:(?-i:US\b)|(?:{_AMERICA})(?!\w)))"
+        # Sans pays, le prix du gaz est en anglais celui de New York.
+        rf"|^(?!.*\b(?:{_EUROPE})\b).*\bnatural gas (?:price|futures|forward|inventor)"
+    ),
+    # Le gaz liquéfié voyage par bateau : ce qui arrive au Qatar fait aussi le prix en Europe.
+    Topic.EUROPEAN_GAS: re.compile(
+        rf"(?i)\b(?:f?lng|ttf)\b"
+        rf"|^(?=.*\b(?:{_GAS}|gas prices?)\b)(?=.*\b(?:{_EUROPE}|qatar\w*)\b)"
     ),
     Topic.GOLD: _words(
         r"bullion|price of gold|gold (?:price|rate|hits|record|rall|falls|slips|rises|steadies"
@@ -87,7 +115,8 @@ TOPICS: Mapping[Topic, re.Pattern[str]] = {
         r"quantum (?:comput|technolog|chip|processor|physics|science|research|startup|stock)\w*"
     ),
     Topic.SPACE: _words(
-        r"spacex|satellites?|starlink|starship|nasa|blue origin|rocket (?:launch|lab|engine)"
+        r"spacex|satellites?(?! (?:town|cit|campus|office|clinic|tv|radio))|starlink"
+        r"|starship|nasa|blue origin|rocket (?:launch|lab|engine)"
         r"|space (?:industry|station|launch|agency|economy|force|mission)"
     ),
     Topic.ROBOTICS: re.compile(
@@ -107,7 +136,7 @@ TOPICS: Mapping[Topic, re.Pattern[str]] = {
         r"|desalination|wastewater|drought"
     ),
     Topic.LUXURY: re.compile(
-        r"(?i)\b(?:lvmh|kering|gucci|herm[eè]s|richemont|louis vuitton"
+        r"(?i)\b(?:lvmh|kering|gucci|(?<!federated )herm[eè]s|richemont|louis vuitton"
         r"|luxury (?:brand|goods|market|sales|group|fashion|sector|retail)\w*)\b(?!.*\bmane\b)"
     ),
 }
@@ -121,23 +150,27 @@ EVENTS: Mapping[Event, re.Pattern[str]] = {
         rf"(?:{_ARTIFICIAL_INTELLIGENCE}|{_DATA_CENTRES}).*{_BIG_MONEY}"
         rf"|{_BIG_MONEY}.*(?:{_ARTIFICIAL_INTELLIGENCE}|{_DATA_CENTRES})"
     ),
-    Event.RATE_CUTS: _words(
+    Event.RATE_CUTS: re.compile(
+        rf"(?i)^{_BILLS}.*\b(?:"
         r"(?<!crime )(?<!tax )rate[- ]cuts?"
         rf"|(?:cut|lower|slash|reduc|trim)\w* (?:its |the )?{_RATES}"
-        r"|interest rates? cut"
+        r"|interest rates? cut)\b"
     ),
-    Event.RATE_HIKES: _words(
+    Event.RATE_HIKES: re.compile(
+        rf"(?i)^{_BILLS}.*\b(?:"
         rf"rate[- ]hikes?|(?:hik|rais|lift|increas)\w* (?:its |the )?{_RATES}"
-        r"|(?:interest|repo|policy|key|bank) rates? (?:hike|rise|increase)s?"
+        r"|(?:interest|repo|policy|key|bank) rates? (?:hike|rise|increase)s?)\b"
     ),
     Event.TRADE_WAR: re.compile(
         r"(?i)\btrade (?:war|tension|dispute)s?\b|(?<!power )(?<!electricity )\btariffs?\b"
         r"(?!.*\b(?:electric\w*|power|water|telecom|bus|taxi|grid|energy|hotel)\b)"
     ),
     Event.CHIP_CURBS: _words(rf"{_CHIPS}\b.*\b{_BAN}|export {_BAN}\b.*\b{_CHIPS}"),
-    Event.REARMAMENT: _words(
+    Event.REARMAMENT: re.compile(
+        r"(?i)^(?!.*\b(?:fc|premier league|transfer|striker|midfield\w*|man (?:united|city|utd)"
+        r"|arsenal|chelsea|liverpool|tottenham)\b).*\b(?:"
         r"(?:defen[cs]e|military|nato) (?:spending|budget|expenditure|procurement|contract)s?"
-        r"|rearm(?:ament|ing|s)?|nato\b.*\bgdp"
+        r"|rearm(?:ament|ing|s)?|nato\b.*\bgdp)\b"
     ),
 }
 # Sites dont un article peut être proposé : agences, journaux et presse spécialisée reconnus. Les
