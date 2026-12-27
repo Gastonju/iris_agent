@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.focus_guard import constants, widgets
@@ -518,10 +518,19 @@ def _texts(popup: Capsule) -> tuple[str, ...]:
 
 
 def test_every_popup_speaks_english_when_iris_does(
-    qt_app: QApplication, in_language: Callable[[str], None]
+    qt_app: QApplication, in_language: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Modules déjà importés en français : un texte lu à l'import resterait en français."""
     del qt_app
+    cut_line = Capsule._build_line
+
+    def _whole_line(
+        popup: Capsule, text: str, font: QFont, width: int, parent: QWidget | None = None
+    ) -> QLabel:
+        # Selon la police du système, « 10 min on Instagram » peut finir par « … ».
+        return cut_line(popup, text, font, width * 10, parent)
+
+    monkeypatch.setattr(Capsule, "_build_line", _whole_line)
     in_language("en")
     minutes = constants.ALERT_SNOOZE_MINUTES
     video = _alert("Funny cats - YouTube", "YouTube")

@@ -158,6 +158,9 @@ class EarDownload(QObject):
             self.changed.emit()
 
     def _on_ended(self, succeeded: bool) -> None:
+        if self.share is None:
+            # Fini juste avant l'arrêt. L'annoncer ferait écrire l'enregistrement, Tutor éteint.
+            return
         self.share, self.has_failed = None, not succeeded
         self.changed.emit()
 
