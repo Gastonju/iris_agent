@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from datetime import date
+
 import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QFontDatabase
@@ -9,14 +12,32 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from modules.focus_guard import constants, widgets
 from modules.focus_guard.capsule import Capsule
-from modules.focus_guard.detector import DistractionAlert
+from modules.focus_guard.detector import (
+    DistractionAlert,
+    build_break_reminder_message,
+    build_end_of_day_summary_message,
+)
+from modules.focus_guard.entities.activity_summary import DailySummary
+from modules.focus_guard.pomodoro import (
+    PomodoroPhase,
+    build_cycles_finished_message,
+    build_phase_change_message,
+)
 from modules.focus_guard.widgets import (
     CyclesFinishedNotification,
     DistractionNotification,
     InfoNotification,
     PutAwayNotification,
 )
+from shared.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, translator
 from shared.ui_theme.theme import THEMES, Theme
+
+
+@pytest.fixture
+def in_language() -> Iterator[Callable[[str], None]]:
+    """Change la langue d'Iris pour ce test seulement."""
+    yield translator.set_language
+    translator.set_language(DEFAULT_LANGUAGE)
 
 
 def _alert(
@@ -336,11 +357,15 @@ def test_put_away_popup_names_the_site_rather_than_the_video(qt_app: QApplicatio
     assert popup._title_label.text() == "Encore YouTube ?"
 
 
+@pytest.mark.parametrize("language", SUPPORTED_LANGUAGES)
 @pytest.mark.parametrize("site_scope", [None, *constants.SITE_SCOPE_KEYWORDS.values()])
-def test_no_button_overflows_the_capsule(qt_app: QApplication, site_scope: str | None) -> None:
+def test_no_button_overflows_the_capsule(
+    qt_app: QApplication, in_language: Callable[[str], None], site_scope: str | None, language: str
+) -> None:
     """Trois petits boutons côte à côte : aucun ne doit sortir du cadre ni être écrasé."""
     if "Segoe UI" not in QFontDatabase.families():
         pytest.skip("largeurs vérifiables seulement avec la vraie police de l'app")
+    in_language(language)
     popup = DistractionNotification(_alert(app_label="Titre de page", site_scope=site_scope))
     popup.setGeometry(popup._full_rect)
     popup._show_opened_content()
@@ -479,3 +504,93 @@ def test_double_clicking_a_capsule_button_only_acts_once(qt_app: QApplication) -
     _button(popup, "Reprendre le travail").click()
 
     assert minimize_requested == [True]
+
+
+def _texts(popup: Capsule) -> tuple[str, ...]:
+    """Ce qu'on lit sur une capsule : aperçu, titre, phrase, puis boutons."""
+    buttons = [button.text() for button in popup.findChildren(QPushButton)]
+    return (
+        popup._preview_label.text(),
+        popup._title_label.text(),
+        popup._phrase_label.text(),
+        *buttons,
+    )
+
+
+def test_every_popup_speaks_english_when_iris_does(
+    qt_app: QApplication, in_language: Callable[[str], None]
+) -> None:
+    """Modules déjà importés en français : un texte lu à l'import resterait en français."""
+    del qt_app
+    in_language("en")
+    minutes = constants.ALERT_SNOOZE_MINUTES
+    video = _alert("Funny cats - YouTube", "YouTube")
+    alert_buttons = (
+        "Back to work",
+        "Close the distraction",
+        "It's work",
+        f"Ignore {minutes} min",
+    )
+
+    assert _texts(DistractionNotification(_alert())) == (
+        "10 min on Instagram",
+        "On Instagram",
+        "Back to work?",
+        *alert_buttons,
+    )
+    assert _texts(DistractionNotification(_alert(level=1)))[1:3] == (
+        "Still on Instagram",
+        "It's still going. Close this tab and get back to it.",
+    )
+    assert _texts(DistractionNotification(_alert(level=2)))[1:3] == (
+        "Last reminder",
+        "Stop. Get back to work now.",
+    )
+    assert _texts(DistractionNotification(video))[-1] == f"Ignore YouTube {minutes} min"
+    assert _texts(PutAwayNotification(video)) == (
+        "YouTube again?",
+        "YouTube again?",
+        "Do you need it for work? Iris will remember.",
+        "It's work",
+        "OK",
+    )
+    assert _texts(CyclesFinishedNotification(*build_cycles_finished_message(1), 4)) == (
+        "Cycle finished",
+        "Cycle finished",
+        "Well done! Start another cycle?",
+        "New cycle",
+        "Stop",
+    )
+
+
+def test_every_message_speaks_english_when_iris_does(in_language: Callable[[str], None]) -> None:
+    in_language("en")
+    day = date(2026, 12, 21)
+    empty = DailySummary(day, 0, 0, 0, (), (), ())
+    busy = DailySummary(day, 90 * 60, 30 * 60, 2, (), (), ())
+
+    assert build_cycles_finished_message(3) == (
+        "3 cycles finished",
+        "Well done! Start another set?",
+    )
+    assert build_phase_change_message(PomodoroPhase.WORK, 25 * 60, 2, 4) == (
+        "Back to work",
+        "Session 2 of 4: 25 min of focus.",
+    )
+    assert build_phase_change_message(PomodoroPhase.SHORT_BREAK, 5 * 60, 1, 4) == (
+        "Short break",
+        "5 min to catch your breath before the next session.",
+    )
+    assert build_phase_change_message(PomodoroPhase.LONG_BREAK, 15 * 60, 4, 4) == (
+        "Long break",
+        "15 min of real rest, well deserved.",
+    )
+    assert build_break_reminder_message(90 * 60) == (
+        "Take a break",
+        "1 h 30 without a pause. Stretch or step away for a moment.",
+    )
+    assert build_end_of_day_summary_message(empty) == ("Day finished", "Nothing tracked today.")
+    assert build_end_of_day_summary_message(busy) == (
+        "Day finished",
+        "1 h 30 of focus, 30 min of distraction (75% focused, 2 alert(s)).",
+    )

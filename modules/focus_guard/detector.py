@@ -1,4 +1,4 @@
-"""Détection de distraction : logique pure, sans dépendance PySide6/Win32.
+"""Détection de distraction : logique pure, sans interface ni Win32.
 
 Deux étages : `categorize()` (niveau 1, mots-clés locaux, gratuit, à chaque
 poll) catégorise une fenêtre ; `DistractionDetector` cumule le temps passé en
@@ -18,6 +18,7 @@ from enum import StrEnum
 from modules.focus_guard import constants
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.window_watcher import ActiveWindow
+from shared.i18n import tr
 
 # Chrome (et d'autres apps à badge, type Outlook/Slack) préfixe le titre de
 # fenêtre par un compteur de notifications non lues ("(15631) Titre de la
@@ -242,6 +243,7 @@ def is_within_work_hours(
     return start_h <= moment.hour < end_h
 
 
+# Traduits à l'affichage : la langue peut changer pendant qu'Iris tourne.
 _ALERT_TITLES: tuple[str, ...] = ("Sur {x}", "Toujours sur {x}", "Dernier rappel")
 _ALERT_PHRASES: tuple[str, ...] = (
     "On se remet au travail ?",
@@ -309,7 +311,7 @@ def build_alert_message(label: str, site_scope: str | None, level: int) -> tuple
     """
     index = min(level, len(_ALERT_TITLES) - 1)
     x = site_scope if site_scope is not None else label
-    return _ALERT_TITLES[index].format(x=x), _ALERT_PHRASES[index]
+    return tr(_ALERT_TITLES[index]).format(x=x), tr(_ALERT_PHRASES[index])
 
 
 def build_put_away_message(name: str) -> tuple[str, str]:
@@ -321,7 +323,10 @@ def build_put_away_message(name: str) -> tuple[str, str]:
     Returns:
         Le couple (titre, phrase).
     """
-    return f"Encore {name} ?", "Tu en as besoin pour travailler ? Iris s'en souviendra."
+    return (
+        tr("Encore {name} ?").format(name=name),
+        tr("Tu en as besoin pour travailler ? Iris s'en souviendra."),
+    )
 
 
 def build_end_of_day_summary_message(summary: DailySummary) -> tuple[str, str]:
@@ -333,14 +338,18 @@ def build_end_of_day_summary_message(summary: DailySummary) -> tuple[str, str]:
     Returns:
         Le couple (titre, phrase) : temps productif/distrayant et alertes du jour.
     """
-    title = "Journée terminée"
+    title = tr("Journée terminée")
     if summary.tracked_seconds == 0:
-        return title, "Aucune activité suivie aujourd'hui."
-    productive = format_duration(summary.productive_seconds)
-    distracting = format_duration(summary.distracting_seconds)
-    return title, (
-        f"{productive} de concentration, {distracting} de distraction "
-        f"({summary.concentration_pct} % de concentration, {summary.alert_count} alerte(s))."
+        return title, tr("Aucune activité suivie aujourd'hui.")
+    phrase = tr(
+        "{productive} de concentration, {distracting} de distraction "
+        "({percent} % de concentration, {alerts} alerte(s))."
+    )
+    return title, phrase.format(
+        productive=format_duration(summary.productive_seconds),
+        distracting=format_duration(summary.distracting_seconds),
+        percent=summary.concentration_pct,
+        alerts=summary.alert_count,
     )
 
 
@@ -353,8 +362,8 @@ def build_break_reminder_message(streak_seconds: int) -> tuple[str, str]:
     Returns:
         Le couple (titre, phrase), mentionnant la durée écoulée.
     """
-    duration = format_duration(streak_seconds)
-    return "Fais une pause", f"Ça fait {duration} sans coupure. Étire-toi ou décroche un instant."
+    phrase = tr("Ça fait {duration} sans coupure. Étire-toi ou décroche un instant.")
+    return tr("Fais une pause"), phrase.format(duration=format_duration(streak_seconds))
 
 
 @dataclass

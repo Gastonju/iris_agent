@@ -16,6 +16,7 @@ from enum import StrEnum
 
 from modules.focus_guard import constants
 from modules.focus_guard.detector import format_duration
+from shared.i18n import tr
 
 
 class PomodoroPhase(StrEnum):
@@ -202,11 +203,14 @@ def build_phase_change_message(
     """
     duration = format_duration(duration_s)
     if phase is PomodoroPhase.SHORT_BREAK:
-        return "Pause courte", f"{duration} pour souffler avant de reprendre."
+        phrase = tr("{duration} pour souffler avant de reprendre.")
+        return tr("Pause courte"), phrase.format(duration=duration)
     if phase is PomodoroPhase.LONG_BREAK:
-        return "Pause longue", f"{duration} de vraie coupure, bien mérité."
-    return "Au travail", (
-        f"Session {session} sur {max(session, sessions_per_cycle)} : {duration} de concentration."
+        phrase = tr("{duration} de vraie coupure, bien mérité.")
+        return tr("Pause longue"), phrase.format(duration=duration)
+    phrase = tr("Session {session} sur {total} : {duration} de concentration.")
+    return tr("Au travail"), phrase.format(
+        session=session, total=max(session, sessions_per_cycle), duration=duration
     )
 
 
@@ -220,5 +224,8 @@ def build_cycles_finished_message(cycles: int) -> tuple[str, str]:
         Le couple (titre, question).
     """
     if cycles == 1:
-        return "Cycle terminé", "Bravo ! On repart pour un nouveau cycle ?"
-    return f"{cycles} cycles terminés", "Bravo ! On repart pour une nouvelle série ?"
+        return tr("Cycle terminé"), tr("Bravo ! On repart pour un nouveau cycle ?")
+    return (
+        tr("{cycles} cycles terminés").format(cycles=cycles),
+        tr("Bravo ! On repart pour une nouvelle série ?"),
+    )

@@ -515,7 +515,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Quand Iris se trompe, clique « C'est du travail » sur l'alerte : elle ne "
         "signalera plus cette page ou cette appli."
     ): (
-        "When Iris gets it wrong, click “C'est du travail” on the alert: it will stop "
+        "When Iris gets it wrong, click “It's work” on the alert: it will stop "
         "flagging that page or app."
     ),
     "Retirer": "Remove",
@@ -577,6 +577,51 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (
         "Iris stays next to the clock. One click opens it, a right-click lets you quit."
     ),
+    # Focus Guard (modules/focus_guard)
+    "{duration} sur {name}": "{duration} on {name}",
+    "Sur {x}": "On {x}",
+    "Toujours sur {x}": "Still on {x}",
+    "Dernier rappel": "Last reminder",
+    "On se remet au travail ?": "Back to work?",
+    "Ça continue. Ferme cet onglet et reprends.": (
+        "It's still going. Close this tab and get back to it."
+    ),
+    "Stop, retourne au travail maintenant.": "Stop. Get back to work now.",
+    "Reprendre le travail": "Back to work",
+    "Fermer la distraction": "Close the distraction",
+    "C'est du travail": "It's work",
+    "Ignorer {minutes} min": "Ignore {minutes} min",
+    "Ignorer {name} {minutes} min": "Ignore {name} {minutes} min",
+    "Encore {name} ?": "{name} again?",
+    "Tu en as besoin pour travailler ? Iris s'en souviendra.": (
+        "Do you need it for work? Iris will remember."
+    ),
+    "Journée terminée": "Day finished",
+    "Aucune activité suivie aujourd'hui.": "Nothing tracked today.",
+    (
+        "{productive} de concentration, {distracting} de distraction "
+        "({percent} % de concentration, {alerts} alerte(s))."
+    ): (
+        "{productive} of focus, {distracting} of distraction "
+        "({percent}% focused, {alerts} alert(s))."
+    ),
+    "Fais une pause": "Take a break",
+    "Ça fait {duration} sans coupure. Étire-toi ou décroche un instant.": (
+        "{duration} without a pause. Stretch or step away for a moment."
+    ),
+    "{duration} pour souffler avant de reprendre.": (
+        "{duration} to catch your breath before the next session."
+    ),
+    "{duration} de vraie coupure, bien mérité.": "{duration} of real rest, well deserved.",
+    "Au travail": "Back to work",
+    "Session {session} sur {total} : {duration} de concentration.": (
+        "Session {session} of {total}: {duration} of focus."
+    ),
+    "Cycle terminé": "Cycle finished",
+    "{cycles} cycles terminés": "{cycles} cycles finished",
+    "Bravo ! On repart pour un nouveau cycle ?": "Well done! Start another cycle?",
+    "Bravo ! On repart pour une nouvelle série ?": "Well done! Start another set?",
+    "Nouveau cycle": "New cycle",
     # Barre de sélection de texte (shared/text_selection)
     "Résumer": "Summarize",
     "Expliquer": "Explain",
