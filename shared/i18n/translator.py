@@ -2707,6 +2707,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "It also holds shares of other companies, which are not counted here: it may have more "
         "cash available, and so less net debt."
     ),
+    "Le relevé montre une date ou un prix de vente : tu as peut-être déjà revendu ce titre.": (
+        "The statement shows a sale date or price: you may already have sold this security."
+    ),
+    "Le relevé ne dit pas clairement si un ordre a été exécuté en entier : vérifie la quantité.": (
+        "The statement does not clearly say whether an order was fully executed: check quantity."
+    ),
+    "Ce titre est dans plusieurs tableaux du relevé : vérifie qu'il n'est pas compté deux fois.": (
+        "This security appears in several tables of the statement: check that it is not counted "
+        "twice."
+    ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

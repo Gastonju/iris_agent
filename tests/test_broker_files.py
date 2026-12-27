@@ -224,7 +224,14 @@ def test_a_date_that_reads_two_ways_is_to_be_checked(
     assert line.doubts == (() if is_sure else (LineDoubt.DAY_OR_MONTH,))
 
 
-@pytest.mark.parametrize("status", ["Annulé", "Rejeté", "Cancelled", "Storniert", "En attente"])
+@pytest.mark.parametrize(
+    "status",
+    [
+        *("Annulé", "Rejeté", "Cancelled", "Storniert", "En attente", "En cours", "En carnet"),
+        *("Open", "Submitted", "Working", "Inactive", "Offen", "Gelöscht", "Non exécuté"),
+        *("Not filled", "Unfilled"),
+    ],
+)
 def test_an_order_that_was_not_carried_out_does_not_count(tmp_path: Path, status: str) -> None:
     text = (
         "Date;Sens;ISIN;Quantité;Prix;Devise;Statut\n"
@@ -234,6 +241,95 @@ def test_an_order_that_was_not_carried_out_does_not_count(tmp_path: Path, status
     statement = _read(tmp_path, "ordres.csv", text)
     assert [line.quantity for line in statement.lines] == [3]
     assert statement.cancelled == 1
+
+
+@pytest.mark.parametrize("status", ["Partiellement exécuté", "Partially cancelled", "Statut 7"])
+def test_an_order_is_sure_only_when_known_to_be_carried_out(tmp_path: Path, status: str) -> None:
+    head = "Date;Sens;ISIN;Quantité;Prix;Devise;Statut\n"
+    bought = f"13/02/2026;Achat;{_LVMH};5;600,5;EUR;"
+    (line,) = _read(tmp_path, "ordres.csv", f"{head}{bought}{status}\n").lines
+    assert line.doubts == (LineDoubt.NOT_CONFIRMED,)
+    for done in ("Exécuté", "Filled", "Ausgeführt", ""):
+        (line,) = _read(tmp_path, "ordres.csv", f"{head}{bought}{done}\n").lines
+        assert line.is_sure
+    # Une vente dont rien ne dit qu'elle est faite ne retire rien, et le dit.
+    text = f"{head}{bought}Exécuté\n14/02/2026;Vente;{_LVMH};5;601,5;EUR;{status}\n"
+    (line,) = _read(tmp_path, "ordres.csv", text).lines
+    assert (line.quantity, line.doubts) == (5, (LineDoubt.NOT_CONFIRMED,))
+
+
+def test_an_open_position_is_held_and_a_closed_one_is_not(tmp_path: Path) -> None:
+    text = (
+        "ISIN;Quantité;Prix de revient;Devise;Statut\n"
+        f"{_LVMH};3;500,5;EUR;Ouvert\n{_TOTAL};8;50,5;EUR;Clôturé\n"
+    )
+    statement = _read(tmp_path, "positions.csv", text)
+    assert [(line.isin, line.is_sure) for line in statement.lines] == [(_LVMH, True)]
+    assert statement.sold == 1
+
+
+_CLOSED = (
+    "Action,Amount,Units,Open Date,Close Date,Profit(USD),Open Rate,Close Rate,Type,ISIN\n"
+    f"Buy Apple,1000.55,5.5,25/03/2026 14:30,26/06/2026 15:00,120.33,181.92,203.8,Stocks,{_APPLE}\n"
+)
+
+
+def test_positions_already_sold_are_left_aside(tmp_path: Path) -> None:
+    statement = _read(tmp_path, "closed.csv", _CLOSED)
+    assert (statement.lines, statement.sold) == ((), 1)
+    head = "Libellé;ISIN;Quantité;Prix d'achat;Prix de vente;Date d'achat;Date de vente;Devise\n"
+    text = (
+        f"{head}LVMH;{_LVMH};3;600,50;650,20;25/03/2026;26/06/2026;EUR\n"
+        f"Total;{_TOTAL};8;50,50;;25/03/2026;;EUR\n"
+    )
+    statement = _read(tmp_path, "positions.csv", text)
+    assert [(line.isin, line.is_sure) for line in statement.lines] == [(_TOTAL, True)]
+    assert statement.sold == 1
+
+
+def test_a_sale_price_or_a_closing_day_alone_is_only_a_doubt(tmp_path: Path) -> None:
+    """« Prix de vente » peut être le cours du jour, « Date de clôture » celle du relevé."""
+    for title, written in (("Prix de vente", "650,20"), ("Date de clôture", "24/12/2026")):
+        text = f"ISIN;Quantité;PRU;Devise;{title}\n{_LVMH};3;600,50;EUR;{written}\n"
+        (line,) = _read(tmp_path, "positions.csv", text).lines
+        assert line.doubts == (LineDoubt.MAYBE_SOLD,)
+    text = (
+        f"Date,Side,ISIN,Quantity,Buy/Sell Price,Currency\n2026-05-13,Buy,{_APPLE},2,180.25,USD\n"
+    )
+    (line,) = _read(tmp_path, "trades.csv", text).lines
+    assert (line.price, line.is_sure) == (180.25, True)
+
+
+def test_each_table_of_a_statement_has_its_own_columns(tmp_path: Path) -> None:
+    held = f"ISIN,Units,Open Date,Open Rate,Currency\n{_VODAFONE},7,2026-05-13,1.25,GBP\n"
+    statement = _read(tmp_path, "tout.csv", f"{held}\n{_CLOSED}")
+    assert [(line.isin, line.quantity, line.price) for line in statement.lines] == [
+        (_VODAFONE, 7, 1.25)
+    ]
+    assert statement.sold == 1
+
+
+def test_operations_are_not_added_to_what_is_held(tmp_path: Path) -> None:
+    held = f"ISIN;Quantité;Prix de revient;Devise\n{_LVMH};3;500,5;EUR\n"
+    trades = f"Date;Sens;ISIN;Quantité;Prix;Devise\n13/02/2026;Achat;{_LVMH};3;500,5;EUR\n"
+    for text in (f"{held}\n{trades}", f"{trades}\n{held}"):
+        (line,) = _read(tmp_path, "tout.csv", text).lines
+        assert (line.quantity, line.is_sure) == (3, True)
+    # Deux comptes, ou deux fois la même liste : seule la personne le sait.
+    first, second = _read(tmp_path, "tout.csv", f"{held}\n{held}").lines
+    assert first.doubts == second.doubts == (LineDoubt.TWICE,)
+
+
+@pytest.mark.parametrize(
+    ("amount", "is_sure"), [("1801,50", True), ("2700,00", True), ("2704,00", False)]
+)
+def test_quantity_times_price_must_be_close_to_the_amount(
+    tmp_path: Path, amount: str, is_sure: bool
+) -> None:
+    head = "Date;Sens;ISIN;Quantité;Prix;Montant;Devise\n"
+    text = f"{head}13/02/2026;Achat;{_LVMH};3;600,50;{amount};EUR\n"
+    (line,) = _read(tmp_path, "ordres.csv", text).lines
+    assert line.doubts == (() if is_sure else (LineDoubt.OTHER_AMOUNT,))
 
 
 def test_the_day_of_the_report_is_not_the_day_of_the_purchase(tmp_path: Path) -> None:
@@ -322,6 +418,25 @@ def _workbook(
         sheet = f"<worksheet {_NAMESPACE}><sheetData>{rows}</sheetData></worksheet>"
         book.writestr("xl/worksheets/sheet1.xml", sheet)
     return path
+
+
+def _cells(*rows: Sequence[str]) -> str:
+    return "".join(
+        "<row>" + "".join(f'<c t="inlineStr"><is><t>{text}</t></is></c>' for text in row) + "</row>"
+        for row in rows
+    )
+
+
+def test_a_sheet_of_closed_positions_is_not_added_to_the_open_ones(tmp_path: Path) -> None:
+    title = ("ISIN", "Units", "Open Rate", "Open Date")
+    held = _cells(title, (_APPLE, "2", "180.25", "2026-05-13"))
+    sold = _cells((*title, "Close Date"), (_APPLE, "5", "150.25", "2026-01-13", "2026-04-13"))
+    path = _workbook(tmp_path / "releve.xlsx", held)
+    with zipfile.ZipFile(path, "a") as book:
+        sheet = f"<worksheet {_NAMESPACE}><sheetData>{sold}</sheetData></worksheet>"
+        book.writestr("xl/worksheets/sheet2.xml", sheet)
+    statement = read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY)
+    assert [(line.quantity, line.price) for line in statement.lines] == [(2, 180.25)]
 
 
 def test_a_spreadsheet_keeps_its_numbers_dates_and_empty_cells(tmp_path: Path) -> None:
@@ -460,6 +575,13 @@ def test_the_same_text_is_two_numbers_in_two_countries(
     decimal: str, text: str, expected: float | None
 ) -> None:
     assert Habits(decimal).number(text) == expected
+
+
+def test_very_small_and_very_large_numbers_of_a_spreadsheet() -> None:
+    french, american = Habits(","), Habits(".")
+    assert french.number("1,5E-05") == american.number("1.5e-05") == pytest.approx(1.5e-05)
+    assert american.number("1e400") is None
+    assert american.number("12 EUR") == 12
 
 
 def test_the_whole_file_tells_how_numbers_are_written() -> None:

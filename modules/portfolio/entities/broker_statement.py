@@ -35,6 +35,9 @@ class LineDoubt(StrEnum):
     OTHER_AMOUNT = "other_amount"
     DAY_OR_MONTH = "day_or_month"
     MOVED = "moved"
+    MAYBE_SOLD = "maybe_sold"
+    NOT_CONFIRMED = "not_confirmed"
+    TWICE = "twice"
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,7 @@ class Statement:
         sold: Titres entièrement revendus, laissés de côté.
         unclear: Codes des titres dont le relevé montre plus de ventes que d'achats : il lui manque
             le début de l'histoire.
-        cancelled: Opérations annulées ou refusées, laissées de côté.
+        cancelled: Opérations annulées, refusées ou pas encore faites, laissées de côté.
     """
 
     lines: tuple[FoundLine, ...]

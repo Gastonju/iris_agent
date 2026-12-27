@@ -17,6 +17,8 @@ from datetime import date, datetime
 Cell = str | float | date
 
 _NUMBER = re.compile(r"[-+−(]?\s*\d[\d\s.,'’\u00a0\u202f]*\)?")
+# « 1,5E-05 » : l'écriture des tableurs pour les nombres très petits ou très grands.
+_EXPONENT = re.compile(r"(?<=\d)[eE][-+]?\d+")
 _NOT_DIGITS = re.compile(r"[\s'’\u00a0\u202f]")
 _NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b")
 _ISO_DATE = re.compile(r"\b(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?!\d)")
@@ -106,8 +108,9 @@ class Habits:
         digits = digits.strip("-+().,")
         thousands = "." if self.decimal == "," else ","
         digits = digits.replace(thousands, "").replace(self.decimal, ".")
+        exponent = _EXPONENT.match(cell, found.end())
         try:
-            value = float(digits)
+            value = float(digits + (exponent[0] if exponent else ""))
         except ValueError:
             return None
         if not math.isfinite(value):

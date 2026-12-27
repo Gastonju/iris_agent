@@ -59,6 +59,15 @@ DOUBT_TEXTS = {
         "Le relevé montre aussi un transfert, une division ou des actions gratuites pour ce "
         "titre : vérifie la quantité et le prix payé."
     ),
+    "maybe_sold": (
+        "Le relevé montre une date ou un prix de vente : tu as peut-être déjà revendu ce titre."
+    ),
+    "not_confirmed": (
+        "Le relevé ne dit pas clairement si un ordre a été exécuté en entier : vérifie la quantité."
+    ),
+    "twice": (
+        "Ce titre est dans plusieurs tableaux du relevé : vérifie qu'il n'est pas compté deux fois."
+    ),
 }
 # Nature donnée à un titre absent de la liste officielle : Iris n'en a pas de cours non plus.
 _UNKNOWN_KIND = "share"
