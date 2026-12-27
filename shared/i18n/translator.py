@@ -2273,11 +2273,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "same things as Claude, under the same permissions."
     ),
     "Méthodes d'analyse": "Analysis methods",
-    "Un texte qui dit comment lire une société. L'IA d'Iris l'applique à la fiche, et Iris "
-    "retire les phrases qui donnent un chiffre absent de la fiche, un conseil ou un lien.": (
-        "A text that says how to read a company. Iris's AI applies it to the sheet, and Iris "
-        "removes any sentence with a figure that is not in the sheet, a recommendation or a link."
-    ),
     "Son auteur ne dit pas sous quelle licence.": "Its author does not state a licence.",
     "Ajouter une méthode": "Add a method",
     "Méthodes (*.md *.txt)": "Methods (*.md *.txt)",
@@ -2692,6 +2687,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "milieu, la vraie fourchette est plus large.": (
         "This assumes weeks that do not depend on each other. With a crisis in the middle, the "
         "true range is wider."
+    ),
+    "Un texte qui dit comment lire une société. L'IA d'Iris l'applique à la fiche. Iris retire "
+    "les phrases où il reconnaît un chiffre absent de la fiche, un conseil ou un lien, mais ce "
+    "contrôle ne voit pas tout.": (
+        "A text that says how to read a company. Iris's AI applies it to the sheet. Iris removes "
+        "the sentences where it recognises a figure missing from the sheet, advice or a link, but "
+        "this check does not catch everything."
     ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",

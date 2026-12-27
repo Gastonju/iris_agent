@@ -261,9 +261,9 @@ class _MethodsSection(_Section):
             theme,
             tr("Méthodes d'analyse"),
             tr(
-                "Un texte qui dit comment lire une société. L'IA d'Iris l'applique à la fiche, et "
-                "Iris retire les phrases qui donnent un chiffre absent de la fiche, un conseil ou "
-                "un lien."
+                "Un texte qui dit comment lire une société. L'IA d'Iris l'applique à la fiche. "
+                "Iris retire les phrases où il reconnaît un chiffre absent de la fiche, un conseil "
+                "ou un lien, mais ce contrôle ne voit pas tout."
             ),
         )
         self._methods = methods

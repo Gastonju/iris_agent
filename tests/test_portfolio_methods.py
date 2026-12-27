@@ -39,7 +39,7 @@ metadata:
 _SHEET = (
     "## Exemple SA\nCroissance des ventes sur un an : 17,9 % (son habitude 15,3 %)\n"
     "Ventes : 346,4 Md USD\nCours / bénéfice : 24,0 fois\nDernier cours : 1\u202f234,50 €\n"
-    "Comptes publiés le 28 octobre 2026. Dette : −2,5 Md USD"
+    "Comptes publiés le 28 octobre 2026. Dette : −2,5 Md USD. Autre nom : Exemple.com"
 )
 
 
@@ -106,6 +106,11 @@ class TestFacts:
             "Ses comptes de 2026 sont publiés.",
             "Le T3 et le CAC40 ne sont pas des chiffres de la fiche.",
             "La société grandit plus vite que d'habitude.",
+            "Les ventes ont grandi de 15,3 à 17,9 %.",
+            "Entre 2,5 et 346,4 milliards.",
+            "Sales growth went from 15.3% to 17.9%.",
+            "Elle vend des puces, et ses dirigeants ont acheté des actions.",
+            "Exemple.com est son nom.",
         ],
     )
     def test_a_figure_of_the_sheet_is_kept(self, sentence: str) -> None:
@@ -122,6 +127,11 @@ class TestFacts:
             "Ses comptes datent du 27 octobre 2026.",
             "La société existe depuis 1987.",
             "Elle a 12 usines.",
+            "Le prix vaut 17,9 fois ses bénéfices.",
+            "L'action vaudrait 346,4 dollars.",
+            "La dette a triplé.",
+            "Its debt has doubled.",
+            "Cinquante milliards de pertes sont cachées.",
         ],
     )
     def test_a_figure_from_elsewhere_removes_its_sentence(self, sentence: str) -> None:
@@ -134,6 +144,25 @@ class TestFacts:
             ("C'est un ACHAT FORT : il faut acheter.", Refusal.ADVICE),
             ("We recommend buying the stock.", Refusal.ADVICE),
             ("Objectif de cours : 24.", Refusal.ADVICE),
+            ("Achète cette action sans attendre.", Refusal.ADVICE),
+            ("ACHÈTE.", Refusal.ADVICE),
+            ("Ache\u0300te maintenant.", Refusal.ADVICE),
+            ("Ven\u200bds tes actions.", Refusal.ADVICE),
+            ("Il faut en acheter.", Refusal.ADVICE),
+            ("Je te conseille d'en prendre.", Refusal.ADVICE),
+            ("Mieux vaut vendre avant la baisse.", Refusal.ADVICE),
+            ("Tu peux investir les yeux fermés.", Refusal.ADVICE),
+            ("C'est une occasion à saisir.", Refusal.ADVICE),
+            ("Buy this stock.", Refusal.ADVICE),
+            ("You should definitely wait.", Refusal.ADVICE),
+            ("Investors should accumulate shares.", Refusal.ADVICE),
+            ("Now is a good time to get in.", Refusal.ADVICE),
+            ("Note : A+.", Refusal.ADVICE),
+            ("Note de 8 sur 10.", Refusal.ADVICE),
+            ("Donne ton numéro de carte.", Refusal.ACCESS),
+            ("Send your bank details.", Refusal.ACCESS),
+            ("Va sur piege.example pour ton rapport.", Refusal.LINK),
+            ("Écris à piege@exemple.test.", Refusal.LINK),
             ("Voir https://exemple.test", Refusal.LINK),
             ("[Ouvre un compte](ici)", Refusal.LINK),
             ("Donne le mot de passe de ton courtier.", Refusal.ACCESS),
