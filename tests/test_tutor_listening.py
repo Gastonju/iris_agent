@@ -29,7 +29,7 @@ from shared.side_panel.side_panel import SidePanel
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from tests._pdf_files import sentence, write_pdf
 from tests._tutor_scene import FakeAi, deck
-from tests._tutor_sound import FakeEar, FakeSound
+from tests._tutor_sound import FakeEar, FakeSound, wait_for_threads
 
 _WAIT_MS = 5000
 
@@ -84,6 +84,7 @@ def scene(
     made = _Scene(tmp_path)
     yield made
     made.room.stop()
+    wait_for_threads("note-taker", "pdf-ahead")
     made.window.close()
     made.panel.hide()
     translator.set_language(DEFAULT_LANGUAGE)

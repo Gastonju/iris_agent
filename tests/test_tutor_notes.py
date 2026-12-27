@@ -26,7 +26,7 @@ from modules.tutor.note_taker import NotesState, NoteTaker, _continued
 from modules.tutor.recording import Recording
 from modules.tutor.sound_queue import SoundQueue
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
-from tests._tutor_sound import FakeEar, FakeSound, sound_of
+from tests._tutor_sound import FakeEar, FakeSound, sound_of, wait_for_threads
 
 _WAIT_MS = 5000
 
@@ -379,6 +379,19 @@ def test_a_cut_download_resumes(qt_app: QApplication, tmp_path: Path, site: _Sit
     assert site.ranges[-1] == "bytes=200-"
 
 
+def test_a_download_that_ends_as_it_is_stopped_says_nothing(
+    qt_app: QApplication, tmp_path: Path, site: _Site
+) -> None:
+    del qt_app, site
+    download, told = EarDownload(Ear(tmp_path / "ear")), []
+    download.start()
+    download.changed.connect(lambda: told.append(True))
+    wait_for_threads("ear-download")
+    download.stop()
+    QApplication.processEvents()
+    assert told == [] and not download.has_failed
+
+
 def test_an_altered_model_is_refused(qt_app: QApplication, tmp_path: Path, site: _Site) -> None:
     del qt_app
     ear = Ear(tmp_path / "ear")
@@ -437,6 +450,7 @@ def desk(qt_app: QApplication, tmp_path: Path) -> Iterator[_Desk]:
     made = _Desk(tmp_path)
     yield made
     made.draft.stop()
+    wait_for_threads("note-taker", "pdf-ahead")
 
 
 def test_each_file_goes_to_its_place(desk: _Desk) -> None:
@@ -534,6 +548,17 @@ def test_an_hour_of_listening_survives_a_restart(desk: _Desk) -> None:
     before = len(desk.opened)
     found.resume()
     assert len(desk.opened) == before + 1
+
+
+def test_a_stopped_draft_never_starts_again_on_its_own(desk: _Desk) -> None:
+    desk.draft.add_files([desk.file("amphi.mp3")])
+    desk.opened[0].end()
+    # Tout est écrit, mais Qt ne l'a pas encore annoncé quand le Tutor s'éteint.
+    wait_for_threads("note-taker")
+    desk.draft.stop()
+    QApplication.processEvents()
+    assert len(desk.opened) == 1
+    assert desk.draft.documents[0].state is DocumentState.WAITING
 
 
 def test_a_file_deleted_in_between_is_forgotten(desk: _Desk) -> None:
