@@ -208,7 +208,7 @@ def _missing_split(purchase: Purchase, prices: HistoryBook, rates: RateBook) -> 
         return after
     # Le prix payé dit si la personne a entré les actions d'avant ou celles d'après.
     change = rates.change(purchase.currency, Currency.EURO, start)
-    close = _price_before(known, prices.weeks, start)
+    close = price_before(known, prices.weeks, start)
     if change is None or close is None or not purchase.price:
         return after * before
     gap = math.log(purchase.price * change / close)
@@ -229,7 +229,7 @@ def _compare_with_world(
         paid = _paid_once(purchase, rates, currency)
         if purchase.day is None or paid is None or not prices.is_alive(purchase.isin):
             continue
-        start = _price_before(world, prices.weeks, purchase.day)
+        start = price_before(world, prices.weeks, purchase.day)
         then = rates.change(Currency.EURO, currency, purchase.day)
         if start is None or then is None:
             continue
@@ -240,8 +240,17 @@ def _compare_with_world(
     return WorldComparison(cost, value, world_value, min(days)) if days else None
 
 
-def _price_before(known: PriceHistory, weeks: Sequence[date], day: date) -> float | None:
-    """Cours du dernier vendredi avant un jour, ou de ce jour-là."""
+def price_before(known: PriceHistory, weeks: Sequence[date], day: date) -> float | None:
+    """Cours du dernier vendredi avant un jour, ou de ce jour-là.
+
+    Args:
+        known: Cours du titre.
+        weeks: Vendredi de chaque semaine.
+        day: Le jour.
+
+    Returns:
+        `None` s'il n'a pas été échangé cette semaine-là, ou si ce jour est trop ancien.
+    """
     return next(
         (
             close

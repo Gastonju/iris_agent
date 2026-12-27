@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QToolTip,
     QVBoxLayout,
@@ -370,6 +371,19 @@ def make_choice_button(
     return button
 
 
+def scroll_to(widget: QWidget) -> None:
+    """Fait défiler la page jusqu'à un élément, peut-être hors de l'écran.
+
+    Args:
+        widget: L'élément à montrer.
+    """
+    area = widget.parentWidget()
+    while area is not None and not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    if area is not None:
+        area.ensureWidgetVisible(widget)
+
+
 def swap_widget(layout: QLayout, old: QWidget, new: QWidget) -> QWidget:
     """Met un élément à la place d'un autre, qui est détruit.
 
@@ -381,7 +395,15 @@ def swap_widget(layout: QLayout, old: QWidget, new: QWidget) -> QWidget:
     Returns:
         Le nouvel élément.
     """
+    focused = old.focusWidget()
+    if focused is not None:
+        # Sinon Qt passe au bouton suivant, et fait défiler la page jusqu'à lui.
+        focused.clearFocus()
     layout.replaceWidget(old, new)
+    if new.parentWidget() is not None:
+        # Qt ne l'afficherait qu'au tour suivant : la page, vide entre-temps, remonterait tout en
+        # haut à chaque clic. Sans parent, il s'ouvrirait comme une fenêtre à part.
+        new.show()
     # `replaceWidget` ne détruit pas l'ancien, qui resterait affiché par-dessus.
     old.hide()
     old.deleteLater()

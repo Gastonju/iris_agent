@@ -24,7 +24,7 @@ from modules.portfolio.entities.comparison import (
 from modules.portfolio.entities.insight import Insight, Trend
 from modules.portfolio.entities.metric import ENGINE_VERSION, Category, Metric
 from modules.portfolio.entities.price_story import Expectation
-from modules.portfolio.entities.profile import FinancialProfile
+from modules.portfolio.entities.profile import EarlierView, FinancialProfile
 from modules.portfolio.entities.statement import Amount, Caveat, Quantity, Reason, Statement
 from modules.portfolio.entities.wording import (
     BUSINESS_NAMES,
@@ -76,6 +76,18 @@ def export_profile(profile: FinancialProfile) -> Row:
         "financial_insights": _insights(profile),
         "outlook": _outlook(profile),
         "data_quality": _quality(profile),
+    }
+
+
+def export_earlier_view(view: EarlierView) -> Row:
+    """Ce que ses comptes disaient un jour passé, avec les mêmes lignes que la fiche.
+
+    Args:
+        view: Calculé par `look_back`.
+    """
+    return {
+        "period": _period(view.statement),
+        "metrics": [_metric(metric) for metric in view.metrics],
     }
 
 

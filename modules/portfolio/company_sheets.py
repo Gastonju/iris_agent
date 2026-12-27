@@ -9,13 +9,14 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
 from modules.portfolio.adapters.company_feed import CompanyFeed, UnreadableCompany
+from modules.portfolio.adapters.profile_export import export_earlier_view
 from modules.portfolio.adapters.shared_feeds import Edition
 from modules.portfolio.company_dossier import (
     Basis,
@@ -25,8 +26,10 @@ from modules.portfolio.company_dossier import (
 )
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.listed_company import CompanyDirectory
+from modules.portfolio.entities.profile import FinancialProfile
 from modules.portfolio.market_prices import MarketPrices
 from modules.portfolio.own_reports import OwnReports
+from modules.portfolio.use_cases.look_back import look_back
 from shared.module_status import ModuleStatus
 
 logger = logging.getLogger(__name__)
@@ -45,12 +48,14 @@ class CompanySheet:
         document: La fiche en données simples, voir `profile_export`. Vide tant qu'elle n'est pas
             prête. Sa vie en bourse y est jointe quand les cours sont là, voir `market_export`.
         notices: Mentions à montrer avec elle.
+        profile: D'où vient ce document (voir `CompanySheets.look_back`).
     """
 
     code: str
     status: ModuleStatus
     document: Mapping[str, Any]
     notices: tuple[str, ...] = ()
+    profile: FinancialProfile | None = field(default=None, repr=False)
 
 
 class CompanySheets(QObject):
@@ -152,6 +157,19 @@ class CompanySheets(QObject):
         if is_known:
             self._start(code)
 
+    def look_back(self, day: date) -> Mapping[str, Any] | None:
+        """Ce que les comptes de la fiche affichée disaient un jour passé.
+
+        Args:
+            day: Le jour.
+
+        Returns:
+            Voir `export_earlier_view`. `None` si aucun rapport d'avant ce jour n'est connu.
+        """
+        profile = self._sheet.profile if self._sheet else None
+        view = None if profile is None else look_back(profile, day)
+        return None if view is None else export_earlier_view(view)
+
     def _start(self, code: str) -> None:
         known, own, today = self._directory, self._own.find(code), self._today()
         company = known.content.find(code) if known else None
@@ -181,7 +199,9 @@ class CompanySheets(QObject):
         sheet = CompanySheet(code, ModuleStatus.UNAVAILABLE, {})
         try:
             if found := build():
-                sheet = CompanySheet(code, ModuleStatus.RUNNING, found.document, found.notices)
+                sheet = CompanySheet(
+                    code, ModuleStatus.RUNNING, found.document, found.notices, found.profile
+                )
         except UnreadableCompany as error:
             logger.warning("Fiche impossible : %s.", error)
         finally:

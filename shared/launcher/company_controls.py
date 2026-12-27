@@ -98,3 +98,7 @@ class CompaniesControls(Protocol):
     def show(self, code: str) -> None:
         """Prépare la fiche d'une société, sans bloquer."""
         ...
+
+    def look_back(self, day: date) -> Mapping[str, Any] | None:
+        """Ce que les comptes de la fiche affichée disaient un jour passé, `None` si inconnu."""
+        ...

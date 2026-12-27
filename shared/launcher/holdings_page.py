@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt
+from PySide6.QtCore import QStandardPaths, Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
@@ -27,6 +27,7 @@ from shared.launcher.holdings_form import REFUSED, PurchaseForm, plain_number
 from shared.launcher.holdings_import import PROBLEM_TEXTS, StatementReview
 from shared.launcher.ideas_page import money, number, percent
 from shared.launcher.module_screen import build_paused_card
+from shared.launcher.note_card import NoteForm, build_notes_card
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.widgets import (
@@ -39,6 +40,7 @@ from shared.launcher.widgets import (
     make_line,
     make_paragraph,
     make_pill,
+    scroll_to,
     swap_widget,
 )
 from shared.module_status import ModuleStatus
@@ -152,6 +154,7 @@ class HoldingsPage(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(14)
+        self._shows_all_reasons = False
         # Ce que la personne est en train de remplir : jamais effacé par l'arrivée de cours.
         self._work: QWidget = QWidget()
         self._is_working = False
@@ -196,7 +199,18 @@ class HoldingsPage(QWidget):
 
     # ─── Ajouter ──────────────────────────────────────────────────────────────
 
-    def _work_on(self, widget: PurchaseForm | StatementReview) -> None:
+    def _write_note(self, line: LineItem) -> None:
+        form = NoteForm(self._theme, self._holdings, line.isin, line.name)
+        self._work_on(form)
+        form.setFocus()
+        # Le bouton est loin sous la carte : sans cela, rien ne semblerait se passer.
+        QTimer.singleShot(0, form, lambda: scroll_to(form))
+
+    def _show_all_reasons(self) -> None:
+        self._shows_all_reasons = True
+        self._show()
+
+    def _work_on(self, widget: PurchaseForm | StatementReview | NoteForm) -> None:
         widget.closed.connect(self._stop_working)
         self._work = swap_widget(self._layout, self._work, widget)
         self._is_working = True
@@ -325,6 +339,15 @@ class HoldingsPage(QWidget):
         if risk is not None:
             widgets.append(self._lights(valuation, risk))
         widgets.append(self._lines(valuation, risk))
+        widgets.append(
+            build_notes_card(
+                self._theme,
+                self._holdings,
+                valuation.lines,
+                None if self._is_working else self._write_note,
+                None if self._shows_all_reasons else self._show_all_reasons,
+            )
+        )
         columns = QWidget()
         row = QHBoxLayout(columns)
         row.setContentsMargins(0, 0, 0, 0)

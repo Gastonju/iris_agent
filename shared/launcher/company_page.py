@@ -31,6 +31,8 @@ from shared.launcher.company_texts import (
     CompanyTexts,
     FigureTexts,
 )
+from shared.launcher.holdings_controls import HoldingsControls
+from shared.launcher.note_card import build_company_note
 from shared.launcher.plugin_card import build_plugin_cards
 from shared.launcher.plugins_controls import PluginsControls
 from shared.launcher.widgets import (
@@ -63,6 +65,7 @@ class CompanyPage(QWidget):
         on_back: Callable[[], None],
         on_prices: Callable[[], None] | None = None,
         plugins: PluginsControls | None = None,
+        holdings: HoldingsControls | None = None,
     ) -> None:
         """Construit la page, et demande la fiche au module.
 
@@ -73,10 +76,11 @@ class CompanyPage(QWidget):
             on_back: Appelé pour revenir à la page d'avant.
             on_prices: Appelé pour voir le cours de son action, `None` si Iris ne le suit pas.
             plugins: Ce que la personne a branché.
+            holdings: Son portefeuille, pour lui rappeler pourquoi elle a cette action.
         """
         super().__init__()
         self._theme, self._companies, self._code = theme, companies, code
-        self._on_prices, self._plugins = on_prices, plugins
+        self._on_prices, self._plugins, self._holdings = on_prices, plugins, holdings
         self._category = next(iter(CATEGORY_LABELS))
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -90,6 +94,8 @@ class CompanyPage(QWidget):
         self._layout.addWidget(self._body)
         self._layout.addStretch(1)
         companies.changed.connect(self._show)
+        if holdings is not None:
+            holdings.notes.changed.connect(self._show)
         companies.show(code)
         self._show()
 
@@ -127,6 +133,7 @@ class CompanyPage(QWidget):
             ]
         return [
             self._header(texts, sheet),
+            *self._note(sheet),
             self._angles(texts),
             self._price_story(texts),
             self._both_changes(texts),
@@ -136,6 +143,15 @@ class CompanyPage(QWidget):
             *self._plugin_card(texts, sheet),
             self._small_print(texts, sheet),
         ]
+
+    def _note(self, sheet: CompanySheetItem) -> list[QWidget]:
+        """Ce que la personne a écrit de cette société. Ni le PDF ni l'IA ne le reçoivent."""
+        followed = self._holdings.follow(self._code) if self._holdings else None
+        if self._holdings is None or followed is None:
+            return []
+        earlier = self._companies.look_back(followed.note.written_on)
+        texts = CompanyTexts(sheet.document, earlier)
+        return [build_company_note(self._theme, self._holdings, followed, texts)]
 
     def _no_sheet(self) -> QWidget:
         button = make_button(tr("Réessayer"), bg=self._theme.teal, fg=self._theme.white)

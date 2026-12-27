@@ -6,7 +6,7 @@ Le même pour l'écran d'Iris et pour l'assistant que la personne y a relié.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
@@ -44,10 +44,12 @@ class Dossier:
             vie en bourse quand les cours sont là, voir `market_export`, et ce qu'Iris a pu vérifier
             quand les comptes viennent d'un rapport ouvert par la personne.
         notices: Mentions à montrer avec lui.
+        profile: La fiche dont vient ce document, pour la comparer à un jour passé.
     """
 
     document: Mapping[str, Any]
     notices: tuple[str, ...]
+    profile: FinancialProfile = field(repr=False)
 
 
 def build_dossier(
@@ -136,7 +138,7 @@ def _assemble(
         view = _look_at_market(profile, record.quote, isin, market, basis)
         document[_MARKET] = export_market(view)
         notices = (*notices, *market.prices.notices, *market.rates.notices)
-    return Dossier(document, tuple(dict.fromkeys(notices)))
+    return Dossier(document, tuple(dict.fromkeys(notices)), profile)
 
 
 def _look_at_market(

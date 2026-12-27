@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from modules.portfolio import portfolio
 from modules.portfolio.adapters import published_file
 from modules.portfolio.adapters.ideas_feed import Edition, IdeasFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
@@ -327,7 +326,7 @@ class TestModule:
                 moment = datetime(2026, 12, 26, 4, 30, tzinfo=UTC)
                 return moment.astimezone(tz or timezone(timedelta(hours=-5)))
 
-        monkeypatch.setattr(portfolio, "datetime", InNewYork)
+        monkeypatch.setattr(published_file, "datetime", InNewYork)
         assert InNewYork.now().date() == TODAY - timedelta(1)
         settings, feeds = SettingsStore(tmp_path / "settings.json"), SharedFeeds(tmp_path, site)
         module = Portfolio(settings, feeds, run=lambda work: work())

@@ -171,17 +171,28 @@ def _weeks(
 ) -> Iterator[_Week]:
     """Semaines finies de l'année, chacune avec les comptes qui étaient déjà sortis."""
     closes = prices.histories[isin].closes
-    calendar = _publications(history, currency)
     for index in range(max(0, prices.full_weeks - _WEEKS_A_YEAR - 1), prices.full_weeks):
         close, day = closes[index], prices.weeks[index]
         price = None if close is None else _price(close, day, currency, rates)
-        known = [(s.end, s.kind is StatementKind.YEAR, s) for out, s in calendar if out <= day]
-        if price is None or not known:
+        known = None if price is None else known_statement(history, currency, day)
+        if price is None or known is None:
             continue
-        result = _amount(max(known, key=lambda each: each[:2])[2], quantity)
+        result = _amount(known, quantity)
         if result is not None:
             multiple = now.multiple * price / now.price * now.result / result
             yield _Week(day, price, result, multiple)
+
+
+def known_statement(history: StatementHistory, currency: str, day: date) -> Statement | None:
+    """Douze mois les plus récents que tout le monde pouvait déjà lire un jour passé.
+
+    Args:
+        history: Relevés de la société.
+        currency: Devise voulue.
+        day: Le jour.
+    """
+    known = [statement for out, statement in _publications(history, currency) if out <= day]
+    return max(known, key=lambda s: (s.end, s.kind is StatementKind.YEAR), default=None)
 
 
 def _publications(history: StatementHistory, currency: str) -> list[tuple[date, Statement]]:

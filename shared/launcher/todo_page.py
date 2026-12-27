@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
-    QScrollArea,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -36,6 +35,7 @@ from shared.launcher.widgets import (
     make_label,
     make_pill,
     make_text_field,
+    scroll_to,
     style_frame,
 )
 from shared.task_kind import TaskKind
@@ -380,12 +380,8 @@ class TodoPage(QWidget):
 
     def _change(self, item: TodoItem) -> None:
         self._fill_form(item.id, item.title, item.kind, item.due)
-        area = self.parentWidget()
-        while area is not None and not isinstance(area, QScrollArea):
-            area = area.parentWidget()
-        if area is not None:
-            # Le formulaire est en haut de la page, peut-être hors de l'écran.
-            area.ensureWidgetVisible(self._form)
+        # Le formulaire est en haut de la page, peut-être hors de l'écran.
+        scroll_to(self._form)
         self._title.setFocus()
 
     def _remove(self, item: TodoItem) -> None:

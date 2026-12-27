@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QWidget
 
 from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
-from modules.portfolio.adapters.holdings_file import HoldingsFile
+from modules.portfolio.adapters.holdings_file import HoldingsFile, NotesFile
 from modules.portfolio.adapters.securities_feed import SecuritiesFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
 from modules.portfolio.claude_link import ClaudeLink, LinkPermissions
@@ -19,6 +19,7 @@ from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.data_sources import DataSources
 from modules.portfolio.holdings import Holdings
 from modules.portfolio.methods import Methods
+from modules.portfolio.notes import Notes
 from modules.portfolio.own_reports import OwnReports
 from modules.portfolio.plugins import Plugins
 from modules.portfolio.portfolio import Portfolio
@@ -84,6 +85,11 @@ def started_portfolio(
             HoldingsFeeds(folder / "shared", download),
             run=lambda work: work(),
             today=lambda: today,
+            notes=Notes(
+                NotesFile(folder / "holdings", vault or FakeVault()),
+                run=lambda work: work(),
+                today=lambda: today,
+            ),
         ),
         companies=CompanySheets(
             CompanyFeed(folder / "companies", download),

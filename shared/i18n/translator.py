@@ -2567,6 +2567,64 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "with these accounts."
     ),
     "comptes trop anciens": "accounts too old",
+    "Iris n'a pas pu l'enregistrer : le coffre à mots de passe de ce PC ne répond pas.": (
+        "Iris could not save it: this PC's password vault is not answering."
+    ),
+    "Pourquoi tu as {name}": "Why you hold {name}",
+    "Une phrase suffit. Écrite maintenant, elle te dira plus tard si ta raison tenait, sans que "
+    "ta mémoire l'arrange. Elle est chiffrée sur ce PC : aucune IA ne la lit.": (
+        "One sentence is enough. Written now, it will tell you later whether your reason held, "
+        "without your memory tidying it up. It is encrypted on this PC: no AI reads it."
+    ),
+    "Pourquoi je l'ai": "Why I hold it",
+    "Exemple : ses ventes grandissent plus vite que celles de ses concurrents.": (
+        "Example: its sales grow faster than its competitors'."
+    ),
+    "Ce qui me ferait changer d'avis": "What would change my mind",
+    "Exemple : si ses ventes ralentissent deux trimestres de suite.": (
+        "Example: if its sales slow down two quarters in a row."
+    ),
+    "Pourquoi tu les as": "Why you hold them",
+    "Écris ta raison, et ce qui te ferait changer d'avis. Iris te montrera ce qui s'est passé "
+    "depuis, sans dire si tu avais raison.": (
+        "Write your reason, and what would change your mind. Iris will show you what has happened "
+        "since, without saying whether you were right."
+    ),
+    "Iris n'arrive pas à ouvrir ce que tu avais écrit : la clé du fichier manque. Si tu écris "
+    "une nouvelle raison, l'ancien fichier est mis de côté, pas effacé.": (
+        "Iris cannot open what you had written: the key of the file is missing. If you write a "
+        "new reason, the old file is set aside, not deleted."
+    ),
+    "Écrire pourquoi": "Write why",
+    "Ta raison de l'avoir": "Your reason for holding it",
+    "Ce jour-là": "On that day",
+    "Iris ne dit pas si ta raison tient encore : ces chiffres sont là pour t'aider.": (
+        "Iris does not say whether your reason still holds: these figures are there to help you."
+    ),
+    "« {text} »": "“{text}”",
+    "Ce qui te ferait changer d'avis : « {text} »": "What would change your mind: “{text}”",
+    "Relue pour la dernière fois le {day}. Est-ce toujours vrai ?": (
+        "Last reread on {day}. Is it still true?"
+    ),
+    "Écrit le {day}.": "Written on {day}.",
+    "Trop tôt, ou pas de cours, pour dire ce que le titre a fait.": (
+        "Too early, or no price, to say what it has done."
+    ),
+    "Depuis, son cours : {own}.": "Since then, its price: {own}.",
+    "Depuis, son cours : {own}, contre {world} pour un fonds Monde, sans les dividendes.": (
+        "Since then, its price: {own}, against {world} for a World fund, without dividends."
+    ),
+    "Toujours vrai": "Still true",
+    "Retient que tu l'as relue aujourd'hui": "Records that you reread it today",
+    "Iris ne connaît pas les comptes publiés à cette date.": (
+        "Iris does not know the accounts published at that date."
+    ),
+    "Aucun nouveau compte n'est sorti depuis.": "No new accounts have come out since.",
+    "Comptes connus ce jour-là : douze mois jusqu'au {then}. Aujourd'hui : {now}.": (
+        "Accounts known on that day: twelve months to {then}. Today: {now}."
+    ),
+    "Effacer": "Erase",
+    "Voir les {n} titres": "See all {n} securities",
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

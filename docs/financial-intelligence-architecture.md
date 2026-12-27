@@ -324,7 +324,7 @@ annuel officiel, au format ESEF (`own_reports.py`, `use_cases/add_report.py`). `
 lecteur des comptes français, le lit sur ce PC, puis tout suit le même chemin. Trois prudences :
 
 - **La bonne société** : le code LEI écrit dans le rapport est comparé à celui que l'ESMA donne pour
-  l'action. S'ils diffèrent, Iris demande : sur 31 vrais rapports français, un portait celui d'une filiale.
+  l'action. S'ils diffèrent, Iris demande : sur 30 vrais rapports français, un portait celui d'une filiale.
 - **La date** : le fichier ne dit pas quel jour il est sorti. Iris retient le plus tard que la loi
   permet, quatre mois après la fin de l'exercice. Une division d'actions entre les deux est douteuse,
   donc aucune valeur en bourse n'est calculée.

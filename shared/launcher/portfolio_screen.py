@@ -141,6 +141,7 @@ class PortfolioScreen(QWidget):
             on_back=lambda: self._open(origin, searched),
             on_prices=see_prices if share else None,
             plugins=self._portfolio.plugins,
+            holdings=self._portfolio.holdings,
         )
         self._page = swap_widget(self._layout, self._page, page)
 

@@ -123,11 +123,12 @@ class WarningTexts:
 class CompanyTexts:
     """Tout ce que dit une fiche, prêt à être affiché."""
 
-    def __init__(self, document: Row) -> None:
+    def __init__(self, document: Row, earlier: Row | None = None) -> None:
         """Range la fiche pour la lire vite.
 
         Args:
             document: La fiche.
+            earlier: Ce que ses comptes disaient le jour qui intéresse la personne (voir `since`).
 
         Raises:
             ValueError: Elle est écrite pour une autre version d'Iris.
@@ -157,6 +158,7 @@ class CompanyTexts:
         self.study = StudyTexts(document)
         # Absent quand les comptes viennent d'Iris.
         self._own_report: Row | None = document.get("own_report")
+        self._earlier = earlier
         self._peer_values = {m["id"]: m["peers"]["median"] for m in peers["metrics"] if m["peers"]}
 
     # ─── Qui et quand ─────────────────────────────────────────────────────────
@@ -271,10 +273,38 @@ class CompanyTexts:
         Args:
             angle: L'un de `_ANGLES`.
         """
+        return self._rows(self._angle_metrics(angle))
+
+    def _angle_metrics(self, angle: str) -> list[Row]:
         categories, common = _ANGLES[angle]
         known = {m["id"] for category in categories for m in self._document[category]["metrics"]}
         wanted = dict.fromkeys((*self._overview["key_metrics"], *common))
-        return self._rows(self._metrics[name] for name in wanted if name in known)
+        return [self._metrics[name] for name in wanted if name in known]
+
+    def since(self) -> tuple[list[tuple[str, str, str]], str]:
+        """Ses comptes connus le jour où la personne a écrit sa raison, et ceux d'aujourd'hui.
+
+        Returns:
+            Nom, valeur d'alors et valeur d'aujourd'hui des indicateurs à regarder d'abord, puis une
+            phrase qui dit quelles périodes sont comparées. Aucun indicateur s'il n'y a rien à
+            comparer.
+        """
+        if self._earlier is None:
+            return [], tr("Iris ne connaît pas les comptes publiés à cette date.")
+        then, now = self._earlier["period"]["end"], self._overview["period"]["end"]
+        if then >= now:
+            return [], tr("Aucun nouveau compte n'est sorti depuis.")
+        before = {metric["id"]: metric for metric in self._earlier["metrics"]}
+        rows = [
+            (tr(metric["name"]), self._value(old), self._value(metric))
+            for angle in ("activity", "health")
+            for metric in self._angle_metrics(angle)
+            if metric["value"] is not None
+            and (old := before.get(metric["id"])) is not None
+            and old["value"] is not None
+        ]
+        text = tr("Comptes connus ce jour-là : douze mois jusqu'au {then}. Aujourd'hui : {now}.")
+        return rows, text.format(then=_day(then), now=_day(now))
 
     def ahead(self) -> list[str]:
         """Ce qui peut changer, et combien de points sont à vérifier dans ses comptes."""

@@ -23,9 +23,12 @@ from modules.portfolio.entities.broker_statement import BrokerFileError, FilePro
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.isin import is_valid_isin
+from modules.portfolio.entities.note import FollowedNote
 from modules.portfolio.entities.risk import Review
 from modules.portfolio.entities.security import SecurityKind
 from modules.portfolio.market_prices import MarketPrices, Run
+from modules.portfolio.notes import Notes
+from modules.portfolio.use_cases.follow_note import follow_note
 from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
 from modules.portfolio.use_cases.review_holdings import review_holdings
 
@@ -59,6 +62,7 @@ class Holdings(QObject):
         feeds: HoldingsFeeds | None = None,
         run: Run | None = None,
         today: Callable[[], date] = date.today,
+        notes: Notes | None = None,
     ) -> None:
         """Ne lit rien encore (voir `open`).
 
@@ -67,12 +71,14 @@ class Holdings(QObject):
             feeds: Où lire les cours et les taux de change.
             run: Exécute un travail lent (un fil à part par défaut).
             today: Date du jour.
+            notes: Pourquoi la personne a chaque titre.
         """
         super().__init__()
         self._basis: Basis = lambda: (Currency.EURO, None)
         self._today = today
         self._file, self._run = file or HoldingsFile(), run or _in_thread
         self._prices = MarketPrices(feeds or HoldingsFeeds(), self._run, today)
+        self._notes = notes or Notes(run=self._run, today=today)
         self._purchases: tuple[Purchase, ...] | None = None
         self._is_locked = self._is_opening = False
         self._cached: tuple[object, Review] | None = None
@@ -81,6 +87,7 @@ class Holdings(QObject):
         self.is_reading_file = False
         self._opened.connect(self._on_opened)
         self._prices.changed.connect(self.changed)
+        self._notes.changed.connect(self.changed)
         self._was_read.connect(self._on_read)
 
     def use_basis(self, basis: Basis) -> None:
@@ -93,6 +100,7 @@ class Holdings(QObject):
 
     def open(self) -> None:
         """Lit les achats une fois, puis va chercher les cours du jour s'il y en a."""
+        self._notes.open()
         if self._purchases is not None:
             self._ask()
         elif not self._is_opening and not self._is_locked:
@@ -103,6 +111,28 @@ class Holdings(QObject):
     def prices(self) -> MarketPrices:
         """Cours de tous les titres suivis, que les fiches lisent aussi."""
         return self._prices
+
+    @property
+    def notes(self) -> Notes:
+        """Pourquoi la personne a chaque titre."""
+        return self._notes
+
+    def follow(self, isin: str) -> FollowedNote | None:
+        """Ce que la personne a écrit pour un titre, et ce que son cours a fait depuis.
+
+        Args:
+            isin: Son code.
+
+        Returns:
+            `None` si rien n'est écrit.
+        """
+        note, market, today = self._notes.find(isin), self._prices.market, self._today()
+        if note is None:
+            return None
+        if market is None:
+            return FollowedNote(note, None, None, is_stale=False)
+        currency, _ = self._basis()
+        return follow_note(note, market.prices.content, market.rates.content, currency, today)
 
     @property
     def state(self) -> HoldingsState:
@@ -251,6 +281,7 @@ class Holdings(QObject):
         except LockedHoldings:
             return False
         self._purchases = purchases
+        self._notes.keep_only({purchase.isin for purchase in purchases})
         self._ask()
         self.changed.emit()
         return True

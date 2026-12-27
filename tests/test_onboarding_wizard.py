@@ -18,7 +18,11 @@ from shared import app_autostart
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
-from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
+from shared.iris_memory.entities.consent import (
+    ENABLED_BY_DEFAULT,
+    ConsentFeature,
+    ConsentStatus,
+)
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import onboarding_wizard
 from shared.launcher.ai_uses import AI_USES
@@ -57,6 +61,10 @@ _QML_DIR = Path(onboarding_wizard.__file__).parent / "qml"
 _TRANSLATED = re.compile(r'Tr\.translate(?:Format)?\(\s*"([^"]+)"')
 # Une longue phrase est écrite en morceaux : "début " + "fin".
 _CUT_TEXT = re.compile(r'"\s*\+\s*"')
+# Ce qu'une autre app reliée à Iris peut lire : demandé là où elle se relie, dans « Plug-ins ».
+_ASKED_WHEN_LINKING = frozenset(
+    {ConsentFeature.LINKED_APP_COMPANIES, ConsentFeature.LINKED_APP_PORTFOLIO_SHARES}
+)
 _EVERY_MODULE = frozenset(
     {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
 )
@@ -570,7 +578,10 @@ class TestAiScreen:
 
     def test_every_consent_has_its_line(self) -> None:
         """Un module qui envoie des données sans le dire ici serait un oubli grave."""
-        assert {use.feature for use in AI_USES} == set(ConsentFeature)
+        shown = {use.feature for use in AI_USES}
+        assert shown == set(ConsentFeature) - _ASKED_WHEN_LINKING
+        # Personne n'y a répondu : elles restent refusées.
+        assert _ASKED_WHEN_LINKING.isdisjoint(ENABLED_BY_DEFAULT)
 
     def test_only_what_is_on_by_default_has_an_answer(self, root: QQuickItem) -> None:
         focus = _find_use(root, ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION)
@@ -597,7 +608,7 @@ class TestAiScreen:
         _click(wizard, button)
         assert root.property("currentStep") == 3
 
-    @pytest.mark.parametrize("feature", list(ConsentFeature))
+    @pytest.mark.parametrize("feature", [use.feature for use in AI_USES])
     @pytest.mark.parametrize("granted", [True, False])
     def test_a_click_saves_the_answer_of_that_module_only(
         self,

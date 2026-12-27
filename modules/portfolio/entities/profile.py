@@ -82,3 +82,16 @@ class FinancialProfile:
     expectation: Expectation | None = None
     share_growth: float | None = None
     next_report: date | None = None
+
+
+@dataclass(frozen=True)
+class EarlierView:
+    """Ce que les comptes d'une société disaient un jour passé.
+
+    Attributes:
+        statement: Douze mois les plus récents déjà publiés ce jour-là.
+        metrics: Leurs indicateurs, sans ceux qui dépendent d'un cours.
+    """
+
+    statement: Statement
+    metrics: tuple[Metric, ...]
