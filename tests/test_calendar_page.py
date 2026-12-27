@@ -280,9 +280,13 @@ def test_moving_between_months_and_days() -> None:
     assert "Janvier 2028" in _texts(page)
 
 
-def test_an_open_page_follows_midnight() -> None:
+@pytest.mark.parametrize("is_synced", [False, True])
+def test_an_open_page_follows_midnight(is_synced: bool) -> None:
     page = _page(FakeCalendar())
     page._today = lambda: date(2027, 1, 1)
+    if is_synced:
+        # Un compte vient de se synchroniser : la page s'est déjà remise à jour.
+        page._show()
     page.follow_day()
     assert "Vendredi 1 janvier 2027" in _texts(page)
     assert [c._day for c in page._cells if c.is_today or c.isChecked()] == [date(2027, 1, 1)]

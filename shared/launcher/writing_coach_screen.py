@@ -31,7 +31,7 @@ WRITING_AI_DESCRIPTION = (
 _STATUS_NOTES = {
     ModuleStatus.STARTING: "Le correcteur se prépare : environ 30 secondes.",
     ModuleStatus.UNAVAILABLE: (
-        "Le correcteur n'est pas installé ou n'a pas démarré. Éteins puis rallume le module. Si "
+        "La relecture n'a pas pu démarrer ou s'est arrêtée. Éteins puis rallume le module. Si "
         "ça ne suffit pas, réinstalle Iris."
     ),
 }

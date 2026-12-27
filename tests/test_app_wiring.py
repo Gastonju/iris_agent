@@ -9,16 +9,22 @@ from __future__ import annotations
 import argparse
 import gc
 import os
+import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any, cast
 
+import groq
 import pytest
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
 import main
+from modules.article_reader import groq_reader
 from modules.article_reader.article_reader import ArticleReader
+from modules.article_reader.groq_reader import GroqReader
 from modules.article_reader.notebook import Notebook as ReadingNotebook
+from modules.article_reader.reading import ReadingMode
 from modules.email_coach.email_coach import EmailCoach
 from modules.focus_guard.mode import FocusMode
 from modules.focus_guard.pomodoro import PomodoroPhase
@@ -31,9 +37,12 @@ from modules.portfolio.portfolio import Portfolio
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
+from shared import app_autostart
 from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.launcher import home_window, onboarding_wizard
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
@@ -48,18 +57,21 @@ from shared.launcher.home_window import (
     HomeWindow,
 )
 from shared.launcher.module_catalog import WRITING_COACH_KEY
+from shared.launcher.onboarding_wizard import OnboardingWizard
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
 from shared.page_corner.page_corner import PageCorner
 from shared.text_selection.assistant import SelectionAssistant
-from shared.text_selection.selection import DragGesture, SelectionReading
+from shared.text_selection.selection import DragGesture, Selection, SelectionReading
 from shared.web_file import WebFile
 from tests._ideas import book, edition
 from tests._iris_simulation import YOUTUBE_HOME, IrisSimulation, enable_fast_mode, press
 from tests._statements import TODAY
 from tests._writing_coach_scene import wait_for
+from tests.test_article_reader import FakeGroq, ManualExecutor
 
 _Launch = Callable[..., tuple[IrisSimulation, HomeWindow]]
+_Replay = Callable[[HomeWindow], OnboardingWizard]
 
 
 class _FakeTrayIcon:
@@ -348,6 +360,96 @@ def test_the_work_button_fills_a_list_the_user_can_edit(
     assert restarted.guard.work_list == ()
 
 
+def test_the_history_is_erased_after_an_answer_and_a_failure_is_said(
+    launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le bouton des réglages vide vraiment la base, et ne ment pas quand elle est occupée."""
+    answers = [False, True, True]
+    monkeypatch.setattr(home_window, "confirm", lambda *a, **k: answers.pop(0))
+    iris, window = launch()
+    iris.window = YOUTUBE_HOME
+    iris.run_until(lambda: iris.guard.weekly_summary().distracting_seconds > 0, within_s=30)
+    window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
+
+    def erase() -> str:
+        next(
+            button
+            for button in window.findChildren(QPushButton)
+            if button.text() == "Effacer l'historique" and button.isVisibleTo(window)
+        ).click()
+        qt_app.processEvents()
+        labels = window.findChildren(QLabel)
+        return "\n".join(label.text() for label in labels if label.isVisibleTo(window))
+
+    erase()  # « Annuler »
+    assert iris.guard.weekly_summary().distracting_seconds > 0
+    assert "n'a pas pu effacer" not in erase()
+    assert iris.guard.weekly_summary().distracting_seconds == 0
+
+    def busy() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(iris.guard, "clear_history", busy)
+    assert "Iris n'a pas pu effacer l'historique. Réessaie dans un instant." in erase()
+
+
+@pytest.mark.parametrize("mode", list(FocusMode))
+def test_focus_guard_stays_off_in_the_chosen_mode_after_a_restart(
+    launch: _Launch, mode: FocusMode
+) -> None:
+    iris, window = launch()
+    window._on_focus_guard_running_toggled(False)
+    window._on_focus_mode_changed(mode.value)
+    assert iris.guard.is_running is False
+
+    restarted, new_window = launch()
+
+    assert (restarted.guard.is_running, restarted.guard.mode) == (False, mode)
+    assert restarted.guard.pomodoro_phase is PomodoroPhase.IDLE
+    assert (new_window._focus_guard_running, new_window._focus_mode) == (False, mode.value)
+
+    new_window._on_focus_guard_running_toggled(True)
+    back_on, _window = launch()
+
+    assert (back_on.guard.is_running, back_on.guard.mode) == (True, mode)
+    in_pomodoro = mode is FocusMode.POMODORO
+    assert (back_on.guard.pomodoro_phase is PomodoroPhase.WORK) is in_pomodoro
+
+
+def test_quitting_iris_is_not_switching_focus_guard_off(launch: _Launch) -> None:
+    iris, _window = launch()
+    iris.guard.stop()  # ce que fait `aboutToQuit`
+
+    restarted, _new_window = launch()
+
+    assert restarted.guard.is_running is True
+
+
+def test_a_mode_left_from_a_popup_does_not_come_back_after_a_restart(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    iris, window = launch(fast=True)
+    _reach_the_question(qt_app, iris, window)
+    press(iris.popups.current, "Arrêter")
+
+    restarted, _new_window = launch()
+
+    assert restarted.guard.mode is FocusMode.MONITORING
+
+
+@pytest.mark.parametrize("damaged", [None, "", "deep work", 3, True, ["pomodoro"], {"a": 1}])
+def test_a_damaged_setting_starts_focus_guard_as_on_the_first_day(
+    launch: _Launch, tmp_path: Path, damaged: object
+) -> None:
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.set("focus_guard_enabled", damaged)
+    settings.set("focus_mode", damaged)
+
+    iris, _window = launch()
+
+    assert (iris.guard.is_running, iris.guard.mode) == (True, FocusMode.MONITORING)
+
+
 def _writing_coach(window: HomeWindow) -> WritingCoach:
     assert isinstance(window._writing_coach, WritingCoach)
     return window._writing_coach
@@ -493,6 +595,78 @@ def test_the_reading_agreement_can_be_withdrawn_in_the_consents(
     wait_for(qt_app, lambda: _consent_toggle(window, READING_AI_TITLE).isChecked())
     _consent_toggle(window, READING_AI_TITLE).toggled.emit(False)
     assert not _article_reader(window).ai_consent_granted
+
+
+@pytest.fixture
+def replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolated_autostart: dict[str, Any]
+) -> Iterator[_Replay]:
+    """Revoit la présentation depuis les réglages, avec les mêmes accords que les modules."""
+    del isolated_autostart
+    monkeypatch.setattr(onboarding_wizard, "IRIS_MEMORY_DB_PATH", tmp_path / "iris_memory.db")
+    for module in (onboarding_wizard, app_autostart):
+        monkeypatch.setattr(module, "app_data_dir", lambda: tmp_path)
+    shown: list[OnboardingWizard] = []
+    monkeypatch.setattr(OnboardingWizard, "show", lambda self: shown.append(self))
+
+    def _replay(window: HomeWindow) -> OnboardingWizard:
+        assert window._on_replay_onboarding_callback is not None
+        window._on_replay_onboarding_callback()
+        return shown[-1]
+
+    yield _replay
+    for wizard in shown:
+        wizard.close()
+
+
+@pytest.mark.parametrize("granted", [False, True])
+def test_an_answer_in_the_presentation_goes_through_its_module(
+    launch: _Launch, replay: _Replay, monkeypatch: pytest.MonkeyPatch, granted: bool
+) -> None:
+    """Lui seul sait arrêter une demande qui part en plusieurs fois."""
+    _iris, window = launch()
+    modules: dict[ConsentFeature, WritingCoach | ArticleReader | Tutor] = {
+        ConsentFeature.CLOUD_WRITING: _writing_coach(window),
+        ConsentFeature.CLOUD_READING: _article_reader(window),
+        ConsentFeature.CLOUD_TUTORING: cast(Tutor, window._tutor),
+    }
+    told: list[tuple[ConsentFeature, bool]] = []
+    for feature, module in modules.items():
+        monkeypatch.setattr(
+            module,
+            "set_ai_consent",
+            lambda granted, feature=feature: told.append((feature, granted)),
+        )
+    wizard = replay(window)
+    for feature in modules:
+        wizard._consent_bridge.answer(feature.value, granted)
+    assert told == [(feature, granted) for feature in modules]
+
+
+def test_a_long_document_stops_when_the_agreement_is_withdrawn_in_the_presentation(
+    launch: _Launch, replay: _Replay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _iris, window = launch()
+    reader = _article_reader(window)
+    reader.set_ai_consent(True)
+    wizard = replay(window)
+
+    class _Withdrawing(FakeGroq):
+        """L'accord est retiré pendant que l'IA lit la deuxième partie."""
+
+        def _create(self, **request: Any) -> object:
+            if len(self.requests) == 1:
+                wizard._consent_bridge.answer(ConsentFeature.CLOUD_READING.value, False)
+            return super()._create(**request)
+
+    client = _Withdrawing({"headline": "Un rapport.", "points": []})
+    monkeypatch.setattr(reader, "_make_reader", lambda: GroqReader(cast(groq.Groq, client)))
+    monkeypatch.setattr(reader, "_reading_executor", ManualExecutor(immediate=True))
+    text = "Une phrase du rapport. " * (groq_reader._CHUNK_CHARS // 5)
+    reader._read_selection(ReadingMode.SUMMARY, Selection(text))
+    # Les parties suivantes, et le tri, ne partent pas.
+    assert len(client.requests) == 2
+    assert not reader.panel.isVisible()
 
 
 def test_an_idea_found_while_iris_is_running_is_announced(

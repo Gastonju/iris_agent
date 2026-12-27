@@ -31,6 +31,7 @@ from modules.portfolio.entities.trend import Topic
 from modules.portfolio.use_cases.update_economy import update_economy
 from scripts.market_data import __main__ as night_job
 from scripts.market_data import (
+    datasets,
     economy,
     futures_positions,
     gas_storage,
@@ -101,6 +102,14 @@ class TestEuroRates:
         assert found.policy == Level(date(2026, 12, 25), 0.0275, 0.02)
         # Rien d'inutile n'est demandé : un peu plus d'un an.
         assert all("startPeriod=2025-12-" in url for url in asked)
+
+    def test_the_figures_of_the_bank_are_not_rounded(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
+    ) -> None:
+        curve = _CURVE.replace(",3.3", ",3.3012345678")
+        monkeypatch.setattr(state_rates, "download", _site({"/YC/": curve, "/FM/": _POLICY}))
+        found = state_rates.read_euro_rates(TODAY, report)
+        assert found.ten_years.value == 0.033012345678
 
     @pytest.mark.parametrize(
         ("curve", "said"),
@@ -500,6 +509,18 @@ class TestFile:
         write_json(path, content)
         with pytest.raises(InvalidDataset):
             check_dataset(path, ECONOMY, TODAY)
+
+    @pytest.mark.parametrize("limit", ["LARGEST_FILE", "LARGEST_CONTENT"])
+    def test_a_file_too_large_for_the_application_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, limit: str
+    ) -> None:
+        path = tmp_path / ECONOMY.file_name()
+        write_json(path, write_economy(economy_book()))
+        monkeypatch.setattr(datasets, limit, 100)
+        with pytest.raises(InvalidDataset, match="trop gros"):
+            check_dataset(path, ECONOMY, TODAY)
+        # Ce que seule la nuit relit n'a pas cette limite.
+        check_dataset(path, replace(ECONOMY, night_only=True), TODAY)
 
 
 class TestNight:

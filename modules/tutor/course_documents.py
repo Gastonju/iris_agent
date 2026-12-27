@@ -114,10 +114,14 @@ class _Photo:
         return with_note(self.text, self.explanation)
 
 
-def course_from_documents(documents: CourseDocuments) -> Course:
+def course_from_documents(documents: CourseDocuments, cancelled: Event | None = None) -> Course:
     """Lit tout, et range ce qui a été dit et les photos à côté de la page dont ils parlent.
 
     Bloquant. Les photos sont montrées à l'IA : l'accord de l'élève doit être vérifié avant.
+
+    Args:
+        documents: Ce que l'élève a réuni.
+        cancelled: Levé quand plus aucune image ne doit partir.
 
     Raises:
         PdfError: PDF illisible, protégé ou scanné.
@@ -125,9 +129,9 @@ def course_from_documents(documents: CourseDocuments) -> Course:
         AiError: L'IA n'a pas pu regarder une photo où rien n'est écrit.
         OSError: Un fichier a disparu.
     """
-    key = documents.key
+    key, cancelled = documents.key, cancelled or Event()
     # Une photo ne suit pas l'ordre du cours : chacune cherche sa page de son côté.
-    alone = [[photo.note] for photo in _read_photos(documents.photos)]
+    alone = [[photo.note] for photo in _read_photos(documents.photos, cancelled)]
     spoken = [_marked(text) for text in documents.spoken if text]
     if documents.pdf is None:
         text = "\n".join(part for part in (documents.text, *map("\n".join, spoken)) if part)
@@ -145,7 +149,8 @@ def course_from_documents(documents: CourseDocuments) -> Course:
         return replace(course, pages=pages)
     # Le professeur parle longtemps de chaque page : l'IA ne la lirait pas jusqu'au bout. Le cours
     # est redécoupé, et ses morceaux ne portent plus les numéros du PDF.
-    pages = _placed(_with_schemas(documents.pdf, course.pages), [pasted, *spoken, *alone])
+    explained = _with_schemas(documents.pdf, course.pages, cancelled)
+    pages = _placed(explained, [pasted, *spoken, *alone])
     return course_from_text(key, course.title, "\n".join(page for page in pages if page))
 
 
@@ -154,11 +159,11 @@ def _marked(text: str) -> list[str]:
     return [f"{SPOKEN_MARK} {line}" for line in text.splitlines() if line.strip()]
 
 
-def _with_schemas(pdf: Path, pages: tuple[str, ...]) -> tuple[str, ...]:
+def _with_schemas(pdf: Path, pages: tuple[str, ...], cancelled: Event) -> tuple[str, ...]:
     """Les pages et leurs schémas expliqués, ou telles quelles si l'IA ne répond pas."""
     try:
         figures = figures_of(pdf)
-        figures.explain()
+        figures.explain(cancelled=cancelled)
     except (AiError, OSError) as error:
         logger.info("Schémas du cours non regardés : %s.", type(error).__name__)
         return pages
@@ -224,7 +229,7 @@ def _places(paragraphs: Sequence[str], pages: Sequence[tuple[int, set[str]]]) ->
 # ─── Photos ──────────────────────────────────────────────────────────────────
 
 
-def _read_photos(paths: Sequence[Path]) -> list[_Photo]:
+def _read_photos(paths: Sequence[Path], cancelled: Event) -> list[_Photo]:
     """Ce qui est écrit sur chaque photo, et ce que l'IA y voit."""
     pictures = [_picture(path) for path in paths]
     found = [_Photo(text.strip()) for text in read_pictures(pictures)]
@@ -235,7 +240,7 @@ def _read_photos(paths: Sequence[Path]) -> list[_Photo]:
     if not drawings:
         return found
     try:
-        explanations = explain_figures(drawings, [photo.text for photo in found], Event())
+        explanations = explain_figures(drawings, [photo.text for photo in found], cancelled)
     except AiError as error:
         if any(len(photo.text) < _MIN_PHOTO_CHARS for photo in found):
             raise

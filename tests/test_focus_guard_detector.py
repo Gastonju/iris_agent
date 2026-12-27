@@ -709,3 +709,20 @@ def test_a_work_file_named_after_a_site_is_not_a_distraction() -> None:
 
     assert categorize(window) is ActivityCategory.PRODUCTIVE
     assert activity_label(window) == "Excel"
+
+
+def test_a_confirmed_distraction_says_nothing_about_a_page_with_the_same_start() -> None:
+    """Deux titres qui ne diffèrent qu'après la coupure du libellé restent deux pages."""
+    same_start = "Compte rendu complet de la conférence annuelle des passionnés"
+    judged = ActiveWindow("chrome.exe", f"{same_start}, série saison 2 - Google Chrome")
+    not_judged = ActiveWindow("chrome.exe", f"{same_start}, Black-Scholes - Google Chrome")
+    assert activity_label(judged) == activity_label(not_judged)
+    detector = DistractionDetector()
+    start = datetime(2026, 10, 15, 10, 0)
+    detector.observe(judged, ActivityCategory.UNKNOWN, start)
+    detector.mark_current_app_confirmed_distracting()
+    assert detector.is_distracted_now
+
+    detector.observe(not_judged, ActivityCategory.UNKNOWN, start + timedelta(seconds=2))
+
+    assert not detector.is_distracted_now

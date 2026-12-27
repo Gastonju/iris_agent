@@ -116,7 +116,13 @@ BREAK_REMINDER_INTERVAL_S = BREAK_REMINDER_INTERVAL_MIN * 60
 # Temps passé sur une fenêtre inconnue avant de demander son verdict : assez
 # court pour que le bilan suive en direct, assez long pour ignorer les fenêtres
 # seulement traversées.
-AI_CLASSIFICATION_DELAY_S = 4
+AI_CLASSIFICATION_DELAY_S = 10
+# Une personne a 50 demandes par jour pour tous les modules (`relay/worker.mjs`). Le jour du
+# relais finit à minuit UTC, celui-ci à minuit ici : au pire, deux fois ce nombre dans un même
+# jour du relais, donc toujours 20 demandes au moins pour le reste d'Iris.
+AI_MAX_DAILY_REQUESTS = 15
+# Attente demandée par l'IA : jusque-là sa limite de la minute, au-delà celle du jour.
+AI_SHORT_WAIT_S = 60
 GROQ_TEXT_MODEL = ai_models.GROQ_TEXT_MODEL
 GROQ_TIMEOUT_S = 10
 # Les modèles GPT-OSS n'ont pas de `reasoning_effort="none"` (contrairement à

@@ -20,7 +20,6 @@ from modules.tutor.computer_sound import can_listen_to_computer
 from modules.tutor.course_draft import CourseDraft
 from modules.tutor.course_reading import READING_PAUSES, CourseReading
 from modules.tutor.hint_panel import HintPanel
-from modules.tutor.lesson import StudyMode
 from modules.tutor.notebook import Notebook
 from modules.tutor.page import FIELD_MARK, Page, PageWindow, create_page_reader
 from modules.tutor.session import CreateReader, TutorSession
@@ -73,7 +72,7 @@ class Tutor(QObject):
         corner: PageCorner,
         *,
         create_reader: CreateReader = create_page_reader,
-        create_teacher: Callable[[str], Teacher] = Teacher,
+        create_teacher: Callable[[str], Teacher] | None = None,
         notebook: Notebook | None = None,
         draft: CourseDraft | None = None,
     ) -> None:
@@ -175,7 +174,7 @@ class Tutor(QObject):
             self.room.resume()
             return
         self._reading.stop()
-        self.room.choose_mode(StudyMode.CARDS)
+        self.room.stop_asking()
         self.panel.close()
 
     @property

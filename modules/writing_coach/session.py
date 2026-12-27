@@ -21,6 +21,10 @@ _TICK_S = 0.15
 _STOP_TIMEOUT_S = 5
 # Un correcteur qui s'arrête tout seul est relancé, mais pas sans fin.
 _MAX_STARTS = 3
+# Une application peut répondre n'importe quoi : après une erreur imprévue, le suivi se repose
+# un instant et reprend. Si elles s'enchaînent, l'état affiché le dit.
+_ERROR_PAUSE_S = 1.0
+_MAX_ERRORS_IN_A_ROW = 5
 
 CreateReader = Callable[[], TextFieldReader | None]
 CreateMailCheck = Callable[[], CheckMail]
@@ -46,7 +50,7 @@ class WritingSession:
             tool: Correcteur, pas encore démarré.
             create_mail_check: Construit la vérification des mails, dans ce même fil.
             ignored: Clés des fautes à ne pas signaler.
-            on_status: Prévenu, depuis le fil, que le correcteur est prêt ou absent.
+            on_status: Prévenu, depuis le fil, que la relecture marche ou non.
             on_review: Prévenu, depuis le fil, de ce qu'il faut afficher.
         """
         self._create_reader = create_reader
@@ -75,6 +79,13 @@ class WritingSession:
         self._commands.put(command)
 
     def _run(self) -> None:
+        try:
+            self._start_and_follow()
+        except Exception as error:
+            _log_failure(error)
+            self._on_status(ModuleStatus.UNAVAILABLE)
+
+    def _start_and_follow(self) -> None:
         reader = self._create_reader()
         if reader is None:
             logger.info("Writing Coach n'existe pas encore sur ce système.")
@@ -105,11 +116,34 @@ class WritingSession:
 
     def _follow(self, watcher: DraftWatcher) -> None:
         shown: Review | None = None
-        while self._tool.is_alive() and not self._stopping.wait(_TICK_S):
-            while not self._commands.empty():
-                self._commands.get()(watcher)
-            review = watcher.tick()
+        errors = 0
+        while self._tool.is_alive() and not self._stopping.wait(
+            _ERROR_PAUSE_S if errors else _TICK_S
+        ):
+            review = None
+            try:
+                review = self._look(watcher)
+            except Exception as error:
+                errors += 1
+                if errors == 1:
+                    _log_failure(error)
+                if errors == _MAX_ERRORS_IN_A_ROW:
+                    self._on_status(ModuleStatus.UNAVAILABLE)
+            else:
+                if errors >= _MAX_ERRORS_IN_A_ROW:
+                    self._on_status(ModuleStatus.RUNNING)
+                errors = 0
             if review != shown:
                 shown = review
                 self._on_review(review)
         self._on_review(None)
+
+    def _look(self, watcher: DraftWatcher) -> Review | None:
+        while not self._commands.empty():
+            self._commands.get()(watcher)
+        return watcher.tick()
+
+
+def _log_failure(error: Exception) -> None:
+    # Jamais la trace ni le message : ils peuvent contenir le texte.
+    logger.error("Suivi de l'écriture en échec : %s.", type(error).__name__)

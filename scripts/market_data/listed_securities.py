@@ -11,7 +11,6 @@ import json
 import logging
 import re
 import zipfile
-import zlib
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -25,7 +24,7 @@ from modules.portfolio.entities.lei import is_valid_lei
 from modules.portfolio.entities.security import Income, Security, SecurityKind
 from modules.portfolio.use_cases.search_securities import name_words
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.web import download
+from scripts.market_data.web import DAMAGED_ARCHIVE, download
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +42,6 @@ _MAX_ARCHIVE_BYTES = 100_000_000
 _MAX_CONTENT_BYTES = 1_500_000_000
 _CHUNK_BYTES = 1 << 20
 # Tout ce qu'une archive abîmée, chiffrée ou d'une forme inconnue peut lever.
-_DAMAGED = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 # Une liste sort chaque samedi : trois semaines sans rien, ce n'est plus un simple retard.
 _LOOK_BACK = timedelta(days=30)
 _LATE = timedelta(days=21)
@@ -183,7 +181,7 @@ def _read_archive(archive: IO[bytes], listings: dict[str, _Listing]) -> None:
             [name] = files.namelist()
             with files.open(name) as content:
                 _Reader(listings).read(content)
-    except (*_DAMAGED, expat.ExpatError) as error:
+    except (*DAMAGED_ARCHIVE, expat.ExpatError) as error:
         raise ValueError(f"archive de l'ESMA abîmée ({type(error).__name__})") from error
 
 

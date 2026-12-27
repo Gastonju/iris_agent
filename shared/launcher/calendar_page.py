@@ -364,6 +364,8 @@ class CalendarPage(QWidget):
         before, today = self._shown_today, self._today()
         if today == before:
             return
+        # Ici seulement : un compte synchronisé juste après minuit remet aussi la page à jour.
+        self._shown_today = today
         if self._day == before:
             self._go_to(today)
         else:
@@ -380,7 +382,7 @@ class CalendarPage(QWidget):
 
     def _show(self) -> None:
         """Relit les dates et remet la page à jour."""
-        first, self._shown_today = self._first_shown, self._today()
+        first = self._first_shown
         self._tasks = read_tasks(self._todo) or ()
         try:
             self._events = self._calendar.events(first, first + timedelta(days=len(self._cells)))

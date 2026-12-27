@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import logging
 import math
+import sqlite3
 import sys
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -55,6 +56,7 @@ from shared.app_autostart import (
 from shared.app_settings import SettingsStore
 from shared.appearance import restore_appearance
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import (
     SURVEILLANCE_OVERRIDE_AUTO,
@@ -104,6 +106,9 @@ _FULL_DAY_SCALE_S = 8 * _SECONDS_PER_HOUR
 # écritures concurrentes dans `focus_guard_activity.db`.
 _SINGLE_INSTANCE_CHANNEL = "iris-agent-single-instance"
 _IPC_TIMEOUT_MS = 200
+# Noms des réglages de Focus Guard qui ne passent pas par `_settings_setters`.
+_FOCUS_GUARD_ENABLED = "focus_guard_enabled"
+_FOCUS_MODE = "focus_mode"
 
 
 def _format_duration_label(seconds: int) -> str:
@@ -314,6 +319,14 @@ def _settings_setters(guard: FocusGuard) -> dict[str, Callable[..., None]]:
     }
 
 
+def _saved_focus_mode(settings: SettingsStore) -> FocusMode:
+    """Mode de Focus Guard choisi au dernier lancement (fichier non fiable : valeur vérifiée)."""
+    try:
+        return FocusMode(str(settings.get(_FOCUS_MODE)))
+    except ValueError:
+        return FocusMode.MONITORING
+
+
 def _apply_and_save(
     settings: SettingsStore, name: str, apply: Callable[..., None], *values: object
 ) -> None:
@@ -482,8 +495,19 @@ def _start_app(
     PopupPresenter(guard)
     # Sans ça, quitter en Deep Work laisse les notifications système coupées.
     app.aboutToQuit.connect(guard.stop)
-    guard.start()
-    logger.info("Focus Guard démarré (mode %s).", guard.mode.value)
+    guard.set_mode(_saved_focus_mode(settings))
+    if settings.get(_FOCUS_GUARD_ENABLED) is not False:
+        guard.start()
+    # Le mode change aussi depuis une popup : enregistré d'où qu'il vienne.
+    guard.mode_changed.connect(lambda mode: settings.set(_FOCUS_MODE, mode.value))
+    logger.info(
+        "Focus Guard %s (mode %s).", "démarré" if guard.is_running else "éteint", guard.mode.value
+    )
+
+    def _switch_focus_guard(running: bool) -> None:
+        settings.set(_FOCUS_GUARD_ENABLED, running)
+        guard.start() if running else guard.stop()
+
     email_coach = EmailCoach(settings)
     writing_coach = build_writing_coach(settings, email_coach)
     if writing_coach is not None:
@@ -506,9 +530,33 @@ def _start_app(
     # callback comme les autres providers ci-dessous).
     replay_wizards: list[OnboardingWizard] = []
 
+    # Modules dont une demande à l'IA part en plusieurs fois : eux seuls savent arrêter la suite.
+    # Focus Guard n'en a pas besoin (un seul envoi, accord lu juste avant), et Email Coach
+    # partage l'accord de Writing Coach.
+    ai_modules = {
+        ConsentFeature.CLOUD_WRITING: writing_coach,
+        ConsentFeature.CLOUD_READING: article_reader,
+        ConsentFeature.CLOUD_TUTORING: tutor,
+    }
+
+    def _set_ai_consent(feature: ConsentFeature, granted: bool) -> None:
+        module = ai_modules.get(feature)
+        if module is not None:
+            module.set_ai_consent(granted)
+
+    def _clear_history() -> bool:
+        """Efface l'historique de Focus Guard. Rend faux si sa base est occupée."""
+        try:
+            guard.clear_history()
+        except sqlite3.Error:
+            logger.warning("Historique de Focus Guard pas effacé.", exc_info=True)
+            return False
+        return True
+
     def _replay_onboarding() -> None:
         wizard = OnboardingWizard(office_hours=guard.office_hours)
         replay_wizards.append(wizard)
+        wizard.ai_consent_answered.connect(_set_ai_consent)
         wizard.completed.connect(lambda: replay_wizards.remove(wizard))
         wizard.show()
 
@@ -529,7 +577,7 @@ def _start_app(
         focus_guard_running_provider=lambda: guard.is_running,
         surveillance_active_provider=lambda: guard.is_watching,
         alert_threshold_provider=lambda: format_duration(guard.alert_threshold_s),
-        on_focus_guard_running_toggled=lambda running: guard.start() if running else guard.stop(),
+        on_focus_guard_running_toggled=_switch_focus_guard,
         focus_mode_provider=lambda: guard.mode.value,
         on_focus_mode_changed=lambda mode: guard.set_mode(FocusMode(mode)),
         office_hours_provider=lambda: guard.office_hours,
@@ -555,6 +603,7 @@ def _start_app(
         on_clear_cache=guard.clear_verdict_cache,
         work_list_provider=lambda: guard.work_list,
         on_work_item_removed=guard.unmark_as_work,
+        on_history_cleared=_clear_history,
         on_replay_onboarding=_replay_onboarding,
         minimize_to_tray_on_close=settings.get("minimize_to_tray") is not False,
         on_minimize_to_tray_toggled=partial(settings.set, "minimize_to_tray"),

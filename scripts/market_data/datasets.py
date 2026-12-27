@@ -17,7 +17,7 @@ from typing import Any, NoReturn
 
 from modules.portfolio.adapters.published_securities import ADDED_COLUMNS, read_securities
 from modules.portfolio.adapters.published_securities import COLUMNS as SECURITY_COLUMNS
-from modules.portfolio.adapters.typed_json import NewerVersion
+from modules.portfolio.adapters.typed_json import LARGEST_CONTENT, LARGEST_FILE, NewerVersion
 from scripts.market_data import sources
 from scripts.market_data.record_checks import (
     Check,
@@ -77,6 +77,8 @@ class Family:
         history: Durée que relit la préparation des idées, en plus des mois à compléter.
         part_shape: Forme de la partie. Une période, sauf mention contraire.
         may_shrink: Vrai si perdre beaucoup de lignes d'un coup n'a rien d'étonnant.
+        night_only: Vrai si seule la tâche de nuit le relit : l'application ne l'ouvre jamais, et sa
+            limite de taille ne compte pas.
     """
 
     pattern: str
@@ -91,6 +93,7 @@ class Family:
     history: timedelta = timedelta(0)
     part_shape: str = _PERIOD
     may_shrink: bool = False
+    night_only: bool = False
     added: tuple[str, ...] = ()
 
     def file_name(self, part: str = "") -> str:
@@ -124,6 +127,7 @@ EURONEXT_PRICES = Family(
     days=("day",),
     completed=True,
     history=_PRICE_HISTORY,
+    night_only=True,
 )
 SPARCERO_PRICES = Family(
     "prices-sparcero-{part}.csv.gz",
@@ -133,6 +137,7 @@ SPARCERO_PRICES = Family(
     days=("day",),
     completed=True,
     history=_PRICE_HISTORY,
+    night_only=True,
 )
 SEC_REFERENCE_PRICES = Family(
     "sec-ftd-prices-{part}.csv.gz",
@@ -140,6 +145,7 @@ SEC_REFERENCE_PRICES = Family(
     ("ticker", "day", "price", "source", "kind"),
     numbers=("price",),
     days=("day",),
+    night_only=True,
 )
 AMERICAN_JUMPS = Family(
     "price-jumps-us.csv.gz",
@@ -148,6 +154,7 @@ AMERICAN_JUMPS = Family(
     numbers=("ratio",),
     days=("last_old_day", "first_new_day"),
     completed=True,
+    night_only=True,
 )
 AMERICAN_TICKERS = Family(
     "tickers-us.csv.gz",
@@ -155,6 +162,7 @@ AMERICAN_TICKERS = Family(
     ("isin", "ticker", "company", "first_seen", "replaced_on"),
     days=("first_seen",),
     completed=True,
+    night_only=True,
 )
 AMERICAN_SHARE_KINDS = Family(
     "share-kinds-us.csv.gz",
@@ -162,6 +170,7 @@ AMERICAN_SHARE_KINDS = Family(
     ("ticker", "kind", "last_seen"),
     days=("last_seen",),
     completed=True,
+    night_only=True,
 )
 AMERICAN_COMPANIES = Family(
     "companies-us.csv.gz",
@@ -170,15 +179,23 @@ AMERICAN_COMPANIES = Family(
     numbers=("company",),
     days=("filed",),
     completed=True,
+    night_only=True,
 )
 FRENCH_ACCOUNTS = Family(
     "accounts.json.gz", sources.FRENCH_ACCOUNTS, completed=True, check=check_french_years
 )
 AMERICAN_ACCOUNTS = Family(
-    "accounts-us.json.gz", sources.SEC_ACCOUNTS, completed=True, check=check_american_years
+    "accounts-us.json.gz",
+    sources.SEC_ACCOUNTS,
+    completed=True,
+    check=check_american_years,
+    night_only=True,
 )
 AMERICAN_QUARTERS = Family(
-    "quarters-us.json.gz", sources.SEC_ACCOUNTS, check=check_american_quarters
+    "quarters-us.json.gz",
+    sources.SEC_ACCOUNTS,
+    check=check_american_quarters,
+    night_only=True,
 )
 # Les mêmes comptes, rangés par métier : chaque PC n'en prend qu'un morceau. Une société qui change
 # de métier vide d'un coup le quart d'un petit fichier.
@@ -198,6 +215,7 @@ AMERICAN_RELEASES = Family(
     completed=True,
     check=check_releases,
     history=_ANNOUNCEMENT_HISTORY,
+    night_only=True,
 )
 SECURITIES = Family(
     "securities.csv.gz",
@@ -227,6 +245,7 @@ PRESS_COUNTS = Family(
     numbers=("titles", "reading"),
     days=("day",),
     completed=True,
+    night_only=True,
 )
 NEWS = Family("news.json.gz", sources.NEWS, check=check_news)
 # Une source en panne n'efface pas ce qu'elle avait donné : le fichier de la veille est complété.
@@ -322,10 +341,13 @@ def check_dataset(path: Path, family: Family, today: date) -> Content:
         InvalidDataset: Fichier abîmé, vide, ou avec une valeur impossible.
     """
     try:
+        if not family.night_only and path.stat().st_size > LARGEST_FILE:
+            raise InvalidDataset("fichier trop gros pour l'application")
+        most = _MAX_TEXT_BYTES if family.night_only else LARGEST_CONTENT
         with gzip.open(path) as file:
-            text = file.read(_MAX_TEXT_BYTES + 1)
-        if len(text) > _MAX_TEXT_BYTES:
-            raise InvalidDataset("fichier trop gros")
+            text = file.read(most + 1)
+        if len(text) > most:
+            raise InvalidDataset("contenu trop gros")
         decoded = text.decode("utf-8")
     except (OSError, EOFError, zlib.error, UnicodeDecodeError) as error:
         raise InvalidDataset(f"fichier illisible ({type(error).__name__})") from error

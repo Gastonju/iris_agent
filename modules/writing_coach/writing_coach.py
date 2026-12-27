@@ -22,7 +22,7 @@ from modules.writing_coach.review_panel import PanelRequests, ReviewPanel
 from modules.writing_coach.session import CreateMailCheck, CreateReader, WritingSession
 from modules.writing_coach.text_field import create_text_field_reader
 from modules.writing_coach.underlines import Underlines
-from modules.writing_coach.watcher import Review
+from modules.writing_coach.watcher import DraftWatcher, Review
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n.translator import translator
@@ -238,9 +238,16 @@ class WritingCoach(QObject):
         if self._session is None or self._status is not ModuleStatus.RUNNING:
             self.panel.show_applied(False)
             return
-        self._session.post(
-            lambda watcher: self._applied.emit(session_id, watcher.apply(text, changes), to_read)
-        )
+
+        def apply(watcher: DraftWatcher) -> None:
+            done = False
+            try:
+                done = watcher.apply(text, changes)
+            finally:
+                # Même après une erreur imprévue : le panneau attend une réponse.
+                self._applied.emit(session_id, done, to_read)
+
+        self._session.post(apply)
 
     def _on_applied(self, session_id: int, done: bool, to_read: str | None) -> None:
         if session_id != self._session_id:

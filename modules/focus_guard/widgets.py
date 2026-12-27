@@ -19,6 +19,7 @@ from modules.focus_guard.detector import (
     build_put_away_message,
     format_duration,
 )
+from shared.i18n import tr
 from shared.ui_theme.theme import Theme, theme_manager
 
 # Niveau 2 ("dernier rappel") : le fond plein `amber`/`amber_dark` n'a pas de
@@ -148,26 +149,35 @@ class DistractionNotification(Capsule):
         super().__init__(
             title=title,
             phrase=phrase,
-            preview=f"{format_duration(alert.total_s)} sur {shown_name}",
+            preview=tr("{duration} sur {name}").format(
+                duration=format_duration(alert.total_s), name=shown_name
+            ),
             look=_resolve_alert_look(alert.level, active_theme),
             theme=active_theme,
             auto_dismiss_ms=auto_dismiss_ms,
             parent=parent,
         )
         self._add_buttons(
-            ("Reprendre le travail", self.minimize_requested.emit),
-            ("Fermer la distraction", self.close_requested.emit),
+            (tr("Reprendre le travail"), self.minimize_requested.emit),
+            (tr("Fermer la distraction"), self.close_requested.emit),
         )
         minutes = constants.ALERT_SNOOZE_MINUTES
-        snoozes = [(f"Ignorer {minutes} min", lambda: self.snooze_requested.emit(alert.app_label))]
+        snoozes = [
+            (
+                tr("Ignorer {minutes} min").format(minutes=minutes),
+                lambda: self.snooze_requested.emit(alert.app_label),
+            )
+        ]
         if alert.site_scope is not None and alert.site_scope != alert.app_label:
             snoozes.append(
                 (
-                    f"Ignorer {alert.site_scope} {minutes} min",
+                    tr("Ignorer {name} {minutes} min").format(
+                        name=alert.site_scope, minutes=minutes
+                    ),
                     lambda: self.snooze_requested.emit(alert.site_scope),
                 )
             )
-        self._add_small_buttons((_WORK_BUTTON_TEXT, self.work_requested.emit), *snoozes)
+        self._add_small_buttons((tr(_WORK_BUTTON_TEXT), self.work_requested.emit), *snoozes)
 
 
 class PutAwayNotification(Capsule):
@@ -202,7 +212,7 @@ class PutAwayNotification(Capsule):
             auto_dismiss_ms=auto_dismiss_ms,
             parent=parent,
         )
-        self._add_buttons((_WORK_BUTTON_TEXT, self.work_requested.emit), ("OK", _no_action))
+        self._add_buttons((tr(_WORK_BUTTON_TEXT), self.work_requested.emit), ("OK", _no_action))
 
 
 class InfoNotification(Capsule):
@@ -275,8 +285,8 @@ class CyclesFinishedNotification(Capsule):
         )
         self._iris.set_text(str(sessions_done), "session" if sessions_done == 1 else "sessions")
         self._add_buttons(
-            ("Nouveau cycle", self.new_cycle_requested.emit),
-            ("Arrêter", self.stop_requested.emit),
+            (tr("Nouveau cycle"), self.new_cycle_requested.emit),
+            (tr("Arrêter"), self.stop_requested.emit),
         )
 
 

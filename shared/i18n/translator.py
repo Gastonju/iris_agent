@@ -524,7 +524,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Quand Iris se trompe, clique « C'est du travail » sur l'alerte : elle ne "
         "signalera plus cette page ou cette appli."
     ): (
-        "When Iris gets it wrong, click “C'est du travail” on the alert: it will stop "
+        "When Iris gets it wrong, click “It's work” on the alert: it will stop "
         "flagging that page or app."
     ),
     "Retirer": "Remove",
@@ -586,6 +586,51 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris reste à côté de l'heure. Un clic l'ouvre, un clic droit permet de le quitter.": (
         "Iris stays next to the clock. One click opens it, a right-click lets you quit."
     ),
+    # Focus Guard (modules/focus_guard)
+    "{duration} sur {name}": "{duration} on {name}",
+    "Sur {x}": "On {x}",
+    "Toujours sur {x}": "Still on {x}",
+    "Dernier rappel": "Last reminder",
+    "On se remet au travail ?": "Back to work?",
+    "Ça continue. Ferme cet onglet et reprends.": (
+        "It's still going. Close this tab and get back to it."
+    ),
+    "Stop, retourne au travail maintenant.": "Stop. Get back to work now.",
+    "Reprendre le travail": "Back to work",
+    "Fermer la distraction": "Close the distraction",
+    "C'est du travail": "It's work",
+    "Ignorer {minutes} min": "Ignore {minutes} min",
+    "Ignorer {name} {minutes} min": "Ignore {name} {minutes} min",
+    "Encore {name} ?": "{name} again?",
+    "Tu en as besoin pour travailler ? Iris s'en souviendra.": (
+        "Do you need it for work? Iris will remember."
+    ),
+    "Journée terminée": "Day finished",
+    "Aucune activité suivie aujourd'hui.": "Nothing tracked today.",
+    (
+        "{productive} de concentration, {distracting} de distraction "
+        "({percent} % de concentration, {alerts} alerte(s))."
+    ): (
+        "{productive} of focus, {distracting} of distraction "
+        "({percent}% focused, {alerts} alert(s))."
+    ),
+    "Fais une pause": "Take a break",
+    "Ça fait {duration} sans coupure. Étire-toi ou décroche un instant.": (
+        "{duration} without a pause. Stretch or step away for a moment."
+    ),
+    "{duration} pour souffler avant de reprendre.": (
+        "{duration} to catch your breath before the next session."
+    ),
+    "{duration} de vraie coupure, bien mérité.": "{duration} of real rest, well deserved.",
+    "Au travail": "Back to work",
+    "Session {session} sur {total} : {duration} de concentration.": (
+        "Session {session} of {total}: {duration} of focus."
+    ),
+    "Cycle terminé": "Cycle finished",
+    "{cycles} cycles terminés": "{cycles} cycles finished",
+    "Bravo ! On repart pour un nouveau cycle ?": "Well done! Start another cycle?",
+    "Bravo ! On repart pour une nouvelle série ?": "Well done! Start another set?",
+    "Nouveau cycle": "New cycle",
     # Barre de sélection de texte (shared/text_selection)
     "Résumer": "Summarize",
     "Expliquer": "Explain",
@@ -640,6 +685,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "clique sur la fleur, puis « Expliquer une image ».": (
         "This site does not give its pictures to Iris: only the text is taken into account. For a "
         "diagram, click the flower, then “Explain a picture”."
+    ),
+    "L'IA n'a plus de demandes pour aujourd'hui : le résultat est donc moins trié. Voici quelques "
+    "points pris au fil du texte, et le titre ne parle que du début.": (
+        "The AI has no requests left for today, so this result is less sorted. Here are a few "
+        "points taken along the text, and the title only covers the beginning."
     ),
     "Expliquer une image": "Explain a picture",
     "Entoure l'image à expliquer. Échap ou clic droit pour annuler.": (
@@ -848,9 +898,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Le correcteur se prépare : environ 30 secondes.": (
         "The checker is getting ready: about 30 seconds."
     ),
-    "Le correcteur n'est pas installé ou n'a pas démarré. Éteins puis rallume le module. Si "
+    "La relecture n'a pas pu démarrer ou s'est arrêtée. Éteins puis rallume le module. Si "
     "ça ne suffit pas, réinstalle Iris.": (
-        "The checker isn't installed or didn't start. Turn the module off and on again. If "
+        "Proofreading couldn't start or has stopped. Turn the module off and on again. If "
         "that's not enough, reinstall Iris."
     ),
     # IA (shared/ask_ai.py)

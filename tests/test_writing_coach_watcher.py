@@ -186,11 +186,15 @@ def test_an_answer_about_an_older_text_is_dropped(scene: Scene) -> None:
     assert (review.text, review.faults) == ("je vous écris un mot", ())
 
 
-def test_a_failed_check_shows_nothing_and_does_not_block_the_next(scene: Scene) -> None:
+def test_a_failed_check_is_logged_without_the_text_and_does_not_block_the_next(
+    scene: Scene, caplog: pytest.LogCaptureFixture
+) -> None:
     scene.hold = True
     scene.write("je vous envoi mon rapport")
-    scene.waiting.pop()[1].set_exception(RuntimeError())
+    scene.waiting.pop()[1].set_exception(RuntimeError("je vous envoi mon rapport"))
     assert scene.watcher.tick() is None
+    assert "RuntimeError" in caplog.text
+    assert "rapport" not in caplog.text
     scene.hold = False
     review = scene.write("je vous envoi mon beau rapport")
     assert review is not None

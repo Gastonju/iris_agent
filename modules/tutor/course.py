@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 
 from modules.tutor.abbreviations import abbreviations
 from modules.tutor.course_text import taught_pages
@@ -116,13 +116,14 @@ def _pages_of(path: Path, *state: int) -> tuple[str, ...]:
     return read_pdf(path)
 
 
-def course_from_web(title: str, text: str, address: str) -> Course:
+def course_from_web(title: str, text: str, address: str, cancelled: Event | None = None) -> Course:
     """Cours affiché par un navigateur, avec ses schémas si son site les donne. Bloquant.
 
     Args:
         title: Titre de la page.
         text: Son texte, tel que le navigateur le donne.
         address: Son adresse.
+        cancelled: Levé quand plus aucune image ne doit partir.
     """
     try:
         pages = read_pdf(_web_pdf(address))
@@ -130,7 +131,7 @@ def course_from_web(title: str, text: str, address: str) -> Course:
         # Une page ordinaire, ou un PDF que le site ne donne qu'au navigateur.
         figures = web_figures(address)
         try:
-            figures.explain()
+            figures.explain(cancelled=cancelled)
         except AiError as error:
             logger.info("Schémas de la page non regardés : %s.", error.problem)
         return course_from_text(title, title, *figures.added_to([text]))
@@ -167,7 +168,12 @@ def part_from(course: Course, first: int) -> CoursePart | None:
     return _part(course, chosen)
 
 
-def with_figures(course: Course, first: int, patience_s: float = MAX_WAIT_S) -> Course:
+def with_figures(
+    course: Course,
+    first: int,
+    patience_s: float = MAX_WAIT_S,
+    cancelled: Event | None = None,
+) -> Course:
     """Le même cours, où l'IA a expliqué les schémas de la partie qui commence page `first`.
 
     Bloquant. Sans PDF ou sans réponse de l'IA, le cours reste tel quel : son texte suffit pour
@@ -177,6 +183,7 @@ def with_figures(course: Course, first: int, patience_s: float = MAX_WAIT_S) -> 
         course: Cours.
         first: Première page de la partie.
         patience_s: Temps à attendre que l'IA puisse regarder des images, au plus.
+        cancelled: Levé quand plus aucune image ne doit partir.
     """
     part = part_from(course, first)
     if part is None or not course.pdf:
@@ -186,7 +193,8 @@ def with_figures(course: Course, first: int, patience_s: float = MAX_WAIT_S) -> 
         if pdf is None:
             return course
         figures = figures_of(pdf)
-        figures.explain(range(first, part.last + 1), patience_s=patience_s)
+        pages = range(first, part.last + 1)
+        figures.explain(pages, patience_s=patience_s, cancelled=cancelled)
     except (AiError, OSError) as error:
         logger.info("Schémas du cours non regardés : %s.", type(error).__name__)
         return course

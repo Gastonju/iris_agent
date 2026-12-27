@@ -35,6 +35,7 @@ from modules.focus_guard.entities.activity_summary import (
 )
 from modules.focus_guard.entities.event_log import EventKind, EventLogEntry
 from shared.app_settings import SettingsStore
+from shared.ask_ai import AiError, AiProblem
 from tests._iris_simulation import IrisSimulation
 
 
@@ -220,6 +221,27 @@ def test_run_in_thread_returns_the_answer_or_none_on_failure() -> None:
 
     assert run_in_thread(lambda: True).result(timeout=5) is True
     assert run_in_thread(_fail).result(timeout=5) is None
+
+
+def test_run_in_thread_passes_on_why_the_ai_did_not_answer() -> None:
+    def _fail() -> bool:
+        raise AiError(AiProblem.LIMIT_REACHED, 30)
+
+    with pytest.raises(AiError) as raised:
+        run_in_thread(_fail).result(timeout=5)
+    assert raised.value.retry_after_s == 30
+
+
+def test_a_failure_in_the_background_never_logs_what_was_sent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def _fail() -> bool:
+        raise RuntimeError("Titre de page confidentiel")
+
+    run_in_thread(_fail).result(timeout=5)
+
+    assert "RuntimeError" in caplog.text
+    assert "confidentiel" not in caplog.text
 
 
 def test_the_address_of_a_request_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -> None:

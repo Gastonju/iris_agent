@@ -169,7 +169,11 @@ class TestFeed:
         assert received.content == dict.fromkeys(Currency, trend_book())
         assert "Market data by Sparcero" in received.notices[0]
         assert "© 2026 Euronext N.V." in received.notices[1]
-        assert received.notices[2:] == ("Source: ECB statistics.", "ETF data by Sparcero.")
+        assert received.notices[2:] == (
+            "Source: ECB statistics.",
+            "ETF data by Sparcero.",
+            "Trends computed by Iris. Not investment advice.",
+        )
         offline = self._feeds(tmp_path / "pc", {})
         assert offline.refresh(TODAY).trends is None
         assert offline.saved(TODAY).trends == received

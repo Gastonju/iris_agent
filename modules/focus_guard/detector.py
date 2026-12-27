@@ -1,4 +1,4 @@
-"""Détection de distraction : logique pure, sans dépendance PySide6/Win32.
+"""Détection de distraction : logique pure, sans interface ni Win32.
 
 Deux étages : `categorize()` (niveau 1, mots-clés locaux, gratuit, à chaque
 poll) catégorise une fenêtre ; `DistractionDetector` cumule le temps passé en
@@ -18,6 +18,7 @@ from enum import StrEnum
 from modules.focus_guard import constants
 from modules.focus_guard.entities.activity_summary import DailySummary
 from modules.focus_guard.window_watcher import ActiveWindow
+from shared.i18n import tr
 
 # Chrome (et d'autres apps à badge, type Outlook/Slack) préfixe le titre de
 # fenêtre par un compteur de notifications non lues ("(15631) Titre de la
@@ -168,25 +169,36 @@ def _truncate_label(label: str) -> str:
     return label[: constants.ACTIVITY_LABEL_MAX_LENGTH - 1].rstrip() + "…"
 
 
-def activity_label(window: ActiveWindow) -> str:
-    """Construit un libellé lisible pour une fenêtre (alertes, bilan).
+def activity_key(window: ActiveWindow) -> str:
+    """Ce qui distingue une activité d'une autre : c'est sous ce nom qu'un verdict IA est gardé.
 
     Préfère le nom d'affichage du mot-clé matché (ex. "Instagram" plutôt que
-    "chrome"), sinon le titre de fenêtre nettoyé, sinon le process brut.
+    "chrome"), sinon le titre de fenêtre nettoyé, sinon le process brut. Jamais
+    coupé : deux pages dont les titres commencent pareil partageraient sinon
+    leur verdict.
 
     Args:
         window: Fenêtre active observée.
 
     Returns:
-        Un libellé court, jamais plus long que `ACTIVITY_LABEL_MAX_LENGTH`.
+        Le nom complet de l'activité.
     """
     match = _match_keyword(window)
     if match is not None:
         return match[1]
-    if window.title.strip():
-        cleaned_title = _LEADING_BADGE_COUNT_RE.sub("", window.title.strip())
-        return _truncate_label(cleaned_title)
-    return _truncate_label(window.process_name)
+    return _LEADING_BADGE_COUNT_RE.sub("", window.title.strip()) or window.process_name
+
+
+def activity_label(window: ActiveWindow) -> str:
+    """Construit un libellé lisible pour une fenêtre (alertes, bilan).
+
+    Args:
+        window: Fenêtre active observée.
+
+    Returns:
+        Son `activity_key`, jamais plus long que `ACTIVITY_LABEL_MAX_LENGTH`.
+    """
+    return _truncate_label(activity_key(window))
 
 
 def work_key(window: ActiveWindow) -> str:
@@ -231,6 +243,7 @@ def is_within_work_hours(
     return start_h <= moment.hour < end_h
 
 
+# Traduits à l'affichage : la langue peut changer pendant qu'Iris tourne.
 _ALERT_TITLES: tuple[str, ...] = ("Sur {x}", "Toujours sur {x}", "Dernier rappel")
 _ALERT_PHRASES: tuple[str, ...] = (
     "On se remet au travail ?",
@@ -298,7 +311,7 @@ def build_alert_message(label: str, site_scope: str | None, level: int) -> tuple
     """
     index = min(level, len(_ALERT_TITLES) - 1)
     x = site_scope if site_scope is not None else label
-    return _ALERT_TITLES[index].format(x=x), _ALERT_PHRASES[index]
+    return tr(_ALERT_TITLES[index]).format(x=x), tr(_ALERT_PHRASES[index])
 
 
 def build_put_away_message(name: str) -> tuple[str, str]:
@@ -310,7 +323,10 @@ def build_put_away_message(name: str) -> tuple[str, str]:
     Returns:
         Le couple (titre, phrase).
     """
-    return f"Encore {name} ?", "Tu en as besoin pour travailler ? Iris s'en souviendra."
+    return (
+        tr("Encore {name} ?").format(name=name),
+        tr("Tu en as besoin pour travailler ? Iris s'en souviendra."),
+    )
 
 
 def build_end_of_day_summary_message(summary: DailySummary) -> tuple[str, str]:
@@ -322,14 +338,18 @@ def build_end_of_day_summary_message(summary: DailySummary) -> tuple[str, str]:
     Returns:
         Le couple (titre, phrase) : temps productif/distrayant et alertes du jour.
     """
-    title = "Journée terminée"
+    title = tr("Journée terminée")
     if summary.tracked_seconds == 0:
-        return title, "Aucune activité suivie aujourd'hui."
-    productive = format_duration(summary.productive_seconds)
-    distracting = format_duration(summary.distracting_seconds)
-    return title, (
-        f"{productive} de concentration, {distracting} de distraction "
-        f"({summary.concentration_pct} % de concentration, {summary.alert_count} alerte(s))."
+        return title, tr("Aucune activité suivie aujourd'hui.")
+    phrase = tr(
+        "{productive} de concentration, {distracting} de distraction "
+        "({percent} % de concentration, {alerts} alerte(s))."
+    )
+    return title, phrase.format(
+        productive=format_duration(summary.productive_seconds),
+        distracting=format_duration(summary.distracting_seconds),
+        percent=summary.concentration_pct,
+        alerts=summary.alert_count,
     )
 
 
@@ -342,14 +362,15 @@ def build_break_reminder_message(streak_seconds: int) -> tuple[str, str]:
     Returns:
         Le couple (titre, phrase), mentionnant la durée écoulée.
     """
-    duration = format_duration(streak_seconds)
-    return "Fais une pause", f"Ça fait {duration} sans coupure. Étire-toi ou décroche un instant."
+    phrase = tr("Ça fait {duration} sans coupure. Étire-toi ou décroche un instant.")
+    return tr("Fais une pause"), phrase.format(duration=format_duration(streak_seconds))
 
 
 @dataclass
 class DistractionSession:
     """État cumulatif d'un épisode de distraction (résistant au zapping)."""
 
+    activity_key: str = ""
     activity_label: str = ""
     requires_ai_confirmation: bool = False
     accumulated_s: float = 0.0
@@ -374,6 +395,7 @@ class DistractionSession:
 
     def reset(self) -> None:
         """Efface l'épisode (reprise productive prolongée confirmée)."""
+        self.activity_key = ""
         self.activity_label = ""
         self.requires_ai_confirmation = False
         self.accumulated_s = 0.0
@@ -434,8 +456,8 @@ class DistractionDetector:
             self._handle_recovery(now)
             return
 
-        label = activity_label(window) if window is not None else ""
-        if label != session.activity_label:
+        key = activity_key(window) if window is not None else ""
+        if key != session.activity_key:
             # Fenêtre `UNKNOWN` jamais confirmée distraction (pas encore
             # classée, ou classification ratée/indisponible, voir
             # `ClassifyActivity.confirm_verdict`) qu'on abandonne pour une
@@ -455,7 +477,8 @@ class DistractionDetector:
             session.current_app_accumulated_s = 0.0
             session.recorded_distracted_s = 0.0
             session.current_app_confirmed_distracting = False
-        session.activity_label = label
+        session.activity_key = key
+        session.activity_label = activity_label(window) if window is not None else ""
         session.requires_ai_confirmation = category is ActivityCategory.UNKNOWN
         session.on_distraction = True
         session.accumulated_s += elapsed

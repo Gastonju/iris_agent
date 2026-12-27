@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from concurrent.futures import Future
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -28,6 +28,7 @@ from modules.focus_guard.detector import (
     ActivityCategory,
     DistractionAlert,
     DistractionDetector,
+    activity_key,
     activity_label,
     categorize,
     is_ignorable_window,
@@ -61,9 +62,12 @@ from modules.focus_guard.window_actions import (
 )
 from modules.focus_guard.window_watcher import ActiveWindow, get_active_window
 from shared.ai_client import connect_to_ai
+from shared.ask_ai import AiError, AiProblem
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 
+# Jamais un titre de fenêtre ni un nom de site ici : ce journal n'est pas protégé, et ils
+# disent ce que la personne lit. L'écran « Bilan » les montre.
 logger = logging.getLogger(__name__)
 
 # Phases sans travail attendu : `FINISHED` attend la réponse de l'utilisateur.
@@ -132,7 +136,7 @@ class FocusGuard(QObject):
                 distrayantes déjà ouvertes, déclenché une fois à l'entrée en
                 Deep Work (remplaçable en test).
             verdict_cache: Persistance des verdicts IA (niveau 2) déjà rendus,
-                par libellé de fenêtre — survit aux redémarrages (remplaçable
+                par activité (`activity_key`) — survit aux redémarrages (remplaçable
                 en test). `None` = `SqliteActivityRepository()` réelle (défaut
                 différé au corps de la fonction, même raison que
                 `notification_controller`).
@@ -155,11 +159,15 @@ class FocusGuard(QObject):
         self._work_list_repo = work_list
         self._work_keys = work_list.load()
         self._run_in_background = run_in_background
-        # Une seule demande de verdict IA à la fois : (libellé, résultat à venir).
-        self._pending_verdict: tuple[str, Future[bool | None]] | None = None
-        # Secondes vues sur des fenêtres inconnues, en attente de leur verdict.
+        # Une seule demande de verdict IA à la fois : (fenêtre jugée, résultat à venir).
+        self._pending_verdict: tuple[ActiveWindow, Future[bool | None]] | None = None
+        # Par `activity_key` : secondes vues sur une fenêtre inconnue, en attente de son verdict.
         self._unresolved_s: dict[str, int] = {}
         self._verdict_retry_at: dict[str, datetime] = {}
+        # Demandes faites à l'IA ce jour-là, et moment avant lequel ne plus rien lui demander.
+        self._ai_day: date | None = None
+        self._ai_requests = 0
+        self._ai_stopped_until = datetime.min
 
         self._detector = DistractionDetector()
         self._pomodoro = PomodoroTimer()
@@ -190,13 +198,11 @@ class FocusGuard(QObject):
         self._timer.timeout.connect(self._poll)
 
     def start(self) -> None:
-        """Démarre la boucle de surveillance (idempotent)."""
-        if self._timer.isActive():
+        """Démarre la surveillance, dans le mode choisi (idempotent)."""
+        if self.is_running:
             return
-        if self._mode is FocusMode.POMODORO and self._pomodoro.phase is PomodoroPhase.IDLE:
-            self._start_pomodoro()
-        self._set_notifications_suppressed(self._mode is FocusMode.DEEP_WORK)
         self._timer.start()
+        self._apply_mode()
 
     def stop(self) -> None:
         """Arrête la surveillance et rend ses notifications au système (idempotent).
@@ -258,6 +264,8 @@ class FocusGuard(QObject):
                 comportement par défaut (voir `surveillance_override`).
         """
         self._surveillance_override = override
+        if self.is_running:
+            self._apply_deep_work()
 
     @property
     def office_hours(self) -> tuple[int, int]:
@@ -425,8 +433,8 @@ class FocusGuard(QObject):
         expires_at = self._muted_until.get(scope)
         return expires_at is not None and now < expires_at
 
-    def _cached_verdict(self, label: str) -> bool | None:
-        """Dernier verdict IA (niveau 2) connu pour `label`, persisté (`VerdictCacheRepository`).
+    def _cached_verdict(self, key: str) -> bool | None:
+        """Dernier verdict IA (niveau 2) connu pour `key`, persisté (`VerdictCacheRepository`).
 
         Sans ce cache, rester sur LA MÊME fenêtre (ex. une vidéo YouTube
         regardée en entier) redemande un verdict à Groq à chaque fois que le
@@ -436,22 +444,22 @@ class FocusGuard(QObject):
         expiration : une fenêtre déjà tranchée, même un autre jour ou après
         un redémarrage, ne redemande plus jamais de verdict (retour de
         Gaston, 2026-12-15 : "pas besoin de refaire un appel API"). Changer
-        de vidéo/page change `label`, donc redemande naturellement un verdict
+        de vidéo/page change `key`, donc redemande naturellement un verdict
         frais — volontairement pas de cache "par site" (le site scope sert
         uniquement au mute, voir `site_scope_label`, pas à la classification :
         le contenu diffère d'une vidéo à l'autre sur un même site).
 
         Args:
-            label: Libellé exact de la fenêtre (`activity_label`).
+            key: Nom complet de l'activité (`activity_key`).
 
         Returns:
             Le verdict mis en cache, ou `None` s'il n'y en a pas.
         """
-        return self._verdict_cache_repo.get_cached_verdict(label)
+        return self._verdict_cache_repo.get_cached_verdict(key)
 
-    def _cache_verdict(self, label: str, verdict: bool) -> None:
-        """Mémorise durablement un verdict IA frais pour `label`."""
-        self._verdict_cache_repo.cache_verdict(label, verdict)
+    def _cache_verdict(self, key: str, verdict: bool) -> None:
+        """Mémorise durablement un verdict IA frais pour `key`."""
+        self._verdict_cache_repo.cache_verdict(key, verdict)
 
     def clear_verdict_cache(self) -> None:
         """Vide le cache de verdicts IA (réglage "Vider le cache", écran Réglages).
@@ -463,12 +471,31 @@ class FocusGuard(QObject):
         self._verdict_cache_repo.clear_all_verdicts()
         self._verdict_retry_at.clear()
 
+    def clear_history(self) -> None:
+        """Efface tout l'historique : activité, alertes, journal et verdicts de l'IA.
+
+        La liste « Pages et applis de travail » et les réglages restent : la
+        personne les a choisis.
+
+        Raises:
+            sqlite3.Error: Effacement impossible, par exemple base occupée. La
+                mémoire d'Iris est alors inchangée ; recommencer suffit.
+        """
+        self._track_activity_time.clear_history()
+        self._interrupt_observation()
+        # Une réponse encore attendue de l'IA parlerait d'une page oubliée.
+        self._pending_verdict = None
+        self._verdict_retry_at.clear()
+        self._last_alert_site_scope = None
+        self._last_put_away_key = None
+
     def set_mode(self, mode: FocusMode) -> None:
         """Change de mode actif, idempotent.
 
         Nettoie l'état du mode quitté avant d'appliquer le nouveau (ex. arrête
         le Pomodoro en cours si on quitte `POMODORO`, restaure les
-        notifications Windows si on quitte `DEEP_WORK`).
+        notifications Windows si on quitte `DEEP_WORK`). Module éteint, le mode
+        est seulement retenu : il s'applique au prochain `start()`.
 
         Args:
             mode: Nouveau mode à appliquer.
@@ -477,16 +504,32 @@ class FocusGuard(QObject):
             return
         self._stop_pomodoro()
         self._mode = mode
-        self._set_notifications_suppressed(mode is FocusMode.DEEP_WORK)
-        if mode is FocusMode.POMODORO:
+        if self.is_running:
+            self._apply_mode()
+        self.mode_changed.emit(mode)
+
+    def _apply_mode(self) -> None:
+        """Met en marche le mode courant : notifications, minuteur, rangement."""
+        self._apply_deep_work()
+        if self._mode is FocusMode.POMODORO:
             self._start_pomodoro()
-        if mode is FocusMode.DEEP_WORK:
+
+    def _apply_deep_work(self) -> None:
+        """Coupe les notifications et range les distractions, ou rend ses notifications au système.
+
+        Surveillance forcée inactive : rien n'est coupé ni rangé. Sinon les notifications
+        restaient coupées à chaque lancement, sous « Surveillance en pause ».
+        """
+        is_deep = self._mode is FocusMode.DEEP_WORK and self._surveillance_override is not False
+        if is_deep == self._notifications_suppressed:
+            return
+        self._set_notifications_suppressed(is_deep)
+        if is_deep:
             # Rangement immédiat de ce qui traîne déjà en arrière-plan (ex.
             # Steam, Xbox Game Bar) — pas seulement la fenêtre regardée au
             # moment d'une future alerte (retour de Gaston, 2026-12-15).
             self._last_put_away_key = None
             self._minimize_all_distracting(self._is_known_distraction)
-        self.mode_changed.emit(mode)
 
     @property
     def pomodoro_phase(self) -> PomodoroPhase:
@@ -617,12 +660,10 @@ class FocusGuard(QObject):
             # picture" de Chrome/Edge quand on quitte un onglet vidéo pour un
             # autre) : on ignore le poll entièrement plutôt que de la
             # catégoriser, voir `constants.IGNORED_WINDOW_TITLES`.
-            logger.info(
-                "Poll ignoré (fenêtre utilitaire sans contenu observable) : %s.", window.title
-            )
+            logger.info("Poll ignoré (fenêtre utilitaire sans contenu observable).")
             return
         label = activity_label(window) if window is not None else ""
-        category = self._resolve_category(window, label)
+        category = self._resolve_category(window)
         site_scope = site_scope_label(window) if window is not None else None
         elapsed_s = self._poll_elapsed_s(now)
 
@@ -633,8 +674,9 @@ class FocusGuard(QObject):
             self._forget_distraction()
         self._track_activity_time.record(category, label, elapsed_s, now)
         if window is not None and category is ActivityCategory.UNKNOWN:
-            self._unresolved_s[label] = self._unresolved_s.get(label, 0) + elapsed_s
-            self._request_verdict_if_due(window, label, now)
+            key = activity_key(window)
+            self._unresolved_s[key] = self._unresolved_s.get(key, 0) + elapsed_s
+            self._request_verdict_if_due(window, now)
 
         # Une fenêtre inconnue sans verdict n'alerte jamais : rien ne prouve
         # que c'est une distraction.
@@ -657,7 +699,10 @@ class FocusGuard(QObject):
             return
         if muted:
             self._detector.record_silent_check(now)
-            logger.info("Alerte ignorée (mise en pause par l'utilisateur) : %s.", label)
+            logger.info(
+                "Alerte ignorée (mise en pause par l'utilisateur) : %d s de distraction.",
+                self._detector.session.total_distracted_s(),
+            )
             return
         alert_index = self._detector.session.alerts_sent
         self._detector.record_alert_sent(now)
@@ -687,7 +732,8 @@ class FocusGuard(QObject):
         """
         if self._on_screen_since is None:
             self._on_screen_since = now
-        if (now - self._on_screen_since).total_seconds() < self.alert_threshold_s:
+        on_screen_s = int((now - self._on_screen_since).total_seconds())
+        if on_screen_s < self.alert_threshold_s:
             return
         self._minimize_distraction()
         self._on_screen_since = None
@@ -700,9 +746,11 @@ class FocusGuard(QObject):
         self._put_away_label = label
         self._track_activity_time.record_event(EventKind.ALERT_SENT, label, now)
         self._track_activity_time.record_alert(now)
-        logger.info("Deep Work : distraction minimisée automatiquement (%s).", label)
+        logger.info(
+            "Deep Work : distraction minimisée automatiquement, après %d s à l'écran.", on_screen_s
+        )
 
-    def _resolve_category(self, window: ActiveWindow | None, label: str) -> ActivityCategory:
+    def _resolve_category(self, window: ActiveWindow | None) -> ActivityCategory:
         """Catégorie d'une fenêtre : choix de l'utilisateur, mots-clés, puis verdict IA connu."""
         if window is None:
             return ActivityCategory.UNKNOWN
@@ -711,50 +759,96 @@ class FocusGuard(QObject):
         category = categorize(window)
         if category is not ActivityCategory.UNKNOWN:
             return category
-        verdict = self._cached_verdict(label)
+        verdict = self._cached_verdict(activity_key(window))
         if verdict is None:
             return category
         return ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
 
-    def _request_verdict_if_due(self, window: ActiveWindow, label: str, now: datetime) -> None:
+    def _request_verdict_if_due(self, window: ActiveWindow, now: datetime) -> None:
         """Demande à l'IA, en arrière-plan, le verdict d'une fenêtre inconnue restée à l'écran.
 
         Demandé après quelques secondes (`AI_CLASSIFICATION_DELAY_S`), sans
         attendre le seuil d'alerte : sinon le bilan n'affichait rien de cette
         fenêtre pendant une heure. Le verdict est ensuite gardé (voir
-        `_cached_verdict`), donc un seul appel par titre de fenêtre.
+        `_cached_verdict`), donc un seul appel par titre de fenêtre. Une fois les
+        demandes du jour épuisées (`_may_ask_ai`), une fenêtre reste inconnue : ni
+        alerte, ni temps au bilan.
         """
         if self._pending_verdict is not None:
             return
-        retry_at = self._verdict_retry_at.get(label)
+        if not self._may_ask_ai(now):
+            # Sinon le temps d'aujourd'hui tomberait d'un bloc dans le bilan de demain.
+            self._unresolved_s.clear()
+            return
+        key = activity_key(window)
+        retry_at = self._verdict_retry_at.get(key)
         if retry_at is not None and now < retry_at:
             return
-        seen_long_enough = self._unresolved_s[label] >= constants.AI_CLASSIFICATION_DELAY_S
-        if not seen_long_enough and not self._detector.should_alert(now, self.alert_threshold_s):
+        # Le seuil d'alerte n'est plus court que dans les sessions raccourcies de `--fast`.
+        if self._unresolved_s[key] < min(
+            constants.AI_CLASSIFICATION_DELAY_S, self.alert_threshold_s
+        ):
             return
-        context = _build_classification_context(window, label)
+        context = _build_classification_context(window, activity_label(window))
         ask = partial(self._classify_activity.confirm_verdict, context)
-        self._pending_verdict = (label, self._run_in_background(ask))
+        if self.ai_consent_granted:
+            self._ai_requests += 1
+            if self._ai_requests == constants.AI_MAX_DAILY_REQUESTS:
+                logger.info("Dernière demande à l'IA pour aujourd'hui.")
+        self._pending_verdict = (window, self._run_in_background(ask))
         # Réponse parfois immédiate (IA non configurée, exécution synchrone).
         self._collect_verdict(now)
+
+    def _may_ask_ai(self, now: datetime) -> bool:
+        """Indique si Focus Guard peut encore faire une demande à l'IA aujourd'hui.
+
+        Les demandes d'une personne sont comptées tous modules réunis : lire
+        soixante pages ne doit pas priver les autres modules de l'IA.
+        """
+        if now.date() != self._ai_day:
+            self._ai_day = now.date()
+            # Relu dans le journal : relancer Iris ne redonne pas de demandes.
+            self._ai_requests = self._track_activity_time.count_ai_verdicts(self._ai_day)
+        return now >= self._ai_stopped_until and self._ai_requests < constants.AI_MAX_DAILY_REQUESTS
+
+    def _record_refusal(self, error: AiError, now: datetime) -> None:
+        """Rend une demande que l'IA n'a pas servie, et s'arrête si sa limite du jour est atteinte.
+
+        Args:
+            error: Raison donnée par l'IA.
+            now: Horodatage courant.
+        """
+        self._ai_requests -= 1
+        if error.problem is not AiProblem.LIMIT_REACHED:
+            return
+        if error.retry_after_s is not None and error.retry_after_s <= constants.AI_SHORT_WAIT_S:
+            return
+        self._ai_stopped_until = _next_utc_midnight(now)
+        logger.info("Limite du jour de l'IA atteinte : plus aucune demande avant demain.")
 
     def _collect_verdict(self, now: datetime) -> None:
         """Applique la réponse de l'IA si elle est arrivée."""
         if self._pending_verdict is None:
             return
-        label, future = self._pending_verdict
+        window, future = self._pending_verdict
         if not future.done():
             return
         self._pending_verdict = None
-        verdict = future.result()
+        try:
+            verdict = future.result()
+        except AiError as error:
+            self._record_refusal(error, now)
+            verdict = None
         if verdict is None:
             # Indisponible (réseau, consentement, clé) : pas de nouvelle
             # demande pour ce titre avant un moment.
-            self._verdict_retry_at[label] = now + timedelta(seconds=constants.ALERT_COOLDOWN_S)
+            self._verdict_retry_at[activity_key(window)] = now + timedelta(
+                seconds=constants.ALERT_COOLDOWN_S
+            )
             return
-        self._apply_verdict(label, verdict, now)
+        self._apply_verdict(window, verdict, now)
 
-    def _apply_verdict(self, label: str, verdict: bool, now: datetime) -> None:
+    def _apply_verdict(self, window: ActiveWindow, verdict: bool, now: datetime) -> None:
         """Mémorise un verdict IA et rattrape au bilan le temps vu avant son arrivée.
 
         Un verdict légitime retire aussi ce temps du chrono d'alerte (voir
@@ -762,23 +856,23 @@ class FocusGuard(QObject):
         distraction le conserve même si l'utilisateur change ensuite de fenêtre.
 
         Args:
-            label: Libellé de la fenêtre jugée.
+            window: Fenêtre jugée, peut-être déjà quittée.
             verdict: `True` si c'est une distraction.
             now: Horodatage courant.
         """
-        self._cache_verdict(label, verdict)
+        key, label = activity_key(window), activity_label(window)
+        self._cache_verdict(key, verdict)
         category = ActivityCategory.DISTRACTING if verdict else ActivityCategory.PRODUCTIVE
-        self._track_activity_time.record(category, label, self._unresolved_s.pop(label, 0), now)
+        waiting_s = self._unresolved_s.pop(key, 0)
+        self._track_activity_time.record(category, label, waiting_s, now)
         event_kind = (
             EventKind.AI_CONFIRMED_DISTRACTING if verdict else EventKind.AI_CONFIRMED_PRODUCTIVE
         )
         self._track_activity_time.record_event(event_kind, label, now)
-        logger.info(
-            "Verdict IA (niveau 2) : %s — %s.", "distraction" if verdict else "légitime", label
-        )
+        logger.info("Verdict IA compté au bilan : %s, %d s d'attente.", category.value, waiting_s)
         session = self._detector.session
         # Fenêtre déjà quittée : son temps non résolu est déjà sorti de l'épisode.
-        if session.activity_label != label or not session.requires_ai_confirmation:
+        if session.activity_key != key or not session.requires_ai_confirmation:
             return
         if verdict:
             self._detector.mark_current_app_confirmed_distracting()
@@ -799,7 +893,11 @@ class FocusGuard(QObject):
         """
         alert = self._build_alert(window, level=min(alert_index, 2))
         self._track_activity_time.record_alert(now)
-        logger.info("Alerte Focus Guard déclenchée : %s", alert.app_label)
+        logger.info(
+            "Alerte Focus Guard déclenchée : niveau %d, %d s de distraction.",
+            alert.level,
+            alert.total_s,
+        )
         self.alert_triggered.emit(alert)
 
     def _build_alert(self, window: ActiveWindow, *, level: int) -> DistractionAlert:
@@ -885,6 +983,12 @@ class FocusGuard(QObject):
         elapsed = round((now - self._last_poll_at).total_seconds())
         self._last_poll_at = now
         return max(0, elapsed)
+
+
+def _next_utc_midnight(now: datetime) -> datetime:
+    """Moment où le relais remet ses compteurs à zéro, à l'heure de ce PC."""
+    tomorrow = now.astimezone(UTC).date() + timedelta(days=1)
+    return datetime.combine(tomorrow, time.min, UTC).astimezone().replace(tzinfo=None)
 
 
 def _build_classification_context(window: ActiveWindow | None, label: str) -> str:

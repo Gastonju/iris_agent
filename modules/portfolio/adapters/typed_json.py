@@ -18,6 +18,10 @@ from typing import Any, get_args, get_origin, get_type_hints
 
 # Au-delà, un texte est refusé à la lecture : qui en enregistre un doit d'abord le couper.
 LONGEST_TEXT = 200
+# Un fichier publié plus gros, compressé puis ouvert, est refusé par tous les PC, sans bruit : la
+# tâche de nuit s'en sert donc aussi. Ici, elle les lit sans installer aucune bibliothèque.
+LARGEST_FILE = 5_000_000
+LARGEST_CONTENT = 50_000_000
 
 
 class UnknownCode(ValueError):

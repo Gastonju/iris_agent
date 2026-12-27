@@ -12,13 +12,12 @@ import io
 import logging
 import re
 import zipfile
-import zlib
 from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 
-from scripts.market_data.web import DownloadError, download
+from scripts.market_data.web import DAMAGED_ARCHIVE, DownloadError, download
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +76,7 @@ def _read_file(moment: datetime) -> list[PressTitle] | None:
                 raise ValueError("contenu trop gros")
             with files.open(name) as rows:
                 return list(_read_rows(io.TextIOWrapper(rows, "utf-8", "replace", newline="\n")))
-    except (DownloadError, zipfile.BadZipFile, zlib.error, KeyError, ValueError) as error:
+    except (*DAMAGED_ARCHIVE, DownloadError, KeyError, ValueError) as error:
         logger.warning("GDELT, relevé %s : %s", name, error)
         return None
 

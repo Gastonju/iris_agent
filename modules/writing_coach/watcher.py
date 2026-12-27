@@ -6,6 +6,7 @@ sont fournis.
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from collections.abc import Callable, Hashable, Iterable, Sequence
@@ -23,6 +24,8 @@ from modules.writing_coach.faults import (
 from modules.writing_coach.text_field import PASSAGE_CHARS, Mark, TextField, TextFieldReader
 from shared.mail_advice import CheckMail, MailAdvice
 from shared.screen_area import ScreenBox
+
+logger = logging.getLogger(__name__)
 
 _PAUSE_S = 0.7
 # Un nom, une ville, une recherche : trop court pour être de la rédaction.
@@ -218,8 +221,12 @@ class DraftWatcher:
             if not draft.pending.done():
                 return
             pending, draft.pending = draft.pending, None
-            # Le texte a changé pendant la relecture : ces fautes sont périmées.
-            if draft.pending_text == draft.text and pending.exception() is None:
+            error = pending.exception()
+            if error is not None:
+                # Jamais son message : il peut contenir le texte.
+                logger.error("Relecture en échec : %s.", type(error).__name__)
+            # Si le texte a changé pendant la relecture, ces fautes sont périmées.
+            elif draft.pending_text == draft.text:
                 offset, draft.checked = draft.passage[0], True
                 draft.faults = tuple(fault.shifted(offset) for fault in pending.result())
                 draft.field.locate(draft.text, self._shown_faults(draft))

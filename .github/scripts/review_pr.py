@@ -14,10 +14,10 @@ corrige :
   lui-même (cascade de modèles gratuits, le plus capable d'abord — voir
   `FIX_MODEL_CASCADE`), mais seulement si le correctif repasse `ruff` en
   local ; sinon rien n'est poussé.
-- diff large ou chemin sensible (Portfolio/Finance Tracker/Autonomous
-  Actions/Billing/sécurité) → la décision `route=claude` est écrite dans
-  `GITHUB_OUTPUT`, et une étape séparée du workflow déclenche Claude Code
-  (abonnement Pro de Gaston) pour corriger.
+- diff large ou chemin sensible (voir `SENSITIVE_PATH_PREFIXES`) → la
+  décision `route=claude` est écrite dans `GITHUB_OUTPUT`, et une étape
+  séparée du workflow déclenche Claude Code (abonnement Pro de Gaston) pour
+  corriger.
 
 Best-effort et fail-open partout sauf la configuration (voir `security.md`) :
 un échec Gemini (réseau, quota, timeout, réponse inexploitable) ne doit
@@ -58,13 +58,47 @@ RULES_PATH = Path(__file__).resolve().parent.parent / "pr-review-rules.md"
 # qu'aucun chemin ci-dessous n'est touché — sinon c'est Claude (voir
 # `_route`). Modules qui touchent à l'argent/une API volatile/la sécurité
 # (mêmes raisons que le découpage entities/use_cases/adapters, voir
-# CLAUDE.md), jamais corrigés tout seuls par un modèle gratuit.
+# CLAUDE.md), jamais corrigés tout seuls par un modèle gratuit. Un chemin
+# cité qui n'existe plus fait échouer `tests/test_pr_review_script.py`.
 SENSITIVE_PATH_PREFIXES = (
     "modules/portfolio/",
     "modules/finance_tracker/",
     "modules/autonomous_actions/",
-    "modules/billing/",
+    "shared/billing/",
     "shared/security/",
+    "shared/iris_memory/",  # les accords de l'utilisateur
+    "shared/ai_client.py",  # ce qui part vers l'IA, et la clé
+    # Ce qui demande l'accord de la personne, ou le vérifie avant d'envoyer.
+    "shared/ask_ai.py",
+    "shared/figure_explainer.py",
+    "shared/web_figures.py",
+    "shared/launcher/onboarding_wizard.py",
+    "shared/launcher/ai_uses.py",
+    "modules/article_reader/article_reader.py",
+    "modules/focus_guard/adapters/groq_activity_classifier.py",
+    "modules/focus_guard/use_cases/classify_activity.py",
+    "modules/tutor/ai_desk.py",
+    "modules/writing_coach/writing_coach.py",
+    "modules/planner/agenda_sync.py",
+    "iris_mcp.py",  # ce que Claude peut lire dans Iris
+    "modules/planner/adapters/",  # l'accès aux comptes Google et Outlook
+    "scripts/export_shared_key.py",
+    "scripts/import_api_key_from_env.py",
+    "scripts/grant_consent.py",
+    "relay/",  # le serveur qui détient la clé de l'IA
+    "scripts/market_data/",  # publie chaque nuit, avec les clés du dépôt
+    "packaging/",  # ce qui entre dans l'installeur, dont la clé partagée
+    ".github/",  # les contrôles eux-mêmes, dont cette liste
+    ".gitignore",  # ce qui n'est jamais envoyé
+    ".pre-commit-config.yaml",
+    ".secrets.baseline",
+    "pyproject.toml",
+    "requirements.txt",
+    "requirements-dev.txt",
+    "tests/__init__.py",
+    "tests/conftest.py",
+    "tests/test_pr_review_script.py",
+    "tests/test_real_data_is_safe.py",
 )
 SMALL_FIX_MAX_CHANGED_LINES = 40
 # `git diff --numstat` rapporte "-\t-\tchemin" pour un fichier binaire (pas
@@ -124,16 +158,17 @@ def _diff_stats(base_sha: str, head_sha: str) -> tuple[list[str], int]:
         compte possible, voir la constante).
     """
     result = subprocess.run(
-        ["git", "diff", "--numstat", f"{base_sha}...{head_sha}"],
+        # Sans `--no-renames`, un fichier déplacé s'écrit `{ancien => nouveau}/x` : ni son
+        # ancien chemin ni le nouveau ne seraient reconnus comme sensibles.
+        # Sans `-z`, un nom accentué arrive entre guillemets et codé : même problème.
+        ["git", "diff", "--numstat", "-z", "--no-renames", f"{base_sha}...{head_sha}"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     files: list[str] = []
     total_lines = 0
-    for line in result.stdout.splitlines():
-        if not line.strip():
-            continue
+    for line in filter(None, result.stdout.split("\0")):
         added, deleted, path = line.split("\t", 2)
         files.append(path)
         if added == "-" or deleted == "-":
@@ -159,7 +194,8 @@ def _route(changed_files: list[str], changed_lines: int, has_issues: bool) -> st
         return "none"
     if changed_lines > SMALL_FIX_MAX_CHANGED_LINES:
         return "claude"
-    if any(f.startswith(SENSITIVE_PATH_PREFIXES) for f in changed_files):
+    # Sous Windows et macOS, `Shared/Security/` est le même dossier que `shared/security/`.
+    if any(f.casefold().startswith(SENSITIVE_PATH_PREFIXES) for f in changed_files):
         return "claude"
     return "gemini"
 
@@ -299,6 +335,8 @@ def _call_gemini(prompt: str, api_key: str, model: str) -> str | None:
         method="POST",
     )
     try:
+        # Adresse toujours en https vers un serveur fixe, jamais lue dans la PR.
+        # nosemgrep: dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=GEMINI_TIMEOUT_S) as response:  # noqa: S310
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
@@ -399,6 +437,8 @@ def _post(path: str, content: dict[str, str], github_token: str) -> None:
         },
         method="POST",
     )
+    # Adresse toujours en https vers un serveur fixe, jamais lue dans la PR.
+    # nosemgrep: dynamic-urllib-use-detected
     with urllib.request.urlopen(request, timeout=GITHUB_TIMEOUT_S) as response:  # noqa: S310
         response.read()
 
@@ -577,8 +617,8 @@ def main() -> None:
             repo,
             pr_number,
             body,
-            # `ancien => nouveau` (fichier renommé) n'est pas un chemin pour GitHub.
-            path=next((file for file in changed_files if " => " not in file), changed_files[0]),
+            # GitHub ne connaît plus l'ancien chemin d'un fichier déplacé.
+            path=next((file for file in changed_files if Path(file).exists()), changed_files[0]),
             head_sha=head_sha,
             github_token=github_token,
         )

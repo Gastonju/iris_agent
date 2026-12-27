@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication
 from shared import figure_explainer, figure_sheets
 from shared.ai_models import MAX_PICTURES
 from shared.ask_ai import AiError, AiProblem
-from shared.figure_explainer import MAX_FIGURES
+from shared.figure_explainer import MAX_FIGURES, explain_figures
 from shared.figure_sheets import FigureDrawing, draw_sheets, fitted
 from shared.pdf_figures import PdfFigures, figures_of
 from shared.pdf_text import figures
@@ -295,6 +295,24 @@ def test_nothing_is_sent_once_cancelled(tmp_path: Path, monkeypatch: pytest.Monk
     # La recherche interrompue n'est pas prise pour un document sans schéma.
     found.explain()
     assert ai.asked == [[1]]
+
+
+def test_no_picture_leaves_if_the_user_gives_up_while_it_is_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Le dessin prend environ une seconde : un accord retiré à ce moment compte aussi."""
+    ai = use_figure_ai(monkeypatch)
+    cancelled = Event()
+
+    def draw(room: QSizeF) -> QImage:
+        cancelled.set()
+        image = QImage(room.toSize() / 4, QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.white)
+        return image
+
+    with pytest.raises(AiError):
+        explain_figures([FigureDrawing(1, draw)], ["Une page"], cancelled)
+    assert ai.asked == []
 
 
 @pytest.mark.parametrize(
