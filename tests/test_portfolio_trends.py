@@ -16,13 +16,22 @@ from modules.portfolio.adapters.published_trends import (
 )
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.isin import is_valid_isin
-from modules.portfolio.entities.trend import Caveat, Topic, Trend, TrendBook, TrendKind
+from modules.portfolio.entities.trend import Caveat, Link, Topic, Trend, TrendBook, TrendKind
 from modules.portfolio.use_cases.measure_trends import measure_trends
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND
-from modules.portfolio.use_cases.trend_recipes import POPULAR_LINKS, RECIPES
+from modules.portfolio.use_cases.trend_recipes import RECIPES
 from tests._ideas import LAST_DAY
 from tests._statements import TODAY
-from tests._trends import BRENT, currency_trend, days, rates, trend, trend_book, walk
+from tests._trends import (
+    BRENT,
+    currency_trend,
+    days,
+    link_check,
+    rates,
+    trend,
+    trend_book,
+    walk,
+)
 
 _WTI, _ENERGY, _GOLD = "GB00B15KXV33", "LU1834988278", "FR0013416716"
 _SP500 = "IE00BFMXXD54"
@@ -88,13 +97,6 @@ class TestLinks:
         found = _measure({BRENT: oil}, CAD=canadian)
         assert [link.topic for link in found[Topic.OIL].links] == [Topic.CANADIAN_DOLLAR]
         assert found[Topic.OIL].links[0].strength > 0.7
-        assert Topic.CANADIAN_DOLLAR not in {link.topic for link in found[Topic.OIL].absent_links}
-
-    def test_a_popular_link_that_the_year_does_not_show_is_said(self) -> None:
-        found = _measure({BRENT: walk(2, 0.02)})
-        absent = {link.topic for link in found[Topic.OIL].absent_links}
-        assert absent == {Topic.CANADIAN_DOLLAR, Topic.NORWEGIAN_KRONE}
-        assert [one.topic for one in found[Topic.CANADIAN_DOLLAR].absent_links] == [Topic.OIL]
 
     def test_the_united_states_are_never_linked(self) -> None:
         """Le fonds Monde en est fait aux deux tiers : le lien serait faux par construction."""
@@ -228,9 +230,6 @@ class TestRecipes:
         names = " ".join(n for r in RECIPES.values() for n in r.products.values()).lower()
         assert not {"leveraged", "2x", "3x", "short", "inverse", "ultra"} & set(names.split())
 
-    def test_popular_links_join_two_followed_topics(self) -> None:
-        assert all(first in RECIPES and second in RECIPES for first, second in POPULAR_LINKS)
-
 
 def _both(book: TrendBook | None = None) -> dict[Currency, TrendBook]:
     return dict.fromkeys(Currency, book or trend_book())
@@ -260,7 +259,7 @@ class TestFile:
             {"measured_with": ""},
             {"products": ()},
             {"links": trend().links[:1] * 2},
-            {"links": trend().absent_links},
+            {"links": (Link(Topic.OIL, 0.5),)},
             {"topic": Topic.ENERGY},
         ],
         ids=str,
@@ -293,6 +292,18 @@ class TestFile:
             ("books.EUR.prices_until", "2027-01-01"),
             ("books.EUR.world.year", -1.5),
             ("books.EUR.world.year", float("nan")),
+            ("books.EUR.unrest", 0),
+            ("books.EUR.other_currency", "XYZ"),
+            ("books.EUR.checks.0.link", "moon_and_tides"),
+            ("books.EUR.checks.0.state", "certain"),
+            ("books.EUR.checks.0.second", "oil"),
+            ("books.EUR.checks.0.low", 0.6),
+            ("books.EUR.checks.0.high", 0.5),
+            ("books.EUR.checks.0.high", 1.1),
+            ("books.EUR.checks.0.by_rank", -1.1),
+            ("books.EUR.checks.0.elsewhere", 1.1),
+            ("books.EUR.checks.0.steps", 0),
+            ("books.EUR.checks.0.ahead", "gold"),
             ("books.EUR.trends.0.topic", "moon"),
             ("books.EUR.trends.0.topic", "canadian_dollar"),
             ("books.EUR.trends.0.kind", "currency"),
@@ -312,6 +323,11 @@ class TestFile:
         content = json.loads(json.dumps(write_trends(_both())))
         self._set(path, value)(content)
         with pytest.raises(UnreadableTrends):
+            read_trends(content, TODAY)
+
+    def test_the_same_link_is_checked_once(self) -> None:
+        content = write_trends(_both(trend_book(checks=(link_check(),) * 2)))
+        with pytest.raises(UnreadableTrends, match="double"):
             read_trends(content, TODAY)
 
     @pytest.mark.parametrize("content", [None, [], "text", 3, {}])

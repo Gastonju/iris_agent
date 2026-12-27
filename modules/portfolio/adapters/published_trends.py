@@ -14,7 +14,7 @@ from typing import Any
 from modules.portfolio.adapters.typed_json import plain, require, typed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.isin import is_valid_isin
-from modules.portfolio.entities.trend import Gains, Trend, TrendBook, TrendKind
+from modules.portfolio.entities.trend import Gains, LinkCheck, Trend, TrendBook, TrendKind
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1
@@ -66,8 +66,12 @@ def _check_book(book: TrendBook, today: date) -> None:
     require(bool(book.trends), "aucun sujet")
     require(len({trend.topic for trend in book.trends}) == len(book.trends), "sujet en double")
     _check_gains(book.world)
+    require(book.unrest > 0, "agitation impossible")
     for trend in book.trends:
         _check_trend(trend, book)
+    require(len({check.link for check in book.checks}) == len(book.checks), "lien en double")
+    for check in book.checks:
+        _check_link(check)
 
 
 def _check_trend(trend: Trend, book: TrendBook) -> None:
@@ -76,12 +80,9 @@ def _check_trend(trend: Trend, book: TrendBook) -> None:
     require(trend.price_day <= book.prices_until, "date impossible")
     _check_gains(trend.gains)
     require(-1 <= trend.fall <= 0 <= trend.shake, "mesure impossible")
-    linked = [link.topic for link in (*trend.links, *trend.absent_links)]
+    linked = [link.topic for link in trend.links]
     require(trend.topic not in linked and len(set(linked)) == len(linked), "lien en double")
-    require(
-        all(abs(link.strength) <= 1 for link in (*trend.links, *trend.absent_links)),
-        "lien impossible",
-    )
+    require(all(abs(link.strength) <= 1 for link in trend.links), "lien impossible")
     codes = [product.isin for product in trend.products]
     require(all(map(is_valid_isin, codes)), "code de produit impossible")
     require(
@@ -94,6 +95,15 @@ def _check_trend(trend: Trend, book: TrendBook) -> None:
         all(p.name and (p.fee is None or 0 <= p.fee <= HIGHEST_FEE) for p in trend.products),
         "nom ou frais impossible",
     )
+
+
+def _check_link(check: LinkCheck) -> None:
+    require(check.first != check.second, "lien impossible")
+    require(check.ahead in (None, check.first, check.second), "sujet inattendu")
+    require(check.steps > 0, "nombre de périodes impossible")
+    require(-1 <= check.low <= check.strength <= check.high <= 1, "marge impossible")
+    others = (check.by_rank, check.half_year, check.quarter, check.before, check.elsewhere or 0.0)
+    require(all(abs(strength) <= 1 for strength in others), "lien impossible")
 
 
 def _check_gains(gains: Gains) -> None:

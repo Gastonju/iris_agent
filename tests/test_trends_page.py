@@ -98,7 +98,8 @@ class TestCard:
             "Ces produits suivent des contrats à terme, pas la matière elle-même",
             "Dans le même sens : Sociétés de l'énergie (0,65).",
             "En sens inverse : Inde (0,62).",
-            "On lit souvent qu'il y a un lien avec : Couronne norvégienne (0,31).",
+            "On lit souvent qu'il y a un lien avec « Dollar canadien ». Il se voit en EUR (0,54), "
+            "presque plus en USD (0,22) : c'est surtout la monnaie qui bouge.",
             "WisdomTree Brent Crude Oil",
             "JE00B78CGV99",
             "0,49 % de frais par an",
@@ -120,7 +121,7 @@ class TestCard:
         assert "Produits à étudier" not in said and "À savoir aussi" not in said
 
     def test_no_link_is_said_rather_than_hidden(self, make: Make) -> None:
-        page = _page(make(trend(links=(), absent_links=())))
+        page = _page(make(trend(links=()), checks=()))
         shown_button(page, "Détail").click()
         said = shown_text(page)
         assert "Rien de net sur un an" in said
@@ -177,7 +178,7 @@ class TestOrderAndChoices:
         raw = [topic for topic in Topic if topic not in (Topic.EURO, Topic.DOLLAR)][:12]
         module = make(
             *(
-                trend(topic, gains=Gains(-0.01 * rank, -0.2, -0.3), links=(), absent_links=())
+                trend(topic, gains=Gains(-0.01 * rank, -0.2, -0.3), links=())
                 for rank, topic in enumerate(raw)
             )
         )
@@ -215,7 +216,7 @@ class TestOrderAndChoices:
     def test_every_measure_changes_with_the_currency(self, make: Make) -> None:
         dollars = trend_book(
             trend(gains=Gains(0.05, 0.40, 1.40)),
-            currency_trend(links=(), absent_links=()),
+            currency_trend(links=()),
             world=Gains(0.04, 0.06, 0.31),
         )
         page = PortfolioScreen(theme_manager.current, make(in_dollars=dollars), lambda: None)

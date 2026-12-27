@@ -1887,13 +1887,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Rien de net sur un an, une fois retirés les mouvements de la bourse.": (
         "Nothing clear over a year, once the moves of the stock market are left out."
     ),
-    (
-        "On lit souvent qu'il y a un lien avec : {topics}. L'année écoulée ne le montre pas "
-        "clairement dans cette devise."
-    ): (
-        "A link is often said to exist with: {topics}. The past year does not clearly show it in "
-        "this currency."
-    ),
     "D'après les taux de la Banque centrale européenne, jusqu'au {day}.": (
         "Based on European Central Bank rates, up to {day}."
     ),
@@ -1986,8 +1979,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Taïwan": "Taiwan",
     "Brésil": "Brazil",
     "Pays émergents": "Emerging countries",
-    "États de la zone euro": "Eurozone governments",
-    "État américain": "US government",
+    "Obligations de la zone euro": "Eurozone bonds",
+    "Obligations américaines": "US bonds",
     "Dollar américain": "US dollar",
     "Livre sterling": "Pound sterling",
     "Franc suisse": "Swiss franc",
@@ -2811,6 +2804,144 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     # Portfolio : vue d'ensemble du portefeuille
     "Poids des sociétés": "Company weight",
+    # Portfolio : liens souvent cités, vérifiés.
+    "Liens vérifiés": "Checked links",
+    "Ce qu'on lit partout, vérifié": "What you read everywhere, checked",
+    (
+        "1 : toujours ensemble ; 0 : aucun lien ; −1 : toujours à l'opposé. Mesuré sur un an, sans "
+        "les mouvements de toute la bourse. Deux prix qui bougent ensemble ne disent pas lequel "
+        "entraîne l'autre."
+    ): (
+        "1: always together; 0: no link; −1: always opposite. Measured over a year, without the "
+        "moves of the whole market. Two prices that move together do not say which one drives the "
+        "other."
+    ),
+    "Aucun des deux n'annonce ce que fera l'autre.": (
+        "Neither one announces what the other will do."
+    ),
+    "Aucun lien n'a pu être mesuré cette nuit.": "No link could be measured last night.",
+    "Ce qui peut l'expliquer autrement": "What else could explain it",
+    (
+        "Cette année, « {topic} » a bougé avant l'autre, y compris dans la moitié qui n'a pas "
+        "servi à le découvrir. Rien ne dit que cela continuera."
+    ): (
+        "This year, “{topic}” moved before the other one, including in the half that was not used "
+        "to find it. Nothing says it will last."
+    ),
+    "Depuis trois mois, la Bourse mondiale bouge comme d'habitude.": (
+        "For three months, the world stock market has been moving as usual."
+    ),
+    (
+        "Depuis trois mois, la Bourse mondiale est agitée : ses mouvements sont {times} fois plus "
+        "grands que sur l'année."
+    ): (
+        "For three months, the world stock market has been restless: its moves are {times} times "
+        "bigger than over the year."
+    ),
+    "Depuis trois mois, la Bourse mondiale est plus calme que d'habitude.": (
+        "For three months, the world stock market has been calmer than usual."
+    ),
+    "Les mesures": "The measurements",
+    "Mesuré en {other} : {elsewhere}.": "Measured in {other}: {elsewhere}.",
+    "On lit souvent qu'il y a un lien avec « {topic} ». {verdict}": (
+        "You often read that there is a link with “{topic}”. {verdict}"
+    ),
+    "Pourquoi on en parle": "Why people talk about it",
+    (
+        "Sur un an : {strength}, et la vraie force est sans doute entre {low} et {high}. Six "
+        "derniers mois : {half_year}. Trois derniers mois : {quarter}. Sans les journées extrêmes "
+        ": {by_rank}. {steps} périodes de trois jours."
+    ): (
+        "Over a year: {strength}, and the true strength is probably between {low} and {high}. Last "
+        "six months: {half_year}. Last three months: {quarter}. Without extreme days: {by_rank}. "
+        "{steps} periods of three days."
+    ),
+    "Le Canada vend beaucoup de pétrole.": "Canada sells a lot of oil.",
+    "Les taux d'intérêt du Canada et des États-Unis pèsent aussi sur cette monnaie.": (
+        "Canadian and American interest rates also weigh on this currency."
+    ),
+    "La Norvège vend beaucoup de pétrole et de gaz.": "Norway sells a lot of oil and gas.",
+    "Cette petite monnaie suit aussi l'humeur des bourses.": (
+        "This small currency also follows the mood of stock markets."
+    ),
+    "L'Australie vend des métaux, surtout du fer.": "Australia sells metals, mostly iron.",
+    "Les achats de la Chine font bouger les deux.": "What China buys moves both.",
+    "La Chine achète une grande partie du cuivre du monde.": (
+        "China buys a large share of the world's copper."
+    ),
+    "Une mine qui s'arrête change le prix du cuivre sans rien changer à la Chine.": (
+        "A mine that stops changes the price of copper without changing anything in China."
+    ),
+    (
+        "L'or ne verse pas d'intérêts : il attire plus quand les taux baissent, donc quand les "
+        "obligations montent."
+    ): ("Gold pays no interest: it is more attractive when rates fall, so when bonds rise."),
+    "La peur et les achats des banques centrales comptent aussi.": (
+        "Fear and central bank purchases matter too."
+    ),
+    "Beaucoup de pays émergents doivent de l'argent en dollars : un dollar cher leur pèse.": (
+        "Many emerging countries owe money in dollars: an expensive dollar weighs on them."
+    ),
+    "La Chine et les puces de Taïwan comptent beaucoup dans ces fonds.": (
+        "China and Taiwanese chips count for a lot in these funds."
+    ),
+    (
+        "L'immobilier s'achète à crédit : des taux plus bas l'aident, et font monter les "
+        "obligations."
+    ): ("Property is bought on credit: lower rates help it, and make bonds rise."),
+    "Les loyers et les bureaux vides comptent aussi.": "Rents and empty offices matter too.",
+    "Une banque gagne souvent plus quand les taux montent, donc quand les obligations baissent.": (
+        "A bank often earns more when rates rise, so when bonds fall."
+    ),
+    "Quand l'économie va mal, ses clients remboursent moins bien.": (
+        "When the economy does badly, its customers repay less well."
+    ),
+    "L'intelligence artificielle a besoin de puces.": "Artificial intelligence needs chips.",
+    "Les deux fonds contiennent souvent les mêmes sociétés : c'est en partie le même prix.": (
+        "The two funds often hold the same companies: it is partly the same price."
+    ),
+    "Les centres de calcul consomment beaucoup d'électricité.": (
+        "Data centres use a lot of electricity."
+    ),
+    "Les réseaux se modernisent aussi pour d'autres raisons.": (
+        "Grids are also being modernised for other reasons."
+    ),
+    "Le nucléaire est souvent cité pour alimenter les centres de calcul.": (
+        "Nuclear power is often mentioned to supply data centres."
+    ),
+    "Les décisions des États sur le nucléaire comptent aussi.": (
+        "What governments decide about nuclear power matters too."
+    ),
+    "Ces sociétés vendent du pétrole et du gaz.": "These companies sell oil and gas.",
+    "Elles gagnent aussi de l'argent en les transportant et en les transformant.": (
+        "They also make money by moving and processing them."
+    ),
+    "Il tient": "It holds",
+    "Il se voit toute l'année : {strength}.": "It shows all year long: {strength}.",
+    "Surtout la monnaie": "Mostly the currency",
+    (
+        "Il se voit en {currency} ({strength}), presque plus en {other} ({elsewhere}) : c'est "
+        "surtout la monnaie qui bouge."
+    ): (
+        "It shows in {currency} ({strength}), hardly at all in {other} ({elsewhere}): it is mostly "
+        "the currency that moves."
+    ),
+    "Il s'est défait": "It came undone",
+    "{before} il y a plus de six mois, {half_year} depuis.": (
+        "{before} more than six months ago, {half_year} since then."
+    ),
+    "Récent": "Recent",
+    "{before} il y a plus de six mois, {half_year} depuis. Il peut repartir aussi vite.": (
+        "{before} more than six months ago, {half_year} since then. It can vanish just as fast."
+    ),
+    "Faible": "Weak",
+    "Trop faible pour compter dessus : {strength}.": "Too weak to rely on: {strength}.",
+    "Pas visible": "Not visible",
+    "L'année écoulée ne le montre pas : {strength}.": "The past year does not show it: {strength}.",
+    "À l'envers": "Backwards",
+    "L'année écoulée montre plutôt le contraire de ce qu'on lit : {strength}.": (
+        "The past year shows rather the opposite of what you read: {strength}."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS}

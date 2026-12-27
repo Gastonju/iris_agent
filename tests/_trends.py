@@ -12,7 +12,10 @@ from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.trend import (
     Caveat,
     Gains,
+    KnownLink,
     Link,
+    LinkCheck,
+    LinkState,
     Product,
     Topic,
     Trend,
@@ -83,7 +86,6 @@ def trend(topic: Topic = Topic.OIL, **changes: object) -> Trend:
         fall=-0.14,
         shake=3.5,
         links=(Link(Topic.ENERGY, 0.65), Link(Topic.INDIA, -0.62)),
-        absent_links=(Link(Topic.NORWEGIAN_KRONE, 0.31),),
         caveats=(Caveat.ALREADY_UP, Caveat.SHAKY, Caveat.CONTRACTS),
         products=(
             Product(BRENT, "WisdomTree Brent Crude Oil", 0.0049),
@@ -103,14 +105,42 @@ def currency_trend(topic: Topic = Topic.CANADIAN_DOLLAR, **changes: object) -> T
         fall=0.0,
         shake=0.3,
         links=(Link(Topic.OIL, 0.54),),
-        absent_links=(),
         caveats=(Caveat.NOT_A_PLACEMENT,),
         products=(),
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 
 
+def link_check(**changes: object) -> LinkCheck:
+    """Le lien entre le pétrole et le dollar canadien, vu en euros et presque plus en dollars."""
+    base = LinkCheck(
+        link=KnownLink.OIL_AND_CANADIAN_DOLLAR,
+        first=Topic.OIL,
+        second=Topic.CANADIAN_DOLLAR,
+        is_same_way=True,
+        state=LinkState.ONE_CURRENCY,
+        strength=0.54,
+        low=0.37,
+        high=0.68,
+        by_rank=0.44,
+        half_year=0.57,
+        quarter=0.64,
+        before=0.51,
+        elsewhere=0.22,
+        steps=86,
+        ahead=None,
+    )
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
 def trend_book(*trends: Trend, **changes: object) -> TrendBook:
     """Le pétrole et le dollar canadien, sauf pour ce qui est changé."""
-    base = TrendBook(LAST_DAY, Gains(0.05, 0.07, 0.18), trends or (trend(), currency_trend()))
+    base = TrendBook(
+        prices_until=LAST_DAY,
+        world=Gains(0.05, 0.07, 0.18),
+        unrest=1.1,
+        trends=trends or (trend(), currency_trend()),
+        checks=(link_check(),),
+        other_currency=Currency.DOLLAR,
+    )
     return replace(base, **changes)  # type: ignore[arg-type]

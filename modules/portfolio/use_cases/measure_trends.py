@@ -1,18 +1,13 @@
-"""Mesure les tendances : ce qu'a fait chaque sujet, et ce qui bouge vraiment avec lui.
-
-Un lien n'est jamais supposé : il est mesuré sur l'année écoulée, et doit tenir dans chacune de ses
-deux moitiés. Presque tout monte et descend avec la bourse mondiale : cette part commune est
-retirée, sinon tout semblerait lié à tout.
-"""
+"""Mesure les tendances : ce qu'a fait chaque sujet, et ce qui bouge vraiment avec lui."""
 
 from __future__ import annotations
 
 import math
 import statistics
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
-from itertools import combinations, pairwise
+from itertools import pairwise
 
 from modules.portfolio.entities.corporate_action import is_jump
 from modules.portfolio.entities.currency import Currency
@@ -33,18 +28,19 @@ from modules.portfolio.use_cases.follow_prices import (
     measure_decline,
     measure_gain,
 )
+from modules.portfolio.use_cases.measure_links import (
+    FEWEST_STEPS,
+    check_known_links,
+    find_clear_links,
+)
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND
-from modules.portfolio.use_cases.trend_recipes import POPULAR_LINKS, RECIPES, Recipe
+from modules.portfolio.use_cases.trend_recipes import RECIPES, Recipe
 
 _YEAR, _HALF_YEAR, _MONTH = timedelta(days=365), timedelta(days=182), timedelta(days=30)
 # Le premier cours d'une période peut tomber quelques jours plus tôt : un jour férié, un week-end.
 HISTORY = _YEAR + OLDEST_NEIGHBOUR
 # Une année compte environ 255 jours de bourse. Un produit qui s'échange peu en a moins.
 _FEWEST_PRICES = 200
-_FEWEST_STEPS = 60
-# Avec 80 pas, le hasard seul donne moins de 0,2 dans neuf cas sur dix.
-_CLEAR_LINK = 0.4
-_CLEAR_LINK_IN_EACH_HALF = 0.25
 _MOST_LINKS = 5
 _BIG_RISE, _BIG_FALL = 0.5, -0.2
 _BIG_SHAKE = 2.0
@@ -52,9 +48,6 @@ _BIG_SHAKE = 2.0
 _CLEAR_LAG = 0.02
 # Une devise ou un emprunt d'État n'ont pas à faire mieux que la bourse.
 _COMPARED_WITH_WORLD = frozenset((TrendKind.RAW_MATERIAL, TrendKind.SECTOR, TrendKind.COUNTRY))
-# Le fonds Monde est fait aux deux tiers d'actions américaines : une fois sa part retirée, ce qui
-# reste des États-Unis bouge forcément à l'envers de tout le reste.
-_NEVER_LINKED = frozenset((Topic.UNITED_STATES,))
 
 _Prices = Mapping[date, float]
 _Rates = Mapping[date, Mapping[str, float]]
@@ -123,8 +116,9 @@ def measure_trends(
     """
     followed = follow_topics(prices, rates, currency)
     world, last = followed.world, max(followed.world)
-    series = {topic: known for topic, (_, known) in followed.topics.items()}
-    links = _measure_links(series, world)
+    links = find_clear_links(_series(followed), world)
+    other_currency = Currency.EURO if currency is Currency.DOLLAR else Currency.DOLLAR
+    elsewhere = follow_topics(prices, rates, other_currency)
     benchmark = _gains(world)
     # Un produit sans cours récent ne s'achète plus, ou presque : son fonds a pu fermer.
     alive = {isin for isin, known in prices.items() if known and _is_recent(known, last)}
@@ -132,7 +126,24 @@ def measure_trends(
         _describe(topic, isin, known, (world, benchmark), links, _products(topic, alive, fees))
         for topic, (isin, known) in followed.topics.items()
     )
-    return TrendBook(last, benchmark, tuple(trend for trend in trends if trend is not None))
+    return TrendBook(
+        prices_until=last,
+        world=benchmark,
+        unrest=_unrest(world),
+        trends=tuple(trend for trend in trends if trend is not None),
+        checks=check_known_links(_series(followed), world, (_series(elsewhere), elsewhere.world)),
+        other_currency=other_currency,
+    )
+
+
+def _series(followed: Followed) -> dict[Topic, _Prices]:
+    return {topic: known for topic, (_, known) in followed.topics.items()}
+
+
+def _unrest(world: _Prices) -> float:
+    """Agitation récente de la bourse mondiale, comparée à celle de l'année."""
+    moves = [move for (move,) in common_steps((world,))]
+    return statistics.stdev(moves[-(len(moves) // 4) :]) / statistics.stdev(moves)
 
 
 def _follow(
@@ -193,40 +204,6 @@ def _gains(prices: _Prices) -> Gains:
     return Gains(since(_MONTH), since(_HALF_YEAR), since(_YEAR))
 
 
-def _measure_links(
-    series: Mapping[Topic, _Prices], world: _Prices
-) -> Mapping[frozenset[Topic], tuple[float, bool]]:
-    """Force du lien entre deux sujets, et s'il est net."""
-    found = {}
-    for first, second in combinations([topic for topic in series if topic not in _NEVER_LINKED], 2):
-        steps = common_steps((series[first], series[second], world))
-        if len(steps) >= _FEWEST_STEPS:
-            found[frozenset((first, second))] = _link(steps)
-    return found
-
-
-def _link(steps: Sequence[tuple[float, ...]]) -> tuple[float, bool]:
-    middle = len(steps) // 2
-    whole, *halves = (_without_world(part) for part in (steps, steps[:middle], steps[middle:]))
-    is_clear = abs(whole) >= _CLEAR_LINK and all(
-        half * math.copysign(1, whole) >= _CLEAR_LINK_IN_EACH_HALF for half in halves
-    )
-    return whole, is_clear
-
-
-def _without_world(steps: Sequence[tuple[float, ...]]) -> float:
-    """Corrélation partielle de deux sujets, une fois retiré ce qu'ils doivent au fonds Monde."""
-    first, second, world = zip(*steps, strict=True)
-    try:
-        together = statistics.correlation(first, second)
-        ours, theirs = (statistics.correlation(one, world) for one in (first, second))
-    except statistics.StatisticsError:  # Un prix qui ne bouge jamais.
-        return 0.0
-    rest = (1 - ours**2) * (1 - theirs**2)
-    # Un sujet qui n'est rien d'autre que le fonds Monde n'a plus rien à comparer.
-    return max(-1.0, min(1.0, (together - ours * theirs) / math.sqrt(rest))) if rest > 0 else 0.0
-
-
 def _products(
     topic: Topic, alive: Collection[str], fees: Mapping[str, float]
 ) -> tuple[Product, ...]:
@@ -246,27 +223,21 @@ def _describe(
     isin: str,
     prices: _Prices,
     benchmark: tuple[_Prices, Gains],
-    links: Mapping[frozenset[Topic], tuple[float, bool]],
+    links: Mapping[frozenset[Topic], float],
     products: tuple[Product, ...],
 ) -> Trend | None:
     recipe = RECIPES[topic]
     world, world_gains = benchmark
     decline = measure_decline(prices, ())
     steps = common_steps((prices, world))
-    if decline is None or len(steps) < _FEWEST_STEPS:
+    if decline is None or len(steps) < FEWEST_STEPS:
         return None
     ours, theirs = (statistics.stdev(moves) for moves in zip(*steps, strict=True))
     gains, shake = _gains(prices), ours / theirs
     clear = [
         Link(other, strength)
-        for pair, (strength, is_clear) in links.items()
-        if is_clear and topic in pair
-        for other in pair - {topic}
-    ]
-    absent = [
-        Link(other, links[pair][0])
-        for pair in map(frozenset, POPULAR_LINKS)
-        if topic in pair and pair in links and not links[pair][1]
+        for pair, strength in links.items()
+        if topic in pair
         for other in pair - {topic}
     ]
     return Trend(
@@ -278,7 +249,6 @@ def _describe(
         fall=decline.fall,
         shake=shake,
         links=tuple(sorted(clear, key=lambda link: -abs(link.strength))[:_MOST_LINKS]),
-        absent_links=tuple(absent),
         caveats=(
             *_measured_caveats(recipe.kind, gains, world_gains, decline.fall, shake),
             *recipe.caveats,

@@ -52,7 +52,7 @@ def prepare_trends(
     rates: Mapping[date, Mapping[str, float]],
     fees: Mapping[str, float],
 ) -> MeasuredTrends:
-    """Mesure chaque sujet en euros puis en dollars, et écrit le fichier des tendances.
+    """Mesure chaque sujet dans chaque devise, et écrit le fichier des tendances.
 
     Args:
         key: Clé du compte Sparcero.
