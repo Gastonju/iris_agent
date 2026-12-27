@@ -6,6 +6,7 @@ dit donc rien de ce qu'elle possède.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
@@ -28,12 +29,29 @@ from shared.web_file import web_file
 
 _HISTORIES, _RATES = "histories", "exchange-rates"
 _CONTENTS, _FUNDS = "fund-contents", "index-funds"
-_Market = tuple[
-    Edition[HistoryBook],
-    Edition[RateBook],
-    Edition[ContentsBook] | None,
-    Edition[IndexFundBook] | None,
-]
+
+
+@dataclass(frozen=True)
+class Market:
+    """Cours, taux de change, et ce qu'Iris sait des fonds.
+
+    Attributes:
+        prices: Cours de chaque semaine.
+        rates: Taux de change.
+        contents: Contenu des indices, `None` s'il n'est jamais arrivé : tout le reste marche sans.
+        funds: Les ETF comparés à ceux du même indice, `None` de même.
+    """
+
+    prices: Edition[HistoryBook]
+    rates: Edition[RateBook]
+    contents: Edition[ContentsBook] | None = None
+    funds: Edition[IndexFundBook] | None = None
+
+    @property
+    def notices(self) -> tuple[str, ...]:
+        """Mentions demandées par leurs fournisseurs, une seule fois chacune."""
+        received = (self.prices, self.rates, self.contents, self.funds)
+        return tuple(dict.fromkeys(text for part in received if part for text in part.notices))
 
 
 class HoldingsFeeds:
@@ -79,7 +97,7 @@ class HoldingsFeeds:
             read_index_funds,
         )
 
-    def saved(self, today: date) -> _Market | None:
+    def saved(self, today: date) -> Market | None:
         """Dernières copies de ce PC, `None` si les cours ou les taux manquent.
 
         Args:
@@ -88,9 +106,9 @@ class HoldingsFeeds:
         histories, rates = self._histories.saved(today), self._rates.saved(today)
         if histories is None or rates is None:
             return None
-        return histories, rates, self._contents.saved(today), self._funds.saved(today)
+        return Market(histories, rates, self._contents.saved(today), self._funds.saved(today))
 
-    def refresh(self, today: date) -> _Market | None:
+    def refresh(self, today: date) -> Market | None:
         """Télécharge les dernières éditions. Bloquant : jamais sur le fil Qt.
 
         Args:
@@ -102,4 +120,5 @@ class HoldingsFeeds:
         if histories is None or rates is None:
             return None
         contents = self._contents.refresh(today) or self._contents.saved(today)
-        return histories, rates, contents, self._funds.refresh(today) or self._funds.saved(today)
+        funds = self._funds.refresh(today) or self._funds.saved(today)
+        return Market(histories, rates, contents, funds)

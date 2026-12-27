@@ -344,7 +344,7 @@ class TestSheets:
             raise UnreadableCompany("abîmée")
 
         with monkeypatch.context() as patch:
-            patch.setattr("modules.portfolio.company_sheets.gather_company", broken)
+            patch.setattr("modules.portfolio.company_dossier.gather_company", broken)
             sheets.show(APPLE_ISIN)
             bench.work()
         assert sheets.sheet is not None and sheets.sheet.status is ModuleStatus.UNAVAILABLE

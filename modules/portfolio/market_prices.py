@@ -7,42 +7,13 @@ n'en a besoin.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import date
 
 from PySide6.QtCore import QObject, Signal
 
-from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
-from modules.portfolio.adapters.shared_feeds import Edition
-from modules.portfolio.entities.fund_contents import ContentsBook
-from modules.portfolio.entities.index_fund import IndexFundBook
-from modules.portfolio.entities.price_history import HistoryBook
-from modules.portfolio.entities.rate_book import RateBook
+from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 
 Run = Callable[[Callable[[], None]], None]
-
-
-@dataclass(frozen=True)
-class Market:
-    """Cours, taux de change, et ce qu'Iris sait des fonds.
-
-    Attributes:
-        prices: Cours de chaque semaine.
-        rates: Taux de change.
-        contents: Contenu des indices, `None` s'il n'est jamais arrivé : tout le reste marche sans.
-        funds: Les ETF comparés à ceux du même indice, `None` de même.
-    """
-
-    prices: Edition[HistoryBook]
-    rates: Edition[RateBook]
-    contents: Edition[ContentsBook] | None = None
-    funds: Edition[IndexFundBook] | None = None
-
-    @property
-    def notices(self) -> tuple[str, ...]:
-        """Mentions demandées par leurs fournisseurs, une seule fois chacune."""
-        received = (self.prices, self.rates, self.contents, self.funds)
-        return tuple(dict.fromkeys(text for part in received if part for text in part.notices))
 
 
 class MarketPrices(QObject):
@@ -95,11 +66,11 @@ class MarketPrices(QObject):
         fresh = None
         try:
             if is_first and (saved := self._feeds.saved(today)):
-                self._received.emit(Market(*saved), False)
+                self._received.emit(saved, False)
             fresh = self._feeds.refresh(today)
         finally:
             # Même après une erreur imprévue : sinon Iris ne redemanderait plus jamais.
-            self._received.emit(None if fresh is None else Market(*fresh), True)
+            self._received.emit(fresh, True)
 
     def _on_received(self, market: Market | None, is_last: bool) -> None:
         self._market = market or self._market

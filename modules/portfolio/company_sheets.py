@@ -15,24 +15,13 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
-from modules.portfolio.adapters.company_feed import (
-    CompanyFeed,
-    UnreadableCompany,
-    gather_company,
-)
-from modules.portfolio.adapters.market_export import export_market
-from modules.portfolio.adapters.profile_export import export_profile
+from modules.portfolio.adapters.company_feed import CompanyFeed, UnreadableCompany
+from modules.portfolio.adapters.holdings_feeds import Market
 from modules.portfolio.adapters.shared_feeds import Edition
+from modules.portfolio.company_dossier import build_dossier
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
-from modules.portfolio.entities.price_story import MarketView
-from modules.portfolio.entities.profile import FinancialProfile
-from modules.portfolio.entities.quote import Quote
-from modules.portfolio.entities.security import SecurityKind
-from modules.portfolio.market_prices import Market, MarketPrices
-from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
-from modules.portfolio.use_cases.explain_price import explain_price
-from modules.portfolio.use_cases.read_prices import read_prices
+from modules.portfolio.market_prices import MarketPrices
 from shared.module_status import ModuleStatus
 
 logger = logging.getLogger(__name__)
@@ -41,7 +30,6 @@ Run = Callable[[Callable[[], None]], None]
 # Devise choisie, et ce que l'argent sans risque y rapporte.
 Basis = Callable[[], tuple[Currency, float | None]]
 _Directory = Edition[CompanyDirectory]
-_MARKET = "market"
 
 
 @dataclass(frozen=True)
@@ -197,21 +185,10 @@ class CompanySheets(QObject):
         market: Market | None,
         basis: tuple[Currency, float | None],
     ) -> CompanySheet | None:
-        feed = self._feed.accounts(company.group)
-        accounts = feed.refresh(today) or feed.saved(today)
-        if accounts is None:
+        dossier = build_dossier(self._feed, company, code, known, today, market, basis)
+        if dossier is None:
             return None
-        found = gather_company(company, code, accounts.content, known.content, today)
-        profile = build_financial_profile(found.record, today, found.others)
-        if profile is None:
-            return None
-        document, notices = export_profile(profile), (*accounts.notices, *known.notices)
-        if market is not None:
-            isin = code if code in company.quotes else next(iter(company.quotes), code)
-            view = _look_at_market(profile, found.record.quote, isin, market, basis)
-            document[_MARKET] = export_market(view)
-            notices = (*notices, *market.prices.notices, *market.rates.notices)
-        return CompanySheet(code, ModuleStatus.RUNNING, document, tuple(dict.fromkeys(notices)))
+        return CompanySheet(code, ModuleStatus.RUNNING, dossier.document, dossier.notices)
 
     def _on_arrived(self, directory: _Directory) -> None:
         self._directory = directory
@@ -227,25 +204,6 @@ class CompanySheets(QObject):
         if turn == self._turn and self._sheet is not None and self._sheet.code == sheet.code:
             self._sheet = sheet
             self.changed.emit()
-
-
-def _look_at_market(
-    profile: FinancialProfile,
-    quote: Quote | None,
-    isin: str,
-    market: Market,
-    basis: tuple[Currency, float | None],
-) -> MarketView:
-    """Ce que les cours disent de l'action, et ce qu'ils disent face aux comptes."""
-    prices, rates = market.prices.content, market.rates.content
-    currency, risk_free = basis
-    sheet = None
-    if prices.is_alive(isin):
-        name = profile.company.name
-        sheet = read_prices(isin, name, SecurityKind.SHARE, prices, rates, currency, risk_free)
-    metrics = {metric.definition.id: metric for metric in profile.metrics}
-    moves, usual = explain_price(metrics, profile.history, quote, isin, prices, rates, currency)
-    return MarketView(sheet, moves, usual, currency)
 
 
 def _in_thread(work: Callable[[], None]) -> None:

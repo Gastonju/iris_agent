@@ -74,7 +74,7 @@ def read_member(company: str, content: Mapping[str, Any], today: date) -> Compan
     history = prepare_history(
         years.filed if years else None, quarters.filed if quarters else None, today
     )
-    return CompanyRecord(company, recent.name, history, entry["sic"])
+    return CompanyRecord(company, recent.name, history, entry["sic"], tickers=recent.tickers)
 
 
 def read_french_member(company: str, content: Mapping[str, Any], today: date) -> CompanyRecord:

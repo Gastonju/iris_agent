@@ -15,16 +15,16 @@ from collections.abc import Sequence
 from dataclasses import asdict, fields
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from modules.portfolio.adapters.published_file import portfolio_dir
+from modules.portfolio.adapters.system_vault import SystemVault, Vault
 from modules.portfolio.adapters.typed_json import plain, require, typed
 from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.isin import is_valid_isin
-from shared.security.keyring_manager import get_long_secret, set_long_secret
 
 _KEY_NAME = "portfolio_holdings_key"
 _FILE_NAME = "mon-portefeuille.bin"
@@ -38,28 +38,6 @@ class LockedHoldings(Exception):
     """Le portefeuille existe, mais ne peut pas être ouvert ou enregistré sur ce PC."""
 
 
-class Vault(Protocol):
-    """Où ranger la clé."""
-
-    def read(self, name: str) -> str | None:
-        """La clé, `None` si elle n'existe pas ou si le trousseau ne répond pas."""
-        ...
-
-    def write(self, name: str, value: str) -> bool:
-        """Range la clé. Faux si le trousseau refuse."""
-        ...
-
-
-class _SystemVault:
-    """Trousseau de Windows, de macOS ou de Linux."""
-
-    def read(self, name: str) -> str | None:
-        return get_long_secret(name)
-
-    def write(self, name: str, value: str) -> bool:
-        return set_long_secret(name, value)
-
-
 class HoldingsFile:
     """Les achats, dans un seul fichier chiffré."""
 
@@ -71,7 +49,7 @@ class HoldingsFile:
             vault: Où ranger la clé (le trousseau du système par défaut).
         """
         self._path = (directory or portfolio_dir()) / _FILE_NAME
-        self._vault = vault or _SystemVault()
+        self._vault = vault or SystemVault()
 
     def load(self) -> tuple[Purchase, ...]:
         """Lit les achats. Aucun si la personne n'en a jamais entré.

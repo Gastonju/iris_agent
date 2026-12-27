@@ -16,6 +16,7 @@ import logging
 import re
 import zlib
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -46,6 +47,15 @@ class UnreadableFile(ValueError):
 def portfolio_dir() -> Path:
     """Dossier des copies du Portfolio, sur ce PC."""
     return app_data_dir() / "portfolio"
+
+
+def universal_today() -> date:
+    """Date du jour à l'heure universelle, celle des fichiers publiés.
+
+    Quand ils sortent, vers 5 h à Paris, il est encore la veille à New York : avec la date locale,
+    Iris y refuserait une édition qui semble venir du lendemain.
+    """
+    return datetime.now(UTC).date()
 
 
 def read_json(content: bytes) -> Any:

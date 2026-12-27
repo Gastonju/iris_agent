@@ -30,6 +30,7 @@ class CompanyRecord:
         sic: Son code SIC, vide s'il est inconnu.
         quote: Dernier cours d'un de ses titres.
         rate: Taux de change entre ce cours et ses comptes, si les devises diffèrent.
+        tickers: Ses codes en bourse aux États-Unis, vide si la SEC n'en donne pas.
     """
 
     company: str
@@ -38,6 +39,7 @@ class CompanyRecord:
     sic: str = ""
     quote: Quote | None = None
     rate: ExchangeRate | None = None
+    tickers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

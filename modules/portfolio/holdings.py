@@ -17,7 +17,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from modules.portfolio.adapters.broker_files import read_broker_file
-from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
+from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 from modules.portfolio.adapters.holdings_file import HoldingsFile, LockedHoldings
 from modules.portfolio.entities.broker_statement import BrokerFileError, FileProblem, Statement
 from modules.portfolio.entities.currency import Currency
@@ -25,7 +25,7 @@ from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.risk import Review
 from modules.portfolio.entities.security import SecurityKind
-from modules.portfolio.market_prices import Market, MarketPrices, Run
+from modules.portfolio.market_prices import MarketPrices, Run
 from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
 from modules.portfolio.use_cases.review_holdings import review_holdings
 
@@ -156,17 +156,7 @@ class Holdings(QObject):
         return None if market is None else self._review((*self.purchases, purchase), market)
 
     def _review(self, purchases: Sequence[Purchase], market: Market) -> Review:
-        currency, risk_free = self._basis()
-        contents = None if market.contents is None else market.contents.content
-        return review_holdings(
-            purchases,
-            market.prices.content,
-            market.rates.content,
-            currency,
-            risk_free,
-            contents,
-            market.funds.content.hidden_hedges if market.funds else (),
-        )
+        return review_in_market(purchases, market, *self._basis())
 
     def new_purchase(
         self,
@@ -302,6 +292,28 @@ class Holdings(QObject):
         else:
             self.file_problem = found
         self.changed.emit()
+
+
+def review_in_market(
+    purchases: Sequence[Purchase], market: Market, currency: Currency, risk_free: float | None
+) -> Review:
+    """Chiffre des achats avec les derniers cours reçus.
+
+    Args:
+        purchases: Les achats.
+        market: Cours, taux de change, et ce qu'Iris sait des fonds.
+        currency: Devise du résultat.
+        risk_free: Ce que l'argent sans risque y rapporte, `None` s'il est inconnu.
+    """
+    return review_holdings(
+        purchases,
+        market.prices.content,
+        market.rates.content,
+        currency,
+        risk_free,
+        None if market.contents is None else market.contents.content,
+        market.funds.content.hidden_hedges if market.funds else (),
+    )
 
 
 def _in_thread(work: Callable[[], None]) -> None:

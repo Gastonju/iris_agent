@@ -39,6 +39,9 @@ class FakeVault:
             self.secrets[name] = value
         return self.is_answering
 
+    def delete(self, name: str) -> None:
+        self.secrets.pop(name, None)
+
 
 Closes = Sequence[float | None]
 Rate = float | Callable[[date], float | None]

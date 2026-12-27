@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from modules.portfolio.adapters.company_feed import CompanyFeed
-from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
+from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 from modules.portfolio.adapters.published_groups import group_of, write_member
 from modules.portfolio.adapters.published_quotes import FRENCH_GROUP, write_directory
 from modules.portfolio.adapters.shared_feeds import Edition
@@ -123,14 +123,23 @@ class _Prices(HoldingsFeeds):
     """Des cours en mémoire : ceux d'Apple tombent de moitié, puis remontent un peu."""
 
     def __init__(self, book: HistoryBook, rates: RateBook) -> None:
-        self._found = Edition(book, ("Cours d'essai",)), Edition(rates, ())
+        self._found = Market(Edition(book, ("Cours d'essai",)), Edition(rates, ()))
 
     def saved(self, today: date) -> None:
         del today
 
-    def refresh(self, today: date) -> tuple[Edition[HistoryBook], Edition[RateBook]]:
+    def refresh(self, today: date) -> Market:
         del today
         return self._found
+
+
+def market_feeds() -> HoldingsFeeds:
+    """Une année de cours d'Apple et du fonds Monde."""
+    closes = {
+        APPLE_ISIN: [360.0] * 30 + [400.0] * 10 + [200.0] * 23 + [300.0],
+        WORLD: [100.0] * 64,
+    }
+    return _Prices(price_book(closes), rate_book(USD=1.25))
 
 
 class CompanyBench:
@@ -170,13 +179,8 @@ class CompanyBench:
         return self.sheets
 
     def give_prices(self) -> None:
-        """Branche les cours d'une année d'Apple et du fonds Monde. Ils arrivent à `work()`."""
-        closes = {
-            APPLE_ISIN: [360.0] * 30 + [400.0] * 10 + [200.0] * 23 + [300.0],
-            WORLD: [100.0] * 64,
-        }
-        feeds = _Prices(price_book(closes), rate_book(USD=1.25))
-        self.prices = MarketPrices(feeds, self.waiting.append, lambda: self.today)
+        """Branche les cours d'une année (voir `market_feeds`). Ils arrivent à `work()`."""
+        self.prices = MarketPrices(market_feeds(), self.waiting.append, lambda: self.today)
         self.sheets.use_market(self.prices, lambda: (self.currency, None))
 
     def _download(self, address: str, max_bytes: int) -> WebFile | None:

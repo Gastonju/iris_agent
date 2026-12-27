@@ -2219,6 +2219,296 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The next contract costs {share} less, every month"
     ),
     "Ce que tu achètes vraiment": "What you are really buying",
+    "Iris marche sans aucun plug-in. Ceux que tu ajoutes restent éteints tant que tu ne les "
+    "allumes pas, ne lancent aucun programme, et ne voient jamais tes montants ni tes quantités.": (
+        "Iris works without any plug-in. The ones you add stay off until you turn them on, never "
+        "run a program, and never see your amounts or quantities."
+    ),
+    "Quand tu lui poseras une question, Claude pourra lire les fiches d'Iris. Ce qu'il lit part "
+    "chez Anthropic, avec ton compte Claude. Ton portefeuille n'en fait pas partie. Claude te "
+    "demandera de confirmer l'installation.": (
+        "When you ask Claude something, it will be able to read Iris's company sheets. What it "
+        "reads goes to Anthropic, under your Claude account. Your portfolio is not included. "
+        "Claude will ask you to confirm the installation."
+    ),
+    "La part de chaque titre, tes devises et ton risque partiront chez Anthropic quand tu "
+    "poseras une question sur ton portefeuille. Tes montants et tes quantités restent sur ce PC.": (
+        "The share of each holding, your currencies and your risk will go to Anthropic when you "
+        "ask about your portfolio. Your amounts and quantities stay on this computer."
+    ),
+    "Lire la répartition de ton portefeuille": "Read how your portfolio is split",
+    "Accès coupé : Claude ne peut plus rien lire dans Iris. Pour finir, retire l'extension « "
+    "Iris » dans les réglages de Claude.": (
+        "Access removed: Claude can no longer read anything in Iris. To finish, remove the “Iris” "
+        "extension in Claude's settings."
+    ),
+    "Quand tu cliqueras sur « Appliquer » sous une fiche, le texte de cette méthode et la fiche "
+    "publique de la société partiront à l'IA d'Iris (Groq). Ton portefeuille n'est jamais "
+    "envoyé. Iris n'a pas vérifié cette méthode.": (
+        "When you click “Apply” under a company sheet, the text of this method and the company's "
+        "public sheet will go to Iris's AI (Groq). Your portfolio is never sent. Iris has not "
+        "checked this method."
+    ),
+    "Iris n'a aucun lien avec ces sites et n'en a pas besoin. Leur prix et leurs conditions ne "
+    "dépendent que d'eux.": (
+        "Iris has no link with these sites and does not need them. Their prices and terms are "
+        "theirs alone."
+    ),
+    "Allume seulement ce que tu veux pouvoir lui demander.": (
+        "Turn on only what you want to be able to ask it."
+    ),
+    "Relier Iris à Claude": "Link Iris to Claude",
+    "Claude Desktop peut lire les fiches d'Iris, avec la source de chaque chiffre, et t'en "
+    "faire un rapport. Tu utilises ton propre compte Claude : Iris n'y a pas accès.": (
+        "Claude Desktop can read Iris's company sheets, with the source of every figure, and "
+        "write you a report. You use your own Claude account: Iris has no access to it."
+    ),
+    "Cette copie d'Iris ne peut pas être reliée à une autre app.": (
+        "This copy of Iris cannot be linked to another app."
+    ),
+    "Relier": "Link",
+    "Réglages copiés. Colle-les dans les réglages « MCP » de l'autre app : elle lira les mêmes "
+    "choses que Claude, avec les mêmes accords.": (
+        "Settings copied. Paste them into the “MCP” settings of the other app: it will read the "
+        "same things as Claude, under the same permissions."
+    ),
+    "Méthodes d'analyse": "Analysis methods",
+    "Un texte qui dit comment lire une société. L'IA d'Iris l'applique à la fiche, et Iris "
+    "retire les phrases qui donnent un chiffre absent de la fiche, un conseil ou un lien.": (
+        "A text that says how to read a company. Iris's AI applies it to the sheet, and Iris "
+        "removes any sentence with a figure that is not in the sheet, a recommendation or a link."
+    ),
+    "Son auteur ne dit pas sous quelle licence.": "Its author does not state a licence.",
+    "Ajouter une méthode": "Add a method",
+    "Méthodes (*.md *.txt)": "Methods (*.md *.txt)",
+    "Tes sources de données": "Your data sources",
+    "Si tu as un compte chez un fournisseur de données, Iris peut lui poser une question sur "
+    "une société. Son site donne une adresse « MCP » et une clé. Ta clé reste dans le coffre de "
+    "ton système, et n'est envoyée qu'à lui.": (
+        "If you have an account with a data provider, Iris can ask it about a company. Its site "
+        "gives you an “MCP” address and a key. Your key stays in your system's vault and is sent "
+        "only to that provider."
+    ),
+    "Adresse, comme https://…/mcp": "Address, such as https://…/mcp",
+    "Adresse de la source": "Source address",
+    "Ta clé": "Your key",
+    "Débrancher": "Disconnect",
+    "Lire les fiches des sociétés": "Read company sheets",
+    "Les comptes publiés, les cours et leurs sources. Rien sur toi.": (
+        "Published accounts, prices and their sources. Nothing about you."
+    ),
+    "En pourcentages seulement : ni montant, ni quantité, ni prix payé.": (
+        "In percentages only: no amount, quantity or price paid."
+    ),
+    "Relier à Claude": "Link to Claude",
+    "Iris n'a pas pu écrire le fichier d'installation.": (
+        "Iris could not write the installation file."
+    ),
+    "Autoriser « {name} »": "Allow “{name}”",
+    "Connexion…": "Connecting…",
+    "Brancher": "Connect",
+    "Installer dans Claude": "Install in Claude",
+    "Copier pour une autre app": "Copy for another app",
+    "Claude s'ouvre et te demande de confirmer. Si rien ne s'ouvre, installe ce fichier depuis "
+    "Claude Desktop : Réglages, Extensions, Paramètres avancés, Installer une extension.\n{path}": (
+        "Claude opens and asks you to confirm. If nothing opens, install this file from Claude "
+        "Desktop: Settings, Extensions, Advanced settings, Install Extension.\n{path}"
+    ),
+    "Autoriser": "Allow",
+    "Celles publiées par Anthropic, sous licence libre": (
+        "Those published by Anthropic, under a free licence"
+    ),
+    "Licence : {name}": "Licence: {name}",
+    "Ce qui suit n'est pas écrit par Iris.": "What follows is not written by Iris.",
+    "Le site ne reçoit que ta clé et ce qui est écrit dans la case.": (
+        "The site receives only your key and what is written in the box."
+    ),
+    "Lire sa fiche avec une méthode": "Read its sheet with a method",
+    "Demander à une de tes sources": "Ask one of your sources",
+    "Demander": "Ask",
+    "Tes plug-ins": "Your plug-ins",
+    "Écrit par une IA d'après la fiche d'Iris, avec la méthode « {name} ». Chaque chiffre a été "
+    "retrouvé dans la fiche, mais le raisonnement peut être faux : compare-le à ce qui est "
+    "au-dessus.": (
+        "Written by an AI from Iris's sheet, with the “{name}” method. Every figure was found in "
+        "the sheet, but the reasoning may be wrong: compare it with what is above."
+    ),
+    "{tool} : « {sent} » envoyé à {source}.": "{tool}: “{sent}” sent to {source}.",
+    "La méthode demande aussi, et la fiche ne dit pas : {list}.": (
+        "The method also asks for, and the sheet does not say: {list}."
+    ),
+    "Phrases retirées par Iris : {n}. Elles donnaient un chiffre absent de la fiche, un conseil "
+    "ou un lien.": (
+        "Sentences removed by Iris: {n}. They gave a figure that is not in the sheet, a "
+        "recommendation or a link."
+    ),
+    "Demander « {name} »": "Ask “{name}”",
+    "Appliquer « {name} »": "Apply “{name}”",
+    "L'IA lit la fiche…": "The AI is reading the sheet…",
+    "Le site prépare sa réponse…": "The site is preparing its answer…",
+    "Réponse de {source}, telle quelle. Iris ne l'a pas vérifiée et ne s'en sert dans aucun "
+    "calcul.": (
+        "Answer from {source}, as is. Iris has not checked it and uses it in no calculation."
+    ),
+    "Plug-ins": "Plug-ins",
+    "Relier Claude, ajouter une méthode ou une source de données": (
+        "Link Claude, add a method or a data source"
+    ),
+    "Santé et prix, en une phrase": "Health and price, in one sentence",
+    "Inconnu : {names}.": "Unknown: {names}.",
+    "son habitude": "its usual level",
+    "ses semblables": "its peers",
+    "Iris connaît le contenu de {share} de l'argent.": (
+        "Iris knows what {share} of the money is invested in."
+    ),
+    "Iris ne transmet ni quantité, ni montant, ni prix payé.": (
+        "Iris passes on no quantity, amount or price paid."
+    ),
+    "Répartition du portefeuille": "How the portfolio is split",
+    "Régions": "Regions",
+    "À travers tes fonds": "Through your funds",
+    "Risque": "Risk",
+    "Trop peu de recul pour le mesurer.": "Too little history to measure it.",
+    "pas de cours": "no price",
+    "Mesuré sur {n} semaines, pour {share} de l'argent.": (
+        "Measured over {n} weeks, for {share} of the money."
+    ),
+    "Ampleur habituelle des mouvements sur un an : {share}.": (
+        "Usual size of moves over a year: {share}."
+    ),
+    "Perte dépassée une semaine sur vingt : {share}.": "Loss exceeded one week in twenty: {share}.",
+    "Quand un fonds Monde bouge de 1 %, il bouge de {n} %.": (
+        "When a World fund moves by 1%, it moves by {n}%."
+    ),
+    "Nombre de paris vraiment différents : {n}.": "Number of truly different bets: {n}.",
+    "Code ISIN du titre, donné par « search_securities ».": (
+        "ISIN code of the security, given by “search_securities”."
+    ),
+    "Rien ne correspond exactement. Titres dont le nom ressemble :": (
+        "No exact match. Securities with a similar name:"
+    ),
+    "Aucun titre trouvé.": "No security found.",
+    "Chercher une action ou un ETF": "Search for a share or an ETF",
+    "Trouve un titre par son nom ou son code ISIN, et dit si Iris a les comptes de la société.": (
+        "Finds a security by its name or ISIN code, and says whether Iris has the company's "
+        "accounts."
+    ),
+    "Lire la fiche d'une société": "Read a company's sheet",
+    "Comptes publiés, indicateurs comparés au passé et aux semblables, points à vérifier, vie "
+    "en bourse, limites et sources.": (
+        "Published accounts, metrics compared with the past and with peers, points to check, life "
+        "on the stock market, limits and sources."
+    ),
+    "Voir d'où vient un chiffre": "See where a figure comes from",
+    "Pour un indicateur de la fiche : sa formule, les montants publiés qui le composent, et le "
+    "rapport officiel de chacun.": (
+        "For a metric of the sheet: its formula, the published amounts it is made of, and the "
+        "official report of each."
+    ),
+    "Lire la répartition du portefeuille": "Read how the portfolio is split",
+    "Part de chaque titre, monnaies, régions et risque du portefeuille de la personne, en "
+    "pourcentages. Demande un accord à part, donné dans Iris.": (
+        "Share of each holding, currencies, regions and risk of the person's portfolio, in "
+        "percentages. Needs a separate permission, given in Iris."
+    ),
+    "nom": "name",
+    "nature": "kind",
+    "comptes": "accounts",
+    "oui": "yes",
+    "non": "no",
+    "La personne n'a rien entré dans son portefeuille.": (
+        "The person has not entered anything in their portfolio."
+    ),
+    "Nom ou code ISIN.": "Name or ISIN code.",
+    "Nom de l'indicateur, tel que la fiche l'écrit.": (
+        "Name of the metric, as written in the sheet."
+    ),
+    "Iris n'arrive pas à ouvrir le portefeuille.": "Iris cannot open the portfolio.",
+    "Indicateur inconnu. Ceux de cette fiche : {names}": (
+        "Unknown metric. Those of this sheet: {names}"
+    ),
+    "Son code en bourse, comme « AAPL »": "Its ticker, such as “AAPL”",
+    "Son code ISIN": "Its ISIN code",
+    "Son nom": "Its name",
+    "Cette adresse ne convient pas. Elle commence par « https:// », et la clé va dans son "
+    "propre champ, jamais dans l'adresse.": (
+        "This address will not do. It starts with “https://”, and the key goes in its own field, "
+        "never in the address."
+    ),
+    "Ce site ne répond pas. Vérifie l'adresse et ta connexion.": (
+        "This site does not answer. Check the address and your connection."
+    ),
+    "Ce site refuse ta clé, ou ton abonnement ne donne pas droit à cette demande.": (
+        "This site refuses your key, or your plan does not cover this request."
+    ),
+    "La limite de ton compte chez cette source est atteinte. Réessaie plus tard.": (
+        "Your account with this source has reached its limit. Try again later."
+    ),
+    "Iris n'arrive pas à lire la réponse de ce site.": "Iris cannot read this site's answer.",
+    "Ce site n'a aucun outil qu'Iris puisse employer : il en faut un qui se contente de lire, "
+    "et à qui il suffit de nommer une société.": (
+        "This site has no tool Iris can use: it needs one that only reads, and only needs the "
+        "name of a company."
+    ),
+    "Dix sources au plus. Débranches-en une d'abord.": "Ten sources at most. Disconnect one first.",
+    "Iris n'a pas pu enregistrer cette source sur ce PC.": (
+        "Iris could not save this source on this computer."
+    ),
+    "Ce fichier ne se lit pas. Choisis un fichier texte, souvent « SKILL.md ».": (
+        "This file cannot be read. Choose a text file, often “SKILL.md”."
+    ),
+    "Ce fichier ne contient pas de consignes.": "This file contains no instructions.",
+    "Cette méthode est trop longue pour l'IA d'Iris : 14 000 caractères au plus.": (
+        "This method is too long for Iris's AI: 14,000 characters at most."
+    ),
+    "Tu as déjà cette méthode.": "You already have this method.",
+    "Trente méthodes au plus. Retires-en une d'abord.": "Thirty methods at most. Remove one first.",
+    "Iris n'a pas pu enregistrer cette méthode sur ce PC.": (
+        "Iris could not save this method on this computer."
+    ),
+    "Iris donne des faits vérifiés sur des sociétés et des ETF : comptes publiés, cours, "
+    "risque. Cherche d'abord le titre, puis lis sa fiche. Chaque chiffre cité doit venir d'Iris "
+    "ou porter sa propre source. Si un chiffre manque, dis-le, ne l'invente pas. Iris n'est pas "
+    "un conseiller financier : ne dis ni d'acheter, ni de vendre.": (
+        "Iris gives verified facts about companies and ETFs: published accounts, prices, risk. "
+        "Search for the security first, then read its sheet. Every figure quoted must come from "
+        "Iris or carry its own source. If a figure is missing, say so, do not make it up. Iris is "
+        "not a financial adviser: do not say to buy or to sell."
+    ),
+    "La personne n'a pas autorisé cet accès, ou l'a retiré. Elle peut le donner dans Iris : "
+    "Portfolio, puis le bouton « Plug-ins ».": (
+        "The person has not allowed this access, or has removed it. They can grant it in Iris: "
+        "Portfolio, then the “Plug-ins” button."
+    ),
+    "Iris n'a pas les comptes de ce titre. Utilise « search_securities » pour trouver un titre "
+    "dont « comptes » vaut oui.": (
+        "Iris does not have the accounts of this security. Use “search_securities” to find one "
+        "whose “accounts” says yes."
+    ),
+    "Les données ne sont pas encore sur ce PC, et Iris n'arrive pas à les télécharger.": (
+        "The data is not on this PC yet, and Iris cannot download it."
+    ),
+    "Les comptes de cette société ne se lisent pas.": "This company's accounts cannot be read.",
+    "Aucun exercice complet n'est publié : Iris n'a pas de fiche.": (
+        "No full financial year has been published: Iris has no sheet."
+    ),
+    "Fiches de sociétés vérifiées par Iris, avec la source de chaque chiffre.": (
+        "Company sheets verified by Iris, with the source of every figure."
+    ),
+    "Claude peut chercher une action ou un ETF, lire la fiche d'une société calculée sur ton "
+    "PC, et voir d'où vient chaque chiffre. Tout est en lecture seule. La répartition de ton "
+    "portefeuille n'est lisible, en pourcentages, que si tu l'acceptes dans Iris. Tu peux "
+    "couper l'accès dans Iris à tout moment.": (
+        "Claude can search for a share or an ETF, read a company's sheet computed on your "
+        "computer, and see where each figure comes from. Everything is read-only. How your "
+        "portfolio is split can be read, in percentages, only if you allow it in Iris. You can "
+        "remove access in Iris at any time."
+    ),
+    "Ce paquet ne contient aucun programme. Claude lance celui d'Iris, déjà installé sur ce PC "
+    ":\n{program}\n": (
+        "This package contains no program. Claude runs the one from Iris, already installed on "
+        "this computer:\n{program}\n"
+    ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",
