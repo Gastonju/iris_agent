@@ -68,6 +68,9 @@ Ce que veut dire chaque statut :
 - `NOTICE.txt` accompagne chaque édition et reprend toutes les mentions.
 - Aucun fichier de données n'est rangé dans l'historique du dépôt.
 - Les données gardent les conditions de leur source, quelles que soient celles du code.
+- **Une app que la personne a reliée**, comme Claude Desktop, lit les mêmes fiches qu'elle voit à l'écran,
+  une société à la fois, gratuitement. Chaque réponse porte les mentions de ses sources. Iris ne lui
+  donne ni les fichiers, ni une liste de cours.
 
 Quatre usages à ne pas confondre :
 

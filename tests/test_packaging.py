@@ -17,11 +17,13 @@ from unittest import mock
 
 import pytest
 
+from modules.portfolio.adapters.claude_bundle import LINK_PROGRAM
 from modules.writing_coach.language_tool import language_tool_dir
 from shared.voice.voice import voice_dir
 
 _ROOT = Path(__file__).resolve().parent.parent
 _SPEC = _ROOT / "packaging" / "iris_agent.spec"
+_INSTALLER = _ROOT / "packaging" / "windows" / "installer.nsi"
 _QML_HOOK = _ROOT / "packaging" / "hooks" / "hook-PySide6.QtQml.py"
 _FORMULA_HOOK = _ROOT / "packaging" / "hooks" / "hook-ziamath.py"
 _EAR_HOOK = _ROOT / "packaging" / "hooks" / "hook-onnx_asr.py"
@@ -34,16 +36,21 @@ class FakeTools:
         self.data: list[tuple[str, str]] = []
         self.trees: list[tuple[str, str]] = []
         self.collected: tuple[object, ...] = ()
+        self.programs: dict[str, list[str]] = {}
         self.searched: list[Path] = []
 
-    def analysis(self, _scripts: list[str], *, datas: list[tuple[str, str]], **_: Any) -> Any:
-        self.data = datas
+    def analysis(self, scripts: list[str], *, datas: list[tuple[str, str]], **_: Any) -> Any:
+        self.data += datas
         self.searched = [Path(folder) for folder in os.environ["PATH"].split(os.pathsep)]
-        return SimpleNamespace(pure=[], scripts=[], binaries=[], datas=datas)
+        return SimpleNamespace(pure=[], scripts=scripts, binaries=[], datas=datas)
 
     def tree(self, root: str, *, prefix: str) -> list[tuple[str, str]]:
         self.trees.append((root, prefix))
         return [(root, prefix)]
+
+    def program(self, _pure: object, scripts: list[str], *_: object, **options: Any) -> None:
+        assert options["console"] is False
+        self.programs[options["name"]] = scripts
 
     def collect(self, *parts: object, **_: Any) -> None:
         self.collected = parts
@@ -57,7 +64,7 @@ class FakeTools:
                     "SPECPATH": str(_SPEC.parent),
                     "Analysis": self.analysis,
                     "PYZ": lambda *_: None,
-                    "EXE": lambda *_, **__: None,
+                    "EXE": self.program,
                     "COLLECT": self.collect,
                     "Tree": self.tree,
                 },
@@ -115,6 +122,20 @@ def test_a_private_file_is_packaged_where_iris_looks_for_it(
     assert (str(_ROOT / name), name.rpartition("/")[0]) in tools.data
     asked = ["git", "check-ignore", "--quiet", name]
     assert subprocess.run(asked, cwd=_ROOT, timeout=30, check=False).returncode == 0
+
+
+@pytest.mark.usefixtures("data_dir")
+def test_the_program_that_claude_starts_is_packaged_and_removed_with_iris() -> None:
+    tools = FakeTools()
+    tools.run_spec()
+    assert tools.programs == {
+        "iris-agent": [str(_ROOT / "main.py")],
+        LINK_PROGRAM: [str(_ROOT / "iris_mcp.py")],
+    }
+    installer = _INSTALLER.read_text(encoding="utf-8")
+    for name in tools.programs:
+        assert f'WaitUntilClosed "{name}"' in installer
+        assert f'Delete "$INSTDIR\\{name}.exe"' in installer
 
 
 def test_every_qml_module_used_by_the_screens_is_packaged() -> None:

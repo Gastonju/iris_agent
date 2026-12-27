@@ -304,7 +304,7 @@ refuse un indicateur, une raison ou une réserve sans traduction.
    Un groupe étranger qui dépose ses comptes à la SEC y a aussi l'action de son pays
    (`use_cases/link_titles.py`) : aucun fichier libre ne donne la correspondance, elle se déduit donc
    du nom, de la forme juridique et du pays, et seulement si une seule réponse est possible.
-2. **À l'ouverture** de « Idées » ou d'« Actions et ETF », le PC prend le répertoire (40 ko). Le bouton
+2. **À l'ouverture** de « Sociétés à étudier » ou d'« Actions et ETF », le PC prend le répertoire (40 ko). Le bouton
    « Voir sa fiche » apparaît seulement pour les sociétés qui y sont.
 3. **Au clic**, il prend les comptes de tout le métier (2 Mo au plus), puis calcule la fiche et celles
    des semblables, hors du fil de l'interface.
@@ -320,6 +320,20 @@ La demande ne dit donc à personne quelle société est lue, seulement son méti
 pays qui ne dépose rien à la SEC n'a pas de fiche : ses comptes viennent de Sparcero, dont les
 conditions ne permettent pas de les redonner.
 
+## La même fiche, lue par une IA
+
+`company_dossier.py` rassemble une fiche une seule fois, pour l'écran comme pour une IA.
+`shared/launcher/company_brief.py` l'écrit en texte, avec les phrases de l'écran : une IA lit donc les
+mêmes chiffres, les mêmes réserves et les mêmes sources qu'une personne.
+
+| Qui la lit | Comment | Ce qui protège |
+|---|---|---|
+| L'app Claude de la personne | `iris_mcp.py` offre des outils en lecture seule (`iris_tools.py`, `adapters/mcp_server.py`), par l'entrée et la sortie du programme, sans port | Accord revérifié à chaque demande ; un second pour la répartition du portefeuille, en pourcentages |
+| L'IA d'Iris, avec une méthode ajoutée | `adapters/method_writer.py`, derrière `shared/ask_ai.py` | `use_cases/check_answer.py` retire toute phrase dont un nombre n'est pas dans la fiche, tout conseil et tout lien ; l'IA n'a aucun outil |
+
+Une source de données branchée par la personne (`data_sources.py`, `adapters/mcp_client.py`) ne passe pas
+par le moteur : sa réponse est montrée à part, et n'entre dans aucun calcul.
+
 ## Devises
 
 Aucune conversion implicite. Un cours et des comptes dans deux devises donnent `unavailable`, sauf si un
@@ -330,7 +344,7 @@ taux est fourni avec sa date et sa source ; il figure alors dans la preuve.
 - Aucun conseil d'achat ou de vente, aucune note globale, aucun prix cible.
 - Aucune prévision, aucun multiple sur bénéfice futur.
 - Aucune explication causale : « peut indiquer », « à vérifier ».
-- Aucun appel à une IA. Une IA pourra plus tard reformuler les constats, jamais changer un chiffre.
+- Aucun appel à une IA. Une IA peut lire la fiche et la commenter (ci-dessous), jamais changer un chiffre.
 - Aucun téléchargement : c'est `adapters/company_feed.py` qui apporte les comptes et les cours.
 
 ## Coût et vitesse
@@ -352,3 +366,4 @@ société. Aucun service payant. Pas de cache : une fiche se refait en 23 millis
 | 7 | [Validation sur de vraies sociétés](financial-intelligence-validation.md) | fait |
 | 8 | Fiche exportée, contrat avec l'écran et documentation | fait |
 | 9 | Fiche à l'écran et en PDF, en français et en anglais | fait |
+| 10 | Fiche lue par Claude, ou par l'IA d'Iris avec une méthode ajoutée | fait |
