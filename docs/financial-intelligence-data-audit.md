@@ -207,6 +207,14 @@ de secours ont été essayées et **écartées** : l'une comprend l'argent bloqu
 dans 12 % des cas), l'autre n'est parfois qu'une petite partie (250 millions au lieu de 5,5 milliards
 chez Target).
 
+**Placements.** Une société range ses placements de moins d'un an sous une étiquette ou une autre : titres
+négociables, obligations, titres gardés jusqu'à l'échéance, ou un seul total avec la trésorerie. La
+première version n'en lisait qu'une partie : la dette nette de NVIDIA était de +3,3 milliards de dollars au
+lieu de −21,1. Toutes sont lues depuis le 27 décembre 2026, et le total n'est employé que s'il dépasse la
+trésorerie. Sur 5 593 sociétés, 18 montants changent et 37 de plus sont dits approchés. Les actions
+cotées qu'une société détient ne sont jamais déduites : elles donnent une réserve si elles pèsent plus de
+5 % de ses fonds.
+
 **Étiquettes essayées pendant la validation, puis écartées.**
 
 | Étiquette | Pourquoi |
