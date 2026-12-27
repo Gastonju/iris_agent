@@ -90,9 +90,9 @@ def _value(valuation: ValuationItem, path: PathItem | None) -> Figure:
         tr("cours du {day}").format(day=until),
         trail=path.own if path else (),
         trail_text=tr("Ta valeur, semaine après semaine"),
-        info=tr("Cours de clôture jusqu'au {day}, convertis au taux officiel du jour.").format(
-            day=until
-        ),
+        info=tr(
+            "Cours de clôture jusqu'au {day}, convertis par Iris au taux officiel du jour."
+        ).format(day=until),
     )
 
 

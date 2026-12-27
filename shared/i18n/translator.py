@@ -3139,10 +3139,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Onglet « Économie » (shared/launcher/economy_page.py)
     (
         "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas à "
-        "deviner la suite."
+        "deviner la suite. Les évolutions sur un an sont calculées par Iris."
     ): (
         "Official figures everyone already knows: they help you understand, not guess what comes "
-        "next."
+        "next. The changes over one year are calculated by Iris."
     ),
     "Taux à 10 ans · {zone}": "10-year rate · {zone}",
     (
@@ -3462,8 +3462,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Coche au moins une ligne.": "Tick at least one line.",
     "Corriger": "Edit",
     "Corriger un achat": "Edit a purchase",
-    "Cours de clôture jusqu'au {day}, convertis au taux officiel du jour.": (
-        "Closing prices up to {day}, converted at the official rate of the day."
+    "Cours de clôture jusqu'au {day}, convertis par Iris au taux officiel du jour.": (
+        "Closing prices up to {day}, converted by Iris at the official rate of the day."
     ),
     "D'autres titres correspondent : ajoute un mot, ou tape le code ISIN.": (
         "Other securities match: add a word, or type the ISIN code."
@@ -4379,11 +4379,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "the same thing, it is the first difference to look at."
     ),
     (
-        "Dernier cours connu : {day}, converti au taux officiel. Évolutions d'un vendredi à "
-        "l'autre. Ceci n'est pas un conseil."
+        "Dernier cours connu : {day}, converti par Iris au taux officiel. Évolutions d'un vendredi "
+        "à l'autre. Ceci n'est pas un conseil."
     ): (
-        "Latest known price: {day}, converted at the official rate. Changes from one Friday to "
-        "another. This is not advice."
+        "Latest known price: {day}, converted by Iris at the official rate. Changes from one "
+        "Friday to another. This is not advice."
     ),
     "trop récent": "too recent",
     "fonds Monde : {change}": "World fund: {change}",

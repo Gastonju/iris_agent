@@ -448,7 +448,7 @@ class EconomyPage(QWidget):
         )
         use = tr(
             "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas "
-            "à deviner la suite."
+            "à deviner la suite. Les évolutions sur un an sont calculées par Iris."
         )
         layout.addWidget(make_paragraph(f"{use} {limits}", theme.slate_600, size=12))
         notices = "\n".join(self._portfolio.economy_notices)

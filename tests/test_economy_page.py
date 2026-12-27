@@ -269,11 +269,12 @@ class TestNothingToShow:
 
 
 def test_the_limits_and_the_sources_are_always_there(make: Make) -> None:
-    """Le BLS impose sa phrase mot pour mot."""
+    """Le BLS impose sa phrase mot pour mot ; la BCE, de dire ce qu'Iris a calculé."""
     said = shown_text(_page(make(economy_book())))
     for text in (
         "ils servent à comprendre, pas à deviner la suite",
         "Il manque les réserves de pétrole",
+        "Les évolutions sur un an sont calculées par Iris.",
         "Source: ECB statistics.",
         "U.S. Department of the Treasury",
         "Source: Eurostat.",

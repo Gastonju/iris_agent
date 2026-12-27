@@ -415,8 +415,8 @@ class PricePage(QWidget):
     def _small_print(self, sheet: PriceSheetItem) -> QWidget:
         texts = [
             tr(
-                "Dernier cours connu : {day}, converti au taux officiel. Évolutions d'un vendredi "
-                "à l'autre. Ceci n'est pas un conseil."
+                "Dernier cours connu : {day}, converti par Iris au taux officiel. Évolutions d'un "
+                "vendredi à l'autre. Ceci n'est pas un conseil."
             ).format(day=long_date(sheet.price_day)),
             *_month_text(sheet.weeks),
             *self._portfolio.price_sheets.notices,

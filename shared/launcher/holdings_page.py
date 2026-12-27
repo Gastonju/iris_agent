@@ -579,9 +579,9 @@ class HoldingsPage(QWidget):
 
     def _small_print(self, valuation: ValuationItem, risk: RiskItem | None) -> QWidget:
         texts = [
-            tr("Cours de clôture jusqu'au {day}, convertis au taux officiel du jour.").format(
-                day=long_date(valuation.until)
-            )
+            tr(
+                "Cours de clôture jusqu'au {day}, convertis par Iris au taux officiel du jour."
+            ).format(day=long_date(valuation.until))
         ]
         if risk is not None:
             texts.append(

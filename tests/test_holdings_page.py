@@ -239,6 +239,7 @@ def test_value_gain_risk_and_what_is_not_counted(make: Make) -> None:
         "Risque mesuré du",
         "Le passé ne dit pas ce qui va arriver.",
         "Ceci n'est pas un conseil.",
+        "convertis par Iris au taux officiel du jour.",
         "Market data by Sparcero.",
         "Source: ECB statistics.",
     ):
