@@ -13,11 +13,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel
 
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.trend import Caveat, Gains, Topic, Trend, TrendBook, TrendKind
 from modules.portfolio.portfolio import Portfolio
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import trends_page
+from shared.launcher import raw_material_texts, trends_page
 from shared.launcher.portfolio_screen import PortfolioScreen
 from shared.launcher.trends_page import (
     AGAINST_LABELS,
@@ -30,6 +31,7 @@ from shared.launcher.trends_page import (
     most_unusual_first,
 )
 from shared.ui_theme.theme import THEMES, theme_manager
+from tests._economy import economy_book
 from tests._ideas import book, edition
 from tests._portfolio import pick, shown_button, shown_text, started_portfolio
 from tests._statements import TODAY
@@ -50,11 +52,12 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
         in_dollars: TrendBook | None = None,
         today: date = TODAY,
         received: bool = True,
+        economy: EconomyBook | None = None,
         **changes: object,
     ) -> Portfolio:
         in_euros = trend_book(*trends, **changes)
         books = {**dict.fromkeys(Currency, in_euros), Currency.DOLLAR: in_dollars or in_euros}
-        files = edition(tmp_path / f"robot{len(made)}", book(), trends=books)
+        files = edition(tmp_path / f"robot{len(made)}", book(), trends=books, economy=economy)
         module = started_portfolio(
             tmp_path / f"pc{len(made)}", files if received else None, today=today
         )
@@ -111,6 +114,56 @@ class TestCard:
             assert text in said, text
         shown_button(page, "Fermer").click()
         assert "Produits à étudier" not in shown_text(page)
+
+    def test_what_changing_contracts_can_cost(self, make: Make) -> None:
+        page = _page(make(trend(), economy=economy_book()))
+        assert "Ce que tu achètes vraiment" not in shown_text(page)
+        shown_button(page, "Détail").click()
+        said = shown_text(page)
+        for text in (
+            "Un contrat à terme a une date de fin.",
+            "Résultat du produit après un an\nPrix −20 %\nPrix stable\nPrix +20 %",
+            # 4,46 % d'intérêts et 0,49 % de frais, avec douze passages d'un contrat au suivant.
+            "Le contrat suivant coûte 1 % de plus, chaque mois\n−26 %\n−8 %\n+11 %",
+            "Le contrat suivant coûte autant\n−17 %\n+4 %\n+25 %",
+            "Le contrat suivant coûte 1 % de moins, chaque mois\n−6 %\n+17 %\n+41 %",
+            "Cas imaginés et calculés par Iris, pas une prévision. Compté : 0,49 % de frais par an "
+            "; l'argent qui attend, placé à 4,5 % par an",
+            "Iris n'a pas le vrai écart du jour",
+            "Voir le sujet « Sociétés de l'énergie ».",
+        ):
+            assert text in said, text
+
+    def test_only_european_gas_waits_in_euros(self, make: Make) -> None:
+        module = make(trend(Topic.EUROPEAN_GAS), trend(Topic.GAS), economy=economy_book())
+        found = [module.contract_study(topic) for topic in (Topic.EUROPEAN_GAS, Topic.GAS)]
+        assert [study and study.interest for study in found] == [0.0279, 0.0446]
+
+    def test_what_is_not_known_is_not_counted(self, make: Make) -> None:
+        page = _page(make(trend(measured_with="GB00B15KXV33")))
+        shown_button(page, "Détail").click()
+        said = shown_text(page)
+        assert "Le contrat suivant coûte autant\n−20 %\n0 %\n+20 %" in said.replace("+0 %", "0 %")
+        assert "Compté :" not in said
+
+    def test_metal_in_a_vault_has_no_contract(self, make: Make) -> None:
+        caveats = (Caveat.NO_INCOME,)
+        page = _page(make(trend(Topic.SILVER, caveats=caveats), economy=economy_book()))
+        shown_button(page, "Détail").click()
+        said = shown_text(page)
+        assert "Ces produits gardent le métal dans un coffre" in said
+        assert "Le contrat suivant" not in said and "Voir le sujet" not in said
+        assert "Acheter les sociétés qui en vendent, c'est autre chose" in said
+
+    def test_a_sector_is_not_a_raw_material(self, make: Make) -> None:
+        caveats = (Caveat.ONE_SECTOR,)
+        sector = trend(Topic.ENERGY, kind=TrendKind.SECTOR, caveats=caveats, links=())
+        module = make(sector)
+        assert module.contract_study(Topic.ENERGY) is None
+        assert module.contract_study("moon_dust") is None
+        page = _page(module)
+        shown_button(page, "Détail").click()
+        assert "Ce que tu achètes vraiment" not in shown_text(page)
 
     def test_a_currency_has_no_product(self, make: Make) -> None:
         page = _page(make(currency_trend()))
@@ -280,7 +333,8 @@ def test_every_code_has_a_text() -> None:
 
 def test_every_text_of_the_page_is_translated() -> None:
     texts = {"Tendances", "Tout"}
-    for node in ast.walk(ast.parse(inspect.getsource(trends_page))):
+    source = inspect.getsource(trends_page) + inspect.getsource(raw_material_texts)
+    for node in ast.walk(ast.parse(source.replace("from __future__ import annotations", ""))):
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
             if isinstance(node.args[0], ast.Constant):
                 texts.add(node.args[0].value)

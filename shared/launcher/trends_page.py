@@ -23,6 +23,15 @@ from shared.launcher.economy_controls import PositionItem
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.links_card import LinksCard, verdict_text
 from shared.launcher.module_screen import build_paused_card
+from shared.launcher.raw_material_texts import (
+    PRODUCERS,
+    RAW_MATERIAL,
+    build_contract_grid,
+    producers_text,
+    study_text,
+    switch_text,
+    vault_text,
+)
 from shared.launcher.securities_controls import PortfolioControls
 from shared.launcher.trends_controls import (
     GainsItem,
@@ -497,6 +506,16 @@ class TrendsPage(QWidget):
                 "année : le total est écrit dans le document d'informations clés du produit."
             )
             layout.addWidget(make_paragraph(fees, theme.slate_600, size=12))
+        if trend.kind == RAW_MATERIAL:
+            producers = PRODUCERS.get(trend.topic)
+            other = producers_text(tr(TOPIC_LABELS[producers]) if producers else "")
+            study = self._portfolio.contract_study(trend.topic)
+            first = vault_text() if study is None else switch_text()
+            add(tr("Ce que tu achètes vraiment"), (first,))
+            if study is not None:
+                layout.addLayout(build_contract_grid(theme, study))
+                layout.addWidget(make_paragraph(study_text(study), theme.slate_600, size=12))
+            layout.addWidget(make_paragraph(other, theme.slate_900))
         layout.addWidget(make_paragraph(_origin(trend), theme.slate_500, size=11))
         if _FASHION in trend.caveats:
             layout.addWidget(self._study())

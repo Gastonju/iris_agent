@@ -17,16 +17,18 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from modules.portfolio.adapters.shared_feeds import Received, SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
+from modules.portfolio.entities.contract_study import ContractStudy
 from modules.portfolio.entities.currency import Currency
-from modules.portfolio.entities.economy import EconomyBook, Zone
+from modules.portfolio.entities.economy import EconomyBook, Level, Zone
 from modules.portfolio.entities.idea import Idea, IdeaBook, Region, Theme
 from modules.portfolio.entities.news import NewsBook
-from modules.portfolio.entities.trend import TrendBook
+from modules.portfolio.entities.trend import Caveat, Topic, TrendBook
 from modules.portfolio.entities.young_company import YoungBook
 from modules.portfolio.holdings import Holdings
 from modules.portfolio.price_sheets import PriceSheets
 from modules.portfolio.security_catalog import SecurityCatalog
 from modules.portfolio.use_cases.find_ideas import choose_ideas
+from modules.portfolio.use_cases.imagine_contracts import imagine_contracts
 from modules.portfolio.use_cases.track_ideas import TrackRecord, judge
 from shared.app_settings import SettingsStore
 from shared.module_status import ModuleStatus
@@ -168,13 +170,16 @@ class Portfolio(QObject):
     def _basis(self) -> tuple[Currency, float | None]:
         """Devise choisie, et ce que l'argent sans risque y a rapporté depuis un an."""
         currency = self.chosen_currency
-        zone = _ZONES.get(currency)
-        rates = self.economy.rates if self.economy else ()
-        short = next((known.short for known in rates if known.zone is zone), None)
+        short = self._short_rate(_ZONES.get(currency))
         if short is None:
             return currency, None
         start = short.value if short.year_ago is None else short.year_ago
         return currency, (start + short.value) / 2
+
+    def _short_rate(self, zone: Zone | None) -> Level | None:
+        """Ce que rapporte l'argent sans risque dans une zone, `None` si Iris ne le sait pas."""
+        rates = self.economy.rates if self.economy else ()
+        return next((known.short for known in rates if known.zone is zone), None)
 
     @property
     def trends(self) -> TrendBook | None:
@@ -186,6 +191,25 @@ class Portfolio(QObject):
     def are_trends_outdated(self) -> bool:
         """Vrai si leurs cours sont trop vieux pour dire quoi que ce soit."""
         return self.trends is not None and self._is_too_old(self.trends.prices_until)
+
+    def contract_study(self, topic: str) -> ContractStudy | None:
+        """Cas imaginés pour les produits d'un sujet qui suivent des contrats à terme.
+
+        Args:
+            topic: Le sujet.
+
+        Returns:
+            `None` si ses produits n'en suivent pas.
+        """
+        trends = self.trends.trends if self.trends else ()
+        trend = next((known for known in trends if known.topic == topic), None)
+        if trend is None or Caveat.CONTRACTS not in trend.caveats:
+            return None
+        # Seul le gaz européen se négocie en euros : les autres contrats sont en dollars.
+        is_in_euros = trend.topic is Topic.EUROPEAN_GAS
+        rate = self._short_rate(Zone.EURO_AREA if is_in_euros else Zone.UNITED_STATES)
+        fee = next((p.fee for p in trend.products if p.isin == trend.measured_with), None)
+        return imagine_contracts(None if rate is None else rate.value, fee)
 
     @property
     def trend_notices(self) -> tuple[str, ...]:
