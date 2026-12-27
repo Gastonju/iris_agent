@@ -264,6 +264,8 @@ class FocusGuard(QObject):
                 comportement par défaut (voir `surveillance_override`).
         """
         self._surveillance_override = override
+        if self.is_running:
+            self._apply_deep_work()
 
     @property
     def office_hours(self) -> tuple[int, int]:
@@ -508,10 +510,21 @@ class FocusGuard(QObject):
 
     def _apply_mode(self) -> None:
         """Met en marche le mode courant : notifications, minuteur, rangement."""
-        self._set_notifications_suppressed(self._mode is FocusMode.DEEP_WORK)
+        self._apply_deep_work()
         if self._mode is FocusMode.POMODORO:
             self._start_pomodoro()
-        if self._mode is FocusMode.DEEP_WORK:
+
+    def _apply_deep_work(self) -> None:
+        """Coupe les notifications et range les distractions, ou rend ses notifications au système.
+
+        Surveillance forcée inactive : rien n'est coupé ni rangé. Sinon les notifications
+        restaient coupées à chaque lancement, sous « Surveillance en pause ».
+        """
+        is_deep = self._mode is FocusMode.DEEP_WORK and self._surveillance_override is not False
+        if is_deep == self._notifications_suppressed:
+            return
+        self._set_notifications_suppressed(is_deep)
+        if is_deep:
             # Rangement immédiat de ce qui traîne déjà en arrière-plan (ex.
             # Steam, Xbox Game Bar) — pas seulement la fenêtre regardée au
             # moment d'une future alerte (retour de Gaston, 2026-12-15).

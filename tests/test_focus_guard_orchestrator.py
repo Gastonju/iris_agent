@@ -744,6 +744,52 @@ def test_deep_work_respects_an_ignored_site(tmp_path: Path, qt_app: QApplication
     assert minimizer.calls > 0
 
 
+@pytest.mark.parametrize("is_forced_first", [True, False])
+def test_deep_work_forced_off_cuts_nothing_even_after_a_restart(
+    tmp_path: Path, qt_app: QApplication, is_forced_first: bool
+) -> None:
+    """Sous « Surveillance en pause », les notifications restaient coupées à chaque lancement."""
+    notifications, minimizer = _FakeNotificationController(), _FakeAllDistractingMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=_Clock(_WORK_HOUR),
+        window_box=_WindowBox(None),
+        qt_app=qt_app,
+        notification_controller=notifications,
+        minimize_all_distracting=minimizer,
+    )
+    guard.start()
+    if is_forced_first:
+        guard.set_surveillance_override(False)
+    guard.set_mode(FocusMode.DEEP_WORK)
+    guard.set_surveillance_override(False)
+    assert notifications.suppressed is False
+    guard.stop()
+    guard.start()
+    assert notifications.suppressed is False
+    assert minimizer.calls == (0 if is_forced_first else 1)
+    # La surveillance revient : Deep Work reprend, une seule fois.
+    before = minimizer.calls
+    guard.set_surveillance_override(None)
+    guard.set_surveillance_override(True)
+    assert notifications.suppressed is True
+    assert minimizer.calls == before + 1
+
+
+def test_forcing_the_surveillance_does_not_restart_the_pomodoro(
+    tmp_path: Path, qt_app: QApplication
+) -> None:
+    clock = _Clock(_WORK_HOUR)
+    guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
+    guard.set_mode(FocusMode.POMODORO)
+    clock.advance(300)
+    remaining = guard.pomodoro_remaining_s()
+    guard.set_surveillance_override(False)
+    guard.set_surveillance_override(None)
+    assert guard.pomodoro_remaining_s() == remaining
+
+
 def test_entering_deep_work_minimizes_already_open_distracting_windows(
     tmp_path: Path, qt_app: QApplication
 ) -> None:
