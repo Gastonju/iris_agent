@@ -297,7 +297,7 @@ L'onglet « Actualité » (`shared/launcher/news_page.py`, `modules/portfolio/us
 - **Trois choses séparées** : ce que la presse rapporte (des titres, avec leur lien), ce qu'on peut en supposer (écrit d'avance, avec les gagnants, les perdants et ce qui rendrait la suite fausse), et ce que les prix ont fait depuis.
 - **Événements suivis** : route du pétrole, dépenses dans l'IA, taux qui baissent ou qui montent, guerre commerciale, limites sur les puces, réarmement. Un événement n'est montré que si au moins deux sites reconnus en parlent cette semaine.
 - **« Comme prévu », « À l'inverse » ou « Pas net »** : le mouvement du prix est comparé à ses mouvements habituels, une fois retiré celui de toute la bourse. Une supposition contredite reste affichée.
-- **Vingt et un sujets** : leur part dans tous les titres, semaine par semaine sur un an, à côté de leur prix. Beaucoup de bruit et un prix déjà très haut donnent « Emballement », une mise en garde.
+- **Vingt-deux sujets** : leur part dans tous les titres, semaine par semaine sur un an, à côté de leur prix. Beaucoup de bruit et un prix déjà très haut donnent « Emballement », une mise en garde.
 - **Limites** : des titres en anglais, reconnus par des mots, jamais le texte des articles. Un même texte repris par plusieurs sites n'est compté qu'une fois.
 
 L'onglet « Économie » (`shared/launcher/economy_page.py`, `modules/portfolio/use_cases/update_economy.py`) donne les chiffres officiels qui pèsent sur presque tous les placements, et ce qu'ils changent d'habitude. Il est préparé chaque nuit, sans IA.

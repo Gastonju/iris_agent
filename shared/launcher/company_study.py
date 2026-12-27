@@ -26,12 +26,12 @@ Row = Mapping[str, Any]
 _MOVES = {
     "profit": (
         "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses "
-        "bénéfices ont fait {results}, et le prix payé pour un euro de bénéfice {multiple} : de "
+        "bénéfices ont fait {results}, et le prix payé pour un même bénéfice {multiple} : de "
         "{before} à {now} fois."
     ),
     "sales": (
         "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses ventes "
-        "ont fait {results}, et le prix payé pour un euro de ventes {multiple} : de {before} à "
+        "ont fait {results}, et le prix payé pour les mêmes ventes {multiple} : de {before} à "
         "{now} fois. Elle n'a pas de bénéfice à comparer."
     ),
 }

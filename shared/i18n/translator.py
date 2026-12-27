@@ -3789,14 +3789,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "each date. A one-off sale or loss can distort it."
     ),
     "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses bénéfices "
-    "ont fait {results}, et le prix payé pour un euro de bénéfice {multiple} : de {before} à "
+    "ont fait {results}, et le prix payé pour un même bénéfice {multiple} : de {before} à "
     "{now} fois.": (
         "{start}, its price has {moved} by {change} (in {currency}). Over the same time, its "
         "profits did {results}, and the price paid for each unit of profit {multiple}: from "
         "{before} to {now} times."
     ),
     "{start}, son cours a {moved} de {change} (en {currency}). Dans le même temps, ses ventes ont "
-    "fait {results}, et le prix payé pour un euro de ventes {multiple} : de {before} à {now} "
+    "fait {results}, et le prix payé pour les mêmes ventes {multiple} : de {before} à {now} "
     "fois. Elle n'a pas de bénéfice à comparer.": (
         "{start}, its price has {moved} by {change} (in {currency}). Over the same time, its "
         "sales did {results}, and the price paid for each unit of sales {multiple}: from {before} "
