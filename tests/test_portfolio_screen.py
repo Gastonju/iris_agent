@@ -119,15 +119,15 @@ class TestTabs:
         see_all = [
             found
             for found in screen.findChildren(QPushButton)
-            if found.text() == "Tout voir" and found.isVisibleTo(screen)
+            if found.text() == "Tout voir →" and found.isVisibleTo(screen)
         ]
         assert [button.accessibleName() for button in see_all] == [
             "Tout voir : Ton portefeuille",
-            "Tout voir : Sociétés à étudier",
             "Tout voir : Tendances",
             "Tout voir : Actualité",
+            "Tout voir : Sociétés à étudier",
         ]
-        see_all[2].click()
+        see_all[1].click()
         assert _shown(screen, TrendsPage) and shown_button(screen, "Tendances").isChecked()
 
     def test_a_search_continues_where_the_securities_are(self, module: Portfolio) -> None:

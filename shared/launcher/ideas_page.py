@@ -8,7 +8,7 @@ faits viennent du module, qui appelle « idée » une société sortie du tri.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from html import escape
 
@@ -22,7 +22,15 @@ from PySide6.QtWidgets import (
 )
 
 from shared.i18n import long_date, tr, translator
+from shared.launcher.charts import Donut, Part
 from shared.launcher.country_names import country_name
+from shared.launcher.dashboard import (
+    RankedBar,
+    make_chart_card,
+    make_ranked_bars,
+    make_row,
+    make_section,
+)
 from shared.launcher.ideas_controls import (
     ArgumentItem,
     BookItem,
@@ -43,6 +51,7 @@ from shared.launcher.widgets import (
     make_button,
     make_chip,
     make_label,
+    make_line,
     make_paragraph,
     make_pill,
     make_rich_text,
@@ -52,11 +61,10 @@ from shared.launcher.widgets import (
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
-# Assez pour le mot le plus long, dans les deux langues : les cartes restent alignées.
-_FACT_LABEL_PX = 90
 _CHOICES_PER_ROW = 5
 _MOST_NEIGHBOURS_NAMED = 4
 _RECENT_TRACKED = 8
+_REASONS_DRAWN = 5
 _BILLION, _MILLION = 1e9, 1e6
 
 # Textes sources en français, à traduire avec `tr()`.
@@ -71,6 +79,12 @@ PAST_WARNING = (
     "fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 15 points de moins (marge "
     "d'erreur : de 5 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec les dividendes, "
     "l'écart serait un peu plus grand. Ce sont des sociétés à étudier, pas de bonnes affaires."
+)
+# Les mêmes chiffres, en grand : `test_ideas_page` vérifie qu'ils ne se contredisent pas.
+_PAST_AHEAD, _PAST_FOUND = 36, 106
+PAST_FIGURES = (
+    ("−15 points", "en moyenne, un an après, face à ce fonds (marge d'erreur : de 5 à 26)"),
+    ("1 sur 5", "a perdu la moitié de sa valeur"),
 )
 SHORT_PAST_WARNING = (
     "Refait sur le passé, ce tri a donné en moyenne de moins bons résultats qu'un fonds large. Ce "
@@ -88,6 +102,7 @@ REGION_LABELS = {
     "elsewhere": "Reste du monde",
 }
 _AT_HOME = "united_states"
+_POCKET_MONEY = 10
 _RARE_ELSEWHERE = (
     "Hors des États-Unis, Iris trouve des sociétés, mais presque jamais le document officiel qu'il "
     "exige pour les montrer. Il les suit seulement dans le bilan."
@@ -170,21 +185,17 @@ _DEBT_WITHOUT_PROFIT = "Elle a des dettes, et aucun résultat pour les rembourse
 _AMERICAN, _WORLD = "american", "world"
 MARKET_TITLES = {_AMERICAN: "Aux États-Unis", _WORLD: "Dans le reste du monde"}
 SALES_TEXTS = {
-    _AMERICAN: (
-        "{amount} au trimestre fini le {day}, soit {growth} sur un an, après {before} au "
-        "trimestre d'avant."
-    ),
-    _WORLD: (
-        "{amount} au semestre fini le {day}, soit {growth} sur un an, après {before} au semestre "
-        "d'avant."
-    ),
+    _AMERICAN: "{amount} au trimestre fini le {day}",
+    _WORLD: "{amount} au semestre fini le {day}",
+}
+# Pour chaque marché : la période d'avant, puis la dernière.
+PERIOD_NAMES = {
+    _AMERICAN: ("Trimestre d'avant", "Dernier trimestre"),
+    _WORLD: ("Semestre d'avant", "Dernier semestre"),
 }
 MARGIN_TEXTS = {
-    _AMERICAN: "{margin} des ventes, contre {before} un an plus tôt.",
-    _WORLD: (
-        "{margin} des ventes, contre {before} un an plus tôt. Avant intérêts et impôt, gains "
-        "exceptionnels compris."
-    ),
+    _AMERICAN: "part des ventes qui lui reste",
+    _WORLD: "avant intérêts et impôt, gains exceptionnels compris",
 }
 PROOF_TEXTS = {
     _AMERICAN: (
@@ -325,6 +336,17 @@ def money(amount: float, currency: str, decimals: int = 2, *, signed: bool = Fal
     return f"{sign}{text}".strip()
 
 
+def short_money(amount: float, currency: str, *, signed: bool = False) -> str:
+    """Somme sans centimes, sauf si elle est si petite qu'eux seuls comptent.
+
+    Args:
+        amount: La somme.
+        currency: Sa devise, en trois lettres.
+        signed: Écrit aussi le signe d'un gain.
+    """
+    return money(amount, currency, 0 if abs(amount) >= _POCKET_MONEY else 2, signed=signed)
+
+
 def big_money(amount: float, currency: str) -> str:
     """Grosse somme en milliards ou en millions, comme « 12,3 Md USD ».
 
@@ -421,6 +443,17 @@ def make_sources(theme: Theme, idea: IdeaItem, currency: str) -> QLabel:
     return make_rich_text(text, theme.slate_500, size=11)
 
 
+@dataclass(frozen=True)
+class _Fact:
+    """Un chiffre d'une société, et sa valeur d'avant : un nom, un nombre, et ce nombre écrit."""
+
+    title: str
+    figure: str
+    note: str
+    before: tuple[str, float, str]
+    now: tuple[str, float, str]
+
+
 class IdeasPage(QWidget):
     """Les sociétés à étudier, comment Iris a cherché, et ce que les autres sont devenues."""
 
@@ -484,103 +517,159 @@ class IdeasPage(QWidget):
         if self._ideas.currency != self._ideas.chosen_currency:
             missing = tr("Iris cherche en euros et en dollars. Voici la liste en euros.")
             top.append(make_paragraph(missing, theme.amber_dark, bold=True))
-        top.append(make_paragraph(tr(PAST_WARNING), theme.amber_dark))
-        return [*top, *shown, self._search(book), self._record(book, record), self._notices()]
+        return [
+            *top,
+            self._past(),
+            *shown,
+            make_section(theme, "grid", tr("Comment Iris a cherché")),
+            *self._search(book),
+            self._record(book, record),
+            self._notices(),
+        ]
+
+    def _past(self) -> QWidget:
+        """Ce que ce tri a donné sur le passé : à lire avant la première société."""
+        theme = self._theme
+        title = tr("À savoir avant de lire : ce même tri, refait de 2012 à 2025")
+        card, layout = make_chart_card(theme, title, info=tr(PAST_WARNING))
+        ahead = _past_part(tr("Mieux que le fonds"), _PAST_AHEAD, theme.chart[0])
+        behind = _past_part(tr("Moins bien"), _PAST_FOUND - _PAST_AHEAD, theme.chart[3])
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        middle = Qt.AlignmentFlag.AlignVCenter
+        ring = Donut(theme, (ahead, behind), percent(ahead.share), size=104)
+        row.addWidget(ring, 0, middle)
+        text = tr(
+            "sociétés ont fait mieux, un an après, qu'un fonds qui suit les 500 plus grandes "
+            "sociétés américaines"
+        )
+        first = f"{_PAST_AHEAD} / {_PAST_FOUND}"
+        for figure, note in ((first, text), *((tr(a), tr(b)) for a, b in PAST_FIGURES)):
+            block = QVBoxLayout()
+            block.setSpacing(2)
+            block.addStretch(1)
+            block.addWidget(make_label(figure, color=theme.amber_dark, size=20, bold=True))
+            block.addWidget(make_paragraph(note, theme.slate_700, size=12))
+            block.addStretch(1)
+            row.addLayout(block, 1)
+        layout.addLayout(row)
+        end = tr("Ce sont des sociétés à étudier, pas de bonnes affaires.")
+        layout.addWidget(make_paragraph(end, theme.amber_dark, bold=True))
+        return card
 
     # ─── Une société ──────────────────────────────────────────────────────────
 
     def _idea_card(self, idea: IdeaItem) -> QWidget:
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card, spacing=14)
+        layout = fill_card(card, spacing=12)
         top = QHBoxLayout()
         top.setSpacing(8)
-        name = make_label(one_line(idea.name), color=theme.slate_900, size=17, bold=True)
-        top.addWidget(name)
-        for text in (idea.ticker, idea_country(idea), tr(THEME_LABELS[idea.theme])):
-            top.addWidget(make_pill(text, fg=theme.slate_600, bg=theme.slate_100, size=11))
-        top.addStretch(1)
-        layout.addLayout(top)
-        layout.addLayout(self._facts(idea))
-        layout.addWidget(self._against(idea))
-        layout.addLayout(self._what_next(idea))
-        neighbours = self._neighbours(idea)
-        if neighbours:
-            layout.addWidget(make_paragraph(neighbours, theme.slate_600, size=12))
-        layout.addLayout(self._press(idea))
-        layout.addWidget(make_sources(theme, idea, self._ideas.currency))
+        name = make_paragraph(one_line(idea.name), theme.slate_900, size=16, bold=True)
+        top.addWidget(name, 1)
         if self._ideas.companies.knows(idea.company):
             sheet = make_button(
                 tr("Voir sa fiche"), bg=theme.bg_card, fg=theme.teal, border=theme.slate_200
             )
             sheet.setAccessibleName(tr("Voir la fiche de {name}").format(name=one_line(idea.name)))
             sheet.clicked.connect(lambda: self._on_company(idea.company))
-            layout.addWidget(sheet, 0, Qt.AlignmentFlag.AlignLeft)
+            top.addWidget(sheet)
+        layout.addLayout(top)
+        kinds = QHBoxLayout()
+        kinds.setSpacing(8)
+        for text in (idea.ticker, idea_country(idea), tr(THEME_LABELS[idea.theme])):
+            kinds.addWidget(make_pill(text, fg=theme.slate_600, bg=theme.slate_100, size=11))
+        kinds.addStretch(1)
+        layout.addLayout(kinds)
+        layout.addLayout(self._facts(idea))
+        layout.addWidget(make_row(self._against(idea), self._what_next(idea), stretches=(3, 2)))
+        if more := " ".join(filter(None, (self._more_facts(idea), self._neighbours(idea)))):
+            layout.addWidget(make_paragraph(more, theme.slate_600, size=12))
+        self._add_press(layout, idea)
         return card
 
-    def _press(self, idea: IdeaItem) -> QVBoxLayout:
-        """Ce que la presse dit de la société : la raison de la baisse est peut-être là."""
+    def _add_press(self, layout: QVBoxLayout, idea: IdeaItem) -> None:
+        """Ce que la presse dit de la société, où est peut-être la raison, puis les sources."""
         theme, news = self._theme, self._ideas.news
         cited = news.companies.get(idea.company, ()) if news else ()
-        layout = QVBoxLayout()
-        layout.setSpacing(4)
-        title = tr("Dans la presse cette semaine") if cited else tr("Dans la presse")
-        layout.addWidget(make_label(title, color=theme.slate_500, size=12, bold=True))
-        for label in make_company_press(theme, one_line(idea.name), cited):
-            layout.addWidget(label)
-        return layout
+        *headlines, search = make_company_press(theme, one_line(idea.name), cited)
+        if headlines:
+            title = tr("Dans la presse cette semaine")
+            layout.addWidget(make_label(title, color=theme.slate_500, size=12, bold=True))
+        for headline in headlines:
+            layout.addWidget(headline)
+        last = QHBoxLayout()
+        last.setSpacing(16)
+        last.addWidget(make_sources(theme, idea, self._ideas.currency), 3)
+        search.setAlignment(Qt.AlignmentFlag.AlignRight)
+        last.addWidget(search, 2)
+        layout.addLayout(last)
 
-    def _facts(self, idea: IdeaItem) -> QGridLayout:
-        facts = [
-            (
-                tr("Ventes"),
-                tr(SALES_TEXTS[idea.market]).format(
-                    amount=big_money(idea.revenue, idea.currency),
-                    day=long_date(idea.period_end),
-                    growth=percent(idea.growth, signed=True),
-                    before=percent(idea.growth_before, signed=True),
-                ),
+    def _facts(self, idea: IdeaItem) -> QHBoxLayout:
+        """Ventes, action et marge : un grand chiffre, puis avant et maintenant."""
+        currency = self._ideas.currency
+        before, now = (tr(name) for name in PERIOD_NAMES[idea.market])
+        amount = big_money(idea.revenue, idea.currency)
+        row = QHBoxLayout()
+        row.setSpacing(28)
+        for fact in (
+            _Fact(
+                tr("Hausse des ventes sur un an"),
+                percent(idea.growth, signed=True),
+                tr(SALES_TEXTS[idea.market]).format(amount=amount, day=long_date(idea.period_end)),
+                (before, idea.growth_before, percent(idea.growth_before, signed=True)),
+                (now, idea.growth, percent(idea.growth, signed=True)),
             ),
-            (
-                tr("Action"),
-                tr("{price} le {day}, soit {fall} depuis les {high} du {high_day}.").format(
-                    price=money(idea.price, self._ideas.currency),
-                    day=long_date(idea.price_day),
-                    fall=percent(idea.fall),
-                    high=money(idea.high, self._ideas.currency),
-                    high_day=long_date(idea.high_day),
+            _Fact(
+                tr("Baisse de l'action"),
+                percent(idea.fall),
+                tr("du {high_day} au {day}").format(
+                    high_day=long_date(idea.high_day), day=long_date(idea.price_day)
                 ),
+                (tr("Au plus haut"), idea.high, money(idea.high, currency)),
+                (tr("Dernier cours"), idea.price, money(idea.price, currency)),
             ),
-            (
+            _Fact(
                 tr("Marge"),
-                tr(MARGIN_TEXTS[idea.market]).format(
-                    margin=percent(idea.margin, decimals=1),
-                    before=percent(idea.margin_before, decimals=1),
-                ),
+                percent(idea.margin, decimals=1),
+                tr(MARGIN_TEXTS[idea.market]),
+                (tr("Un an plus tôt"), idea.margin_before, percent(idea.margin_before, decimals=1)),
+                (now, idea.margin, percent(idea.margin, decimals=1)),
             ),
-        ]
+        ):
+            row.addLayout(self._fact(fact), 1)
+        return row
+
+    def _fact(self, fact: _Fact) -> QVBoxLayout:
+        theme = self._theme
+        block = QVBoxLayout()
+        block.setSpacing(2)
+        block.addWidget(make_label(fact.title, color=theme.slate_600, size=12, bold=True))
+        block.addWidget(make_label(fact.figure, color=theme.slate_900, size=22, bold=True))
+        block.addWidget(make_paragraph(fact.note, theme.slate_500, size=11))
+        pair = zip((fact.before, fact.now), (theme.slate_300, theme.chart[0]), strict=True)
+        bars = [RankedBar(name, value, text, color=color) for (name, value, text), color in pair]
+        is_signed = min(fact.before[1], fact.now[1]) < 0
+        block.addWidget(make_ranked_bars(theme, bars, is_signed=is_signed))
+        block.addStretch(1)
+        return block
+
+    def _more_facts(self, idea: IdeaItem) -> str:
+        """Ce qui n'est pas connu pour toutes les sociétés, sur une ligne."""
+        facts = []
+        if idea.backlog_growth is not None:
+            backlog = tr("Commandes à livrer : {growth} sur un an.")
+            facts.append(backlog.format(growth=percent(idea.backlog_growth, signed=True)))
+        if idea.guidance_raised:
+            facts.append(tr("Sa direction dit avoir relevé ses prévisions."))
         if idea.traded_a_day is not None:
             traded = tr(
-                "Environ {amount} par jour en Europe. Moins il y en a, moins ce cours est sûr."
+                "Environ {amount} échangés par jour en Europe : moins il y en a, moins ce cours "
+                "est sûr."
             )
             amount = money(idea.traded_a_day, self._ideas.currency, 0)
-            facts.append((tr("Échanges"), traded.format(amount=amount)))
-        if idea.backlog_growth is not None:
-            backlog = tr("{growth} sur un an pour celles qui restent à livrer.")
-            growth = percent(idea.backlog_growth, signed=True)
-            facts.append((tr("Commandes"), backlog.format(growth=growth)))
-        if idea.guidance_raised:
-            facts.append((tr("Direction"), tr("Elle dit avoir relevé ses prévisions.")))
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(6)
-        grid.setColumnMinimumWidth(0, _FACT_LABEL_PX)
-        grid.setColumnStretch(1, 1)
-        for row, (label, text) in enumerate(facts):
-            title = make_label(label, color=self._theme.slate_500, size=13)
-            grid.addWidget(title, row, 0, Qt.AlignmentFlag.AlignTop)
-            grid.addWidget(make_paragraph(text, self._theme.slate_900), row, 1)
-        return grid
+            facts.append(traded.format(amount=amount))
+        return " ".join(facts)
 
     def _against(self, idea: IdeaItem) -> QWidget:
         """Les arguments contre, aussi visibles que les chiffres qui ont fait sortir la société."""
@@ -600,21 +689,30 @@ class IdeasPage(QWidget):
         for index, argument in enumerate(idea.arguments):
             is_strongest = index == 0
             layout.addWidget(
-                make_paragraph(doubt_text(argument), theme.slate_900, bold=is_strongest)
+                make_paragraph(doubt_text(argument), theme.slate_900, size=12, bold=is_strongest)
             )
+        layout.addStretch(1)
         return box
 
-    def _what_next(self, idea: IdeaItem) -> QVBoxLayout:
+    def _what_next(self, idea: IdeaItem) -> QWidget:
         theme = self._theme
-        layout = QVBoxLayout()
-        layout.setSpacing(4)
+        box = QWidget()
+        style_frame(
+            box,
+            "ui-idea-next",
+            f"background-color: {theme.slate_100}; border: none; border-radius: 10px;",
+        )
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(6)
         title = tr("Ce qui montrerait que sa croissance ne tient pas")
-        layout.addWidget(make_label(title, color=theme.slate_500, size=12, bold=True))
+        layout.addWidget(make_paragraph(title, theme.slate_600, size=12, bold=True))
         text = tr(PROOF_TEXTS[idea.market]).format(
             growth=percent(idea.least_growth), day=long_date(idea.next_accounts_by)
         )
-        layout.addWidget(make_paragraph(text, theme.slate_900))
-        return layout
+        layout.addWidget(make_paragraph(text, theme.slate_900, size=12))
+        layout.addStretch(1)
+        return box
 
     def _neighbours(self, idea: IdeaItem) -> str:
         """Prévient que plusieurs sociétés de la liste ne sont qu'un seul pari."""
@@ -693,45 +791,55 @@ class IdeasPage(QWidget):
             grid.addWidget(chip, index // _CHOICES_PER_ROW, index % _CHOICES_PER_ROW)
         return grid
 
-    def _search(self, book: BookItem) -> QWidget:
+    def _search(self, book: BookItem) -> list[QWidget]:
         """Le tri, étape par étape : la même règle pour toutes les sociétés d'un marché."""
         theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
-        layout.addWidget(
-            make_label(tr("Comment Iris a cherché"), color=theme.slate_900, size=14, bold=True)
-        )
         note = tr("Tri du {day}, avec les cours jusqu'au {prices}.").format(
             day=long_date(book.searched_on), prices=long_date(book.prices_until)
         )
-        layout.addWidget(make_paragraph(note, theme.slate_500, size=12))
-        for market in (_AMERICAN, _WORLD):
-            title = tr(MARKET_TITLES[market])
-            layout.addWidget(make_label(title, color=theme.slate_700, size=13, bold=True))
-            if market in book.steps:
-                kept = sum(idea.market == market for idea in book.ideas)
-                self._add_steps(layout, market, book.steps[market], kept)
-            else:
-                missing = tr("Des données ont manqué ce jour-là : Iris n'y a rien cherché.")
-                layout.addWidget(make_paragraph(missing, theme.slate_700, size=12))
+        texts = [note]
         unproven = sum(not idea.can_be_shown for idea in book.ideas)
         if unproven:
-            hidden = tr(
-                "Sans raison visible mais pas montrées : {n}. Il leur manque un document officiel, "
-                "ou un argument précis contre elles. Elles sont suivies dans le bilan, comme les "
-                "autres."
-            ).format(n=unproven)
-            layout.addWidget(make_paragraph(hidden, theme.slate_700, size=12))
-        limits = tr(
-            "Iris lit des titres de presse, mais ni les articles, ni les décisions de justice ou "
-            "des autorités : la raison d'une baisse peut s'y trouver."
+            texts.append(
+                tr(
+                    "Sans raison visible mais pas montrées : {n}. Il leur manque un document "
+                    "officiel, ou un argument précis contre elles. Elles sont suivies dans le "
+                    "bilan, comme les autres."
+                ).format(n=unproven)
+            )
+        limits, layout = make_chart_card(
+            theme,
+            tr("Les limites de ce tri"),
+            info=tr(
+                "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse "
+                "n'y a pas la même taille : les deux listes, et leurs bilans, peuvent différer."
+            ),
         )
-        currencies = tr(
-            "Iris cherche une fois dans chaque devise. Le dollar bouge aussi, donc une baisse n'y "
-            "a pas la même taille : les deux listes, et leurs bilans, peuvent différer."
+        texts.append(tr(_PAST_LIMITS))
+        texts.append(
+            tr(
+                "Iris lit des titres de presse, mais ni les articles, ni les décisions de justice "
+                "ou des autorités : la raison d'une baisse peut s'y trouver."
+            )
         )
-        for text in (limits, currencies, tr(_PAST_LIMITS)):
-            layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
+        for text in texts:
+            layout.addWidget(make_paragraph(text, theme.slate_700, size=12))
+        markets = make_row(*(self._market(market, book) for market in (_AMERICAN, _WORLD)))
+        return [markets, limits]
+
+    def _market(self, market: str, book: BookItem) -> QWidget:
+        """Un marché : combien de sociétés passent chaque étape, et ce qui écarte les autres."""
+        theme = self._theme
+        card, layout = make_chart_card(
+            theme, tr(MARKET_TITLES[market]), info=tr(COVERAGE_TEXTS[market])
+        )
+        if market in book.steps:
+            kept = sum(idea.market == market for idea in book.ideas)
+            self._add_steps(layout, market, book.steps[market], kept)
+        else:
+            missing = tr("Des données ont manqué ce jour-là : Iris n'y a rien cherché.")
+            layout.addWidget(make_paragraph(missing, theme.slate_700, size=12))
+        layout.addStretch(1)
         return card
 
     def _add_steps(self, layout: QVBoxLayout, market: str, steps: StepsItem, kept: int) -> None:
@@ -741,36 +849,44 @@ class IdeasPage(QWidget):
             (steps.growing, steps.fallen) if market == _AMERICAN else (steps.fallen, steps.growing)
         )
         labels = (*STEP_LABELS[market], "sans raison visible")
-        row = QHBoxLayout()
-        row.setSpacing(16)
-        for count, label in zip((steps.examined, *both, kept), labels, strict=True):
-            block = QVBoxLayout()
-            block.setSpacing(0)
-            figure = make_label(number(count, 0), color=theme.slate_900, size=22, bold=True)
-            block.addWidget(figure)
-            block.addWidget(
-                make_paragraph(tr(label), theme.slate_500, size=12), 1, Qt.AlignmentFlag.AlignTop
-            )
-            row.addLayout(block, 1)
-        layout.addLayout(row)
+        counts = zip((steps.examined, *both, kept), labels, strict=True)
+        bars = [RankedBar(tr(label), count, number(count, 0)) for count, label in counts]
+        layout.addWidget(make_ranked_bars(theme, bars))
         reasons = sorted(steps.obstacles.items(), key=lambda reason: (-reason[1], reason[0]))
-        if reasons:
-            title = tr("Ce qui a écarté les autres (parfois plusieurs raisons à la fois) :")
-            layout.addWidget(make_paragraph(title, theme.slate_500, size=12))
-            listed = " · ".join(f"{tr(OBSTACLE_LABELS[key])} ({count})" for key, count in reasons)
-            layout.addWidget(make_paragraph(listed, theme.slate_700, size=12))
-        layout.addWidget(make_paragraph(tr(COVERAGE_TEXTS[market]), theme.slate_500, size=12))
+        if not reasons:
+            return
+        title = tr("Ce qui a écarté les autres (parfois plusieurs raisons à la fois)")
+        layout.addWidget(make_line(theme))
+        layout.addWidget(make_paragraph(title, theme.slate_600, size=12, bold=True))
+        first, others = reasons[:_REASONS_DRAWN], reasons[_REASONS_DRAWN:]
+        drawn = [
+            RankedBar(tr(OBSTACLE_LABELS[key]), count, number(count, 0), color=theme.chart[1])
+            for key, count in first
+        ]
+        layout.addWidget(make_ranked_bars(theme, drawn))
+        if others:
+            listed = " · ".join(f"{tr(OBSTACLE_LABELS[key])} ({count})" for key, count in others)
+            layout.addWidget(make_paragraph(listed, theme.slate_500, size=11))
 
     # ─── Bilan ────────────────────────────────────────────────────────────────
 
     def _record(self, book: BookItem, record: RecordItem) -> QWidget:
         """Ce que toutes les sociétés trouvées sont devenues. Aucune n'est retirée."""
         theme = self._theme
-        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        layout = fill_card(card)
-        title = tr("Ce que les sociétés trouvées sont devenues")
-        layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
-        layout.addWidget(make_paragraph(record_text(record), theme.slate_700))
+        card, layout = make_chart_card(
+            theme,
+            tr("Ce que les sociétés trouvées sont devenues"),
+            info=tr(
+                "Toutes les sociétés du tri sont suivies un an, pas seulement celles affichées. Le "
+                "fonds Monde achète plus de mille grandes sociétés. L'action est comptée sans ses "
+                "dividendes, alors que le fonds garde les siens : la comparaison est un peu sévère "
+                "avec elle."
+            ),
+        )
+        if record.issued:
+            layout.addLayout(self._record_figures(record))
+        if said := record_text(record):
+            layout.addWidget(make_paragraph(said, theme.slate_700, size=12))
         if not book.tracked:
             return card
         newest = [*reversed(book.tracked)]
@@ -781,13 +897,7 @@ class IdeasPage(QWidget):
             button = make_button(text, bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200)
             button.clicked.connect(self._show_all_tracked)
             layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-        note = tr(
-            "Toutes les sociétés du tri sont suivies un an, pas seulement celles affichées. Le "
-            "fonds Monde achète plus de mille grandes sociétés. L'action est comptée sans ses "
-            "dividendes, alors que le fonds garde les siens : la comparaison est un peu sévère "
-            "avec elle."
-        )
-        notes = [note]
+        notes = []
         if any(idea.is_too_early for idea in shown):
             notes.append(
                 tr(
@@ -806,8 +916,36 @@ class IdeasPage(QWidget):
             notes.append(
                 tr("Avec une date : Iris n'a plus reçu de cours de cette action depuis ce jour-là.")
             )
-        layout.addWidget(make_paragraph("\n".join(notes), theme.slate_500, size=11))
+        if notes:
+            layout.addWidget(make_paragraph("\n".join(notes), theme.slate_500, size=11))
         return card
+
+    def _record_figures(self, record: RecordItem) -> QHBoxLayout:
+        theme = self._theme
+        lead = "–"
+        if record.lead is not None:
+            lead = tr("{n} points").format(n=number(record.lead * 100, 1, signed=True))
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        for figure, note in (
+            (number(record.issued, 0), tr("trouvées depuis le début")),
+            (
+                f"{record.held} / {record.answered}" if record.answered else "–",
+                tr("ont gardé leur croissance, une fois leurs comptes suivants sortis"),
+            ),
+            (
+                f"{record.ahead} / {record.judged}" if record.judged else "–",
+                tr("ont fait mieux que le fonds Monde, une fois suivies un an"),
+            ),
+            (lead, tr("d'écart moyen avec ce fonds")),
+        ):
+            block = QVBoxLayout()
+            block.setSpacing(2)
+            block.addWidget(make_label(figure, color=theme.slate_900, size=20, bold=True))
+            block.addWidget(make_paragraph(note, theme.slate_600, size=12))
+            block.addStretch(1)
+            row.addLayout(block, 1)
+        return row
 
     def _show_all_tracked(self) -> None:
         self._shows_all_tracked = True
@@ -863,6 +1001,11 @@ class IdeasPage(QWidget):
         return make_paragraph("\n".join(self._ideas.notices), self._theme.slate_500, size=10)
 
 
+def _past_part(name: str, count: int, color: str) -> Part:
+    share = count / _PAST_FOUND
+    return Part(name, share, percent(share), color)
+
+
 def gain_text(idea: TrackedItem) -> str:
     """Résultat d'une société suivie, avec ce qui le rend incertain."""
     text = percent(idea.gain, signed=True)
@@ -874,26 +1017,9 @@ def gain_text(idea: TrackedItem) -> str:
 
 
 def record_text(record: RecordItem) -> str:
-    """Résume le bilan, sans jamais conclure trop tôt."""
+    """Dit ce qui rend le bilan fragile, vide si rien : ses chiffres sont écrits à côté."""
     if not record.issued:
         return tr("Aucune société n'a encore été trouvée.")
-    found = tr("Sociétés trouvées depuis le début : {n}.").format(n=record.issued)
-    answered = (
-        tr("Comptes suivants connus pour {n} : la croissance a tenu {held} fois.").format(
-            n=record.answered, held=record.held
-        )
-        if record.answered
-        else tr("Aucune société n'a encore publié ses comptes suivants.")
-    )
-    if record.lead is None:
-        judged = tr("Aucune n'a encore été suivie un an.")
-    else:
-        judged = tr(
-            "Suivies un an : {n}, dont {ahead} qui ont fait mieux que le fonds Monde. Écart moyen "
-            "avec lui : {points} points."
-        ).format(
-            n=record.judged, ahead=record.ahead, points=number(record.lead * 100, 1, signed=True)
-        )
     uncertain = (
         tr("Résultat incertain pour {n}, compté quand même.").format(n=record.uncertain)
         if record.uncertain
@@ -904,4 +1030,4 @@ def record_text(record: RecordItem) -> str:
         if record.is_conclusive
         else tr("C'est encore trop peu pour conclure : la chance peut tout expliquer.")
     )
-    return " ".join(filter(None, (found, answered, judged, uncertain, chance)))
+    return " ".join(filter(None, (uncertain, chance)))

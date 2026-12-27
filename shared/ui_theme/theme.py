@@ -80,6 +80,9 @@ class Theme:
     # Ascenseur
     scrollbar_thumb: str
     scrollbar_thumb_hover: str
+    # Séries d'un graphique, dans cet ordre et jamais en boucle : deux voisines restent distinctes
+    # pour une personne daltonienne, et chacune ressort sur `bg_card`.
+    chart: tuple[str, ...]
     font_family: str = _light.FONT_FAMILY
 
 
@@ -134,6 +137,7 @@ LIGHT = Theme(
     plan_premium_bg=_light.PLAN_PREMIUM_BG,
     scrollbar_thumb=_light.SLATE_300,
     scrollbar_thumb_hover=_light.SLATE_400,
+    chart=("#0B9A8B", "#D07F0E", "#3B6FD4", "#D9604C", "#8A63C9", "#5E9E3A"),
 )
 
 DARK = Theme(
@@ -187,6 +191,7 @@ DARK = Theme(
     plan_premium_bg="#1E293B",
     scrollbar_thumb="#334155",
     scrollbar_thumb_hover="#475569",
+    chart=("#1FA897", "#C98A1B", "#5B8DEF", "#E0705C", "#A27BE0", "#6FA33C"),
 )
 
 OCEAN = Theme(
@@ -240,6 +245,7 @@ OCEAN = Theme(
     plan_premium_bg="#0C1B2A",
     scrollbar_thumb="#B7CBE0",
     scrollbar_thumb_hover="#8CA9C7",
+    chart=("#0284C7", "#D07F0E", "#0D9488", "#D9604C", "#8A63C9", "#5E9E3A"),
 )
 
 CONTRAST = Theme(
@@ -293,6 +299,7 @@ CONTRAST = Theme(
     plan_premium_bg="#000000",
     scrollbar_thumb="#000000",
     scrollbar_thumb_hover="#333333",
+    chart=("#00897B", "#C25A00", "#1E56C8", "#C2185B", "#7B3FB5", "#4F7A1F"),
 )
 
 THEMES: dict[str, Theme] = {theme.name: theme for theme in (LIGHT, DARK, OCEAN, CONTRAST)}

@@ -20,7 +20,7 @@ from shared.launcher.links_card import LINK_REASONS, VERDICTS, figure_texts, ver
 from shared.launcher.trends_page import TrendsPage, unrest_text
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._ideas import book, edition
-from tests._portfolio import shown_button, shown_text, started_portfolio
+from tests._portfolio import shown_button, shown_text, started_portfolio, told_text
 from tests._statements import TODAY
 from tests._trends import link_check, trend_book
 
@@ -115,7 +115,7 @@ def test_no_link_measured_is_said(make: Make) -> None:
 def test_a_calm_or_agitated_market_is_said(make: Make, unrest: float, text: str) -> None:
     assert unrest_text(unrest).endswith(text)
     page = TrendsPage(theme_manager.current, make(link_check(), unrest=unrest), on_product=print)
-    assert text in shown_text(page)
+    assert text in told_text(page)
 
 
 def test_every_link_and_every_state_has_its_words() -> None:

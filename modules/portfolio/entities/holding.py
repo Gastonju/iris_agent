@@ -146,6 +146,23 @@ class WorldComparison:
 
 
 @dataclass(frozen=True)
+class ValuePath:
+    """Les achats comparés au fonds Monde, semaine après semaine. Le dernier jour est aujourd'hui.
+
+    Attributes:
+        days: Un jour par semaine.
+        paid: Ce qui avait été payé ce jour-là.
+        own: Ce que ces titres valaient.
+        world: Ce que vaudrait le même argent dans un fonds Monde.
+    """
+
+    days: tuple[date, ...]
+    paid: tuple[float, ...]
+    own: tuple[float, ...]
+    world: tuple[float, ...]
+
+
+@dataclass(frozen=True)
 class Slice:
     """Une part du portefeuille : son code, et ce qu'elle pèse."""
 
@@ -168,6 +185,9 @@ class Valuation:
         currencies: Part de chaque monnaie. Le code vide regroupe ce qui en mélange plusieurs, ou
             ce qu'Iris ne sait pas.
         places: Part de chaque endroit.
+        week_change: Évolution depuis la fin de la semaine d'avant, `None` si une part sensible du
+            portefeuille n'a pas été échangée cette semaine.
+        week_start: Ce jour-là, `None` s'il n'y a qu'une semaine de cours.
     """
 
     currency: str
@@ -179,3 +199,5 @@ class Valuation:
     world: WorldComparison | None
     currencies: tuple[Slice, ...]
     places: tuple[Slice, ...]
+    week_change: float | None = None
+    week_start: date | None = None

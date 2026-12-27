@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
 
 from modules.portfolio.entities.fund_contents import Ownership
-from modules.portfolio.entities.holding import Valuation
+from modules.portfolio.entities.holding import Valuation, ValuePath
 
 
 class Light(StrEnum):
@@ -151,9 +152,13 @@ class Review:
         shocks: Ce que coûteraient de mauvaises nouvelles.
         ownership: Ce que la personne possède vraiment à travers ses fonds, `None` si aucun n'a pu
             être ouvert.
+        path: Sa valeur semaine après semaine, `None` si une courbe ne montrerait rien.
+        trails: Valeur d'un titre chaque semaine depuis un an, par code ISIN.
     """
 
     valuation: Valuation
     risk: Risk | None
     shocks: tuple[Shock, ...]
     ownership: Ownership | None = None
+    path: ValuePath | None = None
+    trails: Mapping[str, tuple[float, ...]] = field(default_factory=dict)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
 
@@ -106,7 +106,25 @@ def started_portfolio(
 
 def shown_text(widget: QWidget) -> str:
     """Tout ce qui est affiché. L'ancien contenu d'une page disparaît au tour de boucle suivant."""
-    texts = [label.text() for label in widget.findChildren(QLabel) if label.isVisibleTo(widget)]
+    return _plain(
+        label.text() for label in widget.findChildren(QLabel) if label.isVisibleTo(widget)
+    )
+
+
+def told_text(widget: QWidget) -> str:
+    """Ce qui est affiché, puis ce que disent les « i », les bulles et les dessins."""
+    around = [
+        text
+        for child in widget.findChildren(QWidget)
+        if child.isVisibleTo(widget)
+        for text in (child.accessibleName(), child.accessibleDescription(), child.toolTip())
+        if text
+    ]
+    return "\n".join((shown_text(widget), _plain(around)))
+
+
+def _plain(texts: Iterable[str]) -> str:
+    """Le texte sans ses balises, avec des espaces ordinaires."""
     plain = re.sub(r"<[^>]+>", "", "\n".join(texts))
     return plain.replace("&#x27;", "'").replace("\xa0", " ").replace("\u202f", " ")
 

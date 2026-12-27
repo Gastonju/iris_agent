@@ -317,7 +317,8 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   Ceux de tous les jours depuis 1999, pour les devises que la BCE suit encore, sont republiés **sans
   aucun calcul ni arrondi** (`exchange-rates.json.gz`), comme la BCE le demande.
 - **Ce qu'Iris en calcule** : la hausse ou la baisse d'une devise, et tout montant passé d'une monnaie à
-  l'autre. L'onglet « Tendances » dit que ces calculs sont d'Iris ; la BCE n'est citée que pour les taux.
+  l'autre. Les écrans le disent (« Tendances », « Ton portefeuille », fiche d'un titre) ; la BCE n'est citée
+  que pour les taux.
 - **Mention** : « Source: ECB statistics. »
 - **Exactitude** : ces taux sont publiés « *for information purposes only* ». La BCE déconseille fortement
   de s'en servir pour une transaction, ce qu'Iris ne fait pas.
@@ -443,6 +444,7 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Données** : taux à trois mois, deux ans et dix ans des États de la zone euro notés AAA, et taux des
   dépôts des banques à la BCE. Le dernier jour, et celui d'un an plus tôt. Republiés **sans arrondi** ;
   l'écran les montre avec une ou deux décimales.
+- **Ce qu'Iris en calcule** : l'évolution sur un an, et l'écart avec le taux américain. L'onglet « Économie » le dit.
 - **Adresse** : `https://data-api.ecb.europa.eu/service/data/…`, sans clé.
 - **Mention** : « Source: ECB statistics. »
 

@@ -80,6 +80,7 @@ class FigureTexts:
         usual: Milieu de ses exercices précédents, ou un tiret.
         peers: Milieu des sociétés du même métier, ou un tiret.
         note: Pourquoi il manque, ou ce qui le rend approché. Vide s'il n'y a rien à dire.
+        levels: Les trois valeurs en nombres, pour les dessiner. `None` pour un tiret.
     """
 
     name: str
@@ -88,6 +89,7 @@ class FigureTexts:
     usual: str
     peers: str
     note: str
+    levels: tuple[float | None, float | None, float | None] = (None, None, None)
 
 
 @dataclass(frozen=True)
@@ -98,11 +100,32 @@ class ChangeTexts:
         title: Son nom et ses deux valeurs.
         reading: Ce que ce changement veut dire.
         is_better: Bon signe, mauvais signe, ou `None`.
+        name: Son nom seul.
+        values: Ses deux valeurs seules.
     """
 
     title: str
     reading: str
     is_better: bool | None
+    name: str = ""
+    values: str = ""
+
+
+@dataclass(frozen=True)
+class YearlyAmount:
+    """Un montant, exercice par exercice, à dessiner.
+
+    Attributes:
+        title: Ce que c'est.
+        years: Les exercices, du plus ancien au plus récent.
+        amounts: Ses montants, `None` quand les comptes ne le donnent pas.
+        texts: Les mêmes, écrits.
+    """
+
+    title: str
+    years: tuple[str, ...]
+    amounts: tuple[float | None, ...]
+    texts: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -332,6 +355,11 @@ class CompanyTexts:
                 self._median(metric, self._usual),
                 self._median(metric, self._peer_values),
                 self._note(metric),
+                (
+                    _number(metric["value"]),
+                    _number(self._usual.get(metric["id"])),
+                    _number(self._peer_values.get(metric["id"])),
+                ),
             )
             for metric in metrics
             if metric["status"] != _NOT_APPLICABLE
@@ -374,12 +402,12 @@ class CompanyTexts:
             metric = metrics.get(change["metric"])
             if metric is None or metric["start"] != change["start"]:
                 continue
-            title = tr("{name} : de {before} à {now}").format(
-                name=tr(metric["name"]),
-                before=_write(change["previous"], metric["unit"], metric["currency"]),
-                now=_write(change["current"], metric["unit"], metric["currency"]),
-            )
-            found.append(ChangeTexts(title, tr(change["interpretation"]), change["is_better"]))
+            name = tr(metric["name"])
+            before = _write(change["previous"], metric["unit"], metric["currency"])
+            now = _write(change["current"], metric["unit"], metric["currency"])
+            title = tr("{name} : de {before} à {now}").format(name=name, before=before, now=now)
+            reading, values = tr(change["interpretation"]), f"{before} → {now}"
+            found.append(ChangeTexts(title, reading, change["is_better"], name, values))
         return found
 
     def warnings(self) -> list[WarningTexts]:
@@ -411,17 +439,29 @@ class CompanyTexts:
 
         Un exercice publié dans une autre devise n'est pas montré à côté des autres.
         """
+        found = self.yearly_amounts()
+        years = [str(date.fromisoformat(year["end"]).year) for year in self._own_years()]
+        return years, [(amount.title, list(amount.texts)) for amount in found]
+
+    def _own_years(self) -> list[Row]:
+        """Derniers exercices, du plus ancien au plus récent, dans la devise d'aujourd'hui."""
         every_year: Sequence[Row] = self._document["financial_statements"]["years"]
         currency = self._overview["currency"]
         kept = [year for year in every_year if year["currency"] == currency][:_YEARS_SHOWN]
         kept.reverse()
-        rows = []
+        return kept
+
+    def yearly_amounts(self) -> list[YearlyAmount]:
+        """Les mêmes montants que `years`, avec leurs nombres, pour les dessiner."""
+        kept, currency = self._own_years(), self._overview["currency"]
+        years = tuple(str(date.fromisoformat(year["end"]).year) for year in kept)
+        found = []
         for title, figures in _YEARLY_FIGURES:
-            amounts = [_figure(year, figures) for year in kept]
+            amounts = tuple(_figure(year, figures) for year in kept)
             if any(amount is not None for amount in amounts):
-                texts = [DASH if a is None else big_money(a, currency) for a in amounts]
-                rows.append((tr(title), texts))
-        return [str(date.fromisoformat(year["end"]).year) for year in kept], rows
+                texts = tuple(DASH if a is None else big_money(a, currency) for a in amounts)
+                found.append(YearlyAmount(tr(title), years, amounts, texts))
+        return found
 
     # ─── Limites et sources ───────────────────────────────────────────────────
 
@@ -465,6 +505,10 @@ def _figure(statement: Row, wanted: Sequence[str]) -> float | None:
     """Premier de ces montants que contient un relevé."""
     known = {figure["id"]: figure["value"] for figure in statement["figures"]}
     return next((float(known[name]) for name in wanted if name in known), None)
+
+
+def _number(text: str | None) -> float | None:
+    return None if text is None else float(text)
 
 
 def _write(value: str, unit: str, currency: str | None) -> str:

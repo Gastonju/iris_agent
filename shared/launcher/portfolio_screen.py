@@ -8,12 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QPushButton,
-    QSizePolicy,
-    QSpacerItem,
     QVBoxLayout,
     QWidget,
 )
@@ -21,6 +19,7 @@ from PySide6.QtWidgets import (
 from shared.i18n import tr
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.economy_page import EconomyPage
+from shared.launcher.fit_row import FitRow
 from shared.launcher.holdings_page import DISCLAIMER as HOLDINGS_DISCLAIMER
 from shared.launcher.holdings_page import HoldingsPage
 from shared.launcher.ideas_page import CURRENCY_LABELS, DISCLAIMER, IdeasPage
@@ -51,6 +50,7 @@ from shared.launcher.widgets import (
     make_line,
     make_paragraph,
     make_status_pill,
+    scroll_area_of,
     style_frame,
     swap_widget,
 )
@@ -59,7 +59,7 @@ from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 _NAME = "Portfolio"
-_TAB_GAP_PX = 24
+_TAB_GAP_PX = 20
 _OVERVIEW = "Vue d'ensemble"
 UPDATE_NOTICE = (
     "Les nouvelles données sont écrites pour une version plus récente d'Iris. Mets Iris à jour : "
@@ -99,6 +99,8 @@ class PortfolioScreen(QWidget):
         self._layout.addWidget(self._disclaimer)
         self._layout.addWidget(self._page)
         self._layout.addStretch(1)
+        # Où en était la page quittée pour une fiche, en pixels.
+        self._left_at = 0
         self._open(_OVERVIEW)
         portfolio.changed.connect(self._show_header)
 
@@ -111,14 +113,33 @@ class PortfolioScreen(QWidget):
         """
         self._tabs = swap_widget(self._layout, self._tabs, self._build_tabs(chosen))
         self._disclaimer.setText(tr(HOLDINGS_DISCLAIMER if chosen == HOLDINGS else DISCLAIMER))
-        page = self._build_page(chosen, searched)
+        self._show_page(self._build_page(chosen, searched))
+
+    def _show_page(self, page: QWidget) -> None:
+        """Met une page à la place de l'autre, et la montre depuis le haut."""
         self._page = swap_widget(self._layout, self._page, page)
+        if (area := scroll_area_of(self)) is not None:
+            area.verticalScrollBar().setValue(0)
+
+    def _way_back(self, origin: str, searched: str) -> Callable[[], None]:
+        """De quoi revenir à l'onglet quitté pour une fiche, là où la personne en était."""
+        area = scroll_area_of(self)
+        if area is not None and not isinstance(self._page, CompanyPage | PricePage):
+            self._left_at = area.verticalScrollBar().value()
+
+        def go_back() -> None:
+            self._open(origin, searched)
+            if area is not None:
+                # Au tour de boucle suivant : la page n'a pas encore sa hauteur.
+                bar, value = area.verticalScrollBar(), self._left_at
+                QTimer.singleShot(0, bar, lambda: bar.setValue(value))
+
+        return go_back
 
     def _open_plugins(self) -> None:
         """Montre les plug-ins. Aucun onglet n'est alors choisi : chacun ramène à sa page."""
         self._tabs = swap_widget(self._layout, self._tabs, self._build_tabs(""))
-        page = PluginsPage(self._theme, self._portfolio.plugins)
-        self._page = swap_widget(self._layout, self._page, page)
+        self._show_page(PluginsPage(self._theme, self._portfolio.plugins))
 
     def _open_company(self, code: str, origin: str, searched: str = "") -> None:
         """Montre les comptes d'une société, à la place de la page d'où ils sont demandés.
@@ -138,12 +159,12 @@ class PortfolioScreen(QWidget):
             self._theme,
             self._portfolio.companies,
             code,
-            on_back=lambda: self._open(origin, searched),
+            on_back=self._way_back(origin, searched),
             on_prices=see_prices if share else None,
             plugins=self._portfolio.plugins,
             holdings=self._portfolio.holdings,
         )
-        self._page = swap_widget(self._layout, self._page, page)
+        self._show_page(page)
 
     def _open_title(self, title: Title, origin: str, searched: str = "") -> None:
         """Montre le cours d'un titre et son risque.
@@ -157,10 +178,10 @@ class PortfolioScreen(QWidget):
             self._theme,
             self._portfolio,
             title,
-            on_back=lambda: self._open(origin, searched),
+            on_back=self._way_back(origin, searched),
             on_company=lambda: self._open_company(title.isin, origin, searched),
         )
-        self._page = swap_widget(self._layout, self._page, page)
+        self._show_page(page)
 
     def _find_share(self, code: str) -> Title | None:
         """L'action de ce code, si Iris suit son cours. Un numéro de la SEC n'en désigne aucune."""
@@ -220,16 +241,12 @@ class PortfolioScreen(QWidget):
         layout = QVBoxLayout(tabs)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        row = QHBoxLayout()
-        row.setSpacing(0)
+        # Sur deux lignes quand la fenêtre est étroite.
+        row = FitRow(_TAB_GAP_PX, [0] * len(TABS), line_gap=0)
         for title in TABS:
-            if row.count():
-                # Se resserre quand la fenêtre est étroite.
-                row.addSpacerItem(QSpacerItem(_TAB_GAP_PX, 0, QSizePolicy.Policy.Maximum))
             tab = _make_tab(self._theme, tr(title), title == chosen)
             tab.clicked.connect(lambda _=False, title=title: self._open(title))
             row.addWidget(tab)
-        row.addStretch(1)
         layout.addLayout(row)
         layout.addWidget(make_line(self._theme))
         return tabs

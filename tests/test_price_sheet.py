@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Place
@@ -25,10 +26,11 @@ from modules.portfolio.use_cases.read_prices import read_prices
 from shared.i18n import DEFAULT_LANGUAGE, long_date, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import fund_cards, live_price, price_chart, price_page
+from shared.launcher.charts import scale_step
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.holdings_page import HoldingsPage
 from shared.launcher.live_price import build_live_link
-from shared.launcher.price_chart import PriceChart, scale_step
+from shared.launcher.price_chart import PriceChart
 from shared.launcher.price_page import PricePage, Title
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
@@ -288,11 +290,12 @@ class TestPage:
         said = shown_text(_page(make(), _AMERICAN))
         for text in (
             "ETF · garde ses dividendes · " + SP500,
-            "Endroit : États-Unis.",
-            "Monnaie : Dollar américain. Il en dépend même s'il s'achète en euros",
+            "Endroit\nÉtats-Unis",
+            "Monnaie\nDollar américain\nIl dépend de cette monnaie même s'il s'achète en euros",
             "2,0 fois",
             "ceux du fonds Monde",
-            "Une semaine sur vingt, il a perdu plus de 2,0 %.",
+            "Une semaine sur vingt\nil a perdu plus que cela\n−2,0 %",
+            "Ces semaines-là\nperte moyenne\n−2,0 %",
             "Il bouge presque toujours avec le fonds Monde (100 % de ses mouvements)",
             "D'après le nom du fonds : Iris ne connaît pas son contenu.",
             "Iris ouvre seulement les fonds qui suivent un grand indice",
@@ -417,7 +420,7 @@ class TestPage:
         # Ce qu'un nom cache se lit aussi là où la page dit de quoi le fonds dépend.
         is_hidden = changes.get("likeness") is Likeness.HEDGED
         assert ("Son nom ne le dit pas : Iris l'a vu dans ses cours." in said) is is_hidden
-        assert ("Monnaie : Dollar américain." in said) is not is_hidden
+        assert ("Monnaie\nDollar américain" in said) is not is_hidden
 
     def test_a_fund_alone_on_its_index_has_no_list(self, make: Make) -> None:
         own = index_fund(1, isin=SP500, name=SP500_NAME)
@@ -433,7 +436,7 @@ class TestPage:
         after = module.price_sheets.read(SP500, SP500_NAME, "fund")
         assert before is not None and after is not None
         assert after.price == pytest.approx(before.price * 1.25)
-        assert "celle que tu as choisie" in shown_text(page)
+        assert "C'est la monnaie que tu as choisie." in shown_text(page)
 
     def test_the_fees_are_shown_when_iris_knows_them(self, make: Make) -> None:
         topic = trend()
@@ -497,7 +500,7 @@ class TestPage:
         page.resize(900, 1400)
         assert not page.grab().isNull()
         said = shown_text(page)
-        for text in ("Its performance", "A World fund", "What it depends on", "Its risk"):
+        for text in ("Its performance", "Against the World fund", "What it depends on", "Its risk"):
             assert text in said, text
 
     @pytest.mark.parametrize("module", [price_page, price_chart, fund_cards, live_price])
@@ -543,6 +546,29 @@ class TestWhereItOpens:
         shown_button(screen, "← Retour").click()
         (page,) = [p for p in screen.findChildren(SecuritiesPage) if p.isVisibleTo(screen)]
         assert page._field.text() == TOTAL.isin
+
+    def test_a_sheet_opens_at_its_top_and_back_finds_the_same_place(self, make: Make) -> None:
+        module = make()
+        assert module.holdings.add([purchase(LVMH, name="LVMH")])
+        screen = _screen(module, "Ton portefeuille")
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setWidget(screen)
+        area.resize(900, 400)
+        area.show()
+        QApplication.processEvents()
+        place = area.verticalScrollBar()
+        place.setValue(300)
+        shown_button(screen, "Fiche").click()
+        QApplication.processEvents()
+        assert place.value() == 0
+        place.setValue(120)
+        shown_button(screen, "← Retour").click()
+        QTest.qWait(50)
+        assert _is_shown(screen, HoldingsPage) and place.value() == 300
+        # Un autre onglet, lui, s'ouvre en haut.
+        shown_button(screen, "Tendances").click()
+        assert place.value() == 0
 
     def test_no_button_for_a_title_without_a_price(self, make: Make) -> None:
         screen = _screen(make(), "Actions et ETF")

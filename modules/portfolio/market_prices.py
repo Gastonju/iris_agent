@@ -7,13 +7,15 @@ n'en a besoin.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 
 from PySide6.QtCore import QObject, Signal
 
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds, Market
 
 Run = Callable[[Callable[[], None]], None]
+# Les bourses ferment quatre jours de suite au plus. Au-delà, un cours ne dit plus rien.
+OLDEST_PRICES = timedelta(days=10)
 
 
 class MarketPrices(QObject):
