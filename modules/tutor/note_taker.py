@@ -117,12 +117,16 @@ class NoteTaker(QObject):
                     self._written.emit(text, len(sound) / BYTES_PER_S)
         except EarError as error:
             logger.warning("Prise de notes arrêtée : %s.", error)
-            self._ended.emit(False)
+            if not self._cancelled.is_set():
+                self._ended.emit(False)
         else:
             if not self._cancelled.is_set():
                 self._ended.emit(not self._queue.has_failed)
 
     def _on_written(self, text: str, seconds: float) -> None:
+        if self._cancelled.is_set():
+            # Écrit juste avant l'arrêt. L'annoncer ferait repartir l'enregistrement, Tutor éteint.
+            return
         self._written_s += seconds
         self.text = _continued(self.text, text)
         self.changed.emit()

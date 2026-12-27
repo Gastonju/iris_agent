@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from threading import Event
@@ -14,11 +15,20 @@ _SENTENCE = (
     "Le taux de coupon verse des intérêts au prêteur chaque année, et le prix de l'obligation "
     "baisse quand le taux du marché monte."
 )
+_THREAD_WAIT_S = 5
 
 
 def sound_of(seconds: float, loudness: float = 0.5) -> bytes:
     """Son continu, au format de l'oreille."""
     return struct.pack("<f", loudness) * int(seconds * BYTES_PER_S / SAMPLE_BYTES)
+
+
+def wait_for_threads(*names: str) -> None:
+    """Attend la fin de ces fils, sans laisser tourner Qt : ce qu'ils annoncent reste en attente."""
+    for thread in threading.enumerate():
+        if thread.name in names:
+            thread.join(_THREAD_WAIT_S)
+            assert not thread.is_alive(), thread.name
 
 
 class FakeEar:
