@@ -22,7 +22,8 @@ from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / ".github" / "scripts"))
+_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_ROOT / ".github" / "scripts"))
 
 import review_pr  # noqa: E402
 
@@ -223,11 +224,24 @@ class TestRoute:
             == "claude"
         )
 
-    def test_claude_for_a_sensitive_path_even_when_small(self) -> None:
-        assert (
-            review_pr._route(["modules/portfolio/entities/position.py"], 2, has_issues=True)
-            == "claude"
-        )
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "modules/portfolio/entities/position.py",
+            "relay/worker.mjs",
+            ".github/scripts/review_pr.py",
+            ".github/workflows/ci.yml",
+            "shared/iris_memory/use_cases/manage_consent.py",
+            "shared/billing/__init__.py",
+        ],
+    )
+    def test_claude_for_a_sensitive_path_even_when_small(self, path: str) -> None:
+        assert review_pr._route(["main.py", path], 2, has_issues=True) == "claude"
+
+    @pytest.mark.parametrize("folder", review_pr.SENSITIVE_PATH_PREFIXES)
+    def test_every_sensitive_folder_still_exists(self, folder: str) -> None:
+        """Un dossier renommé ou supprimé sort de la liste sans bruit : ce test le signale."""
+        assert (_ROOT / folder).is_dir(), f"{folder} : corriger SENSITIVE_PATH_PREFIXES"
 
     def test_at_the_exact_threshold_still_routes_to_gemini(self) -> None:
         assert (
@@ -558,13 +572,15 @@ class TestAttemptGeminiAutofix:
         )
         monkeypatch.setattr(review_pr, "_run_lint_gate", lambda paths: True)
         monkeypatch.setattr(
-            review_pr, "_commit_and_push_fix", lambda paths, model, ref: "deadbeef1234"
+            review_pr,
+            "_commit_and_push_fix",
+            lambda paths, model, ref: "deadbeef1234",  # pragma: allowlist secret
         )
         posted = []
         monkeypatch.setattr(review_pr, "_post_comment", lambda *a, **k: posted.append(a))
 
         review_pr._attempt_gemini_autofix(
-            api_key="key",
+            api_key="key",  # pragma: allowlist secret
             rules="règles",
             diff="+x",
             review_text="revue",
@@ -603,7 +619,7 @@ class TestAttemptGeminiAutofix:
         monkeypatch.setattr(review_pr, "_commit_and_push_fix", fake_commit_and_push)
 
         review_pr._attempt_gemini_autofix(
-            api_key="key",
+            api_key="key",  # pragma: allowlist secret
             rules="règles",
             diff="+x",
             review_text="revue",
@@ -627,7 +643,7 @@ class TestAttemptGeminiAutofix:
         monkeypatch.setattr(review_pr, "_post_comment", lambda *a, **k: posted.append(a))
 
         review_pr._attempt_gemini_autofix(
-            api_key="key",
+            api_key="key",  # pragma: allowlist secret
             rules="règles",
             diff="+x",
             review_text="revue",

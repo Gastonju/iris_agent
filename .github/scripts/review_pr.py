@@ -14,10 +14,10 @@ corrige :
   lui-même (cascade de modèles gratuits, le plus capable d'abord — voir
   `FIX_MODEL_CASCADE`), mais seulement si le correctif repasse `ruff` en
   local ; sinon rien n'est poussé.
-- diff large ou chemin sensible (Portfolio/Finance Tracker/Autonomous
-  Actions/Billing/sécurité) → la décision `route=claude` est écrite dans
-  `GITHUB_OUTPUT`, et une étape séparée du workflow déclenche Claude Code
-  (abonnement Pro de Gaston) pour corriger.
+- diff large ou chemin sensible (voir `SENSITIVE_PATH_PREFIXES`) → la
+  décision `route=claude` est écrite dans `GITHUB_OUTPUT`, et une étape
+  séparée du workflow déclenche Claude Code (abonnement Pro de Gaston) pour
+  corriger.
 
 Best-effort et fail-open partout sauf la configuration (voir `security.md`) :
 un échec Gemini (réseau, quota, timeout, réponse inexploitable) ne doit
@@ -58,13 +58,17 @@ RULES_PATH = Path(__file__).resolve().parent.parent / "pr-review-rules.md"
 # qu'aucun chemin ci-dessous n'est touché — sinon c'est Claude (voir
 # `_route`). Modules qui touchent à l'argent/une API volatile/la sécurité
 # (mêmes raisons que le découpage entities/use_cases/adapters, voir
-# CLAUDE.md), jamais corrigés tout seuls par un modèle gratuit.
+# CLAUDE.md), jamais corrigés tout seuls par un modèle gratuit. Un dossier
+# cité qui n'existe plus fait échouer `tests/test_pr_review_script.py`.
 SENSITIVE_PATH_PREFIXES = (
     "modules/portfolio/",
     "modules/finance_tracker/",
     "modules/autonomous_actions/",
-    "modules/billing/",
+    "shared/billing/",
     "shared/security/",
+    "shared/iris_memory/",  # les accords de l'utilisateur
+    "relay/",  # le serveur qui détient la clé de l'IA
+    ".github/",  # les contrôles eux-mêmes, dont cette liste
 )
 SMALL_FIX_MAX_CHANGED_LINES = 40
 # `git diff --numstat` rapporte "-\t-\tchemin" pour un fichier binaire (pas
@@ -299,6 +303,8 @@ def _call_gemini(prompt: str, api_key: str, model: str) -> str | None:
         method="POST",
     )
     try:
+        # Adresse toujours en https vers un serveur fixe, jamais lue dans la PR.
+        # nosemgrep: dynamic-urllib-use-detected
         with urllib.request.urlopen(request, timeout=GEMINI_TIMEOUT_S) as response:  # noqa: S310
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
@@ -399,6 +405,8 @@ def _post(path: str, content: dict[str, str], github_token: str) -> None:
         },
         method="POST",
     )
+    # Adresse toujours en https vers un serveur fixe, jamais lue dans la PR.
+    # nosemgrep: dynamic-urllib-use-detected
     with urllib.request.urlopen(request, timeout=GITHUB_TIMEOUT_S) as response:  # noqa: S310
         response.read()
 
