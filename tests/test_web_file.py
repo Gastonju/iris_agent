@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from shared import web_file as web_file_module
-from shared.web_file import _client, _is_public, web_file, web_pdf
+from shared.web_file import _client, is_public, web_file, web_pdf
 from tests._web_site import use_web_site
 
 _ADDRESS = "https://cours.test/chapitre.pdf"
@@ -65,13 +65,13 @@ def test_a_page_cannot_send_iris_into_the_home_network(monkeypatch: pytest.Monke
     box = "http://192.168.1.1/reglages"
     moved = httpx.Response(302, headers={"Location": box})
     requests = use_web_site(monkeypatch, {_ADDRESS: moved, box: b"secret"})
-    monkeypatch.setattr(web_file_module, "_is_public", lambda address: address != box)
+    monkeypatch.setattr(web_file_module, "is_public", lambda address: address != box)
     assert web_file(_ADDRESS, _LIMIT) is None
     assert [str(request.url) for request in requests] == [_ADDRESS]
 
 
 @pytest.mark.parametrize(
-    ("address", "is_public"),
+    ("address", "is_expected"),
     [
         ("https://93.184.215.14/a.pdf", True),
         ("https://[2606:2800:21f:cb07:6820:80da:af6b:8b2c]/a.pdf", True),
@@ -90,20 +90,20 @@ def test_a_page_cannot_send_iris_into_the_home_network(monkeypatch: pytest.Monke
         ("", False),
     ],
 )
-def test_only_a_public_site_is_asked(address: str, is_public: bool) -> None:
-    assert _is_public(address) is is_public
+def test_only_a_public_site_is_asked(address: str, is_expected: bool) -> None:
+    assert is_public(address) is is_expected
 
 
 def test_a_name_that_also_leads_home_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     found = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (host, 443)) for host in _TWO_HOSTS]
     monkeypatch.setattr(socket, "getaddrinfo", lambda *_, **__: found)
-    assert not _is_public("https://piege.test/")
+    assert not is_public("https://piege.test/")
 
     def fail(*_: object, **__: object) -> None:
         raise socket.gaierror
 
     monkeypatch.setattr(socket, "getaddrinfo", fail)
-    assert not _is_public("https://absent.test/")
+    assert not is_public("https://absent.test/")
 
 
 _TWO_HOSTS = ("93.184.215.14", "192.168.1.1")

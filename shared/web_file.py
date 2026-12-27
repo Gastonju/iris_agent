@@ -71,7 +71,7 @@ def web_file(
     try:
         with _client() as client:
             for _ in range(_MAX_REDIRECTS + 1):
-                if cancelled.is_set() or not _is_public(address):
+                if cancelled.is_set() or not is_public(address):
                     return None
                 with client.stream("GET", address, headers=_introduction(address)) as answer:
                     if answer.next_request is not None:
@@ -105,7 +105,7 @@ def _introduction(address: str) -> dict[str, str]:
     return {"User-Agent": _CONTACT_USER_AGENT if wants_contact else _USER_AGENT}
 
 
-def _is_public(address: str) -> bool:
+def is_public(address: str) -> bool:
     """Faux pour un appareil du réseau de l'utilisateur : une page piégée pourrait le viser."""
     parts = split_address(address)
     if parts.scheme not in _PORTS or not parts.hostname:
