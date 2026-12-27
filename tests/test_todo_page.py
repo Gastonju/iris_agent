@@ -334,6 +334,21 @@ def test_the_window_opens_the_page_and_keeps_what_is_being_written() -> None:
     assert page.findChildren(QLineEdit)[0].text() == "En cours d'écriture"
 
 
+def test_an_open_page_follows_midnight() -> None:
+    window = HomeWindow(todo=FakeTodo(Item(1, "Rendre le devoir", due=TODAY)))
+    window._navigate(SCREEN_TODO)
+    page = window.findChildren(TodoPage)[-1]
+    page._today = lambda: TODAY
+    page._show_tasks()
+    assert "AUJOURD'HUI" in _texts(page) and "EN RETARD" not in _texts(page)
+    _write(page, "En cours d'écriture")
+    page._today = lambda: TODAY + timedelta(days=1)
+    window._refresh_live_data()
+    assert window.findChildren(TodoPage)[-1] is page
+    assert "EN RETARD" in _texts(page)
+    assert page.findChildren(QLineEdit)[0].text() == "En cours d'écriture"
+
+
 def test_without_a_list_the_window_has_no_such_page() -> None:
     window = HomeWindow()
     window._navigate(SCREEN_TODO)

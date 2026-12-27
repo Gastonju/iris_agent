@@ -28,7 +28,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Barre supérieure
     "Bonjour": "Hello",
     "Plan Free": "Free plan",
-    "Passer à Pro": "Upgrade to Pro",
     "Activer": "Enable",
     # Carte de concentration
     "Concentration aujourd'hui": "Focus today",
@@ -59,7 +58,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "En cours": "Running",
     "Bientôt disponible": "Coming soon",
     "Ouvrir": "Open",
-    "M'avertir": "Notify me",
     # Taglines des modules (shared/launcher/module_catalog.py)
     "Repère les distractions et te ramène au travail.": (
         "Detects distractions and brings you back to work."
@@ -298,7 +296,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "1 distraction interceptée": "1 intercepted distraction",
     "1 distraction": "1 distraction",
     "Plan actuel": "Current plan",
-    "Débloque {a}, {b} et {n} autres modules.": "Unlock {a}, {b}, and {n} other modules.",
+    "Plus tard, avec Pro et Premium : {a}, {b} et {n} autres modules.": (
+        "Later, with Pro and Premium: {a}, {b}, and {n} other modules."
+    ),
     # Écran "Réglages"
     "Réglages de l'application. Les changements sont enregistrés automatiquement.": (
         "App settings. Changes are saved automatically."
@@ -334,13 +334,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Ouvrir Modules →": "Open Modules →",
     "Compte": "Account",
-    "{plan} · {count} modules inclus": "{plan} · {count} modules included",
+    "{plan} · {count} modules inclus. Pro et Premium n'existent pas encore.": (
+        "{plan} · {count} modules included. Pro and Premium do not exist yet."
+    ),
     # Écran "Modules"
     "{n} actif": "{n} active",
     "{n} actifs": "{n} active",
     "{n} bientôt disponible": "{n} coming soon",
     "{n} bientôt disponibles": "{n} coming soon",
-    "{n} à débloquer": "{n} to unlock",
+    "{n} plus tard": "{n} later",
     "Tous · {n}": "All · {n}",
     "Actifs": "Active",
     "Bientôt": "Soon",
@@ -357,10 +359,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Classification IA": "AI classification",
     "Activée": "Enabled",
     "Désactivée": "Disabled",
-    "Débloquer": "Unlock",
     "Comparer les plans": "Compare plans",
     "{n} modules · tout {previous}, plus": "{n} modules · everything in {previous}, plus",
-    "Passer à {plan}": "Upgrade to {plan}",
     # Écran "Bilan"
     "Focus Guard · {datetime}": "Focus Guard · {datetime}",
     "Aujourd'hui": "Today",
@@ -444,12 +444,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Importer tes transactions.": "Import your transactions.",
     "Tes données": "Your data",
     "Mémoire locale d'Iris": "Iris local memory",
-    "Consentements, préférences et historique Focus Guard · {size}": (
-        "Consents, preferences, and Focus Guard history · {size}"
+    "Tes réglages, tes accords et ce que retiennent les modules, dans un seul dossier.": (
+        "Your settings, your consents and what the modules remember, in a single folder."
     ),
-    "2,4 Mo": "2.4 MB",
-    "Exporter mes données": "Export my data",
-    "Tout effacer": "Erase everything",
+    "Ouvrir le dossier": "Open folder",
     # Écran "Focus Guard" (détail / réglages du module)
     "Réglages du module. Les changements sont enregistrés automatiquement.": (
         "Module settings. Changes are saved automatically."
@@ -509,6 +507,17 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Sessions, distractions, and classifications stored locally."
     ),
     "Effacer l'historique": "Clear history",
+    "Effacer l'historique de Focus Guard ?": "Clear the Focus Guard history?",
+    (
+        "Tes bilans du jour, de la semaine et du mois repartiront de zéro. Ta liste « Toujours "
+        "du travail » ne change pas. C'est définitif."
+    ): (
+        "Your daily, weekly and monthly reports will start from zero. Your “Always work” list "
+        "does not change. This cannot be undone."
+    ),
+    "Iris n'a pas pu effacer l'historique. Réessaie dans un instant.": (
+        "Iris could not clear the history. Try again in a moment."
+    ),
     "Toujours du travail": "Always work",
     "Pages et applis de travail": "Work pages and apps",
     (

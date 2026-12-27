@@ -3,17 +3,16 @@ import QtQuick.Layouts
 
 // Tuile de module du catalogue "Tes modules". Même logique que l'écran
 // d'accueil réel (`HomeWindow._build_module_tile`) : "En cours" avec
-// interrupteur, sinon "Bientôt disponible", un cadenas si le plan ne
-// l'inclut pas, et "M'avertir" — mais rendu avec la carte à ombre douce et
-// l'animation au survol de la maquette (`Card.qml`, `hoverLift`).
+// interrupteur, sinon "Bientôt disponible" et un cadenas si le plan ne
+// l'inclut pas — mais rendu avec la carte à ombre douce et l'animation au
+// survol de la maquette (`Card.qml`, `hoverLift`).
 Card {
     id: root
 
     required property var info
     // Demande de bascule de l'interrupteur (module actif seulement).
     signal runningToggled(bool running)
-    // Émis quand "Ouvrir" (module actif) est cliqué — jamais pour
-    // "M'avertir", qui n'est encore câblé à rien côté réel non plus.
+    // Émis quand "Ouvrir" (module actif) est cliqué.
     signal openRequested()
 
     readonly property bool active: info.state === "active"
@@ -143,8 +142,9 @@ Card {
 
     AppButton {
         Layout.fillWidth: true
-        variant: root.active ? "primary" : "outline"
-        text: root.active ? Tr.translate("Ouvrir") : Tr.translate("M'avertir")
-        onClicked: if (root.active) root.openRequested()
+        visible: root.active
+        variant: "primary"
+        text: Tr.translate("Ouvrir")
+        onClicked: root.openRequested()
     }
 }

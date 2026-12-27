@@ -339,13 +339,18 @@ class TodoPage(QWidget):
         self._show_tasks()
         return is_saved
 
+    def follow_day(self) -> None:
+        """Range à nouveau la liste si minuit est passé. Le formulaire en cours ne bouge pas."""
+        if self._today() != self._shown_day:
+            self._show_tasks()
+
     def _show_tasks(self) -> None:
         items = read_tasks(self._todo)
         groups = QWidget()
         layout = QVBoxLayout(groups)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(18)
-        today = self._today()
+        today = self._shown_day = self._today()
         for name, tasks in sections_of(items or (), today):
             rows = [
                 build_task_row(

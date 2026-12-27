@@ -276,7 +276,7 @@ class CalendarPage(QWidget):
         self._accounts = accounts
         self._on_form, self._today = on_form, today
         self._locale = QLocale(translator.language)
-        self._day = today()
+        self._day = self._shown_today = today()
         self._month = self._day.replace(day=1)
         self._tasks: Sequence[TodoItem] = ()
         self._events: Sequence[Event] = ()
@@ -359,6 +359,16 @@ class CalendarPage(QWidget):
         self._day = today if today.replace(day=1) == self._month else self._month
         self._say_progress("")
 
+    def follow_day(self) -> None:
+        """Déplace « aujourd'hui » si minuit est passé, sans quitter un autre jour choisi."""
+        before, today = self._shown_today, self._today()
+        if today == before:
+            return
+        if self._day == before:
+            self._go_to(today)
+        else:
+            self._show()
+
     def _choose_day(self, index: int) -> None:
         self._day = self._first_shown + timedelta(days=index)
         self._say_progress("")
@@ -370,7 +380,7 @@ class CalendarPage(QWidget):
 
     def _show(self) -> None:
         """Relit les dates et remet la page à jour."""
-        first = self._first_shown
+        first, self._shown_today = self._first_shown, self._today()
         self._tasks = read_tasks(self._todo) or ()
         try:
             self._events = self._calendar.events(first, first + timedelta(days=len(self._cells)))
