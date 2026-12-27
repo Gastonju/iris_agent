@@ -147,8 +147,9 @@ class IrisSimulation:
         )
 
     def connect_popups(self) -> None:
-        """Branche les vraies popups (déjà fait par `main._start_app` pour l'app entière)."""
+        """Branche les vraies popups et démarre (déjà fait par `main` pour l'app entière)."""
         PopupPresenter(self.guard)
+        self.guard.start()
         self.watch_popups()
 
     def watch_popups(self) -> None:

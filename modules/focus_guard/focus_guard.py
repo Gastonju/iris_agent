@@ -190,13 +190,11 @@ class FocusGuard(QObject):
         self._timer.timeout.connect(self._poll)
 
     def start(self) -> None:
-        """Démarre la boucle de surveillance (idempotent)."""
-        if self._timer.isActive():
+        """Démarre la surveillance, dans le mode choisi (idempotent)."""
+        if self.is_running:
             return
-        if self._mode is FocusMode.POMODORO and self._pomodoro.phase is PomodoroPhase.IDLE:
-            self._start_pomodoro()
-        self._set_notifications_suppressed(self._mode is FocusMode.DEEP_WORK)
         self._timer.start()
+        self._apply_mode()
 
     def stop(self) -> None:
         """Arrête la surveillance et rend ses notifications au système (idempotent).
@@ -468,7 +466,8 @@ class FocusGuard(QObject):
 
         Nettoie l'état du mode quitté avant d'appliquer le nouveau (ex. arrête
         le Pomodoro en cours si on quitte `POMODORO`, restaure les
-        notifications Windows si on quitte `DEEP_WORK`).
+        notifications Windows si on quitte `DEEP_WORK`). Module éteint, le mode
+        est seulement retenu : il s'applique au prochain `start()`.
 
         Args:
             mode: Nouveau mode à appliquer.
@@ -477,16 +476,21 @@ class FocusGuard(QObject):
             return
         self._stop_pomodoro()
         self._mode = mode
-        self._set_notifications_suppressed(mode is FocusMode.DEEP_WORK)
-        if mode is FocusMode.POMODORO:
+        if self.is_running:
+            self._apply_mode()
+        self.mode_changed.emit(mode)
+
+    def _apply_mode(self) -> None:
+        """Met en marche le mode courant : notifications, minuteur, rangement."""
+        self._set_notifications_suppressed(self._mode is FocusMode.DEEP_WORK)
+        if self._mode is FocusMode.POMODORO:
             self._start_pomodoro()
-        if mode is FocusMode.DEEP_WORK:
+        if self._mode is FocusMode.DEEP_WORK:
             # Rangement immédiat de ce qui traîne déjà en arrière-plan (ex.
             # Steam, Xbox Game Bar) — pas seulement la fenêtre regardée au
             # moment d'une future alerte (retour de Gaston, 2026-12-15).
             self._last_put_away_key = None
             self._minimize_all_distracting(self._is_known_distraction)
-        self.mode_changed.emit(mode)
 
     @property
     def pomodoro_phase(self) -> PomodoroPhase:

@@ -237,6 +237,7 @@ class _CountingClassifier:
 def test_set_mode_to_pomodoro_starts_the_timer(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     assert guard.pomodoro_phase is PomodoroPhase.WORK
 
@@ -244,6 +245,7 @@ def test_set_mode_to_pomodoro_starts_the_timer(tmp_path: Path, qt_app: QApplicat
 def test_leaving_pomodoro_mode_stops_the_timer(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     guard.set_mode(FocusMode.MONITORING)
     assert guard.pomodoro_phase is PomodoroPhase.IDLE
@@ -252,6 +254,7 @@ def test_leaving_pomodoro_mode_stops_the_timer(tmp_path: Path, qt_app: QApplicat
 def test_set_mode_to_same_mode_is_a_noop(tmp_path: Path, qt_app: QApplication) -> None:
     clock = _Clock(_WORK_HOUR)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     cycle_before = guard.pomodoro_cycle
     guard.set_mode(FocusMode.POMODORO)
@@ -337,6 +340,7 @@ def test_pomodoro_advances_outside_work_hours_without_override(
     """Le Pomodoro n'est pas gardé par les horaires de bureau — seule la surveillance l'est."""
     clock = _Clock(_OUT_OF_HOURS)
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     clock.advance(constants.POMODORO_WORK_MIN * 60)
     guard.poll_now()
@@ -352,6 +356,7 @@ def test_pomodoro_alerts_at_any_hour_unless_forced_off(
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
     guard.set_surveillance_override(override)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -379,6 +384,7 @@ def test_deep_work_minimizes_at_any_hour_unless_forced_off(
         minimize_distraction=minimizer,
     )
     guard.set_surveillance_override(override)
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.poll_now()
     _run_at_real_pace(guard, clock, constants.DISTRACTION_THRESHOLD_DEEP_WORK_S + 2)
@@ -405,6 +411,7 @@ def test_poll_suspends_detection_during_pomodoro_break(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     clock.advance(constants.POMODORO_WORK_MIN * 60)
     guard.poll_now()
@@ -470,6 +477,7 @@ def test_poll_alert_message_uses_total_time_not_reset_by_app_switch(
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -617,6 +625,7 @@ def test_deep_work_suppresses_the_interruptive_popup(tmp_path: Path, qt_app: QAp
     clock = _Clock(_WORK_HOUR)
     window_box = _WindowBox(_distracting_window())
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=window_box, qt_app=qt_app)
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -635,6 +644,7 @@ def test_entering_deep_work_suppresses_notifications(tmp_path: Path, qt_app: QAp
         qt_app=qt_app,
         notification_controller=notification_controller,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     assert notification_controller.suppressed is True
 
@@ -649,6 +659,7 @@ def test_leaving_deep_work_restores_notifications(tmp_path: Path, qt_app: QAppli
         qt_app=qt_app,
         notification_controller=notification_controller,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.set_mode(FocusMode.MONITORING)
     assert notification_controller.suppressed is False
@@ -668,6 +679,7 @@ def test_deep_work_minimizes_distraction_automatically(
         qt_app=qt_app,
         minimize_distraction=minimizer,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     guard.poll_now()
     _run_at_real_pace(guard, clock, 14)
@@ -691,6 +703,7 @@ def test_a_window_that_refuses_to_minimize_is_retried_but_counted_once(
         qt_app=qt_app,
         minimize_distraction=minimizer,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     _run_at_real_pace(guard, clock, 300)
     assert minimizer.calls >= 10
@@ -715,6 +728,7 @@ def test_deep_work_respects_an_ignored_site(tmp_path: Path, qt_app: QApplication
         minimize_distraction=minimizer,
     )
     guard.snooze_alerts_for("Instagram", clock.current)
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     _run_at_real_pace(guard, clock, constants.ALERT_SNOOZE_MINUTES * 60 - 4)
     assert minimizer.calls == 0
@@ -735,6 +749,7 @@ def test_entering_deep_work_minimizes_already_open_distracting_windows(
         qt_app=qt_app,
         minimize_all_distracting=all_distracting_minimizer,
     )
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
     assert all_distracting_minimizer.calls == 1
     guard.set_mode(FocusMode.MONITORING)
@@ -755,6 +770,7 @@ def test_entering_deep_work_spares_the_apps_marked_as_work(
     )
     guard.mark_as_work("steam")
 
+    guard.start()
     guard.set_mode(FocusMode.DEEP_WORK)
 
     assert sweeper.is_distracting(_distracting_window())
@@ -877,6 +893,7 @@ def test_set_pomodoro_durations_updates_the_property_and_next_cycle(
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     guard.set_pomodoro_durations(work_min=10, short_break_min=2, long_break_min=20)
     assert guard.pomodoro_durations_min == (10, 2, 20)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     assert guard.pomodoro_remaining_s(clock.current) == 10 * 60
 
@@ -1026,6 +1043,7 @@ def test_end_of_day_summary_fires_even_during_a_pomodoro_break(
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     summaries: list[DailySummary] = []
     guard.end_of_day_summary_triggered.connect(summaries.append)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     guard.poll_now()
     clock.advance(constants.POMODORO_WORK_MIN * 60)
@@ -1145,6 +1163,7 @@ def test_break_reminder_streak_resets_during_a_pomodoro_break(
     guard = _build_focus_guard(tmp_path, clock=clock, window_box=_WindowBox(None), qt_app=qt_app)
     reminders: list[int] = []
     guard.break_reminder_triggered.connect(reminders.append)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     for _ in range(3):
         clock.advance(constants.POMODORO_WORK_MIN * 60)
@@ -1171,6 +1190,7 @@ def test_break_reminder_never_fires_during_a_long_pomodoro_work_phase(
     guard.set_pomodoro_durations(work_min=90, short_break_min=5, long_break_min=15)
     reminders: list[int] = []
     guard.break_reminder_triggered.connect(reminders.append)
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     clock.advance(
         80 * 60
@@ -1290,6 +1310,42 @@ def test_stopping_focus_guard_in_deep_work_restores_notifications(
     guard.start()
     assert controller.suppressed is True
     guard.stop()
+
+
+@pytest.mark.parametrize("mode", [FocusMode.POMODORO, FocusMode.DEEP_WORK])
+def test_a_mode_chosen_while_off_waits_until_the_module_is_back_on(
+    tmp_path: Path, qt_app: QApplication, mode: FocusMode
+) -> None:
+    """Les notifications étaient coupées, et le minuteur figé, sans que rien ne surveille."""
+    controller = _FakeNotificationController()
+    sweeper = _FakeAllDistractingMinimizer()
+    guard = _build_focus_guard(
+        tmp_path,
+        clock=_Clock(_WORK_HOUR),
+        window_box=_WindowBox(None),
+        qt_app=qt_app,
+        notification_controller=controller,
+        minimize_all_distracting=sweeper,
+    )
+    guard.start()
+    guard.stop()
+
+    guard.set_mode(mode)
+
+    assert guard.mode is mode
+    assert (controller.suppressed, sweeper.calls) == (False, 0)
+    assert guard.pomodoro_phase is PomodoroPhase.IDLE
+
+    guard.start()
+
+    in_deep_work = mode is FocusMode.DEEP_WORK
+    assert (controller.suppressed, sweeper.calls) == (in_deep_work, int(in_deep_work))
+    assert (guard.pomodoro_phase is PomodoroPhase.WORK) is not in_deep_work
+
+    guard.stop()
+
+    assert controller.suppressed is False
+    assert guard.pomodoro_phase is PomodoroPhase.IDLE
 
 
 # ─── Ignorer les alertes (snooze, voir snooze_alerts_for) ──────────────────
@@ -1459,6 +1515,7 @@ def test_confirmed_productive_time_does_not_inflate_the_next_alert_duration(
         verdict_cache=_FakeVerdictCacheRepository(),
         run_in_background=_run_now,
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -1526,6 +1583,7 @@ def test_staying_on_the_same_video_reuses_the_cached_ai_verdict(
     guard, classifier = _build_focus_guard_with_counting_classifier(
         tmp_path, window_box=window_box, clock=clock, verdict=False
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
     guard.poll_now()
@@ -1546,6 +1604,7 @@ def test_switching_to_a_different_video_asks_the_ai_again(
     guard, classifier = _build_focus_guard_with_counting_classifier(
         tmp_path, window_box=window_box, clock=clock, verdict=False
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     threshold = constants.DISTRACTION_THRESHOLD_POMODORO_S
     guard.poll_now()
@@ -1690,6 +1749,7 @@ def test_abandoning_an_unconfirmed_window_does_not_inflate_the_next_alert(
         verdict_cache=_FakeVerdictCacheRepository(),
         run_in_background=_run_now,
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
@@ -1763,6 +1823,7 @@ def test_picture_in_picture_window_does_not_block_the_next_alert(
         verdict_cache=_FakeVerdictCacheRepository(),
         run_in_background=_run_now,
     )
+    guard.start()
     guard.set_mode(FocusMode.POMODORO)
     alerts: list[DistractionAlert] = []
     guard.alert_triggered.connect(alerts.append)
