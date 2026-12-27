@@ -915,7 +915,7 @@ avec sa raison.
 | Dette totale | `total_debt` | Dette publiée ; sinon dette à plus d'un an + dette à moins d'un an ; sinon dette à plus d'un an + part de l'année + emprunts à court terme ; sinon dette longue + emprunts à court terme ; sinon dette à plus d'un an. Jamais le total des dettes et provisions. |
 | Dette de loyers | `lease_debt` | Loyers à payer ; sinon part à plus d'un an + part à moins d'un an. |
 | Dette, loyers compris | `debt_with_leases` | En IFRS, dette totale + dette de loyers. Sinon, dette totale. |
-| Trésorerie et placements à court terme | `liquid_funds` | Trésorerie + placements à court terme, s'ils sont publiés. |
+| Trésorerie et placements à court terme | `liquid_funds` | Trésorerie + placements à court terme, s'ils sont publiés ; sinon trésorerie et placements réunis. |
 | Dette nette | `net_debt` | Dette totale − trésorerie et placements à court terme. |
 | Dette nette, loyers compris | `net_debt_with_leases` | Dette, loyers compris en IFRS − trésorerie et placements à court terme. |
 | Capital investi | `invested_capital` | Capitaux propres, minoritaires compris + dette nette, loyers compris en IFRS. |
@@ -1005,6 +1005,7 @@ avec sa raison.
 | `leases_not_shown` | oui | Les loyers à payer ne sont pas publiés. |
 | `short_term_investments_not_shown` | non | Aucun placement à court terme n'est publié : peut-être aucun, peut-être rangé ailleurs. |
 | `short_term_investments_never_tagged` | oui | Ses placements à court terme ne sont pas repérables dans ses comptes : elle a peut-être plus d'argent disponible, donc moins de dette nette. |
+| `listed_shares_left_out` | oui | Elle détient aussi des actions d'autres sociétés, qui ne sont pas comptées ici : elle a peut-être plus d'argent disponible, donc moins de dette nette. |
 | `intangible_purchases_not_shown` | non | Les achats de logiciels et de brevets ne sont pas publiés. |
 | `interest_paid_outside_operating_cash_flow` | non | Les intérêts payés sont rangés dans le financement : ce montant est avant intérêts. |
 | `rents_paid_outside_operating_cash_flow` | non | En IFRS, les loyers payés sont rangés dans le financement : ce montant est avant loyers. |

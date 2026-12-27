@@ -63,6 +63,8 @@ class Figure(StrEnum):
     CURRENT_LIABILITIES = "current_liabilities"
     LIABILITIES = "liabilities"
     SHORT_TERM_INVESTMENTS = "short_term_investments"
+    CASH_AND_INVESTMENTS = "cash_and_investments"  # Les deux ensemble, en un seul chiffre.
+    LISTED_SHARES = "listed_shares"  # Actions d'autres sociétés, à leur cours du jour.
     RECEIVABLES = "receivables"
     INVENTORY = "inventory"
     # Ce que valent les actions servies avant les ordinaires.
@@ -127,6 +129,8 @@ NEVER_NEGATIVE = COUNTED_IN_SHARES | {
     Figure.CURRENT_LIABILITIES,
     Figure.LIABILITIES,
     Figure.SHORT_TERM_INVESTMENTS,
+    Figure.CASH_AND_INVESTMENTS,
+    Figure.LISTED_SHARES,
     Figure.RECEIVABLES,
     Figure.INVENTORY,
     Figure.PREFERRED_EQUITY,

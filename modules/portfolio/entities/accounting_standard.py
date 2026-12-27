@@ -21,6 +21,8 @@ DEPRECIATION_WITH_IMPAIRMENT = (
 # Coût de tout ce qui a été vendu. `CostOfGoodsAndServicesSold` n'en est souvent qu'une partie, les
 # marchandises, pour qui vend surtout des services.
 WHOLE_COST_OF_SALES = ("CostOfRevenue", "CostOfSales")
+# Tous les placements à court terme, actions comprises. Les autres étiquettes n'en sont qu'une part.
+WHOLE_INVESTMENTS = ("ShortTermInvestments", "MarketableSecuritiesCurrent")
 _LONG_TERM_DEBT_WITH_LEASES = "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"
 DEBT_WITH_LEASES = (
     _LONG_TERM_DEBT_WITH_LEASES,
@@ -278,12 +280,16 @@ US_GAAP = AccountingStandard(
         Figure.CURRENT_LIABILITIES: ("LiabilitiesCurrent",),
         Figure.LIABILITIES: ("Liabilities",),
         Figure.SHORT_TERM_INVESTMENTS: (
-            "ShortTermInvestments",
-            "MarketableSecuritiesCurrent",
+            *WHOLE_INVESTMENTS,
+            "DebtSecuritiesCurrent",
             "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
             "DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent",
+            "DebtSecuritiesHeldToMaturityAmortizedCostAfterAllowanceForCreditLossCurrent",
+            "HeldToMaturitySecuritiesCurrent",
             "OtherShortTermInvestments",
         ),
+        Figure.CASH_AND_INVESTMENTS: ("CashCashEquivalentsAndShortTermInvestments",),
+        Figure.LISTED_SHARES: ("EquitySecuritiesFvNi",),
         Figure.RECEIVABLES: (
             "AccountsReceivableNetCurrent",
             "ReceivablesNetCurrent",

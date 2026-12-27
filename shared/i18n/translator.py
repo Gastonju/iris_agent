@@ -2695,6 +2695,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "the sentences where it recognises a figure missing from the sheet, advice or a link, but "
         "this check does not catch everything."
     ),
+    "trésorerie et placements réunis": "cash and investments together",
+    "actions d'autres sociétés": "shares of other companies",
+    "Trésorerie + placements à court terme, s'ils sont publiés ; sinon trésorerie et placements "
+    "réunis.": (
+        "Cash + short-term investments, when they are published; otherwise cash and investments "
+        "together."
+    ),
+    "Elle détient aussi des actions d'autres sociétés, qui ne sont pas comptées ici : elle a "
+    "peut-être plus d'argent disponible, donc moins de dette nette.": (
+        "It also holds shares of other companies, which are not counted here: it may have more "
+        "cash available, and so less net debt."
+    ),
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

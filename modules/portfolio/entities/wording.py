@@ -47,6 +47,8 @@ QUANTITY_NAMES: dict[Quantity, str] = {
     Figure.CURRENT_LIABILITIES: "dettes à moins d'un an",
     Figure.LIABILITIES: "total des dettes et provisions",
     Figure.SHORT_TERM_INVESTMENTS: "placements à court terme",
+    Figure.CASH_AND_INVESTMENTS: "trésorerie et placements réunis",
+    Figure.LISTED_SHARES: "actions d'autres sociétés",
     Figure.RECEIVABLES: "créances clients",
     Figure.INVENTORY: "stocks",
     Figure.PREFERRED_EQUITY: "actions préférentielles",
@@ -129,7 +131,10 @@ CALCULATIONS: dict[Quantity, str] = {
     ),
     Measure.LEASE_DEBT: "Loyers à payer ; sinon part à plus d'un an + part à moins d'un an.",
     Measure.DEBT_WITH_LEASES: "En IFRS, dette totale + dette de loyers. Sinon, dette totale.",
-    Measure.LIQUID_FUNDS: "Trésorerie + placements à court terme, s'ils sont publiés.",
+    Measure.LIQUID_FUNDS: (
+        "Trésorerie + placements à court terme, s'ils sont publiés ; sinon trésorerie et "
+        "placements réunis."
+    ),
     Measure.NET_DEBT: "Dette totale − trésorerie et placements à court terme.",
     Measure.NET_DEBT_WITH_LEASES: (
         "Dette, loyers compris en IFRS − trésorerie et placements à court terme."
@@ -291,6 +296,10 @@ CAVEATS = {
     Caveat.INVESTMENTS_UNTAGGED: (
         "Ses placements à court terme ne sont pas repérables dans ses comptes : elle a peut-être "
         "plus d'argent disponible, donc moins de dette nette."
+    ),
+    Caveat.LISTED_SHARES_LEFT_OUT: (
+        "Elle détient aussi des actions d'autres sociétés, qui ne sont pas comptées ici : elle a "
+        "peut-être plus d'argent disponible, donc moins de dette nette."
     ),
     Caveat.INTANGIBLES_NOT_SHOWN: "Les achats de logiciels et de brevets ne sont pas publiés.",
     Caveat.INTEREST_OUTSIDE_OPERATIONS: (

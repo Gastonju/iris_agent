@@ -89,6 +89,7 @@ class Caveat(StrEnum):
     LEASES_NOT_SHOWN = "leases_not_shown"
     INVESTMENTS_NOT_SHOWN = "short_term_investments_not_shown"
     INVESTMENTS_UNTAGGED = "short_term_investments_never_tagged"
+    LISTED_SHARES_LEFT_OUT = "listed_shares_left_out"
     INTANGIBLES_NOT_SHOWN = "intangible_purchases_not_shown"
     INTEREST_OUTSIDE_OPERATIONS = "interest_paid_outside_operating_cash_flow"
     RENTS_OUTSIDE_OPERATIONS = "rents_paid_outside_operating_cash_flow"
@@ -123,6 +124,7 @@ APPROXIMATE = frozenset(
         Caveat.WIDER_INTEREST,
         Caveat.LEASES_NOT_SHOWN,
         Caveat.INVESTMENTS_UNTAGGED,
+        Caveat.LISTED_SHARES_LEFT_OUT,
         Caveat.REFERENCE_PRICE,
         Caveat.AVERAGE_SHARES,
         Caveat.SHARES_FROM_EPS,

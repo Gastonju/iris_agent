@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from modules.portfolio.entities.accounting_standard import FINANCE_COSTS, IFRS
+from modules.portfolio.entities.accounting_standard import FINANCE_COSTS, IFRS, US_GAAP
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.metric import Confidence, Metric, Status
 from modules.portfolio.entities.statement import (
@@ -284,6 +284,47 @@ class TestCash:
         assert isinstance(international, Amount) and international.estimated
         known = _amount(Measure.NET_DEBT, {**figures, "short_term_investments": 80}, IFRS.name)
         assert _value(known) == (300, set())
+
+    def test_debt_securities_count_and_shares_make_an_estimate(self) -> None:
+        """NVIDIA, 25 octobre 2026 : 3,3 milliards de dette nette affichés, −21,1 sans les actions.
+
+        Ses obligations ont leur propre étiquette, et ses 44 milliards d'actions n'en sont pas.
+        """
+        nvidia = {"debt": 32_400, "cash": 29_089, "short_term_investments": 24_423}
+        tag = "DebtSecuritiesCurrent"
+        assert tag in US_GAAP.balances[Figure.SHORT_TERM_INVESTMENTS]
+        found = _amount(Measure.NET_DEBT, nvidia, short_term_investments=tag)
+        assert _value(found) == (-21_112, set())
+        found = _amount(
+            Measure.NET_DEBT, {**nvidia, "listed_shares": 44_219}, short_term_investments=tag
+        )
+        assert _value(found) == (-21_112, {Caveat.LISTED_SHARES_LEFT_OUT})
+        assert isinstance(found, Amount) and found.estimated
+
+    def test_shares_are_named_only_when_they_matter_and_are_left_out(self) -> None:
+        figures = {"cash": 100, "short_term_investments": 60, "listed_shares": 40}
+        # Cette étiquette comprend déjà les actions.
+        assert _value(_amount(Measure.LIQUID_FUNDS, figures)) == (160, set())
+        few = {"cash": 100, "listed_shares": 5}
+        assert _value(_amount(Measure.LIQUID_FUNDS, few)) == (100, {Caveat.INVESTMENTS_NOT_SHOWN})
+        some = {"cash": 100, "listed_shares": 6}
+        assert _value(_amount(Measure.LIQUID_FUNDS, some)) == (
+            100,
+            {Caveat.INVESTMENTS_NOT_SHOWN, Caveat.LISTED_SHARES_LEFT_OUT},
+        )
+
+    def test_cash_and_investments_in_one_figure(self) -> None:
+        """Jazz Pharmaceuticals : 2 036 millions en caisse, 2 856 avec ses placements."""
+        together = {"cash": 2_036, "cash_and_investments": 2_856}
+        assert _value(_amount(Measure.LIQUID_FUNDS, together)) == (2_856, set())
+        # Tennessee Valley Authority n'y range qu'une partie de sa trésorerie.
+        partial = {"cash": 1_654, "cash_and_investments": 299}
+        assert _value(_amount(Measure.LIQUID_FUNDS, partial)) == (
+            1_654,
+            {Caveat.INVESTMENTS_NOT_SHOWN},
+        )
+        both = {**together, "short_term_investments": 820}
+        assert _value(_amount(Measure.LIQUID_FUNDS, both)) == (2_856, set())
 
     def test_software_and_patents_join_the_equipment(self) -> None:
         figures = {"capex_tangible": 60, "capex_intangible": 15}
