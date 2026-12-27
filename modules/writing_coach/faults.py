@@ -105,15 +105,40 @@ _FORGOTTEN_ACCENTS = {"etre": "être"}
 # Au milieu d'une phrase, un mot inconnu avec une majuscule est un nom, sauf ceux-là.
 _TITLES = frozenset({"monsieur", "madame", "mademoiselle"})
 
+# En-tête d'une réponse : « Le mar. 3 mars 2026 à 10:02, Paul a écrit : », en français, espagnol,
+# italien, anglais et allemand. Son début, jusqu'au numéro du jour.
+_REPLY_DATE = (
+    r"(?:(?:Le|El|Il(?:\s+giorno)?)\s+"
+    r"(?:(?:lun|mar|mer|mié|jeu|jue|gio|ven|vie|sam|sáb|sab|dim|dom)\w*[.,]{0,2}\s+)?"
+    r"|On\s+(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun"
+    r"|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*[.,]{0,2}\s+){0,2}"
+    r"|Am\s+(?:(?:Mo|Di|Mi|Do|Fr|Sa|So)\w*[.,]{0,2}\s+(?:den\s+)?)?)"
+    r"(?:\d{4}-)?\d{1,2}(?!\d)"
+)
+# La suite de la ligne, sans entrer dans un autre en-tête : « Le 3 mars me va. Le mar. 3… ».
+_REST = rf"(?:(?!{_REPLY_DATE})[^\n])"
+# « 10:02 », ou « 10 h 02 » au Québec.
+_HOUR = r"\d{1,2}\s?[:h]\s?\d{2}"
+_YEAR = r"20\d{2}"
+# « I wrote » : l'utilisateur parle de lui.
+_WROTE = (
+    r"\s(?:a\s+écrit|escribió|ha\s+scritto|(?<!\bI\s)(?<!\bwe\s)wrote"
+    r"|schrieb\s+(?!ich\b)[^:]{1,120})\s*:"
+)
 # Début d'un mail cité sous la réponse. Sans ancre de début de ligne : certaines
-# applis ne rendent pas le saut de ligne qui précède.
+# applis ne rendent pas le saut de ligne qui précède. `++` : sans ça, une longue ligne de
+# tirets ou d'espaces dans le mail cité figerait Iris.
 _QUOTE_START = re.compile(
-    r"Le (?:lun|mar|mer|jeu|ven|sam|dim|\d{1,2})[^\n]{0,120}? a écrit\s*:"
-    r"|On (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^\n]{0,120}? wrote:"
-    r"|-{2,}\s*(?:Message d['’]origine|Original Message|Message transféré|Forwarded message)"
+    # Avec l'heure, sur une ligne. Sinon, il faut que rien ne suive les deux points : « Le
+    # 12 mars 2024, la banque a écrit : les taux… » est une phrase de l'utilisateur.
+    rf"{_REPLY_DATE}{_REST}{{0,60}}?(?:{_HOUR}{_REST}{{0,200}}?{_WROTE}"
+    rf"|(?:{_HOUR}|{_YEAR}){_REST}{{0,200}}?(?:\n{_REST}{{0,200}}?)?{_WROTE}[^\S\n]*\n)"
+    r"|(?<!-)-{2,}+\s*+(?i:Message (?:d['’]origine|transféré)|(?:Original|Forwarded) Message"
+    r"|Mensaje (?:original|reenviado)|(?:Ursprüngliche|Weitergeleitete) Nachricht"
+    r"|Messaggio (?:originale|inoltrato))"
     r"|(?:^|\n)_{10,}"
-    r"|(?:^|\n)De\s?: [^\n]+\s+(?:Envoyé|Date)\s?:"
-    r"|(?:^|\n)From: [^\n]+\s+(?:Sent|Date):"
+    r"|(?:^|\n)(?:De|From|Von|Da)\s?:[^\n]*?\S\s++"
+    r"(?:Envoyé|Sent|Enviado(?: el)?|Gesendet|Inviato|Date|Fecha|Datum|Data)\s?:"
     r"|(?:^|\n)>"
 )
 

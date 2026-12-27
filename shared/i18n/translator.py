@@ -839,9 +839,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Le correcteur se prépare : environ 30 secondes.": (
         "The checker is getting ready: about 30 seconds."
     ),
-    "Le correcteur n'est pas installé ou n'a pas démarré. Éteins puis rallume le module. Si "
+    "La relecture n'a pas pu démarrer ou s'est arrêtée. Éteins puis rallume le module. Si "
     "ça ne suffit pas, réinstalle Iris.": (
-        "The checker isn't installed or didn't start. Turn the module off and on again. If "
+        "Proofreading couldn't start or has stopped. Turn the module off and on again. If "
         "that's not enough, reinstall Iris."
     ),
     # IA (shared/ask_ai.py)

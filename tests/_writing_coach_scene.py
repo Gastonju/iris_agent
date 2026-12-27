@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Protocol
 
+import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
@@ -30,8 +32,37 @@ class MakeCoach(Protocol):
     def __call__(self, *, ai_allowed: bool | None, improve_text: Improve = ...) -> WritingCoach: ...
 
 
-def never_ask(_text: str, _language: str, _polite_greeting: str) -> AiReview:
-    raise AssertionError("texte envoyé à l'IA")
+class ForbiddenAi:
+    """IA à qui rien ne doit parvenir.
+
+    Son erreur ne suffit pas à faire échouer un test : le module l'attrape. Elle compte donc
+    les textes reçus, et `nothing_was_sent` vérifie ce compte après chaque test.
+    """
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, _text: str, _language: str, _polite_greeting: str) -> AiReview:
+        self.calls += 1
+        raise AssertionError("texte envoyé à l'IA")
+
+    def check(self) -> None:
+        """Échoue si un texte est parti, même à l'instant, puis remet le compte à zéro."""
+        for thread in threading.enumerate():
+            if thread.name == "writing-ai":
+                thread.join(5)
+        calls, self.calls = self.calls, 0
+        assert calls == 0, "un texte est parti à l'IA sans que le test le prévoie"
+
+
+never_ask = ForbiddenAi()
+
+
+@pytest.fixture(autouse=True)
+def nothing_was_sent() -> Iterator[None]:
+    """À importer dans chaque fichier de tests qui se sert de `make_coach`."""
+    yield
+    never_ask.check()
 
 
 class SpyWatcher:

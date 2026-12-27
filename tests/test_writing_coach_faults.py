@@ -474,9 +474,107 @@ def test_the_quoted_mail_is_not_ours(quote: str) -> None:
     assert own_text(f"Bonjour, merci.\n{quote}").strip() == "Bonjour, merci."
 
 
-def test_ordinary_text_is_kept_whole() -> None:
-    text = "Le mardi je travaille.\nIl a écrit : bonjour.\nDe : rien"
+@pytest.mark.parametrize(
+    "header",
+    [
+        # Gmail
+        "Le mar. 3 mars 2026 à 10:02, Paul <p@x.fr> a écrit\xa0:",
+        "Le mar. 3 mars 2026, à 10\xa0h\xa002, Paul <p@x.fr> a écrit\xa0:",
+        "On Tue, 3 Mar 2026 at 10:02, Paul <p@x.fr> wrote:",
+        "El lun, 21 dic 2026 a las 10:02, Paul (<p@x.fr>) escribió:",
+        "Am Di., 3. März 2026 um 10:02 Uhr schrieb Paul <p@x.fr>:",
+        "Il giorno mar 3 mar 2026 alle ore 10:02 Paul <p@x.fr> ha scritto:",
+        # Apple Mail
+        "Le 21 déc. 2026 à 10:02, Paul <p@x.fr> a écrit :",
+        "On 21 Dec 2026, at 10:02, Paul wrote:",
+        "On Dec 21, 2026, at 10:02\u202fAM, Paul <p@x.fr> wrote:",
+        "El 21 dic 2026, a las 10:02, Paul <p@x.fr> escribió:",
+        # Thunderbird
+        "Le 21/12/2026 à 10:02, Paul a écrit :",
+        "On 12/21/26 10:02 AM, Paul wrote:",
+        "On 2026-12-21 10:02, Paul wrote:",
+        "El 21/12/2026 a las 10:02, Paul escribió:",
+        "Am 21.12.2026 um 10:02 schrieb Paul:",
+        "Il 21/12/2026 10:02, Paul ha scritto:",
+        # Yahoo et Proton
+        "Le mardi 3 mars 2026 à 10:02:15 UTC+1, Paul <p@x.fr> a écrit :",
+        "On Tuesday, March 3rd, 2026 at 10:02 AM, Paul <p@x.fr> wrote:",
+    ],
+)
+def test_the_header_of_a_reply_is_recognised(header: str) -> None:
+    """Même collé au reste : Firefox oublie parfois des retours à la ligne."""
+    for before, after in (("Merci, Léa\n\n", "\n\nJe vous envoi"), ("Merci, Léa", "Je vous envoi")):
+        assert own_text(f"{before}{header}{after}") == before
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "On Tue, Mar 3, 2026 at 10:02 AM Paul Martin Jr.\n<paul.martin@example.com> wrote:",
+        "Le mar. 3 mars 2026 à 10:02, Paul Martin <paul.martin@example.com> a\nécrit :",
+        "El mar, 3 mar 2026 a las 10:02, Paul Martin (<paul.martin@example.com>)\nescribió:",
+        "Am Di., 3. März 2026 um 10:02 Uhr schrieb Paul Martin <\npaul.martin@example.com>:",
+        "Le 3 mars 2026, Paul Martin\n<paul.martin@example.com> a écrit :",
+    ],
+)
+def test_a_header_cut_in_two_lines_is_recognised(header: str) -> None:
+    assert own_text(f"Merci.\n\n{header}\n\nJe vous envoi") == "Merci.\n\n"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "De: Paul\nEnviado el: martes, 3 de marzo de 2026 10:02\nPara: Léa",
+        "De: Paul\nFecha: martes, 3 de marzo de 2026, 10:02\nPara: Léa",
+        "Von: Paul\nGesendet: Dienstag, 3. März 2026 10:02\nAn: Léa",
+        "Da: Paul\nInviato: martedì 3 marzo 2026 10:02\nA: Léa",
+        "From: Paul <p@x.fr>\nSent: Tuesday, March 3, 2026 10:02 AM\nTo: Léa",
+        "-------- Original message --------\nFrom: Paul",
+        "-----Mensaje original-----\nDe: Paul",
+        "-----Ursprüngliche Nachricht-----\nVon: Paul",
+        "-----Messaggio originale-----\nDa: Paul",
+        "---------- Mensaje reenviado ---------\nDe: Paul",
+    ],
+)
+def test_the_block_above_an_outlook_mail_is_recognised(header: str) -> None:
+    assert own_text(f"Merci.\n{header}\nJe vous envoi").strip() == "Merci."
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Le mardi je travaille.\nIl a écrit : bonjour.\nDe : rien",
+        "On Monday I wrote: we are late.",
+        "On Monday I wrote:\nwe are late.",
+        "On Monday at 10:02 I wrote:\nwe are late.",
+        "On 3 March 2026 at 10:02 I wrote:\nwe are late.",
+        "On 12 March 2024, the bank wrote: rates will fall.",
+        "On page 3 of the 2026 report, the bank wrote:\nrates will fall.",
+        "On 3 occasions the bank wrote:\nrates will fall.",
+        "Le 12 mars 2024, la banque a écrit : les taux baissent.",
+        "Le rapport du 3 mars 2026 que Paul a écrit :\nil est long.",
+        "Le 3 mars à 10:02 je serai là.\nPaul a écrit : il vient aussi.",
+        "El lunes escribió: llego tarde.",
+        "Am 3. März 2026 um 10:02 schrieb ich: wir sind spät.",
+    ],
+)
+def test_ordinary_text_is_kept_whole(text: str) -> None:
     assert own_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["-" * 100_000, "\nDe : a" + " " * 100_000, "Le 3 mars à 10:02 " * 6_000],
+    ids=["tirets", "espaces", "dates"],
+)
+def test_a_strange_text_never_blocks_the_reading(text: str) -> None:
+    """Le mail cité vient de n'importe qui. Mal écrite, la recherche y passerait des minutes."""
+    assert own_text(text) == text
+
+
+def test_our_last_sentence_is_not_taken_for_the_header() -> None:
+    ours = "On 3 March 2026 at 10:02 works for me.\n"
+    assert own_text(f"{ours}On Tue, Mar 3, 2026 at 9:15 AM Paul wrote:\nhello") == ours
 
 
 def test_a_fault_never_shows_its_text_in_logs() -> None:
