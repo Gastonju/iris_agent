@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import groq
 import pytest
+from PySide6.QtCore import QTimer
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
 
@@ -414,6 +415,36 @@ def test_focus_guard_stays_off_in_the_chosen_mode_after_a_restart(
     assert (back_on.guard.is_running, back_on.guard.mode) == (True, mode)
     in_pomodoro = mode is FocusMode.POMODORO
     assert (back_on.guard.pomodoro_phase is PomodoroPhase.WORK) is in_pomodoro
+
+
+def test_quit_closes_iris_even_with_two_windows_open(
+    launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La première se cache au lieu de se fermer : Qt renonçait alors à quitter, sans rien dire."""
+    icons: list[dict[str, Callable[[], None]]] = []
+
+    class _TrayIcon(_FakeTrayIcon):
+        def __init__(self, *args: object, **kwargs: Callable[[], None]) -> None:
+            icons.append(kwargs)
+
+    monkeypatch.setattr(main, "AppTrayIcon", _TrayIcon)
+    _iris, window = launch()
+    # Deux fenêtres qui se cachent : Qt les ferme dans un ordre imprévisible, et la première
+    # suffisait à l'arrêter tant qu'une autre restait ouverte.
+    other = HomeWindow(minimize_to_tray_on_close=True)
+    window.setVisible(True)
+    other.setVisible(True)
+    still_running = 1
+    too_late = QTimer(singleShot=True, interval=2000)
+    too_late.timeout.connect(lambda: qt_app.exit(still_running))
+    too_late.start()
+    QTimer.singleShot(0, icons[-1]["on_quit"])
+
+    status = qt_app.exec()
+    too_late.stop()
+    other.hide()
+
+    assert status == 0
 
 
 def test_quitting_iris_is_not_switching_focus_guard_off(launch: _Launch) -> None:

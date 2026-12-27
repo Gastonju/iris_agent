@@ -656,7 +656,9 @@ def _start_app(
     tray_icon = AppTrayIcon(
         window.windowIcon(),
         on_open=_restore_window,
-        on_quit=app.quit,
+        # Pas `app.quit` : la fenêtre se cache au lieu de se fermer. Si une autre est ouverte (le
+        # Tutor, un panneau), Qt renonce alors à quitter, sans rien dire.
+        on_quit=lambda: app.exit(0),
         autostart_enabled_provider=is_autostart_enabled,
         on_autostart_toggled=set_autostart_enabled,
         on_show_picture=None if article_reader is None else article_reader.show_picture,
