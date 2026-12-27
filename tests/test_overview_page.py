@@ -80,9 +80,16 @@ class TestIdeas:
         _page(module)
         assert module.new_ideas == 0
 
+    def test_a_few_are_enough_here(self, make: Make) -> None:
+        many = tuple(idea(str(n), name=f"Company {n}") for n in range(1, 6))
+        said = shown_text(_page(make(ideas=many)))
+        assert "Company 3 (ABC)" in said and "Company 4" not in said
+        assert "Et 2 autres. Les sociétés sont par ordre alphabétique" in said
+        assert "autres. Les sociétés" not in shown_text(_page(make(ideas=many[:3])))
+
     def test_no_idea_is_explained(self, make: Make) -> None:
         said = shown_text(_page(make(ideas=())))
-        assert "Rien de solide cette semaine" in said and "Pétrole" in said
+        assert "Rien à étudier cette semaine" in said and "Pétrole" in said
 
 
 class TestTrends:
@@ -114,7 +121,7 @@ class TestPage:
 
     def test_nothing_received(self, make: Make) -> None:
         said = shown_text(_page(make(received=False)))
-        assert "Pas encore d'idées" in said and "Pas encore de tendances" in said
+        assert "Rien à étudier pour l'instant" in said and "Pas encore de tendances" in said
 
     def test_paused_then_switched_on_from_the_page(self, make: Make) -> None:
         module = make()
@@ -140,7 +147,7 @@ class TestPage:
         page = OverviewPage(
             theme_manager.current, make(), on_open=opened.append, on_search=searched.append
         )
-        for name in ("Tout voir : Idées", "Tout voir : Tendances"):
+        for name in ("Tout voir : Sociétés à étudier", "Tout voir : Tendances"):
             next(
                 b
                 for b in page.findChildren(type(shown_button(page, "Chercher")))

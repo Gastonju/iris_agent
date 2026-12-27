@@ -22,15 +22,13 @@ from modules.portfolio.entities.idea import (
     Theme,
 )
 from modules.portfolio.entities.statement import StatementHistory
-from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas
+from modules.portfolio.use_cases.find_ideas import find_ideas
 from tests._ideas import (
     FRENCH_DOCUMENT,
     LAST_DAY,
     candidate,
     foreign,
-    foreign_idea,
     half_years,
-    idea,
     listing,
     prices,
 )
@@ -196,22 +194,3 @@ class TestSteps:
     def test_american_search_does_not_need_exchange_rates(self) -> None:
         search = find_ideas([candidate("1"), foreign("2", 2)], TODAY)
         assert [found.company for found in search.ideas] == ["1"]
-
-
-class TestChoice:
-    """Trois idées au plus, prises d'abord dans des parties du monde différentes."""
-
-    @staticmethod
-    def _chosen(*ideas: Idea) -> str:
-        return "".join(shown.company for shown in choose_ideas(ideas))
-
-    def test_one_per_part_of_the_world_first(self) -> None:
-        american = [idea(str(n)) for n in range(1, 5)]
-        asian, french = foreign_idea("5", region=Region.ASIA), foreign_idea("6")
-        assert self._chosen(*american, asian, french) == "156"
-        assert self._chosen(*american, asian) == "152"
-        assert self._chosen(*american) == "123"
-
-    def test_another_continent_is_not_always_another_bet(self) -> None:
-        same = foreign_idea("3", region=Region.ASIA, moves_with=("1",))
-        assert self._chosen(idea("1"), idea("2"), same) == "12"

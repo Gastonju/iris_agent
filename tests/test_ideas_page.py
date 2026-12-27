@@ -1,4 +1,4 @@
-"""Tests de la page « Idées », de sa tuile et de son annonce sur l'Accueil."""
+"""Tests de la page « Sociétés à étudier », de sa tuile et de son annonce sur l'Accueil."""
 
 from __future__ import annotations
 
@@ -56,6 +56,7 @@ from tests._ideas import (
     edition,
     foreign_idea,
     idea,
+    proven_idea,
     tracked,
 )
 from tests._portfolio import pick, shown_button, shown_text, started_portfolio
@@ -82,9 +83,15 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
         today: date = TODAY,
         received: bool = True,
         in_dollars: IdeaBook | None = None,
+        stopped_on: date | None = None,
         **changes: object,
     ) -> Portfolio:
-        files = edition(tmp_path / f"robot{len(made)}", book(**changes), in_dollars=in_dollars)
+        files = edition(
+            tmp_path / f"robot{len(made)}",
+            book(**changes),
+            in_dollars=in_dollars,
+            stopped_on=stopped_on,
+        )
 
         folder = tmp_path / f"pc{len(made)}"
         module = started_portfolio(folder, files if received else None, today)
@@ -98,9 +105,9 @@ def make(qt_app: QApplication, tmp_path: Path) -> Iterator[Make]:
 
 
 def _page(module: Portfolio) -> PortfolioScreen:
-    """L'onglet « Idées », tel qu'il s'ouvre dans la fenêtre."""
+    """L'onglet « Sociétés à étudier », tel qu'il s'ouvre dans la fenêtre."""
     screen = PortfolioScreen(theme_manager.current, module, lambda: None)
-    shown_button(screen, "Idées").click()
+    shown_button(screen, "Sociétés à étudier").click()
     # Ce que fait l'application au tour de boucle suivant : l'onglet d'avant disparaît.
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     return screen
@@ -117,7 +124,9 @@ class TestIdeaCard:
             "160 M USD au trimestre fini le 30 septembre 2026, soit +60 % sur un an, après +50 %",
             "60,00 € le 24 décembre 2026, soit −40 % depuis les 100,00 € du 30 septembre 2026.",
             "20,0 % des ventes, contre 18,0 % un an plus tôt.",
-            "Ce qui contredit cette idée",
+            "Environ 5 000 € par jour en Europe.",
+            "Les arguments contre",
+            "Toutes les sociétés du même métier baissent",
             "Iris n'a pas trouvé pourquoi l'action a baissé",
             "moins de 30 % au prochain trimestre",
             "avant le 30 mars 2027 environ",
@@ -162,12 +171,14 @@ class TestIdeaCard:
         first = idea(moves_with=tuple(other.company for other in others))
         said = shown_text(_page(make(ideas=(first, *others))))
         assert "Même pari que T2, T3, T4, T5 et 2 autres : " in said
+        said = shown_text(_page(make(ideas=(first, *others[:5]))))
+        assert "Même pari que T2, T3, T4, T5, T6 : " in said
         said = shown_text(_page(make(ideas=(idea(moves_with=("2",)), others[0]))))
         assert "Même pari que T2 : " in said
 
     def test_neighbours_with_a_number_for_ticker_are_named(self, make: Make) -> None:
         """À Tokyo ou à Hong Kong, le code en bourse est un nombre."""
-        close = foreign_idea("2", ticker="6758", name="SONY GROUP", moves_with=("1",))
+        close = proven_idea("2", ticker="6758", name="SONY GROUP", moves_with=("1",))
         said = shown_text(_page(make(ideas=(idea(moves_with=("2",)), close))))
         assert "Même pari que SONY GROUP : " in said
 
@@ -181,28 +192,34 @@ class TestIdeaFromAbroad:
     """Moins de choses sont connues : la page le dit, au lieu de le cacher."""
 
     def test_what_is_different(self, make: Make) -> None:
-        said = shown_text(_page(make(ideas=(foreign_idea(),))))
+        said = shown_text(_page(make(ideas=(proven_idea(),))))
         for text in (
             "Allemagne",
             "160 M EUR au semestre fini le 30 juin 2026, soit +60 % sur un an, après +50 % au "
             "semestre d'avant.",
             "Avant intérêts et impôt, gains exceptionnels compris.",
-            "ne disent pas si elle a racheté d'autres sociétés",
             "Iris n'a lu aucune de ses annonces",
             "moins de 30 % au prochain semestre",
-            "Chiffres relevés par Sparcero, sans lien public ni date de sortie. Cours : Sparcero.",
+            "Chiffres relevés par Sparcero. Document officiel : ses comptes du 15 septembre 2026.",
             "Company fundamentals by Sparcero.",
             "Source: ECB statistics.",
         ):
             assert text in said, text
 
+    def test_a_company_that_cannot_be_checked_is_only_counted(self, make: Make) -> None:
+        """Une sur deux sortait « sans lien public ni date de sortie »."""
+        module = make(ideas=(idea(), foreign_idea("2", name="Maschinen AG")))
+        said = shown_text(_page(module))
+        assert "Maschinen AG" not in said
+        assert "Sans raison visible mais pas montrées : 1." in said
+        assert "pas montrées" not in shown_text(_page(make()))
+        assert module.book is not None and len(module.book.ideas) == 2
+
     def test_french_documents_are_one_click_away(self, make: Make) -> None:
         news = FRENCH_DOCUMENT.replace("rapport", "annonce")
-        french = foreign_idea(
+        french = proven_idea(
             country="France",
             region=Region.FRANCE,
-            accounts_day=date(2026, 9, 15),
-            accounts_source=FRENCH_DOCUMENT,
             announcement_day=date(2026, 10, 20),
             announcement_source=news,
         )
@@ -251,9 +268,14 @@ class TestNothingToShow:
 
     def test_no_idea_this_week(self, make: Make) -> None:
         said = shown_text(_page(make(ideas=())))
-        assert "Rien de solide cette semaine" in said
+        assert "Rien à étudier cette semaine" in said
         assert "Aucune société n'a passé le tri." in said
-        assert "Ce que les idées sont devenues" in said
+        assert "Ce que les sociétés trouvées sont devenues" in said
+
+    def test_companies_without_proof_are_not_passed_off_as_nothing_found(self, make: Make) -> None:
+        said = shown_text(_page(make(ideas=(foreign_idea(),))))
+        assert "Des sociétés ont passé le tri, mais il leur manque un document officiel" in said
+        assert "Aucune société n'a passé le tri." not in said
 
     def test_no_idea_in_the_chosen_themes(self, make: Make) -> None:
         module = make()
@@ -263,7 +285,7 @@ class TestNothingToShow:
         shown_button(page, "Santé").click()
         assert shown_button(page, "Filtrer (1)").isChecked()
         said = shown_text(page)
-        assert "Aucune idée dans tes choix en ce moment." in said and "60,00 €" not in said
+        assert "Aucune société dans tes choix en ce moment." in said and "60,00 €" not in said
         shown_button(page, "Électronique").click()
         assert "60,00 €" in shown_text(page)
         assert shown_button(page, "Santé").isChecked()
@@ -279,12 +301,12 @@ class TestNothingToShow:
 
     def test_nothing_received(self, make: Make) -> None:
         said = shown_text(_page(make(received=False)))
-        assert "Pas encore d'idées" in said and DISCLAIMER in said
+        assert "Rien à étudier pour l'instant" in said and DISCLAIMER in said
 
     def test_still_starting(self, make: Make) -> None:
         module = make(received=False)
         module._has_asked = False
-        assert "Iris va chercher les idées…" in shown_text(_page(module))
+        assert "Iris va chercher les sociétés à étudier…" in shown_text(_page(module))
 
     def test_paused_then_switched_on_from_the_page(self, make: Make) -> None:
         module = make()
@@ -297,8 +319,9 @@ class TestNothingToShow:
     def test_ideas_worth_nothing_are_withdrawn_and_the_record_stays(self, make: Make) -> None:
         year_ago = TODAY - timedelta(days=365)
         old = tuple(tracked(str(n), found_on=year_ago, price_day=year_ago) for n in range(20))
-        said = shown_text(_page(make(tracked=old)))
-        assert "Iris ne propose plus d'idées" in said and "60,00 €" not in said
+        said = shown_text(_page(make(tracked=old, stopped_on=LAST_DAY)))
+        assert "Iris ne montre plus de sociétés à étudier" in said and "60,00 €" not in said
+        assert "Décidé le 24 décembre 2026" in said
         assert "Écart moyen avec lui : −12,0 points." in said
         assert "Tes thèmes" not in said
 
@@ -327,18 +350,18 @@ class TestSearch:
 
     def test_a_market_without_data_is_said(self, make: Make) -> None:
         said = shown_text(_page(make(steps={Market.AMERICAN: SearchSteps(1_005, 263, 98)})))
-        missing = "Des données ont manqué ce jour-là : aucune idée n'y a été cherchée."
+        missing = "Des données ont manqué ce jour-là : Iris n'y a rien cherché."
         assert said.index("Dans le reste du monde") < said.index(missing)
 
     def test_choosing_a_part_of_the_world(self, make: Make) -> None:
-        page = _page(make(ideas=(idea(), foreign_idea("2", name="Maschinen AG"))))
+        page = _page(make(ideas=(idea(), proven_idea("2", name="Maschinen AG"))))
         assert "Maschinen AG" in shown_text(page)
         shown_button(page, "Filtrer").click()
         shown_button(page, "États-Unis").click()
         assert "Maschinen AG" not in shown_text(page)
         shown_button(page, "France").click()
         shown_button(page, "États-Unis").click()
-        assert "Aucune idée dans tes choix en ce moment." in shown_text(page)
+        assert "Aucune société dans tes choix en ce moment." in shown_text(page)
 
 
 class TestCurrency:
@@ -422,7 +445,7 @@ class TestRecord:
         page = _page(make(tracked=(fresh,)))
         said = shown_text(page)
         assert said.splitlines().count("trop tôt") == 2 and "0 %" not in said.split("depuis")[-1]
-        assert "aucun cours n'est encore sorti depuis qu'Iris a trouvé cette idée" in said
+        assert "aucun cours n'est encore sorti depuis qu'Iris a trouvé cette société" in said
         moved = replace(fresh, price_day=LAST_DAY - timedelta(days=1))
         assert "trop tôt" not in shown_text(_page(make(tracked=(moved,)))).lower()
         silent = replace(fresh, is_stale=True)
@@ -433,16 +456,16 @@ class TestRecord:
         module = make(tracked=many)
         page = _page(module)
         assert "(T29)" in shown_text(page) and "(T0)" not in shown_text(page)
-        shown_button(page, "Voir les 30 idées").click()
+        shown_button(page, "Voir les 30 sociétés").click()
         assert "(T0)" in shown_text(page)
         module.changed.emit()
         assert "(T0)" in shown_text(page)
 
     def test_it_never_concludes_too_early(self, make: Make) -> None:
-        assert record_text(make(tracked=()).record) == "Aucune idée n'est encore sortie."
+        assert record_text(make(tracked=()).record) == "Aucune société n'a encore été trouvée."
         early = record_text(make().record)
         assert early == (
-            "Idées trouvées depuis le début : 1. Aucune société n'a encore publié ses comptes "
+            "Sociétés trouvées depuis le début : 1. Aucune société n'a encore publié ses comptes "
             "suivants. Aucune n'a encore été suivie un an. C'est encore trop peu pour conclure : "
             "la chance peut tout expliquer."
         )
@@ -451,8 +474,9 @@ class TestRecord:
         assert "trop peu" in record_text(make(tracked=(good,) * 19).record)
         enough = record_text(make(tracked=(good,) * 20).record)
         assert enough == (
-            "Idées trouvées depuis le début : 20. Comptes suivants connus pour 20 : la croissance "
-            "a tenu 20 fois. Suivies un an : 20, dont 20 qui ont fait mieux que le fonds Monde. "
+            "Sociétés trouvées depuis le début : 20. Comptes suivants connus pour 20 : la "
+            "croissance a tenu 20 fois. Suivies un an : 20, dont 20 qui ont fait mieux que le "
+            "fonds Monde. "
             "Écart moyen avec lui : +8,0 points."
         )
         doubtful = (replace(good, is_stale=True), *(good,) * 19)
@@ -466,19 +490,19 @@ class TestWindow:
 
     def test_new_ideas_are_announced_until_the_page_is_opened(self, make: Make) -> None:
         window = HomeWindow(portfolio=make(ideas=(idea("1"), idea("2"))))
-        assert "2 nouvelles idées à étudier" in shown_text(window)
+        assert "2 nouvelles sociétés à étudier" in shown_text(window)
         shown_button(window, "Voir").click()
         assert window._active_screen == SCREEN_PORTFOLIO_DETAIL
         assert window.findChildren(PortfolioScreen)
         window._navigate(SCREEN_HOME)
-        assert "nouvelles idées" not in shown_text(window)
+        assert "nouvelles sociétés" not in shown_text(window)
 
     def test_the_announcement_names_no_company(self, make: Make) -> None:
-        """Une société n'est nommée qu'avec ce qui contredit l'idée."""
+        """Une société n'est nommée qu'avec les arguments contre elle."""
         module = make()
         card = build_new_ideas_card(theme_manager.current, module, lambda: None)
         assert card is not None
-        assert "Une nouvelle idée à étudier" in shown_text(card)
+        assert "Une nouvelle société à étudier" in shown_text(card)
         assert "Company" not in shown_text(card) and "ABC" not in shown_text(card)
 
     def test_the_page_is_not_rebuilt_while_it_is_read(self, make: Make) -> None:
@@ -498,7 +522,7 @@ class TestWindow:
     def test_the_tile_counts_the_ideas_and_opens_the_page(self, make: Make) -> None:
         module = make(ideas=(idea("1"), idea("2")))
         tile = ideas_tile(module)
-        assert (tile.metric, tile.metric_label) == ("2", "idées à étudier")
+        assert (tile.metric, tile.metric_label) == ("2", "sociétés à étudier")
         window = HomeWindow(portfolio=module)
         assert window._tile_statuses()[PORTFOLIO_KEY] == tile
         window._on_tile_opened(PORTFOLIO_KEY)
@@ -570,7 +594,7 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
     translator.set_language("en")
     module = make(ideas=(_complete_idea(),))
     screen = PortfolioScreen(THEMES[theme_name], module, lambda: None)
-    shown_button(screen, "Ideas").click()
+    shown_button(screen, "Companies to study").click()
     said = shown_text(screen)
     for text in (
         "€60.00 on 24 December 2026: −40% since the €100.00 of 30 September 2026.",

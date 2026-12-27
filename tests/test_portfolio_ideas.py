@@ -12,6 +12,7 @@ from modules.portfolio.entities.company_accounts import Figure, Rejection
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.idea import (
     Announcement,
+    Argument,
     Candidate,
     Doubt,
     Idea,
@@ -38,9 +39,11 @@ from tests._ideas import (
     LAST_DAY,
     MICROSOFT,
     candidate,
+    foreign_idea,
     idea,
     listing,
     prices,
+    proven_idea,
     quarters,
 )
 from tests._statements import TODAY, filed_quarters, filed_years
@@ -389,21 +392,19 @@ class TestDoubts:
 
 
 class TestChoice:
-    """Trois idées au plus, jamais deux fois le même pari, et le même ordre pour tous."""
+    """Dix au plus, toutes avec leurs preuves, par ordre alphabétique : jamais un classement."""
 
     def test_order(self) -> None:
         backlog = quarters({"order_backlog": 30 * _M}, {"order_backlog": 20 * _M})
         raised = _said("Raises full-year guidance")
-        large = quarters(sales=tuple(2 * sale for sale in (160, 150, 140, 130, *(100,) * 5)))
         candidates = [
-            candidate("plain", 1),
-            candidate("large", 2, history=large),
-            candidate("raised", 3, announcements=raised),
-            candidate("both", 4, announcements=raised, history=backlog),
+            candidate("1", 1, name="beta"),
+            candidate("2", 2, name="Alpha", announcements=raised, history=backlog),
+            candidate("3", 3, name="Gamma", announcements=raised),
         ]
-        expected = ["both", "raised", "large", "plain"]
         for given in (candidates, candidates[::-1]):
-            assert [found.company for found in find_ideas(given, TODAY).ideas] == expected
+            found = find_ideas(given, TODAY).ideas
+            assert [shown.name for shown in found] == ["Alpha", "beta", "Gamma"]
 
     def test_shares_that_move_together_are_one_bet(self) -> None:
         twins = [candidate("1", 1), candidate("2", 1), candidate("3", 7)]
@@ -416,16 +417,47 @@ class TestChoice:
         search = find_ideas([candidate("1", 1), candidate("2", listings=(short,))], TODAY)
         assert [found.moves_with for found in search.ideas] == [("2",), ("1",)]
 
-    def test_three_at_most_and_different(self) -> None:
+    def test_ten_at_most_the_latest_accounts_then_by_name(self) -> None:
+        first = date(2026, 11, 1)
         ideas = [
-            idea("1", moves_with=("2",)),
-            idea("2", moves_with=("1", "3")),
-            idea("3", moves_with=("2",)),
-            idea("4"),
-            idea("5"),
+            idea(str(n), name=f"Company {chr(76 - n)}", accounts_day=first + timedelta(n % 12))
+            for n in range(12)
         ]
-        assert [found.company for found in choose_ideas(ideas)] == ["1", "3", "4"]
+        shown = choose_ideas(ideas)
+        # Les deux comptes les plus anciens sont laissés, et l'ordre est celui des noms.
+        assert [found.name[-1] for found in shown] == list("ABCDEFGHIJ")
+        assert choose_ideas(reversed(ideas)) == shown
         assert choose_ideas([]) == ()
+
+    def test_two_that_move_together_are_both_shown(self) -> None:
+        # En choisir une serait la dire meilleure que l'autre : la page dit que c'est un seul pari.
+        twins = (idea("1", moves_with=("2",)), idea("2", moves_with=("1",)))
+        assert choose_ideas(twins) == twins
+
+    @pytest.mark.parametrize(
+        "doubts",
+        [
+            (Doubt.UNKNOWN_CAUSE,),
+            (Doubt.UNREAD_NEWS,),
+            (Doubt.MAYBE_BOUGHT, Doubt.UNREAD_NEWS),
+            (Doubt.UNKNOWN_CAUSE, Doubt.NEEDS_UPDATE),
+        ],
+    )
+    def test_not_knowing_is_not_an_argument(self, doubts: tuple[Doubt, ...]) -> None:
+        vague = tuple(Argument(doubt) for doubt in doubts)
+        assert choose_ideas([idea(arguments=vague)]) == ()
+        real = (Argument(Doubt.PILING_STOCKS, 0.9), *vague)
+        assert len(choose_ideas([idea(arguments=real)])) == 1
+
+    def test_a_company_without_its_official_document_is_not_shown(self) -> None:
+        real = (Argument(Doubt.WHOLE_SECTOR, -0.4),)
+        assert choose_ideas([foreign_idea(arguments=real)]) == ()
+        shown = proven_idea()
+        assert choose_ideas([shown]) == (shown,)
+
+    def test_what_is_traded_in_a_day(self) -> None:
+        found = _only(candidate())
+        assert found.traded_a_day == 5_000.0
 
 
 class TestPrices:

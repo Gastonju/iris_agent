@@ -2,8 +2,8 @@ import QtQuick
 
 // Scène du module Portfolio (écran "Les modules", étape 3 de la
 // passation) : une société dont les ventes montent et dont l'action baisse,
-// les tendances que le module suit aussi, puis ce qui contredit l'idée,
-// montré aussi gros que l'idée elle-même.
+// les tendances que le module suit aussi, puis les arguments contre elle,
+// montrés aussi gros que ses chiffres.
 // Données fictives, signalées comme telles ("Exemple fictif") — voir la
 // passation, règle sur Portfolio et Finance Tracker.
 Item {
@@ -149,7 +149,7 @@ Item {
             spacing: 3
 
             AppText {
-                text: Tr.translate("Ce qui contredit cette idée")
+                text: Tr.translate("Les arguments contre")
                 font.pixelSize: 15
                 font.weight: Font.Bold
             }

@@ -505,7 +505,7 @@ class TestModuleScenes:
     def test_portfolio_shows_the_figures_it_draws_and_what_speaks_against_them(
         self, root: QQuickItem
     ) -> None:
-        """Les pourcentages écrits sont ceux des barres, et l'idée n'est jamais montrée seule."""
+        """Les pourcentages écrits sont ceux des barres, et les arguments contre sont là."""
         getattr(root, "goToStep")(1)
         screen = _find_modules_screen(root)
         getattr(screen, "selectModule")(5)
@@ -517,7 +517,7 @@ class TestModuleScenes:
         assert f"+{sales[-1] / sales[0] - 1:.0%}".replace("%", " % en un an") in said
         fall = 1 - prices[-1] / max(prices)
         assert f"−{fall:.0%}".replace("%", " % depuis son plus haut") in said
-        assert {"Exemple fictif", "Ce qui contredit cette idée"} <= said
+        assert {"Exemple fictif", "Les arguments contre"} <= said
         assert "Et le risque de ton portefeuille, les tendances, l'actualité et l'économie." in said
 
 

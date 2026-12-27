@@ -208,8 +208,9 @@ def idea(company: str = "1", **changes: object) -> Idea:
         price=60.0,
         high_day=date(2026, 9, 30),
         high=100.0,
-        arguments=(Argument(Doubt.UNKNOWN_CAUSE),),
+        arguments=(Argument(Doubt.WHOLE_SECTOR, -0.35), Argument(Doubt.UNKNOWN_CAUSE)),
         next_accounts_by=date(2027, 3, 30),
+        traded_a_day=5_000.0,
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 
@@ -231,6 +232,16 @@ def foreign_idea(company: str = "1", **changes: object) -> Idea:
         arguments=(Argument(Doubt.MAYBE_BOUGHT), Argument(Doubt.UNREAD_NEWS)),
     )
     return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def proven_idea(company: str = "1", **changes: object) -> Idea:
+    """Idée hors des États-Unis qui a de quoi être montrée : un document, et un vrai argument."""
+    proofs = {
+        "accounts_day": date(2026, 9, 15),
+        "accounts_source": FRENCH_DOCUMENT,
+        "arguments": (Argument(Doubt.WHOLE_SECTOR, -0.35), Argument(Doubt.UNREAD_NEWS)),
+    }
+    return foreign_idea(company, **(proofs | changes))
 
 
 def tracked(company: str = "1", **changes: object) -> TrackedIdea:
@@ -275,7 +286,7 @@ def first_version(content: IdeaBook) -> dict[str, Any]:
             for row in new[key]
         ]
     for row in old["ideas"]:
-        for name in ("market", "region", "country", "theme"):
+        for name in ("market", "region", "country", "theme", "traded_a_day"):
             del row[name]
         row["sic"] = "3674"
     return old
@@ -293,6 +304,7 @@ def edition(
     rates: Mapping[date, Mapping[str, float]] | None = None,
     companies: Iterable[ListedCompany] | None = None,
     young: YoungBook | None = None,
+    stopped_on: date | None = None,
 ) -> Path:
     """Prépare une édition comme la tâche de nuit : le manifeste et les fichiers qu'il cite."""
     books = {Currency.EURO: content}
@@ -300,7 +312,7 @@ def edition(
         books[Currency.DOLLAR] = in_dollars
     prepared, staged = directory / "prepared", directory / generation
     prepared.mkdir(parents=True, exist_ok=True)
-    write_json(prepared / IDEAS.file_name(), write_books(books))
+    write_json(prepared / IDEAS.file_name(), write_books(books, stopped_on))
     if trends is not None:
         write_json(prepared / TRENDS.file_name(), write_trends(trends))
     if news is not None:

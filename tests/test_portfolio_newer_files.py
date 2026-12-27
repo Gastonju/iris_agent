@@ -97,7 +97,8 @@ class TestAdditions:
     @_each_file
     def test_one_field_less_is_refused(self, name: str) -> None:
         content, read = _content(name)
-        for field in content:
+        # Les premiers fichiers d'idées n'avaient pas de date d'arrêt : ils doivent rester lisibles.
+        for field in content.keys() - {"stopped_on"}:
             with pytest.raises((ValueError, KeyError)):
                 read({key: value for key, value in content.items() if key != field}, TODAY)
 

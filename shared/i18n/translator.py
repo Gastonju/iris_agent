@@ -244,7 +244,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont l'action a "
-        "beaucoup baissé sans raison visible, avec leurs sources, ce qui contredit l'idée et le "
+        "beaucoup baissé sans raison visible, avec leurs sources, les arguments contre et le "
         "bilan des anciennes. Fait la fiche d'une société, à garder en PDF. Mesure ton "
         "portefeuille, entré à la main ou depuis le relevé de n'importe quel courtier : ce qu'il "
         "vaut, son risque, de quelles monnaies il dépend ; il reste chiffré sur ton PC. Montre "
@@ -254,7 +254,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "conseiller financier."
     ): (
         "Looks all over the world for companies whose sales are rising fast and whose share price "
-        "has fallen a lot for no visible reason, with their sources, what speaks against the idea "
+        "has fallen a lot for no visible reason, with their sources, the case against them "
         "and how past ones turned out. Builds a company sheet you can keep as a PDF. Measures "
         "your portfolio, typed in or read from any broker's statement: what it is worth, its "
         "risk, which currencies it depends on; it stays encrypted on your PC. Also shows the "
@@ -1521,11 +1521,18 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "study plan, a mind map, a podcast, quizzes and flashcards, and explains it to you. Your "
         "courses, flashcards and weak spots stay on your computer."
     ),
-    # Page « Idées » (shared/launcher/ideas_page.py)
-    "Idées": "Ideas",
-    "Leurs ventes montent fort, leur action a beaucoup baissé, et Iris n'a pas trouvé pourquoi.": (
+    # Page « Sociétés à étudier » (shared/launcher/ideas_page.py)
+    "Sociétés à étudier": "Companies to study",
+    (
+        "Leurs ventes montent fort, leur action a beaucoup baissé, et Iris n'a pas trouvé "
+        "pourquoi. Dix au plus, par ordre alphabétique : ce n'est pas un classement."
+    ): (
         "Their sales are rising fast, their share price has fallen a lot, and Iris did not find "
-        "out why."
+        "out why. Ten at most, in alphabetical order: this is not a ranking."
+    ),
+    "Échanges": "Trading",
+    "Environ {amount} par jour en Europe. Moins il y en a, moins ce cours est sûr.": (
+        "About {amount} a day in Europe. The less there is, the less reliable this price."
     ),
     "Filtrer": "Filter",
     "États-Unis": "United States",
@@ -1632,21 +1639,21 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Elle a des dettes, et aucun résultat pour les rembourser.": (
         "It has debts, and no earnings to pay them back."
     ),
-    "idée à étudier": "idea to look into",
-    "idées à étudier": "ideas to look into",
-    "Une nouvelle idée à étudier": "One new idea to look into",
-    "{n} nouvelles idées à étudier": "{n} new ideas to look into",
-    "Avec leurs sources et ce qui les contredit.": (
-        "With their sources and what speaks against them."
-    ),
+    "société à étudier": "company to study",
+    "sociétés à étudier": "companies to study",
+    "Une nouvelle société à étudier": "One new company to study",
+    "{n} nouvelles sociétés à étudier": "{n} new companies to study",
+    "Avec leurs sources et les arguments contre.": "With their sources and the case against.",
     "Voir": "View",
     "{n}\u202f%": "{n}%",
     "{n} Md {currency}": "{n}bn {currency}",
     "{n} M {currency}": "{n}m {currency}",
     "Portfolio est en pause": "Portfolio is paused",
-    "Iris ne va plus chercher d'idées.": "Iris no longer looks for ideas.",
-    "Iris va chercher les idées…": "Iris is fetching the ideas…",
-    "Pas encore d'idées": "No ideas yet",
+    "Iris ne va plus chercher de sociétés à étudier.": (
+        "Iris no longer looks for companies to study."
+    ),
+    "Iris va chercher les sociétés à étudier…": "Iris is fetching the companies to study…",
+    "Rien à étudier pour l'instant": "Nothing to study yet",
     (
         "Iris n'a rien reçu pour l'instant. Il réessaiera tout seul dans quelques heures, si ton "
         "ordinateur est connecté à Internet."
@@ -1654,25 +1661,43 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Iris has not received anything yet. It will try again by itself in a few hours, if your "
         "computer is connected to the Internet."
     ),
-    "Rien de solide cette semaine": "Nothing solid this week",
-    "Aucune idée dans tes choix en ce moment. C'est normal : Iris préfère se taire.": (
-        "No idea among your choices right now. That's normal: Iris would rather stay quiet."
+    "Rien à étudier cette semaine": "Nothing to study this week",
+    "Aucune société dans tes choix en ce moment. C'est normal.": (
+        "No company among your choices right now. That's normal."
+    ),
+    (
+        "Des sociétés ont passé le tri, mais il leur manque un document officiel ou un argument "
+        "précis contre elles : sans l'un des deux, tu ne pourrais pas juger."
+    ): (
+        "Some companies made it through the checks, but lack an official document or a specific "
+        "argument against them: without either, you would have nothing to judge by."
+    ),
+    (
+        "Sans raison visible mais pas montrées : {n}. Il leur manque un document officiel, ou un "
+        "argument précis contre elles. Elles sont suivies dans le bilan, comme les autres."
+    ): (
+        "No visible reason, but not shown: {n}. They lack an official document, or a specific "
+        "argument against them. They are followed in the record, like the others."
     ),
     "Aucune société n'a passé le tri. C'est normal : Iris préfère se taire.": (
         "No company made it through the checks. That's normal: Iris would rather stay quiet."
     ),
     "Des cours trop vieux": "Prices are too old",
     (
-        "Les derniers cours reçus datent du {day}. Les idées reviendront avec des cours plus "
-        "récents."
-    ): ("The latest prices received date from {day}. Ideas will be back with more recent prices."),
-    "Iris ne propose plus d'idées": "Iris no longer suggests ideas",
-    (
-        "Suivies pendant un an, elles n'ont pas fait mieux qu'un simple fonds qui achète le monde "
-        "entier. Leur bilan complet reste affiché dans « Idées »."
+        "Les derniers cours reçus datent du {day}. Les sociétés à étudier reviendront avec des "
+        "cours plus récents."
     ): (
-        "Followed for a year, they did no better than a simple fund that buys the whole world. "
-        'Their full record stays in "Ideas".'
+        "The latest prices received date from {day}. The companies to study will be back with "
+        "more recent prices."
+    ),
+    "Iris ne montre plus de sociétés à étudier": "Iris no longer shows companies to study",
+    (
+        "Décidé le {day} : suivies pendant un an, elles n'avaient pas fait mieux qu'un simple "
+        "fonds qui achète le monde entier. Leur bilan complet reste affiché dans « Sociétés à "
+        "étudier »."
+    ): (
+        "Decided on {day}: followed for a year, they had done no better than a simple fund that "
+        'buys the whole world. Their full record stays in "Companies to study".'
     ),
     "Ventes": "Sales",
     (
@@ -1710,8 +1735,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Commandes": "Orders",
     "Direction": "Management",
     "Elle dit avoir relevé ses prévisions.": "It says it has raised its forecast.",
-    "Ce qui contredit cette idée": "What speaks against this idea",
-    "Ce qui prouverait qu'elle est fausse": "What would prove it wrong",
+    "Les arguments contre": "The case against",
+    "Ce qui montrerait que sa croissance ne tient pas": (
+        "What would show that its growth is not holding"
+    ),
     (
         "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
         "doivent sortir avant le {day} environ."
@@ -1733,9 +1760,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "D'après {accounts} et {announcement}.": "Based on {accounts} and {announcement}.",
     "Chiffres relevés par Sparcero. Document officiel : {accounts}.": (
         "Figures taken by Sparcero. Official document: {accounts}."
-    ),
-    "Chiffres relevés par Sparcero, sans lien public ni date de sortie.": (
-        "Figures taken by Sparcero, with no public link or release date."
     ),
     "À lire aussi, car Iris ne l'a pas lue : {announcement}.": (
         "Also worth reading, as Iris has not read it: {announcement}."
@@ -1760,8 +1784,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "whose share price has fallen a lot, with recent accounts"
     ),
     "dont les ventes montent en plus fort": "whose sales are also rising fast",
-    "Des données ont manqué ce jour-là : aucune idée n'y a été cherchée.": (
-        "Some data was missing that day: no idea was looked for there."
+    "Des données ont manqué ce jour-là : Iris n'y a rien cherché.": (
+        "Some data was missing that day: Iris did not search there."
     ),
     "Ce qui a écarté les autres (parfois plusieurs raisons à la fois) :": (
         "What ruled out the others (sometimes several reasons at once):"
@@ -1775,21 +1799,23 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Iris part des actions qui ont un cours en euros, et lit les comptes de celles qui ont "
-        "beaucoup baissé, 300 au plus. Ces chiffres sont relevés par Sparcero dans les rapports, "
-        "chaque semestre. Iris n'y lit aucune annonce."
+        "beaucoup baissé, 300 au plus : les moins échangées sont laissées de côté. Ces chiffres "
+        "sont relevés par Sparcero dans les rapports, chaque semestre. Iris n'y lit aucune annonce."
     ): (
         "Iris starts from shares that have a price in euros, and reads the accounts of those that "
-        "have fallen a lot, 300 at most. Sparcero takes these figures from the reports, every "
-        "half-year. Iris reads no announcements there."
+        "have fallen a lot, 300 at most: the least traded are left out. Sparcero takes these "
+        "figures from the reports, every half-year. Iris reads no announcements there."
     ),
-    "Ce que les idées sont devenues": "What became of the ideas",
-    "Voir les {n} idées": "View all {n} ideas",
+    "Ce que les sociétés trouvées sont devenues": "What became of the companies found",
+    "Voir les {n} sociétés": "View all {n} companies",
     (
-        "Toutes les idées du tri sont suivies un an, pas seulement les trois affichées. Le fonds "
-        "Monde achète plus de mille grandes sociétés. L'action est comptée sans ses dividendes."
+        "Toutes les sociétés du tri sont suivies un an, pas seulement celles affichées. Le fonds "
+        "Monde achète plus de mille grandes sociétés. L'action est comptée sans ses dividendes, "
+        "alors que le fonds garde les siens : la comparaison est un peu sévère avec elle."
     ): (
-        "Every idea on the list is followed for a year, not just the three shown. The World fund "
-        "buys more than a thousand large companies. Share price changes leave out dividends."
+        "Every company found is followed for a year, not just those shown. The World fund buys "
+        "more than a thousand large companies. Share price changes leave out dividends, while the "
+        "fund keeps its own: the comparison is a little harsh on the share."
     ),
     "Société": "Company",
     "Trouvée le": "Found on",
@@ -1797,8 +1823,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Action depuis": "Share since",
     "Fonds Monde depuis": "World fund since",
     "trop tôt": "too early",
-    "« Trop tôt » : aucun cours n'est encore sorti depuis qu'Iris a trouvé cette idée.": (
-        '"Too early": no new price has come out since Iris found this idea.'
+    "« Trop tôt » : aucun cours n'est encore sorti depuis qu'Iris a trouvé cette société.": (
+        '"Too early": no new price has come out since Iris found this company.'
     ),
     "pas encore sortis": "not out yet",
     "pas calculables": "cannot be computed",
@@ -1817,8 +1843,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "With a date: Iris has received no price for this share since that day."
     ),
     "Résultat incertain pour {n}, compté quand même.": "Uncertain result for {n}, still counted.",
-    "Aucune idée n'est encore sortie.": "No idea has come out yet.",
-    "Idées trouvées depuis le début : {n}.": "Ideas found since the start: {n}.",
+    "Aucune société n'a encore été trouvée.": "No company has been found yet.",
+    "Sociétés trouvées depuis le début : {n}.": "Companies found since the start: {n}.",
     "Comptes suivants connus pour {n} : la croissance a tenu {held} fois.": (
         "Next accounts known for {n}: growth held {held} times."
     ),
@@ -1842,8 +1868,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Find a share or an ETF: its name, or its ISIN code"
     ),
     "Chercher": "Search",
-    "Iris ne va plus chercher ni idées, ni tendances.": "Iris no longer looks for ideas or trends.",
-    "Idées à étudier": "Ideas to study",
+    "Iris ne va plus chercher ni sociétés, ni tendances.": (
+        "Iris no longer looks for companies or trends."
+    ),
+    "Et {n} autres. Les sociétés sont par ordre alphabétique, sans classement.": (
+        "And {n} more. Companies are in alphabetical order, not ranked."
+    ),
     "Ventes : {growth} sur un an.\nAction : {fall} depuis son plus haut, au {day}.": (
         "Sales: {growth} in a year.\nShare price: {fall} from its high, as of {day}."
     ),
@@ -2566,8 +2596,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Date d'achat, si tu la connais": "Purchase date, if you know it",
     "De quelles monnaies il dépend": "Which currencies it depends on",
     "Devise": "Currency",
-    "Devise des cours, des idées, des tendances et du portefeuille": (
-        "Currency of prices, ideas, trends and the portfolio"
+    "Devise des cours, des sociétés, des tendances et du portefeuille": (
+        "Currency of prices, companies, trends and the portfolio"
     ),
     "Devise payée": "Currency paid",
     "Diversification": "Diversification",
@@ -2675,8 +2705,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Yours: {own}. A World fund's, over the same weeks: {world}."
     ),
     "Lecture du relevé…": "Reading the statement…",
-    "Les idées sont cherchées en euros et en dollars. Voici la liste en euros.": (
-        "Ideas are searched in euros and US dollars. Here is the list in euros."
+    "Iris cherche en euros et en dollars. Voici la liste en euros.": (
+        "Iris searches in euros and US dollars. Here is the list in euros."
     ),
     "Mouvement quand un fonds Monde bouge de 10 %": "Move when a World fund moves by 10%",
     "Mouvements": "Moves",
@@ -3431,13 +3461,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à "
         "2025. Sur les 105 sociétés américaines trouvées, 37 seulement ont fait mieux, un an "
         "après, qu'un fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 15 points de "
-        "moins, et une sur cinq a perdu la moitié de sa valeur. Ce sont des sociétés à étudier, "
-        "pas de bonnes affaires."
+        "moins (marge d'erreur : de 4 à 26), et une sur cinq a perdu la moitié de sa valeur. Avec "
+        "les dividendes, l'écart serait un peu plus grand. Ce sont des sociétés à étudier, pas de "
+        "bonnes affaires."
     ): (
         "Before you read: Iris ran this search again on the past, month by month, from 2012 to "
         "2025. Of the 105 US companies it found, only 37 did better a year later than a fund that "
-        "tracks the 500 largest. On average they did 15 points worse, and one in five lost half "
-        "its value. These are companies to study, not bargains."
+        "tracks the 500 largest. On average they did 15 points worse (margin of error: 4 to 26), "
+        "and one in five lost half its value. With dividends, the gap would be slightly wider. "
+        "These are companies to study, not bargains."
     ),
     (
         "Refait sur le passé, ce tri a donné en moyenne de moins bons résultats qu'un fonds large. "

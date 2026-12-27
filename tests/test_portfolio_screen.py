@@ -123,7 +123,7 @@ class TestTabs:
         ]
         assert [button.accessibleName() for button in see_all] == [
             "Tout voir : Ton portefeuille",
-            "Tout voir : Idées",
+            "Tout voir : Sociétés à étudier",
             "Tout voir : Tendances",
             "Tout voir : Actualité",
         ]
@@ -153,7 +153,7 @@ class TestTabs:
             new.replace(tmp_path / "robot" / "20261226T041755Z" / new.name)
         module._ask()
         assert module.new_ideas == 1
-        shown_button(screen, "Idées").click()
+        shown_button(screen, "Sociétés à étudier").click()
         assert module.new_ideas == 0
 
     def test_the_state_of_the_module_follows_what_it_does(self, module: Portfolio) -> None:

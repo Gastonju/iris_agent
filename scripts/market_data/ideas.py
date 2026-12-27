@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from modules.portfolio.adapters.published_accounts import (
@@ -21,7 +21,12 @@ from modules.portfolio.adapters.published_accounts import (
     read_company,
 )
 from modules.portfolio.adapters.published_companies import UnreadableCompanies, read_origins
-from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books, write_books
+from modules.portfolio.adapters.published_ideas import (
+    UnreadableIdeas,
+    read_books,
+    read_stop,
+    write_books,
+)
 from modules.portfolio.adapters.published_prices import UnreadablePrices, read_jumps
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
@@ -36,7 +41,7 @@ from modules.portfolio.entities.idea import (
 from modules.portfolio.use_cases.convert_prices import convert_candidate, convert_closes
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.prepare_statements import prepare_history
-from modules.portfolio.use_cases.track_ideas import WORLD_FUND, update_book
+from modules.portfolio.use_cases.track_ideas import WORLD_FUND, find_stop, update_book
 from scripts.market_data.datasets import (
     AMERICAN_ACCOUNTS,
     AMERICAN_COMPANIES,
@@ -55,6 +60,9 @@ from scripts.market_data.run_report import SourceReport
 # Un millier de sociétés américaines passent les premiers contrôles. Bien moins, et il manque un
 # fichier : « rien de solide » serait alors une panne déguisée.
 _FEWEST_EXAMINED = 300
+# Sans ce fonds, aucune idée n'est jugée : le bilan ne pourrait plus jamais arrêter la page. Un
+# échec visible vaut mieux, et les idées de la veille disparaissent d'elles-mêmes en dix jours.
+_OLDEST_FUND = timedelta(days=10)
 
 _Prices = Mapping[str, Mapping[date, TradedPrice]]
 
@@ -78,17 +86,22 @@ def prepare_ideas(
             dollars de la veille restent en place.
 
     Raises:
-        ValueError: Un fichier manque ou ne se lit pas : les idées de la veille restent en ligne.
+        ValueError: Un fichier manque ou ne se lit pas, ou le fonds Monde n'a plus de cours : les
+            idées de la veille restent en ligne.
     """
     path = directory / IDEAS.file_name()
+    books: dict[Currency, IdeaBook] = {}
+    stopped_on: date | None = None
     try:
-        books = read_books(read_json(path), today) if path.exists() else {}
+        if path.exists():
+            published = read_json(path)
+            books, stopped_on = read_books(published, today), read_stop(published, today)
         candidates = [*_read_candidates(directory, today), *abroad]
         fund = _read_prices(directory, EURONEXT_PRICES, {WORLD_FUND}).get(WORLD_FUND, {})
     except (UnreadableIdeas, UnreadableAccounts, UnreadableCompanies, UnreadablePrices) as error:
         raise ValueError(str(error)) from error
-    if not fund:
-        report.miss("cours du fonds Monde absent")
+    if today - max(fund, default=date.min) > _OLDEST_FUND:
+        raise ValueError(f"fonds Monde {WORLD_FUND} sans cours depuis plus de dix jours")
     closes = {day: price.close for day, price in fund.items()}
     latest = rates[max(rates)] if rates else {}
 
@@ -106,7 +119,7 @@ def prepare_ideas(
         dollars = {day: known[Currency.DOLLAR] for day, known in rates.items()}
         converted = [convert_candidate(candidate, dollars) for candidate in candidates]
         update(Currency.DOLLAR, converted, convert_closes(closes, dollars))
-    write_json(path, write_books(books))
+    write_json(path, write_books(books, find_stop(stopped_on, books.values(), today)))
 
 
 def _measure(book: IdeaBook, currency: Currency, report: SourceReport) -> None:

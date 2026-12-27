@@ -28,6 +28,7 @@ from shared.launcher.company_page import CompanyPage
 from shared.launcher.company_report import report_html, save_report
 from shared.launcher.company_texts import CATEGORY_LABELS, DASH, CompanyTexts
 from shared.launcher.ideas_page import IdeasPage, big_money
+from shared.launcher.overview_page import IDEAS
 from shared.launcher.portfolio_screen import PortfolioScreen
 from shared.launcher.securities_page import SecuritiesPage
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -419,7 +420,7 @@ def _shows(screen: QWidget, kind: type[QWidget]) -> bool:
 class TestWay:
     def test_from_an_idea_and_back(self, module: Portfolio) -> None:
         screen = PortfolioScreen(theme_manager.current, module, lambda: None)
-        shown_button(screen, "Idées").click()
+        shown_button(screen, IDEAS).click()
         buttons = [
             button
             for button in screen.findChildren(QPushButton)

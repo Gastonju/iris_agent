@@ -254,7 +254,9 @@ class PortfolioScreen(QWidget):
                 portfolio.chosen_currency,
                 portfolio.choose_currency,
             )
-            choice.setToolTip(tr("Devise des cours, des idées, des tendances et du portefeuille"))
+            choice.setToolTip(
+                tr("Devise des cours, des sociétés, des tendances et du portefeuille")
+            )
             choice.setAccessibleName(tr("Devise"))
             row.addWidget(choice)
             row.addSpacing(8)

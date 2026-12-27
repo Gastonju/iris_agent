@@ -14,7 +14,7 @@ from modules.portfolio.adapters.published_file import (
     portfolio_dir,
     read_json,
 )
-from modules.portfolio.adapters.published_ideas import read_books
+from modules.portfolio.adapters.published_ideas import read_books, read_stop
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import IdeaBook, Market
 from shared.web_file import web_file
@@ -29,10 +29,14 @@ _CREDITED_ABROAD = ("sparcero_accounts", "french_accounts", "ecb_rates")
 
 @dataclass(frozen=True)
 class Edition:
-    """Les idées publiées dans chaque devise, et les mentions à montrer avec elles."""
+    """Les idées publiées dans chaque devise, et les mentions à montrer avec elles.
+
+    `stopped_on` est le jour où Iris a cessé d'en montrer, dans toutes les devises à la fois.
+    """
 
     books: Mapping[Currency, IdeaBook]
     notices: tuple[str, ...]
+    stopped_on: date | None = None
 
 
 class IdeasFeed:
@@ -74,8 +78,9 @@ class IdeasFeed:
 
 
 def _edition(content: bytes, notices: tuple[str, ...], today: date) -> Edition:
-    books = read_books(read_json(content), today)
+    published = read_json(content)
+    books = read_books(published, today)
     uses_all = Currency.DOLLAR in books or Market.WORLD in books[Currency.EURO].steps
     if uses_all and len(notices) < len(_CREDITED) + len(_CREDITED_ABROAD):
         raise UnreadableFile("mention d'une source absente")
-    return Edition(books, notices)
+    return Edition(books, notices, read_stop(published, today))

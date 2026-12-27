@@ -269,6 +269,11 @@ class Portfolio(QObject):
         return judge(self.book.tracked if self.book else (), self._today())
 
     @property
+    def stopped_on(self) -> date | None:
+        """Jour où Iris a cessé de montrer des sociétés, le même dans toutes les devises."""
+        return None if self._known.ideas is None else self._known.ideas.stopped_on
+
+    @property
     def is_outdated(self) -> bool:
         """Vrai si les derniers cours reçus sont trop vieux pour montrer des idées."""
         return self.book is not None and self._is_too_old(self.book.prices_until)
@@ -278,11 +283,11 @@ class Portfolio(QObject):
 
     @property
     def ideas(self) -> tuple[Idea, ...]:
-        """Idées à montrer : trois au plus, parmi ce qui est choisi, et jamais le même pari.
+        """Idées à montrer : dix au plus, parmi ce qui est choisi, toutes avec leurs preuves.
 
         Aucune si les cours sont trop vieux, ou si un an de suivi a montré qu'elles ne valent rien.
         """
-        if not self._is_on or self.book is None or self.is_outdated or self.record.failed:
+        if not self._is_on or self.book is None or self.is_outdated or self.stopped_on:
             return ()
         themes, regions = self.chosen_themes, self.chosen_regions
         return choose_ideas(

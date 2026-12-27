@@ -196,8 +196,8 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             tagline="Te trouve des sociétés à étudier, sources comprises.",
             long_description=(
                 "Cherche dans le monde entier des sociétés dont les ventes montent fort et dont "
-                "l'action a beaucoup baissé sans raison visible, avec leurs sources, ce qui "
-                "contredit l'idée et le bilan des anciennes. Fait la fiche d'une société, à garder "
+                "l'action a beaucoup baissé sans raison visible, avec leurs sources, les "
+                "arguments contre et le bilan des anciennes. Fait la fiche d'une société, à garder "
                 "en PDF. Mesure ton portefeuille, entré à la main ou depuis le relevé de n'importe "
                 "quel courtier : ce qu'il vaut, son risque, de quelles monnaies il dépend ; il "
                 "reste chiffré sur ton PC. Montre aussi les tendances des matières premières, des "
