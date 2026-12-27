@@ -82,4 +82,5 @@ class PriceSheets(QObject):
             currency,
             risk_free,
             None if market.contents is None else market.contents.content,
+            None if market.funds is None else market.funds.content,
         )

@@ -48,6 +48,7 @@ from scripts.market_data import (
     gas_storage,
     histories,
     ideas,
+    index_funds,
     legacy,
     listed_securities,
     living_costs,
@@ -96,7 +97,8 @@ from tests._young import DEBUT, aided, arrival, raised
 _TOTAL, _APPLE = "FR0000120271", "US0378331005"
 _DAY = date(2026, 12, 23)
 _IDEAS_AND_THEIR_OWN_SOURCES = {"sparcero_accounts", "ideas"}
-_IDEAS_AND_SHEETS = {*_IDEAS_AND_THEIR_OWN_SOURCES, "company_directory"}
+_SHEETS_AND_FUNDS = {"company_directory", "index_funds"}
+_IDEAS_AND_SHEETS = {*_IDEAS_AND_THEIR_OWN_SOURCES, *_SHEETS_AND_FUNDS}
 _ETF = Security("LU1681048804", "Amundi S&P 500 UCITS ETF", SecurityKind.FUND, Income.KEPT, 9)
 _WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "market-data.yml"
 
@@ -780,6 +782,7 @@ class TestLicences:
             "economy",
             "histories",
             "company_directory",
+            "index_funds",
             "cordis",
             "young_companies",
         }
@@ -1314,6 +1317,7 @@ class TestJob:
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
             (histories, "prepare_histories", write_prices_of_the_week),
             (fund_contents, "update_contents", source("funds", None)),
+            (index_funds, "prepare_index_funds", source("index_funds", None)),
             (stock_debuts, "read_registers", source("registers", registers)),
             (private_raises, "read_raises", source("raises", Raises((raised(),), _DAY))),
             (european_startups, "read_startups", source("startups", (aided(),))),
@@ -1398,7 +1402,7 @@ class TestJob:
         assert self._run(monkeypatch, tmp_path, **blocked) == 1  # type: ignore[arg-type]
         # Les cours frais, les fiches, les idées, les tendances et ce qui ne sert qu'à elles
         # dépendent des autres : ils sont laissés de côté avant.
-        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 9
+        assert caplog.text.count("à refaire") == len(sources.SOURCES) - 10
         assert not (tmp_path / "release" / "manifest.json").exists()
 
     @pytest.mark.parametrize(
@@ -1492,7 +1496,7 @@ class TestJob:
             (
                 ("rates",),
                 {"ecb_rates"},
-                {"sparcero_accounts", "sparcero_etfs", "trends", "company_directory"},
+                {"sparcero_accounts", "sparcero_etfs", "trends", *_SHEETS_AND_FUNDS},
             ),
             (("world",), {"sparcero_accounts"}, set()),
             (("companies",), {"sec_companies"}, _IDEAS_AND_SHEETS),
@@ -1502,9 +1506,11 @@ class TestJob:
             (("trends",), {"trends"}, set()),
             # Sans elle, une société cotée passerait pour une société qui ne l'est pas, et l'action
             # d'un groupe étranger resterait sans nom.
-            (("securities",), {"esma_securities"}, {"cordis", "company_directory"}),
-            (("histories",), {"histories"}, {"company_directory"}),
-            (("funds",), {"sec_funds"}, set()),
+            (("securities",), {"esma_securities"}, {"cordis", *_SHEETS_AND_FUNDS}),
+            (("histories",), {"histories"}, _SHEETS_AND_FUNDS),
+            # La comparaison des ETF attend le contenu des indices : celle d'hier reste en ligne.
+            (("funds",), {"sec_funds"}, {"index_funds"}),
+            (("index_funds",), {"index_funds"}, set()),
             (("registers",), {"sec_registers"}, {"sec_raises"}),
             (("raises",), {"sec_raises"}, set()),
             (("startups",), {"cordis"}, set()),

@@ -77,6 +77,25 @@ def read_member(company: str, content: Mapping[str, Any], today: date) -> Compan
     return CompanyRecord(company, recent.name, history, entry["sic"])
 
 
+def read_french_member(company: str, content: Mapping[str, Any], today: date) -> CompanyRecord:
+    """Relit une société française, sans son cours. Ses comptes ne disent pas son métier.
+
+    Args:
+        company: Son code ISIN.
+        content: Contenu du fichier des comptes français.
+        today: Jour où l'on se place. Un rapport sorti après n'existe pas encore.
+
+    Raises:
+        UnreadableGroup: Elle n'y est pas.
+        UnreadableAccounts: Ses comptes sont abîmés.
+    """
+    entry = content.get(company)
+    if not isinstance(entry, Mapping):
+        raise UnreadableGroup(f"{company} : absente")
+    known = read_company(company, entry)
+    return CompanyRecord(company, known.name, prepare_history(known.filed, None, today))
+
+
 def same_business(company: str, content: Mapping[str, Any]) -> tuple[str, ...]:
     """Autres sociétés du même code SIC, vide s'il est inconnu.
 

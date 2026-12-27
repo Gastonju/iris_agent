@@ -22,6 +22,10 @@ from modules.portfolio.adapters.published_economy import UnreadableEconomy, read
 from modules.portfolio.adapters.published_groups import UnreadableGroup, read_member
 from modules.portfolio.adapters.published_histories import UnreadableHistories, read_histories
 from modules.portfolio.adapters.published_ideas import UnreadableIdeas, read_books
+from modules.portfolio.adapters.published_index_funds import (
+    UnreadableIndexFunds,
+    read_index_funds,
+)
 from modules.portfolio.adapters.published_news import UnreadableNews, read_news
 from modules.portfolio.adapters.published_quotes import UnreadableDirectory, read_directory
 from modules.portfolio.adapters.published_rates import UnreadableRates, read_rates
@@ -232,6 +236,15 @@ def check_fund_contents(content: Mapping[str, Any], today: date) -> dict[str, st
         read_contents(content, today)
     except UnreadableContents as error:
         return {"fund_contents": str(error)}
+    return {}
+
+
+def check_index_funds(content: Mapping[str, Any], today: date) -> dict[str, str]:
+    """Contrôle les ETF comparés, en les relisant comme le fera l'application."""
+    try:
+        read_index_funds(content, today)
+    except UnreadableIndexFunds as error:
+        return {"index_funds": str(error)}
     return {}
 
 

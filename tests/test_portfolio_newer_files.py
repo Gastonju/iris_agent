@@ -23,6 +23,7 @@ from modules.portfolio.adapters.published_economy import read_economy, write_eco
 from modules.portfolio.adapters.published_groups import UnreadableGroup, read_member
 from modules.portfolio.adapters.published_histories import read_histories, write_histories
 from modules.portfolio.adapters.published_ideas import read_books, write_books
+from modules.portfolio.adapters.published_index_funds import read_index_funds, write_index_funds
 from modules.portfolio.adapters.published_news import read_news, write_news
 from modules.portfolio.adapters.published_quotes import read_directory, write_directory
 from modules.portfolio.adapters.published_rates import read_rates, write_rates
@@ -37,7 +38,7 @@ from modules.portfolio.entities.trend import Caveat
 from shared.web_file import WebFile
 from tests._companies import american, group_files
 from tests._economy import economy_book
-from tests._funds import contents_book
+from tests._funds import contents_book, index_fund_book
 from tests._holdings import FULL_YEAR, WORLD, closes, price_book, wave
 from tests._ideas import APPLE, book, edition, idea
 from tests._news import news_book
@@ -57,6 +58,7 @@ _FILES: dict[str, tuple[dict[str, Any], Callable[..., Any]]] = {
     "economy": (write_economy(economy_book()), read_economy),
     "young": (write_young(young_book()), read_young),
     "contents": (write_contents(contents_book()), read_contents),
+    "index_funds": (write_index_funds(index_fund_book()), read_index_funds),
     "rates": (write_rates(rates()), read_rates),
     "histories": (
         write_histories(price_book({WORLD: closes(wave(1, weeks=FULL_YEAR))})),
@@ -92,7 +94,9 @@ class TestAdditions:
         content, read = _content(name)
         assert read(content | {"added_later": 1}, TODAY) == read(content, TODAY)
 
-    @pytest.mark.parametrize("name", ["ideas", "trends", "news", "economy", "young", "contents"])
+    @pytest.mark.parametrize(
+        "name", ["ideas", "trends", "news", "economy", "young", "contents", "index_funds"]
+    )
     def test_one_more_field_at_every_level(self, name: str) -> None:
         content, read = _content(name)
         assert read(_with_extras(content), TODAY) == read(content, TODAY)

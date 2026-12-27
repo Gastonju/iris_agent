@@ -2116,6 +2116,109 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "{first} et {second} : autour de {share} en commun.": (
         "{first} and {second}: around {share} in common."
     ),
+    "Calculé par Iris avec les derniers comptes publiés, sur {share} du fonds.": (
+        "Worked out by Iris from the latest published accounts, on {share} of the fund."
+    ),
+    "Ce que coûtent ses sociétés": "What its companies cost",
+    "Ensemble, les sociétés du {index} valent {n} fois leurs bénéfices d'un an : c'est le "
+    "nombre d'années de bénéfices actuels contenues dans leur prix.": (
+        "Together, the companies in the {index} are worth {n} times one year of their profits: "
+        "that is how many years of current profit their price contains."
+    ),
+    "Pour comparer : {others}.": "To compare: {others}.",
+    "Un chiffre plus haut veut dire que les acheteurs attendent plus de croissance, pas que "
+    "c'est trop cher. Un chiffre bas n'est pas forcément une bonne affaire.": (
+        "A higher figure means buyers expect more growth, not that it is too expensive. A low "
+        "figure is not necessarily a good deal."
+    ),
+    "{index} : Iris en connaît {n} autres.": "{index}: Iris knows {n} others.",
+    "{index} : Iris en connaît un autre.": "{index}: Iris knows one other.",
+    "Les ETF du même indice": "ETFs on the same index",
+    "Écart par an": "Gap per year",
+    "échangé sur {n} marchés": "traded on {n} venues",
+    "annule les mouvements du dollar": "cancels out the dollar's moves",
+    "Les plus échangés d'abord : ce n'est pas un classement. L'écart est mesuré sur un an de "
+    "cours, par rapport au milieu de ceux qui gardent leurs dividendes. Il vient surtout des "
+    "frais, et l'erreur possible est entre parenthèses. Pour ceux qui versent leurs dividendes, "
+    "les cours seuls ne le disent pas.": (
+        "The most widely traded come first: this is not a ranking. The gap is measured over one "
+        "year of prices, against the middle of those that keep their dividends. It mostly comes "
+        "from fees, and the possible error is in brackets. For those that pay out their "
+        "dividends, prices alone cannot tell."
+    ),
+    "Attention : celui-ci annule les mouvements du dollar, et son nom ne le dit pas clairement. "
+    "Iris l'a vu dans ses cours : il ne suit pas les autres.": (
+        "Careful: this one cancels out the dollar's moves, and its name does not clearly say so. "
+        "Iris saw it in its prices: it does not follow the others."
+    ),
+    "Iris n'a pas assez de cours pour comparer celui-ci aux autres.": (
+        "Iris does not have enough prices to compare this one with the others."
+    ),
+    "Celui-ci verse ses dividendes : ses cours seuls ne disent pas s'il suit bien son indice.": (
+        "This one pays out its dividends: its prices alone do not tell whether it follows its "
+        "index well."
+    ),
+    "Celui-ci a fait comme les autres : l'écart mesuré sur un an est trop petit pour être sûr.": (
+        "This one did the same as the others: the gap measured over a year is too small to be "
+        "certain."
+    ),
+    "Celui-ci fait {gap} de plus par an que le milieu des autres, à {margin} près.": (
+        "This one does {gap} more per year than the middle of the others, give or take {margin}."
+    ),
+    "Celui-ci fait {gap} de moins par an que le milieu des autres, à {margin} près.": (
+        "This one does {gap} less per year than the middle of the others, give or take {margin}."
+    ),
+    "C'est trop pour des frais : il verse peut-être ses dividendes, ou annule les mouvements "
+    "d'une monnaie. Vérifie dans son document d'informations clés.": (
+        "That is too much for fees: it may pay out its dividends, or cancel out a currency's "
+        "moves. Check its key information document."
+    ),
+    "Son nom ne le dit pas : Iris l'a vu dans ses cours.": (
+        "Its name does not say so: Iris saw it in its prices."
+    ),
+    "C'est un indice voisin de celui de cet ETF, {index}.": (
+        "It is close to the index of this ETF, {index}."
+    ),
+    "Ces produits gardent le métal dans un coffre : ils suivent son prix, moins leurs frais. Il "
+    "n'y a pas de contrat à renouveler.": (
+        "These products keep the metal in a vault: they follow its price, minus their fees. There "
+        "is no contract to renew."
+    ),
+    "Un contrat à terme a une date de fin. Presque chaque mois, le produit vend celui qui finit "
+    "et achète le suivant. Si le suivant coûte plus cher, il en achète un peu moins à chaque "
+    "fois : il perd, même quand le prix ne bouge pas.": (
+        "A futures contract has an end date. Almost every month, the product sells the one that "
+        "ends and buys the next. If the next one costs more, it buys a little less each time: it "
+        "loses money, even when the price does not move."
+    ),
+    "Acheter les sociétés qui en vendent, c'est autre chose : leur action dépend aussi de leurs "
+    "coûts, de leurs dettes et de toute la bourse.": (
+        "Buying the companies that sell it is another matter: their shares also depend on their "
+        "costs, their debts and the whole stock market."
+    ),
+    "Voir le sujet « {topic} ».": "See the topic “{topic}”.",
+    "Résultat du produit après un an": "The product's result after one year",
+    "l'argent qui attend, placé à {rate} par an comme un prêt de trois mois à l'État": (
+        "the money on hold, invested at {rate} per year like a three-month loan to the government"
+    ),
+    "Cas imaginés et calculés par Iris, pas une prévision.": (
+        "Made-up cases worked out by Iris, not a forecast."
+    ),
+    "Compté : {parts}.": "Counted: {parts}.",
+    "Iris n'a pas le vrai écart du jour : aucune source gratuite ne permet de redonner les prix "
+    "à terme.": (
+        "Iris does not have today's real gap: no free source allows futures prices to be passed on."
+    ),
+    "Prix stable": "Price unchanged",
+    "Prix {change}": "Price {change}",
+    "Le contrat suivant coûte autant": "The next contract costs the same",
+    "Le contrat suivant coûte {share} de plus, chaque mois": (
+        "The next contract costs {share} more, every month"
+    ),
+    "Le contrat suivant coûte {share} de moins, chaque mois": (
+        "The next contract costs {share} less, every month"
+    ),
+    "Ce que tu achètes vraiment": "What you are really buying",
     "Franc suisse": "Swiss franc",
     "Yen": "Yen",
     "Yuan": "Yuan",

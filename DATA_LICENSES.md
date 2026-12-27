@@ -37,6 +37,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | SEC, registre des dépôts (`sec_registers`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, levées de fonds (`sec_raises`) | `verified` | 2026-12-26 | Oui | Oui |
 | SEC, contenu des fonds américains (`sec_funds`) | `verified` | 2026-12-27 | Oui | Oui |
+| ETF d'un même indice comparés par Iris (`index_funds`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 | CORDIS, sociétés aidées par l'Union (`cordis`) | `restricted` | 2026-12-26 | Les faits oui ; jamais le titre ni la description d'un projet | **Pas avant d'avoir la réponse sur les noms** |
 | Jeunes sociétés réunies par Iris (`young_companies`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
 
@@ -575,6 +576,21 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Exactitude** : un fonds européen qui suit le même indice peut contenir autre chose. La page écrit donc
   « estimation », donne la date du rapport, et dit quand il s'agit d'un indice voisin.
 - **Limite commerciale** : aucune trouvée chez la SEC.
+
+## ETF d'un même indice comparés par Iris : `index_funds`
+
+- **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
+- **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
+- **Données** : pour chaque ETF dont le nom dit clairement quel grand indice il suit, son écart par an
+  avec le milieu des autres et l'erreur possible, mesurés sur un an de cours ; et combien d'années de
+  bénéfices coûtent les sociétés de cet indice (`index-funds.json.gz`). Le 27 décembre 2026 : 428 ETF,
+  dont 149 comparés, et 4 indices. **Aucun cours n'y est.**
+- **Ce que ce n'est pas** : ni les frais annoncés par les fonds, ni un chiffre donné par ceux qui
+  fabriquent les indices. La page le dit.
+- **Republier** : ces chiffres sont calculés avec des cours de Sparcero, donc **pas dans une offre
+  payante sans son accord**.
+- **Mentions** : celles de l'ESMA, de la SEC, de l'État français, de Sparcero et de la BCE, affichées en
+  bas de la fiche du titre et du portefeuille.
 
 ## CORDIS, sociétés aidées par l'Union européenne : `cordis`
 

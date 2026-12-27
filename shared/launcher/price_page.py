@@ -14,7 +14,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from shared.i18n import long_date, tr
-from shared.launcher.fund_cards import build_inside_card, currency_name
+from shared.launcher.fund_cards import (
+    HIDDEN_HEDGE,
+    build_index_price_card,
+    build_inside_card,
+    build_peers_card,
+    currency_name,
+)
 from shared.launcher.holdings_page import PLACE_LABELS
 from shared.launcher.ideas_page import CURRENCY_LABELS, money, number, percent
 from shared.launcher.price_chart import PriceChart
@@ -124,6 +130,18 @@ class PricePage(QWidget):
             cards = [self._header(sheet), self._path(sheet), self._exposure(sheet)]
             if sheet.inside is not None:
                 cards.append(build_inside_card(self._theme, sheet.inside))
+                if sheet.index_price is not None:
+                    cards.append(
+                        build_index_price_card(
+                            self._theme,
+                            sheet.priced_index,
+                            sheet.index_price,
+                            sheet.other_multiples,
+                            sheet.inside.index.name,
+                        )
+                    )
+            if sheet.peers is not None and sheet.peers.others:
+                cards.append(build_peers_card(self._theme, sheet.peers))
             return [*cards, self._risk(sheet), self._to_check(sheet), self._small_print(sheet)]
         if sheets.status is ModuleStatus.STARTING:
             return [build_message_card(self._theme, tr("Iris va chercher les cours…"), "")]
@@ -411,6 +429,8 @@ def _exposure_texts(sheet: PriceSheetItem, is_fund: bool) -> list[str]:
                 "presque comme si tout était en {currency}. Cette protection a un coût."
             ).format(currency=name or tr("une seule monnaie"))
         )
+        if sheet.peers is not None and sheet.peers.own.likeness == HIDDEN_HEDGE:
+            texts.append(tr("Son nom ne le dit pas : Iris l'a vu dans ses cours."))
     elif code is None:
         texts.append(
             tr(

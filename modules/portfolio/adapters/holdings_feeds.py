@@ -1,4 +1,4 @@
-"""Cours de tous les titres, taux de change et contenu des grands indices, pour un portefeuille.
+"""Cours de tous les titres, taux de change et ce qu'Iris sait des fonds, pour un portefeuille.
 
 Le fichier contient les 8 400 titres suivis, jamais seulement ceux de la personne : la demande ne
 dit donc rien de ce qu'elle possède.
@@ -17,21 +17,30 @@ from modules.portfolio.adapters.published_file import (
     portfolio_dir,
 )
 from modules.portfolio.adapters.published_histories import read_histories
+from modules.portfolio.adapters.published_index_funds import read_index_funds
 from modules.portfolio.adapters.published_rates import read_rates
 from modules.portfolio.adapters.shared_feeds import Edition, SharedFeed
 from modules.portfolio.entities.fund_contents import ContentsBook
+from modules.portfolio.entities.index_fund import IndexFundBook
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.rate_book import RateBook
 from shared.web_file import web_file
 
-_HISTORIES, _RATES, _CONTENTS = "histories", "exchange-rates", "fund-contents"
-_Market = tuple[Edition[HistoryBook], Edition[RateBook], Edition[ContentsBook] | None]
+_HISTORIES, _RATES = "histories", "exchange-rates"
+_CONTENTS, _FUNDS = "fund-contents", "index-funds"
+_Market = tuple[
+    Edition[HistoryBook],
+    Edition[RateBook],
+    Edition[ContentsBook] | None,
+    Edition[IndexFundBook] | None,
+]
 
 
 class HoldingsFeeds:
     """Ces fichiers, toujours lus ensemble.
 
-    Les cours ne servent à rien sans les taux. Le contenu des indices, lui, peut manquer.
+    Les cours ne servent à rien sans les taux. Le contenu des indices et la comparaison des fonds,
+    eux, peuvent manquer.
     """
 
     def __init__(self, directory: Path | None = None, download: Download = web_file) -> None:
@@ -59,6 +68,16 @@ class HoldingsFeeds:
             PublishedFile(_CONTENTS, ("sec_funds",), folder / _CONTENTS, self._manifest),
             read_contents,
         )
+        # En plus de celles des trois autres fichiers : la liste des ETF et les comptes.
+        self._funds: SharedFeed[IndexFundBook] = SharedFeed(
+            PublishedFile(
+                _FUNDS,
+                ("esma_securities", "sec_accounts", "french_accounts"),
+                folder / _FUNDS,
+                self._manifest,
+            ),
+            read_index_funds,
+        )
 
     def saved(self, today: date) -> _Market | None:
         """Dernières copies de ce PC, `None` si les cours ou les taux manquent.
@@ -69,7 +88,7 @@ class HoldingsFeeds:
         histories, rates = self._histories.saved(today), self._rates.saved(today)
         if histories is None or rates is None:
             return None
-        return histories, rates, self._contents.saved(today)
+        return histories, rates, self._contents.saved(today), self._funds.saved(today)
 
     def refresh(self, today: date) -> _Market | None:
         """Télécharge les dernières éditions. Bloquant : jamais sur le fil Qt.
@@ -82,4 +101,5 @@ class HoldingsFeeds:
         rates = self._rates.refresh(today) or self._rates.saved(today)
         if histories is None or rates is None:
             return None
-        return histories, rates, self._contents.refresh(today) or self._contents.saved(today)
+        contents = self._contents.refresh(today) or self._contents.saved(today)
+        return histories, rates, contents, self._funds.refresh(today) or self._funds.saved(today)

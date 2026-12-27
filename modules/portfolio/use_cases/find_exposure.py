@@ -71,7 +71,7 @@ _OTHER_HEDGE = re.compile(
 # « EUR (H) », « [H EUR] », « MXN Acc (H) ». Mais pas « China A-H », ni « Janus H High Yield ».
 _CODE = "EUR|USD|GBP|CHF|JPY|CAD|AUD|MXN|SEK|NOK|DKK|PLN|SGD|EURO|€"
 _HEDGED = re.compile(
-    rf"(?<![A-Z])(?:hedged?|(?:pf)?hdg|hed|(?:{_CODE})[ -]?H|(?<!-)h ?(?:{_CODE}))(?![A-Z])"
+    rf"(?<![A-Z])(?:hedge?d?|(?:pf)?hdg|hed|(?:{_CODE})[ -]?H|(?<!-)h ?(?:{_CODE}))(?![A-Z])"
     r"|\(H\)",
     re.IGNORECASE,
 )

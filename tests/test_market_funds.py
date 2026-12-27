@@ -1,4 +1,4 @@
-"""Contenu des grands indices, la nuit : ce qui est lu dans les rapports déposés à la SEC."""
+"""Les grands indices, la nuit : ce qu'ils contiennent, leur prix, et les ETF qui les suivent."""
 
 from __future__ import annotations
 
@@ -14,15 +14,30 @@ from xml.sax.saxutils import escape
 import pytest
 
 from modules.portfolio.adapters.published_contents import read_contents, write_contents
+from modules.portfolio.adapters.published_histories import write_histories
+from modules.portfolio.adapters.published_index_funds import read_index_funds
+from modules.portfolio.adapters.published_rates import write_rates
+from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.fund_contents import ContentsBook, IndexContents
+from modules.portfolio.entities.index_fund import IndexPrice
 from scripts.market_data import __main__ as job
-from scripts.market_data import fund_contents, web
-from scripts.market_data.datasets import FUND_CONTENTS, SECURITIES, InvalidDataset, check_dataset
+from scripts.market_data import fund_contents, index_funds, web
+from scripts.market_data.datasets import (
+    EXCHANGE_RATES,
+    FUND_CONTENTS,
+    HISTORIES,
+    INDEX_FUNDS,
+    SECURITIES,
+    InvalidDataset,
+    check_dataset,
+)
 from scripts.market_data.fund_contents import Fund, Known, read_report
-from scripts.market_data.publish import read_json, write_json
+from scripts.market_data.publish import read_json, write_json, write_securities
 from scripts.market_data.run_report import SourceReport
-from tests._funds import FUND_PAGE, contents_book, held, index_contents
-from tests._holdings import APPLE, LVMH, NVIDIA
+from tests._companies import write_companies
+from tests._funds import FUND_PAGE, code, contents_book, held, index_contents
+from tests._holdings import APPLE, LVMH, NVIDIA, TOTAL, closes, price_book, wave
+from tests._securities import fund as security
 from tests._statements import TODAY
 
 _SERIES = "S000035395"
@@ -303,3 +318,58 @@ def test_a_wrong_file_is_never_published(tmp_path: Path) -> None:
     write_json(path, write_contents(broken))
     with pytest.raises(InvalidDataset):
         check_dataset(path, FUND_CONTENTS, TODAY)
+
+
+class TestCompareIndexFunds:
+    """La comparaison des ETF, faite avec les fichiers que la nuit vient de préparer."""
+
+    @staticmethod
+    def _night(directory: Path, name: str = "Amundi S&P 500 UCITS ETF") -> None:
+        """Quatre ETF, et les vrais comptes de quelques sociétés à un cours inventé."""
+        listed = [security(code(n), name) for n in range(4)]
+        prices = price_book({fund.isin: closes(wave(1)) for fund in listed})
+        units = {**dict.fromkeys(Currency, 1.25), "EUR": 1.0}
+        unknown = held("Inconnue Inc.", 0.1, "US", NVIDIA)
+        indexes = {
+            "sp-500": index_contents(held("Apple Inc.", 0.9, "US", APPLE), unknown),
+            "msci-france": index_contents(held("TotalEnergies SE", 0.9, "FR", TOTAL), unknown),
+            "nasdaq-100": index_contents(held("Apple Inc.", 0.7, "US", APPLE), unknown),
+        }
+        write_companies(directory)
+        write_securities(date(2026, 12, 18), listed, directory)
+        for family, content in (
+            (HISTORIES, write_histories(prices)),
+            (EXCHANGE_RATES, write_rates({week: units for week in prices.weeks})),
+            (FUND_CONTENTS, write_contents(ContentsBook(indexes))),
+        ):
+            write_json(directory / family.file_name(), content)
+
+    def test_from_the_files_of_the_night(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(index_funds, "_FEWEST", 4)
+        self._night(tmp_path)
+        report = SourceReport()
+        index_funds.prepare_index_funds(tmp_path, TODAY, report)
+        written = tmp_path / INDEX_FUNDS.file_name()
+        check_dataset(written, INDEX_FUNDS, TODAY)
+        book = read_index_funds(read_json(written), TODAY)
+        assert (book.until, set(book.funds)) == (date(2026, 12, 18), {code(n) for n in range(4)})
+        # Apple : 300 €, soit 375 $, pour 8,98 $ de bénéfice par action. TotalEnergies : 50 €, soit
+        # 62,50 $, pour 5,78 $. Les sociétés connues ne font que 70 % du troisième indice.
+        assert book.prices == {
+            "sp-500": IndexPrice(41.8, 0.9),
+            "msci-france": IndexPrice(10.8, 0.9),
+        }
+        assert report.coverage == {
+            "funds": 4,
+            "compared": 4,
+            "hidden_hedges": 0,
+            "priced_indexes": 2,
+        }
+
+    def test_too_few_funds_leave_the_file_of_the_night_before(self, tmp_path: Path) -> None:
+        self._night(tmp_path)
+        with pytest.raises(ValueError, match="4 ETF reconnus seulement"):
+            index_funds.prepare_index_funds(tmp_path, TODAY, SourceReport())
+        assert not (tmp_path / INDEX_FUNDS.file_name()).exists()

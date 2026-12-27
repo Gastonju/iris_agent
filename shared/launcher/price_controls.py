@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any, Protocol
 
-from shared.launcher.fund_controls import InsideItem
+from shared.launcher.fund_controls import IndexPriceItem, InsideItem, PeersItem
 from shared.launcher.holdings_controls import RiskItem
 from shared.module_status import ModuleStatus
 
@@ -115,6 +115,26 @@ class PriceSheetItem(Protocol):
     @property
     def inside(self) -> InsideItem | None:
         """Ce qu'il contient, si c'est un fonds dont Iris connaît l'indice."""
+        ...
+
+    @property
+    def index_price(self) -> IndexPriceItem | None:
+        """Prix de ce contenu face aux bénéfices, `None` si trop de sociétés manquent."""
+        ...
+
+    @property
+    def priced_index(self) -> str:
+        """Nom de l'indice de ce prix : le sien, ou un voisin."""
+        ...
+
+    @property
+    def other_multiples(self) -> Mapping[str, float]:
+        """Années de bénéfices que coûtent les autres indices, par nom."""
+        ...
+
+    @property
+    def peers(self) -> PeersItem | None:
+        """Les ETF qui suivent le même indice."""
         ...
 
 

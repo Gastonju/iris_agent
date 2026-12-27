@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date
 
 from modules.portfolio.entities.fund_contents import Inside
 from modules.portfolio.entities.holding import Exposure
+from modules.portfolio.entities.index_fund import IndexPrice, Peers
 from modules.portfolio.entities.risk import Risk
 from modules.portfolio.entities.security import SecurityKind
 
@@ -48,6 +50,11 @@ class PriceSheet:
         broken_on: Jour d'un saut de prix que rien n'explique.
         is_world: Vrai si c'est lui, le fonds Monde.
         inside: Ce qu'il contient, si c'est un fonds dont Iris connaît l'indice.
+        index_price: Prix de ce contenu face aux bénéfices, `None` si trop de sociétés manquent.
+        priced_index: Nom de l'indice de ce prix. Ce n'est qu'un voisin du sien si Iris ne connaît
+            pas le contenu exact.
+        other_multiples: Années de bénéfices que coûtent les autres indices, par nom.
+        peers: Les ETF qui suivent le même indice.
     """
 
     isin: str
@@ -66,3 +73,7 @@ class PriceSheet:
     broken_on: date | None
     is_world: bool
     inside: Inside | None = None
+    index_price: IndexPrice | None = None
+    priced_index: str = ""
+    other_multiples: Mapping[str, float] = field(default_factory=dict)
+    peers: Peers | None = None

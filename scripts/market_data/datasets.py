@@ -30,6 +30,7 @@ from scripts.market_data.record_checks import (
     check_fund_contents,
     check_histories,
     check_ideas,
+    check_index_funds,
     check_news,
     check_rates,
     check_releases,
@@ -235,6 +236,7 @@ FUND_CONTENTS = Family(
     check=check_fund_contents,
     count=count_indexes,
 )
+INDEX_FUNDS = Family("index-funds.json.gz", sources.INDEX_FUNDS, check=check_index_funds)
 # Trois listes, trois sources : celle qui a manqué garde sa liste de la veille.
 YOUNG_COMPANIES = Family(
     "young-companies.json.gz",
@@ -265,6 +267,7 @@ FAMILIES = (
     EXCHANGE_RATES,
     HISTORIES,
     FUND_CONTENTS,
+    INDEX_FUNDS,
     YOUNG_COMPANIES,
 )
 

@@ -159,7 +159,13 @@ class Holdings(QObject):
         currency, risk_free = self._basis()
         contents = None if market.contents is None else market.contents.content
         return review_holdings(
-            purchases, market.prices.content, market.rates.content, currency, risk_free, contents
+            purchases,
+            market.prices.content,
+            market.rates.content,
+            currency,
+            risk_free,
+            contents,
+            market.funds.content.hidden_hedges if market.funds else (),
         )
 
     def new_purchase(

@@ -103,6 +103,12 @@ _PATTERNS = tuple(
     (re.compile(rf"(?<![a-z0-9]){pattern}(?![a-z0-9])", re.IGNORECASE), followed)
     for pattern, followed in _INDEXES
 )
+# Nom de chaque indice dont Iris connaît le contenu exact, par code.
+INDEX_NAMES = {
+    followed.contents: followed.name
+    for _, followed in _INDEXES
+    if followed is not None and followed.is_same
+}
 # Tout ce qui, dans un nom, ne change rien à ce que contient le fonds.
 _ISSUERS = (
     "accion|amundi|axa im|bbva|beta etf|blackrock|bnp paribas|bnpp|cm-am|csif|deka|dws|dz bank"

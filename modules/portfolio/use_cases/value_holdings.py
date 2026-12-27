@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.fund_contents import ContentsBook
 from modules.portfolio.entities.holding import (
+    Exposure,
     Line,
     LineGain,
     Purchase,
@@ -38,6 +39,7 @@ def value_holdings(
     rates: RateBook,
     currency: Currency,
     contents: ContentsBook | None = None,
+    hidden_hedges: Collection[str] = (),
 ) -> Valuation:
     """Chiffre chaque ligne, puis l'ensemble.
 
@@ -47,11 +49,15 @@ def value_holdings(
         rates: Taux de change.
         currency: Devise voulue.
         contents: Ce que contiennent les grands indices, `None` si ce n'est pas arrivé.
+        hidden_hedges: Codes des fonds protégés contre les monnaies sans que leur nom le dise.
     """
     by_isin: defaultdict[str, list[Purchase]] = defaultdict(list)
     for purchase in purchases:
         by_isin[purchase.isin].append(purchase)
-    lines = [_line(tuple(bought), prices, rates, currency) for bought in by_isin.values()]
+    lines = [
+        _line(tuple(bought), _exposure(bought[-1], hidden_hedges), prices, rates, currency)
+        for bought in by_isin.values()
+    ]
     total = sum(line.value or 0.0 for line in lines)
     if total:
         lines = [
@@ -73,8 +79,21 @@ def value_holdings(
     )
 
 
+def _exposure(purchase: Purchase, hidden_hedges: Collection[str]) -> Exposure:
+    """De quoi dépend ce titre, d'après son nom et ce que ses cours ont montré."""
+    known = find_exposure(purchase.isin, purchase.name, purchase.kind)
+    if purchase.isin not in hidden_hedges:
+        return known
+    # La monnaie d'arrivée n'est pas dite non plus : mieux vaut ne pas la deviner.
+    return replace(known, currency=None, is_hedged=True)
+
+
 def _line(
-    purchases: tuple[Purchase, ...], prices: HistoryBook, rates: RateBook, currency: Currency
+    purchases: tuple[Purchase, ...],
+    exposure: Exposure,
+    prices: HistoryBook,
+    rates: RateBook,
+    currency: Currency,
 ) -> Line:
     latest = purchases[-1]
     line = Line(
@@ -83,7 +102,7 @@ def _line(
         kind=latest.kind,
         purchases=purchases,
         quantity=sum(purchase.quantity for purchase in purchases),
-        exposure=find_exposure(latest.isin, latest.name, latest.kind),
+        exposure=exposure,
     )
     known = prices.histories.get(latest.isin)
     now = rates.change(Currency.EURO, currency, prices.until)

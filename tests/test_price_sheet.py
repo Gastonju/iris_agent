@@ -16,14 +16,15 @@ from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Place
+from modules.portfolio.entities.index_fund import IndexFund, IndexFundBook, Likeness
 from modules.portfolio.entities.price_history import HistoryBook, PriceHistory
 from modules.portfolio.entities.price_sheet import PriceSheet
-from modules.portfolio.entities.security import SecurityKind
+from modules.portfolio.entities.security import Income, SecurityKind
 from modules.portfolio.portfolio import Portfolio
 from modules.portfolio.use_cases.read_prices import read_prices
 from shared.i18n import DEFAULT_LANGUAGE, long_date, translator
 from shared.i18n.translator import _EN_TRANSLATIONS
-from shared.launcher import price_chart, price_page
+from shared.launcher import fund_cards, price_chart, price_page
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.holdings_page import HoldingsPage
 from shared.launcher.price_chart import PriceChart, scale_step
@@ -31,7 +32,7 @@ from shared.launcher.price_page import PricePage, Title
 from shared.launcher.securities_page import SecuritiesPage
 from shared.launcher.trends_page import TrendsPage
 from shared.ui_theme.theme import THEMES, theme_manager
-from tests._funds import FUND_PAGE, contents_book
+from tests._funds import FUND_PAGE, code, contents_book, index_fund, index_fund_book
 from tests._holdings import (
     LVMH,
     SP500,
@@ -262,6 +263,12 @@ def _page(module: Portfolio, title: Title, theme: str = "light") -> PricePage:
     return PricePage(THEMES[theme], module, title, on_back=_nothing, on_company=_nothing)
 
 
+def _beside(own: IndexFund) -> IndexFundBook:
+    """Cet ETF, un autre du même indice, et un troisième qui cache quelque chose."""
+    hedged = index_fund(3, likeness=Likeness.HEDGED, gap=None, margin=None)
+    return index_fund_book(own, index_fund(2, gap=0.003), hedged)
+
+
 _AMERICAN = Title(SP500, SP500_NAME, "fund", "kept")
 _WORLD = Title(WORLD, WORLD_NAME, "fund", "kept")
 
@@ -324,6 +331,82 @@ class TestPage:
     def test_what_the_estimate_is_worth(self, make: Make, name: str, text: str) -> None:
         module = make(contents=contents_book())
         assert text in shown_text(_page(module, Title(SP500, name, "fund", "kept")))
+
+    def test_what_the_companies_of_an_index_cost(self, make: Make) -> None:
+        module = make(contents=contents_book(), funds=index_fund_book())
+        said = shown_text(_page(module, _AMERICAN))
+        for text in (
+            "Ce que coûtent ses sociétés",
+            "sur 95 % du fonds.",
+            "les sociétés du S&P 500 valent 22,6 fois leurs bénéfices d'un an",
+            "Pour comparer : MSCI France 19,8.",
+        ):
+            assert text in said, text
+        assert "indice voisin" not in said
+        # Le prix du MSCI World n'est pas connu : rien, plutôt qu'un autre à sa place.
+        assert "Ce que coûtent" not in shown_text(_page(module, _WORLD))
+
+    def test_the_price_of_a_neighbouring_index_says_whose_it_is(self, make: Make) -> None:
+        module = make(contents=contents_book(), funds=index_fund_book())
+        said = shown_text(_page(module, Title(SP500, "Amundi MSCI USA UCITS ETF", "fund", "kept")))
+        assert "les sociétés du S&P 500 valent 22,6 fois" in said
+        assert "C'est un indice voisin de celui de cet ETF, MSCI USA." in said
+
+    @pytest.mark.parametrize(
+        ("changes", "text"),
+        [
+            ({}, "l'écart mesuré sur un an est trop petit pour être sûr."),
+            (
+                {"gap": 0.004},
+                "Celui-ci fait 0,4 % de plus par an que le milieu des autres, à 0,2 %",
+            ),
+            ({"gap": -0.004}, "Celui-ci fait 0,4 % de moins par an que le milieu des autres"),
+            (
+                {"gap": -0.013, "likeness": Likeness.APART},
+                "Celui-ci fait 1,3 % de moins par an que le milieu des autres, à 0,2 % près. "
+                "C'est trop pour des frais",
+            ),
+            (
+                {"gap": None, "margin": None, "likeness": Likeness.HEDGED},
+                "Attention : celui-ci annule les mouvements du dollar",
+            ),
+            (
+                {"gap": None, "margin": None, "likeness": Likeness.UNKNOWN},
+                "Iris n'a pas assez de cours pour comparer celui-ci aux autres.",
+            ),
+            (
+                {
+                    "gap": None,
+                    "margin": None,
+                    "likeness": Likeness.UNKNOWN,
+                    "income": Income.PAID,
+                },
+                "Celui-ci verse ses dividendes : ses cours seuls ne disent pas",
+            ),
+        ],
+    )
+    def test_what_sets_a_fund_apart_from_its_kind(
+        self, make: Make, changes: dict[str, object], text: str
+    ) -> None:
+        own = index_fund(1, isin=SP500, name=SP500_NAME, **changes)
+        said = shown_text(_page(make(funds=_beside(own)), _AMERICAN))
+        assert text in said
+        assert "S&P 500 : Iris en connaît 2 autres." in said
+        assert (
+            f"Fund 2 S&P 500 UCITS ETF\n{code(2)} · garde ses dividendes · échangé sur 8 marchés"
+            "\n+0,3 % (± 0,2 %)"
+        ) in said
+        assert "échangé sur 7 marchés · annule les mouvements du dollar\n–" in said
+        # Ce qu'un nom cache se lit aussi là où la page dit de quoi le fonds dépend.
+        is_hidden = changes.get("likeness") is Likeness.HEDGED
+        assert ("Son nom ne le dit pas : Iris l'a vu dans ses cours." in said) is is_hidden
+        assert ("Monnaie : Dollar américain." in said) is not is_hidden
+
+    def test_a_fund_alone_on_its_index_has_no_list(self, make: Make) -> None:
+        own = index_fund(1, isin=SP500, name=SP500_NAME)
+        assert "Les ETF du même indice" not in shown_text(
+            _page(make(funds=index_fund_book(own)), _AMERICAN)
+        )
 
     def test_the_figures_follow_the_chosen_currency(self, make: Make) -> None:
         module = make()
@@ -400,7 +483,7 @@ class TestPage:
         for text in ("Its performance", "A World fund", "What it depends on", "Its risk"):
             assert text in said, text
 
-    @pytest.mark.parametrize("module", [price_page, price_chart])
+    @pytest.mark.parametrize("module", [price_page, price_chart, fund_cards])
     def test_every_text_is_translated(self, module: object) -> None:
         source = ast.parse(inspect.getsource(module))  # type: ignore[arg-type]
         asked = {

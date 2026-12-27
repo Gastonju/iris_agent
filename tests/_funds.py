@@ -1,10 +1,18 @@
-"""Contenus d'indices inventés, dont chaque part se vérifie à la main."""
+"""Contenus d'indices et ETF inventés, dont chaque chiffre se vérifie à la main."""
 
 from __future__ import annotations
 
 from datetime import date
 
 from modules.portfolio.entities.fund_contents import ContentsBook, HeldCompany, IndexContents
+from modules.portfolio.entities.index_fund import (
+    IndexFund,
+    IndexFundBook,
+    IndexPrice,
+    Likeness,
+)
+from modules.portfolio.entities.isin import isin_from_national_code
+from modules.portfolio.entities.security import Income
 from tests._holdings import APPLE, LVMH, NVIDIA
 
 FUND_PAGE = (
@@ -56,3 +64,36 @@ def contents_book() -> ContentsBook:
             ),
         }
     )
+
+
+def code(number: int) -> str:
+    """Code valide d'un ETF irlandais qui n'existe pas."""
+    return isin_from_national_code("IE", f"00TEST{number:03d}")
+
+
+def index_fund(number: int = 1, **changes: object) -> IndexFund:
+    """Un ETF du S&P 500 qui garde ses dividendes et fait comme les autres."""
+    known: dict[str, object] = {
+        "isin": code(number),
+        "name": f"Fund {number} S&P 500 UCITS ETF",
+        "index": "S&P 500",
+        "hedge": "",
+        "income": Income.KEPT,
+        "places": 10 - number,
+        "likeness": Likeness.ALIKE,
+        "gap": 0.0004,
+        "margin": 0.002,
+        **changes,
+    }
+    return IndexFund(**known)  # type: ignore[arg-type]
+
+
+def index_fund_book(*funds: IndexFund, **changes: object) -> IndexFundBook:
+    """Ces ETF, et le prix de deux indices."""
+    known: dict[str, object] = {
+        "until": date(2026, 12, 18),
+        "funds": {fund.isin: fund for fund in funds or (index_fund(1), index_fund(2))},
+        "prices": {"sp-500": IndexPrice(22.6, 0.95), "msci-france": IndexPrice(19.8, 0.92)},
+        **changes,
+    }
+    return IndexFundBook(**known)  # type: ignore[arg-type]

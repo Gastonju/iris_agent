@@ -431,6 +431,18 @@ SEC_FUNDS = Source(
     caveat="Holdings of American funds that follow the same index as many European ones, or a close"
     " one. The holdings of a European fund may differ.",
 )
+INDEX_FUND_INPUTS = (ESMA_SECURITIES, HISTORIES, ECB_RATES, SEC_FUNDS, COMPANY_DIRECTORY)
+INDEX_FUNDS = Source(
+    "index_funds",
+    "Iris",
+    f"{_REPOSITORY}/blob/master/scripts/market_data/index_funds.py",
+    max((source.licence for source in INDEX_FUND_INPUTS), key=_FREEST_FIRST.index),
+    f"{_REPOSITORY}/blob/master/DATA_LICENSES.md",
+    min(source.checked for source in INDEX_FUND_INPUTS),
+    "Index funds compared by Iris from delayed market data. Not investment advice.",
+    caveat="Gaps between funds are measured on weekly prices, with a margin of error. They are not"
+    " the fees published by the funds.",
+)
 # Les faits sont libres de réutilisation. Le titre et la description des projets restent aux
 # sociétés : ils ne sont ni gardés, ni publiés.
 CORDIS = Source(
@@ -476,6 +488,7 @@ SOURCES = (
     HISTORIES,
     SEC_FUNDS,
     COMPANY_DIRECTORY,
+    INDEX_FUNDS,
     *YOUNG_INPUTS,
     YOUNG_COMPANIES,
 )

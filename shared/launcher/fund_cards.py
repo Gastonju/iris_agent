@@ -1,7 +1,7 @@
-"""Cartes qui ouvrent les fonds : ce que contient un ETF, et ce que la personne possède vraiment.
+"""Cartes qui ouvrent les fonds : ce qu'ils contiennent, ce que ça coûte, ce qui les sépare.
 
-Tout y est une estimation, lue dans le rapport d'un fonds américain qui suit le même indice ou un
-indice voisin. La page le dit, donne la date de ce rapport, et permet de l'ouvrir.
+Le contenu est une estimation, lue dans le rapport d'un fonds américain qui suit le même indice ou
+un indice voisin. La page le dit, donne la date de ce rapport, et permet de l'ouvrir.
 """
 
 from __future__ import annotations
@@ -14,8 +14,17 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
 
 from shared.i18n import long_date, tr
 from shared.launcher.country_names import country_of
-from shared.launcher.fund_controls import InsideItem, OverlapItem, OwnedCompanyItem, OwnershipItem
+from shared.launcher.fund_controls import (
+    IndexFundItem,
+    IndexPriceItem,
+    InsideItem,
+    OverlapItem,
+    OwnedCompanyItem,
+    OwnershipItem,
+    PeersItem,
+)
 from shared.launcher.ideas_page import CURRENCY_LABELS, number, percent
+from shared.launcher.securities_page import INCOME_LABELS
 from shared.launcher.widgets import (
     Card,
     fill_card,
@@ -26,7 +35,10 @@ from shared.launcher.widgets import (
 )
 from shared.ui_theme.theme import Theme
 
+# Valeurs de `IndexFundItem.likeness`.
+HIDDEN_HEDGE, _APART = "hedged", "apart"
 _TOP = 10
+_SHOWN_FUNDS = 6
 _SHOWN_PARTS = 5
 # Présentes dans beaucoup de fonds, sans être proposées pour afficher les montants.
 _OTHER_CURRENCIES = {
@@ -95,6 +107,78 @@ def build_inside_card(theme: Theme, inside: InsideItem) -> Card:
     return card
 
 
+def build_index_price_card(
+    theme: Theme, index: str, price: IndexPriceItem, others: Mapping[str, float], followed: str
+) -> Card:
+    """Ce que coûtent les sociétés d'un indice, face à ce qu'elles gagnent.
+
+    Args:
+        theme: Thème actif.
+        index: Son nom.
+        price: Son prix.
+        others: Années de bénéfices que coûtent les autres indices, par nom.
+        followed: Indice que suit l'ETF de la page. Celui du prix peut n'en être qu'un voisin.
+    """
+    note = tr("Calculé par Iris avec les derniers comptes publiés, sur {share} du fonds.").format(
+        share=percent(price.covered)
+    )
+    card, layout = _card(theme, tr("Ce que coûtent ses sociétés"), note)
+    text = tr(
+        "Ensemble, les sociétés du {index} valent {n} fois leurs bénéfices d'un an : c'est le "
+        "nombre d'années de bénéfices actuels contenues dans leur prix."
+    ).format(index=index, n=number(price.earnings_multiple, 1))
+    if index != followed:
+        near = tr("C'est un indice voisin de celui de cet ETF, {index}.").format(index=followed)
+        text = f"{text} {near}"
+    layout.addWidget(make_paragraph(text, theme.slate_700))
+    if others:
+        known = ", ".join(f"{name} {number(n, 1)}" for name, n in sorted(others.items()))
+        text = tr("Pour comparer : {others}.").format(others=known)
+        layout.addWidget(make_paragraph(text, theme.slate_700))
+    text = tr(
+        "Un chiffre plus haut veut dire que les acheteurs attendent plus de croissance, pas que "
+        "c'est trop cher. Un chiffre bas n'est pas forcément une bonne affaire."
+    )
+    layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
+    return card
+
+
+def build_peers_card(theme: Theme, peers: PeersItem) -> Card:
+    """Les ETF qui suivent le même indice, et ce qui les sépare.
+
+    Args:
+        theme: Thème actif.
+        peers: L'ETF de la page, et les autres.
+    """
+    count = len(peers.others)
+    note = tr("{index} : Iris en connaît {n} autres.") if count > 1 else ""
+    card, layout = _card(
+        theme,
+        tr("Les ETF du même indice"),
+        (note or tr("{index} : Iris en connaît un autre.")).format(n=count, index=peers.own.index),
+    )
+    is_odd = peers.own.likeness in (HIDDEN_HEDGE, _APART)
+    color = theme.amber_dark if is_odd else theme.slate_700
+    layout.addWidget(make_paragraph(_own_text(peers.own), color))
+    layout.addWidget(make_line(theme))
+    title = make_label(tr("Écart par an"), color=theme.slate_500, size=12)
+    layout.addWidget(title, 0, Qt.AlignmentFlag.AlignRight)
+    for fund in peers.others[:_SHOWN_FUNDS]:
+        parts = [fund.isin, tr(INCOME_LABELS[fund.income])]
+        parts.append(tr("échangé sur {n} marchés").format(n=fund.places))
+        if fund.likeness == HIDDEN_HEDGE:
+            parts.append(tr("annule les mouvements du dollar"))
+        layout.addLayout(_line(theme, fund.name, " · ".join(parts), _gap_text(fund)))
+    text = tr(
+        "Les plus échangés d'abord : ce n'est pas un classement. L'écart est mesuré sur un an de "
+        "cours, par rapport au milieu de ceux qui gardent leurs dividendes. Il vient surtout des "
+        "frais, et l'erreur possible est entre parenthèses. Pour ceux qui versent leurs "
+        "dividendes, les cours seuls ne le disent pas."
+    )
+    layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
+    return card
+
+
 def build_ownership_card(theme: Theme, ownership: OwnershipItem) -> Card:
     """Les sociétés que la personne possède vraiment, une fois ses fonds ouverts.
 
@@ -147,6 +231,10 @@ def _column(theme: Theme, title: str, parts: Iterable[tuple[str, float]]) -> QVB
 
 
 def _row(theme: Theme, name: str, share: float, note: str = "") -> QHBoxLayout:
+    return _line(theme, name, note, percent(share, decimals=1))
+
+
+def _line(theme: Theme, name: str, note: str, figure: str) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setSpacing(12)
     texts = QVBoxLayout()
@@ -155,9 +243,55 @@ def _row(theme: Theme, name: str, share: float, note: str = "") -> QHBoxLayout:
     if note:
         texts.addWidget(make_paragraph(note, theme.slate_500, size=11))
     row.addLayout(texts, 1)
-    value = make_label(percent(share, decimals=1), color=theme.slate_900, size=13, bold=True)
+    value = make_label(figure, color=theme.slate_900, size=13, bold=True)
     row.addWidget(value, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
     return row
+
+
+def _own_text(fund: IndexFundItem) -> str:
+    """Ce que ses cours disent de l'ETF de la page."""
+    if fund.likeness == HIDDEN_HEDGE:
+        return tr(
+            "Attention : celui-ci annule les mouvements du dollar, et son nom ne le dit pas "
+            "clairement. Iris l'a vu dans ses cours : il ne suit pas les autres."
+        )
+    if fund.gap is None or fund.margin is None:
+        return (
+            tr("Iris n'a pas assez de cours pour comparer celui-ci aux autres.")
+            if fund.income == "kept"
+            else tr(
+                "Celui-ci verse ses dividendes : ses cours seuls ne disent pas s'il suit bien son "
+                "indice."
+            )
+        )
+    if abs(fund.gap) <= fund.margin:
+        return tr(
+            "Celui-ci a fait comme les autres : l'écart mesuré sur un an est trop petit pour être "
+            "sûr."
+        )
+    text = (
+        tr("Celui-ci fait {gap} de plus par an que le milieu des autres, à {margin} près.")
+        if fund.gap > 0
+        else tr("Celui-ci fait {gap} de moins par an que le milieu des autres, à {margin} près.")
+    ).format(gap=percent(abs(fund.gap), decimals=1), margin=percent(fund.margin, decimals=1))
+    if fund.likeness != _APART:
+        return text
+    return " ".join(
+        (
+            text,
+            tr(
+                "C'est trop pour des frais : il verse peut-être ses dividendes, ou annule les "
+                "mouvements d'une monnaie. Vérifie dans son document d'informations clés."
+            ),
+        )
+    )
+
+
+def _gap_text(fund: IndexFundItem) -> str:
+    if fund.gap is None or fund.margin is None:
+        return "–"
+    gap = percent(fund.gap, signed=True, decimals=1)
+    return f"{gap} (±\u202f{percent(fund.margin, decimals=1)})"
 
 
 def _country(code: str) -> str:

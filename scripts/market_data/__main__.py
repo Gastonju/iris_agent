@@ -58,6 +58,7 @@ from scripts.market_data import (
     gas_storage,
     histories,
     ideas,
+    index_funds,
     listed_securities,
     living_costs,
     news,
@@ -238,6 +239,7 @@ def main() -> int:
     # Les actions étrangères se trouvent dans la liste des titres, et leur cours dans l'historique.
     _update_company_files(night, rates)
     night.attempt(sources.SEC_FUNDS, lambda report: _update_fund_contents(night, report))
+    _update_index_funds(night)
     _update_young_companies(night)
     if overall_status(night.reports) is Status.FAILED:
         logger.error("Aucune source n'a répondu : rien à publier")
@@ -505,6 +507,17 @@ def _update_fund_contents(night: _Night, report: SourceReport) -> None:
     if not contact:
         raise ValueError(_NO_CONTACT)
     fund_contents.update_contents(contact, night.directory, night.today, report)
+
+
+def _update_index_funds(night: _Night) -> None:
+    """Compare les ETF d'un même indice. S'il manque une source, ceux d'hier restent en ligne."""
+    if absent := night.absent(sources.INDEX_FUND_INPUTS):
+        night.reports[sources.INDEX_FUNDS.name].skip(f"sources absentes : {absent}")
+        return
+    night.attempt(
+        sources.INDEX_FUNDS,
+        lambda report: index_funds.prepare_index_funds(night.directory, night.today, report),
+    )
 
 
 def _update_young_companies(night: _Night) -> None:

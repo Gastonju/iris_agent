@@ -93,6 +93,78 @@ class InsideItem(Protocol):
         ...
 
 
+class IndexPriceItem(Protocol):
+    """Prix des sociétés d'un indice, face à leurs bénéfices."""
+
+    @property
+    def earnings_multiple(self) -> float:
+        """Années de bénéfices déjà faits que ce prix représente."""
+        ...
+
+    @property
+    def covered(self) -> float:
+        """Part du fonds dont Iris connaît le prix et les bénéfices."""
+        ...
+
+
+class IndexFundItem(Protocol):
+    """Un ETF comparé à ceux du même indice."""
+
+    @property
+    def isin(self) -> str:
+        """Son code."""
+        ...
+
+    @property
+    def name(self) -> str:
+        """Son nom."""
+        ...
+
+    @property
+    def index(self) -> str:
+        """Nom de l'indice."""
+        ...
+
+    @property
+    def income(self) -> str:
+        """Ce qu'il fait des dividendes, parmi `securities_page.INCOME_LABELS`."""
+        ...
+
+    @property
+    def places(self) -> int:
+        """Nombre de lieux d'Europe où il s'échange."""
+        ...
+
+    @property
+    def likeness(self) -> str:
+        """Ce que ses cours montrent : `alike`, `hedged`, `apart` ou `unknown`."""
+        ...
+
+    @property
+    def gap(self) -> float | None:
+        """Ce qu'il fait de plus que le milieu des autres, par an."""
+        ...
+
+    @property
+    def margin(self) -> float | None:
+        """Erreur possible sur cet écart."""
+        ...
+
+
+class PeersItem(Protocol):
+    """Un ETF parmi ceux qui font la même promesse."""
+
+    @property
+    def own(self) -> IndexFundItem:
+        """Lui."""
+        ...
+
+    @property
+    def others(self) -> Sequence[IndexFundItem]:
+        """Les autres, les plus échangés d'abord."""
+        ...
+
+
 class OwnedCompanyItem(Protocol):
     """Une société possédée, en direct ou à travers des fonds."""
 

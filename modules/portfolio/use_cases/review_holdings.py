@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.fund_contents import ContentsBook
@@ -27,6 +27,7 @@ def review_holdings(
     currency: Currency,
     risk_free: float | None,
     contents: ContentsBook | None = None,
+    hidden_hedges: Collection[str] = (),
 ) -> Review:
     """Chiffre un portefeuille, son risque, et ce que lui coûteraient de mauvaises nouvelles.
 
@@ -37,8 +38,9 @@ def review_holdings(
         currency: Devise voulue.
         risk_free: Ce que rapporte l'argent sans risque dans cette devise, `None` si inconnu.
         contents: Ce que contiennent les grands indices, `None` si ce n'est pas arrivé.
+        hidden_hedges: Codes des fonds protégés contre les monnaies sans que leur nom le dise.
     """
-    valuation = value_holdings(purchases, prices, rates, currency, contents)
+    valuation = value_holdings(purchases, prices, rates, currency, contents, hidden_hedges)
     risk = measure_risk(valuation, prices, rates, risk_free)
     ownership = find_ownership(valuation.lines, contents)
     return Review(valuation, risk, tuple(_shocks(valuation, risk)), ownership)

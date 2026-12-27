@@ -12,10 +12,11 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from modules.portfolio.adapters.published_accounts import UnreadableAccounts, read_company
+from modules.portfolio.adapters.published_accounts import UnreadableAccounts
 from modules.portfolio.adapters.published_file import Download, PublishedFile, portfolio_dir
 from modules.portfolio.adapters.published_groups import (
     UnreadableGroup,
+    read_french_member,
     read_member,
     same_business,
 )
@@ -24,7 +25,6 @@ from modules.portfolio.adapters.shared_feeds import SharedFeed
 from modules.portfolio.entities.listed_company import CompanyDirectory, ListedCompany
 from modules.portfolio.entities.profile import CompanyRecord
 from modules.portfolio.entities.quote import Quote
-from modules.portfolio.use_cases.prepare_statements import prepare_history
 from modules.portfolio.use_cases.quote_company import with_quote
 from shared.web_file import web_file
 
@@ -111,7 +111,7 @@ def gather_company(
         known = directory.companies.get(other)
         return next(iter(known.quotes.values()), None) if known else None
 
-    read = _read_french if company.group == FRENCH_GROUP else read_member
+    read = read_french_member if company.group == FRENCH_GROUP else read_member
     try:
         record = read(company.company, accounts, today)
         names = _others(company, accounts)
@@ -128,11 +128,3 @@ def _others(company: ListedCompany, accounts: Accounts) -> tuple[str, ...]:
     if company.group == FRENCH_GROUP:
         return tuple(other for other in accounts if other != company.company)
     return same_business(company.company, accounts)
-
-
-def _read_french(company: str, accounts: Accounts, today: date) -> CompanyRecord:
-    entry = accounts.get(company)
-    if not isinstance(entry, Mapping):
-        raise UnreadableGroup(f"{company} : absente")
-    known = read_company(company, entry)
-    return CompanyRecord(company, known.name, prepare_history(known.filed, None, today))
