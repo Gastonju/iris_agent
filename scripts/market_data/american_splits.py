@@ -18,31 +18,38 @@ _SHARES = "EntityCommonStockSharesOutstanding"
 _AVERAGE_SHARES = "WeightedAverageNumberOfDilutedSharesOutstanding"
 _NEEDED = {"val", "end", "filed", "accn", "form"}
 _AMENDED = "/A"
-# Le seul historique de prix commence en septembre 2025 : rien d'utile avant.
+# Les prix suivis chaque nuit commencent en septembre 2025 : rien d'utile avant.
 _FIRST_YEAR = 2025
 
 
-def read_split_evidence(company: Mapping[str, Any]) -> SplitEvidence:
+def read_split_evidence(company: Mapping[str, Any], first_year: int = _FIRST_YEAR) -> SplitEvidence:
     """Relève les déclarations utiles dans la page d'une société.
 
     Args:
         company: Sa page du grand fichier de la SEC.
+        first_year: Année du premier rapport à lire.
     """
     facts = company.get("facts", {})
     accounts = facts.get("us-gaap", {})
-    ratios = {(_day(row, "filed"), float(row["val"])) for row in _rows(accounts, _RATIO)}
-    counted = [_share_count(row, _day(row, "end")) for row in _rows(facts.get("dei", {}), _SHARES)]
-    return SplitEvidence(sorted(ratios), [_positive(counted), _positive(_averages(accounts))])
+    ratios = {
+        (_day(row, "filed"), float(row["val"])) for row in _rows(accounts, _RATIO, first_year)
+    }
+    counted = [
+        _share_count(row, _day(row, "end"))
+        for row in _rows(facts.get("dei", {}), _SHARES, first_year)
+    ]
+    averages = _averages(accounts, first_year)
+    return SplitEvidence(sorted(ratios), [_positive(counted), _positive(averages)])
 
 
-def _averages(accounts: Mapping[str, Any]) -> Iterator[ShareCount]:
+def _averages(accounts: Mapping[str, Any], first_year: int) -> Iterator[ShareCount]:
     """Moyenne de la période la plus récente, pour chaque jour où un rapport est sorti.
 
     Elle est à l'échelle du jour de sortie. Deux valeurs pour la même période restent toutes les
     deux : c'est à la recherche de division de dire si elles se contredisent.
     """
     by_day: dict[date, list[Mapping[str, Any]]] = defaultdict(list)
-    for row in _rows(accounts, _AVERAGE_SHARES):
+    for row in _rows(accounts, _AVERAGE_SHARES, first_year):
         by_day[_day(row, "filed")].append(row)
     for filed, rows in by_day.items():
         # À fin égale, la période la plus courte : le trimestre plutôt que l'année.
@@ -66,13 +73,13 @@ def _positive(counts: Iterator[ShareCount] | list[ShareCount]) -> list[ShareCoun
     return [count for count in counts if count.number > 0]
 
 
-def _rows(facts: Mapping[str, Any], tag: str) -> Iterator[Mapping[str, Any]]:
+def _rows(facts: Mapping[str, Any], tag: str, first_year: int) -> Iterator[Mapping[str, Any]]:
     """Lignes récentes et complètes : une ligne abîmée ne doit pas coûter les comptes."""
     for rows in facts.get(tag, {}).get("units", {}).values():
         for row in rows:
             # Des sociétés étiquettent une moyenne sans dire quand elle commence.
             dated = {"start": row.get("end"), **row}
-            if dated.keys() >= _NEEDED and _day(row, "filed").year >= _FIRST_YEAR:
+            if dated.keys() >= _NEEDED and _day(row, "filed").year >= first_year:
                 yield dated
 
 

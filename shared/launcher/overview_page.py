@@ -14,6 +14,7 @@ from shared.i18n import long_date, tr
 from shared.launcher.holdings_page import make_light_pill, why_no_holdings
 from shared.launcher.ideas_controls import IdeaItem
 from shared.launcher.ideas_page import (
+    SHORT_PAST_WARNING,
     doubt_text,
     idea_country,
     make_sources,
@@ -188,6 +189,8 @@ class OverviewPage(QWidget):
         if why:
             self._add_reason(layout, why)
         else:
+            warning = tr(SHORT_PAST_WARNING)
+            layout.addWidget(make_paragraph(warning, self._theme.amber_dark, size=12))
             for idea in self._portfolio.ideas:
                 layout.addWidget(make_line(self._theme))
                 self._add_idea(layout, idea)

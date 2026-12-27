@@ -3338,6 +3338,33 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Its fees and what it tracks are also in its “key information document”, three pages your "
         "broker must give you before you buy."
     ),
+    # Ce que le tri des idées a donné sur le passé.
+    (
+        "À savoir avant de lire : Iris a refait ce tri sur le passé, mois par mois, de 2012 à "
+        "2025. Sur les 105 sociétés américaines trouvées, 37 seulement ont fait mieux, un an "
+        "après, qu'un fonds qui suit les 500 plus grandes. En moyenne, elles ont fait 15 points de "
+        "moins, et une sur cinq a perdu la moitié de sa valeur. Ce sont des sociétés à étudier, "
+        "pas de bonnes affaires."
+    ): (
+        "Before you read: Iris ran this search again on the past, month by month, from 2012 to "
+        "2025. Of the 105 US companies it found, only 37 did better a year later than a fund that "
+        "tracks the 500 largest. On average they did 15 points worse, and one in five lost half "
+        "its value. These are companies to study, not bargains."
+    ),
+    (
+        "Refait sur le passé, ce tri a donné en moyenne de moins bons résultats qu'un fonds large. "
+        "Ce sont des sociétés à étudier, pas de bonnes affaires."
+    ): (
+        "Run again on the past, this search did worse on average than a broad fund. These are "
+        "companies to study, not bargains."
+    ),
+    (
+        "Le tri refait sur le passé n'avait ni les annonces de résultats, ni les sociétés des "
+        "autres pays. Les dividendes ne sont comptés ni pour ces sociétés, ni pour le fonds."
+    ): (
+        "The search run on the past had neither these companies' results announcements nor any "
+        "company from other countries. Dividends are counted neither for them nor for the fund."
+    ),
 }
 
 _CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS}
