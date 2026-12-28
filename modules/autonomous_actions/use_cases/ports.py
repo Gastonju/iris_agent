@@ -87,7 +87,8 @@ class Notebook(Protocol):
         """Met de côté, sans l'effacer, un carnet qui ne s'ouvre pas, et repart d'un carnet vide.
 
         Returns:
-            Faux si rien n'a changé : le carnet s'ouvre, ou le trousseau ne répond toujours pas.
+            Faux si l'ancien carnet est toujours là : il s'ouvre, ou s'est laissé relire, ou le
+            trousseau ne répond toujours pas. `is_broken` les distingue.
         """
         ...
 
