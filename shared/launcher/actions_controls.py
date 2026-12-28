@@ -176,6 +176,14 @@ class ActionsControls(AiModuleControls, Protocol):
         """Le trousseau du système ne répond pas : rien ne peut être retenu."""
         ...
 
+    def start_memory_over(self) -> bool:
+        """Repart d'un carnet vide. À n'appeler qu'après confirmation : l'ancien ne se lira plus.
+
+        Returns:
+            Faux si rien n'a changé : le trousseau ne répond toujours pas.
+        """
+        ...
+
     @property
     def booking_name(self) -> str:
         """Nom donné aux réservations, vide s'il n'est pas choisi."""

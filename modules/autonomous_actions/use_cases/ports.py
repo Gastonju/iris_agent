@@ -3,19 +3,29 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime
-from enum import Enum, auto
 from typing import Protocol
 
 from shared.actions import Action, Contact, PastAction
-from shared.agenda import Event
+from shared.agenda import Event, Saved
 from shared.task_kind import TaskKind
+
+
+@dataclass(frozen=True)
+class Reading:
+    """Ce qu'une demande change aux fiches. Si rien ne change, elle n'a pas été comprise."""
+
+    # Une place par fiche envoyée, dans le même ordre. Une fiche dont la demande ne parle pas y
+    # revient telle quelle ; `None` : la demande l'annule.
+    drafts: tuple[Action | None, ...] = field(repr=False)
+    added: tuple[Action, ...] = field(default=(), repr=False)
 
 
 class Interpreter(Protocol):
     """Comprend une demande écrite."""
 
-    def read(self, request: str, drafts: Sequence[Action], now: datetime) -> tuple[Action, ...]:
+    def read(self, request: str, drafts: Sequence[Action], now: datetime) -> Reading:
         """Transforme une demande en fiches. Bloquant : jamais sur le fil Qt.
 
         Args:
@@ -23,9 +33,6 @@ class Interpreter(Protocol):
             drafts: Fiches pas encore confirmées, que la demande peut corriger ou compléter.
                 Numéros et adresses n'en partent jamais.
             now: Moment présent, pour « vendredi » ou « ce soir ».
-
-        Returns:
-            Toutes les fiches à montrer, à la place de `drafts`. Vide : rien qu'Iris sache faire.
 
         Raises:
             AiError: Pas de réponse utilisable.
@@ -76,6 +83,14 @@ class Notebook(Protocol):
         """Oublie toutes les actions terminées."""
         ...
 
+    def start_over(self) -> bool:
+        """Met de côté, sans l'effacer, un carnet qui ne s'ouvre pas, et repart d'un carnet vide.
+
+        Returns:
+            Faux si rien n'a changé : le carnet s'ouvre, ou le trousseau ne répond toujours pas.
+        """
+        ...
+
 
 class Desktop(Protocol):
     """Ouvre un lien ou une appli, et remplit le presse-papiers."""
@@ -87,16 +102,6 @@ class Desktop(Protocol):
     def copy(self, text: str) -> None:
         """Met un texte dans le presse-papiers."""
         ...
-
-
-class Saved(Enum):
-    """Où un évènement a été enregistré."""
-
-    # Dans l'agenda du compte connecté, ou dans Iris si aucun compte n'est connecté.
-    EVERYWHERE = auto()
-    # Un compte est connecté, mais n'a pas répondu : l'évènement n'est que dans Iris.
-    ONLY_HERE = auto()
-    NOWHERE = auto()
 
 
 class Diary(Protocol):
