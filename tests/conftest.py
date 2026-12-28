@@ -41,6 +41,7 @@ from typing import Any
 import httpx
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
 from modules.planner.adapters import provider
@@ -127,6 +128,12 @@ def _no_real_ear(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def _no_real_microphone(monkeypatch: pytest.MonkeyPatch) -> None:
     """Aucun test n'ouvre le micro de ce PC."""
     monkeypatch.setattr(microphone, "_default_microphone", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test n'ouvre le navigateur, l'appli de mail ou un dossier sur ce PC."""
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda _url: False)
 
 
 @pytest.fixture(autouse=True)

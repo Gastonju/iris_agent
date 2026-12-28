@@ -51,10 +51,18 @@ def test_build_catalog_matches_plan_grid_module_count() -> None:
     [
         (
             "win32",
-            ["focus_guard", "writing_coach", "portfolio", "email_coach", "tutor", "article_reader"],
+            [
+                "focus_guard",
+                "writing_coach",
+                "portfolio",
+                "email_coach",
+                "tutor",
+                "article_reader",
+                "autonomous_actions",
+            ],
         ),
-        ("darwin", ["focus_guard", "portfolio"]),
-        ("linux", ["focus_guard", "portfolio"]),
+        ("darwin", ["focus_guard", "portfolio", "autonomous_actions"]),
+        ("linux", ["focus_guard", "portfolio", "autonomous_actions"]),
     ],
 )
 def test_only_the_modules_that_exist_are_active(

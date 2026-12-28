@@ -96,10 +96,11 @@ def supported_modules() -> frozenset[str]:
 
     La plupart lisent le texte des autres applis, ce qui n'existe pour l'instant que sous Windows.
     """
+    everywhere = {PORTFOLIO_KEY, AUTONOMOUS_ACTIONS_KEY}
     if sys.platform != "win32":
-        return frozenset({PORTFOLIO_KEY})
+        return frozenset(everywhere)
     return frozenset(
-        {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+        {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, *everywhere}
     )
 
 
