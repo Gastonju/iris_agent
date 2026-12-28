@@ -23,7 +23,7 @@ import logging
 import math
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -73,7 +73,8 @@ def stream_prices(
         key: Clé du compte Sparcero.
         isins: Titres voulus ; ceux qui ne s'échangent pas sur ces bourses sont laissés de côté.
         since: Premier jour voulu.
-        today: Jour en cours, laissé de côté : sa séance n'est peut-être pas finie.
+        today: Jour en cours : demandé pour le contrôle, mais ses cours sont laissés de côté, car
+            sa séance n'est peut-être pas finie.
         report: Compte rendu, rempli une fois tout lu.
 
     Yields:
@@ -95,7 +96,9 @@ def stream_prices(
             "pairs": ",".join(f"{venue}:{isin}" for isin, venue in asked),
             "interval": "1d",
             "from": since.isoformat(),
-            "to": (today - timedelta(1)).isoformat(),
+            # La liste de contrôle contient aussi les échanges du jour. Sans lui, un titre qui
+            # s'échange aujourd'hui pour la première fois depuis longtemps semblerait manquer.
+            "to": today.isoformat(),
             "fields": ",".join(_FIELDS[1:]),
         }
         url = f"{_HISTORY_URL}?{urlencode(question)}"

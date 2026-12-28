@@ -58,7 +58,7 @@ class TestPrices:
             if url.endswith("last-prices.json.gz"):
                 return io.BytesIO(gzip.compress(json.dumps(last).encode()))
             question = parse_qs(urlsplit(url).query)
-            assert (question["from"], question["to"]) == (["2026-12-21"], ["2026-12-23"])
+            assert (question["from"], question["to"]) == (["2026-12-21"], ["2026-12-24"])
             self.asked.append(question["pairs"][0].split(","))
             return io.BytesIO(json.dumps({"fields": fields, "series": series}).encode())
 
@@ -91,6 +91,16 @@ class TestPrices:
         assert self.report.status is Status.SUCCESS
         assert self.report.coverage["series_expected"] == 0
         assert self.report.coverage["securities_priced"] == 1
+
+    def test_a_night_that_runs_late_does_not_miss_what_only_traded_today(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Le 28 décembre 2026, GitHub a lancé la nuit à 13 h, bourses ouvertes : 63 titres échangés
+        # pour la première fois ce jour-là ont semblé manquer, et la nuit a fini en rouge.
+        prices = self._run(monkeypatch, _history(["2026-12-24", 320.5, 10]), venues=("XMIL",))
+        assert prices == []
+        assert self.report.status is Status.SUCCESS
+        assert self.report.coverage["series_missing"] == 0
 
     def test_only_real_trading_days_are_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         candles = (
