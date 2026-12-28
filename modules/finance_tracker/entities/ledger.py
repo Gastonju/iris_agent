@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
+from modules.finance_tracker.entities.bank_link import BankLink
 from modules.finance_tracker.entities.bank_statement import Layout
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.operation import Account, Operation
@@ -76,6 +77,9 @@ class Ledger:
         dues: Les échéances entrées à la main.
         hidden_dues: Marchands dont Iris ne doit plus annoncer le prélèvement.
         layouts: Dispositions des relevés déjà lus.
+        links: Les banques connectées.
+        refused: Opérations d'un compte connecté que la personne a refusées ou effacées : la
+            banque les redonne à chaque lecture, elles ne doivent pas revenir.
     """
 
     accounts: tuple[Account, ...] = ()
@@ -85,6 +89,8 @@ class Ledger:
     dues: tuple[Due, ...] = ()
     hidden_dues: tuple[str, ...] = field(default=(), repr=False)
     layouts: tuple[Layout, ...] = ()
+    links: tuple[BankLink, ...] = ()
+    refused: tuple[Operation, ...] = field(default=(), repr=False)
 
     def account(self, key: str) -> Account | None:
         """Le compte de ce numéro.

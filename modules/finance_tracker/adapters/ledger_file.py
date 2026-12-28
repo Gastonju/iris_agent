@@ -40,13 +40,15 @@ def _ledger(content: Any) -> Ledger:
     # Un champ ou un code écrit par un Iris plus récent serait perdu au prochain enregistrement.
     require(plain(ledger) == content, "contenu inattendu")
     accounts = {account.key for account in ledger.accounts}
-    require(all(line.account in accounts for line in ledger.operations), "compte absent")
+    lines = (*ledger.operations, *ledger.refused)
+    require(all(line.account in accounts for line in lines), "compte absent")
     _each_once((account.key for account in ledger.accounts), "comptes")
-    _each_once((line.key for line in ledger.operations), "opérations")
+    _each_once((line.key for line in lines), "opérations")
     _each_once((due.key for due in ledger.dues), "échéances")
     _each_once((known.merchant for known in ledger.corrections), "corrections")
     _each_once(((budget.category, budget.currency) for budget in ledger.budgets), "budgets")
     _each_once((layout.signature for layout in ledger.layouts), "dispositions")
+    _each_once((link.session for link in ledger.links), "banques")
     require(all(budget.amount > 0 for budget in ledger.budgets), "budget")
     require(all(due.amount is None or due.amount > 0 for due in ledger.dues), "échéance")
     return ledger

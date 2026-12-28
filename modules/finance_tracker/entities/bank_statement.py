@@ -128,6 +128,8 @@ class StatementPart:
         closing: Solde après la dernière opération, `None` si le relevé ne le dit pas.
         closing_day: Jour de ce solde.
         skipped: Opérations en attente, refusées ou annulées, laissées de côté.
+        bank_ids: Empreintes du compte chez sa banque, si elle l'a donné elle-même (connexion
+            directe). Vide pour un fichier.
     """
 
     name: str = field(repr=False)
@@ -138,6 +140,7 @@ class StatementPart:
     closing: Decimal | None = field(default=None, repr=False)
     closing_day: date | None = None
     skipped: int = 0
+    bank_ids: tuple[str, ...] = field(default=(), repr=False)
 
 
 class Known(StrEnum):
@@ -168,13 +171,18 @@ class BankStatement:
 
     Attributes:
         layout: Sa disposition, devinée ou choisie.
-        columns: Ses colonnes. Vides si aucun tableau n'a été trouvé.
+        columns: Ses colonnes. Vides si aucun tableau n'a été trouvé, ou si la banque a donné
+            elle-même les opérations.
         parts: Une par compte et par devise. Vide si Iris n'a pas compris les colonnes : la
             personne les choisit alors elle-même.
         asks_day_order: Rien ne dit si « 03/04 » est le 3 avril ou le 4 mars : il faut demander.
+        session: Connexion d'où viennent ces opérations, vide pour un fichier.
+        read_at: Heure de cette lecture, en secondes depuis 1970, 0 s'il y manque un compte.
     """
 
     layout: Layout
     columns: tuple[Column, ...]
     parts: tuple[StatementPart, ...]
     asks_day_order: bool = False
+    session: str = field(default="", repr=False)
+    read_at: int = 0

@@ -1,0 +1,74 @@
+"""Une banque connectée, pour qui a sa propre clé d'accès."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from enum import StrEnum
+
+
+class BankProblem(StrEnum):
+    """Pourquoi la banque n'a pas répondu."""
+
+    # Pas d'Internet, ou service en panne.
+    UNREACHABLE = "unreachable"
+    # Le service répond, la banque non.
+    BANK_DOWN = "bank_down"
+    # L'accord est fini, ou retiré chez la banque : il faut se reconnecter.
+    EXPIRED = "expired"
+    # Trop de lectures : la suivante attendra.
+    TOO_MANY = "too_many"
+    # L'application déclarée chez le service n'est pas encore activée.
+    NOT_ACTIVE = "not_active"
+    # La clé de ce PC n'est pas, ou plus, celle de l'application.
+    KEY_REFUSED = "key_refused"
+    # L'adresse de retour n'est pas déclarée chez le service.
+    RETURN_ADDRESS = "return_address"
+    # La banque ne donne plus les opérations de cette période.
+    PERIOD = "period"
+    # La personne a refusé, ou annulé, sur la page de sa banque.
+    DECLINED = "declined"
+    # L'adresse collée n'est pas celle du retour de la banque.
+    WRONG_ADDRESS = "wrong_address"
+    # L'accord donné dans Iris a été retiré.
+    NOT_ALLOWED = "not_allowed"
+    UNREADABLE = "unreadable"
+
+
+class BankError(Exception):
+    """La banque n'a pas répondu. Le texte n'a jamais rien d'un compte."""
+
+    def __init__(self, problem: BankProblem) -> None:
+        """Retient la raison.
+
+        Args:
+            problem: Laquelle.
+        """
+        super().__init__(problem.value)
+        self.problem = problem
+
+
+@dataclass(frozen=True)
+class BankLink:
+    """Une banque connectée. Les heures sont en secondes depuis 1970.
+
+    Attributes:
+        session: Numéro de la connexion chez le service.
+        bank: Nom de la banque.
+        country: Son pays, en deux lettres.
+        until: Jour où l'accord finit.
+        reads: Heures des dernières lectures : les banques en acceptent quatre par jour.
+        settled: Heure de la dernière lecture dont il ne reste rien à vérifier, 0 avant. La lecture
+            suivante repart un peu plus tôt : rien de ce qui attend une réponse n'est perdu.
+        paused_until: Aucune lecture avant cette heure, 0 si rien ne l'empêche.
+        skipped: Empreintes des comptes que la personne n'a pas voulu garder dans Iris.
+    """
+
+    session: str = field(repr=False)
+    bank: str
+    country: str
+    until: date
+    reads: tuple[int, ...] = ()
+    settled: int = 0
+    paused_until: int = 0
+    skipped: tuple[str, ...] = field(default=(), repr=False)

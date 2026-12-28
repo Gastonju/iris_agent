@@ -43,7 +43,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
-from modules.finance_tracker.adapters import ledger_file
+from modules.finance_tracker.adapters import bank_key, ledger_file
 from modules.planner.adapters import provider
 from modules.portfolio import claude_link, data_sources, methods
 from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_file
@@ -94,8 +94,15 @@ def _no_real_portfolio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_real_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Aucun test ne lit ni ne change les comptes de ce PC. Leur clé : voir `_no_real_portfolio`."""
+    """Aucun test ne lit ni ne change les comptes de ce PC, ni la clé de sa banque.
+
+    La clé qui les chiffre : voir `_no_real_portfolio`.
+    """
     monkeypatch.setattr(ledger_file, "finance_dir", lambda: tmp_path / "finance")
+    vault = FakeVault()
+    monkeypatch.setattr(bank_key, "get_long_secret", vault.read)
+    monkeypatch.setattr(bank_key, "set_long_secret", vault.write)
+    monkeypatch.setattr(bank_key, "delete_long_secret", vault.delete)
 
 
 @pytest.fixture(autouse=True)
