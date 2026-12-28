@@ -428,7 +428,11 @@ class FinanceControls(ModuleControls, Protocol):
         ...
 
     def start_over(self) -> bool:
-        """Repart de zéro. L'ancien fichier est mis de côté, pas effacé."""
+        """Repart de zéro quand le coffre est fermé. L'ancien fichier est mis de côté, gardé."""
+        ...
+
+    def erase_all(self) -> bool:
+        """Efface pour de bon les comptes, les opérations, le budget et les échéances."""
         ...
 
     # ─── Les échéances ────────────────────────────────────────────────────────
