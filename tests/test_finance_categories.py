@@ -1,0 +1,630 @@
+"""Le classement des opérations sur le PC : marchands, mots reconnus, virements entre comptes.
+
+Tous les libellés sont inventés, écrits à la façon des banques de chaque pays.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from modules.finance_tracker.entities.category import Category
+from modules.finance_tracker.entities.ledger import Correction, Ledger
+from modules.finance_tracker.entities.operation import Account
+from modules.finance_tracker.use_cases.category_rules import _FLOORS
+from modules.finance_tracker.use_cases.classify import classify, list_unsorted
+from modules.finance_tracker.use_cases.name_merchant import (
+    merchant_of,
+    read_label,
+    readable_name,
+)
+from shared.bookkeeping import UnsortedMerchant
+from tests._finance import MAIN, SAVINGS, TODAY, ledger, operation
+
+_DOLLARS = Account("usd", "Compte en dollars", "USD")
+
+
+def _category(label: str, amount: str, **changes: object) -> Category:
+    return classify(ledger(operation(TODAY, label, amount, key="o"), **changes))["o"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "merchant"),
+    [
+        (
+            "CARTE 12/12/26 CARREFOUR CITY PARIS 11 CB*1234",
+            "CARTE 19/12/26 CARREFOUR CITY PARIS 11 CB*1234",
+            "carrefour city paris",
+        ),
+        (
+            "FACTURE CARTE DU 121226 CHEZ LULU LYON CARTE 4974XXXXXXXX1234",
+            "FACTURE CARTE DU 030127 CHEZ LULU LYON CARTE 4974XXXXXXXX1234",
+            "chez lulu lyon",
+        ),
+        (
+            "PRLV SEPA FREE MOBILE ECH/121226 ID EMETTEUR/FR63ZZZ459654 MDT/FM-12345678-1",
+            "PRLV SEPA FREE MOBILE ECH/120127 ID EMETTEUR/FR63ZZZ459654 MDT/FM-12345678-1",
+            "free mobile",
+        ),
+        ("VIR LOYER NOVEMBRE 2026", "VIR LOYER MARS 2027", "loyer"),
+        ("VIR SEPA MARTIN PAUL REF : 2026-ABC-12", "VIR INST MARTIN PAUL", "martin paul"),
+        (
+            "Kartenzahlung REWE SAGT DANKE. 12345//BERLIN/DE 2026-12-12T12:34:56",
+            "REWE SAGT DANKE. 98765//BERLIN/DE 2027-01-03T09:04:06",
+            "rewe berlin",
+        ),
+        ("Kaardimakse RIMI TALLINN 12.12.2026", "RIMI TALLINN (Kaardimakse) 1234", "rimi tallinn"),
+        (
+            "CARD PAYMENT TO TESCO STORES 9876 ON 14 DEC",
+            "CARD PAYMENT TO TESCO STORES 1234 ON 3 JAN 2027",
+            "tesco stores",
+        ),
+        ("H & M 054 LYON", "CARTE H&M 123 LYON", "h&m lyon"),
+        ("Carte Café de la Gare", "CARTE CAFE DE LA GARE", "cafe de la gare"),
+        ("CARTE LIDL1234 GRENOBLE", "CARTE LIDL 9876 GRENOBLE", "lidl grenoble"),
+        ("To Paul Martin", "Payment from Paul Martin", "paul martin"),
+        # Jan est un prénom, puis un mois.
+        ("VIR JAN DE VRIES 12 JAN 2027", "VIR JAN DE VRIES 12 FEB 2027", "jan de vries"),
+    ],
+)
+def test_labels_of_one_merchant_have_the_same_name(first: str, second: str, merchant: str) -> None:
+    assert merchant_of(first) == merchant_of(second) == merchant
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("VIR SEPA MARTIN PAUL", "VIR SEPA DURAND ANNE"),
+        ("VIR SEPA MARTIN PAUL", "VIR SEPA MARTIN ANNE"),
+        ("CARTE CARREFOUR CITY PARIS", "CARTE CARREFOUR MARKET PARIS"),
+        ("CARTE CHEZ LULU", "CARTE CHEZ LILI"),
+        ("PRLV SEPA FREE", "PRLV SEPA FREE MOBILE"),
+        ("CARTE UBER", "CARTE UBER EATS"),
+        ("Überweisung über Müller", "Überweisung Uber Müller"),
+        ("CARTE G20 PARIS", "CARTE PARIS"),
+    ],
+)
+def test_two_merchants_are_never_one(first: str, second: str) -> None:
+    assert merchant_of(first) != merchant_of(second)
+    assert merchant_of(first) and merchant_of(second)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "",
+        "   ",
+        "***",
+        "12/12/2026",
+        "CB",
+        "CARTE 12/12/26",
+        "CARTE X1234 4974XXXXXXXX1234",
+        "PAIEMENT PAR CARTE",
+        "VIR SEPA 12345",
+        "PRLV SEPA 12345 SARL",
+        "CHEQUE N° 1234567",
+        "Kartenzahlung 12.12.2026",
+        "Top-Up by *1234",
+        "X" * 200,
+    ],
+)
+def test_a_label_without_a_name_names_nobody(label: str) -> None:
+    assert merchant_of(label) == ""
+    assert readable_name(label) == ""
+
+
+def test_a_very_long_label_keeps_its_name() -> None:
+    assert merchant_of(("CARTE 12/12 BOULANGERIE DU PORT " * 9)[:200]) == "boulangerie du port"
+
+
+@pytest.mark.parametrize(
+    ("label", "name"),
+    [
+        ("PRLV SEPA L'ORANGE BLEUE 12/2026 REF 1234", "L'ORANGE BLEUE"),
+        ("CARTE NETFLIX.COM 866-579-7172", "NETFLIX.COM"),
+        ("Carte 12/12 Café de la Gare", "Café de la Gare"),
+        ("CARTE H & M LYON", "H&M LYON"),
+        ("VIR SEPA JEAN-PAUL MARTIN", "JEAN-PAUL MARTIN"),
+    ],
+)
+def test_the_name_shown_is_written_as_the_bank_does(label: str, name: str) -> None:
+    assert readable_name(label) == name
+
+
+@given(st.text(max_size=200))
+@settings(max_examples=300, deadline=None)
+def test_any_text_can_be_read(label: str) -> None:
+    read = read_label(label)
+    assert read.merchant == merchant_of(label)
+    assert bool(readable_name(label)) == bool(read.merchant)
+    assert _category(label, "-1") in Category
+
+
+_SPENT: dict[Category, list[str]] = {
+    Category.GROCERIES: [
+        "CARTE 12/12/26 CARREFOUR CITY PARIS 11 CB*1234",
+        "PAIEMENT CB 1512 LIDL 1234 LYON",
+        "CB E.LECLERC 14/12",
+        "CARTE LECLERC RENNES",
+        "CARTE ARTISAN BOULANGER DUPONT",
+        "CARTE CARREFOUR CITY RUE DU DOCTEUR ROUX",
+        "Kartenzahlung REWE SAGT DANKE. 12345//Berlin/DE",
+        "COMPRA TARJ. MERCADONA VALENCIA",
+        "PAGAMENTO POS ESSELUNGA MILANO",
+        "BEA, Betaalpas ALBERT HEIJN 1234,PAS123",
+        "BANCONTACT DELHAIZE GENT",
+        "Kaardimakse SELVER ABC TALLINN",
+        "CARD PAYMENT TO SAINSBURY'S",
+        "CHECKCARD 1212 TRADER JOE'S #123",
+    ],
+    Category.HOUSING: [
+        "VIR LOYER DECEMBRE",
+        "PRLV SEPA EDF CLIENTS PARTICULIERS",
+        "PRLV TOTALENERGIES",
+        "PRLV VEOLIA EAU",
+        "Dauerauftrag Miete Dezember",
+        "Lastschrift Stadtwerke München",
+        "RECIBO IBERDROLA CLIENTES",
+        "BONIFICO AFFITTO DICEMBRE",
+        "OVERBOEKING HUUR DECEMBER",
+        "Otsekorraldus Eesti Energia AS",
+        "STANDING ORDER RENT",
+        "ACH DEBIT CON EDISON",
+    ],
+    Category.TRANSPORT: [
+        "CARTE SNCF VOYAGEURS",
+        "ABONNEMENT SNCF",
+        "CARTE TOTAL 1234",
+        "CARTE STATION U LYON",
+        "CARTE INTERMARCHE DAC",
+        "CARTE PARKING CARREFOUR",
+        "CARTE GARAGE DU CARREFOUR",
+        "CARTE UBER TRIP",
+        "Kartenzahlung DB Vertrieb GmbH",
+        "COMPRA TARJ. RENFE VIAJEROS",
+        "PAGAMENTO POS TRENITALIA",
+        "Kaardimakse BOLT.EU/O/2612",
+        "TFL TRAVEL CH",
+        "MTA*NYCT PAYGO NEW YORK",
+    ],
+    Category.OUTINGS: [
+        "CARTE BRASSERIE DU PORT",
+        "CARTE MC DONALD'S LYON",
+        "CARTE UBER EATS PARIS",
+        "CARTE CINEMA DU PORT",
+        "CARTE ACCOR ARENA",
+        "CARTE IKEA RESTAURANT",
+        "Kartenzahlung Gasthaus zur Post",
+        "PAGAMENTO POS TRATTORIA DA GINO",
+        "Kaardimakse KOHVIK MOON",
+        "CARD PAYMENT TO WETHERSPOON",
+    ],
+    Category.SHOPPING: [
+        "CARTE AMZN MKTP FR*AB12C3D45",
+        "CARTE FNAC LYON",
+        "CARTE H & M LYON",
+        "CARTE ACTION 1234 LYON",
+        "CARTE BOULANGER 12",
+        "COMPRA EN EL CORTE INGLES",
+        "PURCHASE AUTHORIZED ON 12/12 TARGET T-1234",
+    ],
+    Category.SUBSCRIPTIONS: [
+        "PAYPAL *SPOTIFY",
+        "CARTE APPLE.COM/BILL",
+        "CARTE AMAZON PRIME FR",
+        "PRLV SEPA FREE",
+        "PRLV SEPA ORANGE",
+        "PRLV SEPA SFR",
+        "PRLV SEPA BASIC FIT FRANCE",
+        "Lastschrift 1&1 Telecom GmbH",
+        "RECIBO MOVISTAR",
+        "INCASSO ZIGGO SERVICES",
+        "Tele2 Eesti AS",
+        "DIRECT DEBIT TV LICENCE",
+    ],
+    Category.HEALTH: [
+        "CARTE PHARMACIE DU PORT",
+        "CARTE CABINET DENTAIRE DU PORT",
+        "CARTE CLINIQUE DU PORT",
+        "Kartenzahlung Apotheke am Markt",
+        "Kaardimakse APTEEK 1",
+        "CARD PAYMENT TO BOOTS 1234",
+        "CHECKCARD CVS/PHARMACY #1234",
+    ],
+    Category.EDUCATION: ["PRLV SEPA CNED", "CARTE AUTO ECOLE DU PORT", "VIR COLLEGEGELD 2026"],
+    Category.TRAVEL: [
+        "CARTE AIR FRANCE",
+        "CARTE BOOKING.COM",
+        "CARTE HOTEL DU PORT",
+        "CARTE EUROPCAR LYON",
+        "CARTE CAMPING DE LA PLAGE",
+    ],
+    Category.INSURANCE: [
+        "PRLV SEPA MAIF",
+        "PRLV MUTUELLE DU PORT",
+        "Lastschrift HUK-COBURG",
+        "INCASSO ZILVEREN KRUIS",
+        "ACH DEBIT GEICO",
+    ],
+    Category.TAXES: [
+        "PRLV SEPA DGFIP IMPOT",
+        "AMENDE.GOUV ANTAI",
+        "Finanzamt Berlin",
+        "F24 AGENZIA ENTRATE",
+        "BELASTINGDIENST",
+        "MAKSU- JA TOLLIAMET",
+        "DD COUNCIL TAX",
+    ],
+    Category.BANK_FEES: [
+        "FRAIS DE TENUE DE COMPTE",
+        "COTISATION CARTE VISA",
+        "AGIOS 12/2026",
+        "Kontoführungsentgelt",
+        "COMISION MANTENIMIENTO",
+        "CANONE MENSILE CONTO",
+        "MONTHLY MAINTENANCE FEE",
+    ],
+    Category.CASH: [
+        "RETRAIT DAB 1234",
+        "CB RETRAIT DU 12/12",
+        "RETRAIT 12/12 CARREFOUR LYON",
+        "Bargeldauszahlung Geldautomat Sparkasse",
+        "REINTEGRO CAJERO 1234",
+        "PRELIEVO BANCOMAT 12/12",
+        "Sularaha väljavõtmine automaadist",
+        "ATM WITHDRAWAL 1234",
+    ],
+    Category.OTHER: ["VIR SEPA DON CROIX ROUGE"],
+    Category.INTERNAL: [
+        "VIR LIVRET A",
+        "VIR EPARGNE",
+        "VIR SEPA TRADE REPUBLIC",
+        "VIR INST BOURSE DIRECT",
+        "ACHAT COMPTANT TOTALENERGIES",
+        "Umbuchung Tagesgeldkonto",
+        "Exchanged to USD",
+    ],
+    Category.TO_SORT: [
+        # Des personnes, pas des enseignes.
+        "VIR MARTIN PAUL",
+        "VIR LECLERC ANNE",
+        "VIR HILTON ANNE",
+        "VIR MARTIN PAUL RESTAURANT",
+        "Überweisung an Paul Müller",
+        "BIZUM A JUAN",
+        # Un mot connu, mais pas dans ce sens.
+        "CARTE LE GARAGE",
+        "CARTE ORANGE PRESSEE",
+        "CARTE MAIRIE D ORANGE",
+        "CARTE BONNE ACTION",
+        "CARTE HOTEL DE VILLE LYON",
+        "CARTE CLINIQUE VETERINAIRE DU PORT",
+        "CARTE RETRAIT COLIS DU PORT",
+        "CARTE RETRAIT EN MAGASIN DU PORT",
+        "CB RETRAIT EN MAGASIN DU PORT",
+        "CARTE VAULT ESCALADE",
+        "CARTE TABAC DU CARREFOUR",
+        "CARTE MUSTER AG ZUERICH SFR 20.00",
+        "VIR CAISSE D EPARGNE",
+        "VIR SALAIRE NOUNOU",
+        "Bike Rent Barcelona",
+        "TRANSFER POCKET MONEY PAUL",
+        "ACHAT TOTAL 12",
+        "COMPRA REPSOL 12",
+        # Le début d'un mot n'est pas ce mot.
+        "CARTE TOTALEMENT FLEURS",
+        "CARTE ACTIONNAIRE DU PORT",
+        "CARTE ORANGERIE DU PARC",
+        "CARTE BARBIER DU PORT",
+        "CARTE BOLTON CHAUSSEURS",
+        # Deux sens possibles.
+        "CARTE HOTEL RESTAURANT DU PORT",
+        "CARTE BAR TABAC LE BALTO",
+        # Rien ne le dit.
+        "CARTE COIFFURE DU PORT",
+        "CARTE LA POSTE 123456",
+        "CARTE LE PETIT MARCHE",
+        "CARTE SUMUP *CHEZ LULU",
+        "CARTE DR MARTIN",
+        "PRLV SEPA PAYPAL EUROPE SARL",
+        "BOLLETTA TIM",
+        "VENMO PAYMENT 1234",
+        "CHEQUE 1234567",
+        "",
+    ],
+}
+_RECEIVED: dict[Category, list[str]] = {
+    Category.INCOME: [
+        "VIR SEPA SALAIRE ACME",
+        "VIR SALAIRE RESTAURANT DU PORT",
+        "VIR SEPA RECU CAF DU RHONE",
+        "VIR SEPA CROUS BOURSE",
+        "VIR AGIRC ARRCO RETRAITE",
+        "INTERETS LIVRET A",
+        "Gutschrift Gehalt Dezember",
+        "NOMINA DICIEMBRE EMPRESA",
+        "STIPENDIO DICEMBRE",
+        "SALARIS DECEMBER",
+        "TÖÖTASU detsember",
+        "BGC SALARY ACME LTD",
+        "PAYROLL ACME INC DIRECT DEP",
+        "HMRC CHILD BENEFIT",
+    ],
+    # De l'argent rendu diminue la dépense.
+    Category.HEALTH: ["VIR CPAM DU RHONE", "VIR MUTUELLE DU PORT"],
+    Category.TAXES: ["VIR DGFIP REMB IMPOT REVENU", "IRS TREAS 310 TAX REF"],
+    Category.SHOPPING: ["CARTE AMAZON EU SARL", "REMBOURSEMENT AMAZON EU SARL", "AVOIR ZARA"],
+    Category.HOUSING: ["REJET PRLV LOYER", "VIR REMBOURSEMENT TROP PAYE EDF"],
+    Category.INSURANCE: ["REJET PRLV MUTUELLE DU PORT"],
+    Category.INTERNAL: ["VIR LIVRET A", "VIR DEGIRO"],
+    # Peut-être un remboursement, peut-être un salaire.
+    Category.TO_SORT: [
+        "VIR MARTIN PAUL",
+        "VIR LOYER MARTIN",
+        "AMAZON EU SARL",
+        "Uber Payments BV",
+        "VIR RESTAURANT DU PORT",
+        "VIR DIRECTION REGIONALE DES FINANCES PUBLIQUES",
+        "REMISE CHEQUE 1234567",
+        "",
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("label", "amount", "category"),
+    [
+        (label, amount, category)
+        for amount, expected in (("-20", _SPENT), ("20", _RECEIVED))
+        for category, labels in expected.items()
+        for label in labels
+    ],
+)
+def test_a_label_goes_where_a_person_would_put_it(
+    label: str, amount: str, category: Category
+) -> None:
+    assert _category(label, amount) is category
+
+
+@pytest.mark.parametrize(
+    "label", ["CARTE CAFÉ DE LA GARE", "carte cafe de la gare", "Carte Cafe\u0301 De La Gare"]
+)
+def test_accents_and_capitals_change_nothing(label: str) -> None:
+    assert _category(label, "-3") is Category.OUTINGS
+
+
+def test_every_rule_can_be_reached_and_none_contradicts_another() -> None:
+    for tables in _FLOORS:
+        for when, table in tables:
+            known: dict[str, Category] = {}
+            for category, phrases in table.items():
+                for phrase in phrases.split(","):
+                    words = tuple(phrase.split())
+                    assert words, f"une virgule de trop dans {when}, {category}"
+                    # « tele2 » ne serait jamais trouvé : le lecteur en fait deux mots.
+                    assert read_label(phrase).words == words
+                    assert known.setdefault(" ".join(words), category) is category
+
+
+def test_a_correction_holds_for_the_merchant_and_only_for_it() -> None:
+    book = ledger(
+        operation(date(2026, 12, 3), "CARTE 03/12 CHEZ LULU LYON", "-12", key="first"),
+        operation(date(2026, 12, 9), "CARTE 09/12 CHEZ LULU LYON", "-15", key="second"),
+        operation(date(2026, 12, 9), "CARTE 09/12 CHEZ LILI LYON", "-15", key="other"),
+        corrections=(Correction("chez lulu lyon", Category.OUTINGS),),
+    )
+    assert classify(book) == {
+        "first": Category.OUTINGS,
+        "second": Category.OUTINGS,
+        "other": Category.TO_SORT,
+    }
+
+
+def test_the_person_decides_before_the_words() -> None:
+    learned = (Correction("carrefour lyon", Category.HOUSING),)
+    label = "CARTE 12/12 CARREFOUR LYON"
+    assert _category(label, "-9") is Category.GROCERIES
+    assert _category(label, "-9", corrections=learned) is Category.HOUSING
+    line = operation(TODAY, label, "-9", key="o", choice=Category.TRAVEL)
+    assert classify(ledger(line, corrections=learned)) == {"o": Category.TRAVEL}
+
+
+def test_a_merchant_learned_as_income_only_earns_when_money_comes_in() -> None:
+    learned = (Correction("boulangerie du port", Category.INCOME),)
+    label = "VIR BOULANGERIE DU PORT"
+    assert _category(label, "900", corrections=learned) is Category.INCOME
+    assert _category(label, "-900", corrections=learned) is Category.TO_SORT
+    # Le pain acheté à son employeur reste à classer : la personne a parlé, pas les mots.
+    bread = "CARTE BOULANGERIE DU PORT"
+    assert _category(bread, "-2", corrections=learned) is Category.TO_SORT
+
+
+def test_a_label_without_a_name_learns_nothing() -> None:
+    learned = (Correction("", Category.GROCERIES),)
+    assert _category("CHEQUE 1234567", "-9", corrections=learned) is Category.TO_SORT
+
+
+def _pair(out: str, back: str, days: int = 0, arrival: str = "100") -> list[Category]:
+    """Catégories d'une sortie de 100 € du compte courant, et d'une entrée sur le livret."""
+    book = ledger(
+        operation(TODAY, out, "-100", key="out"),
+        operation(TODAY + timedelta(days=days), back, arrival, account="savings", key="back"),
+    )
+    return list(classify(book).values())
+
+
+@pytest.mark.parametrize(
+    ("out", "back", "days"),
+    [
+        ("VIR SEPA DURAND ANNE", "VIR SEPA DURAND ANNE", 0),
+        ("VIR MA BANQUE", "VIR DURAND ANNE", 4),
+        ("VIR MA BANQUE", "VIR DURAND ANNE", -4),
+        # Un seul des deux parle de virement.
+        ("VIR MA BANQUE", "Durand Anne", 1),
+        ("Durand Anne", "Payment from Durand Anne", 1),
+        ("COMPTE COURANT", "VIREMENT RECU", 1),
+        # Recharger un compte par carte n'est pas un achat.
+        ("CARTE REVOLUT**1234*", "Top-Up by *1234", 0),
+        # Le même virement, vers le compte commun d'où part le vrai loyer.
+        ("VIR DURAND ANNE LOYER", "VIR DURAND ANNE LOYER", 1),
+        ("Umbuchung", "Gutschrift Durand Anne", 2),
+        ("TRASPASO CUENTA", "TRASPASO CUENTA", 0),
+        ("GIROCONTO", "BONIFICO DURAND ANNE", 1),
+        ("OVERBOEKING DURAND", "OVERBOEKING DURAND", 1),
+        ("Ülekanne Durand", "Ülekanne Durand", 1),
+        ("FASTER PAYMENT A DURAND", "FASTER PAYMENT A DURAND", 0),
+    ],
+)
+def test_a_transfer_between_ones_accounts_is_internal(out: str, back: str, days: int) -> None:
+    assert _pair(out, back, days) == [Category.INTERNAL, Category.INTERNAL]
+
+
+@pytest.mark.parametrize(
+    ("out", "back", "days", "arrival"),
+    [
+        # Trop loin, ou pas le même montant.
+        ("VIR MA BANQUE", "VIR DURAND ANNE", 5, "100"),
+        ("VIR MA BANQUE", "VIR DURAND ANNE", -5, "100"),
+        ("VIR MA BANQUE", "VIR DURAND ANNE", 0, "100.01"),
+        # Une dépense sur un compte, un ami qui rembourse sur l'autre.
+        ("CARTE RESTAURANT DU PORT", "VIR MARTIN PAUL", 0, "100"),
+        ("RESTAURANT DU PORT", "VIR MARTIN PAUL", 0, "100"),
+        ("CARTE CHEZ LULU", "VIR MARTIN PAUL", 0, "100"),
+        ("CHEZ LULU", "VIR MARTIN PAUL", 0, "100"),
+        ("PRLV SEPA CHEZ LULU", "VIR MARTIN PAUL", 0, "100"),
+        # Même au même nom : on ne se paie pas soi-même par carte ou par prélèvement.
+        ("PRLV SEPA DURAND ANNE", "VIR DURAND ANNE", 0, "100"),
+        ("CARTE DURAND ANNE", "VIR DURAND ANNE", 0, "100"),
+        ("ACHAT DURAND ANNE", "VIR DURAND ANNE", 0, "100"),
+        ("CHEQUE 1234567", "VIR MARTIN PAUL", 0, "100"),
+        ("VIR LOYER AGENCE DU PORT", "VIR MARTIN PAUL", 0, "100"),
+        ("VIR MARTIN PAUL", "REMBOURSEMENT CHEZ LULU", 0, "100"),
+        ("VIR MARTIN PAUL", "REMISE CHEQUE 1234567", 0, "100"),
+        # Aucun des deux ne parle de virement.
+        ("Durand Anne", "Durand Anne", 0, "100"),
+    ],
+)
+def test_a_coincidence_is_not_a_transfer(out: str, back: str, days: int, arrival: str) -> None:
+    assert Category.INTERNAL not in _pair(out, back, days, arrival)
+
+
+def test_a_salary_does_not_vanish_when_the_same_amount_leaves_elsewhere() -> None:
+    assert _pair("VIR LIVRET A", "VIR SALAIRE ACME") == [Category.INTERNAL, Category.INCOME]
+
+
+def test_two_accounts_and_one_currency_make_a_transfer() -> None:
+    out = operation(TODAY, "VIR DURAND ANNE", "-100", key="out")
+    accounts = (MAIN, SAVINGS, _DOLLARS)
+    for account in ("main", "usd", "inconnu"):
+        back = operation(TODAY, "VIR DURAND ANNE", "100", account=account, key="back")
+        found = classify(ledger(out, back, accounts=accounts))
+        assert found == {"out": Category.TO_SORT, "back": Category.TO_SORT}
+
+
+def test_one_arrival_answers_one_departure_the_closest() -> None:
+    book = ledger(
+        operation(date(2026, 12, 1), "VIR MA BANQUE", "-100", key="far"),
+        operation(date(2026, 12, 3), "VIR MA BANQUE", "-100", key="close"),
+        operation(date(2026, 12, 4), "VIR RECU", "100", account="savings", key="back"),
+    )
+    assert classify(book) == {
+        "far": Category.TO_SORT,
+        "close": Category.INTERNAL,
+        "back": Category.INTERNAL,
+    }
+
+
+def test_a_common_name_says_more_than_the_date() -> None:
+    book = ledger(
+        operation(date(2026, 12, 2), "VIR DURAND ANNE", "-100", key="own"),
+        operation(date(2026, 12, 4), "VIR MARTIN PAUL", "-100", key="friend"),
+        operation(date(2026, 12, 4), "VIR DURAND ANNE", "100", account="savings", key="back"),
+    )
+    assert classify(book) == {
+        "own": Category.INTERNAL,
+        "friend": Category.TO_SORT,
+        "back": Category.INTERNAL,
+    }
+
+
+def test_what_the_person_said_holds_against_a_transfer() -> None:
+    out = operation(TODAY, "VIR DURAND ANNE", "-100", key="out")
+    back = operation(TODAY, "VIR DURAND ANNE", "100", account="savings", key="back")
+    learned = (Correction("durand anne", Category.HOUSING),)
+    found = classify(ledger(out, back, corrections=learned))
+    assert found == {"out": Category.HOUSING, "back": Category.HOUSING}
+    # Classé « entre mes comptes », un marchand entraîne l'autre moitié du virement.
+    deposit = operation(TODAY, "VERSEMENT 12", "100", account="savings", key="back")
+    learned = (Correction("durand anne", Category.INTERNAL),)
+    found = classify(ledger(out, deposit, corrections=learned))
+    assert found == {"out": Category.INTERNAL, "back": Category.INTERNAL}
+
+
+def test_nothing_to_classify() -> None:
+    assert classify(Ledger()) == {}
+    zeros = [operation(TODAY, "VIR", "0", account, key=account) for account in ("main", "savings")]
+    assert set(classify(ledger(*zeros)).values()) == {Category.TO_SORT}
+
+
+def test_what_is_unsorted_is_listed_by_merchant_the_heaviest_first() -> None:
+    book = ledger(
+        operation(date(2026, 12, 9), "CARTE 09/12 CHEZ LULU", "-30", key="a2"),
+        operation(date(2026, 12, 3), "CARTE 03/12 CHEZ LULU", "-12.50", key="a1"),
+        operation(date(2026, 12, 9), "CARTE 09/12/26 CHEZ LULU", "-2", key="a3"),
+        operation(date(2026, 12, 5), "VIR MARTIN PAUL", "80", key="b"),
+        operation(date(2026, 12, 5), "CARTE LIDL", "-500", key="sorted"),
+        operation(date(2026, 12, 6), "CHEQUE 1234567", "-20", key="c1"),
+        operation(date(2026, 12, 7), "CHEQUE 7654321", "-20", key="c2"),
+        operation(date(2026, 12, 7), "CARTE CHEZ LILI", "-900", account="usd", key="dollars"),
+        accounts=(MAIN, _DOLLARS),
+    )
+    categories = classify(book)
+    # 30 + 12,50 + 2. Le jour de la dernière a deux opérations : c'est la dernière ajoutée.
+    assert list_unsorted(book, categories, "EUR") == (
+        UnsortedMerchant("b", "VIR MARTIN PAUL", 1, Decimal(80), "EUR"),
+        UnsortedMerchant("a3", "CARTE 09/12/26 CHEZ LULU", 3, Decimal("-44.50"), "EUR"),
+        # Deux chèques : rien ne dit qu'ils se ressemblent.
+        UnsortedMerchant("c1", "CHEQUE 1234567", 1, Decimal(-20), "EUR"),
+        UnsortedMerchant("c2", "CHEQUE 7654321", 1, Decimal(-20), "EUR"),
+    )
+    (dollars,) = list_unsorted(book, categories, "USD")
+    assert (dollars.key, dollars.amount) == ("dollars", Decimal(-900))
+    assert list_unsorted(book, categories, "GBP") == ()
+    assert list_unsorted(Ledger(), {}, "EUR") == ()
+
+
+def test_fifteen_thousand_operations_are_classified_at_once() -> None:
+    labels = (
+        "CARTE {0:%d/%m/%y} CARREFOUR CITY PARIS CB*{1}",
+        "CARTE {0:%d/%m/%y} CHEZ LULU {1}",
+        "PRLV SEPA EDF REF {1}",
+        "VIR SEPA MARTIN PAUL {1}",
+        "VIR DURAND ANNE",
+    )
+    operations = []
+    for number in range(15_000):
+        day = TODAY - timedelta(days=number % 1500)
+        label = labels[number % len(labels)].format(day, number)
+        amount = str(number % 89 - 60)
+        account = "savings" if number % 3 else "main"
+        operations.append(operation(day, label, amount, account, key=str(number)))
+    start = time.monotonic()
+    assert len(classify(ledger(*operations))) == 15_000
+    assert time.monotonic() - start < 10
+
+
+def test_thousands_of_identical_transfers_do_not_freeze_iris() -> None:
+    outs = [operation(TODAY, "VIR DURAND", "-10", key=f"out{n}") for n in range(7_500)]
+    backs = [
+        operation(TODAY, "VIR MARTIN", "10", account="savings", key=f"back{n}")
+        for n in range(7_500)
+    ]
+    start = time.monotonic()
+    found = classify(ledger(*outs, *backs))
+    assert time.monotonic() - start < 10
+    assert set(found.values()) == {Category.INTERNAL}
