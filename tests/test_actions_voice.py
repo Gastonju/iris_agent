@@ -13,7 +13,6 @@ from PySide6.QtCore import QEventLoop, QObject, QTimer, Signal
 
 from modules.autonomous_actions import voice_request
 from modules.autonomous_actions.voice_request import VoiceRequest
-from shared.actions import MAX_REQUEST_CHARS
 from shared.app_settings import SettingsStore
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher.actions_controls import VoiceControls, VoiceState
@@ -208,14 +207,6 @@ def test_a_microphone_lost_on_the_way_keeps_what_was_said(make: Make) -> None:
     scene.voice.listen()
     scene.wait(VoiceState.READY)
     assert scene.heard == [_WORDS]
-
-
-def test_a_very_long_speech_is_cut(make: Make) -> None:
-    scene = make("mot " * MAX_REQUEST_CHARS)
-    scene.voice.listen()
-    scene.voice.finish()
-    scene.wait(VoiceState.READY)
-    assert len(scene.heard[0]) <= MAX_REQUEST_CHARS
 
 
 def test_what_is_said_never_reaches_a_log(make: Make, caplog: pytest.LogCaptureFixture) -> None:

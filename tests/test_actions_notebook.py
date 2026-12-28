@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -232,6 +233,127 @@ def test_a_full_disk_leaves_the_old_notebook(file: Path, monkeypatch: pytest.Mon
     assert notebook.contacts == (THOMAS,)
 
 
+# ─── Repartir de zéro ─────────────────────────────────────────────────────────
+
+
+def _set_aside(file: Path) -> Path:
+    """L'ancien carnet, seul à côté du nouveau, avec la date et l'heure dans son nom."""
+    (aside,) = [path for path in file.parent.iterdir() if path != file]
+    assert re.fullmatch(r"carnet\.\d{8}-\d{6}\.txt", aside.name)
+    return aside
+
+
+@pytest.mark.parametrize("damaged", [b"", b"abc", b"\xff\xfe\x00", b"A" * 400])
+def test_a_damaged_notebook_is_set_aside_not_deleted(
+    file: Path, sealing_vault: FakeVault, damaged: bytes
+) -> None:
+    """Le nouveau est vide et sert aussitôt. La clé, elle, sert encore."""
+    SealedNotebook(file).keep_contact(THOMAS)
+    secrets = dict(sealing_vault.secrets)
+    file.write_bytes(damaged)
+    notebook = SealedNotebook(file)
+    assert notebook.start_over()
+    assert not notebook.is_broken and _is_empty(notebook)
+    assert not file.exists() and _set_aside(file).read_bytes() == damaged
+    assert _writes(notebook) == [True] * 5
+    assert notebook.keep_contact(THOMAS)
+    again = SealedNotebook(file)
+    assert again.contacts == (THOMAS,) and not again.is_broken
+    assert sealing_vault.secrets == secrets
+    assert _set_aside(file).read_bytes() == damaged
+
+
+def test_a_lost_key_can_be_replaced_once_the_old_notebook_is_aside(
+    file: Path, sealing_vault: FakeVault
+) -> None:
+    """L'ancien carnet reste entier : sa clé peut revenir."""
+    SealedNotebook(file).keep_contact(THOMAS)
+    saved, secrets = file.read_bytes(), dict(sealing_vault.secrets)
+    sealing_vault.secrets.clear()
+    notebook = SealedNotebook(file)
+    assert notebook.start_over() and notebook.set_booking_name("Martin")
+    assert SealedNotebook(file).booking_name == "Martin"
+    aside = _set_aside(file)
+    assert aside.read_bytes() == saved
+    sealing_vault.secrets.update(secrets)
+    assert SealedNotebook(aside).contacts == (THOMAS,)
+
+
+def test_another_kind_of_content_can_be_set_aside(file: Path) -> None:
+    """Il s'ouvre avec la bonne clé, mais ce n'est pas un carnet."""
+    _save(file, ["abc"])
+    notebook = SealedNotebook(file)
+    assert notebook.start_over() and not notebook.is_broken
+    assert _set_aside(file).stat().st_size > 0
+
+
+def test_a_notebook_that_opens_is_never_set_aside(file: Path, sealing_vault: FakeVault) -> None:
+    """Ni celui qui n'existe pas encore : rien n'est créé, pas même une clé."""
+    assert not SealedNotebook(file).start_over()
+    assert not file.parent.exists() and sealing_vault.secrets == {}
+    notebook = SealedNotebook(file)
+    notebook.keep_contact(THOMAS)
+    saved = file.read_bytes()
+    assert not notebook.start_over()
+    assert notebook.contacts == (THOMAS,) and not notebook.is_broken
+    assert file.read_bytes() == saved and list(file.parent.iterdir()) == [file]
+
+
+def test_a_mute_vault_sets_nothing_aside(file: Path, sealing_vault: FakeVault) -> None:
+    """Sans clé, le nouveau carnet ne garderait rien. Et l'ancien est peut-être bon."""
+    SealedNotebook(file).keep_contact(THOMAS)
+    saved, secrets = file.read_bytes(), dict(sealing_vault.secrets)
+    sealing_vault.is_answering = False
+    notebook = SealedNotebook(file)
+    assert not notebook.start_over()
+    assert notebook.is_broken and _is_empty(notebook)
+    assert file.read_bytes() == saved and list(file.parent.iterdir()) == [file]
+    # Il répond de nouveau : le carnet s'ouvre, il n'y a plus rien à recommencer.
+    sealing_vault.is_answering = True
+    assert not notebook.start_over()
+    assert not notebook.is_broken and notebook.contacts == (THOMAS,)
+    assert file.read_bytes() == saved and list(file.parent.iterdir()) == [file]
+    assert sealing_vault.secrets == secrets
+    assert notebook.set_booking_name("Martin")
+    assert SealedNotebook(file).contacts == (THOMAS,)
+
+
+def test_a_vault_that_went_mute_after_the_start_sets_nothing_aside(
+    file: Path, sealing_vault: FakeVault
+) -> None:
+    """Le carnet était lu : ce qu'il contient reste affiché, avant et après la panne."""
+    notebook = SealedNotebook(file)
+    notebook.keep_contact(THOMAS)
+    saved = file.read_bytes()
+    sealing_vault.is_answering = False
+    assert not notebook.set_booking_name("Martin") and notebook.is_broken
+    assert not notebook.start_over() and notebook.is_broken
+    sealing_vault.is_answering = True
+    assert not notebook.start_over() and not notebook.is_broken
+    assert notebook.contacts == (THOMAS,)
+    assert file.read_bytes() == saved and list(file.parent.iterdir()) == [file]
+
+
+def test_a_disk_that_refuses_sets_nothing_aside(
+    file: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Le carnet reste en panne, et on peut réessayer."""
+    SealedNotebook(file).keep_contact(THOMAS)
+    file.write_bytes(b"abc")
+    notebook = SealedNotebook(file)
+
+    def refuse(*_: object) -> None:
+        raise PermissionError(13, "Access is denied", str(file))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", refuse)
+        assert not notebook.start_over()
+    assert notebook.is_broken and _writes(notebook) == [False] * 5
+    assert file.read_bytes() == b"abc" and list(file.parent.iterdir()) == [file]
+    assert "PermissionError" in caplog.text and str(file.parent) not in caplog.text
+    assert notebook.start_over() and not notebook.is_broken
+
+
 # ─── Contenu lu comme une donnée quelconque ───────────────────────────────────
 
 
@@ -289,10 +411,11 @@ def test_private_words_stay_out_of_the_log(
     _writes(notebook)
     notebook.keep_contact(THOMAS)
     file.write_bytes(b"\xff")
-    SealedNotebook(file)
+    assert SealedNotebook(file).start_over()
     sealing_vault.is_answering = False
     _writes(notebook)
     assert "Carnet des actions illisible" in caplog.text
+    assert "mis de côté" in caplog.text
     assert "trousseau indisponible" in caplog.text
     for private in ("Martin", "Thomas", "612345678", "example", "Ada", str(file.parent)):
         assert private not in caplog.text + repr(notebook._content)

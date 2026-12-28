@@ -170,13 +170,14 @@ class AutonomousActions(QObject):
 
         Un seul envoi par demande, même en cas d'échec : le quota de l'IA est partagé par tous.
         """
-        request = _tidy_text(text, MAX_REQUEST_CHARS)
+        # Un peu plus que ce qui part : un numéro coupé là passerait pour entier.
+        request = _tidy_text(text, MAX_REQUEST_CHARS + MAX_SHORT_CHARS)
         if not request or not self._enabled or not self.ai_consent_granted:
             return
         self._forget_request()
         drafts = [step for step in self._steps.values() if step.status is StepStatus.DRAFT]
         self._sent = tuple(step.id for step in drafts)
-        self._request, self._is_thinking = request, True
+        self._request, self._is_thinking = request[:MAX_REQUEST_CHARS], True
         self._problem, self._is_not_understood = None, False
         actions = tuple(step.action for step in drafts)
         # Fil `daemon` : quitter Iris n'attend pas la réponse.
@@ -422,7 +423,8 @@ class AutonomousActions(QObject):
         """Repart d'un carnet vide. À n'appeler qu'après confirmation : l'ancien ne se lira plus.
 
         Returns:
-            Faux si rien n'a changé : le trousseau ne répond toujours pas.
+            Faux si l'ancien carnet est toujours là : relu entre-temps, ou trousseau toujours
+            muet. `is_memory_broken` les distingue.
         """
         is_new = self._notebook.start_over()
         self.changed.emit()

@@ -180,7 +180,8 @@ class ActionsControls(AiModuleControls, Protocol):
         """Repart d'un carnet vide. À n'appeler qu'après confirmation : l'ancien ne se lira plus.
 
         Returns:
-            Faux si rien n'a changé : le trousseau ne répond toujours pas.
+            Faux si l'ancien carnet est toujours là : relu entre-temps, ou trousseau toujours
+            muet. `is_memory_broken` les distingue.
         """
         ...
 
