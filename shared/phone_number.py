@@ -5,9 +5,11 @@ from __future__ import annotations
 import re
 
 _FRANCE = "FR"
-_FRENCH_LOCAL = re.compile(r"0[1-9]\d{8}")
+# `[0-9]` partout : pour Python, `\d` accepte aussi les chiffres arabes, qu'un lien refuse.
+_FRENCH_LOCAL = re.compile(r"0[1-9][0-9]{8}")
 # Norme E.164 : quinze chiffres au plus, et aucun indicatif ne commence par zéro.
-_INTERNATIONAL = re.compile(r"\+[1-9]\d{6,14}")
+_INTERNATIONAL = re.compile(r"\+[1-9][0-9]{6,14}")
+_NOT_A_DIGIT = re.compile(r"[^0-9]")
 
 
 def is_international(phone: str) -> bool:
@@ -28,7 +30,7 @@ def tidy_phone(text: str, country: str) -> str:
     """
     is_marked = text.strip().startswith("+")
     # « +33 (0)6 » : ce zéro ne se compose pas depuis l'étranger.
-    digits = re.sub(r"\D", "", text.replace("(0)", "") if is_marked else text)
+    digits = _NOT_A_DIGIT.sub("", text.replace("(0)", "") if is_marked else text)
     if is_marked:
         return f"+{digits}" if digits else ""
     if digits.startswith("00"):

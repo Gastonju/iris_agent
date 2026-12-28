@@ -315,6 +315,42 @@ def test_google_saves_without_ever_making_a_double(
     assert [request.method for request in server.asked] == ["PUT", "POST", "PUT"]
 
 
+DINNER = Event("Table", "Lyon", datetime(2027, 1, 8, 20), datetime(2027, 1, 8, 22), False)
+HOLIDAY = Event("Congé", "", datetime(2027, 1, 8), datetime(2027, 1, 9), True)
+
+
+def test_google_creates_an_event(server: FakeServer, google: GoogleAgenda) -> None:
+    server.answer("POST /calendar/v3/calendars/iris@x/events", body={"id": "n1"})
+    assert google.create("iris@x", DINNER) == "n1"
+    assert google.create("iris@x", HOLIDAY) == "n1"
+    timed, whole_day = server.bodies("POST")
+    assert (timed["summary"], timed["location"]) == ("Table", "Lyon")
+    assert set(timed["start"]) == {"dateTime"}
+    assert datetime.fromisoformat(timed["start"]["dateTime"]) == DINNER.starts.astimezone()
+    assert datetime.fromisoformat(timed["end"]["dateTime"]) == DINNER.ends.astimezone()
+    assert whole_day == {
+        "summary": "Congé",
+        "start": {"date": "2027-01-08"},
+        "end": {"date": "2027-01-09"},
+    }
+    assert all(request.url.params["sendUpdates"] == "none" for request in server.asked)
+
+
+def test_outlook_creates_an_event(server: FakeServer, outlook: OutlookAgenda) -> None:
+    server.answer("POST /v1.0/me/calendars/iris/events", body={"id": "n1"})
+    assert outlook.create("iris", DINNER) == "n1"
+    assert outlook.create("iris", HOLIDAY) == "n1"
+    timed, whole_day = server.bodies("POST")
+    assert timed == {
+        "subject": "Table",
+        "location": {"displayName": "Lyon"},
+        "isAllDay": False,
+        "start": {"dateTime": "2027-01-08T20:00:00", "timeZone": "Europe/Paris"},
+        "end": {"dateTime": "2027-01-08T22:00:00", "timeZone": "Europe/Paris"},
+    }
+    assert whole_day["isAllDay"] is True and "location" not in whole_day
+
+
 def test_google_creates_a_calendar_it_can_recognise(
     server: FakeServer, google: GoogleAgenda
 ) -> None:

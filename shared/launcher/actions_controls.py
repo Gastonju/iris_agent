@@ -66,7 +66,7 @@ class VoiceControls(Protocol):
         ...
 
     def cancel(self) -> None:
-        """Ferme le micro et oublie ce qui a été dit."""
+        """Arrête tout : le micro, dont rien n'est gardé, la voix d'Iris, le téléchargement."""
         ...
 
     @property
@@ -174,6 +174,14 @@ class ActionsControls(AiModuleControls, Protocol):
     @property
     def is_memory_broken(self) -> bool:
         """Le trousseau du système ne répond pas : rien ne peut être retenu."""
+        ...
+
+    def start_memory_over(self) -> bool:
+        """Repart d'un carnet vide. À n'appeler qu'après confirmation : l'ancien ne se lira plus.
+
+        Returns:
+            Faux si rien n'a changé : le trousseau ne répond toujours pas.
+        """
         ...
 
     @property

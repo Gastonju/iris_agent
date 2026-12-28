@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from itertools import groupby
@@ -35,9 +35,17 @@ from modules.planner.use_cases.sync_agenda import (
     OnlineAgenda,
     SignedOutError,
     SyncResult,
+    add_event,
     sync,
 )
-from shared.agenda import Account, AccountStatus, Event, EventProblem
+from shared.agenda import (
+    MAX_TITLE_CHARS,
+    Account,
+    AccountStatus,
+    Event,
+    EventProblem,
+    Saved,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +81,9 @@ class Link:
     turn: int = 0
     is_running: bool = False
     is_asked_again: bool = False
+    # Un ajout attend la fin d'une lecture : elle effacerait l'évènement du calendrier d'Iris, et
+    # deux agendas « Iris » pourraient naître dans le compte.
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
 class AgendaSync(QObject):
@@ -217,6 +228,70 @@ class AgendaSync(QObject):
 
         self._run(_work)
 
+    def add_event(self, event: Event, on_saved: Callable[[Saved], None]) -> None:
+        """Ajoute un évènement au premier compte connecté, ou dans Iris seulement s'il n'y en a pas.
+
+        À n'appeler que si l'utilisateur vient de le demander.
+
+        Args:
+            event: Évènement, sans invités.
+            on_saved: Appelé une fois, sur le fil Qt, aussitôt ou plus tard.
+        """
+        event = replace(
+            event,
+            title=event.title[:MAX_TITLE_CHARS],
+            place=event.place[:MAX_TITLE_CHARS],
+            key=None,
+            tells_guests=False,
+        )
+        link = next((link for link in self._links.values() if link.access.is_signed_in), None)
+        if link is None:
+            on_saved(self._add_here(event, Saved.EVERYWHERE))
+            return
+        turn = link.turn
+
+        def _work() -> None:
+            added = None
+            try:
+                with link.lock:
+                    added = add_event(link.online, link.memory_of, event)
+            except Exception as error:
+                logger.warning("Évènement non ajouté à %s : %s.", link.key, _name(error))
+            self._next.emit(partial(self._event_added, link, turn, event, added, on_saved))
+
+        self._run(_work)
+
+    def _event_added(
+        self,
+        link: Link,
+        turn: int,
+        event: Event,
+        added: Event | None,
+        on_saved: Callable[[Saved], None],
+    ) -> None:
+        # L'accès est peut-être perdu, ou le compte a changé entre-temps.
+        self._soon.start(_AFTER_TASK_MS)
+        if added is None or link.turn != turn:
+            on_saved(self._add_here(event, Saved.ONLY_HERE))
+            return
+        try:
+            self._calendar.add(added, link.key)
+        except sqlite3.Error as error:
+            # Il est dans le compte : la prochaine lecture le ramènera.
+            logger.warning("Évènement ajouté non enregistré : %s.", type(error).__name__)
+        self.changed.emit()
+        on_saved(Saved.EVERYWHERE)
+
+    def _add_here(self, event: Event, saved: Saved) -> Saved:
+        """Range un évènement dans Iris, et rend `saved`, ou `NOWHERE` si le disque refuse."""
+        try:
+            self._calendar.add(event)
+        except sqlite3.Error as error:
+            logger.warning("Évènement non enregistré : %s.", type(error).__name__)
+            return Saved.NOWHERE
+        self.changed.emit()
+        return saved
+
     def _event_sent(
         self,
         link: Link,
@@ -284,8 +359,9 @@ class AgendaSync(QObject):
         def _work() -> None:
             outcome: SyncResult | AccountStatus = AccountStatus.LATE
             try:
-                tasks = self._tasks.all() if has_tasks else ()
-                outcome = sync(link.online, link.memory_of, tasks, date.today(), others)
+                with link.lock:
+                    tasks = self._tasks.all() if has_tasks else ()
+                    outcome = sync(link.online, link.memory_of, tasks, date.today(), others)
             except SignedOutError:
                 outcome = AccountStatus.EXPIRED
             except MissingAccessError:

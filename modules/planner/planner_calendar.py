@@ -9,7 +9,7 @@ from pathlib import Path
 
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
-from shared.agenda import FILE_ACCOUNT, Agenda, Event, EventKey
+from shared.agenda import FILE_ACCOUNT, OWN_AGENDA, Agenda, Event, EventKey
 
 # « Compte » des agendas importés d'un fichier.
 _FILES = ""
@@ -156,6 +156,19 @@ class PlannerCalendar:
                 ],
             )
 
+    def add(self, event: Event, account: str = "") -> None:
+        """Ajoute un évènement que l'utilisateur vient de demander.
+
+        Args:
+            event: Évènement. Dans un compte en ligne, il y est déjà et sa `key` le dit.
+            account: Place de ce compte. Vide : l'évènement n'existe que dans Iris.
+        """
+        with self._db.connection() as connection:
+            if account:
+                _insert_online(connection, account, event)
+            else:
+                _insert_file(connection, OWN_AGENDA, [event])
+
     def replace_event(self, before: Event, after: Event | None) -> None:
         """Change un évènement dans Iris, ou l'en retire si `after` est `None`.
 
@@ -179,10 +192,7 @@ class PlannerCalendar:
                 (key.account, key.calendar_id, key.event_id),
             )
             if after is not None:
-                connection.execute(
-                    "INSERT INTO online_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (key.account, *_key_columns(after), *_columns(after)),
-                )
+                _insert_online(connection, key.account, after)
 
     def export(self, path: Path) -> int:
         """Écrit les tâches datées qui restent à faire dans un fichier .ics.
@@ -206,6 +216,13 @@ def _insert_file(connection: sqlite3.Connection, name: str, events: Sequence[Eve
     connection.executemany(
         "INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)",
         [(_FILES, name, *_columns(event)) for event in events],
+    )
+
+
+def _insert_online(connection: sqlite3.Connection, account: str, event: Event) -> None:
+    connection.execute(
+        "INSERT INTO online_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (account, *_key_columns(event), *_columns(event)),
     )
 
 

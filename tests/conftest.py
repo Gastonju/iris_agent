@@ -61,7 +61,7 @@ from shared.module_status import ModuleStatus
 from shared.pdf_text import scanned_pages
 from shared.security import sealed_text
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
-from shared.voice import ear
+from shared.voice import ear, microphone
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 from tests._holdings import FakeVault
 from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
@@ -121,6 +121,12 @@ def _no_real_look_at_figures(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_real_ear(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Un test commence sans l'oreille d'Iris, même quand elle est installée sur ce PC."""
     monkeypatch.setattr(ear, "ear_dir", lambda: tmp_path / "ear")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_microphone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aucun test n'ouvre le micro de ce PC."""
+    monkeypatch.setattr(microphone, "_default_microphone", lambda: None)
 
 
 @pytest.fixture(autouse=True)

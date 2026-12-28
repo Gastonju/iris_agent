@@ -29,7 +29,17 @@ from modules.planner.use_cases.sync_agenda import (
     SignedOutError,
     UnavailableError,
 )
-from shared.agenda import AccountStatus, Agenda, Event, EventKey, EventProblem
+from shared.agenda import (
+    FILE_ACCOUNT,
+    MAX_TITLE_CHARS,
+    OWN_AGENDA,
+    AccountStatus,
+    Agenda,
+    Event,
+    EventKey,
+    EventProblem,
+    Saved,
+)
 from shared.task_kind import TaskKind
 from tests._fake_agendas import FakeOnline
 
@@ -446,6 +456,114 @@ def test_an_event_that_is_read_only_is_never_changed(scene: Scene) -> None:
     with pytest.raises(ValueError, match="lecture seule"):
         scene.sync.change_event(LAB, None)
     assert scene.waiting == []
+
+
+DINNER = Event("Table : Chez Lina", "Lyon", NOW.replace(hour=20), NOW.replace(hour=22), False)
+
+
+def _add(scene: Scene, event: Event = DINNER) -> list[Saved]:
+    answers: list[Saved] = []
+    scene.sync.add_event(event, answers.append)
+    return answers
+
+
+def _dinners(scene: Scene) -> list[Event]:
+    found = scene.calendar.events(date(2027, 1, 1), date(2027, 1, 31))
+    return [event for event in found if event.title == DINNER.title]
+
+
+def test_without_an_account_an_event_is_added_to_iris(scene: Scene) -> None:
+    assert _add(scene) == [Saved.EVERYWHERE]
+    assert not scene.waiting
+    assert _dinners(scene) == [replace(DINNER, key=EventKey(OWN_AGENDA, "", FILE_ACCOUNT))]
+
+
+def test_an_event_goes_to_the_iris_agenda_of_the_first_account(scene: Scene) -> None:
+    _connect(scene)
+    _connect(scene, "google-2")
+    answers = _add(scene)
+    assert answers == []
+    scene.work()
+    assert answers == [Saved.EVERYWHERE]
+    assert scene.online.created == ["Iris"]
+    assert scene.online.added == [("iris1", DINNER)]
+    assert not scene.school.added
+    # Montré tout de suite, et modifiable comme un autre.
+    assert _dinners(scene) == [replace(DINNER, key=EventKey("iris1", "n1", "google"))]
+    assert not scene.calendar.agendas()
+
+
+def test_the_next_reading_shows_an_added_event_once(scene: Scene) -> None:
+    _connect(scene)
+    _add(scene)
+    scene.work()
+    scene.sync._sync_all()
+    scene.work()
+    assert len(_dinners(scene)) == 1
+    _add(scene, replace(DINNER, title="Autre"))
+    scene.work()
+    assert scene.online.created == ["Iris"]
+
+
+@pytest.mark.parametrize("problem", [UnavailableError("panne"), SignedOutError("refus")])
+def test_a_breakdown_keeps_an_added_event_in_iris(
+    scene: Scene, caplog: pytest.LogCaptureFixture, problem: AgendaError
+) -> None:
+    _connect(scene)
+    scene.online.problem = problem
+    answers = _add(scene)
+    scene.work()
+    assert answers == [Saved.ONLY_HERE]
+    assert [event.key for event in _dinners(scene)] == [EventKey(OWN_AGENDA, "", FILE_ACCOUNT)]
+    assert "Lina" not in caplog.text
+
+
+def test_an_event_added_while_disconnecting_stays_in_iris(scene: Scene) -> None:
+    _connect(scene)
+    answers = _add(scene)
+    scene.sync.disconnect_account("google")
+    scene.work()
+    assert answers == [Saved.ONLY_HERE]
+    assert [event.key for event in _dinners(scene)] == [EventKey(OWN_AGENDA, "", FILE_ACCOUNT)]
+
+
+def test_an_event_that_no_disk_keeps_is_said(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _full(*_: object) -> None:
+        raise sqlite3.OperationalError("disk full: Chez Lina")
+
+    monkeypatch.setattr(scene.calendar, "add", _full)
+    assert _add(scene) == [Saved.NOWHERE]
+    _connect(scene)
+    answers = _add(scene)
+    scene.work()
+    # Il est dans le compte : la prochaine lecture le montrera.
+    assert answers == [Saved.EVERYWHERE]
+    assert "Lina" not in caplog.text
+
+
+def test_an_added_event_is_cut_and_has_no_guests(scene: Scene) -> None:
+    _connect(scene)
+    long = "a" * (MAX_TITLE_CHARS + 1)
+    _add(scene, replace(DINNER, title=long, place=long, key=COURSE.key, tells_guests=True))
+    scene.work()
+    cut = long[:MAX_TITLE_CHARS]
+    assert scene.online.added == [("iris1", replace(DINNER, title=cut, place=cut))]
+
+
+def test_an_event_waits_for_the_end_of_a_reading(scene: Scene) -> None:
+    _connect(scene)
+    link = scene.sync._links["google"]
+    seen: list[bool] = []
+    create, events = scene.online.create, scene.online.events
+    scene.online.create = lambda *a: (seen.append(link.lock.locked()), create(*a))[1]  # type: ignore[method-assign]
+    scene.online.events = lambda *a: (seen.append(link.lock.locked()), events(*a))[1]  # type: ignore[method-assign]
+    _add(scene)
+    scene.sync._sync_all()
+    scene.work()
+    assert seen and all(seen)
+    assert not link.lock.locked()
 
 
 def test_only_registered_services_are_offered(

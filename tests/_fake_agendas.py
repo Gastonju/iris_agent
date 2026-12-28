@@ -60,6 +60,7 @@ class FakeOnline:
         self.saved: dict[str, tuple[str, date]] = {}
         self.deleted: list[str] = []
         self.told: list[str] = []
+        self.added: list[tuple[str, Event]] = []
         self.changed: list[tuple[EventKey, Event, Event]] = []
         self.new_id = ""
         self.gone: set[str] = set()
@@ -98,6 +99,15 @@ class FakeOnline:
         event_id = event_id or f"e-{uid}"
         self.saved[event_id] = (title, day)
         return event_id
+
+    def create(self, calendar_id: str, event: Event) -> str:
+        """Voir `OnlineAgenda`."""
+        if self.problem is not None:
+            raise self.problem
+        self.added.append((calendar_id, event))
+        number = f"n{len(self.added)}"
+        self.shown.setdefault(calendar_id, []).append((number, event))
+        return number
 
     def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Voir `OnlineAgenda`."""
