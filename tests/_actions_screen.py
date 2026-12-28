@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date, datetime, time
 from itertools import count
@@ -66,7 +66,8 @@ class FakeVoice(QObject):
 
     def cancel(self) -> None:
         self.calls.append("cancel")
-        self.go(VoiceState.READY)
+        is_download = self.state is VoiceState.DOWNLOADING
+        self.go(VoiceState.NOT_INSTALLED if is_download else VoiceState.READY)
 
     def set_speaks(self, speaks: bool) -> None:
         self.speaks = speaks
@@ -87,7 +88,9 @@ class FakeActions(QObject):
         self.problem: AiProblem | None = None
         self.is_not_understood = False
         self.steps = tuple(Step(next(self._ids), action) for action in actions)
-        self.is_memory_broken, self.booking_name = False, ""
+        self.booking_name = ""
+        # En panne, rien ne se garde. `can_start_over` faux : le coffre ne répond toujours pas.
+        self.is_memory_broken, self.can_start_over = False, True
         self.contacts: tuple[Contact, ...] = ()
         self.history: tuple[PastAction, ...] = ()
         # Ce que l'écran a demandé, dans l'ordre.
@@ -102,16 +105,25 @@ class FakeActions(QObject):
 
     def answer(
         self,
-        *actions: Action,
+        *added: Action,
+        corrected: Mapping[int, Action | None] | None = None,
         problem: AiProblem | None = None,
-        is_not_understood: bool = False,
     ) -> None:
-        """L'IA a répondu : ses fiches prennent la place de celles qui attendaient."""
+        """L'IA a répondu. Sans rien changer, elle n'a pas compris.
+
+        Args:
+            added: Fiches nouvelles, à la fin.
+            corrected: Fiches corrigées sur place, par numéro. `None` : la demande l'annule.
+            problem: Pourquoi elle n'a pas répondu.
+        """
+        before, told = self.steps, corrected or {}
+        drafts = (replace(one, action=told.get(one.id, one.action)) for one in before)  # type: ignore[arg-type]
+        self.steps = (
+            *(one for one in drafts if one.action is not None),
+            *(Step(next(self._ids), action) for action in added),
+        )
         self.is_thinking, self.problem = False, problem
-        self.is_not_understood = is_not_understood
-        if actions:
-            kept = tuple(one for one in self.steps if one.status is not StepStatus.DRAFT)
-            self.steps = (*kept, *(Step(next(self._ids), action) for action in actions))
+        self.is_not_understood = problem is None and self.steps == before
         self.changed.emit()
 
     def put(self, step_id: int, **changes: object) -> None:
@@ -137,7 +149,8 @@ class FakeActions(QObject):
 
     def ask(self, text: str) -> None:
         self.asked.append(text)
-        self.request, self.is_thinking = text, True
+        # Sur une ligne, comme le vrai module.
+        self.request, self.is_thinking = " ".join(text.split()), True
         self.problem, self.is_not_understood = None, False
         self.changed.emit()
 
@@ -181,13 +194,25 @@ class FakeActions(QObject):
         self.steps = tuple(one for one in self.steps if one.id != step_id)
         self.changed.emit()
 
+    def start_memory_over(self) -> bool:
+        self.calls.append(("start_memory_over", 0))
+        if self.can_start_over:
+            self.is_memory_broken, self.booking_name = False, ""
+            self.contacts, self.history = (), ()
+        self.changed.emit()
+        return self.can_start_over
+
     def set_booking_name(self, name: str) -> None:
-        self.booking_name = name
+        if not self.is_memory_broken:
+            self.booking_name = name
         self.changed.emit()
 
     def keep_contact(self, contact: Contact) -> None:
-        others = [one for one in self.contacts if one.name.casefold() != contact.name.casefold()]
-        self.contacts = tuple(sorted((*others, contact), key=lambda one: one.name.casefold()))
+        if not self.is_memory_broken:
+            same = contact.name.casefold()
+            others = [one for one in self.contacts if one.name.casefold() != same]
+            kept = sorted((*others, contact), key=lambda one: one.name.casefold())
+            self.contacts = tuple(kept)
         self.changed.emit()
 
     def forget_contact(self, name: str) -> None:

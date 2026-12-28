@@ -744,7 +744,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ajoute l'évènement à l'agenda d'Iris, et à ton compte en ligne s'il est relié.": (
         "Adds the event to the Iris calendar, and to your online account if one is linked."
     ),
-    "Confirmer et noter la tâche": "Confirm and note the task",
+    "Confirmer et noter la tâche": "Confirm and add the task",
     "Ajoute la tâche à « À faire ».": "Adds the task to “To do”.",
     "Rien n'a été fait : la fiche venait de changer. Relis-la, puis confirme à nouveau.": (
         "Nothing was done: the card had just changed. Read it again, then confirm once more."
@@ -812,13 +812,31 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Given when you book by phone or by email."
     ),
     "Ton nom": "Your name",
+    "Ton historique ne s'ouvre pas": "Your history can't be opened",
+    "Le coffre à mots de passe de ce PC ne répond pas. L'onglet « Réglages » dit quoi faire.": (
+        "This PC's password vault is not responding. The “Settings” tab says what to do."
+    ),
     "Rien ne peut être retenu": "Nothing can be remembered",
     (
         "Le coffre à mots de passe de ce PC ne répond pas. Tes contacts, ton nom et ton historique "
-        "ne sont donc pas enregistrés."
+        "ne sont ni lus ni enregistrés. Redémarre ton ordinateur : rien n'a été effacé."
     ): (
-        "This PC's password vault is not responding, so your contacts, your name and your history "
-        "are not saved."
+        "This PC's password vault is not responding. Your contacts, your name and your history are "
+        "neither read nor saved. Restart your computer: nothing has been erased."
+    ),
+    "Repartir à zéro": "Start over",
+    "Repartir à zéro ?": "Start over?",
+    (
+        "L'ancien fichier sera mis de côté, pas effacé. Mais sans sa clé, il restera sans doute "
+        "illisible : il faudra entrer ton nom et tes contacts à nouveau, et l'historique repart de "
+        "zéro."
+    ): (
+        "The old file will be set aside, not deleted. But without its key it will probably stay "
+        "unreadable: you will have to enter your name and your contacts again, and the history "
+        "starts from scratch."
+    ),
+    "Le coffre à mots de passe ne répond toujours pas. Redémarre ton ordinateur, puis réessaie.": (
+        "The password vault is still not responding. Restart your computer, then try again."
     ),
     "Contacts": "Contacts",
     "Chiffrés sur ce PC. L'IA ne les reçoit jamais.": (

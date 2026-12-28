@@ -198,7 +198,8 @@ class ActionFields(QWidget):
         )
         length.setMinimumHeight(FIELD_HEIGHT_PX)
         cell = Cell(self._theme, tr("Durée"), length)
-        cell.setVisible(event.time is not None)
+        if event.time is None:
+            cell.hide()
         self.edited.connect(lambda: cell.setVisible(self._is_filled(Field.TIME)))
         hour = self._hour_cell(event.time, _USUAL_HOUR, clear=tr("Toute la journée"))
         self._add_row((self._day_cell(event.day), 0), (hour, 0), (cell, 0))

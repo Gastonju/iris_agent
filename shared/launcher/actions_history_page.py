@@ -35,22 +35,35 @@ class HistoryPage(QWidget):
         self._theme, self._actions = theme, actions
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._shown = actions.history
+        self._shown = self._state()
         self._list = self._build_list()
         self._layout.addWidget(self._list)
         actions.changed.connect(self._refresh)
 
     def _refresh(self) -> None:
-        if self._actions.history == self._shown:
+        if self._state() == self._shown:
             return
-        self._shown = self._actions.history
+        self._shown = self._state()
         self._list = swap_widget(self._layout, self._list, self._build_list())
 
+    def _state(self) -> tuple[tuple[PastAction, ...], bool]:
+        return self._actions.history, self._actions.is_memory_broken
+
+    def _build_empty(self, *, is_broken: bool) -> QWidget:
+        title = tr("Rien pour l'instant")
+        text = tr("Tes réservations, messages, évènements et tâches terminés seront ici.")
+        if is_broken:
+            title = tr("Ton historique ne s'ouvre pas")
+            text = tr(
+                "Le coffre à mots de passe de ce PC ne répond pas. L'onglet « Réglages » dit quoi "
+                "faire."
+            )
+        return build_message_card(self._theme, title, text)
+
     def _build_list(self) -> QWidget:
-        theme = self._theme
-        if not self._shown:
-            text = tr("Tes réservations, messages, évènements et tâches terminés seront ici.")
-            return build_message_card(theme, tr("Rien pour l'instant"), text)
+        theme, (history, is_broken) = self._theme, self._shown
+        if not history:
+            return self._build_empty(is_broken=is_broken)
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         column = fill_card(card, spacing=12)
         head = QHBoxLayout()
@@ -61,7 +74,7 @@ class HistoryPage(QWidget):
         clear.clicked.connect(self._clear)
         head.addWidget(clear)
         column.addLayout(head)
-        for past in self._shown:
+        for past in history:
             column.addWidget(make_line(theme))
             texts = QVBoxLayout()
             texts.setSpacing(2)

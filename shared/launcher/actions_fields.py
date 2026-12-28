@@ -29,11 +29,15 @@ from shared.ui_theme.theme import Theme
 
 _LONG_WORD = re.compile(r"(\S{24})(?=\S)")
 _ZERO_WIDTH_SPACE = "\u200b"
+# Numéro ou adresse e-mail à la fin d'un texte coupé : leur début passerait pour le tout, et le
+# message irait à quelqu'un d'autre.
+_CUT_SHORT = re.compile(r"(?:\+?[0-9][0-9\s().-]*|\S*@\S*)$")
 _CELL_MIN_PX = 150
 # Des champs côte à côte ont la même hauteur, quelle que soit leur sorte.
 FIELD_HEIGHT_PX = 37
-# Marges et bordures d'un champ de texte, au-dessus et en dessous des mots.
-_BOX_AROUND_PX = 18
+# Marges et bordures d'un champ de texte, au-dessus et en dessous des mots. Un pixel de plus :
+# quand la hauteur est exacte, Qt croit que la dernière ligne dépasse, et la molette la décale.
+_BOX_AROUND_PX = 19
 # Au-delà, le texte défile dans son champ : des centaines de lignes feraient une page sans fin.
 _BOX_MAX_PX = 560
 _MISSING = "isMissing"
@@ -202,7 +206,10 @@ class TextBox(QPlainTextEdit):
         """Colle ce qui tient encore, sans mise en forme."""
         text = source.text() if self._keeps_lines else " ".join(source.text().split())
         kept = len(self.toPlainText()) - len(self.textCursor().selectedText())
-        self.insertPlainText(text[: max(0, self._max_chars - kept)])
+        room = max(0, self._max_chars - kept)
+        if len(text) > room:
+            text = _CUT_SHORT.sub("", text[:room])
+        self.insertPlainText(text)
 
 
 class Cell(QWidget):

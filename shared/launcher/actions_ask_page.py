@@ -145,8 +145,9 @@ class AskPage(QWidget):
             _dim(part, is_dimmed=is_thinking)
         self._blanks.setVisible(not is_paused)
         self._list.setVisible(not is_paused and bool(steps))
-        # Sans réponse utile, la demande est encore dans le champ.
-        is_unanswered = is_thinking or actions.problem or actions.is_not_understood
+        # Encore dans le champ, ou sans réponse : ces fiches n'en viennent pas.
+        is_in_field = isinstance(self._top, _RequestCard) and self._top.holds_request
+        is_unanswered = is_in_field or actions.problem or actions.is_not_understood
         said = "" if is_paused or is_unanswered or not steps else actions.request
         self._said.setText(tr("Ta demande : « {request} »").format(request=breakable(said)))
         self._said.setVisible(bool(said))
@@ -316,13 +317,16 @@ class _RequestCard(Card):
     @property
     def written(self) -> str:
         """Demande tapée, sauf si elle est en route : le module la garde."""
-        return "" if self._actions.is_thinking and self._is_sent() else self._field.toPlainText()
+        is_on_its_way = self._actions.is_thinking and self.holds_request
+        return "" if is_on_its_way else self._field.toPlainText()
 
     def start_writing(self) -> None:
         """Met le clavier dans le champ."""
         self._field.setFocus()
 
-    def _is_sent(self) -> bool:
+    @property
+    def holds_request(self) -> bool:
+        """Le champ contient la dernière demande envoyée. Le module la garde sur une ligne."""
         return on_one_line(self._field.toPlainText()) == on_one_line(self._actions.request)
 
     def follow(self) -> None:
@@ -345,7 +349,7 @@ class _RequestCard(Card):
             self._is_awaited = True
         elif self._is_awaited:
             self._is_awaited = False
-            if not answer.has_failed and self._is_sent():
+            if not answer.has_failed and self.holds_request:
                 self._field.write("")
         is_kept = answer.is_thinking or answer.has_failed
         if is_kept and not self._field.toPlainText().strip():

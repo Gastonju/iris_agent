@@ -1,0 +1,1694 @@
+"""Écran d'Autonomous Actions : demander, relire, confirmer, retrouver et régler."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import date, datetime, time
+from pathlib import Path
+from typing import Any
+
+import pytest
+import shiboken6
+from PySide6.QtCore import (
+    QCoreApplication,
+    QDate,
+    QEvent,
+    QMimeData,
+    QObject,
+    QPoint,
+    QPointF,
+    Qt,
+    QTime,
+)
+from PySide6.QtGui import QFontDatabase, QMouseEvent, QWheelEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QWidget,
+)
+
+from modules.autonomous_actions.use_cases.ports import Reading
+from shared.actions import (
+    MAX_REQUEST_CHARS,
+    MAX_SHORT_CHARS,
+    MAX_TEXT_CHARS,
+    Action,
+    Booking,
+    BookingKind,
+    Contact,
+    Message,
+    NewEvent,
+    NewTask,
+    PastAction,
+    StepProblem,
+    StepStatus,
+    Way,
+    missing_fields,
+)
+from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
+from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.i18n.translator import _EN_TRANSLATIONS
+from shared.launcher import (
+    actions_ask_page,
+    actions_fields,
+    actions_form,
+    actions_history_page,
+    actions_screen,
+    actions_settings_page,
+    actions_step_card,
+    actions_voice_zone,
+)
+from shared.launcher.actions_ask_page import (
+    ACTIONS_AI_DESCRIPTION,
+    ACTIONS_AI_TITLE,
+    BLANKS,
+    EXAMPLES,
+    NOT_UNDERSTOOD,
+)
+from shared.launcher.actions_controls import VoiceState
+from shared.launcher.actions_screen import TABS, ActionsScreen
+from shared.launcher.actions_step_card import StepCard, outcome_of
+from shared.launcher.home_window import SCREEN_ACTIONS_DETAIL, SCREEN_MODULES, HomeWindow
+from shared.launcher.todo_page import DateButton
+from shared.launcher.widgets import ToggleSwitch, scroll_area_of
+from shared.module_status import ModuleStatus
+from shared.task_kind import TaskKind
+from shared.ui_theme.theme import DEFAULT_THEME_NAME, THEMES, theme_manager
+from tests._actions import ActionsBench, let_ai_finish
+from tests._actions_screen import (
+    DENTIST,
+    FRIDAY,
+    JULIE,
+    MESSAGE,
+    NOW,
+    TABLE,
+    THOMAS,
+    FakeActions,
+    FakeVoice,
+)
+from tests._portfolio import shown_button, shown_text
+
+_LEFT = Qt.MouseButton.LeftButton
+_CALL = replace(TABLE, way=Way.PHONE, phone="04 76 00 00 00")
+_BOOK_BY_EMAIL = replace(TABLE, way=Way.EMAIL, email="table@example.com")
+_FILM = Booking(BookingKind.CINEMA, "Dune", day=FRIDAY, time=time(20), people=2)
+_EMAIL = replace(MESSAGE, way=Way.EMAIL, email="thomas@example.com")
+_COPY = replace(MESSAGE, way=Way.COPY)
+_HOMEWORK = NewTask("Rendre le devoir", TaskKind.HOMEWORK, FRIDAY)
+
+Show = Callable[..., ActionsScreen]
+
+
+@pytest.fixture(autouse=True)
+def _no_hidden_error(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Une erreur pendant un clic n'arrête pas Qt : sans ceci, le test la laisserait passer."""
+    errors: list[BaseException] = []
+    monkeypatch.setattr(sys, "excepthook", lambda _kind, error, _trace: errors.append(error))
+    yield
+    assert errors == []
+
+
+@pytest.fixture
+def show(qt_app: QApplication) -> Iterator[Show]:
+    """Montre l'écran dans une page qui défile, comme dans la fenêtre d'Iris."""
+    del qt_app
+    areas: list[QScrollArea] = []
+
+    def _show(actions: Any, tab: str = TABS[0], *, width: int = 900) -> ActionsScreen:
+        screen = ActionsScreen(theme_manager.current, actions, lambda: None, now=lambda: NOW)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setWidget(screen)
+        area.resize(width, 600)
+        area.show()
+        area.activateWindow()
+        areas.append(area)
+        _settle()
+        if tab != TABS[0]:
+            _click(screen, tab)
+        return screen
+
+    yield _show
+    for area in areas:
+        area.hide()
+        area.deleteLater()
+    _settle()
+    translator.set_language(DEFAULT_LANGUAGE)
+    theme_manager.set_theme(DEFAULT_THEME_NAME)
+
+
+def _settle() -> None:
+    """Laisse Qt finir : morceaux remplacés, hauteurs, ordre de la touche Tab."""
+    for _ in range(4):
+        QApplication.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def _click(root: QWidget, text: str) -> None:
+    """Un vrai clic, au milieu du premier bouton affiché qui porte ce texte."""
+    QTest.mouseClick(shown_button(root, text), _LEFT)
+    _settle()
+
+
+def _has_button(root: QWidget, text: str) -> bool:
+    return text in _button_texts(root)
+
+
+def _button_texts(root: QWidget) -> list[str]:
+    return [one.text() for one in root.findChildren(QPushButton) if one.isVisibleTo(root)]
+
+
+def _named(root: QWidget, name: str) -> Any:
+    """Ce qui est affiché sous ce nom, tel que le dit un lecteur d'écran."""
+    return next(
+        part
+        for part in root.findChildren(QWidget)
+        if part.accessibleName() == name and part.isVisibleTo(root)
+    )
+
+
+def _write(field: Any, text: str) -> None:
+    """Remplace ce qui est écrit dans un champ, comme au clavier."""
+    field.selectAll()
+    if isinstance(field, QPlainTextEdit):
+        field.insertPlainText(text)
+    elif text:
+        QTest.keyClicks(field, text)
+    else:
+        QTest.keyClick(field, Qt.Key.Key_Delete)
+    _settle()
+
+
+def _request(screen: ActionsScreen) -> Any:
+    return _named(screen, "Ta demande")
+
+
+def _ask(screen: ActionsScreen, text: str) -> None:
+    _write(_request(screen), text)
+    QTest.keyClick(_request(screen), Qt.Key.Key_Return)
+    _settle()
+
+
+def _cards(screen: ActionsScreen) -> list[StepCard]:
+    """Les fiches affichées, de haut en bas."""
+    found = [card for card in screen.findChildren(StepCard) if card.isVisibleTo(screen)]
+    return sorted(found, key=lambda card: card.y())
+
+
+def _pick_day(root: QWidget, day: date) -> None:
+    calendar = next(one for one in root.findChildren(DateButton) if one.isVisibleTo(root)).calendar
+    calendar.setSelectedDate(QDate(day.year, day.month, day.day))
+    calendar.clicked.emit(calendar.selectedDate())
+
+
+# ─── Les onglets ───
+
+
+def test_each_tab_shows_its_own_page(show: Show) -> None:
+    screen = show(FakeActions())
+    for title, said in zip(
+        TABS, ("Que veux-tu organiser ?", "Rien pour l'instant", "Contacts"), strict=True
+    ):
+        _click(screen, title)
+        assert [tab for tab in TABS if shown_button(screen, tab).isChecked()] == [title]
+        assert said in shown_text(screen)
+
+
+def test_the_open_tab_can_be_clicked_again(show: Show) -> None:
+    screen = show(FakeActions())
+    _write(_request(screen), "Une table")
+    field = _request(screen)
+    _click(screen, "Demander")
+    assert shown_button(screen, "Demander").isChecked()
+    assert _request(screen) is field and field.toPlainText() == "Une table"
+
+
+def test_a_request_not_sent_yet_survives_the_other_tabs(show: Show) -> None:
+    screen = show(FakeActions(TABLE))
+    _write(_request(screen), "Et préviens Thomas")
+    _click(screen, "Réglages")
+    _click(screen, "Demander")
+    assert _request(screen).toPlainText() == "Et préviens Thomas"
+
+
+def test_the_state_of_the_module_is_always_shown(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions, "Historique")
+    assert "Actif" in shown_text(screen)
+    actions.set_enabled(False)
+    assert "En pause" in shown_text(screen) and "Actif" not in shown_text(screen)
+
+
+def test_it_opens_from_the_window_and_goes_back(qt_app: QApplication) -> None:
+    del qt_app
+    actions = FakeActions(TABLE)
+    window = HomeWindow(actions=actions)
+    window.open_module_settings("autonomous_actions")
+    assert window._active_screen == SCREEN_ACTIONS_DETAIL
+    screen = window.findChildren(ActionsScreen)[-1]
+    _write(_request(screen), "Une table")
+    # La fenêtre se rafraîchit toute seule : ce qui est tapé reste.
+    window._refresh_live_data()
+    assert _request(screen).toPlainText() == "Une table"
+    shown_button(screen, "Modules").click()
+    assert window._active_screen == SCREEN_MODULES
+
+
+# ─── Demander ───
+
+
+def test_enter_sends_and_the_field_empties_once_there_are_cards(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _ask(screen, "  Une table vendredi  ")
+    assert actions.asked == ["Une table vendredi"]
+    # Pendant l'attente, la demande reste lisible mais ne se change plus.
+    assert "Iris prépare tes fiches…" in shown_text(screen)
+    assert _request(screen).isReadOnly() and not shown_button(screen, "Envoyer").isEnabled()
+    assert _request(screen).toPlainText() == "  Une table vendredi  "
+    QTest.keyClick(_request(screen), Qt.Key.Key_Return)
+    assert len(actions.asked) == 1
+    actions.answer(TABLE)
+    assert _request(screen).toPlainText() == "" and not _request(screen).isReadOnly()
+    assert "Ta demande : « Une table vendredi »" in shown_text(screen)
+    assert "Iris prépare tes fiches…" not in shown_text(screen)
+
+
+def test_a_click_sends_too(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _write(_request(screen), "Une table")
+    _click(screen, "Envoyer")
+    assert actions.asked == ["Une table"]
+
+
+def test_a_request_can_take_two_lines(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _write(_request(screen), "Une table vendredi,")
+    QTest.keyClick(_request(screen), Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClicks(_request(screen), "et un message")
+    assert actions.asked == []
+    QTest.keyClick(_request(screen), Qt.Key.Key_Return)
+    assert actions.asked == ["Une table vendredi,\net un message"]
+    # Le module la garde sur une ligne : c'est la même demande.
+    actions.answer(TABLE)
+    assert _request(screen).toPlainText() == ""
+
+
+@pytest.mark.parametrize("text", ["", "   ", "\n\n"])
+def test_an_empty_request_is_not_sent(show: Show, text: str) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _ask(screen, text)
+    _click(screen, "Envoyer")
+    assert actions.asked == []
+
+
+def test_a_request_never_exceeds_its_limit(show: Show) -> None:
+    screen = show(FakeActions())
+    field = _request(screen)
+    _write(field, "a" * MAX_REQUEST_CHARS)
+    field.moveCursor(field.textCursor().MoveOperation.Start)
+    QTest.keyClicks(field, "b")
+    assert field.toPlainText() == "a" * MAX_REQUEST_CHARS and field.textCursor().position() == 0
+    # Un texte collé garde ce qui tient.
+    field.selectAll()
+    pasted = QMimeData()
+    pasted.setText("c" * (MAX_REQUEST_CHARS + 50))
+    field.insertFromMimeData(pasted)
+    assert field.toPlainText() == "c" * MAX_REQUEST_CHARS
+
+
+@pytest.mark.parametrize("last", ["+33 6 12 34 56 78", "0612345678", "thomas@example.com"])
+def test_a_number_is_never_pasted_in_part(show: Show, last: str) -> None:
+    """Coupé par la limite, son début passerait pour un numéro entier : celui d'un autre."""
+    screen = show(FakeActions())
+    start = "a" * (MAX_REQUEST_CHARS - 10) + " "
+    pasted = QMimeData()
+    pasted.setText(f"{start}{last} merci")
+    _request(screen).insertFromMimeData(pasted)
+    assert _request(screen).toPlainText() == start
+
+
+def test_waiting_can_be_stopped(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    _ask(screen, "Plutôt à 21 h")
+    _click(screen, "Arrêter")
+    assert not actions.is_thinking
+    # Rien n'en est sorti : la demande est encore là, prête à être corrigée.
+    assert _request(screen).toPlainText() == "Plutôt à 21 h" and not _request(screen).isReadOnly()
+    assert "Ta demande :" not in shown_text(screen)
+
+
+@pytest.mark.parametrize("problem", list(AiProblem))
+def test_a_failure_is_said_and_keeps_the_request(show: Show, problem: AiProblem) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    _ask(screen, "Plutôt à 21 h,\nmerci")
+    actions.answer(problem=problem)
+    assert PROBLEM_MESSAGES[problem] in shown_text(screen)
+    assert _request(screen).toPlainText() == "Plutôt à 21 h,\nmerci"
+    # Elle est dans le champ : inutile de la répéter au-dessus des fiches.
+    assert "Ta demande :" not in shown_text(screen)
+    # Corrigée, elle n'y monte pas non plus : ces fiches n'en viennent pas.
+    _write(_request(screen), "Plutôt à 22 h")
+    _click(screen, "Table")
+    assert "Ta demande :" not in shown_text(screen)
+
+
+def test_a_request_not_understood_says_what_iris_can_do(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _ask(screen, "Quel temps fait-il ?")
+    actions.answer()
+    assert NOT_UNDERSTOOD in shown_text(screen)
+    assert _request(screen).toPlainText() == "Quel temps fait-il ?"
+    # Effacée exprès, elle ne revient pas toute seule.
+    _write(_request(screen), "")
+    _click(screen, "Table")
+    assert _request(screen).toPlainText() == ""
+
+
+def test_examples_fill_the_field_without_sending(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    for example in EXAMPLES:
+        _click(screen, example)
+        assert _request(screen).toPlainText() == example
+    assert actions.asked == [] and screen.window().focusWidget() is _request(screen)
+    actions.add(TABLE)
+    assert not _has_button(screen, EXAMPLES[0])
+
+
+def test_a_spoken_request_is_shown_while_iris_thinks(show: Show) -> None:
+    actions = FakeActions(voice=FakeVoice())
+    screen = show(actions)
+    actions.ask("Une table vendredi")
+    assert _request(screen).toPlainText() == "Une table vendredi"
+    actions.answer(TABLE)
+    assert _request(screen).toPlainText() == ""
+
+
+def test_a_spoken_request_leaves_what_was_typed(show: Show) -> None:
+    actions = FakeActions(voice=FakeVoice())
+    screen = show(actions)
+    _write(_request(screen), "Et préviens Thomas")
+    actions.ask("Une table vendredi")
+    actions.answer(TABLE)
+    assert _request(screen).toPlainText() == "Et préviens Thomas"
+
+
+@pytest.mark.parametrize(("is_answered", "written"), [(True, ""), (False, "Une table")])
+def test_an_answer_that_comes_behind_another_tab(
+    show: Show, is_answered: bool, written: str
+) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _ask(screen, "Une table")
+    _click(screen, "Historique")
+    if is_answered:
+        actions.answer(TABLE)
+    _click(screen, "Demander")
+    assert _request(screen).toPlainText() == written
+    assert _request(screen).isReadOnly() is not is_answered
+    assert len(_cards(screen)) == is_answered
+
+
+# ─── Sans accord, ou en pause ───
+
+
+def test_without_the_ai_the_cards_still_work(show: Show) -> None:
+    actions = FakeActions()
+    actions.ai_consent_granted = False
+    screen = show(actions)
+    assert ACTIONS_AI_TITLE in shown_text(screen) and ACTIONS_AI_DESCRIPTION in shown_text(screen)
+    assert not _has_button(screen, "Envoyer")
+    _click(screen, "Tâche")
+    assert [step.action for step in actions.steps] == [NewTask()]
+    _click(screen, "Accepter")
+    assert actions.ai_consent_granted and _has_button(screen, "Envoyer")
+    assert len(_cards(screen)) == 1
+
+
+def test_a_paused_module_offers_to_start_again(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    _write(_request(screen), "Et préviens Thomas")
+    actions.set_enabled(False)
+    assert "Autonomous Actions est en pause" in shown_text(screen)
+    assert not _has_button(screen, "Envoyer") and not _has_button(screen, "Table")
+    assert _cards(screen) == []
+    _click(screen, "Activer")
+    assert actions.status is ModuleStatus.RUNNING and len(_cards(screen)) == 1
+    assert _request(screen).toPlainText() == "Et préviens Thomas"
+
+
+# ─── Les fiches ───
+
+
+@pytest.mark.parametrize(("name", "blank"), BLANKS)
+def test_a_card_can_be_filled_by_hand(show: Show, name: str, blank: Action) -> None:
+    actions = FakeActions(TABLE, TABLE, TABLE)
+    screen = show(actions)
+    _click(screen, name)
+    assert actions.steps[-1].action == blank
+    card = _cards(screen)[-1]
+    # Visible, et le clavier dans son premier champ.
+    area = scroll_area_of(screen)
+    assert area is not None
+    assert 0 <= card.mapTo(area.viewport(), QPoint()).y() < area.viewport().height()
+    focused = screen.window().focusWidget()
+    assert focused is not None and card.isAncestorOf(focused)
+    # Ce qui manque est demandé, montré, et rien ne se confirme.
+    assert "Il me manque" in shown_text(card)
+    noted = [label for label in shown_text(card).splitlines() if label.endswith("· à remplir")]
+    assert len(noted) == len(missing_fields(blank, NOW))
+    main = next(button for button in card.findChildren(QPushButton) if "Confirmer" in button.text())
+    assert not main.isEnabled()
+    QTest.mouseClick(main, _LEFT)
+    assert actions.confirmed == []
+
+
+@pytest.mark.parametrize(
+    ("action", "name", "typed", "expected"),
+    [
+        (TABLE, "Restaurant", "Chez Ada", replace(TABLE, place="Chez Ada")),
+        (TABLE, "Ville", " Lyon ", replace(TABLE, city="Lyon")),
+        (TABLE, "Personnes", "12", replace(TABLE, people=12)),
+        (TABLE, "Personnes", "", replace(TABLE, people=None)),
+        (TABLE, "Personnes", "0", replace(TABLE, people=None)),
+        (_CALL, "Numéro de téléphone", "01 42 34 56 78", replace(_CALL, phone="01 42 34 56 78")),
+        # Sans un seul chiffre, il n'y a rien à appeler.
+        (_CALL, "Numéro de téléphone", "abc", replace(_CALL, phone="")),
+        (_BOOK_BY_EMAIL, "Adresse e-mail", " a@b.fr ", replace(_BOOK_BY_EMAIL, email="a@b.fr")),
+        (_FILM, "Film", "Alien", replace(_FILM, what="Alien")),
+        (_FILM, "Cinéma", "Le Club", replace(_FILM, place="Le Club")),
+        (
+            Booking(BookingKind.OTHER),
+            "Ce que tu réserves",
+            "Coupe",
+            Booking(BookingKind.OTHER, "Coupe"),
+        ),
+        (MESSAGE, "Message", "Salut\nà vendredi", replace(MESSAGE, text="Salut\nà vendredi")),
+        (
+            MESSAGE,
+            "Numéro de téléphone",
+            "+44 20 7946 0958",
+            replace(MESSAGE, phone="+442079460958"),
+        ),
+        (_EMAIL, "Objet", "Vendredi", replace(_EMAIL, subject="Vendredi")),
+        (_EMAIL, "Adresse e-mail", "", replace(_EMAIL, email="")),
+        (DENTIST, "Titre", "Dentiste\nde Julie", replace(DENTIST, title="Dentiste de Julie")),
+        (DENTIST, "Lieu", "Lyon", replace(DENTIST, place="Lyon")),
+        (_HOMEWORK, "Titre", "Lire", replace(_HOMEWORK, title="Lire")),
+    ],
+)
+def test_each_field_changes_its_own_line(
+    show: Show, action: Action, name: str, typed: str, expected: Action
+) -> None:
+    actions = FakeActions(action)
+    screen = show(actions)
+    _write(_named(screen, name), typed)
+    assert actions.steps[0].action == expected
+
+
+def test_a_text_never_exceeds_its_limit(show: Show) -> None:
+    actions = FakeActions(TABLE, _EMAIL)
+    screen = show(actions)
+    table, message = _cards(screen)
+    for root, name, limit in (
+        (table, "Ville", MAX_SHORT_CHARS),
+        (message, "Message", MAX_TEXT_CHARS),
+    ):
+        _write(_named(root, name), "a" * limit)
+        QTest.keyClicks(_named(root, name), "b")
+        assert _named(root, name).toPlainText() == "a" * limit
+
+
+@pytest.mark.parametrize("has_keyboard", [False, True])
+def test_a_day_is_chosen_in_a_calendar(show: Show, has_keyboard: bool) -> None:
+    actions = FakeActions(Booking(BookingKind.TABLE))
+    screen = show(actions)
+    button = next(one for one in screen.findChildren(DateButton) if one.isVisibleTo(screen))
+    assert button.text() == "Choisir le jour"
+    _click(screen, "Choisir le jour")
+    button.calendar.setSelectedDate(QDate(2027, 1, 1))
+    chosen = button.calendar.activated if has_keyboard else button.calendar.clicked
+    chosen.emit(QDate(2027, 1, 1))
+    assert actions.steps[0].action == Booking(BookingKind.TABLE, day=FRIDAY)
+    assert "2027" in button.text() and not button.calendar.isVisible()
+
+
+@pytest.mark.parametrize(
+    ("action", "usual"), [(Booking(BookingKind.TABLE), time(20)), (NewEvent(), time(9))]
+)
+def test_an_hour_starts_from_a_usual_one(show: Show, action: Any, usual: time) -> None:
+    actions = FakeActions(action)
+    screen = show(actions)
+    _click(screen, "Choisir l'heure")
+    assert actions.steps[0].action == replace(action, time=usual)
+    clock = screen.window().focusWidget()
+    assert clock is _named(screen, "Heure").findChild(type(clock))
+    clock.setTime(QTime(21, 15))
+    assert actions.steps[0].action == replace(action, time=time(21, 15))
+
+
+def test_scrolling_over_the_hour_does_not_change_it(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    clock = _named(screen, "Heure").findChildren(QWidget)
+    turn = QWheelEvent(
+        QPointF(5, 5),
+        QPointF(5, 5),
+        QPoint(),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    for part in clock:
+        QApplication.sendEvent(part, turn)
+    assert actions.changes == [] and actions.steps[0].action == TABLE
+
+
+def test_an_event_can_last_all_day(show: Show) -> None:
+    actions = FakeActions(DENTIST)
+    screen = show(actions)
+    assert _has_button(screen, "1 h  ▾")
+    menu = shown_button(screen, "1 h  ▾").findChild(QMenu)
+    next(one for one in menu.actions() if one.text() == "1 h 30").trigger()
+    assert actions.steps[0].action == replace(DENTIST, minutes=90)
+    _click(screen, "Toute la journée")
+    assert actions.steps[0].action == replace(DENTIST, minutes=90, time=None)
+    # Sans heure, une durée n'aurait pas de sens.
+    assert not _has_button(screen, "1 h 30  ▾") and _has_button(screen, "Choisir l'heure")
+
+
+def test_a_task_may_have_no_date(show: Show) -> None:
+    actions = FakeActions(NewTask("Rendre le devoir"))
+    screen = show(actions)
+    assert not _has_button(screen, "Sans date")
+    _pick_day(screen, FRIDAY)
+    _click(screen, "Examen")
+    assert actions.steps[0].action == NewTask("Rendre le devoir", TaskKind.EXAM, FRIDAY)
+    _click(screen, "Sans date")
+    assert actions.steps[0].action == NewTask("Rendre le devoir", TaskKind.EXAM)
+
+
+def test_the_number_and_the_address_follow_the_way(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    names = ("Numéro de téléphone", "Adresse e-mail")
+    for way, shown in (("Par téléphone", names[0]), ("Par e-mail", names[1]), ("En ligne", "")):
+        _click(screen, way)
+        said = shown_text(_cards(screen)[0])
+        assert [name for name in names if name in said] == ([shown] if shown else [])
+    assert actions.steps[0].action == TABLE
+
+
+def test_another_field_never_rewrites_a_text(show: Show) -> None:
+    """Un champ de Qt rend une espace ordinaire à la place d'une insécable."""
+    text = "Rendez-vous à 20\u202fh\u00a0?"
+    actions = FakeActions(replace(MESSAGE, text=text))
+    screen = show(actions)
+    _click(screen, "À copier")
+    assert actions.steps[0].action == replace(MESSAGE, text=text, way=Way.COPY)
+
+
+@pytest.mark.parametrize(
+    ("action", "said"),
+    [
+        (replace(TABLE, day=date(2026, 12, 28)), "Jour · ce jour est passé"),
+        (replace(TABLE, day=NOW.date(), time=time(17)), "Heure · cette heure est passée"),
+        (replace(_HOMEWORK, due=date(2026, 12, 1)), "Pour le · ce jour est passé"),
+        (
+            replace(MESSAGE, phone="612345678"),
+            "Numéro de téléphone · commence par l'indicatif du pays, comme +33",
+        ),
+    ],
+)
+def test_a_wrong_value_says_why(show: Show, action: Action, said: str) -> None:
+    screen = show(FakeActions(action))
+    assert said in shown_text(screen)
+    assert not next(
+        button for button in screen.findChildren(QPushButton) if "Confirmer" in button.text()
+    ).isEnabled()
+
+
+def test_a_missing_field_stops_being_shown_once_filled(show: Show) -> None:
+    actions = FakeActions(replace(TABLE, people=None))
+    screen = show(actions)
+    assert "Il me manque le nombre de personnes." in shown_text(screen)
+    assert _named(screen, "Personnes").property("isMissing") is True
+    _write(_named(screen, "Personnes"), "4")
+    assert "Il me manque" not in shown_text(screen) and "à remplir" not in shown_text(screen)
+    assert _named(screen, "Personnes").property("isMissing") is False
+    _click(screen, "Confirmer et ouvrir Google Maps")
+    assert actions.confirmed == [replace(TABLE, people=4)]
+
+
+# ─── Confirmer ───
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        *(TABLE, _FILM, _CALL, _BOOK_BY_EMAIL, DENTIST, _HOMEWORK),
+        *(MESSAGE, replace(MESSAGE, phone=""), _EMAIL, replace(_EMAIL, email=""), _COPY),
+    ],
+)
+def test_the_card_says_what_a_click_will_do(show: Show, action: Action) -> None:
+    actions = FakeActions(action)
+    screen = show(actions)
+    button, outcome = outcome_of(action)
+    assert outcome in shown_text(screen)
+    _click(screen, button)
+    # Exactement ce qui est affiché.
+    assert actions.confirmed == [action]
+
+
+def test_nothing_is_promised_before_a_way_is_chosen(show: Show) -> None:
+    screen = show(FakeActions(replace(MESSAGE, way=None)))
+    assert not shown_button(screen, "Confirmer").isEnabled()
+    assert "Il me manque comment l'envoyer." in shown_text(screen)
+
+
+def test_a_refusal_is_shown_with_the_card_of_the_module(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    # La fiche change pendant le clic : la personne n'a pas vu celle-ci.
+    actions.on_confirm = lambda: actions.put(1, action=replace(TABLE, people=9))
+    _click(screen, "Confirmer et ouvrir Google Maps")
+    assert actions.confirmed == []
+    assert "Rien n'a été fait : la fiche venait de changer." in shown_text(screen)
+    assert _named(screen, "Personnes").text() == "9"
+    actions.on_confirm = lambda: None
+    _write(_named(screen, "Personnes"), "8")
+    assert "Rien n'a été fait" not in shown_text(screen)
+    _click(screen, "Confirmer et ouvrir Google Maps")
+    assert actions.confirmed == [replace(TABLE, people=8)]
+
+
+def test_only_what_is_shown_can_be_confirmed(show: Show, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un changement que le module n'a pas pris ne lance pas la fiche d'avant."""
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    monkeypatch.setattr(actions, "change", lambda *_: None)
+    _write(_named(screen, "Personnes"), "9")
+    _click(screen, "Confirmer et ouvrir Google Maps")
+    assert actions.confirmed == []
+    assert "Rien n'a été fait" in shown_text(screen)
+    assert _named(screen, "Personnes").text() == "2"
+
+
+@pytest.mark.parametrize("is_agreed", [True, False])
+def test_confirming_may_close_the_screen(show: Show, is_agreed: bool) -> None:
+    """Ouvrir une appli laisse passer d'autres évènements, comme un changement de langue."""
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+
+    def close() -> None:
+        if not is_agreed:
+            actions.steps = ()
+        screen.deleteLater()
+        QCoreApplication.sendPostedEvents(screen, QEvent.Type.DeferredDelete)
+
+    actions.on_confirm = close
+    QTest.mouseClick(shown_button(screen, "Confirmer et ouvrir Google Maps"), _LEFT)
+    assert not shiboken6.isValid(screen)
+    assert actions.confirmed == ([TABLE] if is_agreed else [])
+
+
+@pytest.mark.parametrize(
+    ("problem", "said"),
+    [
+        (StepProblem.NOT_OPENED, "Choisis un autre moyen, ou réessaie."),
+        (StepProblem.NOT_SAVED, "Vérifie qu'il reste de la place sur ton disque, puis réessaie."),
+    ],
+)
+def test_an_attempt_that_failed_can_be_tried_again(
+    show: Show, problem: StepProblem, said: str
+) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    field = _named(screen, "Restaurant")
+    actions.put(1, problem=problem)
+    assert said in shown_text(screen) and _named(screen, "Restaurant") is field
+    assert shown_button(screen, "Confirmer et ouvrir Google Maps").isEnabled()
+
+
+def test_a_card_can_be_removed(show: Show) -> None:
+    actions = FakeActions(TABLE, MESSAGE)
+    screen = show(actions)
+    _click(_cards(screen)[0], "Retirer")
+    assert actions.calls == [("drop", 1)] and actions.confirmed == []
+    assert [step.action for step in actions.steps] == [MESSAGE] and len(_cards(screen)) == 1
+
+
+def test_the_second_press_of_a_double_click_is_ignored(show: Show) -> None:
+    """« C'est réservé » prend la place de « Confirmer » sous la souris."""
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    _click(screen, "Confirmer et ouvrir Google Maps")
+    button = shown_button(screen, "C'est réservé")
+    middle = QPointF(button.rect().center())
+    for kind in (QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease):
+        press = QMouseEvent(
+            kind,
+            middle,
+            QPointF(button.mapToGlobal(middle)),
+            _LEFT,
+            _LEFT,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        QApplication.sendEvent(button, press)
+    assert actions.calls == []
+    _click(screen, "C'est réservé")
+    assert actions.calls == [("finish", 1)]
+
+
+# ─── Une fois confirmée ───
+
+
+@pytest.mark.parametrize(
+    ("action", "said", "finish"),
+    [
+        (TABLE, "La page est ouverte dans ton navigateur.", "C'est réservé"),
+        (_CALL, "Appelle ce numéro.", "C'est réservé"),
+        (_BOOK_BY_EMAIL, "La demande est prête dans ton appli de mail.", "C'est réservé"),
+        (MESSAGE, "Le message est prêt dans WhatsApp.", "C'est envoyé"),
+        (_EMAIL, "Le message est prêt dans ton appli de mail.", "C'est envoyé"),
+    ],
+)
+def test_an_opened_action_waits_for_the_person(
+    show: Show, action: Action, said: str, finish: str
+) -> None:
+    actions = FakeActions(action)
+    actions.put(1, status=StepStatus.OPENED)
+    screen = show(actions)
+    assert said in shown_text(screen)
+    # Un appel ne s'ouvre pas : il n'y a rien à rouvrir.
+    is_call = action == _CALL
+    assert _has_button(screen, "Ouvrir à nouveau") is not is_call
+    if not is_call:
+        _click(screen, "Ouvrir à nouveau")
+        assert actions.calls.pop() == ("open_again", 1)
+    _click(screen, finish)
+    assert actions.calls == [("finish", 1)] and actions.steps[0].status is StepStatus.DONE
+
+
+def test_a_call_shows_the_number_and_what_to_say(show: Show) -> None:
+    actions = FakeActions(_CALL)
+    actions.booking_name = "Martin"
+    actions.put(1, status=StepStatus.OPENED)
+    said = shown_text(show(actions))
+    assert "04 76 00 00 00" in said.splitlines()
+    assert "Je voudrais réserver une table pour 2 personnes" in said
+    assert "La réservation est au nom de Martin." in said
+
+
+def test_nothing_opened_is_said_first(show: Show) -> None:
+    actions = FakeActions(MESSAGE)
+    actions.put(1, status=StepStatus.OPENED, problem=StepProblem.NOT_OPENED)
+    screen = show(actions)
+    assert "Rien ne s'est ouvert" in shown_text(screen)
+    assert "Le message est prêt" not in shown_text(screen)
+    assert _button_texts(_cards(screen)[0]) == ["Ouvrir à nouveau", "C'est envoyé", "Retirer"]
+
+
+def test_a_text_too_long_for_its_link_is_to_paste(show: Show) -> None:
+    actions = FakeActions(MESSAGE)
+    actions.put(1, status=StepStatus.OPENED, is_text_copied=True)
+    assert "Texte trop long pour le lien : il est copié, colle-le." in shown_text(show(actions))
+
+
+def test_an_event_on_its_way_offers_no_button(show: Show) -> None:
+    actions = FakeActions(DENTIST)
+    actions.put(1, status=StepStatus.WORKING)
+    screen = show(actions)
+    assert "Iris l'ajoute à ton agenda…" in shown_text(screen)
+    assert _button_texts(_cards(screen)[0]) == []
+
+
+@pytest.mark.parametrize(
+    ("action", "is_only_here", "said"),
+    [
+        (TABLE, False, "C'est dans ton agenda."),
+        (DENTIST, True, "C'est dans l'agenda d'Iris, mais pas dans ton compte en ligne"),
+        (_HOMEWORK, False, "C'est dans « À faire »."),
+        (MESSAGE, False, "C'est envoyé."),
+        (_COPY, False, "Le message est copié. Colle-le où tu veux."),
+    ],
+)
+def test_a_finished_action_says_where_it_is(
+    show: Show, action: Action, is_only_here: bool, said: str
+) -> None:
+    actions = FakeActions(action, TABLE)
+    actions.put(1, status=StepStatus.DONE, is_only_on_this_pc=is_only_here)
+    screen = show(actions)
+    assert said in shown_text(screen) and "Tout est prêt" not in shown_text(screen)
+    card = _cards(screen)[0]
+    assert _button_texts(card) == [*(["Copier à nouveau"] if action == _COPY else []), "Masquer"]
+    if action == _COPY:
+        _click(card, "Copier à nouveau")
+        assert actions.calls.pop() == ("open_again", 1)
+    _click(card, "Masquer")
+    assert actions.calls == [("drop", 1)] and len(_cards(screen)) == 1
+
+
+def test_everything_ready_is_said_once(show: Show) -> None:
+    actions = FakeActions(TABLE, DENTIST)
+    screen = show(actions)
+    for step_id, is_over in ((1, False), (2, True)):
+        actions.put(step_id, status=StepStatus.DONE)
+        assert ("Tout est prêt" in shown_text(screen)) is is_over
+    _ask(screen, "Et préviens Thomas")
+    assert "Tout est prêt" not in shown_text(screen)
+
+
+# ─── Rien ne bouge sous les doigts ───
+
+
+def test_typing_keeps_the_field_and_the_cursor(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    field = _named(screen, "Restaurant")
+    field.setFocus()
+    cursor = field.textCursor()
+    cursor.setPosition(3)
+    field.setTextCursor(cursor)
+    QTest.keyClicks(field, "Vraie ")
+    _settle()
+    assert actions.steps[0].action == replace(TABLE, place="La Vraie Table d'Ada")
+    assert "Table : La Vraie Table d'Ada" in shown_text(screen)
+    assert _named(screen, "Restaurant") is field and field.textCursor().position() == 9
+    assert screen.window().focusWidget() is field
+
+
+def test_only_the_card_that_changed_is_built_again(show: Show) -> None:
+    actions = FakeActions(TABLE, MESSAGE, DENTIST)
+    screen = show(actions)
+    before = _cards(screen)
+    fields = [_named(before[0], "Restaurant"), _named(before[2], "Titre")]
+    request = _request(screen)
+    _write(request, "Une demande à moitié")
+    actions.put(2, status=StepStatus.OPENED)
+    actions.changed.emit()
+    _settle()
+    assert "C'est envoyé" in _button_texts(before[1])
+    assert _cards(screen) == before
+    assert [_named(before[0], "Restaurant"), _named(before[2], "Titre")] == fields
+    assert _request(screen) is request and request.toPlainText() == "Une demande à moitié"
+
+
+def test_a_change_does_not_move_the_page(show: Show) -> None:
+    actions = FakeActions(TABLE, MESSAGE, DENTIST, TABLE)
+    area = scroll_area_of(show(actions))
+    assert area is not None
+    bar = area.verticalScrollBar()
+    bar.setValue(bar.maximum() // 2)
+    before = bar.value()
+    assert before > 0
+    for act in (
+        actions.changed.emit,
+        lambda: actions.put(4, action=replace(TABLE, people=4)),
+        lambda: actions.set_booking_name("Martin"),
+    ):
+        act()
+        _settle()
+        assert bar.value() == before
+
+
+def test_a_correction_is_shown_in_its_card(show: Show) -> None:
+    actions = FakeActions(TABLE, MESSAGE, DENTIST, NewTask("Rendre le devoir"))
+    screen = show(actions)
+    before = _cards(screen)
+    untouched = _named(before[2], "Titre")
+    _ask(screen, "La table à 21 h, sans prévenir Thomas, et note du pain")
+    actions.answer(NewTask("Pain"), corrected={1: replace(TABLE, time=time(21)), 2: None})
+    _settle()
+    table, dentist, homework, bread = _cards(screen)
+    assert [table, dentist, homework] == [before[0], before[2], before[3]]
+    assert _named(table, "Heure").findChildren(QWidget)
+    assert "21:00" in shown_text(table)
+    assert _named(dentist, "Titre") is untouched
+    assert _named(bread, "Titre").toPlainText() == "Pain"
+    # La première fiche dont Iris a parlé est sous les yeux, et non la nouvelle, tout en bas.
+    area = scroll_area_of(screen)
+    assert area is not None
+    top = table.mapTo(area.viewport(), QPoint()).y()
+    assert 0 <= top < area.viewport().height()
+
+
+def test_the_page_goes_to_the_card_that_was_corrected(show: Show) -> None:
+    actions = FakeActions(TABLE, MESSAGE, TABLE, DENTIST)
+    screen = show(actions)
+    _ask(screen, "Le dentiste plutôt à 10 h")
+    actions.answer(corrected={4: replace(DENTIST, time=time(10))})
+    _settle()
+    area = scroll_area_of(screen)
+    assert area is not None and area.verticalScrollBar().value() > 0
+    top = _cards(screen)[3].mapTo(area.viewport(), QPoint()).y()
+    assert 0 <= top < area.viewport().height()
+
+
+def test_cards_cannot_be_touched_while_iris_thinks(show: Show) -> None:
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    _ask(screen, "Plutôt à 21 h")
+    for text in ("Table", "Retirer", "Confirmer et ouvrir Google Maps"):
+        assert not shown_button(screen, text).isEnabled()
+        _click(screen, text)
+    assert not _named(screen, "Restaurant").isEnabled()
+    assert actions.calls == [] and actions.confirmed == [] and len(actions.steps) == 1
+    actions.answer(corrected={1: replace(TABLE, time=time(21))})
+    assert shown_button(screen, "Table").isEnabled() and _named(screen, "Restaurant").isEnabled()
+
+
+class _Openings(QObject):
+    """Note les fenêtres qui s'ouvrent, même un instant."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[str] = []
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Show and isinstance(watched, QWidget):
+            if watched.isWindow():
+                self.seen.append(type(watched).__name__)
+        return False
+
+
+def test_no_piece_opens_as_a_window(show: Show, qt_app: QApplication) -> None:
+    """Montré avant d'être rangé dans la page, un texte clignoterait à côté d'Iris."""
+    actions = _full_module()
+    screen = show(actions)
+    openings = _Openings()
+    qt_app.installEventFilter(openings)
+    try:
+        for blank in BLANKS:
+            _click(screen, blank[0])
+        actions.ask("Plutôt à 21 h")
+        actions.answer(TABLE, MESSAGE, DENTIST, _HOMEWORK)
+        for step in actions.steps[-4:]:
+            for status in StepStatus:
+                actions.put(step.id, status=status, problem=StepProblem.NOT_OPENED)
+        for state in VoiceState:
+            actions.voice.go(state, "Une table")
+        for tab in (*TABS, TABS[0]):
+            _click(screen, tab)
+        actions.set_enabled(False)
+        actions.set_enabled(True)
+        actions.set_ai_consent(False)
+        _settle()
+    finally:
+        qt_app.removeEventFilter(openings)
+    assert openings.seen == []
+
+
+def _press_space(button: QWidget) -> None:
+    button.setFocus()
+    QTest.keyClick(button, Qt.Key.Key_Space)
+    _settle()
+
+
+def test_the_keyboard_stays_where_the_card_was(show: Show) -> None:
+    """Un bouton qui disparaît donnerait le clavier au suivant, et la page y défilerait."""
+    actions = FakeActions(TABLE, MESSAGE, DENTIST, TABLE)
+    screen = show(actions)
+    area = scroll_area_of(screen)
+    assert area is not None
+    card = _cards(screen)[1]
+    _press_space(shown_button(card, "Confirmer et ouvrir WhatsApp"))
+    assert actions.confirmed == [MESSAGE] and QApplication.focusWidget() is card
+    # La touche Tab repart de la carte, sur ce qu'il reste à faire.
+    QTest.keyClick(card, Qt.Key.Key_Tab)
+    assert QApplication.focusWidget() is shown_button(card, "C'est envoyé")
+    before = area.verticalScrollBar().value()
+    _press_space(shown_button(card, "Retirer"))
+    assert QApplication.focusWidget() is screen._page
+    assert area.verticalScrollBar().value() == before
+
+
+def test_the_keyboard_waits_in_the_request(show: Show) -> None:
+    actions = FakeActions(TABLE, voice=FakeVoice())
+    screen = show(actions)
+    _named(screen, "Restaurant").setFocus()
+    # Dite à voix haute : la fiche s'éteint sous le clavier.
+    actions.ask("Plutôt à 21 h")
+    _settle()
+    assert QApplication.focusWidget() is _request(screen)
+    _press_space(shown_button(screen, "Arrêter"))
+    assert not actions.is_thinking and QApplication.focusWidget() is _request(screen)
+
+
+# ─── Contacts dans un message ───
+
+
+def test_the_number_follows_the_name(show: Show) -> None:
+    actions = FakeActions(Message(text="Salut", way=Way.WHATSAPP))
+    actions.contacts = (JULIE, THOMAS)
+    screen = show(actions)
+    _write(_named(screen, "À qui"), "thomas")
+    known = actions.steps[0].action
+    assert known == Message("thomas", "Salut", "", Way.WHATSAPP, THOMAS.phone, THOMAS.email)
+    assert _named(screen, "Numéro de téléphone").text() == THOMAS.phone
+    # Le numéro de Thomas ne reste pas sous le nom d'un autre.
+    _write(_named(screen, "À qui"), "Lea")
+    assert actions.steps[0].action == Message("Lea", "Salut", way=Way.WHATSAPP)
+    assert _named(screen, "Numéro de téléphone").text() == ""
+
+
+def test_a_number_typed_by_hand_stays(show: Show) -> None:
+    actions = FakeActions(Message(text="Salut", way=Way.WHATSAPP))
+    actions.contacts = (THOMAS,)
+    screen = show(actions)
+    _write(_named(screen, "Numéro de téléphone"), "+33611111111")
+    _write(_named(screen, "À qui"), "Thomas")
+    assert actions.steps[0].action == Message("Thomas", "Salut", "", Way.WHATSAPP, "+33611111111")
+
+
+def test_a_contact_chosen_in_the_list_replaces_the_former(show: Show) -> None:
+    actions = FakeActions(MESSAGE)
+    actions.contacts = (JULIE, THOMAS)
+    screen = show(actions)
+    completer = _named(screen, "À qui").completer()
+    completer.activated[str].emit("Julie")
+    assert actions.steps[0].action == replace(MESSAGE, recipient="Julie", phone=JULIE.phone)
+    assert _named(screen, "À qui").text() == "Julie"
+
+
+# ─── À la voix ───
+
+_VOICE_SAYS = {
+    VoiceState.NOT_INSTALLED: ("il faut télécharger son oreille (670 Mo)", ["Télécharger"]),
+    VoiceState.DOWNLOADING: ("Téléchargement", ["Annuler"]),
+    VoiceState.READY: ("", ["Parler"]),
+    VoiceState.LISTENING: ("J'écoute…", ["Terminer", "Annuler"]),
+    VoiceState.WRITING: ("J'écris ce que tu as dit…", []),
+    VoiceState.NO_MICROPHONE: ("Aucun micro ne répond.", ["Réessayer"]),
+    VoiceState.FAILED: ("Ça n'a pas marché.", ["Réessayer"]),
+}
+_VOICE_CALLS = {
+    "Télécharger": "download",
+    "Parler": "listen",
+    "Terminer": "finish",
+    "Annuler": "cancel",
+    "Réessayer": "listen",
+}
+
+
+@pytest.mark.parametrize("state", list(VoiceState))
+def test_every_state_of_the_microphone(show: Show, state: VoiceState) -> None:
+    said, buttons = _VOICE_SAYS[state]
+    voice = FakeVoice(state)
+    screen = show(FakeActions(voice=voice))
+    assert said in shown_text(screen)
+    shown = [text for text in _button_texts(screen) if text in _VOICE_CALLS]
+    assert shown == buttons
+    for text in buttons:
+        voice.go(state)
+        voice.calls.clear()
+        _click(screen, text)
+        assert voice.calls == [_VOICE_CALLS[text]]
+
+
+def test_without_a_voice_there_is_no_microphone(show: Show) -> None:
+    screen = show(FakeActions(voice=None))
+    assert not set(_button_texts(screen)) & set(_VOICE_CALLS)
+
+
+def test_listening_redraws_only_its_own_corner(show: Show) -> None:
+    voice = FakeVoice()
+    actions = FakeActions(TABLE, voice=voice)
+    screen = show(actions)
+    kept = [_request(screen), shown_button(screen, "Envoyer"), *_cards(screen)]
+    _write(_request(screen), "Déjà tapé")
+    _click(screen, "Parler")
+    finish = shown_button(screen, "Terminer")
+    for heard in ("Réserve", "Réserve une table"):
+        voice.go(VoiceState.LISTENING, heard)
+        assert heard in shown_text(screen).splitlines()
+        # Reconstruit à chaque mot, il perdrait le clic en cours.
+        assert shown_button(screen, "Terminer") is finish
+    _click(screen, "Terminer")
+    assert "J'écris ce que tu as dit…" in shown_text(screen)
+    assert [_request(screen), shown_button(screen, "Envoyer"), *_cards(screen)] == kept
+    assert _request(screen).toPlainText() == "Déjà tapé"
+
+
+@pytest.mark.parametrize(("share", "said"), [(-1.0, "0 %"), (0.42, "42 %"), (7.0, "100 %")])
+def test_the_download_says_how_far_it_is(show: Show, share: float, said: str) -> None:
+    voice = FakeVoice(VoiceState.DOWNLOADING)
+    screen = show(FakeActions(voice=voice))
+    voice.go(VoiceState.DOWNLOADING, share=share)
+    assert said in shown_text(screen).splitlines()
+
+
+def test_a_download_that_failed_is_tried_again(show: Show) -> None:
+    voice = FakeVoice(VoiceState.NOT_INSTALLED)
+    screen = show(FakeActions(voice=voice))
+    _click(screen, "Télécharger")
+    voice.go(VoiceState.FAILED)
+    _click(screen, "Réessayer")
+    assert voice.calls == ["download", "download"]
+
+
+def test_the_microphone_closes_with_the_page(show: Show) -> None:
+    voice = FakeVoice()
+    screen = show(FakeActions(voice=voice))
+    _click(screen, "Parler")
+    _click(screen, "Historique")
+    assert voice.calls == ["listen", "cancel"]
+    # Un téléchargement, lui, continue.
+    _click(screen, "Demander")
+    voice.go(VoiceState.DOWNLOADING)
+    _click(screen, "Historique")
+    assert voice.calls == ["listen", "cancel"]
+
+
+# ─── Historique ───
+
+
+def _agree(monkeypatch: pytest.MonkeyPatch, page: Any, *answers: bool) -> list[str]:
+    """Répond aux confirmations d'une page, dans l'ordre, et rend les questions posées."""
+    asked: list[str] = []
+    replies = iter(answers)
+
+    def confirm(_parent: object, _title: str, question: str, *_: str, is_final: bool) -> bool:
+        assert is_final
+        asked.append(question)
+        return next(replies)
+
+    monkeypatch.setattr(page, "confirm", confirm)
+    return asked
+
+
+def test_the_history_says_what_and_when(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions, "Historique")
+    assert "Rien pour l'instant" in shown_text(screen) and not _has_button(screen, "Tout effacer")
+    actions.history = (
+        PastAction(NOW, "Table : La Table d'Ada", datetime(2027, 1, 1, 20)),
+        PastAction(NOW, "Vacances", datetime(2027, 1, 1), True),
+        PastAction(NOW, "Message à Thomas"),
+    )
+    actions.changed.emit()
+    assert shown_text(screen).splitlines()[-6:] == [
+        "Table : La Table d'Ada",
+        "vendredi 1er janvier 2027 à 20:00 · fait le 29 décembre 2026",
+        "Vacances",
+        "vendredi 1er janvier 2027 · fait le 29 décembre 2026",
+        "Message à Thomas",
+        "Fait le 29 décembre 2026",
+    ]
+
+
+def test_a_history_that_does_not_open_is_not_said_empty(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions, "Historique")
+    actions.is_memory_broken = True
+    actions.changed.emit()
+    assert "Rien pour l'instant" not in shown_text(screen)
+    assert "Ton historique ne s'ouvre pas" in shown_text(screen)
+    # La panne vient après l'ouverture : ce qui a été lu reste affiché.
+    actions.history = (PastAction(NOW, "Message à Thomas"),)
+    actions.changed.emit()
+    assert "Message à Thomas" in shown_text(screen)
+    assert "Ton historique ne s'ouvre pas" not in shown_text(screen)
+
+
+def test_the_history_is_cleared_after_a_question(
+    show: Show, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actions = FakeActions()
+    actions.history = (PastAction(NOW, "Message à Thomas"),)
+    screen = show(actions, "Historique")
+    asked = _agree(monkeypatch, actions_history_page, False, True)
+    _click(screen, "Tout effacer")
+    assert len(actions.history) == 1 and "Message à Thomas" in shown_text(screen)
+    _click(screen, "Tout effacer")
+    assert actions.history == () and "Rien pour l'instant" in shown_text(screen)
+    assert len(asked) == 2
+
+
+# ─── Réglages ───
+
+
+def _switch(screen: ActionsScreen, name: str) -> None:
+    switch = _named(screen, name)
+    assert isinstance(switch, ToggleSwitch)
+    QTest.mouseClick(switch, _LEFT)
+    _settle()
+
+
+def test_the_settings_are_saved_at_once(show: Show) -> None:
+    voice = FakeVoice()
+    actions = FakeActions(voice=voice)
+    screen = show(actions, "Réglages")
+    _switch(screen, "Module activé")
+    assert actions.status is ModuleStatus.PAUSED and "En pause" in shown_text(screen)
+    _switch(screen, "Module activé")
+    assert actions.status is ModuleStatus.RUNNING
+    _switch(screen, ACTIONS_AI_TITLE)
+    assert not actions.ai_consent_granted
+    _switch(screen, "Lire ses questions à voix haute")
+    assert voice.speaks
+
+
+@pytest.mark.parametrize("has_voice", [True, False])
+def test_reading_aloud_is_offered_only_when_iris_can(show: Show, has_voice: bool) -> None:
+    voice = FakeVoice()
+    voice.can_speak = False
+    screen = show(FakeActions(voice=voice if has_voice else None), "Réglages")
+    assert "Lire ses questions à voix haute" not in shown_text(screen)
+
+
+def test_the_name_for_bookings_is_kept(show: Show) -> None:
+    actions = FakeActions()
+    actions.booking_name = "Martin"
+    screen = show(actions, "Réglages")
+    name = _named(screen, "Nom pour les réservations")
+    assert name.text() == "Martin"
+    _write(name, "  Marie   Martin ")
+    # Un autre changement n'efface pas ce qui se tape.
+    actions.changed.emit()
+    assert name.text() == "  Marie   Martin "
+    QTest.keyClick(name, Qt.Key.Key_Return)
+    assert actions.booking_name == "Marie Martin"
+    _write(name, "Ada")
+    _click(screen, "Demander")
+    assert actions.booking_name == "Ada"
+
+
+def _fill_contact(screen: ActionsScreen, name: str, phone: str = "", email: str = "") -> None:
+    for label, text in (
+        ("Nom", name),
+        ("Numéro de téléphone", phone),
+        ("Adresse e-mail", email),
+    ):
+        _write(_named(screen, label), text)
+    _click(screen, "Enregistrer")
+
+
+def test_a_contact_is_added(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions, "Réglages")
+    assert "Aucun contact." in shown_text(screen)
+    _click(screen, "Ajouter un contact")
+    assert screen.window().focusWidget() is _named(screen, "Nom")
+    _fill_contact(screen, "Thomas", "+33 6 12 34 56 78", "thomas@example.com")
+    assert actions.contacts == (THOMAS,)
+    assert "+33612345678 · thomas@example.com" in shown_text(screen)
+    assert not _has_button(screen, "Enregistrer")
+
+
+@pytest.mark.parametrize(
+    ("contact", "problem"),
+    [
+        (("", "+33612345678"), actions_settings_page.NO_NAME),
+        (("Lea",), actions_settings_page.NO_WAY),
+        (("Lea", "612345678"), actions_settings_page.BAD_PHONE),
+        (("Lea", "abc"), actions_settings_page.BAD_PHONE),
+        (("Lea", "", "lea"), actions_settings_page.BAD_EMAIL),
+        (("Lea", "", "lea@example"), actions_settings_page.BAD_EMAIL),
+        (("THOMAS", "+33611111111"), actions_settings_page.KNOWN_NAME),
+    ],
+)
+def test_a_contact_that_cannot_be_used_is_refused(
+    show: Show, contact: tuple[str, ...], problem: str
+) -> None:
+    actions = FakeActions()
+    actions.contacts = (THOMAS,)
+    screen = show(actions, "Réglages")
+    _click(screen, "Ajouter un contact")
+    _fill_contact(screen, *contact)
+    assert problem in shown_text(screen) and actions.contacts == (THOMAS,)
+    # Rien de ce qui est tapé n'est perdu.
+    assert _named(screen, "Nom").text() == contact[0]
+    _click(screen, "Annuler")
+    assert problem not in shown_text(screen) and not _has_button(screen, "Enregistrer")
+
+
+def test_a_contact_is_corrected_and_renamed(show: Show) -> None:
+    actions = FakeActions()
+    actions.contacts = (THOMAS,)
+    screen = show(actions, "Réglages")
+    _click(screen, "Modifier")
+    assert _named(screen, "Numéro de téléphone").text() == THOMAS.phone
+    _fill_contact(screen, "Tom", "+33611111111", THOMAS.email)
+    assert actions.contacts == (Contact("Tom", "+33611111111", THOMAS.email),)
+    # Changer une majuscule n'est pas changer de personne.
+    _click(screen, "Modifier")
+    _fill_contact(screen, "TOM", "+33611111111")
+    assert actions.contacts == (Contact("TOM", "+33611111111"),)
+
+
+def test_a_contact_is_removed_after_a_question(show: Show, monkeypatch: pytest.MonkeyPatch) -> None:
+    actions = FakeActions()
+    actions.contacts = (THOMAS,)
+    screen = show(actions, "Réglages")
+    asked = _agree(monkeypatch, actions_settings_page, False, True)
+    _click(screen, "Retirer")
+    assert actions.contacts == (THOMAS,) and "Thomas" in asked[0]
+    _click(screen, "Retirer")
+    assert actions.contacts == () and "Aucun contact." in shown_text(screen)
+
+
+def test_a_contact_the_pc_refuses_is_not_lost(show: Show) -> None:
+    actions = FakeActions()
+    actions.contacts = (THOMAS,)
+    actions.is_memory_broken = True
+    screen = show(actions, "Réglages")
+    _click(screen, "Modifier")
+    _fill_contact(screen, "Tom", "+33611111111")
+    assert "Ton PC a refusé d'enregistrer" in shown_text(screen)
+    assert _named(screen, "Nom").text() == "Tom" and actions.contacts == (THOMAS,)
+
+
+def test_a_broken_memory_can_start_over(show: Show, monkeypatch: pytest.MonkeyPatch) -> None:
+    actions = FakeActions()
+    actions.contacts, actions.booking_name = (THOMAS,), "Martin"
+    screen = show(actions, "Réglages")
+    assert "Rien ne peut être retenu" not in shown_text(screen)
+    actions.is_memory_broken, actions.can_start_over = True, False
+    actions.changed.emit()
+    assert "Rien ne peut être retenu" in shown_text(screen)
+    asked = _agree(monkeypatch, actions_settings_page, False, True, True)
+    _click(screen, "Repartir à zéro")
+    assert ("start_memory_over", 0) not in actions.calls
+    assert "mis de côté, pas effacé" in asked[0]
+    # Le coffre ne répond toujours pas.
+    _click(screen, "Repartir à zéro")
+    assert "ne répond toujours pas." in shown_text(screen)
+    assert actions.contacts == (THOMAS,)
+    actions.can_start_over = True
+    _click(screen, "Repartir à zéro")
+    assert "Rien ne peut être retenu" not in shown_text(screen)
+    assert actions.contacts == () and _named(screen, "Nom pour les réservations").text() == ""
+
+
+def test_a_memory_that_opens_again_has_not_failed(
+    show: Show, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le coffre répond de nouveau : rien n'est remis à zéro, et tout revient."""
+    actions = FakeActions()
+    actions.is_memory_broken = True
+    screen = show(actions, "Réglages")
+
+    def open_again() -> bool:
+        actions.is_memory_broken, actions.contacts = False, (THOMAS,)
+        actions.changed.emit()
+        return False
+
+    monkeypatch.setattr(actions, "start_memory_over", open_again)
+    _agree(monkeypatch, actions_settings_page, True)
+    _click(screen, "Repartir à zéro")
+    assert "Rien ne peut être retenu" not in shown_text(screen)
+    assert "Thomas" in shown_text(screen)
+    # Une autre panne, plus tard, ne reprend pas la phrase d'un essai raté.
+    actions.is_memory_broken = True
+    actions.changed.emit()
+    assert "Rien ne peut être retenu" in shown_text(screen)
+    assert "ne répond toujours pas." not in shown_text(screen)
+
+
+# ─── Lisible par tous ───
+
+_LONG = ("Le grand restaurant de la gare au bord de l'eau et ses jardins " * 3)[:MAX_SHORT_CHARS]
+_WORD = ("Anticonstitutionnellement" * 5)[:MAX_SHORT_CHARS]
+_TEXT = ("On se retrouve vendredi soir vers vingt heures devant le restaurant. " * 40)[
+    :MAX_TEXT_CHARS
+]
+# La page d'Iris quand la fenêtre est à sa plus petite taille, barre de défilement comprise.
+_NARROWEST_PX = 736
+
+
+def _full_module() -> FakeActions:
+    """Un module plein à craquer : des fiches de toutes les sortes, dans tous les états."""
+    voice = FakeVoice(VoiceState.NOT_INSTALLED)
+    booking = Booking(BookingKind.OTHER, _LONG, _WORD, _LONG, FRIDAY, time(20), 50)
+    actions = FakeActions(
+        booking,
+        replace(booking, what=_WORD, way=Way.PHONE, phone="01 42 34 56 78 poste 1234"),
+        Message(_LONG, _TEXT, _WORD, Way.EMAIL, "", "a" * 100 + "@example.com"),
+        Message(_WORD, _WORD, way=Way.WHATSAPP, phone="612345678"),
+        NewEvent(_WORD, _LONG, date(2026, 12, 1), time(9), 90),
+        NewTask(_LONG),
+        *(booking, replace(booking, way=Way.PHONE, phone="1" * MAX_SHORT_CHARS), MESSAGE),
+        *(NewEvent(_LONG, _WORD, FRIDAY), _COPY, NewTask(_WORD)),
+        *(
+            Booking(BookingKind.TABLE),
+            Booking(BookingKind.CINEMA),
+            Message(),
+            NewEvent(),
+            NewTask(),
+        ),
+        voice=voice,
+    )
+    actions.request = (_LONG + _WORD)[:MAX_REQUEST_CHARS]
+    actions.booking_name = _WORD
+    for step_id, status in (
+        *((7, StepStatus.OPENED), (8, StepStatus.OPENED), (9, StepStatus.OPENED)),
+        *((10, StepStatus.WORKING), (11, StepStatus.DONE), (12, StepStatus.DONE)),
+    ):
+        actions.put(step_id, status=status)
+    actions.put(7, problem=StepProblem.NOT_SAVED)
+    actions.put(9, problem=StepProblem.NOT_OPENED, is_text_copied=True)
+    actions.contacts = (Contact(_LONG, "+33612345678", "a" * 100 + "@example.com"), THOMAS)
+    actions.history = (
+        PastAction(NOW, _LONG, datetime(2027, 1, 1, 20)),
+        PastAction(NOW, _WORD, datetime(2027, 1, 1), True),
+    )
+    actions.is_memory_broken = True
+    return actions
+
+
+def _cut(screen: ActionsScreen) -> list[str]:
+    """Ce qui dépasse de la page, ou ne montre pas tout son texte."""
+    found = []
+    for part in screen.findChildren(QWidget):
+        if not part.isVisibleTo(screen) or part.window() is not screen.window():
+            continue
+        name = f"{type(part).__name__} {part.accessibleName() or getattr(part, 'text', str)()}"
+        if part.mapTo(screen, QPoint(part.width(), 0)).x() > screen.width():
+            found.append(f"dépasse : {name}")
+        if isinstance(part, QPushButton) and part.width() < part.sizeHint().width():
+            found.append(f"écrasé : {name}")
+        if isinstance(part, QLabel) and part.height() < part.heightForWidth(part.width()):
+            found.append(f"coupé : {name}")
+        if isinstance(part, QPlainTextEdit) and part.verticalScrollBar().maximum() > 0:
+            found.append(f"défile : {name}")
+    return found
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+@pytest.mark.parametrize("tab", TABS)
+def test_nothing_is_cut_in_the_smallest_window(show: Show, tab: str, language: str) -> None:
+    if "Segoe UI" not in QFontDatabase.families():
+        pytest.skip("largeurs vérifiables seulement avec la vraie police de l'app")
+    translator.set_language(language)
+    shown = tab if language == "fr" else _EN_TRANSLATIONS[tab]
+    screen = show(_full_module(), shown, width=_NARROWEST_PX)
+    area = scroll_area_of(screen)
+    assert area is not None and screen.width() == area.viewport().width()
+    assert _cut(screen) == []
+
+
+def test_words_from_outside_are_shown_as_they_are(show: Show) -> None:
+    """Un titre venu de l'IA ne doit ni changer la page, ni aller chercher une image."""
+    trap = '<b>Ada</b><img src="https://example.com/a.png">'
+    actions = FakeActions(
+        replace(_CALL, place=trap, phone=trap + "1"), Message(trap, trap), _CALL, NewEvent(trap)
+    )
+    actions.request, actions.booking_name = trap, trap
+    actions.put(3, action=replace(_CALL, place=trap, phone=trap + "1"), status=StepStatus.OPENED)
+    actions.put(4, status=StepStatus.DONE)
+    actions.contacts = (Contact(trap, trap, trap),)
+    actions.history = (PastAction(NOW, trap),)
+    screen = show(actions)
+    count = 0
+    for tab in TABS:
+        _click(screen, tab)
+        for label in screen.findChildren(QLabel):
+            if "<b>" in label.text() and label.isVisibleTo(screen):
+                count += 1
+                assert label.textFormat() is Qt.TextFormat.PlainText
+    assert count >= 7
+
+
+def test_the_tab_key_follows_the_page(show: Show) -> None:
+    actions = FakeActions(TABLE, voice=FakeVoice())
+    screen = show(actions)
+    # Ajoutées après coup, et reconstruites : Qt les mettrait à la fin.
+    actions.add(DENTIST)
+    actions.put(1, action=replace(TABLE, people=3))
+    _settle()
+    start = _request(screen)
+    start.setFocus()
+    seen: list[QWidget] = [start]
+    for _ in range(80):
+        QTest.keyClick(seen[-1], Qt.Key.Key_Tab)
+        reached = QApplication.focusWidget()
+        assert reached is not None
+        if not screen._page.isAncestorOf(reached):
+            break
+        if reached is not seen[-1]:
+            seen.append(reached)
+    places = [part.mapTo(screen, QPoint()) for part in seen]
+    assert places == sorted(places, key=lambda place: (place.y() // 40, place.x()))
+    # Tout ce qui se clique est atteint, sauf les choix voisins : les flèches y mènent.
+    names = {part.accessibleName() or part.text() for part in seen}  # type: ignore[attr-defined]
+    assert {"Envoyer", "Nouvelle fiche : Tâche", "Restaurant", "Personnes", "Titre"} <= names
+    assert {
+        "Confirmer et ouvrir Google Maps : Table : La Table d'Ada",
+        "Retirer : Dentiste",
+    } <= names
+
+
+@pytest.mark.parametrize("tab", TABS)
+def test_everything_that_can_be_used_has_a_name(show: Show, tab: str) -> None:
+    screen = show(_full_module(), tab)
+    if tab == "Réglages":
+        _click(screen, "Ajouter un contact")
+    usable = (QPushButton, QLineEdit, QPlainTextEdit, ToggleSwitch, StepCard)
+    parts = [
+        part
+        for part in screen.findChildren(QWidget)
+        if isinstance(part, usable) and part.isVisibleTo(screen)
+    ]
+    assert len(parts) > 3
+    nameless = [
+        part
+        for part in parts
+        # Le champ que Qt met dans une heure : c'est l'heure qui porte le nom.
+        if part.objectName() != "qt_spinbox_lineedit"
+        and not (part.accessibleName() or getattr(part, "text", str)())
+    ]
+    assert nameless == []
+
+
+def test_every_text_exists_in_english() -> None:
+    texts = {ACTIONS_AI_TITLE, ACTIONS_AI_DESCRIPTION, NOT_UNDERSTOOD, *TABS, *EXAMPLES}
+    texts |= {name for name, _blank in BLANKS}
+    for names in (
+        actions_form.WAY_NAMES,
+        actions_form.TASK_NAMES,
+        actions_form.WHAT_NAMES,
+        actions_form.PLACE_NAMES,
+        actions_form.WRONG_NOTES,
+        actions_step_card.OPENED_TEXTS,
+        actions_voice_zone.VOICE_TEXTS,
+    ):
+        texts |= set(names.values())
+    texts |= {actions_form.TO_FILL, *actions_step_card.CARD_TEXTS}
+    texts |= {text for outcome in actions_step_card.OUTCOMES for text in outcome}
+    texts |= {
+        value
+        for name, value in vars(actions_settings_page).items()
+        if name.isupper() and not name.startswith("_") and isinstance(value, str)
+    }
+    for source in (
+        *(actions_ask_page, actions_fields, actions_form, actions_history_page, actions_screen),
+        *(actions_settings_page, actions_step_card, actions_voice_zone),
+    ):
+        for node in ast.walk(ast.parse(inspect.getsource(source))):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr":
+                (argument,) = node.args
+                if isinstance(argument, ast.Constant):
+                    texts.add(argument.value)
+    assert len(texts) > 120
+    assert texts - set(_EN_TRANSLATIONS) == set()
+
+
+def test_no_french_is_left_in_english(show: Show) -> None:
+    """Un texte bien traduit, mais affiché sans passer par la traduction."""
+    translator.set_language("en")
+    screen = show(_full_module(), "Ask")
+    for tab in ("Ask", "History", "Settings"):
+        _click(screen, tab)
+        shown = {*shown_text(screen).splitlines(), *_button_texts(screen)}
+        assert len(shown) > 5
+        french = {text for text in shown if _EN_TRANSLATIONS.get(text, text) != text}
+        assert french == set()
+
+
+@pytest.mark.parametrize("name", list(THEMES))
+def test_the_screen_exists_in_every_theme(show: Show, name: str) -> None:
+    theme_manager.set_theme(name)
+    screen = show(_full_module())
+    for tab in TABS:
+        _click(screen, tab)
+        assert not screen.grab().isNull()
+
+
+# ─── Avec le vrai module ───
+
+
+def test_a_call_typed_with_spaces_is_confirmed(show: Show, tmp_path: Path) -> None:
+    bench = ActionsBench(tmp_path)
+    screen = show(bench.actions)
+    _click(screen, "Table")
+    card = _cards(screen)[0]
+    _write(_named(card, "Restaurant"), "La Table d'Ada")
+    _pick_day(card, FRIDAY)
+    _click(card, "Choisir l'heure")
+    _write(_named(card, "Personnes"), "2")
+    _click(card, "Par téléphone")
+    assert "Il me manque le numéro de téléphone." in shown_text(card)
+    _write(_named(card, "Numéro de téléphone"), "04 76 00 00 00")
+    _click(card, "Confirmer et voir quoi dire")
+    assert "04 76 00 00 00" in shown_text(card).splitlines()
+    assert "Je voudrais réserver une table pour 2 personnes" in shown_text(card)
+    _click(card, "C'est réservé")
+    assert [event.title for event in bench.diary.events] == ["Table : La Table d'Ada"]
+    assert "C'est dans ton agenda." in shown_text(card) and "Tout est prêt" in shown_text(screen)
+    assert bench.desktop.opened == []
+    _click(screen, "Historique")
+    assert "Table : La Table d'Ada" in shown_text(screen)
+
+
+def test_a_number_without_its_country_is_not_written_to(show: Show, tmp_path: Path) -> None:
+    bench = ActionsBench(tmp_path)
+    screen = show(bench.actions)
+    _click(screen, "Message")
+    card = _cards(screen)[0]
+    _write(_named(card, "Message"), "On dîne vendredi ?")
+    _click(card, "WhatsApp")
+    _write(_named(card, "Numéro de téléphone"), "612345678")
+    assert "commence par l'indicatif du pays, comme +33" in shown_text(card)
+    _click(card, "Confirmer et ouvrir WhatsApp")
+    assert bench.desktop.opened == []
+    _write(_named(card, "Numéro de téléphone"), "+33 6 12 34 56 78")
+    _click(card, "Confirmer et ouvrir WhatsApp")
+    (opened,) = bench.desktop.opened
+    assert "33612345678" in opened
+    assert "Le message est prêt dans WhatsApp." in shown_text(card)
+
+
+def test_the_ai_corrects_the_card_that_is_shown(show: Show, tmp_path: Path) -> None:
+    later = replace(TABLE, time=time(21))
+    bench = ActionsBench(tmp_path, (TABLE, DENTIST), Reading((later, None)))
+    screen = show(bench.actions)
+    for request in ("Une table vendredi,\net le dentiste", "Plutôt à 21 h, sans le dentiste"):
+        _ask(screen, request)
+        let_ai_finish()
+        _settle()
+        assert _request(screen).toPlainText() == ""
+    (card,) = _cards(screen)
+    assert "21:00" in shown_text(card)
+    _click(card, "Confirmer et ouvrir Google Maps")
+    assert len(bench.desktop.opened) == 1 and "C'est réservé" in _button_texts(card)

@@ -22,6 +22,7 @@ from shared.launcher.actions_fields import (
 )
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.fit_row import FitRow
+from shared.launcher.holdings_form import REFUSED
 from shared.launcher.module_screen import build_ai_consent_row, build_enabled_toggle, make_toggle
 from shared.launcher.widgets import (
     Card,
@@ -49,6 +50,9 @@ NO_WAY = "Ajoute un numéro ou une adresse e-mail."
 BAD_PHONE = "Commence le numéro par l'indicatif du pays, comme +33 6 12 34 56 78."
 BAD_EMAIL = "Vérifie l'adresse e-mail, comme prenom@exemple.fr."
 KNOWN_NAME = "Ce nom est déjà dans tes contacts. Modifie-le, ou choisis-en un autre."
+STILL_BROKEN = (
+    "Le coffre à mots de passe ne répond toujours pas. Redémarre ton ordinateur, puis réessaie."
+)
 
 
 class SettingsPage(QWidget):
@@ -66,14 +70,7 @@ class SettingsPage(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(_GAP_PX)
-        self._broken = build_message_card(
-            theme,
-            tr("Rien ne peut être retenu"),
-            tr(
-                "Le coffre à mots de passe de ce PC ne répond pas. Tes contacts, ton nom et ton "
-                "historique ne sont donc pas enregistrés."
-            ),
-        )
+        self._broken = self._build_broken()
         self._general_shown = self._general_state()
         self._general = self._build_general()
         self._name = self._build_name_field()
@@ -101,9 +98,48 @@ class SettingsPage(QWidget):
         if self._general_state() != self._general_shown:
             self._general_shown = self._general_state()
             self._general = swap_widget(self._layout, self._general, self._build_general())
-        if not self._name.hasFocus() and self._name.text() != self._actions.booking_name:
+        if not self._name.isModified() and self._name.text() != self._actions.booking_name:
             self._name.setText(self._actions.booking_name)
         self._contacts.follow()
+
+    # ─── Rien ne se retient ───────────────────────────────────────────────────
+
+    def _build_broken(self) -> QWidget:
+        theme = self._theme
+        start = make_plain_button(theme, tr("Repartir à zéro"))
+        start.clicked.connect(self._start_over)
+        card = build_message_card(
+            theme,
+            tr("Rien ne peut être retenu"),
+            tr(
+                "Le coffre à mots de passe de ce PC ne répond pas. Tes contacts, ton nom et ton "
+                "historique ne sont ni lus ni enregistrés. Redémarre ton ordinateur : rien n'a "
+                "été effacé."
+            ),
+            start,
+        )
+        self._still_broken = make_paragraph(tr(STILL_BROKEN), theme.red)
+        self._still_broken.hide()
+        if (column := card.layout()) is not None:
+            column.addWidget(self._still_broken)
+        return card
+
+    def _start_over(self) -> None:
+        is_agreed = confirm(
+            self,
+            tr("Repartir à zéro ?"),
+            tr(
+                "L'ancien fichier sera mis de côté, pas effacé. Mais sans sa clé, il restera sans "
+                "doute illisible : il faudra entrer ton nom et tes contacts à nouveau, et "
+                "l'historique repart de zéro."
+            ),
+            tr("Repartir à zéro"),
+            is_final=True,
+        )
+        if is_agreed:
+            is_new = self._actions.start_memory_over()
+            # Faux aussi quand l'ancien carnet s'est ouvert entre-temps : tout est revenu.
+            self._still_broken.setVisible(not is_new and self._actions.is_memory_broken)
 
     # ─── Accords ──────────────────────────────────────────────────────────────
 
@@ -155,6 +191,7 @@ class SettingsPage(QWidget):
 
     def _save_name(self) -> None:
         name = on_one_line(self._name.text())
+        self._name.setModified(False)
         if name != self._actions.booking_name:
             self._actions.set_booking_name(name)
 
@@ -295,16 +332,23 @@ class _ContactForm(QWidget):
             message_phone(self._phone.text()),
             "".join(self._email.text().split()),
         )
-        problem = self._problem_with(wanted)
+        problem = self._problem_with(wanted) or self._keep(wanted)
         self._problem.setText(tr(problem))
         self._problem.setVisible(bool(problem))
-        if problem:
-            return
-        self._actions.keep_contact(wanted)
-        # Après, et non avant : un renommage qui échoue ne doit perdre personne.
-        if self._old is not None and self._old.name.casefold() != wanted.name.casefold():
-            self._actions.forget_contact(self._old.name)
-        self.closed.emit()
+        if not problem:
+            self.closed.emit()
+
+    def _keep(self, wanted: Contact) -> str:
+        """Enregistre. Rend `REFUSED` si le PC n'y arrive pas, vide si tout va bien."""
+        actions = self._actions
+        before = actions.contacts
+        actions.keep_contact(wanted)
+        if actions.contacts == before and wanted not in before:
+            return REFUSED
+        # Après, et seulement si le nouveau nom est bien là : renommer ne doit perdre personne.
+        if self._old is not None and len(actions.contacts) > len(before):
+            actions.forget_contact(self._old.name)
+        return ""
 
     def _problem_with(self, wanted: Contact) -> str:
         """Ce qui empêche d'enregistrer (texte source en français), vide si tout va bien."""

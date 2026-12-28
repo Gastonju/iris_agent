@@ -162,7 +162,7 @@ class StepCard(QWidget):
         """
         super().__init__()
         self._theme, self._actions, self._step, self._now = theme, actions, step, now
-        self._is_typing = self._is_refused = False
+        self._is_refused = False
         self._fields: ActionFields | None = None
         # Reçoit le clavier quand le bouton choisi disparaît : la touche Tab repart d'ici.
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -182,7 +182,7 @@ class StepCard(QWidget):
             Vrai si la carte ne montre plus la même chose.
         """
         seen, self._step = self._step, step
-        if step == seen or self._is_typing:
+        if step == seen:
             return False
         is_same_draft = step.status is StepStatus.DRAFT and seen.status is StepStatus.DRAFT
         if is_same_draft and self._fields is not None and step.action == self._fields.action:
@@ -222,8 +222,9 @@ class StepCard(QWidget):
         elif step.status is StepStatus.OPENED:
             self._build_opened(column, step)
         self._content = swap_widget(self._layout, self._content, card)
-        if step.status is StepStatus.DRAFT:
-            self._show_draft()
+        # Une fois rangé dans la page : avant, un texte montré s'ouvrirait comme une fenêtre.
+        self._show_head(step.action)
+        self._show_draft()
         if had_focus:
             self.setFocus()
         self.rebuilt.emit()
@@ -249,7 +250,6 @@ class StepCard(QWidget):
         self._summary = make_paragraph("", theme.slate_600)
         texts.addWidget(self._title)
         texts.addWidget(self._summary)
-        self._show_head(step.action)
         if step.status is StepStatus.WORKING:
             texts.addWidget(make_paragraph(tr("Iris l'ajoute à ton agenda…"), theme.teal))
         elif is_done:
@@ -315,14 +315,9 @@ class StepCard(QWidget):
         if self._fields is None:
             return
         self._is_refused = False
-        # Le module prévient aussitôt qu'une fiche a changé : c'est ce qui est déjà affiché.
-        self._is_typing = True
-        try:
-            self._actions.change(self._step.id, self._fields.action)
-        finally:
-            self._is_typing = False
-        if shiboken6.isValid(self):
-            self._show_draft()
+        self._show_draft()
+        # Gardée à la lettre : la fiche qui revient est déjà affichée (voir `follow`).
+        self._actions.change(self._step.id, self._fields.action)
 
     def _confirm(self) -> None:
         if self._fields is None:
