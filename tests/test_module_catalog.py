@@ -7,6 +7,7 @@ import pytest
 from scripts.market_data.sources import SOURCES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    AUTONOMOUS_ACTIONS_KEY,
     EMAIL_COACH_KEY,
     PORTFOLIO_KEY,
     TUTOR_KEY,
@@ -18,7 +19,14 @@ from shared.launcher.module_catalog import (
 )
 
 _EVERY_MODULE = frozenset(
-    {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+    {
+        WRITING_COACH_KEY,
+        EMAIL_COACH_KEY,
+        ARTICLE_READER_KEY,
+        TUTOR_KEY,
+        PORTFOLIO_KEY,
+        AUTONOMOUS_ACTIONS_KEY,
+    }
 )
 
 

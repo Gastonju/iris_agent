@@ -28,6 +28,7 @@ from shared.launcher import onboarding_wizard
 from shared.launcher.ai_uses import AI_USES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    AUTONOMOUS_ACTIONS_KEY,
     EMAIL_COACH_KEY,
     PORTFOLIO_KEY,
     TUTOR_KEY,
@@ -66,7 +67,14 @@ _ASKED_WHEN_LINKING = frozenset(
     {ConsentFeature.LINKED_APP_COMPANIES, ConsentFeature.LINKED_APP_PORTFOLIO_SHARES}
 )
 _EVERY_MODULE = frozenset(
-    {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+    {
+        WRITING_COACH_KEY,
+        EMAIL_COACH_KEY,
+        ARTICLE_READER_KEY,
+        TUTOR_KEY,
+        PORTFOLIO_KEY,
+        AUTONOMOUS_ACTIONS_KEY,
+    }
 )
 
 
@@ -136,6 +144,7 @@ class TestModulesPayload:
                     "email_coach",
                     "tutor",
                     "article_reader",
+                    "autonomous_actions",
                 ],
             ),
             (frozenset(), ["focus_guard"]),
@@ -572,7 +581,7 @@ class TestAiScreen:
 
     def test_every_module_that_uses_the_ai_is_listed(self, wizard: OnboardingWizard) -> None:
         shown = wizard._consent_bridge.aiUses()
-        names = ["Focus Guard", "Writing Coach", "Tutor", "Article Reader"]
+        names = ["Focus Guard", "Writing Coach", "Tutor", "Article Reader", "Autonomous Actions"]
         assert [use["name"] for use in shown] == names
         assert all(use["sends"] and use["icon"] for use in shown)
 
@@ -600,7 +609,11 @@ class TestAiScreen:
         assert button.isEnabled()
 
         getattr(root, "goToStep")(AI_STEP)
-        for feature in (ConsentFeature.CLOUD_WRITING, ConsentFeature.CLOUD_TUTORING):
+        for feature in (
+            ConsentFeature.CLOUD_WRITING,
+            ConsentFeature.CLOUD_TUTORING,
+            ConsentFeature.CLOUD_ACTIONS,
+        ):
             _click(wizard, _visible_item(_find_use(root, feature), "no"))
             assert not button.isEnabled()
         _click(wizard, _visible_item(_find_use(root, ConsentFeature.CLOUD_READING), "yes"))
@@ -717,6 +730,7 @@ class TestReadyScreen:
         answer = wizard._consent_bridge.answer
         answer(ConsentFeature.CLOUD_TUTORING.value, False)
         answer(ConsentFeature.CLOUD_READING.value, False)
+        answer(ConsentFeature.CLOUD_ACTIONS.value, False)
         answer(ConsentFeature.CLOUD_WRITING.value, writing)
         answer(ConsentFeature.CLOUD_ACTIVITY_CLASSIFICATION.value, focus)
         getattr(root, "goToStep")(3)

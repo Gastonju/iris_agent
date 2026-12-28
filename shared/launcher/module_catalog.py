@@ -21,6 +21,7 @@ ARTICLE_READER_KEY = "article_reader"
 TUTOR_KEY = "tutor"
 EMAIL_COACH_KEY = "email_coach"
 PORTFOLIO_KEY = "portfolio"
+AUTONOMOUS_ACTIONS_KEY = "autonomous_actions"
 
 
 class ModuleState(StrEnum):
@@ -225,15 +226,20 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             plan=Plan.PREMIUM,
         ),
         ModuleInfo(
-            key="autonomous_actions",
+            # TODO: verrouiller avec le plan Premium dès que l'abonnement existe (`shared/billing`).
+            key=AUTONOMOUS_ACTIONS_KEY,
             name="Autonomous Actions",
-            tagline="Réserve ou envoie pour toi, avec ta confirmation.",
+            tagline="Prépare tes réservations et tes messages, avec ta confirmation.",
             long_description=(
-                "Réserve ou envoie pour toi. Il demande ce qui manque et "
-                "attend ta confirmation avant d'agir."
+                "Écris ou dis « réserve une table vendredi et préviens Thomas ». Iris demande ce "
+                "qui manque, puis attend ta confirmation. Il ouvre alors la bonne page ou le "
+                "message déjà écrit, et note la date dans ton agenda. C'est toujours toi qui "
+                "envoies et qui paies."
             ),
             icon="autonomous",
-            state=ModuleState.LOCKED,
+            state=(
+                ModuleState.ACTIVE if AUTONOMOUS_ACTIONS_KEY in supported else ModuleState.LOCKED
+            ),
             plan=Plan.PREMIUM,
         ),
         ModuleInfo(

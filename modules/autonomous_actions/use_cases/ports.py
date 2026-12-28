@@ -1,0 +1,111 @@
+"""Ce dont le module a besoin autour de lui. Chaque interface a son adaptateur et son faux."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from datetime import date, datetime
+from enum import Enum, auto
+from typing import Protocol
+
+from shared.actions import Action, Contact, PastAction
+from shared.agenda import Event
+from shared.task_kind import TaskKind
+
+
+class Interpreter(Protocol):
+    """Comprend une demande écrite."""
+
+    def read(self, request: str, drafts: Sequence[Action], now: datetime) -> tuple[Action, ...]:
+        """Transforme une demande en fiches. Bloquant : jamais sur le fil Qt.
+
+        Args:
+            request: Ce que la personne a écrit ou dit.
+            drafts: Fiches pas encore confirmées, que la demande peut corriger ou compléter.
+                Numéros et adresses n'en partent jamais.
+            now: Moment présent, pour « vendredi » ou « ce soir ».
+
+        Returns:
+            Toutes les fiches à montrer, à la place de `drafts`. Vide : rien qu'Iris sache faire.
+
+        Raises:
+            AiError: Pas de réponse utilisable.
+        """
+        ...
+
+
+class Notebook(Protocol):
+    """Ce qu'Iris retient, chiffré sur ce PC. Écrire rend faux si rien n'a pu être gardé."""
+
+    @property
+    def is_broken(self) -> bool:
+        """Le trousseau ne répond pas, ou le fichier ne se lit plus."""
+        ...
+
+    @property
+    def booking_name(self) -> str:
+        """Nom donné aux réservations."""
+        ...
+
+    def set_booking_name(self, name: str) -> bool:
+        """Change ce nom."""
+        ...
+
+    @property
+    def contacts(self) -> tuple[Contact, ...]:
+        """Contacts, par ordre alphabétique."""
+        ...
+
+    def keep_contact(self, contact: Contact) -> bool:
+        """Ajoute un contact, ou remplace celui du même nom, sans regarder les majuscules."""
+        ...
+
+    def forget_contact(self, name: str) -> bool:
+        """Retire un contact."""
+        ...
+
+    @property
+    def history(self) -> tuple[PastAction, ...]:
+        """Actions terminées, la plus récente d'abord."""
+        ...
+
+    def add_to_history(self, past: PastAction) -> bool:
+        """Retient une action terminée. Les plus anciennes s'effacent."""
+        ...
+
+    def clear_history(self) -> bool:
+        """Oublie toutes les actions terminées."""
+        ...
+
+
+class Desktop(Protocol):
+    """Ouvre un lien ou une appli, et remplit le presse-papiers."""
+
+    def open(self, address: str) -> bool:
+        """Ouvre une adresse fabriquée par `links.py`. Rend faux si rien ne s'ouvre."""
+        ...
+
+    def copy(self, text: str) -> None:
+        """Met un texte dans le presse-papiers."""
+        ...
+
+
+class Saved(Enum):
+    """Où un évènement a été enregistré."""
+
+    # Dans l'agenda du compte connecté, ou dans Iris si aucun compte n'est connecté.
+    EVERYWHERE = auto()
+    # Un compte est connecté, mais n'a pas répondu : l'évènement n'est que dans Iris.
+    ONLY_HERE = auto()
+    NOWHERE = auto()
+
+
+class Diary(Protocol):
+    """L'agenda et la liste des tâches. `main.py` y branche le Planner."""
+
+    def add_event(self, event: Event, on_saved: Callable[[Saved], None]) -> None:
+        """Ajoute un évènement, puis appelle `on_saved` sur le fil Qt, aussitôt ou plus tard."""
+        ...
+
+    def add_task(self, title: str, kind: TaskKind, due: date | None) -> bool:
+        """Ajoute une tâche. Rend faux si elle n'a pas pu être enregistrée."""
+        ...

@@ -44,6 +44,12 @@ from PySide6.QtWidgets import (
 
 from shared.app_paths import app_data_dir
 from shared.i18n import LANGUAGE_DISPLAY_NAMES, SUPPORTED_LANGUAGES, tr, translator
+from shared.launcher.actions_controls import ActionsControls
+from shared.launcher.actions_screen import (
+    ACTIONS_AI_DESCRIPTION,
+    ACTIONS_AI_TITLE,
+    ActionsScreen,
+)
 from shared.launcher.article_reader_screen import (
     READING_AI_DESCRIPTION,
     READING_AI_TITLE,
@@ -56,6 +62,7 @@ from shared.launcher.email_coach_screen import build_email_coach_screen
 from shared.launcher.ideas_page import build_new_ideas_card, ideas_tile
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
+    AUTONOMOUS_ACTIONS_KEY,
     EMAIL_COACH_KEY,
     FOCUS_GUARD_KEY,
     PORTFOLIO_KEY,
@@ -176,6 +183,7 @@ SCREEN_ARTICLE_READER_DETAIL = "article_reader_detail"
 SCREEN_TUTOR_DETAIL = "tutor_detail"
 SCREEN_EMAIL_COACH_DETAIL = "email_coach_detail"
 SCREEN_PORTFOLIO_DETAIL = "portfolio_detail"
+SCREEN_ACTIONS_DETAIL = "actions_detail"
 # Page de réglages de chaque module décrit par `ModuleControls`.
 _MODULE_SCREENS = {
     WRITING_COACH_KEY: SCREEN_WRITING_COACH_DETAIL,
@@ -183,13 +191,17 @@ _MODULE_SCREENS = {
     ARTICLE_READER_KEY: SCREEN_ARTICLE_READER_DETAIL,
     TUTOR_KEY: SCREEN_TUTOR_DETAIL,
     PORTFOLIO_KEY: SCREEN_PORTFOLIO_DETAIL,
+    AUTONOMOUS_ACTIONS_KEY: SCREEN_ACTIONS_DETAIL,
 }
+# Leur page montre autre chose que des réglages : le bouton de « Modules » dit « Ouvrir ».
+_MODULES_WITH_PAGES = (PORTFOLIO_KEY, AUTONOMOUS_ACTIONS_KEY)
 # Accord demandé par chacun : titre et description (textes sources en français). Email Coach
 # n'en a pas à lui : il partage celui de Writing Coach.
 _AI_CONSENTS = {
     WRITING_COACH_KEY: (WRITING_AI_TITLE, WRITING_AI_DESCRIPTION),
     ARTICLE_READER_KEY: (READING_AI_TITLE, READING_AI_DESCRIPTION),
     TUTOR_KEY: (TUTOR_AI_TITLE, TUTOR_AI_DESCRIPTION),
+    AUTONOMOUS_ACTIONS_KEY: (ACTIONS_AI_TITLE, ACTIONS_AI_DESCRIPTION),
 }
 MARKET_DATA_TITLE = "Cours et chiffres de la bourse"
 MARKET_DATA_DESCRIPTION = (
@@ -506,6 +518,7 @@ class HomeWindow(QMainWindow):
         tutor: TutorControls | None = None,
         email_coach: AiModuleControls | None = None,
         portfolio: PortfolioControls | None = None,
+        actions: ActionsControls | None = None,
         todo: TodoControls | None = None,
         calendar: CalendarControls | None = None,
         agenda_accounts: AccountControls | None = None,
@@ -624,6 +637,7 @@ class HomeWindow(QMainWindow):
             email_coach: Module Email Coach, idem.
             portfolio: Module Portfolio, idem. Sans lui, pas de pages « Idées » et « Actions et
                 ETF ».
+            actions: Module Autonomous Actions, idem.
             todo: Tâches, devoirs et examens. `None` : pas de page « À faire ».
             calendar: Agendas importés. `None`, ou pas de `todo` : pas de page « Calendrier ».
             agenda_accounts: Comptes Google et Outlook, `None` s'il n'y en a pas.
@@ -737,7 +751,7 @@ class HomeWindow(QMainWindow):
         # Jour choisi dans le calendrier pour la prochaine tâche.
         self._todo_start: date | TodoItem | None = None
         self._article_reader, self._tutor = article_reader, tutor
-        self._portfolio = portfolio
+        self._portfolio, self._actions = portfolio, actions
         self._ai_modules: dict[str, AiModuleControls] = {}
         if writing_coach is not None:
             self._ai_modules[WRITING_COACH_KEY] = writing_coach
@@ -747,6 +761,8 @@ class HomeWindow(QMainWindow):
             self._ai_modules[TUTOR_KEY] = tutor
         if email_coach is not None:
             self._ai_modules[EMAIL_COACH_KEY] = email_coach
+        if actions is not None:
+            self._ai_modules[AUTONOMOUS_ACTIONS_KEY] = actions
         self._modules: dict[str, ModuleControls] = {**self._ai_modules}
         if portfolio is not None:
             self._modules[PORTFOLIO_KEY] = portfolio
@@ -854,8 +870,13 @@ class HomeWindow(QMainWindow):
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
         # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
-        # choisi, seraient perdus. Celle du Portfolio se met à jour seule.
-        kept = (SCREEN_TODO, SCREEN_CALENDAR, SCREEN_PORTFOLIO_DETAIL)
+        # choisi, seraient perdus. Celles du Portfolio et des actions se mettent à jour seules.
+        kept = (
+            SCREEN_TODO,
+            SCREEN_CALENDAR,
+            SCREEN_PORTFOLIO_DETAIL,
+            SCREEN_ACTIONS_DETAIL,
+        )
         if self._active_screen not in kept:
             self._rebuild()
             return
@@ -1319,6 +1340,10 @@ class HomeWindow(QMainWindow):
             return PortfolioScreen(
                 theme, self._portfolio, on_back=lambda: self._navigate(SCREEN_MODULES)
             )
+        if self._active_screen == SCREEN_ACTIONS_DETAIL and self._actions is not None:
+            return ActionsScreen(
+                theme, self._actions, on_back=lambda: self._navigate(SCREEN_MODULES)
+            )
         return self._build_home_screen(theme)
 
     def _open_todo_form(self, start: date | TodoItem) -> None:
@@ -1701,7 +1726,7 @@ class HomeWindow(QMainWindow):
                         on_configure=partial(self._navigate, _MODULE_SCREENS[module.key]),
                         on_changed=self._rebuild,
                         on_open=self._window_opener(module.key),
-                        is_settings_only=module.key != PORTFOLIO_KEY,
+                        is_settings_only=module.key not in _MODULES_WITH_PAGES,
                     )
                 )
             elif module.is_active:

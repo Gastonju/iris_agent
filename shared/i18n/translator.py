@@ -76,8 +76,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Te trouve des sociétés à étudier, sources comprises.": (
         "Finds companies for you to look into, sources included."
     ),
-    "Réserve ou envoie pour toi, avec ta confirmation.": (
-        "Books or sends for you, with your confirmation."
+    "Prépare tes réservations et tes messages, avec ta confirmation.": (
+        "Prepares your bookings and messages, with your confirmation."
     ),
     # Présentation de première ouverture — coquille (Onboarding.qml)
     "Iris — bienvenue": "Iris — welcome",
@@ -266,11 +266,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
     ),
     (
-        "Réserve ou envoie pour toi. Il demande ce qui manque et attend ta "
-        "confirmation avant d'agir."
+        "Écris ou dis « réserve une table vendredi et préviens Thomas ». Iris demande ce qui "
+        "manque, puis attend ta confirmation. Il ouvre alors la bonne page ou le message déjà "
+        "écrit, et note la date dans ton agenda. C'est toujours toi qui envoies et qui paies."
     ): (
-        "Books or sends things for you. It asks for whatever is missing and "
-        "waits for your confirmation before acting."
+        "Type or say “book a table on Friday and tell Thomas”. Iris asks for whatever is "
+        "missing, then waits for your confirmation. It then opens the right page or the message "
+        "already written, and puts the date in your calendar. You are always the one who sends "
+        "and pays."
     ),
     (
         "15 minutes avant une réunion : avec qui tu as rendez-vous, vos "
@@ -565,6 +568,56 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ): (
         "When you ask for a summary, an explanation or an answer: the text you selected, the "
         "whole article or PDF with its pictures, or the picture you circle on screen."
+    ),
+    (
+        "Quand tu lui demandes quelque chose : tes mots et les fiches pas encore confirmées. "
+        "Jamais tes contacts, ni un numéro ou une adresse rempli dans une fiche."
+    ): (
+        "When you ask for something: your words and the cards you have not confirmed yet. Never "
+        "your contacts, nor a number or an address filled in on a card."
+    ),
+    # Autonomous Actions : textes des fiches (shared/action_texts.py)
+    "ce que tu veux": "what you want",
+    "le jour": "the day",
+    "l'heure": "the time",
+    "le nombre de personnes": "the number of people",
+    "comment l'envoyer": "how to send it",
+    "le numéro de téléphone": "the phone number",
+    "l'adresse e-mail": "the email address",
+    "le texte du message": "the text of the message",
+    "le film": "the film",
+    "Table : {place}": "Table: {place}",
+    "Table au restaurant": "Table at a restaurant",
+    "Cinéma : {film}": "Cinema: {film}",
+    "Cinéma": "Cinema",
+    "Réservation": "Booking",
+    "Message à {name}": "Message to {name}",
+    "Message": "Message",
+    "Évènement": "Event",
+    "{day} à {time}": "{day} at {time}",
+    "1 personne": "1 person",
+    "{n} personnes": "{n} people",
+    "Il me manque {first} et {last}.": "I still need {first} and {last}.",
+    "Il me manque {first}.": "I still need {first}.",
+    "une table": "a table",
+    "des places pour « {film} »": "seats for “{film}”",
+    "{thing} pour {people}": "{thing} for {people}",
+    "Bonjour,": "Hello,",
+    "Je voudrais réserver {wanted}, {when}.": "I would like to book {wanted}, {when}.",
+    "La réservation est au nom de {name}.": "The booking is under the name {name}.",
+    "Est-ce possible ?": "Is that possible?",
+    "Merci d'avance.": "Thank you in advance.",
+    "Réservation, {when}": "Booking, {when}",
+    # Autonomous Actions : accord (shared/launcher/actions_screen.py)
+    "Comprendre tes demandes avec l'IA": "Understanding your requests with AI",
+    (
+        "Quand tu envoies une demande, ses mots et les fiches pas encore confirmées partent à "
+        "l'IA (Groq). Jamais tes contacts, ni un numéro ou une adresse rempli dans une fiche. "
+        "Sans cet accord, tu remplis les fiches toi-même."
+    ): (
+        "When you send a request, its words and the cards you have not confirmed yet go to the "
+        "AI (Groq). Never your contacts, nor a number or an address filled in on a card. Without "
+        "this permission, you fill in the cards yourself."
     ),
     "Oui": "Yes",
     "Non": "No",
