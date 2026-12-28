@@ -1,7 +1,8 @@
 """Ce qu'Iris retient pour les actions : contacts, nom des réservations, actions terminées.
 
 Un seul fichier, chiffré par `shared/security/sealed_text.py`. Rien n'est jamais écrit en clair, et
-un fichier qui ne s'ouvre pas n'est jamais remplacé : il se lira peut-être au prochain lancement.
+un fichier qui ne s'ouvre pas n'est jamais remplacé : il se lira peut-être au prochain lancement. La
+personne peut aussi le mettre de côté (`start_over`) ; il n'est alors pas effacé.
 """
 
 from __future__ import annotations
@@ -102,6 +103,37 @@ class SealedNotebook:
         """Oublie toutes les actions terminées."""
         return self._keep(replace(self._content, history=()))
 
+    def start_over(self) -> bool:
+        """Met de côté, sans l'effacer, un carnet qui ne s'ouvre pas, et repart d'un carnet vide.
+
+        Returns:
+            Faux si aucun fichier n'a bougé : le carnet s'ouvre, le trousseau ne répond toujours
+            pas, ou le disque refuse. Si le trousseau répond de nouveau, le carnet est relu tel
+            qu'il était, et `is_broken` devient faux.
+        """
+        if not self._is_broken:
+            return False
+        content = _read(self._file) if self._is_unread else self._content
+        # Avant de toucher au fichier : sans clé, le nouveau carnet ne garderait rien.
+        if seal("", _KEY_NAME) is None:
+            return False
+        if content is None and not self._set_aside():
+            return False
+        self._content = content or _Content()
+        self._is_unread = self._is_broken = False
+        return content is None
+
+    def _set_aside(self) -> bool:
+        aside = self._file.with_suffix(f".{datetime.now():%Y%m%d-%H%M%S}{self._file.suffix}")
+        try:
+            self._file.rename(aside)
+        except OSError as error:
+            # Le type seul : le message contient le chemin, donc le nom de la session.
+            logger.warning("Carnet des actions non mis de côté : %s.", type(error).__name__)
+            return False
+        logger.info("Carnet des actions mis de côté : il ne s'ouvrait pas.")
+        return True
+
     def _without(self, name: str) -> tuple[Contact, ...]:
         same = name.casefold()
         return tuple(one for one in self._content.contacts if one.name.casefold() != same)
@@ -121,7 +153,6 @@ class SealedNotebook:
             temporary.write_text(sealed, encoding="ascii")
             temporary.replace(self._file)
         except OSError as error:
-            # Le type seul : le message contient le chemin, donc le nom de la session.
             logger.warning("Carnet des actions non enregistré : %s.", type(error).__name__)
             return False
         self._content = content

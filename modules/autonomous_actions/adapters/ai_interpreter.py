@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
+from modules.autonomous_actions.use_cases.ports import Reading
 from modules.autonomous_actions.use_cases.understand import (
     MAX_CARDS,
     MAX_TOKENS,
@@ -13,7 +15,7 @@ from modules.autonomous_actions.use_cases.understand import (
     question,
     rules_in,
 )
-from modules.autonomous_actions.use_cases.understand_answer import read_cards
+from modules.autonomous_actions.use_cases.understand_answer import read_answer
 from shared.actions import Action
 from shared.ask_ai import AiError, AiProblem, ask_ai
 
@@ -36,16 +38,16 @@ class AiInterpreter:
         self._is_allowed = is_allowed
         self._ask = ask
 
-    def read(self, request: str, drafts: Sequence[Action], now: datetime) -> tuple[Action, ...]:
+    def read(self, request: str, drafts: Sequence[Action], now: datetime) -> Reading:
         """Transforme une demande en fiches (voir `Interpreter`)."""
         if not request.strip():
-            return tuple(drafts)
-        # L'IA rend `MAX_CARDS` fiches au plus : au-delà, les plus anciennes seraient perdues.
+            return Reading(tuple(drafts))
+        # Davantage de fiches ne tiendrait pas dans la limite de Groq : les plus anciennes restent.
         older, sent = drafts[:-MAX_CARDS], drafts[-MAX_CARDS:]
         rules, text = rules_in(self._language), question(request, sent, now)
         if not self._is_allowed():
             raise AiError(AiProblem.FAILED)
         # La réponse est courte et sa forme est donnée : réfléchir longtemps n'y ajoute rien.
         answer = self._ask(rules, text, SCHEMA, max_tokens=MAX_TOKENS, effort="low")
-        cards = read_cards(answer, request, sent, now.date())
-        return (*older, *cards) if cards else ()
+        reading = read_answer(answer, request, sent, now.date())
+        return replace(reading, drafts=(*older, *reading.drafts))
