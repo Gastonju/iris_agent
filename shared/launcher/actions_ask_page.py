@@ -59,8 +59,8 @@ _DIMMED = 0.45
 ACTIONS_AI_TITLE = "Comprendre tes demandes avec l'IA"
 ACTIONS_AI_DESCRIPTION = (
     "Quand tu envoies une demande, ses mots et les fiches pas encore confirmées partent à l'IA "
-    "(Groq). Jamais tes contacts, ni un numéro ou une adresse rempli dans une fiche. Sans cet "
-    "accord, tu remplis les fiches toi-même."
+    "(Groq). Jamais ta liste de contacts, ni un numéro ou une adresse rempli dans une fiche. "
+    "Sans cet accord, tu remplis les fiches toi-même."
 )
 EXAMPLES = (
     "Réserve une table vendredi à 20 h pour deux, et préviens Thomas",

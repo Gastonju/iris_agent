@@ -59,7 +59,7 @@ AI_USES: tuple[AiUse, ...] = (
         ConsentFeature.CLOUD_ACTIONS,
         AUTONOMOUS_ACTIONS_KEY,
         "Quand tu lui demandes quelque chose : tes mots et les fiches pas encore confirmées. "
-        "Jamais tes contacts, ni un numéro ou une adresse rempli dans une fiche.",
+        "Jamais ta liste de contacts, ni un numéro ou une adresse rempli dans une fiche.",
     ),
 )
 

@@ -571,10 +571,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Quand tu lui demandes quelque chose : tes mots et les fiches pas encore confirmées. "
-        "Jamais tes contacts, ni un numéro ou une adresse rempli dans une fiche."
+        "Jamais ta liste de contacts, ni un numéro ou une adresse rempli dans une fiche."
     ): (
         "When you ask for something: your words and the cards you have not confirmed yet. Never "
-        "your contacts, nor a number or an address filled in on a card."
+        "your contact list, nor a number or an address filled in on a card."
     ),
     # Autonomous Actions : textes des fiches (shared/action_texts.py)
     "ce que tu veux": "what you want",
@@ -614,12 +614,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Comprendre tes demandes avec l'IA": "Understanding your requests with AI",
     (
         "Quand tu envoies une demande, ses mots et les fiches pas encore confirmées partent à "
-        "l'IA (Groq). Jamais tes contacts, ni un numéro ou une adresse rempli dans une fiche. "
-        "Sans cet accord, tu remplis les fiches toi-même."
+        "l'IA (Groq). Jamais ta liste de contacts, ni un numéro ou une adresse rempli dans une "
+        "fiche. Sans cet accord, tu remplis les fiches toi-même."
     ): (
         "When you send a request, its words and the cards you have not confirmed yet go to the "
-        "AI (Groq). Never your contacts, nor a number or an address filled in on a card. Without "
-        "this permission, you fill in the cards yourself."
+        "AI (Groq). Never your contact list, nor a number or an address filled in on a card. "
+        "Without this permission, you fill in the cards yourself."
     ),
     # Autonomous Actions : demander (shared/launcher/actions_ask_page.py)
     "Historique": "History",
@@ -839,8 +839,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The password vault is still not responding. Restart your computer, then try again."
     ),
     "Contacts": "Contacts",
-    "Chiffrés sur ce PC. L'IA ne les reçoit jamais.": (
-        "Encrypted on this PC. The AI never gets them."
+    "Chiffrés sur ce PC. Cette liste ne part jamais à l'IA.": (
+        "Encrypted on this PC. This list never goes to the AI."
     ),
     "Aucun contact. Ajoute les personnes à qui tu écris souvent.": (
         "No contacts yet. Add the people you often write to."

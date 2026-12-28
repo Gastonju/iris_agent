@@ -208,7 +208,7 @@ class _ContactsCard(Card):
         texts = QVBoxLayout()
         texts.setSpacing(2)
         texts.addWidget(make_paragraph(tr("Contacts"), theme.slate_900, size=15, bold=True))
-        about = tr("Chiffrés sur ce PC. L'IA ne les reçoit jamais.")
+        about = tr("Chiffrés sur ce PC. Cette liste ne part jamais à l'IA.")
         texts.addWidget(make_paragraph(about, theme.slate_500, size=12))
         head.addLayout(texts, 1)
         add = make_plain_button(theme, tr("Ajouter un contact"))
