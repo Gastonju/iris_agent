@@ -1,0 +1,255 @@
+"""Onglet « Échéances » du Finance Tracker : ce qui est à payer bientôt, et ce que l'on y ajoute."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from PySide6.QtWidgets import QWidget
+
+from shared.i18n import long_date, tr
+from shared.launcher.confirm_dialog import confirm
+from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card, make_row
+from shared.launcher.finance_controls import DueItem, FinanceControls, UpcomingDueItem
+from shared.launcher.finance_page import (
+    LONGEST_NAME,
+    UNANSWERED,
+    FinanceForm,
+    FinancePage,
+    breakable,
+    line_up,
+    make_amount_field,
+    make_entry,
+    make_question_button,
+    make_titled,
+    quiet_button,
+    typed_amount,
+)
+from shared.launcher.finance_words import (
+    CURRENCIES,
+    ONCE,
+    REPEAT_LABELS,
+    YEARLY,
+    amount_text,
+    counted,
+    currency_text,
+    due_amount,
+    when_text,
+)
+from shared.launcher.todo_page import DateButton
+from shared.launcher.widgets import (
+    make_button,
+    make_choice_button,
+    make_line,
+    make_paragraph,
+    make_text_field,
+)
+from shared.ui_theme.theme import Theme
+
+_NAME_PX = 220
+NO_NAME = "Donne-lui un nom, comme « Impôt sur le revenu »."
+NO_AMOUNT = "Écris un montant au-dessus de zéro, comme 250 ou 49,90. Ou laisse la case vide."
+NO_CURRENCY = "Choisis la devise."
+PAST_DAY = "Cette date est déjà passée : choisis-en une à venir."
+
+
+class DuesPage(FinancePage):
+    """Les paiements des 60 prochains jours, puis les échéances entrées à la main."""
+
+    def __init__(self, theme: Theme, finance: FinanceControls) -> None:
+        """Construit la page.
+
+        Args:
+            theme: Thème actif.
+            finance: Le module.
+        """
+        super().__init__(theme, finance)
+        self.refresh()
+
+    def _content(self) -> list[QWidget]:
+        theme, finance = self._theme, self._finance
+        add = make_button(tr("Ajouter une échéance"), bg=theme.teal, fg=theme.white)
+        add.clicked.connect(lambda: self._open_form(DueForm(theme, finance)))
+        widgets = [line_up(add)]
+        if finance.upcoming:
+            widgets.append(self._figures())
+        widgets.append(self._upcoming())
+        if finance.dues:
+            widgets.append(self._dues())
+        return widgets
+
+    def _figures(self) -> QWidget:
+        """Un total par devise : Iris ne convertit rien."""
+        upcoming = self._finance.upcoming
+        cards: list[QWidget] = []
+        for currency in dict.fromkeys(due.currency for due in upcoming):
+            amounts = [due.amount for due in upcoming if due.currency == currency]
+            known = [amount for amount in amounts if amount is not None]
+            note = counted(len(amounts), "{n} paiement", "{n} paiements")
+            if unknown := len(amounts) - len(known):
+                uncounted = counted(
+                    unknown,
+                    "sans compter {n} montant variable",
+                    "sans compter {n} montants variables",
+                )
+                note = f"{note}, {uncounted}"
+            text = amount_text(sum(known, Decimal(0)), currency) if known else "–"
+            figure = Figure(tr("À payer dans les 60 jours"), text, note=note)
+            cards.append(make_figure_card(self._theme, figure, is_strong=not cards))
+        return make_row(*cards)
+
+    def _upcoming(self) -> QWidget:
+        theme, finance = self._theme, self._finance
+        card, layout = make_chart_card(
+            theme,
+            tr("Les 60 prochains jours"),
+            info=tr(
+                "Iris repère les prélèvements qui reviennent dans tes opérations, et ajoute les "
+                "échéances que tu entres toi-même. Il ne paie rien à ta place."
+            ),
+        )
+        for due in finance.upcoming:
+            layout.addWidget(make_line(theme))
+            details = [long_date(due.day), when_text(due.day, finance.today)]
+            actions = []
+            if due.is_guessed:
+                details.append(counted(due.seen, "vu {n} fois", "vu {n} fois"))
+                hide = quiet_button(theme, tr("Ne plus l'annoncer"))
+                hide.setAccessibleName(f"{hide.text()} : {due.name}")
+                hide.clicked.connect(lambda _=False, due=due: self._hide(due))
+                actions.append(hide)
+            amount = due_amount(due.amount, due.currency)
+            layout.addWidget(make_entry(theme, due.name, " · ".join(details), amount, actions))
+        if not finance.upcoming:
+            text = tr("Aucun paiement attendu dans les 60 jours.")
+            layout.addWidget(make_paragraph(text, theme.slate_600))
+        return card
+
+    def _dues(self) -> QWidget:
+        theme = self._theme
+        card, layout = make_chart_card(theme, tr("Tes échéances"))
+        for due in self._finance.dues:
+            change = quiet_button(theme, tr("Modifier"))
+            change.clicked.connect(lambda _=False, due=due: self._correct(due))
+            remove = quiet_button(theme, tr("Retirer"))
+            remove.clicked.connect(lambda _=False, due=due: self._remove(due))
+            for button in (change, remove):
+                button.setAccessibleName(f"{button.text()} : {due.name}")
+            detail = f"{long_date(due.day)} · {tr(REPEAT_LABELS[due.repeat])}"
+            amount = due_amount(due.amount, due.currency)
+            layout.addWidget(make_line(theme))
+            layout.addWidget(make_entry(theme, due.name, detail, amount, [change, remove]))
+        return card
+
+    def _correct(self, due: DueItem) -> None:
+        self._open_form(DueForm(self._theme, self._finance, due))
+
+    def _remove(self, due: DueItem) -> None:
+        question = tr("Iris n'annoncera plus « {name} ». Rien ne change dans ta banque.")
+        is_agreed = confirm(
+            self,
+            tr("Retirer cette échéance ?"),
+            question.format(name=breakable(due.name)),
+            tr("Retirer"),
+            is_final=True,
+        )
+        if is_agreed:
+            self._change(lambda: self._finance.remove_due(due.key))
+
+    def _hide(self, due: UpcomingDueItem) -> None:
+        question = tr(
+            "Iris n'annoncera plus « {name} ». Le prélèvement, lui, continue : pour l'arrêter, il "
+            "faut le demander à ta banque ou au marchand."
+        )
+        is_agreed = confirm(
+            self,
+            tr("Ne plus annoncer ce prélèvement ?"),
+            question.format(name=breakable(due.name)),
+            tr("Ne plus l'annoncer"),
+            is_final=True,
+        )
+        if is_agreed:
+            self._change(lambda: self._finance.hide_due(due.key))
+
+
+class DueForm(FinanceForm):
+    """Ajouter une échéance, ou en modifier une."""
+
+    def __init__(
+        self, theme: Theme, finance: FinanceControls, corrected: DueItem | None = None
+    ) -> None:
+        """Construit les champs, remplis avec ce qui est déjà connu.
+
+        Args:
+            theme: Thème actif.
+            finance: Le module.
+            corrected: Échéance à modifier, `None` pour en ajouter une.
+        """
+        title = tr("Modifier une échéance") if corrected else tr("Ajouter une échéance")
+        super().__init__(theme, title)
+        self._finance, self._corrected = finance, corrected
+        self._name = make_text_field(theme, LONGEST_NAME)
+        self._name.setFixedWidth(_NAME_PX)
+        self._name.setPlaceholderText(tr("Impôt sur le revenu"))
+        self._name.setAccessibleName(tr("Nom"))
+        self._day = DateButton(theme)
+        self._day.setAccessibleName(tr("Date"))
+        self._repeat = YEARLY
+        # Sans aucun compte, rien ne dit la devise : la personne la choisit.
+        self._currency = finance.chosen_currency or UNANSWERED
+        if corrected is not None:
+            self._name.setText(corrected.name)
+            self._repeat, self._currency = corrected.repeat, corrected.currency
+        self._day.date = corrected.day if corrected else finance.today
+        repeats = {code: tr(label) for code, label in REPEAT_LABELS.items()}
+        repeat = make_choice_button(theme, repeats, self._repeat, self._choose_repeat)
+        repeat.setAccessibleName(tr("Revient"))
+        self._amount = make_amount_field(
+            theme, corrected.amount if corrected else None, tr("Montant, si tu le connais")
+        )
+        codes = (self._currency, *finance.currencies, *CURRENCIES)
+        currency = make_question_button(
+            theme,
+            {code: currency_text(code) for code in codes if code != UNANSWERED},
+            self._currency,
+            tr("Devise"),
+            self._choose_currency,
+        )
+        self._fields.addWidget(
+            line_up(
+                *(
+                    make_titled(theme, name, field)
+                    for name, field in (
+                        (tr("Nom"), self._name),
+                        (tr("Date"), self._day),
+                        (tr("Revient"), repeat),
+                        (tr("Montant, si tu le connais"), self._amount),
+                        (tr("Devise"), currency),
+                    )
+                )
+            )
+        )
+
+    def _choose_repeat(self, repeat: str) -> None:
+        self._repeat = repeat
+
+    def _choose_currency(self, currency: str) -> None:
+        self._currency = currency
+
+    def _save(self) -> None:
+        name, text = self._name.text().strip(), self._amount.text().strip()
+        amount = typed_amount(text)
+        if not name:
+            self._say(tr(NO_NAME))
+        elif self._repeat == ONCE and self._day.date < self._finance.today:
+            self._say(tr(PAST_DAY))
+        elif text and amount is None:
+            self._say(tr(NO_AMOUNT))
+        elif self._currency == UNANSWERED:
+            self._say(tr(NO_CURRENCY))
+        else:
+            replacing = self._corrected.key if self._corrected else ""
+            self._finish(
+                self._finance.save_due(
+                    name, self._day.date, self._repeat, amount, self._currency, replacing
+                )
+            )

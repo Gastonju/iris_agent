@@ -1,0 +1,521 @@
+"""Écran du Finance Tracker : un relevé se vérifie en entier avant d'être enregistré."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
+
+from modules.finance_tracker.entities.bank_statement import (
+    BalanceCheck,
+    BankStatement,
+    Column,
+    ColumnRole,
+    LineDoubt,
+)
+from shared.bookkeeping import PartChoice
+from shared.launcher import finance_draft, finance_import, finance_words
+from shared.launcher.finance_page import ROWS_SHOWN
+from shared.launcher.finance_screen import FinanceScreen
+from shared.launcher.finance_words import DOUBT_TEXTS, TABS
+from shared.launcher.holdings_form import REFUSED
+from shared.launcher.widgets import ToggleSwitch
+from tests._finance import MAIN
+from tests._finance_screen import (
+    COLUMNS,
+    DOLLARS,
+    FakeFinance,
+    button_texts,
+    found,
+    named,
+    open_screen,
+    part,
+    statement,
+    two_months,
+    type_in,
+)
+from tests._portfolio import pick, shown_button, shown_text, told_text
+
+BAKERY = found(date(2026, 12, 3), "BOULANGERIE", "-3.20")
+CINEMA = found(date(2026, 12, 4), "CINEMA", "-9.00")
+REFUND = found(date(2026, 12, 5), "REMBOURSEMENT", "42.10")
+THREE = part(BAKERY, CINEMA, REFUND)
+KEPT = {0: Decimal("-3.20"), 1: Decimal("-9.00"), 2: Decimal("42.10")}
+
+
+@pytest.fixture(autouse=True)
+def _application(qt_app: QApplication) -> None:
+    del qt_app
+
+
+def _review(read: BankStatement, finance: FakeFinance | None = None) -> FinanceScreen:
+    """L'écran, avec ce relevé à vérifier. Sans module donné, il va dans le compte courant."""
+    if finance is None:
+        finance = two_months()
+        finance.usual[0] = "main"
+    screen = open_screen(finance)
+    finance.show_statement(read)
+    return screen
+
+
+def _asked(screen: FinanceScreen) -> list[tuple[object, ...]]:
+    finance = screen._finance
+    assert isinstance(finance, FakeFinance)
+    return finance.asked
+
+
+def _press(screen: FinanceScreen, text: str) -> None:
+    QTest.mouseClick(shown_button(screen, text), Qt.MouseButton.LeftButton)
+
+
+def _tick(screen: FinanceScreen, label: str) -> None:
+    """Coche ou décoche une ligne."""
+    switch = named(screen, ToggleSwitch, f"Garder {label}")
+    QTest.mouseClick(switch, Qt.MouseButton.LeftButton)
+
+
+def _save_button(screen: FinanceScreen) -> QPushButton:
+    return next(
+        button
+        for button in screen.findChildren(QPushButton)
+        if button.text().startswith("Enregistrer ") and button.isVisibleTo(screen)
+    )
+
+
+def _saved(screen: FinanceScreen) -> tuple[PartChoice, ...]:
+    """Enregistre, et rend ce que l'écran a demandé au module."""
+    QTest.mouseClick(_save_button(screen), Qt.MouseButton.LeftButton)
+    name, choices = _asked(screen)[-1]
+    assert name == "save_statement" and isinstance(choices, tuple)
+    return choices
+
+
+# ─── Où l'enregistrer ─────────────────────────────────────────────────────────
+
+
+class TestDestination:
+    """Le compte où va le relevé : proposé s'il est prouvé, demandé sinon."""
+
+    def test_the_first_statement_makes_the_first_account(self) -> None:
+        screen = _review(statement(THREE), FakeFinance(accounts=(), state="empty"))
+        said = shown_text(screen)
+        assert "Vérifie ce qu'Iris a lu" in said and "Rien n'est encore enregistré." in said
+        assert not set(button_texts(screen)) & {*TABS, "Importer un relevé"}
+        assert named(screen, QLineEdit, "Nom du nouveau compte").text() == "Compte courant"
+        assert _saved(screen) == (PartChoice("", "Compte courant", "EUR", KEPT),)
+        said = shown_text(screen)
+        assert "3 opérations ajoutées" in said and "Vérifie ce qu'Iris a lu" not in said
+        assert "Annuler l'import" in button_texts(screen)
+
+    def test_the_usual_account_is_proposed(self) -> None:
+        screen = _review(statement(THREE))
+        assert named(screen, QPushButton, "Compte").text().startswith("Compte courant (EUR)")
+        assert _saved(screen) == (PartChoice("main", "Compte courant", "EUR", KEPT),)
+
+    @pytest.mark.parametrize("usual", ["", "effacé"])
+    def test_nothing_is_chosen_without_proof(self, usual: str) -> None:
+        finance = two_months()
+        finance.usual[0] = usual
+        screen = _review(statement(THREE), finance)
+        assert named(screen, QPushButton, "Compte").text().startswith("Choisir")
+        assert finance_draft.NO_ACCOUNT in shown_text(screen)
+        assert not _save_button(screen).isEnabled()
+        QTest.mouseClick(_save_button(screen), Qt.MouseButton.LeftButton)
+        assert finance.asked == []
+        pick(screen, "Compte", "Livret (EUR)")
+        assert finance_draft.NO_ACCOUNT not in shown_text(screen)
+        assert _saved(screen) == (PartChoice("savings", "Livret", "EUR", KEPT),)
+
+    def test_only_accounts_in_the_same_currency_are_offered(self) -> None:
+        finance = two_months(accounts=(MAIN, DOLLARS))
+        read = statement(part(BAKERY, currency="USD"))
+        screen = _review(read, finance)
+        with pytest.raises(StopIteration):
+            pick(screen, "Compte", "Compte courant (EUR)")
+        pick(screen, "Compte", "Compte en dollars (USD)")
+        assert "BOULANGERIE\n3 décembre 2026\n−3,20 $" in shown_text(screen)
+        assert _saved(screen)[0].account == "dollars"
+
+    def test_an_ampersand_in_an_account_name_is_shown(self) -> None:
+        finance = two_months(accounts=(replace(MAIN, name="Toi & moi"),))
+        finance.usual[0] = "main"
+        screen = _review(statement(THREE), finance)
+        # Seul, il serait caché : Qt en fait un raccourci clavier.
+        assert named(screen, QPushButton, "Compte").text().startswith("Toi && moi (EUR)")
+        assert _saved(screen) == (PartChoice("main", "Toi & moi", "EUR", KEPT),)
+
+    def test_a_new_account_next_to_the_others(self) -> None:
+        screen = _review(statement(part(BAKERY, name="Joint")), two_months())
+        pick(screen, "Compte", "Nouveau compte")
+        field = named(screen, QLineEdit, "Nom du nouveau compte")
+        assert field.text() == "Joint"
+        type_in(field, "   ", is_done=False)
+        assert finance_draft.NO_NAME in shown_text(screen)
+        assert not _save_button(screen).isEnabled()
+        type_in(field, " Compte joint ", is_done=False)
+        # Le champ n'est pas refait à chaque lettre : la personne y tape encore.
+        assert named(screen, QLineEdit, "Nom du nouveau compte") is field
+        assert _saved(screen) == (PartChoice("", "Compte joint", "EUR", {0: Decimal("-3.20")}),)
+
+    def test_an_unknown_currency_is_asked_and_never_supposed(self) -> None:
+        finance = FakeFinance(accounts=(), state="empty")
+        screen = _review(statement(part(BAKERY, currency=None)), finance)
+        said = shown_text(screen)
+        assert finance_draft.NO_CURRENCY in said and "€" not in said
+        assert not _save_button(screen).isEnabled()
+        pick(screen, "Devise", "Franc suisse")
+        assert _saved(screen) == (PartChoice("", "Compte courant", "CHF", {0: Decimal("-3.20")}),)
+
+    def test_an_account_already_known_gives_its_currency(self) -> None:
+        screen = _review(statement(part(BAKERY, currency=None)))
+        assert "−3,20 €" in shown_text(screen)
+        assert _saved(screen)[0].currency == "EUR"
+
+    def test_each_account_of_the_statement_has_its_answer(self) -> None:
+        finance = two_months(accounts=(MAIN, DOLLARS))
+        finance.usual[1] = "dollars"
+        read = statement(part(BAKERY, name="Courant"), part(REFUND, name="Dollars", currency="USD"))
+        screen = _review(read, finance)
+        said = shown_text(screen)
+        assert "Compte écrit dans le relevé : Courant" in said
+        assert "Courant · 1 ligne bien lue" in said and "Dollars · 1 ligne bien lue" in said
+        assert not _save_button(screen).isEnabled()
+        pick(screen, "Compte", "Compte courant (EUR)")
+        assert _saved(screen) == (
+            PartChoice("main", "Compte courant", "EUR", {0: Decimal("-3.20")}),
+            PartChoice("dollars", "Compte en dollars", "USD", {0: Decimal("42.10")}),
+        )
+
+
+# ─── Les totaux ───────────────────────────────────────────────────────────────
+
+
+class TestTotals:
+    """De quoi comparer avec le relevé de la banque, sans rien laisser de côté en silence."""
+
+    def test_what_the_statement_holds(self) -> None:
+        said = shown_text(_review(statement(THREE)))
+        for text in (
+            "Opérations\n3\ndu 3 décembre 2026 au 5 décembre 2026",
+            "Argent entré\n+42,10 €",
+            "Argent sorti\n−12,20 €",
+        ):
+            assert text in said, text
+
+    def test_a_right_balance(self) -> None:
+        read = part(BAKERY, check=BalanceCheck.RIGHT, closing=Decimal("1250.40"))
+        screen = _review(statement(read))
+        assert "Contrôle du solde\nJuste\nSolde final : 1 250,40 €" in shown_text(screen)
+        assert finance_words.CHECK_TEXTS["right"] in told_text(screen)
+
+    def test_a_wrong_balance_says_by_how_much(self) -> None:
+        read = part(
+            BAKERY, check=BalanceCheck.WRONG, gap=Decimal("-12.30"), closing=Decimal("90.00")
+        )
+        said = shown_text(_review(statement(read)))
+        assert "Écart de solde\n12,30 €\nSolde final : 90,00 €" in said
+        assert finance_words.CHECK_TEXTS["wrong"] in said
+
+    def test_a_balance_nobody_can_check_is_not_called_right(self) -> None:
+        said = shown_text(_review(statement(THREE)))
+        assert "Contrôle du solde\n–" in said and "Juste" not in said
+        assert finance_words.CHECK_TEXTS["impossible"] in said
+
+    def test_what_is_left_out_is_counted(self) -> None:
+        finance = two_months()
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("saved", "new", "new")
+        screen = _review(statement(part(BAKERY, CINEMA, REFUND, skipped=2)), finance)
+        said = shown_text(screen)
+        assert "1 opération déjà enregistrée, laissée de côté." in said
+        assert "2 opérations en attente ou annulées, laissées de côté." in said
+        assert "BOULANGERIE" not in said
+        assert _saved(screen)[0].kept == {1: Decimal("-9.00"), 2: Decimal("42.10")}
+
+    def test_another_account_is_compared_again(self) -> None:
+        finance = two_months()
+        finance.known[0, "main"] = ("saved", "saved", "saved")
+        screen = _review(statement(THREE), finance)
+        pick(screen, "Compte", "Compte courant (EUR)")
+        assert finance_import.NOTHING_KEPT in shown_text(screen)
+        assert not _save_button(screen).isEnabled()
+        pick(screen, "Compte", "Livret (EUR)")
+        assert _saved(screen)[0].kept == KEPT
+
+
+# ─── Les lignes ───────────────────────────────────────────────────────────────
+
+
+class TestLines:
+    """Celles à vérifier d'abord, avec leur raison. Rien de douteux n'est gardé d'avance."""
+
+    def test_the_lines_read_well_are_kept_unless_the_person_says_no(self) -> None:
+        screen = _review(statement(THREE))
+        assert "3 lignes bien lues" in shown_text(screen)
+        _tick(screen, "CINEMA")
+        assert _save_button(screen).text() == "Enregistrer 2 opérations"
+        _tick(screen, "REMBOURSEMENT")
+        _tick(screen, "REMBOURSEMENT")
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 2: Decimal("42.10")}
+
+    def test_nothing_kept_means_nothing_to_save(self) -> None:
+        screen = _review(statement(part(BAKERY)))
+        _tick(screen, "BOULANGERIE")
+        assert finance_import.NOTHING_KEPT in shown_text(screen)
+        assert not _save_button(screen).isEnabled()
+
+    @pytest.mark.parametrize("doubt", [LineDoubt.TWO_READINGS, LineDoubt.LATER])
+    def test_a_doubtful_line_waits_for_the_person(self, doubt: LineDoubt) -> None:
+        doubtful = found(date(2026, 12, 6), "GARAGE", "-1234.00", doubt)
+        screen = _review(statement(part(BAKERY, doubtful)))
+        said = shown_text(screen)
+        assert said.index("1 ligne à vérifier") < said.index("1 ligne bien lue")
+        assert f"GARAGE\n6 décembre 2026\n−1 234,00 €\n{DOUBT_TEXTS[doubt]}" in said
+        assert "1 ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée." in said
+        assert _save_button(screen).text() == "Enregistrer 1 opération"
+        _tick(screen, "GARAGE")
+        assert "n'est pas cochée" not in shown_text(screen)
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-1234.00")}
+
+    def test_a_line_perhaps_already_saved_waits_too(self) -> None:
+        finance = two_months()
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("new", "maybe", "new")
+        screen = _review(statement(THREE), finance)
+        assert finance_words.MAYBE_TEXT in shown_text(screen)
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 2: Decimal("42.10")}
+
+    def test_an_unreadable_line_is_shown_but_cannot_be_kept(self) -> None:
+        no_day = found(None, "PEAGE", "-7.00", LineDoubt.NO_DAY)
+        no_amount = found(date(2026, 12, 7), "", None, LineDoubt.NO_AMOUNT)
+        screen = _review(statement(part(BAKERY, no_day, no_amount)))
+        said = shown_text(screen)
+        assert f"PEAGE\ndate illisible\n−7,00 €\n{DOUBT_TEXTS['no_day']}" in said
+        assert (
+            f"Sans libellé\n7 décembre 2026\nmontant illisible\n{DOUBT_TEXTS['no_amount']}" in said
+        )
+        names = [
+            switch.accessibleName()
+            for switch in screen.findChildren(ToggleSwitch)
+            if switch.isVisibleTo(screen) and switch.accessibleName().startswith("Garder")
+        ]
+        assert names == ["Garder BOULANGERIE"]
+        # Son montant compte pourtant dans le total : c'est ce que dit le relevé.
+        assert "Argent sorti\n−10,20 €" in said
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20")}
+
+    def test_an_amount_without_a_sign_is_asked(self) -> None:
+        card = found(date(2026, 12, 6), "GARAGE", "80.50", LineDoubt.NO_SIGN)
+        screen = _review(statement(part(BAKERY, card)))
+        said = shown_text(screen)
+        assert "1 ligne n'est pas comptée ici" in said and "Argent sorti\n−3,20 €" in said
+        # Sans signe : « 80,50 € » et non « +80,50 € ».
+        assert "GARAGE\n6 décembre 2026\n80,50 €" in said
+        _press(screen, "L'argent sort")
+        said = shown_text(screen)
+        assert "Argent sorti\n−83,70 €" in said and "pas comptée ici" not in said
+        assert shown_button(screen, "L'argent sort").isChecked()
+        assert _save_button(screen).text() == "Enregistrer 2 opérations"
+        _press(screen, "L'argent entre")
+        assert "Argent entré\n+80,50 €" in shown_text(screen)
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("80.50")}
+
+    @pytest.mark.parametrize(("text", "sign"), [("sort", -1), ("entre", 1)])
+    def test_every_amount_without_a_sign_at_once(self, text: str, sign: int) -> None:
+        lines = [
+            found(date(2026, 12, 6), "GARAGE", "80.50", LineDoubt.NO_SIGN),
+            found(date(2026, 12, 7), "HOTEL", "120.00", LineDoubt.NO_SIGN),
+            found(date(2027, 1, 2), "PLUS TARD", "-5.00", LineDoubt.LATER),
+        ]
+        screen = _review(statement(part(*lines)))
+        assert not _save_button(screen).isEnabled()
+        _press(screen, f"Tout cet argent {text}")
+        kept = {0: sign * Decimal("80.50"), 1: sign * Decimal("120.00")}
+        assert _saved(screen)[0].kept == kept
+
+    @pytest.mark.parametrize("amount", ["-0.10", "1234567.89", "-19.90", "0.30"])
+    def test_amounts_are_kept_exactly_as_read(self, amount: str) -> None:
+        screen = _review(statement(part(found(date(2026, 12, 3), "X", amount))))
+        (kept,) = _saved(screen)[0].kept.values()
+        assert isinstance(kept, Decimal) and str(kept) == amount
+
+    def test_three_thousand_lines_are_not_all_built(self) -> None:
+        first = date(2020, 1, 1)
+        lines = [found(first + timedelta(days=rank), f"L{rank}", "-1.10") for rank in range(3000)]
+        doubtful = [
+            found(first + timedelta(days=rank), f"D{rank}", "2.20", LineDoubt.NO_SIGN)
+            for rank in range(3000)
+        ]
+        screen = _review(statement(part(*lines, *doubtful)))
+        switches = [s for s in screen.findChildren(ToggleSwitch) if s.accessibleName()[7:8] == "L"]
+        assert len(switches) == ROWS_SHOWN
+        assert button_texts(screen).count("L'argent sort") == ROWS_SHOWN
+        _tick(screen, "L3")
+        said = shown_text(screen)
+        assert "3 000 lignes à vérifier ne sont pas cochées" in said
+        kept = _saved(screen)[0].kept
+        assert set(kept) == set(range(3000)) - {3}
+
+    def test_the_next_lines_come_on_demand(self) -> None:
+        first = date(2026, 1, 1)
+        lines = [found(first + timedelta(days=rank), f"L{rank}", "-1.10") for rank in range(80)]
+        screen = _review(statement(part(*lines)))
+        assert "L49" in shown_text(screen) and "L50" not in shown_text(screen)
+        _tick(screen, "L4")
+        _press(screen, "Afficher la suite (30)")
+        assert "L79" in shown_text(screen)
+        # La réponse déjà donnée est toujours là.
+        assert not named(screen, ToggleSwitch, "Garder L4").isChecked()
+
+
+# ─── Comprendre le relevé ─────────────────────────────────────────────────────
+
+
+class TestReading:
+    """Ce qu'Iris ne sait pas, elle le demande."""
+
+    @pytest.mark.parametrize(
+        ("answer", "month_first"), [("Le 3 avril", False), ("Le 4 mars", True)]
+    )
+    def test_the_order_of_day_and_month_comes_first(self, answer: str, month_first: bool) -> None:
+        columns = (Column("Date", ("03/04/2026", "05/04/2026"), ColumnRole.DAY), *COLUMNS[1:])
+        screen = _review(statement(THREE, columns=columns, asks_day_order=True))
+        said = shown_text(screen)
+        assert "03/04, c'est le 3 avril ou le 4 mars ?" in said
+        assert "Voici des dates qui y sont écrites : 03/04/2026, 05/04/2026" in said
+        assert finance_import.DAY_ORDER_FIRST in said and not _save_button(screen).isEnabled()
+        _press(screen, answer)
+        assert _asked(screen) == [("choose_day_order", month_first)]
+
+    def test_columns_nobody_understood_are_chosen_by_the_person(self) -> None:
+        columns = (
+            Column("", ("03/12/2026",), ColumnRole.IGNORED),
+            Column("Info", ("BOULANGERIE",), ColumnRole.IGNORED),
+            Column("Info 2", ("PARIS",), ColumnRole.IGNORED),
+            Column("Valeur", ("-3,20",), ColumnRole.IGNORED),
+        )
+        screen = _review(statement(columns=columns))
+        said = shown_text(screen)
+        assert "À quoi sert chaque colonne ?" in said and "Colonne 1\n03/12/2026" in said
+        assert not any(text.startswith("Enregistrer") for text in button_texts(screen))
+        _press(screen, "Relire")
+        assert finance_import.NO_ROLE in shown_text(screen) and _asked(screen) == []
+        pick(screen, "Rôle de la colonne : Colonne 1", "Date")
+        pick(screen, "Rôle de la colonne : Valeur", "Date")
+        _press(screen, "Relire")
+        assert finance_import.NO_ROLE in shown_text(screen)
+        pick(screen, "Rôle de la colonne : Valeur", "Argent sorti (débit)")
+        pick(screen, "Rôle de la colonne : Info", "Date")
+        _press(screen, "Relire")
+        assert "Deux colonnes ont le même rôle : « Date »." in shown_text(screen)
+        # La suite de la description peut être dans plusieurs colonnes.
+        for name in ("Info", "Info 2"):
+            pick(screen, f"Rôle de la colonne : {name}", "Suite de la description")
+        _press(screen, "Relire")
+        assert "même rôle" not in shown_text(screen)
+        assert _asked(screen) == [("choose_columns", ("day", "detail", "detail", "debit"))]
+
+    def test_columns_can_be_corrected_without_losing_the_answers(self) -> None:
+        finance = two_months()
+        screen = _review(statement(THREE), finance)
+        pick(screen, "Compte", "Livret (EUR)")
+        _press(screen, "Les colonnes ne vont pas ?")
+        assert "À quoi sert chaque colonne ?" in shown_text(screen)
+        assert named(screen, QPushButton, "Compte").text().startswith("Livret")
+        pick(screen, "Rôle de la colonne : Montant", "Argent sorti (débit)")
+        _press(screen, "Relire")
+        assert finance.asked == [("choose_columns", ("day", "label", "debit"))]
+        # Le module relit : le compte choisi l'est encore, et les lignes sont les nouvelles.
+        finance.show_statement(statement(part(CINEMA, REFUND)))
+        assert named(screen, QPushButton, "Compte").text().startswith("Livret")
+        assert _saved(screen) == (
+            PartChoice("savings", "Livret", "EUR", {0: Decimal("-9.00"), 1: Decimal("42.10")}),
+        )
+
+    def test_an_account_proved_by_a_new_reading_is_proposed(self) -> None:
+        """Une fois les dates comprises, le module reconnaît parfois le compte."""
+        finance = two_months()
+        screen = _review(statement(THREE, asks_day_order=True), finance)
+        assert named(screen, QPushButton, "Compte").text().startswith("Choisir")
+        finance.usual[0] = "main"
+        finance.show_statement(statement(THREE))
+        assert named(screen, QPushButton, "Compte").text().startswith("Compte courant")
+        # Mais jamais à la place de ce que la personne a choisi elle-même.
+        pick(screen, "Compte", "Livret (EUR)")
+        finance.show_statement(statement(part(BAKERY, CINEMA)))
+        assert named(screen, QPushButton, "Compte").text().startswith("Livret")
+
+    def test_the_answers_of_another_statement_are_not_taken_back(self) -> None:
+        finance = two_months()
+        screen = _review(statement(part(BAKERY, name="A")), finance)
+        pick(screen, "Compte", "Livret (EUR)")
+        finance.show_statement(statement(part(BAKERY, name="B")))
+        assert named(screen, QPushButton, "Compte").text().startswith("Choisir")
+
+    def test_a_file_without_any_table(self) -> None:
+        screen = _review(statement(columns=()))
+        assert finance_words.PROBLEM_TEXTS["nothing_found"] in shown_text(screen)
+
+
+# ─── Enregistrer, annuler ─────────────────────────────────────────────────────
+
+
+class TestSaving:
+    """Rien ne se perd avant que ce soit enregistré."""
+
+    def test_a_refusal_is_said_and_keeps_every_answer(self) -> None:
+        finance = two_months()
+        screen = _review(statement(THREE), finance)
+        pick(screen, "Compte", "Livret (EUR)")
+        _tick(screen, "CINEMA")
+        finance.refuses = True
+        QTest.mouseClick(_save_button(screen), Qt.MouseButton.LeftButton)
+        assert REFUSED in shown_text(screen) and "3 lignes bien lues" in shown_text(screen)
+        finance.refuses = False
+        assert _saved(screen) == (PartChoice("savings", "Livret", "EUR", {0: KEPT[0], 2: KEPT[2]}),)
+
+    def test_the_answers_survive_a_change_of_the_module(self) -> None:
+        finance = two_months()
+        screen = _review(statement(part(BAKERY, CINEMA, name="Joint")), finance)
+        pick(screen, "Compte", "Nouveau compte")
+        field = named(screen, QLineEdit, "Nom du nouveau compte")
+        type_in(field, "Vacances", is_done=False)
+        _tick(screen, "CINEMA")
+        finance.changed.emit()
+        assert named(screen, QLineEdit, "Nom du nouveau compte") is field
+        assert _saved(screen) == (PartChoice("", "Vacances", "EUR", {0: KEPT[0]}),)
+
+    def test_cancelling_goes_back_where_the_person_was(self) -> None:
+        finance = two_months()
+        screen = open_screen(finance, "Budget")
+        finance.show_statement(statement(THREE))
+        assert "Budget de chaque mois" not in shown_text(screen)
+        _press(screen, "Annuler")
+        assert finance.asked == [("forget_file",)]
+        assert "Budget de chaque mois" in shown_text(screen)
+
+    def test_a_saved_statement_leads_to_the_overview(self) -> None:
+        finance = two_months()
+        finance.usual[0] = "main"
+        screen = open_screen(finance, "Budget")
+        finance.show_statement(statement(THREE))
+        _saved(screen)
+        assert shown_button(screen, "Vue d'ensemble").isChecked()
+        assert "3 opérations ajoutées" in shown_text(screen)
+
+    def test_a_new_reading_starts_a_new_review(self) -> None:
+        finance = two_months()
+        finance.usual[0] = "main"
+        screen = _review(statement(THREE), finance)
+        _tick(screen, "CINEMA")
+        finance.is_reading_file = True
+        finance.changed.emit()
+        assert "Lecture du relevé…" in shown_text(screen)
+        assert "Vérifie ce qu'Iris a lu" not in shown_text(screen)
+        finance.show_statement(statement(THREE))
+        assert _saved(screen)[0].kept == KEPT
