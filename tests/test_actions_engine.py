@@ -16,7 +16,7 @@ from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QApplication
 
 from modules.autonomous_actions import autonomous_actions as engine
-from modules.autonomous_actions.use_cases.ports import Saved
+from modules.autonomous_actions.use_cases.ports import Reading
 from shared.actions import (
     MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
@@ -32,13 +32,13 @@ from shared.actions import (
     StepStatus,
     Way,
 )
-from shared.agenda import Event
+from shared.agenda import Event, Saved
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n import translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.module_status import ModuleStatus
 from shared.task_kind import TaskKind
-from tests._actions import NOW, ActionsBench, let_ai_finish
+from tests._actions import NOW, ActionsBench, Answer, let_ai_finish
 from tests._writing_coach_scene import wait_for
 
 FRIDAY = date(2027, 1, 1)
@@ -77,7 +77,7 @@ def make_bench(qt_app: QApplication, tmp_path: Path) -> Iterator[MakeBench]:
     del qt_app
     made: list[ActionsBench] = []
 
-    def _make(*answers: tuple[Action, ...] | Exception, **options: object) -> ActionsBench:
+    def _make(*answers: Answer, **options: object) -> ActionsBench:
         made.append(ActionsBench(tmp_path, *answers, **options))  # type: ignore[arg-type]
         return made[-1]
 
@@ -152,18 +152,11 @@ def test_a_failure_is_said_and_never_retried(
     assert bench.actions.problem is problem and not bench.actions.is_thinking
     assert len(bench.ai.asked) == 1 and bench.shown == (TABLE,)
     bench.ask()
-    assert bench.actions.problem is None and bench.shown == (TASK,)
+    assert bench.actions.problem is None and bench.shown == (TABLE, TASK)
 
 
-def test_a_malformed_answer_is_a_failure(make_bench: MakeBench) -> None:
-    """L'erreur reste dans son fil : la fenêtre n'attend pas pour toujours."""
-    bench = make_bench(None)
-    bench.ask()
-    assert bench.actions.problem is AiProblem.FAILED and not bench.actions.is_thinking
-
-
-def test_an_empty_answer_keeps_the_cards(make_bench: MakeBench) -> None:
-    """L'IA n'a rien trouvé qu'Iris sache faire."""
+def test_an_answer_that_changes_nothing_is_not_understood(make_bench: MakeBench) -> None:
+    """L'IA n'a rien trouvé qu'Iris sache faire : les fiches restent, et Iris le dit."""
     bench = make_bench((), (TASK,))
     bench.actions.add(TABLE)
     bench.ask()
@@ -233,39 +226,47 @@ def test_only_the_last_request_counts(qt_app: QApplication, make_bench: MakeBenc
     assert bench.shown == (TABLE,) and bench.actions.request == "la seconde"
 
 
-def test_an_answer_replaces_the_drafts_and_only_them(make_bench: MakeBench) -> None:
-    """Une fiche identique garde son numéro. Les autres en ont un nouveau, jamais déjà pris."""
+def test_an_answer_touches_only_what_the_request_changes(make_bench: MakeBench) -> None:
+    """Une fiche corrigée garde sa place et son numéro. Une nouvelle n'en prend jamais un vieux."""
     later = replace(TABLE, time=time(21))
-    bench = make_bench((later, TASK, CINEMA))
+    bench = make_bench(Reading((later, TASK, None), (CINEMA,)))
     done = bench.confirm(COPY)
-    table, task = bench.actions.add(TABLE), bench.actions.add(TASK)
-    dropped = bench.actions.add(EVENT)
-    bench.actions.drop(dropped)
-    bench.ask("plutôt à 21 h")
-    assert bench.ai.asked[0][1] == (TABLE, TASK)
+    table, task, event = (bench.actions.add(action) for action in (TABLE, TASK, EVENT))
+    bench.ask("plutôt à 21 h, sans le dentiste, et un ciné")
+    assert bench.ai.asked[0][1] == (TABLE, TASK, EVENT)
     assert bench.shown == (COPY, later, TASK, CINEMA)
-    ids = [step.id for step in bench.actions.steps]
-    assert ids[0] == done and ids[2] == task
-    assert not {ids[1], ids[3]} & {done, table, task, dropped} and len(set(ids)) == 4
+    *kept, new = [step.id for step in bench.actions.steps]
+    assert kept == [done, table, task] and new not in {done, table, task, event}
+    assert not bench.actions.is_not_understood
 
 
-def test_two_identical_cards_stay_two(make_bench: MakeBench) -> None:
-    """Chaque fiche ne sert qu'une fois à reconnaître une réponse."""
-    bench = make_bench((TASK, TASK, TASK))
-    first, second = bench.actions.add(TASK), bench.actions.add(TASK)
+def test_a_request_can_drop_every_card(make_bench: MakeBench) -> None:
+    """« Annule tout » a été compris, même s'il ne reste rien à montrer."""
+    bench = make_bench(Reading((None, None)))
+    bench.actions.add(TABLE)
+    bench.actions.add(TASK)
+    bench.ask("annule tout")
+    assert bench.actions.steps == () and not bench.actions.is_not_understood
+
+
+def test_a_click_on_a_card_the_ai_just_changed_does_nothing(make_bench: MakeBench) -> None:
+    """La personne confirme ce qu'elle a lu, pas ce qui vient d'arriver à la même place."""
+    bench = make_bench(Reading((replace(TABLE, people=20),)))
+    step_id = bench.actions.add(TABLE)
     bench.ask()
-    ids = [step.id for step in bench.actions.steps]
-    assert ids[:2] == [first, second] and len(set(ids)) == 3
+    assert not bench.actions.confirm(step_id, TABLE)
+    assert bench.desktop.opened == []
 
 
-def test_a_card_back_without_its_number_has_not_changed(make_bench: MakeBench) -> None:
-    """Numéros et adresses ne partent pas à l'IA : elle ne peut pas les rendre."""
-    call = replace(TABLE, way=Way.PHONE, phone="+33476000000")
-    bench = make_bench((replace(call, phone=""), replace(MESSAGE, phone="")))
-    ids = [bench.actions.add(call), bench.actions.add(MESSAGE)]
+def test_a_corrected_card_forgets_its_problem(make_bench: MakeBench) -> None:
+    """« Lien pas ouvert » parlait de l'ancienne. Une fiche qui ne change pas le garde."""
+    later = replace(TABLE, time=time(21))
+    bench = make_bench(Reading((later, CINEMA)))
+    bench.desktop.can_open = False
+    table, cinema = bench.confirm(TABLE), bench.confirm(CINEMA)
     bench.ask()
-    assert bench.shown == (call, MESSAGE)
-    assert [step.id for step in bench.actions.steps] == ids
+    assert bench.step(table).problem is None
+    assert bench.step(cinema).problem is StepProblem.NOT_OPENED
 
 
 def test_the_drafts_are_frozen_while_the_ai_thinks(make_bench: MakeBench) -> None:
@@ -288,7 +289,7 @@ def test_the_drafts_are_frozen_while_the_ai_thinks(make_bench: MakeBench) -> Non
 
 def test_a_card_back_to_confirm_meanwhile_is_not_lost(make_bench: MakeBench) -> None:
     """L'agenda échoue pendant que l'IA réfléchit : elle ignore cette fiche, qui doit rester."""
-    bench = make_bench((TASK,))
+    bench = make_bench(Reading((None,), (TASK,)))
     bench.diary.saves = None
     event = bench.confirm(EVENT)
     bench.actions.add(TABLE)
@@ -311,6 +312,31 @@ def test_adding_a_card_stops_the_wait(make_bench: MakeBench) -> None:
     bench.ai.may_answer.set()
     let_ai_finish()
     assert bench.shown == (TABLE,)
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        # Ce qui manque à la première fiche incomplète, avec son nom : il peut y en avoir trois.
+        (
+            (TASK, replace(TABLE, time=None, people=None), Message()),
+            ["Table : Chez Ada. Il me manque l'heure et le nombre de personnes."],
+        ),
+        ((TASK, COPY), ["C'est prêt. Relis, puis confirme."]),
+        # L'écran le dit déjà, et la personne vient de le demander.
+        (Reading((None,)), []),
+        ((), []),
+        (AiError(AiProblem.OFFLINE), []),
+    ],
+)
+def test_what_iris_says_aloud(make_bench: MakeBench, answer: Answer, said: list[str]) -> None:
+    """Une phrase au plus par demande."""
+    bench, heard = make_bench(answer), list[str]()
+    # Incomplète elle aussi, mais la demande n'en parle pas.
+    bench.actions.add(replace(CINEMA, people=None))
+    bench.actions.replied.connect(heard.append)
+    bench.ask()
+    assert heard == said
 
 
 # ─── Destinataire et numéros ──────────────────────────────────────────────────
@@ -371,6 +397,15 @@ def test_the_recipient_is_found_on_this_pc(
     assert bench.shown == (filled,)
     # L'IA n'a rien su des contacts.
     assert bench.ai.asked == [("demande", (), NOW)]
+
+
+def test_a_message_sent_to_someone_else_changes_number(make_bench: MakeBench) -> None:
+    """« Plutôt à Léa » : l'interprète retire le numéro de Thomas, le carnet donne celui de Léa."""
+    lea = Contact("Léa", "+33600000000")
+    bench = make_bench(Reading((replace(NEW, recipient="Léa"),)), contacts=(THOMAS, lea))
+    bench.actions.add(MESSAGE)
+    bench.ask("plutôt à Léa")
+    assert bench.shown == (replace(NEW, recipient="Léa", phone=lea.phone, way=Way.WHATSAPP),)
 
 
 def test_a_card_filled_by_hand_keeps_its_recipient(make_bench: MakeBench) -> None:
@@ -752,6 +787,16 @@ def test_a_broken_notebook_stops_nothing(make_bench: MakeBench) -> None:
     bench.notebook.is_broken = True
     assert bench.step(bench.confirm(TASK)).status is StepStatus.DONE
     assert bench.actions.is_memory_broken and bench.actions.history == ()
+
+
+def test_a_broken_notebook_can_start_over(make_bench: MakeBench) -> None:
+    """Et l'écran l'apprend, même si rien n'a changé."""
+    bench, changes = make_bench(contacts=(THOMAS,)), list[bool]()
+    bench.actions.changed.connect(lambda: changes.append(bench.actions.is_memory_broken))
+    assert not bench.actions.start_memory_over() and bench.actions.contacts == (THOMAS,)
+    bench.notebook.is_broken = True
+    assert bench.actions.start_memory_over() and bench.actions.contacts == ()
+    assert changes == [False, False]
 
 
 def test_the_log_says_only_the_kind_and_the_state(

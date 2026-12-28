@@ -15,7 +15,7 @@ from modules.autonomous_actions.use_cases.links import (
     mail_link,
     whatsapp_link,
 )
-from modules.autonomous_actions.use_cases.ports import Desktop, Diary, Saved
+from modules.autonomous_actions.use_cases.ports import Desktop, Diary
 from shared.action_texts import booking_request, booking_subject, title_of
 from shared.actions import (
     Action,
@@ -30,7 +30,7 @@ from shared.actions import (
     Way,
     moment_of,
 )
-from shared.agenda import Event
+from shared.agenda import Event, Saved
 
 
 def carry_out(step: Step, booking_name: str, desktop: Desktop, diary: Diary) -> Step:

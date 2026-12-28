@@ -9,7 +9,7 @@ from __future__ import annotations
 import itertools
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
@@ -28,8 +28,9 @@ from modules.autonomous_actions.use_cases.ports import (
     Diary,
     Interpreter,
     Notebook,
-    Saved,
+    Reading,
 )
+from shared.action_texts import question_about, title_of
 from shared.actions import (
     MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
@@ -44,9 +45,10 @@ from shared.actions import (
     Way,
     missing_fields,
 )
+from shared.agenda import Saved
 from shared.app_settings import SettingsStore
 from shared.ask_ai import AiError, AiProblem
-from shared.i18n import translator
+from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.actions_controls import VoiceControls
@@ -58,15 +60,18 @@ logger = logging.getLogger(__name__)
 
 _ENABLED_SETTING = "autonomous_actions_enabled"
 _CONSENT = ConsentFeature.CLOUD_ACTIONS
+_READY = "C'est prêt. Relis, puis confirme."
 
 
 class AutonomousActions(QObject):
     """Ce que la fenêtre d'Iris montre et demande (`ActionsControls`). Tout sur le fil Qt."""
 
     changed = Signal()
+    # Ce qu'Iris répond à une demande comprise, à lire à voix haute.
+    replied = Signal(str)
 
     # Le numéro de la demande, pour écarter ce qui revient d'une demande abandonnée, puis un
-    # `AiProblem` ou les fiches.
+    # `AiProblem`, un `Reading`, ou `None` si rien n'est parti.
     _answered = Signal(int, object)
 
     def __init__(
@@ -113,7 +118,7 @@ class AutonomousActions(QObject):
         # Un jeton par enregistrement en cours : la réponse de l'agenda ne compte qu'une fois.
         self._saving: dict[int, object] = {}
         self._request, self._ticket = "", 0
-        # Fiches parties avec la demande en cours : sa réponse ne remplace qu'elles.
+        # Fiches parties avec la demande en cours : sa réponse ne touche qu'à elles.
         self._sent: tuple[int, ...] = ()
         self._is_thinking = self._is_not_understood = False
         self._problem: AiProblem | None = None
@@ -221,11 +226,11 @@ class AutonomousActions(QObject):
         drafts: tuple[Action, ...],
         now: datetime,
     ) -> None:
-        answer: AiProblem | tuple[Action, ...] = ()
+        answer: AiProblem | Reading | None = None
         try:
             # Relu juste avant l'envoi : la personne a pu changer d'avis entre-temps.
             if ticket == self._ticket and self.ai_consent_granted:
-                answer = tuple(self._create_interpreter(language).read(request, drafts, now))
+                answer = self._create_interpreter(language).read(request, drafts, now)
         except AiError as error:
             answer = error.problem
         except Exception as error:
@@ -234,34 +239,52 @@ class AutonomousActions(QObject):
             answer = AiProblem.FAILED
         self._answered.emit(ticket, answer)
 
-    def _on_answered(self, ticket: int, answer: AiProblem | tuple[Action, ...]) -> None:
+    def _on_answered(self, ticket: int, answer: AiProblem | Reading | None) -> None:
         if ticket != self._ticket:
             return
         self._is_thinking = False
-        # L'accord peut aussi être retiré sans passer par ce module.
-        if self.ai_consent_granted:
-            if isinstance(answer, AiProblem):
-                self._problem = answer
-            elif answer:
-                self._replace_drafts(answer)
-            else:
-                self._is_not_understood = True
+        if not self.ai_consent_granted:
+            # L'accord peut aussi être retiré sans passer par ce module.
+            answer = None
+        touched: list[int] = []
+        if isinstance(answer, Reading):
+            before = self.steps
+            touched = self._take(answer)
+            self._is_not_understood = self.steps == before
+        else:
+            self._problem = answer
         self.changed.emit()
+        if touched:
+            self.replied.emit(self._reply(touched))
 
-    def _replace_drafts(self, actions: tuple[Action, ...]) -> None:
-        """Met les fiches de l'IA à la place de celles parties avec la demande, et d'elles seules.
+    def _take(self, reading: Reading) -> list[int]:
+        """Corrige, retire et ajoute les fiches que la demande concerne. Les autres ne bougent pas.
 
-        Une fiche rendue identique reste telle quelle, avec son numéro.
+        Returns:
+            Les fiches corrigées ou ajoutées.
         """
-        sent = [self._steps.pop(step_id) for step_id in self._sent]
-        contacts = self._notebook.contacts
-        for action in actions:
-            arrived = _with_contact(self._tidy(action), contacts)
-            same = next((step for step in sent if _is_same(step.action, arrived, action)), None)
-            if same is not None:
-                sent.remove(same)
-            step = same or Step(next(self._ids), arrived)
-            self._steps[step.id] = step
+        touched: list[int] = []
+        for step_id, action in zip(self._sent, reading.drafts, strict=True):
+            if action is None:
+                del self._steps[step_id]
+            elif action != self._steps[step_id].action:
+                touched.append(self._receive(step_id, action))
+        return [*touched, *(self._receive(next(self._ids), action) for action in reading.added)]
+
+    def _receive(self, step_id: int, action: Action) -> int:
+        """Montre une fiche remplie par l'IA, à confirmer."""
+        filled = _with_contact(self._tidy(action), self._notebook.contacts)
+        self._steps[step_id] = Step(step_id, filled)
+        return step_id
+
+    def _reply(self, touched: Sequence[int]) -> str:
+        """Demande ce qui manque à la première fiche incomplète."""
+        now = self._now()
+        for step_id in touched:
+            action = self._steps[step_id].action
+            if missing := missing_fields(action, now):
+                return f"{title_of(action)}. {question_about(action, missing)}"
+        return tr(_READY)
 
     # ─── Les fiches ───────────────────────────────────────────────────────────
 
@@ -395,6 +418,16 @@ class AutonomousActions(QObject):
         """Le trousseau du système ne répond pas : rien ne peut être retenu."""
         return self._notebook.is_broken
 
+    def start_memory_over(self) -> bool:
+        """Repart d'un carnet vide. À n'appeler qu'après confirmation : l'ancien ne se lira plus.
+
+        Returns:
+            Faux si rien n'a changé : le trousseau ne répond toujours pas.
+        """
+        is_new = self._notebook.start_over()
+        self.changed.emit()
+        return is_new
+
     @property
     def booking_name(self) -> str:
         """Nom donné aux réservations, vide s'il n'est pas choisi."""
@@ -465,15 +498,3 @@ def _with_contact(action: Action, contacts: tuple[Contact, ...]) -> Action:
 
 def _name_words(name: str) -> list[str]:
     return plain(name).split()
-
-
-def _is_same(draft: Action, arrived: Action, received: Action) -> bool:
-    """La fiche revient de l'IA sans changement.
-
-    Numéros et adresses ne partent pas : une fiche revenue sans eux n'a pas changé pour autant.
-    """
-    if arrived == draft:
-        return True
-    if not isinstance(draft, Booking | Message):
-        return False
-    return received == replace(draft, phone="", email="")

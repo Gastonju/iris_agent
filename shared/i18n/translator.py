@@ -599,6 +599,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "{n} personnes": "{n} people",
     "Il me manque {first} et {last}.": "I still need {first} and {last}.",
     "Il me manque {first}.": "I still need {first}.",
+    "C'est prêt. Relis, puis confirme.": "It's ready. Check it, then confirm.",
+    "séances": "showtimes",
     "une table": "a table",
     "des places pour « {film} »": "seats for “{film}”",
     "{thing} pour {people}": "{thing} for {people}",

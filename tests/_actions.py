@@ -10,9 +10,9 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication
 
 from modules.autonomous_actions.autonomous_actions import AutonomousActions
-from modules.autonomous_actions.use_cases.ports import Saved
+from modules.autonomous_actions.use_cases.ports import Reading
 from shared.actions import Action, Contact, PastAction, Step
-from shared.agenda import Event
+from shared.agenda import Event, Saved
 from shared.app_settings import SettingsStore
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
 from shared.iris_memory.entities.consent import ConsentFeature
@@ -22,7 +22,8 @@ from shared.task_kind import TaskKind
 
 NOW = datetime(2026, 12, 29, 18, 0)
 
-Answer = tuple[Action, ...] | Exception
+# Des fiches seules : elles s'ajoutent à celles déjà là, qui ne changent pas.
+Answer = Reading | tuple[Action, ...] | Exception
 
 
 class FakeInterpreter:
@@ -45,14 +46,14 @@ class FakeInterpreter:
         """L'IA réfléchit jusqu'à `may_answer.set()`."""
         self.may_answer.clear()
 
-    def read(self, request: str, drafts: Sequence[Action], now: datetime) -> tuple[Action, ...]:
+    def read(self, request: str, drafts: Sequence[Action], now: datetime) -> Reading:
         """Voir `Interpreter`."""
         answer = self.answers.pop(0)
         self.asked.append((request, tuple(drafts), now))
         assert self.may_answer.wait(5), "le test n'a jamais laissé l'IA répondre"
         if isinstance(answer, Exception):
             raise answer
-        return answer
+        return answer if isinstance(answer, Reading) else Reading(tuple(drafts), answer)
 
 
 class FakeNotebook:
@@ -96,6 +97,13 @@ class FakeNotebook:
         if not self.is_broken:
             self.history = ()
         return not self.is_broken
+
+    def start_over(self) -> bool:
+        """Voir `Notebook`. Le trousseau répond de nouveau."""
+        was_broken, self.is_broken = self.is_broken, False
+        if was_broken:
+            self.booking_name, self.contacts, self.history = "", (), ()
+        return was_broken
 
 
 class FakeDesktop:
