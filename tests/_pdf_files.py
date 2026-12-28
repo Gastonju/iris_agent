@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+_ESCAPES = str.maketrans({sign: "\\" + sign for sign in "()\\"})
+_WIDTHS = {**dict.fromkeys("0123456789$", 0.556), **dict.fromkeys(",. ", 0.278), "-": 0.333}
+
 
 def sentence(text: str, y: float = 700) -> str:
     """Dessin d'une phrase, à `y` points du bas de la page."""
@@ -14,6 +17,18 @@ def signs(*placed: tuple[str, float, float], size: float = 12) -> str:
     """Dessin de signes un par un, dans l'ordre donné : `(signe, x, y)`."""
     return "\n".join(
         f"BT /F1 {size} Tf {x} {y} Td ({_escaped(sign)}) Tj ET" for sign, x, y in placed
+    )
+
+
+def table_row(y: float, *cells: tuple[float, str], size: float = 9) -> str:
+    """Dessin d'une ligne de tableau, à `y` points du bas : `(x, texte)`.
+
+    Un `x` négatif est le bord droit du texte, comme pour un montant.
+    """
+    return "\n".join(
+        f"BT /F1 {size} Tf {x if x >= 0 else -x - _width(text) * size:.1f} {y} Td "
+        f"({text.translate(_ESCAPES)}) Tj ET"
+        for x, text in cells
     )
 
 
@@ -58,4 +73,9 @@ def write_pdf(path: Path, *drawings: str) -> Path:
 
 
 def _escaped(sign: str) -> str:
-    return "\\" + sign if sign in "()\\" else sign
+    return sign.translate(_ESCAPES)
+
+
+def _width(text: str) -> float:
+    """Largeur d'un montant en Helvetica, pour une lettre d'un point de haut."""
+    return sum(_WIDTHS.get(sign, 0.6) for sign in text)

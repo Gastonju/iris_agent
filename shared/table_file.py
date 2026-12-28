@@ -23,6 +23,8 @@ from typing import TypeVar
 from xml.etree import ElementTree
 
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, read_pdf
+from shared.pdf_text.pdf_table import read_pdf_table
+from shared.pdf_text.pdf_words import TooManyPagesError
 from shared.table_cells import Cell
 
 _AnyCell = TypeVar("_AnyCell", bound=Cell)
@@ -69,11 +71,13 @@ _DATE_LETTERS = re.compile(r"[dy]", re.IGNORECASE)
 _NOT_A_FORMAT = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
 
 
-def read_table_file(path: Path) -> list[list[Cell]]:
+def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
     """Lit les lignes d'un fichier. Bloquant : jamais sur le fil Qt.
 
     Args:
         path: Fichier choisi par la personne.
+        today: Pour un relevé de compte, la date du jour : les colonnes d'un PDF sont retrouvées, et
+            ses dates sans année reçoivent la leur. Sans elle, une ligne d'un PDF est un seul texte.
 
     Raises:
         TableFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte.
@@ -85,7 +89,7 @@ def read_table_file(path: Path) -> list[list[Cell]]:
         if path.stat().st_size > _LARGEST_FILE:
             raise TableFileError(FileProblem.TOO_BIG)
         if suffix == ".pdf":
-            return _read_pdf(path)
+            return _read_pdf(path, today)
         if suffix == ".xlsx":
             return _read_workbook(path)
         return _read_text(path.read_bytes())
@@ -128,9 +132,13 @@ def _decode(data: bytes) -> str:
         return data.decode("cp1252", errors="replace")
 
 
-def _read_pdf(path: Path) -> list[list[Cell]]:
+def _read_pdf(path: Path, today: date | None) -> list[list[Cell]]:
     try:
+        if today is not None:
+            return [list(row) for row in read_pdf_table(path, today, _MOST_PAGES)]
         pages = read_pdf(path, with_formulas=False, max_pages=_MOST_PAGES + 1)
+    except TooManyPagesError as error:
+        raise TableFileError(FileProblem.TOO_LONG) from error
     except PdfError as error:
         is_locked = error.problem is PdfProblem.PROTECTED
         problem = FileProblem.PROTECTED if is_locked else FileProblem.UNREADABLE

@@ -197,9 +197,17 @@ def _day_candidates(text: str, month_first: bool) -> Iterable[tuple[int, int, in
     plain = simple_text(text)
     for pattern, day_at, month_at in ((_WRITTEN_DATE, 1, 2), (_WRITTEN_DATE_US, 2, 1)):
         if found := pattern.search(plain):
-            known = (month for name, month in _MONTHS.items() if found[month_at].startswith(name))
-            if month_number := next(known, None):
-                yield int(found[3]), month_number, int(found[day_at])
+            if (written := month_number(found[month_at])) is not None:
+                yield int(found[3]), written, int(found[day_at])
+
+
+def month_number(name: str) -> int | None:
+    """Numéro d'un mois écrit en toutes lettres ou abrégé, en français, en anglais ou en allemand.
+
+    Args:
+        name: Le mois, en minuscules et sans accent (`simple_text`).
+    """
+    return next((month for start, month in _MONTHS.items() if name.startswith(start)), None)
 
 
 def find_currency(cell: Cell, known: Iterable[str]) -> tuple[str, float] | None:
