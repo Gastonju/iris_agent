@@ -1,0 +1,211 @@
+"""Ce qu'Iris retient pour les actions : contacts, nom des réservations, actions terminées.
+
+Un seul fichier, chiffré par `shared/security/sealed_text.py`. Rien n'est jamais écrit en clair, et
+un fichier qui ne s'ouvre pas n'est jamais remplacé : il se lira peut-être au prochain lancement.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from modules.autonomous_actions.use_cases.understand_text import one_line
+from shared.actions import MAX_SHORT_CHARS, Contact, PastAction
+from shared.plain_text import plain
+from shared.security.sealed_text import seal, unseal
+
+logger = logging.getLogger(__name__)
+
+MAX_CONTACTS = 200
+MAX_HISTORY = 50
+_KEY_NAME = "autonomous_actions_notebook_key"
+
+
+@dataclass(frozen=True)
+class _Content:
+    booking_name: str = field(default="", repr=False)
+    contacts: tuple[Contact, ...] = ()
+    history: tuple[PastAction, ...] = ()
+
+
+class SealedNotebook:
+    """Le carnet (voir `Notebook`). Lu une fois, puis réécrit en entier à chaque changement."""
+
+    def __init__(self, file: Path) -> None:
+        """Lit le carnet. Qu'il n'existe pas encore n'est pas une panne.
+
+        Args:
+            file: Le fichier. Son dossier est créé au premier enregistrement.
+        """
+        self._file = file
+        content = _read(file)
+        self._is_unread = content is None
+        self._is_broken = self._is_unread
+        self._content = content or _Content()
+
+    @property
+    def is_broken(self) -> bool:
+        """Le trousseau ne répond pas, ou le fichier ne se lit plus."""
+        return self._is_broken
+
+    @property
+    def booking_name(self) -> str:
+        """Nom donné aux réservations, vide s'il n'est pas choisi."""
+        return self._content.booking_name
+
+    def set_booking_name(self, name: str) -> bool:
+        """Change ce nom. Vide : l'oublie."""
+        return self._keep(replace(self._content, booking_name=one_line(name)))
+
+    @property
+    def contacts(self) -> tuple[Contact, ...]:
+        """Contacts, par ordre alphabétique, sans regarder les accents ni les majuscules."""
+        return self._content.contacts
+
+    def keep_contact(self, contact: Contact) -> bool:
+        """Ajoute un contact, ou remplace celui du même nom, sans regarder les majuscules.
+
+        Returns:
+            Faux si rien n'a été gardé : carnet en panne, plein, ou contact sans nom.
+        """
+        kept = _contact(vars(contact))
+        if kept is None:
+            return False
+        contacts = (*self._without(kept.name), kept)
+        if len(contacts) > MAX_CONTACTS:
+            return False
+        return self._keep(replace(self._content, contacts=_sorted(contacts)))
+
+    def forget_contact(self, name: str) -> bool:
+        """Retire un contact."""
+        return self._keep(replace(self._content, contacts=self._without(one_line(name))))
+
+    @property
+    def history(self) -> tuple[PastAction, ...]:
+        """Actions terminées, la plus récente d'abord."""
+        return self._content.history
+
+    def add_to_history(self, past: PastAction) -> bool:
+        """Retient une action terminée. Au-delà de `MAX_HISTORY`, les plus anciennes s'effacent."""
+        title = one_line(past.title)
+        if not title:
+            return False
+        history = (replace(past, title=title), *self._content.history)
+        return self._keep(replace(self._content, history=history[:MAX_HISTORY]))
+
+    def clear_history(self) -> bool:
+        """Oublie toutes les actions terminées."""
+        return self._keep(replace(self._content, history=()))
+
+    def _without(self, name: str) -> tuple[Contact, ...]:
+        same = name.casefold()
+        return tuple(one for one in self._content.contacts if one.name.casefold() != same)
+
+    def _keep(self, content: _Content) -> bool:
+        """Remplace le carnet. L'ancien reste intact tant que le nouveau n'est pas complet."""
+        if self._is_unread:
+            return False
+        sealed = seal(_written(content), _KEY_NAME)
+        self._is_broken = sealed is None
+        if sealed is None:
+            logger.warning("Carnet des actions non enregistré : trousseau indisponible.")
+            return False
+        temporary = self._file.with_suffix(".tmp")
+        try:
+            self._file.parent.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(sealed, encoding="ascii")
+            temporary.replace(self._file)
+        except OSError as error:
+            # Le type seul : le message contient le chemin, donc le nom de la session.
+            logger.warning("Carnet des actions non enregistré : %s.", type(error).__name__)
+            return False
+        self._content = content
+        return True
+
+
+def _read(file: Path) -> _Content | None:
+    """Contenu du carnet, vide s'il n'existe pas encore, `None` s'il ne s'ouvre pas."""
+    try:
+        sealed = file.read_text(encoding="ascii")
+    except FileNotFoundError:
+        return _Content()
+    except (OSError, ValueError) as error:
+        logger.warning("Carnet des actions illisible : %s.", type(error).__name__)
+        return None
+    # `unseal` dit lui-même dans le journal pourquoi il refuse.
+    text = unseal(sealed, _KEY_NAME)
+    try:
+        saved = json.loads(text) if text is not None else None
+    except (ValueError, RecursionError):
+        saved = None
+    if not isinstance(saved, dict):
+        return None
+    contacts = [one for row in _rows(saved, "contacts") if (one := _contact(row)) is not None]
+    history = [past for row in _rows(saved, "history") if (past := _past(row)) is not None]
+    return _Content(
+        one_line(saved.get("booking_name")),
+        _sorted(contacts[:MAX_CONTACTS]),
+        tuple(history[:MAX_HISTORY]),
+    )
+
+
+def _written(content: _Content) -> str:
+    # Champ par champ : ce qui s'ajoutera un jour à une fiche n'arrivera pas ici sans qu'on le voie.
+    return json.dumps(
+        {
+            "booking_name": content.booking_name,
+            "contacts": [
+                {"name": one.name, "phone": one.phone, "email": one.email}
+                for one in content.contacts
+            ],
+            "history": [
+                {
+                    "done_at": past.done_at.isoformat(),
+                    "title": past.title,
+                    "starts": past.starts.isoformat() if past.starts is not None else None,
+                    "is_all_day": past.is_all_day,
+                }
+                for past in content.history
+            ],
+        }
+    )
+
+
+def _rows(saved: dict[str, Any], name: str) -> list[dict[str, Any]]:
+    rows = saved.get(name)
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def _contact(row: dict[str, Any]) -> Contact | None:
+    name = one_line(row.get("name"))
+    phone, email = (_whole(row.get(key)) for key in ("phone", "email"))
+    return Contact(name, phone, email) if name else None
+
+
+def _whole(value: object) -> str:
+    """Numéro ou adresse. Trop long, il est laissé vide : coupé, ce serait celui d'un autre."""
+    text = one_line(value, MAX_SHORT_CHARS + 1)
+    return text if len(text) <= MAX_SHORT_CHARS else ""
+
+
+def _past(row: dict[str, Any]) -> PastAction | None:
+    done_at, title = _moment(row.get("done_at")), one_line(row.get("title"))
+    if done_at is None or not title:
+        return None
+    return PastAction(done_at, title, _moment(row.get("starts")), row.get("is_all_day") is True)
+
+
+def _moment(value: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _sorted(contacts: Iterable[Contact]) -> tuple[Contact, ...]:
+    return tuple(sorted(contacts, key=lambda one: (plain(one.name), one.name)))
