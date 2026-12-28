@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
-from dataclasses import asdict, is_dataclass
+from dataclasses import is_dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
@@ -24,6 +24,7 @@ LONGEST_TEXT = 200
 # tâche de nuit s'en sert donc aussi. Ici, elle les lit sans installer aucune bibliothèque.
 LARGEST_FILE = 5_000_000
 LARGEST_CONTENT = 50_000_000
+_PLAIN_KINDS = frozenset({str, int, float, bool})
 
 
 class UnknownCode(ValueError):
@@ -43,15 +44,20 @@ def plain(value: Any) -> Any:
     Args:
         value: Une entité, ou son contenu donné par `asdict`.
     """
-    if is_dataclass(value) and not isinstance(value, type):
-        value = asdict(value)
-    if isinstance(value, Mapping):
-        return {str(key): plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [plain(item) for item in value]
+    # Du plus fréquent au plus rare : un relevé de dix ans passe ici plus de cent mille fois.
+    if value is None or type(value) in _PLAIN_KINDS:
+        return value
+    if isinstance(value, StrEnum | Decimal):
+        return str(value)
     if isinstance(value, date):
         return value.isoformat()
-    return str(value) if isinstance(value, StrEnum | Decimal) else value
+    if isinstance(value, tuple):
+        return [plain(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): plain(item) for key, item in value.items()}
+    if is_dataclass(value) and not isinstance(value, type):
+        return {name: plain(getattr(value, name)) for name in _fields_of(type(value))}
+    return value
 
 
 def typed(kind: Any, value: Any) -> Any:
