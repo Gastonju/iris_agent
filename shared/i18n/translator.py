@@ -621,6 +621,247 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "AI (Groq). Never your contacts, nor a number or an address filled in on a card. Without "
         "this permission, you fill in the cards yourself."
     ),
+    # Autonomous Actions : demander (shared/launcher/actions_ask_page.py)
+    "Historique": "History",
+    "Que veux-tu organiser ?": "What would you like to organise?",
+    "Iris prépare, tu confirmes : rien ne part sans toi.": (
+        "Iris prepares, you confirm: nothing goes out without you."
+    ),
+    "Ta demande": "Your request",
+    "Ta demande : « {request} »": "Your request: “{request}”",
+    "Exemple : {text}": "Example: {text}",
+    "Réserve une table vendredi à 20 h pour deux, et préviens Thomas": (
+        "Book a table for two on Friday at 8 pm, and let Thomas know"
+    ),
+    "Trouve deux places de cinéma pour samedi soir": "Find two cinema seats for Saturday evening",
+    "Note le dentiste mardi à 9 h, et ajoute « rendre le devoir » pour lundi": (
+        "Note the dentist on Tuesday at 9 am, and add “hand in the homework” for Monday"
+    ),
+    "Iris prépare tes fiches…": "Iris is preparing your cards…",
+    (
+        "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation ou un message, "
+        "et noter un évènement ou une tâche."
+    ): (
+        "Iris found nothing to prepare. It can prepare a booking or a message, and note an event "
+        "or a task."
+    ),
+    "Accepter": "Accept",
+    "Autonomous Actions est en pause": "Autonomous Actions is paused",
+    "Allume-le pour demander, réserver et écrire.": "Turn it on to ask, book and write.",
+    "Ou remplis une fiche toi-même": "Or fill in a card yourself",
+    "Nouvelle fiche : {name}": "New card: {name}",
+    "Table": "Table",
+    "Autre réservation": "Other booking",
+    "Tout est prêt": "Everything is ready",
+    "Parler": "Speak",
+    "Télécharger": "Download",
+    "Téléchargement": "Downloading",
+    (
+        "Pour parler à Iris, il faut télécharger son oreille ({mb} Mo), une seule fois. Ta voix "
+        "reste sur ce PC."
+    ): (
+        "To talk to Iris, you need to download its ear ({mb} MB), just once. Your voice stays on "
+        "this PC."
+    ),
+    "J'écoute…": "Listening…",
+    "J'écris ce que tu as dit…": "Writing down what you said…",
+    "Aucun micro ne répond. Branche-en un, ou autorise-le dans les réglages de ton PC.": (
+        "No microphone is responding. Plug one in, or allow it in your PC's settings."
+    ),
+    "Ça n'a pas marché. Réessaie, ou écris ta demande.": (
+        "That did not work. Try again, or type your request."
+    ),
+    # Autonomous Actions : champs d'une fiche (shared/launcher/actions_form.py)
+    "Facultatif": "Optional",
+    "Facultatif : sinon, tu choisis dans WhatsApp": "Optional: otherwise, you choose in WhatsApp",
+    "Facultatif : sinon, tu choisis dans ton appli": "Optional: otherwise, you choose in your app",
+    "Restaurant": "Restaurant",
+    "Ville": "Town",
+    "Film": "Film",
+    "Ce que tu réserves": "What you are booking",
+    "Jour": "Day",
+    "Heure": "Time",
+    "Durée": "Length",
+    "Personnes": "People",
+    "Pour le": "Due",
+    "Sorte": "Kind",
+    "Objet": "Subject",
+    "À qui": "To",
+    "Choisir le jour": "Choose the day",
+    "Choisir l'heure": "Choose the time",
+    "Comment réserver": "How to book",
+    "Comment l'envoyer": "How to send it",
+    "En ligne": "Online",
+    "Par téléphone": "By phone",
+    "Par e-mail": "By email",
+    "WhatsApp": "WhatsApp",
+    "À copier": "To copy",
+    "Numéro de téléphone": "Phone number",
+    "Adresse e-mail": "Email address",
+    "{m} min": "{m} min",
+    "{h} h": "{h} h",
+    "{h} h {m:02d}": "{h} h {m:02d}",
+    "à remplir": "to fill in",
+    "ce jour est passé": "this day has passed",
+    "cette heure est passée": "this time has passed",
+    "commence par l'indicatif du pays, comme +33": "start with the country code, like +33",
+    # Autonomous Actions : une fiche (shared/launcher/actions_step_card.py)
+    "Confirmer et ouvrir Google Maps": "Confirm and open Google Maps",
+    "Ouvre Google Maps dans ton navigateur. Tu réserves toi-même.": (
+        "Opens Google Maps in your browser. You make the booking yourself."
+    ),
+    "Confirmer et ouvrir Google": "Confirm and open Google",
+    "Ouvre une recherche Google dans ton navigateur. Tu réserves toi-même.": (
+        "Opens a Google search in your browser. You make the booking yourself."
+    ),
+    "Confirmer et voir quoi dire": "Confirm and see what to say",
+    "Montre le numéro et ce qu'il faut dire. C'est toi qui appelles.": (
+        "Shows the number and what to say. You make the call."
+    ),
+    "Confirmer et ouvrir l'e-mail": "Confirm and open the email",
+    "Prépare la demande dans ton appli de mail. Tu appuies sur Envoyer.": (
+        "Prepares the request in your email app. You press Send."
+    ),
+    "Confirmer et ouvrir WhatsApp": "Confirm and open WhatsApp",
+    "Prépare le message dans WhatsApp. Tu appuies sur Envoyer.": (
+        "Prepares the message in WhatsApp. You press Send."
+    ),
+    "Prépare le message dans WhatsApp. Tu choisis à qui l'envoyer, puis tu appuies sur Envoyer.": (
+        "Prepares the message in WhatsApp. You choose who gets it, then press Send."
+    ),
+    "Prépare le message dans ton appli de mail. Tu appuies sur Envoyer.": (
+        "Prepares the message in your email app. You press Send."
+    ),
+    (
+        "Prépare le message dans ton appli de mail. Tu choisis à qui l'envoyer, puis tu appuies "
+        "sur Envoyer."
+    ): "Prepares the message in your email app. You choose who gets it, then press Send.",
+    "Confirmer et copier le texte": "Confirm and copy the text",
+    "Copie le message. Tu le colles où tu veux.": (
+        "Copies the message. You paste it wherever you like."
+    ),
+    "Confirmer et ajouter à l'agenda": "Confirm and add to the calendar",
+    "Ajoute l'évènement à l'agenda d'Iris, et à ton compte en ligne s'il est relié.": (
+        "Adds the event to the Iris calendar, and to your online account if one is linked."
+    ),
+    "Confirmer et noter la tâche": "Confirm and add the task",
+    "Ajoute la tâche à « À faire ».": "Adds the task to “To do”.",
+    "Rien n'a été fait : la fiche venait de changer. Relis-la, puis confirme à nouveau.": (
+        "Nothing was done: the card had just changed. Read it again, then confirm once more."
+    ),
+    (
+        "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour ça. Choisis un autre moyen, ou "
+        "réessaie."
+    ): "Nothing opened: this PC found no app for it. Choose another way, or try again.",
+    "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour ça. Essaie « Ouvrir à nouveau ».": (
+        "Nothing opened: this PC found no app for it. Try “Open again”."
+    ),
+    (
+        "Iris n'a pas pu l'enregistrer. Vérifie qu'il reste de la place sur ton disque, puis "
+        "réessaie."
+    ): "Iris could not save it. Check that there is room left on your disk, then try again.",
+    "Iris l'ajoute à ton agenda…": "Iris is adding it to your calendar…",
+    "La page est ouverte dans ton navigateur.": "The page is open in your browser.",
+    "Appelle ce numéro.": "Call this number.",
+    "À dire": "What to say",
+    "La demande est prête dans ton appli de mail. Appuie sur Envoyer.": (
+        "The request is ready in your email app. Press Send."
+    ),
+    "Quand c'est réservé, dis-le ici : Iris le note dans ton agenda.": (
+        "Once it is booked, say so here: Iris puts it in your calendar."
+    ),
+    "Le message est prêt dans WhatsApp. Appuie sur Envoyer, puis dis-le ici.": (
+        "The message is ready in WhatsApp. Press Send, then say so here."
+    ),
+    "Le message est prêt dans ton appli de mail. Appuie sur Envoyer, puis dis-le ici.": (
+        "The message is ready in your email app. Press Send, then say so here."
+    ),
+    "Texte trop long pour le lien : il est copié, colle-le.": (
+        "The text is too long for the link: it is copied, just paste it."
+    ),
+    "C'est réservé": "It's booked",
+    "C'est envoyé": "It's sent",
+    "Ouvrir à nouveau": "Open again",
+    "Copier à nouveau": "Copy again",
+    "C'est dans ton agenda.": "It is in your calendar.",
+    "C'est dans l'agenda d'Iris, mais pas dans ton compte en ligne, qui n'a pas répondu.": (
+        "It is in the Iris calendar, but not in your online account, which did not respond."
+    ),
+    "C'est dans « À faire ».": "It is in “To do”.",
+    "Le message est copié. Colle-le où tu veux.": (
+        "The message is copied. Paste it wherever you like."
+    ),
+    "C'est envoyé.": "It has been sent.",
+    # Autonomous Actions : historique et réglages
+    "Ce qui est fait": "What is done",
+    "Tout effacer": "Clear all",
+    "Tes réservations, messages, évènements et tâches terminés seront ici.": (
+        "Your finished bookings, messages, events and tasks will be here."
+    ),
+    "Effacer cette liste ? Ton agenda, tes tâches et tes messages ne changent pas.": (
+        "Clear this list? Your calendar, your tasks and your messages do not change."
+    ),
+    "Fait le {day}": "Done on {day}",
+    "{when} · fait le {day}": "{when} · done on {day}",
+    "Éteint, il ne prépare plus rien.": "When it is off, it prepares nothing.",
+    "Lire ses questions à voix haute": "Read its questions aloud",
+    "Iris dit ce qui manque pour finir une fiche.": "Iris says what is missing to finish a card.",
+    "Réservations": "Bookings",
+    "Nom pour les réservations": "Name for bookings",
+    "Donné quand tu réserves par téléphone ou par e-mail.": (
+        "Given when you book by phone or by email."
+    ),
+    "Ton nom": "Your name",
+    "Ton historique ne s'ouvre pas": "Your history can't be opened",
+    "Le coffre à mots de passe de ce PC ne répond pas. L'onglet « Réglages » dit quoi faire.": (
+        "This PC's password vault is not responding. The “Settings” tab says what to do."
+    ),
+    "Rien ne peut être retenu": "Nothing can be remembered",
+    (
+        "Le coffre à mots de passe de ce PC ne répond pas. Tes contacts, ton nom et ton historique "
+        "ne sont ni lus ni enregistrés. Redémarre ton ordinateur : rien n'a été effacé."
+    ): (
+        "This PC's password vault is not responding. Your contacts, your name and your history are "
+        "neither read nor saved. Restart your computer: nothing has been erased."
+    ),
+    "Repartir à zéro": "Start over",
+    "Repartir à zéro ?": "Start over?",
+    (
+        "L'ancien fichier sera mis de côté, pas effacé. Mais sans sa clé, il restera sans doute "
+        "illisible : il faudra entrer ton nom et tes contacts à nouveau, et l'historique repart de "
+        "zéro."
+    ): (
+        "The old file will be set aside, not deleted. But without its key it will probably stay "
+        "unreadable: you will have to enter your name and your contacts again, and the history "
+        "starts from scratch."
+    ),
+    "Le coffre à mots de passe ne répond toujours pas. Redémarre ton ordinateur, puis réessaie.": (
+        "The password vault is still not responding. Restart your computer, then try again."
+    ),
+    "Contacts": "Contacts",
+    "Chiffrés sur ce PC. L'IA ne les reçoit jamais.": (
+        "Encrypted on this PC. The AI never gets them."
+    ),
+    "Aucun contact. Ajoute les personnes à qui tu écris souvent.": (
+        "No contacts yet. Add the people you often write to."
+    ),
+    "Ajouter un contact": "Add a contact",
+    "Retirer un contact": "Remove a contact",
+    "Retirer {name} de tes contacts ? Son numéro et son adresse seront effacés.": (
+        "Remove {name} from your contacts? Their number and address will be erased."
+    ),
+    "Nom": "Name",
+    "Écris son nom.": "Type their name.",
+    "Ajoute un numéro ou une adresse e-mail.": "Add a number or an email address.",
+    "Commence le numéro par l'indicatif du pays, comme +33 6 12 34 56 78.": (
+        "Start the number with the country code, like +33 6 12 34 56 78."
+    ),
+    "Vérifie l'adresse e-mail, comme prenom@exemple.fr.": (
+        "Check the email address, like name@example.com."
+    ),
+    "Ce nom est déjà dans tes contacts. Modifie-le, ou choisis-en un autre.": (
+        "This name is already in your contacts. Edit it, or choose another one."
+    ),
     "Oui": "Yes",
     "Non": "No",
     "Évite les textes confidentiels. Tu peux changer d'avis à tout moment dans Consentements.": (
