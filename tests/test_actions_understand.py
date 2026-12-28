@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime, time
 from typing import Any
 
 import pytest
 
 from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
+from modules.autonomous_actions.use_cases.ports import Reading
 from modules.autonomous_actions.use_cases.understand import MAX_CARDS, SCHEMA
 from shared.actions import (
     MAX_PEOPLE,
@@ -32,7 +35,12 @@ FRIDAY = date(2027, 1, 1)
 PHONE, TYPED_PHONE = "+33612345678", "+33 6 12 34 56 78"
 EMAIL = "thomas@example.com"
 TABLE = Booking(BookingKind.TABLE, place="Chez Ada", city="Lyon", day=FRIDAY, time=time(20))
-TO_THOMAS = Message("Thomas", "On se voit vendredi à 20 h ?", way=Way.WHATSAPP)
+TO_THOMAS = Message("Thomas", "On se voit vendredi à 20 h ?", way=Way.WHATSAPP, phone=PHONE)
+DENTIST = NewEvent("Dentiste", "Rue Hoche", FRIDAY, time(9), 45)
+HOMEWORK = NewTask("Rendre le devoir", TaskKind.HOMEWORK, FRIDAY)
+FILM = Booking(BookingKind.CINEMA, "Dune", "Pathé", day=FRIDAY, time=time(18), people=2)
+# Autant de brouillons que l'IA peut en recevoir.
+FIVE = (TABLE, TO_THOMAS, DENTIST, HOMEWORK, FILM)
 
 
 def _card(kind: str, **fields: object) -> dict[str, Any]:
@@ -42,11 +50,23 @@ def _card(kind: str, **fields: object) -> dict[str, Any]:
     return {**numbers, **dict.fromkeys((*texts, "subject", "text"), ""), "type": kind, **fields}
 
 
-class FakeAi:
-    """Rend toujours les mêmes fiches, et retient ce qu'il a reçu."""
+def _echo(number: int, draft: Action) -> dict[str, Any]:
+    """Le brouillon rendu par l'IA tel qu'il est parti."""
+    ai = FakeAi()
+    _read(ai, drafts=[draft])
+    line = next(line for line in ai.texts[0].splitlines() if line.startswith('{"draft": 1'))
+    sent = json.loads(line)
+    return _card(**{**sent, "draft": number, "kind": sent.pop("type")})
 
-    def __init__(self, *cards: object, problem: AiProblem | None = None) -> None:
-        self.answer: dict[str, Any] = {"cards": list(cards)}
+
+class FakeAi:
+    """Rend toujours la même réponse, et retient ce qu'il a reçu."""
+
+    def __init__(
+        self, *cards: object, dropped: object = (), problem: AiProblem | None = None
+    ) -> None:
+        numbers = list(dropped) if isinstance(dropped, tuple) else dropped
+        self.answer: dict[str, Any] = {"cards": list(cards), "dropped": numbers}
         self.problem = problem
         self.rules: list[str] = []
         self.texts: list[str] = []
@@ -63,15 +83,28 @@ class FakeAi:
         return self.answer
 
 
-def _read(
-    ai: FakeAi, request: str = "une demande", drafts: Sequence[Action] = ()
-) -> tuple[Action, ...]:
+def _read(ai: FakeAi, request: str = "une demande", drafts: Sequence[Action] = ()) -> Reading:
     return AiInterpreter("fr", lambda: True, ai).read(request, drafts, NOW)
 
 
-def _only(card: dict[str, Any], request: str = "une demande", *drafts: Action) -> Any:
-    (action,) = _read(FakeAi(card), request, drafts)
+def _only(card: dict[str, Any], request: str = "une demande") -> Any:
+    """La fiche nouvelle que donne `card`."""
+    (action,) = _read(FakeAi(card), request).added
     return action
+
+
+def _corrected(card: dict[str, Any], draft: Action, request: str = "une demande") -> Any:
+    """Ce que devient le seul brouillon envoyé."""
+    reading = _read(FakeAi({**card, "draft": 1}), request, [draft])
+    assert reading.added == ()
+    (action,) = reading.drafts
+    return action
+
+
+def _is_untouched(reading: Reading, drafts: Sequence[Action]) -> bool:
+    """Chaque brouillon revient à sa place, et c'est le même objet."""
+    same = zip(reading.drafts, drafts, strict=True)
+    return all(place is draft for place, draft in same)
 
 
 # ─── Une demande ──────────────────────────────────────────────────────────────
@@ -87,12 +120,15 @@ def test_an_evening_becomes_one_card_per_thing_to_do() -> None:
     event = _card("event", what="Dentiste", place="Lyon", day="2027-01-01", time="9:00", minutes=30)
     homework = _card("homework", what="Devoir de maths", day="2027-01-04")
     today = NOW.date()
-    assert _read(FakeAi(cinema, table, message, event, homework)) == (
-        Booking(BookingKind.CINEMA, "Dune", "", "Lyon", today, time(20, 30), 2),
-        Booking(BookingKind.TABLE, "", "Chez Ada", "", today, time(18, 45), 2, Way.PHONE),
-        Message("Thomas", "Ciné ce soir ?", way=Way.WHATSAPP),
-        NewEvent("Dentiste", "Lyon", FRIDAY, time(9), 30),
-        NewTask("Devoir de maths", TaskKind.HOMEWORK, date(2027, 1, 4)),
+    assert _read(FakeAi(cinema, table, message, event, homework)) == Reading(
+        (),
+        (
+            Booking(BookingKind.CINEMA, "Dune", "", "Lyon", today, time(20, 30), 2),
+            Booking(BookingKind.TABLE, "", "Chez Ada", "", today, time(18, 45), 2, Way.PHONE),
+            Message("Thomas", "Ciné ce soir ?", way=Way.WHATSAPP),
+            NewEvent("Dentiste", "Lyon", FRIDAY, time(9), 30),
+            NewTask("Devoir de maths", TaskKind.HOMEWORK, date(2027, 1, 4)),
+        ),
     )
 
 
@@ -104,16 +140,18 @@ def test_what_was_not_said_stays_empty() -> None:
     assert _only(_card("task")) == NewTask()
 
 
-def test_nothing_to_prepare_gives_no_card() -> None:
-    """Ce n'est pas une panne : l'IA a répondu."""
-    assert _read(FakeAi(), "raconte une blague") == ()
-    assert _read(FakeAi(), "raconte une blague", [TABLE]) == ()
+def test_nothing_to_prepare_changes_nothing() -> None:
+    """Ce n'est pas une panne : l'IA a répondu, et les brouillons restent."""
+    assert _read(FakeAi(), "raconte une blague") == Reading(())
+    reading = _read(FakeAi(), "raconte une blague", FIVE)
+    assert _is_untouched(reading, FIVE) and reading.added == ()
 
 
 def test_an_empty_request_costs_nothing() -> None:
     """Le quota est partagé."""
-    ai = FakeAi()
-    assert _read(ai, "  \n", [TABLE]) == (TABLE,)
+    ai = FakeAi(_card("task", what="Lire"), dropped=(1,))
+    reading = _read(ai, "  \n", FIVE)
+    assert _is_untouched(reading, FIVE) and reading.added == ()
     assert ai.texts == []
 
 
@@ -129,7 +167,7 @@ def test_nothing_leaves_without_consent() -> None:
     assert refused.value.problem is AiProblem.FAILED
     assert ai.texts == []
     consent[0] = True
-    assert interpreter.read("note de lire", (), NOW) == (NewTask("Lire"),)
+    assert interpreter.read("note de lire", (), NOW) == Reading((), (NewTask("Lire"),))
     consent[0] = False
     with pytest.raises(AiError):
         interpreter.read("note de lire", (), NOW)
@@ -172,6 +210,7 @@ def test_the_answer_fits_what_the_relay_and_groq_accept() -> None:
             check(schema["items"])
 
     check(SCHEMA)
+    assert set(FakeAi().answer) == set(SCHEMA["properties"])
     assert set(_card("task")) == set(SCHEMA["properties"]["cards"]["items"]["properties"])
 
 
@@ -244,8 +283,8 @@ def test_a_hidden_number_comes_back_where_it_was() -> None:
     ai = FakeAi()
     _read(ai, "plus court", [draft])
     first, second = ("⟦1⟧", "⟦2⟧") if "adresse : ⟦1⟧" in ai.texts[0] else ("⟦2⟧", "⟦1⟧")
-    card = _card("message", draft=1, recipient="Thomas", text=f"{second} ou {first}.⟦3⟧⟦0⟧")
-    assert _only(card, "plus court", draft).text == "06 12 34 56 78 ou moi@example.com."
+    card = _card("message", recipient="Thomas", text=f"{second} ou {first}.⟦3⟧⟦0⟧")
+    assert _corrected(card, draft).text == "06 12 34 56 78 ou moi@example.com."
 
 
 def test_a_corrected_draft_gets_its_phone_and_email_back() -> None:
@@ -254,17 +293,12 @@ def test_a_corrected_draft_gets_its_phone_and_email_back() -> None:
     table = Booking(BookingKind.TABLE, place="Chez Ada", phone=PHONE, email=EMAIL)
     corrected = _card("message", draft=1, recipient="thomas ", text="Coucou", way="email")
     later = _card("table", draft=2, place="Chez Ada", time="21:00", way="phone")
-    assert _read(FakeAi(later, corrected), "plutôt à 21 h", [message, table]) == (
-        Booking(
-            BookingKind.TABLE,
-            "",
-            "Chez Ada",
-            time=time(21),
-            way=Way.PHONE,
-            phone=PHONE,
-            email=EMAIL,
-        ),
-        Message("thomas", "Coucou", way=Way.EMAIL, phone=PHONE, email=EMAIL),
+    # Chacun reprend sa place, quel que soit l'ordre de la réponse.
+    assert _read(FakeAi(later, corrected), "plutôt à 21 h", [message, table]) == Reading(
+        (
+            Message("thomas", "Coucou", way=Way.EMAIL, phone=PHONE, email=EMAIL),
+            replace(table, time=time(21), way=Way.PHONE),
+        )
     )
 
 
@@ -288,25 +322,216 @@ def test_someone_else_never_gets_that_phone(card: dict[str, Any]) -> None:
     """Autre destinataire, autre lieu, autre sorte de fiche, ou brouillon inconnu."""
     message = Message("Thomas", "Salut", phone=PHONE, email=EMAIL)
     table = Booking(BookingKind.TABLE, place="Chez Ada", city="Lyon", phone=PHONE, email=EMAIL)
-    action = _only(card, "change ça", message, table)
+    reading = _read(FakeAi(card), "change ça", [message, table])
+    changed = [
+        place
+        for place, draft in zip(reading.drafts, (message, table), strict=True)
+        if place is not draft
+    ]
+    (action,) = [*changed, *reading.added]
+    assert isinstance(action, Message | Booking)
     assert (action.phone, action.email) == ("", "")
 
 
 def test_a_phone_in_the_request_replaces_the_one_of_the_draft() -> None:
     """La personne vient de le corriger."""
-    draft = Message("Thomas", "Salut", phone="+33611111111")
-    card = _card("message", draft=1, recipient="Thomas", text="Salut", phone=TYPED_PHONE)
-    assert _only(card, f"non, son numéro est le {TYPED_PHONE}", draft).phone == PHONE
+    draft = Message("Thomas", "Salut", phone="+33611111111", email=EMAIL)
+    card = _card("message", recipient="Thomas", text="Salut", phone=TYPED_PHONE)
+    request = f"non, son numéro est le {TYPED_PHONE}"
+    assert _corrected(card, draft, request) == replace(draft, phone=PHONE)
+    # Un autre destinataire : son numéro à lui, et plus l'adresse de Thomas.
+    julie = _card("message", recipient="Julie", text="Salut", phone=TYPED_PHONE)
+    assert _corrected(julie, draft, request) == Message("Julie", "Salut", phone=PHONE)
 
 
-def test_no_draft_is_lost_beyond_what_the_ai_may_return() -> None:
-    """Les plus anciens ne partent pas, et reviennent tels quels."""
+@pytest.mark.parametrize("returns_everything", [False, True])
+def test_five_drafts_and_one_more_request_lose_nothing(returns_everything: bool) -> None:
+    """Même si l'IA rend tout, comme on le lui demandait avant."""
+    echoes = [_echo(number, draft) for number, draft in enumerate(FIVE, start=1)]
+    ai = FakeAi(*(echoes if returns_everything else ()), _card("task", what="Acheter du pain"))
+    reading = _read(ai, "et note d'acheter du pain", FIVE)
+    assert len(ai.texts) == 1
+    assert _is_untouched(reading, FIVE)
+    assert reading.added == (NewTask("Acheter du pain"),)
+
+
+def test_only_the_draft_the_request_speaks_about_changes() -> None:
+    """« Plutôt à 21 h » : les quatre autres restent les mêmes objets."""
+    reading = _read(FakeAi({**_echo(1, TABLE), "time": "21:00"}), "plutôt à 21 h", FIVE)
+    assert reading.drafts[0] == replace(TABLE, time=time(21))
+    assert all(place is draft for place, draft in zip(reading.drafts[1:], FIVE[1:], strict=True))
+    assert reading.added == ()
+
+
+def test_a_message_follows_the_hour_it_announces() -> None:
+    """La consigne le demande, et les deux fiches changent."""
+    ai = FakeAi(
+        {**_echo(1, TABLE), "time": "21:00"},
+        {**_echo(2, TO_THOMAS), "text": "On se voit vendredi à 21 h ?"},
+    )
+    assert _read(ai, "plutôt à 21 h", FIVE).drafts[:2] == (
+        replace(TABLE, time=time(21)),
+        replace(TO_THOMAS, text="On se voit vendredi à 21 h ?"),
+    )
+    assert "qu'un message annonce, change aussi ce message" in ai.rules[0]
+
+
+@pytest.mark.parametrize("draft", FIVE)
+def test_what_the_ai_forgets_is_not_lost(draft: Action) -> None:
+    """Un champ laissé vide est un oubli, pas une correction."""
+    kind = _echo(1, draft)["type"]
+    assert _corrected(_card(kind), draft) is draft
+    assert _corrected({"type": kind, "place": " ", "people": None, "text": [1]}, draft) is draft
+
+
+def test_a_lazy_correction_changes_only_what_it_says() -> None:
+    """L'IA ne rend que la nouvelle heure : tout le reste est encore là."""
+    table = Booking(
+        BookingKind.TABLE, "", "Chez Ada", "Lyon", FRIDAY, time(20), 2, Way.PHONE, PHONE, EMAIL
+    )
+    assert _corrected(_card("table", time="21:00"), table) == replace(table, time=time(21))
+    assert _corrected(_card("event", time="10:00"), DENTIST) == replace(DENTIST, time=time(10))
+    changed = _card("message", text="Coucou")
+    assert _corrected(changed, TO_THOMAS) == replace(TO_THOMAS, text="Coucou")
+
+
+@pytest.mark.parametrize("sign", ["-", " - ", "–", "\u2011"])
+def test_the_ai_erases_a_field_with_a_dash(sign: str) -> None:
+    """« Peu importe l'heure », « toute la journée », « n'importe quel resto »."""
+    assert _corrected(_card("event", time=sign), DENTIST) == replace(DENTIST, time=None)
+    anywhere = _card("table", place=sign, city=sign, day=sign)
+    assert _corrected(anywhere, TABLE) == replace(TABLE, place="", city="", day=None)
+    silent = _card("message", text=sign, way=sign)
+    assert _corrected(silent, TO_THOMAS) == replace(TO_THOMAS, text="", way=None)
+    # Dans une fiche nouvelle aussi, ce signe ne veut rien dire d'autre.
+    assert _only(_card("message", recipient=sign, text=sign, subject=sign)) == Message()
+
+
+def test_an_impossible_correction_is_asked_again() -> None:
+    """« Plutôt le 30 février » : garder l'ancien jour ferait croire qu'il convient."""
+    assert _corrected(_card("table", day="2027-02-30"), TABLE).day is None
+    assert _corrected(_card("cinema", people=51), FILM).people is None
+
+
+@pytest.mark.parametrize(
+    "draft",
+    [
+        # Écrits par la personne, et que la vérification changerait dans une réponse de l'IA.
+        Booking(BookingKind.TABLE, "ma table", "www.chez-ada.example", phone="abc", email="?"),
+        Message("L’équipe", "J’arrive\u2011t\u2011il ?\n\n\n\nBises", "Ça\tva", phone="06 12"),
+        Message("Zoé", "Appelle le 06 12 34 56 78 ou écris à moi@example.com", way=Way.COPY),
+        Booking(BookingKind.OTHER, "coupe", day=date(2026, 12, 1), time=time(9, 0, 30), people=60),
+        NewEvent("a" * 500, day=date(2040, 1, 1), minutes=5_000),
+        NewTask("https://devoir.example/12345678", due=date(2020, 1, 1)),
+        Message("-", "-"),
+        Message(),
+        NewEvent(),
+    ],
+)
+def test_a_draft_returned_as_it_was_sent_is_the_same_object(draft: Action) -> None:
+    """Le moteur lit ainsi que la demande n'a rien changé."""
+    assert _corrected(_echo(1, draft), draft) is draft
+
+
+def test_a_correction_leaves_the_words_of_the_person() -> None:
+    """Seule l'heure change : l'adresse du site, elle, vient de la personne."""
+    table = Booking(BookingKind.TABLE, place="www.chez-ada.example", time=time(20), phone=PHONE)
+    assert _corrected({**_echo(1, table), "time": "21:00"}, table) == replace(table, time=time(21))
+
+
+def test_a_draft_can_become_another_kind_of_card() -> None:
+    """« Finalement, un ciné » : à la même place, sans garder le nom du restaurant."""
+    card = _card("cinema", draft=1, what="Dune", day="2027-01-01", people=2)
+    reading = _read(FakeAi(card), "finalement un ciné", [replace(TABLE, phone=PHONE), HOMEWORK])
+    assert reading == Reading((Booking(BookingKind.CINEMA, "Dune", day=FRIDAY, people=2), HOMEWORK))
+    noted = _card("event", what="Dîner", place="Chez Ada", day="2027-01-01", time="20:00")
+    assert _corrected(noted, TABLE) == NewEvent("Dîner", "Chez Ada", FRIDAY, time(20))
+
+
+# ─── Annuler ──────────────────────────────────────────────────────────────────
+
+
+def test_a_cancelled_draft_leaves_its_place_empty() -> None:
+    """Les autres ne se décalent pas."""
+    reading = _read(FakeAi(dropped=(2, 5)), "annule le message et le ciné", FIVE)
+    assert reading == Reading((TABLE, None, DENTIST, HOMEWORK, None))
+    everything = _read(FakeAi(dropped=(1, 2, 3, 4, 5)), "annule tout", FIVE)
+    assert everything == Reading((None,) * 5)
+
+
+def test_a_draft_both_returned_and_cancelled_is_kept() -> None:
+    """Dans le doute, rien ne se perd."""
+    corrected = _card("table", draft=1, time="21:00")
+    reading = _read(FakeAi(corrected, _echo(2, TO_THOMAS), dropped=(1, 2, 3)), "euh", FIVE)
+    assert reading.drafts[0] == replace(TABLE, time=time(21))
+    assert reading.drafts[1] is TO_THOMAS and reading.drafts[2] is None
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        (),
+        ("1",),
+        (True,),
+        (0, -1, 6, 99),
+        (1.0, None, [1], {"draft": 1}),
+        None,
+        1,
+        "1",
+        {"1": 1},
+    ],
+)
+def test_an_impossible_number_cancels_nothing(dropped: object) -> None:
+    """Ni un texte, ni « vrai », ni un numéro qui n'existe pas."""
+    reading = _read(FakeAi(dropped=dropped), "annule", FIVE)
+    assert _is_untouched(reading, FIVE) and reading.added == ()
+    # Un numéro valable à côté compte encore.
+    if isinstance(dropped, tuple):
+        assert _read(FakeAi(dropped=(*dropped, 4)), "annule", FIVE).drafts[3] is None
+
+
+def test_an_answer_that_does_not_speak_of_cancelling_cancels_nothing() -> None:
+    """La clé manque : elle compte comme vide."""
+    ai = FakeAi(_card("task", what="Lire"))
+    del ai.answer["dropped"]
+    reading = _read(ai, "note de lire", FIVE)
+    assert _is_untouched(reading, FIVE) and reading.added == (NewTask("Lire"),)
+
+
+# ─── Quel brouillon ? ─────────────────────────────────────────────────────────
+
+
+def test_only_the_first_of_two_cards_corrects_a_draft() -> None:
+    """L'autre est nouvelle, et ne reçoit donc pas le numéro du brouillon."""
+    first = _card("message", draft=1, recipient="Thomas", text="à 21 h")
+    second = _card("message", draft=1, recipient="Thomas", text="à 22 h", way="email")
+    reading = _read(FakeAi(first, second), "deux messages", [TO_THOMAS])
+    assert reading == Reading(
+        (replace(TO_THOMAS, text="à 21 h"),), (Message("Thomas", "à 22 h", way=Way.EMAIL),)
+    )
+    # Une fiche illisible ne compte pas : la première qu'on sait lire corrige.
+    reading = _read(FakeAi(_card("voyage", draft=1), first), "un message", [TO_THOMAS])
+    assert reading == Reading((replace(TO_THOMAS, text="à 21 h"),))
+
+
+@pytest.mark.parametrize("number", [0, -1, 2, 99, True, "1", 1.0, None, [1]])
+def test_a_card_from_an_unknown_draft_is_new(number: object) -> None:
+    """Le brouillon, lui, reste intact."""
+    reading = _read(FakeAi(_card("task", draft=number, what="Lire")), "note", [HOMEWORK])
+    assert _is_untouched(reading, [HOMEWORK]) and reading.added == (NewTask("Lire"),)
+
+
+def test_older_drafts_stay_on_this_pc_and_in_place() -> None:
+    """Seuls les derniers partent. Leurs numéros recommencent à 1."""
     drafts = [NewTask(f"tâche {number}") for number in range(MAX_CARDS + 2)]
-    ai = FakeAi(_card("task", draft=1, what="changée"))
-    assert _read(ai, "change la troisième", drafts) == (*drafts[:2], NewTask("changée"))
+    ai = FakeAi(_card("task", draft=1, what="changée"), _card("task", what="neuve"), dropped=(5,))
+    reading = _read(ai, "change la troisième, annule la dernière", drafts)
+    assert reading == Reading(
+        (*drafts[:2], NewTask("changée"), *drafts[3:6], None), (NewTask("neuve"),)
+    )
+    assert _is_untouched(Reading(reading.drafts[:2]), drafts[:2])
     assert "tâche 1" not in ai.texts[0] and "tâche 2" in ai.texts[0]
-    # Rien compris : la réponse reste vide, comme pour une autre demande.
-    assert _read(FakeAi(), "raconte une blague", drafts) == ()
+    assert _is_untouched(_read(FakeAi(), "raconte une blague", drafts), drafts)
 
 
 # ─── Sa réponse n'est jamais crue ─────────────────────────────────────────────
@@ -369,7 +594,7 @@ def test_a_number_cut_with_the_request_is_not_a_number() -> None:
     """L'IA n'en voit que le début, qui a l'air d'un numéro."""
     start = "a" * (MAX_REQUEST_CHARS - 8) + " "
     ai = FakeAi(_card("message", phone="0612345"))
-    (message,) = _read(ai, f"{start}0612345678")
+    (message,) = _read(ai, f"{start}0612345678").added
     assert "0612345\n" in ai.texts[0]
     assert isinstance(message, Message) and message.phone == ""
 
@@ -486,8 +711,8 @@ def test_a_web_address_from_the_ai_is_removed() -> None:
     assert _only(card, "envoie https://bon.example/12345678 à Thomas").text == cleaned
     # Ou déjà dans le brouillon, avec des chiffres qui ressemblent à un numéro.
     draft = Message(text="Voici https://bon.example/12345678")
-    kept = _card("message", draft=1, text="Regarde https://bon.example/⟦1⟧")
-    assert _only(kept, "autrement", draft).text == "Regarde https://bon.example/12345678"
+    kept = _card("message", text="Regarde https://bon.example/⟦1⟧, ou https://faux.example")
+    assert _corrected(kept, draft).text == "Regarde https://bon.example/12345678, ou"
 
 
 def test_a_table_has_nothing_to_name() -> None:
@@ -497,21 +722,33 @@ def test_a_table_has_nothing_to_name() -> None:
 
 @pytest.mark.parametrize("broken", [None, "abc", 3, [], {}, _card("voyage"), {"type": ["table"]}])
 def test_an_unreadable_card_does_not_lose_the_others(broken: object) -> None:
-    """Seule, elle ne donne rien d'utilisable."""
+    """Seule, elle ne donne rien d'utilisable, sauf si l'IA annule aussi un brouillon."""
     good = _card("task", what="Lire")
-    assert _read(FakeAi(broken, good, broken)) == (NewTask("Lire"),)
-    with pytest.raises(AiError) as failed:
-        _read(FakeAi(broken))
-    assert failed.value.problem is AiProblem.FAILED
+    assert _read(FakeAi(broken, good, broken)) == Reading((), (NewTask("Lire"),))
+    for dropped in ((), (0, "1", 6), None):
+        with pytest.raises(AiError) as failed:
+            _read(FakeAi(broken, dropped=dropped), drafts=FIVE)
+        assert failed.value.problem is AiProblem.FAILED
+    assert _read(FakeAi(broken, dropped=(1,)), drafts=[TABLE, FILM]) == Reading((None, FILM))
 
 
-@pytest.mark.parametrize("answer", [{}, {"cards": None}, {"cards": "abc"}, {"cards": {"a": 1}}])
+def test_an_unreadable_card_leaves_its_draft_alone() -> None:
+    """Il n'est ni corrigé, ni perdu."""
+    ai = FakeAi(_card("voyage", draft=1, time="21:00"), _card("task", what="Lire"))
+    reading = _read(ai, "plutôt à 21 h", FIVE)
+    assert _is_untouched(reading, FIVE) and reading.added == (NewTask("Lire"),)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{}, {"cards": None}, {"cards": "abc"}, {"cards": {"a": 1}}, {"dropped": [1]}],
+)
 def test_an_answer_without_cards_is_refused(answer: dict[str, Any]) -> None:
     """Rien à montrer, et ce n'est pas « rien à faire »."""
     ai = FakeAi()
     ai.answer = answer
     with pytest.raises(AiError) as failed:
-        _read(ai)
+        _read(ai, drafts=[TABLE])
     assert failed.value.problem is AiProblem.FAILED
 
 
@@ -520,11 +757,24 @@ def test_an_incomplete_card_is_still_a_card() -> None:
     assert _only({"type": "table"}) == Booking(BookingKind.TABLE)
 
 
-def test_five_cards_at_most() -> None:
-    """Une carte illisible ne prend la place de personne."""
+def test_five_new_or_changed_cards_at_most() -> None:
+    """Une fiche illisible, ou rendue telle quelle, ne prend la place de personne."""
     cards = [_card("task", what=str(number)) for number in range(8)]
-    found = _read(FakeAi({}, *cards))
-    assert found == tuple(NewTask(str(number)) for number in range(MAX_CARDS))
+    new = tuple(NewTask(str(number)) for number in range(8))
+    assert _read(FakeAi({}, *cards)) == Reading((), new[:MAX_CARDS])
+    changed = _card("table", draft=1, time="21:00")
+    reading = _read(FakeAi(*cards, _echo(3, DENTIST), changed), "tout ça", FIVE)
+    assert reading.drafts == (replace(TABLE, time=time(21)), *FIVE[1:])
+    assert reading.added == new[: MAX_CARDS - 1]
+
+
+def test_five_corrections_all_count() -> None:
+    """« Décale tout d'un jour »."""
+    later = date(2027, 1, 2)
+    drafts = [replace(HOMEWORK, title=str(number)) for number in range(MAX_CARDS)]
+    cards = [_card("homework", draft=number + 1, day="2027-01-02") for number in range(MAX_CARDS)]
+    reading = _read(FakeAi(*cards), "tout un jour plus tard", drafts)
+    assert reading == Reading(tuple(replace(draft, due=later) for draft in drafts))
 
 
 def test_private_words_stay_out_of_the_log(caplog: pytest.LogCaptureFixture) -> None:
