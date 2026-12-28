@@ -4,6 +4,9 @@ Point d'entrée unique pour toute clé API du projet (`security.md` : jamais de
 clé en dur, jamais de `.env` en production). Utilise `keyring`, qui route vers
 DPAPI/Credential Manager sur Windows — la clé reste chiffrée par l'OS, liée
 au compte utilisateur.
+
+Un trousseau en panne ne doit jamais arrêter Iris : toute erreur y est attrapée, et pas seulement
+`KeyringError`. Sous Windows, `keyring` laisse passer celles du système (`pywintypes.error`).
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ def get_api_key(service: str) -> str | None:
 def _read(service: str) -> str | None:
     try:
         return keyring.get_password(_KEYRING_NAMESPACE, service)
-    except keyring.errors.KeyringError:
+    except Exception:  # Voir le docstring du module.
         logger.warning("Impossible de lire la clé API du service '%s' depuis le trousseau", service)
         return None
 
@@ -59,7 +62,7 @@ def set_api_key(service: str, value: str) -> bool:
     """
     try:
         keyring.set_password(_KEYRING_NAMESPACE, service, value)
-    except keyring.errors.KeyringError:
+    except Exception:  # Voir le docstring du module.
         logger.warning(
             "Impossible d'enregistrer la clé API du service '%s' dans le trousseau", service
         )
@@ -81,7 +84,7 @@ def delete_api_key(service: str) -> bool:
         keyring.delete_password(_KEYRING_NAMESPACE, service)
     except keyring.errors.PasswordDeleteError:
         return True
-    except keyring.errors.KeyringError:
+    except Exception:  # Voir le docstring du module.
         logger.warning("Impossible de supprimer la clé API du service '%s' du trousseau", service)
         return False
     return True

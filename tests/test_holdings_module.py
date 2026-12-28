@@ -97,6 +97,11 @@ def _short_key(vault: FakeVault, path: Path) -> None:
     vault.secrets = dict.fromkeys(vault.secrets, "YWJj")
 
 
+def _accented_key(vault: FakeVault, path: Path) -> None:
+    del path
+    vault.secrets = dict.fromkeys(vault.secrets, "é")
+
+
 def _changed_byte(vault: FakeVault, path: Path) -> None:
     del vault
     content = bytearray(path.read_bytes())
@@ -115,7 +120,17 @@ def _another_file(vault: FakeVault, path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "damage", [_silent, _lost_key, _other_key, _short_key, _changed_byte, _cut, _another_file]
+    "damage",
+    [
+        _silent,
+        _lost_key,
+        _other_key,
+        _short_key,
+        _accented_key,
+        _changed_byte,
+        _cut,
+        _another_file,
+    ],
 )
 def test_a_file_that_does_not_open_is_neither_shown_nor_lost(
     tmp_path: Path, damage: Callable[[FakeVault, Path], None]
@@ -131,7 +146,7 @@ def test_a_file_that_does_not_open_is_neither_shown_nor_lost(
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("damage", [_silent, _lost_key, _short_key])
+@pytest.mark.parametrize("damage", [_silent, _lost_key, _short_key, _accented_key])
 def test_a_lost_key_is_never_replaced_while_the_file_exists(
     tmp_path: Path, damage: Callable[[FakeVault, Path], None]
 ) -> None:

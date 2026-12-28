@@ -30,7 +30,7 @@ iris_agent/
 │   ├── iris_memory/            # Consentements (SQLite) — `ConsentManager`, `ConsentFeature`
 │   ├── event_bus/              # Réservé, vide : `main.py` relie les modules par des signaux Qt
 │   ├── billing/                # Entitlements (Plan, CheckModuleAccess, Stripe)
-│   ├── security/               # Secrets (`keyring_manager` — Windows Credential Manager / DPAPI)
+│   ├── security/               # Secrets (`keyring_manager` — Windows Credential Manager / DPAPI) et courts textes chiffrés (`sealed_text`)
 │   ├── app_paths.py             # Dossier de données persistantes (`%APPDATA%/iris_agent`)
 │   ├── app_autostart.py         # Lancement au démarrage de Windows (registre `HKCU...\Run`)
 │   ├── app_settings.py          # Réglages conservés d'un lancement à l'autre (`settings.json`)
@@ -178,7 +178,7 @@ Email Coach (`modules/email_coach`, relié à Writing Coach dans `main.py`) a sa
 
 Email Coach est prévu dans le Plan Pro : tant que les plans payants n'existent pas, il marche pour tout le monde.
 
-Writing Coach est allumé par défaut sous Windows. Il s'éteint depuis l'Accueil, l'écran Modules ou ses réglages, et reste éteint au lancement suivant. Les fautes ignorées sont gardées dans `settings.json` et se retirent dans ses réglages. Son panneau et sa pastille suivent le thème et la langue, même déjà ouverts.
+Writing Coach est allumé par défaut sous Windows. Il s'éteint depuis l'Accueil, l'écran Modules ou ses réglages, et reste éteint au lancement suivant. Les fautes ignorées sont gardées dans `settings.json`, chiffrées (elles contiennent des mots de l'utilisateur, ou le nom de la personne à qui il écrit), et se retirent dans ses réglages. Son panneau et sa pastille suivent le thème et la langue, même déjà ouverts.
 
 Tutor remarque qu'on révise ou qu'on apprend (voir plus bas) et propose son aide, sur la page ou dans sa fenêtre. **Les indices ne concernent que les exercices** : sur un cours, il n'en propose aucun ; sur une feuille d'exercices, la carte a un bouton par exercice (ou une liste, s'il y en a plus de six), et chaque exercice garde ses propres indices. Si une question reste sans réponse un moment, il demande sur quel exercice on bloque. Quand un exercice a plusieurs questions, l'indice dit laquelle il vise et « Question suivante » passe à la suivante. Le panneau de droite ne donne jamais la réponse : une piste, puis une autre après chaque erreur, jusqu'à la bonne réponse. L'exercice réussi devient une fiche. La fenêtre Tutor a quatre espaces : **Mon plan** (quoi faire maintenant, et où on en est sur chaque thème), **Comprendre** (carte mentale, guide d'étude, explications, podcast), **Réviser** (fiches à revoir ; la date suivante dépend de « Je savais » ou « À revoir ») et **S'entraîner** (quiz, questions progressives, oral blanc, par écrit pour l'instant). Les points faibles sont à droite, si l'écran est assez large. Elle s'ouvre depuis la page, l'Accueil ou l'écran Modules.
 

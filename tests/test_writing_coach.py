@@ -18,8 +18,7 @@ from modules.writing_coach.severity_look import severity_color
 from modules.writing_coach.text_field import Mark
 from modules.writing_coach.views import AppliedView, ReviewActions, ReviewView
 from modules.writing_coach.watcher import ATTACHMENT_KEY, Review
-from modules.writing_coach.writing_coach import WritingCoach, _saved_keys
-from shared.app_settings import SettingsStore
+from modules.writing_coach.writing_coach import WritingCoach
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
 from shared.i18n.translator import tr, translator
 from shared.mail_advice import MailAdvice
@@ -303,12 +302,6 @@ def test_the_attachment_warning_is_ignored_for_this_mail_only(coach: WritingCoac
     assert coach.ignored_faults == ()
 
 
-def test_a_warning_ignored_for_ever_by_an_older_iris_comes_back(tmp_path: Path) -> None:
-    settings = SettingsStore(tmp_path / "settings.json")
-    settings.set("writing_coach_ignored", [ATTACHMENT_KEY, "IA:si ya"])
-    assert _saved_keys(settings) == ("IA:si ya",)
-
-
 def test_the_warning_stays_after_the_text_is_corrected(coach: WritingCoach) -> None:
     """Comme dans la vidéo : le texte est remplacé, mais le fichier manque toujours."""
     show(coach, replace(REVIEW, mail=_FORGOTTEN))
@@ -370,11 +363,13 @@ def test_casual_words_are_highlighted_not_underlined(coach: WritingCoach) -> Non
     assert coach.badge.accessibleName() == "Ton trop familier"
 
 
-def test_the_tone_can_be_accepted_for_one_person(coach: WritingCoach) -> None:
+def test_the_tone_can_be_accepted_for_one_person(coach: WritingCoach, tmp_path: Path) -> None:
     show(coach, replace(_CASUAL, faults=(_HELLO, _BYE)))
     click_badge(coach)
     button(coach, "Ignorer").click()
     assert coach.ignored_faults == (_TONE_KEY,)
+    # Le nom de cette personne ne se lit pas dans le fichier des réglages.
+    assert "Laurent" not in (tmp_path / "settings.json").read_text(encoding="utf-8")
 
 
 def test_the_card_does_not_invent_a_recipient(coach: WritingCoach) -> None:

@@ -1,1 +1,1 @@
-"""Secrets et chiffrement : keyring_manager (Windows Credential Manager / DPAPI), consent_store."""
+"""Secrets (`keyring_manager`, trousseau du système) et textes chiffrés (`sealed_text`)."""

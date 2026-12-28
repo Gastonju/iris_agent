@@ -369,7 +369,12 @@ def test_the_history_is_erased_after_an_answer_and_a_failure_is_said(
     monkeypatch.setattr(home_window, "confirm", lambda *a, **k: answers.pop(0))
     iris, window = launch()
     iris.window = YOUTUBE_HOME
-    iris.run_until(lambda: iris.guard.weekly_summary().distracting_seconds > 0, within_s=30)
+
+    def distracted_s() -> float:
+        # Le jour de la simulation, pas celui où le test tourne.
+        return iris.guard.weekly_summary(iris.now.date()).distracting_seconds
+
+    iris.run_until(lambda: distracted_s() > 0, within_s=30)
     window._navigate(SCREEN_FOCUS_GUARD_DETAIL)
 
     def erase() -> str:
@@ -383,9 +388,9 @@ def test_the_history_is_erased_after_an_answer_and_a_failure_is_said(
         return "\n".join(label.text() for label in labels if label.isVisibleTo(window))
 
     erase()  # « Annuler »
-    assert iris.guard.weekly_summary().distracting_seconds > 0
+    assert distracted_s() > 0
     assert "n'a pas pu effacer" not in erase()
-    assert iris.guard.weekly_summary().distracting_seconds == 0
+    assert distracted_s() == 0
 
     def busy() -> None:
         raise sqlite3.OperationalError("database is locked")

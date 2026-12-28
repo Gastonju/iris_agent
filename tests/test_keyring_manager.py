@@ -56,3 +56,24 @@ def test_get_api_key_never_logs_the_value(caplog: pytest.LogCaptureFixture) -> N
     with caplog.at_level("DEBUG"):
         keyring_manager.get_api_key(_SERVICE)
     assert "sk-super-secret" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error", [OSError(1312, "CredRead"), UnicodeDecodeError("utf-8", b"", 0, 1, "")]
+)
+def test_a_broken_keyring_never_stops_iris(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """Sous Windows, `keyring` laisse passer les erreurs du système, qui ne sont pas les siennes."""
+
+    def fail(*_: str) -> None:
+        raise error
+
+    for name in ("get_password", "set_password", "delete_password"):
+        monkeypatch.setattr(keyring, name, fail)
+    assert keyring_manager.get_api_key(_SERVICE) is None
+    assert keyring_manager.set_api_key(_SERVICE, "sk-super-secret") is False
+    assert keyring_manager.delete_api_key(_SERVICE) is False
+    assert keyring_manager.get_long_secret(_SERVICE) is None
+    assert keyring_manager.set_long_secret(_SERVICE, "sk-super-secret") is False
+    assert "sk-super-secret" not in caplog.text
