@@ -1,18 +1,18 @@
 """Ce que la fenêtre d'Iris peut lire et changer du Finance Tracker.
 
 Les codes (catégories, rôles d'une colonne, problèmes…) sont des textes : ceux des `StrEnum` du
-module, que la fenêtre ne connaît pas.
+module, que la fenêtre ne connaît pas. Leurs mots sont dans `finance_words.py`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
+from shared.bookkeeping import BankLine, PartChoice, UnsortedMerchant
 from shared.launcher.module_screen import ModuleControls
 
 
@@ -43,52 +43,6 @@ class AccountItem(Protocol):
     def balance_day(self) -> date | None:
         """Jour de ce solde."""
         ...
-
-
-@dataclass(frozen=True)
-class OperationItem:
-    """Une opération, prête à montrer.
-
-    Attributes:
-        key: Son numéro.
-        day: Son jour.
-        label: Libellé de la banque.
-        amount: Montant, négatif quand l'argent sort.
-        currency: Devise du compte.
-        account: Nom du compte.
-        category: Sa catégorie, parmi `finance_words.CATEGORY_LABELS`.
-        is_chosen: Vrai si la personne a choisi cette catégorie, pour cette ligne ou ce marchand.
-        alike: Nombre d'opérations du même marchand, celle-ci comprise.
-    """
-
-    key: str
-    day: date
-    label: str = field(repr=False)
-    amount: Decimal = field(repr=False)
-    currency: str
-    account: str = field(repr=False)
-    category: str
-    is_chosen: bool
-    alike: int
-
-
-@dataclass(frozen=True)
-class UnsortedItem:
-    """Un marchand qu'Iris ne sait pas classer.
-
-    Attributes:
-        key: Numéro d'une de ses opérations : la classer classe toutes les autres.
-        label: Son libellé.
-        count: Nombre d'opérations.
-        amount: Leur somme.
-        currency: Devise.
-    """
-
-    key: str
-    label: str = field(repr=False)
-    count: int
-    amount: Decimal = field(repr=False)
-    currency: str
 
 
 class CategoryTotalItem(Protocol):
@@ -149,8 +103,13 @@ class MonthReportItem(Protocol):
         ...
 
     @property
-    def is_complete(self) -> bool:
-        """Faux si le mois n'est pas fini, ou si le relevé d'un compte s'arrête avant."""
+    def until(self) -> date | None:
+        """Dernier jour connu quand le mois n'est pas complet, `None` s'il l'est."""
+        ...
+
+    @property
+    def missing(self) -> Sequence[str]:
+        """Noms des comptes dont il manque sans doute le relevé de ce mois."""
         ...
 
 
@@ -327,13 +286,18 @@ class StatementPartItem(Protocol):
         """Solde après la dernière opération."""
         ...
 
+    @property
+    def skipped(self) -> int:
+        """Opérations en attente, refusées ou annulées, laissées de côté."""
+        ...
+
 
 class BankStatementItem(Protocol):
     """Un relevé lu, pas encore enregistré."""
 
     @property
     def columns(self) -> Sequence[ColumnItem]:
-        """Ses colonnes, vides pour un PDF."""
+        """Ses colonnes, dont la personne peut changer le rôle."""
         ...
 
     @property
@@ -347,29 +311,13 @@ class BankStatementItem(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class PartChoice:
-    """Ce que la personne décide pour un compte du relevé.
-
-    Attributes:
-        account: Numéro du compte où l'enregistrer, vide pour en créer un.
-        name: Nom du nouveau compte.
-        currency: Sa devise.
-        kept: Lignes à garder, désignées par leur rang dans `operations`, et leur montant : celui du
-            relevé, ou son opposé si la personne a corrigé le sens.
-    """
-
-    account: str
-    name: str = field(repr=False)
-    currency: str
-    kept: Mapping[int, Decimal] = field(repr=False)
-
-
 class FinanceControls(ModuleControls, Protocol):
     """Le module Finance Tracker."""
 
-    changed: Any
-    """Signal Qt : quelque chose a changé, l'écran se met à jour."""
+    @property
+    def changed(self) -> Any:
+        """Signal émis quand quelque chose a changé : l'écran se met à jour."""
+        ...
 
     # ─── Ce qu'il sait ────────────────────────────────────────────────────────
 
@@ -403,6 +351,11 @@ class FinanceControls(ModuleControls, Protocol):
         ...
 
     @property
+    def balance(self) -> Decimal | None:
+        """Somme des soldes dans la devise montrée, `None` s'il en manque un."""
+        ...
+
+    @property
     def months(self) -> Sequence[date]:
         """Premier jour de chaque mois, du premier au dernier qui a une opération, sans trou."""
         ...
@@ -425,7 +378,7 @@ class FinanceControls(ModuleControls, Protocol):
 
     def operations(
         self, *, month: date | None = None, category: str = "", account: str = "", text: str = ""
-    ) -> Sequence[OperationItem]:
+    ) -> Sequence[BankLine]:
         """Opérations dans la devise montrée, de la plus récente à la plus ancienne.
 
         Args:
@@ -437,7 +390,7 @@ class FinanceControls(ModuleControls, Protocol):
         ...
 
     @property
-    def unsorted(self) -> Sequence[UnsortedItem]:
+    def unsorted(self) -> Sequence[UnsortedMerchant]:
         """Marchands à classer, ceux qui pèsent le plus en premier."""
         ...
 
@@ -451,6 +404,10 @@ class FinanceControls(ModuleControls, Protocol):
             category: Catégorie choisie.
             for_all: Vrai pour toutes celles du même marchand, passées et à venir.
         """
+        ...
+
+    def remove_operation(self, key: str) -> bool:
+        """Efface une opération."""
         ...
 
     def set_budget(self, category: str, amount: Decimal | None) -> bool:
@@ -545,19 +502,19 @@ class FinanceControls(ModuleControls, Protocol):
         ...
 
     def usual_account(self, part: int) -> str:
-        """Compte où ce relevé va d'habitude, vide si Iris n'en sait rien.
+        """Compte où ce relevé va sans doute, vide si rien ne le prouve : la personne choisit alors.
 
         Args:
             part: Rang de ce compte dans le relevé.
         """
         ...
 
-    def already_saved(self, part: int, account: str) -> Sequence[bool]:
-        """Pour chaque ligne, vrai si elle est déjà dans ce compte.
+    def compare(self, part: int, account: str) -> Sequence[str]:
+        """Pour chaque ligne : « new », « saved » (déjà enregistrée) ou « maybe » (à vérifier).
 
         Args:
             part: Rang de ce compte dans le relevé.
-            account: Numéro du compte où l'enregistrer.
+            account: Numéro du compte où l'enregistrer, vide pour un nouveau.
         """
         ...
 
@@ -571,4 +528,13 @@ class FinanceControls(ModuleControls, Protocol):
 
     def forget_file(self) -> None:
         """Oublie le relevé lu, sans rien enregistrer."""
+        ...
+
+    @property
+    def last_saved(self) -> int:
+        """Opérations ajoutées par le dernier relevé, tant que ça peut s'annuler. 0 sinon."""
+        ...
+
+    def undo_statement(self) -> bool:
+        """Retire tout ce que le dernier relevé a ajouté."""
         ...

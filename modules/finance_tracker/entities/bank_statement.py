@@ -22,6 +22,10 @@ class ColumnRole(StrEnum):
     CREDIT = "credit"
     # « Débit » ou « Crédit », quand le montant n'a pas de signe.
     SIDE = "side"
+    # Frais pris en plus du montant.
+    FEE = "fee"
+    # « Terminé », « En attente », « Annulé ».
+    STATUS = "status"
     BALANCE = "balance"
     CURRENCY = "currency"
     ACCOUNT = "account"
@@ -123,6 +127,7 @@ class StatementPart:
         gap: De combien il est faux, `None` sauf si `check` vaut `WRONG`.
         closing: Solde après la dernière opération, `None` si le relevé ne le dit pas.
         closing_day: Jour de ce solde.
+        skipped: Opérations en attente, refusées ou annulées, laissées de côté.
     """
 
     name: str = field(repr=False)
@@ -132,6 +137,29 @@ class StatementPart:
     gap: Decimal | None = field(default=None, repr=False)
     closing: Decimal | None = field(default=None, repr=False)
     closing_day: date | None = None
+    skipped: int = 0
+
+
+class Known(StrEnum):
+    """Une opération lue est-elle déjà enregistrée ?"""
+
+    NEW = "new"
+    SAVED = "saved"
+    # Même montant, jour proche, autre libellé : à la personne de dire.
+    MAYBE = "maybe"
+
+
+@dataclass(frozen=True)
+class Match:
+    """Une opération lue, comparée à celles d'un compte.
+
+    Attributes:
+        known: La réponse.
+        operation: Numéro de celle à qui elle ressemble, vide si elle est nouvelle.
+    """
+
+    known: Known
+    operation: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,7 +168,7 @@ class BankStatement:
 
     Attributes:
         layout: Sa disposition, devinée ou choisie.
-        columns: Ses colonnes, vides pour un PDF, où rien n'est à choisir.
+        columns: Ses colonnes. Vides si aucun tableau n'a été trouvé.
         parts: Une par compte et par devise. Vide si Iris n'a pas compris les colonnes : la
             personne les choisit alors elle-même.
         asks_day_order: Rien ne dit si « 03/04 » est le 3 avril ou le 4 mars : il faut demander.

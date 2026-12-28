@@ -42,7 +42,10 @@ class MonthReport:
         totals: Une par catégorie de dépense qui a une opération ou un budget, de la plus grande à
             la plus petite.
         unsorted: Nombre d'opérations à classer.
-        is_complete: Faux si le mois n'est pas fini, ou si le relevé d'un compte s'arrête avant.
+        until: Dernier jour connu quand le mois n'est pas complet : il n'est pas fini, ou le relevé
+            d'un compte s'arrête avant la fin. `None` s'il est complet.
+        missing: Noms des comptes sans aucune opération ce mois-là, alors qu'ils en ont juste avant
+            et juste après : il manque sans doute un relevé.
     """
 
     month: date
@@ -51,7 +54,8 @@ class MonthReport:
     spent: Decimal = field(repr=False)
     totals: tuple[CategoryTotal, ...]
     unsorted: int
-    is_complete: bool
+    until: date | None = None
+    missing: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

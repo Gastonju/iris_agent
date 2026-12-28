@@ -19,6 +19,8 @@ class Account:
         currency: Sa devise, en trois lettres.
         balance: Dernier solde lu, `None` si aucun relevé ne le dit.
         balance_day: Jour de ce solde.
+        statement_name: Nom ou numéro écrit par la banque dans ses relevés, vide s'il n'y est pas :
+            le relevé suivant du même compte se reconnaît ainsi.
         bank_id: Le même compte chez le prestataire de la connexion directe, vide sans elle.
     """
 
@@ -27,6 +29,7 @@ class Account:
     currency: str
     balance: Decimal | None = field(default=None, repr=False)
     balance_day: date | None = None
+    statement_name: str = field(default="", repr=False)
     bank_id: str = field(default="", repr=False)
 
 
