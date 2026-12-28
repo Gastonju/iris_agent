@@ -84,18 +84,43 @@ def add_years(rows: Sequence[Sequence[str]], others: Sequence[str], today: date)
         others: Le reste du relevé, sans les libellés.
         today: Date du jour.
     """
-    month_first = _is_month_first([text for row in rows for text in row], others)
+    order = _is_month_first([text for row in rows for text in row], others)
+    readings = [_reading(rows, others, today, one) for one in (False, True) if order in (one, None)]
+    if order is None:
+        # « 09/01 » : un seul des deux sens met peut-être toutes les opérations dans la période.
+        inside = [reading for reading in readings if reading.is_inside]
+        readings = inside if len(inside) == 1 else [_reading(rows, others, today, None)]
+    return [
+        [_written(*pair, own) for pair in zip(texts, days, strict=True)]
+        for texts, days, own in zip(rows, readings[0].days, readings[0].own, strict=True)
+    ]
+
+
+class _Reading(NamedTuple):
+    """Les dates d'un relevé, lues dans un sens.
+
+    `own` est le jour de chaque opération, et `is_inside` dit si la période les contient tous.
+    """
+
+    days: list[list[_Day | None]]
+    own: list[date | None]
+    is_inside: bool
+
+
+def _reading(
+    rows: Sequence[Sequence[str]], others: Sequence[str], today: date, month_first: bool | None
+) -> _Reading:
     days = [[_read(text, month_first) for text in row] for row in rows]
     wholes = [next((day.on(day.year) for day in row if day and day.year), None) for row in days]
     period = [day for text in others for day in _whole_days(text, month_first is True)]
     firsts = [next((day for day in row if day), None) for row in days]
-    short = [day for day, whole in zip(firsts, wholes, strict=True) if day and not whole]
-    placed = _placed(set(short), period or [day for day in wholes if day], today)
-    written = []
-    for texts, row, whole, first in zip(rows, days, wholes, firsts, strict=True):
-        own = whole or (placed.get(first) if first else None)
-        written.append([_written(*pair, own) for pair in zip(texts, row, strict=True)])
-    return written
+    short = {day for day, whole in zip(firsts, wholes, strict=True) if day and not whole}
+    away, placed = _placed(short, period or [day for day in wholes if day], today)
+    own = [
+        whole or (placed.get(first) if first else None)
+        for first, whole in zip(firsts, wholes, strict=True)
+    ]
+    return _Reading(days, own, bool(short) and away == 0)
 
 
 def _written(text: str, day: _Day | None, own: date | None) -> str:
@@ -175,8 +200,12 @@ def _day(year: str | None, month: int | None, day: str) -> _Day | None:
     return found if found.on(whole or _LEAP_YEAR) else None
 
 
-def _placed(days: Collection[_Day], known: Iterable[date], today: date) -> dict[_Day, date]:
-    """Range ces jours dans la période du relevé. Vide si aucune ne leur convient.
+def _placed(
+    days: Collection[_Day], known: Iterable[date], today: date
+) -> tuple[int, dict[_Day, date]]:
+    """Range ces jours dans la période du relevé, et dit de combien ils en dépassent.
+
+    Vide si aucune période ne leur convient.
 
     La période est entre deux dates connues ; si le relevé n'a que celle de sa fin, dans le mois qui
     la précède. Une date étrangère au relevé, comme celle d'un tarif, donne d'autres périodes : la
@@ -201,7 +230,7 @@ def _placed(days: Collection[_Day], known: Iterable[date], today: date) -> dict[
         score = (away, is_guessed, (last - first).days, -last.toordinal())
         if len(placed) == len(days) and score < best:
             best, chosen = score, placed
-    return chosen
+    return best[0], chosen
 
 
 def _outside(day: date, first: date, last: date) -> int:

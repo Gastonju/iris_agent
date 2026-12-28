@@ -191,6 +191,19 @@ def test_amounts_written_like_dates(tmp_path: Path) -> None:
     ]
 
 
+def test_three_letters_before_a_number_are_not_always_a_currency(tmp_path: Path) -> None:
+    page = (
+        table_row(740, (40, "Date"), (110, "Libelle"), (-430, "Debit"), (-520, "Credit")),
+        table_row(720, (40, "03.12.2026"), (110, "DAB 50.00"), (-430, "50,00 kr")),
+        table_row(706, (40, "04.12.2026"), (110, "Remboursement"), (-520, "SEK 12,00")),
+    )
+
+    assert _read(tmp_path, page)[1:] == [
+        ["03.12.2026", "DAB 50.00", "50,00 kr", ""],
+        ["04.12.2026", "Remboursement", "", "12,00 SEK"],
+    ]
+
+
 def test_the_label_before_the_date(tmp_path: Path) -> None:
     page = (
         table_row(740, (40, "Description"), (300, "Date de reservation"), (-520, "Montant")),

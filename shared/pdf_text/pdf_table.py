@@ -19,7 +19,7 @@ from statistics import median
 
 from shared.pdf_text.pdf_words import Word, read_words
 from shared.pdf_text.short_days import add_years, is_day
-from shared.table_cells import simple_text
+from shared.table_cells import CURRENCY_CODES, simple_text
 
 # Distances en hauteurs de ligne. Deux mots d'une même cellule se touchent presque.
 _WORD_GAP = 1.0
@@ -32,7 +32,7 @@ _FEWEST_TITLES = 3
 _MOST_FOLLOWERS = 8
 _LONGEST_NAME = 60
 
-_CURRENCY = r"(?:[A-Z]{3}|[€$£])"
+_CURRENCY = rf"(?:{'|'.join(sorted(CURRENCY_CODES))}|kr|zł|Kč|Ft|[$£¥\u20a0-\u20bf])"
 # Un montant a toujours ses décimales : « 12 » seul est un numéro.
 _AMOUNT = re.compile(
     rf"(?P<before>[-+−(]?\s?(?P<currency>{_CURRENCY})?\s?[-+−]?)\s?"

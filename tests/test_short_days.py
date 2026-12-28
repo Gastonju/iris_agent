@@ -52,6 +52,10 @@ def test_not_a_day(text: str) -> None:
         (["31/12"], ("Solde au 31/12/2025", "Solde au 31/12/2026"), ["2026-12-31"]),
         # Le mois d'abord.
         (["12/03", "12/16"], ("Through 12/31/2026",), ["2026-12-03", "2026-12-16"]),
+        (["10/02", "10/05"], ("10/01/2026 - 10/31/2026",), ["2026-10-02", "2026-10-05"]),
+        # Tout est au-dessous de 12, mais un seul des deux sens tient dans la période.
+        (["09/02", "09/08"], ("09/01/2026 - 10/01/2026",), ["2026-09-02", "2026-09-08"]),
+        (["02/09", "08/09"], ("01/09/2026 - 01/10/2026",), ["2026-09-02", "2026-09-08"]),
     ],
 )
 def test_the_year_comes_from_the_statement(
@@ -85,7 +89,8 @@ def test_a_year_of_two_digits_after_a_written_month() -> None:
         (["03/12", "28/12"], ("1 234,56",)),
         (["03/12", "28/12"], ("Contrat du 15/06/2019",)),
         # Rien ne dit si « 03/05 » est le 3 mai ou le 5 mars.
-        (["03/05", "04/05"], ("May 2026", "12.50")),
+        (["03/05", "04/05"], ("4.50", "12.50")),
+        (["05/03", "06/03"], ("05/03/2026 - 06/03/2026",)),
     ],
 )
 def test_a_day_stays_short_rather_than_wrong(days: list[str], others: tuple[str, ...]) -> None:

@@ -36,6 +36,19 @@ _LETTER = re.compile(r"[^\W\d_]")
 _CURRENCY_LETTERS = 3
 _CODE = re.compile(r"(?<![A-Za-z])([A-Z]{3}|GBp|GBx)(?![A-Za-z])")
 _SYMBOLS = {"€": "EUR", "$": "USD", "£": "GBP"}
+# Codes de la norme ISO 4217. « VIR 3.50 » n'est pas un montant, « EUR 3.50 » en est un.
+CURRENCY_CODES = frozenset(
+    (
+        "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN "
+        "BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD "
+        "FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY "
+        "KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP "
+        "MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR "
+        "RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT "
+        "TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD XCG XOF XPF YER "
+        "ZAR ZMW ZWG"
+    ).split()
+)
 
 
 def simple_text(text: str) -> str:
@@ -148,11 +161,12 @@ def find_habits(cells: Iterable[Cell]) -> Habits:
     for text in cells:
         if not isinstance(text, str):
             continue
-        if numeric_date := _NUMERIC_DATE.search(text):
-            firsts.append(int(numeric_date[1]))
-            seconds.append(int(numeric_date[2]))
+        # Toutes : dans « du 10/01/2026 au 10/31/2026 », seule la deuxième prouve quelque chose.
+        if numeric_dates := list(_NUMERIC_DATE.finditer(text)):
+            firsts += (int(found[1]) for found in numeric_dates)
+            seconds += (int(found[2]) for found in numeric_dates)
             # Personne n'écrit « 03.05.2026 » en commençant par le mois.
-            has_dotted_day = has_dotted_day or "." in numeric_date[0]
+            has_dotted_day = has_dotted_day or any("." in found[0] for found in numeric_dates)
         elif (digits := _digits(text)) and (mark := _sure_decimal(digits)):
             is_alone = len(_LETTER.findall(text)) <= _CURRENCY_LETTERS
             (alone if is_alone else in_words)[mark] += 1
