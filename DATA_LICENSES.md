@@ -31,7 +31,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Banque mondiale, croissance (`world_bank`) | `verified` | 2026-12-26 | Oui | Oui |
 | CFTC, paris des fonds (`cftc`) | `verified` | 2026-12-26 | Oui | Oui |
 | EIA, gaz en réserve (`eia`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
-| EIA, pétrole en réserve (`eia_oil`) | `restricted` | 2026-12-29 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| EIA, pétrole en réserve (`eia_oil`) | `restricted` | 2026-12-28 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
 | Cours de chaque semaine réunis par Iris (`histories`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
@@ -515,14 +515,19 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 
 ## EIA, pétrole en réserve : `eia_oil`
 
-- **Statut** : `restricted`, relu le 2026-12-29.
+- **Statut** : `restricted`, relu le 2026-12-28.
 - **Preuve** : https://www.eia.gov/about/copyrights_reuse.php : domaine public, avec la source et la date.
 - **Données** : le pétrole brut en réserve aux États-Unis chaque semaine, chez les sociétés (`WCESTUS1`) et
   dans la réserve d'urgence de l'État (`WCSSTUS1`). Iris calcule leur écart avec la moyenne des cinq années
   d'avant à la même date, et ne publie que cet écart et sa date.
 - **Adresse** : `https://ir.eia.gov/wpsr/psw01.2.xlsx`, sans clé, au format en place depuis le 9 décembre 2026.
 - **Mention** : « *Petroleum stocks: U.S. Energy Information Administration.* »
-- **Question ouverte** : la même que pour le gaz. **Une personne doit relire la page de preuve sur le site.**
+- **Robots**, pour le gaz aussi : permis s'ils ne chargent pas trop le site. L'agence interdit par exemple
+  plusieurs demandes par seconde, et peut bloquer un robot qui ne donne pas d'adresse de contact
+  (https://www.eia.gov/about/privacy_security_policy.php). Le nôtre lit un fichier de chaque sorte par nuit,
+  sous un nom général, sans adresse. S'il est bloqué un jour, les derniers chiffres restent, puis disparaissent.
+- **Question ouverte** : la même que pour le gaz. Ces deux pages ont été lues à travers un moteur de recherche ;
+  **une personne doit les relire sur le site**.
 
 ## Chiffres de l'économie réunis par Iris : `economy`
 

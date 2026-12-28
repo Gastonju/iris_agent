@@ -362,7 +362,7 @@ EIA_OIL = Source(
     "https://www.eia.gov/petroleum/supply/weekly/",
     Licence.RESTRICTED,
     EIA.evidence,
-    date(2026, 12, 29),
+    date(2026, 12, 28),
     oil_storage.NOTICE,
 )
 ECONOMY_INPUTS = (ECB_YIELDS, US_TREASURY, EUROSTAT, BLS, WORLD_BANK, CFTC, EIA, EIA_OIL)

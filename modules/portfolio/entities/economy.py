@@ -15,7 +15,7 @@ from modules.portfolio.entities.trend import Topic
 _CLEAR_MOVE = 0.0025
 # Neuf semaines sur dix des trois dernières années étaient moins extrêmes.
 _CROWDED = 0.9
-# Un écart plus petit ne dit rien : l'agence américaine écrit alors « comme la moyenne ».
+# Un écart plus petit ne dit rien : celui du pétrole bouge d'autant en une semaine ordinaire.
 _CLEAR_GAP = 0.01
 
 
