@@ -1,0 +1,119 @@
+"""Adresses qu'Iris ouvre : carte, recherche, WhatsApp, e-mail.
+
+Tout ce qui vient de la personne ou de l'IA y est encodé : un texte ne peut ni ajouter un
+destinataire, ni changer de site.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from urllib.parse import quote
+
+from shared.actions import Booking, BookingKind
+from shared.i18n import tr
+from shared.phone_number import is_international
+
+# Limite de Google Maps.
+MAX_SEARCH_CHARS = 2_048
+# Windows coupe vers 2 083 caractères : un message coupé partirait sans que la personne le voie.
+MAX_MESSAGE_CHARS = 2_000
+
+_MAPS = "https://www.google.com/maps/search/?api=1&query="
+_SEARCH = "https://www.google.com/search?q="
+_WHATSAPP = "https://wa.me/"
+_MAIL = "mailto:"
+
+_RESTAURANT = "restaurant"
+_SHOWTIMES = "séances"
+# Retour à la ligne d'un e-mail (RFC 6068).
+_MAIL_LINE_END = "\r\n"
+
+_MAX_EMAIL_CHARS = 254
+_WORD = r"[A-Za-z0-9_+'-]+"
+_LABEL = r"[A-Za-z0-9-]+"
+_EMAIL = re.compile(rf"{_WORD}(\.{_WORD})*@{_LABEL}(\.{_LABEL})+")
+
+
+@dataclass(frozen=True)
+class Link:
+    """Une adresse à ouvrir."""
+
+    address: str = field(repr=False)
+    # Trop long : la personne devra coller le texte elle-même.
+    is_text_left_out: bool = False
+
+
+def booking_link(booking: Booking) -> Link:
+    """Page où finir une réservation : une carte pour une table, une recherche pour le reste."""
+    if booking.kind is BookingKind.TABLE:
+        return _search_link(_MAPS, booking.place.strip() or _RESTAURANT, booking.city)
+    showtimes = tr(_SHOWTIMES) if booking.kind is BookingKind.CINEMA else ""
+    return _search_link(_SEARCH, booking.what, booking.place, booking.city, showtimes)
+
+
+def whatsapp_link(phone: str, text: str) -> Link:
+    """Message WhatsApp déjà écrit. Sans numéro international, WhatsApp demande à qui l'envoyer.
+
+    Args:
+        phone: Numéro, vide s'il n'est pas connu.
+        text: Le message.
+    """
+    # `isascii` : un chiffre arabe est aussi un chiffre pour Python, mais pas pour WhatsApp.
+    is_usable = is_international(phone) and phone.isascii()
+    start = _WHATSAPP + (_encoded(phone.removeprefix("+")) if is_usable else "")
+    return _with_text(start, f"?text={_encoded(_lines(text))}")
+
+
+def mail_link(email: str, subject: str, body: str) -> Link:
+    """E-mail déjà écrit, dans l'appli de mail du PC.
+
+    Args:
+        email: Destinataire. Une adresse mal formée n'est pas mise : la personne la choisira.
+        subject: Objet, vide s'il n'y en a pas.
+        body: Texte du mail.
+    """
+    email = email.strip()
+    start = _MAIL + (_encoded_email(email) if _is_email(email) else "")
+    title = " ".join(subject.split())
+    if title:
+        start = _shortened(f"{start}?subject=", title, MAX_MESSAGE_CHARS)
+    mark = "&" if title else "?"
+    return _with_text(start, f"{mark}body={_encoded(_lines(body, _MAIL_LINE_END))}")
+
+
+def _search_link(start: str, *words: str) -> Link:
+    query = " ".join(" ".join(words).split())
+    return Link(_shortened(start, query, MAX_SEARCH_CHARS))
+
+
+def _with_text(start: str, text: str) -> Link:
+    if len(start) + len(text) > MAX_MESSAGE_CHARS:
+        return Link(start, is_text_left_out=True)
+    return Link(start + text)
+
+
+def _shortened(start: str, words: str, limit: int) -> str:
+    """Ajoute `words` à `start`, sans ses derniers caractères s'ils dépassent la limite."""
+    words = words[:limit]
+    while words and len(start) + len(_encoded(words)) > limit:
+        words = words[:-1]
+    return start + _encoded(words)
+
+
+def _lines(text: str, end: str = "\n") -> str:
+    return end.join(text.splitlines())
+
+
+def _is_email(text: str) -> bool:
+    return len(text) <= _MAX_EMAIL_CHARS and _EMAIL.fullmatch(text) is not None
+
+
+def _encoded_email(email: str) -> str:
+    # L'arobase reste lisible : elle sépare le nom du site (RFC 6068).
+    return "@".join(_encoded(part) for part in email.split("@"))
+
+
+def _encoded(text: str) -> str:
+    # `replace` : la moitié d'un emoji coupé en deux ne s'encode pas, et arrêterait tout.
+    return quote(text, safe="", errors="replace")

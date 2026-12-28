@@ -1,0 +1,39 @@
+"""Ouvre un lien dans l'appli de la personne, et remplit son presse-papiers."""
+
+from __future__ import annotations
+
+import logging
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication
+
+logger = logging.getLogger(__name__)
+
+# Les seuls sites que fabrique `use_cases/links.py`.
+_SITES = ("www.google.com", "wa.me")
+_NO_PORT = -1
+
+
+class QtDesktop:
+    """`Desktop` réel. À n'utiliser que sur le fil Qt."""
+
+    def open(self, address: str) -> bool:
+        """Ouvre une adresse fabriquée par `links.py`. Rend faux si rien ne s'ouvre."""
+        url = QUrl(address, QUrl.ParsingMode.StrictMode)
+        if not _is_expected(url):
+            logger.error("Lien refusé : ni e-mail, ni site attendu.")
+            return False
+        return QDesktopServices.openUrl(url)
+
+    def copy(self, text: str) -> None:
+        """Met un texte dans le presse-papiers."""
+        QGuiApplication.clipboard().setText(text)
+
+
+def _is_expected(url: QUrl) -> bool:
+    if not url.isValid():
+        return False
+    if url.scheme() == "mailto":
+        return True
+    is_plain = not url.userInfo() and url.port() == _NO_PORT
+    return url.scheme() == "https" and url.host() in _SITES and is_plain
