@@ -112,7 +112,16 @@ def test_a_long_request_is_cut(make_bench: MakeBench) -> None:
     """Un texte collé par erreur ne part pas en entier."""
     bench = make_bench((TABLE,))
     bench.ask("mot " * 1_000)
-    assert 0 < len(bench.ai.asked[0][0]) <= MAX_REQUEST_CHARS
+    assert 0 < len(bench.ai.asked[0][0]) < 2 * MAX_REQUEST_CHARS
+    assert 0 < len(bench.actions.request) <= MAX_REQUEST_CHARS
+
+
+def test_a_number_on_the_cut_is_still_whole(make_bench: MakeBench) -> None:
+    """Coupé, il passerait pour un vrai numéro : `read` doit le voir en entier."""
+    bench = make_bench((TABLE,))
+    request = "a" * (MAX_REQUEST_CHARS - 8) + " 0612345678"
+    bench.ask(request)
+    assert bench.ai.asked[0][0] == request
 
 
 @pytest.mark.parametrize("text", ["", " \n\t "])

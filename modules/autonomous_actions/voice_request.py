@@ -13,7 +13,6 @@ from typing import Protocol
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from shared.actions import MAX_REQUEST_CHARS
 from shared.app_settings import SettingsStore
 from shared.i18n import translator
 from shared.launcher.actions_controls import VoiceState
@@ -192,7 +191,7 @@ class VoiceRequest(QObject):
         if self._notes.state is NotesState.WRITING:
             self.changed.emit()
             return
-        text = self.text[:MAX_REQUEST_CHARS]
+        text = self.text
         # Un micro perdu en route n'efface pas ce qui a déjà été entendu.
         self._end(None if text else VoiceState.FAILED)
         self.changed.emit()
