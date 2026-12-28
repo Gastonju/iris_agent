@@ -123,7 +123,7 @@ def make(tmp_path: Path) -> Any:
 
     yield _make
     for scene in scenes:
-        scene.voice.stop()
+        scene.voice.cancel()
     wait_for_threads("note-taker")
     translator.set_language(DEFAULT_LANGUAGE)
 
@@ -317,9 +317,12 @@ def test_the_ear_leaves_the_memory_after_a_while(
     assert not scene.ear.is_awake
 
 
-def test_closing_iris_closes_the_microphone(make: Make) -> None:
+def test_turning_the_module_off_closes_the_microphone_and_the_voice(make: Make) -> None:
     scene = make(_WORDS)
+    scene.voice.set_speaks(True)
+    scene.voice.say("Il me manque l'heure.")
+    scene.voice.cancel()
+    assert not scene.spoken[0].is_playing
     scene.voice.listen()
-    scene.voice.stop()
+    scene.voice.cancel()
     assert not scene.microphone.is_open
-    assert not scene.voice._rest_soon.isActive()

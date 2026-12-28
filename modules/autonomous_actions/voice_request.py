@@ -143,17 +143,11 @@ class VoiceRequest(QObject):
             self.changed.emit()
 
     def cancel(self) -> None:
-        """Voir `VoiceControls.cancel`. Arrête aussi un téléchargement, qui reprendra plus tard."""
+        """Voir `VoiceControls.cancel`. Iris se tait, et un téléchargement reprendra plus tard."""
         self._download.stop()
         self._end(None)
-        self.changed.emit()
-
-    def stop(self) -> None:
-        """Iris se ferme : ni micro, ni voix, ni téléchargement."""
-        self._download.stop()
-        self._end(None)
-        self._rest_soon.stop()
         self._hush()
+        self.changed.emit()
 
     @property
     def can_speak(self) -> bool:

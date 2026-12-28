@@ -140,6 +140,8 @@ def test_private_words_stay_out_of_repr() -> None:
         # Un numéro belge a la même longueur : ne pas en faire un numéro français.
         ("0470 12 34 56", "BE", "0470123456"),
         ("+372 5123 4567", "FR", "+37251234567"),
+        # Des chiffres arabes, que `\d` accepterait.
+        ("+1 \u0662\u0663\u0664", "FR", "+1"),
         ("", "FR", ""),
         ("abc", "FR", ""),
     ],
@@ -150,7 +152,8 @@ def test_a_phone_number_is_never_guessed(text: str, country: str, tidy: str) -> 
 
 
 @pytest.mark.parametrize(
-    "phone", ["", "+", "0612345678", "+0612345678", "+33 6", "+3361234567812345"]
+    "phone",
+    ["", "+", "0612345678", "+0612345678", "+33 6", "+3361234567812345", "+1" + "\u0662" * 9],
 )
 def test_an_incomplete_number_is_not_international(phone: str) -> None:
     """Le lien de WhatsApp ouvrirait une page d'erreur."""

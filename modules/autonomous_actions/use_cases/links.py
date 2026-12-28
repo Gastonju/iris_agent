@@ -59,9 +59,7 @@ def whatsapp_link(phone: str, text: str) -> Link:
         phone: Numéro, vide s'il n'est pas connu.
         text: Le message.
     """
-    # `isascii` : un chiffre arabe est aussi un chiffre pour Python, mais pas pour WhatsApp.
-    is_usable = is_international(phone) and phone.isascii()
-    start = _WHATSAPP + (_encoded(phone.removeprefix("+")) if is_usable else "")
+    start = _WHATSAPP + (phone.removeprefix("+") if is_international(phone) else "")
     return _with_text(start, f"?text={_encoded(_lines(text))}")
 
 

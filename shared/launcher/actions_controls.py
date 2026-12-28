@@ -66,7 +66,7 @@ class VoiceControls(Protocol):
         ...
 
     def cancel(self) -> None:
-        """Ferme le micro et oublie ce qui a été dit."""
+        """Arrête tout : le micro, dont rien n'est gardé, la voix d'Iris, le téléchargement."""
         ...
 
     @property
