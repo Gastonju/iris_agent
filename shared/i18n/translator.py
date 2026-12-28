@@ -1137,6 +1137,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Retirer « {name} » du calendrier ? Tu pourras le réimporter.": (
         "Remove “{name}” from the calendar? You can import it again."
     ),
+    "Ajoutés par Iris": "Added by Iris",
+    "Effacer les évènements ajoutés par Iris ? Ils n'existent que sur ce PC.": (
+        "Delete the events added by Iris? They only exist on this PC."
+    ),
     "Importer un agenda": "Import a calendar",
     "Exporter mes dates": "Export my dates",
     "Lecture de ton agenda…": "Reading your calendar…",

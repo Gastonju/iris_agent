@@ -94,6 +94,19 @@ class OutlookAgenda:
         path = f"me/calendars/{quote(calendar_id, safe='')}/events"
         return identifier(self._api.call("POST", path, body=body))
 
+    def create(self, calendar_id: str, event: Event) -> str:
+        """Crée un évènement."""
+        body: dict[str, object] = {
+            "subject": event.title,
+            "isAllDay": event.is_all_day,
+            "start": self._side(event.starts),
+            "end": self._side(event.ends),
+        }
+        if event.place:
+            body["location"] = {"displayName": event.place}
+        path = f"me/calendars/{quote(calendar_id, safe='')}/events"
+        return identifier(self._api.call("POST", path, body=body))
+
     def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Change ce qui diffère entre `before` et `after`. Outlook prévient seul les invités."""
         body: dict[str, object] = {}

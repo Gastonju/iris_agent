@@ -98,6 +98,16 @@ class GoogleAgenda:
             self._api.call("POST", path, body={**body, "id": event_id})
         return event_id
 
+    def create(self, calendar_id: str, event: Event) -> str:
+        """Crée un évènement."""
+        body: dict[str, object] = {"summary": event.title}
+        if event.place:
+            body["location"] = event.place
+        for side, moment in (("start", event.starts), ("end", event.ends)):
+            body[side] = _without_empty(_side(moment, is_all_day=event.is_all_day))
+        path = f"calendars/{quote(calendar_id, safe='')}/events"
+        return identifier(self._api.call("POST", path, params=_NO_MAIL, body=body))
+
     def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Change ce qui diffère entre `before` et `after`."""
         path = _event_path(key.calendar_id, key.event_id)
@@ -129,8 +139,7 @@ class GoogleAgenda:
         original = self._api.call("GET", path, params={"fields": _COPIED_FIELDS})
         body = {**original, **changes}
         for side in ("start", "end"):
-            # Un vide efface dans un changement, mais n'a pas de sens dans un nouvel évènement.
-            body[side] = {name: value for name, value in body[side].items() if value is not None}
+            body[side] = _without_empty(body[side])
         # La copie d'abord : une panne entre les deux laisse un double, jamais un trou.
         made = self._api.call(
             "POST",
@@ -242,6 +251,11 @@ def _side(moment: datetime, *, is_all_day: bool) -> dict[str, str | None]:
     if is_all_day:
         return {"date": moment.date().isoformat(), "dateTime": None, "timeZone": None}
     return {"date": None, "dateTime": moment.astimezone().isoformat()}
+
+
+def _without_empty(side: Mapping[str, Any]) -> dict[str, Any]:
+    """Un vide efface dans un changement, mais n'a pas de sens dans un nouvel évènement."""
+    return {name: value for name, value in side.items() if value is not None}
 
 
 def _local(moment: str) -> datetime:

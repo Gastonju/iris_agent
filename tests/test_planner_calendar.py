@@ -14,7 +14,7 @@ import pytest
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
-from shared.agenda import FILE_ACCOUNT, Agenda, Event, EventKey
+from shared.agenda import FILE_ACCOUNT, OWN_AGENDA, Agenda, Event, EventKey
 from shared.task_kind import TaskKind
 
 
@@ -128,6 +128,19 @@ def test_an_event_of_a_file_is_changed_in_iris(calendar: PlannerCalendar) -> Non
     assert calendar.agendas() == (("Cours", 1),)
     calendar.remove("Cours")
     assert _all(calendar) == ()
+
+
+def test_an_event_added_in_iris_can_be_changed_and_removed(calendar: PlannerCalendar) -> None:
+    calendar.keep(Agenda("Cours", (_event(5),)))
+    calendar.add(_event(6, title="Dîner"))
+    calendar.add(_event(7, title="Cinéma"))
+    assert calendar.agendas() == ((OWN_AGENDA, 2), ("Cours", 1))
+    dinner = _all(calendar)[1]
+    assert dinner.key == EventKey(OWN_AGENDA, "", FILE_ACCOUNT)
+    calendar.replace_event(dinner, replace(dinner, title="Dîner à deux"))
+    assert [event.title for event in _all(calendar)] == ["Macro", "Dîner à deux", "Cinéma"]
+    calendar.remove(OWN_AGENDA)
+    assert [event.title for event in _all(calendar)] == ["Macro"]
 
 
 def test_a_read_only_event_stays(calendar: PlannerCalendar) -> None:

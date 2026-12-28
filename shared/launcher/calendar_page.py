@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from shared.agenda import (
     FILE_ACCOUNT,
+    OWN_AGENDA,
     Account,
     AccountStatus,
     Agenda,
@@ -616,10 +617,14 @@ class CalendarPage(QWidget):
     def _agenda_row(self, name: str, count: int) -> QWidget:
         remove = self._plain_button(tr("Retirer"))
         remove.clicked.connect(lambda: self._remove(name))
-        return build_settings_row(self._theme, name, tr("Évènements : {n}").format(n=count), remove)
+        shown = tr(name) if name == OWN_AGENDA else name
+        text = tr("Évènements : {n}").format(n=count)
+        return build_settings_row(self._theme, shown, text, remove)
 
     def _remove(self, name: str) -> None:
         question = tr("Retirer « {name} » du calendrier ? Tu pourras le réimporter.")
+        if name == OWN_AGENDA:
+            question = tr("Effacer les évènements ajoutés par Iris ? Ils n'existent que sur ce PC.")
         if confirm(self, tr("Retirer l'agenda"), question.format(name=name), tr("Retirer")):
             self._message.hide()
             self._save(lambda: self._calendar.remove(name))

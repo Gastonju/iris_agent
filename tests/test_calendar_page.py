@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from shared.agenda import (
     FILE_ACCOUNT,
+    OWN_AGENDA,
     Account,
     AccountStatus,
     Agenda,
@@ -519,6 +520,16 @@ def test_removing_an_agenda_asks_first(monkeypatch: pytest.MonkeyPatch) -> None:
     _answer(monkeypatch, True)
     _click(page, "Retirer")
     assert calendar.kept == {} and _lines(page, TODAY) == []
+
+
+def test_the_events_added_by_iris_are_gone_for_good(monkeypatch: pytest.MonkeyPatch) -> None:
+    calendar = FakeCalendar(Agenda(OWN_AGENDA, (_event(datetime(2026, 12, 25, 9)),)))
+    translator.set_language("en")
+    page = _page(calendar)
+    asked = _answer(monkeypatch, True)
+    _click(page, "Remove")
+    assert asked == ["Delete the events added by Iris? They only exist on this PC."]
+    assert calendar.kept == {}
 
 
 def test_exporting_says_what_to_do_next(monkeypatch: pytest.MonkeyPatch) -> None:

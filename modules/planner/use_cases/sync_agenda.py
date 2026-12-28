@@ -96,6 +96,15 @@ class OnlineAgenda(Protocol):
         """
         ...
 
+    def create(self, calendar_id: str, event: Event) -> str:
+        """Crée un évènement que l'utilisateur vient de demander, et rend son identifiant.
+
+        Args:
+            calendar_id: Agenda « Iris ».
+            event: Évènement. Sa `key` est ignorée, et il n'a pas d'invités.
+        """
+        ...
+
     def change(self, key: EventKey, before: Event, after: Event) -> str:
         """Change un évènement de l'utilisateur, à sa demande. Une séance ne change pas les autres.
 
@@ -189,6 +198,29 @@ def sync(
     if sum(len(agenda.events) for agenda in agendas) > _MAX_EVENTS:
         raise UnavailableError("trop d'évènements")
     return SyncResult(account_id, owner, tuple(agendas))
+
+
+def add_event(online: OnlineAgenda, memory_of: Callable[[str], SyncMemory], event: Event) -> Event:
+    """Crée un évènement dans l'agenda « Iris » du compte. Jamais pendant un `sync` du même compte.
+
+    Args:
+        online: Compte en ligne.
+        memory_of: Voir `sync`.
+        event: Évènement que l'utilisateur vient de demander.
+
+    Returns:
+        L'évènement, avec sa place dans le compte.
+
+    Raises:
+        AgendaError: Le compte ne répond pas.
+        sqlite3.Error: Disque plein ou fichier abîmé.
+    """
+    calendars = online.calendars()
+    account_id = next((calendar.id for calendar in calendars if calendar.is_main), "")
+    iris_id = _iris_calendar(online, memory_of(account_id), calendars, is_needed=True)
+    if iris_id is None:
+        raise UnavailableError("pas d'agenda où écrire")
+    return replace(event, key=EventKey(iris_id, online.create(iris_id, event)))
 
 
 def _iris_calendar(
