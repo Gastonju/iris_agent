@@ -22,7 +22,6 @@ from modules.portfolio.entities.economy import (
     Crowd,
     Direction,
     EconomyBook,
-    Fullness,
     Inflation,
     Level,
     Storage,
@@ -45,7 +44,15 @@ from scripts.market_data import (
 from scripts.market_data.datasets import ECONOMY, InvalidDataset, check_dataset
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
-from tests._economy import MONTH, economy_book, euro_rates, level, position, rates
+from tests._economy import (
+    MONTH,
+    STORAGE_DAY,
+    economy_book,
+    euro_rates,
+    level,
+    position,
+    rates,
+)
 from tests._statements import TODAY
 
 Answers = Mapping[str, str]
@@ -385,8 +392,24 @@ class TestGas:
         self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
     ) -> None:
         monkeypatch.setattr(gas_storage, "download", _site({"ngs": _gas()}))
-        found = gas_storage.read_gas_storage(report)
+        found = gas_storage.read_gas_storage(TODAY, report)
         assert found == Storage(date(2026, 12, 18), 0.05)
+
+    @pytest.mark.parametrize(
+        ("week", "said"),
+        [
+            (("2026-12-09", 3_150), "gaz : relevé daté du 2026-12-09"),
+            (("2026-12-27", 3_150), "gaz : relevé daté du 2026-12-27"),
+            (("2026-12-18", 315), "gaz : réserve impossible"),
+            (("2026-12-18", 31_500), "gaz : réserve impossible"),
+        ],
+    )
+    def test_a_reading_out_of_date_or_out_of_scale_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport, week: Any, said: str
+    ) -> None:
+        monkeypatch.setattr(gas_storage, "download", _site({"ngs": _gas(weeks=[week])}))
+        with pytest.raises(ValueError, match=said):
+            gas_storage.read_gas_storage(TODAY, report)
 
     @pytest.mark.parametrize(
         "text", ["{}", '{"series": []}', _gas(usual=0), _gas(usual=None), _gas(weeks=())]
@@ -396,7 +419,7 @@ class TestGas:
     ) -> None:
         monkeypatch.setattr(gas_storage, "download", _site({"ngs": text}))
         with pytest.raises(ValueError, match="gaz|empty"):
-            gas_storage.read_gas_storage(report)
+            gas_storage.read_gas_storage(TODAY, report)
 
 
 # ─── Ce que les chiffres veulent dire ─────────────────────────────────────────
@@ -430,23 +453,6 @@ def test_only_unusual_weeks_are_called_crowded(rank: float, expected: Crowd) -> 
     assert position(rank=rank).crowd is expected
 
 
-@pytest.mark.parametrize(
-    ("gap", "expected"),
-    [
-        (0.0, Fullness.USUAL),
-        (0.0099, Fullness.USUAL),
-        (-0.0099, Fullness.USUAL),
-        (0.01, Fullness.MORE),
-        (-0.01, Fullness.LESS),
-    ],
-)
-def test_a_gap_below_one_per_cent_is_as_usual(gap: float, expected: Fullness) -> None:
-    assert Storage(TODAY, gap).fullness is expected
-
-
-# ─── D'une nuit à l'autre ─────────────────────────────────────────────────────
-
-
 class TestUpdate:
     def test_a_silent_source_keeps_its_figures(self) -> None:
         fresh = EconomyBook(rates=(rates(ten_years=level(0.06)),))
@@ -469,10 +475,18 @@ class TestUpdate:
         assert after(4 * 365).is_empty
 
     @pytest.mark.parametrize("name", ["gas", "oil", "oil_emergency"])
-    def test_each_storage_is_replaced_alone(self, name: str) -> None:
-        newer = Storage(TODAY, 0.2)
+    @pytest.mark.parametrize("day", [STORAGE_DAY, TODAY], ids=["corrigé", "suivant"])
+    def test_each_storage_is_replaced_alone(self, name: str, day: date) -> None:
+        newer = Storage(day, 0.2)
         book = update_economy(economy_book(), EconomyBook(**{name: newer}), TODAY)  # type: ignore[arg-type]
         assert book == replace(economy_book(), **{name: newer})  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("name", ["gas", "oil", "oil_emergency"])
+    def test_an_older_storage_never_takes_the_place_of_a_newer_one(self, name: str) -> None:
+        """Il suffit d'une case vide dans le fichier de cette nuit."""
+        older = Storage(STORAGE_DAY - timedelta(weeks=1), 0.2)
+        fresh = EconomyBook(**{name: older})  # type: ignore[arg-type]
+        assert update_economy(economy_book(), fresh, TODAY) == economy_book()
 
     def test_a_country_that_leaves_the_list_leaves_the_page(self) -> None:
         only = (Country("US", 2025, 0.0216, 2024, 0.0295),)

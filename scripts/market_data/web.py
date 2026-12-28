@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import logging
+import lzma
 import threading
 import time
 import urllib.error
@@ -25,7 +26,9 @@ logger = logging.getLogger(__name__)
 DAMAGED_ARCHIVE = (
     zipfile.BadZipFile,
     zlib.error,
+    lzma.LZMAError,
     EOFError,
+    OSError,
     NotImplementedError,
     RuntimeError,
 )
@@ -44,8 +47,9 @@ _MEMORY_BYTES = 200_000_000
 _USER_AGENT = "market-data-job/1.0"
 _HTTPS_PORT = 443
 # Écart entre deux demandes au même site, toutes tâches confondues. La SEC refuse au-delà de dix
-# par seconde, et bloque alors l'adresse : cinq laissent de la marge.
-_SPACING_S = {"www.sec.gov": 0.2}
+# par seconde, et bloque alors l'adresse : cinq laissent de la marge. L'agence de l'énergie n'en
+# veut pas plusieurs dans la même seconde.
+_SPACING_S = {"www.sec.gov": 0.2, "ir.eia.gov": 2.0}
 
 
 class DownloadError(Exception):
@@ -120,8 +124,10 @@ class _RedirectToItself(urllib.request.HTTPRedirectHandler):
     def redirect_request(
         self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
     ) -> urllib.request.Request | None:
-        """Refuse toute adresse d'un autre site."""
+        """Refuse toute adresse d'un autre site. C'est une demande de plus, à son tour."""
         _check_address(newurl, self._host)
+        _traffic.wait_turn(self._host)
+        _traffic.count(self._host, requests=1)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -246,7 +252,8 @@ def _download_once(
         expected = _announced_bytes(answer.headers)
         if expected is not None and expected > max_bytes:
             raise DownloadError(f"fichier trop gros sur {host}")
-        while chunk := answer.read(_CHUNK_BYTES):
+        # `read` attendrait le morceau entier : l'heure ne serait plus regardée.
+        while chunk := answer.read1(_CHUNK_BYTES):
             content.write(chunk)
             _traffic.count(host, size=len(chunk))
             if content.tell() > max_bytes:

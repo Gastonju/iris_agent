@@ -157,6 +157,17 @@ def test_an_empty_cell_leaves_the_week_before(read: Read) -> None:
     assert found.oil_emergency == Storage(_LAST, -0.4)
 
 
+@pytest.mark.parametrize(("days", "is_read"), [(16, True), (17, False)])
+def test_a_workbook_that_no_longer_changes_is_refused(read: Read, days: int, is_read: bool) -> None:
+    """Seize jours après, l'agence aurait dû publier la suite : sa source est en panne."""
+    content, today = _workbook(_rows(_columns())), _LAST + timedelta(days=days)
+    if is_read:
+        assert read(content, today).oil == Storage(_LAST, 0.05)
+        return
+    with pytest.raises(ValueError, match="WCESTUS1 : relevé daté du 2026-12-18"):
+        read(content, today)
+
+
 def test_the_twenty_ninth_of_february(read: Read) -> None:
     """Il n'existe pas les autres années : c'est le relevé le plus proche du 28 qui compte."""
     last = date(2028, 2, 29)
@@ -199,8 +210,10 @@ def test_a_week_too_far_from_the_same_day_does_not_count(
         ({_LAST: _LAST}, "impossible"),
         ({_BEFORE[2]: 0}, "impossible pour WCESTUS1 le 2023-12-15"),
         ({_BEFORE[4]: "W"}, "impossible pour WCESTUS1 le 2021-12-17"),
-        # Des barils au lieu de milliers de barils.
+        # Des barils au lieu de milliers de barils, puis des millions, puis un chiffre oublié.
         ({_LAST: 420_000}, "impossible"),
+        ({_LAST: 0.42}, "impossible"),
+        ({_LAST: 42}, "impossible"),
         ({_TODAY + _WEEK: 420}, "daté du 2027-01-02"),
     ],
 )
@@ -209,6 +222,12 @@ def test_impossible_amounts_are_refused(
 ) -> None:
     with pytest.raises(ValueError, match=said):
         read(_workbook(_rows(_columns(companies=companies))))
+
+
+def test_the_gap_is_only_rounded_on_the_screen(read: Read) -> None:
+    """−40,5457 % s'affiche 40,5 : arrondi deux fois, il deviendrait 40,6."""
+    found = read(_workbook(_rows(_columns(state={_LAST: 237.8172}))))
+    assert found.oil_emergency == Storage(_LAST, -0.405457)
 
 
 def test_the_reserve_of_the_state_is_checked_too(read: Read) -> None:
@@ -257,6 +276,20 @@ def test_a_damaged_archive_is_refused(read: Read) -> None:
     for damaged in (whole[:middle], whole[:middle] + b"\0" * 40 + whole[middle + 40 :]):
         with pytest.raises(ValueError, match="illisible"):
             read(damaged)
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_a_compression_that_excel_never_uses_is_refused(read: Read, compression: int) -> None:
+    """Rien ne borne ce qu'elles déplient d'un coup."""
+    file = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(_workbook(_rows(_columns())))) as known,
+        zipfile.ZipFile(file, "w", compression) as other,
+    ):
+        for name in known.namelist():
+            other.writestr(name, known.read(name))
+    with pytest.raises(ValueError, match="illisible"):
+        read(file.getvalue())
 
 
 @pytest.mark.parametrize("error", DAMAGED_ARCHIVE)

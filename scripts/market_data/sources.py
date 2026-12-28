@@ -317,7 +317,7 @@ EUROSTAT = Source(
     date(2026, 12, 26),
     living_costs.EUROSTAT_NOTICE,
 )
-# Le BLS et l'EIA disent leurs chiffres dans le domaine public, mais leurs sites refusent les
+# Le BLS et l'EIA disent leurs chiffres dans le domaine public, mais sur des pages qui refusent les
 # programmes : ce texte a été lu par un moteur de recherche, et reste à relire à la source.
 BLS = Source(
     "bls",

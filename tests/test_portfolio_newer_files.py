@@ -241,11 +241,19 @@ class TestOil:
     def test_an_edition_from_before_its_source_is_still_read(
         self, tmp_path: Path, site: _Site
     ) -> None:
+        """Ni le pétrole ni sa mention n'y étaient."""
+
+        def without_oil(content: Any) -> Any:
+            del content["book"]["oil"], content["book"]["oil_emergency"]
+            return content
+
+        site.change("economy", without_oil)
         manifest = json.loads(site.files["manifest.json"])
         del manifest["sources"]["eia_oil"]
         site.files["manifest.json"] = json.dumps(manifest).encode()
         found = SharedFeeds(tmp_path / "pc", site).refresh(TODAY).economy
         assert found is not None
+        assert found.content == replace(economy_book(), oil=None, oil_emergency=None)
         assert not any("Petroleum stocks" in notice for notice in found.notices)
         assert any("Natural gas storage" in notice for notice in found.notices)
 

@@ -508,10 +508,11 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Statut** : `restricted`, relu le 2026-12-26.
 - **Preuve** : https://www.eia.gov/about/copyrights_reuse.php : domaine public, avec la source et la date.
 - **Données** : le gaz en réserve aux États-Unis chaque semaine, comparé à la moyenne de cinq ans.
-- **Question ouverte** : le site refuse les programmes, sauf cette adresse prévue pour eux
-  (`https://ir.eia.gov/ngs/wngsr.json`). La page de preuve a été lue à travers un moteur de recherche ;
-  **une personne doit la relire sur le site**.
-- **Pétrole** : dans un autre fichier du même site, sans clé lui aussi. Voir `eia_oil`, juste après.
+- **Adresse** : `https://ir.eia.gov/ngs/wngsr.json`, sans clé.
+- **Question ouverte** : la page de preuve est sur `www.eia.gov`, qui refuse les programmes. Elle a été lue à
+  travers un moteur de recherche ; **une personne doit la relire sur le site**.
+- **Pétrole** : dans un autre fichier de `ir.eia.gov`, sans clé lui aussi. Voir `eia_oil`, juste après, qui dit
+  aussi ce que l'agence demande aux robots.
 
 ## EIA, pétrole en réserve : `eia_oil`
 
@@ -522,12 +523,15 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
   d'avant à la même date, et ne publie que cet écart et sa date.
 - **Adresse** : `https://ir.eia.gov/wpsr/psw01.2.xlsx`, sans clé, au format en place depuis le 9 décembre 2026.
 - **Mention** : « *Petroleum stocks: U.S. Energy Information Administration.* »
-- **Robots**, pour le gaz aussi : permis s'ils ne chargent pas trop le site. L'agence interdit par exemple
-  plusieurs demandes par seconde, et peut bloquer un robot qui ne donne pas d'adresse de contact
-  (https://www.eia.gov/about/privacy_security_policy.php). Le nôtre lit un fichier de chaque sorte par nuit,
-  sous un nom général, sans adresse. S'il est bloqué un jour, les derniers chiffres restent, puis disparaissent.
-- **Question ouverte** : la même que pour le gaz. Ces deux pages ont été lues à travers un moteur de recherche ;
-  **une personne doit les relire sur le site**.
+- **Robots**, pour le gaz aussi : permis sur `ir.eia.gov`, où l'agence donne elle-même la liste des fichiers des
+  deux relevés que lisent des programmes (https://ir.eia.gov/ngs/notice.html, page de 2020, lue le 2026-12-28).
+  Ils ne doivent pas trop charger le site : elle interdit par exemple plusieurs demandes par seconde, et peut
+  bloquer un robot qui ne donne pas d'adresse de contact (https://www.eia.gov/about/privacy_security_policy.php).
+  Le nôtre lit un fichier de chaque sorte par nuit, avec deux secondes entre deux demandes, sous un nom général,
+  sans adresse. S'il est bloqué un jour, la nuit le signale, et les derniers chiffres restent jusqu'aux trente
+  jours de leur relevé.
+- **Question ouverte** : la même que pour le gaz. Les deux pages de `www.eia.gov` ont été lues à travers un moteur
+  de recherche ; **une personne doit les relire sur le site**.
 
 ## Chiffres de l'économie réunis par Iris : `economy`
 

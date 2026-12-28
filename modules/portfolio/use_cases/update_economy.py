@@ -50,15 +50,18 @@ def update_economy(known: EconomyBook, fresh: EconomyBook, today: date) -> Econo
             lambda position: position.topic,
             lambda position: today - position.day <= _OLDEST_WEEKLY,
         ),
-        gas=_recent(fresh.gas or known.gas, today),
-        oil=_recent(fresh.oil or known.oil, today),
-        oil_emergency=_recent(fresh.oil_emergency or known.oil_emergency, today),
+        gas=_newest(known.gas, fresh.gas, today),
+        oil=_newest(known.oil, fresh.oil, today),
+        oil_emergency=_newest(known.oil_emergency, fresh.oil_emergency, today),
     )
 
 
-def _recent(storage: Storage | None, today: date) -> Storage | None:
-    """La réserve, `None` si son relevé a trop vieilli."""
-    return storage if storage and today - storage.day <= _OLDEST_WEEKLY else None
+def _newest(known: Storage | None, fresh: Storage | None, today: date) -> Storage | None:
+    """Le dernier relevé, celui de cette nuit à date égale. `None` s'il a trop vieilli."""
+    # Une case vide dans le fichier de cette nuit ferait reculer d'une semaine.
+    found = [storage for storage in (fresh, known) if storage]
+    newest = max(found, key=lambda storage: storage.day, default=None)
+    return newest if newest and today - newest.day <= _OLDEST_WEEKLY else None
 
 
 def _latest(
