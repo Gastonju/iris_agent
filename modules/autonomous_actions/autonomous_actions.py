@@ -273,8 +273,10 @@ class AutonomousActions(QObject):
 
     def _receive(self, step_id: int, action: Action) -> int:
         """Montre une fiche remplie par l'IA, à confirmer."""
-        filled = _with_contact(self._tidy(action), self._notebook.contacts)
-        self._steps[step_id] = Step(step_id, filled)
+        if isinstance(action, Message):
+            action = replace(action, phone=tidy_phone(action.phone, self._country))
+            action = _with_contact(action, self._notebook.contacts)
+        self._steps[step_id] = Step(step_id, action)
         return step_id
 
     def _reply(self, touched: Sequence[int]) -> str:
@@ -296,15 +298,18 @@ class AutonomousActions(QObject):
     def add(self, action: Action) -> int:
         """Ajoute une fiche à remplir soi-même, sans IA, et rend son numéro."""
         self._forget_request()
-        step = Step(next(self._ids), self._tidy(action))
+        step = Step(next(self._ids), action)
         self._steps[step.id] = step
         self.changed.emit()
         return step.id
 
     def change(self, step_id: int, action: Action) -> None:
-        """Remplace le contenu d'une fiche pas encore confirmée."""
+        """Remplace le contenu d'une fiche pas encore confirmée.
+
+        Gardé à la lettre : `confirm` le compare à ce qui est affiché.
+        """
         if self._draft(step_id) is not None:
-            self._steps[step_id] = Step(step_id, self._tidy(action))
+            self._steps[step_id] = Step(step_id, action)
             self.changed.emit()
 
     def drop(self, step_id: int) -> None:
@@ -374,11 +379,6 @@ class AutonomousActions(QObject):
         if step is None or self._is_thinking or step.status is not StepStatus.DRAFT:
             return None
         return step
-
-    def _tidy(self, action: Action) -> Action:
-        if isinstance(action, Booking | Message):
-            return replace(action, phone=tidy_phone(action.phone, self._country))
-        return action
 
     def _put(self, step: Step) -> None:
         self._steps[step.id] = step
@@ -476,24 +476,24 @@ def _tidy_text(text: str, max_chars: int) -> str:
     return " ".join(text.split())[:max_chars].rstrip()
 
 
-def _with_contact(action: Action, contacts: tuple[Contact, ...]) -> Action:
+def _with_contact(message: Message, contacts: tuple[Contact, ...]) -> Message:
     """Remplit le numéro et l'adresse d'un message, si son destinataire ne fait aucun doute.
 
     Un nom qui désigne deux contacts n'en choisit aucun : le message irait à quelqu'un d'autre.
     """
-    if not isinstance(action, Message) or action.phone or action.email:
-        return action
-    wanted = _name_words(action.recipient)
+    if message.phone or message.email:
+        return message
+    wanted = _name_words(message.recipient)
     known = [(contact, _name_words(contact.name)) for contact in contacts]
     found = [contact for contact, words in known if wanted and wanted in (words, words[:1])]
     if len(found) != 1:
-        return action
-    contact, way = found[0], action.way
+        return message
+    contact, way = found[0], message.way
     if way is None and is_international(contact.phone):
         way = Way.WHATSAPP
     elif way is None and contact.email:
         way = Way.EMAIL
-    return replace(action, phone=contact.phone, email=contact.email, way=way)
+    return replace(message, phone=contact.phone, email=contact.email, way=way)
 
 
 def _name_words(name: str) -> list[str]:

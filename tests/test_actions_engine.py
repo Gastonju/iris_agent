@@ -415,17 +415,23 @@ def test_a_card_filled_by_hand_keeps_its_recipient(make_bench: MakeBench) -> Non
     assert bench.shown == (NEW,)
 
 
-def test_phone_numbers_are_tidied_wherever_they_come_from(make_bench: MakeBench) -> None:
-    """De l'IA, d'une nouvelle fiche ou d'une correction."""
-    written = replace(TABLE, way=Way.PHONE, phone="04 76 00 00 00")
-    tidy = replace(written, phone="+33476000000")
-    bench = make_bench((written,))
+def test_the_number_of_a_message_gets_its_country(make_bench: MakeBench) -> None:
+    """Celui que l'IA a relevé dans la demande : WhatsApp ne lit que la forme internationale."""
+    bench = make_bench((replace(MESSAGE, phone="0612345678"),))
     bench.ask()
-    assert bench.shown == (tidy,)
-    step_id = bench.actions.add(replace(MESSAGE, phone="06 12 34 56 78"))
-    assert bench.shown == (tidy, MESSAGE)
-    bench.actions.change(step_id, written)
-    assert bench.shown == (tidy, tidy)
+    assert bench.shown == (MESSAGE,)
+
+
+@pytest.mark.parametrize("change", [False, True], ids=["added", "changed"])
+def test_what_the_person_typed_is_kept_as_it_is(make_bench: MakeBench, change: bool) -> None:
+    """Retouché, le numéro ne serait plus celui affiché, et la fiche ne se confirmerait jamais."""
+    bench = make_bench()
+    typed = replace(TABLE, way=Way.PHONE, phone="04 76 00 00 00")
+    step_id = bench.actions.add(TABLE if change else typed)
+    if change:
+        bench.actions.change(step_id, typed)
+    assert bench.shown == (typed,)
+    assert bench.actions.confirm(step_id, typed)
 
 
 def test_the_country_is_the_one_of_the_system(
@@ -439,8 +445,8 @@ def test_the_country_is_the_one_of_the_system(
     ):
         monkeypatch.setattr(QLocale, "system", lambda name=name: QLocale(name))
         assert engine._system_country() == country
-        bench = make_bench(country=None)
-        bench.actions.add(replace(MESSAGE, phone="0612345678"))
+        bench = make_bench((replace(MESSAGE, phone="0612345678"),), country=None)
+        bench.ask()
         assert bench.shown == (replace(MESSAGE, phone=phone),)
 
 
