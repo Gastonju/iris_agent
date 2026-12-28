@@ -103,8 +103,8 @@ def stream_prices(
         }
         url = f"{_HISTORY_URL}?{urlencode(question)}"
         answer = json.load(download(url, _HOST, _MAX_BYTES, key=key))
-        found = _read_history(answer, asked, seen)
-        prices = most_active([price for price in found if since <= price.day < today])
+        found = _read_history(answer, asked, today, seen)
+        prices = most_active([price for price in found if since <= price.day])
         priced += len({price.isin for price in prices})
         last_day = max((last_day, *(price.day.isoformat() for price in prices)))
         yield prices
@@ -157,7 +157,7 @@ def _batches(isins: Collection[str]) -> Iterator[list[tuple[str, str]]]:
 
 
 def _read_history(
-    answer: Any, asked: Collection[tuple[str, str]], seen: _Observations
+    answer: Any, asked: Collection[tuple[str, str]], today: date, seen: _Observations
 ) -> Iterator[DailyPrice]:
     """Un cours par jour où le titre s'est vraiment échangé.
 
@@ -168,9 +168,13 @@ def _read_history(
     d'un autre jour, une quantité sans prix ne dit rien. Un jour où Sparcero sait qu'il lui manque
     des échanges est laissé de côté : le dernier échange du jour peut être un de ceux-là.
 
+    La séance d'aujourd'hui, peut-être pas finie, est ignorée avant tout contrôle : elle montre que
+    le titre n'est pas perdu, et rien d'autre.
+
     Raises:
         ValueError: Les colonnes ne sont pas celles demandées.
     """
+    today_starts = datetime(today.year, today.month, today.day, tzinfo=UTC).timestamp()
     try:
         if tuple(answer["fields"]) != _FIELDS:
             raise ValueError("colonnes de Sparcero inattendues")
@@ -181,6 +185,8 @@ def _read_history(
             seen.series.add((isin, venue))
             incomplete = {date.fromisoformat(day) for day in series.get("incomplete_days", ())}
             for moment, close, volume in series["candles"]:
+                if _is_positive(moment) and moment >= today_starts:
+                    continue
                 seen.total += 1
                 if not volume:
                     seen.without_trade += 1

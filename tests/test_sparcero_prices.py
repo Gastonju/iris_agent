@@ -102,6 +102,20 @@ class TestPrices:
         assert self.report.status is Status.SUCCESS
         assert self.report.coverage["series_missing"] == 0
 
+    def test_the_running_session_is_ignored_before_any_check(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Personne n'a vu comment Sparcero date une séance en cours : elle ne doit rien casser."""
+        prices = self._run(
+            monkeypatch,
+            _history(["2026-12-22", 320.5, 10], ["2026-12-24T13:05:17", 330.0, 4]),
+            _history(["2026-12-24", None, 4], ["2026-12-24T09:00:02", -1, 4], venue="TGAT"),
+        )
+        assert [(price.day.day, price.close) for price in prices] == [(22, 320.5)]
+        assert self.report.status is Status.SUCCESS
+        assert self.report.coverage["series_missing"] == 0
+        assert self.report.coverage["observations_rejected"] == 0
+
     def test_only_real_trading_days_are_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         candles = (
             ["2026-12-19", 1, 5],  # samedi
