@@ -5,6 +5,9 @@ Les fichiers sont inventés, à la forme de ceux qu'exportent de vrais courtiers
 
 from __future__ import annotations
 
+import struct
+import time
+import tracemalloc
 import zipfile
 from collections.abc import Sequence
 from datetime import date
@@ -509,6 +512,41 @@ def test_a_small_file_that_unfolds_into_millions_of_cells_is_refused(
     with pytest.raises(BrokerFileError) as caught:
         read_broker_file(path)
     assert caught.value.problem is problem
+
+
+def test_a_size_that_lies_does_not_fill_the_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La taille annoncée vient du fichier : seul compte ce qui se déplie vraiment."""
+    monkeypatch.setattr(broker_files, "_LARGEST_SHEET", 1_000)
+    path = _workbook(tmp_path / "bombe.xlsx", "<row/>" * 2_000_000)
+    content = bytearray(path.read_bytes())
+    # La feuille est la dernière du sommaire. Elle fait 12 Mo, et en annonce 100 octets.
+    struct.pack_into("<I", content, content.rindex(b"PK\x01\x02") + 24, 100)
+    path.write_bytes(content)
+    tracemalloc.start()
+    try:
+        with pytest.raises(BrokerFileError) as caught:
+            read_broker_file(path)
+        assert tracemalloc.get_traced_memory()[1] < 1_000_000
+    finally:
+        tracemalloc.stop()
+    assert caught.value.problem is FileProblem.UNREADABLE
+
+
+def test_a_number_format_made_to_take_hours_is_read_at_once(tmp_path: Path) -> None:
+    styles = _STYLES.replace("[Red]0.00", "[" * 100_000)
+    path = _workbook(tmp_path / "piege.xlsx", "<row/>", styles=styles)
+    start = time.perf_counter()
+    assert read_broker_file(path) == [[]]
+    assert time.perf_counter() - start < 3
+
+
+@pytest.mark.parametrize("number", ["-1", "-9999", "1", "9999"])
+def test_a_text_that_does_not_exist_is_an_empty_cell(tmp_path: Path, number: str) -> None:
+    rows = f'<row><c t="s"><v>0</v></c><c t="s"><v>{number}</v></c></row>'
+    path = _workbook(tmp_path / "releve.xlsx", rows, ("ISIN",))
+    assert read_broker_file(path) == [["ISIN", ""]]
 
 
 def test_a_cell_placed_absurdly_far_does_not_create_all_the_others(tmp_path: Path) -> None:

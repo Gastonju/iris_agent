@@ -35,7 +35,10 @@ _REFERENCE = re.compile(r"([A-Z]{1,3})\d+")
 _EXCEL_START = date(1899, 12, 30)
 _DATE_FORMATS = frozenset((*range(14, 18), 22))
 _DATE_LETTERS = re.compile(r"[dy]", re.IGNORECASE)
-_NOT_A_FORMAT = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
+# Sans crochet à l'intérieur : cherchée jusqu'au bout pour chacun, la fin prendrait des heures.
+_NOT_A_FORMAT = re.compile(r'"[^"]*"|\[[^\[\]]*\]|\\.')
+# Les seules qu'Excel écrit. Rien ne borne ce que les autres déplient d'un coup.
+_COMPRESSIONS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 
 
 @dataclass(frozen=True)
@@ -140,13 +143,19 @@ def _safe_xml(book: zipfile.ZipFile, name: str, limits: Limits) -> str:
 
     Raises:
         BrokerFileError: Elle est trop grosse.
-        ValueError: Elle contient des définitions, ou n'est pas en UTF-8.
+        ValueError: Elle contient des définitions, ou n'est pas écrite comme Excel l'écrit.
     """
-    if book.getinfo(name).file_size > limits.sheet_bytes:
+    part = book.getinfo(name)
+    if part.file_size > limits.sheet_bytes:
         raise BrokerFileError(FileProblem.TOO_BIG)
+    with book.open(part) as file:
+        if part.compress_type not in _COMPRESSIONS:
+            raise ValueError("compression inattendue")
+        # La taille annoncée peut mentir : la demander empêche d'en déplier plus.
+        written = file.read(part.file_size)
     # Excel écrit en UTF-8. L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui suit : il
     # se trahit par ses caractères nuls.
-    content = book.read(name).decode("utf-8-sig")
+    content = written.decode("utf-8-sig")
     if any(sign in content for sign in ("\0", "<!DOCTYPE", "<!ENTITY")):
         raise ValueError("définitions refusées")
     return content
@@ -212,7 +221,8 @@ def _cell(cell: ElementTree.Element, texts: Sequence[str], dates: frozenset[int]
         return "".join(part.text or "" for part in cell.iter(f"{_MAIN}t"))
     value = cell.findtext(f"{_MAIN}v") or ""
     if kind == "s":
-        return texts[int(value)] if value and int(value) < len(texts) else ""
+        place = int(value or -1)
+        return texts[place] if 0 <= place < len(texts) else ""
     if kind != "n" or not value:
         return value
     number = float(value)
