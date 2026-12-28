@@ -12,14 +12,15 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from modules.portfolio.adapters import holdings_file
 from modules.portfolio.adapters.holdings_feeds import HoldingsFeeds
-from modules.portfolio.adapters.holdings_file import HoldingsFile, LockedHoldings
-from modules.portfolio.entities.broker_statement import FileProblem
+from modules.portfolio.adapters.holdings_file import HoldingsFile
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.security import SecurityKind
 from modules.portfolio.holdings import Holdings, HoldingsState
+from shared.security import sealed_file
+from shared.security.sealed_file import LockedFile
+from shared.table_file import FileProblem
 from shared.web_file import WebFile
 from tests._holdings import (
     APPLE,
@@ -141,7 +142,7 @@ def test_a_file_that_does_not_open_is_neither_shown_nor_lost(
     (path,) = tmp_path.iterdir()
     damage(vault, path)
     before = path.read_bytes()
-    with pytest.raises(LockedHoldings):
+    with pytest.raises(LockedFile):
         file.load()
     assert path.read_bytes() == before
 
@@ -156,15 +157,15 @@ def test_a_lost_key_is_never_replaced_while_the_file_exists(
     (path,) = tmp_path.iterdir()
     before = path.read_bytes()
     damage(vault, path)
-    with pytest.raises(LockedHoldings):
-        file.save([])
+    with pytest.raises(LockedFile):
+        file.save(())
     assert path.read_bytes() == before
 
 
 def test_without_a_vault_nothing_is_written_in_clear(tmp_path: Path) -> None:
     vault = FakeVault()
     vault.is_answering = False
-    with pytest.raises(LockedHoldings):
+    with pytest.raises(LockedFile):
         HoldingsFile(tmp_path, vault).save(_bought())
     assert list(tmp_path.iterdir()) == []
 
@@ -180,8 +181,8 @@ def test_a_disk_that_refuses_keeps_the_old_file(
         raise OSError("disque plein")
 
     monkeypatch.setattr(Path, "replace", refuse)
-    with pytest.raises(LockedHoldings):
-        file.save([])
+    with pytest.raises(LockedFile):
+        file.save(())
     assert file.load() == _bought()
 
 
@@ -214,15 +215,15 @@ def test_an_impossible_purchase_is_refused_even_with_the_right_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: dict[str, object]
 ) -> None:
     file = HoldingsFile(tmp_path, FakeVault())
-    write = holdings_file.plain
+    write = sealed_file.plain
     with monkeypatch.context() as patch:
         # Écrit par un autre programme, qui ne vérifie rien.
         patch.setattr(file, "_read", lambda row: row)
         patch.setattr(
-            holdings_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
+            sealed_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
         )
         file.save(_bought()[:1])
-    with pytest.raises(LockedHoldings):
+    with pytest.raises(LockedFile):
         file.load()
 
 
@@ -511,8 +512,8 @@ def test_a_very_long_name_does_not_lock_the_portfolio(
 def test_what_could_not_be_read_again_never_replaces_the_file(tmp_path: Path) -> None:
     file = HoldingsFile(tmp_path, FakeVault())
     file.save(_bought())
-    with pytest.raises(LockedHoldings):
-        file.save([purchase(LVMH, name="x" * 201)])
+    with pytest.raises(LockedFile):
+        file.save((purchase(LVMH, name="x" * 201),))
     assert file.load() == _bought()
 
 
@@ -553,7 +554,7 @@ def test_a_statement_is_read_without_saving_anything(
 @pytest.mark.parametrize(
     ("name", "content", "expected"),
     [
-        ("vide.csv", "Nom;Montant\nLoyer;700\n", FileProblem.NO_ISIN),
+        ("vide.csv", "Nom;Montant\nLoyer;700\n", FileProblem.NOTHING_FOUND),
         ("releve.doc", "x", FileProblem.UNSUPPORTED),
     ],
 )

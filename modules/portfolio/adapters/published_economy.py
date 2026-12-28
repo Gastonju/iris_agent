@@ -10,14 +10,14 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import (
+from modules.portfolio.entities.economy import EconomyBook, Level, Rates
+from shared.typed_json import (
     plain,
     require,
     require_different,
     require_version,
     typed,
 )
-from modules.portfolio.entities.economy import EconomyBook, Level, Rates
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

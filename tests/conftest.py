@@ -43,6 +43,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
+from modules.finance_tracker.adapters import ledger_file
 from modules.planner.adapters import provider
 from modules.portfolio import claude_link, data_sources, methods
 from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_file
@@ -59,7 +60,7 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.home_window import HomeWindow
 from shared.module_status import ModuleStatus
 from shared.pdf_text import scanned_pages
-from shared.security import sealed_text
+from shared.security import sealed_file, sealed_text
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 from tests._holdings import FakeVault
@@ -83,12 +84,18 @@ def _no_real_portfolio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Aucun test ne lit ni ne change le portefeuille et les plug-ins de ce PC, ni leurs clés."""
     for module in (holdings_file, claude_link, data_sources, methods, own_reports_file):
         monkeypatch.setattr(module, "portfolio_dir", lambda: tmp_path / "holdings")
-    for keeper in (holdings_file, data_sources):
+    for keeper in (sealed_file, data_sources):
         monkeypatch.setattr(keeper, "SystemVault", FakeVault)
     consents = tmp_path / "linked_app.db"
     monkeypatch.setattr(
         claude_link, "SqliteConsentRepository", lambda: SqliteConsentRepository(consents)
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Aucun test ne lit ni ne change les comptes de ce PC. Leur clé : voir `_no_real_portfolio`."""
+    monkeypatch.setattr(ledger_file, "finance_dir", lambda: tmp_path / "finance")
 
 
 @pytest.fixture(autouse=True)

@@ -11,13 +11,13 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import require, require_version
 from modules.portfolio.entities.insider_trade import (
     FollowedInsiders,
     InsiderBook,
     InsiderTrade,
     TradeKind,
 )
+from shared.typed_json import require, require_version
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

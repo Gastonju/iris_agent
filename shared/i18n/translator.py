@@ -19,6 +19,7 @@ from datetime import date
 from PySide6.QtCore import QDate, QLocale, QObject, Signal
 
 from shared.i18n.company_texts import COMPANY_TEXTS
+from shared.i18n.finance_texts import FINANCE_TEXTS
 
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
@@ -4574,7 +4575,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
 }
 
-_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS}
+_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS | FINANCE_TEXTS}
 
 
 class Translator(QObject):

@@ -16,8 +16,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QScr
 
 import iris_mcp
 from modules.portfolio import iris_tools
-from modules.portfolio.adapters import holdings_file
-from modules.portfolio.adapters.holdings_file import HoldingsFile, LockedHoldings, NotesFile
+from modules.portfolio.adapters.holdings_file import HoldingsFile, NotesFile
 from modules.portfolio.entities import note as note_entity
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.note import Note
@@ -34,6 +33,8 @@ from shared.launcher.company_texts import CompanyTexts
 from shared.launcher.holdings_page import HoldingsPage
 from shared.launcher.note_card import NoteForm
 from shared.module_status import ModuleStatus
+from shared.security import sealed_file
+from shared.security.sealed_file import LockedFile
 from shared.ui_theme.theme import theme_manager
 from tests._companies import APPLE as APPLE_NUMBER
 from tests._companies import COMPANIES
@@ -72,7 +73,7 @@ class TestFile:
         assert NotesFile(tmp_path, vault).load() == notes
 
     def test_nothing_can_be_read_in_the_file(self, tmp_path: Path) -> None:
-        NotesFile(tmp_path, FakeVault()).save([_NOTE])
+        NotesFile(tmp_path, FakeVault()).save((_NOTE,))
         (path,) = tmp_path.iterdir()
         content = path.read_bytes()
         for secret in (LVMH, "ventes", "trimestres", "2026"):
@@ -80,12 +81,12 @@ class TestFile:
 
     def test_purchases_and_notes_have_two_files_and_two_keys(self, tmp_path: Path) -> None:
         vault = FakeVault()
-        HoldingsFile(tmp_path, vault).save([purchase()])
-        NotesFile(tmp_path, vault).save([_NOTE])
+        HoldingsFile(tmp_path, vault).save((purchase(),))
+        NotesFile(tmp_path, vault).save((_NOTE,))
         assert len(set(vault.secrets.values())) == 2
         # Un fichier mis à la place de l'autre n'est jamais lu.
         (tmp_path / "mes-raisons.bin").replace(tmp_path / "mon-portefeuille.bin")
-        with pytest.raises(LockedHoldings):
+        with pytest.raises(LockedFile):
             HoldingsFile(tmp_path, vault).load()
 
     @pytest.mark.parametrize(
@@ -105,15 +106,15 @@ class TestFile:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: dict[str, object]
     ) -> None:
         file = NotesFile(tmp_path, FakeVault())
-        write = holdings_file.plain
+        write = sealed_file.plain
         with monkeypatch.context() as patch:
             # Écrit par un autre programme, qui ne vérifie rien.
             patch.setattr(file, "_read", lambda row: row)
             patch.setattr(
-                holdings_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
+                sealed_file, "plain", lambda rows: [{**row, **changes} for row in write(rows)]
             )
-            file.save([_NOTE])
-        with pytest.raises(LockedHoldings):
+            file.save((_NOTE,))
+        with pytest.raises(LockedFile):
             file.load()
 
 

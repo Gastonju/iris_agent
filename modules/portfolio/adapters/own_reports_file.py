@@ -8,10 +8,10 @@ from typing import Any
 
 from modules.portfolio.adapters.plugin_file import PluginFile
 from modules.portfolio.adapters.published_file import portfolio_dir, universal_today
-from modules.portfolio.adapters.typed_json import plain, require, typed
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.own_report import OwnAccounts
 from modules.portfolio.use_cases.check_accounts import find_problems
+from shared.typed_json import plain, require, typed
 
 _FILE = "own_reports.json"
 

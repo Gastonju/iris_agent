@@ -9,7 +9,7 @@ import json
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from modules.portfolio.use_cases.clean_text import without_hidden
+from shared.clean_text import without_hidden
 
 LONGEST_ANSWER = 6_000
 _CUT = "[…]"

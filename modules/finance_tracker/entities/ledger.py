@@ -1,0 +1,95 @@
+"""Tout ce que la personne a donné au module : ce qui est gardé, chiffré, sur son PC."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+
+from modules.finance_tracker.entities.bank_statement import Layout
+from modules.finance_tracker.entities.category import Category
+from modules.finance_tracker.entities.operation import Account, Operation
+
+
+@dataclass(frozen=True)
+class Correction:
+    """Une catégorie apprise : elle vaut pour toutes les opérations du même marchand.
+
+    Attributes:
+        merchant: Ce que leurs libellés ont en commun (voir `merchant_of`).
+        category: La catégorie choisie.
+    """
+
+    merchant: str = field(repr=False)
+    category: Category
+
+
+@dataclass(frozen=True)
+class Budget:
+    """Ce que la personne veut dépenser au plus, chaque mois, dans une catégorie et une devise."""
+
+    category: Category
+    currency: str
+    amount: Decimal = field(repr=False)
+
+
+class Repeat(StrEnum):
+    """Quand une échéance revient."""
+
+    ONCE = "once"
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+    YEARLY = "yearly"
+
+
+@dataclass(frozen=True)
+class Due:
+    """Une échéance entrée par la personne, comme un impôt.
+
+    Attributes:
+        key: Son numéro sur ce PC.
+        name: Son nom.
+        day: Première date.
+        repeat: Quand elle revient.
+        currency: Devise du montant.
+        amount: Montant à payer, positif, `None` s'il n'est pas connu.
+    """
+
+    key: str
+    name: str = field(repr=False)
+    day: date
+    repeat: Repeat
+    currency: str
+    amount: Decimal | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class Ledger:
+    """Le contenu du fichier chiffré.
+
+    Attributes:
+        accounts: Les comptes.
+        operations: Leurs opérations, dans l'ordre où elles ont été ajoutées.
+        corrections: Les catégories apprises.
+        budgets: Une par catégorie et par devise, au plus.
+        dues: Les échéances entrées à la main.
+        hidden_dues: Marchands dont Iris ne doit plus annoncer le prélèvement.
+        layouts: Dispositions des relevés déjà lus.
+    """
+
+    accounts: tuple[Account, ...] = ()
+    operations: tuple[Operation, ...] = ()
+    corrections: tuple[Correction, ...] = ()
+    budgets: tuple[Budget, ...] = ()
+    dues: tuple[Due, ...] = ()
+    hidden_dues: tuple[str, ...] = field(default=(), repr=False)
+    layouts: tuple[Layout, ...] = ()
+
+    def account(self, key: str) -> Account | None:
+        """Le compte de ce numéro.
+
+        Args:
+            key: Son numéro.
+        """
+        return next((account for account in self.accounts if account.key == key), None)

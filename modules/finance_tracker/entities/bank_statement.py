@@ -1,0 +1,152 @@
+"""Ce qu'Iris a lu dans un relevé de compte, avant que la personne ne le valide."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+
+
+class ColumnRole(StrEnum):
+    """À quoi sert une colonne d'un relevé."""
+
+    DAY = "day"
+    LABEL = "label"
+    # Suite du libellé, ajoutée derrière lui.
+    DETAIL = "detail"
+    # Montant avec son signe.
+    AMOUNT = "amount"
+    # Argent sorti, argent entré, quand ils ont chacun leur colonne.
+    DEBIT = "debit"
+    CREDIT = "credit"
+    # « Débit » ou « Crédit », quand le montant n'a pas de signe.
+    SIDE = "side"
+    BALANCE = "balance"
+    CURRENCY = "currency"
+    ACCOUNT = "account"
+    REFERENCE = "reference"
+    IGNORED = "ignored"
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Disposition d'un relevé, retenue pour la fois suivante.
+
+    Attributes:
+        signature: Empreinte de ses intitulés : deux relevés de la même banque ont la même.
+        roles: Rôle de chaque colonne, de gauche à droite.
+        month_first: Vrai si le mois est écrit avant le jour, `None` si la question ne s'est pas
+            posée.
+        account: Numéro du dernier compte où ce relevé a été enregistré, vide sinon.
+        currency: Devise choisie par la personne quand le relevé ne la dit pas, vide sinon.
+    """
+
+    signature: str
+    roles: tuple[ColumnRole, ...]
+    month_first: bool | None = None
+    account: str = ""
+    currency: str = ""
+
+
+@dataclass(frozen=True)
+class Column:
+    """Une colonne du tableau trouvé.
+
+    Attributes:
+        title: Son intitulé, vide s'il n'y en a pas.
+        samples: Ses premières cellules remplies, écrites.
+        role: Son rôle, deviné ou choisi.
+    """
+
+    title: str
+    samples: tuple[str, ...] = field(repr=False)
+    role: ColumnRole
+
+
+class LineDoubt(StrEnum):
+    """Pourquoi une ligne lue est à vérifier."""
+
+    # Pas de jour, ou pas de montant : la ligne ne peut pas être gardée.
+    NO_DAY = "no_day"
+    NO_AMOUNT = "no_amount"
+    # « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 dans un autre.
+    TWO_READINGS = "two_readings"
+    # Rien ne dit si l'argent entre ou sort.
+    NO_SIGN = "no_sign"
+    # Date dans le futur.
+    LATER = "later"
+
+
+@dataclass(frozen=True)
+class FoundOperation:
+    """Une opération lue dans un relevé.
+
+    Attributes:
+        day: Son jour, `None` s'il est illisible.
+        label: Son libellé.
+        amount: Son montant, négatif quand l'argent sort, `None` s'il est illisible.
+        doubts: Ce qui empêche d'en être sûr.
+        reference: Référence donnée par la banque, vide sans elle.
+    """
+
+    day: date | None
+    label: str = field(repr=False)
+    amount: Decimal | None = field(repr=False)
+    doubts: tuple[LineDoubt, ...] = ()
+    reference: str = field(default="", repr=False)
+
+    @property
+    def is_complete(self) -> bool:
+        """Vrai si elle peut être gardée."""
+        return self.day is not None and self.amount is not None
+
+
+class BalanceCheck(StrEnum):
+    """Solde de départ + opérations = solde d'arrivée ?"""
+
+    RIGHT = "right"
+    WRONG = "wrong"
+    # Le relevé ne donne pas ses soldes.
+    IMPOSSIBLE = "impossible"
+
+
+@dataclass(frozen=True)
+class StatementPart:
+    """Les opérations d'un seul compte, dans une seule devise.
+
+    Attributes:
+        name: Nom ou numéro du compte écrit dans le relevé, vide s'il n'y est pas.
+        currency: Devise, `None` si le relevé ne la dit pas.
+        operations: Les opérations, de la plus ancienne à la plus récente.
+        check: Le contrôle du solde.
+        gap: De combien il est faux, `None` sauf si `check` vaut `WRONG`.
+        closing: Solde après la dernière opération, `None` si le relevé ne le dit pas.
+        closing_day: Jour de ce solde.
+    """
+
+    name: str = field(repr=False)
+    currency: str | None
+    operations: tuple[FoundOperation, ...]
+    check: BalanceCheck = BalanceCheck.IMPOSSIBLE
+    gap: Decimal | None = field(default=None, repr=False)
+    closing: Decimal | None = field(default=None, repr=False)
+    closing_day: date | None = None
+
+
+@dataclass(frozen=True)
+class BankStatement:
+    """Un relevé.
+
+    Attributes:
+        layout: Sa disposition, devinée ou choisie.
+        columns: Ses colonnes, vides pour un PDF, où rien n'est à choisir.
+        parts: Une par compte et par devise. Vide si Iris n'a pas compris les colonnes : la
+            personne les choisit alors elle-même.
+        asks_day_order: Rien ne dit si « 03/04 » est le 3 avril ou le 4 mars : il faut demander.
+    """
+
+    layout: Layout
+    columns: tuple[Column, ...]
+    parts: tuple[StatementPart, ...]
+    asks_day_order: bool = False

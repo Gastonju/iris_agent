@@ -1,9 +1,9 @@
-"""Ouvre le fichier exporté par un courtier : CSV, Excel ou PDF.
+"""Ouvre un tableau exporté par une banque ou un courtier : CSV, Excel ou PDF.
 
 Un fichier reçu d'ailleurs n'est jamais sûr : sa taille est bornée avant d'être lue, un classeur est
 parcouru ligne par ligne, et les définitions qu'un XML peut cacher sont refusées. Rien n'y est
 exécuté, rien n'en est gardé. Un fichier trop long est refusé en entier : sans ses dernières lignes,
-des ventes manqueraient.
+des opérations manqueraient.
 """
 
 from __future__ import annotations
@@ -16,16 +16,38 @@ import zlib
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import date, timedelta
+from enum import StrEnum
 from itertools import chain, islice
 from pathlib import Path
 from typing import TypeVar
 from xml.etree import ElementTree
 
-from modules.portfolio.entities.broker_statement import BrokerFileError, FileProblem
-from modules.portfolio.use_cases.read_cells import Cell
 from shared.pdf_text.pdf_file import PdfError, PdfProblem, read_pdf
+from shared.table_cells import Cell
 
 _AnyCell = TypeVar("_AnyCell", bound=Cell)
+
+
+class FileProblem(StrEnum):
+    """Pourquoi un fichier ne donne rien."""
+
+    UNSUPPORTED = "unsupported"
+    TOO_BIG = "too_big"
+    TOO_LONG = "too_long"
+    PROTECTED = "protected"
+    UNREADABLE = "unreadable"
+    # Le tableau est lu, mais rien de ce que le module y cherche ne s'y trouve.
+    NOTHING_FOUND = "nothing_found"
+
+
+class TableFileError(Exception):
+    """Le fichier n'a pas pu être lu."""
+
+    def __init__(self, problem: FileProblem) -> None:
+        """Garde la raison, jamais le nom ni le contenu du fichier."""
+        super().__init__(problem.value)
+        self.problem = problem
+
 
 SUFFIXES = (".csv", ".txt", ".tsv", ".xlsx", ".pdf")
 _LARGEST_FILE = 20_000_000
@@ -47,28 +69,28 @@ _DATE_LETTERS = re.compile(r"[dy]", re.IGNORECASE)
 _NOT_A_FORMAT = re.compile(r'"[^"]*"|\[[^\]]*\]|\\.')
 
 
-def read_broker_file(path: Path) -> list[list[Cell]]:
+def read_table_file(path: Path) -> list[list[Cell]]:
     """Lit les lignes d'un fichier. Bloquant : jamais sur le fil Qt.
 
     Args:
         path: Fichier choisi par la personne.
 
     Raises:
-        BrokerFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte.
+        TableFileError: Il est trop gros, trop long, protégé, abîmé ou d'une autre sorte.
     """
     suffix = path.suffix.lower()
     if suffix not in SUFFIXES:
-        raise BrokerFileError(FileProblem.UNSUPPORTED)
+        raise TableFileError(FileProblem.UNSUPPORTED)
     try:
         if path.stat().st_size > _LARGEST_FILE:
-            raise BrokerFileError(FileProblem.TOO_BIG)
+            raise TableFileError(FileProblem.TOO_BIG)
         if suffix == ".pdf":
             return _read_pdf(path)
         if suffix == ".xlsx":
             return _read_workbook(path)
         return _read_text(path.read_bytes())
     except OSError as error:
-        raise BrokerFileError(FileProblem.UNREADABLE) from error
+        raise TableFileError(FileProblem.UNREADABLE) from error
 
 
 def _read_text(data: bytes) -> list[list[Cell]]:
@@ -84,7 +106,7 @@ def _read_text(data: bytes) -> list[list[Cell]]:
         width, count = max(widths.items(), key=lambda item: item[0] * item[1], default=(0, 0))
         tables.append((width * count, rows))
     if not tables:
-        raise BrokerFileError(FileProblem.UNREADABLE)
+        raise TableFileError(FileProblem.UNREADABLE)
     best = max(tables, key=lambda table: table[0])[1]
     return [list(row) for row in best]
 
@@ -93,7 +115,7 @@ def _all_rows(rows: Iterable[list[_AnyCell]]) -> list[list[_AnyCell]]:
     """Toutes les lignes, ou une erreur : jamais une partie sans le dire."""
     read = list(islice(rows, _MOST_ROWS + 1))
     if len(read) > _MOST_ROWS:
-        raise BrokerFileError(FileProblem.TOO_LONG)
+        raise TableFileError(FileProblem.TOO_LONG)
     return read
 
 
@@ -112,9 +134,9 @@ def _read_pdf(path: Path) -> list[list[Cell]]:
     except PdfError as error:
         is_locked = error.problem is PdfProblem.PROTECTED
         problem = FileProblem.PROTECTED if is_locked else FileProblem.UNREADABLE
-        raise BrokerFileError(problem) from error
+        raise TableFileError(problem) from error
     if len(pages) > _MOST_PAGES:
-        raise BrokerFileError(FileProblem.TOO_LONG)
+        raise TableFileError(FileProblem.TOO_LONG)
     return [[line] for page in pages for line in page.splitlines() if line.strip()]
 
 
@@ -129,9 +151,9 @@ def _read_workbook(path: Path) -> list[list[Cell]]:
             found = chain.from_iterable(_elements(book, name, "row") for name in sheets)
             return _all_rows(_sheet_rows(found, texts, dates))
     except (zipfile.BadZipFile, zlib.error, ElementTree.ParseError, ValueError, KeyError) as error:
-        raise BrokerFileError(FileProblem.UNREADABLE) from error
+        raise TableFileError(FileProblem.UNREADABLE) from error
     except RuntimeError as error:  # Un classeur protégé par un mot de passe.
-        raise BrokerFileError(FileProblem.PROTECTED) from error
+        raise TableFileError(FileProblem.PROTECTED) from error
 
 
 def _elements(book: zipfile.ZipFile, name: str, tag: str) -> Iterator[ElementTree.Element]:
@@ -153,11 +175,11 @@ def _safe_xml(book: zipfile.ZipFile, name: str) -> str:
     """Une partie du classeur, sans rien de caché.
 
     Raises:
-        BrokerFileError: Elle est trop grosse.
+        TableFileError: Elle est trop grosse.
         ValueError: Elle contient des définitions, ou n'est pas en UTF-8.
     """
     if book.getinfo(name).file_size > _LARGEST_SHEET:
-        raise BrokerFileError(FileProblem.TOO_BIG)
+        raise TableFileError(FileProblem.TOO_BIG)
     # Excel écrit en UTF-8. L'UTF-16, que le lecteur XML devinerait seul, cacherait ce qui suit : il
     # se trahit par ses caractères nuls.
     content = book.read(name).decode("utf-8-sig")
@@ -196,7 +218,7 @@ def _sheet_rows(
         cells: list[Cell] = []
         count += len(row)
         if count > _MOST_CELLS:
-            raise BrokerFileError(FileProblem.TOO_LONG)
+            raise TableFileError(FileProblem.TOO_LONG)
         for cell in row.iter(f"{_MAIN}c"):
             # Excel n'écrit pas les cellules vides : leur place vient de la référence.
             index = _column(cell.get("r", ""), len(cells))

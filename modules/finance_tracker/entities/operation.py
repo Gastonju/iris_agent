@@ -1,0 +1,53 @@
+"""Un compte en banque et ses opérations."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+from modules.finance_tracker.entities.category import Category
+
+
+@dataclass(frozen=True)
+class Account:
+    """Un compte de la personne.
+
+    Attributes:
+        key: Son numéro sur ce PC.
+        name: Nom choisi par la personne.
+        currency: Sa devise, en trois lettres.
+        balance: Dernier solde lu, `None` si aucun relevé ne le dit.
+        balance_day: Jour de ce solde.
+        bank_id: Le même compte chez le prestataire de la connexion directe, vide sans elle.
+    """
+
+    key: str
+    name: str = field(repr=False)
+    currency: str
+    balance: Decimal | None = field(default=None, repr=False)
+    balance_day: date | None = None
+    bank_id: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
+class Operation:
+    """Une ligne de compte.
+
+    Attributes:
+        key: Son numéro sur ce PC.
+        account: Numéro du compte.
+        day: Jour de l'opération.
+        label: Libellé écrit par la banque.
+        amount: Montant exact, négatif quand l'argent sort.
+        choice: Catégorie choisie par la personne pour cette seule ligne, `None` sinon.
+        reference: Référence donnée par la banque, unique dans ce compte, vide sans elle.
+    """
+
+    key: str
+    account: str
+    day: date
+    label: str = field(repr=False)
+    amount: Decimal = field(repr=False)
+    choice: Category | None = None
+    reference: str = field(default="", repr=False)

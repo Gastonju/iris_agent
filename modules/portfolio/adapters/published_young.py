@@ -11,15 +11,15 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import (
+from modules.portfolio.entities.isin import is_valid_isin
+from modules.portfolio.entities.young_company import Arrival, PrivateCompany, YoungBook
+from shared.typed_json import (
     plain,
     require,
     require_different,
     require_version,
     typed,
 )
-from modules.portfolio.entities.isin import is_valid_isin
-from modules.portfolio.entities.young_company import Arrival, PrivateCompany, YoungBook
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

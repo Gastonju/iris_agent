@@ -11,8 +11,8 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.big_holder import CompanyHolders, HolderBook
+from shared.typed_json import plain, require, require_version, typed
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

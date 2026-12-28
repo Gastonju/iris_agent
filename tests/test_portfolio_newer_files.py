@@ -32,10 +32,10 @@ from modules.portfolio.adapters.published_securities import read_securities
 from modules.portfolio.adapters.published_trends import read_trends, write_trends
 from modules.portfolio.adapters.published_young import read_young, write_young
 from modules.portfolio.adapters.shared_feeds import Received, SharedFeeds
-from modules.portfolio.adapters.typed_json import NewerVersion
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Argument, Doubt
 from modules.portfolio.entities.trend import Caveat
+from shared.typed_json import NewerVersion
 from shared.web_file import WebFile
 from tests._companies import american, group_files
 from tests._economy import economy_book

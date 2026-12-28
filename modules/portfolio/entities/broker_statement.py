@@ -7,26 +7,6 @@ from datetime import date
 from enum import StrEnum
 
 
-class FileProblem(StrEnum):
-    """Pourquoi un fichier ne donne rien."""
-
-    UNSUPPORTED = "unsupported"
-    TOO_BIG = "too_big"
-    TOO_LONG = "too_long"
-    PROTECTED = "protected"
-    UNREADABLE = "unreadable"
-    NO_ISIN = "no_isin"
-
-
-class BrokerFileError(Exception):
-    """Le fichier n'a pas pu être lu."""
-
-    def __init__(self, problem: FileProblem) -> None:
-        """Garde la raison, jamais le nom ni le contenu du fichier."""
-        super().__init__(problem.value)
-        self.problem = problem
-
-
 class LineDoubt(StrEnum):
     """Pourquoi une ligne lue est à vérifier avant d'être gardée."""
 
