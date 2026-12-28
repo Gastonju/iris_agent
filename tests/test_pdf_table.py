@@ -204,6 +204,23 @@ def test_three_letters_before_a_number_are_not_always_a_currency(tmp_path: Path)
     ]
 
 
+def test_amounts_without_cents(tmp_path: Path) -> None:
+    titles = ((40, "Date"), (110, "Libelle"), (-390, "Debit"), (-460, "Credit"), (-540, "Solde"))
+    page = (
+        table_row(740, *titles),
+        table_row(720, (40, "01/12/2026"), (110, "RETRAIT"), (-390, "15 000"), (-540, "85 000")),
+        table_row(709, (110, "GUICHET 24")),
+        table_row(695, (40, "13/12/2026"), (110, "SALAIRE"), (-460, "250 000"), (-540, "335 000")),
+        table_row(675, (110, "Solde final"), (-540, "335 000")),
+    )
+
+    assert _read(tmp_path, page)[1:] == [
+        ["01/12/2026", "RETRAIT GUICHET 24", "15 000", "", "85 000"],
+        ["13/12/2026", "SALAIRE", "", "250 000", "335 000"],
+        ["", "Solde final", "", "", "335 000"],
+    ]
+
+
 def test_the_label_before_the_date(tmp_path: Path) -> None:
     page = (
         table_row(740, (40, "Description"), (300, "Date de reservation"), (-520, "Montant")),

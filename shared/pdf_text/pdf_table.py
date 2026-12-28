@@ -33,12 +33,20 @@ _MOST_FOLLOWERS = 8
 _LONGEST_NAME = 60
 
 _CURRENCY = rf"(?:{'|'.join(sorted(CURRENCY_CODES))}|kr|zł|Kč|Ft|[$£¥\u20a0-\u20bf])"
-# Un montant a toujours ses décimales : « 12 » seul est un numéro.
-_AMOUNT = re.compile(
-    rf"(?P<before>[-+−(]?\s?(?P<currency>{_CURRENCY})?\s?[-+−]?)\s?"
-    r"(?P<number>\d{1,3}(?:[ .,'’\u00a0\u202f]?\d{3})*[.,]\d{2})"
-    rf"\s?\)?\s?(?P<unit>{_CURRENCY})?\s?(?P<side>[-+−]|CR|DR|DB|[CDHS])?"
-)
+_WHOLE_NUMBER = r"\d{1,3}(?:[ .,'’\u00a0\u202f]?\d{3})*"
+
+
+def _amounts(number: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"(?P<before>[-+−(]?\s?(?P<currency>{_CURRENCY})?\s?[-+−]?)\s?(?P<number>{number})"
+        rf"\s?\)?\s?(?P<unit>{_CURRENCY})?\s?(?P<side>[-+−]|CR|DR|DB|[CDHS])?"
+    )
+
+
+# Un montant a ses décimales : « 12 » seul est un numéro. Sauf dans un relevé qui n'en a nulle part,
+# en yens ou en francs CFA.
+_WITH_CENTS = _amounts(rf"{_WHOLE_NUMBER}[.,]\d{{2}}")
+_WITHOUT_CENTS = _amounts(_WHOLE_NUMBER)
 _SIGNS = frozenset({"-", "+", "−"})
 _SIDES = _SIGNS | {"CR", "DR", "DB", "C", "D", "H", "S"}
 # « 45,00- », « 45,00 S » (Soll), « 45,00 D » : l'argent sort. « H » (Haben) et « C » : il entre.
@@ -156,10 +164,10 @@ class _Line:
     def is_balance(self) -> bool:
         return self.part is _Part.SUMMARY and bool(_HAS_BALANCE.search(simple_text(self.text)))
 
-    @property
-    def amount(self) -> str:
+    def amount(self, amounts: re.Pattern[str]) -> str:
+        """Son dernier montant, vide sans montant."""
         cells = reversed(self.cells.values())
-        return next((cell for cell in cells if _AMOUNT.fullmatch(cell)), "")
+        return next((cell for cell in cells if amounts.fullmatch(cell)), "")
 
 
 def read_pdf_table(path: Path, today: date, max_pages: int) -> list[list[str]]:
@@ -179,16 +187,20 @@ def read_pdf_table(path: Path, today: date, max_pages: int) -> list[list[str]]:
         TooManyPagesError: Il a plus de `max_pages` pages.
     """
     pages = read_words(path, max_pages)
-    table = _Table(median(word.height for words in pages for word in words) or 1.0)
-    for words in pages:
-        table.add_page(words)
-    return table.written(today)
+    height = median(word.height for words in pages for word in words) or 1.0
+    tables = [_Table(height, amounts) for amounts in (_WITH_CENTS, _WITHOUT_CENTS)]
+    for table in tables:
+        for words in pages:
+            table.add_page(words)
+        if table.has_operations:
+            return table.written(today)
+    return tables[0].written(today)
 
 
 # ─── Des mots aux lignes ──────────────────────────────────────────────────────
 
 
-def _rows(words: Iterable[Word], height: float) -> list[_Row]:
+def _rows(words: Iterable[Word], height: float, amounts: re.Pattern[str]) -> list[_Row]:
     """Range les mots d'une page en lignes, de haut en bas, et réunit ceux qui se touchent."""
     lines: list[list[Word]] = []
     for word in sorted(words, key=lambda word: word.middle):
@@ -198,12 +210,12 @@ def _rows(words: Iterable[Word], height: float) -> list[_Row]:
             lines[-1].append(word)
         else:
             lines.append([word])
-    rows = [_cells(line, height) for line in lines]
-    amounts = [cell for row in rows for cell in row if _is_amount(cell) and not is_day(cell.text)]
-    return [_Row(tuple(row), tuple(_kinds(row, amounts))) for row in rows]
+    rows = [_cells(line, height, amounts) for line in lines]
+    sure = [cell for row in rows for cell in row if _is_sure_amount(cell, amounts)]
+    return [_Row(tuple(row), tuple(_kinds(row, sure, amounts))) for row in rows]
 
 
-def _cells(line: Sequence[Word], height: float) -> list[Word]:
+def _cells(line: Sequence[Word], height: float, amounts: re.Pattern[str]) -> list[Word]:
     cells: list[Word] = []
     for word in sorted(line, key=lambda word: word.left):
         # La date du début ne se mêle jamais au libellé qui la suit.
@@ -212,7 +224,8 @@ def _cells(line: Sequence[Word], height: float) -> list[Word]:
         if (
             not cells
             or (ends_a_day and not is_day(joined))
-            or word.left - cells[-1].right > height * _largest_gap(cells[-1].text, word.text)
+            or word.left - cells[-1].right
+            > height * _largest_gap(cells[-1].text, word.text, amounts)
         ):
             cells.append(word)
             continue
@@ -227,28 +240,29 @@ def _cells(line: Sequence[Word], height: float) -> list[Word]:
     return cells
 
 
-def _largest_gap(before: str, after: str) -> float:
+def _largest_gap(before: str, after: str, amounts: re.Pattern[str]) -> float:
     """Vide permis entre deux mots d'une même cellule, en hauteurs de ligne."""
-    if before in _SIGNS or (after in _SIDES and _AMOUNT.fullmatch(before)):
+    if before in _SIGNS or (after in _SIDES and amounts.fullmatch(before)):
         return _SIGN_GAP
     is_number = _NUMBER_START.fullmatch(before) and _THREE_DIGITS.match(after)
     return _DIGITS_GAP if is_number else _WORD_GAP
 
 
-def _is_amount(cell: Word) -> bool:
-    return _AMOUNT.fullmatch(cell.text) is not None
+def _is_sure_amount(cell: Word, amounts: re.Pattern[str]) -> bool:
+    return amounts.fullmatch(cell.text) is not None and not is_day(cell.text)
 
 
-def _kinds(row: Sequence[Word], amounts: Sequence[Word]) -> Iterable[_Kind]:
+def _kinds(row: Sequence[Word], sure: Sequence[Word], amounts: re.Pattern[str]) -> Iterable[_Kind]:
     """Sorte de chaque cellule. « 10.12 » est une date, ou un montant s'il est sous un montant."""
-    has_amount = any(_is_amount(cell) and not is_day(cell.text) for cell in row)
+    has_amount = any(_is_sure_amount(cell, amounts) for cell in row)
     for index, cell in enumerate(row):
+        is_amount = amounts.fullmatch(cell.text) is not None
         if not is_day(cell.text):
-            yield _Kind.AMOUNT if _is_amount(cell) else _Kind.TEXT
+            yield _Kind.AMOUNT if is_amount else _Kind.TEXT
             continue
         is_only_one = 0 < index == len(row) - 1 and not has_amount
-        is_below = any(cell.left < other.right and other.left < cell.right for other in amounts)
-        yield _Kind.AMOUNT if _is_amount(cell) and (is_only_one or is_below) else _Kind.DAY
+        is_below = any(cell.left < other.right and other.left < cell.right for other in sure)
+        yield _Kind.AMOUNT if is_amount and (is_only_one or is_below) else _Kind.DAY
 
 
 # ─── Des lignes aux colonnes ──────────────────────────────────────────────────
@@ -368,8 +382,8 @@ def _without_holes(columns: Sequence[_Column]) -> list[_Column]:
 class _Table:
     """Le tableau du relevé, complété page après page."""
 
-    def __init__(self, height: float) -> None:
-        self._height = height
+    def __init__(self, height: float, amounts: re.Pattern[str]) -> None:
+        self._height, self._amounts = height, amounts
         self._columns: list[_Column] = []
         # Celles de la page lue, sous leur numéro dans le tableau.
         self._here: dict[int, _Column] = {}
@@ -377,9 +391,14 @@ class _Table:
         # Des banques n'écrivent la date qu'une fois par jour.
         self._shares_days = False
 
+    @property
+    def has_operations(self) -> bool:
+        """Vrai si une opération a été trouvée."""
+        return any(line.part is _Part.OPERATION for line in self._lines)
+
     def add_page(self, words: Sequence[Word]) -> None:
         """Ajoute les lignes d'une page."""
-        rows = _rows(words, self._height)
+        rows = _rows(words, self._height, self._amounts)
         operations = [index for index, row in enumerate(rows) if row.is_operation]
         titles = _title_rows(rows[: operations[0]], self._height) if operations else []
         if operations:
@@ -412,7 +431,7 @@ class _Table:
         Args:
             today: Date du jour.
         """
-        accounts = _accounts(self._lines)
+        accounts = _accounts(self._lines, self._amounts)
         others = [text for line in self._lines for text in self._proofs(line)]
         operations = [line for line in self._lines if line.part is _Part.OPERATION]
         places = [self._days(line) for line in operations]
@@ -473,7 +492,7 @@ class _Table:
             key=lambda index: self._here[index].right - self._here[index].left,
         )
         if self._has_amount(row):
-            if operation.amount:
+            if operation.amount(self._amounts):
                 return False
             for index, text in self._aligned(row).items():
                 operation.cells[index] = f"{operation.cells.get(index, '')} {text}".strip()
@@ -504,7 +523,7 @@ class _Table:
         cells: dict[int, str] = {}
         for cell, kind in zip(row.cells, row.kinds, strict=True):
             index = self._nearest(cell, kind)
-            text = _signed(cell.text) if kind is _Kind.AMOUNT else cell.text
+            text = _signed(cell.text, self._amounts) if kind is _Kind.AMOUNT else cell.text
             cells[index] = f"{cells.get(index, '')} {text}".strip()
         return cells
 
@@ -562,9 +581,9 @@ def _opens(rows: Sequence[_Row], index: int) -> bool:
     return after is not None and not after.starts_with_day and not after.is_summary
 
 
-def _signed(text: str) -> str:
+def _signed(text: str, amounts: re.Pattern[str]) -> str:
     """« 45,00- », « 45,00 S » et « ($45.00) » deviennent « -45,00 », comme dans un tableur."""
-    found = _AMOUNT.fullmatch(text)
+    found = amounts.fullmatch(text)
     if found is None:
         return text
     is_out = found["side"] in _OUT or any(sign in found["before"] for sign in "-−(")
@@ -575,7 +594,7 @@ def _signed(text: str) -> str:
 # ─── Plusieurs comptes ────────────────────────────────────────────────────────
 
 
-def _accounts(lines: Sequence[_Line]) -> list[Sequence[_Line]]:
+def _accounts(lines: Sequence[_Line], amounts: re.Pattern[str]) -> list[Sequence[_Line]]:
     """Sépare les comptes d'un même relevé.
 
     Le solde final d'un compte, puis le solde de départ d'un autre : entre deux opérations, deux
@@ -588,7 +607,7 @@ def _accounts(lines: Sequence[_Line]) -> list[Sequence[_Line]]:
         if line.is_balance:
             balances.append(index)
         elif line.part is _Part.OPERATION:
-            if has_operation and len({lines[balance].amount for balance in balances}) > 1:
+            if has_operation and len({lines[at].amount(amounts) for at in balances}) > 1:
                 # Entre le premier et le dernier, des comptes sans aucune opération.
                 starts += sorted({balances[0] + 1, balances[-2] + 1})
             balances, has_operation = [], True
