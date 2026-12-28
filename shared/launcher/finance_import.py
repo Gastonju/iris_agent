@@ -1,0 +1,603 @@
+"""Relevé de compte lu par Iris : la personne vérifie tout avant de l'enregistrer."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from decimal import Decimal
+from functools import partial
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+
+from shared.bookkeeping import PartChoice
+from shared.i18n import long_date, tr
+from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card, make_row
+from shared.launcher.finance_controls import BankStatementItem, FinanceControls
+from shared.launcher.finance_draft import NEW_ACCOUNT, PartDraft
+from shared.launcher.finance_page import (
+    LONGEST_NAME,
+    UNANSWERED,
+    FinancePage,
+    PagedList,
+    button_name,
+    choose_statement,
+    line_up,
+    make_column,
+    make_entry,
+    make_question_button,
+    make_titled,
+    quiet_button,
+)
+from shared.launcher.finance_words import (
+    AMOUNT,
+    CHECK_TEXTS,
+    CREDIT,
+    CURRENCIES,
+    DAY,
+    DEBIT,
+    DETAIL,
+    DOUBT_TEXTS,
+    IGNORED,
+    MAYBE,
+    MAYBE_TEXT,
+    NOTHING_FOUND,
+    PROBLEM_TEXTS,
+    RIGHT,
+    ROLE_LABELS,
+    WRONG,
+    amount_text,
+    counted,
+    currency_text,
+)
+from shared.launcher.ideas_page import number
+from shared.launcher.module_screen import make_toggle
+from shared.launcher.widgets import (
+    Card,
+    build_message_card,
+    fill_card,
+    make_button,
+    make_chip,
+    make_choice_button,
+    make_label,
+    make_line,
+    make_paragraph,
+    make_text_field,
+    swap_widget,
+)
+from shared.ui_theme.theme import Theme
+
+_NAME_PX = 260
+_SWITCH_PX = 36
+# Rôles que plusieurs colonnes peuvent avoir ensemble.
+_SHARED_ROLES = (DETAIL, IGNORED)
+NO_ROLE = "Choisis au moins la colonne de la date, et celle du montant."
+SAME_ROLE = (
+    "Deux colonnes ont le même rôle : « {role} ». Garde la bonne, et choisis « Ne sert pas » pour "
+    "l'autre."
+)
+DAY_ORDER_FIRST = "Réponds d'abord à la question sur les dates."
+NOTHING_KEPT = "Aucune opération à enregistrer."
+
+
+class ImportPage(FinancePage):
+    """Le relevé en cours de lecture, ce qui l'a empêchée, ou ce qu'Iris y a lu."""
+
+    def __init__(
+        self, theme: Theme, finance: FinanceControls, on_saved: Callable[[], None]
+    ) -> None:
+        """Construit la page.
+
+        Args:
+            theme: Thème actif.
+            finance: Le module, qui a un fichier à lire ou à montrer.
+            on_saved: Appelé une fois le relevé enregistré.
+        """
+        super().__init__(theme, finance)
+        self._on_saved = on_saved
+        self._statement: BankStatementItem | None = None
+        # Réponses déjà données : lire à nouveau le même relevé ne les fait pas perdre.
+        self._drafts: list[PartDraft] = []
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Garde la vérification en cours tant que c'est le même relevé."""
+        statement = None if self._finance.is_reading_file else self._finance.statement
+        if statement is not None and statement == self._statement:
+            return
+        self._statement = statement
+        super().refresh()
+
+    def _content(self) -> list[QWidget]:
+        if self._finance.is_reading_file:
+            text = tr("Rien n'est encore enregistré.")
+            return [build_message_card(self._theme, tr("Lecture du relevé…"), text)]
+        statement, problem = self._statement, self._finance.file_problem
+        if statement is None:
+            return [] if problem is None else [self._problem(problem)]
+        if not statement.columns and not statement.parts:
+            return [self._problem(NOTHING_FOUND)]
+        drafts = [PartDraft(self._finance, rank, part) for rank, part in enumerate(statement.parts)]
+        for draft, before in zip(drafts, self._drafts, strict=False):
+            draft.answer_like(before)
+        self._drafts = drafts
+        return [StatementReview(self._theme, self._finance, statement, drafts, self._save)]
+
+    def _problem(self, problem: str) -> QWidget:
+        theme = self._theme
+        again = make_button(tr("Choisir un autre fichier"), bg=theme.teal, fg=theme.white)
+        again.clicked.connect(lambda: choose_statement(self, self._finance))
+        close = quiet_button(theme, tr("Fermer"))
+        close.clicked.connect(lambda: self._finance.forget_file())
+        title, text = tr("Ce relevé ne se lit pas"), tr(PROBLEM_TEXTS[problem])
+        return build_message_card(theme, title, text, line_up(again, close))
+
+    def _save(self, choices: Sequence[PartChoice]) -> None:
+        if self._change(lambda: self._finance.save_statement(choices)):
+            self._on_saved()
+
+
+class StatementReview(QWidget):
+    """Tout ce qu'Iris a lu : où l'enregistrer, les totaux, puis les lignes."""
+
+    def __init__(
+        self,
+        theme: Theme,
+        finance: FinanceControls,
+        statement: BankStatementItem,
+        drafts: Sequence[PartDraft],
+        on_save: Callable[[Sequence[PartChoice]], None],
+    ) -> None:
+        """Construit la vérification. Rien n'est enregistré avant le clic.
+
+        Args:
+            theme: Thème actif.
+            finance: Le module.
+            statement: Le relevé lu.
+            drafts: Ce que la personne en décide, un par compte.
+            on_save: Appelé avec ses choix quand elle enregistre.
+        """
+        super().__init__()
+        self._theme, self._finance, self._statement = theme, finance, statement
+        self._drafts, self._on_save = drafts, on_save
+        self._roles = [column.role for column in statement.columns]
+        # Si Iris n'a rien compris, la personne les choisit. Sinon, elles sont derrière un bouton.
+        self._shows_columns = not drafts
+        self._layout = make_column(self)
+        self._body = QWidget()
+        self._layout.addWidget(self._body)
+        self._show()
+
+    def _show(self) -> None:
+        """Refait la page, avec les réponses déjà données."""
+        theme, body = self._theme, QWidget()
+        self._column = make_column(body)
+        title = tr("Vérifie ce qu'Iris a lu")
+        self._column.addWidget(make_label(title, color=theme.slate_900, size=16, bold=True))
+        note = tr("Rien n'est encore enregistré.")
+        self._column.addWidget(make_paragraph(note, theme.slate_600))
+        if self._statement.asks_day_order:
+            self._column.addWidget(self._day_question())
+        self._cards = [_PartCard(theme, draft, self._update, self._show) for draft in self._drafts]
+        for card in self._cards:
+            self._column.addWidget(card)
+        if self._shows_columns:
+            self._column.addWidget(self._columns())
+        if self._drafts:
+            # Au-dessus des lignes bien lues : il se voit sans dérouler tout le relevé.
+            self._foot = self._build_foot()
+            self._column.addWidget(self._foot)
+        for draft in self._drafts:
+            if draft.sure:
+                self._column.addWidget(self._sure_lines(draft))
+        self._body = swap_widget(self._layout, self._body, body)
+
+    def _update(self) -> None:
+        """Recompte ce qui sera enregistré, sans refaire les lignes."""
+        for card in self._cards:
+            card.show_totals()
+        self._foot = swap_widget(self._column, self._foot, self._build_foot())
+
+    # ─── Comprendre le relevé ─────────────────────────────────────────────────
+
+    def _day_question(self) -> QWidget:
+        """« 03/04 » : le jour d'abord, ou le mois ?"""
+        theme = self._theme
+        card = Card(bg=theme.amber_surface, border=theme.amber_surface_border, shadow=False)
+        layout = fill_card(card)
+        title = tr("03/04, c'est le 3 avril ou le 4 mars ?")
+        layout.addWidget(make_paragraph(title, theme.slate_900, size=14, bold=True))
+        dates = [
+            sample
+            for item in self._statement.columns
+            if item.role == DAY
+            for sample in item.samples
+        ]
+        text = tr("Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}")
+        layout.addWidget(make_paragraph(text.format(dates=", ".join(dates)), theme.slate_700))
+        answers = []
+        for text, month_first in ((tr("Le 3 avril"), False), (tr("Le 4 mars"), True)):
+            answer = make_button(text, bg=theme.teal, fg=theme.white)
+            answer.clicked.connect(
+                lambda _=False, month_first=month_first: self._finance.choose_day_order(month_first)
+            )
+            answers.append(answer)
+        layout.addWidget(line_up(*answers))
+        return card
+
+    def _columns(self) -> QWidget:
+        """Chaque colonne, ses exemples, et son rôle à choisir."""
+        theme = self._theme
+        note = tr(
+            "Dis à Iris où sont la date, la description et le montant. Il lira ton relevé à "
+            "nouveau, sans rien enregistrer."
+        )
+        card, layout = make_chart_card(theme, tr("À quoi sert chaque colonne ?"), note=note)
+        roles = {code: tr(label) for code, label in ROLE_LABELS.items()}
+        for rank, column in enumerate(self._statement.columns):
+            name = column.title or tr("Colonne {n}").format(n=rank + 1)
+            choice = make_choice_button(
+                theme, roles, self._roles[rank], partial(self._choose_role, rank)
+            )
+            choice.setAccessibleName(tr("Rôle de la colonne : {name}").format(name=name))
+            layout.addWidget(make_line(theme))
+            layout.addWidget(make_entry(theme, name, " · ".join(column.samples), "", [choice]))
+        self._problem = make_paragraph("", theme.red)
+        self._problem.hide()
+        layout.addWidget(self._problem)
+        again = make_button(tr("Relire"), bg=theme.teal, fg=theme.white)
+        again.clicked.connect(self._read_again)
+        layout.addWidget(line_up(again) if self._drafts else line_up(again, self._cancel()))
+        return card
+
+    def _choose_role(self, rank: int, role: str) -> None:
+        self._roles[rank] = role
+
+    def _read_again(self) -> None:
+        """Relit le relevé avec ces rôles, s'ils suffisent."""
+        roles = self._roles
+        twice = [role for role in roles if roles.count(role) > 1 and role not in _SHARED_ROLES]
+        problem = ""
+        if DAY not in roles or not {AMOUNT, DEBIT, CREDIT}.intersection(roles):
+            problem = tr(NO_ROLE)
+        elif twice:
+            problem = tr(SAME_ROLE).format(role=tr(ROLE_LABELS[twice[0]]))
+        self._problem.setText(problem)
+        self._problem.setVisible(bool(problem))
+        if not problem:
+            self._finance.choose_columns(tuple(roles))
+
+    def _show_columns(self) -> None:
+        self._shows_columns = True
+        self._show()
+
+    # ─── Enregistrer ──────────────────────────────────────────────────────────
+
+    def _build_foot(self) -> QWidget:
+        """Ce qui sera enregistré, ce qui ne le sera pas, et ce qui manque encore."""
+        theme, drafts = self._theme, self._drafts
+        card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        layout = fill_card(card)
+        count = sum(len(draft.kept()) for draft in drafts)
+        left = sum(not draft.is_kept(index) for draft in drafts for index in draft.to_check)
+        if left:
+            text = counted(
+                left,
+                "{n} ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée.",
+                "{n} lignes à vérifier ne sont pas cochées : elles ne seront pas enregistrées.",
+            )
+            layout.addWidget(make_paragraph(text, theme.amber_dark))
+        if problem := self._why_not(count):
+            layout.addWidget(make_paragraph(problem, theme.slate_900, bold=True))
+        # Un bouton sans effet se voit : gris, avec la raison juste au-dessus.
+        save = make_button(
+            counted(count, "Enregistrer {n} opération", "Enregistrer {n} opérations"),
+            bg=theme.slate_100 if problem else theme.teal,
+            fg=theme.slate_500 if problem else theme.white,
+        )
+        save.setEnabled(not problem)
+        save.clicked.connect(lambda: self._on_save([draft.choice() for draft in drafts]))
+        buttons = [save, self._cancel()]
+        if not self._shows_columns:
+            columns = quiet_button(theme, tr("Les colonnes ne vont pas ?"))
+            columns.clicked.connect(self._show_columns)
+            buttons.append(columns)
+        layout.addWidget(line_up(*buttons))
+        return card
+
+    def _cancel(self) -> QWidget:
+        cancel = quiet_button(self._theme, tr("Annuler"))
+        cancel.clicked.connect(lambda: self._finance.forget_file())
+        return cancel
+
+    def _why_not(self, count: int) -> str:
+        """Ce qui empêche d'enregistrer, vide si tout est prêt."""
+        if self._statement.asks_day_order:
+            return tr(DAY_ORDER_FIRST)
+        for draft in self._drafts:
+            if missing := draft.unanswered():
+                return missing
+        return "" if count else tr(NOTHING_KEPT)
+
+    def _sure_lines(self, draft: PartDraft) -> QWidget:
+        """Les lignes sans aucun doute, gardées d'avance. Les suivantes ne sont pas construites."""
+        theme = self._theme
+        title = counted(len(draft.sure), "{n} ligne bien lue", "{n} lignes bien lues")
+        if len(self._drafts) > 1 and draft.part.name:
+            title = f"{draft.part.name} · {title}"
+        note = tr("Elles seront enregistrées. Décoche celles dont tu ne veux pas.")
+        card, layout = make_chart_card(theme, title, note=note)
+        layout.addWidget(
+            PagedList(theme, draft.sure, lambda index: _Line(theme, draft, index, self._update))
+        )
+        return card
+
+
+class _PartCard(Card):
+    """Un compte du relevé : où l'enregistrer, ses totaux, et ses lignes à vérifier."""
+
+    def __init__(
+        self,
+        theme: Theme,
+        draft: PartDraft,
+        on_change: Callable[[], None],
+        on_restart: Callable[[], None],
+    ) -> None:
+        """Construit la carte.
+
+        Args:
+            theme: Thème actif.
+            draft: Ce que la personne décide pour ce compte.
+            on_change: Appelé quand ce qui sera enregistré change.
+            on_restart: Appelé quand toutes les lignes sont à refaire, comme pour un autre compte.
+        """
+        super().__init__(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        self._theme, self._draft = theme, draft
+        self._on_change, self._on_restart = on_change, on_restart
+        self._layout = fill_card(self, spacing=12)
+        title = tr("Où enregistrer ces opérations ?")
+        self._layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
+        if draft.part.name:
+            text = tr("Compte écrit dans le relevé : {name}").format(name=draft.part.name)
+            self._layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
+        self._layout.addWidget(self._destination())
+        self._totals = self._build_totals()
+        self._layout.addWidget(self._totals)
+        self._add_doubtful(self._layout)
+
+    # ─── Où l'enregistrer ─────────────────────────────────────────────────────
+
+    def _destination(self) -> QWidget:
+        """Le compte, puis le nom et la devise d'un nouveau. Rien n'est choisi sans preuve."""
+        theme, draft, fields = self._theme, self._draft, []
+        if draft.offered:
+            accounts = {
+                account.key: f"{button_name(account.name)} ({account.currency})"
+                for account in draft.offered
+            }
+            choice = make_question_button(
+                theme,
+                {**accounts, NEW_ACCOUNT: tr("Nouveau compte")},
+                draft.account,
+                tr("Compte"),
+                self._choose_account,
+            )
+            fields.append(make_titled(theme, tr("Compte"), choice))
+        if draft.account == NEW_ACCOUNT:
+            name = make_text_field(theme, LONGEST_NAME)
+            name.setFixedWidth(_NAME_PX)
+            name.setText(draft.name)
+            name.setPlaceholderText(tr("Livret A"))
+            name.setAccessibleName(tr("Nom du nouveau compte"))
+            name.textChanged.connect(self._choose_name)
+            fields.append(make_titled(theme, tr("Nom du nouveau compte"), name))
+            if draft.part.currency is None:
+                currency = make_question_button(
+                    theme,
+                    {code: currency_text(code) for code in CURRENCIES},
+                    draft.currency or UNANSWERED,
+                    tr("Devise"),
+                    self._choose_currency,
+                )
+                fields.append(make_titled(theme, tr("Devise"), currency))
+        return line_up(*fields)
+
+    def _choose_account(self, account: str) -> None:
+        self._draft.choose_account(account)
+        self._on_restart()
+
+    def _choose_name(self, name: str) -> None:
+        self._draft.name = name
+        self._on_change()
+
+    def _choose_currency(self, currency: str) -> None:
+        self._draft.currency = currency
+        self._on_restart()
+
+    # ─── Les totaux ───────────────────────────────────────────────────────────
+
+    def show_totals(self) -> None:
+        """Recompte les totaux, après une réponse sur le sens d'une ligne."""
+        self._totals = swap_widget(self._layout, self._totals, self._build_totals())
+
+    def _build_totals(self) -> QWidget:
+        """Ce que le relevé contient, à comparer avec celui de la banque."""
+        theme, draft, part = self._theme, self._draft, self._draft.part
+        box = QWidget()
+        column = make_column(box, 8)
+        ranks = range(len(part.operations))
+        amounts = [draft.amount(index) for index in ranks if not draft.asks_side(index)]
+        known = [amount for amount in amounts if amount is not None]
+        came = sum((amount for amount in known if amount > 0), Decimal(0))
+        went = sum((amount for amount in known if amount < 0), Decimal(0))
+        days = [operation.day for operation in part.operations if operation.day is not None]
+        period = (
+            tr("du {first} au {last}").format(first=long_date(min(days)), last=long_date(max(days)))
+            if days
+            else ""
+        )
+        currency = draft.shown_currency
+        cards = [
+            Figure(tr("Opérations"), number(len(ranks), 0), note=period),
+            Figure(tr("Argent entré"), amount_text(came, currency, signed=True)),
+            Figure(tr("Argent sorti"), amount_text(went, currency)),
+            self._check(currency),
+        ]
+        column.addWidget(make_row(*(make_figure_card(theme, card) for card in cards)))
+        if part.check != RIGHT:
+            color = theme.amber_dark if part.check == WRONG else theme.slate_600
+            column.addWidget(make_paragraph(tr(CHECK_TEXTS[part.check]), color, size=12))
+        for note in self._left_out(len(ranks) - len(amounts)):
+            column.addWidget(make_paragraph(note, theme.slate_600, size=12))
+        return box
+
+    def _left_out(self, unknown: int) -> list[str]:
+        """Ce que ces totaux ne comptent pas, et pourquoi."""
+        saved, skipped, notes = self._draft.saved, self._draft.part.skipped, []
+        if unknown:
+            notes.append(
+                counted(
+                    unknown,
+                    "{n} ligne n'est pas comptée ici : le relevé ne dit pas si l'argent entre ou "
+                    "sort.",
+                    "{n} lignes ne sont pas comptées ici : le relevé ne dit pas si l'argent entre "
+                    "ou sort.",
+                )
+            )
+        if saved:
+            notes.append(
+                counted(
+                    saved,
+                    "{n} opération déjà enregistrée, laissée de côté.",
+                    "{n} opérations déjà enregistrées, laissées de côté.",
+                )
+            )
+        if skipped:
+            notes.append(
+                counted(
+                    skipped,
+                    "{n} opération en attente ou annulée, laissée de côté.",
+                    "{n} opérations en attente ou annulées, laissées de côté.",
+                )
+            )
+        return notes
+
+    def _check(self, currency: str) -> Figure:
+        """Contrôle du solde : juste, faux de tant, ou impossible."""
+        part, title = self._draft.part, tr("Contrôle du solde")
+        note = ""
+        if part.closing is not None:
+            note = tr("Solde final : {amount}").format(amount=amount_text(part.closing, currency))
+        if part.check == RIGHT:
+            return Figure(title, tr("Juste"), note=note, info=tr(CHECK_TEXTS[RIGHT]))
+        if part.check == WRONG and part.gap is not None:
+            return Figure(tr("Écart de solde"), amount_text(abs(part.gap), currency), note=note)
+        return Figure(title, "–", note=note)
+
+    # ─── Les lignes à vérifier ────────────────────────────────────────────────
+
+    def _add_doubtful(self, layout: QVBoxLayout) -> None:
+        theme, draft, ranks = self._theme, self._draft, self._draft.to_check
+        if not ranks:
+            return
+        title = counted(len(ranks), "{n} ligne à vérifier", "{n} lignes à vérifier")
+        layout.addWidget(make_label(title, color=theme.amber_dark, size=14, bold=True))
+        text = tr("Compare avec ton relevé, et coche celles qui sont justes.")
+        layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
+        if sum(draft.has_no_side(index) for index in ranks) > 1:
+            every = []
+            for text, comes_in in (
+                (tr("Tout cet argent sort"), False),
+                (tr("Tout cet argent entre"), True),
+            ):
+                button = quiet_button(theme, text)
+                button.clicked.connect(
+                    lambda _=False, comes_in=comes_in: self._choose_every_side(comes_in)
+                )
+                every.append(button)
+            layout.addWidget(line_up(*every))
+        layout.addWidget(
+            PagedList(theme, ranks, lambda index: _Line(theme, draft, index, self._on_change))
+        )
+
+    def _choose_every_side(self, comes_in: bool) -> None:
+        """Donne le même sens à toutes les lignes qui n'en ont pas, comme sur un relevé de carte."""
+        for index in self._draft.to_check:
+            if self._draft.has_no_side(index):
+                self._draft.choose_side(index, comes_in=comes_in)
+        self._on_restart()
+
+
+class _Line(QWidget):
+    """Une opération lue : à garder ou non, et pourquoi la vérifier."""
+
+    def __init__(
+        self, theme: Theme, draft: PartDraft, index: int, on_change: Callable[[], None]
+    ) -> None:
+        super().__init__()
+        self._theme, self._draft, self._index = theme, draft, index
+        self._on_change = on_change
+        self._layout = make_column(self)
+        self._body = self._build()
+        self._layout.addWidget(self._body)
+
+    def _build(self) -> QWidget:
+        theme, draft, index = self._theme, self._draft, self._index
+        operation = draft.part.operations[index]
+        label = operation.label or tr("Sans libellé")
+        body = QWidget()
+        around = make_column(body, 10)
+        around.addWidget(make_line(theme))
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        around.addLayout(row)
+        if draft.can_keep(index):
+            switch: QWidget = make_toggle(theme, draft.is_kept(index), self._keep)
+            switch.setAccessibleName(tr("Garder {name}").format(name=label))
+        else:
+            switch = QWidget()
+            switch.setFixedWidth(_SWITCH_PX)
+        row.addWidget(switch, 0, Qt.AlignmentFlag.AlignTop)
+        column = QVBoxLayout()
+        column.setSpacing(6)
+        row.addLayout(column, 1)
+        day = tr("date illisible") if operation.day is None else long_date(operation.day)
+        column.addWidget(make_entry(theme, label, day, self._amount()))
+        reasons = [DOUBT_TEXTS[doubt] for doubt in operation.doubts]
+        if draft.known[index] == MAYBE:
+            reasons.append(MAYBE_TEXT)
+        for reason in reasons:
+            column.addWidget(make_paragraph(tr(reason), theme.amber_dark, size=12))
+        if draft.has_no_side(index):
+            column.addWidget(self._sides())
+        return body
+
+    def _amount(self) -> str:
+        amount, currency = self._draft.amount(self._index), self._draft.shown_currency
+        if amount is None:
+            return tr("montant illisible")
+        if self._draft.asks_side(self._index):
+            return amount_text(abs(amount), currency)
+        return amount_text(amount, currency, signed=True)
+
+    def _sides(self) -> QWidget:
+        """Demande si l'argent entre ou sort. La réponse reste affichée, et peut changer."""
+        amount, is_answered = (
+            self._draft.amount(self._index),
+            not self._draft.asks_side(self._index),
+        )
+        chips = []
+        for text, comes_in in ((tr("L'argent sort"), False), (tr("L'argent entre"), True)):
+            is_chosen = is_answered and amount is not None and (amount > 0) == comes_in
+            chip = make_chip(self._theme, text, is_chosen)
+            chip.clicked.connect(lambda _=False, comes_in=comes_in: self._choose_side(comes_in))
+            chips.append(chip)
+        return line_up(*chips)
+
+    def _choose_side(self, comes_in: bool) -> None:
+        self._draft.choose_side(self._index, comes_in=comes_in)
+        self._body = swap_widget(self._layout, self._body, self._build())
+        self._on_change()
+
+    def _keep(self, is_kept: bool) -> None:
+        self._draft.keep(self._index, is_kept)
+        self._on_change()

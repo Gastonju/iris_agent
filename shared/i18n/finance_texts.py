@@ -2,4 +2,389 @@
 
 from __future__ import annotations
 
-FINANCE_TEXTS: dict[str, str] = {}
+FINANCE_TEXTS: dict[str, str] = {
+    # Onglets et états de l'écran.
+    "Opérations": "Transactions",
+    "Budget": "Budget",
+    "Échéances": "Due dates",
+    "Comptes": "Accounts",
+    "Devise montrée": "Currency shown",
+    "Finance Tracker est en pause": "Finance Tracker is paused",
+    "Active-le pour voir tes comptes. Tes données sont toujours là.": (
+        "Enable it to see your accounts. Your data is still there."
+    ),
+    "Iris ouvre tes comptes…": "Iris is opening your accounts…",
+    "Iris n'arrive pas à ouvrir tes comptes": "Iris can't open your accounts",
+    "Rien n'est effacé. Tes comptes sont chiffrés, et leur clé est rangée dans le coffre à mots de "
+    "passe de ce PC, qui ne répond pas. Redémarre ton ordinateur, puis rouvre Iris.": (
+        "Nothing is erased. Your accounts are encrypted, and their key is kept in this PC's "
+        "password vault, which isn't answering. Restart your computer, then open Iris again."
+    ),
+    "Repartir de zéro": "Start from scratch",
+    "Repartir de zéro ?": "Start from scratch?",
+    "L'ancien fichier sera mis de côté, pas effacé. Mais sans sa clé, il restera sans doute "
+    "illisible : il faudra importer tes relevés à nouveau.": (
+        "The old file will be set aside, not erased. But without its key, it will probably stay "
+        "unreadable: you'll have to import your statements again."
+    ),
+    "Vois où part ton argent": "See where your money goes",
+    "Iris range tes dépenses par catégorie, suit ton budget, et t'annonce ce qui est à payer "
+    "bientôt. Il lui faut seulement le relevé de ton compte.": (
+        "Iris sorts your spending by category, follows your budget, and tells you what is due "
+        "soon. All it needs is your account statement."
+    ),
+    "Sur le site de ta banque, ouvre ton compte, puis télécharge la liste de tes opérations, en "
+    "CSV ou en Excel de préférence, sinon en PDF.": (
+        "On your bank's website, open your account, then download the list of your transactions, "
+        "preferably as CSV or Excel, otherwise as PDF."
+    ),
+    "Tout reste sur ton PC, chiffré. Iris ne te demande jamais l'accès à ta banque.": (
+        "Everything stays on your PC, encrypted. Iris never asks for access to your bank."
+    ),
+    "Aucune opération pour l'instant": "No transactions yet",
+    "Importe un relevé de ta banque pour voir où part ton argent.": (
+        "Import a statement from your bank to see where your money goes."
+    ),
+    # Accueil d'Iris.
+    "budget dépassé": "budget exceeded",
+    "budgets dépassés": "budgets exceeded",
+    "opération à classer": "transaction to sort",
+    "opérations à classer": "transactions to sort",
+    "{n} paiement à venir": "{n} payment coming up",
+    "{n} paiements à venir": "{n} payments coming up",
+    # Catégories.
+    "Logement": "Housing",
+    "Sorties et restaurants": "Going out and restaurants",
+    "Shopping": "Shopping",
+    "Abonnements": "Subscriptions",
+    "Études": "Education",
+    "Voyages": "Travel",
+    "Assurances": "Insurance",
+    "Impôts": "Taxes",
+    "Frais bancaires": "Bank fees",
+    "Retraits d'espèces": "Cash withdrawals",
+    "Divers": "Miscellaneous",
+    "Revenus": "Income",
+    "Entre tes comptes": "Between your accounts",
+    "À classer": "To sort",
+    "Catégorie": "Category",
+    "Catégorie de {label}": "Category of {label}",
+    # Devises.
+    "Zloty": "Zloty",
+    "Couronne tchèque": "Czech koruna",
+    "Forint": "Forint",
+    "Leu roumain": "Romanian leu",
+    "Livre turque": "Turkish lira",
+    "Dirham marocain": "Moroccan dirham",
+    "Dinar algérien": "Algerian dinar",
+    "Dinar tunisien": "Tunisian dinar",
+    "Franc CFA d'Afrique de l'Ouest": "West African CFA franc",
+    "Franc CFA d'Afrique centrale": "Central African CFA franc",
+    # Vue d'ensemble.
+    "Dépensé": "Spent",
+    "Reçu": "Received",
+    "Reste": "Left",
+    "Les remboursements sont déduits. L'argent que tu déplaces entre tes propres comptes ne compte "
+    "pas.": "Refunds are deducted. Money you move between your own accounts doesn't count.",
+    "L'argent que tu déplaces entre tes propres comptes ne compte pas.": (
+        "Money you move between your own accounts doesn't count."
+    ),
+    "Ce que tu as reçu, moins ce que tu as dépensé.": "What you received, minus what you spent.",
+    "{what}, mois après mois": "{what}, month after month",
+    "comme en {month}": "same as in {month}",
+    "{amount} de plus qu'en {month}": "{amount} more than in {month}",
+    "{amount} de moins qu'en {month}": "{amount} less than in {month}",
+    "Chiffres jusqu'au {day}": "Figures up to {day}",
+    "Il manque sans doute le relevé de ce mois pour : {names}. Ces chiffres sont donc "
+    "incomplets.": (
+        "This month's statement is probably missing for: {names}. So these figures are incomplete."
+    ),
+    "Où part ton argent": "Where your money goes",
+    "Aucune dépense connue pour ce mois.": "No known spending for this month.",
+    "Plus remboursé que payé, donc absent du dessin : {names}.": (
+        "More refunded than paid, so not in the chart: {names}."
+    ),
+    "{n} budget dépassé": "{n} budget exceeded",
+    "{n} budgets dépassés": "{n} budgets exceeded",
+    "{spent} sur {budget}": "{spent} out of {budget}",
+    "dépassé de {amount}": "over by {amount}",
+    "Voir le budget": "See the budget",
+    "Dépensé chaque mois ({currency})": "Spent each month ({currency})",
+    "{n} M": "{n}m",
+    "À payer bientôt": "Due soon",
+    "Aucun paiement attendu dans les 60 jours.": "No payment expected in the next 60 days.",
+    "Choisis une catégorie : elle vaut pour toutes les opérations du marchand, et pour les "
+    "suivantes.": (
+        "Choose a category: it applies to all the merchant's transactions, and to the next ones."
+    ),
+    "{n} opération ajoutée": "{n} transaction added",
+    "{n} opérations ajoutées": "{n} transactions added",
+    "Annuler l'import": "Undo the import",
+    "Annuler l'import ?": "Undo the import?",
+    "Iris retirera tout ce que ton dernier relevé a ajouté. Ce que tu avais avant ne change pas.": (
+        "Iris will remove everything your last statement added. What you had before doesn't change."
+    ),
+    # Opérations.
+    "{n} opération": "{n} transaction",
+    "{n} opérations": "{n} transactions",
+    "{operations} · Total : {amount}": "{operations} · Total: {amount}",
+    "Afficher la suite ({n})": "Show more ({n})",
+    "Chercher une opération": "Search transactions",
+    "Tous les mois": "All months",
+    "Toutes les catégories": "All categories",
+    "Tous les comptes": "All accounts",
+    "Aucune opération ne correspond.": "No transaction matches.",
+    "Ranger dans « {category} » :": "File under “{category}”:",
+    "Les {n} opérations de ce marchand, et les suivantes": (
+        "This merchant's {n} transactions, and the next ones"
+    ),
+    "Seulement celle-ci": "Only this one",
+    "Effacer {name}": "Erase {name}",
+    "Effacer cette opération ?": "Erase this transaction?",
+    "{label}, {amount}. Elle disparaîtra d'Iris. Rien ne change dans ta banque.": (
+        "{label}, {amount}. It will disappear from Iris. Nothing changes at your bank."
+    ),
+    # Budget.
+    "Budget de chaque mois": "Monthly budget",
+    "Écris ce que tu veux dépenser au plus. Vide une case pour ne plus en avoir.": (
+        "Write the most you want to spend. Empty a box to stop having one."
+    ),
+    "Écris un montant au-dessus de zéro, comme 250 ou 49,90. L'ancien n'a pas changé.": (
+        "Write an amount above zero, such as 250 or 49.90. The old one hasn't changed."
+    ),
+    "Budget : {name}": "Budget: {name}",
+    "Total des budgets": "Total budget",
+    "Dépassement": "Overspent",
+    "Dépensé sur ces budgets": "Spent from these budgets",
+    "Seulement dans les catégories qui ont un budget.": (
+        "Only in the categories that have a budget."
+    ),
+    "reste {amount}": "{amount} left",
+    "{n} opération à classer": "{n} transaction to sort",
+    "{n} opérations à classer": "{n} transactions to sort",
+    "Tant que tu ne les as pas classées, elles ne comptent dans aucun budget.": (
+        "Until you sort them, they don't count towards any budget."
+    ),
+    "Les classer": "Sort them",
+    # Échéances.
+    "Ajouter une échéance": "Add a due date",
+    "Modifier une échéance": "Edit a due date",
+    "Tes échéances": "Your due dates",
+    "À payer dans les 60 jours": "To pay in the next 60 days",
+    "Les 60 prochains jours": "The next 60 days",
+    "Iris repère les prélèvements qui reviennent dans tes opérations, et ajoute les échéances que "
+    "tu entres toi-même. Il ne paie rien à ta place.": (
+        "Iris spots the direct debits that come back in your transactions, and adds the due dates "
+        "you enter yourself. It never pays anything for you."
+    ),
+    "{n} paiement": "{n} payment",
+    "{n} paiements": "{n} payments",
+    "sans compter {n} montant variable": "not counting {n} variable amount",
+    "sans compter {n} montants variables": "not counting {n} variable amounts",
+    "montant variable": "variable amount",
+    "vu {n} fois": "seen {n} times",
+    "Ne plus l'annoncer": "Stop announcing it",
+    "Ne plus annoncer ce prélèvement ?": "Stop announcing this direct debit?",
+    "Iris n'annoncera plus « {name} ». Le prélèvement, lui, continue : pour l'arrêter, il faut le "
+    "demander à ta banque ou au marchand.": (
+        "Iris will no longer announce “{name}”. The direct debit itself goes on: to stop it, ask "
+        "your bank or the merchant."
+    ),
+    "Retirer cette échéance ?": "Remove this due date?",
+    "Iris n'annoncera plus « {name} ». Rien ne change dans ta banque.": (
+        "Iris will no longer announce “{name}”. Nothing changes at your bank."
+    ),
+    "Nom": "Name",
+    "Date": "Date",
+    "Revient": "Repeats",
+    "Montant, si tu le connais": "Amount, if you know it",
+    "Impôt sur le revenu": "Income tax",
+    "Une seule fois": "Only once",
+    "Chaque mois": "Every month",
+    "Tous les 3 mois": "Every 3 months",
+    "Chaque année": "Every year",
+    "Donne-lui un nom, comme « Impôt sur le revenu ».": "Give it a name, such as “Income tax”.",
+    "Écris un montant au-dessus de zéro, comme 250 ou 49,90. Ou laisse la case vide.": (
+        "Write an amount above zero, such as 250 or 49.90. Or leave the box empty."
+    ),
+    "Choisis la devise.": "Choose the currency.",
+    "Cette date est déjà passée : choisis-en une à venir.": (
+        "This date has already passed: choose one to come."
+    ),
+    # Comptes.
+    "Tes comptes": "Your accounts",
+    "Solde total": "Total balance",
+    "La somme des soldes que tes relevés donnent. Iris n'a pas accès à ta banque.": (
+        "The sum of the balances your statements give. Iris has no access to your bank."
+    ),
+    "Solde inconnu : {names}": "Unknown balance: {names}",
+    "solde inconnu": "unknown balance",
+    "solde du {day}": "balance on {day}",
+    "au {day}": "on {day}",
+    "Ces soldes ne sont pas tous du même jour.": "These balances are not all from the same day.",
+    "Renommer": "Rename",
+    "Renommer un compte": "Rename an account",
+    "Nom du compte": "Account name",
+    "Donne un nom à ce compte.": "Give this account a name.",
+    "Effacer ce compte ?": "Erase this account?",
+    "Iris effacera « {name} » et toutes ses opérations. Rien ne change dans ta banque.": (
+        "Iris will erase “{name}” and all its transactions. Nothing changes at your bank."
+    ),
+    "Tes comptes sont chiffrés sur ce PC, et ne le quittent jamais.": (
+        "Your accounts are encrypted on this PC, and never leave it."
+    ),
+    "Tout effacer": "Erase everything",
+    "Tout effacer ?": "Erase everything?",
+    "Iris effacera pour de bon tes comptes, tes opérations, ton budget et tes échéances. Tu ne "
+    "pourras pas revenir en arrière. Rien ne change dans ta banque.": (
+        "Iris will erase your accounts, transactions, budget and due dates for good. You won't be "
+        "able to undo it. Nothing changes at your bank."
+    ),
+    # Relevé qui ne donne rien.
+    "Choisir un autre fichier": "Choose another file",
+    "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait tout. "
+    "Exporte une période plus courte.": (
+        "This file is too long to be read in full, and one missed transaction would make "
+        "everything wrong. Export a shorter period."
+    ),
+    "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, exporte la liste "
+    "des opérations de ton compte en CSV ou en Excel, puis réessaie.": (
+        "Iris found no transactions in this file. On your bank's website, export the list of your "
+        "account's transactions as CSV or Excel, then try again."
+    ),
+    # Relevé à vérifier : comprendre ses colonnes.
+    "Rien n'est encore enregistré.": "Nothing is saved yet.",
+    "03/04, c'est le 3 avril ou le 4 mars ?": "Is 03/04 the 3rd of April or the 4th of March?",
+    "Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}": (
+        "Your statement doesn't say. Here are some dates written in it: {dates}"
+    ),
+    "Le 3 avril": "3 April",
+    "Le 4 mars": "4 March",
+    "À quoi sert chaque colonne ?": "What is each column for?",
+    "Dis à Iris où sont la date, la description et le montant. Il lira ton relevé à nouveau, sans "
+    "rien enregistrer.": (
+        "Tell Iris where the date, the description and the amount are. It will read your statement "
+        "again, without saving anything."
+    ),
+    "Colonne {n}": "Column {n}",
+    "Rôle de la colonne : {name}": "Role of the column: {name}",
+    "Relire": "Read again",
+    "Les colonnes ne vont pas ?": "Are the columns wrong?",
+    "Description": "Description",
+    "Suite de la description": "Rest of the description",
+    "Montant": "Amount",
+    "Argent sorti (débit)": "Money out (debit)",
+    "Argent entré (crédit)": "Money in (credit)",
+    "Sens : débit ou crédit": "Direction: debit or credit",
+    "Frais en plus du montant": "Fees on top of the amount",
+    "État : fait, en attente, annulé": "Status: done, pending, cancelled",
+    "Solde du compte": "Account balance",
+    "Nom ou numéro du compte": "Account name or number",
+    "Référence de la banque": "Bank reference",
+    "Ne sert pas": "Not used",
+    "Choisis au moins la colonne de la date, et celle du montant.": (
+        "Choose at least the date column and the amount column."
+    ),
+    "Deux colonnes ont le même rôle : « {role} ». Garde la bonne, et choisis « Ne sert pas » pour "
+    "l'autre.": (
+        "Two columns have the same role: “{role}”. Keep the right one, and choose “Not used” for "
+        "the other."
+    ),
+    # Relevé à vérifier : où l'enregistrer, et ses totaux.
+    "Où enregistrer ces opérations ?": "Where should these transactions go?",
+    "Compte écrit dans le relevé : {name}": "Account named in the statement: {name}",
+    "Nouveau compte": "New account",
+    "Nom du nouveau compte": "Name of the new account",
+    "Compte courant": "Current account",
+    "Livret A": "Savings account",
+    "Choisis le compte où ranger ces opérations.": (
+        "Choose the account where these transactions belong."
+    ),
+    "Choisis la devise de ce compte.": "Choose this account's currency.",
+    "du {first} au {last}": "from {first} to {last}",
+    "Argent entré": "Money in",
+    "Argent sorti": "Money out",
+    "Contrôle du solde": "Balance check",
+    "Juste": "Correct",
+    "Écart de solde": "Balance gap",
+    "Solde final : {amount}": "Final balance: {amount}",
+    "Le solde de départ et ces opérations donnent le solde d'arrivée, au centime près.": (
+        "The opening balance and these transactions give the closing balance, to the cent."
+    ),
+    "C'est l'écart avec le solde écrit par ta banque : une ligne manque, ou se lit mal. Compare "
+    "avec ton relevé.": (
+        "This is the gap with the balance your bank wrote: a line is missing, or misread. Compare "
+        "with your statement."
+    ),
+    "Impossible à vérifier : ce relevé ne donne pas ses soldes. Compare toi-même ces totaux avec "
+    "ceux de ta banque.": (
+        "Impossible to check: this statement doesn't give its balances. Compare these totals with "
+        "your bank's yourself."
+    ),
+    "{n} ligne n'est pas comptée ici : le relevé ne dit pas si l'argent entre ou sort.": (
+        "{n} line isn't counted here: the statement doesn't say whether the money comes in or goes "
+        "out."
+    ),
+    "{n} lignes ne sont pas comptées ici : le relevé ne dit pas si l'argent entre ou sort.": (
+        "{n} lines aren't counted here: the statement doesn't say whether the money comes in or "
+        "goes out."
+    ),
+    "{n} opération déjà enregistrée, laissée de côté.": "{n} transaction already saved, left out.",
+    "{n} opérations déjà enregistrées, laissées de côté.": (
+        "{n} transactions already saved, left out."
+    ),
+    "{n} opération en attente ou annulée, laissée de côté.": (
+        "{n} pending or cancelled transaction, left out."
+    ),
+    "{n} opérations en attente ou annulées, laissées de côté.": (
+        "{n} pending or cancelled transactions, left out."
+    ),
+    # Relevé à vérifier : ses lignes.
+    "{n} ligne à vérifier": "{n} line to check",
+    "{n} lignes à vérifier": "{n} lines to check",
+    "Compare avec ton relevé, et coche celles qui sont justes.": (
+        "Compare with your statement, and tick the ones that are right."
+    ),
+    "Tout cet argent sort": "All this money goes out",
+    "Tout cet argent entre": "All this money comes in",
+    "L'argent sort": "Money goes out",
+    "L'argent entre": "Money comes in",
+    "Sans libellé": "No description",
+    "date illisible": "unreadable date",
+    "montant illisible": "unreadable amount",
+    "Iris n'arrive pas à lire sa date : cette ligne ne peut pas être enregistrée.": (
+        "Iris can't read its date: this line can't be saved."
+    ),
+    "Iris n'arrive pas à lire son montant : cette ligne ne peut pas être enregistrée.": (
+        "Iris can't read its amount: this line can't be saved."
+    ),
+    "Ce montant se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 "
+    "dans un autre. Compare avec ton relevé.": (
+        "This amount can be read in two ways: “1,234” is over a thousand in one country, and a "
+        "little over 1 in another. Compare with your statement."
+    ),
+    "Le relevé ne dit pas si cet argent entre ou sort.": (
+        "The statement doesn't say whether this money comes in or goes out."
+    ),
+    "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
+    "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
+    "seulement si c'en est une autre.": (
+        "A transaction of the same amount, on a nearby date, is already saved. Tick this one only "
+        "if it is a different one."
+    ),
+    "{n} ligne bien lue": "{n} line read correctly",
+    "{n} lignes bien lues": "{n} lines read correctly",
+    "Elles seront enregistrées. Décoche celles dont tu ne veux pas.": (
+        "They will be saved. Untick the ones you don't want."
+    ),
+    "{n} ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée.": (
+        "{n} line to check isn't ticked: it won't be saved."
+    ),
+    "{n} lignes à vérifier ne sont pas cochées : elles ne seront pas enregistrées.": (
+        "{n} lines to check aren't ticked: they won't be saved."
+    ),
+    "Réponds d'abord à la question sur les dates.": "Answer the question about dates first.",
+    "Aucune opération à enregistrer.": "No transaction to save.",
+    "Enregistrer {n} opération": "Save {n} transaction",
+    "Enregistrer {n} opérations": "Save {n} transactions",
+}

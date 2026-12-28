@@ -8,18 +8,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from shared.i18n import tr
 from shared.launcher.company_page import CompanyPage
 from shared.launcher.economy_page import EconomyPage
-from shared.launcher.fit_row import FitRow
 from shared.launcher.holdings_page import DISCLAIMER as HOLDINGS_DISCLAIMER
 from shared.launcher.holdings_page import HoldingsPage
 from shared.launcher.ideas_page import CURRENCY_LABELS, DISCLAIMER, IdeasPage
@@ -40,6 +34,7 @@ from shared.launcher.plugins_page import PluginsPage
 from shared.launcher.price_page import FUND, PricePage, Title
 from shared.launcher.securities_controls import PortfolioControls, SecurityItem
 from shared.launcher.securities_page import SecuritiesPage
+from shared.launcher.tabs import build_tabs
 from shared.launcher.trends_page import TrendsPage
 from shared.launcher.widgets import (
     build_module_breadcrumb,
@@ -47,7 +42,6 @@ from shared.launcher.widgets import (
     make_choice_button,
     make_icon_badge,
     make_label,
-    make_line,
     make_paragraph,
     make_status_pill,
     scroll_area_of,
@@ -59,7 +53,6 @@ from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
 _NAME = "Portfolio"
-_TAB_GAP_PX = 20
 _OVERVIEW = "Vue d'ensemble"
 UPDATE_NOTICE = (
     "Les nouvelles données sont écrites pour une version plus récente d'Iris. Mets Iris à jour : "
@@ -237,19 +230,7 @@ class PortfolioScreen(QWidget):
         )
 
     def _build_tabs(self, chosen: str) -> QWidget:
-        tabs = QWidget()
-        layout = QVBoxLayout(tabs)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        # Sur deux lignes quand la fenêtre est étroite.
-        row = FitRow(_TAB_GAP_PX, [0] * len(TABS), line_gap=0)
-        for title in TABS:
-            tab = _make_tab(self._theme, tr(title), title == chosen)
-            tab.clicked.connect(lambda _=False, title=title: self._open(title))
-            row.addWidget(tab)
-        layout.addLayout(row)
-        layout.addWidget(make_line(self._theme))
-        return tabs
+        return build_tabs(self._theme, TABS, chosen, self._open)
 
     def _show_header(self) -> None:
         self._header = swap_widget(self._layout, self._header, self._build_header())
@@ -302,19 +283,3 @@ class PortfolioScreen(QWidget):
 
 def _title_of(known: SecurityItem) -> Title:
     return Title(known.isin, known.name, known.kind, known.income)
-
-
-def _make_tab(theme: Theme, text: str, is_chosen: bool) -> QPushButton:
-    """Titre d'onglet, souligné quand sa page est affichée."""
-    tab = QPushButton(text)
-    tab.setCursor(Qt.CursorShape.PointingHandCursor)
-    tab.setCheckable(True)
-    tab.setChecked(is_chosen)
-    color, underline = (theme.teal, theme.teal) if is_chosen else (theme.slate_600, "transparent")
-    tab.setStyleSheet(
-        "QPushButton { border: none; background: transparent; padding: 8px 2px;"
-        f" border-bottom: 2px solid {underline}; color: {color}; font-size: 13px;"
-        " font-weight: 600; }"
-        f"QPushButton:hover {{ color: {theme.teal}; }}"
-    )
-    return tab

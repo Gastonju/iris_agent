@@ -1,0 +1,220 @@
+"""Les mots du Finance Tracker : ceux de chaque code du module, d'un montant, d'un délai.
+
+La fenêtre ne connaît pas les `StrEnum` du module : un test vérifie qu'aucun code n'est oublié ici.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal
+
+from shared.i18n import long_date, month_and_year, tr
+from shared.launcher import holdings_import
+from shared.launcher.fund_cards import currency_name
+from shared.launcher.ideas_page import money, number
+
+NAME = "Finance Tracker"
+# Textes sources en français, à traduire avec `tr()`.
+OVERVIEW, OPERATIONS, BUDGET = "Vue d'ensemble", "Opérations", "Budget"
+DUES, ACCOUNTS = "Échéances", "Comptes"
+# Titre de chaque onglet. Le premier s'ouvre d'abord.
+TABS = (OVERVIEW, OPERATIONS, BUDGET, DUES, ACCOUNTS)
+
+READING, LOCKED, EMPTY, READY = "reading", "locked", "empty", "ready"
+
+_INCOME, _INTERNAL, TO_SORT = "income", "internal", "to_sort"
+CATEGORY_LABELS = {
+    "groceries": "Courses",
+    "housing": "Logement",
+    "transport": "Transport",
+    "outings": "Sorties et restaurants",
+    "shopping": "Shopping",
+    "subscriptions": "Abonnements",
+    "health": "Santé",
+    "education": "Études",
+    "travel": "Voyages",
+    "insurance": "Assurances",
+    "taxes": "Impôts",
+    "bank_fees": "Frais bancaires",
+    "cash": "Retraits d'espèces",
+    "other": "Divers",
+    _INCOME: "Revenus",
+    _INTERNAL: "Entre tes comptes",
+    TO_SORT: "À classer",
+}
+# Celles qui peuvent avoir un budget, puis celles que la personne peut choisir.
+SPENDING = tuple(code for code in CATEGORY_LABELS if code not in (_INCOME, _INTERNAL, TO_SORT))
+CHOICES = (*SPENDING, _INCOME, _INTERNAL)
+
+DAY, AMOUNT, DEBIT, CREDIT, DETAIL, IGNORED = (
+    "day",
+    "amount",
+    "debit",
+    "credit",
+    "detail",
+    "ignored",
+)
+ROLE_LABELS = {
+    DAY: "Date",
+    "label": "Description",
+    DETAIL: "Suite de la description",
+    AMOUNT: "Montant",
+    DEBIT: "Argent sorti (débit)",
+    CREDIT: "Argent entré (crédit)",
+    "side": "Sens : débit ou crédit",
+    "fee": "Frais en plus du montant",
+    "status": "État : fait, en attente, annulé",
+    "balance": "Solde du compte",
+    "currency": "Devise",
+    "account": "Nom ou numéro du compte",
+    "reference": "Référence de la banque",
+    IGNORED: "Ne sert pas",
+}
+
+NOTHING_FOUND = "nothing_found"
+# Pourquoi un fichier ne donne rien. Une banque et un courtier ont les mêmes ennuis, sauf deux.
+PROBLEM_TEXTS = {
+    **holdings_import.PROBLEM_TEXTS,
+    "too_long": (
+        "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait "
+        "tout. Exporte une période plus courte."
+    ),
+    NOTHING_FOUND: (
+        "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, exporte la "
+        "liste des opérations de ton compte en CSV ou en Excel, puis réessaie."
+    ),
+}
+
+NO_SIGN = "no_sign"
+# Ce qu'il faut vérifier sur une ligne, et pourquoi.
+DOUBT_TEXTS = {
+    "no_day": "Iris n'arrive pas à lire sa date : cette ligne ne peut pas être enregistrée.",
+    "no_amount": "Iris n'arrive pas à lire son montant : cette ligne ne peut pas être enregistrée.",
+    "two_readings": (
+        "Ce montant se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 "
+        "dans un autre. Compare avec ton relevé."
+    ),
+    NO_SIGN: "Le relevé ne dit pas si cet argent entre ou sort.",
+    "later": "Sa date n'est pas encore arrivée : vérifie-la.",
+}
+
+# Une ligne lue est-elle déjà enregistrée ?
+NEW, SAVED, MAYBE = "new", "saved", "maybe"
+MAYBE_TEXT = (
+    "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
+    "seulement si c'en est une autre."
+)
+
+RIGHT, WRONG, IMPOSSIBLE = "right", "wrong", "impossible"
+# Solde de départ + opérations = solde d'arrivée ?
+CHECK_TEXTS = {
+    RIGHT: "Le solde de départ et ces opérations donnent le solde d'arrivée, au centime près.",
+    WRONG: (
+        "C'est l'écart avec le solde écrit par ta banque : une ligne manque, ou se lit mal. "
+        "Compare avec ton relevé."
+    ),
+    IMPOSSIBLE: (
+        "Impossible à vérifier : ce relevé ne donne pas ses soldes. Compare toi-même ces totaux "
+        "avec ceux de ta banque."
+    ),
+}
+
+ONCE, YEARLY = "once", "yearly"
+REPEAT_LABELS = {
+    ONCE: "Une seule fois",
+    "monthly": "Chaque mois",
+    "quarterly": "Tous les 3 mois",
+    YEARLY: "Chaque année",
+}
+
+# Proposées quand rien ne dit la devise : celles d'Europe d'abord.
+CURRENCIES = (
+    *("EUR", "GBP", "CHF", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "TRY"),
+    *("USD", "CAD", "MAD", "DZD", "TND", "XOF", "XAF", "JPY", "CNY", "INR", "BRL", "AUD"),
+)
+_RARER_CURRENCIES = {
+    "PLN": "Zloty",
+    "CZK": "Couronne tchèque",
+    "HUF": "Forint",
+    "RON": "Leu roumain",
+    "TRY": "Livre turque",
+    "MAD": "Dirham marocain",
+    "DZD": "Dinar algérien",
+    "TND": "Dinar tunisien",
+    "XOF": "Franc CFA d'Afrique de l'Ouest",
+    "XAF": "Franc CFA d'Afrique centrale",
+}
+
+
+def category_name(code: str) -> str:
+    """Nom d'une catégorie, dans la langue de la personne."""
+    return tr(CATEGORY_LABELS[code])
+
+
+def currency_text(code: str) -> str:
+    """Nom d'une devise, ou ses trois lettres si elle est encore plus rare."""
+    return tr(_RARER_CURRENCIES[code]) if code in _RARER_CURRENCIES else currency_name(code)
+
+
+def amount_text(amount: Decimal, currency: str, *, signed: bool = False) -> str:
+    """Montant exact, avec sa devise si elle est connue.
+
+    Args:
+        amount: Le montant.
+        currency: Ses trois lettres, vide si personne ne l'a encore dite.
+        signed: Écrit aussi le signe d'une entrée d'argent.
+    """
+    # « 1,234 », ou un dinar tunisien : sans sa troisième décimale, ce serait un autre montant.
+    value, decimals = float(amount), 2 if amount == round(amount, 2) else 3
+    if not currency:
+        return number(value, decimals, signed=signed)
+    return money(value, currency, decimals, signed=signed)
+
+
+def counted(count: int, one: str, many: str) -> str:
+    """Un nombre et ce qu'il compte, accordés, comme « 3 000 opérations ».
+
+    Args:
+        count: Le nombre.
+        one: Phrase pour un seul (texte source en français, avec `{n}`).
+        many: Phrase pour plusieurs.
+    """
+    return tr(one if count == 1 else many).format(n=number(count, 0))
+
+
+def month_title(month: date) -> str:
+    """Mois en toutes lettres, avec une majuscule : « Décembre 2026 »."""
+    name = month_and_year(month)
+    return name[:1].upper() + name[1:]
+
+
+def until_text(until: date | None) -> str:
+    """Jusqu'où vont les chiffres d'un mois incomplet. Vide s'il est complet."""
+    return tr("Chiffres jusqu'au {day}").format(day=long_date(until)) if until else ""
+
+
+def missing_text(names: Sequence[str]) -> str:
+    """Prévient qu'il manque le relevé de certains comptes. Vide s'il n'en manque aucun."""
+    if not names:
+        return ""
+    return tr(
+        "Il manque sans doute le relevé de ce mois pour : {names}. Ces chiffres sont donc "
+        "incomplets."
+    ).format(names=", ".join(names))
+
+
+def over_text(excess: Decimal, currency: str) -> str:
+    """De combien un budget est dépassé, en clair."""
+    return tr("dépassé de {amount}").format(amount=amount_text(excess, currency))
+
+
+def due_amount(amount: Decimal | None, currency: str) -> str:
+    """Montant d'un paiement attendu, ou « montant variable » s'il n'est pas connu."""
+    return tr("montant variable") if amount is None else amount_text(amount, currency)
+
+
+def when_text(day: date, today: date) -> str:
+    """Délai avant un jour à venir : « aujourd'hui », « demain », « dans 3 jours »."""
+    days = (day - today).days
+    return tr({0: "aujourd'hui", 1: "demain"}.get(days, "dans {n} jours")).format(n=days)
