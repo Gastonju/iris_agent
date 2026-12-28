@@ -3194,10 +3194,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Onglet « Économie » (shared/launcher/economy_page.py)
     (
         "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas à "
-        "deviner la suite. Les évolutions et les écarts de taux sont calculés par Iris."
+        "deviner la suite. Les évolutions et les écarts sont calculés par Iris."
     ): (
         "Official figures everyone already knows: they help you understand, not guess what comes "
-        "next. Changes and gaps in rates are calculated by Iris."
+        "next. Changes and gaps are calculated by Iris."
     ),
     "Taux à 10 ans · {zone}": "10-year rate · {zone}",
     (
@@ -3329,65 +3329,27 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "À gauche : moins acheteurs que d'habitude. À droite : plus.": (
         "Left: buying less than usual. Right: buying more."
     ),
-    "Aucun sujet suivi n'est dans ce cas cette semaine.": (
-        "No topic followed is in this case this week."
+    "Cette semaine, ils ne penchent nulle part beaucoup plus que d'habitude.": (
+        "This week, they are not leaning much further than usual anywhere."
+    ),
+    "L'énergie en réserve aux États-Unis": "Energy in storage in the United States",
+    "Comparée à la moyenne des cinq années d'avant, à la même date.": (
+        "Compared with the average of the five previous years, at the same time of year."
     ),
     (
-        "Gaz en réserve aux États-Unis au {day} : {gap} de plus que d'habitude à cette date. Une "
-        "réserve pleine pèse souvent sur le prix."
+        "Quand il y a bien plus de gaz ou de pétrole en réserve que d'habitude, son prix a souvent "
+        "tendance à baisser. Quand il y en a bien moins, à monter. C'est une habitude, pas une "
+        "annonce. La réserve d'urgence est à part : l'État la remplit ou la vide quand il le "
+        "décide, pour le cas où le pétrole viendrait à manquer."
     ): (
-        "Gas in storage in the United States on {day}: {gap} more than usual at this date. Full "
-        "storage often weighs on the price."
+        "When far more gas or oil than usual is in storage, its price often tends to fall. When "
+        "there is far less, it tends to rise. This is a habit, not a forecast. The emergency "
+        "reserve is different: the government fills or empties it when it decides to, in case "
+        "oil runs short."
     ),
-    (
-        "Gaz en réserve aux États-Unis au {day} : {gap} de moins que d'habitude à cette date. Une "
-        "réserve basse soutient souvent le prix."
-    ): (
-        "Gas in storage in the United States on {day}: {gap} less than usual at this date. Low "
-        "storage often supports the price."
-    ),
-    "Gaz en réserve aux États-Unis au {day} : comme d'habitude à cette date.": (
-        "Gas in storage in the United States on {day}: as usual at this date."
-    ),
-    (
-        "Pétrole brut en réserve chez les sociétés américaines au {day} : {gap} de plus que "
-        "d'habitude à cette date. Une réserve pleine pèse souvent sur le prix."
-    ): (
-        "Crude oil held by American companies on {day}: {gap} more than usual at this date. Full "
-        "storage often weighs on the price."
-    ),
-    (
-        "Pétrole brut en réserve chez les sociétés américaines au {day} : {gap} de moins que "
-        "d'habitude à cette date. Une réserve basse soutient souvent le prix."
-    ): (
-        "Crude oil held by American companies on {day}: {gap} less than usual at this date. Low "
-        "storage often supports the price."
-    ),
-    (
-        "Pétrole brut en réserve chez les sociétés américaines au {day} : comme d'habitude à cette "
-        "date."
-    ): "Crude oil held by American companies on {day}: as usual at this date.",
-    (
-        "Réserve d'urgence de pétrole de l'État américain au {day} : {gap} de plus que la moyenne "
-        "des cinq dernières années. L'État la garde pour le cas où le pétrole viendrait à manquer."
-    ): (
-        "Emergency oil reserve of the American government on {day}: {gap} more than the average "
-        "of the last five years. The government keeps it in case oil runs short."
-    ),
-    (
-        "Réserve d'urgence de pétrole de l'État américain au {day} : {gap} de moins que la moyenne "
-        "des cinq dernières années. L'État la garde pour le cas où le pétrole viendrait à manquer."
-    ): (
-        "Emergency oil reserve of the American government on {day}: {gap} less than the average "
-        "of the last five years. The government keeps it in case oil runs short."
-    ),
-    (
-        "Réserve d'urgence de pétrole de l'État américain au {day} : comme d'habitude à cette "
-        "date. L'État la garde pour le cas où le pétrole viendrait à manquer."
-    ): (
-        "Emergency oil reserve of the American government on {day}: as usual at this date. The "
-        "government keeps it in case oil runs short."
-    ),
+    "Gaz naturel": "Natural gas",
+    "Pétrole brut, hors réserve de l'État": "Crude oil, outside the government reserve",
+    "Pétrole brut, réserve d'urgence de l'État": "Crude oil, government emergency reserve",
     "Les paris des fonds spéculatifs": "Hedge funds' bets",
     "La croissance des pays": "Growth by country",
     "Dernière année complète connue. Ce que tout le monde attend est déjà dans les prix.": (

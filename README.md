@@ -306,7 +306,8 @@ L'onglet « Économie » (`shared/launcher/economy_page.py`, `modules/portfolio/
 
 - **Taux** : ce que rapporte l'argent prêté aux États, dans la zone euro et aux États-Unis, à trois mois, deux ans et dix ans, comparé à l'an dernier (Banque centrale européenne, Trésor américain).
 - **Hausse des prix** : zone euro, cinq pays européens et États-Unis (Eurostat, BLS). **Croissance** : quinze pays (Banque mondiale).
-- **Paris des fonds** : ce que les fonds spéculatifs ont acheté ou vendu à terme sur sept matières premières et huit monnaies, comparé à leurs trois dernières années (CFTC). Un camp très chargé est une mise en garde, jamais une annonce ; elle est rappelée dans le détail de la tendance. **Gaz et pétrole en réserve** aux États-Unis, chaque semaine, comparés à la moyenne des cinq années d'avant (EIA) : le gaz, le pétrole brut des sociétés, et la réserve d'urgence de l'État.
+- **Paris des fonds** : ce que les fonds spéculatifs ont acheté ou vendu à terme sur sept matières premières et huit monnaies, comparé à leurs trois dernières années (CFTC). Un camp très chargé est une mise en garde, jamais une annonce ; elle est rappelée dans le détail de la tendance.
+- **Énergie en réserve** aux États-Unis, chaque semaine (EIA) : une barre pour le gaz, une pour le pétrole brut hors réserve de l'État, une pour la réserve d'urgence que l'État garde, chacune comparée à la moyenne des cinq années d'avant à la même date.
 - **Limites** : chaque chiffre a sa date, et disparaît s'il devient trop vieux. Il manque les prix à terme et les taux des autres pays, faute de source gratuite utilisable pour tout le monde.
 
 L'onglet « Jeunes sociétés » (`shared/launcher/young_page.py`, `scripts/market_data/young_companies.py`) montre des sociétés à surveiller, à part des sociétés à étudier. Il est préparé chaque nuit, sans IA.

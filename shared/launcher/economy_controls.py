@@ -155,11 +155,6 @@ class StorageItem(Protocol):
         """Écart avec la moyenne des cinq années d'avant."""
         ...
 
-    @property
-    def fullness(self) -> str:
-        """Où elle en est, parmi `economy_page.STORAGE_TEXTS`."""
-        ...
-
 
 class EconomyBookItem(Protocol):
     """Tous les chiffres. Une partie est vide si sa source n'a pas répondu."""

@@ -15,8 +15,6 @@ from modules.portfolio.entities.trend import Topic
 _CLEAR_MOVE = 0.0025
 # Neuf semaines sur dix des trois dernières années étaient moins extrêmes.
 _CROWDED = 0.9
-# Un écart plus petit ne dit rien : celui du pétrole bouge d'autant en une semaine ordinaire.
-_CLEAR_GAP = 0.01
 
 
 class Zone(StrEnum):
@@ -43,14 +41,6 @@ class Crowd(StrEnum):
 
     MORE_BUYING = "more_buying"
     LESS_BUYING = "less_buying"
-    USUAL = "usual"
-
-
-class Fullness(StrEnum):
-    """Où en est une réserve, comparée à d'habitude à la même date."""
-
-    MORE = "more"
-    LESS = "less"
     USUAL = "usual"
 
 
@@ -149,13 +139,6 @@ class Storage:
 
     day: date
     from_usual: float
-
-    @property
-    def fullness(self) -> Fullness:
-        """Plus pleine, moins pleine, ou comme d'habitude."""
-        if abs(self.from_usual) < _CLEAR_GAP:
-            return Fullness.USUAL
-        return Fullness.MORE if self.from_usual > 0 else Fullness.LESS
 
 
 @dataclass(frozen=True)
