@@ -1,0 +1,443 @@
+"""Onglet « Demander » d'Autonomous Actions : la demande, et les fiches qu'Iris en tire."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from itertools import pairwise
+from typing import NamedTuple
+
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QTextCursor
+from PySide6.QtWidgets import (
+    QApplication,
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QVBoxLayout,
+    QWidget,
+)
+
+from shared.actions import (
+    MAX_REQUEST_CHARS,
+    Action,
+    Booking,
+    BookingKind,
+    Message,
+    NewEvent,
+    NewTask,
+    Step,
+    StepStatus,
+)
+from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
+from shared.i18n import tr
+from shared.launcher.actions_controls import ActionsControls
+from shared.launcher.actions_fields import (
+    TextBox,
+    breakable,
+    make_main_button,
+    make_plain_button,
+    on_one_line,
+)
+from shared.launcher.actions_step_card import StepCard
+from shared.launcher.actions_voice_zone import VoiceZone
+from shared.launcher.fit_row import FitRow
+from shared.launcher.widgets import (
+    Card,
+    build_message_card,
+    fill_card,
+    make_label,
+    make_paragraph,
+    scroll_area_of,
+    swap_widget,
+)
+from shared.module_status import ModuleStatus
+from shared.ui_theme.theme import Theme
+
+_GAP_PX = 14
+_DIMMED = 0.45
+# Textes sources en français, à traduire avec `tr()`.
+ACTIONS_AI_TITLE = "Comprendre tes demandes avec l'IA"
+ACTIONS_AI_DESCRIPTION = (
+    "Quand tu envoies une demande, ses mots et les fiches pas encore confirmées partent à l'IA "
+    "(Groq). Jamais tes contacts, ni un numéro ou une adresse rempli dans une fiche. Sans cet "
+    "accord, tu remplis les fiches toi-même."
+)
+EXAMPLES = (
+    "Réserve une table vendredi à 20 h pour deux, et préviens Thomas",
+    "Trouve deux places de cinéma pour samedi soir",
+    "Note le dentiste mardi à 9 h, et ajoute « rendre le devoir » pour lundi",
+)
+# Fiches à remplir soi-même, vides.
+BLANKS: tuple[tuple[str, Action], ...] = (
+    ("Table", Booking(BookingKind.TABLE)),
+    ("Cinéma", Booking(BookingKind.CINEMA)),
+    ("Autre réservation", Booking(BookingKind.OTHER)),
+    ("Message", Message()),
+    ("Évènement", NewEvent()),
+    ("Tâche", NewTask()),
+)
+NOT_UNDERSTOOD = (
+    "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation ou un message, et "
+    "noter un évènement ou une tâche."
+)
+
+
+class AskPage(QWidget):
+    """Se met à jour seule, morceau par morceau : rien de ce qui est tapé n'est perdu."""
+
+    def __init__(
+        self, theme: Theme, actions: ActionsControls, now: Callable[[], datetime], written: str = ""
+    ) -> None:
+        """Construit la page.
+
+        Args:
+            theme: Thème actif.
+            actions: Le module.
+            now: Moment présent.
+            written: Demande tapée avant de quitter la page.
+        """
+        super().__init__()
+        self._theme, self._actions, self._now, self._written = theme, actions, now, written
+        # Reçoit le clavier quand une carte est retirée : la touche Tab repart du haut.
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(_GAP_PX)
+        self._top, self._top_shown = QWidget(), ""
+        self._blanks = self._build_blanks()
+        self._said = make_paragraph("", theme.slate_500, size=12)
+        self._cards: dict[int, StepCard] = {}
+        self._list = QWidget()
+        self._column = QVBoxLayout(self._list)
+        self._column.setContentsMargins(0, 0, 0, 0)
+        self._column.setSpacing(_GAP_PX)
+        self._ready = self._build_ready()
+        for part in (self._top, self._blanks, self._said, self._list, self._ready):
+            self._layout.addWidget(part)
+        self._was_thinking = actions.is_thinking
+        # Une seule fois, après tous les changements d'un même clic.
+        self._reorder = QTimer(self)
+        self._reorder.setSingleShot(True)
+        self._reorder.setInterval(0)
+        self._reorder.timeout.connect(self._order_tabs)
+        self._refresh()
+        actions.changed.connect(self._refresh)
+
+    @property
+    def written(self) -> str:
+        """Demande tapée et pas encore envoyée."""
+        return self._top.written if isinstance(self._top, _RequestCard) else self._written
+
+    # ─── Mise à jour ──────────────────────────────────────────────────────────
+
+    def _refresh(self) -> None:
+        actions = self._actions
+        is_paused = actions.status is ModuleStatus.PAUSED
+        steps, is_thinking = actions.steps, actions.is_thinking
+        self._show_top()
+        if isinstance(self._top, _RequestCard):
+            if is_thinking and not self._was_thinking and _has_keyboard(self):
+                # Un bouton qui s'éteint donnerait le clavier au suivant : la page défilerait.
+                self._top.start_writing()
+            self._top.follow()
+        first_told = self._show_cards(steps)
+        for part in (self._blanks, self._list):
+            _dim(part, is_dimmed=is_thinking)
+        self._blanks.setVisible(not is_paused)
+        self._list.setVisible(not is_paused and bool(steps))
+        # Sans réponse utile, la demande est encore dans le champ.
+        is_unanswered = is_thinking or actions.problem or actions.is_not_understood
+        said = "" if is_paused or is_unanswered or not steps else actions.request
+        self._said.setText(tr("Ta demande : « {request} »").format(request=breakable(said)))
+        self._said.setVisible(bool(said))
+        is_over = bool(steps) and all(step.status is StepStatus.DONE for step in steps)
+        self._ready.setVisible(is_over and not is_paused and not is_thinking)
+        if first_told is not None and self._was_thinking and not is_thinking:
+            self._reveal(first_told)
+        self._was_thinking = is_thinking
+
+    def _show_top(self) -> None:
+        """La demande, ou ce qui empêche d'en faire une."""
+        theme, actions = self._theme, self._actions
+        wanted = "request" if actions.ai_consent_granted else "consent"
+        if actions.status is ModuleStatus.PAUSED:
+            wanted = "pause"
+        if wanted == self._top_shown:
+            return
+        self._written, self._top_shown = self.written, wanted
+        if wanted == "request":
+            request = _RequestCard(theme, actions, self._written)
+            request.rebuilt.connect(self._reorder.start)
+            top: QWidget = request
+        elif wanted == "consent":
+            accept = make_main_button(theme, tr("Accepter"))
+            accept.clicked.connect(lambda: actions.set_ai_consent(True))
+            top = build_message_card(
+                theme, tr(ACTIONS_AI_TITLE), tr(ACTIONS_AI_DESCRIPTION), accept
+            )
+        else:
+            enable = make_main_button(theme, tr("Activer"))
+            enable.clicked.connect(lambda: actions.set_enabled(True))
+            text = tr("Allume-le pour demander, réserver et écrire.")
+            top = build_message_card(theme, tr("Autonomous Actions est en pause"), text, enable)
+        self._top = swap_widget(self._layout, self._top, top)
+        self._reorder.start()
+
+    def _show_cards(self, steps: Sequence[Step]) -> StepCard | None:
+        """Ajoute, met à jour et retire les cartes. Rend la première nouvelle ou corrigée."""
+        kept = {step.id for step in steps}
+        for step_id in [known for known in self._cards if known not in kept]:
+            self._remove(step_id)
+        told = []
+        for place, step in enumerate(steps):
+            if step.id in self._cards:
+                card = self._cards[step.id]
+                if card.follow(step):
+                    told.append(card)
+                continue
+            card = self._cards[step.id] = StepCard(self._theme, self._actions, step, self._now)
+            card.rebuilt.connect(self._reorder.start)
+            self._column.insertWidget(place, card)
+            self._reorder.start()
+            told.append(card)
+        return told[0] if told else None
+
+    def _remove(self, step_id: int) -> None:
+        card = self._cards.pop(step_id)
+        if _has_keyboard(card):
+            # Sinon Qt passe au bouton suivant, et fait défiler la page jusqu'à lui.
+            self.setFocus()
+        self._column.removeWidget(card)
+        card.hide()
+        # Plus tard : le clic qui l'a retirée vient d'un de ses boutons.
+        card.deleteLater()
+
+    def _order_tabs(self) -> None:
+        """Remet la touche Tab dans l'ordre de la page : Qt met les nouvelles cartes à la fin."""
+        cards = [self._cards[one.id] for one in self._actions.steps if one.id in self._cards]
+        parts = (self, self._top, self._blanks, *cards)
+        stops = [stop for part in parts for stop in _tab_stops(part, is_alone=part is self)]
+        for before, after in pairwise(stops):
+            QWidget.setTabOrder(before, after)
+
+    def _reveal(self, card: StepCard, *, is_to_fill: bool = False) -> None:
+        def show() -> None:
+            _scroll_to_top_of(card)
+            if is_to_fill:
+                card.start_filling()
+
+        # Au tour de boucle suivant : la carte n'a pas encore sa hauteur.
+        QTimer.singleShot(0, card, show)
+
+    # ─── Fiches remplies soi-même ─────────────────────────────────────────────
+
+    def _build_blanks(self) -> QWidget:
+        box = QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        title = tr("Ou remplis une fiche toi-même")
+        column.addWidget(make_label(title, color=self._theme.slate_600, size=12, bold=True))
+        row = FitRow(8, [*([0] * len(BLANKS)), 1])
+        for name, blank in BLANKS:
+            button = make_plain_button(self._theme, tr(name))
+            button.setAccessibleName(tr("Nouvelle fiche : {name}").format(name=tr(name)))
+            button.clicked.connect(lambda _=False, blank=blank: self._add(blank))
+            row.addWidget(button)
+        row.addWidget(QWidget())
+        column.addLayout(row)
+        return box
+
+    def _add(self, blank: Action) -> None:
+        step_id = self._actions.add(blank)
+        self._refresh()
+        if step_id in self._cards:
+            self._reveal(self._cards[step_id], is_to_fill=True)
+
+    def _build_ready(self) -> QWidget:
+        theme = self._theme
+        card = Card(bg=theme.green_surface, border=theme.green_surface_border, shadow=False)
+        text = make_paragraph(tr("Tout est prêt"), theme.green_dark, size=15, bold=True)
+        fill_card(card).addWidget(text)
+        return card
+
+
+class _Answer(NamedTuple):
+    """Où en est la dernière demande."""
+
+    is_thinking: bool = False
+    problem: AiProblem | None = None
+    is_not_understood: bool = False
+
+    @property
+    def has_failed(self) -> bool:
+        """Rien n'en est sorti : elle est à corriger, ou à renvoyer."""
+        return self.problem is not None or self.is_not_understood
+
+
+class _RequestCard(Card):
+    """Le champ, le micro, et où en est la réponse."""
+
+    # Des boutons ont changé : l'ordre de la touche Tab est à refaire.
+    rebuilt = Signal()
+
+    def __init__(self, theme: Theme, actions: ActionsControls, written: str) -> None:
+        super().__init__(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        self._theme, self._actions = theme, actions
+        self._layout = fill_card(self, spacing=12)
+        self._layout.addWidget(
+            make_paragraph(tr("Que veux-tu organiser ?"), theme.slate_900, size=15, bold=True)
+        )
+        promise = tr("Iris prépare, tu confirmes : rien ne part sans toi.")
+        self._layout.addWidget(make_paragraph(promise, theme.slate_500, size=12))
+        self._field = TextBox(
+            theme, MAX_REQUEST_CHARS, written, keeps_lines=True, on_enter=self._send
+        )
+        self._field.setPlaceholderText(tr("Exemple : {text}").format(text=tr(EXAMPLES[0])))
+        self._field.setAccessibleName(tr("Ta demande"))
+        self._layout.addWidget(self._field)
+        self._send_button = make_main_button(theme, tr("Envoyer"))
+        self._send_button.clicked.connect(self._send)
+        self._voice = None if actions.voice is None else VoiceZone(theme, actions.voice)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        if self._voice is not None:
+            self._voice.rebuilt.connect(self.rebuilt)
+        row.addWidget(self._voice or QWidget(), 1)
+        row.addWidget(self._send_button, 0, Qt.AlignmentFlag.AlignTop)
+        self._layout.addLayout(row)
+        # Sous le champ : où en est la réponse, ou des exemples si la page est vide.
+        self._answer, self._has_examples = _Answer(), False
+        self._below = QWidget()
+        self._below.hide()
+        self._layout.addWidget(self._below)
+        self._is_awaited = False
+
+    @property
+    def written(self) -> str:
+        """Demande tapée, sauf si elle est en route : le module la garde."""
+        return "" if self._actions.is_thinking and self._is_sent() else self._field.toPlainText()
+
+    def start_writing(self) -> None:
+        """Met le clavier dans le champ."""
+        self._field.setFocus()
+
+    def _is_sent(self) -> bool:
+        return on_one_line(self._field.toPlainText()) == on_one_line(self._actions.request)
+
+    def follow(self) -> None:
+        """Montre où en est la réponse."""
+        actions = self._actions
+        answer = _Answer(actions.is_thinking, actions.problem, actions.is_not_understood)
+        has_examples = not actions.steps
+        if answer == self._answer and has_examples is self._has_examples:
+            return
+        if answer != self._answer:
+            self._follow_request(answer)
+        self._answer, self._has_examples = answer, has_examples
+        self._below = swap_widget(self._layout, self._below, self._build_below(answer))
+        self._below.setVisible(has_examples or answer != _Answer())
+        self.rebuilt.emit()
+
+    def _follow_request(self, answer: _Answer) -> None:
+        """Garde la demande dans le champ, tant qu'Iris n'en a pas tiré de fiches."""
+        if answer.is_thinking:
+            self._is_awaited = True
+        elif self._is_awaited:
+            self._is_awaited = False
+            if not answer.has_failed and self._is_sent():
+                self._field.write("")
+        is_kept = answer.is_thinking or answer.has_failed
+        if is_kept and not self._field.toPlainText().strip():
+            # Dite à voix haute, ou envoyée avant de quitter la page : elle se corrige d'ici.
+            self._field.write(self._actions.request)
+        self._field.setReadOnly(answer.is_thinking)
+        self._send_button.setEnabled(not answer.is_thinking)
+        if self._voice is not None:
+            self._voice.setEnabled(not answer.is_thinking)
+
+    def _build_below(self, answer: _Answer) -> QWidget:
+        theme, box = self._theme, QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        if answer.is_thinking:
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            row.addWidget(
+                make_label(tr("Iris prépare tes fiches…"), color=theme.teal, size=13, bold=True)
+            )
+            stop = make_plain_button(theme, tr("Arrêter"))
+            stop.clicked.connect(self._stop)
+            row.addWidget(stop)
+            row.addStretch(1)
+            column.addLayout(row)
+        elif answer.problem is not None:
+            column.addWidget(make_paragraph(tr(PROBLEM_MESSAGES[answer.problem]), theme.red))
+        elif answer.is_not_understood:
+            column.addWidget(make_paragraph(tr(NOT_UNDERSTOOD), theme.amber_dark))
+        elif self._has_examples:
+            for example in EXAMPLES:
+                button = make_plain_button(theme, tr(example))
+                button.clicked.connect(lambda _=False, text=tr(example): self._try(text))
+                column.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+        return box
+
+    def _try(self, example: str) -> None:
+        """Remplit le champ, sans envoyer : la personne change d'abord les noms et les dates."""
+        self._field.write(example)
+        self.start_writing()
+        self._field.moveCursor(QTextCursor.MoveOperation.End)
+
+    def _send(self) -> None:
+        text = self._field.toPlainText().strip()
+        self.start_writing()
+        if text and not self._actions.is_thinking:
+            self._actions.ask(text)
+
+    def _stop(self) -> None:
+        self._is_awaited = False
+        self.start_writing()
+        self._actions.stop_asking()
+
+
+def _dim(part: QWidget, *, is_dimmed: bool) -> None:
+    """Grise un morceau de page, et le rend inerte."""
+    if part.isEnabled() is not is_dimmed:
+        return
+    part.setEnabled(not is_dimmed)
+    if is_dimmed:
+        effect = QGraphicsOpacityEffect(part)
+        effect.setOpacity(_DIMMED)
+        part.setGraphicsEffect(effect)
+    else:
+        part.setGraphicsEffect(None)  # type: ignore[arg-type]
+
+
+def _has_keyboard(part: QWidget) -> bool:
+    focused = QApplication.focusWidget()
+    return focused is not None and (part is focused or part.isAncestorOf(focused))
+
+
+def _scroll_to_top_of(card: QWidget) -> None:
+    """Montre une carte depuis son titre, si elle dépasse de l'écran."""
+    area = scroll_area_of(card)
+    if area is None or (page := area.widget()) is None:
+        return
+    top, bar = card.mapTo(page, QPoint()).y(), area.verticalScrollBar()
+    if top < bar.value() or top + card.height() > bar.value() + area.viewport().height():
+        bar.setValue(top - _GAP_PX)
+
+
+def _tab_stops(part: QWidget, *, is_alone: bool = False) -> list[QWidget]:
+    """Ce qui prend le clavier dans un morceau de page, sauf dans les fenêtres qu'il ouvre.
+
+    Aucun morceau n'a de `setFocusProxy` : Tab s'y arrêterait aussi, et reviendrait en arrière.
+    """
+    return [
+        child
+        for child in (part, *(() if is_alone else part.findChildren(QWidget)))
+        if child.focusPolicy() != Qt.FocusPolicy.NoFocus
+        and child.focusProxy() is None
+        and child.window() is part.window()
+    ]
