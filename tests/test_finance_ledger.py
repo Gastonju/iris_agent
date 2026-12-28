@@ -83,6 +83,37 @@ def test_starting_over_keeps_the_old_file(tmp_path: Path) -> None:
     assert [path.name for path in tmp_path.iterdir()] == ["mes-comptes.20261229-093000.bin"]
 
 
+def test_erasing_leaves_neither_the_key_nor_the_copies(tmp_path: Path) -> None:
+    vault = FakeVault()
+    file = LedgerFile(tmp_path, vault)
+    file.save(_FULL)
+    file.set_aside(datetime(2026, 12, 29, 9, 30))
+    file.save(_FULL)
+    (tmp_path / "autre.txt").write_text("à un autre module")
+    file.erase()
+    assert [path.name for path in tmp_path.iterdir()] == ["autre.txt"]
+    assert not vault.secrets
+    assert file.load() == Ledger()
+    # Rien à effacer : rien ne se passe.
+    file.erase()
+
+
+def test_a_disk_that_refuses_to_erase_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = LedgerFile(tmp_path, FakeVault())
+    file.save(_FULL)
+
+    def refuse(*_: object, **__: object) -> None:
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        with pytest.raises(LockedFile):
+            file.erase()
+    assert file.load() == _FULL
+
+
 @pytest.mark.parametrize(
     "changes",
     [

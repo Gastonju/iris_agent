@@ -11,6 +11,7 @@ import base64
 import json
 import os
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Generic, TypeVar
@@ -121,6 +122,22 @@ class SealedFile(Generic[_T]):
             return
         except OSError as error:
             raise LockedFile("fichier impossible à déplacer") from error
+
+    def erase(self) -> None:
+        """Efface pour de bon le contenu, sa clé, et les fichiers mis de côté.
+
+        Raises:
+            LockedFile: Le disque refuse, et rien n'a changé.
+        """
+        try:
+            self._path.unlink(missing_ok=True)
+        except OSError as error:
+            raise LockedFile("fichier impossible à effacer") from error
+        # Sans sa clé, une copie que le disque refuserait d'effacer reste illisible pour toujours.
+        self._vault.delete(self._key_name)
+        for copy in self._path.parent.glob(f"{self._path.stem}.*"):
+            with suppress(OSError):
+                copy.unlink()
 
     def _key(self) -> bytes | None:
         saved = self._vault.read(self._key_name)
