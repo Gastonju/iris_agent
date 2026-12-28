@@ -17,15 +17,16 @@ import pytest
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
-from modules.tutor import computer_sound, course_draft, ear_download, sound_queue
+from modules.tutor import computer_sound, course_draft
 from modules.tutor.computer_sound import ComputerSound
 from modules.tutor.course_draft import CourseDraft, DocumentKind, DocumentState
-from modules.tutor.ear import BYTES_PER_S, EAR_FILES, PIECE_S, Ear, EarError, pieces_at_once
-from modules.tutor.ear_download import EarDownload
-from modules.tutor.note_taker import NotesState, NoteTaker, _continued
 from modules.tutor.recording import Recording
-from modules.tutor.sound_queue import SoundQueue
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
+from shared.voice import ear_download, sound_queue
+from shared.voice.ear import BYTES_PER_S, EAR_FILES, PIECE_S, Ear, EarError, pieces_at_once
+from shared.voice.ear_download import EarDownload
+from shared.voice.note_taker import NotesState, NoteTaker, _continued
+from shared.voice.sound_queue import SoundQueue
 from tests._tutor_sound import FakeEar, FakeSound, sound_of, wait_for_threads
 
 _WAIT_MS = 5000
@@ -101,7 +102,7 @@ def test_a_live_video_is_written_as_it_comes_and_a_file_several_pieces_at_a_time
 def test_a_small_computer_is_not_overwhelmed(
     monkeypatch: pytest.MonkeyPatch, cores: int | None, expected: int
 ) -> None:
-    monkeypatch.setattr("modules.tutor.ear.os.cpu_count", lambda: cores)
+    monkeypatch.setattr("shared.voice.ear.os.cpu_count", lambda: cores)
     assert pieces_at_once() == expected
 
 
@@ -117,7 +118,7 @@ def test_the_queue_asks_the_source_to_wait() -> None:
 
 
 def test_a_cut_model_is_not_installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("modules.tutor.ear.EAR_FILES", {"a.txt": 3})
+    monkeypatch.setattr("shared.voice.ear.EAR_FILES", {"a.txt": 3})
     ear = Ear(tmp_path)
     assert not ear.is_installed
     (tmp_path / "a.txt").write_bytes(b"ab")
@@ -141,7 +142,7 @@ def test_an_error_from_the_model_never_leaves_the_writing_stuck(
     def load(directory: Path) -> None:
         raise NoSuchFile(directory)
 
-    monkeypatch.setattr("modules.tutor.ear._load", load)
+    monkeypatch.setattr("shared.voice.ear._load", load)
     with pytest.raises(EarError, match="^NoSuchFile$"):
         Ear(tmp_path).write_down([sound_of(1)])
 
@@ -157,7 +158,7 @@ def test_pieces_are_written_at_the_same_time_and_kept_in_order(
             together.wait()
             return f" {len(wave)} "
 
-    monkeypatch.setattr("modules.tutor.ear._load", lambda directory: Model())
+    monkeypatch.setattr("shared.voice.ear._load", lambda directory: Model())
     ear = Ear(tmp_path)
     assert ear.write_down([]) == [] and ear.is_awake
     assert ear.write_down([bytes(8), bytes(4)]) == ["2", "1"]
@@ -338,7 +339,7 @@ def site(monkeypatch: pytest.MonkeyPatch) -> _Site:
     sizes = {name: len(content) for name, content in _MODEL.items()}
     prints = {name: hashlib.sha256(content).hexdigest() for name, content in _MODEL.items()}
     monkeypatch.setattr(ear_download, "EAR_FILES", sizes)
-    monkeypatch.setattr("modules.tutor.ear.EAR_FILES", sizes)
+    monkeypatch.setattr("shared.voice.ear.EAR_FILES", sizes)
     monkeypatch.setattr(ear_download, "_TOTAL_BYTES", sum(sizes.values()))
     monkeypatch.setattr(ear_download, "_FINGERPRINTS", prints)
     monkeypatch.setattr(

@@ -11,7 +11,7 @@ from threading import Event, Thread
 import httpx
 from PySide6.QtCore import QObject, Signal
 
-from modules.tutor.ear import EAR_FILES, Ear
+from shared.voice.ear import EAR_FILES, Ear
 
 logger = logging.getLogger(__name__)
 

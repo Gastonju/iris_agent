@@ -9,8 +9,8 @@ from threading import Event, Thread
 
 from PySide6.QtCore import QObject, Signal
 
-from modules.tutor.ear import BYTES_PER_S, Ear, EarError
-from modules.tutor.sound_queue import SoundQueue, SoundSource
+from shared.voice.ear import BYTES_PER_S, Ear, EarError
+from shared.voice.sound_queue import SoundQueue, SoundSource
 
 logger = logging.getLogger(__name__)
 

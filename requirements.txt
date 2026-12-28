@@ -12,7 +12,7 @@ Pillow          # conversion mss → PIL pour resize + encode JPEG
 
 # ─── Audio ────────────────────────────────────────────────────────────────────
 pvporcupine
-# Écrit ce que dit un cours, sur l'ordinateur (`modules/tutor/ear.py`). MIT. Épinglé : le modèle
+# Écrit ce que dit un cours, sur l'ordinateur (`shared/voice/ear.py`). MIT. Épinglé : le modèle
 # téléchargé doit rester lisible.
 onnx-asr[cpu]==0.13.0
 numpy           # le son, tel que onnx-asr le demande ; il l'amène déjà. BSD

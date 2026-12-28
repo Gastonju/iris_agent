@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from threading import Event
 
-from modules.tutor.ear import BYTES_PER_S, SAMPLE_BYTES
-from modules.tutor.sound_queue import SoundQueue
+from shared.voice.ear import BYTES_PER_S, SAMPLE_BYTES
+from shared.voice.sound_queue import SoundQueue
 
 _SENTENCE = (
     "Le taux de coupon verse des intérêts au prêteur chaque année, et le prix de l'obligation "

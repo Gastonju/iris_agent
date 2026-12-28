@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, QUrl
 
-from modules.tutor.ear import SAMPLE_RATE
-from modules.tutor.sound_queue import SoundQueue
+from shared.voice.ear import SAMPLE_RATE
+from shared.voice.sound_queue import SoundQueue
 
 if TYPE_CHECKING:
     from PySide6.QtMultimedia import QAudioDecoder

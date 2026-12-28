@@ -46,7 +46,7 @@ from PySide6.QtWidgets import QApplication
 from modules.planner.adapters import provider
 from modules.portfolio import claude_link, data_sources, methods
 from modules.portfolio.adapters import holdings_file, mcp_client, own_reports_file
-from modules.tutor import course, ear
+from modules.tutor import course
 from modules.writing_coach.ai_review import Improve
 from modules.writing_coach.writing_coach import WritingCoach
 from shared import ai_client, figure_explainer, web_figures, web_file
@@ -61,6 +61,7 @@ from shared.module_status import ModuleStatus
 from shared.pdf_text import scanned_pages
 from shared.security import sealed_text
 from shared.ui_theme.theme import DEFAULT_THEME_NAME, theme_manager
+from shared.voice import ear
 from tests._fake_xlib import FakeXlibState, build_fake_xlib_modules
 from tests._holdings import FakeVault
 from tests._writing_coach_scene import FakeSession, MakeCoach, never_ask
