@@ -15,6 +15,8 @@ from modules.portfolio.entities.trend import Topic
 _CLEAR_MOVE = 0.0025
 # Neuf semaines sur dix des trois dernières années étaient moins extrêmes.
 _CROWDED = 0.9
+# Un écart plus petit ne dit rien : l'agence américaine écrit alors « comme la moyenne ».
+_CLEAR_GAP = 0.01
 
 
 class Zone(StrEnum):
@@ -41,6 +43,14 @@ class Crowd(StrEnum):
 
     MORE_BUYING = "more_buying"
     LESS_BUYING = "less_buying"
+    USUAL = "usual"
+
+
+class Fullness(StrEnum):
+    """Où en est une réserve, comparée à d'habitude à la même date."""
+
+    MORE = "more"
+    LESS = "less"
     USUAL = "usual"
 
 
@@ -134,22 +144,41 @@ class Position:
 
 
 @dataclass(frozen=True)
-class GasStorage:
-    """Gaz en réserve aux États-Unis, comparé à la moyenne des cinq années d'avant à cette date."""
+class Storage:
+    """Une réserve américaine, comparée à la moyenne des cinq années d'avant à cette date."""
 
     day: date
     from_usual: float
 
+    @property
+    def fullness(self) -> Fullness:
+        """Plus pleine, moins pleine, ou comme d'habitude."""
+        if abs(self.from_usual) < _CLEAR_GAP:
+            return Fullness.USUAL
+        return Fullness.MORE if self.from_usual > 0 else Fullness.LESS
+
 
 @dataclass(frozen=True)
 class EconomyBook:
-    """Tout ce qu'Iris sait de l'économie. Une partie est vide si sa source n'a jamais répondu."""
+    """Tout ce qu'Iris sait de l'économie. Une partie est vide si sa source n'a jamais répondu.
+
+    Attributes:
+        rates: Taux de chaque zone.
+        inflation: Hausse des prix de chaque pays suivi.
+        countries: Croissance de chaque pays suivi.
+        positions: Paris des fonds sur chaque sujet.
+        gas: Gaz en réserve.
+        oil: Pétrole brut en réserve chez les sociétés.
+        oil_emergency: Pétrole brut que l'État garde pour les urgences.
+    """
 
     rates: tuple[Rates, ...] = ()
     inflation: tuple[Inflation, ...] = ()
     countries: tuple[Country, ...] = ()
     positions: tuple[Position, ...] = ()
-    gas: GasStorage | None = None
+    gas: Storage | None = None
+    oil: Storage | None = None
+    oil_emergency: Storage | None = None
 
     @property
     def is_empty(self) -> bool:

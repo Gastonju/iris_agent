@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date
 
-from modules.portfolio.entities.economy import GasStorage
+from modules.portfolio.entities.economy import Storage
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import download
 
@@ -18,7 +18,7 @@ _WHOLE_COUNTRY = "total lower 48 states"
 _DIGITS = 4
 
 
-def read_gas_storage(report: SourceReport) -> GasStorage:
+def read_gas_storage(report: SourceReport) -> Storage:
     """Lit la réserve de la semaine, et son écart avec la moyenne des cinq années d'avant.
 
     Args:
@@ -39,4 +39,4 @@ def read_gas_storage(report: SourceReport) -> GasStorage:
     if not (usual > 0 and stored > 0):
         raise ValueError("réserves de gaz impossibles")
     report.measure(last_day=day.isoformat())
-    return GasStorage(day, round(stored / usual - 1, _DIGITS))
+    return Storage(day, round(stored / usual - 1, _DIGITS))

@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from typing import TypeVar
 
-from modules.portfolio.entities.economy import EconomyBook
+from modules.portfolio.entities.economy import EconomyBook, Storage
 
 _T = TypeVar("_T")
 _OLDEST_RATES = timedelta(days=20)
@@ -29,7 +29,6 @@ def update_economy(known: EconomyBook, fresh: EconomyBook, today: date) -> Econo
         fresh: Ce qui a été lu cette nuit. Une partie vide n'a pas répondu.
         today: Jour en cours.
     """
-    gas = fresh.gas or known.gas
     return EconomyBook(
         rates=_latest(
             (*known.rates, *fresh.rates),
@@ -51,8 +50,15 @@ def update_economy(known: EconomyBook, fresh: EconomyBook, today: date) -> Econo
             lambda position: position.topic,
             lambda position: today - position.day <= _OLDEST_WEEKLY,
         ),
-        gas=gas if gas and today - gas.day <= _OLDEST_WEEKLY else None,
+        gas=_recent(fresh.gas or known.gas, today),
+        oil=_recent(fresh.oil or known.oil, today),
+        oil_emergency=_recent(fresh.oil_emergency or known.oil_emergency, today),
     )
+
+
+def _recent(storage: Storage | None, today: date) -> Storage | None:
+    """La réserve, `None` si son relevé a trop vieilli."""
+    return storage if storage and today - storage.day <= _OLDEST_WEEKLY else None
 
 
 def _latest(

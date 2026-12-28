@@ -65,6 +65,7 @@ from scripts.market_data import (
     listed_securities,
     living_costs,
     news,
+    oil_storage,
     press,
     private_raises,
     sec,
@@ -497,6 +498,7 @@ def _update_economy(night: _Night) -> None:
             positions=futures_positions.read_positions(today, report)
         ),
         sources.EIA: lambda report: EconomyBook(gas=gas_storage.read_gas_storage(report)),
+        sources.EIA_OIL: lambda report: oil_storage.read_oil_storage(today, report),
     }
     fresh: list[EconomyBook] = []
     for source, read in readers.items():

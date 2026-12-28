@@ -3346,6 +3346,48 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Gas in storage in the United States on {day}: {gap} less than usual at this date. Low "
         "storage often supports the price."
     ),
+    "Gaz en réserve aux États-Unis au {day} : comme d'habitude à cette date.": (
+        "Gas in storage in the United States on {day}: as usual at this date."
+    ),
+    (
+        "Pétrole brut en réserve chez les sociétés américaines au {day} : {gap} de plus que "
+        "d'habitude à cette date. Une réserve pleine pèse souvent sur le prix."
+    ): (
+        "Crude oil held by American companies on {day}: {gap} more than usual at this date. Full "
+        "storage often weighs on the price."
+    ),
+    (
+        "Pétrole brut en réserve chez les sociétés américaines au {day} : {gap} de moins que "
+        "d'habitude à cette date. Une réserve basse soutient souvent le prix."
+    ): (
+        "Crude oil held by American companies on {day}: {gap} less than usual at this date. Low "
+        "storage often supports the price."
+    ),
+    (
+        "Pétrole brut en réserve chez les sociétés américaines au {day} : comme d'habitude à cette "
+        "date."
+    ): "Crude oil held by American companies on {day}: as usual at this date.",
+    (
+        "Réserve d'urgence de pétrole de l'État américain au {day} : {gap} de plus que la moyenne "
+        "des cinq dernières années. L'État la garde pour le cas où le pétrole viendrait à manquer."
+    ): (
+        "Emergency oil reserve of the American government on {day}: {gap} more than the average "
+        "of the last five years. The government keeps it in case oil runs short."
+    ),
+    (
+        "Réserve d'urgence de pétrole de l'État américain au {day} : {gap} de moins que la moyenne "
+        "des cinq dernières années. L'État la garde pour le cas où le pétrole viendrait à manquer."
+    ): (
+        "Emergency oil reserve of the American government on {day}: {gap} less than the average "
+        "of the last five years. The government keeps it in case oil runs short."
+    ),
+    (
+        "Réserve d'urgence de pétrole de l'État américain au {day} : comme d'habitude à cette "
+        "date. L'État la garde pour le cas où le pétrole viendrait à manquer."
+    ): (
+        "Emergency oil reserve of the American government on {day}: as usual at this date. The "
+        "government keeps it in case oil runs short."
+    ),
     "Les paris des fonds spéculatifs": "Hedge funds' bets",
     "La croissance des pays": "Growth by country",
     "Dernière année complète connue. Ce que tout le monde attend est déjà dans les prix.": (
@@ -3356,11 +3398,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Croissance": "Growth",
     (
-        "Il manque les réserves de pétrole, les prix à terme et les taux des autres pays : aucune "
-        "source gratuite trouvée ne permet de les montrer à tout le monde."
+        "Il manque les prix à terme et les taux des autres pays : aucune source gratuite trouvée "
+        "ne permet de les montrer à tout le monde."
     ): (
-        "Oil stocks, futures prices and other countries' rates are missing: no free source found "
-        "allows showing them to everyone."
+        "Futures prices and other countries' rates are missing: no free source found allows "
+        "showing them to everyone."
     ),
     # Portfolio : ton portefeuille
     "Valeur": "Value",

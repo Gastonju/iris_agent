@@ -29,6 +29,7 @@ from shared.launcher.economy_controls import (
     LevelItem,
     PositionItem,
     RatesItem,
+    StorageItem,
 )
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.module_screen import build_paused_card
@@ -109,6 +110,51 @@ GAP_TEXTS = {
         "cadeau : si l'euro baisse, il peut tout reprendre."
     ),
 }
+# Pour chaque réserve, selon où elle en est. Un écart infime ne dit rien du prix, et la réserve de
+# l'État suit ses décisions : ni l'un ni l'autre n'a de phrase sur le prix.
+STORAGE_TEXTS = {
+    "gas": {
+        "more": (
+            "Gaz en réserve aux États-Unis au {day} : {gap} de plus que d'habitude à cette date. "
+            "Une réserve pleine pèse souvent sur le prix."
+        ),
+        "less": (
+            "Gaz en réserve aux États-Unis au {day} : {gap} de moins que d'habitude à cette date. "
+            "Une réserve basse soutient souvent le prix."
+        ),
+        _USUAL: "Gaz en réserve aux États-Unis au {day} : comme d'habitude à cette date.",
+    },
+    "oil": {
+        "more": (
+            "Pétrole brut en réserve chez les sociétés américaines au {day} : {gap} de plus que "
+            "d'habitude à cette date. Une réserve pleine pèse souvent sur le prix."
+        ),
+        "less": (
+            "Pétrole brut en réserve chez les sociétés américaines au {day} : {gap} de moins que "
+            "d'habitude à cette date. Une réserve basse soutient souvent le prix."
+        ),
+        _USUAL: (
+            "Pétrole brut en réserve chez les sociétés américaines au {day} : comme d'habitude à "
+            "cette date."
+        ),
+    },
+    "oil_emergency": {
+        "more": (
+            "Réserve d'urgence de pétrole de l'État américain au {day} : {gap} de plus que la "
+            "moyenne des cinq dernières années. L'État la garde pour le cas où le pétrole "
+            "viendrait à manquer."
+        ),
+        "less": (
+            "Réserve d'urgence de pétrole de l'État américain au {day} : {gap} de moins que la "
+            "moyenne des cinq dernières années. L'État la garde pour le cas où le pétrole "
+            "viendrait à manquer."
+        ),
+        _USUAL: (
+            "Réserve d'urgence de pétrole de l'État américain au {day} : comme d'habitude à cette "
+            "date. L'État la garde pour le cas où le pétrole viendrait à manquer."
+        ),
+    },
+}
 
 
 def why_no_economy(portfolio: PortfolioControls) -> tuple[str, str] | None:
@@ -181,7 +227,7 @@ class EconomyPage(QWidget):
             cards.append(self._inflation(book))
         halves = [
             *([self._countries(book.countries)] if book.countries else ()),
-            *([self._positions(book)] if book.positions or book.gas else ()),
+            *([self._positions(book)] if book.positions or _storages(book) else ()),
         ]
         if halves:
             cards.append(make_row(*halves))
@@ -345,7 +391,7 @@ class EconomyPage(QWidget):
             self._add_position(layout, position, is_dated=len(days) > 1)
         if len(days) == 1:
             layout.addWidget(self._counted_on(days.pop()))
-        if not shown:
+        if ranked and not shown:
             text = tr("Aucun sujet suivi n'est dans ce cas cette semaine.")
             layout.addWidget(make_paragraph(text, theme.slate_600))
         if len(shown) < len(ranked):
@@ -357,18 +403,11 @@ class EconomyPage(QWidget):
             )
             button.clicked.connect(self._show_all)
             layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-        if book.gas:
+        for name, storage in _storages(book).items():
             layout.addWidget(make_line(theme))
-            is_more = book.gas.from_usual >= 0
-            text = tr(
-                "Gaz en réserve aux États-Unis au {day} : {gap} de plus que d'habitude à cette "
-                "date. Une réserve pleine pèse souvent sur le prix."
-                if is_more
-                else "Gaz en réserve aux États-Unis au {day} : {gap} de moins que d'habitude à "
-                "cette date. Une réserve basse soutient souvent le prix."
-            )
-            gap = percent(abs(book.gas.from_usual), decimals=1)
-            text = text.format(day=long_date(book.gas.day), gap=gap)
+            gap = percent(abs(storage.from_usual), decimals=1)
+            text = tr(STORAGE_TEXTS[name][storage.fullness])
+            text = text.format(day=long_date(storage.day), gap=gap)
             layout.addWidget(make_paragraph(text, theme.slate_900))
         return card
 
@@ -443,8 +482,8 @@ class EconomyPage(QWidget):
         layout.setContentsMargins(0, 6, 0, 0)
         layout.setSpacing(8)
         limits = tr(
-            "Il manque les réserves de pétrole, les prix à terme et les taux des autres pays : "
-            "aucune source gratuite trouvée ne permet de les montrer à tout le monde."
+            "Il manque les prix à terme et les taux des autres pays : aucune source gratuite "
+            "trouvée ne permet de les montrer à tout le monde."
         )
         use = tr(
             "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas "
@@ -484,6 +523,12 @@ class RankTrack(QWidget):
         x = self._rank * (self.width() - _DOT_PX)
         painter.drawEllipse(QRectF(x, middle - _DOT_PX / 2, _DOT_PX, _DOT_PX))
         painter.end()
+
+
+def _storages(book: EconomyBookItem) -> dict[str, StorageItem]:
+    """Réserves connues, dans l'ordre de l'écran."""
+    storages = {"gas": book.gas, "oil": book.oil, "oil_emergency": book.oil_emergency}
+    return {name: storage for name, storage in storages.items() if storage}
 
 
 def _inflation_text() -> str:

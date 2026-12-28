@@ -7,11 +7,11 @@ from datetime import date
 from modules.portfolio.entities.economy import (
     Country,
     EconomyBook,
-    GasStorage,
     Inflation,
     Level,
     Position,
     Rates,
+    Storage,
     Zone,
 )
 from modules.portfolio.entities.trend import Topic
@@ -19,6 +19,7 @@ from modules.portfolio.entities.trend import Topic
 RATES_DAY = date(2026, 12, 24)
 MONTH = date(2026, 11, 30)
 WEEK = date(2026, 12, 21)
+STORAGE_DAY = date(2026, 12, 18)
 
 
 def level(value: float, year_ago: float | None = None, day: date = RATES_DAY) -> Level:
@@ -73,5 +74,7 @@ def economy_book() -> EconomyBook:
             position(Topic.REAL, 0.16, 0.94),
             position(Topic.GOLD, 0.28, 0.46),
         ),
-        gas=GasStorage(date(2026, 12, 18), 0.0662),
+        gas=Storage(STORAGE_DAY, 0.0662),
+        oil=Storage(STORAGE_DAY, -0.0249),
+        oil_emergency=Storage(STORAGE_DAY, -0.3921),
     )

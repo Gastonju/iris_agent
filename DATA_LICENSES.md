@@ -31,6 +31,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Banque mondiale, croissance (`world_bank`) | `verified` | 2026-12-26 | Oui | Oui |
 | CFTC, paris des fonds (`cftc`) | `verified` | 2026-12-26 | Oui | Oui |
 | EIA, gaz en réserve (`eia`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| EIA, pétrole en réserve (`eia_oil`) | `restricted` | 2026-12-29 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
 | Cours de chaque semaine réunis par Iris (`histories`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
@@ -510,15 +511,26 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Question ouverte** : le site refuse les programmes, sauf cette adresse prévue pour eux
   (`https://ir.eia.gov/ngs/wngsr.json`). La page de preuve a été lue à travers un moteur de recherche ;
   **une personne doit la relire sur le site**.
-- **Pas lu** : les réserves de pétrole demandent une clé.
+- **Pétrole** : dans un autre fichier du même site, sans clé lui aussi. Voir `eia_oil`, juste après.
+
+## EIA, pétrole en réserve : `eia_oil`
+
+- **Statut** : `restricted`, relu le 2026-12-29.
+- **Preuve** : https://www.eia.gov/about/copyrights_reuse.php : domaine public, avec la source et la date.
+- **Données** : le pétrole brut en réserve aux États-Unis chaque semaine, chez les sociétés (`WCESTUS1`) et
+  dans la réserve d'urgence de l'État (`WCSSTUS1`). Iris calcule leur écart avec la moyenne des cinq années
+  d'avant à la même date, et ne publie que cet écart et sa date.
+- **Adresse** : `https://ir.eia.gov/wpsr/psw01.2.xlsx`, sans clé, au format en place depuis le 9 décembre 2026.
+- **Mention** : « *Petroleum stocks: U.S. Energy Information Administration.* »
+- **Question ouverte** : la même que pour le gaz. **Une personne doit relire la page de preuve sur le site.**
 
 ## Chiffres de l'économie réunis par Iris : `economy`
 
 - **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
 - **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
-- **Données** : les chiffres des sept sources au-dessus, dans un seul fichier (`economy.json.gz`). Si
+- **Données** : les chiffres des huit sources au-dessus, dans un seul fichier (`economy.json.gz`). Si
   l'une est en panne, ses derniers chiffres restent, avec leur date, puis disparaissent.
-- **Mentions** : celles des sept sources, toutes affichées en bas de l'onglet « Économie ».
+- **Mentions** : celles des huit sources, toutes affichées en bas de l'onglet « Économie ».
 
 ## Cours de chaque semaine réunis par Iris : `histories`
 

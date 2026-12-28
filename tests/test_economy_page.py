@@ -17,8 +17,9 @@ from modules.portfolio.entities.economy import (
     Crowd,
     Direction,
     EconomyBook,
-    GasStorage,
+    Fullness,
     Inflation,
+    Storage,
     Zone,
 )
 from modules.portfolio.entities.trend import Topic
@@ -33,6 +34,7 @@ from shared.launcher.economy_page import (
     GAP_TEXTS,
     PLACE_LABELS,
     RATE_TEXTS,
+    STORAGE_TEXTS,
     ZONE_LABELS,
     EconomyPage,
     RankTrack,
@@ -40,7 +42,7 @@ from shared.launcher.economy_page import (
 )
 from shared.launcher.trends_page import TrendsPage
 from shared.ui_theme.theme import THEMES, theme_manager
-from tests._economy import MONTH, economy_book, euro_rates, level, position, rates
+from tests._economy import MONTH, STORAGE_DAY, economy_book, euro_rates, level, position, rates
 from tests._ideas import book, edition, idea
 from tests._portfolio import shown_button, shown_text, started_portfolio, told_text
 from tests._trends import trend, trend_book
@@ -219,14 +221,6 @@ class TestBets:
         calm = EconomyBook(positions=(position(Topic.GOLD, 0.28, 0.46),))
         assert "Aucun sujet suivi n'est dans ce cas" in shown_text(_page(make(calm)))
 
-    @pytest.mark.parametrize(
-        ("gap", "expected"),
-        [(0.0662, "6,6 % de plus que d'habitude"), (-0.12, "12,0 % de moins que d'habitude")],
-    )
-    def test_gas_in_reserve(self, make: Make, gap: float, expected: str) -> None:
-        said = shown_text(_page(make(EconomyBook(gas=GasStorage(date(2026, 12, 18), gap)))))
-        assert expected in said and "au 18 décembre 2026" in said
-
     def test_the_drawing_follows_the_rank(self, qt_app: QApplication) -> None:
         del qt_app
 
@@ -247,6 +241,73 @@ class TestBets:
         said = shown_text(page)
         assert said.count("Les paris des fonds spéculatifs") == 1
         assert "Moins acheteurs que 97 % des semaines depuis trois ans." in said
+
+
+_GAS, _OIL = "Gaz en réserve aux États-Unis", "Pétrole brut en réserve chez les sociétés"
+_STATE = "Réserve d'urgence de pétrole de l'État américain"
+
+
+class TestStorages:
+    @pytest.mark.parametrize(
+        ("name", "gap", "expected"),
+        [
+            ("gas", 0.0662, "6,6 % de plus que d'habitude à cette date. Une réserve pleine pèse"),
+            ("gas", -0.12, "12,0 % de moins que d'habitude à cette date. Une réserve basse"),
+            ("oil", 0.0662, "6,6 % de plus que d'habitude à cette date. Une réserve pleine pèse"),
+            ("oil", -0.12, "12,0 % de moins que d'habitude à cette date. Une réserve basse"),
+            ("oil_emergency", 0.0662, "6,6 % de plus que la moyenne des cinq dernières années."),
+            ("oil_emergency", -0.3921, "39,2 % de moins que la moyenne des cinq dernières années."),
+        ],
+    )
+    def test_each_one_alone(self, make: Make, name: str, gap: float, expected: str) -> None:
+        """La carte s'affiche même si rien d'autre n'est connu."""
+        alone = EconomyBook(**{name: Storage(STORAGE_DAY, gap)})  # type: ignore[arg-type]
+        said = shown_text(_page(make(alone)))
+        assert expected in said and "au 18 décembre 2026 : " in said
+        starts = {"gas": _GAS, "oil": _OIL, "oil_emergency": _STATE}
+        assert [start for start in starts.values() if start in said] == [starts[name]]
+        # Rien n'est connu des fonds : ne pas dire qu'aucun ne penche.
+        assert "Aucun sujet suivi" not in said
+
+    @pytest.mark.parametrize("gap", [0.0, 0.0049, -0.0049, 0.0099, -0.0099])
+    def test_a_tiny_gap_says_nothing_of_the_price(self, make: Make, gap: float) -> None:
+        same = Storage(STORAGE_DAY, gap)
+        said = shown_text(_page(make(EconomyBook(gas=same, oil=same, oil_emergency=same))))
+        assert said.count("au 18 décembre 2026 : comme d'habitude à cette date.") == 3
+        assert (
+            "de plus que" not in said and "de moins que" not in said and "sur le prix" not in said
+        )
+
+    def test_the_reserve_of_the_state_says_what_it_is_and_nothing_of_the_price(
+        self, make: Make
+    ) -> None:
+        for gap in (0.2, -0.2, 0.0):
+            alone = EconomyBook(oil_emergency=Storage(STORAGE_DAY, gap))
+            said = shown_text(_page(make(alone)))
+            assert "L'État la garde pour le cas où le pétrole viendrait à manquer." in said
+            assert "sur le prix" not in said and "soutient" not in said
+
+    def test_oil_comes_under_gas(self, make: Make) -> None:
+        said = shown_text(_page(make(economy_book())))
+        assert said.index(_GAS) < said.index(_OIL) < said.index(_STATE)
+
+    @pytest.mark.parametrize(
+        ("gap", "expected"),
+        [
+            (0.05, ("5.0% more than usual", "5.0% more than usual", "5.0% more than the average")),
+            (-0.05, ("5.0% less than usual", "5.0% less than usual", "5.0% less than the average")),
+            (0.0, ("as usual at this date",) * 3),
+        ],
+    )
+    def test_in_english(self, make: Make, gap: float, expected: tuple[str, ...]) -> None:
+        translator.set_language("en")
+        same = Storage(STORAGE_DAY, gap)
+        said = shown_text(_page(make(EconomyBook(gas=same, oil=same, oil_emergency=same))))
+        lines = [line for line in said.splitlines() if "on 18 December 2026: " in line]
+        starts = ("Gas in storage", "Crude oil held by American companies", "Emergency oil reserve")
+        assert len(lines) == 3
+        for line, start, text in zip(lines, starts, expected, strict=True):
+            assert line.startswith(start) and text in line
 
 
 class TestNothingToShow:
@@ -273,7 +334,7 @@ def test_the_limits_and_the_sources_are_always_there(make: Make) -> None:
     said = shown_text(_page(make(economy_book())))
     for text in (
         "ils servent à comprendre, pas à deviner la suite",
-        "Il manque les réserves de pétrole",
+        "Il manque les prix à terme et les taux des autres pays",
         "Les évolutions et les écarts de taux sont calculés par Iris.",
         "Source: ECB statistics.",
         "U.S. Department of the Treasury",
@@ -282,7 +343,8 @@ def test_the_limits_and_the_sources_are_always_there(make: Make) -> None:
         " been retrieved from BLS.gov.",
         "World Development Indicators, The World Bank, CC BY 4.0.",
         "U.S. Commodity Futures Trading Commission.",
-        "U.S. Energy Information Administration.",
+        "Natural gas storage: U.S. Energy Information Administration.",
+        "Petroleum stocks: U.S. Energy Information Administration.",
     ):
         assert text in said, text
 
@@ -292,6 +354,7 @@ def test_every_code_has_a_text() -> None:
     assert set(ZONE_LABELS) == set(GAP_TEXTS) == set(Zone)
     assert set(RATE_TEXTS) == set(Direction)
     assert set(CROWD_LABELS) == set(Crowd)
+    assert all(set(texts) == set(Fullness) for texts in STORAGE_TEXTS.values())
     assert set(PLACE_LABELS) == {*COUNTRIES.values(), *EURO_PLACES}
 
 
@@ -305,7 +368,8 @@ def test_every_text_of_the_page_is_translated() -> None:
                 if isinstance(part, ast.Constant) and isinstance(part.value, str)
             }
     texts -= {"zone", "place", "crowd", "topic"}
-    for labels in (ZONE_LABELS, PLACE_LABELS, RATE_TEXTS, CROWD_LABELS, GAP_TEXTS):
+    every = (ZONE_LABELS, PLACE_LABELS, RATE_TEXTS, CROWD_LABELS, GAP_TEXTS)
+    for labels in (*every, *STORAGE_TEXTS.values()):
         texts |= set(labels.values())
     assert len(texts) > 50
     assert texts <= set(_EN_TRANSLATIONS), texts - set(_EN_TRANSLATIONS)
