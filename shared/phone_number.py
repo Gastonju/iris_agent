@@ -3,18 +3,28 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _FRANCE = "FR"
 # `[0-9]` partout : pour Python, `\d` accepte aussi les chiffres arabes, qu'un lien refuse.
 # Outre-mer, l'indicatif n'est pas +33 : la Réunion, Mayotte, les Antilles, la Guyane et
 # Saint-Pierre ont chacun le leur.
 _FRENCH_LOCAL = re.compile(r"0(?!262|263|269|508|590|594|596|639|69[0-4]|69[67])[1-9][0-9]{8}")
-# « +33 06 » : le zéro du numéro local, écrit après l'indicatif.
-_FRENCH_WITH_ZERO = re.compile(r"330(?=[1-9][0-9]{8}$)")
+# « +44 07 » : le zéro du numéro local, écrit après l'indicatif. Dans ces pays seulement, il est
+# toujours en trop.
+_WITH_LOCAL_ZERO = re.compile(
+    r"^(20|27|31|32|33|40|41|43|44|46|49|61|64|81|82|84|90|91"
+    r"|212|213|262|353|358|590|594|596|972)0(?=[1-9])"
+)
+# Italie, Saint-Marin, Côte d'Ivoire, Burkina Faso, Bénin, Congo : là, « (0) » se compose.
+_ZERO_IS_DIALED = re.compile(r"(?:\+|00)[^0-9]*(?:39|378|225|226|229|242)")
 # Norme E.164 : quinze chiffres au plus, et aucun indicatif ne commence par zéro.
 _INTERNATIONAL = re.compile(r"\+[1-9][0-9]{6,14}")
 _FRENCH = re.compile(r"\+33[1-9][0-9]{8}")
 _NOT_A_DIGIT = re.compile(r"[^0-9]")
+_WIDE_PLUS = "\uff0b"
+# Catégorie Unicode des signes qui ne se voient pas, comme ceux du sens de lecture.
+_INVISIBLE = "Cf"
 
 
 def is_international(phone: str) -> bool:
@@ -22,6 +32,18 @@ def is_international(phone: str) -> bool:
     # Il manque souvent deux chiffres à un numéro français mal recopié.
     pattern = _FRENCH if phone.startswith("+33") else _INTERNATIONAL
     return pattern.fullmatch(phone) is not None
+
+
+def with_plain_digits(text: str) -> str:
+    """Le texte, signe pour signe, avec les chiffres 0 à 9 à la place de ceux d'une autre écriture.
+
+    Args:
+        text: N'importe quel texte. « ＋ » y devient « + ».
+    """
+    return "".join(
+        str(unicodedata.decimal(sign)) if sign.isdecimal() else "+" if sign == _WIDE_PLUS else sign
+        for sign in text
+    )
 
 
 def tidy_phone(text: str, country: str) -> str:
@@ -36,16 +58,19 @@ def tidy_phone(text: str, country: str) -> str:
         « +33612345678 », ou les seuls chiffres si l'indicatif n'est pas connu. Vide si une lettre
         s'y trouve : le numéro est mal recopié, et sans elle il serait celui de quelqu'un d'autre.
     """
-    written = text.strip()
+    # WhatsApp et les contacts d'un téléphone entourent un numéro de signes invisibles.
+    seen = "".join(sign for sign in text if unicodedata.category(sign) != _INVISIBLE)
+    written = with_plain_digits(seen).strip()
     if any(letter.isalpha() for letter in written):
         return ""
-    if written.startswith(("+", "00")):
+    if written.startswith(("+", "00")) and not _ZERO_IS_DIALED.match(written):
         # « +33 (0)6 » : ce zéro ne se compose pas depuis l'étranger.
         written = written.replace("(0)", "")
     digits = _NOT_A_DIGIT.sub("", written)
     if written.startswith("+") or digits.startswith("00"):
         digits = digits if written.startswith("+") else digits[2:]
-        return f"+{_FRENCH_WITH_ZERO.sub('33', digits)}" if digits else ""
+        line = _WITH_LOCAL_ZERO.sub(r"\1", digits)
+        return f"+{line}" if line else ""
     if country == _FRANCE and _FRENCH_LOCAL.fullmatch(digits):
         return f"+33{digits[1:]}"
     return digits
