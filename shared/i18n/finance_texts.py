@@ -423,16 +423,24 @@ FINANCE_TEXTS: dict[str, str] = {
     # Relevé qui ne donne rien.
     "Choisir un autre fichier": "Choose another file",
     "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait tout. "
-    "Exporte une période plus courte.": (
+    "Télécharge moins de mois à la fois.": (
         "This file is too long to be read in full, and one missed transaction would make "
-        "everything wrong. Export a shorter period."
+        "everything wrong. Download fewer months at a time."
     ),
-    "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, exporte la liste "
-    "des opérations de ton compte en CSV ou en Excel, puis réessaie.": (
-        "Iris found no transactions in this file. On your bank's website, export the list of your "
-        "account's transactions as CSV or Excel, then try again."
+    "Ce fichier est protégé par un mot de passe. Ouvre-le, choisis « Imprimer », puis "
+    "« Enregistrer au format PDF » : ce nouveau fichier n'en aura plus.": (
+        "This file is protected by a password. Open it, choose “Print”, then “Save as PDF”: the "
+        "new file won't have one."
+    ),
+    "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, ouvre ton compte, "
+    "cherche « Télécharger » ou « Exporter », et prends un fichier tableau (Excel ou CSV).": (
+        "Iris found no transactions in this file. On your bank's website, open your account, look "
+        "for “Download” or “Export”, and take a spreadsheet file (Excel or CSV)."
     ),
     # Relevé à vérifier : comprendre ses colonnes.
+    "Iris n'est pas sûr des colonnes : vérifie-les": (
+        "Iris isn't sure about the columns: check them"
+    ),
     "Rien n'est encore enregistré.": "Nothing is saved yet.",
     "La page {pages} de ce fichier est une image : Iris ne l'a pas lue.": (
         "Page {pages} of this file is a picture: Iris didn't read it."
@@ -446,8 +454,10 @@ FINANCE_TEXTS: dict[str, str] = {
     "S'il y a des opérations sur ces pages, elles manquent ici.": (
         "If there are transactions on these pages, they are missing here."
     ),
-    "Dans ce cas, télécharge ton relevé en CSV ou en Excel, si ta banque le propose.": (
-        "In that case, download your statement as CSV or Excel, if your bank offers it."
+    "Dans ce cas, prends plutôt un fichier tableau (Excel ou CSV) sur le site de ta banque : "
+    "cherche « Télécharger » ou « Exporter ».": (
+        "In that case, take a spreadsheet file (Excel or CSV) from your bank's website instead: "
+        "look for “Download” or “Export”."
     ),
     "03/04, c'est le 3 avril ou le 4 mars ?": "Is 03/04 the 3rd of April or the 4th of March?",
     "Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}": (
@@ -475,8 +485,8 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "Colonne {n}": "Column {n}",
     "Rôle de la colonne : {name}": "Role of the column: {name}",
-    "Relire": "Read again",
-    "Les colonnes ne vont pas ?": "Are the columns wrong?",
+    "Lire avec ces colonnes": "Read with these columns",
+    "Iris a mal lu ?": "Did Iris misread it?",
     "Description": "Description",
     "Suite de la description": "Rest of the description",
     "Montant": "Amount",
@@ -511,9 +521,12 @@ FINANCE_TEXTS: dict[str, str] = {
     "du {first} au {last}": "from {first} to {last}",
     "Argent entré": "Money in",
     "Argent sorti": "Money out",
-    "Contrôle du solde": "Balance check",
-    "Juste": "Correct",
-    "Écart de solde": "Balance gap",
+    "Le compte est bon ?": "Does it add up?",
+    "Impossible à dire": "Can't tell",
+    "Il manque": "Missing",
+    "Réponds pour les lignes à vérifier : Iris pourra alors dire si le compte est bon.": (
+        "Answer for the lines to check: Iris can then tell whether it adds up."
+    ),
     "Solde final : {amount}": "Final balance: {amount}",
     "Solde au {day} : {amount}": "Balance on {day}: {amount}",
     "Le solde de départ et ces opérations donnent le solde d'arrivée, au centime près.": (
@@ -580,9 +593,11 @@ FINANCE_TEXTS: dict[str, str] = {
     "L'argent sort": "Money goes out",
     "L'argent entre": "Money comes in",
     "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en papier. "
-    "Sur le site de ta banque, exporte tes opérations en CSV ou en Excel.": (
+    "Sur le site de ta banque, cherche « Télécharger » ou « Exporter », et prends un fichier "
+    "tableau (Excel ou CSV).": (
         "Iris can't read this file: it's damaged, or it's a photo of a paper statement. On your "
-        "bank's website, export your transactions as CSV or Excel."
+        "bank's website, look for “Download” or “Export”, and take a spreadsheet file (Excel or "
+        "CSV)."
     ),
     "Sans libellé": "No description",
     "date illisible": "unreadable date",
@@ -643,6 +658,9 @@ FINANCE_TEXTS: dict[str, str] = {
         "Answer the question about positive amounts first."
     ),
     "Aucune opération à enregistrer.": "No transaction to save.",
+    "Tu as déjà tout ce relevé : rien à ajouter.": (
+        "You already have this whole statement: nothing to add."
+    ),
     "Enregistrer {n} opération": "Save {n} transaction",
     "Enregistrer {n} opérations": "Save {n} transactions",
     "Enregistrer le solde": "Save the balance",

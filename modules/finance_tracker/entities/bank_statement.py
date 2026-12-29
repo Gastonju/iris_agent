@@ -142,6 +142,7 @@ class StatementPart:
             directe). Vide pour un fichier.
         uncounted: Somme des opérations que `closing` ne compte pas encore : les plus récentes n'ont
             parfois pas de solde, et celles à venir n'en ont jamais.
+        opening: Solde de départ écrit à part, `None` si le relevé ne le dit pas.
     """
 
     name: str = field(repr=False)
@@ -156,6 +157,7 @@ class StatementPart:
     skipped: int = 0
     bank_ids: tuple[str, ...] = field(default=(), repr=False)
     uncounted: Decimal = field(default=Decimal(0), repr=False)
+    opening: Decimal | None = field(default=None, repr=False)
 
 
 class Known(StrEnum):

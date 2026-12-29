@@ -20,6 +20,7 @@ from shared.launcher.finance_words import (
     NEW,
     NO_SIGN,
     REFUSED,
+    RIGHT,
     SAVED,
 )
 
@@ -309,10 +310,38 @@ class PartDraft:
         return day is None or all(other is None or other <= day for other in days)
 
     @property
+    def gap(self) -> Decimal | None:
+        """De combien son solde est faux, zéro s'il est juste. `None` si rien ne permet de le dire.
+
+        Le module a fait ce contrôle sans savoir si l'argent d'une ligne sans signe entre ou sort :
+        il se refait avec les réponses de la personne.
+        """
+        part, lines = self.part, list(filter(self.is_counted, range(len(self.part.operations))))
+        if part.check == RIGHT:
+            return Decimal(0)
+        if part.gap is None or part.opening is None or not any(map(self.has_no_side, lines)):
+            return part.gap
+        if part.closing is None or part.uncounted or any(map(self.asks_side, lines)):
+            return None
+        moved = sum((self.amount(index) or Decimal(0) for index in lines), Decimal(0))
+        return abs(part.closing - part.opening - moved)
+
+    @property
+    def has_nothing_new(self) -> bool:
+        """Vrai si chacune de ses lignes est déjà enregistrée, ou écartée."""
+        return self.saved + len(self.refused) == len(self.part.operations)
+
+    @property
     def is_only_a_balance(self) -> bool:
-        """Vrai pour un compte sans aucune opération, comme un livret : son solde se garde."""
-        is_kept = self.account != LEFT_OUT and self.part.closing is not None
-        return is_kept and not self.part.operations
+        """Vrai si seul son solde est à garder : celui d'un livret où rien n'a bougé, ou un solde
+        plus récent que celui d'Iris."""
+        day = self.part.closing_day
+        if self.part.closing is None or day is None or self.account == LEFT_OUT:
+            return False
+        if (account := self._chosen()) is None:
+            return not self.part.operations
+        is_newer = account.balance_day is None or day > account.balance_day
+        return is_newer and self.has_nothing_new
 
     # ─── Le résultat ──────────────────────────────────────────────────────────
 

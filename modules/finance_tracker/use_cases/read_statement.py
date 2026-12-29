@@ -353,6 +353,7 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
         last_day=last_day,
         skipped=group.skipped,
         uncounted=_total(map(_amount, lines)) - _total(amounts),
+        opening=opening.amount if opening else None,
     )
 
 

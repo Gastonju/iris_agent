@@ -311,6 +311,11 @@ class StatementPartItem(Protocol):
         ...
 
     @property
+    def opening(self) -> Decimal | None:
+        """Solde de départ, `None` s'il n'est pas écrit."""
+        ...
+
+    @property
     def closing(self) -> Decimal | None:
         """Dernier solde écrit, `None` s'il n'y en a pas."""
         ...

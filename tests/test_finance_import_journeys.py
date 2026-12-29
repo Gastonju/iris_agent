@@ -66,6 +66,22 @@ LATE_BALANCE = """Date;Libellé;Montant;Solde
 27/12/2026;CARTE CAFE DU PORT;-2,40;
 28/12/2026;CARTE GARAGE VULCAIN;-80,00;
 """
+# 500,00 - 80,50 - 120,00 = 299,50, mais aucun signe ne dit que cet argent sort.
+CARD_WITH_BALANCES = """Date;Libellé;Montant EUR
+01/12/2026;Solde initial;500,00
+06/12/2026;GARAGE VULCAIN;80,50
+07/12/2026;HOTEL DES TILLEULS;120,00
+28/12/2026;Solde final;299,50
+"""
+# Les mêmes opérations, sans puis avec leurs soldes.
+WITHOUT_BALANCE = """Date;Libellé;Montant EUR
+05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00
+12/12/2026;CARTE BOULANGERIE DU PORT;-4,10
+"""
+WITH_BALANCE = """Date;Libellé;Montant EUR;Solde EUR
+05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00;1400,00
+12/12/2026;CARTE BOULANGERIE DU PORT;-4,10;1395,90
+"""
 
 
 @pytest.fixture
@@ -146,8 +162,8 @@ class TestAnswersLast:
         desk.give(finance, NO_SIGNS)
         _press(desk, window, "Tout cet argent sort")
         _tick(window, "HOTEL DES TILLEULS")
-        _press(desk, window, "Les colonnes ne vont pas ?")
-        _press(desk, window, "Relire")
+        _press(desk, window, "Iris a mal lu ?")
+        _press(desk, window, "Lire avec ces colonnes")
         assert not _is_kept(window, "HOTEL DES TILLEULS")
         pick(window, "Devise", "Euro")
         _press(desk, window, "Enregistrer 2 opérations")
@@ -160,9 +176,9 @@ class TestAnswersLast:
         window = _open(finance)
         desk.give(finance, NO_SIGNS)
         _press(desk, window, "Tout cet argent sort")
-        _press(desk, window, "Les colonnes ne vont pas ?")
+        _press(desk, window, "Iris a mal lu ?")
         pick(window, "Rôle de la colonne : Libellé", "Ne sert pas")
-        _press(desk, window, "Relire")
+        _press(desk, window, "Lire avec ces colonnes")
         assert "Sans libellé" in shown_text(window)
         assert _save_text(window) == "Enregistrer 0 opérations"
 
@@ -175,7 +191,7 @@ class TestAnswersLast:
         pick(window, "Devise", "Euro")
         _press(desk, window, "Tout cet argent sort")
         _tick(window, "HOTEL DES TILLEULS")
-        _press(desk, window, "Les colonnes ne vont pas ?")
+        _press(desk, window, "Iris a mal lu ?")
         pick(window, "Rôle de la colonne : Montant", "Argent sorti (débit)")
         if detour == "page":
             window._navigate(SCREEN_HOME)
@@ -307,6 +323,40 @@ class TestLines:
         assert page is not None and page.verticalScrollBar().value() == 0
         bottom = save.mapTo(page.viewport(), QPoint(0, save.height())).y()
         assert bottom <= page.viewport().height()
+
+
+class TestBalance:
+    """Ce que les soldes du relevé prouvent, et ce qu'ils apprennent à Iris."""
+
+    def test_the_sides_given_by_the_person_make_it_right(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, CARD_WITH_BALANCES)
+        assert "Le compte est bon ?\nImpossible à dire" in shown_text(window)
+        _press(desk, window, "Tout cet argent sort")
+        assert "Le compte est bon ?\nOui\nSolde final : 299,50 €" in shown_text(window)
+
+    def test_the_same_statement_twice_has_nothing_to_add(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, WITH_BALANCE)
+        _press(desk, window, "Enregistrer 2 opérations")
+        desk.give(finance, WITH_BALANCE)
+        assert "Tu as déjà tout ce relevé : rien à ajouter." in shown_text(window)
+        _press(desk, window, "Fermer")
+        assert finance.statement is None and "Vérifie ce qu'Iris a lu" not in shown_text(window)
+
+    def test_a_balance_missing_until_then_can_be_added_alone(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, WITHOUT_BALANCE)
+        _press(desk, window, "Enregistrer 2 opérations")
+        assert finance.accounts[0].balance is None
+        desk.give(finance, WITH_BALANCE)
+        _press(desk, window, "Enregistrer le solde")
+        (account,) = finance.accounts
+        assert (account.balance, account.balance_day) == (Decimal("1395.90"), date(2026, 12, 12))
+        assert len(finance.ledger.operations) == 2
 
 
 class TestAnotherAccount:

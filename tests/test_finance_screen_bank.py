@@ -393,9 +393,9 @@ class TestReview:
         assert "Compte donné par ta banque : Compte de dépôt" in said
         assert "Compare avec le site de ta banque" in said
         assert "Solde" in said.splitlines() and "812,30 €" in said
-        assert "relevé" not in said and "Contrôle du solde" not in said
+        assert "relevé" not in said and "Le compte est bon ?" not in said
         assert not any(text in said for text in CHECK_TEXTS.values())
-        assert "Les colonnes ne vont pas ?" not in button_texts(screen)
+        assert "Iris a mal lu ?" not in button_texts(screen)
 
     def test_an_unknown_balance_is_not_zero(self) -> None:
         screen, _finance = _review(_from_bank(_COFFEE, closing=None), accounts=())

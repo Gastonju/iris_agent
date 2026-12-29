@@ -79,15 +79,21 @@ PROBLEM_TEXTS = {
     **holdings_import.PROBLEM_TEXTS,
     "too_long": (
         "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait "
-        "tout. Exporte une période plus courte."
+        "tout. Télécharge moins de mois à la fois."
+    ),
+    "protected": (
+        "Ce fichier est protégé par un mot de passe. Ouvre-le, choisis « Imprimer », puis "
+        "« Enregistrer au format PDF » : ce nouveau fichier n'en aura plus."
     ),
     "unreadable": (
         "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en "
-        "papier. Sur le site de ta banque, exporte tes opérations en CSV ou en Excel."
+        "papier. Sur le site de ta banque, cherche « Télécharger » ou « Exporter », et prends un "
+        "fichier tableau (Excel ou CSV)."
     ),
     NOTHING_FOUND: (
-        "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, exporte la "
-        "liste des opérations de ton compte en CSV ou en Excel, puis réessaie."
+        "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, ouvre ton "
+        "compte, cherche « Télécharger » ou « Exporter », et prends un fichier tableau (Excel ou "
+        "CSV)."
     ),
 }
 
