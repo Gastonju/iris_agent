@@ -97,6 +97,9 @@ DOUBT_TEXTS = {
     ),
     NO_SIGN: "Le relevé ne dit pas si cet argent entre ou sort.",
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
+    "balance": (
+        "C'est peut-être le solde de ton compte, et pas une opération. Compare avec ton relevé."
+    ),
 }
 
 # Une ligne lue est-elle déjà enregistrée ?

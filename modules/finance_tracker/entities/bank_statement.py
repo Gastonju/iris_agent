@@ -78,6 +78,8 @@ class LineDoubt(StrEnum):
     NO_SIGN = "no_sign"
     # Date dans le futur.
     LATER = "later"
+    # « Solde », « New Balance » : peut-être le solde du compte, et pas une opération.
+    BALANCE = "balance"
 
 
 @dataclass(frozen=True)

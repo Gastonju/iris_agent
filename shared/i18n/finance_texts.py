@@ -486,6 +486,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "Iris n'arrive pas à lire son montant : cette ligne ne peut pas être enregistrée.": (
         "Iris can't read its amount: this line can't be saved."
     ),
+    "C'est peut-être le solde de ton compte, et pas une opération. Compare avec ton relevé.": (
+        "This may be your account balance, not a transaction. Check it against your statement."
+    ),
     "Ce montant se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 "
     "dans un autre. Compare avec ton relevé.": (
         "This amount can be read in two ways: “1,234” is over a thousand in one country, and a "

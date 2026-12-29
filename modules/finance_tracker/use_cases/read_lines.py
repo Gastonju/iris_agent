@@ -24,6 +24,7 @@ from modules.finance_tracker.use_cases.read_surroundings import (
     WrittenBalance,
     balance_in,
     kind_of_line,
+    speaks_of_a_balance,
 )
 from modules.finance_tracker.use_cases.statement_cells import (
     has_letters,
@@ -145,6 +146,8 @@ class _Reader:
         self._balances: list[tuple[str, str | None, WrittenBalance, int | None]] = []
         self._skipped: Counter[tuple[str, str | None]] = Counter()
         self._is_under_an_operation = False
+        # Rang des opérations qui sont peut-être un solde.
+        self._suspects: set[int] = set()
 
     def read(self) -> Lines:
         """Lit toutes les lignes, une seule fois."""
@@ -155,12 +158,26 @@ class _Reader:
             # Ni jour ni somme : entre deux opérations, elle est illisible ; à la fin, c'est un pied
             # de page.
             lines.pop()
+        self._suspect_the_edges()
         return Lines(
             tuple(_without_repeated_references(lines)),
             tuple(self._balances),
             self._skipped,
             (self._name, self._currency or None),
         )
+
+    def _suspect_the_edges(self) -> None:
+        """Marque les opérations qui sont peut-être un solde, écrit avec des mots inconnus.
+
+        Une banque écrit ses soldes au début et à la fin, et une seule fois.
+        """
+        lines, places = self._lines, [before for *_, before in self._balances if before is not None]
+        edges = [] if not lines or 0 in places else [0]
+        if lines and max(places, default=0) < len(lines):
+            edges.append(len(lines) - 1)
+        self._suspects.update(at for at in edges if speaks_of_a_balance(lines[at].operation.label))
+        for at in self._suspects.intersection(range(len(lines))):
+            lines[at] = _with_doubt(lines[at], LineDoubt.BALANCE)
 
     # ─── Une ligne ────────────────────────────────────────────────────────────
 
@@ -175,7 +192,13 @@ class _Reader:
         kind = kind_of_line(text, is_dated=has_a_day)
         if kind is LineKind.TOTAL:
             return
+        count, is_suspect = len(self._lines), kind is LineKind.MAYBE_BALANCE
+        if is_suspect:
+            # Écrit dans la colonne des soldes, c'en est un.
+            kind = LineKind.BALANCE if self._amount(at, row)[0] is None else None
         if kind is None and self._read_operation(at, row, filled, day, label, was_under):
+            if is_suspect and len(self._lines) > count:
+                self._suspects.add(count)
             return
         if kind is not None and len(row) > 2:
             balance, before = self._balance_of(at, row, filled, kind, day), len(self._lines)
@@ -247,7 +270,11 @@ class _Reader:
             if self._habits[column].has_two_readings(_cell(row, column))
         ][:1]
         if not signed:
-            return sum((self._entered(column, at) for column in used), _ZERO), doubts
+            entered = [amount for column in used if (amount := self._entered(column, at))]
+            if len(entered) > 1:
+                # Au débit et au crédit à la fois : une addition, pas une opération.
+                return None, [LineDoubt.NO_AMOUNT]
+            return sum(entered, _ZERO), doubts
         amount = self._sums[used[0]][at] or _ZERO
         if not amount or self._has_signs[used[0]]:
             return amount, doubts
@@ -299,9 +326,11 @@ class _Reader:
         amount = self._amount(at, row)[0]
         if amount is None:
             amount = next(iter(self._sums_at(at, ColumnRole.BALANCE)), None)
-        if amount is None:
-            return in_text
-        return WrittenBalance(kind, amount, in_text.day if in_text else day)
+        if in_text is None or amount is None:
+            return in_text if amount is None else WrittenBalance(kind, amount, day)
+        # « Solde débiteur » : le texte dit le signe que la colonne n'écrit pas.
+        amount = -abs(amount) if in_text.amount < 0 else amount
+        return WrittenBalance(kind, amount, in_text.day)
 
     # ─── Tout le tableau ──────────────────────────────────────────────────────
 
@@ -381,6 +410,11 @@ def _with_more_label(line: Line, more: str) -> Line:
     """La même opération, dont le libellé continue sur la ligne du dessous."""
     label = join_texts([line.operation.label, more])
     return replace(line, operation=replace(line.operation, label=label))
+
+
+def _with_doubt(line: Line, doubt: LineDoubt) -> Line:
+    doubts = (*line.operation.doubts, doubt)
+    return replace(line, operation=replace(line.operation, doubts=doubts))
 
 
 def _cell(row: Row, at: int) -> Cell:

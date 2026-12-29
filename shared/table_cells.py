@@ -26,7 +26,9 @@ _ISO_DATE = re.compile(r"\b(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?!\d)")
 # « 2026.12.28. » en Hongrie, « 2026/1/5 » au Japon.
 _YEAR_FIRST_DATE = re.compile(r"\b(\d{4})([-/.])\s?(\d{1,2})\2\s?(\d{1,2})\b")
 # « 28-Dec-26 » : ce qu'Excel écrit en anglais.
-_WRITTEN_DATE = re.compile(r"\b(\d{1,2})\.?\s+([a-z]{3,})\.?,?\s+(\d{4}|\d{2})\b")
+_WRITTEN_DATE = re.compile(
+    r"\b(\d{1,2})(?:er|st|nd|rd|th|\.)?\s+([a-z]{3,})\.?,?\s+(\d{4}|\d{2})\b"
+)
 _WRITTEN_DATE_US = re.compile(r"\b([a-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})\b")
 # Assez de lettres pour séparer juin de juillet, en français, en anglais et en allemand, puis dans
 # les autres langues où un mois commence autrement.

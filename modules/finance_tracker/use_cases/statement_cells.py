@@ -21,7 +21,8 @@ _WORD = r"[^\W\d_]+"
 # La date commence la cellule, après un jour de la semaine au plus. Au milieu, comme dans
 # « (..1234) 2026-12-26 Rimi », elle fait partie d'un libellé.
 _DAY = re.compile(
-    rf"\W*(?:{_WORD}\W+)?(?:\d{{8}}|\d{{1,4}}\W{{1,2}}(?:\d{{1,2}}|{_WORD})\W{{1,3}}\d{{1,4}})(?!\d)"
+    rf"\W*(?:{_WORD}\W+)?(?:\d{{8}}|\d{{1,4}}(?i:er|st|nd|rd|th)?\W{{1,2}}(?:\d{{1,2}}|{_WORD})"
+    r"\W{1,3}\d{1,4})(?!\d)"
     rf"|\W*{_WORD}\W+\d{{1,2}}\W{{1,3}}\d{{4}}"
 )
 _LETTER = re.compile(r"[^\W\d_]")

@@ -21,6 +21,7 @@ from modules.finance_tracker.entities.bank_statement import (
     StatementPart,
 )
 from modules.finance_tracker.use_cases.read_statement import read_statement
+from modules.finance_tracker.use_cases.read_surroundings import LineKind, kind_of_line
 from shared.table_cells import Habits
 from shared.table_file import read_table_file
 from tests._bank_files import BANK_FILES, ExpectedPart, write_workbook
@@ -822,6 +823,15 @@ def test_the_evening_balance_repeated_all_day_is_not_an_error() -> None:
         ("Solde;195,90\n\n", "", _IMPOSSIBLE, "195.90"),
         ("Solde débiteur au 28/12/2026;195,90\n\n", "", _IMPOSSIBLE, "-195.90"),
         ("Ancien solde;100,00\n\n", "", _IMPOSSIBLE, None),
+        (
+            "Solde au 1er décembre 2026;100,00\nSolde au 28 déc. 2026;195,90\n\n",
+            "",
+            _RIGHT,
+            "195.90",
+        ),
+        # Un titre, et sa somme sur la ligne du dessous.
+        ("Solde initial;Solde final\n100,00;195,90\n\n", "", _RIGHT, "195.90"),
+        ("Compte;Solde\n00012345678;195,90\n\n", "", _IMPOSSIBLE, "195.90"),
         # Ce que la personne peut dépenser n'est pas ce qu'elle a.
         ("Solde disponible;500,00\n\n", "", _IMPOSSIBLE, None),
     ],
@@ -881,6 +891,16 @@ def test_a_balance_in_the_debit_column_is_negative() -> None:
         28/12/2026;Nouveau solde;;50,00
     """)
     assert (part.check, part.closing) == (_RIGHT, Decimal("50.00"))
+
+
+def test_a_balance_that_is_owed_is_negative_without_any_sign() -> None:
+    part = _only_part("""
+        Date;Libellé;Montant
+        30/11/2026;ANCIEN SOLDE DEBITEUR;20,00
+        24/12/2026;CAFE;-4,10
+        28/12/2026;NOUVEAU SOLDE DEBITEUR;24,10
+    """)
+    assert (part.check, part.closing, _amounts(part)) == (_RIGHT, Decimal("-24.10"), ["-4.10"])
 
 
 def test_a_balance_that_ignores_the_columns_keeps_its_sign() -> None:
@@ -968,6 +988,106 @@ def test_a_shop_may_have_the_name_of_a_total_or_of_a_balance() -> None:
     """)
     assert _amounts(part) == ["-20.00", "-2.50", "-89.00", "-30.00", "-40.00"]
     assert part.closing is None
+
+
+_OPENING, _CLOSING, _TOTAL = LineKind.OPENING, LineKind.CLOSING, LineKind.TOTAL
+
+
+@pytest.mark.parametrize(
+    ("kind", "texts"),
+    [
+        (
+            _OPENING,
+            "SOLDE DE DEBUT DE PERIODE|Solde d'ouverture|Solde du relevé précédent"
+            "|STATEMENT OPENING BALANCE|BROUGHT FORWARD|Beginning balance as of December 1, 2026"
+            "|Dein alter Kontostand|Saldovortrag|SALDO INIZIALE A VOSTRO CREDITO"
+            "|Saldo vorig afschrift|Saldo początkowe",
+        ),
+        (
+            _CLOSING,
+            "SOLDE DE FIN DE PERIODE|Solde de clôture|Nouveau solde en EUR :"
+            "|Balance carried forward to next statement|CARRIED FORWARD|Ending balance on 12/31"
+            "|Neuer Kontostand zu Ihren Gunsten|Saldo final em 31-12-2026|Saldo końcowe",
+        ),
+        (
+            LineKind.BALANCE,
+            "SOLDE CREDITEUR AU 30/11/2026(*)|SOLDE AU 1ER DECEMBRE 2026|Solde en votre faveur"
+            "|Balance at 31 December 2026|Kontostand am 30.11.2026, Auszug Nr. 11"
+            "|Kontostand am 31.12.2026 um 20:02 Uhr|Saldo a 31 de diciembre de 2026",
+        ),
+        (
+            _TOTAL,
+            "TOTAUX DES MOUVEMENTS|Total des prélèvements|Total deposits and additions"
+            "|TOTALS AT END OF PAGE|Übertrag auf Blatt 2|Summe der Belastungen|Totale entrate"
+            "|Totaal afgeschreven",
+        ),
+        (
+            None,
+            "SOLDE DE TOUT COMPTE|SOLDE LOYER 30 NOVEMBRE 2026|SOLDE 12 FACTURES 2026"
+            "|BALANCE GYM CLUB|SALDO DIENST GMBH|CARTE TOTAL PAIEMENT|TOTAL ACCESS A7"
+            "|OTHER WITHDRAWALS|OPENING NIGHT THEATRE|LOYER DECEMBRE 2026",
+        ),
+    ],
+)
+def test_the_words_of_the_banks(kind: LineKind | None, texts: str) -> None:
+    kinds = {text: kind_of_line(text, is_dated=False) for text in texts.split("|")}
+    assert kinds == dict.fromkeys(texts.split("|"), kind)
+
+
+def test_a_line_that_adds_up_is_not_an_operation_even_with_a_day() -> None:
+    part = _only_part("""
+        Date;Libellé;Débit;Crédit
+        03/12/2026;SALAIRE;;100,00
+        24/12/2026;CAFE;4,10;
+        28/12/2026;TOTAL DES OPERATIONS;4,10;100,00
+        28/12/2026;Tout ensemble;4,10;100,00
+    """)
+    assert _labels(part) == ["SALAIRE", "CAFE", "Tout ensemble"]
+    # Au débit et au crédit à la fois : ce n'est pas le montant d'une opération.
+    assert part.operations[-1].amount is None
+    assert _doubts(part)[-1] == (LineDoubt.NO_AMOUNT,)
+
+
+@pytest.mark.parametrize("last", ["New Balance", "Solde", "SOLDE INTERMEDIAIRE A FIN DECEMBRE"])
+def test_what_may_be_a_balance_is_never_counted_in_silence(last: str) -> None:
+    lines = "Date;Libellé;Montant\n03/12/2026;SALAIRE;100,00\n24/12/2026;CAFE;-4,10"
+    part = _only_part(f"{lines}\n28/12/2026;{last};95,90")
+    assert _doubts(part) == [(), (), (LineDoubt.BALANCE,)]
+    # Le solde de départ prouve que c'est celui d'arrivée.
+    proven = _only_part(f"Ancien solde;0,00\n\n{lines}\n28/12/2026;{last};95,90")
+    assert (_labels(proven), proven.check) == (["SALAIRE", "CAFE"], _RIGHT)
+    assert proven.closing == Decimal("95.90")
+
+
+def test_a_balance_next_to_an_operation_says_that_it_is_one() -> None:
+    part = _only_part("""
+        Date;Libellé;Montant;Solde
+        03/12/2026;SOLDE DE TOUT COMPTE;100,00;250,00
+        23/12/2026;NEW BALANCE;-89,00;161,00
+        24/12/2026;VIR SOLDE LOYER;-4,10;156,90
+    """)
+    assert (part.check, _doubts(part)) == (_RIGHT, [(), (), ()])
+
+
+def test_a_doubtful_line_that_cannot_be_read_is_not_lost() -> None:
+    part = _only_part("""
+        Date;Libellé;Montant;Solde
+        03/12/2026;SALAIRE;100,00;250,00
+        24/12/2026;CAFE;-4,10;245,90
+        28/12/2026;SOLDE DU LOYER;??;??
+    """)
+    assert _labels(part) == ["SALAIRE", "CAFE", "SOLDE DU LOYER"]
+    assert LineDoubt.NO_AMOUNT in _doubts(part)[-1]
+
+
+def test_the_amount_of_the_balance_is_not_the_one_of_an_operation() -> None:
+    part = _only_part("""
+        Date;Libellé;Montant;Solde
+        30/11/2026;SOLDE REPRIS;150,00;150,00
+        03/12/2026;SALAIRE;100,00;250,00
+        24/12/2026;CAFE;-4,10;245,90
+    """)
+    assert (part.check, _labels(part)) == (_RIGHT, ["SALAIRE", "CAFE"])
 
 
 def test_a_second_table_of_something_else_is_left_out() -> None:

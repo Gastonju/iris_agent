@@ -8,11 +8,17 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
+from itertools import pairwise
 
 from modules.finance_tracker.use_cases.column_titles import NOT_THE_BALANCE
-from modules.finance_tracker.use_cases.statement_cells import read_day, read_sum, read_text
+from modules.finance_tracker.use_cases.statement_cells import (
+    has_letters,
+    read_day,
+    read_sum,
+    read_text,
+)
 from modules.finance_tracker.use_cases.statement_currency import currency_in_sentence
-from shared.table_cells import Cell, Habits, simple_text
+from shared.table_cells import Cell, Habits, month_number, simple_text
 
 Row = Sequence[Cell]
 
@@ -24,6 +30,8 @@ class LineKind(Enum):
     CLOSING = auto()
     # Un solde, sans dire s'il est de départ ou d'arrivée.
     BALANCE = auto()
+    # Un solde, ou une opération qui porte ce nom.
+    MAYBE_BALANCE = auto()
     TOTAL = auto()
 
 
@@ -35,32 +43,43 @@ _BALANCES = frozenset(
 )
 # « Algsaldo », « Beginsaldo » : le solde et son moment en un seul mot.
 _OPENING_BALANCES = frozenset(
-    "algsaldo algjaak beginsaldo anfangssaldo anfangsbestand startsaldo ingangssaldo".split()
+    """
+    algsaldo algjaak alkusaldo beginsaldo anfangssaldo anfangsbestand startsaldo ingangssaldo
+    saldovortrag
+    """.split()
 )
 _CLOSING_BALANCES = frozenset(
-    "loppsaldo loppjaak eindsaldo endsaldo schlusssaldo schlussaldo endbestand slutsaldo".split()
+    """
+    loppsaldo loppjaak loppusaldo eindsaldo endsaldo schlusssaldo schlussaldo endbestand slutsaldo
+    """.split()
 )
 _OPENING = frozenset(
     """
     ancien ancienne initial initiale precedent anterieur depart debut opening beginning starting
     start previous prior old brought alter alten inicial anterior iniziale precedente vorig vorige
-    oud alg sakuma pradinis ingaende inngaende
+    oud alg sakuma pradinis ingaende inngaende ouverture vorheriger last poczatkowe pocatecni nyito
     """.split()
 )
 _CLOSING = frozenset(
     """
     nouveau nouvel final finale arrivee fin closing ending end new current actuel actual attuale
     neuer neuen letzter letzten aktueller nieuw nieuwe huidig laatste lopp beigu galutinis utgaende
-    carried
+    carried next cloture fermeture koncowe konecny zaro
     """.split()
 )
 _LINKS = frozenset(
     """
     au du le la les de des en a as of on at the and et y e per vom am zum al del il alla op
     euros euro eur date datum data fecha compte comptable contable contabile account courant votre
-    your crediteur debiteur reporte report reporter forward
+    your crediteur debiteur reporte report reporter forward d l votre notre faveur mois periode
+    extrait releve statement from to auszug nr um uhr dein ihr ihren zu gunsten lasten su favor
+    vostro nostro credit debit credito debito em contabilistico afschrift der
     """.split()
 )
+# « Solde débiteur », « zu Ihren Lasten » : la personne doit cet argent, sans signe moins.
+_OWED = frozenset("debiteur debito lasten".split())
+# Seuls à côté d'une date, ces mots sont un solde, un magasin ou un virement entre amis.
+_ALSO_AN_OPERATION = _BALANCES | frozenset("new du de le compte account".split())
 # « Report », « Übertrag » : une page de relevé reprend la somme de la précédente.
 _TOTALS = frozenset(
     """
@@ -74,10 +93,23 @@ _AROUND_TOTALS = frozenset(
     credits periode period mois month montant montants amount number nombre
     """.split()
 )
+# « Total deposits and additions » : seulement derrière le mot « total », car « Carte Total » est un
+# achat.
+_SUMMED = frozenset(
+    """
+    additions atm card cartes checks cheques deposits electronic emis end fees fin in interest money
+    other out page paid paiements payments prelevements purchases received recus retraits sent
+    statement subtractions transfers virements withdrawals
+    abonos accrediti addebiti af afgeschreven auf ausgange belastungen bij bijgeschreven blatt
+    cargos creditos debitos eingange entrate gutschriften haben ingresos movimenti movimentos
+    movimientos soll umsatze uscite von
+    """.split()
+)
+_MOVEMENTS = frozenset(
+    "mouvements movements operations transactions movimenti movimentos movimientos umsatze".split()
+)
 # Des banques datent la ligne qui additionne les mouvements : elle n'est pas une opération.
 _TURNOVERS = frozenset("kaive turnover apgrozijums apyvarta".split())
-# « New Balance » : un solde sous un tableau, une marque de chaussures à côté d'une date.
-_ALSO_A_SHOP = frozenset({"new", "balance"})
 _IN_A_TOTAL = _TOTALS | _AROUND_TOTALS | _LINKS
 _IN_A_BALANCE = _BALANCES | _OPENING_BALANCES | _CLOSING_BALANCES | _OPENING | _CLOSING | _LINKS
 _ACCOUNT = re.compile(
@@ -91,7 +123,16 @@ _PART_OF_A_NUMBER = re.compile(r"[A-Z*•-]*\d[A-Z\d*•-]*|[*•]+")
 _LEAST_DIGITS_OF_ACCOUNT = 4
 # « - 1 234 567,89 euros » tient dedans. Au-delà, un texte absurde prendrait des secondes.
 _LONGEST_SUM = 40
-_DATE = re.compile(r"\b(?:\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2})|\d{4}([./-])\d{1,2}\2\d{1,2})\b")
+_A_MONTH = r"([^\W\d_]{3,10})\.?"
+_ORDINAL = r"(?:er|st|nd|rd|th)"
+# « 30/11/2026 », « 2026-11-30 », « 1er décembre 2026 », « December 1, 2026 ».
+_DATE = re.compile(
+    r"\b(?:\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2})|\d{4}([./-])\d{1,2}\2\d{1,2}"
+    rf"|\d{{1,2}}(?:{_ORDINAL}|\.)?\s(?:de\s)?{_A_MONTH}\s(?:de\s)?\d{{4}}"
+    rf"|{_A_MONTH}\s\d{{1,2}}{_ORDINAL}?,?\s\d{{4}})\b",
+    re.IGNORECASE,
+)
+_NOT_IN_A_DAY = re.compile(rf"(?<=\d){_ORDINAL}\b|\bde\b", re.IGNORECASE)
 # Un nombre à la fin d'une phrase n'est une somme qu'avec des décimales ou une devise.
 _SUM_AT_THE_END = re.compile(
     r"([-−+(]?\s*\d[\d\s.,'’]*[.,]\d{2,3}\)?\s*(?:€|£|\$|[A-Z]{3}|euros?)?"
@@ -137,6 +178,7 @@ def read_surroundings(rows: Iterable[Row], habits: Habits) -> Surroundings:
         habits: Comment le relevé écrit ses nombres et ses dates.
     """
     lines = [[cell for cell in row if read_text(cell)] for row in rows]
+    lines += [pair for titles, line in pairwise(lines) for pair in _under_titles(titles, line)]
     found = {code for line in lines for cell in line if (code := currency_in_sentence(cell))}
     day = next((day for line in lines if (day := _day_alone(line, habits))), None)
     return Surroundings(
@@ -162,14 +204,27 @@ def kind_of_line(text: str, is_dated: bool) -> LineKind | None:
     Returns:
         `None` pour une opération.
     """
-    words = {word for word in simple_text(_DATE.sub(" ", text)).split() if not word.isdigit()}
+    without_date = _without_dates(text)
+    named = [word for word in simple_text(without_date).split() if not word.isdigit()]
+    words = set(named)
     if words & _TURNOVERS and words <= _TURNOVERS | _IN_A_TOTAL:
         return LineKind.TOTAL
-    if is_dated and words == _ALSO_A_SHOP:
-        return None
-    if not is_dated and words & _TOTALS and words <= _IN_A_TOTAL:
-        return LineKind.TOTAL
+    if words & _TOTALS and (not is_dated or words & _MOVEMENTS):
+        if words <= (_IN_A_TOTAL | _SUMMED if named[0] in _TOTALS else _IN_A_TOTAL):
+            return LineKind.TOTAL
+    if is_dated and words & _BALANCES and words <= _ALSO_AN_OPERATION and without_date == text:
+        return LineKind.MAYBE_BALANCE
     return _kind_of_balance(words) if words <= _IN_A_BALANCE else None
+
+
+def speaks_of_a_balance(label: str) -> bool:
+    """Vrai si un libellé parle d'un solde, même avec des mots qu'Iris ne connaît pas.
+
+    Args:
+        label: « Solde intermédiaire à fin novembre »… mais aussi « Solde de tout compte ».
+    """
+    words = simple_text(label).split()
+    return not (_BALANCES | _OPENING_BALANCES | _CLOSING_BALANCES).isdisjoint(words)
 
 
 def name_in(line: Row, habits: Habits) -> str:
@@ -200,16 +255,39 @@ def _has_a_number(text: str) -> bool:
     return number is not None and sum(map(str.isdigit, number[0])) >= _LEAST_DIGITS_OF_ACCOUNT
 
 
+def _without_dates(text: str) -> str:
+    """Un texte sans ses dates. « 12 factures 2026 » n'en est pas une."""
+    return _DATE.sub(lambda found: " " if _is_a_date(found) else found[0], text)
+
+
+def _is_a_date(found: re.Match[str]) -> bool:
+    name = found[3] or found[4]
+    return name is None or month_number(simple_text(name)) is not None
+
+
+def _day_in(text: str, habits: Habits) -> date | None:
+    """Jour écrit dans une phrase : « Solde au 1er décembre 2026 »."""
+    found = _DATE.search(text)
+    return read_day(_NOT_IN_A_DAY.sub("", found[0]), habits) if found else None
+
+
 def _kind_of_balance(words: set[str]) -> LineKind | None:
-    if words & _OPENING_BALANCES:
+    # « Brought forward » : dans une banque anglaise, le mot « balance » est parfois sous-entendu.
+    if words & _OPENING_BALANCES or words >= {"brought", "forward"}:
         return LineKind.OPENING
-    if words & _CLOSING_BALANCES:
+    if words & _CLOSING_BALANCES or words >= {"carried", "forward"}:
         return LineKind.CLOSING
     if not words & _BALANCES or NOT_THE_BALANCE.search(" ".join(words)):
         return None
     if words & _OPENING:
         return LineKind.OPENING
     return LineKind.CLOSING if words & _CLOSING else LineKind.BALANCE
+
+
+def _under_titles(titles: Row, line: Row) -> Iterable[list[Cell]]:
+    """Chaque titre et sa somme : « Solde initial ; Solde final », puis deux montants dessous."""
+    if len(titles) == len(line) > 1 and all(has_letters(read_text(title)) for title in titles):
+        yield from map(list, zip(titles, line, strict=True))
 
 
 def _day_alone(line: Row, habits: Habits) -> date | None:
@@ -263,14 +341,14 @@ def balance_in(line: Row, habits: Habits, usual_day: date | None) -> WrittenBala
         if kind is None or "francs" in words:
             continue
         after = line[at + 1 :]
-        written = _SUM_AT_THE_END.search(_DATE.sub(" ", text)[-_LONGEST_SUM:])
+        written = _SUM_AT_THE_END.search(_without_dates(text)[-_LONGEST_SUM:])
         amounts = [read_sum(cell, habits) for cell in after if read_day(cell, habits) is None]
         amount = read_sum(written[0], habits) if written else None
         amount = next((found for found in (amount, *amounts) if found is not None), None)
         if amount is None:
             continue
-        in_text = _DATE.search(text)
-        days = (read_day(cell, habits) for cell in (in_text[0] if in_text else "", *after))
+        days = (_day_in(text, habits), *(read_day(cell, habits) for cell in after))
         day = next((day for day in days if day), usual_day)
-        return WrittenBalance(kind, -abs(amount) if "debiteur" in words else amount, day)
+        is_owed = words & _OWED or words >= {"notre", "faveur"}
+        return WrittenBalance(kind, -abs(amount) if is_owed else amount, day)
     return None

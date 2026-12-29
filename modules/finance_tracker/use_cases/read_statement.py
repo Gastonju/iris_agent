@@ -8,7 +8,7 @@ ici : la personne vérifie avant.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -202,6 +202,30 @@ def _seems_newest_first(lines: Sequence[Line]) -> bool:
 
 
 def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
+    """Un compte du relevé, dont chaque ligne qui parle d'un solde en est un, ou une opération."""
+    part = _read_part(key, group, are_fees_sure)
+    without = _Group(balances=list(group.balances), skipped=group.skipped)
+    named = set()
+    for line in group.lines:
+        day, amount = line.operation.day, line.operation.amount
+        if amount is None or LineDoubt.BALANCE not in line.operation.doubts:
+            without.lines.append(line)
+        else:
+            balance = WrittenBalance(LineKind.BALANCE, amount, day)
+            without.balances.append((balance, len(without.lines)))
+            named.add(abs(amount))
+    if not named:
+        return part
+    other = _read_part(key, without, are_fees_sure)
+    if other.check is not BalanceCheck.RIGHT or other.closing is None:
+        return part
+    moved = sum((line.amount or Decimal(0) for line in other.operations), Decimal(0))
+    # Sans ces lignes, tout tombe juste, et elles disent bien le solde de départ ou d'arrivée.
+    are_balances = named <= {abs(other.closing), abs(other.closing - moved)}
+    return other if are_balances else part
+
+
+def _read_part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
     """Range les opérations d'un compte de la plus ancienne à la plus récente, et les contrôle."""
     lines = _with_signs(group.lines)
     verdict = _check_lines(lines)
@@ -222,14 +246,14 @@ def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
     if closing is not None and closing.day and closing.amount == verdict.closing:
         closing_day = closing.day
     # Écrits à côté des opérations, les soldes ne disent rien de la première : on demande.
-    are_signs_sure = whole.check is BalanceCheck.RIGHT
-    are_fees_sure = are_fees_sure or verdict.check is BalanceCheck.RIGHT
+    proven = {LineDoubt.NO_SIGN} if whole.check is BalanceCheck.RIGHT else set()
+    if verdict.check is BalanceCheck.RIGHT:
+        proven.add(LineDoubt.BALANCE)
+        are_fees_sure = True
     return StatementPart(
         name=key[0],
         currency=key[1],
-        operations=tuple(
-            _in_order([_finish(line, are_signs_sure, are_fees_sure) for line in lines])
-        ),
+        operations=tuple(_in_order([_finish(line, proven, are_fees_sure) for line in lines])),
         check=verdict.check,
         gap=verdict.gap,
         closing=verdict.closing,
@@ -251,19 +275,14 @@ def _with_sign(line: Line, sign: int) -> Line:
     operation = line.operation
     if not sign or operation.amount is None or LineDoubt.NO_SIGN not in operation.doubts:
         return line
-    amount, doubts = abs(operation.amount) * sign, _without_sign_doubt(operation.doubts)
-    return replace(line, operation=replace(operation, amount=amount, doubts=doubts))
+    doubts = tuple(doubt for doubt in operation.doubts if doubt is not LineDoubt.NO_SIGN)
+    operation = replace(operation, amount=abs(operation.amount) * sign, doubts=doubts)
+    return replace(line, operation=operation)
 
 
-def _without_sign_doubt(doubts: Iterable[LineDoubt]) -> tuple[LineDoubt, ...]:
-    return tuple(doubt for doubt in doubts if doubt is not LineDoubt.NO_SIGN)
-
-
-def _finish(line: Line, are_signs_sure: bool, are_fees_sure: bool) -> FoundOperation:
+def _finish(line: Line, proven: Set[LineDoubt], are_fees_sure: bool) -> FoundOperation:
     """L'opération, ses frais compris, sans les doutes que les soldes ont levés."""
-    doubts = line.operation.doubts
-    if are_signs_sure:
-        doubts = _without_sign_doubt(doubts)
+    doubts = tuple(doubt for doubt in line.operation.doubts if doubt not in proven)
     if line.fee and not are_fees_sure and LineDoubt.TWO_READINGS not in doubts:
         doubts = (*doubts, LineDoubt.TWO_READINGS)
     if not line.fee and doubts == line.operation.doubts:
