@@ -11,7 +11,8 @@ from decimal import Decimal
 
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
-from modules.portfolio.entities.idea import Argument, Doubt, Market
+from modules.portfolio.entities.idea import Argument, Doubt, Market, SalesForecast
+from modules.portfolio.entities.profile import FinancialProfile
 from modules.portfolio.entities.statement import (
     Amount,
     Measure,
@@ -42,6 +43,11 @@ def find_doubts(
     business: BusinessType,
     sector_fall: float | None,
     market: Market = Market.AMERICAN,
+    *,
+    sic: str = "",
+    profile: FinancialProfile | None = None,
+    forecast: SalesForecast | None = None,
+    year_change: float | None = None,
 ) -> tuple[Argument, ...]:
     """Réunit les arguments contre une société en forte croissance.
 
@@ -50,6 +56,10 @@ def find_doubts(
         business: Son métier.
         sector_fall: Chute habituelle des actions du même métier, `None` si elles sont trop peu.
         market: Où ses comptes sont lus.
+        sic: Code de son métier à la SEC, vide s'il est inconnu.
+        profile: Sa fiche sur douze mois, avec ce que suppose son prix.
+        forecast: Ventes que sa direction prévoit pour le prochain trimestre.
+        year_change: Variation de l'action sur un an.
 
     Returns:
         Au moins un argument : personne ne sait pourquoi l'action a baissé.

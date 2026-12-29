@@ -8,6 +8,9 @@ from enum import StrEnum
 
 from modules.portfolio.entities.price_sheet import PriceSheet
 
+# Gain voulu chaque année quand Iris ne retient qu'une hypothèse : ni modeste, ni exigeant.
+USUAL_GAIN = 0.09
+
 
 class Method(StrEnum):
     """Façon de lire un prix : elle dépend du métier."""
@@ -66,6 +69,13 @@ class Expectation:
     unusual: float | None = None
     is_cyclical: bool = False
     reason: NoExpectation | None = None
+
+    @property
+    def needed(self) -> float | None:
+        """Croissance annuelle à tenir dix ans pour gagner `USUAL_GAIN` par an, si elle se lit."""
+        if self.method is Method.CAPITAL:
+            return None
+        return next((case.needed for case in self.cases if case.wanted == USUAL_GAIN), None)
 
 
 class Base(StrEnum):

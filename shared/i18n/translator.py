@@ -1720,6 +1720,35 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "aucune annonce de résultats retrouvée": "no earnings announcement found",
     "une annonce plus récente que les comptes": "an announcement more recent than the accounts",
     (
+        "Son prix suppose une croissance de {share} par an pendant dix ans. Ses ventes ont fait "
+        "{actual} {period}."
+    ): (
+        "Its price assumes growth of {share} a year for ten years. Its sales have grown {actual} "
+        "{period}."
+    ),
+    "par an sur trois ans": "a year over three years",
+    "par an sur cinq ans": "a year over five years",
+    "Sa direction prévoit un ralentissement : {forecast}, après {growth}.": (
+        "Its management expects a slowdown: {forecast}, after {growth}."
+    ),
+    "{low} à {high}\u202f%": "{low} to {high}%",
+    "Ses ventes dépendent du prix d'une matière première : elles peuvent retomber avec lui.": (
+        "Its sales depend on the price of a raw material: they may fall back with it."
+    ),
+    "Sa marge opérationnelle vaut {times} fois son niveau habituel : elle peut redescendre.": (
+        "Its operating margin is {times} times its usual level: it may come back down."
+    ),
+    "Elle paie ses salariés en actions : {share} de l'argent que rapporte son activité.": (
+        "It pays its staff in shares: {share} of the cash its business brings in."
+    ),
+    (
+        "Son action vaut encore plus qu'il y a un an ({percent}) : sa chute n'a repris qu'une "
+        "partie de sa hausse."
+    ): (
+        "Its share price is still higher than a year ago ({percent}): its fall has only taken "
+        "back part of its rise."
+    ),
+    (
         "Ses ventes ne font peut-être que revenir à leur niveau d'il y a deux ans : {percent} "
         "depuis."
     ): (

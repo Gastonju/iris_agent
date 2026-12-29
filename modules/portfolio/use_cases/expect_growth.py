@@ -13,6 +13,7 @@ from modules.portfolio.entities.business import FINANCIAL, BusinessType
 from modules.portfolio.entities.comparison import PastComparison
 from modules.portfolio.entities.metric import Metric
 from modules.portfolio.entities.price_story import (
+    USUAL_GAIN,
     Expectation,
     Hypothesis,
     Method,
@@ -20,7 +21,7 @@ from modules.portfolio.entities.price_story import (
 )
 
 # Gains voulus : le premier est modeste pour des actions, le dernier exigeant.
-WANTED = (0.07, 0.09, 0.11)
+WANTED = (0.07, USUAL_GAIN, 0.11)
 GROWTH_YEARS = 10
 # Ensuite, aucune société ne grandit durablement plus vite que l'économie, inflation comprise.
 LATER_GROWTH = 0.02
@@ -29,6 +30,8 @@ _HALVINGS = 50
 # Une année est inhabituelle quand elle s'écarte de moitié de son habitude.
 _UNUSUAL = 1.5
 _ACTUAL_GROWTH = (("revenue_growth_5y", 5), ("revenue_growth_3y", 3), ("revenue_growth", 1))
+# Durées, en années, des croissances que donne `Expectation.actual`.
+GROWTH_SPANS = frozenset(years for _, years in _ACTUAL_GROWTH)
 
 
 def expect_growth(

@@ -34,6 +34,7 @@ from shared.launcher.dashboard import (
 from shared.launcher.ideas_controls import (
     ArgumentItem,
     BookItem,
+    ForecastItem,
     IdeaItem,
     IdeasControls,
     RecordItem,
@@ -150,6 +151,17 @@ OBSTACLE_LABELS = {
     "newer_announcement": "une annonce plus récente que les comptes",
 }
 DOUBT_TEXTS = {
+    "demanding_price": (
+        "Son prix suppose une croissance de {share} par an pendant dix ans. Ses ventes ont fait "
+        "{actual} {period}."
+    ),
+    "guided_slowdown": "Sa direction prévoit un ralentissement : {forecast}, après {growth}.",
+    "commodity_price": (
+        "Ses ventes dépendent du prix d'une matière première : elles peuvent retomber avec lui."
+    ),
+    "peak_margin": (
+        "Sa marge opérationnelle vaut {times} fois son niveau habituel : elle peut redescendre."
+    ),
     "rebound": (
         "Ses ventes ne font peut-être que revenir à leur niveau d'il y a deux ans : {percent} "
         "depuis."
@@ -177,11 +189,20 @@ DOUBT_TEXTS = {
     "unknown_cause": (
         "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être."
     ),
+    "paid_in_shares": (
+        "Elle paie ses salariés en actions : {share} de l'argent que rapporte son activité."
+    ),
+    "still_high": (
+        "Son action vaut encore plus qu'il y a un an ({percent}) : sa chute n'a repris qu'une "
+        "partie de sa hausse."
+    ),
     "needs_update": (
         "Il y a un argument de plus contre cette société, que cette version d'Iris ne sait pas "
         "lire. Mets Iris à jour."
     ),
 }
+# Durée des croissances que donne le module.
+PAST_PERIODS = {1: "en un an", 3: "par an sur trois ans", 5: "par an sur cinq ans"}
 _DEBT_WITHOUT_PROFIT = "Elle a des dettes, et aucun résultat pour les rembourser."
 # Aux États-Unis les comptes sont lus chaque trimestre, dans les documents officiels ; ailleurs,
 # chaque semestre, dans les chiffres relevés par Sparcero.
@@ -282,15 +303,40 @@ def build_new_ideas_card(
     return card
 
 
-def doubt_text(argument: ArgumentItem) -> str:
-    """Phrase d'un argument contre une société, avec son chiffre."""
+def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
+    """Phrase d'un argument contre une société, avec ses chiffres.
+
+    Args:
+        idea: La société.
+        argument: L'un de ses arguments.
+    """
     value = argument.value
     if value is None:
         is_debt = argument.doubt == "heavy_debt"
         return tr(_DEBT_WITHOUT_PROFIT if is_debt else DOUBT_TEXTS[argument.doubt])
+    actual, years, forecast = idea.actual_growth, idea.actual_years, idea.forecast
     return tr(DOUBT_TEXTS[argument.doubt]).format(
-        percent=percent(value, signed=True), fall=percent(abs(value)), years=number(value, 1)
+        percent=percent(value, signed=True),
+        share=percent(value),
+        fall=percent(abs(value)),
+        years=number(value, 1),
+        times=number(value, 1),
+        growth=percent(idea.growth, signed=True),
+        actual="" if actual is None else percent(actual),
+        period="" if years is None else tr(PAST_PERIODS[years]),
+        forecast="" if forecast is None else forecast_text(forecast),
     )
+
+
+def forecast_text(forecast: ForecastItem) -> str:
+    """Hausse prévue, comme « +21 à +26 % », ou « +25 % » si ses deux bouts s'arrondissent ainsi."""
+    low, high = (
+        number(growth * 100, 0, signed=True)
+        for growth in (forecast.least_growth, forecast.most_growth)
+    )
+    if low == high:
+        return tr("{n}\u202f%").format(n=low)
+    return tr("{low} à {high}\u202f%").format(low=low, high=high)
 
 
 def bets_text(count: int, bets: float) -> str:
@@ -745,7 +791,9 @@ class IdeasPage(QWidget):
         for index, argument in enumerate(idea.arguments):
             is_strongest = index == 0
             layout.addWidget(
-                make_paragraph(doubt_text(argument), theme.slate_900, size=12, bold=is_strongest)
+                make_paragraph(
+                    doubt_text(idea, argument), theme.slate_900, size=12, bold=is_strongest
+                )
             )
         layout.addStretch(1)
         return box

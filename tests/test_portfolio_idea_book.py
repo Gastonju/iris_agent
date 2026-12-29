@@ -24,11 +24,15 @@ from modules.portfolio.adapters.published_ideas import (
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
+    Argument,
     Candidate,
+    Doubt,
+    Idea,
     IdeaBook,
     IdeaSearch,
     Market,
     Region,
+    SalesForecast,
     SearchSteps,
     Theme,
     TrackedIdea,
@@ -71,6 +75,25 @@ def _update(
 ) -> IdeaBook:
     search = find_ideas(candidates, today)
     return update_book(before, search, candidates, _FUND if fund is None else fund, today)
+
+
+def _with_forecast() -> Idea:
+    """Une idée dont Iris connaît tout : ce que suppose son prix, et ce que prévoit sa direction."""
+    return idea(
+        net_margin=0.08,
+        free_cash_flow=1.0e8,
+        cash_yield=0.02,
+        needed_growth=0.21,
+        actual_growth=0.09,
+        actual_years=5,
+        forecast=SalesForecast(120.0, 130.0, 100.0),
+        market_change=-0.03,
+        arguments=(
+            Argument(Doubt.DEMANDING_PRICE, 0.21),
+            Argument(Doubt.GUIDED_SLOWDOWN, 0.3),
+            Argument(Doubt.UNKNOWN_CAUSE),
+        ),
+    )
 
 
 def _followed(
@@ -230,6 +253,19 @@ class TestTracking:
         found = _followed(tracked(period_end=history.quarters[1].end), candidate(history=history))
         assert (found.next_period_end, found.held) == (history.quarters[0].end, None)
 
+    def test_growth_holds_at_what_was_said_the_day_the_idea_came_out(self) -> None:
+        """Une idée d'avant ce seuil garde la règle qu'elle avait : la moitié de sa hausse."""
+        promised = tracked(growth=0.6, least_growth=0.4)
+        assert replace(promised, next_growth=0.4).held is True
+        assert replace(promised, next_growth=0.39).held is False
+        assert replace(promised, next_growth=0.39, least_growth=None).held is True
+        assert promised.held is None
+
+    def test_the_forecast_replaces_half_the_growth(self) -> None:
+        assert idea(growth=0.6).least_growth == 0.3
+        told = idea(growth=0.6, forecast=SalesForecast(145, 150, 100))
+        assert told.least_growth == pytest.approx(0.45)
+
     def test_growth_holds_at_half_its_strength(self) -> None:
         assert tracked(growth=0.6, next_growth=0.3).held is True
         assert tracked(growth=0.6, next_growth=0.29).held is False
@@ -346,6 +382,10 @@ class TestFile:
         with pytest.raises(UnreadableIdeas, match="source manquante"):
             self._read(content, TODAY)
 
+    def test_what_the_price_and_the_management_say(self) -> None:
+        told = book(ideas=(_with_forecast(),), tracked=(tracked(least_growth=0.21),))
+        assert self._read(self._content(told), TODAY) == told
+
     def test_an_edition_from_before_these_fields_is_read(self) -> None:
         """Le fichier déjà en ligne ne dit rien de l'année, de la date attendue, ni des paris."""
         content = json.loads(json.dumps(write_books({Currency.EURO: book(bets=1.6)})))
@@ -353,6 +393,7 @@ class TestFile:
         del content["stopped_on"], old["bets"]
         for name in NEW_FIELDS:
             del old["ideas"][0][name]
+        del old["tracked"][0]["least_growth"]
         assert read_stop(content, TODAY) is None
         expected = book(ideas=(idea(**dict.fromkeys(NEW_FIELDS)),), bets=None)
         assert read_books(content, TODAY) == {Currency.EURO: expected}
@@ -402,10 +443,23 @@ class TestFile:
             ("next_accounts_expected", "2026-12-26"),
             ("next_accounts_expected", "2027-03-31"),
             ("next_accounts_expected", "bientôt"),
+            ("needed_growth", -1.0),
+            ("market_change", -1.0),
+            # Les durées que la page sait dire : un, trois ou cinq ans.
+            ("actual_years", None),
+            ("actual_years", 4),
+            ("forecast", {"low": 130.0, "high": 120.0, "year_ago": 100.0}),
+            ("forecast", {"low": 0.0, "high": 120.0, "year_ago": 100.0}),
+            ("forecast", {"low": 120.0, "high": 130.0, "year_ago": 0.0}),
+            ("forecast", {"low": 120.0, "high": 130.0}),
+            # Un argument sans les chiffres que cite sa phrase.
+            ("arguments", [{"doubt": "still_high", "value": None}]),
+            ("forecast", None),
+            ("needed_growth", None),
         ],
     )
     def test_idea_that_must_not_be_shown(self, field: str, value: object) -> None:
-        content = self._content(book())
+        content = self._content(book(ideas=(_with_forecast(),)))
         content["ideas"][0][field] = value
         with pytest.raises(UnreadableIdeas):
             self._read(content, TODAY)
@@ -472,6 +526,8 @@ class TestFile:
             ("found_on", "2027-01-01"),
             ("is_stale", None),
             ("is_worst_case", 1),
+            ("least_growth", -1.0),
+            ("least_growth", "0.2"),
         ],
     )
     def test_tracked_idea(self, field: str, value: object) -> None:

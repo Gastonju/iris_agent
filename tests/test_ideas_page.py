@@ -22,6 +22,7 @@ from modules.portfolio.entities.idea import (
     Market,
     Obstacle,
     Region,
+    SalesForecast,
     SearchSteps,
     Theme,
 )
@@ -47,6 +48,7 @@ from shared.launcher.ideas_page import (
     bets_text,
     build_new_ideas_card,
     doubt_text,
+    forecast_text,
     ideas_tile,
     percent,
     record_text,
@@ -388,10 +390,24 @@ class TestIdeaFromAbroad:
         (Argument(Doubt.WHOLE_SECTOR, -0.31), "la moitié ont perdu 31 % ou plus."),
         (Argument(Doubt.HEAVY_DEBT, 4.25), "il faudrait 4,2 ans de résultats"),
         (Argument(Doubt.HEAVY_DEBT), "aucun résultat pour les rembourser."),
+        (
+            Argument(Doubt.DEMANDING_PRICE, 0.21),
+            "suppose une croissance de 21 % par an pendant dix ans. Ses ventes ont fait 9 % "
+            "par an sur cinq ans.",
+        ),
+        (Argument(Doubt.GUIDED_SLOWDOWN, 0.26), "ralentissement : +21 à +26 %, après +60 %."),
+        (Argument(Doubt.PEAK_MARGIN, 1.84), "vaut 1,8 fois son niveau habituel"),
+        (Argument(Doubt.PAID_IN_SHARES, 0.37), "en actions : 37 % de l'argent"),
+        (Argument(Doubt.STILL_HIGH, 0.23), "qu'il y a un an (+23 %) :"),
     ],
 )
 def test_arguments_say_their_figure(argument: Argument, expected: str) -> None:
-    assert expected in doubt_text(argument).replace("\u202f", " ")
+    told = idea(actual_growth=0.09, actual_years=5, forecast=SalesForecast(121, 126, 100))
+    assert expected in doubt_text(told, argument).replace("\u202f", " ")
+
+
+def test_a_forecast_with_a_single_figure_is_written_once() -> None:
+    assert forecast_text(SalesForecast(125.1, 125.4, 100)).replace("\u202f", " ") == "+25 %"
 
 
 @pytest.mark.parametrize(
@@ -734,7 +750,7 @@ def test_every_text_of_the_page_is_translated() -> None:
         and isinstance(call.args[0], ast.Constant)
     }
     texts |= {*THEME_LABELS.values(), *OBSTACLE_LABELS.values(), *DOUBT_TEXTS.values()}
-    texts |= {DISCLAIMER, ideas_page._DEBT_WITHOUT_PROFIT}
+    texts |= {DISCLAIMER, ideas_page._DEBT_WITHOUT_PROFIT, *ideas_page.PAST_PERIODS.values()}
     texts |= {ideas_page.PAST_WARNING, ideas_page.SHORT_PAST_WARNING}
     texts |= {text for figure in ideas_page.PAST_FIGURES for text in figure}
     texts |= {*ideas_page.TRACKED_TITLES}
@@ -780,5 +796,9 @@ def _complete_idea() -> Idea:
         revenue=1.2e9,
         backlog_growth=0.3,
         guidance_raised=True,
+        needed_growth=0.5,
+        actual_growth=0.12,
+        actual_years=3,
+        forecast=SalesForecast(1.3e9, 1.35e9, 1e9),
         arguments=(*arguments, Argument(Doubt.UNKNOWN_CAUSE)),
     )
