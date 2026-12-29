@@ -661,8 +661,9 @@ def _numbers(lines: Iterable[str], isin: str, habits: Habits) -> list[_Number]:
                 spans.append((word.start(), end))
         for span in spans:
             written = text[slice(*span)]
-            if value := habits.number(written):
-                numbers.append(_Number(*span, value, habits.decimal in written))
+            reading = habits.for_number(written)
+            if value := reading.number(written):
+                numbers.append(_Number(*span, value, reading.decimal in written))
     return numbers
 
 

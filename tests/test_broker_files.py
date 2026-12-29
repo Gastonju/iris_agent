@@ -401,6 +401,25 @@ def test_a_pdf_gives_the_codes_and_the_numbers_that_multiply(tmp_path: Path) -> 
     assert not lvmh.is_sure and not apple.is_sure
 
 
+@pytest.mark.parametrize(
+    "line",
+    (
+        "{code} TOTALENERGIES 10 612,30 EUR 6 123,00 EUR",
+        "{code} 10 612,30 6 123,00 EUR",
+        "{code} 612,30 EUR 10 6 123,00 EUR",
+        "{code} 10 612,30 6.123,00 EUR",
+        "{code} achat du 03/12/2026 10 612,30 6 123,00 EUR",
+    ),
+)
+def test_a_price_is_not_read_a_hundred_times_too_big_after_the_code(
+    tmp_path: Path, line: str
+) -> None:
+    # Le premier nombre de la ligne est le code : lui seul ne dit rien des décimales du fichier.
+    path = write_pdf(tmp_path / "releve.pdf", sentence(line.format(code=_TOTAL), 700))
+    (found,) = read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY).lines
+    assert (found.quantity, found.price) == (10, 612.3)
+
+
 # ─── Excel ────────────────────────────────────────────────────────────────────
 
 _NAMESPACE = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'

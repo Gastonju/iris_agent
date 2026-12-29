@@ -11,7 +11,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 Cell = str | float | date
@@ -88,6 +88,22 @@ class Habits:
             return False
         found = _NUMERIC_DATE.search(cell)
         return found is not None and int(found[1]) != int(found[2])
+
+    def for_number(self, written: str) -> Habits:
+        """Habitudes avec lesquelles lire un nombre pris dans un texte sans colonnes.
+
+        « 612,30 » ne se lit que d'une façon : il ne suit pas ce qui a été supposé pour le reste du
+        fichier, dont les lignes peuvent ne rien prouver (elles commencent par un code de titre).
+
+        Args:
+            written: Un seul nombre.
+
+        Returns:
+            Les habitudes du fichier, avec le signe des décimales du nombre quand il le montre.
+        """
+        digits = _digits(written)
+        mark = _sure_decimal(digits) if digits else None
+        return replace(self, decimal=mark) if mark else self
 
     def number(self, cell: Cell) -> float | None:
         """Nombre d'une cellule, avec son signe.
