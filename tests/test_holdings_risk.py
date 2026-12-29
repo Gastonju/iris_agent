@@ -17,7 +17,7 @@ from modules.portfolio.entities.holding import Purchase
 from modules.portfolio.entities.price_history import HistoryBook
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.risk import Light, Review, Risk, ShockKind
-from modules.portfolio.use_cases.measure_risk import _steady_covariance
+from modules.portfolio.use_cases.count_bets import steady_covariance
 from modules.portfolio.use_cases.review_holdings import review_holdings
 from tests._holdings import (
     APPLE,
@@ -164,7 +164,7 @@ def test_common_moves_match_the_published_formula(seed: int) -> None:
         for n in range(1, 7)
     ]
     expected = _reference_covariance(returns)
-    found = np.array(_steady_covariance(returns))
+    found = np.array(steady_covariance(returns))
     assert found == pytest.approx(expected, rel=1e-9)
     # Une matrice qui donnerait un risque négatif à un portefeuille n'aurait aucun sens.
     assert np.linalg.eigvalsh(found).min() > 0

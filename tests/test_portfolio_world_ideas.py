@@ -80,6 +80,12 @@ class TestFacts:
         # Le jour où l'exercice finit n'est pas connu : quatre mois après le semestre suivant.
         assert _only(foreign()).next_accounts_by == date(2027, 4, 30)
 
+    def test_no_day_is_expected_where_only_half_years_are_known(self) -> None:
+        # Les prochains comptes peuvent être ceux de l'année, qui sortent bien plus tard.
+        filing = Filing(date(2026, 9, 15), FRENCH_DOCUMENT)
+        found = _only(foreign(history=half_years(filing=filing)))
+        assert (found.accounts_day, found.next_accounts_expected) == (filing.published, None)
+
 
 class TestDoubts:
     """Ce qu'Iris n'a pas pu vérifier est écrit à côté de l'idée."""

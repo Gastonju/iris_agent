@@ -208,8 +208,8 @@ class Idea:
         revenue: Ventes de la période.
         growth: Leur hausse sur un an.
         growth_before: La même, une période plus tôt.
-        margin: Marge opérationnelle de la période ; hors des États-Unis, résultat avant intérêts
-            et impôt, gains exceptionnels compris.
+        margin: Marge opérationnelle de la période : le résultat avant intérêts et impôt. Hors des
+            États-Unis, gains exceptionnels compris.
         margin_before: La même, un an plus tôt.
         backlog_growth: Variation sur un an des commandes à livrer, `None` si elle n'en publie pas.
         guidance_raised: Vrai si la direction dit relever ses prévisions.
@@ -222,6 +222,12 @@ class Idea:
         moves_with: Autres idées du jour dont l'action bouge comme la sienne : un seul pari.
         traded_a_day: Argent échangé un jour ordinaire du dernier mois, là où vient le cours, dans
             la devise de la liste. `None` dans un fichier d'avant cette mesure.
+        year_change: Variation de l'action sur un an, sans les dividendes. `None` si elle n'est pas
+            cotée depuis un an, si son prix a sauté sans explication, ou dans un fichier d'avant.
+        next_accounts_expected: Jour vers lequel ces comptes devraient sortir, d'après le délai de
+            ses derniers comptes de même sorte, annuels ou trimestriels. `None` si ce délai est
+            inconnu, si ce jour est passé ou n'est pas avant `next_accounts_by`, ou dans un fichier
+            d'avant.
     """
 
     company: str
@@ -253,6 +259,8 @@ class Idea:
     next_accounts_by: date
     moves_with: tuple[str, ...] = ()
     traded_a_day: float | None = None
+    year_change: float | None = None
+    next_accounts_expected: date | None = None
 
     @property
     def can_be_shown(self) -> bool:
@@ -301,11 +309,13 @@ class SearchSteps:
 class IdeaSearch:
     """Résultat d'un tri : les idées du jour, par ordre alphabétique, et leur compte.
 
-    Un marché dont les données manquent ce jour-là n'est pas dans `steps`.
+    Un marché dont les données manquent ce jour-là n'est pas dans `steps`. Pour `bets`, voir
+    `IdeaBook`.
     """
 
     ideas: tuple[Idea, ...]
     steps: Mapping[Market, SearchSteps]
+    bets: float | None = None
 
 
 @dataclass(frozen=True)
@@ -379,6 +389,9 @@ class IdeaBook:
         steps: Compte des étapes de ce tri, pour chaque marché cherché ce jour-là.
         ideas: Idées du jour, par ordre alphabétique.
         tracked: Toutes les idées sorties depuis le début, de la plus ancienne à la plus récente.
+        bets: Paris vraiment différents que font les idées montrées sans choix de la personne, à
+            montants égaux : 1 si elles bougent toujours ensemble. `None` s'il y en a moins de
+            deux, si leurs cours ne se comparent pas, ou dans un fichier d'avant cette mesure.
     """
 
     searched_on: date
@@ -386,3 +399,4 @@ class IdeaBook:
     steps: Mapping[Market, SearchSteps]
     ideas: tuple[Idea, ...] = ()
     tracked: tuple[TrackedIdea, ...] = ()
+    bets: float | None = None
