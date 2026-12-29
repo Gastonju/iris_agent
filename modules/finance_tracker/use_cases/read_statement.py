@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import islice
+from itertools import chain, islice
 
 from modules.finance_tracker.entities.bank_statement import (
     BalanceCheck,
@@ -96,7 +96,7 @@ def read_statement(
         layouts: Dispositions déjà validées : une même banque n'est expliquée qu'une fois.
         roles: Rôle de chaque colonne, choisi à l'instant par la personne : il l'emporte.
         month_first: Vrai si la personne a dit que le mois est écrit avant le jour, faux si elle a
-            dit l'inverse : sa réponse l'emporte.
+            dit l'inverse. Sans preuve du contraire dans le relevé, sa réponse l'emporte.
         is_card: Vrai si elle a dit que les montants positifs sont des achats, faux si elle a dit
             que cet argent entre : sa réponse l'emporte.
         unread_pages: Pages d'un PDF qui sont des images : `rows` n'a rien d'elles.
@@ -116,10 +116,9 @@ def read_statement(
     layout = replace(known or Layout(signature, ()), roles=found)
     if not (is_sure and is_understood(found)):
         return BankStatement(layout, _columns(main, found), ())
-    asks = False
-    if month_first is None:
-        days, sums = _cells(main, found, ColumnRole.DAY), _cells(main, found, *_SUMS)
-        month_first, asks = find_day_order(days, sums, today, layout.month_first)
+    alike = [table for table in tables if _plain_titles(table) == _plain_titles(main)]
+    days, sums = _cells(alike, found, ColumnRole.DAY), _cells(alike, found, *_SUMS)
+    month_first, asks = find_day_order(days, sums, today, layout.month_first, month_first)
     layout = replace(layout, month_first=month_first)
     read = _read_all(tables, main, layout, today)
     # Une disposition retenue ne prouve rien : elle vient peut-être d'un relevé sans aucuns frais.
@@ -172,9 +171,14 @@ def _columns(table: Table, roles: Roles) -> tuple[Column, ...]:
     return tuple(columns)
 
 
-def _cells(table: Table, roles: Roles, *wanted: ColumnRole) -> list[Cell]:
+def _cells(tables: Iterable[Table], roles: Roles, *wanted: ColumnRole) -> list[Cell]:
     columns = [at for at, role in enumerate(roles) if role in wanted]
-    return [row[at] for row in table.rows for at in columns if at < len(row)]
+    rows = chain.from_iterable(table.rows for table in tables)
+    return [row[at] for row in rows for at in columns if at < len(row)]
+
+
+def _plain_titles(table: Table) -> list[str]:
+    return [simple_text(str(title)) for title in table.titles]
 
 
 def _read_all(
@@ -182,13 +186,13 @@ def _read_all(
 ) -> list[tuple[Surroundings, Lines]]:
     """Lit tous les tableaux, avec les colonnes du principal si leurs intitulés sont les mêmes."""
     read, month_first = [], bool(layout.month_first)
-    main_titles = [simple_text(str(title)) for title in main.titles]
+    main_titles = _plain_titles(main)
     texts = [read_surroundings(table.before, Habits(month_first=month_first)) for table in tables]
     names = name_accounts(
         [around.name for around in texts], [titles_in(table.before) for table in tables]
     )
     for table, text, name in zip(tables, texts, names, strict=True):
-        is_alike = [simple_text(str(title)) for title in table.titles] == main_titles
+        is_alike = _plain_titles(table) == main_titles
         roles = layout.roles if is_alike else find_roles(table.titles, table.rows)
         if is_understood(roles):
             around = replace(text, name=name)

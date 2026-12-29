@@ -346,7 +346,7 @@ def test_the_person_says_which_number_is_the_month(desk: Desk) -> None:
     assert not finance.save_statement([PartChoice("", "Compte", "EUR", {0: _D("-4.10")})])
     finance.choose_day_order(True)
     desk.later.go()
-    assert not finance.statement.asks_day_order
+    assert not finance.statement.is_waiting
     assert finance.statement.parts[0].operations[0].day == date(2026, 3, 4)
     # Changer ensuite une colonne ne fait pas oublier cette réponse.
     finance.choose_columns(["day", "label", "amount"])

@@ -192,7 +192,7 @@ class BankStatement:
             elle-même les opérations.
         parts: Une par compte et par devise. Vide si Iris n'a pas compris les colonnes : la
             personne les choisit alors elle-même.
-        asks_day_order: Rien ne dit si « 03/04 » est le 3 avril ou le 4 mars : il faut demander.
+        asks_day_order: Rien dans ce relevé ne dit si « 03/04 » est le 3 avril ou le 4 mars.
         asks_if_card: La moitié au moins des montants sont positifs, sans rien d'autre pour dire que
             cet argent entre : un livret, ou une carte dont les achats sont écrits ainsi.
         is_card: La réponse, donnée à l'instant ou la fois d'avant. `None` s'il faut la demander.
@@ -213,6 +213,12 @@ class BankStatement:
     read_at: int = 0
 
     @property
+    def month_first(self) -> bool | None:
+        """Vrai si « 03/04 » est le 4 mars, `None` s'il faut le demander à la personne."""
+        return self.layout.month_first
+
+    @property
     def is_waiting(self) -> bool:
         """Vrai tant qu'il manque la réponse à l'une de ces deux questions."""
-        return self.asks_day_order or (self.asks_if_card and self.is_card is None)
+        waits_for_day = self.asks_day_order and self.month_first is None
+        return waits_for_day or (self.asks_if_card and self.is_card is None)

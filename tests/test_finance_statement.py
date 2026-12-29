@@ -6,6 +6,7 @@ Chaque montant attendu est calculé à la main, à partir du relevé écrit just
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -316,10 +317,26 @@ def test_a_date_that_reads_two_ways_is_asked() -> None:
     assert _days(asked.parts[0]) == ["2026-04-03", "2026-05-04", "2026-06-05"]
 
 
-def test_an_operation_of_today_proves_nothing_about_dates() -> None:
-    # Aujourd'hui, 3 avril, ou le 4 mars : les deux sont possibles.
-    asked = _read("Date;Description;Amount\n03/04/2026;SHOP;-1.00", date(2026, 4, 3))
-    assert asked.asks_day_order
+@pytest.mark.parametrize(
+    ("lines", "today"),
+    [
+        # Aujourd'hui, 3 avril, ou le 4 mars : les deux sont possibles.
+        ("03/04/2026;SHOP;-1.00", date(2026, 4, 3)),
+        # Un achat du 7, déjà écrit le 5 : ce relevé anglais ne parle pas du 12 juillet.
+        ("01/12/2026;A;-1.00\n04/12/2026;B;-1.00\n07/12/2026;C;-1.00", date(2026, 12, 5)),
+        # Des cartes ne sont débitées qu'un mois et demi plus tard : ici, le 1er février.
+        ("01/02/2027;A;-1.00", date(2026, 12, 18)),
+        # Ce relevé américain n'est pas tout à fait rangé, et 11 mai, 12 mars, 12 février le sont.
+        ("11/05/2026;A;-1.00\n12/03/2026;B;-1.00\n12/02/2026;C;-1.00", date(2026, 12, 5)),
+        # Bien rangées dans un seul sens : cela arrive aussi par hasard.
+        ("11/05/2026;A;-1.00\n12/05/2026;B;-1.00\n01/06/2026;C;-1.00", TODAY),
+        # Deux avenirs impossibles : l'horloge du PC est fausse.
+        ("03/04/2026;SHOP;-1.00", date(2020, 1, 1)),
+    ],
+)
+def test_what_proves_nothing_about_dates_is_asked(lines: str, today: date) -> None:
+    asked = _read(f"Date;Description;Amount\n{lines}", today)
+    assert asked.asks_day_order and asked.is_waiting
 
 
 @pytest.mark.parametrize(
@@ -334,10 +351,16 @@ def test_the_answer_about_dates_is_followed_and_remembered(
 ) -> None:
     answered = _read(_TWO_WAYS, month_first=month_first)
     assert _days(answered.parts[0]) == days
-    assert not answered.asks_day_order and answered.layout.month_first is month_first
+    assert not answered.is_waiting and answered.layout.month_first is month_first
 
+    # Une autre banque a peut-être les mêmes intitulés : la question se voit encore, sans bloquer.
     again = _read(_TWO_WAYS, layouts=(answered.layout,))
-    assert _days(again.parts[0]) == days and not again.asks_day_order
+    assert _days(again.parts[0]) == days
+    assert again.asks_day_order and not again.is_waiting
+    # Et la réponse peut changer.
+    other = _read(_TWO_WAYS, layouts=(answered.layout,), month_first=not month_first)
+    assert _days(other.parts[0]) != days
+    assert other.asks_day_order and other.layout.month_first is not month_first
 
 
 @pytest.mark.parametrize(
@@ -350,10 +373,12 @@ def test_the_answer_about_dates_is_followed_and_remembered(
         ("03/04/2026;A;-1,00\n04/04/2026;B;-1,00", TODAY, "2026-04-03"),
         # Personne n'écrit le mois en premier avec des points.
         ("03.04.2026;A;-1.00\n04.04.2026;B;-1.00", TODAY, "2026-04-03"),
-        # 11 mai, 12 mai, 1er juin se suivent ; 5 novembre, 5 décembre, 6 janvier, non.
-        ("11/05/2026;A;-1.00\n12/05/2026;B;-1.00\n01/06/2026;C;-1.00", TODAY, "2026-05-11"),
         # Le 3 septembre n'est pas encore arrivé : c'est donc le 9 mars.
         ("03/09/2026;A;-1.00\n03/08/2026;B;-1.00", date(2026, 3, 10), "2026-03-08"),
+        # Un achat de carte débité le 4 janvier : le 1er avril serait trop loin.
+        ("03/11/2026;A;-1.00\n04/01/2027;B;-1.00", date(2026, 11, 26), "2026-11-03"),
+        # Le 1er février est trop loin d'un jour : c'est donc le 2 janvier.
+        ("01/02/2027;A;-1.00", date(2026, 12, 17), "2027-01-02"),
     ],
 )
 def test_the_file_often_proves_the_order_of_its_dates(
@@ -362,6 +387,53 @@ def test_the_file_often_proves_the_order_of_its_dates(
     statement = _read(f"Date;Description;Amount\n{lines}", today)
     assert not statement.asks_day_order
     assert _days(statement.parts[0])[0] == first_day
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize(
+    ("lines", "today", "first_day"),
+    [
+        ("03/04/2026;A;-1.00\n24/04/2026;B;-1.00", TODAY, "2026-04-03"),
+        ("03/04/2026;A;-1,00\n04/04/2026;B;-1,00", TODAY, "2026-04-03"),
+        ("03/09/2026;A;-1.00\n03/08/2026;B;-1.00", date(2026, 3, 10), "2026-03-08"),
+    ],
+)
+def test_a_proof_is_worth_more_than_any_answer(
+    known: bool, lines: str, today: date, first_day: str
+) -> None:
+    text = f"Date;Description;Amount\n{lines}"
+    layout = replace(_read(text, today).layout, month_first=known)
+    for statement in (
+        _read(text, today, layouts=(layout,)),
+        # Donnée pour une autre colonne, avant de dire laquelle est celle des dates.
+        _read(text, today, month_first=known),
+    ):
+        assert not statement.asks_day_order
+        assert _days(statement.parts[0])[0] == first_day
+
+
+def test_a_statement_with_no_doubt_does_not_forget_the_answer() -> None:
+    layout = _read(_TWO_WAYS, month_first=True).layout
+    text = "Date;Description;Amount\n03/03/2026;SHOP;-1.00"
+    statement = _read(text, layouts=(layout,))
+    assert not statement.asks_day_order and statement.layout.month_first is True
+
+
+def test_another_table_of_the_file_may_prove_the_order_of_its_dates() -> None:
+    first = "Date;Description;Amount\n12/03/2026;A;-1.00\n12/04/2026;B;-1.00"
+    second = "Date;Description;Amount\n12/24/2026;C;-1.00"
+    statement = _read(f"Compte n° 00012345678\n{first}\n\nCompte n° 00087654321\n{second}")
+    assert not statement.asks_day_order
+    assert [_days(part) for part in statement.parts] == [
+        ["2026-12-03", "2026-12-04"],
+        ["2026-12-24"],
+    ]
+
+
+def test_a_date_in_a_label_proves_nothing_about_the_others() -> None:
+    first = "Date;Description;Amount\n03/04/2026;A;-1.00\n04/05/2026;B;-1.00"
+    second = "Description;Date;Amount\nBOOKING 12/24/2026;04/06/2026;-1.00"
+    assert _read(f"{first}\n\n{second}").is_waiting
 
 
 def test_a_date_that_reads_one_way_corrects_an_older_answer() -> None:

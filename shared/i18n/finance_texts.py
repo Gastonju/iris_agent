@@ -417,6 +417,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "De l'argent reçu": "Money received",
     "Des achats": "Purchases",
     "Montants positifs de ce relevé": "Positive amounts on this statement",
+    "Sur ce relevé, 03/04, c'est :": "On this statement, 03/04 is:",
     "Le 4 mars": "4 March",
     "À quoi sert chaque colonne ?": "What is each column for?",
     "Dis à Iris où sont la date, la description et le montant. Il lira ton relevé à nouveau, sans "

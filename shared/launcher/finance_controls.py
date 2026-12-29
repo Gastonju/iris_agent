@@ -317,7 +317,12 @@ class BankStatementItem(Protocol):
 
     @property
     def asks_day_order(self) -> bool:
-        """Rien ne dit si « 03/04 » est le 3 avril ou le 4 mars : il faut demander."""
+        """Rien dans ce relevé ne dit si « 03/04 » est le 3 avril ou le 4 mars."""
+        ...
+
+    @property
+    def month_first(self) -> bool | None:
+        """Vrai si c'est le 4 mars. `None` tant que la personne ne l'a jamais dit."""
         ...
 
     @property

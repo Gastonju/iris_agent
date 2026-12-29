@@ -414,6 +414,17 @@ class TestReading:
         _press(screen, answer)
         assert _asked(screen) == [("choose_day_order", month_first)]
 
+    def test_an_answer_given_before_about_dates_still_shows(self) -> None:
+        asked = statement(THREE, asks_day_order=True)
+        screen = _review(replace(asked, layout=replace(asked.layout, month_first=True)))
+        said = shown_text(screen)
+        assert "Sur ce relevé, 03/04, c'est :" in said and "ou le 4 mars ?" not in said
+        assert shown_button(screen, "Le 4 mars").isChecked()
+        assert not shown_button(screen, "Le 3 avril").isChecked()
+        assert _save_button(screen).isEnabled()
+        _press(screen, "Le 3 avril")
+        assert _asked(screen) == [("choose_day_order", False)]
+
     @pytest.mark.parametrize(
         ("answer", "is_card"), [("De l'argent reçu", False), ("Des achats", True)]
     )

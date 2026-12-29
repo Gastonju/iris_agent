@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from functools import partial
 
@@ -248,39 +248,55 @@ class StatementReview(QWidget):
             layout.addWidget(line_up(*answers))
         return card
 
+    def _chips(
+        self, texts: Mapping[str, bool], chosen: bool | None, choose: Callable[[bool], None]
+    ) -> list[QWidget]:
+        """Les réponses à une question. Une fois donnée, elle se voit encore, et peut changer.
+
+        Args:
+            texts: Chaque réponse, et ce qu'elle veut dire.
+            chosen: Celle de la personne, `None` si elle ne l'a pas encore donnée.
+            choose: Appelé avec sa réponse.
+        """
+        chips: list[QWidget] = []
+        for text, answer in texts.items():
+            chip = make_chip(self._theme, text, chosen is answer)
+            chip.clicked.connect(lambda _=False, answer=answer: choose(answer))
+            chips.append(chip)
+        return chips
+
     def _day_question(self) -> QWidget:
         """« 03/04 » : le jour d'abord, ou le mois ?"""
+        month_first = self._statement.month_first
+        answers = self._chips(
+            {tr("Le 3 avril"): False, tr("Le 4 mars"): True},
+            month_first,
+            self._finance.choose_day_order,
+        )
+        if month_first is not None:
+            title = tr("Sur ce relevé, 03/04, c'est :")
+            return make_titled(self._theme, title, line_up(*answers))
         dates = [
             sample
             for item in self._statement.columns
             if item.role == DAY
             for sample in item.samples
         ]
-        answers = []
-        for text, month_first in ((tr("Le 3 avril"), False), (tr("Le 4 mars"), True)):
-            answer = make_button(text, bg=self._theme.teal, fg=self._theme.white)
-            answer.clicked.connect(
-                lambda _=False, month_first=month_first: self._finance.choose_day_order(month_first)
-            )
-            answers.append(answer)
         text = tr("Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}")
         title = tr("03/04, c'est le 3 avril ou le 4 mars ?")
         return self._question(title, text.format(dates=", ".join(dates)), *answers)
 
     def _card_question(self) -> QWidget:
-        """« 25,00 » : de l'argent reçu, ou un achat payé par carte ?
-
-        Déjà répondue, elle reste là : deux relevés de la même banque peuvent dire le contraire.
-        """
-        theme, is_card, answers = self._theme, self._statement.is_card, []
-        for text, answer in ((tr("De l'argent reçu"), False), (tr("Des achats"), True)):
-            chip = make_chip(theme, text, is_card is answer)
-            chip.clicked.connect(
-                lambda _=False, answer=answer: self._finance.choose_if_card(answer)
-            )
-            answers.append(chip)
+        """« 25,00 » : de l'argent reçu, ou un achat payé par carte ?"""
+        is_card = self._statement.is_card
+        answers = self._chips(
+            {tr("De l'argent reçu"): False, tr("Des achats"): True},
+            is_card,
+            self._finance.choose_if_card,
+        )
         if is_card is not None:
-            return make_titled(theme, tr("Montants positifs de ce relevé"), line_up(*answers))
+            title = tr("Montants positifs de ce relevé")
+            return make_titled(self._theme, title, line_up(*answers))
         positive = [
             f"{label_text(operation.label)} ({amount_text(operation.amount, part.currency or '')})"
             for part in self._statement.parts
@@ -391,7 +407,7 @@ class StatementReview(QWidget):
 
     def _why_not(self, count: int) -> str:
         """Ce qui empêche d'enregistrer, vide si tout est prêt."""
-        if self._statement.asks_day_order:
+        if self._statement.asks_day_order and self._statement.month_first is None:
             return tr(DAY_ORDER_FIRST)
         if self._statement.asks_if_card and self._statement.is_card is None:
             return tr(CARD_FIRST)
