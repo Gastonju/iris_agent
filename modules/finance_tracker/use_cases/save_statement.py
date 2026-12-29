@@ -23,7 +23,7 @@ from modules.finance_tracker.use_cases.edit_ledger import (
     is_currency,
     is_possible,
 )
-from modules.finance_tracker.use_cases.known_days import add_known_days
+from modules.finance_tracker.use_cases.known_days import add_known_days, forget_unsure_days
 from modules.finance_tracker.use_cases.match_operations import match_operations
 from modules.finance_tracker.use_cases.read_surroundings import has_a_number
 from shared.bookkeeping import PartChoice
@@ -75,8 +75,9 @@ def add_part(
 ) -> Ledger:
     """Le livre avec un seul compte du relevé.
 
-    Un compte dont aucune ligne n'est gardée n'est pas créé, sauf s'il n'en a aucune, comme un
-    livret où rien n'a bougé : il a quand même un solde.
+    Un compte d'un fichier dont aucune ligne n'est gardée n'est pas créé, sauf s'il n'en a aucune,
+    comme un livret où rien n'a bougé : il a quand même un solde. Celui d'une banque connectée l'est
+    dès qu'il est nommé : ses prochaines opérations y arriveront.
 
     Args:
         ledger: Le livre.
@@ -89,8 +90,8 @@ def add_part(
     Raises:
         ValueError: Voir `add_statement`.
     """
-    is_empty = not part.operations and choice.name
-    if not (choice.account or choice.kept or is_empty):
+    is_named = choice.name and (part.bank_ids or not part.operations)
+    if not (choice.account or choice.kept or is_named):
         return ledger
     matches = compare(before or ledger, part, choice.account)
     ledger, account = _open_account(ledger, part, choice)
@@ -140,14 +141,9 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
         part: Un compte du relevé.
         account: Numéro du compte où l'enregistrer, vide pour un nouveau.
     """
-    refused = {line.key for line in ledger.refused}
-    lines = [line for line in (*ledger.operations, *ledger.refused) if line.account == account]
-    return tuple(
-        replace(match, known=Known.REFUSED)
-        if match.known is Known.SAVED and match.operation in refused
-        else match
-        for match in match_operations(lines, part.operations)
-    )
+    saved = [line for line in ledger.operations if line.account == account]
+    refused = [line for line in ledger.refused if line.account == account]
+    return match_operations(saved, part.operations, refused)
 
 
 def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
@@ -260,6 +256,8 @@ def _open_account(
         linked = linked_account(ledger, part)
         require(linked is None or linked.key == account.key, "compte déjà relié ailleurs")
         require(account.bank_id in ("", *part.bank_ids), "compte relié à un autre")
+        if account.bank_id and part.first_day and part.last_day:
+            account = forget_unsure_days(account, Period(part.first_day, part.last_day))
         account = replace(account, bank_id=part.bank_ids[0])
     elif part.name and (has_a_number(part.name) or not has_a_number(account.statement_name)):
         # Un nom prouve moins qu'un numéro : il ne prend jamais sa place.
@@ -269,10 +267,13 @@ def _open_account(
     if part.closing is not None and day and _is_before(account.balance_day or day, day):
         account = replace(account, balance=part.closing, balance_day=day)
     if part.first_day and part.last_day:
-        opening, _day = _opening(part) or (None, None)
-        # Sans elles, ce n'est pas le solde du dernier jour.
-        closing = None if part.uncounted else part.closing
-        period = Period(part.first_day, part.last_day, opening, closing)
+        period = Period(part.first_day, part.last_day)
+        if not part.bank_ids:
+            # Rien ne dit quelles opérations compte le solde d'une banque : il ne prouverait rien.
+            opening, _day = _opening(part) or (None, None)
+            # S'il en reste à compter, ce n'est pas le solde du dernier jour.
+            closing = None if part.uncounted else part.closing
+            period = replace(period, opening=opening, closing=closing)
         account = add_known_days(account, period)
     if is_new:
         return replace(ledger, accounts=(*ledger.accounts, account)), account
@@ -313,7 +314,7 @@ def _refuse_others(
         _operation(found, account)
         for rank, (found, match) in enumerate(zip(part.operations, matches, strict=True))
         if rank not in kept
-        and match.known in (Known.NEW, Known.MAYBE)
+        and match.known not in (Known.SAVED, Known.REFUSED)
         and found.is_complete
         and is_possible(found.amount or Decimal(0))
     ]

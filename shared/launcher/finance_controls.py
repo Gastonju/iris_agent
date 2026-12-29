@@ -664,8 +664,8 @@ class FinanceControls(ModuleControls, Protocol):
             account: Numéro du compte où l'enregistrer, vide pour un nouveau.
 
         Returns:
-            Pour chacune : « new », « saved » (déjà enregistrée), « maybe » (à vérifier) ou
-            « refused » (déjà écartée par la personne).
+            Pour chacune : « new », « saved » (déjà enregistrée), « maybe » ou « changed »
+            (à vérifier), « refused » (déjà écartée par la personne).
         """
         ...
 

@@ -28,6 +28,8 @@ from shared.launcher.finance_words import (
     BANK_PROBLEM_TEXTS,
     BANK_TITLE,
     CHECK_TEXTS,
+    DOUBT_TEXTS,
+    KNOWN_TEXTS,
     TABS,
 )
 from shared.launcher.home_window import SCREEN_CONSENTS, HomeWindow
@@ -430,6 +432,23 @@ class TestReview:
         assert finance.asked[-1] == (
             "save_statement",
             (PartChoice("main", "Compte & courant", "EUR", {0: Decimal("-2.40")}),),
+        )
+
+    def test_what_the_bank_leaves_unclear_is_explained_and_never_ticked_alone(self) -> None:
+        followed = Account("main", "Compte courant", "EUR", bank_id="a1")
+        finance = two_months(accounts=(followed,))
+        FakeConnection(finance, connected())
+        finance.known[0, "main"] = ("changed", "new", "new")
+        screen = open_screen(finance)
+        no_currency = found(date(2026, 12, 4), "TAXI", "-15.00", LineDoubt.NO_CURRENCY)
+        finance.show_statement(_given(_from_bank(_COFFEE, no_currency, _WAGES)))
+        said = shown_text(screen)
+        assert KNOWN_TEXTS["changed"] in said and DOUBT_TEXTS["no_currency"] in said
+        _press(screen, "Enregistrer 1 opération")
+        kept = {2: Decimal("2000.00")}
+        assert finance.asked[-1] == (
+            "save_statement",
+            (PartChoice("main", "Compte courant", "EUR", kept),),
         )
 
     def test_keeping_nothing_is_an_answer(self) -> None:
