@@ -15,8 +15,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from modules.autonomous_actions.use_cases.understand_text import one_line
 from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact, PastAction
+from shared.clean_text import one_line
 from shared.plain_text import plain
 from shared.security.sealed_text import seal, unseal
 
@@ -60,7 +60,7 @@ class SealedNotebook:
 
     def set_booking_name(self, name: str) -> bool:
         """Change ce nom. Vide : l'oublie."""
-        return self._keep(replace(self._content, booking_name=one_line(name)))
+        return self._keep(replace(self._content, booking_name=one_line(name, MAX_SHORT_CHARS)))
 
     @property
     def contacts(self) -> tuple[Contact, ...]:
@@ -80,14 +80,16 @@ class SealedNotebook:
         kept = _contact(vars(contact))
         if kept is None:
             return False
-        contacts = (*self._without(kept.name, one_line(old_name)), kept)
+        contacts = (*self._without(kept.name, one_line(old_name, MAX_SHORT_CHARS)), kept)
         if len(contacts) > MAX_CONTACTS:
             return False
         return self._keep(replace(self._content, contacts=_sorted(contacts)))
 
     def forget_contact(self, name: str) -> bool:
         """Retire un contact."""
-        return self._keep(replace(self._content, contacts=self._without(one_line(name))))
+        return self._keep(
+            replace(self._content, contacts=self._without(one_line(name, MAX_SHORT_CHARS)))
+        )
 
     @property
     def history(self) -> tuple[PastAction, ...]:
@@ -96,7 +98,7 @@ class SealedNotebook:
 
     def add_to_history(self, past: PastAction) -> bool:
         """Retient une action terminée. Au-delà de `MAX_HISTORY`, les plus anciennes s'effacent."""
-        title = one_line(past.title)
+        title = one_line(past.title, MAX_SHORT_CHARS)
         if not title:
             return False
         history = (replace(past, title=title), *self._content.history)
@@ -182,7 +184,7 @@ def _read(file: Path) -> _Content | None:
     contacts = [one for row in _rows(saved, "contacts") if (one := _contact(row)) is not None]
     history = [past for row in _rows(saved, "history") if (past := _past(row)) is not None]
     return _Content(
-        one_line(saved.get("booking_name")),
+        one_line(saved.get("booking_name"), MAX_SHORT_CHARS),
         _sorted(contacts[:MAX_CONTACTS]),
         tuple(history[:MAX_HISTORY]),
     )
@@ -216,7 +218,7 @@ def _rows(saved: dict[str, Any], name: str) -> list[dict[str, Any]]:
 
 
 def _contact(row: dict[str, Any]) -> Contact | None:
-    name = one_line(row.get("name"))
+    name = one_line(row.get("name"), MAX_SHORT_CHARS)
     phone, email = (_whole(row.get(key)) for key in ("phone", "email"))
     return Contact(name, phone, email) if name else None
 
@@ -228,7 +230,7 @@ def _whole(value: object) -> str:
 
 
 def _past(row: dict[str, Any]) -> PastAction | None:
-    done_at, title = _moment(row.get("done_at")), one_line(row.get("title"))
+    done_at, title = _moment(row.get("done_at")), one_line(row.get("title"), MAX_SHORT_CHARS)
     if done_at is None or not title:
         return None
     return PastAction(done_at, title, _moment(row.get("starts")), row.get("is_all_day") is True)

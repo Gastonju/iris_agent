@@ -11,9 +11,9 @@ from urllib.parse import parse_qs
 
 import httpx
 
-from modules.planner.adapters.web_api import text
 from modules.planner.use_cases.sync_agenda import AgendaError, NotFoundError, OnlineCalendar
 from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
+from shared.clean_text import one_line
 
 
 @dataclass
@@ -110,8 +110,8 @@ class FakeOnline:
         # Relu plus tard comme le font Google et Outlook.
         read = replace(
             event,
-            title=text(event.title, MAX_TITLE_CHARS),
-            place=text(event.place, MAX_TITLE_CHARS),
+            title=one_line(event.title, MAX_TITLE_CHARS),
+            place=one_line(event.place, MAX_TITLE_CHARS),
             key=EventKey(calendar_id, number),
         )
         self.shown.setdefault(calendar_id, []).append((number, read))

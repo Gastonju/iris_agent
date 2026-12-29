@@ -6,7 +6,7 @@ n'est qu'une fiche, montrée en entier à la personne avant qu'elle la confirme.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 
@@ -68,7 +68,8 @@ class Booking:
     """Une réservation à faire. Iris n'en paie aucune."""
 
     kind: BookingKind
-    # Le film, ou ce qu'on réserve (« coupe de cheveux »). Vide pour une table.
+    # Le film, ce qu'on réserve (« coupe de cheveux »), ou un souhait pour une table (« en
+    # terrasse »).
     what: str = field(default="", repr=False)
     # Nom du restaurant, du cinéma… et sa ville. Vides : à choisir sur la page ouverte.
     place: str = field(default="", repr=False)
@@ -166,10 +167,13 @@ def is_filled(action: Action, field: Field) -> bool:
 
 def _missing_in_booking(booking: Booking, now: datetime) -> tuple[Field, ...]:
     found: list[Field] = []
-    if booking.kind is not BookingKind.TABLE and not booking.what.strip():
+    # Le film et la séance se choisissent souvent sur la page ouverte : elle ne les attend pas.
+    is_chosen_later = booking.kind is BookingKind.CINEMA and booking.way is Way.ONLINE
+    is_table = booking.kind is BookingKind.TABLE
+    if not (is_chosen_later or is_table or booking.what.strip()):
         found.append(Field.WHAT)
     found += _missing_moment(booking.day, booking.time, now)
-    if booking.time is None and Field.TIME not in found:
+    if booking.time is None and not is_chosen_later and Field.TIME not in found:
         found.append(Field.TIME)
     if booking.people is None:
         if booking.kind is not BookingKind.OTHER:
@@ -250,6 +254,26 @@ class Step:
     is_text_copied: bool = False
     # L'évènement est dans l'agenda d'Iris, mais pas dans le compte en ligne, qui n'a pas répondu.
     is_only_on_this_pc: bool = False
+    # La dernière demande vient de changer cette fiche, que la personne avait peut-être déjà relue.
+    is_corrected: bool = False
+
+
+def is_correctable(step: Step) -> bool:
+    """Une demande peut encore changer cette fiche : à confirmer, ou réservation pas finie."""
+    is_booking_opened = step.status is StepStatus.OPENED and isinstance(step.action, Booking)
+    return is_booking_opened or step.status is StepStatus.DRAFT
+
+
+def as_agreed(opened: Booking, agreed: Booking) -> Booking:
+    """Une réservation ouverte, avec ce qui a été convenu sur la page ou au téléphone.
+
+    Rien d'autre ne change encore : le reste est déjà parti avec la demande.
+
+    Args:
+        opened: La réservation confirmée.
+        agreed: Celle que la personne a sous les yeux, corrigée.
+    """
+    return replace(opened, what=agreed.what, place=agreed.place, day=agreed.day, time=agreed.time)
 
 
 @dataclass(frozen=True)

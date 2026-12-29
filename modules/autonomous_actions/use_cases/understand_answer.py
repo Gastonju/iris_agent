@@ -31,12 +31,12 @@ from modules.autonomous_actions.use_cases.understand_private import (
     show,
     texts_of,
 )
-from modules.autonomous_actions.use_cases.understand_text import one_line, several_lines
 from shared.actions import (
     BOOKING_WAYS,
     DEFAULT_EVENT_MIN,
     MAX_DAYS_AHEAD,
     MAX_PEOPLE,
+    MAX_SHORT_CHARS,
     MAX_TEXT_CHARS,
     MESSAGE_WAYS,
     Action,
@@ -48,6 +48,7 @@ from shared.actions import (
     Way,
 )
 from shared.ask_ai import AiError, AiProblem
+from shared.clean_text import one_line, several_lines
 from shared.task_kind import TaskKind
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,7 @@ def read_answer(
         if not rows and not dropped:
             raise AiError(AiProblem.FAILED)
 
-    words = private_words(drafts)
+    words = private_words(texts_of(drafts))
     written = "\n".join((request, *texts_of(drafts)))
     read = partial(
         _card,
@@ -157,7 +158,7 @@ def _corrected(
 
 
 def _is_said(value: object) -> bool:
-    return bool(one_line(value)) or (type(value) is int and value != 0)
+    return bool(one_line(value, MAX_SHORT_CHARS)) or (type(value) is int and value != 0)
 
 
 def _reached(card: Action) -> tuple[str, ...]:
@@ -178,7 +179,9 @@ def _card(
     """Une fiche d'une sorte connue. Numéro et adresse : ceux de la demande, sinon rien."""
     kind = _word(row.get("type"))
     text = partial(_text, words=words, written=written)
-    what, place, city = (one_line(text(row.get(name))) for name in ("what", "place", "city"))
+    what, place, city = (
+        one_line(text(row.get(name)), MAX_SHORT_CHARS) for name in ("what", "place", "city")
+    )
     day, at = _day(row.get("day"), today), _time(row.get("time"))
     if kind in _TASKS:
         return NewTask(what, _TASKS[kind], day)
@@ -187,9 +190,9 @@ def _card(
     phone, email = phone_said(row.get("phone"), request), email_said(row.get("email"), request)
     if kind == MESSAGE_TYPE:
         return Message(
-            recipient=one_line(text(row.get("recipient"))),
+            recipient=one_line(text(row.get("recipient")), MAX_SHORT_CHARS),
             text=text(row.get("text")),
-            subject=one_line(text(row.get("subject"))),
+            subject=one_line(text(row.get("subject")), MAX_SHORT_CHARS),
             way=_way(row.get("way"), MESSAGE_WAYS),
             phone=phone,
             email=email,
@@ -210,7 +213,7 @@ def _card(
 
 
 def _word(value: object) -> str:
-    return one_line(value).lower()
+    return one_line(value, MAX_SHORT_CHARS).lower()
 
 
 def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
@@ -228,7 +231,7 @@ def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
 
 def _day(value: object, today: date) -> date | None:
     try:
-        day = date.fromisoformat(one_line(value))
+        day = date.fromisoformat(one_line(value, MAX_SHORT_CHARS))
     except ValueError:
         return None
     return day if today <= day <= today + timedelta(MAX_DAYS_AHEAD) else None

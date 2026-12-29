@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.autonomous_actions.use_cases.ports import Reading
-from shared.action_texts import title_of
+from shared.action_texts import NOT_UNDERSTOOD, title_of
 from shared.actions import (
     MAX_CONTACTS,
     MAX_DAYS_AHEAD,
@@ -77,7 +77,6 @@ from shared.launcher.actions_ask_page import (
     ACTIONS_AI_TITLE,
     BLANKS,
     EXAMPLES,
-    NOT_UNDERSTOOD,
 )
 from shared.launcher.actions_controls import VoiceState
 from shared.launcher.actions_screen import TABS, ActionsScreen
@@ -1444,6 +1443,7 @@ _VOICE_SAYS = {
     VoiceState.READY: ("", ["Parler"]),
     VoiceState.LISTENING: ("J'écoute…", ["Terminer et envoyer", "Annuler"]),
     VoiceState.WRITING: ("J'écris ce que tu as dit…", []),
+    VoiceState.HEARD: ("", ["Parler"]),
     VoiceState.NO_MICROPHONE: ("Aucun micro ne répond.", ["Réessayer"]),
     VoiceState.FAILED: ("Ça n'a pas marché.", ["Réessayer"]),
 }

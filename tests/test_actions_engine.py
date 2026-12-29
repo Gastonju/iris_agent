@@ -790,18 +790,18 @@ def test_a_finished_booking_goes_into_the_diary(make_bench: MakeBench) -> None:
     assert len(bench.diary.events) == 1
 
 
-def test_the_day_and_the_hour_of_an_opened_booking_can_still_change(make_bench: MakeBench) -> None:
-    """Plus de place à 20 h : l'agenda reçoit ce qui a vraiment été réservé."""
+def test_what_was_agreed_on_an_opened_booking_can_still_change(make_bench: MakeBench) -> None:
+    """Plus de place à 20 h, ni là : l'agenda reçoit ce qui a vraiment été réservé."""
     bench = make_bench()
     step_id = bench.confirm(TABLE)
-    moved = replace(TABLE, day=date(2027, 1, 2), time=time(21, 30))
+    moved = replace(TABLE, place="Chez Lina", day=date(2027, 1, 2), time=time(21, 30))
     # Le reste a déjà servi à ouvrir la page.
-    bench.actions.change(step_id, replace(moved, place="Ailleurs", people=9))
+    bench.actions.change(step_id, replace(moved, city="Lyon", people=9, way=Way.PHONE))
     assert bench.step(step_id).action == moved
     assert bench.step(step_id).status is StepStatus.OPENED
     bench.actions.finish(step_id)
     (event,) = bench.diary.events
-    assert event.starts == datetime(2027, 1, 2, 21, 30)
+    assert (event.title, event.starts) == ("Table : Chez Lina", datetime(2027, 1, 2, 21, 30))
     bench.actions.change(step_id, TABLE)
     assert bench.step(step_id).action == moved
 

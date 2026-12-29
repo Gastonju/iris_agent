@@ -40,6 +40,15 @@ WRONG_TEXTS = {
     Field.PHONE: "Vérifie le numéro : il commence par l'indicatif du pays, comme +33.",
     Field.EMAIL: "Vérifie l'adresse e-mail.",
 }
+NOT_UNDERSTOOD = (
+    "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation ou un message, et "
+    "noter un évènement ou une tâche."
+)
+# Une fiche attend : la demande était peut-être de la confirmer.
+NOTHING_TO_CHANGE = (
+    "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son bouton."
+)
+PARTLY_READ = "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque."
 _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."
 

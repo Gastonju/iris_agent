@@ -141,6 +141,10 @@ class VoiceRequest(QObject):
             self._notes.finish()
             self.changed.emit()
 
+    def take(self) -> str:
+        """Voir `VoiceControls.take`."""
+        return ""
+
     def cancel(self) -> None:
         """Voir `VoiceControls.cancel`. Iris se tait, et un téléchargement reprendra plus tard."""
         self._download.stop()

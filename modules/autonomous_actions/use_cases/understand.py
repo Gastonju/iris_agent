@@ -10,7 +10,12 @@ from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from modules.autonomous_actions.use_cases.understand_private import MARK_RULE, hide, private_words
+from modules.autonomous_actions.use_cases.understand_private import (
+    MARK_RULE,
+    hide,
+    private_words,
+    texts_of,
+)
 from shared.actions import (
     BOOKING_WAYS,
     MAX_REQUEST_CHARS,
@@ -129,7 +134,7 @@ def question(request: str, drafts: Sequence[Action], now: datetime) -> str:
         drafts: Fiches pas encore confirmées. Leurs numéros et adresses ne partent pas.
         now: Moment présent.
     """
-    words = private_words(drafts)
+    words = private_words(texts_of(drafts))
     rows = [
         json.dumps({"draft": number, **draft_row(draft, words)}, ensure_ascii=False)
         for number, draft in enumerate(drafts, start=1)

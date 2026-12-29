@@ -44,6 +44,7 @@ from shared.actions import (
     Step,
     StepStatus,
     Way,
+    as_agreed,
     missing_fields,
 )
 from shared.agenda import Saved
@@ -126,7 +127,7 @@ class AutonomousActions(QObject):
         self._sent: tuple[int, ...] = ()
         # Fiches retirées, qui peuvent revenir : l'IA se trompe parfois, un doigt aussi.
         self._dropped: dict[int, Step] = {}
-        self._is_thinking = self._is_not_understood = False
+        self._is_thinking = self._is_not_understood = self._is_partly_read = False
         self._problem: AiProblem | None = None
         self._answered.connect(self._on_answered)
 
@@ -224,6 +225,11 @@ class AutonomousActions(QObject):
     def is_not_understood(self) -> bool:
         """L'IA a répondu, mais n'y a trouvé aucune action qu'Iris sait préparer."""
         return self._is_not_understood
+
+    @property
+    def is_partly_read(self) -> bool:
+        """Une partie de la réponse de l'IA ne se lisait pas : une fiche ou une heure manque."""
+        return self._is_partly_read
 
     def _forget_request(self) -> None:
         self._ticket += 1
@@ -326,7 +332,7 @@ class AutonomousActions(QObject):
         """Remplace le contenu d'une fiche pas encore confirmée.
 
         Gardé à la lettre : `confirm` le compare à ce qui est affiché. D'une réservation ouverte,
-        seuls le jour et l'heure changent encore : il n'y avait peut-être plus de place à celle-là.
+        seul ce que garde `as_agreed` change encore : il n'y avait peut-être plus de place.
         """
         step = self._steps.get(step_id)
         if step is None:
@@ -338,8 +344,7 @@ class AutonomousActions(QObject):
             and isinstance(step.action, Booking)
             and isinstance(action, Booking)
         ):
-            moved = replace(step.action, day=action.day, time=action.time)
-            changed = replace(step, action=moved)
+            changed = replace(step, action=as_agreed(step.action, action))
         else:
             return
         self._steps[step_id] = changed

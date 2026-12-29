@@ -20,6 +20,8 @@ class VoiceState(StrEnum):
     LISTENING = "listening"
     # N'écoute plus, écrit ce qui a été dit.
     WRITING = "writing"
+    # S'est arrêté sans que la personne l'ait demandé : rien n'est parti, `take` rend le texte.
+    HEARD = "heard"
     # Aucun micro, ou Windows en refuse l'accès.
     NO_MICROPHONE = "no_microphone"
     FAILED = "failed"
@@ -62,7 +64,15 @@ class VoiceControls(Protocol):
         ...
 
     def finish(self) -> None:
-        """Ferme le micro. Ce qui a été dit devient une demande."""
+        """Ferme le micro. Ce qui a été dit devient une demande, et part à l'IA.
+
+        Seul un clic l'appelle. Au bout du temps, ou si le micro se débranche, rien ne part :
+        l'état devient `HEARD`.
+        """
+        ...
+
+    def take(self) -> str:
+        """Rend ce qui a été dit et n'est pas parti, à relire dans le champ, puis l'oublie."""
         ...
 
     def cancel(self) -> None:
@@ -102,7 +112,7 @@ class ActionsControls(AiModuleControls, Protocol):
     def ask(self, text: str) -> None:
         """Comprend une demande écrite, avec l'IA, et prépare les fiches.
 
-        Les fiches non confirmées partent avec : « plutôt à 21 h » les corrige.
+        Les fiches pas encore terminées partent avec : « plutôt à 21 h » les corrige.
         """
         ...
 
@@ -112,7 +122,7 @@ class ActionsControls(AiModuleControls, Protocol):
 
     @property
     def request(self) -> str:
-        """Dernière demande envoyée. Vide au départ, ou si elle a été arrêtée."""
+        """Dernière demande envoyée. Vide au départ, si elle a été arrêtée, ou sans ses fiches."""
         ...
 
     @property
@@ -130,6 +140,11 @@ class ActionsControls(AiModuleControls, Protocol):
         """L'IA a répondu, mais n'y a trouvé aucune action qu'Iris sait préparer."""
         ...
 
+    @property
+    def is_partly_read(self) -> bool:
+        """Une partie de la réponse de l'IA ne se lisait pas : une fiche ou une heure manque."""
+        ...
+
     # Les fiches
 
     @property
@@ -144,7 +159,7 @@ class ActionsControls(AiModuleControls, Protocol):
     def change(self, step_id: int, action: Action) -> None:
         """Remplace le contenu d'une fiche pas encore confirmée.
 
-        D'une réservation ouverte, seuls le jour et l'heure changent encore.
+        D'une réservation ouverte, seul ce que garde `as_agreed` change encore.
         """
         ...
 

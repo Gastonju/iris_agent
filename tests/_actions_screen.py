@@ -21,6 +21,7 @@ from shared.actions import (
     Step,
     StepStatus,
     Way,
+    as_agreed,
     missing_fields,
 )
 from shared.ask_ai import AiProblem
@@ -65,6 +66,12 @@ class FakeVoice(QObject):
         self.calls.append("finish")
         self.go(VoiceState.WRITING, self.text)
 
+    def take(self) -> str:
+        self.calls.append("take")
+        text = self.text
+        self.go(VoiceState.READY)
+        return text
+
     def cancel(self) -> None:
         self.calls.append("cancel")
         is_download = self.state is VoiceState.DOWNLOADING
@@ -87,7 +94,7 @@ class FakeActions(QObject):
         self.status, self.ai_consent_granted = ModuleStatus.RUNNING, True
         self.request, self.is_thinking = "", False
         self.problem: AiProblem | None = None
-        self.is_not_understood = False
+        self.is_not_understood = self.is_partly_read = False
         self.steps = tuple(Step(next(self._ids), action) for action in actions)
         self.booking_name = ""
         # En panne, rien ne se garde. `can_start_over` faux : le coffre ne répond toujours pas.
@@ -178,7 +185,8 @@ class FakeActions(QObject):
         old = self.step(step_id)
         if old.status is StepStatus.OPENED:
             assert isinstance(action, Booking)
-            action = replace(old.action, day=action.day, time=action.time)  # type: ignore[call-arg]
+            assert isinstance(old.action, Booking)
+            action = as_agreed(old.action, action)
         self.put(step_id, action=action)
 
     def leaves_text_out(self, action: Action) -> bool:

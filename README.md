@@ -41,7 +41,8 @@ iris_agent/
 │   ├── mail_advice.py           # Ce qu'Email Coach remarque dans un mail, sous une forme que Writing Coach sait afficher
 │   ├── module_status.py         # État d'un module affiché dans l'app (en pause, démarrage, en cours, indisponible)
 │   ├── task_kind.py             # Sorte d'une tâche (tâche, devoir, examen), partagée par Planner et l'app
-│   ├── actions.py               # Fiches qu'Iris prépare (réservation, message, évènement, tâche) et ce qui leur manque ; action_texts.py les écrit en toutes lettres, phone_number.py met un numéro sous sa forme internationale
+│   ├── clean_text.py            # Texte venu d'ailleurs (IA, fichier, compte) ramené à ce qui se lit : rien d'invisible, une longueur bornée
+│   ├── actions.py               # Fiches qu'Iris prépare (réservation, message, évènement, tâche) et ce qui leur manque ; action_texts.py les écrit en toutes lettres, phone_number.py et email_address.py vérifient un numéro et une adresse avant de s'en servir
 │   ├── launcher/                # Écran d'accueil PySide6 (home_window, icône système tray_icon) + présentation de premier lancement (onboarding_wizard) ; intégralement porté en Qt Quick/QML (launcher/qml/) — rangée héro, catalogue de modules, sidebar, barre de titre et journal du jour du Bilan
 │   ├── ui_theme/                # Couleurs, icônes SVG et thèmes (clair/sombre/océan/contraste)
 │   ├── pdf_text/                # Texte d'un PDF page par page (Qt), formules remises dans l'ordre et écrites en LaTeX (PDF faits avec Word/MathType), pages scannées lues par Windows (`Windows.Media.Ocr`), schémas repérés

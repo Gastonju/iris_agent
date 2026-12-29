@@ -50,7 +50,14 @@ def _back_to_french() -> Iterator[None]:
         (TABLE, ()),
         (replace(TABLE, place=""), ()),
         (Booking(BookingKind.TABLE), (Field.DAY, Field.TIME, Field.PEOPLE)),
-        (Booking(BookingKind.CINEMA), (Field.WHAT, Field.DAY, Field.TIME, Field.PEOPLE)),
+        # Le film et la séance se choisissent sur la page. Un mail ou un appel doit les dire.
+        (Booking(BookingKind.CINEMA), (Field.DAY, Field.PEOPLE)),
+        (Booking(BookingKind.CINEMA, day=FRIDAY, people=2), ()),
+        (
+            Booking(BookingKind.CINEMA, day=FRIDAY, people=2, way=Way.PHONE, phone="0476000000"),
+            (Field.WHAT, Field.TIME),
+        ),
+        (Booking(BookingKind.OTHER, day=FRIDAY, time=time(9)), (Field.WHAT,)),
         (Booking(BookingKind.OTHER, what="coupe", day=FRIDAY, time=time(9)), ()),
         (replace(TABLE, way=Way.PHONE), (Field.PHONE,)),
         (replace(TABLE, way=Way.EMAIL), (Field.EMAIL,)),
@@ -97,7 +104,9 @@ def test_when_it_takes_place() -> None:
 
 def test_iris_asks_only_for_what_is_missing() -> None:
     """Un film se demande par son nom."""
-    booking = Booking(BookingKind.CINEMA, day=FRIDAY, people=2)
+    booking = Booking(
+        BookingKind.CINEMA, day=FRIDAY, people=2, way=Way.EMAIL, email="cine@example.com"
+    )
     assert question_about(booking, missing_fields(booking, NOW)) == (
         "Il me manque le film et l'heure."
     )

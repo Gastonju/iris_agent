@@ -628,12 +628,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Comprendre tes demandes avec l'IA": "Understanding your requests with AI",
     (
         "Quand tu envoies une demande, ses mots partent à l'IA (Groq), avec ce que disent les "
-        "fiches pas encore confirmées : noms, lieux, dates et messages. Jamais leurs numéros de "
+        "fiches pas encore terminées : noms, lieux, dates et messages. Jamais leurs numéros de "
         "téléphone ni leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu "
         "remplis les fiches toi-même."
     ): (
         "When you send a request, its words go to the AI (Groq), with what the cards you have not "
-        "confirmed yet say: names, places, dates and messages. Never their phone numbers or "
+        "finished yet say: names, places, dates and messages. Never their phone numbers or "
         "email addresses, nor your contact list. Without this permission, you fill in the cards "
         "yourself."
     ),
@@ -664,6 +664,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ): (
         "Iris found nothing to prepare. It can prepare a booking or a message, and note an event "
         "or a task."
+    ),
+    (
+        "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son "
+        "bouton."
+    ): "Iris found nothing to prepare or change. To confirm a card, click its button.",
+    "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque.": (
+        "Iris may have missed something. Read your cards again, and ask for what is missing."
     ),
     "Accepter": "Accept",
     "Autonomous Actions est en pause": "Autonomous Actions is paused",

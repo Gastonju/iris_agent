@@ -38,9 +38,9 @@ def texts_of(drafts: Iterable[Action]) -> list[str]:
     return [text for draft in drafts for text in vars(draft).values() if isinstance(text, str)]
 
 
-def private_words(drafts: Iterable[Action]) -> tuple[str, ...]:
-    """Numéros et adresses écrits dans des fiches, y compris au milieu d'un message."""
-    found = {word for text in texts_of(drafts) for word in (*_phones(text), *_EMAIL.findall(text))}
+def private_words(texts: Iterable[str]) -> tuple[str, ...]:
+    """Numéros et adresses écrits dans des textes, y compris au milieu d'un message."""
+    found = {word for text in texts for word in (*_phones(text), *_EMAIL.findall(text))}
     # Le plus long d'abord : un numéro peut en contenir un autre.
     return tuple(sorted(found, key=lambda word: (-len(word), word)))
 

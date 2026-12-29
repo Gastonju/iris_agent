@@ -129,7 +129,7 @@ class VoiceZone(QWidget):
             return [self._button(tr("Télécharger"), voice.download)]
         if state is VoiceState.DOWNLOADING:
             return [self._button(tr("Annuler"), voice.cancel)]
-        if state is VoiceState.READY:
+        if state in (VoiceState.READY, VoiceState.HEARD):
             speak = self._button(tr("Parler"), voice.listen)
             speak.setIcon(self._microphone())
             return [speak]

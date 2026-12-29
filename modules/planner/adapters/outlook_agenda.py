@@ -9,13 +9,14 @@ from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
-from modules.planner.adapters.web_api import WebApi, identifier, items, text
+from modules.planner.adapters.web_api import WebApi, identifier, items
 from modules.planner.use_cases.sync_agenda import (
     IRIS_CALENDAR,
     NotFoundError,
     OnlineCalendar,
 )
 from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Event, EventKey
+from shared.clean_text import one_line
 
 OUTLOOK_API_URL = "https://graph.microsoft.com/v1.0/"
 _PAGE_SIZE = 500
@@ -141,11 +142,11 @@ def _next(page: Mapping[str, Any]) -> tuple[str, None] | None:
 
 def _calendar(item: Mapping[str, Any]) -> OnlineCalendar:
     owner = item.get("owner")
-    name = text(item.get("name"), MAX_NAME_CHARS)
+    name = one_line(item.get("name"), MAX_NAME_CHARS)
     return OnlineCalendar(
         id=str(item["id"]),
         name=name or "Outlook",
-        owner=text(owner.get("address"), MAX_NAME_CHARS) if isinstance(owner, dict) else "",
+        owner=one_line(owner.get("address"), MAX_NAME_CHARS) if isinstance(owner, dict) else "",
         is_main=item.get("isDefaultCalendar") is True,
         is_shown=True,
         # Outlook refuse deux agendas du même nom, et n'a pas de place pour une marque.
@@ -182,8 +183,8 @@ def _event(calendar_id: str, item: Mapping[str, Any]) -> Event | None:
         return None
     place = item.get("location")
     return Event(
-        text(item.get("subject"), MAX_TITLE_CHARS),
-        text(place.get("displayName"), MAX_TITLE_CHARS) if isinstance(place, dict) else "",
+        one_line(item.get("subject"), MAX_TITLE_CHARS),
+        one_line(place.get("displayName"), MAX_TITLE_CHARS) if isinstance(place, dict) else "",
         starts,
         max(starts, ends),
         is_all_day,

@@ -22,10 +22,10 @@ from icalendar import Calendar
 from icalendar import Event as FileEvent
 from icalendar.prop import vRecur
 
-from modules.planner.adapters.web_api import text as clean_text
 from modules.planner.task_list import Task
 from modules.planner.task_title import title_elsewhere
 from shared.agenda import MAX_NAME_CHARS, MAX_TITLE_CHARS, Agenda, Event
+from shared.clean_text import one_line
 
 logger = logging.getLogger(__name__)
 
@@ -296,4 +296,4 @@ def _clean(value: object, max_chars: int) -> str:
     """Texte sur une ligne, sans caractère invisible. Vide si le fichier n'en donne pas."""
     first = value[0] if isinstance(value, list) else value
     # Comme un titre lu en ligne : le calendrier regroupe les copies d'un même évènement.
-    return "" if first is None else clean_text(str(first), max_chars)
+    return "" if first is None else one_line(str(first), max_chars)

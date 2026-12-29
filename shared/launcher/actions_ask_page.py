@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.action_texts import title_of
+from shared.action_texts import NOT_UNDERSTOOD, title_of
 from shared.actions import (
     MAX_REQUEST_CHARS,
     Action,
@@ -62,7 +62,7 @@ _DIMMED = 0.45
 ACTIONS_AI_TITLE = "Comprendre tes demandes avec l'IA"
 ACTIONS_AI_DESCRIPTION = (
     "Quand tu envoies une demande, ses mots partent à l'IA (Groq), avec ce que disent les fiches "
-    "pas encore confirmées : noms, lieux, dates et messages. Jamais leurs numéros de téléphone ni "
+    "pas encore terminées : noms, lieux, dates et messages. Jamais leurs numéros de téléphone ni "
     "leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu remplis les fiches "
     "toi-même."
 )
@@ -81,10 +81,6 @@ BLANKS: tuple[tuple[str, Action], ...] = (
     ("Message", Message()),
     ("Évènement", NewEvent()),
     ("Tâche", NewTask()),
-)
-NOT_UNDERSTOOD = (
-    "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation ou un message, et "
-    "noter un évènement ou une tâche."
 )
 
 

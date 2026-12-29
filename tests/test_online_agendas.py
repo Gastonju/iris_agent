@@ -11,13 +11,14 @@ import pytest
 
 from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
-from modules.planner.adapters.web_api import WebApi, text
+from modules.planner.adapters.web_api import WebApi
 from modules.planner.use_cases.sync_agenda import (
     NotFoundError,
     SignedOutError,
     UnavailableError,
 )
 from shared.agenda import MAX_TITLE_CHARS, Event, EventKey
+from shared.clean_text import one_line
 from tests._fake_agendas import FakeServer
 
 G, M = "/calendar/v3", "/v1.0/me"
@@ -390,7 +391,7 @@ def test_an_event_comes_back_from_outlook_as_it_was_sent(
     ],
 )
 def test_a_title_cleaned_twice_stays_the_same(typed: str, clean: str) -> None:
-    assert text(typed, MAX_TITLE_CHARS) == text(clean, MAX_TITLE_CHARS) == clean
+    assert one_line(typed, MAX_TITLE_CHARS) == one_line(clean, MAX_TITLE_CHARS) == clean
 
 
 def test_google_creates_a_calendar_it_can_recognise(

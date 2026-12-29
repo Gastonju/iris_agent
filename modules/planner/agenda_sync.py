@@ -23,7 +23,7 @@ from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
 from modules.planner.adapters.provider import GOOGLE, OUTLOOK, Identity, Provider, read_identities
 from modules.planner.adapters.sign_in import SignInRefusedError, sign_in
-from modules.planner.adapters.web_api import WebApi, network, text
+from modules.planner.adapters.web_api import WebApi, network
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.sync_memory import SyncMemory
@@ -46,6 +46,7 @@ from shared.agenda import (
     EventProblem,
     Saved,
 )
+from shared.clean_text import one_line
 
 logger = logging.getLogger(__name__)
 
@@ -240,8 +241,8 @@ class AgendaSync(QObject):
         event = replace(
             event,
             # Nettoyés comme à la lecture d'un compte : `keep_account` y cherche les mêmes.
-            title=text(event.title, MAX_TITLE_CHARS),
-            place=text(event.place, MAX_TITLE_CHARS),
+            title=one_line(event.title, MAX_TITLE_CHARS),
+            place=one_line(event.place, MAX_TITLE_CHARS),
             key=None,
             tells_guests=False,
         )
