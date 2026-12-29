@@ -19,7 +19,7 @@ from modules.finance_tracker.entities.bank_statement import (
 )
 from modules.finance_tracker.entities.operation import Account
 from shared.bookkeeping import ConnectedBank, PartChoice
-from shared.launcher import finance_accounts, finance_connection
+from shared.launcher import finance_accounts, finance_connection, finance_screen
 from shared.launcher.finance_page import breakable
 from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.finance_words import (
@@ -330,6 +330,27 @@ class TestConnected:
             screen, _finance, _connection = _open(*links)
             _press(screen, "Tout effacer")
         assert ["déconnectées" in text for text in asked] == [False, True]
+
+    def test_starting_over_tells_that_a_bank_may_stay_connected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Le livre qui la connaissait est mis de côté : Iris ne pourra plus la déconnecter."""
+        asked: list[str] = []
+
+        def confirm(*texts: object, **_options: object) -> bool:
+            asked.append(str(texts[2]))
+            return False
+
+        monkeypatch.setattr(finance_screen, "confirm", confirm)
+        keyless, silent, open_vault = (two_months(state="locked") for _ in range(3))
+        # Un coffre muet ne donne pas la clé non plus : seul l'accord dit qu'il y en a une.
+        for finance in (silent, open_vault):
+            FakeConnection(finance)
+        silent.connection = None
+        for finance in (keyless, silent, open_vault):
+            _press(open_screen(finance), "Repartir de zéro")
+        advice = "Si une banque était connectée, retire aussi ton accord sur son site."
+        assert [advice in text for text in asked] == [False, True, True]
 
 
 class TestNotice:

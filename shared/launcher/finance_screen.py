@@ -294,16 +294,16 @@ class _LockedPage(FinancePage):
         return [build_message_card(self._theme, title, text, button)]
 
     def _start_over(self) -> None:
-        is_agreed = confirm(
-            self,
-            tr("Repartir de zéro ?"),
-            tr(
-                "L'ancien fichier sera mis de côté, pas effacé. Mais Iris ne saura sans doute plus "
-                "le lire : il faudra importer tes relevés à nouveau."
-            ),
-            tr("Repartir de zéro"),
-            is_final=True,
+        question = tr(
+            "L'ancien fichier sera mis de côté, pas effacé. Mais Iris ne saura sans doute plus "
+            "le lire : il faudra importer tes relevés à nouveau."
         )
+        # Pas `connection` : un coffre muet ne donne pas la clé de la banque non plus.
+        if self._finance.agreement is not None:
+            advice = tr("Si une banque était connectée, retire aussi ton accord sur son site.")
+            question = f"{question} {advice}"
+        title = tr("Repartir de zéro ?")
+        is_agreed = confirm(self, title, question, tr("Repartir de zéro"), is_final=True)
         if is_agreed:
             self._change(self._finance.start_over)
 

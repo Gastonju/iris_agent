@@ -29,6 +29,9 @@ FINANCE_TEXTS: dict[str, str] = {
         "The old file will be set aside, not erased. But Iris probably won't be able to read it "
         "any more: you'll have to import your statements again."
     ),
+    "Si une banque était connectée, retire aussi ton accord sur son site.": (
+        "If a bank was connected, withdraw your consent on its website too."
+    ),
     "Vois où part ton argent": "See where your money goes",
     "Iris range tes dépenses par catégorie, suit ton budget, et t'annonce ce qui est à payer "
     "bientôt. Il lui faut seulement le relevé de ton compte.": (

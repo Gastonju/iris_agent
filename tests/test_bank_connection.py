@@ -16,6 +16,7 @@ from PySide6.QtCore import QCoreApplication
 
 from modules.finance_tracker.adapters.bank_key import BankKey
 from modules.finance_tracker.adapters.enable_banking import EnableBanking
+from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.bank_connection import BankAccess, BankConnection
 from modules.finance_tracker.entities.bank_link import BankProblem
 from modules.finance_tracker.entities.ledger import Ledger
@@ -29,6 +30,7 @@ from shared.launcher.finance_words import BANK_PROBLEM_TEXTS, BANK_TITLE
 from shared.launcher.home_window import SCREEN_CONSENTS, HomeWindow
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
+from shared.security.sealed_file import LockedFile
 from tests._fake_bank import (
     NOW,
     RETURN_ADDRESS,
@@ -41,7 +43,7 @@ from tests._fake_bank import (
     booked,
     refusal,
 )
-from tests._finance import operation
+from tests._finance import MAIN, operation
 from tests._finance_desk import Desk, keep_new
 from tests._finance_screen import settle
 from tests._portfolio import shown_text
@@ -1377,6 +1379,62 @@ def test_a_module_that_is_off_asks_nothing(site: _Site) -> None:
     connection.refresh_due()
     site.go()
     assert len(site.bank.asked) == 3
+
+
+# ─── Repartir de zéro ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("cause", ["coffre muet", "fichier abîmé"])
+def test_starting_over_brings_the_connection_back_without_a_restart(
+    site: _Site, cause: str
+) -> None:
+    site.connect()
+    if cause == "coffre muet":
+        site.desk.vault.is_answering = False
+    else:
+        (site.desk.folder / "finance" / "mes-comptes.bin").write_bytes(b"abime")
+    finance = site.desk.open()
+    assert finance.state == "locked"
+    assert finance.start_over()
+    site.go()
+    if cause == "coffre muet":
+        assert (finance.state, finance.connection) == ("empty", None)
+        assert finance._retry.isActive()
+        site.desk.vault.is_answering = True
+        finance._retry.timeout.emit()
+        site.go()
+    connection = finance.connection
+    assert finance.state == "empty" and connection is not None
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    assert finance.save_statement(keep_new(finance))
+    site.bank.asked.clear()
+    # Et elle relit d'elle-même, comme après un démarrage.
+    site.look(connection)
+    assert len(site.bank.asked) == 3
+
+
+@pytest.mark.parametrize("is_back", [True, False], ids=["livre ouvert", "coffre muet"])
+def test_an_answer_that_comes_after_starting_over_changes_nothing(
+    site: _Site, is_back: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site.connect()
+    site.desk.vault.is_answering = False
+    finance = site.desk.open()
+    old = Ledger((MAIN,), (operation(date(2026, 12, 20), "LOYER", "-600"),))
+
+    def load(_file: LedgerFile) -> Ledger:
+        # La personne clique pendant que le coffre répond.
+        assert finance.start_over()
+        if is_back:
+            return old
+        raise LockedFile("clé absente du trousseau")
+
+    monkeypatch.setattr(LedgerFile, "load", load)
+    finance._retry.timeout.emit()
+    site.desk.later.works.pop(0)()
+    assert (finance.state, finance.status, finance.accounts) == ("empty", ModuleStatus.RUNNING, ())
 
 
 # ─── Rien ne fuit ─────────────────────────────────────────────────────────────
