@@ -52,6 +52,8 @@ from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
 from modules.portfolio.portfolio import Portfolio
+from modules.tutor.course_draft import CourseDraft
+from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
 from shared.app_autostart import (
@@ -84,6 +86,7 @@ from shared.launcher.tray_icon import AppTrayIcon
 from shared.page_corner.page_corner import PageCorner
 from shared.security.shared_key import store_shared_key
 from shared.text_selection.assistant import SelectionAssistant
+from shared.voice.ear import Ear
 
 logger = logging.getLogger(__name__)
 
@@ -396,16 +399,23 @@ def build_article_reader(settings: SettingsStore, corner: PageCorner) -> Article
     )
 
 
-def build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor | None:
+def build_tutor(settings: SettingsStore, corner: PageCorner, ear: Ear) -> Tutor | None:
     """Prépare Tutor, `None` là où il n'existe pas encore."""
     if TUTOR_KEY not in supported_modules():
         return None
-    return Tutor(settings, ConsentManager(SqliteConsentRepository()), corner)
+    notebook = Notebook()
+    return Tutor(
+        settings,
+        ConsentManager(SqliteConsentRepository()),
+        corner,
+        notebook=notebook,
+        draft=CourseDraft(notebook.directory, ear),
+    )
 
 
-def build_actions(settings: SettingsStore, diary: PlannerDiary) -> AutonomousActions:
+def build_actions(settings: SettingsStore, diary: PlannerDiary, ear: Ear) -> AutonomousActions:
     """Prépare Autonomous Actions, et le relie à la voix, à l'agenda et aux tâches."""
-    voice = VoiceRequest(settings)
+    voice = VoiceRequest(settings, ear=ear)
     actions = AutonomousActions(
         ConsentManager(SqliteConsentRepository()),
         SealedNotebook(app_data_dir() / _ACTIONS_FILE),
@@ -546,7 +556,9 @@ def _start_app(
     if article_reader is not None:
         app.aboutToQuit.connect(article_reader.stop)
         article_reader.start()
-    tutor = build_tutor(settings, corner)
+    # Une seule pour les deux modules qui écoutent : elle prend un gigaoctet de mémoire.
+    ear = Ear()
+    tutor = build_tutor(settings, corner, ear)
     if tutor is not None:
         app.aboutToQuit.connect(tutor.stop)
         tutor.start()
@@ -555,7 +567,7 @@ def _start_app(
     tasks = TaskList(planner_db)
     calendar = PlannerCalendar(planner_db, tasks)
     agenda_sync = create_agenda_sync(planner_db, calendar, tasks)
-    actions = build_actions(settings, PlannerDiary(agenda_sync, tasks))
+    actions = build_actions(settings, PlannerDiary(agenda_sync, tasks), ear)
     app.aboutToQuit.connect(actions.stop)
 
     # Gardées en vie ici tant qu'ouvertes (fermée -> retirée) : `_replay_onboarding`

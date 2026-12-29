@@ -42,6 +42,7 @@ from modules.portfolio.adapters.company_feed import CompanyFeed
 from modules.portfolio.adapters.shared_feeds import SharedFeeds
 from modules.portfolio.company_sheets import CompanySheets
 from modules.portfolio.portfolio import Portfolio
+from modules.tutor.course_draft import CourseDraft
 from modules.tutor.notebook import Notebook
 from modules.tutor.tutor import Tutor
 from modules.writing_coach.writing_coach import WritingCoach
@@ -52,6 +53,7 @@ from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentR
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher import home_window, onboarding_wizard
+from shared.launcher.actions_ask_page import ACTIONS_AI_TITLE
 from shared.launcher.article_reader_screen import READING_AI_TITLE
 from shared.launcher.home_window import (
     FOCUS_MODE_MONITORING,
@@ -65,7 +67,7 @@ from shared.launcher.home_window import (
     SCREEN_WRITING_COACH_DETAIL,
     HomeWindow,
 )
-from shared.launcher.module_catalog import WRITING_COACH_KEY
+from shared.launcher.module_catalog import TUTOR_KEY, WRITING_COACH_KEY
 from shared.launcher.onboarding_wizard import OnboardingWizard
 from shared.launcher.widgets import ToggleSwitch
 from shared.module_status import ModuleStatus
@@ -73,6 +75,7 @@ from shared.page_corner.page_corner import PageCorner
 from shared.task_kind import TaskKind
 from shared.text_selection.assistant import SelectionAssistant
 from shared.text_selection.selection import DragGesture, Selection, SelectionReading
+from shared.voice.ear import Ear
 from shared.web_file import WebFile
 from tests._actions import FakeDesktop, let_ai_finish
 from tests._ideas import book, edition
@@ -154,10 +157,17 @@ def launch(
         coaches.append(coach)
         return coach
 
-    def _build_tutor(settings: SettingsStore, corner: PageCorner) -> Tutor:
+    def _build_tutor(settings: SettingsStore, corner: PageCorner, ear: Ear) -> Tutor:
         consents = ConsentManager(SqliteConsentRepository(tmp_path / "iris_memory.db"))
         notebook = Notebook(tmp_path / "tutor.db")
-        tutor = Tutor(settings, consents, corner, create_reader=lambda: None, notebook=notebook)
+        tutor = Tutor(
+            settings,
+            consents,
+            corner,
+            create_reader=lambda: None,
+            notebook=notebook,
+            draft=CourseDraft(tmp_path, ear),
+        )
         coaches.append(tutor)
         return tutor
 
@@ -196,8 +206,8 @@ def launch(
         )
         return portfolios[-1]
 
-    def _build_actions(settings: SettingsStore, diary: PlannerDiary) -> AutonomousActions:
-        actions.append(build_actions(settings, diary))
+    def _build_actions(settings: SettingsStore, diary: PlannerDiary, ear: Ear) -> AutonomousActions:
+        actions.append(build_actions(settings, diary, ear))
         return actions[-1]
 
     def _launch(*, fast: bool = False) -> tuple[IrisSimulation, HomeWindow]:
@@ -606,7 +616,28 @@ def test_the_tutor_is_not_built_where_it_does_not_exist(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(main, "supported_modules", frozenset)
-    assert main.build_tutor(SettingsStore(tmp_path / "settings.json"), PageCorner()) is None
+    settings = SettingsStore(tmp_path / "settings.json")
+    assert main.build_tutor(settings, PageCorner(), Ear(tmp_path)) is None
+
+
+def test_the_two_modules_that_listen_share_one_ear(launch: _Launch) -> None:
+    """Deux oreilles prendraient deux gigaoctets de mémoire."""
+    _iris, window = launch()
+    ear = cast(VoiceRequest, _actions(window).voice)._ear
+    assert cast(Tutor, window._tutor).room._draft._ear is ear
+
+
+def test_the_real_tutor_listens_with_the_ear_it_is_given(
+    qt_app: QApplication, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`launch` remplace `build_tutor` : ce branchement ne se verrait pas ailleurs."""
+    del qt_app
+    ear = Ear(tmp_path)
+    monkeypatch.setattr(main, "Notebook", lambda: Notebook(tmp_path / "tutor.db"))
+    monkeypatch.setattr(main, "supported_modules", lambda: {TUTOR_KEY})
+    settings = SettingsStore(tmp_path / "settings.json")
+    tutor = main.build_tutor(settings, PageCorner(), ear)
+    assert tutor is not None and tutor.room._draft._ear is ear
 
 
 def _article_reader(window: HomeWindow) -> ArticleReader:
@@ -839,6 +870,31 @@ def test_actions_stay_off_after_a_restart(launch: _Launch) -> None:
     _restarted, new_window = launch()
     assert _actions(new_window) is not _actions(window)
     assert _actions(new_window).status is ModuleStatus.PAUSED
+
+
+def test_the_agreement_of_the_actions_can_be_withdrawn_in_the_consents(
+    launch: _Launch, qt_app: QApplication
+) -> None:
+    """Refusé au départ ; le retirer passe par le module, qui n'attend plus de réponse."""
+    _iris, window = launch()
+    window._navigate(SCREEN_CONSENTS)
+    assert not _consent_toggle(window, ACTIONS_AI_TITLE).isChecked()
+    _actions(window).set_ai_consent(True)
+    wait_for(qt_app, lambda: _consent_toggle(window, ACTIONS_AI_TITLE).isChecked())
+    forgotten = list[bool]()
+    _actions(window).changed.connect(lambda: forgotten.append(True))
+    _consent_toggle(window, ACTIONS_AI_TITLE).toggled.emit(False)
+    assert not _actions(window).ai_consent_granted and forgotten
+
+
+def test_closing_iris_closes_the_microphone(
+    launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed = list[bool]()
+    monkeypatch.setattr(VoiceRequest, "cancel", lambda _self: closed.append(True))
+    launch()
+    qt_app.aboutToQuit.emit()
+    assert closed == [True]
 
 
 def _consent_toggle(window: HomeWindow, title: str) -> ToggleSwitch:

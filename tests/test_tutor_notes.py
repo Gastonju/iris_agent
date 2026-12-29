@@ -321,8 +321,12 @@ class _Site:
         self.files = dict(_MODEL)
         self.cut_after: int | None = None
         self.ranges: list[str] = []
+        # Fermé : le site fait attendre ses réponses.
+        self.is_open = Event()
+        self.is_open.set()
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert self.is_open.wait(5)
         content = self.files[request.url.path.rpartition("/")[2]]
         asked = request.headers.get("Range", "")
         self.ranges.append(asked)
@@ -391,6 +395,46 @@ def test_a_download_that_ends_as_it_is_stopped_says_nothing(
     download.stop()
     QApplication.processEvents()
     assert told == [] and not download.has_failed
+
+
+def test_two_downloads_never_write_the_same_file(
+    qt_app: QApplication, tmp_path: Path, site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le Tutor et Autonomous Actions le demandent ensemble : un seul télécharge, l'autre suit."""
+    del qt_app
+    monkeypatch.setattr(ear_download, "_LOOK_EVERY_S", 0.01)
+    ear = Ear(tmp_path / "ear")
+    first, second = EarDownload(ear), EarDownload(Ear(ear.directory))
+    site.is_open.clear()
+    first.start()
+    _wait(lambda: ear.directory.is_dir())
+    (ear.directory / "model.bin.part").write_bytes(_MODEL["model.bin"][:251])
+    second.start()
+    _wait(lambda: second.share == 0.5)
+    site.is_open.set()
+    _wait(lambda: first.share is None and second.share is None)
+    assert not first.has_failed and not second.has_failed and ear.is_installed
+    assert site.ranges == ["", "bytes=251-"]
+
+
+def test_a_waiting_download_takes_over_from_a_stopped_one(
+    qt_app: QApplication, tmp_path: Path, site: _Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Éteindre un module ne coupe pas ce que l'autre attend."""
+    del qt_app
+    monkeypatch.setattr(ear_download, "_LOOK_EVERY_S", 0.01)
+    ear = Ear(tmp_path / "ear")
+    first, second, third = (EarDownload(ear) for _ in range(3))
+    site.is_open.clear()
+    first.start()
+    _wait(lambda: ear.directory.is_dir())
+    second.start()
+    third.start()
+    third.stop()
+    first.stop()
+    site.is_open.set()
+    _wait(lambda: second.share is None)
+    assert not second.has_failed and ear.is_installed and third.share is None
 
 
 def test_an_altered_model_is_refused(qt_app: QApplication, tmp_path: Path, site: _Site) -> None:
