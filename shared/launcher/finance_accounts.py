@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 from PySide6.QtCore import Qt
@@ -31,14 +32,18 @@ from shared.ui_theme.theme import Theme
 class AccountsPage(FinancePage):
     """Un compte par ligne, le total de ceux dont le solde est connu, et « Tout effacer »."""
 
-    def __init__(self, theme: Theme, finance: FinanceControls) -> None:
+    def __init__(
+        self, theme: Theme, finance: FinanceControls, on_erased: Callable[[], None]
+    ) -> None:
         """Construit la page.
 
         Args:
             theme: Thème actif.
             finance: Le module.
+            on_erased: Appelé une fois tout effacé.
         """
         super().__init__(theme, finance)
+        self._on_erased = on_erased
         self.refresh()
 
     def _content(self) -> list[QWidget]:
@@ -127,8 +132,8 @@ class AccountsPage(FinancePage):
         if self._finance.connection is not None and self._finance.connection.links:
             question = f"{question} {tr('Tes banques seront aussi déconnectées.')}"
         is_agreed = confirm(self, tr("Tout effacer ?"), question, tr("Tout effacer"), is_final=True)
-        if is_agreed:
-            self._change(self._finance.erase_all)
+        if is_agreed and self._change(self._finance.erase_all):
+            self._on_erased()
 
 
 class _NameForm(FinanceForm):

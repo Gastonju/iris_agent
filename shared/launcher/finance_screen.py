@@ -21,6 +21,7 @@ from shared.launcher.finance_operations import OperationsPage
 from shared.launcher.finance_overview import OverviewPage
 from shared.launcher.finance_page import FinancePage, import_button, quiet_button
 from shared.launcher.finance_words import (
+    ACCOUNTS,
     BUDGET,
     DUES,
     EMPTY,
@@ -88,16 +89,19 @@ class FinanceScreen(QWidget):
         self._layout.addStretch(1)
         # Onglet choisi, et ce qui est vraiment montré : un relevé à vérifier passe avant lui.
         self._tab, self._view = OVERVIEW, ""
+        # Ce dont dépend l'en-tête affiché.
+        self._head: tuple[object, ...] = ()
         self._refresh()
         finance.changed.connect(self._refresh)
 
     def _refresh(self) -> None:
         """Suit le module. La page n'est remplacée que s'il faut en montrer une autre."""
-        self._header = swap_widget(self._layout, self._header, self._build_header())
         view = self._wanted()
         if view != self._view:
             self._show(view)
-        elif isinstance(self._page, FinancePage):
+            return
+        self._show_header()
+        if isinstance(self._page, FinancePage):
             self._page.refresh()
 
     def _wanted(self) -> str:
@@ -109,8 +113,9 @@ class FinanceScreen(QWidget):
             return finance.state
         if finance.is_reading_file or finance.statement is not None or finance.file_problem:
             return _IMPORT
-        # Une échéance, comme un impôt, s'ajoute sans attendre le premier relevé.
-        if finance.state == EMPTY and self._tab != DUES:
+        # Une échéance, comme un impôt, s'ajoute sans attendre le premier relevé. Et sans compte, il
+        # reste parfois de quoi tout effacer : un budget, un choix retenu, un fichier mis de côté.
+        if finance.state == EMPTY and self._tab not in (DUES, ACCOUNTS):
             return EMPTY
         return self._tab
 
@@ -128,10 +133,28 @@ class FinanceScreen(QWidget):
         """Remplace la page, et la montre depuis le haut."""
         # D'abord : un champ quitté enregistre sa saisie, le module change, et `_refresh` revient.
         self._view = view
+        self._show_header()
         self._tabs = swap_widget(self._layout, self._tabs, self._build_tabs(view))
         self._page = swap_widget(self._layout, self._page, self._build_page(view, category))
         if (area := scroll_area_of(self)) is not None:
             area.verticalScrollBar().setValue(0)
+
+    def _show_header(self) -> None:
+        """Refait l'en-tête, seulement s'il doit dire autre chose.
+
+        Cliquer sur l'un de ses boutons fait d'abord quitter un champ, dont la saisie s'enregistre :
+        le module prévient l'écran avant la fin du clic, qui se perdrait avec le bouton.
+        """
+        finance = self._finance
+        head = (
+            finance.status,
+            self._view in TABS,
+            tuple(finance.currencies),
+            finance.chosen_currency,
+        )
+        if head != self._head:
+            self._head = head
+            self._header = swap_widget(self._layout, self._header, self._build_header())
 
     def _build_tabs(self, view: str) -> QWidget:
         """Les onglets, sauf s'il n'y a rien à y voir pour l'instant."""
@@ -159,7 +182,7 @@ class FinanceScreen(QWidget):
             return BudgetPage(theme, finance, on_open=self._open)
         if view == DUES:
             return DuesPage(theme, finance)
-        return AccountsPage(theme, finance)
+        return AccountsPage(theme, finance, on_erased=lambda: self._open(OVERVIEW))
 
     def _build_header(self) -> QWidget:
         """Nom, état et réglages, sur deux lignes si la fenêtre est étroite."""
@@ -177,8 +200,7 @@ class FinanceScreen(QWidget):
         left.addWidget(make_label(NAME, color=theme.slate_900, size=20, bold=True))
         left.addWidget(make_status_pill(theme, finance.status))
         left.addStretch(1)
-        view = self._wanted()
-        if view in TABS and len(finance.currencies) > 1:
+        if self._view in TABS and len(finance.currencies) > 1:
             choice = make_choice_button(
                 theme,
                 {code: currency_text(code) for code in finance.currencies},
@@ -188,7 +210,7 @@ class FinanceScreen(QWidget):
             choice.setAccessibleName(tr("Devise"))
             choice.setToolTip(tr("Devise montrée"))
             right.addWidget(choice)
-        if view in TABS:
+        if self._view in TABS:
             right.addWidget(import_button(theme, finance))
         toggle = build_enabled_toggle(theme, finance, lambda: None)
         toggle.setAccessibleName(tr("Module activé"))

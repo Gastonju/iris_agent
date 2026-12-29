@@ -212,7 +212,8 @@ class TestStates:
         for title in TABS:
             shown_button(screen, title).click()
             is_welcome = "Vois où part ton argent" in shown_text(screen)
-            assert is_welcome == (title != "Échéances"), title
+            # « Comptes » s'ouvre aussi : sans compte, il reste parfois des données à effacer.
+            assert is_welcome == (title not in ("Échéances", "Comptes")), title
 
 
 # ─── L'en-tête et les onglets ─────────────────────────────────────────────────

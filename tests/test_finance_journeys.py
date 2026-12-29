@@ -7,10 +7,12 @@ l'écran s'essaie avec un faux module, plus vite, dans `test_finance_screen.py`.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QPushButton, QWidget
 
 from modules.finance_tracker.entities.ledger import Ledger
 from shared.launcher import (
@@ -21,8 +23,9 @@ from shared.launcher import (
 )
 from shared.launcher.finance_words import PROBLEM_TEXTS
 from shared.launcher.widgets import ToggleSwitch
+from tests._finance import ledger, operation
 from tests._finance_desk import FIRST_FILE, SECOND_FILE, Desk
-from tests._finance_screen import button_texts, click, named, open_screen, settle
+from tests._finance_screen import button_texts, click, named, open_screen, settle, type_in
 from tests._portfolio import pick, shown_button, shown_text
 
 _WELCOME = "Vois où part ton argent"
@@ -133,6 +136,50 @@ def test_the_last_choice_for_a_merchant_is_found_the_next_month(
 def _chosen(person: Person, name: str) -> str:
     """Ce qui est écrit sur un bouton de choix."""
     return named(person.screen, QPushButton, name).text().removesuffix("  ▾")
+
+
+@pytest.mark.parametrize("budgets", [{}, {"Transport": "80"}])
+@pytest.mark.parametrize("elsewhere", ["Importer un relevé", "Comptes"])
+def test_the_first_click_after_a_budget_is_never_lost(
+    person: Person, monkeypatch: pytest.MonkeyPatch, elsewhere: str, budgets: dict[str, str]
+) -> None:
+    person.open(ledger(operation(date(2026, 12, 5), "ZORGLUB SARL", "-31.60")))
+    person.clicks("Budget")
+    for name, amount in budgets.items():
+        type_in(named(person.screen, QLineEdit, f"Budget : {name}"), amount)
+    asked: list[str] = []
+
+    def choose(*_: object) -> tuple[str, str]:
+        asked.append("ouvert")
+        return "", ""
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", choose)
+    field = named(person.screen, QLineEdit, "Budget : Courses")
+    click(field)
+    type_in(field, "250", is_done=False)
+    person.clicks(elsewhere)
+    assert Decimal(250) in [budget.amount for budget in person.finance.ledger.budgets]
+    if elsewhere == "Importer un relevé":
+        assert len(asked) == 1
+    else:
+        assert shown_button(person.screen, elsewhere).isChecked()
+
+
+def test_everything_can_be_erased_after_the_last_account(person: Person) -> None:
+    person.saves(FIRST_FILE)
+    person.clicks("Budget")
+    type_in(named(person.screen, QLineEdit, "Budget : Courses"), "250")
+    person.clicks("Comptes")
+    person.clicks("Effacer")
+    assert "Compte courant" not in person.sees and not person.finance.accounts
+    # Il reste un budget dans le fichier : de quoi l'effacer doit rester sous la main.
+    assert person.finance.ledger.budgets
+    person.clicks("Vue d'ensemble")
+    assert _WELCOME in person.sees
+    person.clicks("Comptes")
+    person.clicks("Tout effacer")
+    assert _WELCOME in person.sees
+    assert not list((person.desk.folder / "finance").iterdir()) and not person.desk.vault.secrets
 
 
 def test_the_module_forgets_when_it_pauses_and_finds_everything_again(person: Person) -> None:

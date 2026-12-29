@@ -287,6 +287,8 @@ class FakeFinance(QObject):
         def remove() -> None:
             self.accounts = [account for account in self.accounts if account.key != key]
             self.lines = [shown for shown in self.lines if shown.account != key]
+            if not self.accounts and not self.dues:
+                self.state, self.chosen_currency = "empty", ""
 
         return self._do(remove, "remove_account", key)
 
