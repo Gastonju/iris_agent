@@ -1,0 +1,287 @@
+"""Retrouve les opérations du relevé de n'importe quelle banque, sans en connaître aucune.
+
+Le tableau se reconnaît à ses intitulés, son contenu confirme le rôle de chaque colonne, et les
+soldes, quand le relevé les donne, prouvent au centime que rien ne manque. Rien n'est enregistré
+ici : la personne vérifie avant.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date
+from decimal import Decimal
+from itertools import islice
+
+from modules.finance_tracker.entities.bank_statement import (
+    BalanceCheck,
+    BankStatement,
+    Column,
+    ColumnRole,
+    FoundOperation,
+    Layout,
+    LineDoubt,
+    StatementPart,
+)
+from modules.finance_tracker.use_cases.check_balance import (
+    Step,
+    Verdict,
+    check_both_ends,
+    check_each_line,
+)
+from modules.finance_tracker.use_cases.find_columns import (
+    Roles,
+    find_roles,
+    is_understood,
+    signature_of,
+)
+from modules.finance_tracker.use_cases.find_day_order import find_day_order
+from modules.finance_tracker.use_cases.find_tables import Table, find_tables
+from modules.finance_tracker.use_cases.guess_columns import guess_roles
+from modules.finance_tracker.use_cases.read_lines import Line, Lines, read_lines
+from modules.finance_tracker.use_cases.read_surroundings import (
+    LineKind,
+    Surroundings,
+    WrittenBalance,
+    read_surroundings,
+)
+from modules.finance_tracker.use_cases.statement_cells import read_text, tidy
+from shared.table_cells import Cell, Habits, simple_text
+
+_SAMPLES = 3
+_SUMS = (ColumnRole.AMOUNT, ColumnRole.DEBIT, ColumnRole.CREDIT, ColumnRole.BALANCE)
+# Un compte et une devise.
+_Key = tuple[str, str | None]
+
+
+@dataclass
+class _Group:
+    """Ce qui a été lu d'un compte dans une devise."""
+
+    lines: list[Line] = field(default_factory=list)
+    # Avec le nombre d'opérations lues avant : `None` pour un solde écrit hors du tableau.
+    balances: list[tuple[WrittenBalance, int | None]] = field(default_factory=list)
+    skipped: int = 0
+
+
+def read_statement(
+    rows: Sequence[Sequence[Cell]],
+    today: date,
+    layouts: Sequence[Layout] = (),
+    roles: Sequence[ColumnRole] | None = None,
+    month_first: bool | None = None,
+) -> BankStatement:
+    """Lit un relevé.
+
+    Args:
+        rows: Lignes et cellules du fichier.
+        today: Date du jour.
+        layouts: Dispositions déjà validées : une même banque n'est expliquée qu'une fois.
+        roles: Rôle de chaque colonne, choisi à l'instant par la personne : il l'emporte.
+        month_first: Vrai si la personne a dit que le mois est écrit avant le jour, faux si elle a
+            dit l'inverse : sa réponse l'emporte.
+
+    Returns:
+        Le relevé. Sans colonne s'il n'a pas de tableau, sans opération si ses colonnes n'ont pas
+        été comprises : la personne les choisit alors.
+    """
+    tables = find_tables([[tidy(cell) for cell in row] for row in rows])
+    if not tables:
+        return BankStatement(Layout("", ()), (), ())
+    main = max(tables, key=lambda table: len(table.rows))
+    signature = signature_of(main.titles, main.rows)
+    known = next((layout for layout in layouts if layout.signature == signature), None)
+    chosen = roles if roles is not None else known.roles if known else None
+    found, is_sure = _roles_of(main) if chosen is None else (_fit(chosen, main.width), True)
+    layout = replace(known or Layout(signature, ()), roles=found)
+    if not (is_sure and is_understood(found)):
+        return BankStatement(layout, _columns(main, found), ())
+    asks = False
+    if month_first is None:
+        days, sums = _cells(main, found, ColumnRole.DAY), _cells(main, found, *_SUMS)
+        month_first, asks = find_day_order(days, sums, today, layout.month_first)
+    layout = replace(layout, month_first=month_first)
+    read = _read_all(tables, main, layout, today)
+    # Une disposition retenue ne prouve rien : elle vient peut-être d'un relevé sans aucuns frais.
+    if roles is None and ColumnRole.FEE in found and _amounts_include_fees(read):
+        found = tuple(ColumnRole.IGNORED if role is ColumnRole.FEE else role for role in found)
+        layout = replace(layout, roles=found)
+        read = _read_all(tables, main, layout, today)
+    parts = tuple(
+        _part(key, group, are_fees_sure=roles is not None) for key, group in _gather(read).items()
+    )
+    return BankStatement(layout, _columns(main, found), parts, asks)
+
+
+def _roles_of(table: Table) -> tuple[Roles, bool]:
+    """Rôles d'un tableau, et faux s'il faut demander à la personne."""
+    roles = find_roles(table.titles or ("",) * table.width, table.rows)
+    if is_understood(roles):
+        return roles, True
+    return guess_roles(table.rows, roles, has_titles=bool(table.titles))
+
+
+def _fit(roles: Sequence[ColumnRole], width: int) -> Roles:
+    """Autant de rôles que de colonnes."""
+    return tuple(roles[:width]) + (ColumnRole.IGNORED,) * (width - len(roles))
+
+
+def _columns(table: Table, roles: Roles) -> tuple[Column, ...]:
+    columns = []
+    for at, role in enumerate(roles):
+        title = read_text(table.titles[at]) if at < len(table.titles) else ""
+        texts = (read_text(row[at]) for row in table.rows if at < len(row))
+        columns.append(Column(title, tuple(islice(filter(None, texts), _SAMPLES)), role))
+    return tuple(columns)
+
+
+def _cells(table: Table, roles: Roles, *wanted: ColumnRole) -> list[Cell]:
+    columns = [at for at, role in enumerate(roles) if role in wanted]
+    return [row[at] for row in table.rows for at in columns if at < len(row)]
+
+
+def _read_all(
+    tables: Iterable[Table], main: Table, layout: Layout, today: date
+) -> list[tuple[Surroundings, Lines]]:
+    """Lit tous les tableaux, avec les colonnes du principal si leurs intitulés sont les mêmes."""
+    read, month_first = [], bool(layout.month_first)
+    main_titles = [simple_text(str(title)) for title in main.titles]
+    for table in tables:
+        is_alike = [simple_text(str(title)) for title in table.titles] == main_titles
+        roles = layout.roles if is_alike else find_roles(table.titles, table.rows)
+        if is_understood(roles):
+            around = read_surroundings(table.before, Habits(month_first=month_first))
+            lines = read_lines(table, roles, month_first, around, layout.currency, today)
+            read.append((around, lines))
+    return read
+
+
+def _gather(read: Iterable[tuple[Surroundings, Lines]]) -> Mapping[_Key, _Group]:
+    """Réunit les opérations par compte et par devise."""
+    groups: defaultdict[_Key, _Group] = defaultdict(_Group)
+    for around, lines in read:
+        keys = {(line.account, line.currency) for line in lines.lines} or {lines.usual}
+        if len(keys) == 1:
+            # Écrit hors du tableau, un solde ne dit pas de quel compte il parle.
+            groups[keys.pop()].balances += [(balance, None) for balance in around.balances]
+        for line in lines.lines:
+            groups[line.account, line.currency].lines.append(line)
+        for name, currency, balance, before in lines.balances:
+            groups[name, currency].balances.append((balance, before))
+        for key, count in lines.skipped.items():
+            groups[key].skipped += count
+    return groups
+
+
+def _amounts_include_fees(read: Iterable[tuple[Surroundings, Lines]]) -> bool:
+    """Vrai si les soldes prouvent que les frais sont déjà dans les montants."""
+    right = {True: 0, False: 0}
+    for group in _gather(read).values():
+        if any(line.fee for line in group.lines):
+            for adds_fees in right:
+                verdict = _check_lines(group.lines, adds_fees)
+                right[adds_fees] += verdict.check is BalanceCheck.RIGHT
+    return right[False] > right[True]
+
+
+def _amount(line: Line, adds_fees: bool = True) -> Decimal | None:
+    amount = line.operation.amount
+    return amount if amount is None or not adds_fees else amount - line.fee
+
+
+def _check_lines(lines: Sequence[Line], adds_fees: bool = True) -> Verdict:
+    steps = [Step(_amount(line, adds_fees), line.balance, line.operation.day) for line in lines]
+    return check_each_line(steps, _seems_newest_first(lines))
+
+
+def _seems_newest_first(lines: Sequence[Line]) -> bool:
+    days = [line.operation.day for line in lines if line.operation.day]
+    return bool(days) and days[0] > days[-1]
+
+
+def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
+    """Range les opérations d'un compte de la plus ancienne à la plus récente, et les contrôle."""
+    verdict = _check_lines(group.lines)
+    is_newest_first = verdict.is_newest_first
+    if is_newest_first is None:
+        is_newest_first = _seems_newest_first(group.lines)
+    lines = group.lines[::-1] if is_newest_first else group.lines
+    days = [line.operation.day for line in lines if line.operation.day]
+    opening, closing = _both_ends(group, days, is_newest_first)
+    if verdict.check is BalanceCheck.IMPOSSIBLE:
+        arrival = verdict.closing
+        if arrival is None and closing is not None:
+            arrival = closing.amount
+        amounts = [_amount(line) for line in lines]
+        verdict = check_both_ends(amounts, opening.amount if opening else None, arrival)
+    closing_day = max(days, default=None)
+    if closing is not None and closing.day and closing.amount == verdict.closing:
+        closing_day = closing.day
+    is_right = verdict.check is BalanceCheck.RIGHT
+    return StatementPart(
+        name=key[0],
+        currency=key[1],
+        operations=tuple(_in_order([_finish(line, is_right, are_fees_sure) for line in lines])),
+        check=verdict.check,
+        gap=verdict.gap,
+        closing=verdict.closing,
+        closing_day=None if verdict.closing is None else closing_day,
+        skipped=group.skipped,
+    )
+
+
+def _finish(line: Line, is_right: bool, are_fees_sure: bool) -> FoundOperation:
+    """L'opération, ses frais compris, sans les doutes que les soldes ont levés."""
+    doubts = line.operation.doubts
+    if is_right:
+        doubts = tuple(doubt for doubt in doubts if doubt is not LineDoubt.NO_SIGN)
+    elif line.fee and not are_fees_sure and LineDoubt.TWO_READINGS not in doubts:
+        doubts = (*doubts, LineDoubt.TWO_READINGS)
+    if not line.fee and doubts == line.operation.doubts:
+        return line.operation
+    return replace(line.operation, amount=_amount(line), doubts=doubts)
+
+
+def _in_order(operations: Sequence[FoundOperation]) -> Iterable[FoundOperation]:
+    """Trie par jour. Une opération sans jour reste derrière la précédente."""
+    days, last = [], date.min
+    for operation in operations:
+        last = operation.day or last
+        days.append(last)
+    return (operations[at] for at in sorted(range(len(days)), key=days.__getitem__))
+
+
+def _both_ends(
+    group: _Group, days: Sequence[date], is_newest_first: bool
+) -> tuple[WrittenBalance | None, WrittenBalance | None]:
+    """Soldes de départ et d'arrivée, parmi ceux que le relevé écrit à part."""
+    ends: dict[LineKind, list[WrittenBalance]] = {LineKind.OPENING: [], LineKind.CLOSING: []}
+    # Plusieurs mois l'un sous l'autre : sans date, le premier départ et la dernière arrivée.
+    for balance, before in reversed(group.balances) if is_newest_first else group.balances:
+        kind = balance.kind
+        if kind is LineKind.BALANCE:
+            kind = _end_of(balance, before, len(group.lines), days, is_newest_first)
+        if kind in ends:
+            ends[kind].append(balance)
+    opening = min(ends[LineKind.OPENING], key=lambda found: found.day or date.max, default=None)
+    ends[LineKind.CLOSING].reverse()
+    closing = max(ends[LineKind.CLOSING], key=lambda found: found.day or date.min, default=None)
+    return opening, closing
+
+
+def _end_of(
+    balance: WrittenBalance,
+    before: int | None,
+    count: int,
+    days: Sequence[date],
+    is_newest_first: bool,
+) -> LineKind:
+    """« Solde au 01/12/2026 » : de départ ou d'arrivée ? Sa date le dit, sinon sa place."""
+    if balance.day and days:
+        if balance.day >= max(days):
+            return LineKind.CLOSING
+        return LineKind.OPENING if balance.day <= min(days) else LineKind.BALANCE
+    if before is None or 0 < before < count:
+        return LineKind.CLOSING if before is None else LineKind.BALANCE
+    return LineKind.OPENING if (before == 0) is not is_newest_first else LineKind.CLOSING

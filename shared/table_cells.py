@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 
 Cell = str | float | date
 
@@ -22,13 +23,20 @@ _EXPONENT = re.compile(r"(?<=\d)[eE][-+]?\d+")
 _NOT_DIGITS = re.compile(r"[\s'’\u00a0\u202f]")
 _NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b")
 _ISO_DATE = re.compile(r"\b(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?!\d)")
-_WRITTEN_DATE = re.compile(r"\b(\d{1,2})\.?\s+([a-z]{3,})\.?,?\s+(\d{4})\b")
+# « 2026.12.28. » en Hongrie, « 2026/1/5 » au Japon.
+_YEAR_FIRST_DATE = re.compile(r"\b(\d{4})([-/.])\s?(\d{1,2})\2\s?(\d{1,2})\b")
+# « 28-Dec-26 » : ce qu'Excel écrit en anglais.
+_WRITTEN_DATE = re.compile(r"\b(\d{1,2})\.?\s+([a-z]{3,})\.?,?\s+(\d{4}|\d{2})\b")
 _WRITTEN_DATE_US = re.compile(r"\b([a-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})\b")
-# Assez de lettres pour séparer juin de juillet, en français, en anglais et en allemand.
+# Assez de lettres pour séparer juin de juillet, en français, en anglais et en allemand, puis dans
+# les autres langues où un mois commence autrement.
 _MONTHS = {
     **{"jan": 1, "feb": 2, "fev": 2, "mar": 3, "apr": 4, "avr": 4, "may": 5, "mai": 5},
     **{"juin": 6, "jun": 6, "juil": 7, "jul": 7, "aug": 8, "aou": 8, "sep": 9, "oct": 10},
     **{"okt": 10, "nov": 11, "dec": 12, "dez": 12},
+    **{"ene": 1, "gen": 1, "jaa": 1, "vee": 2, "mrt": 3, "maa": 3, "mae": 3, "abr": 4, "mei": 5},
+    **{"mag": 5, "maj": 5, "giu": 6, "juun": 6, "lug": 7, "juul": 7, "ago": 8, "set": 9},
+    **{"ott": 10, "out": 10, "dic": 12, "des": 12, "det": 12},
 }
 _MONTHS_IN_YEAR = 12
 _LETTER = re.compile(r"[^\W\d_]")
@@ -36,6 +44,13 @@ _LETTER = re.compile(r"[^\W\d_]")
 _CURRENCY_LETTERS = 3
 _CODE = re.compile(r"(?<![A-Za-z])([A-Z]{3}|GBp|GBx)(?![A-Za-z])")
 _SYMBOLS = {"€": "EUR", "$": "USD", "£": "GBP"}
+# Une somme peut commencer par ses décimales : « -.50 ». Le point de « Rs.12 » n'en est pas un.
+_SUM = re.compile(r"(?:(?<![^\W\d_])[.,])?\d[\d\s.,'’]*")
+_MINUS = re.compile(r"[-−–]")
+# « 12,50 euros » : une devise écrite en entier, mais pas une phrase.
+_MOST_LETTERS_BY_A_SUM = 5
+_MOST_DECIMALS = 8
+_TOO_LARGE = Decimal(10) ** 15
 
 
 def simple_text(text: str) -> str:
@@ -117,6 +132,41 @@ class Habits:
             return None
         return -value if is_negative else value
 
+    def exact(self, cell: Cell) -> Decimal | None:
+        """Somme d'argent, exacte, avec son signe.
+
+        Args:
+            cell: La cellule. « 12,50 » ne se lit que d'une façon, et ne dépend donc pas du reste
+                du fichier. Le signe peut être loin du nombre : « -€12.50 », « 12,50- », « (12) ».
+
+        Returns:
+            La somme, `None` si la cellule contient autre chose qu'elle et sa devise.
+        """
+        if isinstance(cell, date):
+            return None
+        if isinstance(cell, int | float):
+            # Un tableur écrit « 12.340000000000002 » : quinze chiffres seulement sont sûrs.
+            return _without_noise(Decimal(f"{cell:.15g}")) if math.isfinite(cell) else None
+        found = _SUM.search(cell)
+        if found is None:
+            return None
+        before, after = cell[: found.start()], cell[found.end() :]
+        if len(_LETTER.findall(before + after)) > _MOST_LETTERS_BY_A_SUM or re.search(r"\d", after):
+            return None
+        digits = _NOT_DIGITS.sub("", found[0])
+        # « 12,- » veut dire « sans centimes ».
+        has_minus_after = _MINUS.search(after) and not digits.endswith((".", ","))
+        is_negative = _MINUS.search(before) or has_minus_after or ("(" in before and ")" in after)
+        digits = f"0{digits}".rstrip(".,") if digits[0] in ".," else digits.rstrip(".,")
+        decimal = _sure_decimal(digits) or self.decimal
+        thousands = "." if decimal == "," else ","
+        try:
+            value = Decimal(digits.replace(thousands, "").replace(decimal, "."))
+        except InvalidOperation:
+            return None
+        exact = _without_noise(value)
+        return -exact if exact is not None and is_negative else exact
+
     def day(self, cell: Cell) -> date | None:
         """Date d'une cellule.
 
@@ -164,6 +214,16 @@ def find_habits(cells: Iterable[Cell]) -> Habits:
     return Habits(decimal, month_first, bool(alone), month_first or day_first)
 
 
+def _without_noise(value: Decimal) -> Decimal | None:
+    """La même somme sans ses décimales impossibles, `None` si elle est absurde."""
+    if abs(value) >= _TOO_LARGE:
+        return None
+    rounded = round(value, _MOST_DECIMALS)
+    if value != rounded:
+        value = Decimal(f"{rounded.normalize():f}")
+    return value or abs(value)
+
+
 def _digits(text: str) -> str | None:
     """Chiffres, points et virgules du premier nombre d'un texte."""
     found = _NUMBER.search(text)
@@ -188,8 +248,10 @@ def _sure_decimal(digits: str) -> str | None:
 def _day_candidates(text: str, month_first: bool) -> Iterable[tuple[int, int, int]]:
     if found := _ISO_DATE.search(text):
         yield int(found[1]), int(found[2]), int(found[3])
+    if found := _YEAR_FIRST_DATE.search(text):
+        yield int(found[1]), int(found[3]), int(found[4])
     if found := _NUMERIC_DATE.search(text):
-        year = int(found[3]) + (2000 if len(found[3]) == 2 else 0)
+        year = _full_year(found[3])
         first, second = int(found[1]), int(found[2])
         day, month = (second, first) if month_first else (first, second)
         yield year, month, day
@@ -199,7 +261,11 @@ def _day_candidates(text: str, month_first: bool) -> Iterable[tuple[int, int, in
         if found := pattern.search(plain):
             known = (month for name, month in _MONTHS.items() if found[month_at].startswith(name))
             if month_number := next(known, None):
-                yield int(found[3]), month_number, int(found[day_at])
+                yield _full_year(found[3]), month_number, int(found[day_at])
+
+
+def _full_year(written: str) -> int:
+    return int(written) + (2000 if len(written) == 2 else 0)
 
 
 def find_currency(cell: Cell, known: Iterable[str]) -> tuple[str, float] | None:
