@@ -53,6 +53,11 @@ class FakeMicrophone:
         if self._queue is not None:
             self._queue.end()
 
+    def lose(self) -> None:
+        """Débranché, sans que rien d'autre ne le dise."""
+        assert self._queue is not None
+        self._queue.end(failed=True)
+
 
 class FakeVoice:
     """La voix d'Iris, installée en français seulement."""
@@ -96,6 +101,8 @@ class Scene:
         )
         self.heard: list[str] = []
         self.voice.heard.connect(self.heard.append)
+        self.seen: list[VoiceState] = []
+        self.voice.changed.connect(lambda: self.seen.append(self.voice.state))
 
     def _listening_to(self, words: str, language: str, _voice: object) -> FakeListening:
         self.spoken.append(FakeListening(words, language))
@@ -128,6 +135,12 @@ def make(tmp_path: Path) -> Any:
 
 
 Make = Callable[..., Scene]
+
+
+def _let_time_pass() -> None:
+    loop = QEventLoop()
+    QTimer.singleShot(50, loop.quit)
+    loop.exec()
 
 
 def test_what_is_said_becomes_a_request(make: Make) -> None:
@@ -164,11 +177,75 @@ def test_what_is_cancelled_is_forgotten(make: Make) -> None:
 
 
 def test_iris_does_not_listen_for_ever(make: Make, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Et rien ne part sans un clic : la personne relit d'abord ce qui a été entendu."""
     monkeypatch.setattr(voice_request, "_MAX_LISTENING_MS", 1)
     scene = make(_WORDS)
     scene.voice.listen()
+    scene.wait(VoiceState.HEARD)
+    assert scene.heard == [] and not scene.microphone.is_open
+    assert VoiceState.WRITING in scene.seen
+    # Gardé tant que l'écran ne l'a pas pris, puis oublié.
+    assert scene.voice.text == _WORDS
+    assert scene.voice.take() == _WORDS
+    assert scene.voice.state is VoiceState.READY and scene.seen[-1] is VoiceState.READY
+    assert scene.voice.text == "" and scene.voice.take() == ""
+    assert scene.heard == []
+
+
+def test_the_time_running_out_on_silence_leaves_nothing_to_read(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(voice_request, "_MAX_LISTENING_MS", 1)
+    scene = make("")
+    scene.voice.listen()
+    scene.wait(VoiceState.FAILED)
+    assert scene.voice.take() == "" and scene.heard == []
+    assert scene.voice.state is VoiceState.FAILED
+
+
+@pytest.mark.parametrize("cause", ["time", "microphone"])
+def test_a_click_made_before_iris_stops_by_itself_still_counts(
+    make: Make, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    if cause == "time":
+        monkeypatch.setattr(voice_request, "_MAX_LISTENING_MS", 1)
+    scene = make(_WORDS)
+    scene.ear.gate = Event()
+    scene.voice.listen()
+    scene.voice.finish()
+    if cause == "microphone":
+        scene.microphone.lose()
+    _let_time_pass()
+    scene.ear.gate.set()
     scene.wait(VoiceState.READY)
-    assert scene.heard == [_WORDS] and not scene.microphone.is_open
+    assert scene.heard == [_WORDS]
+    assert scene.voice.take() == "" and VoiceState.HEARD not in scene.seen
+
+
+def test_a_click_too_late_does_not_send_what_iris_kept(make: Make) -> None:
+    """L'écoute précédente finie d'un clic ne décide pas de la suivante."""
+    scene = make(_WORDS, "Rien de plus")
+    scene.voice.listen()
+    scene.voice.finish()
+    scene.wait(VoiceState.READY)
+    scene.voice._limit.setInterval(1)
+    scene.voice.listen()
+    scene.wait(VoiceState.HEARD)
+    scene.voice.finish()
+    assert scene.heard == [_WORDS] and scene.voice.text == "Rien de plus"
+
+
+@pytest.mark.parametrize("then", ["listen", "cancel"])
+def test_what_nobody_read_is_forgotten(make: Make, then: str) -> None:
+    scene = make(_WORDS)
+    scene.microphone.is_lost = True
+    scene.voice.listen()
+    scene.wait(VoiceState.HEARD)
+    scene.microphone.is_lost = False
+    getattr(scene.voice, then)()
+    assert scene.voice.text == "" and scene.voice.take() == ""
+    assert scene.voice.state is (VoiceState.LISTENING if then == "listen" else VoiceState.READY)
+    assert scene.heard == []
 
 
 def test_silence_asks_nothing(make: Make) -> None:
@@ -195,6 +272,9 @@ def test_no_microphone_is_said(make: Make) -> None:
     scene.microphone.is_missing = True
     scene.voice.listen()
     assert scene.voice.state is VoiceState.NO_MICROPHONE
+    # Le modèle d'un gigaoctet n'est pas chargé pour rien.
+    wait_for_threads("note-taker")
+    assert not scene.ear.is_awake
     # Branché entre-temps.
     scene.microphone.is_missing = False
     scene.voice.listen()
@@ -205,8 +285,9 @@ def test_a_microphone_lost_on_the_way_keeps_what_was_said(make: Make) -> None:
     scene = make(_WORDS)
     scene.microphone.is_lost = True
     scene.voice.listen()
-    scene.wait(VoiceState.READY)
-    assert scene.heard == [_WORDS]
+    scene.wait(VoiceState.HEARD)
+    assert scene.heard == []
+    assert scene.voice.take() == _WORDS and scene.voice.state is VoiceState.READY
 
 
 def test_what_is_said_never_reaches_a_log(make: Make, caplog: pytest.LogCaptureFixture) -> None:
@@ -254,6 +335,19 @@ def test_the_ear_is_downloaded_only_on_a_click(make: Make, monkeypatch: pytest.M
     download.share, scene.ear.is_installed = None, True
     download.changed.emit()
     assert scene.voice.state is VoiceState.READY
+
+
+def test_an_ear_that_the_tutor_downloaded_meanwhile_is_ready_at_once(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Page ouverte, elle propose encore de télécharger : le clic montre « Parler »."""
+    scene = make()
+    scene.ear.is_installed = False
+    monkeypatch.setattr(scene.voice._download, "start", lambda: pytest.fail("déjà là"))
+    assert scene.voice.state is VoiceState.NOT_INSTALLED
+    scene.ear.is_installed = True
+    scene.voice.download()
+    assert scene.seen == [VoiceState.READY]
 
 
 def test_iris_speaks_only_when_asked_to(make: Make) -> None:
