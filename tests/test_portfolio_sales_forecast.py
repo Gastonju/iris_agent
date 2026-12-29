@@ -84,7 +84,8 @@ def _bounds(forecast: SalesForecast | None) -> tuple[float, float] | None:
     ("text", "history", "day", "bounds", "growth"),
     [
         pytest.param(
-            "Now sampling in Q4 2026.\nAstera Labs estimates the following:\n"
+            "Aries 7 products are expected to begin sampling in Q4 2026 to select hyperscale, OEM, "
+            "and NPO customers.\nAstera Labs estimates the following:\n"
             "GAAP Financial Outlook:\nRevenue within a range of $730 million to $750 million\n"
             "GAAP gross margin of approximately 72%",
             _accounts((584.899, 392.4, 308.361, 270.583, 230.575), year=852.525),
@@ -283,7 +284,7 @@ def test_a_company_that_does_not_forecast_its_quarter_has_none(
         "We expect revenue of $100 million to $110 million for the fourth quarter.",
         "We expect revenue of US$100 million to US$110 million in the quarter ending December 31.",
         # Même ce trimestre-là nommé en dernier, l'année citée d'abord ne compte pas.
-        "After a record year, we expect fourth quarter revenue of $100 million to $110 million.",
+        "For fiscal 2026, we expect fourth quarter revenue of $100 million to $110 million.",
         "Fourth Quarter 2026 Guidance:\nRevenue of $100 million to $110 million",
         "Full Year 2026\nOperating income of $50 million\nFourth Quarter 2026\n"
         "Revenue of $100 million to $110 million",
@@ -293,9 +294,17 @@ def test_a_company_that_does_not_forecast_its_quarter_has_none(
         "Q4 2026 Guidance\nGAAP Non-GAAP\n"
         "Revenue $105 million +/- $5 million $105 million +/- $5 million",
         "Q4 2026 Guidance\nRevenue $100 million to $110 million 11% to 22%",
-        # Une comparaison ou une date, entre le titre et le montant, ne sont pas une période.
+        # Une comparaison, entre le titre et le montant, n'est pas une période.
         "Fourth Quarter 2026\nYear-over-year growth of 5%\nRevenue $100 million to $110 million",
-        "Fourth Quarter 2026\nAs of November 4, 2026:\nRevenue $100 million to $110 million",
+        # Le nom de la société, et la raison de sa prévision, n'en changent pas le sens.
+        "For Q4, K&S Labs currently expects revenue of $100 million to $110 million.",
+        "Based on today's orders, for the fourth quarter we expect:\n"
+        "Revenue of $100 million to $110 million",
+        "“We did well,” he said. “For Q4, we expect revenue of $100 million to $110 million.”",
+        "For the fourth quarter of 2026, we expect\nrevenue of $100 million to $110 million.",
+        "FQ4-26\nGAAP Outlook\n(in millions, except per share amounts)\nRevenue $100 - $110",
+        "Q4 FY 2026 Guidance FY 2026 Guidance\nRevenue $100 million to $110 million",
+        "Q4 2026 Guidance (in millions)\nRevenue $100 - $110\nGross margin 50%",
     ],
 )
 def test_the_usual_ways_to_write_a_forecast_are_read(text: str) -> None:
@@ -352,6 +361,13 @@ _THIS_QUARTER = "For the fourth quarter of 2026, we expect"
             "We expect 2025 fiscal fourth quarter revenue of $100 million to $110 million.",
             id="year written before",
         ),
+        pytest.param(
+            "Q4 FY 2025 Guidance\nRevenue $100 million to $110 million", id="year written apart"
+        ),
+        pytest.param(
+            "Fourth Quarter 2026\nAs of August 5, 2026:\nRevenue $100 million to $110 million",
+            id="maybe an old date",
+        ),
         # Pas les ventes, ou pas toutes.
         pytest.param(f"{_THIS_QUARTER} EBITDA of $100 million to $110 million.", id="ebitda"),
         pytest.param(f"{_THIS_QUARTER} revenue growth of 5% to 7%.", id="percent"),
@@ -389,7 +405,7 @@ _THIS_QUARTER = "For the fourth quarter of 2026, we expect"
         pytest.param(f"{_THIS_QUARTER} revenue of approximately $105 million.", id="one amount"),
         pytest.param(f"{_THIS_QUARTER} revenue of $110 million to $100 million.", id="upside down"),
         pytest.param(
-            "Fourth quarter revenue of $100 million and $110 million in each region.",
+            "Fourth quarter revenue of $100 million and $110 million, respectively.",
             id="two amounts",
         ),
         pytest.param(
@@ -407,9 +423,13 @@ _THIS_QUARTER = "For the fourth quarter of 2026, we expect"
             "$110.0\n$109.3\n$144.0 – $152.0",
             id="amounts side by side",
         ),
+        pytest.param(
+            "Q4 2026 Guidance\n(in millions)\nRevenue $100 - $110 $144 - $152",
+            id="another quarter side by side",
+        ),
         # Une taille impossible pour un trimestre de cette société.
         pytest.param(f"{_THIS_QUARTER} revenue of $390 million to $400 million.", id="too big"),
-        pytest.param(f"{_THIS_QUARTER} revenue of $20 million to $25 million.", id="too small"),
+        pytest.param(f"{_THIS_QUARTER} revenue of $50 million to $55 million.", id="too small"),
         # Des données abîmées.
         pytest.param(f"{_THIS_QUARTER} revenue of $,,, million to $.. million.", id="no digits"),
         pytest.param(f"{_THIS_QUARTER} revenue of $0 to $110 million.", id="zero"),
@@ -422,6 +442,62 @@ _THIS_QUARTER = "For the fourth quarter of 2026, we expect"
     ],
 )
 def test_anything_else_is_left_unread(text: str) -> None:
+    assert _read(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Une prévision retirée, ancienne, ou faite par d'autres.
+        "We no longer expect fourth quarter revenue of $100 million to $110 million.",
+        "We are withdrawing our guidance for Q4 revenue of $100 million to $110 million.",
+        "We expected fourth quarter revenue of $100 million to $110 million, but orders fell.",
+        "Our former guidance was for fourth quarter revenue of $100 million to $110 million.",
+        "Absent the acquisition, we expect fourth quarter revenue of $100 million to $110 million.",
+        "We now expect fourth quarter revenue of approximately $80 million, down from guidance for "
+        "revenue of $100 million to $110 million.",
+        "Analysts expect fourth quarter revenue of $100 million to $110 million.",
+        "The market expects fourth quarter revenue of $100 million to $110 million.",
+        "Wall Street expects fourth quarter revenue of $100 million to $110 million.",
+        "Consensus estimates for fourth quarter revenue of $100 million to $110 million",
+        "We expect Acme to generate fourth quarter revenue of $100 million to $110 million.",
+        # Le même mot, sur une ligne au-dessus du montant.
+        "Fourth Quarter 2026 Guidance\nPrevious\nRevenue $100 million to $110 million\nCurrent\n"
+        "Revenue approximately $80 million",
+        "Previous guidance:\nFourth Quarter 2026\nRevenue $100 million to $110 million\n"
+        "New guidance:\nFourth Quarter 2026\nRevenue approximately $80 million",
+        "We no longer expect the following for the fourth quarter of 2026:\n"
+        "Revenue of $100 million to $110 million",
+        "For the fourth quarter of 2026, this compares with our prior\n"
+        "revenue guidance of $100 million to $110 million.",
+        # Un seul métier.
+        "Fourth Quarter 2026 Outlook\nData Center\nRevenue of $70 million to $75 million\nGaming\n"
+        "Revenue of $30 million to $35 million",
+        "Fourth Quarter 2026 Outlook\nData Center:\nGross margin of 50%\n"
+        "Revenue of $70 million to $75 million",
+        "Data Center outlook for the fourth quarter:\nRevenue of $70 million to $75 million",
+        "We expect fourth quarter revenue of $70 million to $75 million for our Data Center.",
+        "We expect fourth quarter revenue of $70 million to $75 million in our cloud business.",
+        "We expect fourth quarter revenue of $70 million to $75 million from subscriptions.",
+        "For the fourth quarter of 2026, we expect subscription\n"
+        "revenue of $70 million to $75 million.",
+        "As we look to the fourth quarter of 2026, we are proud to expect subscription\n"
+        "revenue of $70 million to $75 million.",
+        "Fourth Quarter 2026 Outlook\nCloud Infrastructure and Services\n"
+        "Revenue of $70 million to $75 million",
+        "Fourth Quarter 2026 Outlook\nThis outlook excludes the results of the business that we "
+        "sold in August.\nRevenue of $70 million to $75 million",
+        # Une autre durée.
+        "The new contract is expected to generate revenue of $80 million to $100 million per "
+        "year.\nSee you in the fourth quarter.",
+        "Fourth Quarter 2026 Outlook\nRevenue of $80 million to $100 million annually",
+        "We expect revenue of $140 million to $150 million over the next two quarters.\n"
+        "The fourth quarter is our strongest.",
+        "Fourth Quarter 2026\nFor the March quarter, we expect revenue of $100 million to $110 "
+        "million.",
+    ],
+)
+def test_an_unknown_word_near_the_amount_is_enough_to_stay_silent(text: str) -> None:
     assert _read(text) is None
 
 
@@ -461,6 +537,12 @@ def test_an_untitled_year_as_small_as_a_big_quarter_is_not_read() -> None:
     # Un contrat exceptionnel a fait du dernier trimestre l'essentiel de l'année.
     uneven = _accounts((100, 5, 5, 40, 38))
     assert _read(_UNTITLED, uneven) is None
+
+
+def test_an_untitled_forecast_needs_the_sales_of_the_last_twelve_months() -> None:
+    incomplete = _accounts((100, 95, None, 90, 80, 78, 75))
+    assert _read(_UNTITLED, incomplete) is None
+    assert _bounds(_read(_FORECAST, incomplete)) == (100, 110)
 
 
 def test_a_shop_sells_as_much_as_last_christmas() -> None:
@@ -532,6 +614,24 @@ def test_two_different_forecasts_cancel_each_other() -> None:
     assert _bounds(read_sales_forecast([first, again], _accounts())) == (100, 110)
     changed = _said(date(2026, 12, 1), 105)
     assert read_sales_forecast([first, changed], _accounts()) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The company now expects fourth quarter revenue of approximately $80 million.",
+        "Fourth Quarter 2026 Outlook\nRevenue approximately $80 million",
+        "We are withdrawing our outlook.",
+    ],
+)
+def test_a_newer_announcement_without_the_forecast_may_have_changed_it(text: str) -> None:
+    first = _said(_NOVEMBER, 100)
+    newer = Announcement(date(2026, 11, 25), text, FILING)
+    assert read_sales_forecast([first, newer], _accounts()) is None
+    # Plus ancienne, ou du même jour, elle n'y change rien.
+    for day in (date(2026, 10, 25), _NOVEMBER):
+        other = replace(newer, day=day)
+        assert _bounds(read_sales_forecast([first, other], _accounts())) == (100, 110)
 
 
 def test_an_announcement_older_than_the_accounts_is_ignored() -> None:
