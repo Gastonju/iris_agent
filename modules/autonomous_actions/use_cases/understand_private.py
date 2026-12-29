@@ -204,7 +204,7 @@ def phone_said(value: object, request: str) -> str:
     for place in _phones(request):
         phone = tidy_phone(request[place], "")
         is_valid = is_international(phone) or _LOCAL_PHONE.fullmatch(phone) is not None
-        if is_valid and not _is_split(_seen(request[place])) and _line(phone) == wanted:
+        if is_valid and not _is_mixed(_seen(request[place])) and _line(phone) == wanted:
             return phone
     return ""
 
@@ -312,6 +312,14 @@ def _french_in(text: str) -> set[str]:
 def _is_split(phone: str) -> bool:
     """Sur deux lignes, il peut être fait de deux nombres : « pour 4 », puis « 5123 4567 »."""
     return "\n" in phone and not _FRENCH_PHONE.fullmatch(phone)
+
+
+def _is_mixed(phone: str) -> bool:
+    """Un nombre d'à côté s'y est peut-être mis : « code 4512 06 12 34 56 78 »."""
+    if _FRENCH_PHONE.fullmatch(phone):
+        return False
+    has_a_french_one = _FRENCH_ALONE.search(phone) is not None
+    return _is_split(phone) or (has_a_french_one and not phone.startswith(("+", "00")))
 
 
 def _is_beside(word: str) -> bool:

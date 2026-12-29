@@ -445,6 +445,11 @@ def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: 
 @pytest.mark.parametrize(
     "request_text",
     [
+        "code 4512 06 12 34 56 78",
+        "table pour 4 06 12 34 56 78",
+        "écris au 06 12 34 56 78 90",
+        "écris au 0612345678 9 ce soir",
+        # Sur deux lignes, la seconde peut le continuer ou dire autre chose.
         "Pour 4\n5123 4567",
         "5123 4567\n10115 Tallinn",
         "+372 5123 4567\n10115 Tallinn",
@@ -453,10 +458,11 @@ def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: 
         "+212\n06 12 34 56 78",
     ],
 )
-def test_two_lines_that_may_be_two_numbers_are_asked_again(request_text: str) -> None:
-    """Rien ne dit où ce numéro commence ou finit : le message irait à quelqu'un d'autre."""
-    (words,) = private_words([request_text])
-    assert phone_said(words, request_text) == ""
+def test_a_number_mixed_with_another_one_is_asked_again(request_text: str) -> None:
+    """Rien ne dit où il commence ou finit : le message irait à quelqu'un d'autre."""
+    # L'IA ne rend que ce signe, et `show` remet tout ce qu'il cache.
+    (hidden,) = private_words([request_text])
+    assert phone_said(hidden, request_text) == ""
 
 
 @pytest.mark.parametrize(
@@ -469,6 +475,8 @@ def test_two_lines_that_may_be_two_numbers_are_asked_again(request_text: str) ->
         ("06 12 34 56 78", "écris au 0033 (0)6 12 34 56 78", "+33612345678"),
         ("(+33) 6 12 34 56 78", "écris au (+33) 6 12 34 56 78", "+33612345678"),
         ("+ 33 6 12 34 56 78", "écris au + 33 (0)6 12 34 56 78 demain", "+33612345678"),
+        ("+212 06 12 34 56 78", "écris au +212 06 12 34 56 78", "+212612345678"),
+        ("00225 07 12 34 56 78", "écris au 00225 07 12 34 56 78", "+2250712345678"),
         ("06 12 34 56 78", "écris au + 33 6 12 34 56 78\n38000 Grenoble", "+33612345678"),
         # Ici, « + » veut dire « et » : ce n'est pas un numéro du Pérou.
         ("51 23 45 67", "écris à Ada + 51 23 45 67", "51234567"),
