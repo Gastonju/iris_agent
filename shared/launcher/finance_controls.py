@@ -273,6 +273,15 @@ class FoundOperationItem(Protocol):
         ...
 
 
+class LayoutItem(Protocol):
+    """Ce qui est retenu d'un relevé pour les suivants."""
+
+    @property
+    def currency(self) -> str:
+        """Devise choisie la fois d'avant, vide si la question ne s'est pas posée."""
+        ...
+
+
 class StatementPartItem(Protocol):
     """Les opérations d'un seul compte, dans une seule devise."""
 
@@ -303,7 +312,17 @@ class StatementPartItem(Protocol):
 
     @property
     def closing(self) -> Decimal | None:
-        """Solde après la dernière opération."""
+        """Dernier solde écrit, `None` s'il n'y en a pas."""
+        ...
+
+    @property
+    def closing_day(self) -> date | None:
+        """Jour de ce solde."""
+        ...
+
+    @property
+    def uncounted(self) -> Decimal:
+        """Somme des opérations que ce solde ne compte pas encore."""
         ...
 
     @property
@@ -319,6 +338,11 @@ class StatementPartItem(Protocol):
 
 class BankStatementItem(Protocol):
     """Un relevé lu, pas encore enregistré."""
+
+    @property
+    def layout(self) -> LayoutItem:
+        """Sa disposition, devinée ou retenue."""
+        ...
 
     @property
     def columns(self) -> Sequence[ColumnItem]:

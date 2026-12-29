@@ -14,16 +14,23 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
+from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QPushButton
 
+from modules.finance_tracker.entities.bank_link import BankLink
+from modules.finance_tracker.entities.bank_statement import (
+    BankStatement,
+    Layout,
+    StatementPart,
+)
 from modules.finance_tracker.finance_tracker import FinanceTracker
 from shared.i18n import translator
 from shared.launcher import finance_words
+from shared.launcher.holdings_form import REFUSED
 from shared.launcher.home_window import SCREEN_HOME, HomeWindow
 from shared.launcher.module_catalog import FINANCE_TRACKER_KEY
 from shared.launcher.widgets import ToggleSwitch
 from shared.ui_theme.theme import theme_manager
-from tests._finance import ledger, operation
+from tests._finance import TODAY, found, ledger, operation
 from tests._finance_desk import Desk
 from tests._finance_screen import named, type_in
 from tests._portfolio import pick, shown_button, shown_text
@@ -41,6 +48,23 @@ NO_SIGNS = """Date;Libellé;Montant
 """
 ONE_GARAGE = """Date;Libellé;Montant;Devise
 13/11/2026;GARAGE VULCAIN;-80,50;EUR
+"""
+# Deux comptes de la même banque, dont les fichiers ne disent pas la devise.
+IN_EUROS = """Date;Libellé;Montant
+13/11/2026;GARAGE VULCAIN;-80,50
+"""
+IN_DOLLARS = """Date;Libellé;Montant
+21/11/2026;DINER CITY PARK;-12,00
+"""
+QUIET_SAVINGS = """Date;Libellé;Montant EUR
+28/12/2026;Solde final;812,30
+"""
+# Les deux dernières n'ont pas encore de solde.
+LATE_BALANCE = """Date;Libellé;Montant;Solde
+05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00;1400,00
+12/12/2026;CARTE BOULANGERIE DU PORT;-4,10;1395,90
+27/12/2026;CARTE CAFE DU PORT;-2,40;
+28/12/2026;CARTE GARAGE VULCAIN;-80,00;
 """
 
 
@@ -71,6 +95,19 @@ def _tick(window: HomeWindow, label: str) -> None:
 
 def _is_kept(window: HomeWindow, label: str) -> bool:
     return named(window, ToggleSwitch, f"Garder {label}").isChecked()
+
+
+def _choose_next_account(window: HomeWindow, account: str) -> None:
+    """Choisit un compte d'Iris, pour le premier du relevé qui n'en a pas encore."""
+    button = next(
+        button
+        for button in window.findChildren(QPushButton)
+        if button.accessibleName() == "Compte"
+        and button.text().startswith("Choisir")
+        and button.isVisibleTo(window)
+    )
+    (menu,) = button.findChildren(QMenu)
+    next(action for action in menu.actions() if action.text() == account).trigger()
 
 
 def _save_text(window: HomeWindow) -> str:
@@ -181,6 +218,69 @@ class TestAnswersLast:
 
 
 # ─── Où l'enregistrer ─────────────────────────────────────────────────────────
+
+
+class TestDestination:
+    """Le compte et sa devise, puis ce qui empêche de les enregistrer."""
+
+    def test_two_accounts_of_a_bank_that_never_writes_its_currency(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, IN_EUROS)
+        pick(window, "Devise", "Euro")
+        _press(desk, window, "Enregistrer 1 opération")
+        desk.give(finance, IN_DOLLARS)
+        pick(window, "Compte", "Nouveau compte")
+        type_in(named(window, QLineEdit, "Nom du nouveau compte"), "Dollars", is_done=False)
+        assert named(window, QPushButton, "Devise").text().startswith("Euro")
+        pick(window, "Devise", "Dollar américain")
+        _press(desk, window, "Enregistrer 1 opération")
+        accounts = [(account.name, account.currency) for account in finance.accounts]
+        assert accounts == [("Compte courant", "EUR"), ("Dollars", "USD")]
+
+    def test_a_savings_account_where_nothing_moved(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, QUIET_SAVINGS)
+        _press(desk, window, "Enregistrer le solde")
+        (account,) = finance.accounts
+        assert (account.balance, account.balance_day) == (Decimal("812.30"), date(2026, 12, 28))
+
+    def test_a_balance_that_does_not_count_the_last_days(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, LATE_BALANCE)
+        assert "Solde au 12 décembre 2026 : 1 395,90" in shown_text(window)
+        assert "Solde final" not in shown_text(window)
+
+    def test_two_accounts_of_the_bank_cannot_share_one_of_iris(self, desk: Desk) -> None:
+        link = BankLink("session-1", "Banque Imaginaire", "FR", date(2027, 6, 27))
+        finance = desk.open(ledger(links=(link,)))
+        window = _open(finance)
+        coffee = found(TODAY, "CAFE DU PORT", "-2.40")
+        parts = [
+            StatementPart(name, "EUR", (coffee,), bank_ids=(name,)) for name in ("Bleu", "Vert")
+        ]
+        finance.review(BankStatement(Layout("", ()), (), tuple(parts), session="session-1"))
+        for _part in parts:
+            _choose_next_account(window, "Livret (EUR)")
+        assert "Deux comptes de ta banque iraient dans « Livret »" in shown_text(window)
+        assert not shown_button(window, "Enregistrer 2 opérations").isEnabled()
+        pick(window, "Compte", "Compte courant (EUR)")
+        _press(desk, window, "Enregistrer 2 opérations")
+        assert REFUSED not in shown_text(window) and len(finance.ledger.operations) == 2
+
+    def test_giving_up_a_reading_forgets_the_file(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        path = desk.folder / "releve.csv"
+        path.write_text(ONE_GARAGE, encoding="utf-8")
+        finance.read_file(path)
+        assert "Lecture du relevé…" in shown_text(window)
+        # Le clic, puis la réponse du fichier : elle arrive trop tard.
+        _press(desk, window, "Annuler")
+        assert finance.statement is None and "GARAGE VULCAIN" not in shown_text(window)
+        assert "Vois où part ton argent" in shown_text(window)
 
 
 class TestAnotherAccount:

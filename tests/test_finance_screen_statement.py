@@ -172,6 +172,30 @@ class TestDestination:
         pick(screen, "Devise", "Franc suisse")
         assert _saved(screen) == (PartChoice("", "Compte courant", "CHF", {0: Decimal("-3.20")}),)
 
+    @pytest.mark.parametrize(
+        ("kept", "shown"), [("EUR", "Euro"), ("THB", "THB")], ids=["courante", "rare"]
+    )
+    def test_the_currency_of_the_last_time_is_proposed_and_can_change(
+        self, kept: str, shown: str
+    ) -> None:
+        """Deux banques ont parfois les mêmes intitulés : elle n'est pas écrite dans celui-ci."""
+        finance = FakeFinance(accounts=(), state="empty")
+        read = statement(part(BAKERY, currency=None))
+        screen = _review(replace(read, layout=replace(read.layout, currency=kept)), finance)
+        assert named(screen, QPushButton, "Devise").text().startswith(shown)
+        assert _save_button(screen).isEnabled()
+        pick(screen, "Devise", "Dollar américain")
+        assert "−3,20 $" in shown_text(screen)
+        assert _saved(screen) == (PartChoice("", "Compte courant", "USD", {0: Decimal("-3.20")}),)
+
+    def test_the_currency_of_the_last_time_does_not_show_before_the_account_is_chosen(self) -> None:
+        finance = two_months(accounts=(MAIN, DOLLARS))
+        read = statement(part(BAKERY, currency=None))
+        screen = _review(replace(read, layout=replace(read.layout, currency="EUR")), finance)
+        assert "−3,20" in shown_text(screen) and "€" not in shown_text(screen)
+        pick(screen, "Compte", "Compte en dollars (USD)")
+        assert "−3,20 $" in shown_text(screen)
+
     def test_an_account_already_known_gives_its_currency(self) -> None:
         screen = _review(statement(part(BAKERY, currency=None)))
         assert "−3,20 €" in shown_text(screen)
@@ -226,6 +250,30 @@ class TestTotals:
         said = shown_text(_review(statement(THREE)))
         assert "Contrôle du solde\n–" in said and "Juste" not in said
         assert finance_words.CHECK_TEXTS["impossible"] in said
+
+    @pytest.mark.parametrize(
+        ("changes", "text"),
+        [
+            ({"closing_day": date(2026, 12, 5)}, "Solde final : 90,00 €"),
+            ({"closing_day": date(2026, 12, 28)}, "Solde final : 90,00 €"),
+            ({}, "Solde final : 90,00 €"),
+            ({"closing_day": date(2026, 12, 4)}, "Solde au 4 décembre 2026 : 90,00 €"),
+            (
+                {"closing_day": date(2026, 12, 5), "uncounted": Decimal("-9.00")},
+                "Solde au 5 décembre 2026 : 90,00 €",
+            ),
+        ],
+        ids=["dernier jour", "plus tard", "jour inconnu", "plus ancien", "pas tout compté"],
+    )
+    def test_a_balance_says_its_day_unless_it_is_the_last(
+        self, changes: dict[str, object], text: str
+    ) -> None:
+        read = part(BAKERY, CINEMA, REFUND, closing=Decimal("90.00"), **changes)
+        assert text in shown_text(_review(statement(read))).splitlines()
+
+    def test_a_balance_that_misses_lines_and_has_no_day_is_not_called_final(self) -> None:
+        read = part(BAKERY, closing=Decimal("90.00"), uncounted=Decimal("-3.20"))
+        assert "90,00 €" not in shown_text(_review(statement(read)))
 
     def test_what_is_left_out_is_counted(self) -> None:
         finance = two_months()
@@ -560,6 +608,30 @@ class TestSaving:
         assert not named(screen, ToggleSwitch, "Garder BOULANGERIE").isChecked()
         _tick(screen, "CINEMA")
         assert _saved(screen)[0].kept == {1: Decimal("-9.00")}
+
+    def test_an_account_where_nothing_moved_keeps_its_balance(self) -> None:
+        finance = two_months()
+        finance.usual[0] = "savings"
+        nothing = part(closing=Decimal("812.30"), closing_day=date(2026, 12, 28))
+        screen = _review(statement(nothing), finance)
+        assert "Solde final : 812,30 €" in shown_text(screen)
+        assert finance_import.NOTHING_KEPT not in shown_text(screen)
+        _press(screen, "Enregistrer le solde")
+        assert finance.asked == [("save_statement", (PartChoice("savings", "Livret", "EUR", {}),))]
+
+    def test_an_empty_account_without_any_balance_saves_nothing(self) -> None:
+        screen = _review(statement(part()))
+        assert finance_import.NOTHING_KEPT in shown_text(screen)
+        assert not _save_button(screen).isEnabled()
+
+    def test_a_reading_can_be_given_up(self) -> None:
+        finance = two_months()
+        screen = open_screen(finance, "Budget")
+        finance.is_reading_file = True
+        finance.changed.emit()
+        _press(screen, "Annuler")
+        assert finance.asked == [("forget_file",)]
+        assert "Budget de chaque mois" in shown_text(screen)
 
     def test_cancelling_goes_back_where_the_person_was(self) -> None:
         finance = two_months()

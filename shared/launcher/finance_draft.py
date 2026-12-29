@@ -14,7 +14,7 @@ from shared.launcher.finance_controls import (
     StatementPartItem,
 )
 from shared.launcher.finance_page import UNANSWERED
-from shared.launcher.finance_words import MAYBE_BALANCE, NEW, NO_SIGN, SAVED
+from shared.launcher.finance_words import CURRENCIES, MAYBE_BALANCE, NEW, NO_SIGN, SAVED
 
 FIRST_ACCOUNT = "Compte courant"
 NO_ACCOUNT = "Choisis le compte où ranger ces opérations."
@@ -65,8 +65,10 @@ class StatementDraft:
         self.statement = statement
         self.parts, self.roles = [], []
         if statement is not None:
+            usual = statement.layout.currency
             self.parts = [
-                PartDraft(self._finance, rank, part) for rank, part in enumerate(statement.parts)
+                PartDraft(self._finance, rank, part, usual)
+                for rank, part in enumerate(statement.parts)
             ]
             self.roles = [column.role for column in statement.columns]
         for part, old in zip(self.parts, before, strict=False):
@@ -82,16 +84,22 @@ class PartDraft:
     si elle l'active, ou dit dans quel sens va l'argent. Une ligne déjà enregistrée ne l'est jamais.
     """
 
-    def __init__(self, finance: FinanceControls, rank: int, part: StatementPartItem) -> None:
+    def __init__(
+        self, finance: FinanceControls, rank: int, part: StatementPartItem, usual_currency: str
+    ) -> None:
         """Propose un compte seulement si le module le prouve, ou s'il n'y en a aucun.
 
         Args:
             finance: Le module, qui a un relevé à vérifier.
             rank: Rang de ce compte dans le relevé.
             part: Ses lignes.
+            usual_currency: Devise retenue d'un relevé d'avant, vide sans elle. Elle est proposée
+                si celui-ci n'en écrit aucune.
         """
         self._finance, self._rank, self.part = finance, rank, part
-        self.currency = part.currency or ""
+        self.currency = part.currency or usual_currency
+        # Devises au choix. Celle d'avant y est toujours, même rare.
+        self.currencies = tuple(dict.fromkeys((*CURRENCIES, *filter(None, [self.currency]))))
         # Vrai si la banque a donné ces lignes elle-même, sans relevé.
         self.is_from_bank = bool(part.bank_ids)
         # Comptes où ces lignes peuvent aller : ceux de la même devise, tous si elle est inconnue.
@@ -122,7 +130,7 @@ class PartDraft:
         statement = self._finance.statement
         if statement is None or len(statement.parts) == 1:
             return tr(FIRST_ACCOUNT)
-        return self.part.name or f"{tr(FIRST_ACCOUNT)} {self.currency}".strip()
+        return self.part.name or f"{tr(FIRST_ACCOUNT)} {self.part.currency or ''}".strip()
 
     def choose_account(self, account: str) -> None:
         """Change le compte où l'enregistrer, et compare ses lignes à celles qui y sont déjà.
@@ -251,6 +259,22 @@ class PartDraft:
         """Active ou désactive une ligne."""
         self._choices[index] = is_kept
 
+    # ─── Son solde ────────────────────────────────────────────────────────────
+
+    @property
+    def has_last_balance(self) -> bool:
+        """Vrai si son solde est celui du dernier jour : toutes ses lignes y sont comptées."""
+        if self.part.uncounted:
+            return False
+        day, days = self.part.closing_day, (operation.day for operation in self.part.operations)
+        return day is None or all(other is None or other <= day for other in days)
+
+    @property
+    def is_only_a_balance(self) -> bool:
+        """Vrai pour un compte sans aucune opération, comme un livret : son solde se garde."""
+        is_kept = self.account != LEFT_OUT and self.part.closing is not None
+        return is_kept and not self.part.operations
+
     # ─── Le résultat ──────────────────────────────────────────────────────────
 
     def kept(self) -> dict[int, Decimal]:
@@ -285,8 +309,10 @@ class PartDraft:
     @property
     def shown_currency(self) -> str:
         """Devise de ses montants, vide tant que rien ne la dit."""
-        account = self._chosen()
-        return account.currency if account else self.currency
+        if (account := self._chosen()) is not None:
+            return account.currency
+        # Une devise proposée ne vaut que pour un nouveau compte.
+        return self.currency if self.account == NEW_ACCOUNT else self.part.currency or ""
 
     def _chosen(self) -> AccountItem | None:
         return next((account for account in self.offered if account.key == self.account), None)

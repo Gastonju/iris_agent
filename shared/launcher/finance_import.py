@@ -34,7 +34,6 @@ from shared.launcher.finance_words import (
     AMOUNT,
     CHECK_TEXTS,
     CREDIT,
-    CURRENCIES,
     DAY,
     DEBIT,
     DETAIL,
@@ -118,8 +117,10 @@ class ImportPage(FinancePage):
 
     def _content(self) -> list[QWidget]:
         if self._finance.is_reading_file:
-            text = tr("Rien n'est encore enregistré.")
-            return [build_message_card(self._theme, tr("Lecture du relevé…"), text)]
+            title, text = tr("Lecture du relevé…"), tr("Rien n'est encore enregistré.")
+            return [
+                build_message_card(self._theme, title, text, _cancel(self._theme, self._finance))
+            ]
         statement, problem = self._statement, self._finance.file_problem
         if statement is None:
             return [] if problem is None else [self._problem(problem)]
@@ -338,7 +339,8 @@ class StatementReview(QWidget):
         layout.addWidget(self._problem)
         again = make_button(tr("Relire"), bg=theme.teal, fg=theme.white)
         again.clicked.connect(self._read_again)
-        layout.addWidget(line_up(again) if self._drafts else line_up(again, self._cancel()))
+        cancel = _cancel(theme, self._finance)
+        layout.addWidget(line_up(again) if self._drafts else line_up(again, cancel))
         return card
 
     def _choose_role(self, rank: int, role: str) -> None:
@@ -387,17 +389,20 @@ class StatementReview(QWidget):
             layout.addWidget(make_paragraph(text, theme.amber_dark))
         if problem := self._why_not(count):
             layout.addWidget(make_paragraph(problem, theme.slate_900, bold=True))
+        text = counted(count, "Enregistrer {n} opération", "Enregistrer {n} opérations")
+        if not count and self._is_from_bank:
+            text = tr("Terminer")
+        elif not count and self._has_a_balance():
+            text = tr("Enregistrer le solde")
         # Un bouton sans effet se voit : gris, avec la raison juste au-dessus.
         save = make_button(
-            counted(count, "Enregistrer {n} opération", "Enregistrer {n} opérations")
-            if count or not self._is_from_bank
-            else tr("Terminer"),
+            text,
             bg=theme.slate_100 if problem else theme.teal,
             fg=theme.slate_500 if problem else theme.white,
         )
         save.setEnabled(not problem)
         save.clicked.connect(lambda: self._on_save([draft.choice() for draft in drafts]))
-        buttons = [save, self._cancel()]
+        buttons = [save, _cancel(theme, self._finance)]
         if self._statement.columns and not self._draft.shows_columns:
             columns = quiet_button(theme, tr("Les colonnes ne vont pas ?"))
             columns.clicked.connect(self._show_columns)
@@ -405,10 +410,8 @@ class StatementReview(QWidget):
         layout.addWidget(line_up(*buttons))
         return card
 
-    def _cancel(self) -> QWidget:
-        cancel = quiet_button(self._theme, tr("Annuler"))
-        cancel.clicked.connect(lambda: self._finance.forget_file())
-        return cancel
+    def _has_a_balance(self) -> bool:
+        return any(draft.is_only_a_balance for draft in self._drafts)
 
     def _why_not(self, count: int) -> str:
         """Ce qui empêche d'enregistrer, vide si tout est prêt."""
@@ -419,8 +422,26 @@ class StatementReview(QWidget):
         for draft in self._drafts:
             if missing := draft.unanswered():
                 return missing
+        if name := self._shared_account():
+            return tr(
+                "Deux comptes de ta banque iraient dans « {name} ». Choisis un compte différent "
+                "pour chacun."
+            ).format(name=name)
         # Ne rien garder de ce que donne sa banque est aussi une réponse.
-        return "" if count or self._is_from_bank else tr(NOTHING_KEPT)
+        is_enough = count or self._is_from_bank or self._has_a_balance()
+        return "" if is_enough else tr(NOTHING_KEPT)
+
+    def _shared_account(self) -> str:
+        """Compte d'Iris choisi pour deux comptes de la banque, vide s'il n'y en a pas.
+
+        Une banque connectée est relue seule : leurs opérations s'y mélangeraient.
+        """
+        chosen: set[str] = set()
+        for choice in (draft.choice() for draft in self._drafts if draft.is_from_bank):
+            if choice.account in chosen:
+                return choice.name
+            chosen.update(filter(None, [choice.account]))
+        return ""
 
     def _sure_lines(self, draft: PartDraft) -> QWidget:
         """Les lignes sans aucun doute, gardées d'avance. Les suivantes ne sont pas construites."""
@@ -434,6 +455,13 @@ class StatementReview(QWidget):
             PagedList(theme, draft.sure, lambda index: _Line(theme, draft, index, self._update))
         )
         return card
+
+
+def _cancel(theme: Theme, finance: FinanceControls) -> QWidget:
+    """Bouton qui oublie le relevé, pas encore lu ou pas encore enregistré."""
+    cancel = quiet_button(theme, tr("Annuler"))
+    cancel.clicked.connect(lambda: finance.forget_file())
+    return cancel
 
 
 class _PartCard(Card):
@@ -513,7 +541,7 @@ class _PartCard(Card):
             if draft.part.currency is None:
                 currency = make_question_button(
                     theme,
-                    {code: currency_text(code) for code in CURRENCIES},
+                    {code: currency_text(code) for code in draft.currencies},
                     draft.currency or UNANSWERED,
                     tr("Devise"),
                     self._choose_currency,
@@ -612,13 +640,18 @@ class _PartCard(Card):
     def _check(self, currency: str) -> Figure:
         """Contrôle du solde : juste, faux de tant, ou impossible."""
         part, title = self._draft.part, tr("Contrôle du solde")
+        amount = "–" if part.closing is None else amount_text(part.closing, currency)
+        day, is_last = part.closing_day, self._draft.has_last_balance
         if self._draft.is_from_bank:
             # Donné par la banque avec ses opérations : il n'y a pas de lecture à contrôler.
-            text = "–" if part.closing is None else amount_text(part.closing, currency)
-            return Figure(tr("Solde"), text)
+            if is_last or day is None:
+                return Figure(tr("Solde"), amount)
+            return Figure(tr("Solde au {day}").format(day=long_date(day)), amount)
         note = ""
-        if part.closing is not None:
-            note = tr("Solde final : {amount}").format(amount=amount_text(part.closing, currency))
+        if part.closing is not None and is_last:
+            note = tr("Solde final : {amount}").format(amount=amount)
+        elif part.closing is not None and day is not None:
+            note = tr("Solde au {day} : {amount}").format(day=long_date(day), amount=amount)
         if part.check == RIGHT:
             return Figure(title, tr("Juste"), note=note, info=tr(CHECK_TEXTS[RIGHT]))
         if part.check == WRONG and part.gap is not None:

@@ -398,6 +398,10 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     # Opérations données par la banque, à vérifier.
     "Solde": "Balance",
+    "Solde au {day}": "Balance on {day}",
+    "Deux comptes de ta banque iraient dans « {name} ». Choisis un compte différent pour chacun.": (
+        "Two accounts of your bank would go into “{name}”. Choose a different account for each."
+    ),
     "Ta banque a donné ces opérations, et Iris ne les range pas sans toi.": (
         "Your bank gave these transactions, and Iris won't file them without you."
     ),
@@ -508,6 +512,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "Juste": "Correct",
     "Écart de solde": "Balance gap",
     "Solde final : {amount}": "Final balance: {amount}",
+    "Solde au {day} : {amount}": "Balance on {day}: {amount}",
     "Le solde de départ et ces opérations donnent le solde d'arrivée, au centime près.": (
         "The opening balance and these transactions give the closing balance, to the cent."
     ),
@@ -616,4 +621,5 @@ FINANCE_TEXTS: dict[str, str] = {
     "Aucune opération à enregistrer.": "No transaction to save.",
     "Enregistrer {n} opération": "Save {n} transaction",
     "Enregistrer {n} opérations": "Save {n} transactions",
+    "Enregistrer le solde": "Save the balance",
 }
