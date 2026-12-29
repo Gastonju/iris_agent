@@ -681,6 +681,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Iris found nothing to prepare or change. To confirm a card, click its button; a booking "
         "you have made goes into your calendar by itself."
     ),
+    "Ce qui est déjà noté se change dans « Calendrier » ou « À faire ».": (
+        "What is already noted can be changed in “Calendar” or “To do”."
+    ),
     "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque.": (
         "Iris may have missed something. Read your cards again, and ask for what is missing."
     ),

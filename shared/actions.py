@@ -259,9 +259,8 @@ class Step:
 
 
 def is_correctable(step: Step) -> bool:
-    """Une demande peut encore changer cette fiche : à confirmer, ou réservation pas finie."""
-    is_booking_opened = step.status is StepStatus.OPENED and isinstance(step.action, Booking)
-    return is_booking_opened or step.status is StepStatus.DRAFT
+    """Une demande peut encore changer cette fiche : à confirmer, ou ouverte et pas finie."""
+    return step.status in (StepStatus.DRAFT, StepStatus.OPENED)
 
 
 def as_agreed(opened: Booking, agreed: Booking) -> Booking:

@@ -230,6 +230,10 @@ def _corrected(
     if any(old and old != new for old, new in zip(_reached(left), _reached(card), strict=True)):
         # Un autre destinataire, ou un autre lieu, n'a pas le même numéro.
         changed = {"phone": "", "email": "", **changed}
+    phone, email = changed.get("phone", ""), changed.get("email", "")
+    if isinstance(draft, Booking) and (phone or email):
+        # Resté en ligne, il n'apparaîtrait nulle part sur la fiche.
+        changed.setdefault("way", _usual_way(phone, email))
     corrected = replace(draft, **changed)
     return draft if corrected == draft else corrected
 
@@ -296,7 +300,7 @@ def _card(
         day=day,
         time=at,
         people=_people(row.get("people")),
-        way=_way(row.get("way"), BOOKING_WAYS) or Way.ONLINE,
+        way=_way(row.get("way"), BOOKING_WAYS) or _usual_way(phone, email),
         phone=phone,
         email=email,
     )
@@ -393,6 +397,11 @@ def _length(minutes: object) -> str:
     if type(minutes) is int and 0 < minutes <= _DAY_MIN:
         return length_text(minutes)
     return ""
+
+
+def _usual_way(phone: str, email: str) -> Way:
+    """Comment réserver, si la personne ne le dit pas : son numéro ou son adresse sert à ça."""
+    return Way.PHONE if phone else Way.EMAIL if email else Way.ONLINE
 
 
 def _way(value: object, allowed: Collection[Way]) -> Way | None:

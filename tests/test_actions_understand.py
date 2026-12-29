@@ -796,6 +796,49 @@ def test_a_way_must_suit_the_card(way: object, booking: Way, message: Way | None
     assert _only(_card("message", way=way)).way is message
 
 
+@pytest.mark.parametrize(
+    ("fields", "way"),
+    [
+        ({"phone": PHONE}, Way.PHONE),
+        ({"email": EMAIL}, Way.EMAIL),
+        ({"phone": PHONE, "email": EMAIL}, Way.PHONE),
+        # Dit clairement : c'est la personne qui choisit.
+        ({"phone": PHONE, "way": "online"}, Way.ONLINE),
+        ({"phone": PHONE, "way": "email"}, Way.EMAIL),
+        # Inventé par l'IA.
+        ({"phone": "+33699999999"}, Way.ONLINE),
+    ],
+)
+def test_a_number_given_for_a_booking_is_the_way_to_book(fields: dict[str, str], way: Way) -> None:
+    """« Leur numéro, c'est le 06… » : en ligne, il n'apparaîtrait nulle part sur la fiche."""
+    request = f"une table chez Ada, leur numéro : {TYPED_PHONE}, leur mail : {EMAIL}"
+    (booking,) = _read(FakeAi(_card("table", place="Chez Ada", **fields)), request).added
+    assert booking == Booking(
+        BookingKind.TABLE,
+        place="Chez Ada",
+        way=way,
+        phone=PHONE if fields.get("phone") == PHONE else "",
+        email=fields.get("email", ""),
+    )
+
+
+def test_a_number_given_later_changes_the_way_to_book() -> None:
+    """L'IA rend « en ligne », comme le brouillon le disait."""
+    request = f"leur numéro, c'est le {TYPED_PHONE}"
+    given = {**_echo(1, TABLE), "phone": PHONE}
+    assert _read(FakeAi(given), request, [TABLE]).drafts == (
+        replace(TABLE, way=Way.PHONE, phone=PHONE),
+    )
+    by_mail = {**given, "way": "email"}
+    assert _read(FakeAi(by_mail), request, [TABLE]).drafts == (
+        replace(TABLE, way=Way.EMAIL, phone=PHONE),
+    )
+    # Une demande qui n'en parle pas : le moyen choisi reste.
+    known = replace(TABLE, phone=PHONE)
+    later = {**_echo(1, known), "time": "21:00"}
+    assert _read(FakeAi(later), "plutôt à 21 h", [known]).drafts == (replace(known, time=time(21)),)
+
+
 def test_texts_are_cleaned_and_bounded() -> None:
     """Ni caractère de contrôle, ni sens de lecture retourné ; seul un message a des paragraphes."""
     strange = "  Chez\x00 Ada\r\n\u202eet\tBob\u200b\ud800 "

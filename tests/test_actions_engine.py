@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 from modules.autonomous_actions import autonomous_actions as engine
 from modules.autonomous_actions.use_cases.ports import Reading
 from shared.action_texts import (
+    ALREADY_NOTED,
     NOT_UNDERSTOOD,
     NOTHING_TO_CHANGE,
     PARTLY_READ,
@@ -351,12 +352,30 @@ def test_a_card_the_ai_dropped_can_come_back(make_bench: MakeBench) -> None:
 
 def test_a_new_request_forgets_what_the_last_one_dropped(make_bench: MakeBench) -> None:
     """« Remettre » ne parle que de la dernière demande."""
-    bench = make_bench(Reading((None,)), (EVENT,))
+    bench = make_bench(Reading((None,)), (EVENT,), Reading((None,)))
     bench.actions.add(TABLE)
     bench.ask("annule la table")
     bench.ask("note le dentiste")
     bench.actions.take_back()
     assert bench.shown == (EVENT,)
+    bench.actions.drop(bench.actions.add(TASK))
+    assert bench.gone == (TASK,)
+    bench.ask("annule le dentiste")
+    assert bench.gone == (EVENT,)
+
+
+@pytest.mark.parametrize("answer", [(), AiError(AiProblem.OFFLINE), Reading((), is_partial=True)])
+def test_a_request_that_changes_nothing_lets_the_last_card_come_back(
+    make_bench: MakeBench, answer: Answer
+) -> None:
+    """« Non, remets-la » : l'IA ne sait plus rien de cette fiche, et le bouton disparaissait."""
+    bench = make_bench(Reading((None,)), answer)
+    bench.actions.add(TABLE)
+    bench.ask("annule la table")
+    bench.ask("non, remets-la")
+    assert bench.gone == (TABLE,)
+    bench.actions.take_back()
+    assert bench.shown == (TABLE,)
 
 
 def test_a_card_removed_by_a_click_can_come_back(make_bench: MakeBench) -> None:
@@ -384,9 +403,9 @@ def test_a_card_removed_by_a_click_can_come_back(make_bench: MakeBench) -> None:
     ("answer", "said", "dropped"),
     [
         (AiError(AiProblem.OFFLINE), PROBLEM_MESSAGES[AiProblem.OFFLINE], (MESSAGE,)),
-        (Reading((TASK,), (EVENT,)), "C'est prêt. Relis, puis confirme.", (MESSAGE,)),
+        (Reading((MESSAGE, TASK), (EVENT,)), "C'est prêt. Relis, puis confirme.", (MESSAGE,)),
         # Les deux peuvent revenir.
-        (Reading((None,)), "C'est retiré.", (MESSAGE, TASK)),
+        (Reading((MESSAGE, None)), "C'est retiré.", (MESSAGE, TASK)),
     ],
 )
 def test_a_card_removed_by_a_click_while_the_ai_thinks(
@@ -468,14 +487,30 @@ def test_an_opened_booking_is_confirmed_again_if_its_page_no_longer_fits(
 
 
 def test_only_what_is_not_over_leaves_with_a_request(make_bench: MakeBench) -> None:
-    """Une réservation ouverte bouge encore. Un message ouvert est peut-être déjà envoyé."""
+    """Une fiche ouverte bouge encore. Copié, noté ou réservé, c'est fini."""
     bench = make_bench((TASK,))
     for action in (MESSAGE, COPY, CINEMA):
         bench.confirm(action)
     bench.actions.finish(bench.confirm(TABLE))
     bench.actions.add(EVENT)
     bench.ask()
-    assert bench.ai.asked[0][1] == (CINEMA, EVENT)
+    assert bench.ai.asked[0][1] == (MESSAGE, CINEMA, EVENT)
+
+
+def test_an_opened_message_follows_the_new_hour(make_bench: MakeBench) -> None:
+    """« Il n'y a plus que 21 h » : WhatsApp montre 20 h, et c'est peut-être déjà parti."""
+    later, told = replace(TABLE, time=time(21)), replace(MESSAGE, text="Plutôt à 21 h ?")
+    bench, heard = make_bench(Reading((later, told))), list[str]()
+    table, message = bench.confirm(TABLE), bench.confirm(MESSAGE)
+    bench.actions.replied.connect(heard.append)
+    bench.ask("il n'y a plus que 21 h")
+    assert bench.shown == (later, told) and bench.gone == (MESSAGE,)
+    assert bench.step(table).status is StepStatus.OPENED
+    # À confirmer comme un autre : rien ne s'ouvre tout seul.
+    assert bench.actions.steps[-1].status is StepStatus.DRAFT and len(bench.desktop.opened) == 2
+    assert heard == ["C'est prêt. Relis, puis confirme."]
+    bench.actions.take_back()
+    assert bench.step(message).status is StepStatus.OPENED
 
 
 def test_cancelling_an_opened_booking_does_not_cancel_it_there(make_bench: MakeBench) -> None:
@@ -669,12 +704,15 @@ def test_what_iris_says_aloud(make_bench: MakeBench, answer: Answer, said: list[
 
 
 def test_iris_says_what_it_can_do_when_nothing_waits(make_bench: MakeBench) -> None:
-    """Une fiche terminée ne se confirme plus."""
-    bench, heard = make_bench(()), list[str]()
-    bench.confirm(TASK)
+    """Une fiche terminée ne se confirme plus, et ne se change plus ici."""
+    bench, heard = make_bench((), ()), list[str]()
     bench.actions.replied.connect(heard.append)
     bench.ask("t'es qui, toi ?")
     assert heard == [NOT_UNDERSTOOD]
+    bench.confirm(TASK)
+    heard.clear()
+    bench.ask("annule la tâche")
+    assert heard == [f"{NOT_UNDERSTOOD} {ALREADY_NOTED}"]
 
 
 def test_iris_speaks_in_the_language_of_the_window(make_bench: MakeBench) -> None:

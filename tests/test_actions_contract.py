@@ -199,6 +199,10 @@ def test_titles_and_summaries() -> None:
     """Le texte d'un message n'est jamais dans son titre."""
     assert title_of(TABLE) == "Table : La Table d'Ada"
     assert summary_of(TABLE) == "vendredi 1er janvier 2027 à 20:00 · 2 personnes"
+    # Le souhait se lit encore une fois la page ouverte. Un film est déjà dans le titre.
+    on_terrace = replace(TABLE, what="en terrasse")
+    assert summary_of(on_terrace) == f"{summary_of(TABLE)} · en terrasse"
+    assert summary_of(Booking(BookingKind.CINEMA, "Dune", people=2)) == "2 personnes"
     dentist = NewEvent("Dentiste", day=FRIDAY)
     assert summary_of(dentist) == "vendredi 1er janvier 2027 · toute la journée"
     assert summary_of(replace(dentist, time=time(9))) == "vendredi 1er janvier 2027 à 09:00"
@@ -239,6 +243,7 @@ def test_every_text_exists_in_english() -> None:
     texts |= {action_texts._FILM, action_texts._TITLE}
     texts |= {action_texts._ASKED, action_texts._ASKED_IN_ITS_WORDS}
     texts |= {action_texts.NOT_UNDERSTOOD, action_texts.NOTHING_TO_CHANGE}
+    texts |= {action_texts.ALREADY_NOTED}
     texts |= {action_texts.PARTLY_READ, action_texts.TELL_THE_PLACE}
     assert texts <= set(_EN_TRANSLATIONS)
 

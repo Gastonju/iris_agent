@@ -52,6 +52,8 @@ NOTHING_TO_CHANGE = (
     "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son "
     "bouton ; une réservation faite va d'elle-même dans ton agenda."
 )
+# « Annule la table », une fois qu'elle est dans l'agenda : Iris n'y touche plus.
+ALREADY_NOTED = "Ce qui est déjà noté se change dans « Calendrier » ou « À faire »."
 PARTLY_READ = "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque."
 TELL_THE_PLACE = "Si tu avais déjà réservé, préviens le lieu toi-même."
 _ASKED = "Je voudrais réserver {wanted}, {when}."
@@ -127,6 +129,9 @@ def summary_of(action: Action) -> str:
         parts.append(tr("toute la journée"))
     if isinstance(action, Booking) and action.people is not None:
         parts.append(people_text(action.people))
+    if isinstance(action, Booking) and action.kind is BookingKind.TABLE and action.what:
+        # Une fois la page ouverte, la fiche n'a plus de champ pour le souhait.
+        parts.append(action.what)
     return " · ".join(parts)
 
 
@@ -154,8 +159,13 @@ def not_understood_text(steps: Iterable[Step]) -> str:
     Args:
         steps: Toutes les fiches.
     """
+    steps = tuple(steps)
     is_waiting = any(is_correctable(step) for step in steps)
-    return tr(NOTHING_TO_CHANGE if is_waiting else NOT_UNDERSTOOD)
+    said = tr(NOTHING_TO_CHANGE if is_waiting else NOT_UNDERSTOOD)
+    is_noted = any(
+        step.status is StepStatus.DONE and not isinstance(step.action, Message) for step in steps
+    )
+    return f"{said} {tr(ALREADY_NOTED)}" if is_noted else said
 
 
 def advice_about(dropped: Iterable[Step]) -> str:

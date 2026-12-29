@@ -135,6 +135,8 @@ class AutonomousActions(QObject):
         self._answered_ids: frozenset[int] = frozenset()
         # Fiches retirées, qui peuvent revenir : l'IA se trompe parfois, un doigt aussi.
         self._dropped: dict[int, Step] = {}
+        # Celles d'avant la demande en cours.
+        self._dropped_before: frozenset[int] = frozenset()
         self._is_thinking = self._is_not_understood = self._is_partly_read = False
         self._problem: AiProblem | None = None
         self._answered.connect(self._on_answered)
@@ -190,7 +192,7 @@ class AutonomousActions(QObject):
         if not request or not self._enabled or not self.ai_consent_granted:
             return
         self._forget_request()
-        voice, self._dropped = self._voice, {}
+        voice, self._dropped_before = self._voice, frozenset(self._dropped)
         if voice is not None and voice.state in (VoiceState.LISTENING, VoiceState.WRITING):
             # Écrite micro ouvert : ce qu'il entend encore prendrait la place de cette demande.
             voice.cancel()
@@ -320,7 +322,10 @@ class AutonomousActions(QObject):
             step = Step(next(self._ids), self._completed(action, contacts))
             touched[step.id] = step
         self._steps |= touched
-        self._dropped |= dropped
+        if touched or dropped:
+            # « Non, remets-la » ne donne rien, ou l'IA est en panne : la fiche peut encore revenir.
+            older, kept = self._dropped_before, self._dropped.items()
+            self._dropped = {id_: step for id_, step in kept if id_ not in older} | dropped
         self._answered_ids = frozenset((*touched, *dropped))
         if self._is_partly_read:
             return tr(PARTLY_READ)

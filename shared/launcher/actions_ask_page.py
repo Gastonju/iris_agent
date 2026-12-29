@@ -442,8 +442,7 @@ class _RequestCard(Card):
             actions.is_thinking,
             actions.problem,
             actions.is_not_understood,
-            # Retirées, il n'y a plus de fiches à relire.
-            actions.is_partly_read and not has_examples,
+            actions.is_partly_read,
         )
         if answer == self._answer and has_examples is self._has_examples:
             return
@@ -520,7 +519,7 @@ class _RequestCard(Card):
             column.addWidget(make_paragraph(said, theme.amber_dark))
         elif answer.is_partly_read:
             column.addWidget(make_paragraph(tr(PARTLY_READ), theme.amber_dark))
-        elif self._has_examples:
+        if self._has_examples and not (answer.is_thinking or answer.has_failed):
             for example in EXAMPLES:
                 button = make_plain_button(theme, tr(example))
                 button.clicked.connect(lambda _=False, text=tr(example): self._try(text))
@@ -535,9 +534,10 @@ class _RequestCard(Card):
         self._field.moveCursor(QTextCursor.MoveOperation.End)
 
     def _send(self) -> None:
-        text = self._field.toPlainText().strip()
-        self.start_writing()
-        if text and not self._actions.is_thinking:
+        # La touche Entrée ne fait que ce que ferait le bouton (voir `_show_send`).
+        if self._send_button.isEnabled():
+            text = self._field.toPlainText().strip()
+            self.start_writing()
             self._actions.ask(text)
 
     def _stop(self) -> None:

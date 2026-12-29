@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 
 from modules.autonomous_actions.use_cases.ports import Reading
 from shared.action_texts import (
+    ALREADY_NOTED,
     NOT_UNDERSTOOD,
     NOTHING_TO_CHANGE,
     PARTLY_READ,
@@ -553,9 +554,11 @@ def test_a_request_not_understood_says_what_iris_can_do(show: Show) -> None:
         (TABLE, StepStatus.DRAFT, NOTHING_TO_CHANGE),
         (MESSAGE, StepStatus.DRAFT, NOTHING_TO_CHANGE),
         (TABLE, StepStatus.OPENED, NOTHING_TO_CHANGE),
-        # Parti : une demande ne le change plus.
-        (MESSAGE, StepStatus.OPENED, NOT_UNDERSTOOD),
+        (MESSAGE, StepStatus.OPENED, NOTHING_TO_CHANGE),
+        # Parti, ou dans l'agenda : une demande ne le change plus.
+        (MESSAGE, StepStatus.DONE, NOT_UNDERSTOOD),
         (TABLE, StepStatus.DONE, NOT_UNDERSTOOD),
+        (NewTask("Lire"), StepStatus.DONE, NOT_UNDERSTOOD),
     ],
 )
 def test_a_request_that_changes_nothing_says_where_to_confirm(
@@ -570,6 +573,9 @@ def test_a_request_that_changes_nothing_says_where_to_confirm(
     assert [one for one in (NOT_UNDERSTOOD, NOTHING_TO_CHANGE) if one in shown_text(screen)] == [
         said
     ]
+    # « Annule la table » : dans l'agenda, elle se retire à la main.
+    is_noted = status is StepStatus.DONE and action is not MESSAGE
+    assert (ALREADY_NOTED in shown_text(screen)) is is_noted
     assert _request(screen).toPlainText() == "Vas-y, confirme"
     # Le champ montre qu'une demande peut corriger, si c'est vrai.
     example = actions_ask_page.CORRECTION if said is NOTHING_TO_CHANGE else EXAMPLES[0]
@@ -586,13 +592,12 @@ def test_an_answer_read_in_part_says_so(show: Show) -> None:
     assert "Ta demande : « Une table et deux places de cinéma »" in shown_text(screen)
     _come_back(screen)
     assert PARTLY_READ in shown_text(screen)
-    # Sans fiche à relire, les exemples reviennent.
+    assert not _has_button(screen, EXAMPLES[0])
+    # « Annule la table, et réserve un voyage » : le dire aussi quand il ne reste aucune fiche.
     _click(screen, "Retirer")
-    assert PARTLY_READ not in shown_text(screen) and _has_button(screen, EXAMPLES[0])
-    actions.take_back()
-    assert PARTLY_READ in shown_text(screen)
+    assert PARTLY_READ in shown_text(screen) and _has_button(screen, EXAMPLES[0])
     _ask(screen, "Et deux places de cinéma")
-    assert PARTLY_READ not in shown_text(screen)
+    assert PARTLY_READ not in shown_text(screen) and not _has_button(screen, EXAMPLES[0])
 
 
 def test_examples_fill_the_field_without_sending(show: Show) -> None:
@@ -2115,7 +2120,10 @@ def test_what_is_typed_cannot_be_sent_in_place_of_what_is_said(show: Show) -> No
         assert shown_button(screen, "Envoyer").isEnabled() is is_on
     _write(_request(screen), "Pour mes vingt ans")
     _click(screen, "Envoyer")
+    QTest.keyClick(_request(screen), Qt.Key.Key_Return)
+    assert voice.state is VoiceState.LISTENING
     _click(screen, "Terminer et envoyer")
+    QTest.keyClick(_request(screen), Qt.Key.Key_Return)
     assert not shown_button(screen, "Envoyer").isEnabled() and actions.asked == []
     voice.go(VoiceState.READY)
     assert shown_button(screen, "Envoyer").isEnabled()
