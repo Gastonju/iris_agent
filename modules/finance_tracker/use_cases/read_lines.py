@@ -6,25 +6,26 @@ ou s'il sort, porte son doute. Une ligne illisible est rendue sans jour ou sans 
 
 from __future__ import annotations
 
-import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
-from itertools import chain
+from itertools import chain, pairwise
 
 from modules.finance_tracker.entities.bank_statement import ColumnRole, FoundOperation, LineDoubt
 from modules.finance_tracker.use_cases.column_contents import MONEY, SUMS, Row
 from modules.finance_tracker.use_cases.find_columns import Roles
 from modules.finance_tracker.use_cases.find_tables import Table
+from modules.finance_tracker.use_cases.operation_states import doubtful_states, is_not_done
 from modules.finance_tracker.use_cases.read_surroundings import (
     LineKind,
     Surroundings,
     WrittenBalance,
     balance_in,
+    balance_said_in,
+    is_a_lone_total,
     kind_of_line,
-    speaks_of_a_balance,
 )
 from modules.finance_tracker.use_cases.statement_cells import (
     has_letters,
@@ -42,19 +43,10 @@ from modules.finance_tracker.use_cases.statement_currency import (
     currency_in_column,
     currency_in_title,
 )
-from shared.table_cells import Cell, Habits, find_habits, simple_text
+from shared.table_cells import Cell, Habits, find_habits
 
 _ZERO = Decimal(0)
 _TEXTS = (ColumnRole.LABEL, ColumnRole.DETAIL)
-# En attente, refusée, annulée, ou rendue avant d'être passée.
-_NOT_DONE = re.compile(
-    r"\b(?:pending|attente|a venir|en cours|vorgemerkt|ausstehend|offen|pendiente|pendente|attesa"
-    r"|autorizz\w*|authori[sz]ed|on hold|scheduled|processing|openstaand|ootel|not booked|venter"
-    r"|reserver\w*|varaus|oczekuj\w*|beklemede|non (?:comptabilis|contabilizz)\w*"
-    r"|ann?ul\w*|cancel\w*|storn\w*|iptal|rechaz\w*|recusad\w*|rejet\w*|reject\w*|refus\w*"
-    r"|rifiut\w*|declin\w*|denied|failed|echou\w*|echec|abgelehnt|geweigerd|a[vf]vis\w*"
-    r"|odrzucon\w*|revert\w*|expired)\b"
-)
 
 
 @dataclass(frozen=True)
@@ -112,7 +104,8 @@ def read_lines(
         roles: Rôle de chacune de ses colonnes.
         month_first: Vrai si le mois est écrit avant le jour.
         around: Ce que dit le texte autour de lui.
-        usual_currency: Devise retenue pour ce relevé, vide sans elle.
+        usual_currency: Devise retenue pour ce relevé, vide sans elle. Elle aide à lire ses nombres,
+            mais ne dit pas la sienne : deux banques ont parfois les mêmes intitulés.
         today: Date du jour : une opération plus tardive est à vérifier.
     """
     return _Reader(table, roles, month_first, around, usual_currency, today).read()
@@ -130,7 +123,7 @@ class _Reader:
         usual_currency: str,
         today: date,
     ) -> None:
-        self._rows, self._today, self._has_titles = table.rows, today, bool(table.titles)
+        self._rows, self._today, self._titled = table.rows, today, len(table.titles)
         self._days = Habits(month_first=month_first)
         self._columns: defaultdict[ColumnRole, list[int]] = defaultdict(list)
         for at, role in enumerate(roles):
@@ -138,14 +131,17 @@ class _Reader:
         names = set(map(read_text, self._cells_of(ColumnRole.ACCOUNT)))
         # Le solde écrit sous le tableau laisse vide la colonne du compte.
         self._name = names.pop() if len(names) == 1 else around.name
-        self._currency = self._find_currency(table.titles) or around.currency or usual_currency
-        self._habits = self._find_habits()
+        self._currency = self._find_currency(table.titles) or around.currency
+        self._habits = self._find_habits(self._currency or usual_currency)
         self._sums = {
             at: [read_sum(_cell(row, at), habits) for row in self._rows]
             for at, habits in self._habits.items()
         }
+        self._day_of = [self._day(row) for row in self._rows]
         self._put_signs_right()
         self._has_signs = self._find_signs()
+        states = [self._state(at) for at, day in enumerate(self._day_of) if day]
+        self._doubtful_states = doubtful_states(states)
         self._lines: list[Line] = []
         self._balances: list[tuple[str, str | None, WrittenBalance, int | None]] = []
         self._skipped: Counter[tuple[str, str | None]] = Counter()
@@ -162,27 +158,62 @@ class _Reader:
             # Ni jour ni somme : entre deux opérations, elle est illisible ; à la fin, c'est un pied
             # de page.
             lines.pop()
-        self._suspect_the_edges()
+        if not self._columns[ColumnRole.SIDE]:
+            self._settle_signs()
+        self._suspect_other_balances()
         return Lines(
             tuple(_without_repeated_references(lines)),
             tuple(self._balances),
             self._skipped,
-            (self._name, self._currency or None),
+            (self._name, self._currency),
             self._says_what_comes_in(),
         )
 
-    def _suspect_the_edges(self) -> None:
+    def _settle_signs(self) -> None:
+        """Donne leur sens aux montants qui n'ont pas de signe, si l'un des deux sens est marqué.
+
+        Une banque n'écrit que le « - » de l'argent qui sort, l'autre que le « CR » de celui qui
+        entre : ce qui n'est pas marqué va dans l'autre sens. Un solde ou un total ne prouve rien.
+        """
+        sure = [line for at, line in enumerate(self._lines) if at not in self._suspects]
+        goes_out = any((line.operation.amount or _ZERO) < 0 for line in sure)
+        comes_in = any(
+            (line.operation.amount or _ZERO) > 0 and not _asks_sign(line) for line in sure
+        )
+        if goes_out is comes_in:
+            return
+        for at, line in enumerate(self._lines):
+            # Un solde n'entre ni ne sort : il garde ce qui est écrit.
+            if goes_out or at not in self._suspects:
+                self._lines[at] = with_sign(line, 1 if goes_out else -1)
+
+    def _suspect_other_balances(self) -> None:
         """Marque les opérations qui sont peut-être un solde, écrit avec des mots inconnus.
 
-        Une banque écrit ses soldes au début et à la fin, et une seule fois.
+        Une banque écrit ses soldes au début et à la fin, une seule fois, ou bien chaque soir.
         """
         lines, places = self._lines, [before for *_, before in self._balances if before is not None]
         edges = [] if not lines or 0 in places else [0]
         if lines and max(places, default=0) < len(lines):
             edges.append(len(lines) - 1)
-        self._suspects.update(at for at in edges if speaks_of_a_balance(lines[at].operation.label))
+        self._suspects.update(at for at in edges if is_a_lone_total(lines[at].operation.label))
+        ranks: defaultdict[str, list[int]] = defaultdict(list)
+        for at, line in enumerate(lines):
+            if said := balance_said_in(line.operation.label):
+                ranks[said].append(at)
+        for alike in ranks.values():
+            is_proven = self._move_like_balances(alike)
+            self._suspects.update(at for at in alike if is_proven or at in edges)
         for at in self._suspects.intersection(range(len(lines))):
             lines[at] = _with_doubt(lines[at], LineDoubt.BALANCE)
+
+    def _move_like_balances(self, ranks: Sequence[int]) -> bool:
+        """Vrai si l'une de ces sommes est la précédente, plus les opérations d'entre les deux."""
+        amounts = [line.operation.amount or _ZERO for line in self._lines]
+        return any(
+            abs(amounts[after] - amounts[before]) == abs(sum(amounts[before + 1 : after])) != 0
+            for before, after in pairwise(ranks)
+        )
 
     # ─── Une ligne ────────────────────────────────────────────────────────────
 
@@ -190,10 +221,14 @@ class _Reader:
         """Range une ligne : une opération, un solde, ou rien d'utile."""
         was_under, self._is_under_an_operation = self._is_under_an_operation, False
         filled = [cell for cell in row if cell != ""]
-        day, label = self._day(row), join_texts(self._cells(row, *_TEXTS))
+        day, label = self._day_of[at], join_texts(self._cells(row, *_TEXTS))
         # Sous le tableau, « Nouveau solde ; 195,90 » ne suit pas ses colonnes.
         text = next(filter(has_letters, chain([label], map(read_text, filled))), "")
-        has_a_day = day is not None or bool(text == label and self._cells(row, ColumnRole.DAY))
+        in_place_of_the_day = list(map(read_text, self._cells(row, ColumnRole.DAY)))
+        # « Total 03/12/2026 » : ce jour est celui qu'il additionne, pas celui d'une opération.
+        has_a_day = text not in in_place_of_the_day and (
+            day is not None or bool(text == label and in_place_of_the_day)
+        )
         kind = kind_of_line(text, is_dated=has_a_day)
         if kind is LineKind.TOTAL:
             return
@@ -224,7 +259,7 @@ class _Reader:
         if len(filled) < 2:
             # Une ligne vide, ou une phrase : une opération a au moins un jour et une somme.
             return False
-        if self._is_not_done(row, day):
+        if self._is_not_done(at, day):
             self._skipped[self._account(row, at)] += 1
             return True
         line = self._line(at, row, day, label)
@@ -247,6 +282,10 @@ class _Reader:
         doubts = [*([LineDoubt.NO_DAY] if day is None else []), *doubts]
         if day is not None and day > self._today:
             doubts.append(LineDoubt.LATER)
+        if self._state(at) in self._doubtful_states:
+            doubts.append(LineDoubt.STATUS)
+        if self._titled and any(cell != "" for cell in row[self._titled :]):
+            doubts.append(LineDoubt.TOO_WIDE)
         reference = next(map(read_text, self._cells(row, ColumnRole.REFERENCE)), "")
         account, currency = self._account(row, at)
         return Line(
@@ -288,7 +327,8 @@ class _Reader:
             is_agreed = side is None or (amount > 0) is (side > 0)
             return amount, doubts if is_agreed else [*doubts, LineDoubt.NO_SIGN]
         if side is None:
-            return amount, doubts if amount < 0 else [*doubts, LineDoubt.NO_SIGN]
+            is_said = amount < 0 or has_written_sign(_cell(row, used[0]))
+            return amount, doubts if is_said else [*doubts, LineDoubt.NO_SIGN]
         return amount * side, doubts
 
     def _entered(self, column: int, at: int) -> Decimal:
@@ -310,12 +350,13 @@ class _Reader:
         days = (read_day(cell, self._days) for cell in self._cells(row, ColumnRole.DAY))
         return next((day for day in days if day is not None), None)
 
-    def _is_not_done(self, row: Row, day: date | None) -> bool:
+    def _state(self, at: int) -> str:
+        return " ".join(map(read_text, self._cells(self._rows[at], ColumnRole.STATUS)))
+
+    def _is_not_done(self, at: int, day: date | None) -> bool:
         """Vrai pour une opération en attente ou annulée : « offen » remplace parfois le jour."""
-        written = self._cells(row, ColumnRole.STATUS)
-        if day is None:
-            written = [*written, *self._cells(row, ColumnRole.DAY)]
-        return any(_NOT_DONE.search(simple_text(str(cell))) for cell in written)
+        instead = self._cells(self._rows[at], ColumnRole.DAY) if day is None else ()
+        return any(map(is_not_done, (self._state(at), *map(read_text, instead))))
 
     def _account(self, row: Row, at: int) -> tuple[str, str | None]:
         """Compte et devise d'une ligne."""
@@ -328,7 +369,7 @@ class _Reader:
         if not self._columns[ColumnRole.CURRENCY]:
             cells = self._cells(row, *MONEY)
             written = next(filter(None, map(currency_in_title, cells)), None)
-        return name, written or self._currency or None
+        return name, written or self._currency
 
     def _balance_of(
         self, at: int, row: Row, filled: Row, kind: LineKind, day: date | None
@@ -354,8 +395,8 @@ class _Reader:
         usual = (code for code, _ in written.most_common())
         return next(filter(None, (*named, *usual)), None)
 
-    def _find_habits(self) -> dict[int, Habits]:
-        """Comment chaque colonne écrit ses nombres.
+    def _find_habits(self, currency: str) -> dict[int, Habits]:
+        """Comment chaque colonne écrit ses nombres, d'abord d'après elle, puis d'après sa devise.
 
         Dans un même fichier, une banque écrit « -45,30 » dans une colonne et « 1234.56 » dans
         l'autre : chacune parle d'abord pour elle-même.
@@ -373,7 +414,7 @@ class _Reader:
         return {
             at: next(
                 (habits for habits in (own[at], everywhere) if habits.is_decimal_sure),
-                _usual_habits(cells, self._currency),
+                _usual_habits(cells, currency),
             )
             for at, cells in columns.items()
         }
@@ -400,13 +441,11 @@ class _Reader:
         for column, sums in self._sums.items():
             rows = list(range(len(sums)))
             if column in self._columns[ColumnRole.AMOUNT]:
-                if sides:
-                    rows = [at for at in rows if self._side_at(at) == -1]
-                else:
-                    signs[column] = any(
-                        amount is not None and amount < 0 for amount in sums
-                    ) or any(has_written_sign(_cell(row, column)) for row in self._rows)
+                if not sides:
+                    # Il faut avoir lu toutes les opérations : voir `_settle_signs`.
+                    signs[column] = False
                     continue
+                rows = [at for at in rows if self._side_at(at) == -1]
             signs[column] = _are_mostly_negative([amount for at in rows if (amount := sums[at])])
         return signs
 
@@ -415,8 +454,12 @@ class _Reader:
         if self._columns[ColumnRole.SIDE] or not signed:
             # Sans intitulé, le débit et le crédit viennent des soldes : ceux d'une carte montent
             # quand la personne dépense.
-            return bool(self._columns[ColumnRole.SIDE]) or self._has_titles
-        return any(has_written_sign(_cell(row, at)) for at in signed for row in self._rows)
+            return bool(self._columns[ColumnRole.SIDE]) or self._titled > 0
+        return any(
+            day and has_written_sign(_cell(row, at))
+            for at in signed
+            for day, row in zip(self._day_of, self._rows, strict=True)
+        )
 
     def _side_at(self, at: int) -> int | None:
         return next(map(read_side, self._cells(self._rows[at], ColumnRole.SIDE)), None)
@@ -446,6 +489,25 @@ def _with_more_label(line: Line, more: str) -> Line:
     return replace(line, operation=replace(line.operation, label=label))
 
 
+def _asks_sign(line: Line) -> bool:
+    return LineDoubt.NO_SIGN in line.operation.doubts
+
+
+def with_sign(line: Line, sign: int) -> Line:
+    """La même opération, dont le montant sans signe a reçu son sens.
+
+    Args:
+        line: L'opération. Elle ne change pas si son sens était déjà connu.
+        sign: 1 si l'argent entre, -1 s'il sort, 0 si rien ne le dit.
+    """
+    operation = line.operation
+    if not sign or operation.amount is None or not _asks_sign(line):
+        return line
+    doubts = tuple(doubt for doubt in operation.doubts if doubt is not LineDoubt.NO_SIGN)
+    operation = replace(operation, amount=abs(operation.amount) * sign, doubts=doubts)
+    return replace(line, operation=operation)
+
+
 def _with_doubt(line: Line, doubt: LineDoubt) -> Line:
     doubts = (*line.operation.doubts, doubt)
     return replace(line, operation=replace(line.operation, doubts=doubts))
@@ -455,7 +517,7 @@ def _cell(row: Row, at: int) -> Cell:
     return row[at] if at < len(row) else ""
 
 
-def _usual_habits(cells: Sequence[Cell], currency: str | None) -> Habits:
+def _usual_habits(cells: Sequence[Cell], currency: str) -> Habits:
     """Comment lire « 1,234 » quand rien d'autre n'est écrit dans le relevé.
 
     La monnaie le dit parfois : le dinar a trois décimales, le yen aucune.

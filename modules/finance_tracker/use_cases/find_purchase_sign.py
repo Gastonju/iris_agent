@@ -9,10 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
+from itertools import chain
 
 from modules.finance_tracker.entities.bank_statement import LineDoubt
 from modules.finance_tracker.use_cases.read_lines import Line, Lines
 from modules.finance_tracker.use_cases.read_surroundings import Surroundings, WrittenBalance
+
+# Un solde, un total ou un montant mal lu n'est pas un achat, et il est presque toujours positif.
+_MAYBE_NOT_AN_OPERATION = {LineDoubt.NO_DAY, LineDoubt.BALANCE, LineDoubt.TOO_WIDE}
 
 
 def seem_purchases(tables: Sequence[Lines]) -> bool:
@@ -21,14 +25,14 @@ def seem_purchases(tables: Sequence[Lines]) -> bool:
     Args:
         tables: Les tableaux du relevé.
     """
-    amounts = [
-        line.operation.amount
-        for table in tables
-        if not table.says_what_comes_in
-        for line in table.lines
-        if line.operation.amount
+    lines = [table.lines for table in tables if not table.says_what_comes_in]
+    operations = [line.operation for line in chain.from_iterable(lines) if line.operation.amount]
+    are_positive = [
+        (operation.amount or 0) > 0
+        for operation in operations
+        if (operation.amount or 0) < 0 or _MAYBE_NOT_AN_OPERATION.isdisjoint(operation.doubts)
     ]
-    return bool(amounts) and 2 * sum(amount > 0 for amount in amounts) >= len(amounts)
+    return bool(are_positive) and 2 * sum(are_positive) >= len(are_positive)
 
 
 def ask_if_card(

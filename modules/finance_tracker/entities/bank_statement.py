@@ -81,8 +81,12 @@ class LineDoubt(StrEnum):
     NO_SIGN = "no_sign"
     # Date dans le futur.
     LATER = "later"
-    # « Solde », « New Balance » : peut-être le solde du compte, et pas une opération.
+    # « Solde », « New Balance », « Total » : peut-être un solde ou un total, et pas une opération.
     BALANCE = "balance"
+    # Un état inconnu, à côté de « Terminé » : l'opération n'a peut-être pas eu lieu.
+    STATUS = "status"
+    # Une case de plus que les intitulés : un libellé ou un montant coupé en deux a tout décalé.
+    TOO_WIDE = "too_wide"
 
 
 @dataclass(frozen=True)

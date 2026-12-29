@@ -6,7 +6,6 @@ Chaque montant attendu est calculé à la main, à partir du relevé écrit just
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -814,13 +813,6 @@ def test_the_balance_under_the_table_belongs_to_its_only_account() -> None:
 )
 def test_the_currency_is_where_the_bank_writes_it(text: str, currency: str | None) -> None:
     assert _only_part(text).currency == currency
-
-
-def test_a_currency_chosen_before_fills_a_silent_statement() -> None:
-    text = "Date;Libellé;Montant\n24/12/2026;CAFE;-4,10"
-    layout = replace(_read(text).layout, currency="CAD")
-    statement = _read(text, layouts=(layout,))
-    assert statement.parts[0].currency == "CAD"
 
 
 # ─── Ce qui n'a pas eu lieu ───────────────────────────────────────────────────

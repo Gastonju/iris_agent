@@ -10,7 +10,8 @@ from decimal import Decimal
 from enum import Enum, auto
 from itertools import pairwise
 
-from modules.finance_tracker.use_cases.column_titles import NOT_THE_BALANCE
+from modules.finance_tracker.entities.bank_statement import ColumnRole
+from modules.finance_tracker.use_cases.column_titles import NOT_THE_BALANCE, TITLES
 from modules.finance_tracker.use_cases.statement_cells import (
     has_letters,
     read_day,
@@ -30,7 +31,7 @@ class LineKind(Enum):
     CLOSING = auto()
     # Un solde, sans dire s'il est de départ ou d'arrivée.
     BALANCE = auto()
-    # Un solde, ou une opération qui porte ce nom.
+    # Un solde ou un total, ou une opération qui porte ce nom.
     MAYBE_BALANCE = auto()
     TOTAL = auto()
 
@@ -45,14 +46,17 @@ _BALANCES = frozenset(
 _OPENING_BALANCES = frozenset(
     """
     algsaldo algjaak alkusaldo beginsaldo anfangssaldo anfangsbestand startsaldo ingangssaldo
-    saldovortrag
+    saldovortrag vortrag
     """.split()
 )
+# Celui du soir, ou du bas de la page, en fait partie : le dernier est le solde d'arrivée.
 _CLOSING_BALANCES = frozenset(
     """
     loppsaldo loppjaak loppusaldo eindsaldo endsaldo schlusssaldo schlussaldo endbestand slutsaldo
+    tagessaldo tagesendsaldo dagsaldo zwischensaldo
     """.split()
 )
+_ANY_BALANCE = _BALANCES | _OPENING_BALANCES | _CLOSING_BALANCES
 _OPENING = frozenset(
     """
     ancien ancienne initial initiale precedent anterieur depart debut opening beginning starting
@@ -65,6 +69,7 @@ _CLOSING = frozenset(
     nouveau nouvel final finale arrivee fin closing ending end new current actuel actual attuale
     neuer neuen letzter letzten aktueller nieuw nieuwe huidig laatste lopp beigu galutinis utgaende
     carried next cloture fermeture koncowe konecny zaro
+    jour journee journalier daily day dia diario giorno giornaliero dag dagens
     """.split()
 )
 _LINKS = frozenset(
@@ -73,38 +78,44 @@ _LINKS = frozenset(
     euros euro eur date datum data fecha compte comptable contable contabile account courant votre
     your crediteur debiteur reporte report reporter forward d l votre notre faveur mois periode
     extrait releve statement from to auszug nr um uhr dein ihr ihren zu gunsten lasten su favor
-    vostro nostro credit debit credito debito em contabilistico afschrift der
+    vostro nostro credit debit credito debito em contabilistico afschrift der do da van for conta
+    cuenta conto
     """.split()
 )
 # « Solde débiteur », « zu Ihren Lasten » : la personne doit cet argent, sans signe moins.
 _OWED = frozenset("debiteur debito lasten".split())
 # Seuls à côté d'une date, ces mots sont un solde, un magasin ou un virement entre amis.
-_ALSO_AN_OPERATION = _BALANCES | frozenset("new du de le compte account".split())
+_ALSO_AN_OPERATION = _BALANCES | frozenset("new du de le compte account vortrag".split())
 # « Report », « Übertrag » : une page de relevé reprend la somme de la précédente.
 _TOTALS = frozenset(
     """
-    total totaux totals totale totali totaal summe gesamt gesamtsumme suma kokku subtotal report
-    reporter ubertrag
+    total totaux totals totale totali totaal totalt summe gesamt gesamtsumme insgesamt suma kokku
+    subtotal razem acznie ogoem celkem spolu osszesen yhteensa sammanlagt toplam viso kopa
+    report reporter riporto ubertrag
     """.split()
 )
 _AROUND_TOTALS = frozenset(
     """
     sous sub general generale operations operation mouvements transactions debit debits credit
-    credits periode period mois month montant montants amount number nombre
+    credits periode period mois month montant montants amount number nombre is
     """.split()
 )
 # « Total deposits and additions » : seulement derrière le mot « total », car « Carte Total » est un
 # achat.
 _SUMMED = frozenset(
     """
-    additions atm card cartes checks cheques deposits electronic emis end fees fin in interest money
-    other out page paid paiements payments prelevements purchases received recus retraits sent
-    statement subtractions transfers virements withdrawals
-    abonos accrediti addebiti af afgeschreven auf ausgange belastungen bij bijgeschreven blatt
-    cargos creditos debitos eingange entrate gutschriften haben ingresos movimenti movimentos
-    movimientos soll umsatze uscite von
+    additions atm card cartes checks cheques electronic emis end fees fin in interest other page
+    paiements payments prelevements purchases received recus sent statement subtractions transfers
+    virements
+    afgeschreven auf ausgange bijgeschreven blatt eingange movimenti movimentos movimientos umsatze
+    von
     """.split()
-)
+) | {
+    word
+    for role in (ColumnRole.DEBIT, ColumnRole.CREDIT)
+    for title in TITLES[role]
+    for word in title.split()
+}
 _MOVEMENTS = frozenset(
     "mouvements movements operations transactions movimenti movimentos movimientos umsatze".split()
 )
@@ -113,7 +124,7 @@ _TURNOVERS = frozenset("kaive turnover apgrozijums apyvarta".split())
 # « S A L D O » : une banque brésilienne espace les lettres de sa dernière ligne.
 _SPACED_OUT = re.compile(r"\b(?:[a-z] ){3,}[a-z]\b")
 _IN_A_TOTAL = _TOTALS | _AROUND_TOTALS | _LINKS
-_IN_A_BALANCE = _BALANCES | _OPENING_BALANCES | _CLOSING_BALANCES | _OPENING | _CLOSING | _LINKS
+_IN_A_BALANCE = _ANY_BALANCE | _OPENING | _CLOSING | _LINKS
 _ACCOUNT = re.compile(
     r"\b(?:compte|account|cuenta|conto|conta|rekening\w*|livret|iban)\b|konto(?!stand|auszug)"
 )
@@ -215,22 +226,40 @@ def kind_of_line(text: str, is_dated: bool) -> LineKind | None:
     words = set(named)
     if words & _TURNOVERS and words <= _TURNOVERS | _IN_A_TOTAL:
         return LineKind.TOTAL
-    if words & _TOTALS and (not is_dated or words & _MOVEMENTS):
-        if words <= (_IN_A_TOTAL | _SUMMED if named[0] in _TOTALS else _IN_A_TOTAL):
+    if words & _TOTALS and words <= (_IN_A_TOTAL | _SUMMED if named[0] in _TOTALS else _IN_A_TOTAL):
+        if not is_dated or words & _MOVEMENTS:
             return LineKind.TOTAL
-    if is_dated and words & _BALANCES and words <= _ALSO_AN_OPERATION and without_date == text:
+        return None if is_a_lone_total(text) else LineKind.MAYBE_BALANCE
+    if is_dated and words & _ANY_BALANCE and words <= _ALSO_AN_OPERATION and without_date == text:
         return LineKind.MAYBE_BALANCE
     return _kind_of_balance(words) if words <= _IN_A_BALANCE else None
 
 
-def speaks_of_a_balance(label: str) -> bool:
-    """Vrai si un libellé parle d'un solde, même avec des mots qu'Iris ne connaît pas.
+def is_a_lone_total(label: str) -> bool:
+    """Vrai pour « Total » et rien d'autre : une station-service, ou la fin du relevé.
 
     Args:
-        label: « Solde intermédiaire à fin novembre »… mais aussi « Solde de tout compte ».
+        label: Le libellé. Le numéro d'une station ne compte pas.
     """
-    words = _words_of(label)
-    return not (_BALANCES | _OPENING_BALANCES | _CLOSING_BALANCES).isdisjoint(words)
+    return _said_in(label) == "total"
+
+
+def balance_said_in(label: str) -> str:
+    """Les mots d'un libellé qui parle d'un solde, même s'il en a qu'Iris ne connaît pas.
+
+    Args:
+        label: « Solde intermédiaire à fin novembre 2026 »… « Solde de tout compte » est un salaire.
+
+    Returns:
+        Ses mots sans ses nombres, vides s'il ne parle pas d'un solde.
+    """
+    said = _said_in(label)
+    words = set(said.split())
+    return "" if words.isdisjoint(_ANY_BALANCE) or words >= {"tout", "compte"} else said
+
+
+def _said_in(label: str) -> str:
+    return " ".join(word for word in _words_of(label) if not word.isdigit())
 
 
 def _words_of(text: str) -> list[str]:
@@ -292,8 +321,11 @@ def _period_in(line: Row, habits: Habits) -> tuple[date, date] | None:
 
 
 def _kind_of_balance(words: set[str]) -> LineKind | None:
-    # « Brought forward » : dans une banque anglaise, le mot « balance » est parfois sous-entendu.
-    if words & _OPENING_BALANCES or words >= {"brought", "forward"}:
+    # « Brought forward », « Report à nouveau » : le mot « solde » est parfois sous-entendu.
+    is_brought = words >= {"brought", "forward"} or (
+        words >= {"report", "nouveau"} and not words & _BALANCES
+    )
+    if words & _OPENING_BALANCES or is_brought:
         return LineKind.OPENING
     if words & _CLOSING_BALANCES or words >= {"carried", "forward"}:
         return LineKind.CLOSING

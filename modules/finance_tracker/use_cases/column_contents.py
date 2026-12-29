@@ -9,6 +9,7 @@ from functools import cached_property
 
 from modules.finance_tracker.entities.bank_statement import ColumnRole
 from modules.finance_tracker.use_cases.column_titles import OWN_ACCOUNT
+from modules.finance_tracker.use_cases.operation_states import is_a_state
 from modules.finance_tracker.use_cases.statement_cells import (
     is_blank,
     read_day,
@@ -33,6 +34,8 @@ _LEAST_TO_REPEAT = 3
 # Un solde de départ et un solde d'arrivée, sur leur propre ligne, ne répètent pas le compte.
 _MOST_ROWS_WITHOUT_ACCOUNT = 2
 _SHORTEST_REFERENCE = 6
+# Une banque allemande y écrit « Umsatz gebucht » ; ailleurs, c'est une remarque.
+_MAYBE_A_NOTE = "info"
 _WORD = re.compile(r"[^\W\d_]{2}")
 
 
@@ -133,6 +136,8 @@ class Contents:
             return self.has_days
         if role is ColumnRole.SIDE:
             return self.has_sides
+        if role is ColumnRole.STATUS and title == _MAYBE_A_NOTE:
+            return self.are_mostly(lambda cell: is_a_state(str(cell)), _HALF)
         # Un libellé dit parfois seulement « Dépôt » ou « Retrait », sur un livret.
         return not self.has_days and (bool(self.cells) or role is not ColumnRole.LABEL)
 

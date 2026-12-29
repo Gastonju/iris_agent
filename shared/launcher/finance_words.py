@@ -102,7 +102,15 @@ DOUBT_TEXTS = {
     NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
     MAYBE_BALANCE: (
-        "C'est peut-être le solde de ton compte, et pas une opération. Compare avec ton relevé."
+        "C'est peut-être un solde ou un total, et pas une opération. Compare avec ton relevé."
+    ),
+    "status": (
+        "Iris ne connaît pas l'état que ta banque a écrit : vérifie que cette opération a bien eu "
+        "lieu."
+    ),
+    "too_wide": (
+        "Cette ligne a plus de cases que les autres : son montant est peut-être mal lu. Compare "
+        "avec ton relevé."
     ),
 }
 

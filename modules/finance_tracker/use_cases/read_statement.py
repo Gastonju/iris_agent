@@ -45,7 +45,7 @@ from modules.finance_tracker.use_cases.find_purchase_sign import (
 )
 from modules.finance_tracker.use_cases.find_tables import Table, find_tables
 from modules.finance_tracker.use_cases.guess_columns import guess_roles
-from modules.finance_tracker.use_cases.read_lines import Line, Lines, read_lines
+from modules.finance_tracker.use_cases.read_lines import Line, Lines, read_lines, with_sign
 from modules.finance_tracker.use_cases.read_surroundings import (
     LineKind,
     Surroundings,
@@ -240,25 +240,32 @@ def _seems_newest_first(lines: Sequence[Line]) -> bool:
 def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
     """Un compte du relevé, dont chaque ligne qui parle d'un solde en est un, ou une opération."""
     part = _read_part(key, group, today, are_fees_sure)
-    without = replace(group, lines=[], balances=list(group.balances))
-    named = set()
+    lines: list[Line] = []
+    found: list[tuple[WrittenBalance, int | None]] = []
     for line in group.lines:
         day, amount = line.operation.day, line.operation.amount
         if amount is None or LineDoubt.BALANCE not in line.operation.doubts:
-            without.lines.append(line)
+            lines.append(line)
         else:
-            balance = WrittenBalance(LineKind.BALANCE, amount, day)
-            without.balances.append((balance, len(without.lines)))
-            named.add(abs(amount))
-    if not named:
-        return part
-    other = _read_part(key, without, today, are_fees_sure)
-    if other.check is not BalanceCheck.RIGHT or other.closing is None:
-        return part
-    moved = sum((line.amount or Decimal(0) for line in other.operations), Decimal(0))
-    # Sans ces lignes, tout tombe juste, et elles disent bien le solde de départ ou d'arrivée.
-    are_balances = named <= {abs(other.closing), abs(other.closing - moved)}
-    return other if are_balances else part
+            found.append((WrittenBalance(LineKind.BALANCE, amount, day), len(lines)))
+    # Un solde dit où le compte commence ou finit. Un total ne dit rien : il s'oublie.
+    for balances in ([*group.balances, *found], group.balances) if found else ():
+        without = replace(group, lines=lines, balances=balances)
+        other = _read_part(key, without, today, are_fees_sure)
+        if other.check is BalanceCheck.RIGHT and (
+            # Faux au centime près avec ces lignes, juste sans elles.
+            part.check is BalanceCheck.WRONG
+            or _are_both_ends(other, {abs(balance.amount) for balance, _ in found})
+        ):
+            return other
+    return part
+
+
+def _are_both_ends(part: StatementPart, sums: Set[Decimal]) -> bool:
+    """Vrai si ces sommes ne sont que le solde de départ ou d'arrivée d'un compte."""
+    closing = part.closing or Decimal(0)
+    moved = sum((line.amount or Decimal(0) for line in part.operations), Decimal(0))
+    return sums <= {abs(closing), abs(closing - moved)}
 
 
 def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
@@ -288,7 +295,7 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
     # Écrits à côté des opérations, les soldes ne disent rien de la première : on demande.
     proven = {LineDoubt.NO_SIGN} if whole.check is BalanceCheck.RIGHT else set()
     if verdict.check is BalanceCheck.RIGHT:
-        proven.add(LineDoubt.BALANCE)
+        proven |= {LineDoubt.BALANCE, LineDoubt.STATUS, LineDoubt.TOO_WIDE}
         are_fees_sure = True
     return StatementPart(
         name=key[0],
@@ -339,16 +346,7 @@ def _with_signs(lines: Sequence[Line]) -> Sequence[Line]:
         return lines
     steps = [Step(line.operation.amount, line.balance) for line in lines]
     signs = find_signs(steps, _seems_newest_first(lines))
-    return [_with_sign(line, sign) for line, sign in zip(lines, signs, strict=True)]
-
-
-def _with_sign(line: Line, sign: int) -> Line:
-    operation = line.operation
-    if not sign or operation.amount is None or LineDoubt.NO_SIGN not in operation.doubts:
-        return line
-    doubts = tuple(doubt for doubt in operation.doubts if doubt is not LineDoubt.NO_SIGN)
-    operation = replace(operation, amount=abs(operation.amount) * sign, doubts=doubts)
-    return replace(line, operation=operation)
+    return [with_sign(line, sign) for line, sign in zip(lines, signs, strict=True)]
 
 
 def _finish(line: Line, proven: Set[LineDoubt], are_fees_sure: bool) -> FoundOperation:
