@@ -449,6 +449,8 @@ def test_what_is_not_sure_waits_for_the_person(site: _Site) -> None:
     assert finance.compare(0, finance.accounts[0].key) == ("maybe",)
     assert finance.save_statement([PartChoice(finance.accounts[0].key, "", "EUR", {})])
     assert (connection.links[0].to_check, len(finance.operations())) == (0, 3)
+    connection.check(SESSION)
+    assert finance.statement is None
     site.later()
     connection.refresh_due()
     site.go()
@@ -472,6 +474,26 @@ def test_a_question_that_comes_during_the_answer_still_waits(site: _Site) -> Non
     assert connection.links[0].to_check == 1
     connection.check(SESSION)
     assert [line.label for line in finance.statement.parts[0].operations] == ["MARCHE DU PORT"]
+
+
+@pytest.mark.parametrize("missing", ["booking_date", "transaction_amount"])
+def test_a_line_that_cannot_be_kept_is_shown_once_even_after_a_restart(
+    site: _Site, missing: str
+) -> None:
+    finance, connection = site.connect()
+    toll = {**booked("2026-12-28", "PEAGE", "-7.00", entry_reference="r-1"), missing: None}
+    site.bank.answers[_LINES] = {"transactions": [toll, *_MONTH]}
+    site.look(connection)
+    assert connection.links[0].to_check == 1
+    connection.check(SESSION)
+    assert finance.save_statement([PartChoice(finance.accounts[0].key, "", "EUR", {})])
+
+    finance, connection = site.open()
+    assert len(finance.operations()) == 3
+    site.look(connection)
+    (bank,) = connection.links
+    assert (bank.to_check, bank.problem) == (0, "")
+    assert bank.read_at == datetime.fromtimestamp(site.now)
 
 
 def test_the_same_month_read_twice_gives_the_same_operations(tmp_path: Path) -> None:
@@ -528,25 +550,56 @@ def test_a_service_that_fails_all_day_is_only_asked_twice(
     assert site.bank.names().count(_READ_SESSION) == 2
 
 
-def test_readings_the_pc_cannot_save_are_counted_too(site: _Site) -> None:
+def test_a_reading_is_counted_before_it_is_asked(site: _Site) -> None:
+    _, connection = site.connect()
+    site.later()
+    noted: list[int] = []
+
+    def stop_dead(_request: httpx.Request) -> dict[str, object]:
+        # Le PC s'éteint d'un coup : voilà ce que le lancement suivant retrouve.
+        noted.extend(site.open()[0].ledger.links[0].reads)
+        return {"transactions": _MONTH}
+
+    site.bank.answers[_LINES] = stop_dead  # type: ignore[assignment]
+    connection.refresh(SESSION)
+    site.go()
+    assert noted == [NOW, site.now]
+
+
+def test_nothing_is_asked_while_the_pc_cannot_save(site: _Site) -> None:
     finance, connection = site.connect()
     site.desk.vault.is_answering = False
     site.look(connection, times=48, hours=0.5)
-    assert site.bank.names().count(_LINES) == 2
-    # La personne insiste : quatre par jour, pas plus.
-    for _ in range(4):
-        connection.refresh(SESSION)
-        site.go()
-    assert site.bank.names().count(_LINES) == 4
-    (bank,) = connection.links
-    assert (bank.problem, len(finance.ledger.links[0].reads)) == (BankProblem.NOT_SAVED, 1)
-    assert bank.next_read == datetime.fromtimestamp(NOW + 36 * _HOUR)
-    # Le PC enregistre à nouveau : rien n'est oublié, même si Iris redémarre.
+    before = site.desk.changes
+    connection.refresh(SESSION)
+    site.go()
+    assert (site.bank.asked, connection.links[0].problem) == ([], BankProblem.NOT_SAVED)
+    assert site.desk.changes > before
+    # Dès que le PC enregistre à nouveau, la banque est relue.
     site.desk.vault.is_answering = True
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
     site.look(connection, hours=0.5)
-    _, connection = site.open()
-    assert connection.links[0].next_read == datetime.fromtimestamp(NOW + 36 * _HOUR)
-    assert site.bank.names().count(_LINES) == 4
+    assert (_labels(finance)[0], connection.links[0].problem) == ("CARTE CAFE DU COIN", "")
+
+
+def test_a_reading_the_pc_cannot_save_is_counted_too(site: _Site) -> None:
+    _, connection = site.connect()
+
+    def fill_the_disk(_request: httpx.Request) -> dict[str, object]:
+        site.desk.vault.is_answering = False
+        return {"transactions": [_COFFEE, *_MONTH]}
+
+    site.bank.answers[_LINES] = fill_the_disk  # type: ignore[assignment]
+    site.look(connection)
+    assert connection.links[0].problem == BankProblem.NOT_SAVED
+    # Même si Iris redémarre aussitôt.
+    site.desk.vault.is_answering = True
+    finance, connection = site.open()
+    assert finance.ledger.links[0].reads == (NOW, site.now)
+    # Ce qu'elle avait donné n'est pas perdu.
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
+    site.look(connection, hours=0.5)
+    assert _labels(finance)[0] == "CARTE CAFE DU COIN"
 
 
 @pytest.mark.parametrize("gesture", ["éteindre", "annuler", "déconnecter"])
@@ -651,6 +704,17 @@ def test_an_account_that_never_answers_never_stops_the_others(
     assert finance.statement is not None
     (part,) = finance.statement.parts
     assert (part.name, [line.label for line in part.operations]) == ("Livret", ["VIR EPARGNE"])
+
+
+def test_a_limit_reached_halfway_keeps_what_was_read(site: _Site) -> None:
+    site.add_savings()
+    finance, connection = site.connect()
+    site.bank.answers[_LINES] = {"transactions": [_COFFEE, *_MONTH]}
+    site.bank.answers[_OTHER_LINES] = refusal(429, "ASPSP_RATE_LIMIT_EXCEEDED")
+    site.look(connection)
+    (bank,) = connection.links
+    assert (_labels(finance)[0], bank.problem) == ("CARTE CAFE DU COIN", BankProblem.TOO_MANY)
+    assert bank.next_read == datetime.fromtimestamp(site.now + 6 * _HOUR)
 
 
 def test_a_bank_that_gives_no_account_for_a_month_loses_nothing(site: _Site) -> None:

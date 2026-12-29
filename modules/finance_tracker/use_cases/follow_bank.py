@@ -140,24 +140,44 @@ def remove_links(ledger: Ledger, sessions: Sequence[str]) -> Ledger:
     return replace(ledger, links=links)
 
 
-def note_problem(ledger: Ledger, session: str, problem: BankProblem | None, now: int) -> Ledger:
-    """Retient une lecture qui n'a rien donné : la banque l'a comptée quand même.
+def count_reading(ledger: Ledger, session: str, now: int) -> Ledger:
+    """Compte une lecture qui va partir : la banque la comptera, même si Iris s'arrête au milieu.
 
     Args:
         ledger: Le livre.
-        session: Numéro de la connexion. Rien ne change si elle n'existe plus.
-        problem: Pourquoi, `None` si Iris l'a abandonnée ou n'a pas pu l'enregistrer.
+        session: Numéro de la connexion.
         now: Heure, en secondes depuis 1970.
+
+    Raises:
+        ValueError: Cette connexion n'existe plus.
     """
-    links = tuple(
-        _counted(link, now, problem) if link.session == session else link for link in ledger.links
-    )
-    return replace(ledger, links=links)
+    link = _link(ledger, session)
+    return _with(ledger, replace(link, reads=(*link.reads, now)[-_MOST_READS:]))
 
 
-def _counted(link: BankLink, now: int, problem: BankProblem | None) -> BankLink:
-    pause = now + _PAUSES_S[problem] if problem in _PAUSES_S else link.paused_until
-    return replace(link, reads=(*link.reads, now)[-_MOST_READS:], paused_until=pause)
+def note_failure(
+    ledger: Ledger, session: str, problem: BankProblem, now: int, *, has_left: bool
+) -> Ledger:
+    """Retient que la dernière lecture n'a rien donné.
+
+    Args:
+        ledger: Le livre.
+        session: Numéro de la connexion.
+        problem: Pourquoi.
+        now: Heure, en secondes depuis 1970.
+        has_left: Faux si rien n'a pu être demandé : la banque n'a rien compté.
+
+    Raises:
+        ValueError: Cette connexion n'existe plus.
+    """
+    link = _link(ledger, session)
+    if has_left:
+        return _with(ledger, _paused(link, problem, now))
+    return _with(ledger, replace(link, reads=link.reads[:-1]))
+
+
+def _paused(link: BankLink, problem: BankProblem | None, now: int) -> BankLink:
+    return replace(link, paused_until=now + _PAUSES_S[problem]) if problem in _PAUSES_S else link
 
 
 # ─── Une lecture ──────────────────────────────────────────────────────────────
@@ -209,7 +229,7 @@ def add_reading(
     left = BankStatement(Layout("", ()), (), tuple(absent), session=session, read_at=now)
     waiting += (part for part, _, _ in _waiting_in(ledger, left))
     link = replace(
-        _counted(link, now, reading.problem),
+        _paused(link, reading.problem, now),
         read_at=now,
         settled=link.settled if waiting else now,
         accounts=tuple(dict.fromkeys(followed)),

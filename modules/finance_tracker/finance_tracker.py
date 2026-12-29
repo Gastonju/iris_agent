@@ -180,14 +180,13 @@ class FinanceTracker(QObject):
 
     def stop(self) -> None:
         """Oublie tout ce qui a été lu : rien ne reste en mémoire."""
-        if self.connection is not None:
-            # Tant que le livre est ouvert : une lecture interrompue s'y note.
-            self.connection.stop()
         self._is_on = self._is_locked = False
         self._retry.stop()
         self._book = self._undo = None
         self._drop_file()
         read_label.cache_clear()
+        if self.connection is not None:
+            self.connection.stop()
 
     def set_enabled(self, enabled: bool) -> None:
         """Allume ou éteint le module, et s'en souvient."""
