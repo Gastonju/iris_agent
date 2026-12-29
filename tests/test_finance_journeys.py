@@ -24,6 +24,7 @@ from shared.launcher import (
     finance_screen,
 )
 from shared.launcher.finance_words import PROBLEM_TEXTS
+from shared.launcher.holdings_form import REFUSED
 from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
 from tests._finance import ledger, operation
@@ -180,6 +181,14 @@ def test_the_first_click_after_a_budget_is_never_lost(
     else:
         opened = {"Les classer →": "Opérations"}.get(elsewhere, elsewhere)
         assert shown_button(person.screen, opened).isChecked()
+
+
+def test_a_budget_too_long_to_be_true_is_not_blamed_on_the_pc(person: Person) -> None:
+    person.saves(FIRST_FILE)
+    person.clicks("Budget")
+    type_in(named(person.screen, QLineEdit, "Budget : Courses"), "9" * 20)
+    assert REFUSED not in person.sees
+    assert len(person.finance.ledger.budgets) == 1
 
 
 @pytest.mark.parametrize("last_key", [Qt.Key.Key_Return, Qt.Key.Key_Escape])

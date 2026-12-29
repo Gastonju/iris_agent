@@ -55,8 +55,8 @@ KEPT_HERE = (
 _BUTTON_GAP_PX = 8
 _FIELD_PX = 37
 _CATEGORY_PX = 184
-# Assez pour 999 999 999,99, et assez court pour qu'un `float` le garde exact.
-_LONGEST_AMOUNT = 13
+# « 999999999,99 » : assez court pour être exact en `float`, et sous la limite du module.
+_LONGEST_AMOUNT = 12
 _AMOUNT_PX = 96
 # Une référence de virement n'a pas d'espace : elle élargirait la page au lieu de passer à la ligne.
 _LONG_WORD = re.compile(r"(\S{24})(?=\S)")

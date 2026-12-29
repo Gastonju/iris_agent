@@ -8,6 +8,7 @@ from datetime import date
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
+from shared.clean_text import one_line
 from shared.i18n import long_date, tr
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card
@@ -46,6 +47,13 @@ class AccountsPage(FinancePage):
         super().__init__(theme, finance)
         self._on_erased = on_erased
         self.refresh()
+
+    def refresh(self) -> None:
+        """Montre ce que le module sait maintenant. Un compte effacé ne se renomme plus."""
+        super().refresh()
+        keys = {account.key for account in self._finance.accounts}
+        if isinstance(self._form, _NameForm) and self._form.key not in keys:
+            self._close_form()
 
     def _content(self) -> list[QWidget]:
         finance, theme = self._finance, self._theme
@@ -150,16 +158,16 @@ class _NameForm(FinanceForm):
 
     def __init__(self, theme: Theme, finance: FinanceControls, account: AccountItem) -> None:
         super().__init__(theme, tr("Renommer un compte"))
-        self._finance, self._account = finance, account
+        self._finance, self.key = finance, account.key
         self._name = make_text_field(theme, LONGEST_NAME)
         self._name.setText(account.name)
         self._name.setAccessibleName(tr("Nom du compte"))
         self._fields.addWidget(make_titled(theme, tr("Nom du compte"), self._name))
 
     def _save(self) -> None:
-        name = self._name.text().strip()
+        name = one_line(self._name.text(), LONGEST_NAME)
         if name:
-            self._finish(self._finance.rename_account(self._account.key, name))
+            self._finish(self._finance.rename_account(self.key, name))
         else:
             self._say(tr(NO_NAME))
 

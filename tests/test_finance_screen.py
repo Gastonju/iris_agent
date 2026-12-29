@@ -1207,6 +1207,8 @@ class TestDues:
         [
             ("", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
             ("   ", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
+            # Un caractère invisible, copié d'une page Internet.
+            ("\u200b", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
             ("Impôt", "beaucoup", "Chaque mois", TODAY, finance_words.NO_AMOUNT),
             ("Impôt", "-20", "Chaque mois", TODAY, finance_words.NO_AMOUNT),
             ("Impôt", "1,234", "Chaque mois", TODAY, finance_words.TOO_FINE),
@@ -1394,14 +1396,25 @@ class TestAccounts:
         _press(named(screen, QPushButton, "Renommer : Livret"))
         field = named(screen, QLineEdit, "Nom du compte")
         assert field.text() == "Livret"
-        type_in(field, "  ", is_done=False)
-        _press(shown_button(screen, "Enregistrer"))
-        assert finance_draft.NO_NAME in shown_text(screen) and finance.asked == []
+        for empty in ("  ", "\u200b"):
+            type_in(field, empty, is_done=False)
+            _press(shown_button(screen, "Enregistrer"))
+            assert finance_draft.NO_NAME in shown_text(screen) and finance.asked == []
         type_in(field, " Épargne ", is_done=False)
         finance.changed.emit()
         _press(shown_button(screen, "Enregistrer"))
         assert finance.asked == [("rename_account", "savings", "Épargne")]
         assert "Épargne\nEuro" in shown_text(screen) and "Enregistrer" not in button_texts(screen)
+
+    def test_the_form_of_an_erased_account_closes(self, questions: Questions) -> None:
+        questions.answer, screen = True, open_screen(two_months(), "Comptes")
+        _press(named(screen, QPushButton, "Renommer : Livret"))
+        type_in(named(screen, QLineEdit, "Nom du compte"), "Épargne", is_done=False)
+        _press(named(screen, QPushButton, "Effacer : Compte courant"))
+        assert named(screen, QLineEdit, "Nom du compte").text() == "Épargne"
+        # Il n'y a plus rien à renommer : enregistrer accuserait le PC à tort.
+        _press(named(screen, QPushButton, "Effacer : Livret"))
+        assert "Enregistrer" not in button_texts(screen)
 
     def test_erasing_an_account_asks_first(self, questions: Questions) -> None:
         finance = two_months()
