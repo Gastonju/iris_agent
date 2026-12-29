@@ -18,6 +18,7 @@ from shared.launcher.finance_controls import BankStatementItem, FinanceControls
 from shared.launcher.finance_draft import LEFT_OUT, NEW_ACCOUNT, PartDraft, StatementDraft
 from shared.launcher.finance_page import (
     LONGEST_NAME,
+    ROWS_SHOWN,
     UNANSWERED,
     FinancePage,
     PagedList,
@@ -72,6 +73,9 @@ from shared.ui_theme.theme import Theme
 
 _NAME_PX = 260
 _SWITCH_PX = 36
+# Chaque colonne a son bouton, et chaque ligne aussi : en construire trop fige la fenêtre.
+_MOST_COLUMNS = 24
+_LEAST_ROWS = 5
 # Rôles que plusieurs colonnes peuvent avoir ensemble.
 _SHARED_ROLES = (DETAIL, IGNORED)
 NO_ROLE = "Choisis au moins la colonne de la date, et celle du montant."
@@ -197,6 +201,8 @@ class StatementReview(QWidget):
         self._column.addWidget(make_paragraph(note, theme.slate_600))
         if self._statement.unread_pages:
             self._column.addWidget(self._unread_pages())
+        if self._draft.not_shown:
+            self._column.addWidget(self._too_many_accounts())
         if self._statement.asks_day_order:
             self._column.addWidget(self._day_question())
         if self._statement.asks_if_card:
@@ -215,11 +221,12 @@ class StatementReview(QWidget):
             self._column.addWidget(self._foot)
         if self._draft.shows_columns:
             self._column.addWidget(self._columns())
+        # Les comptes se partagent les premières lignes : les autres viennent à la demande.
+        packet = max(ROWS_SHOWN // max(len(self._drafts), 1), _LEAST_ROWS)
         for draft, ranks, make_head in self._lists():
             if ranks:
-                self._column.addWidget(
-                    _LinesCard(theme, draft, ranks, partial(make_head, draft), self._update)
-                )
+                head = partial(make_head, draft)
+                self._column.addWidget(_LinesCard(theme, draft, ranks, packet, head, self._update))
         self._body = swap_widget(self._layout, self._body, body)
 
     def follow(self) -> None:
@@ -253,6 +260,17 @@ class StatementReview(QWidget):
         )
         title = title.format(pages=", ".join(str(page) for page in pages))
         return self._question(title, f"{text} {advice}")
+
+    def _too_many_accounts(self) -> QWidget:
+        """Les comptes qui ne sont pas montrés, et ce qu'ils deviennent."""
+        shown, rest = len(self._drafts), self._draft.not_shown
+        title = tr("Ce fichier a {total} comptes : Iris ne montre que les {shown} premiers.")
+        text = counted(
+            rest,
+            "{n} compte ne sera donc pas enregistré. Importe plutôt un relevé par compte.",
+            "{n} comptes ne seront donc pas enregistrés. Importe plutôt un relevé par compte.",
+        )
+        return self._question(title.format(total=shown + rest, shown=shown), text)
 
     def _question(self, title: str, text: str, *answers: QWidget) -> QWidget:
         """Ce qu'il faut savoir ou demander avant tout le reste, avec les réponses possibles."""
@@ -322,7 +340,14 @@ class StatementReview(QWidget):
         )
         card, layout = make_chart_card(theme, tr("À quoi sert chaque colonne ?"), note=note)
         roles = {code: tr(label) for code, label in ROLE_LABELS.items()}
-        for rank, column in enumerate(self._statement.columns):
+        columns = self._statement.columns
+        # D'abord celles qui servent, puis celles où quelque chose est écrit.
+        ranks = sorted(
+            range(len(columns)),
+            key=lambda rank: (columns[rank].role == IGNORED, not columns[rank].samples),
+        )
+        for rank in sorted(ranks[:_MOST_COLUMNS]):
+            column = columns[rank]
             name = column.title or tr("Colonne {n}").format(n=rank + 1)
             choice = make_choice_button(
                 theme, roles, self._draft.roles[rank], partial(self._choose_role, rank)
@@ -330,6 +355,13 @@ class StatementReview(QWidget):
             choice.setAccessibleName(tr("Rôle de la colonne : {name}").format(name=name))
             layout.addWidget(make_line(theme))
             layout.addWidget(make_entry(theme, name, " · ".join(column.samples), "", [choice]))
+        if (rest := len(columns) - _MOST_COLUMNS) > 0:
+            text = counted(
+                rest,
+                "{n} autre colonne n'est pas montrée ici : Iris ne s'en sert pas.",
+                "{n} autres colonnes ne sont pas montrées ici : Iris ne s'en sert pas.",
+            )
+            layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
         self._problem = make_paragraph("", theme.red)
         self._problem.hide()
         layout.addWidget(self._problem)
@@ -408,7 +440,7 @@ class StatementReview(QWidget):
             fg=theme.slate_500 if problem else theme.white,
         )
         save.setEnabled(not problem)
-        save.clicked.connect(lambda: self._on_save([draft.choice() for draft in drafts]))
+        save.clicked.connect(lambda: self._on_save(self._draft.choices()))
         buttons = [save, _forget_button(theme, self._finance, tr("Annuler"))]
         if self._statement.columns and not self._draft.shows_columns:
             columns = quiet_button(theme, tr("Iris a mal lu ?"))
@@ -818,6 +850,7 @@ class _LinesCard(Card):
         theme: Theme,
         draft: PartDraft,
         ranks: Sequence[int],
+        packet: int,
         make_head: Callable[[], QWidget],
         on_change: Callable[[], None],
     ) -> None:
@@ -827,6 +860,7 @@ class _LinesCard(Card):
             theme: Thème actif.
             draft: Ce que la personne décide pour ce compte.
             ranks: Rang de ces lignes dans le relevé.
+            packet: Combien en montrer d'abord, puis à chaque demande.
             make_head: Construit leur titre, refait après chaque réponse.
             on_change: Appelé quand ce qui sera enregistré change.
         """
@@ -836,7 +870,7 @@ class _LinesCard(Card):
         self._head = make_head()
         self._layout.addWidget(self._head)
         self._layout.addWidget(
-            PagedList(theme, ranks, lambda index: _Line(theme, draft, index, self._update))
+            PagedList(theme, ranks, lambda index: _Line(theme, draft, index, self._update), packet)
         )
 
     def _update(self) -> None:

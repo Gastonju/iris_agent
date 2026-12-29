@@ -505,6 +505,21 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "De l'argent reçu": "Money received",
     "Des achats": "Purchases",
+    "Ce fichier a {total} comptes : Iris ne montre que les {shown} premiers.": (
+        "This file has {total} accounts: Iris only shows the first {shown}."
+    ),
+    "{n} compte ne sera donc pas enregistré. Importe plutôt un relevé par compte.": (
+        "So {n} account won't be saved. Import one statement per account instead."
+    ),
+    "{n} comptes ne seront donc pas enregistrés. Importe plutôt un relevé par compte.": (
+        "So {n} accounts won't be saved. Import one statement per account instead."
+    ),
+    "{n} autre colonne n'est pas montrée ici : Iris ne s'en sert pas.": (
+        "{n} other column isn't shown here: Iris doesn't use it."
+    ),
+    "{n} autres colonnes ne sont pas montrées ici : Iris ne s'en sert pas.": (
+        "{n} other columns aren't shown here: Iris doesn't use them."
+    ),
     "Montants positifs de ce relevé": "Positive amounts on this statement",
     "Sur ce relevé, 03/04, c'est :": "On this statement, 03/04 is:",
     "Le 4 mars": "4 March",

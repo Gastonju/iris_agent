@@ -374,6 +374,23 @@ class TestDestination:
         _press(desk, window, "Enregistrer 2 opérations")
         assert REFUSED not in shown_text(window) and len(finance.ledger.operations) == 2
 
+    def test_a_file_with_too_many_accounts_saves_only_what_it_shows(self, desk: Desk) -> None:
+        """La personne a pris le compte des autres pour le sien."""
+        rows = [f"Compte {at};13/11/2026;ACHAT {at};-1,50" for at in range(14)]
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, "\n".join(["Tiers;Date;Libellé;Montant EUR", *rows]))
+        _press(desk, window, "Iris a mal lu ?")
+        pick(window, "Rôle de la colonne : Tiers", "Nom ou numéro du compte")
+        _press(desk, window, "Lire avec ces colonnes")
+        said = shown_text(window)
+        assert "Ce fichier a 14 comptes : Iris ne montre que les 12 premiers." in said
+        _press(desk, window, "Enregistrer 12 opérations")
+        assert [account.name for account in finance.accounts] == [
+            f"Compte {at}" for at in range(12)
+        ]
+        assert len(finance.ledger.operations) == 12 and not finance.ledger.refused
+
     def test_giving_up_a_reading_forgets_the_file(self, desk: Desk) -> None:
         finance = desk.open()
         window = _open(finance)

@@ -23,6 +23,7 @@ from modules.finance_tracker.entities.bank_statement import (
 from shared.bookkeeping import PartChoice
 from shared.i18n.finance_texts import FINANCE_TEXTS
 from shared.launcher import finance_draft, finance_import, finance_words
+from shared.launcher.finance_draft import MOST_ACCOUNTS
 from shared.launcher.finance_page import ROWS_SHOWN
 from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.finance_words import DOUBT_TEXTS, TABS, amount_text
@@ -230,6 +231,41 @@ class TestDestination:
             PartChoice("main", "Compte courant", "EUR", {0: Decimal("-3.20")}),
             PartChoice("dollars", "Compte en dollars", "USD", {0: Decimal("42.10")}),
         )
+
+    @pytest.mark.parametrize(
+        ("count", "text"),
+        [
+            (13, "1 compte ne sera donc pas enregistré."),
+            (40, "28 comptes ne seront donc pas enregistrés."),
+        ],
+    )
+    def test_a_file_with_too_many_accounts_shows_the_first_ones(
+        self, count: int, text: str
+    ) -> None:
+        """C'est sans doute une colonne mal choisie, et tout montrer figerait la fenêtre."""
+        parts = [part(replace(BAKERY, label=f"ACHAT {at}"), name=f"C{at}") for at in range(count)]
+        screen = _review(statement(*parts), FakeFinance(accounts=(), state="empty"))
+        said = shown_text(screen)
+        title = f"Ce fichier a {count} comptes : Iris ne montre que les {MOST_ACCOUNTS} premiers."
+        assert said.index(title) < said.index(text) < said.index("Où enregistrer ces opérations ?")
+        assert "ACHAT 11" in said and "ACHAT 12" not in said
+        choices = _saved(screen)
+        # Le module attend une réponse pour chacun, même s'il n'est pas montré.
+        assert [choice.name for choice in choices[:12]] == [f"C{at}" for at in range(12)]
+        assert choices[12:] == (PartChoice("", "", "", {}),) * (count - 12)
+
+    def test_every_account_is_shown_when_there_are_few(self) -> None:
+        parts = [part(BAKERY, name=f"C{at}") for at in range(MOST_ACCOUNTS)]
+        said = shown_text(_review(statement(*parts)))
+        assert said.count("Où enregistrer ces opérations ?") == MOST_ACCOUNTS
+        assert "Iris ne montre que" not in said
+
+    def test_every_account_of_a_connected_bank_is_shown(self) -> None:
+        """Le module ne propose plus jamais celui d'une banque qui est resté sans réponse."""
+        parts = [part(BAKERY, name=f"C{at}", bank_ids=(f"id-{at}",)) for at in range(20)]
+        said = shown_text(_review(statement(*parts)))
+        assert said.count("Où enregistrer ces opérations ?") == 20
+        assert "Iris ne montre que" not in said
 
 
 # ─── Les totaux ───────────────────────────────────────────────────────────────
@@ -717,6 +753,16 @@ class TestLines:
         kept = _saved(screen)[0].kept
         assert set(kept) == set(range(3000)) - {3}
 
+    def test_several_accounts_share_the_first_lines(self) -> None:
+        """Douze listes de cinquante lignes figeraient la fenêtre."""
+        first = date(2026, 1, 1)
+        lines = [found(first + timedelta(days=rank), f"L{rank}", "-1.10") for rank in range(50)]
+        parts = [part(*lines, name=f"C{at}") for at in range(5)]
+        screen = _review(statement(*parts))
+        assert button_texts(screen).count("Voir plus (40)") == len(parts)
+        switches = [s for s in screen.findChildren(ToggleSwitch) if s.accessibleName()[7:8] == "L"]
+        assert len(switches) == ROWS_SHOWN
+
     def test_the_next_lines_come_on_demand(self) -> None:
         first = date(2026, 1, 1)
         lines = [found(first + timedelta(days=rank), f"L{rank}", "-1.10") for rank in range(80)]
@@ -822,6 +868,35 @@ class TestReading:
         _press(screen, READ_AGAIN)
         assert "même rôle" not in shown_text(screen)
         assert _asked(screen) == [("choose_columns", ("day", "detail", "detail", "debit"))]
+
+    def test_a_file_with_many_columns_shows_the_useful_ones(self) -> None:
+        """Celles qui servent, puis les premières remplies, dans l'ordre du fichier."""
+        columns = (
+            *(Column(f"Vide {at}", (), ColumnRole.IGNORED) for at in range(10)),
+            *(Column(f"Info {at}", ("x",), ColumnRole.IGNORED) for at in range(30)),
+            *COLUMNS,
+        )
+        screen = _review(statement(THREE, columns=columns))
+        _press(screen, "Iris a mal lu ?")
+        shown = [
+            button.accessibleName().removeprefix("Rôle de la colonne : ")
+            for button in screen.findChildren(QPushButton)
+            if button.isVisibleTo(screen) and button.accessibleName().startswith("Rôle")
+        ]
+        assert shown == [*(f"Info {at}" for at in range(21)), "Date", "Libellé", "Montant"]
+        said = shown_text(screen)
+        assert "19 autres colonnes ne sont pas montrées ici : Iris ne s'en sert pas." in said
+        _press(screen, READ_AGAIN)
+        ((_name, roles),) = _asked(screen)
+        assert roles == ("ignored",) * 40 + ("day", "label", "amount")
+
+    def test_one_column_too_many_is_said_too(self) -> None:
+        more = tuple(Column(f"Info {at}", ("x",), ColumnRole.IGNORED) for at in range(22))
+        screen = _review(statement(columns=(*COLUMNS, *more)))
+        said = shown_text(screen)
+        assert "1 autre colonne n'est pas montrée ici : Iris ne s'en sert pas." in said
+        few = _review(statement(columns=(*COLUMNS, *more[1:])))
+        assert "montrée ici" not in shown_text(few)
 
     def test_columns_can_be_corrected_without_losing_the_answers(self) -> None:
         finance = two_months()

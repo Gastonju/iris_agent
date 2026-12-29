@@ -31,6 +31,8 @@ NO_CURRENCY = "Choisis la devise de ce compte."
 NO_NAME = "Donne un nom à ce compte."
 # « Nouveau compte », puis « Ne pas garder ce compte », parmi les comptes où enregistrer.
 NEW_ACCOUNT, LEFT_OUT = "", "-"
+# Au-delà, la fenêtre se fige, et ce sont sans doute les comptes des autres.
+MOST_ACCOUNTS = 12
 
 
 class StatementDraft:
@@ -41,7 +43,8 @@ class StatementDraft:
 
     Attributes:
         statement: Le relevé, `None` s'il n'y en a pas.
-        parts: Ses réponses, une par compte du relevé.
+        parts: Ses réponses, une par compte montré.
+        not_shown: Combien de comptes du relevé ne sont pas montrés : ils ne seront pas gardés.
         roles: Rôle de chaque colonne, choisi ou proposé.
         shows_columns: Vrai si les colonnes sont montrées.
     """
@@ -55,6 +58,7 @@ class StatementDraft:
         self._finance = finance
         self.statement: BankStatementItem | None = None
         self.parts: list[PartDraft] = []
+        self.not_shown = 0
         self.roles: list[str] = []
         self.shows_columns = False
         self._follow()
@@ -74,18 +78,26 @@ class StatementDraft:
                     part.choose_account(part.account)
             return
         self.statement = statement
-        self.parts, self.roles = [], []
+        self.parts, self.not_shown, self.roles = [], 0, []
         if statement is not None:
-            usual = statement.layout.currency
+            usual, parts = statement.layout.currency, statement.parts
+            if not any(part.bank_ids for part in parts):
+                # Celui d'une banque connectée ne serait plus jamais proposé, faute de réponse.
+                parts = parts[:MOST_ACCOUNTS]
             self.parts = [
-                PartDraft(self._finance, rank, part, usual)
-                for rank, part in enumerate(statement.parts)
+                PartDraft(self._finance, rank, part, usual) for rank, part in enumerate(parts)
             ]
+            self.not_shown = len(statement.parts) - len(parts)
             self.roles = [column.role for column in statement.columns]
         for part, old in zip(self.parts, before, strict=False):
             part.answer_like(old)
         # Si Iris n'a rien compris, la personne les choisit. Sinon, elles sont derrière un bouton.
         self.shows_columns = not self.parts
+
+    def choices(self) -> list[PartChoice]:
+        """Ce qui est demandé au module : une réponse par compte, même s'il n'est pas montré."""
+        nothing = PartChoice(NEW_ACCOUNT, "", "", {})
+        return [*(part.choice() for part in self.parts), *[nothing] * self.not_shown]
 
 
 class PartDraft:
