@@ -10,7 +10,8 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 import pytest
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QLabel,
@@ -210,6 +211,26 @@ def test_an_exam_takes_the_day_picked_in_the_calendar() -> None:
     assert page._date.text() == "lun. 18 janv. 2027"
     _click(page, "Ajouter")
     assert todo.items == [Item(1, "Partiel", TaskKind.EXAM, date(2027, 1, 18))]
+
+
+@pytest.mark.parametrize("last_key", [Qt.Key.Key_Return, Qt.Key.Key_Escape])
+def test_a_day_chosen_with_the_keyboard_is_the_one_shown_and_added(last_key: Qt.Key) -> None:
+    todo = FakeTodo()
+    page = _page(todo)
+    page.window().show()
+    _write(page, "Partiel")
+    _click(page, "Autre date")
+    page._date.date = date(2027, 1, 18)
+    QTest.keyClick(page._date, Qt.Key.Key_Space)
+    # Une semaine et un jour plus tard.
+    for key in (Qt.Key.Key_Down, Qt.Key.Key_Right, last_key):
+        opened = QApplication.activePopupWidget()
+        assert opened is not None
+        QTest.keyClick(opened.windowHandle(), key)
+    assert QApplication.activePopupWidget() is None
+    assert page._date.text() == "mar. 26 janv. 2027"
+    _click(page, "Ajouter")
+    assert todo.items == [Item(1, "Partiel", TaskKind.TASK, date(2027, 1, 26))]
 
 
 def test_an_empty_title_adds_nothing() -> None:

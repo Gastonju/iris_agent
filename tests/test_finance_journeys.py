@@ -12,6 +12,8 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QLineEdit, QPushButton, QWidget
 
 from modules.finance_tracker.entities.ledger import Ledger
@@ -22,6 +24,7 @@ from shared.launcher import (
     finance_screen,
 )
 from shared.launcher.finance_words import PROBLEM_TEXTS
+from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
 from tests._finance import ledger, operation
 from tests._finance_desk import FIRST_FILE, SECOND_FILE, Desk
@@ -177,6 +180,28 @@ def test_the_first_click_after_a_budget_is_never_lost(
     else:
         opened = {"Les classer →": "Opérations"}.get(elsewhere, elsewhere)
         assert shown_button(person.screen, opened).isChecked()
+
+
+@pytest.mark.parametrize("last_key", [Qt.Key.Key_Return, Qt.Key.Key_Escape])
+def test_a_due_date_is_added_with_the_keyboard_only(person: Person, last_key: Qt.Key) -> None:
+    person.clicks("Échéances")
+    person.clicks("Ajouter une échéance")
+    type_in(named(person.screen, QLineEdit, "Nom"), "Cantine", is_done=False)
+    person.picks("Devise", "Euro")
+    day = named(person.screen, DateButton, "Date")
+    QTest.keyClick(day, Qt.Key.Key_Space)
+    # Le 29 décembre, plus une semaine et deux jours.
+    for key in (Qt.Key.Key_Down, Qt.Key.Key_Right, Qt.Key.Key_Right, last_key):
+        opened = QApplication.activePopupWidget()
+        assert opened is not None
+        QTest.keyClick(opened.windowHandle(), key)
+        settle()
+    assert QApplication.activePopupWidget() is None
+    assert day.text() == "jeu. 7 janv. 2027"
+    type_in(named(person.screen, QLineEdit, "Montant, si tu le connais"), "212,40")
+    (due,) = person.finance.dues
+    assert (due.name, due.day, due.amount) == ("Cantine", date(2027, 1, 7), Decimal("212.4"))
+    assert "Cantine\n7 janvier 2027 · dans 9 jours\n212,40 €" in person.sees
 
 
 def test_everything_can_be_erased_after_the_last_account(person: Person) -> None:

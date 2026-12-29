@@ -114,6 +114,17 @@ def test_moving_the_start_keeps_the_length(window: QWidget) -> None:
     assert moved.span == (datetime(2027, 1, 20, 23), datetime(2027, 1, 21, 0, 30), False)
 
 
+def test_a_start_chosen_with_the_keyboard_keeps_the_length(window: QWidget) -> None:
+    def _act(form: _EventForm) -> None:
+        # Les flèches changent le jour choisi, sans aucun clic.
+        form._starts._day.calendar.setSelectedDate(QDate(2027, 1, 11))
+        _click(form, "Enregistrer")
+
+    moved = _ask(window, COURSE, _act)
+    assert moved is not None
+    assert moved.span == (datetime(2027, 1, 11, 9), datetime(2027, 1, 11, 10, 30), False)
+
+
 def test_an_end_before_the_start_is_refused(window: QWidget) -> None:
     def _act(form: _EventForm) -> None:
         form._ends._time.setTime(QTime(8, 0))
