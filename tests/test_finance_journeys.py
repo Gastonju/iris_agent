@@ -29,7 +29,15 @@ from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
 from tests._finance import ledger, operation
 from tests._finance_desk import FIRST_FILE, SECOND_FILE, Desk
-from tests._finance_screen import button_texts, click, named, open_screen, settle, type_in
+from tests._finance_screen import (
+    button_texts,
+    click,
+    named,
+    open_screen,
+    settle,
+    skip_without_letters,
+    type_in,
+)
 from tests._portfolio import pick, shown_button, shown_text
 
 _WELCOME = "Vois où part ton argent"
@@ -160,6 +168,8 @@ def test_an_erased_transaction_does_not_come_back(person: Person) -> None:
 def test_the_first_click_after_a_budget_is_never_lost(
     person: Person, monkeypatch: pytest.MonkeyPatch, elsewhere: str, budgets: dict[str, str]
 ) -> None:
+    # Plus larges, les chiffres du haut passent sur deux lignes, et le bouton descend sous le doigt.
+    skip_without_letters()
     person.open(ledger(operation(date(2026, 12, 5), "ZORGLUB SARL", "-31.60")))
     person.clicks("Budget")
     for name, amount in budgets.items():

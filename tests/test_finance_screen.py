@@ -79,6 +79,7 @@ from tests._finance_screen import (
     open_screen,
     part,
     settle,
+    skip_without_letters,
     statement,
     two_months,
     type_in,
@@ -1683,10 +1684,11 @@ class _Catalogue(dict[str, str]):
 
 @pytest.mark.parametrize("theme", sorted(THEMES))
 def test_the_whole_screen_in_english(theme: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # La langue d'abord : un écran qu'un autre essai a laissé ouvert se retraduit à ce moment-là.
+    translator.set_language("en")
     source = sys.modules[translator.__module__]
     catalogue = _Catalogue(source._CATALOGS["en"])
     monkeypatch.setattr(source, "_CATALOGS", {"en": catalogue})
-    translator.set_language("en")
     finance = full_year()
     finance.last_saved, finance.missing[DECEMBER] = 3, ("Livret",)
     finance.silent_accounts = [SilentAccount("Livret", date(2026, 10, 26))]
@@ -1733,6 +1735,7 @@ def test_deleting_an_old_page_leaves_nothing_behind() -> None:
 
 
 def test_a_very_long_label_never_widens_the_page() -> None:
+    skip_without_letters()
     account = Account("main", "C" * 60, "EUR")
     finance = FakeFinance([line(date(2026, 12, 2), "X" * 140, "-4.00")], accounts=(account,))
     finance.silent_accounts = [SilentAccount(account.name, DECEMBER)]

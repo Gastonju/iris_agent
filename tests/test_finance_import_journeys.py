@@ -38,7 +38,7 @@ from shared.launcher.widgets import ToggleSwitch, scroll_area_of
 from shared.ui_theme.theme import theme_manager
 from tests._finance import TODAY, found, ledger, operation
 from tests._finance_desk import Desk
-from tests._finance_screen import named, type_in
+from tests._finance_screen import named, skip_without_letters, type_in
 from tests._portfolio import pick, shown_button, shown_text
 
 # Ni jour après le 12, ni centimes : rien ne dit si « 03/04 » est le 3 avril ou le 4 mars.
@@ -463,6 +463,7 @@ class TestLines:
     @pytest.mark.parametrize("size", [(1180, 900), (980, 680)], ids=["ordinaire", "petite"])
     def test_saving_needs_no_scrolling(self, desk: Desk, size: tuple[int, int]) -> None:
         """Soixante achats sans signe : le bouton était presque huit écrans plus bas."""
+        skip_without_letters()
         days = [date(2026, 10, 1) + timedelta(days=rank) for rank in range(60)]
         rows = [f"{day:%d/%m/%Y};CARTE GARAGE VULCAIN;80,50;EUR" for day in days]
         finance = desk.open(ledger())

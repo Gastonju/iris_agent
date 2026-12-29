@@ -1,13 +1,12 @@
 """Tests de la lecture d'un relevé en PDF. Tous sont inventés, disposés comme ceux des banques."""
 
-import time
 from datetime import date
 from pathlib import Path
-from threading import Thread
 
 import pytest
 from PySide6.QtPdf import QPdfDocument, QPdfSearchModel
 
+from shared.pdf_text import pdf_words
 from shared.pdf_text.pdf_file import PdfError, PdfProblem
 from shared.pdf_text.pdf_table import read_pdf_table
 from shared.pdf_text.pdf_words import TooManyPagesError, read_words
@@ -396,17 +395,23 @@ def test_a_file_too_long_is_refused_whole(tmp_path: Path, monkeypatch: pytest.Mo
     assert error.value.problem is FileProblem.TOO_LONG
 
 
-def test_a_letter_without_a_place_stays_in_its_label(tmp_path: Path) -> None:
+def test_a_letter_without_a_place_stays_in_its_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     page = (
         table_row(740, (40, "Date"), (90, "Libelle"), (-520, "Montant")),
-        table_row(720, (40, "03/12/2026"), (90, "Boulangerie € Port"), (-520, "-4,10")),
+        table_row(720, (40, "03/12/2026"), (90, "Boulangerie X Port"), (-520, "-4,10")),
     )
-    path = write_pdf(tmp_path / "releve.pdf", "\n".join(page))
-    # Sous le code de « € », une lettre que Qt ne sait pas retrouver dans une page.
-    encoding = b"<< /BaseEncoding /WinAnsiEncoding /Differences [128 /uni01C5] >>"
-    path.write_bytes(path.read_bytes().replace(b"/WinAnsiEncoding", encoding))
+    places = pdf_words._places
 
-    assert read_pdf_table(path, TODAY, 60)[1] == ["03/12/2026", "Boulangerie \u01c5 Port", "-4,10"]
+    # Qt ne retrouve pas dans la page des lettres rares, pas les mêmes d'un système à l'autre.
+    def lost(document: QPdfDocument, page: int, text: str) -> dict[int, tuple[float, ...]]:
+        found = places(document, page, text)
+        return {rank: box for rank, box in found.items() if text[rank] != "X"}
+
+    monkeypatch.setattr(pdf_words, "_places", lost)
+
+    assert _read(tmp_path, page)[1] == ["03/12/2026", "Boulangerie X Port", "-4,10"]
 
 
 # ─── Une page dense, et la fenêtre pendant ce temps ───────────────────────────
@@ -467,16 +472,24 @@ def test_a_page_too_dense_is_refused_whole_and_at_once(
     assert read == [0]
 
 
-def test_the_window_works_while_a_statement_is_read(tmp_path: Path) -> None:
+def test_the_window_gets_a_turn_after_each_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Qt garde le verrou de Python pendant qu'il cherche : sans pause, la fenêtre se figerait.
     path = write_pdf(tmp_path / "releve.pdf", _dense_page(40))
-    reading = Thread(target=read_words, args=(path, 60))
-    gestures = 0
+    seen: list[str] = []
+    whole, search = QPdfDocument.getAllText, QPdfSearchModel.resultsOnPage
+    monkeypatch.setattr(
+        QPdfDocument, "getAllText", lambda pdf, page: seen.append("question") or whole(pdf, page)
+    )
+    monkeypatch.setattr(
+        QPdfSearchModel,
+        "resultsOnPage",
+        lambda model, page: seen.append("question") or search(model, page),
+    )
+    monkeypatch.setattr(pdf_words.time, "sleep", lambda seconds: seen.append(f"pause {seconds}"))
 
-    reading.start()
-    while reading.is_alive():
-        # Comme le fil de la fenêtre, qui rend et reprend sans cesse le verrou de Python.
-        time.sleep(0)
-        gestures += 1
+    read_words(path, 60)
 
-    # Sans pause entre deux questions à Qt, il n'en passe que quelques centaines.
-    assert gestures > 2_000
+    # Le texte de la page, puis une question par sorte de signe.
+    assert len(seen) > 20 and seen == ["question", "pause 0.001"] * (len(seen) // 2)

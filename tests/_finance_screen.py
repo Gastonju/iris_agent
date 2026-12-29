@@ -15,8 +15,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TypeVar
 
+import pytest
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QFontDatabase, QKeyEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QWidget
 
@@ -512,6 +513,15 @@ def type_in(field: QLineEdit, text: str, *, is_done: bool = True) -> None:
         QApplication.sendEvent(field, key)
     if is_done:
         QTest.keyClick(field, Qt.Key.Key_Return)
+
+
+def skip_without_letters() -> None:
+    """Saute un essai de tailles quand Qt n'a aucune police : ses carrés sont bien plus larges.
+
+    C'est le cas sous Windows, hors écran, sans `QT_QPA_FONTDIR` : ainsi sur GitHub.
+    """
+    if not QFontDatabase.families():
+        pytest.skip("tailles vérifiables seulement avec de vraies lettres")
 
 
 def settle() -> None:
