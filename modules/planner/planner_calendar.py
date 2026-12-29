@@ -1,4 +1,4 @@
-"""Le calendrier d'Iris : agendas importés ou lus en ligne, et export des tâches."""
+"""Le calendrier d'Iris : agendas importés ou lus en ligne, évènements ajoutés, et export."""
 
 from __future__ import annotations
 
@@ -113,9 +113,10 @@ class PlannerCalendar:
             ValueError: Ce n'est pas un agenda, ou il est trop gros.
         """
         # Chargé ici : ses bibliothèques retarderaient d'une demi-seconde le démarrage d'Iris.
-        from modules.planner.calendar_file import read_agendas
+        from modules.planner.calendar_file import read_agendas, uid_of
 
         own_uids = {task.uid for task in self._tasks.all()}
+        own_uids |= {uid_of(event) for event in self._own_events()}
         return read_agendas(path, date.today(), own_uids)
 
     def keep(self, agenda: Agenda) -> None:
@@ -130,7 +131,10 @@ class PlannerCalendar:
             _delete_file(connection, name)
 
     def keep_account(self, account: str, agendas: Sequence[Agenda]) -> None:
-        """Remplace tout ce qui vient d'un compte en ligne. Aucun agenda : le compte est vidé."""
+        """Remplace tout ce qui vient d'un compte en ligne. Aucun agenda : le compte est vidé.
+
+        Un évènement ajouté dans Iris, puis retrouvé dans ce compte, ne reste que dans le compte.
+        """
         if not agendas and not self._db.exists:
             return
         with self._db.connection() as connection:
@@ -155,17 +159,20 @@ class PlannerCalendar:
                     if event.key is not None and event.tells_guests
                 ],
             )
+            _drop_own_copies(connection, account)
 
     def add(self, event: Event, account: str = "") -> None:
         """Ajoute un évènement que l'utilisateur vient de demander.
 
         Args:
             event: Évènement. Dans un compte en ligne, il y est déjà et sa `key` le dit.
-            account: Place de ce compte. Vide : l'évènement n'existe que dans Iris.
+            account: Place de ce compte, dont la copie remplace celle d'Iris. Vide : l'évènement
+                n'existe que dans Iris.
         """
         with self._db.connection() as connection:
             if account:
                 _insert_online(connection, account, event)
+                _drop_own_copies(connection, account)
             else:
                 _insert_file(connection, OWN_AGENDA, [event])
 
@@ -195,7 +202,7 @@ class PlannerCalendar:
                 _insert_online(connection, key.account, after)
 
     def export(self, path: Path) -> int:
-        """Écrit les tâches datées qui restent à faire dans un fichier .ics.
+        """Écrit dans un fichier .ics les tâches datées à faire et les évènements ajoutés dans Iris.
 
         Returns:
             Leur nombre. À 0, aucun fichier n'est créé.
@@ -203,9 +210,31 @@ class PlannerCalendar:
         Raises:
             OSError: Le fichier ne peut pas être écrit.
         """
-        from modules.planner.calendar_file import write_tasks
+        from modules.planner.calendar_file import write_dates
 
-        return write_tasks(path, self._tasks.all(), datetime.now().astimezone())
+        now = datetime.now().astimezone()
+        return write_dates(path, self._tasks.all(), self._own_events(), now)
+
+    def _own_events(self) -> tuple[Event, ...]:
+        """Évènements ajoutés dans Iris et qui n'existent que là, une seule fois chacun."""
+        if not self._db.exists:
+            return ()
+        with self._db.connection() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT title, place, starts, ends, is_all_day FROM events"
+                " WHERE account = ? AND agenda = ? ORDER BY starts, ends, title",
+                (_FILES, OWN_AGENDA),
+            ).fetchall()
+        return tuple(
+            Event(
+                title,
+                place,
+                datetime.fromisoformat(starts),
+                datetime.fromisoformat(ends),
+                bool(is_all_day),
+            )
+            for title, place, starts, ends, is_all_day in rows
+        )
 
 
 def _delete_file(connection: sqlite3.Connection, name: str) -> None:
@@ -223,6 +252,20 @@ def _insert_online(connection: sqlite3.Connection, account: str, event: Event) -
     connection.execute(
         "INSERT INTO online_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (account, *_key_columns(event), *_columns(event)),
+    )
+
+
+def _drop_own_copies(connection: sqlite3.Connection, account: str) -> None:
+    """Retire d'Iris les évènements que ce compte a aussi : supprimés là-bas, ils reviendraient.
+
+    Sauf ceux d'un agenda en lecture seule : l'utilisateur n'y décide de rien.
+    """
+    connection.execute(
+        "DELETE FROM events WHERE account = ? AND agenda = ?"
+        " AND (title, place, starts, ends, is_all_day) IN"
+        " (SELECT title, place, starts, ends, is_all_day FROM online_events"
+        " WHERE account = ? AND event_id <> '')",
+        (_FILES, OWN_AGENDA, account),
     )
 
 

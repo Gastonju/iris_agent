@@ -23,7 +23,7 @@ from modules.planner.adapters.google_agenda import GOOGLE_API_URL, GoogleAgenda
 from modules.planner.adapters.outlook_agenda import OUTLOOK_API_URL, OutlookAgenda
 from modules.planner.adapters.provider import GOOGLE, OUTLOOK, Identity, Provider, read_identities
 from modules.planner.adapters.sign_in import SignInRefusedError, sign_in
-from modules.planner.adapters.web_api import WebApi, network
+from modules.planner.adapters.web_api import WebApi, network, text
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.sync_memory import SyncMemory
@@ -229,7 +229,7 @@ class AgendaSync(QObject):
         self._run(_work)
 
     def add_event(self, event: Event, on_saved: Callable[[Saved], None]) -> None:
-        """Ajoute un évènement au premier compte connecté, ou dans Iris seulement s'il n'y en a pas.
+        """Ajoute un évènement dans Iris, puis au premier compte connecté, qui le garde à sa place.
 
         À n'appeler que si l'utilisateur vient de le demander.
 
@@ -239,16 +239,19 @@ class AgendaSync(QObject):
         """
         event = replace(
             event,
-            title=event.title[:MAX_TITLE_CHARS],
-            place=event.place[:MAX_TITLE_CHARS],
+            # Nettoyés comme à la lecture d'un compte : `keep_account` y cherche les mêmes.
+            title=text(event.title, MAX_TITLE_CHARS),
+            place=text(event.place, MAX_TITLE_CHARS),
             key=None,
             tells_guests=False,
         )
+        # D'abord dans Iris : elle peut être fermée avant que le compte réponde.
+        is_kept = self._add_here(event)
         link = next((link for link in self._links.values() if link.access.is_signed_in), None)
         if link is None:
-            on_saved(self._add_here(event, Saved.EVERYWHERE))
+            on_saved(Saved.EVERYWHERE if is_kept else Saved.NOWHERE)
             return
-        turn = link.turn
+        turn, kept = link.turn, Saved.ONLY_HERE if is_kept else Saved.NOWHERE
 
         def _work() -> None:
             added = None
@@ -257,7 +260,7 @@ class AgendaSync(QObject):
                     added = add_event(link.online, link.memory_of, event)
             except Exception as error:
                 logger.warning("Évènement non ajouté à %s : %s.", link.key, _name(error))
-            self._next.emit(partial(self._event_added, link, turn, event, added, on_saved))
+            self._next.emit(partial(self._event_added, link, turn, added, kept, on_saved))
 
         self._run(_work)
 
@@ -265,32 +268,28 @@ class AgendaSync(QObject):
         self,
         link: Link,
         turn: int,
-        event: Event,
         added: Event | None,
+        kept: Saved,
         on_saved: Callable[[Saved], None],
     ) -> None:
         # L'accès est peut-être perdu, ou le compte a changé entre-temps.
         self._soon.start(_AFTER_TASK_MS)
         if added is None or link.turn != turn:
-            on_saved(self._add_here(event, Saved.ONLY_HERE))
+            on_saved(kept)
             return
-        try:
-            self._calendar.add(added, link.key)
-        except sqlite3.Error as error:
-            # Il est dans le compte : la prochaine lecture le ramènera.
-            logger.warning("Évènement ajouté non enregistré : %s.", type(error).__name__)
-        self.changed.emit()
+        # Même refusé par le disque, il est dans le compte : la prochaine lecture le ramènera.
+        self._add_here(added, link.key)
         on_saved(Saved.EVERYWHERE)
 
-    def _add_here(self, event: Event, saved: Saved) -> Saved:
-        """Range un évènement dans Iris, et rend `saved`, ou `NOWHERE` si le disque refuse."""
+    def _add_here(self, event: Event, account: str = "") -> bool:
+        """Range un évènement (voir `PlannerCalendar.add`). Rend faux si le disque refuse."""
         try:
-            self._calendar.add(event)
+            self._calendar.add(event, account)
         except sqlite3.Error as error:
             logger.warning("Évènement non enregistré : %s.", type(error).__name__)
-            return Saved.NOWHERE
+            return False
         self.changed.emit()
-        return saved
+        return True
 
     def _event_sent(
         self,

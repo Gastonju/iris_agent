@@ -151,8 +151,11 @@ def identifier(answer: Mapping[str, Any]) -> str:
 
 
 def text(value: object, max_chars: int) -> str:
-    """Texte sur une ligne, sans caractère invisible, vide s'il manque."""
+    """Texte sur une ligne, sans caractère invisible, vide s'il manque.
+
+    Le nettoyer une deuxième fois n'y change rien : un titre envoyé puis relu reste le même.
+    """
     if not isinstance(value, str):
         return ""
-    line = " ".join(value.split())
-    return "".join(char for char in line if char.isprintable())[:max_chars].strip()
+    seen = "".join(char for char in value if char.isprintable() or char.isspace())
+    return " ".join(seen.split())[:max_chars].strip()

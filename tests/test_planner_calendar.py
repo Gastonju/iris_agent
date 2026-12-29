@@ -6,11 +6,13 @@ import sqlite3
 import subprocess
 import sys
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from modules.planner.calendar_file import write_dates
 from modules.planner.planner_calendar import PlannerCalendar
 from modules.planner.planner_db import PlannerDb
 from modules.planner.task_list import TaskList
@@ -143,6 +145,72 @@ def test_an_event_added_in_iris_can_be_changed_and_removed(calendar: PlannerCale
     assert [event.title for event in _all(calendar)] == ["Macro"]
 
 
+def test_the_copy_of_the_account_takes_the_place_of_the_one_in_iris(
+    calendar: PlannerCalendar,
+) -> None:
+    calendar.add(_event(5))
+    calendar.add(_event(6))
+    calendar.add(_online(_event(5), "n1"), "google")
+    assert calendar.agendas() == ((OWN_AGENDA, 1),)
+    added, other = _all(calendar)
+    assert added == replace(_event(5), key=EventKey("a", "n1", "google"))
+    assert other.key == EventKey(OWN_AGENDA, "", FILE_ACCOUNT)
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        "CREATE TRIGGER full BEFORE INSERT ON online_events BEGIN SELECT RAISE(ABORT, 'full'); END",
+        "CREATE TRIGGER full BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'full'); END",
+    ],
+)
+def test_a_full_disk_leaves_the_copy_in_iris_alone(
+    db: PlannerDb, calendar: PlannerCalendar, refusal: str
+) -> None:
+    calendar.add(_event(5))
+    with db.connection() as connection:
+        connection.execute(refusal)
+    with pytest.raises(sqlite3.Error):
+        calendar.add(_online(_event(5), "n1"), "google")
+    assert calendar.agendas() == ((OWN_AGENDA, 1),)
+    assert [event.key for event in _all(calendar)] == [EventKey(OWN_AGENDA, "", FILE_ACCOUNT)]
+
+
+def test_an_event_found_in_the_account_leaves_iris(calendar: PlannerCalendar) -> None:
+    """Supprimé du compte, il reviendrait par la copie d'Iris."""
+    calendar.keep(Agenda("Cours", (_event(7),)))
+    for day in (5, 6, 7):
+        calendar.add(_event(day))
+    found = [_online(_event(day), f"e{day}") for day in (5, 7)]
+    calendar.keep_account("google", [Agenda("Iris", tuple(found))])
+    # Un agenda importé, lui, reste entier.
+    assert calendar.agendas() == ((OWN_AGENDA, 1), ("Cours", 1))
+    assert [event.starts.day for event in _all(calendar)] == [5, 6, 7]
+    calendar.keep_account("google", [Agenda("Iris", (found[1],))])
+    assert [event.starts.day for event in _all(calendar)] == [6, 7]
+
+
+@pytest.mark.parametrize(
+    "difference",
+    [
+        {"title": "Micro"},
+        {"place": "Amphi C"},
+        {"starts": datetime(2027, 1, 5, 8)},
+        {"ends": datetime(2027, 1, 5, 12)},
+        {"is_all_day": True},
+        # Agenda en lecture seule : celui d'un autre, qui peut l'en retirer.
+        {"key": None},
+    ],
+)
+def test_only_the_same_event_that_can_be_changed_leaves_iris(
+    calendar: PlannerCalendar, difference: dict[str, Any]
+) -> None:
+    calendar.add(_event(5))
+    online = replace(_online(_event(5), "e5"), **difference)
+    calendar.keep_account("google", [Agenda("Perso", (online,))])
+    assert calendar.agendas() == ((OWN_AGENDA, 1),)
+
+
 def test_a_read_only_event_stays(calendar: PlannerCalendar) -> None:
     calendar.keep_account("google", [Agenda("Fériés", (_event(5),))])
     with pytest.raises(ValueError, match="lecture seule"):
@@ -192,6 +260,49 @@ def test_exported_tasks_are_recognised_when_they_come_back(
     tasks.remove(1)
     (agenda,) = calendar.read_file(path)
     assert (agenda.name, [event.title for event in agenda.events]) == ("Iris", ["Examen : Partiel"])
+
+
+def _ahead(days: int, title: str = "Dentiste") -> Event:
+    """Évènement à partir d'aujourd'hui : l'export laisse ceux qui sont finis."""
+    starts = datetime.combine(date.today() + timedelta(days), time(9))
+    return Event(title, "Lyon", starts, starts + timedelta(hours=1), False)
+
+
+def test_only_events_added_in_iris_are_exported(calendar: PlannerCalendar, tmp_path: Path) -> None:
+    path, added = tmp_path / "iris.ics", _ahead(9)
+    calendar.keep(Agenda("Cours", (_ahead(9, "Macro"),)))
+    calendar.keep_account("google", [Agenda("Perso", (_online(_ahead(9, "Réunion"), "e1"),))])
+    calendar.add(_ahead(-2, "Avant-hier"))
+    assert calendar.export(path) == 0 and not path.exists()
+    # Ajouté deux fois, montré une seule fois : il sort une seule fois.
+    calendar.add(added)
+    calendar.add(added)
+    assert calendar.export(path) == 1
+    other = PlannerDb(tmp_path / "autre.db")
+    assert PlannerCalendar(other, TaskList(other)).read_file(path) == (Agenda("Iris", (added,)),)
+
+
+def test_exported_events_are_recognised_when_they_come_back(
+    calendar: PlannerCalendar, tmp_path: Path
+) -> None:
+    path, added = tmp_path / "iris.ics", _ahead(9)
+    day = datetime.combine(date.today() + timedelta(days=5), time())
+    calendar.add(added)
+    calendar.add(Event("Congé", "", day, day + timedelta(days=1), True))
+    assert calendar.export(path) == 2
+    assert calendar.read_file(path) == ()
+    # Supprimé d'Iris, il revient avec le fichier, comme une tâche.
+    calendar.replace_event(replace(added, key=EventKey(OWN_AGENDA, "", FILE_ACCOUNT)), None)
+    assert calendar.read_file(path) == (Agenda("Iris", (added,)),)
+
+
+def test_an_event_over_since_the_export_is_still_recognised(
+    calendar: PlannerCalendar, tmp_path: Path
+) -> None:
+    path, over = tmp_path / "iris.ics", _ahead(-2)
+    calendar.add(over)
+    assert write_dates(path, [], [over], datetime.now().astimezone() - timedelta(days=4)) == 1
+    assert calendar.read_file(path) == ()
 
 
 def test_starting_iris_does_not_load_the_agenda_library() -> None:
