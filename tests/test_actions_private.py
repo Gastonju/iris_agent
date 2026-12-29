@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 import pytest
 from hypothesis import example, given
@@ -197,23 +198,43 @@ def test_what_is_hidden_always_comes_back_letter_for_letter(texts: list[str]) ->
         assert show(hide(text, words), words) == text
 
 
+def _four(of: st.SearchStrategy[Any]) -> st.SearchStrategy[list[Any]]:
+    return st.lists(of, min_size=4, max_size=4)
+
+
+_SIGN = st.sampled_from(list(SEPARATORS.values()))
+# Les huit derniers chiffres d'un numéro, et ce qui sépare ses paires.
+_PAIRS_AND_SIGNS = st.one_of(
+    st.tuples(_four(st.integers(0, 99)), _SIGN.map(lambda sign: [sign] * 4)),
+    # Mélangés, les signes peuvent aussi écrire un jour et une heure : « 01/02/11 12:02 ». Pas
+    # au-delà de 59.
+    st.tuples(_four(st.integers(60, 99)), _four(_SIGN)),
+)
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"⟦[0-9]+⟧|[^0-9]", "", text)
+
+
 @given(
     st.sampled_from(["0", "+33", "0033", "+33 (0)"]),
-    st.integers(100_000_000, 999_999_999),
-    st.lists(st.sampled_from(list(SEPARATORS.values())), min_size=4, max_size=4),
+    st.integers(1, 9),
+    _PAIRS_AND_SIGNS,
     st.sampled_from(["", "Le 30/12/2026 ", "à 20h30 ", "au ", "Table 4, "]),
     st.sampled_from(["", " 20 h", "\n4 personnes", " le 30/12", ", 30/12/26", " demain", "."]),
 )
 def test_no_long_piece_of_a_number_ever_leaves(
-    start: str, line: int, signs: list[str], before: str, after: str
+    start: str, first: int, line: tuple[list[int], list[str]], before: str, after: str
 ) -> None:
     """Pas même sept chiffres de suite, quels que soient ses séparateurs et ce qui l'entoure."""
-    first, *pairs = re.findall(r"^[0-9]|[0-9]{2}", str(line))
-    phone = start + first + "".join(sign + pair for sign, pair in zip(signs, pairs, strict=True))
+    pairs = [f"{sign}{pair:02d}" for pair, sign in zip(*line, strict=True)]
+    phone = f"{start}{first}{''.join(pairs)}"
     text = f"{before}{phone}{after}"
-    left = re.sub(r"⟦[0-9]+⟧|[^0-9]", "", hide(text, private_words([text])))
-    digits = re.sub(r"[^0-9]", "", phone)
-    assert not any(digits[place : place + 7] in left for place in range(len(digits) - 6))
+    left, digits = _digits(hide(text, private_words([text]))), _digits(phone)
+    pieces = {digits[place : place + 7] for place in range(len(digits) - 6)}
+    # Une date à côté a le droit de rester, même si le numéro contient les mêmes chiffres.
+    around = _digits(before + after)
+    assert not any(piece in left and piece not in around for piece in pieces)
 
 
 # ─── Le numéro que la personne a dit ──────────────────────────────────────────
