@@ -251,7 +251,6 @@ def proven_idea(company: str = "1", **changes: object) -> Idea:
         "accounts_day": date(2026, 9, 15),
         "accounts_source": FRENCH_DOCUMENT,
         "arguments": (Argument(Doubt.WHOLE_SECTOR, -0.35), Argument(Doubt.UNREAD_NEWS)),
-        "next_accounts_expected": date(2027, 3, 15),
     }
     return foreign_idea(company, **(proofs | changes))
 

@@ -80,12 +80,11 @@ class TestFacts:
         # Le jour où l'exercice finit n'est pas connu : quatre mois après le semestre suivant.
         assert _only(foreign()).next_accounts_by == date(2027, 4, 30)
 
-    def test_a_date_is_expected_only_from_a_real_day_of_publication(self) -> None:
-        # Sans document, les comptes portent le jour où Iris les a reçus, qui ne dit rien.
-        assert _only(foreign()).next_accounts_expected is None
+    def test_no_day_is_expected_where_only_half_years_are_known(self) -> None:
+        # Les prochains comptes peuvent être ceux de l'année, qui sortent bien plus tard.
         filing = Filing(date(2026, 9, 15), FRENCH_DOCUMENT)
         found = _only(foreign(history=half_years(filing=filing)))
-        assert found.next_accounts_expected == date(2027, 3, 15)
+        assert (found.accounts_day, found.next_accounts_expected) == (filing.published, None)
 
 
 class TestDoubts:

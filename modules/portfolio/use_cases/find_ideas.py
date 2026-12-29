@@ -29,7 +29,7 @@ from modules.portfolio.entities.idea import (
 from modules.portfolio.entities.statement import Statement, StatementHistory
 from modules.portfolio.use_cases.calculate_metrics import yearly_growth
 from modules.portfolio.use_cases.count_bets import count_bets
-from modules.portfolio.use_cases.explain_price import next_report
+from modules.portfolio.use_cases.explain_price import closes_the_year, next_report
 from modules.portfolio.use_cases.find_doubts import find_doubts
 from modules.portfolio.use_cases.find_obstacles import (
     announced_since,
@@ -62,7 +62,6 @@ _SECTOR_DIGITS = 3
 _FEWEST_NEIGHBOURS = 5
 _SAME_BET = 0.4
 _YEAR_DAYS = 365
-_SAME_DAY_MARGIN = 20
 
 
 @dataclass(frozen=True)
@@ -298,6 +297,7 @@ def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
     backlog = yearly_growth(Figure.ORDER_BACKLOG, latest, quarters)
     day, deadline = case.decline.day, _next_deadline(candidate.history, _PACE[candidate.market])
     year = measure_gain(*case.prices, day - timedelta(_YEAR_DAYS), day)
+    expected = next_report(candidate.history, today, is_sure=True)
     return Idea(
         company=candidate.company,
         name=candidate.name,
@@ -328,27 +328,12 @@ def _describe(case: _Case, sector_fall: float | None, today: date) -> Idea:
         next_accounts_by=deadline,
         traded_a_day=statistics.median(_recent_trades(case.listing, today)),
         year_change=None if year is None or year.is_worst_case else year.value,
-        next_accounts_expected=_expected_day(candidate.history, deadline, today),
+        next_accounts_expected=None if expected is None or expected > deadline else expected,
     )
 
 
 def _next_deadline(history: StatementHistory, pace: _Pace) -> date:
     """Dernier jour que la loi laisse à la société pour sortir ses prochains comptes."""
     end = history.quarters[0].end + timedelta(_YEAR_DAYS // pace.in_a_year)
-    if not history.years:
-        return end + pace.year_deadline
-    days_since_year_end = (end - history.years[0].end).days % _YEAR_DAYS
-    closes_the_year = min(days_since_year_end, _YEAR_DAYS - days_since_year_end) <= _SAME_DAY_MARGIN
-    return end + (pace.year_deadline if closes_the_year else pace.deadline)
-
-
-def _expected_day(history: StatementHistory, deadline: date, today: date) -> date | None:
-    """Jour vers lequel sortiront les prochains comptes, `None` s'il ne serait pas crédible.
-
-    Sans document officiel, les derniers comptes portent le jour où Iris les a reçus, et non celui
-    de leur sortie : le délai habituel de la société est alors inconnu.
-    """
-    if not history.quarters[0].filing.source:
-        return None
-    expected = next_report(history, today)
-    return expected if expected is not None and expected <= deadline else None
+    is_short = bool(history.years) and not closes_the_year(history, end)
+    return end + (pace.deadline if is_short else pace.year_deadline)

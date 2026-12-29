@@ -61,6 +61,23 @@ def _only(found: Candidate) -> Idea:
     return kept
 
 
+def _filed_on(quarter_out: date, year_end: date) -> StatementHistory:
+    """Comptes sans défaut au 30 septembre 2026, sortis ce jour-là, avec un exercice connu.
+
+    Le rapport de cet exercice est sorti 40 jours après sa fin.
+    """
+    known = quarters()
+    (year,) = prepare_history(filed_years({"revenue": 1.0}), None, TODAY).years
+    year_filing = replace(year.filing, published=year_end + timedelta(40))
+    return replace(
+        known,
+        quarters=tuple(
+            replace(q, filing=replace(q.filing, published=quarter_out)) for q in known.quarters
+        ),
+        years=(replace(year, end=year_end, filing=year_filing),),
+    )
+
+
 def _obstacles(found: Candidate) -> set[Obstacle]:
     search = find_ideas([found], TODAY)
     steps = search.steps[Market.AMERICAN]
@@ -122,41 +139,32 @@ class TestFacts:
         assert _only(candidate()).next_accounts_by == date(2027, 3, 30)
 
     @pytest.mark.parametrize(
-        ("published", "expected"),
+        ("quarter_out", "year_end", "expected", "limit"),
         [
             # Sortis 36 jours après leur trimestre, et le suivant finit 91 jours plus tard.
-            (date(2026, 11, 5), date(2027, 2, 4)),
+            (date(2026, 11, 5), date(2026, 6, 30), date(2027, 2, 4), date(2027, 2, 13)),
             # Le dernier jour que la loi laisse, puis le lendemain : la date serait alors fausse.
-            (date(2026, 11, 14), date(2027, 2, 13)),
-            (date(2026, 11, 15), None),
+            (date(2026, 11, 14), date(2026, 6, 30), date(2027, 2, 13), date(2027, 2, 13)),
+            (date(2026, 11, 15), date(2026, 6, 30), None, date(2027, 2, 13)),
+            # Les prochains sont ceux de l'année : le dernier rapport annuel est sorti en 40 jours.
+            (date(2026, 11, 5), date(2025, 12, 31), date(2027, 2, 8), date(2027, 3, 30)),
+            # Les derniers étaient ceux de l'année : rien ne dit le délai d'un simple trimestre.
+            (date(2026, 11, 5), date(2026, 9, 30), None, date(2027, 2, 13)),
         ],
-        ids=["usual", "last legal day", "too late"],
+        ids=["usual", "last legal day", "too late", "yearly", "after the yearly ones"],
     )
     def test_next_accounts_are_expected_after_the_usual_delay(
-        self, published: date, expected: date | None
+        self, quarter_out: date, year_end: date, expected: date | None, limit: date
     ) -> None:
-        filed = filed_quarters(*({"revenue": 1.0} for _ in range(9)))
-        year = prepare_history(filed_years({"revenue": 1.0}), filed, TODAY).years[0]
-        known = quarters()
-        history = replace(
-            known,
-            quarters=tuple(
-                replace(q, filing=replace(q.filing, published=published)) for q in known.quarters
-            ),
-            years=(replace(year, end=date(2026, 6, 30)),),
-        )
-        found = _only(candidate(history=history))
-        assert (found.next_accounts_expected, found.next_accounts_by) == (
-            expected,
-            date(2027, 2, 13),
-        )
+        found = _only(candidate(history=_filed_on(quarter_out, year_end)))
+        assert (found.next_accounts_expected, found.next_accounts_by) == (expected, limit)
 
     def test_a_day_already_passed_is_no_longer_expected(self) -> None:
-        due = _only(candidate()).next_accounts_expected
-        assert due is not None
+        history, due = _filed_on(date(2026, 11, 5), date(2026, 6, 30)), date(2027, 2, 4)
         for today, expected in ((due - timedelta(1), due), (due, None)):
             moved = {day + (today - LAST_DAY): price for day, price in prices().items()}
-            found = find_ideas([candidate(listings=(Listing("ABC", APPLE, moved),))], today)
+            listings = (Listing("ABC", APPLE, moved),)
+            found = find_ideas([candidate(history=history, listings=listings)], today)
             assert found.ideas[0].next_accounts_expected == expected
 
     def test_a_share_that_fell_can_be_higher_than_a_year_ago(self) -> None:

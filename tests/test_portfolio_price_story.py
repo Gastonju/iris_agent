@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -14,6 +14,7 @@ import pytest
 from modules.portfolio.adapters.market_export import export_market
 from modules.portfolio.adapters.profile_export import export_profile
 from modules.portfolio.entities.business import BusinessType
+from modules.portfolio.entities.company_accounts import Filing
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.price_story import (
     Base,
@@ -32,7 +33,7 @@ from modules.portfolio.use_cases.expect_growth import (
     expect_growth,
     price_of_cash,
 )
-from modules.portfolio.use_cases.explain_price import explain_price
+from modules.portfolio.use_cases.explain_price import explain_price, next_report
 from modules.portfolio.use_cases.prepare_statements import prepare_history
 from tests._holdings import UNTIL, price_book, rate_book
 from tests._statements import TODAY, filed_quarters, filed_years, quoted
@@ -252,6 +253,34 @@ class TestOutlook:
         profile = build_financial_profile(CompanyRecord("1", "Une société", history), TODAY)
         assert profile is not None
         assert profile.next_report == date(2027, 2, 4)
+        assert next_report(history, TODAY, is_sure=True) is None
+
+    def test_yearly_accounts_take_longer_than_quarterly_ones(self) -> None:
+        """Le trimestre est sorti en 36 jours, la dernière année en 51 : c'est elle qui compte."""
+        quarters = filed_quarters(*[{"revenue": 10.0, "net_income_group": 1.0}] * 5)
+        history = prepare_history(filed_years({"revenue": 40.0}), quarters, TODAY)
+        assert next_report(history, TODAY) == date(2027, 2, 19)
+        assert next_report(history, TODAY, is_sure=True) == date(2027, 2, 19)
+
+    @pytest.mark.parametrize(
+        ("year_end", "wait", "expected"),
+        [
+            # Un rapport annuel très en retard ne dit rien de l'habitude : deux mois, à peu près.
+            (date(2025, 12, 31), 126, date(2027, 2, 28)),
+            # Après les comptes de l'année, le délai d'un trimestre n'est pas connu.
+            (date(2026, 9, 30), 51, date(2027, 2, 19)),
+        ],
+        ids=["late", "after the yearly ones"],
+    )
+    def test_a_delay_that_is_not_the_usual_one_is_only_a_guess(
+        self, year_end: date, wait: int, expected: date
+    ) -> None:
+        quarters = filed_quarters(*[{"revenue": 10.0, "net_income_group": 1.0}] * 5)
+        known = prepare_history(filed_years({"revenue": 40.0}), quarters, TODAY)
+        out = Filing(year_end + timedelta(wait), "")
+        history = replace(known, years=(replace(known.years[0], end=year_end, filing=out),))
+        assert next_report(history, TODAY) == expected
+        assert next_report(history, TODAY, is_sure=True) is None
 
     def test_the_share_count_needs_a_single_report(self) -> None:
         profile = _profile({}, {"diluted_shares": 102.0})

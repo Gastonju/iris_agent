@@ -224,9 +224,9 @@ class Idea:
             la devise de la liste. `None` dans un fichier d'avant cette mesure.
         year_change: Variation de l'action sur un an, sans les dividendes. `None` si elle n'est pas
             cotée depuis un an, si son prix a sauté sans explication, ou dans un fichier d'avant.
-        next_accounts_expected: Jour vers lequel ces comptes devraient sortir, d'après son délai
-            habituel. `None` s'il est inconnu, passé, après `next_accounts_by`, ou dans un fichier
-            d'avant.
+        next_accounts_expected: Jour vers lequel ces comptes devraient sortir, d'après le délai de
+            ses derniers comptes de même sorte, annuels ou trimestriels. `None` si ce délai est
+            inconnu, si ce jour est passé ou après `next_accounts_by`, ou dans un fichier d'avant.
     """
 
     company: str

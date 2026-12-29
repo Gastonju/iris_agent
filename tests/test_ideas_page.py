@@ -293,7 +293,8 @@ class TestIdeaFromAbroad:
             "Semestre d'avant\n+50 %\nDernier semestre\n+60 %",
             "Marge opérationnelle\n20,0 %\navant intérêts et impôt, gains exceptionnels compris",
             "Iris n'a lu aucune de ses annonces",
-            "moins de 30 % au prochain semestre. Comptes attendus vers le 15 mars 2027",
+            "moins de 30 % au prochain semestre. Ces comptes-là doivent sortir avant le 30 mars "
+            "2027 environ.",
             "Chiffres relevés par Sparcero. Document officiel : ses comptes du 15 septembre 2026.",
             "Company fundamentals by Sparcero.",
             "Source: ECB statistics.",
