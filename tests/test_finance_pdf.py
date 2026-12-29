@@ -417,23 +417,24 @@ def test_the_detached_sign_of_a_balance(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("space", [12, 30])
 @pytest.mark.parametrize(
-    ("written", "amount"),
+    ("written", "amount", "doubts"),
     [
-        ("650", "650"),
-        ("650 EUR", "650"),
-        ("650,-", "650"),
-        ("650.-", "650"),
-        ("650,0", "650"),
-        ("650,000", "650"),
-        ("650,00*", "650"),
+        ("650", "650", ()),
+        ("650 EUR", "650", ()),
+        ("650,-", "650", ()),
+        ("650.-", "650", ()),
+        ("650,0", "650", ()),
+        # Six cent cinquante, ou six cent cinquante mille ? Les autres ont des centimes.
+        ("650,000", "650", (LineDoubt.TWO_READINGS,)),
+        ("650,00*", "650", ()),
         # Un renvoi, puis des lettres prises pour des chiffres dans un relevé numérisé.
-        ("650,00 (1)", "?"),
-        ("6S0,00", "?"),
-        ("65O,00", "?"),
+        ("650,00 (1)", "?", (LineDoubt.NO_AMOUNT,)),
+        ("6S0,00", "?", (LineDoubt.NO_AMOUNT,)),
+        ("65O,00", "?", (LineDoubt.NO_AMOUNT,)),
     ],
 )
 def test_a_sum_written_unlike_the_others_keeps_its_operation(
-    tmp_path: Path, written: str, amount: str, space: int
+    tmp_path: Path, written: str, amount: str, doubts: tuple[LineDoubt, ...], space: int
 ) -> None:
     operations = _operations(
         tmp_path,
@@ -446,7 +447,7 @@ def test_a_sum_written_unlike_the_others_keeps_its_operation(
 
     assert _labels(operations) == ["VIR SALAIRE", "REMBOURSEMENT", "BOULANGERIE"]
     assert _amounts(operations) == _sums(f"1850 {amount} -4.10")
-    assert operations[1].doubts == ((LineDoubt.NO_AMOUNT,) if amount == "?" else ())
+    assert operations[1].doubts == doubts
 
 
 @pytest.mark.parametrize("space", [12, 20, 30])

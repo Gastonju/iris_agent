@@ -3,11 +3,13 @@
 Des relevés de carte écrivent « 25,00 » pour un achat, et « -300,00 » quand la carte est payée. Lus
 comme les autres, ils feraient de chaque achat une rentrée d'argent. Rien ne les distingue d'un
 livret où l'argent entre plus souvent qu'il ne sort : la personne le dit, une fois.
+
+Le solde d'une carte est souvent ce que la personne doit : il monte à chaque achat.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import replace
 from itertools import chain
 
@@ -19,18 +21,21 @@ from modules.finance_tracker.use_cases.read_surroundings import Surroundings, Wr
 _MAYBE_NOT_AN_OPERATION = {LineDoubt.NO_DAY, LineDoubt.BALANCE, LineDoubt.TOO_WIDE}
 
 
-def seem_purchases(tables: Sequence[Lines]) -> bool:
+def seem_purchases(tables: Sequence[Lines], besides: Set[LineDoubt] = frozenset()) -> bool:
     """Vrai si la moitié au moins des montants sont positifs, sans que rien ne dise qu'ils entrent.
 
     Args:
         tables: Les tableaux du relevé.
+        besides: Doutes des lignes positives à laisser de côté, en plus de celles qui ne sont
+            peut-être pas une opération.
     """
     lines = [table.lines for table in tables if not table.says_what_comes_in]
     operations = [line.operation for line in chain.from_iterable(lines) if line.operation.amount]
     are_positive = [
         (operation.amount or 0) > 0
         for operation in operations
-        if (operation.amount or 0) < 0 or _MAYBE_NOT_AN_OPERATION.isdisjoint(operation.doubts)
+        if (operation.amount or 0) < 0
+        or (_MAYBE_NOT_AN_OPERATION | besides).isdisjoint(operation.doubts)
     ]
     return bool(are_positive) and 2 * sum(are_positive) >= len(are_positive)
 
@@ -41,7 +46,7 @@ def ask_if_card(
     """Dit s'il faut demander à la personne si un montant positif est un achat.
 
     Args:
-        tables: Les tableaux du relevé.
+        tables: Les tableaux du relevé, où les soldes ont déjà dit ce qu'ils savent.
         known: Ce qu'elle a répondu la fois d'avant, `None` si elle ne l'a jamais dit. Deux banques
             ont parfois les mêmes intitulés : ce relevé peut dire le contraire.
         answer: Ce qu'elle vient de répondre, `None` si elle ne l'a pas encore fait.
@@ -51,41 +56,49 @@ def ask_if_card(
     """
     if all(table.says_what_comes_in for table in tables):
         return False, None
-    # Sans aucun signe, chaque ligne pose déjà la question.
-    is_asked_by_line = any(
-        LineDoubt.NO_SIGN in line.operation.doubts for table in tables for line in table.lines
-    )
-    is_likely = seem_purchases(tables)
-    if not known and (is_asked_by_line or not is_likely):
+    # Une ligne dont rien ne dit le sens pose déjà la question.
+    if not known and not seem_purchases(tables, besides={LineDoubt.NO_SIGN}):
         return False, None
-    return True, known if answer is None and is_likely else answer
+    return True, known if answer is None and seem_purchases(tables) else answer
 
 
 def turn_around(around: Surroundings, lines: Lines) -> tuple[Surroundings, Lines]:
     """Un tableau où un achat est écrit en positif : tout y change de signe, les soldes aussi.
 
     Args:
-        around: Ce que dit le texte autour de lui. Le solde d'une carte est ce que la personne doit.
+        around: Ce que dit le texte autour de lui.
         lines: Ce qu'il contient.
     """
-    balances = tuple(map(_turned_balance, around.balances))
     on_lines = tuple(
-        (name, currency, _turned_balance(balance), before)
+        (name, currency, owed_balance(balance), before)
         for name, currency, balance, before in lines.balances
     )
-    turned = replace(lines, lines=tuple(map(_turned, lines.lines)), balances=on_lines)
-    return replace(around, balances=balances), turned
+    # Là où les soldes ont dit le sens des autres, une ligne sans signe est peut-être un paiement.
+    are_all_purchases = all(_asks_sign(line) for line in lines.lines)
+    turned = tuple(_turned(line, are_all_purchases) for line in lines.lines)
+    balances = tuple(map(owed_balance, around.balances))
+    return replace(around, balances=balances), replace(lines, lines=turned, balances=on_lines)
 
 
-def _turned(line: Line) -> Line:
-    operation = line.operation
-    doubts = tuple(doubt for doubt in operation.doubts if doubt is not LineDoubt.NO_SIGN)
-    amount = None if operation.amount is None else -operation.amount
-    balance = None if line.balance is None else -line.balance
-    return replace(
-        line, operation=replace(operation, amount=amount, doubts=doubts), balance=balance
-    )
-
-
-def _turned_balance(balance: WrittenBalance) -> WrittenBalance:
+def owed_balance(balance: WrittenBalance) -> WrittenBalance:
+    """Le même solde, qui est ce que la personne doit."""
     return replace(balance, amount=-balance.amount)
+
+
+def with_owed_balance(line: Line) -> Line:
+    """La même opération, dont le solde est ce que la personne doit."""
+    return line if line.balance is None else replace(line, balance=-line.balance)
+
+
+def _turned(line: Line, is_purchase: bool) -> Line:
+    operation = line.operation
+    if is_purchase:
+        doubts = tuple(doubt for doubt in operation.doubts if doubt is not LineDoubt.NO_SIGN)
+        operation = replace(operation, doubts=doubts)
+    if operation.amount is not None:
+        operation = replace(operation, amount=-operation.amount)
+    return with_owed_balance(replace(line, operation=operation))
+
+
+def _asks_sign(line: Line) -> bool:
+    return LineDoubt.NO_SIGN in line.operation.doubts

@@ -801,6 +801,157 @@ def test_the_balance_of_a_card_is_what_the_person_owes() -> None:
     assert (part.check, part.closing) == (_RIGHT, Decimal("-28.03"))
 
 
+_OWED = """
+    Date;Description;Debit;Credit;Balance
+    03/12/2026;LIBRAIRIE;45.90;;545.90
+    05/12/2026;EPICERIE;82.13;;628.03
+    10/12/2026;PAYMENT THANK YOU;;500.00;128.03
+    11/12/2026;PARKING;3.00;;131.03
+"""
+_OWED_AMOUNTS = ["-45.90", "-82.13", "500.00", "-3.00"]
+
+
+def _newest_first(text: str) -> str:
+    titles, *lines = text.strip().splitlines()
+    return "\n".join((titles, *reversed(lines)))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _OWED,
+        _newest_first(_OWED),
+        """
+        Date;Description;Amount;Balance
+        03/12/2026;LIBRAIRIE;-45.90;545.90
+        05/12/2026;EPICERIE;-82.13;628.03
+        10/12/2026;PAYMENT THANK YOU;500.00;128.03
+        11/12/2026;PARKING;-3.00;131.03
+        """,
+        """
+        Previous balance;500.00
+        New balance;131.03
+
+        Date;Description;Debit;Credit
+        03/12/2026;LIBRAIRIE;45.90;
+        05/12/2026;EPICERIE;82.13;
+        10/12/2026;PAYMENT THANK YOU;;500.00
+        11/12/2026;PARKING;3.00;
+        """,
+        """
+        Previous balance;$500.00
+        New balance;$131.03
+
+        Date;Description;Amount
+        03/12/2026;LIBRAIRIE;45.90
+        05/12/2026;EPICERIE;82.13
+        10/12/2026;PAYMENT THANK YOU;500.00 CR
+        11/12/2026;PARKING;3.00
+        """,
+    ],
+    ids=["deux colonnes", "à l'envers", "achats négatifs", "soldes à part", "paiement marqué"],
+)
+def test_a_balance_that_rises_with_each_purchase_is_owed(text: str) -> None:
+    statement = _read(text)
+    (part,) = statement.parts
+    assert (_amounts(part), statement.asks_if_card) == (_OWED_AMOUNTS, False)
+    assert (part.check, part.gap, part.closing) == (_RIGHT, None, Decimal("-131.03"))
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_a_balance_that_follows_the_other_way_is_not_always_owed(count: int) -> None:
+    """Dans la comptabilité d'une entreprise, le débit de sa banque est ce qui y entre."""
+    ledger = """
+        Date;Libellé;Débit;Crédit;Solde
+        03/12/2026;CLIENT DURIEZ;500,00;;1500,00
+        05/12/2026;LOYER;;400,00;1100,00
+        10/12/2026;ASSURANCE;;60,00;1040,00
+    """
+    (part,) = _read("\n".join(ledger.strip().splitlines()[: count + 1])).parts
+    assert (part.check, part.closing) == (_WRONG, Decimal([1100, 1040][count - 2]))
+
+
+def test_a_refunded_purchase_does_not_make_a_debt() -> None:
+    """L'achat et son remboursement s'annulent : dans les deux sens, le compte est bon."""
+    (part,) = _read("""
+        Date;Libellé;Montant;Solde
+        03/12/2026;LIBRAIRIE;-45,90;954,10
+        04/12/2026;CINEMA;-12,00;942,10
+        05/12/2026;CINEMA REMBOURSE;12,00;954,10
+    """).parts
+    assert (part.check, part.closing) == (_RIGHT, Decimal("954.10"))
+
+
+def test_a_statement_without_any_sign_nor_debt_stays_wrong() -> None:
+    """Deux achats le même jour : la dette les expliquerait aussi, à l'envers."""
+    text = """
+        Date;Libellé;Montant;Solde
+        02/12/2026;CAFE;2,50;997,50
+        03/12/2026;LIBRAIRIE;45,90;
+        03/12/2026;EPICERIE;82,13;869,47
+        04/12/2026;PARKING;3,00;866,47
+    """
+    (part,) = _read(text).parts
+    assert part.closing == Decimal("866.47")
+    assert _amounts(part)[3] == "-3.00"
+    assert part.check is _WRONG
+
+
+_RISING = """
+    Date;Libellé;Montant;Solde
+    03/12/2026;LIBRAIRIE;45,90;545,90
+    05/12/2026;EPICERIE;82,13;628,03
+    10/12/2026;MERCI;500,00;128,03
+    11/12/2026;PARKING;3,00;131,03
+"""
+
+
+def test_balances_that_rise_do_not_say_whose_money_it_is() -> None:
+    """Un livret où la personne verse, ou une carte dont la dette grandit : elle le dit."""
+    asked = _read(_RISING)
+    assert (asked.asks_if_card, asked.is_waiting) == (True, True)
+    card = _read(_RISING, is_card=True)
+    (part,) = card.parts
+    assert _amounts(part)[1:] == ["-82.13", "500.00", "-3.00"]
+    assert (part.check, part.closing) == (_RIGHT, Decimal("-131.03"))
+    # Aucun solde ne précède la première ligne : elle seule attend encore.
+    assert _doubts(part) == [(LineDoubt.NO_SIGN,), (), (), ()]
+    savings = _read(_RISING, is_card=False)
+    (part,) = savings.parts
+    assert _amounts(part)[1:] == ["82.13", "-500.00", "3.00"]
+    assert (part.check, part.closing) == (_RIGHT, Decimal("131.03"))
+    for answered in (card, savings):
+        assert not answered.is_waiting
+        assert not _read(_RISING, layouts=(answered.layout,)).is_waiting
+
+
+def test_the_balances_of_two_cards_are_read_apart() -> None:
+    text = """
+        Date;Libellé;Montant;Solde;Compte
+        03/12/2026;LIBRAIRIE;45,90;545,90;Carte bleue
+        04/12/2026;CINEMA;12,00;92,00;Carte verte
+        05/12/2026;EPICERIE;82,13;628,03;Carte bleue
+        06/12/2026;MUSEE;9,00;101,00;Carte verte
+    """
+    assert _read(text).asks_if_card
+    (blue, green) = _read(text, is_card=True).parts
+    assert [_amounts(part)[1:] for part in (blue, green)] == [["-82.13"], ["-9.00"]]
+    assert (blue.closing, green.closing) == (Decimal("-628.03"), Decimal("-101.00"))
+
+
+def test_balances_that_fall_say_that_the_money_goes_out() -> None:
+    falling = """
+        Date;Libellé;Montant;Solde
+        03/12/2026;LIBRAIRIE;45,90;454,10
+        05/12/2026;EPICERIE;82,13;371,97
+        10/12/2026;SALAIRE;500,00;871,97
+        11/12/2026;PARKING;3,00;868,97
+    """
+    statement = _read(falling)
+    assert not statement.asks_if_card
+    assert _amounts(statement.parts[0])[1:] == ["-82.13", "500.00", "-3.00"]
+
+
 # ─── Les frais ────────────────────────────────────────────────────────────────
 
 

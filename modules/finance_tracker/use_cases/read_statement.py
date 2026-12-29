@@ -41,8 +41,10 @@ from modules.finance_tracker.use_cases.find_columns import (
 from modules.finance_tracker.use_cases.find_day_order import find_day_order
 from modules.finance_tracker.use_cases.find_purchase_sign import (
     ask_if_card,
+    owed_balance,
     seem_purchases,
     turn_around,
+    with_owed_balance,
 )
 from modules.finance_tracker.use_cases.find_tables import Table, find_tables
 from modules.finance_tracker.use_cases.guess_columns import guess_roles
@@ -127,6 +129,7 @@ def read_statement(
         without = _read_all(tables, main, replace(layout, roles=others), today)
         if _count_links(without) > _count_links(read):
             found, layout, read = others, replace(layout, roles=others), without
+    read = [(around, _with_proven_signs(lines)) for around, lines in read]
     lines = [lines for _, lines in read]
     asks_if_card, is_card = ask_if_card(lines, layout.is_card, is_card)
     if asks_if_card:
@@ -140,7 +143,8 @@ def read_statement(
     for group in groups.values():
         group.is_whole = not unread_pages
     parts = tuple(
-        _part(key, group, today, are_fees_sure=roles is not None) for key, group in groups.items()
+        _part_or_debt(key, group, today, are_fees_sure=roles is not None)
+        for key, group in groups.items()
     )
     if all(part.check is BalanceCheck.RIGHT for part in parts):
         # Les soldes écrits le prouvent : aucune opération ne manque, l'image parle d'autre chose.
@@ -250,6 +254,19 @@ def _steps(lines: Sequence[Line]) -> Sequence[Step]:
 def _seems_newest_first(lines: Sequence[Line]) -> bool:
     days = [line.operation.day for line in lines if line.operation.day]
     return bool(days) and days[0] > days[-1]
+
+
+def _part_or_debt(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
+    """Un compte du relevé, ou une carte, dont le solde monte à chaque achat : c'est une dette."""
+    part = _part(key, group, today, are_fees_sure)
+    goes_out = [(line.operation.amount or 0) < 0 for line in group.lines]
+    # Dans la comptabilité d'une entreprise, c'est l'inverse : le débit de sa banque y entre.
+    if part.check is not BalanceCheck.WRONG or 2 * sum(goes_out) <= len(goes_out):
+        return part
+    lines = list(map(with_owed_balance, group.lines))
+    balances = [(owed_balance(balance), before) for balance, before in group.balances]
+    debt = _part(key, replace(group, lines=lines, balances=balances), today, are_fees_sure)
+    return debt if debt.check is BalanceCheck.RIGHT else part
 
 
 def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
@@ -393,6 +410,18 @@ def _known_days(
             known.append(day)
     # Rien n'est connu des jours à venir.
     return (min(*known, today), min(max(known), today)) if known else (None, None)
+
+
+def _with_proven_signs(lines: Lines) -> Lines:
+    """Le même tableau, où les soldes ont dit le sens de l'argent, compte par compte."""
+    ranks: defaultdict[_Key, list[int]] = defaultdict(list)
+    for at, line in enumerate(lines.lines):
+        ranks[line.account, line.currency].append(at)
+    found = list(lines.lines)
+    for account in ranks.values():
+        for at, line in zip(account, _with_signs([found[at] for at in account]), strict=True):
+            found[at] = line
+    return replace(lines, lines=tuple(found))
 
 
 def _with_signs(lines: Sequence[Line]) -> Sequence[Line]:
