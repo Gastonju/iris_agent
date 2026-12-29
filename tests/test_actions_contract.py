@@ -243,6 +243,25 @@ def test_every_text_exists_in_english() -> None:
     assert texts <= set(_EN_TRANSLATIONS)
 
 
+@pytest.mark.parametrize(
+    ("button", "word"),
+    [
+        ("Confirmer et ouvrir Google Maps", "Google Maps"),
+        ("Confirmer et voir quoi dire", "say"),
+        ("Confirmer et ouvrir l'e-mail", "email"),
+        ("Confirmer et ouvrir WhatsApp", "WhatsApp"),
+        ("Confirmer et copier le texte", "copy"),
+        ("Confirmer et ajouter à l'agenda", "calendar"),
+        ("Confirmer et noter la tâche", "task"),
+        ("C'est réservé", "booked"),
+        ("C'est envoyé", "sent"),
+    ],
+)
+def test_a_button_announces_the_same_thing_in_english(button: str, word: str) -> None:
+    """La personne accepte ce que dit le bouton, dans sa langue."""
+    assert word in _EN_TRANSLATIONS[button]
+
+
 def test_private_words_stay_out_of_repr() -> None:
     """Un `repr` peut finir dans un journal."""
     message = Message(
