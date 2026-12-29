@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time
 
 from PySide6.QtCore import QDate, QLocale, QTime
@@ -16,6 +16,8 @@ from shared.actions import (
     Message,
     NewEvent,
     NewTask,
+    Step,
+    is_correctable,
     is_filled,
 )
 from shared.i18n import tr, translator
@@ -44,11 +46,14 @@ NOT_UNDERSTOOD = (
     "Iris n'a pas trouvé d'action à préparer. Il sait préparer une réservation ou un message, et "
     "noter un évènement ou une tâche."
 )
-# Une fiche attend : la demande était peut-être de la confirmer.
+# Une fiche attend : la demande était peut-être de la confirmer, ou de noter ce qui est réservé.
 NOTHING_TO_CHANGE = (
-    "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son bouton."
+    "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son "
+    "bouton ; une réservation faite va d'elle-même dans ton agenda."
 )
 PARTLY_READ = "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque."
+# Une réservation dont la page était ouverte vient d'être retirée.
+TELL_THE_PLACE = "Si tu avais déjà réservé, préviens le lieu toi-même."
 _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."
 
@@ -72,10 +77,12 @@ def title_of(action: Action) -> str:
     return action.title or tr("Tâche")
 
 
-def day_text(day: date) -> str:
+def day_text(day: date, *, has_year: bool = True) -> str:
     """Jour en toutes lettres, avec son nom : « vendredi 1er janvier 2027 »."""
     is_first = day.day == 1 and translator.language == "fr"
-    pattern = "dddd d'er' MMMM yyyy" if is_first else "dddd d MMMM yyyy"
+    pattern = "dddd d'er' MMMM" if is_first else "dddd d MMMM"
+    if has_year:
+        pattern += " yyyy"
     return QLocale(translator.language).toString(QDate(day.year, day.month, day.day), pattern)
 
 
@@ -129,6 +136,16 @@ def question_about(action: Action, missing: Sequence[Field]) -> str:
     return " ".join(parts)
 
 
+def not_understood_text(steps: Iterable[Step]) -> str:
+    """Ce qu'Iris répond quand l'IA n'a trouvé aucune action dans une demande.
+
+    Args:
+        steps: Toutes les fiches.
+    """
+    is_waiting = any(is_correctable(step) for step in steps)
+    return tr(NOTHING_TO_CHANGE if is_waiting else NOT_UNDERSTOOD)
+
+
 def _name_of(action: Action, field: Field) -> str:
     if field is not Field.WHAT:
         return FIELD_NAMES[field]
@@ -160,6 +177,9 @@ def booking_request(booking: Booking, name: str) -> str:
     is_named = booking.kind is not BookingKind.OTHER
     asked = tr(_ASKED if is_named else _ASKED_IN_ITS_WORDS).format(wanted=wanted, when=when)
     lines = [tr("Bonjour,"), asked]
+    if booking.kind is BookingKind.TABLE and (wish := booking.what.rstrip(" .")):
+        # Jamais « si possible » : c'est parfois une allergie.
+        lines.append(tr("Précision : {wish}.").format(wish=wish))
     if name:
         lines.append(tr("La réservation est au nom de {name}.").format(name=name))
     lines += [tr("Est-ce possible ?"), tr("Merci d'avance.")]

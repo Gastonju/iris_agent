@@ -9,7 +9,7 @@ from __future__ import annotations
 import itertools
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
@@ -31,7 +31,9 @@ from modules.autonomous_actions.use_cases.ports import (
     Notebook,
     Reading,
 )
-from shared.action_texts import question_about, title_of
+from modules.autonomous_actions.use_cases.recipient import with_contact
+from modules.autonomous_actions.use_cases.reply import reply_about
+from shared.action_texts import PARTLY_READ, not_understood_text
 from shared.actions import (
     MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
@@ -43,28 +45,29 @@ from shared.actions import (
     PastAction,
     Step,
     StepStatus,
-    Way,
     as_agreed,
+    is_correctable,
     missing_fields,
 )
 from shared.agenda import Saved
 from shared.app_settings import SettingsStore
-from shared.ask_ai import AiError, AiProblem
+from shared.ask_ai import PROBLEM_MESSAGES, AiError, AiProblem
+from shared.clean_text import one_line, several_lines
 from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.actions_controls import VoiceControls, VoiceState
 from shared.module_status import ModuleStatus
-from shared.phone_number import is_international, tidy_phone
-from shared.plain_text import plain
+from shared.phone_number import tidy_phone
 
 logger = logging.getLogger(__name__)
 
 _ENABLED_SETTING = "autonomous_actions_enabled"
 _CONSENT = ConsentFeature.CLOUD_ACTIONS
-# Ce qu'Iris dit, en français, à traduire avec `tr()`.
-_READY = "C'est prêt. Relis, puis confirme."
-_DROPPED = "C'est retiré."
+# Fiches terminées qui restent affichées : la page en construit chaque ligne. L'historique, lui, en
+# garde davantage.
+MAX_DONE = 10
+# Dit en français, à traduire avec `tr()`.
 _ALL_DONE = "Tout est prêt"
 
 
@@ -124,7 +127,9 @@ class AutonomousActions(QObject):
         self._saving: dict[int, object] = {}
         self._request, self._ticket = "", 0
         # Fiches parties avec la demande en cours : sa réponse ne touche qu'à elles.
-        self._sent: tuple[int, ...] = ()
+        self._sent: tuple[Step, ...] = ()
+        # Fiches que la dernière réponse a changées, retirées ou ajoutées.
+        self._answered_ids: frozenset[int] = frozenset()
         # Fiches retirées, qui peuvent revenir : l'IA se trompe parfois, un doigt aussi.
         self._dropped: dict[int, Step] = {}
         self._is_thinking = self._is_not_understood = self._is_partly_read = False
@@ -178,7 +183,7 @@ class AutonomousActions(QObject):
         Un seul envoi par demande, même en cas d'échec : le quota de l'IA est partagé par tous.
         """
         # Un peu plus que ce qui part : un numéro coupé là passerait pour entier.
-        request = _tidy_text(text, MAX_REQUEST_CHARS + MAX_SHORT_CHARS)
+        request = several_lines(text, MAX_REQUEST_CHARS + MAX_SHORT_CHARS)
         if not request or not self._enabled or not self.ai_consent_granted:
             return
         self._forget_request()
@@ -186,11 +191,10 @@ class AutonomousActions(QObject):
         if voice is not None and voice.state in (VoiceState.LISTENING, VoiceState.WRITING):
             # Écrite micro ouvert : ce qu'il entend encore prendrait la place de cette demande.
             voice.cancel()
-        drafts = [step for step in self._steps.values() if step.status is StepStatus.DRAFT]
-        self._sent = tuple(step.id for step in drafts)
+        self._sent = tuple(step for step in self._steps.values() if is_correctable(step))
         self._request, self._is_thinking = request[:MAX_REQUEST_CHARS], True
-        self._problem, self._is_not_understood = None, False
-        actions = tuple(step.action for step in drafts)
+        self._problem, self._is_not_understood, self._is_partly_read = None, False, False
+        actions = tuple(step.action for step in self._sent)
         # Fil `daemon` : quitter Iris n'attend pas la réponse.
         threading.Thread(
             target=self._work,
@@ -208,8 +212,15 @@ class AutonomousActions(QObject):
 
     @property
     def request(self) -> str:
-        """Dernière demande envoyée. Vide au départ, ou si elle a été arrêtée."""
-        return self._request
+        """Dernière demande envoyée. Vide au départ, si elle a été arrêtée, ou sans ses fiches."""
+        is_about_itself = (
+            self._is_thinking
+            or self._problem is not None
+            or self._is_not_understood
+            or self._is_partly_read
+        )
+        has_cards = not self._answered_ids.isdisjoint((*self._steps, *self._dropped))
+        return self._request if is_about_itself or has_cards else ""
 
     @property
     def is_thinking(self) -> bool:
@@ -261,56 +272,65 @@ class AutonomousActions(QObject):
     def _on_answered(self, ticket: int, answer: AiProblem | Reading | None) -> None:
         if ticket != self._ticket:
             return
-        self._is_thinking = False
-        if not self.ai_consent_granted:
+        self._is_thinking, reply = False, ""
+        if answer is None or not self.ai_consent_granted:
             # L'accord peut aussi être retiré sans passer par ce module.
-            answer = None
-        if answer is None:
             self._request = ""
-        reply = ""
-        if isinstance(answer, Reading):
-            before = self.steps
-            touched = self._take(answer)
-            self._is_not_understood = self.steps == before
-            if touched or self._dropped:
-                reply = self._reply(touched)
+        elif isinstance(answer, Reading):
+            reply = self._take(answer)
         else:
             self._problem = answer
+            reply = tr(PROBLEM_MESSAGES[answer])
         self.changed.emit()
         if reply:
             self.replied.emit(reply)
 
-    def _take(self, reading: Reading) -> list[int]:
+    def _take(self, reading: Reading) -> str:
         """Corrige, retire et ajoute les fiches que la demande concerne. Les autres ne bougent pas.
 
         Returns:
-            Les fiches corrigées ou ajoutées.
+            Ce qu'Iris en dit, vide si la personne s'en est chargée elle-même entre-temps.
         """
-        touched: list[int] = []
-        self._dropped = {}
-        for step_id, action in zip(self._sent, reading.drafts, strict=True):
+        pairs = zip(self._sent, reading.drafts, strict=True)
+        asked = [(sent, action) for sent, action in pairs if action != sent.action]
+        self._is_partly_read = reading.is_partial
+        self._is_not_understood = not (asked or reading.added or reading.is_partial)
+        self._steps = {id_: replace(step, is_corrected=False) for id_, step in self._steps.items()}
+        touched: dict[int, Step] = {}
+        dropped: dict[int, Step] = {}
+        for sent, action in asked:
+            step = self._steps.get(sent.id)
+            if step is None or (step.action, step.status) != (sent.action, sent.status):
+                # Changée, terminée ou retirée pendant que l'IA réfléchissait.
+                continue
             if action is None:
-                self._dropped[step_id] = self._steps.pop(step_id)
-            elif action != self._steps[step_id].action:
-                touched.append(self._receive(step_id, action))
-        return [*touched, *(self._receive(next(self._ids), action) for action in reading.added)]
+                dropped[step.id] = self._steps.pop(step.id)
+            else:
+                touched[step.id] = self._corrected(step, action)
+        for action in reading.added:
+            step = Step(next(self._ids), self._completed(action))
+            touched[step.id] = step
+        self._steps |= touched
+        self._dropped |= dropped
+        self._answered_ids = frozenset((*touched, *dropped))
+        if self._is_partly_read:
+            return tr(PARTLY_READ)
+        if self._is_not_understood:
+            return not_understood_text(self.steps)
+        return reply_about(self.steps, touched, dropped.values(), self._now())
 
-    def _receive(self, step_id: int, action: Action) -> int:
-        """Montre une fiche remplie par l'IA, à confirmer."""
-        if isinstance(action, Message):
-            action = replace(action, phone=tidy_phone(action.phone, self._country))
-            action = _with_contact(action, self._notebook.contacts)
-        self._steps[step_id] = Step(step_id, action)
-        return step_id
+    def _corrected(self, step: Step, action: Action) -> Step:
+        """La fiche, changée par une demande : à confirmer, sauf si sa page ouverte sert encore."""
+        if step.status is StepStatus.OPENED and _is_page_still_right(step.action, action):
+            return replace(step, action=action, is_corrected=True)
+        return Step(step.id, self._completed(action), is_corrected=True)
 
-    def _reply(self, touched: Sequence[int]) -> str:
-        """Demande ce qui manque à la première fiche incomplète."""
-        now = self._now()
-        for step_id in touched:
-            action = self._steps[step_id].action
-            if missing := missing_fields(action, now):
-                return f"{title_of(action)}. {question_about(action, missing)}"
-        return tr(_READY if touched else _DROPPED)
+    def _completed(self, action: Action) -> Action:
+        """Une fiche remplie par l'IA, avec ce que seul ce PC connaît."""
+        if not isinstance(action, Message):
+            return action
+        message = replace(action, phone=tidy_phone(action.phone, self._country))
+        return with_contact(message, self._notebook.contacts)
 
     # ─── Les fiches ───────────────────────────────────────────────────────────
 
@@ -344,7 +364,7 @@ class AutonomousActions(QObject):
             and isinstance(step.action, Booking)
             and isinstance(action, Booking)
         ):
-            changed = replace(step, action=as_agreed(step.action, action))
+            changed = replace(step, action=as_agreed(step.action, action), is_corrected=False)
         else:
             return
         self._steps[step_id] = changed
@@ -392,7 +412,7 @@ class AutonomousActions(QObject):
         if missing_fields(step.action, self._now()):
             return False
         # Avant d'agir : ouvrir un lien peut laisser passer le clic suivant.
-        step = replace(step, status=StepStatus.WORKING, problem=None)
+        step = replace(step, status=StepStatus.WORKING, problem=None, is_corrected=False)
         self._put(step)
         if isinstance(step.action, NewEvent):
             self._save(step, StepStatus.DRAFT)
@@ -411,7 +431,7 @@ class AutonomousActions(QObject):
             return
         shown = show(step, self._notebook.booking_name, self._desktop)
         # Ouvrir peut laisser passer un autre clic, qui a retiré ou terminé la fiche.
-        if self._steps.get(step_id) is step:
+        if self._steps.get(step_id) == step:
             self._put(shown)
         self.changed.emit()
 
@@ -420,12 +440,13 @@ class AutonomousActions(QObject):
         step = self._steps.get(step_id)
         if step is None or not self._enabled or step.status is not StepStatus.OPENED:
             return
+        step = replace(step, problem=None, is_corrected=False)
         if isinstance(step.action, Booking):
-            step = replace(step, status=StepStatus.WORKING, problem=None)
+            step = replace(step, status=StepStatus.WORKING)
             self._put(step)
             self._save(step, StepStatus.OPENED)
         else:
-            self._settle(replace(step, status=StepStatus.DONE, problem=None))
+            self._settle(replace(step, status=StepStatus.DONE))
         self.changed.emit()
 
     def _draft(self, step_id: int) -> Step | None:
@@ -446,10 +467,16 @@ class AutonomousActions(QObject):
         if step.id not in self._steps:
             return
         self._put(step)
-        if step.status is StepStatus.DONE:
-            self._notebook.add_to_history(past_of(step.action, self._now()))
-            if all(one.status is StepStatus.DONE for one in self._steps.values()):
-                self.replied.emit(tr(_ALL_DONE))
+        if step.status is not StepStatus.DONE:
+            return
+        self._notebook.add_to_history(past_of(step.action, self._now()))
+        others = [one for one in self._steps.values() if one.id != step.id]
+        done = [one.id for one in others if one.status is StepStatus.DONE]
+        # La plus ancienne s'en va, jamais celle que la personne vient de finir.
+        for old in done[: 1 - MAX_DONE]:
+            del self._steps[old]
+        if self._enabled and len(done) == len(others):
+            self.replied.emit(tr(_ALL_DONE))
 
     def _save(self, step: Step, retry: StepStatus) -> None:
         """Met une fiche dans l'agenda, qui peut répondre aussitôt ou plus tard."""
@@ -493,7 +520,7 @@ class AutonomousActions(QObject):
 
     def set_booking_name(self, name: str) -> bool:
         """Change ce nom. Rend faux s'il n'a pas pu être gardé."""
-        is_kept = self._notebook.set_booking_name(_tidy_text(name, MAX_SHORT_CHARS))
+        is_kept = self._notebook.set_booking_name(one_line(name, MAX_SHORT_CHARS))
         self.changed.emit()
         return is_kept
 
@@ -504,10 +531,12 @@ class AutonomousActions(QObject):
 
     def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
         """Ajoute un contact, ou remplace celui du même nom (voir `ActionsControls`)."""
-        name = _tidy_text(contact.name, MAX_SHORT_CHARS)
+        name = one_line(contact.name, MAX_SHORT_CHARS)
         if not name:
             return False
-        tidy = Contact(name, tidy_phone(contact.phone, self._country), contact.email.strip())
+        # Jamais coupée : une adresse plus courte serait celle de quelqu'un d'autre.
+        email = one_line(contact.email, len(contact.email))
+        tidy = Contact(name, tidy_phone(contact.phone, self._country), email)
         is_kept = self._notebook.keep_contact(tidy, old_name)
         self.changed.emit()
         return is_kept
@@ -534,29 +563,10 @@ def _system_country() -> str:
     return QLocale.territoryToCode(QLocale.system().territory())
 
 
-def _tidy_text(text: str, max_chars: int) -> str:
-    return " ".join(text.split())[:max_chars].rstrip()
-
-
-def _with_contact(message: Message, contacts: tuple[Contact, ...]) -> Message:
-    """Remplit le numéro et l'adresse d'un message, si son destinataire ne fait aucun doute.
-
-    Un nom qui désigne deux contacts n'en choisit aucun : le message irait à quelqu'un d'autre.
-    """
-    if message.phone or message.email:
-        return message
-    wanted = _name_words(message.recipient)
-    known = [(contact, _name_words(contact.name)) for contact in contacts]
-    found = [contact for contact, words in known if wanted and wanted in (words, words[:1])]
-    if len(found) != 1:
-        return message
-    contact, way = found[0], message.way
-    if way is None and is_international(contact.phone):
-        way = Way.WHATSAPP
-    elif way is None and contact.email:
-        way = Way.EMAIL
-    return replace(message, phone=contact.phone, email=contact.email, way=way)
-
-
-def _name_words(name: str) -> list[str]:
-    return plain(name).split()
+def _is_page_still_right(opened: Action, corrected: Action) -> bool:
+    """La page ouverte sert encore : autre moment, ou un détail choisi sur cette page."""
+    if not (isinstance(opened, Booking) and isinstance(corrected, Booking)):
+        return False
+    is_same_demand = as_agreed(opened, corrected) == corrected
+    is_same_goal = opened.what in ("", corrected.what) and opened.place in ("", corrected.place)
+    return is_same_demand and is_same_goal

@@ -17,6 +17,12 @@ from PySide6.QtWidgets import QApplication
 
 from modules.autonomous_actions import autonomous_actions as engine
 from modules.autonomous_actions.use_cases.ports import Reading
+from shared.action_texts import (
+    NOT_UNDERSTOOD,
+    NOTHING_TO_CHANGE,
+    PARTLY_READ,
+    TELL_THE_PLACE,
+)
 from shared.actions import (
     MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
@@ -33,7 +39,7 @@ from shared.actions import (
     Way,
 )
 from shared.agenda import Event, Saved
-from shared.ask_ai import AiError, AiProblem
+from shared.ask_ai import PROBLEM_MESSAGES, AiError, AiProblem
 from shared.i18n import translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.launcher.actions_controls import VoiceState
@@ -98,12 +104,13 @@ def test_a_request_becomes_cards(make_bench: MakeBench) -> None:
     """Le texte part nettoyé, avec l'heure et la langue ; les fiches attendent un clic."""
     bench = make_bench((TABLE, COPY))
     translator.set_language("en")
-    bench.actions.ask("  Réserve\n une   table ")
+    # Un retour à la ligne sépare un numéro du nombre qui le suit : il reste.
+    bench.actions.ask("  Appelle le 06\u200b12345678 \n 2   personnes ")
     assert bench.actions.is_thinking
     let_ai_finish()
-    assert bench.ai.asked == [("Réserve une table", (), NOW)]
+    assert bench.ai.asked == [("Appelle le 0612345678\n2 personnes", (), NOW)]
     assert bench.ai.languages == ["en"]
-    assert bench.actions.request == "Réserve une table"
+    assert bench.actions.request == "Appelle le 0612345678\n2 personnes"
     assert bench.shown == (TABLE, COPY)
     assert {step.status for step in bench.actions.steps} == {StepStatus.DRAFT}
     assert not bench.actions.is_thinking and bench.actions.problem is None
@@ -192,8 +199,22 @@ def test_an_answer_that_changes_nothing_is_not_understood(make_bench: MakeBench)
     bench.actions.add(TABLE)
     bench.ask()
     assert bench.actions.is_not_understood and bench.shown == (TABLE,)
+    assert bench.actions.request == "demande"
     bench.ask()
     assert not bench.actions.is_not_understood
+
+
+@pytest.mark.parametrize("answer", [Reading((TABLE,), (), True), Reading((TABLE,), (TASK,), True)])
+def test_iris_says_when_something_may_be_missing(make_bench: MakeBench, answer: Reading) -> None:
+    """« C'est prêt » cacherait une action, ou une heure, que l'IA a mal écrite."""
+    bench, heard = make_bench(answer, (EVENT,)), list[str]()
+    bench.actions.add(TABLE)
+    bench.actions.replied.connect(heard.append)
+    bench.ask()
+    assert bench.actions.is_partly_read and not bench.actions.is_not_understood
+    assert heard == [PARTLY_READ]
+    bench.ask()
+    assert not bench.actions.is_partly_read
 
 
 @pytest.mark.parametrize(
@@ -330,18 +351,175 @@ def test_a_card_removed_by_a_click_can_come_back(make_bench: MakeBench) -> None:
         assert bench.actions.dropped == ()
 
 
-def test_a_failure_does_not_speak_of_a_card_removed_meanwhile(make_bench: MakeBench) -> None:
-    """« C'est retiré. » répondrait à une demande que l'IA n'a pas lue."""
-    bench, heard = make_bench(AiError(AiProblem.OFFLINE)), list[str]()
-    opened = bench.confirm(TABLE)
+@pytest.mark.parametrize(
+    ("answer", "said", "dropped"),
+    [
+        (AiError(AiProblem.OFFLINE), PROBLEM_MESSAGES[AiProblem.OFFLINE], (MESSAGE,)),
+        (Reading((TASK,), (EVENT,)), "C'est prêt. Relis, puis confirme.", (MESSAGE,)),
+        # Les deux peuvent revenir.
+        (Reading((None,)), "C'est retiré.", (MESSAGE, TASK)),
+    ],
+)
+def test_a_card_removed_by_a_click_while_the_ai_thinks(
+    make_bench: MakeBench, answer: Answer, said: str, dropped: tuple[Action, ...]
+) -> None:
+    """La réponse ne parle pas d'elle, et elle peut toujours revenir."""
+    bench, heard = make_bench(answer), list[str]()
+    opened = bench.confirm(MESSAGE)
+    bench.actions.add(TASK)
     bench.actions.replied.connect(heard.append)
     bench.ai.hold()
     bench.actions.ask("demande")
     bench.actions.drop(opened)
     bench.ai.may_answer.set()
     let_ai_finish()
-    assert bench.actions.problem is AiProblem.OFFLINE and heard == []
-    assert bench.actions.dropped == (TABLE,)
+    assert heard == [said] and bench.actions.dropped == dropped
+
+
+# ─── Corriger une réservation déjà ouverte ────────────────────────────────────
+
+
+def test_a_request_moves_an_opened_booking(make_bench: MakeBench) -> None:
+    """« Plutôt à 21 h » : la page ouverte sert encore, et l'agenda reçoit la bonne heure."""
+    later = replace(TABLE, time=time(21))
+    bench, heard = make_bench(Reading((later,))), list[str]()
+    step_id = bench.confirm(TABLE)
+    bench.actions.replied.connect(heard.append)
+    bench.ask("plutôt à 21 h")
+    # Ni un message déjà ouvert, ni une fiche terminée : seule une réservation peut encore bouger.
+    assert bench.ai.asked[0][1] == (TABLE,)
+    step = bench.step(step_id)
+    assert (step.action, step.status, step.is_corrected) == (later, StepStatus.OPENED, True)
+    assert heard == ["C'est corrigé."]
+    bench.actions.finish(step_id)
+    assert [event.starts for event in bench.diary.events] == [datetime(2027, 1, 1, 21)]
+
+
+@pytest.mark.parametrize(
+    ("opened", "corrected", "status"),
+    [
+        (TABLE, replace(TABLE, day=date(2027, 1, 2), time=time(21)), StepStatus.OPENED),
+        # Choisis sur la page, ou dits au téléphone.
+        (replace(CINEMA, what="", place="", time=None), CINEMA, StepStatus.OPENED),
+        (TABLE, replace(TABLE, what="en terrasse"), StepStatus.OPENED),
+        # La page ouverte, ou la demande partie, parle d'autre chose.
+        (TABLE, replace(TABLE, place="Chez Lina"), StepStatus.DRAFT),
+        (CINEMA, replace(CINEMA, what="Alien"), StepStatus.DRAFT),
+        (TABLE, replace(TABLE, people=4), StepStatus.DRAFT),
+        (TABLE, replace(TABLE, city="Lyon"), StepStatus.DRAFT),
+        (TABLE, replace(TABLE, way=Way.PHONE, phone="+33476000000"), StepStatus.DRAFT),
+    ],
+)
+def test_an_opened_booking_is_confirmed_again_if_its_page_no_longer_fits(
+    make_bench: MakeBench, opened: Booking, corrected: Booking, status: StepStatus
+) -> None:
+    """Rien ne s'ouvre tout seul : un autre restaurant attend un nouveau clic."""
+    bench = make_bench(Reading((corrected,)))
+    step_id = bench.confirm(opened)
+    bench.ask()
+    step = bench.step(step_id)
+    assert (step.action, step.status, step.is_corrected) == (corrected, status, True)
+    assert len(bench.desktop.opened) == 1
+
+
+def test_only_what_is_not_over_leaves_with_a_request(make_bench: MakeBench) -> None:
+    """Une réservation ouverte bouge encore. Un message ouvert est peut-être déjà envoyé."""
+    bench = make_bench((TASK,))
+    for action in (MESSAGE, COPY, CINEMA):
+        bench.confirm(action)
+    bench.actions.finish(bench.confirm(TABLE))
+    bench.actions.add(EVENT)
+    bench.ask()
+    assert bench.ai.asked[0][1] == (CINEMA, EVENT)
+
+
+def test_cancelling_an_opened_booking_does_not_cancel_it_there(make_bench: MakeBench) -> None:
+    """Iris ne sait pas si c'était réservé : il le dit, et la fiche peut revenir telle quelle."""
+    bench, heard = make_bench(Reading((None,), (COPY,))), list[str]()
+    step_id = bench.confirm(TABLE)
+    bench.actions.replied.connect(heard.append)
+    bench.ask("laisse tomber le resto, et préviens Thomas")
+    assert heard == [f"C'est retiré. {TELL_THE_PLACE} C'est prêt. Relis, puis confirme."]
+    bench.actions.take_back()
+    assert bench.shown == (TABLE, COPY) and bench.step(step_id).status is StepStatus.OPENED
+
+
+@pytest.mark.parametrize("answer", [replace(TABLE, time=time(21)), None])
+@pytest.mark.parametrize(
+    "meanwhile",
+    [
+        lambda actions, step_id: actions.change(step_id, replace(TABLE, time=time(22))),
+        lambda actions, step_id: actions.finish(step_id),
+        lambda actions, step_id: actions.drop(step_id),
+    ],
+    ids=["changed", "finished", "dropped"],
+)
+def test_an_answer_comes_after_what_the_person_did_meanwhile(
+    make_bench: MakeBench,
+    meanwhile: Callable[[engine.AutonomousActions, int], None],
+    answer: Booking | None,
+) -> None:
+    """Elle parle d'une fiche qui n'est plus la même. Ce n'est pas « rien compris » non plus."""
+    bench, heard = make_bench(Reading((answer,))), list[str]()
+    step_id = bench.confirm(TABLE)
+    bench.ai.hold()
+    bench.actions.ask("demande")
+    meanwhile(bench.actions, step_id)
+    before, dropped = bench.actions.steps, bench.actions.dropped
+    bench.actions.replied.connect(heard.append)
+    bench.ai.may_answer.set()
+    let_ai_finish()
+    assert (bench.actions.steps, bench.actions.dropped) == (before, dropped)
+    assert not bench.actions.is_not_understood and heard == []
+
+
+def test_a_corrected_card_says_so_until_the_person_acts(make_bench: MakeBench) -> None:
+    """Relue avant la correction, elle serait confirmée sans que la nouvelle heure soit vue."""
+    later, latest = (replace(TABLE, time=time(hour)) for hour in (21, 22))
+    bench = make_bench(
+        Reading((later, TASK), (EVENT,)), Reading((later, TASK, EVENT), (COPY,)), Reading((latest,))
+    )
+    step_id = bench.actions.add(TABLE)
+    bench.actions.add(TASK)
+    bench.ask()
+    assert [step.is_corrected for step in bench.actions.steps] == [True, False, False]
+    # La demande suivante n'en parle pas.
+    bench.ask()
+    assert not any(step.is_corrected for step in bench.actions.steps)
+    for step in bench.actions.steps[1:]:
+        bench.actions.drop(step.id)
+    bench.ask()
+    assert bench.step(step_id).is_corrected
+    bench.actions.confirm(step_id, latest)
+    assert not bench.step(step_id).is_corrected
+
+
+@pytest.mark.parametrize("is_opened", [False, True])
+def test_a_card_corrected_by_hand_too_no_longer_says_so(
+    make_bench: MakeBench, is_opened: bool
+) -> None:
+    """La personne l'a sous les yeux."""
+    later = replace(TABLE, time=time(21))
+    bench = make_bench(Reading((later,)))
+    step_id = bench.confirm(TABLE) if is_opened else bench.actions.add(TABLE)
+    bench.ask()
+    bench.actions.change(step_id, replace(later, time=time(21, 30)))
+    assert not bench.step(step_id).is_corrected
+
+
+def test_the_request_goes_away_with_its_cards(make_bench: MakeBench) -> None:
+    """« Ta demande : … » au-dessus d'une fiche ajoutée à la main ne parlerait pas d'elle."""
+    bench = make_bench((COPY,), (COPY,))
+    bench.actions.add(TASK)
+    bench.ask()
+    bench.actions.drop(bench.actions.steps[-1].id)
+    # Elle peut encore revenir.
+    assert bench.actions.request == "demande"
+    bench.actions.add(EVENT)
+    assert bench.actions.request == ""
+    bench.ask()
+    bench.actions.drop(bench.actions.steps[0].id)
+    assert bench.actions.request == "demande"
 
 
 def test_a_click_on_a_card_the_ai_just_changed_does_nothing(make_bench: MakeBench) -> None:
@@ -417,21 +595,44 @@ def test_adding_a_card_stops_the_wait(make_bench: MakeBench) -> None:
             (TASK, replace(TABLE, time=None, people=None), Message()),
             ["Table : Chez Ada. Il me manque l'heure et le nombre de personnes."],
         ),
-        ((TASK, COPY), ["C'est prêt. Relis, puis confirme."]),
+        # Une fiche plus ancienne attend toujours : « C'est prêt » serait faux.
+        ((TASK, COPY), ["Cinéma : Dune. Il me manque le nombre de personnes."]),
+        (Reading((replace(CINEMA, time=time(19)),)), ["C'est prêt. Relis, puis confirme."]),
         # Rien à lire ni à confirmer : la fiche a disparu, et cela s'entend.
         (Reading((None,)), ["C'est retiré."]),
-        ((), []),
-        (AiError(AiProblem.OFFLINE), []),
+        # « Oui, confirme » : seul un clic le fait.
+        ((), [NOTHING_TO_CHANGE]),
+        (AiError(AiProblem.OFFLINE), [PROBLEM_MESSAGES[AiProblem.OFFLINE]]),
     ],
 )
 def test_what_iris_says_aloud(make_bench: MakeBench, answer: Answer, said: list[str]) -> None:
-    """Une phrase au plus par demande."""
+    """Une réponse par demande, même quand l'IA n'a rien pu en faire."""
     bench, heard = make_bench(answer), list[str]()
-    # Incomplète elle aussi, mais la demande n'en parle pas.
     bench.actions.add(replace(CINEMA, people=None))
     bench.actions.replied.connect(heard.append)
     bench.ask()
     assert heard == said
+
+
+def test_iris_says_what_it_can_do_when_nothing_waits(make_bench: MakeBench) -> None:
+    """Une fiche terminée ne se confirme plus."""
+    bench, heard = make_bench(()), list[str]()
+    bench.confirm(TASK)
+    bench.actions.replied.connect(heard.append)
+    bench.ask("t'es qui, toi ?")
+    assert heard == [NOT_UNDERSTOOD]
+
+
+def test_iris_speaks_in_the_language_of_the_window(make_bench: MakeBench) -> None:
+    """Chaque phrase passe par la traduction."""
+    bench, heard = make_bench((), AiError(AiProblem.OFFLINE), Reading((), (), True)), list[str]()
+    translator.set_language("en")
+    bench.actions.replied.connect(heard.append)
+    for _ in range(3):
+        bench.ask()
+    french = (NOT_UNDERSTOOD, PROBLEM_MESSAGES[AiProblem.OFFLINE], PARTLY_READ)
+    assert heard == [translator.translate(text) for text in french]
+    assert not set(heard) & set(french)
 
 
 def test_iris_says_when_everything_is_ready(make_bench: MakeBench) -> None:
@@ -447,6 +648,34 @@ def test_iris_says_when_everything_is_ready(make_bench: MakeBench) -> None:
     bench.actions.finish(table)
     bench.actions.finish(table)
     assert heard == ["Tout est prêt"]
+
+
+def test_a_paused_module_says_nothing(make_bench: MakeBench) -> None:
+    """L'agenda répond après la mise en pause : la fiche se termine, sans un mot."""
+    bench, heard = make_bench(), list[str]()
+    bench.diary.saves = None
+    step_id = bench.confirm(EVENT)
+    bench.actions.replied.connect(heard.append)
+    bench.actions.set_enabled(False)
+    bench.diary.waiting[0](Saved.EVERYWHERE)
+    assert bench.step(step_id).status is StepStatus.DONE and heard == []
+
+
+def test_only_the_last_finished_cards_stay(make_bench: MakeBench) -> None:
+    """Après une journée d'actions, la page reste légère. L'historique, lui, les a toutes."""
+    bench, heard = make_bench(), list[str]()
+    bench.actions.replied.connect(heard.append)
+    oldest, draft = bench.confirm(TABLE), bench.actions.add(CINEMA)
+    done = [bench.confirm(replace(TASK, title=f"Tâche {n}")) for n in range(12)]
+    kept = [step.id for step in bench.actions.steps]
+    assert kept == [oldest, draft, *done[-engine.MAX_DONE :]]
+    # La plus ancienne se termine en dernier : la personne vient de cliquer dessus.
+    bench.actions.finish(oldest)
+    kept = [step.id for step in bench.actions.steps]
+    assert kept == [oldest, draft, *done[1 - engine.MAX_DONE :]]
+    assert len(bench.actions.history) == 13
+    # Il reste le cinéma.
+    assert heard == []
 
 
 # ─── Destinataire et numéros ──────────────────────────────────────────────────
@@ -477,6 +706,17 @@ NEW = Message("Thomas", "Salut")
             replace(NEW, phone="0470123456", email="t@example.com", way=Way.EMAIL),
         ),
         (NEW, (Contact("Thomas", "0470123456"),), replace(NEW, phone="0470123456")),
+        # Une lettre accentuée s'écrit de deux façons.
+        (
+            replace(NEW, recipient="He\u0301le\u0300ne"),
+            (Contact("Hélène", email="h@example.com"),),
+            replace(NEW, recipient="He\u0301le\u0300ne", email="h@example.com", way=Way.EMAIL),
+        ),
+        # Ce ne sont pas des accents oubliés, mais d'autres prénoms.
+        *(
+            (replace(NEW, recipient=name), (Contact(other, "+33600000000"),), None)
+            for name, other in (("たいき", "だいき"), ("Hà", "Hạ"), ("Алексеи", "Алексей"))
+        ),
         # Deux Thomas : ne pas choisir, même si l'un n'a pas de nom de famille.
         (NEW, (THOMAS, Contact("Thomas Petit", "+33600000000")), NEW),
         (NEW, (THOMAS, Contact("thomas", "+33600000000")), NEW),
@@ -499,12 +739,12 @@ NEW = Message("Thomas", "Salut")
     ],
 )
 def test_the_recipient_is_found_on_this_pc(
-    make_bench: MakeBench, message: Message, contacts: tuple[Contact, ...], filled: Message
+    make_bench: MakeBench, message: Message, contacts: tuple[Contact, ...], filled: Message | None
 ) -> None:
     """Dans le doute, aucun contact n'est choisi : le message irait à quelqu'un d'autre."""
     bench = make_bench((message,), contacts=contacts)
     bench.ask()
-    assert bench.shown == (filled,)
+    assert bench.shown == (filled or message,)
     # L'IA n'a rien su des contacts.
     assert bench.ai.asked == [("demande", (), NOW)]
 
@@ -567,7 +807,11 @@ def test_the_country_is_the_one_of_the_system(
     ("action", "opened", "status"),
     [
         (TABLE, "https://www.google.com/maps/search/?api=1&query=Chez Ada Grenoble", "opened"),
-        (CINEMA, "https://www.google.com/search?q=Dune Pathé séances", "opened"),
+        (
+            CINEMA,
+            "https://www.google.com/search?q=Dune Pathé séances vendredi 1er janvier",
+            "opened",
+        ),
         (replace(TABLE, way=Way.PHONE, phone="+33476000000"), None, "opened"),
         (MESSAGE, "https://wa.me/33612345678?text=On se voit à 20 h ?", "opened"),
         (
@@ -921,9 +1165,17 @@ def test_the_consent_is_the_one_of_the_actions(make_bench: MakeBench) -> None:
 def test_contacts_are_tidied(make_bench: MakeBench) -> None:
     """Sans nom, rien n'est gardé."""
     bench = make_bench()
-    bench.actions.keep_contact(Contact("  Thomas \n Durand ", "06 12 34 56 78", " t@example.com "))
-    bench.actions.keep_contact(Contact("  ", "0612345678"))
+    # Copiés d'une page, un nom et une adresse gardent parfois un signe que personne ne voit.
+    bench.actions.keep_contact(
+        Contact(" Thomas\u200b \n Durand ", "06 12 34 56 78", " t@example.com\u200b ")
+    )
+    bench.actions.keep_contact(Contact(" \u200b ", "0612345678"))
     assert bench.actions.contacts == (Contact("Thomas Durand", "+33612345678", "t@example.com"),)
+    # Une adresse coupée serait celle de quelqu'un d'autre.
+    long_email = f"{'a' * MAX_SHORT_CHARS}@example.com"
+    bench.actions.keep_contact(Contact("Zoé", email=long_email))
+    assert bench.actions.contacts[-1].email == long_email
+    bench.actions.forget_contact("Zoé")
     assert bench.actions.keep_contact(Contact("Tom", "0612345678"), "Thomas Durand")
     assert bench.actions.contacts == (Contact("Tom", "+33612345678"),)
     assert bench.actions.forget_contact("Tom")

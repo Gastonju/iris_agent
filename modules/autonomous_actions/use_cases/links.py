@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from urllib.parse import quote
 
+from shared.action_texts import day_text
 from shared.actions import Booking, BookingKind
 from shared.email_address import is_email
 from shared.i18n import tr
@@ -26,7 +27,7 @@ _MAIL = "mailto:"
 _TO_REPLACE = "…"
 
 _RESTAURANT = "restaurant"
-_SHOWTIMES = "séances"
+_CINEMA, _SHOWTIMES = "Cinéma", "séances"
 # Retour à la ligne d'un e-mail (RFC 6068).
 _MAIL_LINE_END = "\r\n"
 
@@ -44,8 +45,12 @@ def booking_link(booking: Booking) -> Link:
     """Page où finir une réservation : une carte pour une table, une recherche pour le reste."""
     if booking.kind is BookingKind.TABLE:
         return _search_link(_MAPS, booking.place.strip() or _RESTAURANT, booking.city)
-    showtimes = tr(_SHOWTIMES) if booking.kind is BookingKind.CINEMA else ""
-    return _search_link(_SEARCH, booking.what, booking.place, booking.city, showtimes)
+    if booking.kind is not BookingKind.CINEMA:
+        return _search_link(_SEARCH, booking.what, booking.place, booking.city)
+    wanted = f"{booking.what} {booking.place}".strip() or tr(_CINEMA)
+    # Sans le jour, la page montre les séances d'aujourd'hui.
+    day = "" if booking.day is None else day_text(booking.day, has_year=False)
+    return _search_link(_SEARCH, wanted, booking.city, tr(_SHOWTIMES), day)
 
 
 def whatsapp_link(phone: str, text: str) -> Link:

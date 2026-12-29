@@ -44,12 +44,19 @@ def _back_to_french() -> Iterator[None]:
         (TABLE, MAPS, "Chez Ada Grenoble"),
         (replace(TABLE, place=" "), MAPS, "restaurant Grenoble"),
         (Booking(BookingKind.TABLE), MAPS, "restaurant"),
+        # Le jour, sans quoi la page montre les séances d'aujourd'hui.
         (
-            Booking(BookingKind.CINEMA, "Dune", "Pathé", "Grenoble", people=4),
+            Booking(BookingKind.CINEMA, "Dune", "Pathé", "Grenoble", date(2027, 1, 2), people=4),
             SEARCH,
-            "Dune Pathé Grenoble séances",
+            "Dune Pathé Grenoble séances samedi 2 janvier",
         ),
         (Booking(BookingKind.CINEMA, "Dune"), SEARCH, "Dune séances"),
+        # Ni film ni salle : ils se choisissent sur la page.
+        (
+            Booking(BookingKind.CINEMA, " ", city="Lyon", day=date(2027, 1, 1)),
+            SEARCH,
+            "Cinéma Lyon séances vendredi 1er janvier",
+        ),
         (
             Booking(BookingKind.OTHER, "coupe de cheveux", city="Lyon"),
             SEARCH,
@@ -67,10 +74,10 @@ def test_the_page_where_one_books(booking: Booking, start: str, words: str) -> N
 
 
 def test_showtimes_are_searched_in_the_language_of_the_window() -> None:
-    """Le mot passe par la traduction, comme tout texte d'Iris."""
+    """Les mots passent par la traduction, comme tout texte d'Iris."""
     translator.set_language("en")
-    words = unquote(booking_link(Booking(BookingKind.CINEMA, "Dune")).address)
-    assert words.endswith(translator.translate("séances"))
+    words = unquote(booking_link(Booking(BookingKind.CINEMA, day=date(2027, 1, 1))).address)
+    assert words == f"{SEARCH}Cinema showtimes Friday 1 January"
 
 
 def test_a_search_never_adds_a_parameter() -> None:

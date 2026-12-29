@@ -160,6 +160,19 @@ def test_the_request_says_everything_the_restaurant_needs() -> None:
     assert "a table for 2 people, Friday" in booking_request(TABLE, "")
 
 
+def test_a_wish_is_said_to_the_restaurant() -> None:
+    """Une allergie n'est pas un « si possible ». Le point de la personne ne fait pas doublon."""
+    request = booking_request(replace(TABLE, what="allergie aux noix, en terrasse."), "Martin")
+    assert request.splitlines()[2:4] == [
+        "Précision : allergie aux noix, en terrasse.",
+        "La réservation est au nom de Martin.",
+    ]
+    assert "Précision" not in booking_request(replace(TABLE, what=" . "), "")
+    # Déjà dit : c'est ce qu'elle réserve.
+    haircut = Booking(BookingKind.OTHER, "coupe", day=FRIDAY, time=time(9))
+    assert "Précision" not in booking_request(haircut, "")
+
+
 def test_any_other_booking_is_asked_in_the_words_of_the_person() -> None:
     """« Réserver coupe de cheveux » ne se dit pas au téléphone."""
     haircut = Booking(BookingKind.OTHER, "coupe de cheveux", day=FRIDAY, time=time(9))
@@ -187,6 +200,8 @@ def test_every_text_exists_in_english() -> None:
     texts = {*FIELD_NAMES.values(), *action_texts.WRONG_TEXTS.values()}
     texts |= {action_texts._FILM, action_texts._TITLE}
     texts |= {action_texts._ASKED, action_texts._ASKED_IN_ITS_WORDS}
+    texts |= {action_texts.NOT_UNDERSTOOD, action_texts.NOTHING_TO_CHANGE}
+    texts |= {action_texts.PARTLY_READ, action_texts.TELL_THE_PLACE}
     assert texts <= set(_EN_TRANSLATIONS)
 
 

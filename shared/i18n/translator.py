@@ -611,6 +611,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Il me manque {first}.": "I still need {first}.",
     "C'est prêt. Relis, puis confirme.": "It's ready. Check it, then confirm.",
     "C'est retiré.": "It's removed.",
+    "C'est corrigé.": "It's corrected.",
+    "Si tu avais déjà réservé, préviens le lieu toi-même.": (
+        "If you had already booked, tell the place yourself."
+    ),
     "séances": "showtimes",
     "une table": "a table",
     "des places pour « {film} »": "seats for “{film}”",
@@ -620,6 +624,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Je voudrais faire une réservation : {wanted}, {when}.": (
         "I would like to make a booking: {wanted}, {when}."
     ),
+    "Précision : {wish}.": "Please note: {wish}.",
     "La réservation est au nom de {name}.": "The booking is under the name {name}.",
     "Est-ce possible ?": "Is that possible?",
     "Merci d'avance.": "Thank you in advance.",
@@ -667,8 +672,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son "
-        "bouton."
-    ): "Iris found nothing to prepare or change. To confirm a card, click its button.",
+        "bouton ; une réservation faite va d'elle-même dans ton agenda."
+    ): (
+        "Iris found nothing to prepare or change. To confirm a card, click its button; a booking "
+        "you have made goes into your calendar by itself."
+    ),
     "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque.": (
         "Iris may have missed something. Read your cards again, and ask for what is missing."
     ),
