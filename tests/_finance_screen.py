@@ -344,6 +344,9 @@ class FakeFinance(QObject):
     def choose_day_order(self, month_first: bool) -> None:
         self.asked.append(("choose_day_order", month_first))
 
+    def choose_if_card(self, is_card: bool) -> None:
+        self.asked.append(("choose_if_card", is_card))
+
     def usual_account(self, part: int) -> str:
         return self.usual.get(part, "")
 

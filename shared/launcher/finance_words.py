@@ -99,7 +99,7 @@ DOUBT_TEXTS = {
         "Ce montant se lit de deux façons : « 1,234 » vaut 1 234 dans un pays, et un peu plus de 1 "
         "dans un autre. Compare avec ton relevé."
     ),
-    NO_SIGN: "Le relevé ne dit pas si cet argent entre ou sort.",
+    NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
     MAYBE_BALANCE: (
         "C'est peut-être le solde de ton compte, et pas une opération. Compare avec ton relevé."

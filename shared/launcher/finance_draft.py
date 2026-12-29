@@ -90,6 +90,25 @@ class PartDraft:
         self._sure = frozenset(self.sure)
         self.saved = sum(answer == SAVED for answer in known)
 
+    def compare_again(self) -> bool:
+        """Compare à nouveau ses lignes au livre, qui a pu changer entre-temps.
+
+        Une banque connectée a peut-être apporté les mêmes : elles seraient comptées deux fois.
+
+        Returns:
+            Vrai si l'une d'elles n'a plus la même réponse. Celle-là se vérifie à nouveau.
+        """
+        before = self.known
+        self.choose_account(self.account)
+        changed = [
+            index
+            for index, (old, new) in enumerate(zip(before, self.known, strict=True))
+            if old != new
+        ]
+        for index in changed:
+            self._choices.pop(index, None)
+        return bool(changed)
+
     def answer_like(self, before: PartDraft) -> None:
         """Reprend les réponses données avant une nouvelle lecture du même relevé.
 

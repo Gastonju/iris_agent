@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import locale
 import re
 import zipfile
 import zlib
@@ -51,7 +52,10 @@ class TableFileError(Exception):
         self.problem = problem
 
 
-SUFFIXES = (".csv", ".txt", ".tsv", ".xlsx", ".pdf")
+SUFFIXES = (".csv", ".txt", ".tsv", ".xls", ".xlsx", ".pdf")
+# Début d'un classeur d'avant 2007, qu'Iris ne lit pas, et d'un classeur récent. Des banques donnent
+# le nom d'un vieux classeur à un simple texte.
+_OLD_WORKBOOK, _WORKBOOK = b"\xd0\xcf\x11\xe0", b"PK\x03\x04"
 _LARGEST_FILE = 20_000_000
 _LARGEST_SHEET = 50_000_000
 _MOST_ROWS = 50_000
@@ -90,9 +94,14 @@ def read_table_file(path: Path, today: date | None = None) -> list[list[Cell]]:
             raise TableFileError(FileProblem.TOO_BIG)
         if suffix == ".pdf":
             return _read_pdf(path, today)
-        if suffix == ".xlsx":
+        data = path.read_bytes()
+        if data.startswith(_OLD_WORKBOOK):
+            # Excel range un classeur récent dans un ancien pour le protéger par un mot de passe.
+            is_locked = suffix == ".xlsx"
+            raise TableFileError(FileProblem.PROTECTED if is_locked else FileProblem.UNSUPPORTED)
+        if suffix == ".xlsx" or data.startswith(_WORKBOOK):
             return _read_workbook(path)
-        return _read_text(path.read_bytes())
+        return _read_text(data)
     except OSError as error:
         raise TableFileError(FileProblem.UNREADABLE) from error
 
@@ -132,7 +141,14 @@ def _decode(data: bytes) -> str:
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace")
+        return data.decode(_encoding_of_this_country(), errors="replace")
+
+
+def _encoding_of_this_country() -> str:
+    """Comment les PC de ce pays écrivaient leurs accents : une banque d'ici fait pareil."""
+    usual = locale.getencoding().lower()
+    # Celui d'un Mac ou de Linux ne dit rien du pays.
+    return "cp1252" if usual.replace("-", "") in ("utf8", "cp65001", "ascii") else usual
 
 
 def _read_pdf(path: Path, today: date | None) -> list[list[Cell]]:

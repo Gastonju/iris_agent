@@ -387,6 +387,17 @@ FINANCE_TEXTS: dict[str, str] = {
         "Your statement doesn't say. Here are some dates written in it: {dates}"
     ),
     "Le 3 avril": "3 April",
+    "Ces montants positifs : de l'argent reçu, ou des achats ?": (
+        "These positive amounts: money received, or purchases?"
+    ),
+    "Sur certains relevés de carte, un achat est écrit sans signe moins. Voici des montants "
+    "positifs du tien : {lines}": (
+        "On some card statements, a purchase is written without a minus sign. Here are some "
+        "positive amounts from yours: {lines}"
+    ),
+    "De l'argent reçu": "Money received",
+    "Des achats": "Purchases",
+    "Montants positifs de ce relevé": "Positive amounts on this statement",
     "Le 4 mars": "4 March",
     "À quoi sert chaque colonne ?": "What is each column for?",
     "Dis à Iris où sont la date, la description et le montant. Il lira ton relevé à nouveau, sans "
@@ -457,6 +468,12 @@ FINANCE_TEXTS: dict[str, str] = {
         "{n} lines aren't counted here: the statement doesn't say whether the money comes in or "
         "goes out."
     ),
+    "{n} montant illisible n'est pas compté dans ces totaux.": (
+        "{n} unreadable amount isn't counted in these totals."
+    ),
+    "{n} montants illisibles ne sont pas comptés dans ces totaux.": (
+        "{n} unreadable amounts aren't counted in these totals."
+    ),
     "{n} opération déjà enregistrée, laissée de côté.": "{n} transaction already saved, left out.",
     "{n} opérations déjà enregistrées, laissées de côté.": (
         "{n} transactions already saved, left out."
@@ -499,8 +516,8 @@ FINANCE_TEXTS: dict[str, str] = {
         "This amount can be read in two ways: “1,234” is over a thousand in one country, and a "
         "little over 1 in another. Compare with your statement."
     ),
-    "Le relevé ne dit pas si cet argent entre ou sort.": (
-        "The statement doesn't say whether this money comes in or goes out."
+    "Le relevé ne dit pas clairement si cet argent entre ou sort.": (
+        "The statement doesn't clearly say whether this money comes in or goes out."
     ),
     "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
     "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
@@ -520,6 +537,9 @@ FINANCE_TEXTS: dict[str, str] = {
         "{n} lines to check aren't ticked: they won't be saved."
     ),
     "Réponds d'abord à la question sur les dates.": "Answer the question about dates first.",
+    "Réponds d'abord à la question sur les montants positifs.": (
+        "Answer the question about positive amounts first."
+    ),
     "Aucune opération à enregistrer.": "No transaction to save.",
     "Enregistrer {n} opération": "Save {n} transaction",
     "Enregistrer {n} opérations": "Save {n} transactions",

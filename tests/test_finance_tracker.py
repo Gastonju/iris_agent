@@ -318,6 +318,29 @@ def test_the_person_says_which_number_is_the_month(desk: Desk) -> None:
     assert finance.statement.parts[0].operations[0].day == date(2026, 3, 4)
 
 
+def test_the_person_says_if_positive_amounts_are_purchases(desk: Desk) -> None:
+    card = "Date;Libellé;Montant\n03/12/2026;Librairie;45,90\n10/12/2026;Merci;-300,00\n"
+    finance = desk.open()
+    finance.choose_if_card(True)
+    assert not finance.is_reading_file
+
+    desk.give(finance, card)
+    assert finance.statement is not None and finance.statement.is_waiting
+    assert not finance.save_statement(keep_new(finance))
+    finance.choose_if_card(True)
+    desk.later.go()
+    # Changer ensuite une colonne ne fait pas oublier cette réponse.
+    finance.choose_columns(["day", "label", "amount"])
+    desk.later.go()
+    assert not finance.statement.is_waiting
+    assert finance.save_statement(keep_new(finance))
+    assert {line.amount for line in finance.operations()} == {_D("-45.90"), _D("300.00")}
+    # Annulé, ce relevé pose à nouveau sa question.
+    assert finance.undo_statement()
+    desk.give(finance, card)
+    assert finance.statement.is_waiting
+
+
 # ─── Ce que l'écran montre ────────────────────────────────────────────────────
 
 _BREAD = operation(date(2026, 12, 3), "CARTE 02/12 BOULANGERIE DU PORT", "-4.10", key="bread")

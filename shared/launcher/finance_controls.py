@@ -320,6 +320,16 @@ class BankStatementItem(Protocol):
         """Rien ne dit si « 03/04 » est le 3 avril ou le 4 mars : il faut demander."""
         ...
 
+    @property
+    def asks_if_card(self) -> bool:
+        """Beaucoup de montants sont positifs : de l'argent reçu, ou les achats d'une carte ?"""
+        ...
+
+    @property
+    def is_card(self) -> bool | None:
+        """Vrai si ce sont des achats. `None` tant que la personne ne l'a pas dit."""
+        ...
+
 
 class BankControls(Protocol):
     """La connexion directe à une banque, pour qui a sa propre clé."""
@@ -597,6 +607,10 @@ class FinanceControls(ModuleControls, Protocol):
 
     def choose_day_order(self, month_first: bool) -> None:
         """Relit le même relevé, une fois l'ordre du jour et du mois connu."""
+        ...
+
+    def choose_if_card(self, is_card: bool) -> None:
+        """Relit le même relevé, une fois dit si ses montants positifs sont des achats."""
         ...
 
     def usual_account(self, part: int) -> str:

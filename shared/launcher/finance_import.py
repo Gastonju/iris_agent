@@ -78,6 +78,9 @@ SAME_ROLE = (
     "l'autre."
 )
 DAY_ORDER_FIRST = "Réponds d'abord à la question sur les dates."
+CARD_FIRST = "Réponds d'abord à la question sur les montants positifs."
+# Assez de lignes pour reconnaître des achats, ou des virements reçus.
+_LINES_SHOWN = 3
 NOTHING_KEPT = "Aucune opération à enregistrer."
 
 
@@ -99,14 +102,18 @@ class ImportPage(FinancePage):
         self._statement: BankStatementItem | None = None
         # Réponses déjà données : lire à nouveau le même relevé ne les fait pas perdre.
         self._drafts: list[PartDraft] = []
+        self._review: StatementReview | None = None
         self.refresh()
 
     def refresh(self) -> None:
         """Garde la vérification en cours tant que c'est le même relevé."""
         statement = None if self._finance.is_reading_file else self._finance.statement
         if statement is not None and statement == self._statement:
+            is_changed = [draft.compare_again() for draft in self._drafts]
+            if self._review is not None and any(is_changed):
+                self._review.show_again()
             return
-        self._statement = statement
+        self._statement, self._review = statement, None
         super().refresh()
 
     def _content(self) -> list[QWidget]:
@@ -122,7 +129,8 @@ class ImportPage(FinancePage):
         for draft, before in zip(drafts, self._drafts, strict=False):
             draft.answer_like(before)
         self._drafts = drafts
-        return [StatementReview(self._theme, self._finance, statement, drafts, self._save)]
+        self._review = StatementReview(self._theme, self._finance, statement, drafts, self._save)
+        return [self._review]
 
     def _problem(self, problem: str) -> QWidget:
         theme = self._theme
@@ -168,9 +176,9 @@ class StatementReview(QWidget):
         self._layout = make_column(self)
         self._body = QWidget()
         self._layout.addWidget(self._body)
-        self._show()
+        self.show_again()
 
-    def _show(self) -> None:
+    def show_again(self) -> None:
         """Refait la page, avec les réponses déjà données."""
         theme, body = self._theme, QWidget()
         self._column = make_column(body)
@@ -184,10 +192,12 @@ class StatementReview(QWidget):
         self._column.addWidget(make_paragraph(note, theme.slate_600))
         if self._statement.asks_day_order:
             self._column.addWidget(self._day_question())
+        if self._statement.asks_if_card:
+            self._column.addWidget(self._card_question())
         # Un compte peut être laissé de côté, s'il n'est pas le seul que contient le relevé.
         can_leave_out = self._is_from_bank or len(self._drafts) > 1
         self._cards = [
-            _PartCard(theme, draft, self._update, self._show, can_leave_out=can_leave_out)
+            _PartCard(theme, draft, self._update, self.show_again, can_leave_out=can_leave_out)
             for draft in self._drafts
         ]
         for card in self._cards:
@@ -211,30 +221,62 @@ class StatementReview(QWidget):
 
     # ─── Comprendre le relevé ─────────────────────────────────────────────────
 
-    def _day_question(self) -> QWidget:
-        """« 03/04 » : le jour d'abord, ou le mois ?"""
+    def _question(self, title: str, text: str, *answers: QWidget) -> QWidget:
+        """Une question sans laquelle Iris lirait peut-être de travers tout le relevé."""
         theme = self._theme
         card = Card(bg=theme.amber_surface, border=theme.amber_surface_border, shadow=False)
         layout = fill_card(card)
-        title = tr("03/04, c'est le 3 avril ou le 4 mars ?")
         layout.addWidget(make_paragraph(title, theme.slate_900, size=14, bold=True))
+        layout.addWidget(make_paragraph(text, theme.slate_700))
+        layout.addWidget(line_up(*answers))
+        return card
+
+    def _day_question(self) -> QWidget:
+        """« 03/04 » : le jour d'abord, ou le mois ?"""
         dates = [
             sample
             for item in self._statement.columns
             if item.role == DAY
             for sample in item.samples
         ]
-        text = tr("Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}")
-        layout.addWidget(make_paragraph(text.format(dates=", ".join(dates)), theme.slate_700))
         answers = []
         for text, month_first in ((tr("Le 3 avril"), False), (tr("Le 4 mars"), True)):
-            answer = make_button(text, bg=theme.teal, fg=theme.white)
+            answer = make_button(text, bg=self._theme.teal, fg=self._theme.white)
             answer.clicked.connect(
                 lambda _=False, month_first=month_first: self._finance.choose_day_order(month_first)
             )
             answers.append(answer)
-        layout.addWidget(line_up(*answers))
-        return card
+        text = tr("Ton relevé ne le dit pas. Voici des dates qui y sont écrites : {dates}")
+        title = tr("03/04, c'est le 3 avril ou le 4 mars ?")
+        return self._question(title, text.format(dates=", ".join(dates)), *answers)
+
+    def _card_question(self) -> QWidget:
+        """« 25,00 » : de l'argent reçu, ou un achat payé par carte ?
+
+        Déjà répondue, elle reste là : deux relevés de la même banque peuvent dire le contraire.
+        """
+        theme, is_card, answers = self._theme, self._statement.is_card, []
+        for text, answer in ((tr("De l'argent reçu"), False), (tr("Des achats"), True)):
+            chip = make_chip(theme, text, is_card is answer)
+            chip.clicked.connect(
+                lambda _=False, answer=answer: self._finance.choose_if_card(answer)
+            )
+            answers.append(chip)
+        if is_card is not None:
+            return make_titled(theme, tr("Montants positifs de ce relevé"), line_up(*answers))
+        positive = [
+            f"{label_text(operation.label)} ({amount_text(operation.amount, part.currency or '')})"
+            for part in self._statement.parts
+            for operation in part.operations
+            if operation.amount is not None and operation.amount > 0
+        ]
+        text = tr(
+            "Sur certains relevés de carte, un achat est écrit sans signe moins. Voici des "
+            "montants positifs du tien : {lines}"
+        )
+        title = tr("Ces montants positifs : de l'argent reçu, ou des achats ?")
+        lines = ", ".join(positive[:_LINES_SHOWN])
+        return self._question(title, text.format(lines=lines), *answers)
 
     def _columns(self) -> QWidget:
         """Chaque colonne, ses exemples, et son rôle à choisir."""
@@ -280,7 +322,7 @@ class StatementReview(QWidget):
 
     def _show_columns(self) -> None:
         self._shows_columns = True
-        self._show()
+        self.show_again()
 
     # ─── Enregistrer ──────────────────────────────────────────────────────────
 
@@ -334,6 +376,8 @@ class StatementReview(QWidget):
         """Ce qui empêche d'enregistrer, vide si tout est prêt."""
         if self._statement.asks_day_order:
             return tr(DAY_ORDER_FIRST)
+        if self._statement.asks_if_card and self._statement.is_card is None:
+            return tr(CARD_FIRST)
         for draft in self._drafts:
             if missing := draft.unanswered():
                 return missing
@@ -484,13 +528,21 @@ class _PartCard(Card):
         if part.check != RIGHT and not draft.is_from_bank:
             color = theme.amber_dark if part.check == WRONG else theme.slate_600
             column.addWidget(make_paragraph(tr(CHECK_TEXTS[part.check]), color, size=12))
-        for note in self._left_out(len(ranks) - len(amounts)):
+        for note in self._left_out(len(ranks) - len(amounts), len(amounts) - len(known)):
             column.addWidget(make_paragraph(note, theme.slate_600, size=12))
         return box
 
-    def _left_out(self, unknown: int) -> list[str]:
+    def _left_out(self, unknown: int, unreadable: int) -> list[str]:
         """Ce que ces totaux ne comptent pas, et pourquoi."""
         saved, skipped, notes = self._draft.saved, self._draft.part.skipped, []
+        if unreadable:
+            notes.append(
+                counted(
+                    unreadable,
+                    "{n} montant illisible n'est pas compté dans ces totaux.",
+                    "{n} montants illisibles ne sont pas comptés dans ces totaux.",
+                )
+            )
         if unknown:
             notes.append(
                 counted(

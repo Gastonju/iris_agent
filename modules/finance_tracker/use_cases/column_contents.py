@@ -28,6 +28,8 @@ _MOST = 0.8
 _HALF = 0.5
 # Plus de comptes que cela dans une colonne : ce sont ceux des autres.
 _MOST_ACCOUNTS = 20
+# Moins de lignes que cela peuvent se ressembler par hasard.
+_LEAST_TO_REPEAT = 3
 # Un solde de départ et un solde d'arrivée, sur leur propre ligne, ne répètent pas le compte.
 _MOST_ROWS_WITHOUT_ACCOUNT = 2
 _SHORTEST_REFERENCE = 6
@@ -89,6 +91,12 @@ class Contents:
             lambda cell: isinstance(cell, str) and _WORD.search(cell) is not None, _HALF
         )
         return bool(self.cells) and has_words and not (self.has_days or self.has_sides)
+
+    @cached_property
+    def always_says_the_same(self) -> bool:
+        """Vrai si toutes les lignes répètent un seul texte, comme le nom du titulaire."""
+        is_everywhere = len(self.cells) >= max(_LEAST_TO_REPEAT, _MOST * self.rows)
+        return is_everywhere and len(set(self.cells)) == 1
 
     @property
     def variety(self) -> tuple[int, int]:

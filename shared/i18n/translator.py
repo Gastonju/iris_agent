@@ -266,11 +266,13 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "companies to watch. Iris is not a financial adviser."
     ),
     "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie le solde au "
-    "centime, classe tes dépenses, tient ton budget, repère tes abonnements et te rappelle les "
-    "échéances, comme les impôts. Tout reste chiffré sur ton PC : rien n'est envoyé.": (
+    "centime quand le relevé le donne, classe tes dépenses, tient ton budget, repère tes "
+    "abonnements et te rappelle les échéances, comme les impôts. Tes relevés ne quittent pas ton "
+    "PC, et ce qu'Iris en garde est chiffré.": (
         "Give it the statement of any bank, as CSV, Excel or PDF. It checks the balance to the "
-        "cent, sorts your spending, keeps your budget, spots your subscriptions and reminds you "
-        "of due dates, like taxes. Everything stays encrypted on your PC: nothing is sent."
+        "cent when the statement gives it, sorts your spending, keeps your budget, spots your "
+        "subscriptions and reminds you of due dates, like taxes. Your statements never leave your "
+        "PC, and what Iris keeps from them is encrypted."
     ),
     (
         "Réserve ou envoie pour toi. Il demande ce qui manque et attend ta "

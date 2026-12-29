@@ -220,9 +220,9 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
             tagline="Montre où part ton argent et tient ton budget.",
             long_description=(
                 "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie "
-                "le solde au centime, classe tes dépenses, tient ton budget, repère tes "
-                "abonnements et te rappelle les échéances, comme les impôts. Tout reste chiffré "
-                "sur ton PC : rien n'est envoyé."
+                "le solde au centime quand le relevé le donne, classe tes dépenses, tient ton "
+                "budget, repère tes abonnements et te rappelle les échéances, comme les impôts. "
+                "Tes relevés ne quittent pas ton PC, et ce qu'Iris en garde est chiffré."
             ),
             icon="finance",
             state=_state(FINANCE_TRACKER_KEY),

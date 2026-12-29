@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
+from itertools import product
 
 from modules.finance_tracker.entities.bank_statement import ColumnRole
 from modules.finance_tracker.use_cases.column_contents import (
@@ -19,10 +20,12 @@ from modules.finance_tracker.use_cases.column_contents import (
     contents_of,
 )
 from modules.finance_tracker.use_cases.column_titles import (
+    CATEGORY,
     DETAILS,
     FOREIGN,
     MAYBE_A_SIDE,
     NOT_THE_BALANCE,
+    OPENING_TITLE,
     OTHER_PARTY,
     TITLES,
     VALUE_DAY,
@@ -118,8 +121,14 @@ def _column_of(
         # « Deebet/Kreedit », « Af Bij », « Débit ou crédit » : les deux sens dans un intitulé.
         words = [*words, *(title for _, title in free if _names_both_sides(title))]
         words += [title for _, title in free if title in MAYBE_A_SIDE]
-    for word in words:
-        for index, title in free:
+    groups = [free]
+    if role is ColumnRole.LABEL:
+        # Le nom du titulaire ou du compte, répété partout, ne sert qu'à défaut d'autre chose.
+        groups.insert(
+            0, [column for column in free if not contents[column[0]].always_says_the_same]
+        )
+    for columns, word in product(groups, words):
+        for index, title in columns:
             is_named = title == word if is_exact else f" {word} " in f" {title} "
             if is_named and contents[index].suit(role, title):
                 return index
@@ -130,7 +139,9 @@ def _may_be(role: ColumnRole, title: str) -> bool:
     """Faux si un mot de l'intitulé écarte ce rôle."""
     if role is ColumnRole.DAY:
         return not VALUE_DAY.search(title)
-    if role is ColumnRole.BALANCE and NOT_THE_BALANCE.search(title):
+    if role is ColumnRole.BALANCE and (
+        NOT_THE_BALANCE.search(title) or OPENING_TITLE.search(title)
+    ):
         return False
     if role in (ColumnRole.DEBIT, ColumnRole.CREDIT) and _names_both_sides(title):
         return False
@@ -189,19 +200,30 @@ def _keep_one_way_to_read_sums(
         found[index] = ColumnRole.IGNORED
 
 
+def _worth_as_a_label(title: str, column: Contents) -> tuple[bool, tuple[int, int]]:
+    """Ce qui change le plus d'une ligne à l'autre, et le classement de la banque en dernier."""
+    return not CATEGORY.search(title), column.variety
+
+
 def _add_texts_left(
     found: dict[int, ColumnRole], titles: Sequence[str], contents: Sequence[Contents]
 ) -> None:
     """Ajoute la suite du libellé, et le libellé lui-même si aucun intitulé ne le nomme."""
     free = [index for index, title in enumerate(titles) if title and index not in found]
+    names = frozenset(TITLES[ColumnRole.LABEL])
     if ColumnRole.LABEL not in found.values():
         texts = [at for at in free if contents[at].may_be_a_label]
+        # Un livret n'écrit parfois que « Dépôt » et « Retrait ».
+        texts = texts or [at for at in free if titles[at] in DETAILS and contents[at].cells]
         if texts:
-            found[max(texts, key=lambda at: contents[at].variety)] = ColumnRole.LABEL
-    known = DETAILS.union(TITLES[ColumnRole.LABEL])
+            found[max(texts, key=lambda at: _worth_as_a_label(titles[at], contents[at]))] = (
+                ColumnRole.LABEL
+            )
     for index in free:
-        is_text = not (contents[index].has_days or contents[index].has_sides)
-        if index not in found and is_text and titles[index] in known:
+        column, title = contents[index], titles[index]
+        is_text = not (column.has_days or column.has_sides)
+        is_known = title in DETAILS or (title in names and not column.always_says_the_same)
+        if index not in found and is_text and is_known:
             found[index] = ColumnRole.DETAIL
     for index in range(1, len(titles)):
         # Un libellé déborde parfois sur les colonnes suivantes, qui n'ont pas d'intitulé.

@@ -452,6 +452,136 @@ FINECO = BankFile(
     ),
 )
 
+# ─── Formes relevées sur des exemples publiés par des projets libres ──────────
+
+# Trois textes, dont le classement de la banque : « Lebensmittel » n'est pas le nom du magasin.
+N26_IN_GERMAN = BankFile(
+    '"Datum","Empfänger","Kontonummer","Transaktionstyp","Verwendungszweck","Kategorie",'
+    '"Betrag (EUR)","Betrag (Fremdwährung)","Fremdwährung","Wechselkurs"\n'
+    '"2026-12-03","Beispiel GmbH","DE00000000000000000000","Gutschrift","Gehalt","Gehalt",'
+    '"1200.00","","",""\n'
+    '"2026-12-24","BACKHAUS AM HAFEN","","MasterCard Zahlung","","Lebensmittel","-4.10","-4.10",'
+    '"EUR","1.0"\n',
+    (ExpectedPart((("2026-12-03", "1200.00"), ("2026-12-24", "-4.10"))),),
+)
+BUNQ = BankFile(
+    '"Datum","Bedrag","Rekening","Tegenrekening","Naam","Omschrijving"\n'
+    '"2026-12-03","1.200,00","NL00BUNQ0000000000","NL00RABO0000000000","VOORBEELD BV","Salaris"\n'
+    '"2026-12-24","-4,10","NL00BUNQ0000000000","","Bakkerij Haven",'
+    '"Bakkerij Haven (UTRECHT, NL)"\n',
+    (
+        ExpectedPart(
+            (("2026-12-03", "1200.00"), ("2026-12-24", "-4.10")),
+            name="NL00BUNQ0000000000",
+            currency=None,
+        ),
+    ),
+)
+# « Naam » est ici le titulaire du compte, et chaque somme est écrite deux fois.
+KBC = BankFile(
+    "Rekeningnummer;Rubrieknaam;Naam;Munt;Afschriftnummer;Datum;Omschrijving;Valuta;Bedrag;Saldo;"
+    "credit;debet;rekeningnummer tegenpartij;BIC tegenpartij;Naam tegenpartij;Adres tegenpartij;"
+    "gestructureerde mededeling;Vrije mededeling\n"
+    "BE00 0000 0000 0000;;JAN VOORBEELD;EUR;;24/12/2026;BETALING BANCONTACT BAKKERIJ HAVEN;"
+    "24/12/2026;-4,10;1135,90;;-4,10;;;;;;\n"
+    "BE00 0000 0000 0000;;JAN VOORBEELD;EUR;;15/12/2026;DOMICILIERING ENERGIE;15/12/2026;-60,00;"
+    "1140,00;;-60,00;;;;;;\n"
+    "BE00 0000 0000 0000;;JAN VOORBEELD;EUR;;03/12/2026;OVERSCHRIJVING LOON;03/12/2026;1200,00;"
+    "1200,00;1200,00;;;;;;;\n",
+    (
+        ExpectedPart(
+            (("2026-12-03", "1200.00"), ("2026-12-15", "-60.00"), ("2026-12-24", "-4.10")),
+            name="BE00 0000 0000 0000",
+            check=_RIGHT,
+            closing="1135.90",
+            closing_day="2026-12-24",
+        ),
+    ),
+    encoding="cp1252",
+)
+# La même banque suisse, en français : « Description » répète le nom du compte sur chaque ligne.
+UBS_IN_FRENCH = BankFile(
+    "Produit;Monn.;Description;Date de comptabilisation;Description 1;Description 2;Description 3;"
+    "N° de transaction;Débit;Crédit;Solde\n"
+    "0000 00000000.00A;CHF;Compte personnel UBS;24.12.2026;Paiement carte;BOULANGERIE DU LAC;"
+    "1201 GENEVE;0000000TI0000003;4.10;;2'985.90\n"
+    "0000 00000000.00A;CHF;Compte personnel UBS;15.12.2026;Ordre e-banking;REGIE EXEMPLE;;"
+    "0000000TI0000002;10.00;;2'990.00\n"
+    "0000 00000000.00A;CHF;Compte personnel UBS;03.12.2026;Virement;EXEMPLE SA;SALAIRE;"
+    "0000000TI0000001;;2'000.00;3'000.00\n",
+    (
+        ExpectedPart(
+            (("2026-12-03", "2000.00"), ("2026-12-15", "-10.00"), ("2026-12-24", "-4.10")),
+            name="0000 00000000.00A",
+            currency="CHF",
+            check=_RIGHT,
+            closing="2985.90",
+            closing_day="2026-12-24",
+        ),
+    ),
+)
+REVOLUT_IN_FRENCH = BankFile(
+    "Type,Produit,Date de début,Date de fin,Description,Montant,Frais,Devise,État,Solde\n"
+    "Ajout de fonds,Actuel,2026-12-01 08:00:00,2026-12-01 08:00:05,Rechargement,200.00,0.00,EUR,"
+    "TERMINÉ,300.00\n"
+    "Retrait,Actuel,2026-12-05 18:00:00,2026-12-06 03:00:00,Distributeur du port,-50.00,1.00,EUR,"
+    "TERMINÉ,249.00\n"
+    "Virement,Épargne,2026-12-10 12:00:00,2026-12-10 12:00:00,Vers mon épargne,40.00,0.00,EUR,"
+    "TERMINÉ,40.00\n"
+    "Paiement par carte,Actuel,2026-12-28 09:00:00,,Boulangerie du Port,-9.99,0.00,EUR,"
+    "EN ATTENTE,\n",
+    (
+        ExpectedPart(
+            (("2026-12-01", "200.00"), ("2026-12-05", "-51.00")),
+            name="Actuel",
+            check=_RIGHT,
+            closing="249.00",
+            closing_day="2026-12-05",
+            skipped=1,
+        ),
+        ExpectedPart(
+            (("2026-12-10", "40.00"),),
+            name="Épargne",
+            closing="40.00",
+            closing_day="2026-12-10",
+        ),
+    ),
+)
+RAIFFEISEN_HUNGARY = BankFile(
+    '"Felhasználónév","Számlaszám","Könyvelés dátuma","Összeg","Devizanem","Partner név",'
+    '"Partner IBAN száma","Partner számlaszáma","Könyvelési információk","Közlemény"\n'
+    '"csomag","00000000-00000000-00000000","2026.12.24","-1250","HUF","PÉKSÉG A KIKÖTŐBEN","","",'
+    '"","KENYÉR"\n'
+    '"csomag","00000000-00000000-00000000","2026.12.03","450000","HUF","MINTA KFT","","",'
+    '"","BÉR"\n',
+    (
+        ExpectedPart(
+            (("2026-12-03", "450000"), ("2026-12-24", "-1250")),
+            name="00000000-00000000-00000000",
+            currency="HUF",
+        ),
+    ),
+)
+# « S A L D O » : la dernière ligne est le solde, et pas une rentrée d'argent.
+BANCO_DO_BRASIL = BankFile(
+    '"Data","Dependencia Origem","Histórico","Data do Balancete","Número do documento","Valor",\n'
+    '"01/12/2026","","Saldo Anterior","","0","500.00",\n'
+    '"03/12/2026","","Proventos","","100001","1200.00",\n'
+    '"24/12/2026","0000-0","Compra com Cartão - 24/12 09:45 PADARIA DO PORTO","","100002",'
+    '"-4.10",\n'
+    '"28/12/2026","","S A L D O","","0","1695.90",\n',
+    (
+        ExpectedPart(
+            (("2026-12-03", "1200.00"), ("2026-12-24", "-4.10")),
+            currency=None,
+            check=_RIGHT,
+            closing="1695.90",
+            closing_day="2026-12-28",
+        ),
+    ),
+    encoding="cp1252",
+)
+
 BANK_FILES = {
     "Boursorama": BOURSORAMA,
     "Crédit Agricole": CREDIT_AGRICOLE,
@@ -473,6 +603,13 @@ BANK_FILES = {
     "Bank of America": BANK_OF_AMERICA,
     "CaixaBank": CAIXABANK,
     "Fineco": FINECO,
+    "N26 en allemand": N26_IN_GERMAN,
+    "bunq": BUNQ,
+    "KBC": KBC,
+    "UBS en français": UBS_IN_FRENCH,
+    "Revolut en français": REVOLUT_IN_FRENCH,
+    "Raiffeisen en Hongrie": RAIFFEISEN_HUNGARY,
+    "Banco do Brasil": BANCO_DO_BRASIL,
 }
 
 

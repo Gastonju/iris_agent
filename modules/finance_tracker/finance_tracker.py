@@ -12,7 +12,7 @@ import threading
 import uuid
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -72,6 +72,7 @@ class _Reading:
     rows: Sequence[Sequence[Cell]] = field(repr=False)
     roles: tuple[ColumnRole, ...] | None = None
     month_first: bool | None = None
+    is_card: bool | None = None
 
 
 class _Book:
@@ -521,16 +522,22 @@ class FinanceTracker(QObject):
         """Relit le même relevé avec le rôle de chaque colonne choisi par la personne."""
         if self._reading is None:
             return
-        rows, chosen = self._reading.rows, tuple(ColumnRole(role) for role in roles)
-        month_first = self._reading.month_first
-        self._read(lambda: _Reading(rows, chosen, month_first))
+        asked = replace(self._reading, roles=tuple(ColumnRole(role) for role in roles))
+        self._read(lambda: asked)
 
     def choose_day_order(self, month_first: bool) -> None:
         """Relit le même relevé, une fois l'ordre du jour et du mois connu."""
         if self._reading is None:
             return
-        rows, roles = self._reading.rows, self._reading.roles
-        self._read(lambda: _Reading(rows, roles, month_first))
+        asked = replace(self._reading, month_first=month_first)
+        self._read(lambda: asked)
+
+    def choose_if_card(self, is_card: bool) -> None:
+        """Relit le même relevé, une fois dit si ses montants positifs sont des achats."""
+        if self._reading is None:
+            return
+        asked = replace(self._reading, is_card=is_card)
+        self._read(lambda: asked)
 
     def usual_account(self, part: int) -> str:
         """Compte où ce relevé va sans doute, vide si rien ne le prouve : la personne choisit alors.
@@ -694,7 +701,9 @@ class FinanceTracker(QObject):
         found: tuple[_Reading, BankStatement] | FileProblem = FileProblem.UNREADABLE
         try:
             asked = prepare()
-            read = read_statement(asked.rows, today, layouts, asked.roles, asked.month_first)
+            read = read_statement(
+                asked.rows, today, layouts, asked.roles, asked.month_first, asked.is_card
+            )
             found = (asked, read) if read.columns else FileProblem.NOTHING_FOUND
         except TableFileError as error:
             found = error.problem

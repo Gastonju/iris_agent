@@ -38,6 +38,11 @@ from modules.finance_tracker.use_cases.find_columns import (
     signature_of,
 )
 from modules.finance_tracker.use_cases.find_day_order import find_day_order
+from modules.finance_tracker.use_cases.find_purchase_sign import (
+    ask_if_card,
+    seem_purchases,
+    turn_around,
+)
 from modules.finance_tracker.use_cases.find_tables import Table, find_tables
 from modules.finance_tracker.use_cases.guess_columns import guess_roles
 from modules.finance_tracker.use_cases.read_lines import Line, Lines, read_lines
@@ -72,6 +77,7 @@ def read_statement(
     layouts: Sequence[Layout] = (),
     roles: Sequence[ColumnRole] | None = None,
     month_first: bool | None = None,
+    is_card: bool | None = None,
 ) -> BankStatement:
     """Lit un relevé.
 
@@ -82,6 +88,8 @@ def read_statement(
         roles: Rôle de chaque colonne, choisi à l'instant par la personne : il l'emporte.
         month_first: Vrai si la personne a dit que le mois est écrit avant le jour, faux si elle a
             dit l'inverse : sa réponse l'emporte.
+        is_card: Vrai si elle a dit que les montants positifs sont des achats, faux si elle a dit
+            que cet argent entre : sa réponse l'emporte.
 
     Returns:
         Le relevé. Sans colonne s'il n'a pas de tableau, sans opération si ses colonnes n'ont pas
@@ -109,10 +117,19 @@ def read_statement(
         found = tuple(ColumnRole.IGNORED if role is ColumnRole.FEE else role for role in found)
         layout = replace(layout, roles=found)
         read = _read_all(tables, main, layout, today)
+    lines = [lines for _, lines in read]
+    asks_if_card, is_card = ask_if_card(lines, layout.is_card, is_card)
+    if asks_if_card:
+        # Deux banques peuvent avoir cette disposition : un « non » n'est retenu que pour un relevé
+        # où la question se posait d'elle-même.
+        is_kept = is_card or seem_purchases(lines)
+        layout = replace(layout, is_card=is_card if is_kept else None)
+    if is_card:
+        read = [turn_around(*table) for table in read]
     parts = tuple(
         _part(key, group, are_fees_sure=roles is not None) for key, group in _gather(read).items()
     )
-    return BankStatement(layout, _columns(main, found), parts, asks)
+    return BankStatement(layout, _columns(main, found), parts, asks, asks_if_card, is_card)
 
 
 def _roles_of(table: Table) -> tuple[Roles, bool]:

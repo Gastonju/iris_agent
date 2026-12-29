@@ -111,6 +111,11 @@ def test_the_same_code_reads_every_bank(name: str, tmp_path: Path) -> None:
         ("Société Générale", "VIR RECU 0000 DE: EXEMPLE SAS MOTIF: SALAIRE"),
         # Sans intitulés, le libellé est la colonne qui change le plus.
         ("BNP Paribas", "VIR SEPA RECU /DE EXEMPLE SAS /MOTIF SALAIRE"),
+        # Ni le classement de la banque, ni le titulaire, ni le nom du compte.
+        ("N26 en allemand", "Beispiel GmbH Gehalt"),
+        ("KBC", "OVERSCHRIJVING LOON"),
+        ("UBS en français", "Virement EXEMPLE SA SALAIRE"),
+        ("Raiffeisen en Hongrie", "MINTA KFT BÉR"),
     ],
 )
 def test_the_label_gathers_what_the_bank_says(name: str, label: str, tmp_path: Path) -> None:
@@ -190,6 +195,55 @@ def test_a_signature_depends_on_the_titles_alone() -> None:
     assert longer == first
     # Une empreinte : ni compte, ni montant, ni même un intitulé ne s'y lit.
     assert len(first) == 32 and set(first) <= set("0123456789abcdef")
+
+
+def test_a_text_that_never_changes_is_a_label_for_want_of_another() -> None:
+    """Le nom du titulaire, ou celui du compte, répété sur chaque ligne."""
+    lines = (("03", "SALAIRE", "100,00"), ("04", "CAFE", "-4,10"), ("05", "LOYER", "-20,00"))
+    both = "\n".join(f"{day}/12/2026;JEAN EXEMPLE;{label};{sum_}" for day, label, sum_ in lines)
+    for titles in ("Nom;Libellé", "Libellé;Détails"):
+        part = _only_part(f"Date;{titles};Montant\n{both}")
+        assert _labels(part) == ["SALAIRE", "CAFE", "LOYER"], titles
+    alone = "\n".join(f"{day}/12/2026;JEAN EXEMPLE;{sum_}" for day, _, sum_ in lines)
+    assert set(_labels(_only_part(f"Date;Nom;Montant\n{alone}"))) == {"JEAN EXEMPLE"}
+    # Deux achats au même endroit ne sont pas un titulaire.
+    twice = "24/12/2026;CAFE;noir;-4,10\n" * 2
+    assert set(_labels(_only_part(f"Date;Libellé;Détails;Montant\n{twice}"))) == {"CAFE noir"}
+
+
+@pytest.mark.parametrize(
+    ("titles", "bread", "bus", "labels"),
+    [
+        ("Catégorie;Mémo", "Alimentation générale;PAIN", "Transports;BUS", ["PAIN", "BUS"]),
+        ("Kategorie;Notiz", "Lebensmittel und mehr;BROT", "Verkehr;BUS", ["BROT", "BUS"]),
+        # Il vaut mieux que rien.
+        ("Catégorie", "Alimentation", "Transports", ["Alimentation", "Transports"]),
+        ("Note", "PAIN DU PORT", "BUS", ["PAIN DU PORT", "BUS"]),
+    ],
+)
+def test_the_category_of_the_bank_is_the_last_label_to_choose(
+    titles: str, bread: str, bus: str, labels: list[str]
+) -> None:
+    text = f"Date;{titles};Montant\n03/12/2026;{bread};-4,10\n04/12/2026;{bus};-1,70"
+    assert _labels(_only_part(text)) == labels
+
+
+@pytest.mark.parametrize(
+    "titles",
+    [
+        "Solde initial;Solde final",
+        "Opening Balance;Closing Balance",
+        "Anfangssaldo;Endsaldo",
+        "Saldo inicial;Saldo final",
+    ],
+)
+def test_the_balance_before_an_operation_is_not_the_one_after(titles: str) -> None:
+    part = _only_part(f"""
+        Date;Libellé;Montant;{titles}
+        03/12/2026;SALAIRE;100,00;50,00;150,00
+        04/12/2026;CAFE;-20,00;150,00;130,00
+    """)
+    assert (part.check, part.closing) == (_RIGHT, Decimal("130.00"))
 
 
 @pytest.mark.parametrize("roles", [(), (_DAY, _LABEL), (_IGNORED, _LABEL, _AMOUNT, _BALANCE)])
@@ -507,6 +561,8 @@ def test_both_ends_of_the_balance_leave_no_doubt() -> None:
         # Le sens est écrit contre le nombre, ou répète un signe déjà là.
         ("Amount;Notes", "4,10 DR;", "100,00 CR;"),
         ("Summa;Deebet/Kreedit", "-4,10;D", "100,00;K"),
+        # Le débit est positif et le crédit négatif : tout est à retourner.
+        ("Amount;Type", "4,10;Debit", "-100,00;Credit"),
         # Une seule colonne signée, malgré les deux mots.
         ("Débit/Crédit; ", "-4,10;", "100,00;"),
         # La même somme écrite deux fois, signée ou non.
@@ -526,6 +582,17 @@ def test_every_way_to_say_that_money_goes_out(titles: str, out: str, entered: st
     assert not any(_doubts(part))
 
 
+def test_a_sign_that_contradicts_its_column_is_doubtful() -> None:
+    part = _only_part("""
+        Date;Libellé;Montant;Sens
+        03/12/2026;SALAIRE;100,00;Crédit
+        04/12/2026;CAFE;-4,10;Débit
+        05/12/2026;LOYER;-20,00;Débit
+        06/12/2026;REMBOURSEMENT;-5,00;Crédit
+    """)
+    assert _doubts(part) == [(), (), (), (LineDoubt.NO_SIGN,)]
+
+
 def test_a_cancelled_debit_comes_back() -> None:
     part = _only_part("""
         Date;Libellé;Débit;Crédit
@@ -542,6 +609,108 @@ def test_a_purchase_abroad_keeps_the_amount_of_the_account() -> None:
         2026-12-24;DINER;-5.20;USD;-4.98;EUR
     """)
     assert (_amounts(part), part.currency) == (["-4.98"], "EUR")
+
+
+# ─── Des achats écrits en positif ─────────────────────────────────────────────
+
+# Un relevé de carte : 45,90, 82,13 et 15,49 dépensés, puis 300,00 versés pour la payer.
+_CARD = """
+Date;Description;Montant
+03/12/2026;LIBRAIRIE EXEMPLE;45,90
+05/12/2026;EPICERIE DES LILAS;82,13
+10/12/2026;PRELEVEMENT MERCI;-300,00
+24/12/2026;CINEMA DU PORT;15,49
+"""
+_CARD_AS_WRITTEN = ["45.90", "82.13", "-300.00", "15.49"]
+_CARD_AS_PURCHASES = ["-45.90", "-82.13", "300.00", "-15.49"]
+# Un compte courant de la même banque, aux mêmes intitulés.
+_USUAL = """
+Date;Description;Montant
+03/12/2026;SALAIRE;1500,00
+05/12/2026;LOYER;-600,00
+06/12/2026;CAFE;-2,50
+"""
+_USUAL_AMOUNTS = ["1500.00", "-600.00", "-2.50"]
+
+
+def test_positive_amounts_are_perhaps_purchases() -> None:
+    asked = _read(_CARD)
+    assert (asked.asks_if_card, asked.is_card, asked.is_waiting) == (True, None, True)
+    # En attendant la réponse, ce qui est écrit ne change pas.
+    assert _amounts(asked.parts[0]) == _CARD_AS_WRITTEN
+    assert not any(_doubts(asked.parts[0]))
+
+
+@pytest.mark.parametrize(
+    ("is_card", "amounts"), [(True, _CARD_AS_PURCHASES), (False, _CARD_AS_WRITTEN)]
+)
+def test_the_answer_about_purchases_is_followed_and_remembered(
+    is_card: bool, amounts: list[str]
+) -> None:
+    answered = _read(_CARD, is_card=is_card)
+    assert (answered.is_card, answered.is_waiting) == (is_card, False)
+    assert _amounts(answered.parts[0]) == amounts
+    # Le mois d'après, elle est déjà donnée, et se change encore.
+    known = _read(_CARD, layouts=(answered.layout,))
+    assert (known.asks_if_card, known.is_card, known.is_waiting) == (True, is_card, False)
+    assert (_amounts(known.parts[0]), known.layout) == (amounts, answered.layout)
+    changed = _read(_CARD, layouts=(answered.layout,), is_card=not is_card)
+    assert (changed.layout.is_card, _amounts(changed.parts[0]) == amounts) == (not is_card, False)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _USUAL,
+        "Date;Libellé;Montant\n03/12/2026;SALAIRE;+100,00\n04/12/2026;CAFE;-4,10",
+        "Date;Libellé;Montant;Sens\n03/12/2026;SALAIRE;100,00;C\n04/12/2026;CAFE;4,10;D",
+        "Date;Libellé;Débit;Crédit\n03/12/2026;SALAIRE;;100,00\n04/12/2026;CAFE;4,10;",
+    ],
+    ids=["surtout des sorties", "un signe plus", "un sens", "deux colonnes"],
+)
+def test_a_statement_that_says_what_comes_in_is_not_asked(text: str) -> None:
+    statement = _read(text)
+    assert (statement.asks_if_card, statement.is_card, statement.is_waiting) == (False, None, False)
+
+
+def test_another_account_with_the_titles_of_a_card_is_asked_again() -> None:
+    card = _read(_CARD, is_card=True).layout
+    asked = _read(_USUAL, layouts=(card,))
+    # Sans cette question, le salaire deviendrait une dépense.
+    assert asked.is_waiting and _amounts(asked.parts[0]) == _USUAL_AMOUNTS
+    answered = _read(_USUAL, layouts=(card,), is_card=False)
+    assert not answered.is_waiting and _amounts(answered.parts[0]) == _USUAL_AMOUNTS
+    # Ce « non » ne vaut que pour lui : la carte sera demandée à nouveau.
+    assert answered.layout.is_card is None
+    assert _read(_CARD, layouts=(answered.layout,)).is_waiting
+
+
+def test_a_card_without_any_sign_is_not_asked_line_by_line_twice() -> None:
+    text = "Date;Description;Montant\n03/12/2026;LIBRAIRIE;45,90\n05/12/2026;EPICERIE;82,13"
+    first = _read(text)
+    # Chaque ligne pose déjà la question : elle n'est pas posée en plus pour tout le relevé.
+    assert not first.asks_if_card
+    assert _doubts(first.parts[0]) == [(LineDoubt.NO_SIGN,)] * 2
+    known = _read(text, layouts=(_read(_CARD, is_card=True).layout,))
+    assert _amounts(known.parts[0]) == ["-45.90", "-82.13"]
+    assert not any(_doubts(known.parts[0]))
+
+
+def test_the_balance_of_a_card_is_what_the_person_owes() -> None:
+    text = """
+        Date;Description;Montant;Solde
+        03/12/2026;LIBRAIRIE;45,90;45,90
+        05/12/2026;EPICERIE;82,13;128,03
+        10/12/2026;PRELEVEMENT MERCI;-100,00;28,03
+    """
+    (part,) = _read(text, is_card=True).parts
+    assert (part.check, part.closing) == (_RIGHT, Decimal("-28.03"))
+    # Écrit au-dessus du tableau, il change de signe aussi : 28,03 = 0,00 + 128,03 - 100,00.
+    above = "Ancien solde;0,00\nNouveau solde;28,03\n\n" + "\n".join(
+        line.strip().rpartition(";")[0] for line in text.strip().splitlines()
+    )
+    (part,) = _read(above, is_card=True).parts
+    assert (part.check, part.closing) == (_RIGHT, Decimal("-28.03"))
 
 
 # ─── Les frais ────────────────────────────────────────────────────────────────

@@ -12,6 +12,7 @@ import pytest
 from modules.finance_tracker.entities.bank_statement import (
     BalanceCheck,
     Known,
+    Layout,
     LineDoubt,
     StatementPart,
 )
@@ -266,6 +267,7 @@ _HOLE = StatementPart("", "EUR", (found(None, "?", "3"), found(date(2026, 12, 1)
         (_HOLE, PartChoice("", "Compte", "EUR", {0: _D(3)}), {}),
         (_HOLE, PartChoice("", "Compte", "EUR", {1: _D(3)}), {}),
         (_PART, _keep(_PART), {"asks_day_order": True}),
+        (_PART, _keep(_PART), {"asks_if_card": True}),
     ],
 )
 def test_a_choice_that_does_not_fit_is_refused(
@@ -275,6 +277,16 @@ def test_a_choice_that_does_not_fit_is_refused(
         part, changes = replace(part, currency="USD"), {}
     with pytest.raises(ValueError):
         add_statement(_LEDGER, statement(part, **changes), [choice])
+
+
+def test_two_cards_kept_in_one_account_may_have_paid_the_same_coffee() -> None:
+    first, second = (replace(_PART, name=name) for name in ("Carte 1", "Carte 2"))
+    read = statement(first, second, asks_if_card=True, is_card=False)
+    choices = [_keep(first, "main"), _keep(second, "main")]
+    after = add_statement(_LEDGER, read, choices)
+    assert len(after.operations) == len(_LEDGER.operations) + 2 * len(_PART.operations)
+    # Le même fichier une fois de plus n'ajoute rien.
+    assert add_statement(after, read, choices).operations == after.operations
 
 
 def test_every_account_of_the_statement_needs_an_answer() -> None:
@@ -303,6 +315,15 @@ def test_undoing_removes_the_account_it_created() -> None:
     after = add_statement(_LEDGER, statement(_PART), [_keep(_PART)])
     added = frozenset(line.key for line in after.operations[len(_LEDGER.operations) :])
     assert remove_added(after, _LEDGER, added).accounts == _LEDGER.accounts
+
+
+def test_undoing_forgets_what_was_said_of_the_statement() -> None:
+    """Une mauvaise réponse sur ses dates se corrige ainsi."""
+    before = replace(_LEDGER, layouts=(Layout("autre banque", ()),))
+    after = add_statement(before, statement(_PART), [_keep(_PART)])
+    assert [layout.signature for layout in after.layouts] == ["autre banque", "date|montant"]
+    added = frozenset(line.key for line in after.operations[len(before.operations) :])
+    assert remove_added(after, before, added) == before
 
 
 # ─── De quel compte vient-il ? ────────────────────────────────────────────────

@@ -86,12 +86,15 @@ class Lines:
             nombre d'opérations lues avant : `None` pour une phrase, qui ne suit pas les colonnes.
         skipped: Combien d'opérations n'ont pas eu lieu, par compte et par devise.
         usual: Compte et devise du tableau, là où une ligne ne les dit pas.
+        says_what_comes_in: Le relevé le dit par un « + », un sens, ou un intitulé pour l'argent
+            entré et un autre pour l'argent sorti. Faux si un montant positif peut être un achat.
     """
 
     lines: tuple[Line, ...]
     balances: tuple[tuple[str, str | None, WrittenBalance, int | None], ...]
     skipped: Mapping[tuple[str, str | None], int]
     usual: tuple[str, str | None]
+    says_what_comes_in: bool
 
 
 def read_lines(
@@ -127,7 +130,7 @@ class _Reader:
         usual_currency: str,
         today: date,
     ) -> None:
-        self._rows, self._today = table.rows, today
+        self._rows, self._today, self._has_titles = table.rows, today, bool(table.titles)
         self._days = Habits(month_first=month_first)
         self._columns: defaultdict[ColumnRole, list[int]] = defaultdict(list)
         for at, role in enumerate(roles):
@@ -141,6 +144,7 @@ class _Reader:
             at: [read_sum(_cell(row, at), habits) for row in self._rows]
             for at, habits in self._habits.items()
         }
+        self._put_signs_right()
         self._has_signs = self._find_signs()
         self._lines: list[Line] = []
         self._balances: list[tuple[str, str | None, WrittenBalance, int | None]] = []
@@ -164,6 +168,7 @@ class _Reader:
             tuple(self._balances),
             self._skipped,
             (self._name, self._currency or None),
+            self._says_what_comes_in(),
         )
 
     def _suspect_the_edges(self) -> None:
@@ -275,10 +280,13 @@ class _Reader:
                 # Au débit et au crédit à la fois : une addition, pas une opération.
                 return None, [LineDoubt.NO_AMOUNT]
             return sum(entered, _ZERO), doubts
-        amount = self._sums[used[0]][at] or _ZERO
-        if not amount or self._has_signs[used[0]]:
+        amount, side = self._sums[used[0]][at] or _ZERO, self._side_at(at)
+        if not amount:
             return amount, doubts
-        side = next(map(read_side, self._cells(row, ColumnRole.SIDE)), None)
+        if self._has_signs[used[0]]:
+            # « -25,00 » et « Crédit » : l'un des deux se trompe.
+            is_agreed = side is None or (amount > 0) is (side > 0)
+            return amount, doubts if is_agreed else [*doubts, LineDoubt.NO_SIGN]
         if side is None:
             return amount, doubts if amount < 0 else [*doubts, LineDoubt.NO_SIGN]
         return amount * side, doubts
@@ -366,6 +374,17 @@ class _Reader:
             for at, cells in columns.items()
         }
 
+    def _put_signs_right(self) -> None:
+        """Retourne les montants d'un relevé où un débit est positif, et un crédit négatif."""
+        for column in self._columns[ColumnRole.AMOUNT]:
+            sums = self._sums[column]
+            out, entered = (
+                [amount for at, amount in enumerate(sums) if amount and self._side_at(at) == side]
+                for side in (-1, 1)
+            )
+            if out and not _are_mostly_negative(out) and _are_mostly_negative(entered):
+                self._sums[column] = [None if amount is None else -amount for amount in sums]
+
     def _find_signs(self) -> dict[int, bool]:
         """Pour chaque colonne de sommes, vrai si le signe y est déjà écrit.
 
@@ -384,9 +403,16 @@ class _Reader:
                         amount is not None and amount < 0 for amount in sums
                     ) or any(has_written_sign(_cell(row, column)) for row in self._rows)
                     continue
-            moves = [amount for at in rows if (amount := sums[at])]
-            signs[column] = 2 * sum(amount < 0 for amount in moves) > len(moves)
+            signs[column] = _are_mostly_negative([amount for at in rows if (amount := sums[at])])
         return signs
+
+    def _says_what_comes_in(self) -> bool:
+        signed = self._columns[ColumnRole.AMOUNT]
+        if self._columns[ColumnRole.SIDE] or not signed:
+            # Sans intitulé, le débit et le crédit viennent des soldes : ceux d'une carte montent
+            # quand la personne dépense.
+            return bool(self._columns[ColumnRole.SIDE]) or self._has_titles
+        return any(has_written_sign(_cell(row, at)) for at in signed for row in self._rows)
 
     def _side_at(self, at: int) -> int | None:
         return next(map(read_side, self._cells(self._rows[at], ColumnRole.SIDE)), None)
@@ -404,6 +430,10 @@ class _Reader:
     def _sums_at(self, at: int, role: ColumnRole) -> Iterable[Decimal]:
         found = (self._sums[column][at] for column in self._columns[role])
         return (amount for amount in found if amount is not None)
+
+
+def _are_mostly_negative(amounts: Sequence[Decimal]) -> bool:
+    return 2 * sum(amount < 0 for amount in amounts) > len(amounts)
 
 
 def _with_more_label(line: Line, more: str) -> Line:

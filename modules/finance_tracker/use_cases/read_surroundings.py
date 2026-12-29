@@ -110,6 +110,8 @@ _MOVEMENTS = frozenset(
 )
 # Des banques datent la ligne qui additionne les mouvements : elle n'est pas une opération.
 _TURNOVERS = frozenset("kaive turnover apgrozijums apyvarta".split())
+# « S A L D O » : une banque brésilienne espace les lettres de sa dernière ligne.
+_SPACED_OUT = re.compile(r"\b(?:[a-z] ){3,}[a-z]\b")
 _IN_A_TOTAL = _TOTALS | _AROUND_TOTALS | _LINKS
 _IN_A_BALANCE = _BALANCES | _OPENING_BALANCES | _CLOSING_BALANCES | _OPENING | _CLOSING | _LINKS
 _ACCOUNT = re.compile(
@@ -205,7 +207,7 @@ def kind_of_line(text: str, is_dated: bool) -> LineKind | None:
         `None` pour une opération.
     """
     without_date = _without_dates(text)
-    named = [word for word in simple_text(without_date).split() if not word.isdigit()]
+    named = [word for word in _words_of(without_date) if not word.isdigit()]
     words = set(named)
     if words & _TURNOVERS and words <= _TURNOVERS | _IN_A_TOTAL:
         return LineKind.TOTAL
@@ -223,8 +225,13 @@ def speaks_of_a_balance(label: str) -> bool:
     Args:
         label: « Solde intermédiaire à fin novembre »… mais aussi « Solde de tout compte ».
     """
-    words = simple_text(label).split()
+    words = _words_of(label)
     return not (_BALANCES | _OPENING_BALANCES | _CLOSING_BALANCES).isdisjoint(words)
+
+
+def _words_of(text: str) -> list[str]:
+    plain = simple_text(text)
+    return _SPACED_OUT.sub(lambda found: found[0].replace(" ", ""), plain).split()
 
 
 def name_in(line: Row, habits: Habits) -> str:
@@ -336,7 +343,7 @@ def balance_in(line: Row, habits: Habits, usual_day: date | None) -> WrittenBala
     """
     for at, cell in enumerate(line):
         text = read_text(cell)
-        words = set(simple_text(text).split())
+        words = set(_words_of(text))
         kind = _kind_of_balance(words)
         if kind is None or "francs" in words:
             continue

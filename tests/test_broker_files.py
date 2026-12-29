@@ -541,6 +541,8 @@ def test_a_file_too_long_to_be_read_in_full_is_refused(
     ("name", "content", "expected"),
     [
         ("releve.xls", b"\xd0\xcf\x11\xe0", FileProblem.UNSUPPORTED),
+        # Un classeur récent protégé par un mot de passe est rangé dans un ancien.
+        ("releve.xlsx", b"\xd0\xcf\x11\xe0", FileProblem.PROTECTED),
         ("programme.exe", b"MZ", FileProblem.UNSUPPORTED),
         ("releve.xlsx", b"pas un classeur", FileProblem.UNREADABLE),
         ("releve.pdf", b"pas un pdf", FileProblem.UNREADABLE),
@@ -555,6 +557,32 @@ def test_other_files_say_why(
     assert caught.value.problem is expected
     # Ni le nom ni le contenu du fichier ne doivent finir dans un journal.
     assert str(caught.value) == expected.value
+
+
+def test_the_name_of_an_old_workbook_hides_other_files(tmp_path: Path) -> None:
+    """Des banques nomment « .xls » un simple texte, ou un classeur récent."""
+    (tmp_path / "texte.xls").write_text("Date\tMontant\n24/12/2026\t-4,10\n")
+    assert read_table_file(tmp_path / "texte.xls")[1] == ["24/12/2026", "-4,10"]
+    path = _workbook(tmp_path / "recent.xls", '<row><c r="A1"><v>1</v></c></row>')
+    assert read_table_file(path) == [[1.0]]
+
+
+@pytest.mark.parametrize(
+    ("usual", "encoding", "text"),
+    [
+        ("cp1250", "cp1250", "Částka;Příjemce"),
+        ("cp1251", "cp1251", "Сумма;Описание"),
+        ("cp1252", "cp1252", "Libellé;Débit"),
+        # Un Mac ou Linux ne dit rien du pays.
+        ("utf-8", "cp1252", "Libellé;Débit"),
+    ],
+)
+def test_the_accents_of_a_file_are_those_of_the_country(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, usual: str, encoding: str, text: str
+) -> None:
+    monkeypatch.setattr(table_file.locale, "getencoding", lambda: usual)
+    (tmp_path / "releve.csv").write_bytes(f"{text}\n1;2\n".encode(encoding))
+    assert read_table_file(tmp_path / "releve.csv")[0] == text.split(";")
 
 
 def test_a_missing_or_huge_file_says_why(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

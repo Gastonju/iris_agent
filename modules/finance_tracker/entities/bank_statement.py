@@ -43,12 +43,15 @@ class Layout:
         month_first: Vrai si le mois est écrit avant le jour, `None` si la question ne s'est pas
             posée.
         currency: Devise choisie par la personne quand le relevé ne la dit pas, vide sinon.
+        is_card: Vrai si un achat y est écrit en positif, comme sur certains relevés de carte.
+            `None` si la question ne s'est pas posée.
     """
 
     signature: str
     roles: tuple[ColumnRole, ...]
     month_first: bool | None = None
     currency: str = ""
+    is_card: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -176,6 +179,9 @@ class BankStatement:
         parts: Une par compte et par devise. Vide si Iris n'a pas compris les colonnes : la
             personne les choisit alors elle-même.
         asks_day_order: Rien ne dit si « 03/04 » est le 3 avril ou le 4 mars : il faut demander.
+        asks_if_card: La moitié au moins des montants sont positifs, sans rien d'autre pour dire que
+            cet argent entre : un livret, ou une carte dont les achats sont écrits ainsi.
+        is_card: La réponse, donnée à l'instant ou la fois d'avant. `None` s'il faut la demander.
         session: Connexion d'où viennent ces opérations, vide pour un fichier.
         read_at: Heure de cette lecture, en secondes depuis 1970, 0 s'il y manque un compte.
     """
@@ -184,5 +190,12 @@ class BankStatement:
     columns: tuple[Column, ...]
     parts: tuple[StatementPart, ...]
     asks_day_order: bool = False
+    asks_if_card: bool = False
+    is_card: bool | None = None
     session: str = field(default="", repr=False)
     read_at: int = 0
+
+    @property
+    def is_waiting(self) -> bool:
+        """Vrai tant qu'il manque la réponse à l'une de ces deux questions."""
+        return self.asks_day_order or (self.asks_if_card and self.is_card is None)

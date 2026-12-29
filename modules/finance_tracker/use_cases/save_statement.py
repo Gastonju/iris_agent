@@ -44,11 +44,11 @@ def add_statement(
         ValueError: Un choix ne va pas avec ce relevé : compte inconnu, autre devise, ligne sans
             jour, montant différent…
     """
-    is_answered = len(choices) == len(statement.parts) > 0 and not statement.asks_day_order
+    is_answered = len(choices) == len(statement.parts) > 0 and not statement.is_waiting
     require(is_answered, "il manque une réponse")
-    chosen = set()
+    before, chosen = ledger, set()
     for part, choice in zip(statement.parts, choices, strict=True):
-        ledger = add_part(ledger, part, choice)
+        ledger = add_part(ledger, part, choice, before)
         if part.currency is None and choice.currency:
             chosen.add(choice.currency)
     if not statement.columns:
@@ -61,7 +61,9 @@ def add_statement(
     return replace(ledger, layouts=(*others, layout))
 
 
-def add_part(ledger: Ledger, part: StatementPart, choice: PartChoice) -> Ledger:
+def add_part(
+    ledger: Ledger, part: StatementPart, choice: PartChoice, before: Ledger | None = None
+) -> Ledger:
     """Le livre avec un seul compte du relevé.
 
     Un compte dont aucune ligne n'est gardée n'est pas créé, sauf s'il n'en a aucune, comme un
@@ -71,6 +73,8 @@ def add_part(ledger: Ledger, part: StatementPart, choice: PartChoice) -> Ledger:
         ledger: Le livre.
         part: Ce compte.
         choice: Ce que la personne en garde.
+        before: Le livre d'avant ce relevé, si d'autres de ses comptes y sont déjà ajoutés : deux
+            cartes rangées dans un même compte ont peut-être payé le même café.
 
     Raises:
         ValueError: Voir `add_statement`.
@@ -78,12 +82,15 @@ def add_part(ledger: Ledger, part: StatementPart, choice: PartChoice) -> Ledger:
     is_empty = not part.operations and choice.name
     if not (choice.account or choice.kept or is_empty):
         return ledger
+    matches = compare(before or ledger, part, choice.account)
     ledger, account = _open_account(ledger, part, choice)
-    return _add_lines(ledger, part, account, choice.kept)
+    return _add_lines(ledger, part, account, choice.kept, matches)
 
 
 def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledger:
-    """Retire ce qu'un relevé a ajouté. Ce qui a changé depuis, comme une catégorie, reste.
+    """Retire ce qu'un relevé a ajouté, et ce qu'il a appris à Iris sur sa disposition.
+
+    Ce qui a changé depuis, comme une catégorie, reste.
 
     Args:
         ledger: Le livre d'aujourd'hui.
@@ -99,7 +106,8 @@ def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledge
             accounts.append(_with_balance_of(old, account))
         elif account.key in used:
             accounts.append(account)
-    return replace(ledger, accounts=tuple(accounts), operations=lines)
+    # Une mauvaise réponse sur ses dates se corrige ainsi : la question est posée à nouveau.
+    return replace(ledger, accounts=tuple(accounts), operations=lines, layouts=before.layouts)
 
 
 def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, ...]:
@@ -231,10 +239,13 @@ def _open_account(
 
 
 def _add_lines(
-    ledger: Ledger, part: StatementPart, account: Account, kept: Mapping[int, Decimal]
+    ledger: Ledger,
+    part: StatementPart,
+    account: Account,
+    kept: Mapping[int, Decimal],
+    matches: Sequence[Match],
 ) -> Ledger:
     require(all(0 <= rank < len(part.operations) for rank in kept), "ligne absente")
-    matches = compare(ledger, part, account.key)
     added = []
     for rank, amount in sorted(kept.items()):
         found = part.operations[rank]

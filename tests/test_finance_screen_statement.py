@@ -319,6 +319,7 @@ class TestLines:
         assert names == ["Garder BOULANGERIE"]
         # Son montant compte pourtant dans le total : c'est ce que dit le relevé.
         assert "Argent sorti\n−10,20 €" in said
+        assert "1 montant illisible n'est pas compté dans ces totaux." in said
         assert _saved(screen)[0].kept == {0: Decimal("-3.20")}
 
     def test_an_amount_without_a_sign_is_asked(self) -> None:
@@ -403,6 +404,27 @@ class TestReading:
         assert finance_import.DAY_ORDER_FIRST in said and not _save_button(screen).isEnabled()
         _press(screen, answer)
         assert _asked(screen) == [("choose_day_order", month_first)]
+
+    @pytest.mark.parametrize(
+        ("answer", "is_card"), [("De l'argent reçu", False), ("Des achats", True)]
+    )
+    def test_positive_amounts_are_explained_before_saving(self, answer: str, is_card: bool) -> None:
+        screen = _review(statement(THREE, asks_if_card=True))
+        said = shown_text(screen)
+        assert "Ces montants positifs : de l'argent reçu, ou des achats ?" in said
+        assert "REMBOURSEMENT (42,10 €)" in said and "BOULANGERIE (" not in said
+        assert finance_import.CARD_FIRST in said and not _save_button(screen).isEnabled()
+        _press(screen, answer)
+        assert _asked(screen) == [("choose_if_card", is_card)]
+
+    def test_an_answer_given_before_about_purchases_still_shows(self) -> None:
+        screen = _review(statement(THREE, asks_if_card=True, is_card=False))
+        said = shown_text(screen)
+        assert "Montants positifs de ce relevé" in said and "ou des achats ?" not in said
+        assert shown_button(screen, "De l'argent reçu").isChecked()
+        assert _save_button(screen).isEnabled()
+        _press(screen, "Des achats")
+        assert _asked(screen) == [("choose_if_card", True)]
 
     def test_columns_nobody_understood_are_chosen_by_the_person(self) -> None:
         columns = (
@@ -501,6 +523,22 @@ class TestSaving:
         finance.changed.emit()
         assert named(screen, QLineEdit, "Nom du nouveau compte") is field
         assert _saved(screen) == (PartChoice("", "Vacances", "EUR", {0: KEPT[0]}),)
+
+    def test_what_a_bank_adds_meanwhile_is_compared_again(self) -> None:
+        """Une banque connectée apporte la même opération pendant la vérification."""
+        finance = two_months()
+        finance.usual[0] = "main"
+        screen = _review(statement(THREE), finance)
+        _tick(screen, "CINEMA")
+        finance.known[0, "main"] = ("maybe", "new", "saved")
+        finance.changed.emit()
+        said = shown_text(screen)
+        assert finance_words.MAYBE_TEXT in said and "REMBOURSEMENT" not in said
+        # Décoché avant, le cinéma l'est encore ; la boulangerie, elle, attend une réponse.
+        assert not named(screen, ToggleSwitch, "Garder CINEMA").isChecked()
+        assert not named(screen, ToggleSwitch, "Garder BOULANGERIE").isChecked()
+        _tick(screen, "CINEMA")
+        assert _saved(screen)[0].kept == {1: Decimal("-9.00")}
 
     def test_cancelling_goes_back_where_the_person_was(self) -> None:
         finance = two_months()
