@@ -519,7 +519,7 @@ def test_five_years_of_accounts_fit_in_a_small_window(bench: CompanyBench) -> No
     grid = _page(bench)._grid(QVBoxLayout(table), ["2022", "2023", "2024", "2025", "2026"])
     grid.addWidget(QLabel(), 1, 0)
     for label in table.findChildren(QLabel):
-        label.setMinimumWidth(70)  # le plus long montant écrit, comme « −20m USD »
+        label.setMinimumWidth(70)  # un montant courant, comme « −20m USD »
     assert table.minimumSizeHint().width() <= _ROOM - 40  # moins les marges de la carte
 
 

@@ -89,21 +89,29 @@ class Habits:
         found = _NUMERIC_DATE.search(cell)
         return found is not None and int(found[1]) != int(found[2])
 
-    def for_number(self, written: str) -> Habits:
-        """Habitudes avec lesquelles lire un nombre pris dans un texte sans colonnes.
+    def for_numbers(self, written: Iterable[str]) -> Habits:
+        """Habitudes avec lesquelles lire les nombres d'un texte sans colonnes.
 
-        « 612,30 » ne se lit que d'une façon : il ne suit pas ce qui a été supposé pour le reste du
-        fichier, dont les lignes peuvent ne rien prouver (elles commencent par un code de titre).
+        `find_habits` ne regarde que le premier nombre de chaque ligne, souvent le code du titre, et
+        colle ceux qui se suivent : un prix pouvait être lu cent fois trop grand.
 
         Args:
-            written: Un seul nombre.
+            written: Tous les nombres du texte, un par un.
 
         Returns:
-            Les habitudes du fichier, avec le signe des décimales du nombre quand il le montre.
+            Le signe des décimales que montrent la plupart d'entre eux, et celui du fichier s'ils
+            se partagent ou n'en montrent aucun.
         """
-        digits = _digits(written)
-        mark = _sure_decimal(digits) if digits else None
-        return replace(self, decimal=mark) if mark else self
+        # Seul un nombre qui contient ses décimales en montre le signe : « 24.12.2026 » ou un
+        # numéro de téléphone ne prouvent pas que la virgule les précède.
+        marks = Counter(
+            mark
+            for number in written
+            if (digits := _digits(number)) and (mark := _sure_decimal(digits)) and mark in digits
+        )
+        if marks[","] == marks["."]:
+            return self
+        return replace(self, decimal="," if marks[","] > marks["."] else ".")
 
     def number(self, cell: Cell) -> float | None:
         """Nombre d'une cellule, avec son signe.

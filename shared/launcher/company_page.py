@@ -64,8 +64,8 @@ from shared.launcher.widgets import (
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
-# Une colonne d'année. Le plus long montant en prend 70 : à 80, cinq années tiennent dans la
-# plus petite fenêtre, à côté de leurs intitulés.
+# Une colonne d'année, qui s'élargit pour un montant plus long. À 80, cinq années tiennent dans la
+# plus petite fenêtre à côté de leurs intitulés, jusqu'à des « −1 234,0 Md » chacune.
 _COLUMN_PX = 80
 # Montants dessinés exercice par exercice, parmi ceux du tableau. Un seul exercice ne montre rien.
 _DRAWN_AMOUNTS = ("Ventes", "Bénéfice", "Argent encaissé par l'activité")
