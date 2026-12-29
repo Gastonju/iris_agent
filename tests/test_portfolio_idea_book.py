@@ -43,7 +43,7 @@ from modules.portfolio.entities.listed_company import ListedCompany
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
 from scripts.market_data import __main__ as night_job
-from scripts.market_data import datasets, ideas
+from scripts.market_data import datasets, ideas, sources
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport, Status
 from tests._companies import RATES, quote
@@ -406,6 +406,12 @@ class TestFile:
         with pytest.raises(UnreadableIdeas, match="source manquante"):
             self._read(content, TODAY)
 
+    def test_a_past_growth_and_its_length_go_together(self) -> None:
+        for growth, years in ((None, 5), (0.09, None)):
+            wrong = replace(idea(), actual_growth=growth, actual_years=years)
+            with pytest.raises(UnreadableIdeas, match="durée inconnue"):
+                self._read(self._content(book(ideas=(wrong,))), TODAY)
+
     def test_what_the_price_and_the_management_say(self) -> None:
         told = book(ideas=(_with_forecast(),), tracked=(tracked(least_growth=0.21),))
         assert self._read(self._content(told), TODAY) == told
@@ -472,8 +478,6 @@ class TestFile:
             # Les durées que la page sait dire : un, trois ou cinq ans.
             ("actual_years", None),
             ("actual_years", 4),
-            # La page n'a pas de mots pour une durée sans croissance.
-            ("actual_growth", None),
             ("twelve_months_end", "2026-12-27"),
             ("forecast", {"low": 130.0, "high": 120.0, "year_ago": 100.0}),
             ("forecast", {"low": 0.0, "high": 120.0, "year_ago": 100.0}),
@@ -693,6 +697,14 @@ class TestNight:
         night_job.main()
         wanted = ["_update_trends", "_update_company_files", "_update_ideas", "_update_news"]
         assert [step for step in steps if step in wanted] == wanted
+
+    def test_without_the_sheets_yesterday_ideas_stay(self, tmp_path: Path) -> None:
+        """Des cartes sans aucun prix vaudraient moins que celles de la veille."""
+        night = night_job._Night(TODAY, TODAY, TODAY, tmp_path, 180)
+        night.reports[sources.COMPANY_DIRECTORY.name].skip("panne")
+        night_job._update_ideas(night, {})
+        assert night.reports[sources.IDEAS.name].status is Status.SKIPPED
+        assert not list(tmp_path.iterdir())
 
     def test_a_damaged_directory_stops_the_search(self, night: Path) -> None:
         _json(night, "company-directory.json.gz", {"version": 1})

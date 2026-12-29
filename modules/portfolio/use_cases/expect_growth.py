@@ -47,7 +47,7 @@ def expect_growth(
     if business in FINANCIAL:
         return _from_capital(metrics)
     found = _from_cash(metrics, business)
-    unusual = _unusual(past) if found.method is Method.CASH else None
+    unusual = _unusual(metrics, past) if found.method is Method.CASH else None
     return replace(found, is_cyclical=business is BusinessType.ENERGY, unusual=unusual)
 
 
@@ -127,9 +127,11 @@ def _from_capital(metrics: Mapping[str, Metric]) -> Expectation:
     )
 
 
-def _unusual(past: Iterable[PastComparison]) -> float | None:
+def _unusual(metrics: Mapping[str, Metric], past: Iterable[PastComparison]) -> float | None:
+    """Les douze mois dont part le calcul, et non le dernier exercice, face aux années d'avant."""
+    now = metrics.get("free_cash_flow_margin")
     known = next((p for p in past if p.current.definition.id == "free_cash_flow_margin"), None)
-    if known is None or known.current.value is None or known.distribution.median <= 0:
+    if now is None or now.value is None or known is None or known.distribution.median <= 0:
         return None
-    times = float(known.current.value / known.distribution.median)
+    times = float(now.value / known.distribution.median)
     return times if times >= _UNUSUAL or 0 < times <= 1 / _UNUSUAL else None

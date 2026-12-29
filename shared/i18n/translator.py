@@ -1628,8 +1628,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Son prix suppose que ce qu'elle gagne va baisser : l'année écoulée est peut-être "
         "exceptionnelle."
     ): "Its price assumes that what it earns will fall: the past year may be exceptional.",
-    "Calculé sur ses bénéfices : il lui faudrait en fait grandir plus vite encore.": (
-        "Worked out from its earnings: it would in fact have to grow even faster."
+    "Calculé sur ses bénéfices, faute d'argent libre connu.": (
+        "Worked out from its earnings, as its free cash is unknown."
     ),
     "D'après ses comptes au {day}, les derniers d'une année entière.": (
         "From its accounts to {day}, the latest ones that cover a whole year."

@@ -213,12 +213,26 @@ class TestIdeaCard:
 
     def test_what_makes_the_assumed_growth_doubtful_is_said(self, make: Make) -> None:
         """Les mêmes réserves que dans la fiche de la société, sans avoir à l'ouvrir."""
-        found = idea(needed_growth=0.02, unusual_cash=2.81, is_from_profit=True)
-        said = shown_text(_page(make(ideas=(found,))))
+        falling = "Son prix suppose que ce qu'elle gagne va baisser"
+        unusual = idea(needed_growth=-0.02, cash_yield=0.2, unusual_cash=2.81)
+        said = shown_text(_page(make(ideas=(unusual,))))
         assert "sa part d'argent libre vaut 2,8 fois son habitude cette année" in said
-        assert "Calculé sur ses bénéfices" in said
-        plain = shown_text(_page(make(ideas=(idea(needed_growth=0.02),))))
-        assert "son habitude cette année" not in plain and "ses bénéfices :" not in plain
+        assert falling not in said
+        from_profit = idea(needed_growth=0.02, is_from_profit=True)
+        said = shown_text(_page(make(ideas=(from_profit,))))
+        assert "Calculé sur ses bénéfices, faute d'argent libre connu." in said
+        plain = shown_text(_page(make(ideas=(idea(needed_growth=-0.004, cash_yield=0.1),))))
+        assert "son habitude cette année" not in plain and "Calculé sur" not in plain
+        # Un « 0 % » à l'écran n'est pas une baisse.
+        assert falling not in plain
+
+    def test_two_growths_that_round_alike_are_told_apart(self) -> None:
+        price = Argument(Doubt.DEMANDING_PRICE, 0.093)
+        found = idea(needed_growth=0.093, actual_growth=0.088, actual_years=5, arguments=(price,))
+        said = doubt_text(found, price).replace(" ", " ")
+        assert "9,3 %" in said and "8,8 %" in said
+        still = doubt_text(idea(), Argument(Doubt.STILL_HIGH, 0.004)).replace(" ", " ")
+        assert "+0,4 %" in still
 
     def test_a_forecast_is_drawn_up_to_its_top(self, make: Make) -> None:
         found = idea(growth=0.5, growth_before=0.2, forecast=SalesForecast(140, 160, 100))

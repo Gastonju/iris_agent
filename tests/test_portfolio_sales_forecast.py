@@ -487,6 +487,23 @@ def test_anything_else_is_left_unread(text: str) -> None:
         "Revenue of $70 million to $75 million",
         "Fourth Quarter 2026 Outlook\nThis outlook excludes the results of the business that we "
         "sold in August.\nRevenue of $70 million to $75 million",
+        "For the fourth quarter, we expect project revenue of $70 million to $75 million.",
+        "For the fourth quarter, we expect Cloud offering revenue of $70 million to $75 million.",
+        "We expect fourth quarter revenue of $70 million to $75 million and $30 million to $35 "
+        "million for Cloud and Devices, respectively.",
+        "We expect fourth quarter revenue of $70 million to $75 million, from Data Center.",
+        "We expect fourth quarter revenue of $70 million to $75 million, not including the "
+        "business acquired in October.",
+        # Rappelée une fois le trimestre publié, ou remplacée plus bas.
+        "Third Quarter 2026 Guidance\nRevenue of $95 million to $105 million\nWe look forward to "
+        "the fourth quarter.",
+        "Previous forecast:\nFourth Quarter 2026\nRevenue $100 million to $110 million\n"
+        "New forecast:\nFourth Quarter 2026\nRevenue approximately $80 million",
+        # Deux fourchettes pour le même trimestre : celles de deux métiers.
+        "Data Center\nFourth Quarter 2026 Outlook\nRevenue of $70 million to $75 million\n"
+        "Gaming\nFourth Quarter 2026 Outlook\nRevenue of $30 million to $35 million",
+        "Fourth Quarter 2026 Outlook\nData Center: 20% growth\nRevenue of $70 million to $75 "
+        "million\nGaming: 5% growth\nRevenue of $30 million to $35 million",
         # Une autre durée.
         "The new contract is expected to generate revenue of $80 million to $100 million per "
         "year.\nSee you in the fourth quarter.",

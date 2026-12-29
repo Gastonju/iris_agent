@@ -328,14 +328,17 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
         is_debt = argument.doubt == "heavy_debt"
         return tr(_DEBT_WITHOUT_PROFIT if is_debt else DOUBT_TEXTS[argument.doubt])
     actual, years, forecast = idea.actual_growth, idea.actual_years, idea.forecast
+    # « 9 % par an, ses ventes ont fait 9 % » ne dirait plus pourquoi c'est un argument.
+    is_same = argument.doubt == "demanding_price" and percent(value) == percent(actual or 0)
+    decimals = 1 if is_same or percent(value) == percent(0) else 0
     return tr(DOUBT_TEXTS[argument.doubt]).format(
-        percent=percent(value, signed=True),
-        share=percent(value),
+        percent=percent(value, signed=True, decimals=decimals),
+        share=percent(value, decimals=decimals),
         fall=percent(abs(value)),
         years=number(value, 1),
         times=number(value, 1),
         growth=percent(idea.growth, signed=True),
-        actual="" if actual is None else percent(actual),
+        actual="" if actual is None else percent(actual, decimals=decimals),
         period="" if years is None else tr(PAST_PERIODS[years]),
         forecast="" if forecast is None else forecast_text(forecast),
     )
@@ -784,19 +787,17 @@ class IdeasPage(QWidget):
         if needed is None and actual is None:
             unknown = tr("Iris n'a pas de quoi faire ce calcul avec certitude.")
             details.insert(0, unknown)
+        elif needed is not None and idea.is_from_profit:
+            details.append(tr("Calculé sur ses bénéfices, faute d'argent libre connu."))
         elif idea.cash_yield is None:
             details.append(tr("Argent libre face au prix : inconnu"))
-        if needed is not None and idea.is_from_profit:
-            details.append(
-                tr("Calculé sur ses bénéfices : il lui faudrait en fait grandir plus vite encore.")
-            )
         if needed is not None and idea.unusual_cash is not None:
             unusual = tr(
                 "Attention : sa part d'argent libre vaut {n} fois son habitude cette année. Avec "
                 "une année ordinaire, le résultat serait très différent."
             )
             details.insert(0, unusual.format(n=number(idea.unusual_cash, 1)))
-        elif needed is not None and needed < 0:
+        elif needed is not None and round(needed * 100) < 0:
             falling = tr(
                 "Son prix suppose que ce qu'elle gagne va baisser : l'année écoulée est peut-être "
                 "exceptionnelle."

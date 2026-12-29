@@ -2,13 +2,17 @@
 
 Le bas de cette prévision devient le seuil sous lequel la société est jugée en échec : un chiffre
 est lu juste, ou pas du tout. Seules sont donc comprises les tournures d'une liste courte, et
-toujours pour un trimestre nommé dans l'annonce. Un mot inconnu, entre ce nom et le montant, suffit
-à se taire. La taille est vérifiée en plus : une année ou un petit métier ne pèsent pas autant
-qu'un trimestre.
+toujours pour un trimestre nommé dans l'annonce. Entre ce nom et le montant, un mot inconnu fait
+taire. La taille est vérifiée en plus : une année ou un petit métier ne pèsent pas autant qu'un
+trimestre.
 
-Essai du 29 décembre 2026 sur 3 822 annonces : 221 sociétés ont une prévision lisible, toutes
+Essai du 29 décembre 2026 sur 3 822 annonces : 218 sociétés ont une prévision lisible, toutes
 relues avec leur texte. Restent hors de portée les prévisions d'un seul montant, qui n'ont pas de
 bas, et les tableaux où chaque période a sa propre ligne de titre.
+
+Limite connue : une ligne chiffrée ou longue, entre le titre et le montant, est sautée. Si elle
+seule dit qu'il s'agit d'un métier, et que ce métier fait plus de la moitié des ventes, son chiffre
+serait pris pour celui de la société. Aucune des annonces relues n'est dans ce cas.
 """
 
 from __future__ import annotations
@@ -73,8 +77,9 @@ _SUBJECT = re.compile(
 # du chiffre : un métier (« Cloud »), une ancienne prévision (« previous »), une prévision retirée
 # (« no longer »), ou celle d'un autre (« analysts »).
 _VERB = (
-    r"(?:expect|anticipat|project|forecast|estimat|guid|provid|initiat|introduc|issu|offer|reaffirm"
-    r"|announc|set)"
+    # « Project revenue » est un métier, pas un verbe.
+    r"(?:expect|anticipat|project(?=s|ed|ing)|forecast|estimat|guid|provid|initiat|introduc|issu"
+    r"|reaffirm|announc)"
 )
 _IN_A_SENTENCE = (
     rf"{_VERB}(?:e?s?|ing|ance)|we|the|its|company(?:[’']s)?|management|for|in|to|that|is|are|now"
@@ -100,8 +105,8 @@ _BASED_ON = re.compile(r"\bbased on [^,:]*[,:]", re.I)
 # Ce qui peut suivre le montant : une ponctuation, une autre case du tableau, une période, « et »,
 # « avec » ou une comparaison. « Par an » ou « sur deux trimestres » en changeraient le sens.
 _AFTER = re.compile(
-    r"\s*(?:$|[\n.;:|–—-]|,(?!\s*(?:which\s+)?(?:exclud|before\b))|[$\d]"
-    r"|(?:and|with|compared|in|for|during)\b)",
+    r"\s*(?:$|[\n.;:|–—-]|,(?!\s*(?:which\s+)?(?:exclud|(?:before|from|net|not)\b))|[$\d]"
+    r"|(?:and(?!\s*\$)|with|compared|in|for|during)\b)",
     re.I,
 )
 # Le début de la case d'à côté, dans un tableau. « 6 % à 7 % » n'est pas un autre montant.
@@ -129,7 +134,11 @@ _PERIOD = re.compile(
 # « … de 12 à 14 millions pour le quatrième trimestre ».
 _FOR = re.compile(r"[ ,]{0,2}(?:in|for|during)\s+(?:(?:the|our|its)\s+)?", re.I)
 # « Ancienne prévision : », au-dessus du titre qui nomme le trimestre.
-_OLD = re.compile(r"\b(?:prior|previous|original|initial) (?:guidance|outlook)\b", re.I)
+_FORECAST = r"(?:guidance|outlook|forecasts?|expectations?|estimates?)\b"
+_OLD = re.compile(rf"\b(?:prior|previous|former|old|original|initial) {_FORECAST}", re.I)
+# « Prévisions du troisième trimestre », rappelées une fois ce trimestre publié.
+_ANY_FORECAST = re.compile(rf"\b{_FORECAST}", re.I)
+_RESULTS = re.compile(r"\bresults\b", re.I)
 _PRELIMINARY = re.compile(r"\bpreliminary\b", re.I)
 _SENTENCE_END = re.compile(r"[;\n]|\.(?=\s+\W?[A-Z])")
 # « Abonnements : 653 à 659 millions », une autre ligne du tableau.
@@ -197,12 +206,15 @@ def read_sales_forecast(
     found: dict[date, set[_Amounts]] = {}
     for said in announced_since(history.quarters[0], announcements):
         found.setdefault(said.day, set()).update(_forecasts(said, awaited))
-    # Deux réponses différentes : rien ne dit laquelle est la bonne. Et une annonce plus récente qui
-    # ne redonne pas la prévision l'a peut-être changée, ou retirée.
+    # Deux réponses différentes : ce sont peut-être celles de deux métiers. Et une annonce plus
+    # récente qui ne redonne pas la prévision l'a peut-être changée, ou retirée.
     every = set[_Amounts]().union(*found.values())
     if len(every) != 1 or not found[max(found)]:
         return None
-    low, high = every.pop()
+    amounts = every.pop()
+    if not _has_the_size(amounts, awaited):
+        return None
+    low, high = amounts
     return SalesForecast(float(low), float(high), float(awaited.year_ago))
 
 
@@ -293,7 +305,7 @@ def _forecasts(said: Announcement, awaited: _Awaited) -> Iterator[_Amounts]:
             is_named = _is_under_its_title(text[: start - len(before)], awaited)
         if is_named is None:
             is_named = _is_told_by_its_size(amounts, said, awaited)
-        if is_named and _has_the_size(amounts, awaited):
+        if is_named:
             yield amounts
 
 
@@ -378,6 +390,8 @@ def _is_under_its_title(above: str, awaited: _Awaited) -> bool | None:
             # « Prévisions du quatrième trimestre et de l'année » : la taille départage.
             is_awaited = any(_periods(said, awaited.quarter))
             return is_plain and is_awaited and not _OLD.search(next(titles, ""))
+        if of_the_last and _ANY_FORECAST.search(said) and not _RESULTS.search(said):
+            return False
         # Le titre des résultats publiés ne dit rien de la prévision qui suit.
         if not (is_plain or of_the_last or _FIGURES.search(said)):
             return False

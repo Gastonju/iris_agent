@@ -245,10 +245,25 @@ class TestPrice:
         return find_ideas([found], TODAY, quote_rates=RateBook((), {})).ideas[0]
 
     def test_an_unusual_year_is_said(self) -> None:
-        # Le dernier exercice entier, 60 M$ sur 430 M$ de ventes, face aux trois d'avant.
-        assert self._paid("120").unusual_cash == pytest.approx(60 / 430 / 0.05)
+        # Les douze mois du prix, 60 M$ sur 580 M$ de ventes, et non le dernier exercice.
+        assert self._paid("120").unusual_cash == pytest.approx(60 / 580 / 0.05)
         ordinary = self._paid("120", self._history(cash_of_the_past=0.1))
         assert ordinary.unusual_cash is None and ordinary.needed_growth is not None
+
+    def test_a_missing_quarter_leaves_the_last_full_year(self) -> None:
+        """La carte dira alors jusqu'à quel jour vont ces chiffres."""
+        history = self._history()
+        gap = replace(
+            history,
+            quarters=(*history.quarters[:3], *history.quarters[4:]),
+            trailing_years=(),
+        )
+        found = self._paid("120", gap)
+        assert (found.period_end, found.twelve_months_end) == (
+            date(2026, 9, 30),
+            date(2025, 12, 31),
+        )
+        assert found.free_cash_flow == 60 * _M
 
     def test_without_its_free_cash_its_earnings_are_used(self) -> None:
         found = self._paid("120", self._history(capex=None))

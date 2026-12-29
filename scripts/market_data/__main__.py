@@ -403,7 +403,8 @@ def _update_company_files(night: _Night, rates: _Rates) -> None:
 
 def _update_ideas(night: _Night, rates: _Rates) -> None:
     """Cherche les idées du jour. Sans toutes ses sources, le tri d'hier reste en ligne."""
-    if absent := night.absent(sources.IDEA_INPUTS):
+    # Sans les fiches de cette nuit, aucun prix ne serait connu.
+    if absent := night.absent((*sources.IDEA_INPUTS, sources.COMPANY_DIRECTORY)):
         for source in (sources.SPARCERO_ACCOUNTS, sources.IDEAS):
             night.reports[source.name].skip(f"sources absentes : {absent}")
         return
