@@ -29,6 +29,7 @@ from shared.launcher.ai_uses import AI_USES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
+    FINANCE_TRACKER_KEY,
     PORTFOLIO_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
@@ -63,10 +64,21 @@ _TRANSLATED = re.compile(r'Tr\.translate(?:Format)?\(\s*"([^"]+)"')
 _CUT_TEXT = re.compile(r'"\s*\+\s*"')
 # Ce qu'une autre app reliée à Iris peut lire : demandé là où elle se relie, dans « Plug-ins ».
 _ASKED_WHEN_LINKING = frozenset(
-    {ConsentFeature.LINKED_APP_COMPANIES, ConsentFeature.LINKED_APP_PORTFOLIO_SHARES}
+    {
+        ConsentFeature.LINKED_APP_COMPANIES,
+        ConsentFeature.LINKED_APP_PORTFOLIO_SHARES,
+        ConsentFeature.BANK_CONNECTION,
+    }
 )
 _EVERY_MODULE = frozenset(
-    {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+    {
+        WRITING_COACH_KEY,
+        EMAIL_COACH_KEY,
+        ARTICLE_READER_KEY,
+        TUTOR_KEY,
+        PORTFOLIO_KEY,
+        FINANCE_TRACKER_KEY,
+    }
 )
 
 
@@ -136,6 +148,7 @@ class TestModulesPayload:
                     "email_coach",
                     "tutor",
                     "article_reader",
+                    "finance_tracker",
                 ],
             ),
             (frozenset(), ["focus_guard"]),

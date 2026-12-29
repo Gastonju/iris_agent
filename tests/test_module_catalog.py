@@ -8,6 +8,7 @@ from scripts.market_data.sources import SOURCES
 from shared.launcher.module_catalog import (
     ARTICLE_READER_KEY,
     EMAIL_COACH_KEY,
+    FINANCE_TRACKER_KEY,
     PORTFOLIO_KEY,
     TUTOR_KEY,
     WRITING_COACH_KEY,
@@ -18,7 +19,14 @@ from shared.launcher.module_catalog import (
 )
 
 _EVERY_MODULE = frozenset(
-    {WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY}
+    {
+        WRITING_COACH_KEY,
+        EMAIL_COACH_KEY,
+        ARTICLE_READER_KEY,
+        TUTOR_KEY,
+        PORTFOLIO_KEY,
+        FINANCE_TRACKER_KEY,
+    }
 )
 
 
@@ -43,10 +51,18 @@ def test_build_catalog_matches_plan_grid_module_count() -> None:
     [
         (
             "win32",
-            ["focus_guard", "writing_coach", "portfolio", "email_coach", "tutor", "article_reader"],
+            [
+                "focus_guard",
+                "writing_coach",
+                "portfolio",
+                "email_coach",
+                "tutor",
+                "article_reader",
+                "finance_tracker",
+            ],
         ),
-        ("darwin", ["focus_guard", "portfolio"]),
-        ("linux", ["focus_guard", "portfolio"]),
+        ("darwin", ["focus_guard", "portfolio", "finance_tracker"]),
+        ("linux", ["focus_guard", "portfolio", "finance_tracker"]),
     ],
 )
 def test_only_the_modules_that_exist_are_active(

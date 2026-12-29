@@ -43,6 +43,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 
+from modules.finance_tracker import bank_connection
 from modules.finance_tracker.adapters import bank_key, ledger_file
 from modules.planner.adapters import provider
 from modules.portfolio import claude_link, data_sources, methods
@@ -94,7 +95,7 @@ def _no_real_portfolio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture(autouse=True)
 def _no_real_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Aucun test ne lit ni ne change les comptes de ce PC, ni la clé de sa banque.
+    """Aucun test ne lit ni ne change les comptes de ce PC, la clé de sa banque ou son accord.
 
     La clé qui les chiffre : voir `_no_real_portfolio`.
     """
@@ -103,6 +104,10 @@ def _no_real_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(bank_key, "get_long_secret", vault.read)
     monkeypatch.setattr(bank_key, "set_long_secret", vault.write)
     monkeypatch.setattr(bank_key, "delete_long_secret", vault.delete)
+    consents = tmp_path / "bank_consents.db"
+    monkeypatch.setattr(
+        bank_connection, "SqliteConsentRepository", lambda: SqliteConsentRepository(consents)
+    )
 
 
 @pytest.fixture(autouse=True)

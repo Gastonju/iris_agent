@@ -82,6 +82,18 @@ SENSITIVE_PATH_PREFIXES = (
     "modules/planner/agenda_sync.py",
     "iris_mcp.py",  # ce que Claude peut lire dans Iris
     "modules/planner/adapters/",  # l'accès aux comptes Google et Outlook
+    # L'argent de la personne : ce qu'Iris lit dans ses relevés, la forme
+    # gardée sur le PC, et l'accord donné pour lire sa banque.
+    "shared/bookkeeping.py",
+    "shared/clean_text.py",
+    "shared/pdf_text/pdf_table.py",
+    "shared/pdf_text/pdf_words.py",
+    "shared/pdf_text/short_days.py",
+    "shared/table_cells.py",
+    "shared/table_file.py",
+    "shared/typed_json.py",
+    "shared/launcher/finance_connection.py",
+    "scripts/import_bank_key.py",
     "scripts/export_shared_key.py",
     "scripts/import_api_key_from_env.py",
     "scripts/grant_consent.py",

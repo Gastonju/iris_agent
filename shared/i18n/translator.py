@@ -73,7 +73,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un brief complet avant chaque réunion.": "A full briefing before every meeting.",
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
-    "Suit tes dépenses et tient ton budget.": "Tracks your spending and keeps your budget.",
+    "Montre où part ton argent et tient ton budget.": (
+        "Shows where your money goes and keeps your budget."
+    ),
     "Te trouve des sociétés à étudier, sources comprises.": (
         "Finds companies for you to look into, sources included."
     ),
@@ -263,8 +265,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "the press is talking about, interest rates and inflation in official figures, and young "
         "companies to watch. Iris is not a financial adviser."
     ),
-    "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
-        "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
+    "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie le solde au "
+    "centime, classe tes dépenses, tient ton budget, repère tes abonnements et te rappelle les "
+    "échéances, comme les impôts. Tout reste chiffré sur ton PC : rien n'est envoyé.": (
+        "Give it the statement of any bank, as CSV, Excel or PDF. It checks the balance to the "
+        "cent, sorts your spending, keeps your budget, spots your subscriptions and reminds you "
+        "of due dates, like taxes. Everything stays encrypted on your PC: nothing is sent."
     ),
     (
         "Réserve ou envoie pour toi. Il demande ce qui manque et attend ta "
@@ -441,8 +447,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Transcrire tes appels en direct.": "Transcribe your calls live.",
     "Calendrier": "Calendar",
     "Préparer les réunions à venir.": "Prepare upcoming meetings.",
-    "Comptes bancaires": "Bank accounts",
-    "Importer tes transactions.": "Import your transactions.",
     "Tes données": "Your data",
     "Mémoire locale d'Iris": "Iris local memory",
     "Tes réglages, tes accords et ce que retiennent les modules, dans un seul dossier.": (
