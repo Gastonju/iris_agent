@@ -523,13 +523,24 @@ def test_removing_an_agenda_asks_first(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_events_added_by_iris_are_gone_for_good(monkeypatch: pytest.MonkeyPatch) -> None:
-    calendar = FakeCalendar(Agenda(OWN_AGENDA, (_event(datetime(2026, 12, 25, 9)),)))
+    events = (_event(datetime(2026, 12, 25, 9)),)
+    calendar = FakeCalendar(Agenda(OWN_AGENDA, events), Agenda("Perso", events))
     translator.set_language("en")
     page = _page(calendar)
-    asked = _answer(monkeypatch, True)
+    asked: list[tuple[str, str, bool]] = []
+
+    def _confirm(*said: object, is_final: bool = False) -> bool:
+        asked.append((str(said[2]), str(said[3]), is_final))
+        return True
+
+    monkeypatch.setattr(calendar_page, "confirm", _confirm)
+    # Aucun fichier ne les rendrait : la question le dit, et son bouton est rouge.
+    _click(page, "Erase")
+    question = "Erase the events added by Iris? They only exist on this PC."
+    assert asked == [(question, "Erase", True)] and list(calendar.kept) == ["Perso"]
     _click(page, "Remove")
-    assert asked == ["Delete the events added by Iris? They only exist on this PC."]
-    assert calendar.kept == {}
+    question = "Remove “Perso” from the calendar? You can import it again."
+    assert asked[1:] == [(question, "Remove", False)] and calendar.kept == {}
 
 
 def test_exporting_says_what_to_do_next(monkeypatch: pytest.MonkeyPatch) -> None:

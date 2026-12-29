@@ -1421,15 +1421,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Ajouter une tâche": "Add a task",
     "Remplacer": "Replace",
     "Rien ce jour-là.": "Nothing on this day.",
-    "Agendas importés": "Imported calendars",
+    "Agendas sur ce PC": "Calendars on this PC",
     "Évènements : {n}": "Events: {n}",
     "Retirer l'agenda": "Remove the calendar",
     "Retirer « {name} » du calendrier ? Tu pourras le réimporter.": (
         "Remove “{name}” from the calendar? You can import it again."
     ),
     "Ajoutés par Iris": "Added by Iris",
+    "Effacer les évènements": "Erase the events",
     "Effacer les évènements ajoutés par Iris ? Ils n'existent que sur ce PC.": (
-        "Delete the events added by Iris? They only exist on this PC."
+        "Erase the events added by Iris? They only exist on this PC."
     ),
     "Importer un agenda": "Import a calendar",
     "Exporter mes dates": "Export my dates",

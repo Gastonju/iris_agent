@@ -444,7 +444,7 @@ class CalendarPage(QWidget):
             place.addWidget(self._build_accounts(controls, accounts))
         rows = [self._agenda_row(name, count) for name, count in agendas]
         rows.append(self._note(_HOW_TO))
-        layout.addWidget(build_settings_section(self._theme, tr("Agendas importés"), rows))
+        layout.addWidget(build_settings_section(self._theme, tr("Agendas sur ce PC"), rows))
         offer.setVisible(offer.layout() is not None)
         self._detail = _swap(self._details, self._detail, detail)
         self._offer = _swap(self._invitation, self._offer, offer)
@@ -615,17 +615,20 @@ class CalendarPage(QWidget):
     # ─── Agendas venus d'un fichier ───────────────────────────────────────────
 
     def _agenda_row(self, name: str, count: int) -> QWidget:
-        remove = self._plain_button(tr("Retirer"))
+        is_own = name == OWN_AGENDA
+        remove = self._plain_button(tr("Effacer") if is_own else tr("Retirer"))
         remove.clicked.connect(lambda: self._remove(name))
-        shown = tr(name) if name == OWN_AGENDA else name
         text = tr("Évènements : {n}").format(n=count)
-        return build_settings_row(self._theme, shown, text, remove)
+        return build_settings_row(self._theme, tr(name) if is_own else name, text, remove)
 
     def _remove(self, name: str) -> None:
+        title, action = tr("Retirer l'agenda"), tr("Retirer")
         question = tr("Retirer « {name} » du calendrier ? Tu pourras le réimporter.")
-        if name == OWN_AGENDA:
+        is_own = name == OWN_AGENDA
+        if is_own:
+            title, action = tr("Effacer les évènements"), tr("Effacer")
             question = tr("Effacer les évènements ajoutés par Iris ? Ils n'existent que sur ce PC.")
-        if confirm(self, tr("Retirer l'agenda"), question.format(name=name), tr("Retirer")):
+        if confirm(self, title, question.format(name=name), action, is_final=is_own):
             self._message.hide()
             self._save(lambda: self._calendar.remove(name))
 
