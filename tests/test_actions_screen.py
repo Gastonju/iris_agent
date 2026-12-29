@@ -39,6 +39,8 @@ from PySide6.QtWidgets import (
 
 from modules.autonomous_actions.use_cases.ports import Reading
 from shared.actions import (
+    MAX_CONTACTS,
+    MAX_DAYS_AHEAD,
     MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
     MAX_TEXT_CHARS,
@@ -549,6 +551,8 @@ def test_a_day_is_chosen_in_a_calendar(show: Show, has_keyboard: bool) -> None:
     chosen.emit(QDate(2027, 1, 1))
     assert actions.steps[0].action == Booking(BookingKind.TABLE, day=FRIDAY)
     assert "2027" in button.text() and not button.calendar.isVisible()
+    # Au-delà, le calendrier d'Iris ne garderait pas l'évènement.
+    assert button.calendar.maximumDate() == QDate.currentDate().addDays(MAX_DAYS_AHEAD)
 
 
 @pytest.mark.parametrize(
@@ -1265,7 +1269,7 @@ def test_the_settings_are_saved_at_once(show: Show) -> None:
     assert actions.status is ModuleStatus.RUNNING
     _switch(screen, ACTIONS_AI_TITLE)
     assert not actions.ai_consent_granted
-    _switch(screen, "Lire ses questions à voix haute")
+    _switch(screen, "Lire ses réponses à voix haute")
     assert voice.speaks
 
 
@@ -1274,7 +1278,7 @@ def test_reading_aloud_is_offered_only_when_iris_can(show: Show, has_voice: bool
     voice = FakeVoice()
     voice.can_speak = False
     screen = show(FakeActions(voice=voice if has_voice else None), "Réglages")
-    assert "Lire ses questions à voix haute" not in shown_text(screen)
+    assert "Lire ses réponses à voix haute" not in shown_text(screen)
 
 
 def test_the_name_for_bookings_is_kept(show: Show) -> None:
@@ -1377,6 +1381,19 @@ def test_a_contact_the_pc_refuses_is_not_lost(show: Show) -> None:
     _fill_contact(screen, "Tom", "+33611111111")
     assert "Ton PC a refusé d'enregistrer" in shown_text(screen)
     assert _named(screen, "Nom").text() == "Tom" and actions.contacts == (THOMAS,)
+
+
+def test_a_full_list_of_contacts_says_so(show: Show) -> None:
+    """« Ton PC a refusé » ferait chercher une panne qui n'existe pas."""
+    actions = FakeActions()
+    people = (Contact(f"Ami {n:03}", THOMAS.phone) for n in range(MAX_CONTACTS))
+    actions.contacts = tuple(people)
+    screen = show(actions, "Réglages")
+    _click(screen, "Ajouter un contact")
+    _fill_contact(screen, "Thomas", THOMAS.phone)
+    assert "Iris garde 200 contacts au plus." in shown_text(screen)
+    assert _named(screen, "Nom").text() == "Thomas"
+    assert len(actions.contacts) == MAX_CONTACTS
 
 
 def test_a_broken_memory_can_start_over(show: Show, monkeypatch: pytest.MonkeyPatch) -> None:

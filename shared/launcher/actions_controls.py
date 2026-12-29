@@ -169,6 +169,15 @@ class ActionsControls(AiModuleControls, Protocol):
         """Retire une fiche, sans rien faire d'autre."""
         ...
 
+    @property
+    def dropped(self) -> tuple[Action, ...]:
+        """Fiches que la dernière demande a retirées. Vide dès la demande suivante."""
+        ...
+
+    def take_back(self) -> None:
+        """Remet ces fiches à leur place."""
+        ...
+
     # Ce qu'Iris retient, chiffré sur ce PC
 
     @property
@@ -190,8 +199,8 @@ class ActionsControls(AiModuleControls, Protocol):
         """Nom donné aux réservations, vide s'il n'est pas choisi."""
         ...
 
-    def set_booking_name(self, name: str) -> None:
-        """Change ce nom."""
+    def set_booking_name(self, name: str) -> bool:
+        """Change ce nom. Rend faux s'il n'a pas pu être gardé."""
         ...
 
     @property
@@ -199,12 +208,21 @@ class ActionsControls(AiModuleControls, Protocol):
         """Personnes à qui écrire, par ordre alphabétique."""
         ...
 
-    def keep_contact(self, contact: Contact) -> None:
-        """Ajoute un contact, ou remplace celui du même nom."""
+    def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
+        """Ajoute un contact, ou remplace celui du même nom.
+
+        Args:
+            contact: Le contact.
+            old_name: Nom qu'il avait, pour le renommer.
+
+        Returns:
+            Faux si rien n'a changé : pas de nom, déjà `MAX_CONTACTS` contacts, ou carnet qui ne
+            s'écrit pas.
+        """
         ...
 
-    def forget_contact(self, name: str) -> None:
-        """Retire un contact."""
+    def forget_contact(self, name: str) -> bool:
+        """Retire un contact. Rend faux s'il est toujours là."""
         ...
 
     @property
@@ -212,6 +230,6 @@ class ActionsControls(AiModuleControls, Protocol):
         """Actions terminées, la plus récente d'abord."""
         ...
 
-    def clear_history(self) -> None:
-        """Vide l'historique. À n'appeler qu'après confirmation."""
+    def clear_history(self) -> bool:
+        """Vide l'historique. À n'appeler qu'après confirmation. Rend faux s'il est toujours là."""
         ...

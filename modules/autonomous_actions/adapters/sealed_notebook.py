@@ -16,13 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from modules.autonomous_actions.use_cases.understand_text import one_line
-from shared.actions import MAX_SHORT_CHARS, Contact, PastAction
+from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact, PastAction
 from shared.plain_text import plain
 from shared.security.sealed_text import seal, unseal
 
 logger = logging.getLogger(__name__)
 
-MAX_CONTACTS = 200
 MAX_HISTORY = 50
 _KEY_NAME = "autonomous_actions_notebook_key"
 
@@ -68,8 +67,12 @@ class SealedNotebook:
         """Contacts, par ordre alphabétique, sans regarder les accents ni les majuscules."""
         return self._content.contacts
 
-    def keep_contact(self, contact: Contact) -> bool:
+    def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
         """Ajoute un contact, ou remplace celui du même nom, sans regarder les majuscules.
+
+        Args:
+            contact: Le contact.
+            old_name: Nom qu'il avait. En deux fois, une panne perdrait l'un ou doublerait l'autre.
 
         Returns:
             Faux si rien n'a été gardé : carnet en panne, plein, ou contact sans nom.
@@ -77,7 +80,7 @@ class SealedNotebook:
         kept = _contact(vars(contact))
         if kept is None:
             return False
-        contacts = (*self._without(kept.name), kept)
+        contacts = (*self._without(kept.name, one_line(old_name)), kept)
         if len(contacts) > MAX_CONTACTS:
             return False
         return self._keep(replace(self._content, contacts=_sorted(contacts)))
@@ -134,9 +137,9 @@ class SealedNotebook:
         logger.info("Carnet des actions mis de côté : il ne s'ouvrait pas.")
         return True
 
-    def _without(self, name: str) -> tuple[Contact, ...]:
-        same = name.casefold()
-        return tuple(one for one in self._content.contacts if one.name.casefold() != same)
+    def _without(self, *names: str) -> tuple[Contact, ...]:
+        gone = {name.casefold() for name in names}
+        return tuple(one for one in self._content.contacts if one.name.casefold() not in gone)
 
     def _keep(self, content: _Content) -> bool:
         """Remplace le carnet. L'ancien reste intact tant que le nouveau n'est pas complet."""

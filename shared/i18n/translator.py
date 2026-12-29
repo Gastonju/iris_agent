@@ -570,14 +570,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "whole article or PDF with its pictures, or the picture you circle on screen."
     ),
     (
-        "Quand tu lui demandes quelque chose : tes mots et les fiches pas encore confirmées. "
-        "Jamais ta liste de contacts, ni un numéro ou une adresse rempli dans une fiche."
+        "Quand tu lui demandes quelque chose : tes mots, et ce que disent les fiches pas encore "
+        "confirmées (noms, lieux, dates, messages). Jamais leurs numéros de téléphone ni leurs "
+        "adresses e-mail, ni ta liste de contacts."
     ): (
-        "When you ask for something: your words and the cards you have not confirmed yet. Never "
-        "your contact list, nor a number or an address filled in on a card."
+        "When you ask for something: your words, and what the cards you have not confirmed yet "
+        "say (names, places, dates, messages). Never their phone numbers or email addresses, nor "
+        "your contact list."
     ),
     # Autonomous Actions : textes des fiches (shared/action_texts.py)
-    "ce que tu veux": "what you want",
+    "ce que tu réserves": "what you are booking",
     "le jour": "the day",
     "l'heure": "the time",
     "le nombre de personnes": "the number of people",
@@ -586,6 +588,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "l'adresse e-mail": "the email address",
     "le texte du message": "the text of the message",
     "le film": "the film",
+    "le titre": "the title",
+    "Ce jour est passé.": "This day has passed.",
+    "Cette heure est passée.": "This time has passed.",
+    "Il manque l'indicatif du pays au numéro, comme +33.": (
+        "The number needs its country code, like +33."
+    ),
     "Table : {place}": "Table: {place}",
     "Table au restaurant": "Table at a restaurant",
     "Cinéma : {film}": "Cinema: {film}",
@@ -600,12 +608,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Il me manque {first} et {last}.": "I still need {first} and {last}.",
     "Il me manque {first}.": "I still need {first}.",
     "C'est prêt. Relis, puis confirme.": "It's ready. Check it, then confirm.",
+    "C'est retiré.": "It's removed.",
     "séances": "showtimes",
     "une table": "a table",
     "des places pour « {film} »": "seats for “{film}”",
     "{thing} pour {people}": "{thing} for {people}",
     "Bonjour,": "Hello,",
     "Je voudrais réserver {wanted}, {when}.": "I would like to book {wanted}, {when}.",
+    "Je voudrais faire une réservation : {wanted}, {when}.": (
+        "I would like to make a booking: {wanted}, {when}."
+    ),
     "La réservation est au nom de {name}.": "The booking is under the name {name}.",
     "Est-ce possible ?": "Is that possible?",
     "Merci d'avance.": "Thank you in advance.",
@@ -613,13 +625,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Autonomous Actions : accord (shared/launcher/actions_screen.py)
     "Comprendre tes demandes avec l'IA": "Understanding your requests with AI",
     (
-        "Quand tu envoies une demande, ses mots et les fiches pas encore confirmées partent à "
-        "l'IA (Groq). Jamais ta liste de contacts, ni un numéro ou une adresse rempli dans une "
-        "fiche. Sans cet accord, tu remplis les fiches toi-même."
+        "Quand tu envoies une demande, ses mots partent à l'IA (Groq), avec ce que disent les "
+        "fiches pas encore confirmées : noms, lieux, dates et messages. Jamais leurs numéros de "
+        "téléphone ni leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu "
+        "remplis les fiches toi-même."
     ): (
-        "When you send a request, its words and the cards you have not confirmed yet go to the "
-        "AI (Groq). Never your contact list, nor a number or an address filled in on a card. "
-        "Without this permission, you fill in the cards yourself."
+        "When you send a request, its words go to the AI (Groq), with what the cards you have not "
+        "confirmed yet say: names, places, dates and messages. Never their phone numbers or "
+        "email addresses, nor your contact list. Without this permission, you fill in the cards "
+        "yourself."
     ),
     # Autonomous Actions : demander (shared/launcher/actions_ask_page.py)
     "Historique": "History",
@@ -804,8 +818,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Fait le {day}": "Done on {day}",
     "{when} · fait le {day}": "{when} · done on {day}",
     "Éteint, il ne prépare plus rien.": "When it is off, it prepares nothing.",
-    "Lire ses questions à voix haute": "Read its questions aloud",
-    "Iris dit ce qui manque pour finir une fiche.": "Iris says what is missing to finish a card.",
+    "Lire ses réponses à voix haute": "Read its answers aloud",
+    "Iris dit ce qui manque pour finir une fiche, et quand tout est prêt.": (
+        "Iris says what is missing to finish a card, and when everything is ready."
+    ),
     "Réservations": "Bookings",
     "Nom pour les réservations": "Name for bookings",
     "Donné quand tu réserves par téléphone ou par e-mail.": (
@@ -858,6 +874,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Vérifie l'adresse e-mail, comme prenom@exemple.fr.": (
         "Check the email address, like name@example.com."
+    ),
+    "Iris garde {n} contacts au plus. Retire d'abord une personne à qui tu n'écris plus.": (
+        "Iris keeps {n} contacts at most. First remove someone you no longer write to."
     ),
     "Ce nom est déjà dans tes contacts. Modifie-le, ou choisis-en un autre.": (
         "This name is already in your contacts. Edit it, or choose another one."

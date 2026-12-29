@@ -603,9 +603,9 @@ def test_a_number_cut_with_the_request_is_not_a_number() -> None:
     ("day", "kept"),
     [
         ("2026-12-29", date(2026, 12, 29)),
-        ("2028-12-29", date(2028, 12, 29)),
+        ("2028-12-26", date(2028, 12, 26)),
         ("2026-12-28", None),
-        ("2028-12-30", None),
+        ("2028-12-27", None),
         ("2027-02-30", None),
         ("vendredi", None),
         ("", None),

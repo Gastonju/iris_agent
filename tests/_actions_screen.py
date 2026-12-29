@@ -10,6 +10,7 @@ from itertools import count
 from PySide6.QtCore import QObject, Signal
 
 from shared.actions import (
+    MAX_CONTACTS,
     Action,
     Booking,
     BookingKind,
@@ -91,6 +92,10 @@ class FakeActions(QObject):
         self.booking_name = ""
         # En panne, rien ne se garde. `can_start_over` faux : le coffre ne répond toujours pas.
         self.is_memory_broken, self.can_start_over = False, True
+        # Le coffre répond, mais rien ne s'écrit.
+        self.is_disk_full = False
+        # Fiches retirées par la dernière demande.
+        self._dropped: tuple[Step, ...] = ()
         self.contacts: tuple[Contact, ...] = ()
         self.history: tuple[PastAction, ...] = ()
         # Ce que l'écran a demandé, dans l'ordre.
@@ -118,6 +123,7 @@ class FakeActions(QObject):
         """
         before, told = self.steps, corrected or {}
         drafts = (replace(one, action=told.get(one.id, one.action)) for one in before)  # type: ignore[arg-type]
+        self._dropped = tuple(one for one in before if told.get(one.id, one) is None)
         self.steps = (
             *(one for one in drafts if one.action is not None),
             *(Step(next(self._ids), action) for action in added),
@@ -149,6 +155,7 @@ class FakeActions(QObject):
 
     def ask(self, text: str) -> None:
         self.asked.append(text)
+        self._dropped = ()
         # Sur une ligne, comme le vrai module.
         self.request, self.is_thinking = " ".join(text.split()), True
         self.problem, self.is_not_understood = None, False
@@ -194,6 +201,16 @@ class FakeActions(QObject):
         self.steps = tuple(one for one in self.steps if one.id != step_id)
         self.changed.emit()
 
+    @property
+    def dropped(self) -> tuple[Action, ...]:
+        return tuple(one.action for one in self._dropped)
+
+    def take_back(self) -> None:
+        self.calls.append(("take_back", 0))
+        self.steps = tuple(sorted((*self.steps, *self._dropped), key=lambda one: one.id))
+        self._dropped = ()
+        self.changed.emit()
+
     def start_memory_over(self) -> bool:
         self.calls.append(("start_memory_over", 0))
         if self.can_start_over:
@@ -202,23 +219,34 @@ class FakeActions(QObject):
         self.changed.emit()
         return self.can_start_over
 
-    def set_booking_name(self, name: str) -> None:
-        if not self.is_memory_broken:
+    def set_booking_name(self, name: str) -> bool:
+        if self._can_keep:
             self.booking_name = name
         self.changed.emit()
+        return self._can_keep
 
-    def keep_contact(self, contact: Contact) -> None:
-        if not self.is_memory_broken:
-            same = contact.name.casefold()
-            others = [one for one in self.contacts if one.name.casefold() != same]
+    def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
+        gone = {contact.name.casefold(), old_name.casefold()}
+        others = [one for one in self.contacts if one.name.casefold() not in gone]
+        is_kept = self._can_keep and len(others) < MAX_CONTACTS
+        if is_kept:
             kept = sorted((*others, contact), key=lambda one: one.name.casefold())
             self.contacts = tuple(kept)
         self.changed.emit()
+        return is_kept
 
-    def forget_contact(self, name: str) -> None:
-        self.contacts = tuple(one for one in self.contacts if one.name != name)
+    def forget_contact(self, name: str) -> bool:
+        if self._can_keep:
+            self.contacts = tuple(one for one in self.contacts if one.name != name)
         self.changed.emit()
+        return self._can_keep
 
-    def clear_history(self) -> None:
-        self.history = ()
+    def clear_history(self) -> bool:
+        if self._can_keep:
+            self.history = ()
         self.changed.emit()
+        return self._can_keep
+
+    @property
+    def _can_keep(self) -> bool:
+        return not self.is_memory_broken and not self.is_disk_full

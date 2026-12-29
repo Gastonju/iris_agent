@@ -8,7 +8,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
-from shared.actions import MAX_SHORT_CHARS, Contact
+from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact
 from shared.i18n import tr
 from shared.launcher.actions_ask_page import ACTIONS_AI_DESCRIPTION, ACTIONS_AI_TITLE
 from shared.launcher.actions_controls import ActionsControls
@@ -50,6 +50,7 @@ NO_WAY = "Ajoute un numéro ou une adresse e-mail."
 BAD_PHONE = "Commence le numéro par l'indicatif du pays, comme +33 6 12 34 56 78."
 BAD_EMAIL = "Vérifie l'adresse e-mail, comme prenom@exemple.fr."
 KNOWN_NAME = "Ce nom est déjà dans tes contacts. Modifie-le, ou choisis-en un autre."
+FULL = "Iris garde {n} contacts au plus. Retire d'abord une personne à qui tu n'écris plus."
 STILL_BROKEN = (
     "Le coffre à mots de passe ne répond toujours pas. Redémarre ton ordinateur, puis réessaie."
 )
@@ -168,8 +169,8 @@ class SettingsPage(QWidget):
         ]
         names = [tr("Module activé"), tr(ACTIONS_AI_TITLE)]
         if voice is not None and voice.can_speak:
-            title = tr("Lire ses questions à voix haute")
-            text = tr("Iris dit ce qui manque pour finir une fiche.")
+            title = tr("Lire ses réponses à voix haute")
+            text = tr("Iris dit ce qui manque pour finir une fiche, et quand tout est prêt.")
             toggle = make_toggle(theme, voice.speaks, voice.set_speaks)
             rows.append(build_settings_row(theme, title, text, toggle))
             names.append(title)
@@ -333,22 +334,18 @@ class _ContactForm(QWidget):
             "".join(self._email.text().split()),
         )
         problem = self._problem_with(wanted) or self._keep(wanted)
-        self._problem.setText(tr(problem))
+        self._problem.setText(tr(problem).format(n=MAX_CONTACTS))
         self._problem.setVisible(bool(problem))
         if not problem:
             self.closed.emit()
 
     def _keep(self, wanted: Contact) -> str:
-        """Enregistre. Rend `REFUSED` si le PC n'y arrive pas, vide si tout va bien."""
-        actions = self._actions
-        before = actions.contacts
-        actions.keep_contact(wanted)
-        if actions.contacts == before and wanted not in before:
-            return REFUSED
-        # Après, et seulement si le nouveau nom est bien là : renommer ne doit perdre personne.
-        if self._old is not None and len(actions.contacts) > len(before):
-            actions.forget_contact(self._old.name)
-        return ""
+        """Enregistre. Dit ce qui l'en empêche (texte source en français), vide si tout va bien."""
+        old_name = "" if self._old is None else self._old.name
+        if self._actions.keep_contact(wanted, old_name):
+            return ""
+        is_full = self._old is None and len(self._actions.contacts) >= MAX_CONTACTS
+        return FULL if is_full else REFUSED
 
     def _problem_with(self, wanted: Contact) -> str:
         """Ce qui empêche d'enregistrer (texte source en français), vide si tout va bien."""

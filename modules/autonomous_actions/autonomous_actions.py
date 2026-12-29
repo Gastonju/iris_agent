@@ -51,7 +51,7 @@ from shared.ask_ai import AiError, AiProblem
 from shared.i18n import tr, translator
 from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
-from shared.launcher.actions_controls import VoiceControls
+from shared.launcher.actions_controls import VoiceControls, VoiceState
 from shared.module_status import ModuleStatus
 from shared.phone_number import is_international, tidy_phone
 from shared.plain_text import plain
@@ -60,14 +60,17 @@ logger = logging.getLogger(__name__)
 
 _ENABLED_SETTING = "autonomous_actions_enabled"
 _CONSENT = ConsentFeature.CLOUD_ACTIONS
+# Ce qu'Iris dit, en français, à traduire avec `tr()`.
 _READY = "C'est prêt. Relis, puis confirme."
+_DROPPED = "C'est retiré."
+_ALL_DONE = "Tout est prêt"
 
 
 class AutonomousActions(QObject):
     """Ce que la fenêtre d'Iris montre et demande (`ActionsControls`). Tout sur le fil Qt."""
 
     changed = Signal()
-    # Ce qu'Iris répond à une demande comprise, à lire à voix haute.
+    # Ce qu'Iris répond à une demande, ou dit quand tout est fini : à lire à voix haute.
     replied = Signal(str)
 
     # Le numéro de la demande, pour écarter ce qui revient d'une demande abandonnée, puis un
@@ -120,6 +123,8 @@ class AutonomousActions(QObject):
         self._request, self._ticket = "", 0
         # Fiches parties avec la demande en cours : sa réponse ne touche qu'à elles.
         self._sent: tuple[int, ...] = ()
+        # Fiches que la dernière demande a retirées. L'IA se trompe parfois.
+        self._dropped: dict[int, Step] = {}
         self._is_thinking = self._is_not_understood = False
         self._problem: AiProblem | None = None
         self._answered.connect(self._on_answered)
@@ -175,6 +180,10 @@ class AutonomousActions(QObject):
         if not request or not self._enabled or not self.ai_consent_granted:
             return
         self._forget_request()
+        voice, self._dropped = self._voice, {}
+        if voice is not None and voice.state in (VoiceState.LISTENING, VoiceState.WRITING):
+            # Écrite micro ouvert : ce qu'il entend encore prendrait la place de cette demande.
+            voice.cancel()
         drafts = [step for step in self._steps.values() if step.status is StepStatus.DRAFT]
         self._sent = tuple(step.id for step in drafts)
         self._request, self._is_thinking = request[:MAX_REQUEST_CHARS], True
@@ -255,7 +264,7 @@ class AutonomousActions(QObject):
         else:
             self._problem = answer
         self.changed.emit()
-        if touched:
+        if touched or self._dropped:
             self.replied.emit(self._reply(touched))
 
     def _take(self, reading: Reading) -> list[int]:
@@ -267,7 +276,7 @@ class AutonomousActions(QObject):
         touched: list[int] = []
         for step_id, action in zip(self._sent, reading.drafts, strict=True):
             if action is None:
-                del self._steps[step_id]
+                self._dropped[step_id] = self._steps.pop(step_id)
             elif action != self._steps[step_id].action:
                 touched.append(self._receive(step_id, action))
         return [*touched, *(self._receive(next(self._ids), action) for action in reading.added)]
@@ -287,7 +296,7 @@ class AutonomousActions(QObject):
             action = self._steps[step_id].action
             if missing := missing_fields(action, now):
                 return f"{title_of(action)}. {question_about(action, missing)}"
-        return tr(_READY)
+        return tr(_READY if touched else _DROPPED)
 
     # ─── Les fiches ───────────────────────────────────────────────────────────
 
@@ -320,6 +329,17 @@ class AutonomousActions(QObject):
             return
         del self._steps[step_id]
         self._saving.pop(step_id, None)
+        self.changed.emit()
+
+    @property
+    def dropped(self) -> tuple[Action, ...]:
+        """Fiches que la dernière demande a retirées. Vide dès la demande suivante."""
+        return tuple(step.action for step in self._dropped.values())
+
+    def take_back(self) -> None:
+        """Remet ces fiches à leur place."""
+        self._steps = dict(sorted((self._steps | self._dropped).items()))
+        self._dropped = {}
         self.changed.emit()
 
     def confirm(self, step_id: int, seen: Action) -> bool:
@@ -394,6 +414,8 @@ class AutonomousActions(QObject):
         self._put(step)
         if step.status is StepStatus.DONE:
             self._notebook.add_to_history(past_of(step.action, self._now()))
+            if all(one.status is StepStatus.DONE for one in self._steps.values()):
+                self.replied.emit(tr(_ALL_DONE))
 
     def _save(self, step: Step, retry: StepStatus) -> None:
         """Met une fiche dans l'agenda, qui peut répondre aussitôt ou plus tard."""
@@ -435,39 +457,43 @@ class AutonomousActions(QObject):
         """Nom donné aux réservations, vide s'il n'est pas choisi."""
         return self._notebook.booking_name
 
-    def set_booking_name(self, name: str) -> None:
-        """Change ce nom."""
-        self._notebook.set_booking_name(_tidy_text(name, MAX_SHORT_CHARS))
+    def set_booking_name(self, name: str) -> bool:
+        """Change ce nom. Rend faux s'il n'a pas pu être gardé."""
+        is_kept = self._notebook.set_booking_name(_tidy_text(name, MAX_SHORT_CHARS))
         self.changed.emit()
+        return is_kept
 
     @property
     def contacts(self) -> tuple[Contact, ...]:
         """Personnes à qui écrire, par ordre alphabétique."""
         return self._notebook.contacts
 
-    def keep_contact(self, contact: Contact) -> None:
-        """Ajoute un contact, ou remplace celui du même nom. Sans nom, rien n'est gardé."""
+    def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
+        """Ajoute un contact, ou remplace celui du même nom (voir `ActionsControls`)."""
         name = _tidy_text(contact.name, MAX_SHORT_CHARS)
         if not name:
-            return
-        phone = tidy_phone(contact.phone, self._country)
-        self._notebook.keep_contact(Contact(name, phone, contact.email.strip()))
+            return False
+        tidy = Contact(name, tidy_phone(contact.phone, self._country), contact.email.strip())
+        is_kept = self._notebook.keep_contact(tidy, old_name)
         self.changed.emit()
+        return is_kept
 
-    def forget_contact(self, name: str) -> None:
-        """Retire un contact."""
-        self._notebook.forget_contact(name)
+    def forget_contact(self, name: str) -> bool:
+        """Retire un contact. Rend faux s'il est toujours là."""
+        is_gone = self._notebook.forget_contact(name)
         self.changed.emit()
+        return is_gone
 
     @property
     def history(self) -> tuple[PastAction, ...]:
         """Actions terminées, la plus récente d'abord."""
         return self._notebook.history
 
-    def clear_history(self) -> None:
-        """Vide l'historique. À n'appeler qu'après confirmation."""
-        self._notebook.clear_history()
+    def clear_history(self) -> bool:
+        """Vide l'historique. À n'appeler qu'après confirmation. Rend faux s'il est toujours là."""
+        is_empty = self._notebook.clear_history()
         self.changed.emit()
+        return is_empty
 
 
 def _system_country() -> str:

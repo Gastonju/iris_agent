@@ -62,8 +62,13 @@ class Notebook(Protocol):
         """Contacts, par ordre alphabétique."""
         ...
 
-    def keep_contact(self, contact: Contact) -> bool:
-        """Ajoute un contact, ou remplace celui du même nom, sans regarder les majuscules."""
+    def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
+        """Ajoute un contact, ou remplace celui du même nom, sans regarder les majuscules.
+
+        Args:
+            contact: Le contact.
+            old_name: Nom qu'il avait, pour le renommer d'un seul coup.
+        """
         ...
 
     def forget_contact(self, name: str) -> bool:

@@ -92,6 +92,34 @@ def test_iris_asks_only_for_what_is_missing() -> None:
     assert question_about(TABLE, ()) == ""
 
 
+@pytest.mark.parametrize(
+    ("action", "asked"),
+    [
+        (replace(TABLE, day=NOW.date(), time=time(17)), "Cette heure est passée."),
+        (replace(TABLE, day=date(2026, 12, 1)), "Ce jour est passé."),
+        (
+            replace(TABLE, day=NOW.date(), time=time(0), people=None),
+            "Cette heure est passée. Il me manque le nombre de personnes.",
+        ),
+        (
+            Message(way=Way.WHATSAPP, phone="0470123456"),
+            "Il manque l'indicatif du pays au numéro, comme +33. Il me manque le texte du message.",
+        ),
+        (replace(TABLE, way=Way.PHONE), "Il me manque le numéro de téléphone."),
+        (NewTask("Rendre", due=date(2026, 12, 1)), "Ce jour est passé."),
+        (NewTask("  "), "Il me manque le titre."),
+        (NewEvent(), "Il me manque le titre et le jour."),
+        (
+            Booking(BookingKind.OTHER, day=FRIDAY, time=time(9)),
+            "Il me manque ce que tu réserves.",
+        ),
+    ],
+)
+def test_what_is_wrong_is_not_called_missing(action: Action, asked: str) -> None:
+    """Dire « il me manque l'heure » devant une heure remplie n'aide personne."""
+    assert question_about(action, missing_fields(action, NOW)) == asked
+
+
 def test_the_request_says_everything_the_restaurant_needs() -> None:
     """Dans les deux langues, avec et sans nom."""
     assert booking_request(TABLE, "Martin") == (
@@ -107,6 +135,15 @@ def test_the_request_says_everything_the_restaurant_needs() -> None:
     assert "a table for 2 people, Friday" in booking_request(TABLE, "")
 
 
+def test_any_other_booking_is_asked_in_the_words_of_the_person() -> None:
+    """« Réserver coupe de cheveux » ne se dit pas au téléphone."""
+    haircut = Booking(BookingKind.OTHER, "coupe de cheveux", day=FRIDAY, time=time(9))
+    asked = "Je voudrais faire une réservation : coupe de cheveux"
+    assert f"{asked}, vendredi 1er janvier 2027 à 09:00." in booking_request(haircut, "")
+    for_two = replace(haircut, people=2)
+    assert f"{asked} pour 2 personnes, vendredi" in booking_request(for_two, "")
+
+
 def test_titles_and_summaries() -> None:
     """Le texte d'un message n'est jamais dans son titre."""
     assert title_of(TABLE) == "Table : La Table d'Ada"
@@ -118,7 +155,10 @@ def test_titles_and_summaries() -> None:
 def test_every_text_exists_in_english() -> None:
     """Une phrase oubliée s'afficherait en français au milieu de l'anglais."""
     assert set(FIELD_NAMES) == set(Field)
-    assert {*FIELD_NAMES.values(), action_texts._FILM} <= set(_EN_TRANSLATIONS)
+    texts = {*FIELD_NAMES.values(), *action_texts.WRONG_TEXTS.values()}
+    texts |= {action_texts._FILM, action_texts._TITLE}
+    texts |= {action_texts._ASKED, action_texts._ASKED_IN_ITS_WORDS}
+    assert texts <= set(_EN_TRANSLATIONS)
 
 
 def test_private_words_stay_out_of_repr() -> None:
@@ -137,6 +177,20 @@ def test_private_words_stay_out_of_repr() -> None:
         ("06 12 34 56 78", "FR", "+33612345678"),
         ("+33 (0)6 12 34 56 78", "FR", "+33612345678"),
         ("0033 6 12 34 56 78", "BE", "+33612345678"),
+        # Le zéro du numéro local, gardé après l'indicatif.
+        ("+33 06 12 34 56 78", "FR", "+33612345678"),
+        ("0033 06 12 34 56 78", "BE", "+33612345678"),
+        ("0033 (0)6 12 34 56 78", "FR", "+33612345678"),
+        ("0049 (0)30 123456", "FR", "+4930123456"),
+        # En Italie, ce zéro fait partie du numéro.
+        ("+39 06 1234 5678", "FR", "+390612345678"),
+        # La Réunion, la Guadeloupe et Saint-Pierre n'ont pas l'indicatif +33.
+        ("0692 12 34 56", "FR", "0692123456"),
+        ("0590 12 34 56", "FR", "0590123456"),
+        ("0508 12 34 56", "FR", "0508123456"),
+        ("0698 12 34 56", "FR", "+33698123456"),
+        ("+262 692 12 34 56", "FR", "+262692123456"),
+        ("00", "FR", ""),
         # Un numéro belge a la même longueur : ne pas en faire un numéro français.
         ("0470 12 34 56", "BE", "0470123456"),
         ("+372 5123 4567", "FR", "+37251234567"),

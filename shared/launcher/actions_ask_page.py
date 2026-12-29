@@ -58,9 +58,10 @@ _DIMMED = 0.45
 # Textes sources en français, à traduire avec `tr()`.
 ACTIONS_AI_TITLE = "Comprendre tes demandes avec l'IA"
 ACTIONS_AI_DESCRIPTION = (
-    "Quand tu envoies une demande, ses mots et les fiches pas encore confirmées partent à l'IA "
-    "(Groq). Jamais ta liste de contacts, ni un numéro ou une adresse rempli dans une fiche. "
-    "Sans cet accord, tu remplis les fiches toi-même."
+    "Quand tu envoies une demande, ses mots partent à l'IA (Groq), avec ce que disent les fiches "
+    "pas encore confirmées : noms, lieux, dates et messages. Jamais leurs numéros de téléphone ni "
+    "leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu remplis les fiches "
+    "toi-même."
 )
 EXAMPLES = (
     "Réserve une table vendredi à 20 h pour deux, et préviens Thomas",

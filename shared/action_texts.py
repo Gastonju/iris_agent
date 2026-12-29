@@ -15,12 +15,13 @@ from shared.actions import (
     Message,
     NewEvent,
     NewTask,
+    is_filled,
 )
 from shared.i18n import tr, translator
 
 # Textes sources en français, à traduire avec `tr()`.
 FIELD_NAMES = {
-    Field.WHAT: "ce que tu veux",
+    Field.WHAT: "ce que tu réserves",
     Field.DAY: "le jour",
     Field.TIME: "l'heure",
     Field.PEOPLE: "le nombre de personnes",
@@ -29,7 +30,15 @@ FIELD_NAMES = {
     Field.EMAIL: "l'adresse e-mail",
     Field.TEXT: "le texte du message",
 }
-_FILM = "le film"
+_FILM, _TITLE = "le film", "le titre"
+# Rempli, mais inutilisable tel quel.
+WRONG_TEXTS = {
+    Field.DAY: "Ce jour est passé.",
+    Field.TIME: "Cette heure est passée.",
+    Field.PHONE: "Il manque l'indicatif du pays au numéro, comme +33.",
+}
+_ASKED = "Je voudrais réserver {wanted}, {when}."
+_ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."
 
 
 def title_of(action: Action) -> str:
@@ -89,13 +98,30 @@ def summary_of(action: Action) -> str:
 
 
 def question_about(action: Action, missing: Sequence[Field]) -> str:
-    """Demande ce qui manque : « Il me manque l'heure et le nombre de personnes. »"""
-    is_film = isinstance(action, Booking) and action.kind is BookingKind.CINEMA
-    names = [tr(_FILM if is_film and name is Field.WHAT else FIELD_NAMES[name]) for name in missing]
+    """Dit ce qui ne va pas, puis ce qui manque : « Cette heure est passée. Il me manque le film. »
+
+    Args:
+        action: La fiche.
+        missing: Voir `missing_fields`.
+    """
+    wrong = [field for field in missing if field in WRONG_TEXTS and is_filled(action, field)]
+    names = [tr(_name_of(action, field)) for field in missing if field not in wrong]
+    parts = [tr(WRONG_TEXTS[field]) for field in wrong]
     if len(names) > 1:
-        names = [", ".join(names[:-1]), names[-1]]
-        return tr("Il me manque {first} et {last}.").format(first=names[0], last=names[1])
-    return tr("Il me manque {first}.").format(first=names[0]) if names else ""
+        first, last = ", ".join(names[:-1]), names[-1]
+        parts.append(tr("Il me manque {first} et {last}.").format(first=first, last=last))
+    elif names:
+        parts.append(tr("Il me manque {first}.").format(first=names[0]))
+    return " ".join(parts)
+
+
+def _name_of(action: Action, field: Field) -> str:
+    if field is not Field.WHAT:
+        return FIELD_NAMES[field]
+    if isinstance(action, NewEvent | NewTask):
+        return _TITLE
+    is_film = isinstance(action, Booking) and action.kind is BookingKind.CINEMA
+    return _FILM if is_film else FIELD_NAMES[field]
 
 
 def booking_request(booking: Booking, name: str) -> str:
@@ -116,10 +142,10 @@ def booking_request(booking: Booking, name: str) -> str:
             thing=wanted, people=people_text(booking.people)
         )
     when = "" if booking.day is None else moment_text(booking.day, booking.time)
-    lines = [
-        tr("Bonjour,"),
-        tr("Je voudrais réserver {wanted}, {when}.").format(wanted=wanted, when=when),
-    ]
+    # Les mots de la personne n'ont pas toujours d'article : « réserver coupe de cheveux ».
+    is_named = booking.kind is not BookingKind.OTHER
+    asked = tr(_ASKED if is_named else _ASKED_IN_ITS_WORDS).format(wanted=wanted, when=when)
+    lines = [tr("Bonjour,"), asked]
     if name:
         lines.append(tr("La réservation est au nom de {name}.").format(name=name))
     lines += [tr("Est-ce possible ?"), tr("Merci d'avance.")]

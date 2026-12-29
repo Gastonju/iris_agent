@@ -11,12 +11,8 @@ from pathlib import Path
 import pytest
 
 from modules.autonomous_actions.adapters import sealed_notebook
-from modules.autonomous_actions.adapters.sealed_notebook import (
-    MAX_CONTACTS,
-    MAX_HISTORY,
-    SealedNotebook,
-)
-from shared.actions import MAX_SHORT_CHARS, Contact, PastAction
+from modules.autonomous_actions.adapters.sealed_notebook import MAX_HISTORY, SealedNotebook
+from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact, PastAction
 from shared.security.sealed_text import seal
 from tests._holdings import FakeVault
 
@@ -101,6 +97,17 @@ def test_a_contact_of_the_same_name_is_replaced(file: Path) -> None:
     assert len(notebook.contacts) == 1
     assert notebook.forget_contact(" thomas ")
     assert notebook.contacts == () and SealedNotebook(file).contacts == ()
+
+
+def test_a_full_notebook_can_still_rename(file: Path) -> None:
+    """D'un seul coup : en deux, le nouveau nom serait refusé, puis l'ancien effacé."""
+    _save(file, {"contacts": [{"name": f"n{number:03}"} for number in range(MAX_CONTACTS)]})
+    notebook = SealedNotebook(file)
+    assert notebook.keep_contact(Contact("Zoé", THOMAS.phone), " N000 ")
+    names = [one.name for one in SealedNotebook(file).contacts]
+    assert len(names) == MAX_CONTACTS and "n000" not in names and names[-1] == "Zoé"
+    assert not notebook.keep_contact(THOMAS, "inconnu")
+    assert [one.name for one in notebook.contacts] == names
 
 
 def test_contacts_are_sorted_without_accents_nor_capitals(file: Path) -> None:

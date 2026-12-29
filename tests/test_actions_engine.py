@@ -36,6 +36,7 @@ from shared.agenda import Event, Saved
 from shared.ask_ai import AiError, AiProblem
 from shared.i18n import translator
 from shared.iris_memory.entities.consent import ConsentFeature
+from shared.launcher.actions_controls import VoiceState
 from shared.module_status import ModuleStatus
 from shared.task_kind import TaskKind
 from tests._actions import NOW, ActionsBench, Answer, let_ai_finish
@@ -64,7 +65,8 @@ MakeBench = Callable[..., ActionsBench]
 class FakeVoice:
     """Demande à la voix, dont le module ne ferme que le micro."""
 
-    def __init__(self) -> None:
+    def __init__(self, state: VoiceState = VoiceState.READY) -> None:
+        self.state = state
         self.cancelled = 0
 
     def cancel(self) -> None:
@@ -130,6 +132,26 @@ def test_an_empty_request_does_nothing(make_bench: MakeBench, text: str) -> None
     bench = make_bench()
     bench.ask(text)
     assert bench.ai.asked == [] and not bench.actions.is_thinking
+
+
+@pytest.mark.parametrize(
+    ("state", "cancelled"),
+    [
+        (VoiceState.LISTENING, 1),
+        (VoiceState.WRITING, 1),
+        # Une demande écrite n'arrête pas un téléchargement.
+        (VoiceState.DOWNLOADING, 0),
+        (VoiceState.READY, 0),
+    ],
+)
+def test_a_typed_request_closes_the_microphone(
+    make_bench: MakeBench, state: VoiceState, cancelled: int
+) -> None:
+    """Ce qu'il entendrait encore prendrait la place de la demande."""
+    voice = FakeVoice(state)
+    bench = make_bench((TABLE,), voice=voice)
+    bench.ask("réserve")
+    assert voice.cancelled == cancelled and bench.shown == (TABLE,)
 
 
 def test_nothing_leaves_without_consent_or_when_paused(make_bench: MakeBench) -> None:
@@ -258,6 +280,33 @@ def test_a_request_can_drop_every_card(make_bench: MakeBench) -> None:
     assert bench.actions.steps == () and not bench.actions.is_not_understood
 
 
+def test_a_card_the_ai_dropped_can_come_back(make_bench: MakeBench) -> None:
+    """À sa place, sans refaire la demande : l'IA a pu mal comprendre."""
+    bench = make_bench(Reading((None, TASK, None)), (EVENT,))
+    for action in (TABLE, TASK, COPY):
+        bench.actions.add(action)
+    said = list[str]()
+    bench.actions.replied.connect(said.append)
+    bench.ask("annule la table et le message")
+    assert bench.shown == (TASK,) and bench.actions.dropped == (TABLE, COPY)
+    assert said == ["C'est retiré."] and not bench.actions.is_not_understood
+    bench.actions.take_back()
+    assert bench.shown == (TABLE, TASK, COPY) and bench.actions.dropped == ()
+    bench.actions.take_back()
+    bench.ask("note le dentiste")
+    assert bench.shown == (TABLE, TASK, COPY, EVENT) and bench.actions.dropped == ()
+
+
+def test_a_new_request_forgets_what_the_last_one_dropped(make_bench: MakeBench) -> None:
+    """« Remettre » ne parle que de la dernière demande."""
+    bench = make_bench(Reading((None,)), (EVENT,))
+    bench.actions.add(TABLE)
+    bench.ask("annule la table")
+    bench.ask("note le dentiste")
+    bench.actions.take_back()
+    assert bench.shown == (EVENT,)
+
+
 def test_a_click_on_a_card_the_ai_just_changed_does_nothing(make_bench: MakeBench) -> None:
     """La personne confirme ce qu'elle a lu, pas ce qui vient d'arriver à la même place."""
     bench = make_bench(Reading((replace(TABLE, people=20),)))
@@ -332,8 +381,8 @@ def test_adding_a_card_stops_the_wait(make_bench: MakeBench) -> None:
             ["Table : Chez Ada. Il me manque l'heure et le nombre de personnes."],
         ),
         ((TASK, COPY), ["C'est prêt. Relis, puis confirme."]),
-        # L'écran le dit déjà, et la personne vient de le demander.
-        (Reading((None,)), []),
+        # Rien à lire ni à confirmer : la fiche a disparu, et cela s'entend.
+        (Reading((None,)), ["C'est retiré."]),
         ((), []),
         (AiError(AiProblem.OFFLINE), []),
     ],
@@ -346,6 +395,21 @@ def test_what_iris_says_aloud(make_bench: MakeBench, answer: Answer, said: list[
     bench.actions.replied.connect(heard.append)
     bench.ask()
     assert heard == said
+
+
+def test_iris_says_when_everything_is_ready(make_bench: MakeBench) -> None:
+    """Une seule fois, à la dernière fiche terminée."""
+    bench, heard = make_bench(), list[str]()
+    bench.actions.replied.connect(heard.append)
+    table, copy = bench.actions.add(TABLE), bench.actions.add(COPY)
+    bench.confirm(TASK)
+    bench.actions.confirm(copy, COPY)
+    bench.actions.finish(copy)
+    assert heard == []
+    bench.actions.confirm(table, TABLE)
+    bench.actions.finish(table)
+    bench.actions.finish(table)
+    assert heard == ["Tout est prêt"]
 
 
 # ─── Destinataire et numéros ──────────────────────────────────────────────────
@@ -787,7 +851,9 @@ def test_contacts_are_tidied(make_bench: MakeBench) -> None:
     bench.actions.keep_contact(Contact("  Thomas \n Durand ", "06 12 34 56 78", " t@example.com "))
     bench.actions.keep_contact(Contact("  ", "0612345678"))
     assert bench.actions.contacts == (Contact("Thomas Durand", "+33612345678", "t@example.com"),)
-    bench.actions.forget_contact("Thomas Durand")
+    assert bench.actions.keep_contact(Contact("Tom", "0612345678"), "Thomas Durand")
+    assert bench.actions.contacts == (Contact("Tom", "+33612345678"),)
+    assert bench.actions.forget_contact("Tom")
     assert bench.actions.contacts == ()
     bench.actions.set_booking_name("a" * 1_000)
     assert len(bench.actions.booking_name) == MAX_SHORT_CHARS
@@ -802,6 +868,13 @@ def test_a_broken_notebook_stops_nothing(make_bench: MakeBench) -> None:
     bench.notebook.is_broken = True
     assert bench.step(bench.confirm(TASK)).status is StepStatus.DONE
     assert bench.actions.is_memory_broken and bench.actions.history == ()
+    kept = (
+        bench.actions.keep_contact(THOMAS),
+        bench.actions.forget_contact(THOMAS.name),
+        bench.actions.set_booking_name("Martin"),
+        bench.actions.clear_history(),
+    )
+    assert not any(kept)
 
 
 def test_a_broken_notebook_can_start_over(make_bench: MakeBench) -> None:

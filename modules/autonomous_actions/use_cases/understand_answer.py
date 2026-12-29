@@ -33,6 +33,7 @@ from modules.autonomous_actions.use_cases.understand_text import one_line, sever
 from shared.actions import (
     BOOKING_WAYS,
     DEFAULT_EVENT_MIN,
+    MAX_DAYS_AHEAD,
     MAX_PEOPLE,
     MAX_TEXT_CHARS,
     MESSAGE_WAYS,
@@ -49,7 +50,6 @@ from shared.task_kind import TaskKind
 
 logger = logging.getLogger(__name__)
 
-_FURTHEST = timedelta(days=2 * 365 + 1)
 _LONGEST_EVENT_MIN = 24 * 60
 _BOOKINGS = {kind.value: kind for kind in BookingKind}
 _TASKS = {kind.value: kind for kind in TaskKind}
@@ -232,7 +232,7 @@ def _day(value: object, today: date) -> date | None:
         day = date.fromisoformat(one_line(value))
     except ValueError:
         return None
-    return day if today <= day <= today + _FURTHEST else None
+    return day if today <= day <= today + timedelta(MAX_DAYS_AHEAD) else None
 
 
 def _time(value: object) -> time | None:

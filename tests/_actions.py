@@ -71,9 +71,10 @@ class FakeNotebook:
             self.booking_name = name
         return not self.is_broken
 
-    def keep_contact(self, contact: Contact) -> bool:
+    def keep_contact(self, contact: Contact, old_name: str = "") -> bool:
         """Voir `Notebook`."""
         if not self.is_broken:
+            self.forget_contact(old_name)
             self.forget_contact(contact.name)
             kept = (*self.contacts, contact)
             self.contacts = tuple(sorted(kept, key=lambda one: one.name.casefold()))

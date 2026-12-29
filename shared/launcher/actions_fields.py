@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from shared.actions import MAX_DAYS_AHEAD
 from shared.i18n import tr, translator
 from shared.launcher.fit_row import FitRow
 from shared.launcher.todo_page import DateButton
@@ -287,6 +288,7 @@ class DayField(QWidget):
         super().__init__()
         self._name = name
         self._button = DateButton(theme)
+        self._button.calendar.setMaximumDate(QDate.currentDate().addDays(MAX_DAYS_AHEAD))
         self._clear = make_plain_button(theme, clear)
         for button in (self._button, self._clear):
             button.setMinimumHeight(FIELD_HEIGHT_PX)

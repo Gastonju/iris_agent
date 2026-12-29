@@ -26,6 +26,7 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Way,
+    is_filled,
 )
 from shared.i18n import tr
 from shared.launcher.actions_fields import (
@@ -114,14 +115,10 @@ class ActionFields(QWidget):
         for field, cell in self._cells.items():
             if field not in missing:
                 cell.mark("")
-            elif field in WRONG_NOTES and self._is_filled(field):
+            elif field in WRONG_NOTES and is_filled(self.action, field):
                 cell.mark(tr(WRONG_NOTES[field]))
             else:
                 cell.mark(tr(TO_FILL))
-
-    def _is_filled(self, field: Field) -> bool:
-        name = "due" if isinstance(self.action, NewTask) and field is Field.DAY else field.value
-        return bool(getattr(self.action, name))
 
     def _change(self, **changes: Any) -> None:
         # Seul le champ touché change : les autres gardent leur texte exact.
@@ -200,7 +197,7 @@ class ActionFields(QWidget):
         cell = Cell(self._theme, tr("Durée"), length)
         if event.time is None:
             cell.hide()
-        self.edited.connect(lambda: cell.setVisible(self._is_filled(Field.TIME)))
+        self.edited.connect(lambda: cell.setVisible(is_filled(self.action, Field.TIME)))
         hour = self._hour_cell(event.time, _USUAL_HOUR, clear=tr("Toute la journée"))
         self._add_row((self._day_cell(event.day), 0), (hour, 0), (cell, 0))
 

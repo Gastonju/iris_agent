@@ -17,7 +17,11 @@ MAX_SHORT_CHARS = 120
 MAX_TEXT_CHARS = 2_000
 MAX_REQUEST_CHARS = 600
 MAX_PEOPLE = 50
+MAX_CONTACTS = 200
 DEFAULT_EVENT_MIN = 60
+# Iris relit deux ans d'un compte en ligne : un évènement plus lointain disparaîtrait de son
+# calendrier à la lecture suivante.
+MAX_DAYS_AHEAD = 2 * 364
 
 
 class BookingKind(StrEnum):
@@ -138,6 +142,21 @@ def missing_fields(action: Action, now: datetime) -> tuple[Field, ...]:
         *(() if action.title.strip() else (Field.WHAT,)),
         *((Field.DAY,) if action.due is not None and action.due < now.date() else ()),
     )
+
+
+def is_filled(action: Action, field: Field) -> bool:
+    """Le champ dit quelque chose. S'il compte parmi les `missing_fields`, il est à corriger.
+
+    Args:
+        action: La fiche.
+        field: Un champ de cette sorte de fiche.
+    """
+    name = field.value
+    if isinstance(action, NewTask) and field is Field.DAY:
+        name = "due"
+    elif isinstance(action, NewEvent | NewTask) and field is Field.WHAT:
+        name = "title"
+    return bool(getattr(action, name))
 
 
 def _missing_in_booking(booking: Booking, now: datetime) -> tuple[Field, ...]:
