@@ -123,6 +123,7 @@ from shared.launcher.widgets import (
     make_label,
     make_pill,
     make_status_pill,
+    scrollbar_style,
     style_frame,
 )
 from shared.launcher.writing_coach_screen import (
@@ -393,7 +394,13 @@ _PLACEHOLDER_RANGE_SUMMARY = RangeSummaryView(
 # "Consentements") : clé d'icône, nom du consentement, description, nom du
 # module demandeur, plan de ce module. Valeurs de présentation.
 _PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
-    ("microphone", "Microphone", "Transcrire tes appels en direct.", "Call Assistant", Plan.PRO),
+    (
+        "microphone",
+        "Micro pendant tes appels",
+        "Transcrire tes appels en direct.",
+        "Call Assistant",
+        Plan.PRO,
+    ),
     ("meeting", "Calendrier", "Préparer les réunions à venir.", "Meeting Prep", Plan.PRO),
     (
         "finance",
@@ -402,6 +409,15 @@ _PLACEHOLDER_REQUESTED_CONSENTS: tuple[tuple[str, str, str, str, Plan], ...] = (
         "Finance Tracker",
         Plan.PREMIUM,
     ),
+)
+
+# Pages qui se mettent à jour seules, et ne montrent rien des bilans : les reconstruire ferait
+# perdre la tâche en cours d'écriture, ou le mois choisi.
+_SELF_UPDATING_SCREENS = (
+    SCREEN_TODO,
+    SCREEN_CALENDAR,
+    SCREEN_PORTFOLIO_DETAIL,
+    SCREEN_ACTIONS_DETAIL,
 )
 
 
@@ -461,14 +477,7 @@ def _scrollarea_stylesheet(theme: Theme) -> str:
     (aucun widget à bord pointu).
     """
     return (
-        f"QScrollArea {{ background-color: {theme.bg_app}; border: none; }}"
-        "QScrollBar:vertical { background: transparent; width: 8px; margin: 4px 2px 4px 0px; }"
-        f"QScrollBar::handle:vertical {{ background-color: {theme.scrollbar_thumb};"
-        " border-radius: 4px; min-height: 24px; }"
-        f"QScrollBar::handle:vertical:hover {{ background-color: {theme.scrollbar_thumb_hover}; }}"
-        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical"
-        " { height: 0px; background: none; border: none; }"
-        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+        f"QScrollArea {{ background-color: {theme.bg_app}; border: none; }}{scrollbar_style(theme)}"
     )
 
 
@@ -785,6 +794,9 @@ class HomeWindow(QMainWindow):
         # bas, ou un sursaut visible en bout de page pendant un défilement
         # actif (retour de Gaston, 2026-12-16).
         self._scroll_area: QScrollArea | None = None
+        # Demande tapée dans Autonomous Actions, pas encore envoyée : elle attend le retour.
+        self._actions_screen: ActionsScreen | None = None
+        self._actions_request = ""
         # État du filtre anti-sursaut de `eventFilter` (voir sa docstring) :
         # signe du dernier delta de molette appliqué, et signe d'un delta
         # inversé déjà ignoré une fois (en attente de confirmation).
@@ -852,6 +864,17 @@ class HomeWindow(QMainWindow):
         # Reconstruire pendant une saisie ferait perdre le champ en cours.
         if isinstance(QApplication.focusWidget(), QAbstractSpinBox):
             return
+        if self._active_screen not in _SELF_UPDATING_SCREENS:
+            self._read_live_data()
+            self._rebuild()
+            return
+        for todo in self.findChildren(TodoPage):
+            todo.follow_day()
+        for calendar in self.findChildren(CalendarPage):
+            calendar.follow_day()
+
+    def _read_live_data(self) -> None:
+        """Relit ce que montrent l'Accueil et le Bilan : lent si l'historique est long."""
         self._summary = self._fetch_summary()
         self._weekly_summary = self._fetch_weekly_summary()
         self._monthly_summary = self._fetch_monthly_summary()
@@ -869,21 +892,6 @@ class HomeWindow(QMainWindow):
             self._pomodoro_cycles = self._pomodoro_cycles_provider()
         if self._popup_auto_close_provider is not None:
             self._popup_auto_close_s = self._popup_auto_close_provider()
-        # Ces pages n'affichent rien de tout ça, et la tâche en cours d'écriture, ou le mois
-        # choisi, seraient perdus. Celles du Portfolio et des actions se mettent à jour seules.
-        kept = (
-            SCREEN_TODO,
-            SCREEN_CALENDAR,
-            SCREEN_PORTFOLIO_DETAIL,
-            SCREEN_ACTIONS_DETAIL,
-        )
-        if self._active_screen not in kept:
-            self._rebuild()
-            return
-        for todo in self.findChildren(TodoPage):
-            todo.follow_day()
-        for calendar in self.findChildren(CalendarPage):
-            calendar.follow_day()
 
     def _on_ai_consent_toggled(self, granted: bool) -> None:
         """Relaie la bascule du consentement IA vers `main.py`, puis rafraîchit l'écran."""
@@ -1068,7 +1076,13 @@ class HomeWindow(QMainWindow):
         """Change l'écran actif (déclenché par un clic dans la `Sidebar`)."""
         if screen == self._active_screen:
             return
+        if self._active_screen in _SELF_UPDATING_SCREENS:
+            # Rien n'a été relu tant que cette page était ouverte.
+            self._read_live_data()
         self._active_screen = screen
+        if self._scroll_area is not None:
+            # Un écran s'ouvre par son début, et non à la hauteur de celui que l'on quitte.
+            self._scroll_area.verticalScrollBar().setValue(0)
         self._rebuild()
 
     def _navigate_from_qml(self, screen: str) -> None:
@@ -1210,6 +1224,8 @@ class HomeWindow(QMainWindow):
             self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
         )
         previous_scroll_value = old_scrollbar.value() if old_scrollbar is not None else None
+        if self._actions_screen is not None:
+            self._actions_request, self._actions_screen = self._actions_screen.written, None
         self._build_ui()
         new_scrollbar = (
             self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
@@ -1341,9 +1357,13 @@ class HomeWindow(QMainWindow):
                 theme, self._portfolio, on_back=lambda: self._navigate(SCREEN_MODULES)
             )
         if self._active_screen == SCREEN_ACTIONS_DETAIL and self._actions is not None:
-            return ActionsScreen(
-                theme, self._actions, on_back=lambda: self._navigate(SCREEN_MODULES)
+            self._actions_screen = ActionsScreen(
+                theme,
+                self._actions,
+                on_back=lambda: self._navigate(SCREEN_MODULES),
+                written=self._actions_request,
             )
+            return self._actions_screen
         return self._build_home_screen(theme)
 
     def _open_todo_form(self, start: date | TodoItem) -> None:
@@ -1428,6 +1448,9 @@ class HomeWindow(QMainWindow):
         if len(locked_modules) < 2:
             return ""
         first, second, *rest = locked_modules
+        if len(rest) < 2:
+            names = ", ".join(module.name for module in locked_modules)
+            return tr("Plus tard, avec Pro et Premium : {modules}.").format(modules=names)
         return tr("Plus tard, avec Pro et Premium : {a}, {b} et {n} autres modules.").format(
             a=first.name, b=second.name, n=len(rest)
         )

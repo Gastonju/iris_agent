@@ -302,6 +302,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Plus tard, avec Pro et Premium : {a}, {b} et {n} autres modules.": (
         "Later, with Pro and Premium: {a}, {b}, and {n} other modules."
     ),
+    "Plus tard, avec Pro et Premium : {modules}.": "Later, with Pro and Premium: {modules}.",
     # Écran "Réglages"
     "Réglages de l'application. Les changements sont enregistrés automatiquement.": (
         "App settings. Changes are saved automatically."
@@ -439,7 +440,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Révoquer": "Revoke",
     "Demandés par d'autres modules": "Requested by other modules",
     "Pas encore demandé": "Not requested yet",
-    "Microphone": "Microphone",
+    "Micro pendant tes appels": "Microphone during your calls",
     "Transcrire tes appels en direct.": "Transcribe your calls live.",
     "Calendrier": "Calendar",
     "Préparer les réunions à venir.": "Prepare upcoming meetings.",
@@ -581,7 +582,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "le jour": "the day",
     "l'heure": "the time",
     "le nombre de personnes": "the number of people",
-    "comment l'envoyer": "how to send it",
+    "le moyen d'envoi": "a way to send it",
     "le numéro de téléphone": "the phone number",
     "l'adresse e-mail": "the email address",
     "le texte du message": "the text of the message",
@@ -589,9 +590,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "le titre": "the title",
     "Ce jour est passé.": "This day has passed.",
     "Cette heure est passée.": "This time has passed.",
-    "Il manque l'indicatif du pays au numéro, comme +33.": (
-        "The number needs its country code, like +33."
+    "Le nombre de personnes va de 1 à {n}.": "The number of people goes from 1 to {n}.",
+    "Vérifie le numéro : il commence par l'indicatif du pays, comme +33.": (
+        "Check the number: it starts with the country code, like +33."
     ),
+    "Vérifie l'adresse e-mail.": "Check the email address.",
     "Table : {place}": "Table: {place}",
     "Table au restaurant": "Table at a restaurant",
     "Cinéma : {film}": "Cinema: {film}",
@@ -601,6 +604,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Message": "Message",
     "Évènement": "Event",
     "{day} à {time}": "{day} at {time}",
+    "toute la journée": "all day",
     "1 personne": "1 person",
     "{n} personnes": "{n} people",
     "Il me manque {first} et {last}.": "I still need {first} and {last}.",
@@ -640,14 +644,16 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Iris prepares, you confirm: nothing goes out without you."
     ),
     "Ta demande": "Your request",
-    "Iris a retiré : {titles}": "Iris removed: {titles}",
+    "Retiré : {titles}": "Removed: {titles}",
     "Remettre": "Put back",
+    "Tout masquer": "Hide all",
     "Ta demande : « {request} »": "Your request: “{request}”",
     "Exemple : {text}": "Example: {text}",
     "Réserve une table vendredi à 20 h pour deux, et préviens Thomas": (
         "Book a table for two on Friday at 8 pm, and let Thomas know"
     ),
     "Trouve deux places de cinéma pour samedi soir": "Find two cinema seats for Saturday evening",
+    "Plutôt à 21 h, et préviens aussi Julie": "Make it 9 pm, and let Julie know too",
     "Note le dentiste mardi à 9 h, et ajoute « rendre le devoir » pour lundi": (
         "Note the dentist on Tuesday at 9 am, and add “hand in the homework” for Monday"
     ),
@@ -669,14 +675,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Tout est prêt": "Everything is ready",
     "Parler": "Speak",
     "Télécharger": "Download",
-    "Téléchargement": "Downloading",
+    "Téléchargement de son oreille": "Downloading its ear",
     (
-        "Pour parler à Iris, il faut télécharger son oreille ({mb} Mo), une seule fois. Ta voix "
-        "reste sur ce PC."
+        "Pour parler à Iris, il faut télécharger son oreille, qui écrit ce que tu dis : {mb} Mo, "
+        "une seule fois. Ta voix reste sur ce PC."
     ): (
-        "To talk to Iris, you need to download its ear ({mb} MB), just once. Your voice stays on "
-        "this PC."
+        "To talk to Iris, you need to download its ear, which writes down what you say: {mb} MB, "
+        "just once. Your voice stays on this PC."
     ),
+    "Terminer et envoyer": "Finish and send",
     "J'écoute…": "Listening…",
     "J'écris ce que tu as dit…": "Writing down what you said…",
     "Aucun micro ne répond. Branche-en un, ou autorise-le dans les réglages de ton PC.": (
@@ -716,9 +723,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "{h} h": "{h} h",
     "{h} h {m:02d}": "{h} h {m:02d}",
     "à remplir": "to fill in",
-    "ce jour est passé": "this day has passed",
-    "cette heure est passée": "this time has passed",
-    "commence par l'indicatif du pays, comme +33": "start with the country code, like +33",
+    "déjà passé": "already past",
+    "déjà passée": "already past",
+    "de 1 à {n}": "from 1 to {n}",
+    "à vérifier, comme +33 6 12 34 56 78": "to check, like +33 6 12 34 56 78",
+    "à vérifier, comme prenom@exemple.fr": "to check, like name@example.com",
+    "{n} lettres au plus, la fin n'y est pas": "{n} letters at most, the end is missing",
     # Autonomous Actions : une fiche (shared/launcher/actions_step_card.py)
     "Confirmer et ouvrir Google Maps": "Confirm and open Google Maps",
     "Ouvre Google Maps dans ton navigateur. Tu réserves toi-même.": (
@@ -781,17 +791,33 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "La demande est prête dans ton appli de mail. Appuie sur Envoyer.": (
         "The request is ready in your email app. Press Send."
     ),
-    "Quand c'est réservé, dis-le ici : Iris le note dans ton agenda.": (
-        "Once it is booked, say so here: Iris puts it in your calendar."
+    (
+        "Quand c'est réservé, corrige le jour ou l'heure s'ils ont changé, puis dis-le ici : Iris "
+        "le note dans ton agenda."
+    ): (
+        "Once it is booked, correct the day or the time if they changed, then say so here: Iris "
+        "puts it in your calendar."
     ),
-    "Le message est prêt dans WhatsApp. Appuie sur Envoyer, puis dis-le ici.": (
-        "The message is ready in WhatsApp. Press Send, then say so here."
+    "Le message est prêt dans WhatsApp. Appuie sur Envoyer.": (
+        "The message is ready in WhatsApp. Press Send."
     ),
-    "Le message est prêt dans ton appli de mail. Appuie sur Envoyer, puis dis-le ici.": (
-        "The message is ready in your email app. Press Send, then say so here."
+    "Le message est prêt dans ton appli de mail. Appuie sur Envoyer.": (
+        "The message is ready in your email app. Press Send."
     ),
-    "Texte trop long pour le lien : il est copié, colle-le.": (
-        "The text is too long for the link: it is copied, just paste it."
+    "Ensuite, dis-le ici.": "Then say so here.",
+    (
+        "Ton texte est trop long pour y être mis d'avance : Iris le copie. Tu le colles, puis tu "
+        "appuies sur Envoyer."
+    ): (
+        "Your text is too long to be filled in for you: Iris copies it. You paste it, then press "
+        "Send."
+    ),
+    (
+        "C'est ouvert, mais ton texte est trop long pour y être déjà : Iris l'a copié. Colle-le, "
+        "puis appuie sur Envoyer."
+    ): (
+        "It is open, but your text is too long to be there already: Iris copied it. Paste it, "
+        "then press Send."
     ),
     "C'est réservé": "It's booked",
     "C'est envoyé": "It's sent",
@@ -807,7 +833,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "C'est envoyé.": "It has been sent.",
     # Autonomous Actions : historique et réglages
-    "Ce qui est fait": "What is done",
+    "Ce qui est fait": "What's been done",
     "Tout effacer": "Clear all",
     "Tes réservations, messages, évènements et tâches terminés seront ici.": (
         "Your finished bookings, messages, events and tasks will be here."
@@ -816,7 +842,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Clear this list? Your calendar, your tasks and your messages do not change."
     ),
     "Fait le {day}": "Done on {day}",
-    "{when} · fait le {day}": "{when} · done on {day}",
+    "{when} · noté le {day}": "{when} · noted on {day}",
     "Éteint, il ne prépare plus rien.": "When it is off, it prepares nothing.",
     "Lire ses réponses à voix haute": "Read its answers aloud",
     "Iris dit ce qui manque pour finir une fiche, et quand tout est prêt.": (
@@ -855,6 +881,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The password vault is still not responding. Restart your computer, then try again."
     ),
     "Contacts": "Contacts",
+    "Tes contacts ne s'ouvrent pas pour l'instant.": "Your contacts can't be opened right now.",
     "Chiffrés sur ce PC. Cette liste ne part jamais à l'IA.": (
         "Encrypted on this PC. This list never goes to the AI."
     ),
@@ -869,9 +896,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Nom": "Name",
     "Écris son nom.": "Type their name.",
     "Ajoute un numéro ou une adresse e-mail.": "Add a number or an email address.",
-    "Commence le numéro par l'indicatif du pays, comme +33 6 12 34 56 78.": (
-        "Start the number with the country code, like +33 6 12 34 56 78."
+    "Vérifie le numéro : il commence par l'indicatif du pays, comme +33 6 12 34 56 78.": (
+        "Check the number: it starts with the country code, like +33 6 12 34 56 78."
     ),
+    "prenom@exemple.fr": "name@example.com",
     "Vérifie l'adresse e-mail, comme prenom@exemple.fr.": (
         "Check the email address, like name@example.com."
     ),

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -371,6 +371,23 @@ def make_choice_button(
     return button
 
 
+def scrollbar_style(theme: Theme) -> str:
+    """Barre de défilement fine et arrondie, à ajouter au style de ce qui défile.
+
+    Args:
+        theme: Thème actif.
+    """
+    return (
+        "QScrollBar:vertical { background: transparent; width: 8px; margin: 4px 2px 4px 0px; }"
+        f"QScrollBar::handle:vertical {{ background-color: {theme.scrollbar_thumb};"
+        " border-radius: 4px; min-height: 24px; }"
+        f"QScrollBar::handle:vertical:hover {{ background-color: {theme.scrollbar_thumb_hover}; }}"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical"
+        " { height: 0px; background: none; border: none; }"
+        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+    )
+
+
 def scroll_to(widget: QWidget) -> None:
     """Fait défiler la page jusqu'à un élément, peut-être hors de l'écran.
 
@@ -379,7 +396,26 @@ def scroll_to(widget: QWidget) -> None:
     """
     area = scroll_area_of(widget)
     if area is not None:
+        finish_layout(widget)
         area.ensureWidgetVisible(widget)
+
+
+def finish_layout(widget: QWidget) -> None:
+    """Donne tout de suite sa hauteur à la page d'un élément qui vient d'apparaître ou de grandir.
+
+    Qt remonte sinon d'un étage par tour de boucle : d'ici là, la page ne peut pas défiler plus
+    loin que son ancienne hauteur.
+
+    Args:
+        widget: L'élément, déjà rangé dans sa page.
+    """
+    part: QWidget | None = widget
+    while part is not None and not isinstance(part, QScrollArea):
+        if (layout := part.layout()) is not None:
+            layout.activate()
+        part = part.parentWidget()
+    # La page a prévenu ce qui la fait défiler.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
 
 
 def scroll_area_of(widget: QWidget) -> QScrollArea | None:

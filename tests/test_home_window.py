@@ -39,7 +39,15 @@ from shared.launcher.home_window import (
     HomeWindow,
     RangeSummaryView,
 )
-from shared.launcher.module_catalog import EMAIL_COACH_KEY, build_catalog
+from shared.launcher.module_catalog import (
+    ARTICLE_READER_KEY,
+    AUTONOMOUS_ACTIONS_KEY,
+    EMAIL_COACH_KEY,
+    PORTFOLIO_KEY,
+    TUTOR_KEY,
+    WRITING_COACH_KEY,
+    build_catalog,
+)
 from shared.launcher.qml_accueil_widget import AccueilQmlWidget
 from shared.launcher.qml_data_adapter import build_home_payload
 from shared.launcher.qml_event_journal_widget import EventJournalQmlWidget
@@ -145,6 +153,26 @@ def test_a_module_already_active_is_not_offered_again(qt_app: QApplication) -> N
     window._catalog = build_catalog({EMAIL_COACH_KEY})
     assert "Email Coach" not in window._upgrade_teaser()
     assert "Tutor" in window._upgrade_teaser()
+
+
+def test_the_last_modules_to_come_are_all_named(qt_app: QApplication) -> None:
+    """« et 1 autres modules » : il en reste trop peu pour les compter."""
+    del qt_app
+    window = HomeWindow()
+    done = {
+        *(WRITING_COACH_KEY, EMAIL_COACH_KEY, ARTICLE_READER_KEY, TUTOR_KEY, PORTFOLIO_KEY),
+        AUTONOMOUS_ACTIONS_KEY,
+    }
+    window._catalog = build_catalog(done)
+    names = [
+        module.name
+        for section in window._catalog
+        for module in section.modules
+        if not module.is_active
+    ]
+    assert window._upgrade_teaser() == f"Plus tard, avec Pro et Premium : {', '.join(names)}."
+    window._catalog = build_catalog(done - {EMAIL_COACH_KEY, TUTOR_KEY})
+    assert window._upgrade_teaser().endswith(f" et {len(names)} autres modules.")
 
 
 def test_opening_a_module_tile_navigates_to_its_overview(qt_app: QApplication) -> None:
