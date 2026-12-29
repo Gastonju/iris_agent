@@ -139,7 +139,7 @@ def _chosen(person: Person, name: str) -> str:
 
 
 @pytest.mark.parametrize("budgets", [{}, {"Transport": "80"}])
-@pytest.mark.parametrize("elsewhere", ["Importer un relevé", "Comptes"])
+@pytest.mark.parametrize("elsewhere", ["Importer un relevé", "Les classer →", "Comptes"])
 def test_the_first_click_after_a_budget_is_never_lost(
     person: Person, monkeypatch: pytest.MonkeyPatch, elsewhere: str, budgets: dict[str, str]
 ) -> None:
@@ -162,7 +162,8 @@ def test_the_first_click_after_a_budget_is_never_lost(
     if elsewhere == "Importer un relevé":
         assert len(asked) == 1
     else:
-        assert shown_button(person.screen, elsewhere).isChecked()
+        opened = {"Les classer →": "Opérations"}.get(elsewhere, elsewhere)
+        assert shown_button(person.screen, opened).isChecked()
 
 
 def test_everything_can_be_erased_after_the_last_account(person: Person) -> None:

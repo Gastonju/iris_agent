@@ -57,7 +57,7 @@ from shared.launcher.finance_screen import FinanceScreen, build_due_card, financ
 from shared.launcher.finance_words import TABS
 from shared.launcher.holdings_form import REFUSED
 from shared.launcher.todo_page import DateButton
-from shared.launcher.widgets import ToggleSwitch
+from shared.launcher.widgets import Card, ToggleSwitch
 from shared.module_status import ModuleStatus
 from shared.table_file import SUFFIXES, FileProblem
 from shared.ui_theme.theme import THEMES, theme_manager
@@ -894,12 +894,11 @@ class TestBudget:
         screen = open_screen(two_months(budgets={"groceries": "200", "housing": "700"}), "Budget")
         said = shown_text(screen)
         for text in (
-            "Décembre 2026",
+            # Le chiffre qui sert, d'abord.
+            "Décembre 2026\nReste du budget\n32,00 €\nDépensé sur ces budgets\n868,00 €",
             "Total des budgets\n900,00 €",
-            "Dépensé sur ces budgets\n868,00 €",
-            "Reste\n32,00 €",
-            "Courses\ndépassé de 18,00 €\n218,00 €",
-            "Logement\nreste 50,00 €\n650,00 €",
+            "Courses\ndépassé de 18,00 €\n218,00 €\n€",
+            "Logement\nreste 50,00 €\n650,00 €\n€",
         ):
             assert text in said, text
         fields = [field for field in screen.findChildren(QLineEdit) if field.isVisibleTo(screen)]
@@ -908,9 +907,28 @@ class TestBudget:
         ]
         assert [field.text() for field in fields if field.text()] == ["200", "700"]
 
-    def test_a_total_exceeded_is_not_a_negative_rest(self) -> None:
-        said = shown_text(open_screen(two_months(), "Budget"))
-        assert "Dépensé sur ces budgets\n218,00 €\nDépassement\n18,00 €" in said
+    @pytest.mark.parametrize("theme", sorted(THEMES))
+    def test_a_total_exceeded_is_red_and_not_a_negative_rest(self, theme: str) -> None:
+        screen = FinanceScreen(THEMES[theme], two_months(), lambda: None)
+        shown_button(screen, "Budget").click()
+        said = shown_text(screen)
+        assert "Dépassement\n18,00 €\nDépensé sur ces budgets\n218,00 €" in said
+        assert "Reste du budget" not in said
+        full = [
+            card for card in screen.findChildren(Card) if THEMES[theme].red in card.styleSheet()
+        ]
+        assert [shown_text(card) for card in full] == ["Dépassement\n18,00 €"]
+
+    def test_without_any_budget_the_month_is_one_big_figure(self) -> None:
+        finance = two_months(budgets={}, accounts=(MAIN, DOLLARS))
+        screen = open_screen(finance, "Budget")
+        said = shown_text(screen)
+        assert "Décembre 2026\nDépensé\n1 018,00 €\nToutes catégories confondues." in said
+        assert "Total des budgets" not in said and "Transport\n0,00 €\n€" in said
+        # Chaque case dit sa devise, même encore vide.
+        finance.lines.append(line(DECEMBER, "HOTEL", "-80.00", "travel", account="dollars"))
+        finance.choose_currency("USD")
+        assert "Transport\n0,00 $\n$" in shown_text(screen)
 
     @pytest.mark.parametrize(
         ("typed", "amount"),
@@ -929,13 +947,14 @@ class TestBudget:
         screen = open_screen(finance, "Budget")
         field = named(screen, QLineEdit, "Budget : Courses")
         type_in(field, typed)
-        assert finance.asked == [] and finance_budget.IMPOSSIBLE in shown_text(screen)
+        why = f"{finance_words.refused_amount_text(typed)} Ton budget n'a pas changé."
+        assert finance.asked == [] and why in shown_text(screen)
         # Ce qui est tapé reste, même quand le module change : la personne n'a qu'à corriger.
         finance.changed.emit()
         assert field.text() == typed and "dépassé de 18,00 €" in shown_text(screen)
         type_in(field, "250")
         assert finance.asked == [("set_budget", "groceries", Decimal(250))]
-        assert finance_budget.IMPOSSIBLE not in shown_text(screen)
+        assert "n'a pas changé" not in shown_text(screen)
 
     def test_what_is_typed_survives_a_change(self) -> None:
         finance = two_months()
@@ -976,10 +995,19 @@ class TestBudget:
         assert finance.asked == []
 
     def test_operations_to_sort_are_out_of_every_budget(self) -> None:
-        screen = open_screen(two_months(), "Budget")
-        assert "2 opérations à classer" in shown_text(screen)
+        finance = two_months()
+        screen = open_screen(finance, "Budget")
+        # Celles du mois montré : le clic, lui, les montre toutes.
+        assert "À classer\n2 opérations de ce mois ne comptent dans aucun budget" in shown_text(
+            screen
+        )
+        finance.lines.pop()
+        finance.changed.emit()
+        assert "1 opération de ce mois ne compte dans aucun budget" in shown_text(screen)
         _press(shown_button(screen, "Les classer →"))
-        assert _labels(screen) == ["QUINCAILLERIE BONVIS"] * 2
+        assert _labels(screen) == ["QUINCAILLERIE BONVIS"]
+        finance.lines.pop()
+        assert "Les classer →" not in button_texts(open_screen(finance, "Budget"))
 
     def test_an_incomplete_month_is_said(self) -> None:
         finance = two_months()
@@ -987,6 +1015,9 @@ class TestBudget:
         said = shown_text(open_screen(finance, "Budget"))
         assert "Décembre 2026 · Chiffres jusqu'au 28 décembre 2026" in said
         assert "Il manque sans doute un relevé de ce mois pour : Livret." in said
+        finance.since[DECEMBER] = date(2026, 12, 18)
+        said = shown_text(open_screen(finance, "Budget"))
+        assert "Décembre 2026 · Chiffres du 18 décembre 2026 au 28 décembre 2026" in said
 
     def test_a_refunded_category_leaves_its_whole_budget(self) -> None:
         finance = two_months(budgets={"health": "50"})

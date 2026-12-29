@@ -84,7 +84,6 @@ FINANCE_TEXTS: dict[str, str] = {
     # Vue d'ensemble.
     "Dépensé": "Spent",
     "Reçu": "Received",
-    "Reste": "Left",
     "Reste du mois": "Left over",
     "Les remboursements sont déduits. L'argent que tu déplaces entre tes propres comptes ne compte "
     "pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr.": (
@@ -180,21 +179,21 @@ FINANCE_TEXTS: dict[str, str] = {
     "Écris ce que tu veux dépenser au plus. Vide une case pour ne plus en avoir.": (
         "Write the most you want to spend. Empty a box to stop having one."
     ),
-    "Écris un montant au-dessus de zéro, comme 250 ou 49,90. L'ancien n'a pas changé.": (
-        "Write an amount above zero, such as 250 or 49.90. The old one hasn't changed."
-    ),
+    "Ton budget n'a pas changé.": "Your budget hasn't changed.",
     "Budget : {name}": "Budget: {name}",
-    "Total des budgets": "Total budget",
+    "Reste du budget": "Left in the budget",
     "Dépassement": "Overspent",
     "Dépensé sur ces budgets": "Spent from these budgets",
-    "Seulement dans les catégories qui ont un budget.": (
-        "Only in the categories that have a budget."
-    ),
+    "Dans les catégories qui en ont un.": "In the categories that have one.",
+    "Total des budgets": "Total budget",
+    "Toutes catégories confondues.": "All categories together.",
     "reste {amount}": "{amount} left",
-    "{n} opération à classer": "{n} transaction to sort",
-    "{n} opérations à classer": "{n} transactions to sort",
-    "Tant que tu ne les as pas classées, elles ne comptent dans aucun budget.": (
-        "Until you sort them, they don't count towards any budget."
+    "{n} opération de ce mois ne compte dans aucun budget, tant que tu ne l'as pas classée.": (
+        "{n} transaction this month doesn't count towards any budget until you sort it."
+    ),
+    "{n} opérations de ce mois ne comptent dans aucun budget, tant que tu ne les as pas "
+    "classées.": (
+        "{n} transactions this month don't count towards any budget until you sort them."
     ),
     "Les classer": "Sort them",
     # Échéances.
