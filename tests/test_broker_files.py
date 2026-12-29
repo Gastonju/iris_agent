@@ -401,6 +401,34 @@ def test_a_pdf_gives_the_codes_and_the_numbers_that_multiply(tmp_path: Path) -> 
     assert not lvmh.is_sure and not apple.is_sure
 
 
+@pytest.mark.parametrize(
+    ("text", "quantity", "price"),
+    (
+        ("{code} TOTALENERGIES 10 612,30 EUR 6 123,00 EUR", 10, 612.3),
+        ("{code} achat du 03/12/2026 10 612,30 6 123,00 EUR", 10, 612.3),
+        # Trois décimales se lisent de deux façons : les autres nombres disent laquelle.
+        ("{code} 4,175 31,67 EUR 132,22 EUR", 4.175, 31.67),
+        ("{code} 10,000 612,30 EUR 6 123,00 EUR", 10, 612.3),
+        # Une date n'est pas trois nombres, dont jour x mois ferait un achat.
+        ("{code} 15/06/2026 10 90,25 EUR 902,50 EUR", 10, 90.25),
+        ("{code} 2026-12-03 10 36,15 EUR 361,50 EUR", 10, 36.15),
+        # Un nombre du nom, écrit autrement que les montants, ne les fait pas lire autrement.
+        ("Total 101 300,00\n{code} Galet 1.5 UCITS 200 506,50 101 300,00", 200, 506.5),
+        ("{code} Elan Act. 0,25 4 309.99 EUR 1 239.96 EUR", 4, 309.99),
+        # Ni une date à points ni un téléphone ne montrent le signe des décimales.
+        ("{code} Elan Act. 0,25 24.12.2026 34 132.14 4'492.76 tel 01.23.45.67.89", 34, 132.14),
+    ),
+)
+def test_the_numbers_of_lines_without_columns_are_read_one_way(
+    text: str, quantity: float, price: float
+) -> None:
+    # Ce que donne un PDF : une ligne par rangée, dont le premier nombre est souvent le code du
+    # titre, qui ne dit rien des décimales.
+    rows = [[line.format(code=_TOTAL)] for line in text.split("\n")]
+    (found,) = read_broker_lines(rows, _CURRENCIES, _TODAY).lines
+    assert (found.quantity, found.price) == (quantity, price)
+
+
 # ─── Excel ────────────────────────────────────────────────────────────────────
 
 _NAMESPACE = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'

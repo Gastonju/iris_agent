@@ -64,7 +64,9 @@ from shared.launcher.widgets import (
 from shared.module_status import ModuleStatus
 from shared.ui_theme.theme import Theme
 
-_COLUMN_PX = 104
+# Une colonne d'année, qui s'élargit pour un montant plus long. À 80, cinq années tiennent dans la
+# plus petite fenêtre à côté de leurs intitulés, jusqu'à des « −1 234,0 Md » chacune.
+_COLUMN_PX = 80
 # Montants dessinés exercice par exercice, parmi ceux du tableau. Un seul exercice ne montre rien.
 _DRAWN_AMOUNTS = ("Ventes", "Bénéfice", "Argent encaissé par l'activité")
 _FEWEST_YEARS = 2
@@ -497,10 +499,7 @@ class CompanyPage(QWidget):
 
     def _both_changes(self, texts: CompanyTexts) -> QWidget:
         """Bons signes à gauche, mauvais signes à droite : ni l'un ni l'autre n'est caché."""
-        both = QWidget()
-        row = QHBoxLayout(both)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(14)
+        cards = []
         year, quarter = texts.year_changes(), texts.quarter_changes()
         for title, is_better in (
             (tr("Ce qui s'améliore"), True),
@@ -526,8 +525,8 @@ class CompanyPage(QWidget):
                 nothing = tr("Rien de net parmi ce qu'Iris suit.")
                 layout.addWidget(make_paragraph(nothing, self._theme.slate_600))
             layout.addStretch(1)
-            row.addWidget(card, 1)
-        return both
+            cards.append(card)
+        return make_row(*cards)
 
     def _changes(self, layout: QVBoxLayout, when: str, changes: Sequence[ChangeTexts]) -> None:
         theme = self._theme
