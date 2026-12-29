@@ -166,8 +166,8 @@ def test_a_statement_without_any_known_sum_gives_nothing(tmp_path: Path, written
     assert not statement.parts
 
 
-@pytest.mark.parametrize("written", ["{} OD", "{} DR", "{} Dr", "{}DB"])
-def test_the_side_written_after_a_sum(tmp_path: Path, written: str) -> None:
+@pytest.mark.parametrize("written", ["{} OD", "{} DR", "{} Dr", "{}DB", "—{}", "{}—", "–{}"])
+def test_the_side_written_next_to_a_sum(tmp_path: Path, written: str) -> None:
     operations = _operations(
         tmp_path,
         table_row(760, (40, "Statement period 01/12/2026 - 31/12/2026")),
@@ -280,6 +280,138 @@ def test_the_name_of_the_table_just_above_its_titles(tmp_path: Path) -> None:
     assert _amounts(operations) == _sums("1850 -650")
 
 
+# ─── Un tiret seul : le signe d'une somme, ou une case vide ───────────────────
+
+
+@pytest.mark.parametrize("dash", ["-", "\u2013", "\u2014"])
+@pytest.mark.parametrize("width", [46, 58, 80])
+@pytest.mark.parametrize("titles", [("Debit", "Credit", "Solde"), ("Credit", "Debit", "Solde")])
+@pytest.mark.parametrize("has_balance", [True, False])
+def test_a_dash_in_an_empty_cell_is_not_a_sign(
+    tmp_path: Path, dash: str, width: int, titles: tuple[str, ...], has_balance: bool
+) -> None:
+    def row(y: float, day: str, label: str, **sums: str) -> str:
+        cells = enumerate(titles if has_balance else titles[:2])
+        placed = ((-420 - width * at, sums.get(title, dash)) for at, title in cells)
+        return table_row(y, (40, day), (130, label), *placed)
+
+    operations = _operations(
+        tmp_path,
+        table_row(760, (40, _PERIOD)),
+        row(740, "Date", "Libelle", Debit="Debit", Credit="Credit", Solde="Solde"),
+        row(720, "03/12/2026", "SALAIRE", Credit="1 850,00", Solde="1 950,00"),
+        row(706, "14/12/2026", "LOYER", Debit="650,00", Solde="1 300,00"),
+        row(692, "20/12/2026", "CAFE", Debit="4,10", Solde="1 295,90"),
+        row(678, "24/12/2026", "PRIME", Credit="25,00", Solde="1 320,90"),
+    )
+
+    assert _labels(operations) == ["SALAIRE", "LOYER", "CAFE", "PRIME"]
+    assert _amounts(operations) == _sums("1850 -650 -4.10 25")
+
+
+def test_a_dash_where_no_operation_has_a_debit(tmp_path: Path) -> None:
+    operations = _operations(
+        tmp_path,
+        table_row(760, (40, _PERIOD)),
+        table_row(740, (40, "Date"), (130, "Libelle"), (-460, "Debit"), (-520, "Credit")),
+        table_row(720, (40, "03/12/2026"), (130, "SALAIRE"), (-460, "-"), (-520, "1 850,00")),
+        table_row(700, (40, "14/12/2026"), (130, "PRIME"), (-460, "-"), (-520, "2 000,00")),
+    )
+
+    assert _amounts(operations) == _sums("1850 2000")
+
+
+def test_a_dash_far_from_the_title_of_the_last_column(tmp_path: Path) -> None:
+    path = write_pdf(
+        tmp_path / "releve.pdf",
+        "\n".join(
+            [
+                table_row(740, (40, "Date"), (130, "Libelle"), (400, "Credit"), (470, "Debit")),
+                table_row(
+                    720, (40, "03/12/2026"), (130, "SALAIRE"), (-460, "1 850,00"), (-530, "-")
+                ),
+                table_row(700, (40, "14/12/2026"), (130, "PRIME"), (-460, "25,00"), (-530, "-")),
+            ]
+        ),
+    )
+
+    assert read_table_file(path, TODAY)[1:] == [
+        ["03/12/2026", "SALAIRE", "1 850,00", "-"],
+        ["14/12/2026", "PRIME", "25,00", "-"],
+    ]
+
+
+def test_a_dash_sometimes_before_and_sometimes_after_the_sums_is_never_a_sign(
+    tmp_path: Path,
+) -> None:
+    """Une colonne vide sur toute une page finit avec son intitulé : son tiret est plus loin."""
+
+    def row(y: float, day: str, label: str, *sums: str) -> str:
+        places = zip((-430, -490, -560), sums, strict=True)
+        return table_row(y, (40, day), (130, label), *places)
+
+    titles = table_row(
+        740, (40, "Date"), (130, "Libelle"), (-430, "Debit"), (-490, "Credit"), (-560, "Solde")
+    )
+    pages = (
+        (
+            table_row(760, (40, _PERIOD)),
+            titles,
+            row(720, "03/12/2026", "SALAIRE", "-", "1 850,00", "1 950,00"),
+        ),
+        (
+            titles,
+            row(720, "14/12/2026", "CAFE", "4,10", "-", "-"),
+            row(700, "14/12/2026", "LOYER", "650,00", "-", "1 295,90"),
+        ),
+    )
+    path = write_pdf(tmp_path / "releve.pdf", *("\n".join(page) for page in pages))
+
+    (part,) = read_statement(read_table_file(path, TODAY), TODAY).parts
+
+    assert _amounts(list(part.operations)) == _sums("1850 -4.10 -650")
+    assert part.closing == Decimal("1295.90")
+
+
+@pytest.mark.parametrize("dash", ["-", "\u2013"])
+@pytest.mark.parametrize("title", ["Sens", "+/-", ""])
+@pytest.mark.parametrize(("left", "right"), [(475, -520), (455, -520), (526, -520)])
+def test_a_sign_in_its_own_column(
+    tmp_path: Path, dash: str, title: str, left: int, right: int
+) -> None:
+    def row(y: float, day: str, label: str, sign: str, amount: str) -> str:
+        cells = sorted([(left, sign), (right, amount)], key=lambda cell: abs(cell[0]))
+        return table_row(y, (40, day), (130, label), *(cell for cell in cells if cell[1]))
+
+    operations = _operations(
+        tmp_path,
+        table_row(760, (40, _PERIOD)),
+        row(740, "Date", "Libelle", title, "Montant"),
+        row(720, "03/12/2026", "SALAIRE", "+", "1 850,00"),
+        row(700, "14/12/2026", "LOYER", dash, "650,00"),
+        row(680, "20/12/2026", "CAFE", dash, "4,10"),
+    )
+
+    assert _amounts(operations) == _sums("1850 -650 -4.10")
+
+
+def test_the_detached_sign_of_a_balance(tmp_path: Path) -> None:
+    (part,) = _read(
+        tmp_path,
+        table_row(760, (40, _PERIOD)),
+        table_row(740, *_TITLES, (-600, "Solde")),
+        table_row(
+            720, (40, "03/12/2026"), (130, "PRIME"), (_CREDIT, "25,00"), (545, "-"), (-600, "75,00")
+        ),
+        table_row(
+            700, (40, "14/12/2026"), (130, "CAFE"), (_DEBIT, "4,10"), (545, "-"), (-600, "79,10")
+        ),
+    ).parts
+
+    assert _amounts(list(part.operations)) == _sums("25 -4.10")
+    assert part.closing == Decimal("-79.10")
+
+
 # ─── Une ligne qui a son jour est une opération, même illisible ───────────────
 
 
@@ -317,26 +449,40 @@ def test_a_sum_written_unlike_the_others_keeps_its_operation(
     assert operations[1].doubts == ((LineDoubt.NO_AMOUNT,) if amount == "?" else ())
 
 
-@pytest.mark.parametrize("unreadable", [0, 1, 2])
-def test_an_unreadable_sum_at_the_top_in_the_middle_or_at_the_bottom(
-    tmp_path: Path, unreadable: int
+@pytest.mark.parametrize("space", [12, 20, 30])
+@pytest.mark.parametrize(
+    "written", ["-10 -20 -30 ?", "? -20 -30 -40", "-10 ? ? -40", "-10 -20 ? ?", "? ? -30 -40"]
+)
+def test_unreadable_sums_at_the_top_in_the_middle_or_at_the_bottom(
+    tmp_path: Path, written: str, space: int
 ) -> None:
-    sums = ["10,00", "20,00", "30,00"]
-    sums[unreadable] = "6S0,00"
+    sums = ["6S0,00" if one == "?" else f"{one[1:]},00" for one in written.split()]
     operations = _operations(
         tmp_path,
         table_row(760, (40, _PERIOD)),
         table_row(740, *_TITLES),
         *(
-            table_row(720 - 30 * at, (40, f"0{at + 3}/12/2026"), (130, "CARTE"), (_DEBIT, one))
+            table_row(720 - space * at, (40, f"0{at + 3}/12/2026"), (130, "CARTE"), (_DEBIT, one))
             for at, one in enumerate(sums)
         ),
         table_row(60, (40, "29/12/2026"), (130, "Banque Imaginaire"), (_CREDIT, "Page 1/1")),
     )
 
-    found = ["-10", "-20", "-30"]
-    found[unreadable] = "?"
-    assert _amounts(operations) == _sums(" ".join(found))
+    assert _amounts(operations) == _sums(written)
+
+
+@pytest.mark.parametrize("space", [12, 20, 30])
+def test_only_the_first_sum_is_readable(tmp_path: Path, space: int) -> None:
+    operations = _operations(
+        tmp_path,
+        table_row(760, (40, _PERIOD)),
+        table_row(740, *_TITLES),
+        table_row(720, (40, "03/12/2026"), (130, "SALAIRE"), (_CREDIT, "1 850,00")),
+        table_row(720 - space, (40, "14/12/2026"), (130, "LOYER"), (_DEBIT, "6S0,00")),
+        table_row(720 - 2 * space, (40, "24/12/2026"), (130, "CAFE"), (_DEBIT, "4,l0")),
+    )
+
+    assert _labels(operations) == ["SALAIRE", "LOYER", "CAFE"]
 
 
 def test_a_date_out_of_the_table_is_not_an_operation(tmp_path: Path) -> None:
@@ -353,17 +499,42 @@ def test_a_date_out_of_the_table_is_not_an_operation(tmp_path: Path) -> None:
     assert _labels(operations) == ["SALAIRE", "LOYER"]
 
 
-def test_an_operation_whose_sum_is_not_written(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "written", ["3", "3/3", "Page 3", "123456", "0012 3456", "4,90 %", "31.12.2026"]
+)
+@pytest.mark.parametrize("is_alone", [True, False])
+def test_a_number_out_of_the_table_is_not_a_sum(
+    tmp_path: Path, written: str, is_alone: bool
+) -> None:
+    table = [
+        table_row(760, (40, _PERIOD)),
+        table_row(740, *_TITLES),
+        table_row(720, (40, "03/12/2026"), (130, "SALAIRE"), (_CREDIT, "1 850,00")),
+        table_row(700, (40, "14/12/2026"), (130, "LOYER"), (_DEBIT, "650,00")),
+    ]
+    other = table_row(60, (40, "29/12/2026"), (130, "Banque Imaginaire"), (_CREDIT, written))
+    pages = [table, [other]] if is_alone else [[*table, other]]
+    path = write_pdf(tmp_path / "releve.pdf", *("\n".join(page) for page in pages))
+
+    (part,) = read_statement(read_table_file(path, TODAY), TODAY).parts
+
+    assert _labels(list(part.operations)) == ["SALAIRE", "LOYER"]
+
+
+@pytest.mark.parametrize("space", [11, 20, 30])
+def test_an_operation_whose_sum_is_not_written(tmp_path: Path, space: int) -> None:
     operations = _operations(
         tmp_path,
         table_row(760, (40, _PERIOD)),
         table_row(740, *_TITLES),
         table_row(720, (40, "03/12/2026"), (130, "SALAIRE"), (_CREDIT, "1 850,00")),
-        table_row(709, (40, "14/12/2026"), (130, "LOYER")),
+        table_row(720 - space, (40, "10/12/2026"), (130, "CAFE"), (_DEBIT, "4,10")),
+        table_row(720 - 2 * space, (40, "14/12/2026"), (130, "LOYER")),
+        table_row(720 - 3 * space, (40, "24/12/2026"), (130, "CADEAUX")),
     )
 
-    assert _labels(operations) == ["SALAIRE", "LOYER"]
-    assert _amounts(operations) == _sums("1850 ?")
+    assert _labels(operations) == ["SALAIRE", "CAFE", "LOYER", "CADEAUX"]
+    assert _amounts(operations) == _sums("1850 -4.10 ? ?")
 
 
 def test_an_unreadable_sum_when_a_value_date_is_below_each_day(tmp_path: Path) -> None:
@@ -423,7 +594,7 @@ def test_a_page_where_no_sum_is_readable(tmp_path: Path, first: bool) -> None:
     )
     other = (
         table_row(740, *_TITLES),
-        table_row(720, (40, "14/12/2026"), (130, "REMBOURSEMENT"), (_CREDIT, "650")),
+        table_row(720, (40, "14/12/2026"), (130, "REMBOURSEMENT"), (_CREDIT, "650,-")),
     )
     pages = (other, readable) if first else (readable, other)
     path = write_pdf(tmp_path / "releve.pdf", *("\n".join(page) for page in pages))

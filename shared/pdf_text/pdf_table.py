@@ -7,8 +7,9 @@ l'une sous l'autre.
 
 from __future__ import annotations
 
+import math
 import re
-from collections.abc import Container, Iterable, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import Enum, auto
@@ -25,13 +26,17 @@ from shared.table_cells import CURRENCY_CODES, simple_text
 _WORD_GAP = 1.0
 # « 1 234,56 » : le « 1 » est étroit, et des banques écrivent comme une machine à écrire.
 _DIGITS_GAP = 2.0
-# Un signe est parfois loin de son nombre, dans une colonne à lui.
-_SIGN_GAP = 4.0
+# « 45,00 | S » : le côté est parfois loin de son nombre, dans une colonne à lui.
+_SIDE_GAP = 4.0
+# Un espace entre un signe et son nombre. Plus loin, « - » marque peut-être la case vide d'à côté.
+_SIGN_GAP = 0.5
 _NEXT_LINE = 2.5
 _FEWEST_TITLES = 3
 _MOST_FOLLOWERS = 8
 _LONGEST_NAME = 60
 
+# Tous les tirets qu'un PDF met à la place du signe moins.
+_MINUS = "-\u2212\u2013\u2014\u2010\u2011\u2012\ufe63\uff0d\u00ad"
 # Façons courantes d'écrire une monnaie, en plus de son code : « 12,00 DH », « 12,00 F CFA »,
 # « R$ 12,00 », « Rs. 12,00 ». « LE » et « DEN » n'y sont pas : devant « 14.12 », ce sont des mots.
 _MARKS = (
@@ -49,9 +54,10 @@ _WHOLE_NUMBER = r"\d{1,3}(?:[ .,'’\u00a0\u202f]?\d{3})*"
 def _amounts(number: str) -> re.Pattern[str]:
     # Les étoiles sont celles d'un renvoi.
     return re.compile(
-        rf"\*{{0,3}}(?P<before>[-+−(]?\s?(?:(?P<currency>{_CURRENCY})|{_SILENT_CURRENCY})?\s?[-+−]?)"
+        rf"\*{{0,3}}(?P<before>[{_MINUS}+(]?\s?"
+        rf"(?:(?P<currency>{_CURRENCY})|{_SILENT_CURRENCY})?\s?[{_MINUS}+]?)"
         rf"\s?(?P<number>{number})\s?\)?\s?(?P<unit>{_CURRENCY})?\s?"
-        r"(?P<side>[-+−]|C[Rr]|D[RrBb]|OD|[CDHKS])?\*{0,3}"
+        rf"(?P<side>[{_MINUS}+]|C[Rr]|D[RrBb]|OD|[CDHKS])?\*{{0,3}}"
     )
 
 
@@ -59,15 +65,16 @@ def _amounts(number: str) -> re.Pattern[str]:
 # en yens ou en francs CFA.
 _WITH_CENTS = _amounts(rf"{_WHOLE_NUMBER}[.,]\d{{2}}")
 _WITHOUT_CENTS = _amounts(_WHOLE_NUMBER)
-_SIGNS = frozenset({"-", "+", "−"})
+_SIGNS = frozenset({*_MINUS, "+"})
 _SIDES = _SIGNS | {"CR", "Cr", "DR", "Dr", "DB", "Db", "OD", "C", "D", "H", "K", "S"}
 # « 45,00- », « 45,00 S » (Soll), « 45,00 D » : l'argent sort. « H » (Haben), « C » et « K » : il
 # entre. « OD » (overdrawn) : le compte est à découvert.
-_OUT = frozenset({"-", "−", "D", "DR", "Dr", "DB", "Db", "OD", "S"})
+_OUT = frozenset({*_MINUS, "D", "DR", "Dr", "DB", "Db", "OD", "S"})
 _POINT_DECIMALS = re.compile(r"\.\d{2}(?!\d)")
-_NUMBER_START = re.compile(r"\*{0,3}[-+−(]?\s?\d{1,3}(?: \d{3})*")
+_NUMBER_START = re.compile(rf"\*{{0,3}}[{_MINUS}+(]?\s?\d{{1,3}}(?: \d{{3}})*")
 _THREE_DIGITS = re.compile(r"\d{3}(?!\d)")
 _ENDS_WITH_CENTS = re.compile(r"\d[.,]\d{2}\W*$")
+_ODD_SUM = re.compile(r"[^\w%/]*\d[^%/]*[.,][^%/]*")
 # Traits et puces dessinés avec des lettres.
 _DECORATION = re.compile(r"[-=_.]{2,}|[*¨•|_=·]+")
 _LETTERS = re.compile(r"[^\W\d_]{2,}")
@@ -93,6 +100,8 @@ class _Kind(Enum):
     DAY = auto()
     TEXT = auto()
     AMOUNT = auto()
+    # Un « - » ou un « + » écrit à part.
+    SIGN = auto()
 
 
 @dataclass(frozen=True)
@@ -117,6 +126,12 @@ class _Row:
     @property
     def has_amount(self) -> bool:
         return _Kind.AMOUNT in self.kinds
+
+    @property
+    def sign_places(self) -> set[bool]:
+        """Vrai si un signe à part est avant son premier montant, faux s'il est après le dernier."""
+        ends = [kind for kind in self.kinds if kind in (_Kind.SIGN, _Kind.AMOUNT)]
+        return {at == 0 for at in (0, -1) if ends[at] is _Kind.SIGN}
 
     @cached_property
     def has_label(self) -> bool:
@@ -270,11 +285,11 @@ def _cells(line: Sequence[Word], height: float, amounts: re.Pattern[str]) -> lis
 def _largest_gap(before: str, after: str, amounts: re.Pattern[str]) -> float:
     """Vide permis entre deux mots d'une même cellule, en hauteurs de ligne."""
     if before in _SIGNS or (after in _SIDES and amounts.fullmatch(before)):
-        return _SIGN_GAP
+        return _SIGN_GAP if {before, after} & _SIGNS else _SIDE_GAP
     if _NUMBER_START.fullmatch(before) and _THREE_DIGITS.match(after):
         return _DIGITS_GAP
     # Deux montants ne sont jamais dans la même cellule, si serrées que soient leurs colonnes.
-    are_two_sums = amounts.fullmatch(before) and _DIGIT.match(after.lstrip("-+−"))
+    are_two_sums = amounts.fullmatch(before) and _DIGIT.match(after.lstrip(f"{_MINUS}+"))
     return 0.0 if are_two_sums else _WORD_GAP
 
 
@@ -306,6 +321,9 @@ def _kinds(
     has_amount = any(_is_sure_amount(cell, amounts) for cell in row)
     for index, cell in enumerate(row):
         is_amount = amounts.fullmatch(cell.text) is not None
+        if cell.text in _SIGNS:
+            yield _Kind.SIGN
+            continue
         if not is_day(cell.text):
             yield _Kind.AMOUNT if is_amount else _Kind.TEXT
             continue
@@ -434,11 +452,11 @@ def _columns(
         starts = (abs(title.left - band.left) for title in titles for band in texts)
         # Des intitulés centrés sont au plus près de leur colonne, où que soient les montants.
         hug_left = False if min(starts, default=0.0) <= height else None
-    return _without_holes(_titled([*days, *texts, *sums], titles, hug_left))
+    return _without_holes(_titled([*days, *texts, *sums], titles, hug_left, height))
 
 
 def _titled(
-    columns: Sequence[_Column], titles: Sequence[_Column], hug_left: bool | None
+    columns: Sequence[_Column], titles: Sequence[_Column], hug_left: bool | None, height: float
 ) -> list[_Column]:
     """Donne à chaque colonne son intitulé, en commençant par les mieux placés.
 
@@ -458,7 +476,17 @@ def _titled(
         replace(column, title=titles[names[at]].title) if at in names else column
         for at, column in enumerate(columns)
     ]
-    empty = [title for rank, title in enumerate(titles) if rank not in names.values()]
+    # Une case finit avec son intitulé s'il est collé à droite, sinon là où commence le suivant.
+    end_with_title = any(
+        columns[at].kind is _Kind.AMOUNT and abs(columns[at].right - titles[rank].right) <= height
+        for at, rank in names.items()
+    )
+    ends = [*(title.left for title in titles[1:]), math.inf]
+    empty = [
+        title if end_with_title else replace(title, right=max(title.right, ends[rank]))
+        for rank, title in enumerate(titles)
+        if rank not in names.values()
+    ]
     return sorted([*named, *empty], key=lambda column: column.left)
 
 
@@ -528,6 +556,11 @@ class _Table:
         # Des banques n'écrivent la date qu'une fois par jour.
         self._shares_days = False
         pages = [_Page(page, height, amounts) for page in words]
+        operations = [page.pick(page.sure) for page in pages]
+        self._hug_left = _hug_left(operations, height)
+        self._sign_places = {
+            place for rows in operations for row in rows for place in row.sign_places
+        }
         self._has_value_days = _has_value_days(pages)
         found = self._find_columns(pages)
         self._here = next(filter(None, found), {})
@@ -576,13 +609,14 @@ class _Table:
         """Les colonnes de chaque page, sous leur numéro. Aucune pour une page sans opération."""
         found: list[dict[int, _Column]] = []
         titles: list[_Column] = []
-        hug_left = _hug_left([page.pick(page.sure) for page in pages], self._height)
         for page in pages:
             # Une page qui continue le tableau ne répète pas toujours ses intitulés.
             titles = _stacked(page.pick(page.titles)) or titles
             known = {} if page.titles else dict(enumerate(self._columns))
             sure = page.pick(page.sure)
-            here = self._numbered(_columns(sure, titles, hug_left, self._height) if sure else ())
+            here = self._numbered(
+                _columns(sure, titles, self._hug_left, self._height) if sure else ()
+            )
             found.append({**known, **here} if sure else {})
         return found
 
@@ -632,18 +666,18 @@ class _Table:
     def _inside(self, page: _Page) -> Container[int]:
         """Lignes du tableau. Ailleurs, « 29/12/2026 Page 3 » n'est pas une opération."""
         rows, sure = page.rows, page.sure
+        alike = {index for index, row in enumerate(rows) if any(map(_seems_a_sum, row.cells[1:]))}
         if not sure:
-            return {
-                index for index, row in enumerate(rows) if any(map(_seems_a_sum, row.cells[1:]))
-            }
+            return alike
         first, last = max(page.titles, default=sure[0]), sure[-1]
         spaces = (below.middle - row.middle for row, below in pairwise(rows[first : last + 1]))
-        reach = max((_NEXT_LINE * self._height, *spaces))
+        # Les lignes d'un tableau ne sont jamais exactement à la même distance.
+        reach = max((_NEXT_LINE * self._height, *spaces)) + self._height / 2
         while last + 1 < len(rows) and rows[last + 1].middle - rows[last].middle <= reach:
             last += 1
         while not page.titles and first and rows[first].middle - rows[first - 1].middle <= reach:
             first -= 1
-        return range(first, last + 1)
+        return {*range(first, last + 1), *(at for at in alike if rows[at].starts_with_day)}
 
     def _lacks_its_sum(self, rows: Sequence[_Row], index: int) -> bool:
         """Vrai pour une opération dont le montant est plus bas, ou manque."""
@@ -670,7 +704,7 @@ class _Table:
     def _kind_here(self, cell: Word, kind: _Kind, is_only_sum: bool) -> _Kind:
         if kind is not _Kind.TEXT or not _DIGIT.search(cell.text) or not self._here:
             return kind
-        column = min(self._here.values(), key=lambda one: (one.gap(cell), one.offset(cell)))
+        column = self._here[_closest(self._here, cell)]
         if column.kind is _Kind.TEXT or column.gap(cell) > 0:
             return kind
         if column.kind is _Kind.DAY:
@@ -749,19 +783,58 @@ class _Table:
         """Les textes d'une ligne, sous le numéro de leur colonne."""
         cells: dict[int, str] = {}
         for cell, kind in zip(row.cells, row.kinds, strict=True):
+            if kind is _Kind.SIGN:
+                continue
             index = self._nearest(cell, kind)
             text = _signed(cell.text, self._amounts) if kind is _Kind.AMOUNT else cell.text
             cells[index] = f"{cells.get(index, '')} {text}".strip()
+        for at, kind in enumerate(row.kinds):
+            if kind is _Kind.SIGN:
+                self._add_sign(cells, row, at)
         return cells
+
+    def _add_sign(self, cells: dict[int, str], row: _Row, at: int) -> None:
+        """Donne un signe écrit à part au montant d'à côté.
+
+        Sauf si sa case est vide sur cette ligne : « - » y remplace un montant, ou dit le sens de
+        l'opération. La suite d'Iris sait lire les deux.
+        """
+        sign = row.cells[at]
+        columns = {index: one for index, one in self._here.items() if self._may_hold(index, sign)}
+        index = _closest(columns, sign) if columns else None
+        if index is not None and index not in cells:
+            if self._columns[index].kind is None:
+                cells[index] = "-" if sign.text in _MINUS else sign.text
+            return
+        around = (one for one in (at - 1, at + 1) if 0 <= one < len(row.cells))
+        beside = [row.cells[one] for one in around if row.kinds[one] is _Kind.AMOUNT]
+        # Tantôt avant le montant, tantôt après : ce sont des cases vides, pas des signes.
+        if beside and len(self._sign_places) < 2:
+            if self._sign_places:
+                amount = beside[-1 if True in self._sign_places else 0]
+            else:
+                amount = min(
+                    beside, key=lambda one: max(one.left - sign.right, sign.left - one.right)
+                )
+            index = self._nearest(amount, _Kind.AMOUNT)
+            cells[index] = _signed(f"{sign.text} {cells[index]}", self._amounts)
+
+    def _may_hold(self, index: int, sign: Word) -> bool:
+        """Vrai si ce signe, écrit à part, peut être dans la case de cette colonne."""
+        column = self._here[index]
+        if index == self._label or column.kind is _Kind.DAY or column.kind is _Kind.TEXT:
+            # Un long libellé passe sous les colonnes suivantes.
+            return index != self._label and column.gap(sign) == 0
+        middle = (sign.left + sign.right) / 2
+        if self._hug_left:
+            return column.kind is None or column.left <= middle
+        return middle <= column.right
 
     def _nearest(self, cell: Word, kind: _Kind) -> int:
         fitting = {
             index: column for index, column in self._here.items() if column.kind in (kind, None)
         }
-        columns = fitting or self._here
-        return min(
-            columns, key=lambda index: (columns[index].gap(cell), columns[index].offset(cell))
-        )
+        return _closest(fitting or self._here, cell)
 
     def _has_sum(self, operation: _Line) -> bool:
         """Vrai si elle a déjà son montant, même illisible."""
@@ -803,12 +876,18 @@ class _Table:
         return [ACCOUNT_TITLE if line.part is _Part.TITLES else account, *row]
 
 
+def _closest(columns: Mapping[int, _Column], cell: Word) -> int:
+    """Numéro de la colonne la plus proche de cette cellule."""
+    return min(columns, key=lambda index: (columns[index].gap(cell), columns[index].offset(cell)))
+
+
 def _seems_a_sum(cell: Word) -> bool:
-    """« 650 », « 6S0,00 » et « 650,00 (1) », mais pas « 3/3 », « 1 sur 3 » ni « N° 12 »."""
+    """« 650 EUR », « 6S0,00 » et « 650,00 (1) », mais pas « 3 », « 4,90 % » ni « 31.12.2026 »."""
     if _WITHOUT_CENTS.fullmatch(cell.text):
-        return True
+        return not cell.text.isdigit()
     digits, letters = (sum(map(test, cell.text)) for test in (str.isdigit, str.isalpha))
-    return digits > letters and "/" not in cell.text and not cell.text[0].isalpha()
+    is_like = _ODD_SUM.fullmatch(cell.text) is not None and digits > letters
+    return is_like and not is_day(cell.text)
 
 
 def _has_value_days(pages: Iterable[_Page]) -> bool:
@@ -836,7 +915,7 @@ def _signed(text: str, amounts: re.Pattern[str]) -> str:
     found = amounts.fullmatch(text)
     if found is None:
         return text
-    is_out = found["side"] in _OUT or any(sign in found["before"] for sign in "-−(")
+    is_out = found["side"] in _OUT or any(sign in found["before"] for sign in f"{_MINUS}(")
     unit = found["currency"] or found["unit"] or ""
     return f"{'-' if is_out else ''}{found['number']} {unit}".strip()
 
