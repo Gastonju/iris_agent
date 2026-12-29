@@ -456,11 +456,36 @@ def test_nothing_says_if_the_money_goes_out(written: str, doubts: tuple[LineDoub
     assert (_amounts(part), _doubts(part)) == (["0.50"], [doubts])
 
 
-def test_a_right_balance_says_that_the_money_comes_in() -> None:
+_UNSIGNED = [
+    "03/12/2026;MERCATO;25,00;75,00",
+    "04/12/2026;BONIFICO STIPENDIO;50,00;125,00",
+    "05/12/2026;PRELIEVO BANCOMAT;20,00;105,00",
+]
+
+
+@pytest.mark.parametrize("is_newest_first", [False, True])
+def test_a_balance_next_to_each_amount_gives_back_its_sign(is_newest_first: bool) -> None:
+    lines = _UNSIGNED[::-1] if is_newest_first else _UNSIGNED
+    part = _only_part("\n".join(["Data;Descrizione;Importo;Saldo", *lines]))
+    signs = {operation.label: operation.amount for operation in part.operations}
+    assert signs["BONIFICO STIPENDIO"] == Decimal("50.00")
+    assert signs["PRELIEVO BANCOMAT"] == Decimal("-20.00")
+    # Rien n'est écrit avant la plus ancienne : elle seule se vérifie.
+    doubts = {operation.label: operation.doubts for operation in part.operations}
+    assert doubts == {
+        "MERCATO": (LineDoubt.NO_SIGN,),
+        "BONIFICO STIPENDIO": (),
+        "PRELIEVO BANCOMAT": (),
+    }
+
+
+def test_both_ends_of_the_balance_leave_no_doubt() -> None:
     part = _only_part("""
         Date;Libellé;Montant;Solde
+        01/12/2026;SOLDE INITIAL;;0,00
         03/12/2026;SALAIRE;100,00;100,00
         04/12/2026;PRIME;50,00;150,00
+        31/12/2026;SOLDE FINAL;;150,00
     """)
     assert part.check is _RIGHT and not any(_doubts(part))
 
@@ -642,10 +667,9 @@ def test_the_currency_is_where_the_bank_writes_it(text: str, currency: str | Non
 
 def test_a_currency_chosen_before_fills_a_silent_statement() -> None:
     text = "Date;Libellé;Montant\n24/12/2026;CAFE;-4,10"
-    layout = replace(_read(text).layout, currency="CAD", account="main")
+    layout = replace(_read(text).layout, currency="CAD")
     statement = _read(text, layouts=(layout,))
     assert statement.parts[0].currency == "CAD"
-    assert statement.layout.account == "main"
 
 
 # ─── Ce qui n'a pas eu lieu ───────────────────────────────────────────────────

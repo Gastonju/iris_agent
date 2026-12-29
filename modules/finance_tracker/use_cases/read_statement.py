@@ -29,6 +29,7 @@ from modules.finance_tracker.use_cases.check_balance import (
     Verdict,
     check_both_ends,
     check_each_line,
+    find_signs,
 )
 from modules.finance_tracker.use_cases.find_columns import (
     Roles,
@@ -202,27 +203,33 @@ def _seems_newest_first(lines: Sequence[Line]) -> bool:
 
 def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
     """Range les opérations d'un compte de la plus ancienne à la plus récente, et les contrôle."""
-    verdict = _check_lines(group.lines)
+    lines = _with_signs(group.lines)
+    verdict = _check_lines(lines)
     is_newest_first = verdict.is_newest_first
     if is_newest_first is None:
-        is_newest_first = _seems_newest_first(group.lines)
-    lines = group.lines[::-1] if is_newest_first else group.lines
+        is_newest_first = _seems_newest_first(lines)
+    lines = lines[::-1] if is_newest_first else lines
     days = [line.operation.day for line in lines if line.operation.day]
     opening, closing = _both_ends(group, days, is_newest_first)
+    arrival = verdict.closing
+    if arrival is None and closing is not None:
+        arrival = closing.amount
+    amounts = [_amount(line) for line in lines]
+    whole = check_both_ends(amounts, opening.amount if opening else None, arrival)
     if verdict.check is BalanceCheck.IMPOSSIBLE:
-        arrival = verdict.closing
-        if arrival is None and closing is not None:
-            arrival = closing.amount
-        amounts = [_amount(line) for line in lines]
-        verdict = check_both_ends(amounts, opening.amount if opening else None, arrival)
+        verdict = whole
     closing_day = max(days, default=None)
     if closing is not None and closing.day and closing.amount == verdict.closing:
         closing_day = closing.day
-    is_right = verdict.check is BalanceCheck.RIGHT
+    # Écrits à côté des opérations, les soldes ne disent rien de la première : on demande.
+    are_signs_sure = whole.check is BalanceCheck.RIGHT
+    are_fees_sure = are_fees_sure or verdict.check is BalanceCheck.RIGHT
     return StatementPart(
         name=key[0],
         currency=key[1],
-        operations=tuple(_in_order([_finish(line, is_right, are_fees_sure) for line in lines])),
+        operations=tuple(
+            _in_order([_finish(line, are_signs_sure, are_fees_sure) for line in lines])
+        ),
         check=verdict.check,
         gap=verdict.gap,
         closing=verdict.closing,
@@ -231,12 +238,33 @@ def _part(key: _Key, group: _Group, are_fees_sure: bool) -> StatementPart:
     )
 
 
-def _finish(line: Line, is_right: bool, are_fees_sure: bool) -> FoundOperation:
+def _with_signs(lines: Sequence[Line]) -> Sequence[Line]:
+    """Donne leur sens aux montants sans signe, là où le solde écrit à côté le prouve."""
+    if not any(LineDoubt.NO_SIGN in line.operation.doubts for line in lines):
+        return lines
+    steps = [Step(line.operation.amount, line.balance) for line in lines]
+    signs = find_signs(steps, _seems_newest_first(lines))
+    return [_with_sign(line, sign) for line, sign in zip(lines, signs, strict=True)]
+
+
+def _with_sign(line: Line, sign: int) -> Line:
+    operation = line.operation
+    if not sign or operation.amount is None or LineDoubt.NO_SIGN not in operation.doubts:
+        return line
+    amount, doubts = abs(operation.amount) * sign, _without_sign_doubt(operation.doubts)
+    return replace(line, operation=replace(operation, amount=amount, doubts=doubts))
+
+
+def _without_sign_doubt(doubts: Iterable[LineDoubt]) -> tuple[LineDoubt, ...]:
+    return tuple(doubt for doubt in doubts if doubt is not LineDoubt.NO_SIGN)
+
+
+def _finish(line: Line, are_signs_sure: bool, are_fees_sure: bool) -> FoundOperation:
     """L'opération, ses frais compris, sans les doutes que les soldes ont levés."""
     doubts = line.operation.doubts
-    if is_right:
-        doubts = tuple(doubt for doubt in doubts if doubt is not LineDoubt.NO_SIGN)
-    elif line.fee and not are_fees_sure and LineDoubt.TWO_READINGS not in doubts:
+    if are_signs_sure:
+        doubts = _without_sign_doubt(doubts)
+    if line.fee and not are_fees_sure and LineDoubt.TWO_READINGS not in doubts:
         doubts = (*doubts, LineDoubt.TWO_READINGS)
     if not line.fee and doubts == line.operation.doubts:
         return line.operation

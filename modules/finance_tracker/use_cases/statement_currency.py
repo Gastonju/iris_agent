@@ -4,20 +4,8 @@ from __future__ import annotations
 
 import re
 
-from shared.table_cells import Cell, find_currency, simple_text
+from shared.table_cells import CURRENCY_CODES, Cell, find_currency, simple_text
 
-# Toutes les monnaies en cours (ISO 4217), et le lev, que la Bulgarie a quitté en 2026.
-_CODES = frozenset(
-    """
-    AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN
-    BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS
-    GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW
-    KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD
-    NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD
-    SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES
-    VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG
-    """.split()
-)
 THREE_DECIMALS = frozenset({"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"})
 NO_DECIMALS = frozenset(
     {"BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV"}
@@ -44,7 +32,7 @@ def currency_in_title(title: Cell) -> str | None:
     """
     if not isinstance(title, str):
         return None
-    if found := find_currency(title.replace("$", " "), _CODES):
+    if found := find_currency(title.replace("$", " "), CURRENCY_CODES):
         return found[0]
     return "EUR" if _EURO.search(title) else None
 
@@ -65,7 +53,7 @@ def is_a_currency(cell: Cell) -> bool:
     Args:
         cell: « EUR »… mais pas « ACH ».
     """
-    return isinstance(cell, str) and cell in _CODES
+    return isinstance(cell, str) and cell in CURRENCY_CODES
 
 
 def currency_in_sentence(cell: Cell) -> str | None:
@@ -81,4 +69,6 @@ def currency_in_sentence(cell: Cell) -> str | None:
     codes = (code for found in _CODE_IN_A_SENTENCE.findall(cell) for code in found if code)
     # Sans ses codes, il reste les signes « € » et « £ », et le mot « euros ».
     signs = re.sub(r"\b[A-Z]{3}\b", " ", cell)
-    return next((code for code in codes if code in _CODES), None) or currency_in_title(signs)
+    return next((code for code in codes if code in CURRENCY_CODES), None) or currency_in_title(
+        signs
+    )

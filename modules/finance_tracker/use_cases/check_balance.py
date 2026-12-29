@@ -111,6 +111,23 @@ def follow_each_other(steps: Sequence[Step]) -> bool:
     return any(reading is not None and reading.links == len(steps) - 1 for reading in readings)
 
 
+def find_signs(steps: Sequence[Step], seems_newest_first: bool) -> Sequence[int]:
+    """Dit si l'argent entre ou sort, là où aucun signe n'est écrit.
+
+    Un solde qui bouge d'exactement ce montant le prouve, dans toutes les langues.
+
+    Args:
+        steps: Les opérations, dans l'ordre du relevé.
+        seems_newest_first: Ce que disent les dates, quand les soldes ne tranchent pas.
+
+    Returns:
+        1 si le solde monte, -1 s'il descend, 0 si rien ne le prouve. C'est toujours le cas de la
+        plus ancienne : aucun solde ne la précède.
+    """
+    ways = (_signs(steps, way) for way in (seems_newest_first, not seems_newest_first))
+    return max(ways, key=lambda signs: sum(map(abs, signs)))
+
+
 def check_both_ends(
     amounts: Sequence[Decimal | None], opening: Decimal | None, closing: Decimal | None
 ) -> Verdict:
@@ -127,6 +144,16 @@ def check_both_ends(
     if gap:
         return Verdict(BalanceCheck.WRONG, gap, closing)
     return Verdict(BalanceCheck.RIGHT, closing=closing)
+
+
+def _signs(steps: Sequence[Step], is_newest_first: bool) -> Sequence[int]:
+    signs = [0] * len(steps)
+    ranks = range(len(steps))
+    for before, after in pairwise(ranks[::-1] if is_newest_first else ranks):
+        amount, old, new = steps[after].amount, steps[before].balance, steps[after].balance
+        if amount and old is not None and new is not None and abs(new - old) == abs(amount):
+            signs[after] = 1 if new > old else -1
+    return signs
 
 
 def _whole_days(steps: Sequence[Step]) -> Sequence[Step]:
