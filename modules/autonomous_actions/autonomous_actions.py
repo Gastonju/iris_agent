@@ -20,6 +20,7 @@ from modules.autonomous_actions.use_cases.carry_out import (
     after_saving,
     carry_out,
     event_of,
+    leaves_text_out,
     past_of,
     show,
 )
@@ -123,7 +124,7 @@ class AutonomousActions(QObject):
         self._request, self._ticket = "", 0
         # Fiches parties avec la demande en cours : sa réponse ne touche qu'à elles.
         self._sent: tuple[int, ...] = ()
-        # Fiches que la dernière demande a retirées. L'IA se trompe parfois.
+        # Fiches retirées, qui peuvent revenir : l'IA se trompe parfois, un doigt aussi.
         self._dropped: dict[int, Step] = {}
         self._is_thinking = self._is_not_understood = False
         self._problem: AiProblem | None = None
@@ -206,7 +207,7 @@ class AutonomousActions(QObject):
 
     @property
     def request(self) -> str:
-        """Dernière demande envoyée, vide au départ."""
+        """Dernière demande envoyée. Vide au départ, ou si elle a été arrêtée."""
         return self._request
 
     @property
@@ -226,7 +227,9 @@ class AutonomousActions(QObject):
 
     def _forget_request(self) -> None:
         self._ticket += 1
-        self._is_thinking = False
+        if self._is_thinking:
+            # Sans réponse, aucune fiche ne vient d'elle.
+            self._is_thinking, self._request = False, ""
 
     def _work(
         self,
@@ -256,16 +259,20 @@ class AutonomousActions(QObject):
         if not self.ai_consent_granted:
             # L'accord peut aussi être retiré sans passer par ce module.
             answer = None
-        touched: list[int] = []
+        if answer is None:
+            self._request = ""
+        reply = ""
         if isinstance(answer, Reading):
             before = self.steps
             touched = self._take(answer)
             self._is_not_understood = self.steps == before
+            if touched or self._dropped:
+                reply = self._reply(touched)
         else:
             self._problem = answer
         self.changed.emit()
-        if touched or self._dropped:
-            self.replied.emit(self._reply(touched))
+        if reply:
+            self.replied.emit(reply)
 
     def _take(self, reading: Reading) -> list[int]:
         """Corrige, retire et ajoute les fiches que la demande concerne. Les autres ne bougent pas.
@@ -274,6 +281,7 @@ class AutonomousActions(QObject):
             Les fiches corrigées ou ajoutées.
         """
         touched: list[int] = []
+        self._dropped = {}
         for step_id, action in zip(self._sent, reading.drafts, strict=True):
             if action is None:
                 self._dropped[step_id] = self._steps.pop(step_id)
@@ -308,6 +316,7 @@ class AutonomousActions(QObject):
     def add(self, action: Action) -> int:
         """Ajoute une fiche à remplir soi-même, sans IA, et rend son numéro."""
         self._forget_request()
+        self._dropped = {}
         step = Step(next(self._ids), action)
         self._steps[step.id] = step
         self.changed.emit()
@@ -316,24 +325,44 @@ class AutonomousActions(QObject):
     def change(self, step_id: int, action: Action) -> None:
         """Remplace le contenu d'une fiche pas encore confirmée.
 
-        Gardé à la lettre : `confirm` le compare à ce qui est affiché.
+        Gardé à la lettre : `confirm` le compare à ce qui est affiché. D'une réservation ouverte,
+        seuls le jour et l'heure changent encore : il n'y avait peut-être plus de place à celle-là.
         """
+        step = self._steps.get(step_id)
+        if step is None:
+            return
         if self._draft(step_id) is not None:
-            self._steps[step_id] = Step(step_id, action)
-            self.changed.emit()
+            changed = Step(step_id, action)
+        elif (
+            step.status is StepStatus.OPENED
+            and isinstance(step.action, Booking)
+            and isinstance(action, Booking)
+        ):
+            moved = replace(step.action, day=action.day, time=action.time)
+            changed = replace(step, action=moved)
+        else:
+            return
+        self._steps[step_id] = changed
+        self.changed.emit()
+
+    def leaves_text_out(self, action: Action) -> bool:
+        """Le texte est trop long pour être mis d'avance : confirmer le copiera."""
+        return leaves_text_out(action, self._notebook.booking_name)
 
     def drop(self, step_id: int) -> None:
-        """Retire une fiche, sans rien faire d'autre."""
+        """Retire une fiche, sans rien faire d'autre. Pas encore terminée, elle peut revenir."""
         step = self._steps.get(step_id)
         if step is None or (self._is_thinking and step.status is StepStatus.DRAFT):
             return
         del self._steps[step_id]
+        is_over = step.status in (StepStatus.WORKING, StepStatus.DONE)
+        self._dropped = {} if is_over else {step_id: step}
         self._saving.pop(step_id, None)
         self.changed.emit()
 
     @property
     def dropped(self) -> tuple[Action, ...]:
-        """Fiches que la dernière demande a retirées. Vide dès la demande suivante."""
+        """Fiches qui viennent d'être retirées, d'un clic ou par la dernière demande."""
         return tuple(step.action for step in self._dropped.values())
 
     def take_back(self) -> None:

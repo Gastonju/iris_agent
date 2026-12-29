@@ -20,8 +20,8 @@ _ICON_PX = 16
 # Textes sources en français, à traduire avec `tr()`.
 VOICE_TEXTS = {
     VoiceState.NOT_INSTALLED: (
-        "Pour parler à Iris, il faut télécharger son oreille ({mb} Mo), une seule fois. Ta voix "
-        "reste sur ce PC."
+        "Pour parler à Iris, il faut télécharger son oreille, qui écrit ce que tu dis : {mb} Mo, "
+        "une seule fois. Ta voix reste sur ce PC."
     ),
     VoiceState.LISTENING: "J'écoute…",
     VoiceState.WRITING: "J'écris ce que tu as dit…",
@@ -114,7 +114,7 @@ class VoiceZone(QWidget):
     def _build_progress(self) -> QWidget:
         theme, share = self._theme, min(1.0, max(0.0, self._voice.download_share))
         return LabeledProgress(
-            tr("Téléchargement"),
+            tr("Téléchargement de son oreille"),
             percent(share),
             share,
             bar_color=theme.teal,
@@ -135,7 +135,7 @@ class VoiceZone(QWidget):
             return [speak]
         if state is VoiceState.LISTENING:
             return [
-                self._button(tr("Terminer"), voice.finish),
+                self._button(tr("Terminer et envoyer"), voice.finish),
                 self._button(tr("Annuler"), voice.cancel),
             ]
         if state is VoiceState.WRITING:

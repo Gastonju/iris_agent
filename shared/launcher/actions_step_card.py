@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -21,6 +22,7 @@ from shared.actions import (
     Action,
     Booking,
     BookingKind,
+    Field,
     Message,
     NewEvent,
     NewTask,
@@ -91,14 +93,26 @@ OUTCOMES = (
     *(_IN_MAPS, _IN_SEARCH, _BY_PHONE, _BOOK_BY_EMAIL, _IN_WHATSAPP, _IN_WHATSAPP_TO_SOMEONE),
     *(_IN_EMAIL, _IN_EMAIL_TO_SOMEONE, _TO_COPY, _TO_AGENDA, _TO_TASKS),
 )
-_THEN_BOOKED = "Quand c'est réservé, dis-le ici : Iris le note dans ton agenda."
 OPENED_TEXTS = {
     Way.ONLINE: "La page est ouverte dans ton navigateur.",
     Way.PHONE: "Appelle ce numéro.",
-    Way.WHATSAPP: "Le message est prêt dans WhatsApp. Appuie sur Envoyer, puis dis-le ici.",
-    Way.EMAIL: "Le message est prêt dans ton appli de mail. Appuie sur Envoyer, puis dis-le ici.",
+    Way.WHATSAPP: "Le message est prêt dans WhatsApp. Appuie sur Envoyer.",
+    Way.EMAIL: "Le message est prêt dans ton appli de mail. Appuie sur Envoyer.",
 }
 _BOOKING_EMAIL_OPENED = "La demande est prête dans ton appli de mail. Appuie sur Envoyer."
+_TEXT_COPIED = (
+    "C'est ouvert, mais ton texte est trop long pour y être déjà : Iris l'a copié. Colle-le, puis "
+    "appuie sur Envoyer."
+)
+_TEXT_TO_COPY = (
+    "Ton texte est trop long pour y être mis d'avance : Iris le copie. Tu le colles, puis tu "
+    "appuies sur Envoyer."
+)
+_THEN_BOOKED = (
+    "Quand c'est réservé, corrige le jour ou l'heure s'ils ont changé, puis dis-le ici : Iris le "
+    "note dans ton agenda."
+)
+_THEN_SENT = "Ensuite, dis-le ici."
 _NOT_OPENED_DRAFT = (
     "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour ça. Choisis un autre moyen, ou "
     "réessaie."
@@ -110,15 +124,15 @@ _NOT_SAVED = (
     "Iris n'a pas pu l'enregistrer. Vérifie qu'il reste de la place sur ton disque, puis réessaie."
 )
 _REFUSED = "Rien n'a été fait : la fiche venait de changer. Relis-la, puis confirme à nouveau."
-_TEXT_COPIED = "Texte trop long pour le lien : il est copié, colle-le."
 _ONLY_HERE = "C'est dans l'agenda d'Iris, mais pas dans ton compte en ligne, qui n'a pas répondu."
 _IN_AGENDA = "C'est dans ton agenda."
 _IN_TASKS = "C'est dans « À faire »."
 _COPIED = "Le message est copié. Colle-le où tu veux."
 _SENT = "C'est envoyé."
 CARD_TEXTS = (
-    *(_CONFIRM, _THEN_BOOKED, _BOOKING_EMAIL_OPENED, _NOT_OPENED_DRAFT, _NOT_OPENED, _NOT_SAVED),
-    *(_REFUSED, _TEXT_COPIED, _ONLY_HERE, _IN_AGENDA, _IN_TASKS, _COPIED, _SENT),
+    *(_CONFIRM, _BOOKING_EMAIL_OPENED, _TEXT_TO_COPY, _TEXT_COPIED, _THEN_BOOKED, _THEN_SENT),
+    *(_NOT_OPENED_DRAFT, _NOT_OPENED, _NOT_SAVED, _REFUSED),
+    *(_ONLY_HERE, _IN_AGENDA, _IN_TASKS, _COPIED, _SENT),
 )
 
 
@@ -164,6 +178,8 @@ class StepCard(QWidget):
         self._theme, self._actions, self._step, self._now = theme, actions, step, now
         self._is_refused = False
         self._fields: ActionFields | None = None
+        # Ce qu'il faut dire au téléphone : suit l'heure corrigée.
+        self._speech: QLabel | None = None
         # Reçoit le clavier quand le bouton choisi disparaît : la touche Tab repart d'ici.
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._layout = QVBoxLayout(self)
@@ -184,9 +200,12 @@ class StepCard(QWidget):
         seen, self._step = self._step, step
         if step == seen:
             return False
-        is_same_draft = step.status is StepStatus.DRAFT and seen.status is StepStatus.DRAFT
-        if is_same_draft and self._fields is not None and step.action == self._fields.action:
-            self._show_draft()
+        is_typed = self._fields is not None and step.action == self._fields.action
+        if step.status is StepStatus.OPENED:
+            # Rouverte, elle peut avoir autre chose à dire.
+            is_typed = is_typed and step == replace(seen, action=step.action)
+        if is_typed and step.status is seen.status:
+            self._show_fields()
             return False
         self._is_refused = False
         self._rebuild()
@@ -198,12 +217,6 @@ class StepCard(QWidget):
             first = self._fields.findChildren(QWidget)
             next(part for part in first if part.focusPolicy() & Qt.FocusPolicy.TabFocus).setFocus()
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Un double-clic compte pour un : le second tomberait sur le bouton qui prend la place."""
-        if event.type() == QEvent.Type.MouseButtonDblClick:
-            return True
-        return super().eventFilter(watched, event)
-
     # ─── Construction ─────────────────────────────────────────────────────────
 
     def _rebuild(self) -> None:
@@ -213,6 +226,7 @@ class StepCard(QWidget):
             # Quitter un champ peut encore le changer : la fiche affichée n'est plus celle-là.
             self._fields.blockSignals(True)
             self._fields = None
+        self._speech = None
         theme, step = self._theme, self._step
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         column = fill_card(card, spacing=12)
@@ -224,7 +238,7 @@ class StepCard(QWidget):
         self._content = swap_widget(self._layout, self._content, card)
         # Une fois rangé dans la page : avant, un texte montré s'ouvrirait comme une fenêtre.
         self._show_head(step.action)
-        self._show_draft()
+        self._show_fields()
         if had_focus:
             self.setFocus()
         self.rebuilt.emit()
@@ -288,7 +302,7 @@ class StepCard(QWidget):
         self._drop_button = self._button(tr("Retirer"), self._drop)
         column.addLayout(_buttons_row(self._confirm_button, self._drop_button))
 
-    def _show_draft(self) -> None:
+    def _show_fields(self) -> None:
         """Remet à jour tout ce qui dépend des champs, sans y toucher."""
         if self._fields is None:
             return
@@ -296,7 +310,15 @@ class StepCard(QWidget):
         missing = missing_fields(action, self._now())
         self._show_head(action)
         self._fields.mark(missing)
+        if self._step.status is StepStatus.DRAFT:
+            self._show_draft(action, missing)
+        elif isinstance(action, Booking) and self._speech is not None:
+            self._speech.setText(self._what_to_say(action))
+
+    def _show_draft(self, action: Action, missing: Sequence[Field]) -> None:
         button, outcome = outcome_of(action)
+        if self._actions.leaves_text_out(action):
+            outcome = _TEXT_TO_COPY
         # S'il manque quelque chose, le dire suffit.
         trouble = _REFUSED if self._is_refused and not missing else _trouble_of(self._step)
         for label, text in (
@@ -315,7 +337,7 @@ class StepCard(QWidget):
         if self._fields is None:
             return
         self._is_refused = False
-        self._show_draft()
+        self._show_fields()
         # Gardée à la lettre : la fiche qui revient est déjà affichée (voir `follow`).
         self._actions.change(self._step.id, self._fields.action)
 
@@ -345,9 +367,11 @@ class StepCard(QWidget):
             column.addWidget(make_paragraph(tr(trouble), theme.red))
         is_open = step.problem is not StepProblem.NOT_OPENED
         if is_open:
-            column.addWidget(make_paragraph(_opened_text(action), theme.slate_600))
-        if step.is_text_copied:
-            column.addWidget(make_paragraph(tr(_TEXT_COPIED), theme.amber_dark, bold=True))
+            column.addWidget(make_paragraph(_opened_text(step), theme.slate_600))
+        if isinstance(action, Booking):
+            self._fields = ActionFields(theme, action, is_opened=True)
+            self._fields.edited.connect(self._on_edited)
+            column.addWidget(self._fields)
         finish_text = tr("C'est réservé") if isinstance(action, Booking) else tr("C'est envoyé")
         buttons = [self._button(finish_text, self._finish, is_main=is_open)]
         if not is_call:
@@ -365,14 +389,13 @@ class StepCard(QWidget):
         column.setContentsMargins(14, 12, 14, 12)
         column.setSpacing(4)
         column.addWidget(make_label(tr("À dire"), color=theme.slate_500, size=11, bold=True))
-        speech = make_paragraph(
-            breakable(booking_request(booking, self._actions.booking_name)),
-            theme.slate_900,
-            size=14,
-        )
-        speech.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        column.addWidget(speech)
+        self._speech = make_paragraph(self._what_to_say(booking), theme.slate_900, size=14)
+        self._speech.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        column.addWidget(self._speech)
         return box
+
+    def _what_to_say(self, booking: Booking) -> str:
+        return breakable(booking_request(booking, self._actions.booking_name))
 
     # ─── Boutons ──────────────────────────────────────────────────────────────
 
@@ -381,7 +404,6 @@ class StepCard(QWidget):
     ) -> QPushButton:
         button = (make_main_button if is_main else make_plain_button)(self._theme, text)
         button.setAccessibleName(f"{text} : {title_of(self._step.action)}")
-        button.installEventFilter(self)
         button.clicked.connect(lambda: on_click())
         return button
 
@@ -423,15 +445,18 @@ def _trouble_of(step: Step) -> str:
     return ""
 
 
-def _opened_text(action: Action) -> str:
+def _opened_text(step: Step) -> str:
     """Ce qu'il reste à faire, déjà traduit."""
+    action = step.action
+    if not isinstance(action, Booking | Message) or action.way not in OPENED_TEXTS:
+        return ""
+    opened, then = OPENED_TEXTS[action.way], _THEN_SENT
     if isinstance(action, Booking):
-        is_email = action.way is Way.EMAIL
-        opened = _BOOKING_EMAIL_OPENED if is_email else OPENED_TEXTS[action.way]
-        return f"{tr(opened)} {tr(_THEN_BOOKED)}"
-    if isinstance(action, Message) and action.way in OPENED_TEXTS:
-        return tr(OPENED_TEXTS[action.way])
-    return ""
+        then = _THEN_BOOKED
+        opened = _BOOKING_EMAIL_OPENED if action.way is Way.EMAIL else opened
+    if step.is_text_copied:
+        opened = _TEXT_COPIED
+    return f"{tr(opened)} {tr(then)}"
 
 
 def _done_text(step: Step) -> str:

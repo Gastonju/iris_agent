@@ -19,9 +19,16 @@ from urllib.parse import unquote
 
 import groq
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTime, QTimer
 from PySide6.QtNetwork import QLocalServer
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSpinBox, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QTimeEdit,
+    QWidget,
+)
 
 import main
 from modules.article_reader import groq_reader
@@ -836,8 +843,12 @@ def test_an_evening_goes_from_the_voice_to_the_calendar(
     calendar = window._calendar
     assert calendar is not None and calendar.events(day, day) == ()
 
+    # Plus de place à 20 h : l'agenda reçoit l'heure vraiment réservée.
+    clock = next(one for one in screen.findChildren(QTimeEdit) if one.isVisibleTo(screen))
+    clock.setTime(QTime(21, 0))
     shown_button(screen, "C'est réservé").click()
-    assert [event.title for event in calendar.events(day, day)] == ["Table : Chez Ada"]
+    (event,) = calendar.events(day, day)
+    assert (event.title, event.starts.hour) == ("Table : Chez Ada", 21)
     assert "Tout est prêt" not in shown_text(screen)
     shown_button(screen, "C'est envoyé").click()
     assert "Tout est prêt" in shown_text(screen)

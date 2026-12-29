@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from PySide6.QtCore import QDate, QLocale, QTime
 
 from shared.actions import (
+    MAX_PEOPLE,
     Action,
     Booking,
     BookingKind,
@@ -25,7 +26,7 @@ FIELD_NAMES = {
     Field.DAY: "le jour",
     Field.TIME: "l'heure",
     Field.PEOPLE: "le nombre de personnes",
-    Field.WAY: "comment l'envoyer",
+    Field.WAY: "le moyen d'envoi",
     Field.PHONE: "le numéro de téléphone",
     Field.EMAIL: "l'adresse e-mail",
     Field.TEXT: "le texte du message",
@@ -35,7 +36,9 @@ _FILM, _TITLE = "le film", "le titre"
 WRONG_TEXTS = {
     Field.DAY: "Ce jour est passé.",
     Field.TIME: "Cette heure est passée.",
-    Field.PHONE: "Il manque l'indicatif du pays au numéro, comme +33.",
+    Field.PEOPLE: "Le nombre de personnes va de 1 à {n}.",
+    Field.PHONE: "Vérifie le numéro : il commence par l'indicatif du pays, comme +33.",
+    Field.EMAIL: "Vérifie l'adresse e-mail.",
 }
 _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."
@@ -92,6 +95,8 @@ def summary_of(action: Action) -> str:
     if isinstance(action, NewTask):
         return day_text(action.due) if action.due is not None else ""
     parts = [] if action.day is None else [moment_text(action.day, action.time)]
+    if isinstance(action, NewEvent) and parts and action.time is None:
+        parts.append(tr("toute la journée"))
     if isinstance(action, Booking) and action.people is not None:
         parts.append(people_text(action.people))
     return " · ".join(parts)
@@ -106,7 +111,7 @@ def question_about(action: Action, missing: Sequence[Field]) -> str:
     """
     wrong = [field for field in missing if field in WRONG_TEXTS and is_filled(action, field)]
     names = [tr(_name_of(action, field)) for field in missing if field not in wrong]
-    parts = [tr(WRONG_TEXTS[field]) for field in wrong]
+    parts = [tr(WRONG_TEXTS[field]).format(n=MAX_PEOPLE) for field in wrong]
     if len(names) > 1:
         first, last = ", ".join(names[:-1]), names[-1]
         parts.append(tr("Il me manque {first} et {last}.").format(first=first, last=last))

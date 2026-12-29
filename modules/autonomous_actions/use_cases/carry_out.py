@@ -76,6 +76,12 @@ def show(step: Step, booking_name: str, desktop: Desktop) -> Step:
     return replace(step, problem=None, is_text_copied=link.is_text_left_out)
 
 
+def leaves_text_out(action: Action, booking_name: str) -> bool:
+    """Le texte est trop long pour le lien : il sera copié, à coller par la personne."""
+    link, _ = _way_out(action, booking_name)
+    return link is not None and link.is_text_left_out
+
+
 def _way_out(action: Action, booking_name: str) -> tuple[Link | None, str]:
     """Le lien à ouvrir, et le texte qu'il contient."""
     if isinstance(action, Booking) and action.way is Way.ONLINE:

@@ -40,7 +40,7 @@ from shared.launcher.actions_fields import (
     on_one_line,
 )
 from shared.launcher.fit_row import FitRow
-from shared.launcher.widgets import make_choice_button, make_text_field
+from shared.launcher.widgets import make_choice_button, make_text_field, scrollbar_style
 from shared.task_kind import TaskKind
 from shared.ui_theme.theme import Theme
 
@@ -68,9 +68,11 @@ PLACE_NAMES = {
 TO_FILL = "à remplir"
 # Rempli, mais inutilisable tel quel.
 WRONG_NOTES = {
-    Field.DAY: "ce jour est passé",
-    Field.TIME: "cette heure est passée",
-    Field.PHONE: "commence par l'indicatif du pays, comme +33",
+    Field.DAY: "déjà passé",
+    Field.TIME: "déjà passée",
+    Field.PEOPLE: "de 1 à {n}",
+    Field.PHONE: "à vérifier, comme +33 6 12 34 56 78",
+    Field.EMAIL: "à vérifier, comme prenom@exemple.fr",
 }
 
 
@@ -79,24 +81,36 @@ class ActionFields(QWidget):
 
     edited = Signal()
 
-    def __init__(self, theme: Theme, action: Action, contacts: Sequence[Contact]) -> None:
+    def __init__(
+        self,
+        theme: Theme,
+        action: Action,
+        contacts: Sequence[Contact] = (),
+        *,
+        is_opened: bool = False,
+    ) -> None:
         """Construit les champs, remplis avec ce qui est déjà connu.
 
         Args:
             theme: Thème actif.
             action: La fiche.
             contacts: Proposés pour un message.
+            is_opened: Réservation déjà ouverte : seuls son jour et son heure se corrigent encore.
         """
         super().__init__()
         self._theme, self.action = theme, action
         self._contacts = contacts
         self._cells: dict[Field, Cell] = {}
+        # Numéro ou adresse tapés par la personne : ils ne suivent pas le nom du destinataire.
+        self._by_hand: set[str] = set()
         # Champs qui ne servent qu'à un moyen : le numéro, l'adresse, l'objet.
         self._only_for: list[tuple[QWidget, Way]] = []
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(_GAP_PX)
-        if isinstance(action, Booking):
+        if isinstance(action, Booking) and is_opened:
+            self._add_row(*self._moment_cells(action))
+        elif isinstance(action, Booking):
             self._build_booking(action)
         elif isinstance(action, Message):
             self._build_message(action)
@@ -116,7 +130,7 @@ class ActionFields(QWidget):
             if field not in missing:
                 cell.mark("")
             elif field in WRONG_NOTES and is_filled(self.action, field):
-                cell.mark(tr(WRONG_NOTES[field]))
+                cell.mark(tr(WRONG_NOTES[field]).format(n=MAX_PEOPLE))
             else:
                 cell.mark(tr(TO_FILL))
 
@@ -151,8 +165,7 @@ class ActionFields(QWidget):
         people.setText("" if booking.people is None else str(booking.people))
         people.textEdited.connect(lambda text: self._change(people=_people(text)))
         self._add_row(
-            (self._day_cell(booking.day), 0),
-            (self._hour_cell(booking.time, _USUAL_HOURS.get(kind, _USUAL_HOUR)), 0),
+            *self._moment_cells(booking),
             (self._known(Field.PEOPLE, Cell(self._theme, tr("Personnes"), people)), 0),
         )
         self._add_ways(tr("Comment réserver"), BOOKING_WAYS, booking.way)
@@ -160,17 +173,26 @@ class ActionFields(QWidget):
         self._add_for_way(Way.PHONE, Field.PHONE, tr("Numéro de téléphone"), phone)
         self._add_email(booking.email)
 
+    def _moment_cells(self, booking: Booking) -> tuple[tuple[Cell, int], ...]:
+        usual = _USUAL_HOURS.get(booking.kind, _USUAL_HOUR)
+        return (self._day_cell(booking.day), 0), (self._hour_cell(booking.time, usual), 0)
+
     def _build_message(self, message: Message) -> None:
         self._recipient = self._line(message.recipient, self._rename)
         if self._contacts:
             self._recipient.setCompleter(self._completer())
         self._recipient.setPlaceholderText(tr("Facultatif"))
-        # Le contact dont viennent le numéro et l'adresse.
-        self._linked = _named(message.recipient, self._contacts)
+        # Le numéro et l'adresse de la fiche sont ceux de la personne qu'elle nomme.
+        self._own: Contact | None = None
+        if message.phone or message.email:
+            self._own = Contact(message.recipient, message.phone, message.email)
+        if not message.recipient:
+            # Sans nom, celui qu'on ajoute est le leur.
+            self._by_hand = {name for name in ("phone", "email") if getattr(message, name)}
         self._layout.addWidget(Cell(self._theme, tr("À qui"), self._recipient))
         self._add_ways(tr("Comment l'envoyer"), MESSAGE_WAYS, message.way)
         self._phone = self._line(
-            message.phone, lambda text: self._change(phone=message_phone(text))
+            message.phone, lambda text: self._type("phone", message_phone(text))
         )
         self._phone.setPlaceholderText(tr("Facultatif : sinon, tu choisis dans WhatsApp"))
         self._add_for_way(Way.WHATSAPP, Field.PHONE, tr("Numéro de téléphone"), self._phone)
@@ -219,44 +241,45 @@ class ActionFields(QWidget):
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         if (popup := completer.popup()) is not None:
+            # Marges : Qt n'en compte que six pixels en tout, et cacherait le dernier nom.
             popup.setStyleSheet(
                 f"QAbstractItemView {{ background: {theme.bg_card}; color: {theme.slate_900};"
-                f" border: 1px solid {theme.slate_200}; font-size: 13px; padding: 4px; }}"
+                f" border: 1px solid {theme.slate_200}; font-size: 13px; padding: 2px 4px; }}"
                 f"QAbstractItemView::item:selected {{ background: {theme.slate_100};"
-                f" color: {theme.slate_900}; }}"
+                f" color: {theme.slate_900}; }}{scrollbar_style(theme)}"
             )
         completer.activated.connect(self._pick)
         return completer
 
     def _pick(self, name: str) -> None:
         """Un contact choisi dans la liste remplace ce qui était rempli."""
-        found = _named(name, self._contacts)
-        if found is not None:
-            self._recipient.setText(found.name)
-            self._change(recipient=found.name, **self._fill(found))
+        self._own = None
+        self._by_hand.clear()
+        self._recipient.setText(name)
+        self._rename(name)
 
     def _rename(self, name: str) -> None:
         """Le numéro suit le nom : resté d'un autre, il enverrait le message à sa place."""
-        name = on_one_line(name)
-        changes, message, linked = {"recipient": name}, self.action, self._linked
+        name, message = on_one_line(name), self.action
         if not isinstance(message, Message):
             return
-        phone, email = message.phone, message.email
-        if linked is not None and linked.name.casefold() != name.casefold():
-            phone = "" if phone == linked.phone else phone
-            email = "" if email == linked.email else email
-            changes |= self._fill(Contact("", phone, email))
-            self._linked = None
-        found = _named(name, self._contacts)
-        if found is not None and not phone and not email:
-            changes |= self._fill(found)
-        self._change(**changes)
+        own = () if self._own is None else (self._own,)
+        known = _named(name, (*own, *self._contacts)) or Contact(name)
+        phone = message.phone if "phone" in self._by_hand else known.phone
+        email = message.email if "email" in self._by_hand else known.email
+        if phone != message.phone:
+            self._phone.setText(phone)
+        if email != message.email:
+            self._email.write(email)
+        self._change(recipient=name, phone=phone, email=email)
 
-    def _fill(self, contact: Contact) -> dict[str, str]:
-        self._linked = contact
-        self._phone.setText(contact.phone)
-        self._email.write(contact.email)
-        return {"phone": contact.phone, "email": contact.email}
+    def _type(self, name: str, text: str) -> None:
+        """Un numéro ou une adresse que la personne tape, ou efface."""
+        if text:
+            self._by_hand.add(name)
+        else:
+            self._by_hand.discard(name)
+        self._change(**{name: text})
 
     # ─── Morceaux ─────────────────────────────────────────────────────────────
 
@@ -293,7 +316,7 @@ class ActionFields(QWidget):
 
     def _add_email(self, text: str) -> TextBox:
         box = TextBox(self._theme, MAX_SHORT_CHARS, text)
-        box.edited.connect(lambda typed: self._change(email="".join(typed.split())))
+        box.edited.connect(lambda typed: self._type("email", "".join(typed.split())))
         self._add_for_way(Way.EMAIL, Field.EMAIL, tr("Adresse e-mail"), box)
         return box
 
@@ -338,8 +361,8 @@ def length_text(minutes: int) -> str:
 
 
 def _people(text: str) -> int | None:
-    count = int(text) if text.isdecimal() else 0
-    return count if 1 <= count <= MAX_PEOPLE else None
+    """Le nombre tapé, même trop grand : la fiche le dit, au lieu de l'oublier."""
+    return int(text) if text.isdecimal() else None
 
 
 def _spoken_phone(text: str) -> str:

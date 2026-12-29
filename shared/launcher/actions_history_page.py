@@ -100,4 +100,4 @@ def _when(past: PastAction) -> str:
     if past.starts is None:
         return tr("Fait le {day}").format(day=done)
     when = past_moment_text(past.starts, is_all_day=past.is_all_day)
-    return tr("{when} · fait le {day}").format(when=when, day=done)
+    return tr("{when} · noté le {day}").format(when=when, day=done)

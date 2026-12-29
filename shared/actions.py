@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 
+from shared.email_address import is_email
 from shared.phone_number import is_international
 from shared.task_kind import TaskKind
 
@@ -134,6 +135,9 @@ def missing_fields(action: Action, now: datetime) -> tuple[Field, ...]:
         elif action.way is Way.WHATSAPP and action.phone and not is_international(action.phone):
             # Sans numéro, WhatsApp demande lui-même à qui écrire.
             found.append(Field.PHONE)
+        elif action.way is Way.EMAIL and action.email and not is_email(action.email):
+            # Le mail s'ouvrirait sans destinataire.
+            found.append(Field.EMAIL)
         return tuple(found)
     if isinstance(action, NewEvent):
         found = [] if action.title.strip() else [Field.WHAT]
@@ -156,7 +160,8 @@ def is_filled(action: Action, field: Field) -> bool:
         name = "due"
     elif isinstance(action, NewEvent | NewTask) and field is Field.WHAT:
         name = "title"
-    return bool(getattr(action, name))
+    # Zéro personne est une réponse, à corriger.
+    return getattr(action, name) not in (None, "")
 
 
 def _missing_in_booking(booking: Booking, now: datetime) -> tuple[Field, ...]:
@@ -166,11 +171,14 @@ def _missing_in_booking(booking: Booking, now: datetime) -> tuple[Field, ...]:
     found += _missing_moment(booking.day, booking.time, now)
     if booking.time is None and Field.TIME not in found:
         found.append(Field.TIME)
-    if booking.kind is not BookingKind.OTHER and booking.people is None:
+    if booking.people is None:
+        if booking.kind is not BookingKind.OTHER:
+            found.append(Field.PEOPLE)
+    elif not 1 <= booking.people <= MAX_PEOPLE:
         found.append(Field.PEOPLE)
     if booking.way is Way.PHONE and not booking.phone:
         found.append(Field.PHONE)
-    if booking.way is Way.EMAIL and not booking.email:
+    if booking.way is Way.EMAIL and not is_email(booking.email):
         found.append(Field.EMAIL)
     return tuple(found)
 

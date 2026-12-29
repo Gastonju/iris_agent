@@ -94,8 +94,10 @@ class FakeActions(QObject):
         self.is_memory_broken, self.can_start_over = False, True
         # Le coffre répond, mais rien ne s'écrit.
         self.is_disk_full = False
-        # Fiches retirées par la dernière demande.
+        # Fiches qui viennent d'être retirées, et peuvent revenir.
         self._dropped: tuple[Step, ...] = ()
+        # Le texte ne tient pas dans un lien.
+        self.is_text_too_long = False
         self.contacts: tuple[Contact, ...] = ()
         self.history: tuple[PastAction, ...] = ()
         # Ce que l'écran a demandé, dans l'ordre.
@@ -162,18 +164,25 @@ class FakeActions(QObject):
         self.changed.emit()
 
     def stop_asking(self) -> None:
-        self.is_thinking = False
+        self.is_thinking, self.request = False, ""
         self.changed.emit()
 
     def add(self, action: Action) -> int:
-        step = Step(next(self._ids), action)
+        step, self._dropped = Step(next(self._ids), action), ()
         self.steps = (*self.steps, step)
         self.changed.emit()
         return step.id
 
     def change(self, step_id: int, action: Action) -> None:
         self.changes.append(action)
+        old = self.step(step_id)
+        if old.status is StepStatus.OPENED:
+            assert isinstance(action, Booking)
+            action = replace(old.action, day=action.day, time=action.time)  # type: ignore[call-arg]
         self.put(step_id, action=action)
+
+    def leaves_text_out(self, action: Action) -> bool:
+        return self.is_text_too_long
 
     def confirm(self, step_id: int, seen: Action) -> bool:
         self.on_confirm()
@@ -198,6 +207,8 @@ class FakeActions(QObject):
 
     def drop(self, step_id: int) -> None:
         self.calls.append(("drop", step_id))
+        old = self.step(step_id)
+        self._dropped = () if old.status is StepStatus.DONE else (old,)
         self.steps = tuple(one for one in self.steps if one.id != step_id)
         self.changed.emit()
 

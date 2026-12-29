@@ -112,7 +112,7 @@ class ActionsControls(AiModuleControls, Protocol):
 
     @property
     def request(self) -> str:
-        """Dernière demande envoyée, vide au départ."""
+        """Dernière demande envoyée. Vide au départ, ou si elle a été arrêtée."""
         ...
 
     @property
@@ -142,7 +142,10 @@ class ActionsControls(AiModuleControls, Protocol):
         ...
 
     def change(self, step_id: int, action: Action) -> None:
-        """Remplace le contenu d'une fiche pas encore confirmée."""
+        """Remplace le contenu d'une fiche pas encore confirmée.
+
+        D'une réservation ouverte, seuls le jour et l'heure changent encore.
+        """
         ...
 
     def confirm(self, step_id: int, seen: Action) -> bool:
@@ -165,13 +168,20 @@ class ActionsControls(AiModuleControls, Protocol):
         """La personne dit que c'est réservé, ou envoyé. Une réservation va alors dans l'agenda."""
         ...
 
+    def leaves_text_out(self, action: Action) -> bool:
+        """Le texte est trop long pour être mis d'avance : confirmer le copiera."""
+        ...
+
     def drop(self, step_id: int) -> None:
-        """Retire une fiche, sans rien faire d'autre."""
+        """Retire une fiche, sans rien faire d'autre. Pas encore terminée, elle peut revenir."""
         ...
 
     @property
     def dropped(self) -> tuple[Action, ...]:
-        """Fiches que la dernière demande a retirées. Vide dès la demande suivante."""
+        """Fiches qui viennent d'être retirées, d'un clic ou par la dernière demande.
+
+        Vide dès la demande ou la fiche suivante.
+        """
         ...
 
     def take_back(self) -> None:

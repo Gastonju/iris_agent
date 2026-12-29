@@ -13,12 +13,15 @@ _FRENCH_LOCAL = re.compile(r"0(?!262|263|269|508|590|594|596|639|69[0-4]|69[67])
 _FRENCH_WITH_ZERO = re.compile(r"330(?=[1-9][0-9]{8}$)")
 # Norme E.164 : quinze chiffres au plus, et aucun indicatif ne commence par zéro.
 _INTERNATIONAL = re.compile(r"\+[1-9][0-9]{6,14}")
+_FRENCH = re.compile(r"\+33[1-9][0-9]{8}")
 _NOT_A_DIGIT = re.compile(r"[^0-9]")
 
 
 def is_international(phone: str) -> bool:
     """Le numéro commence par « + » et un indicatif : il désigne la même ligne partout."""
-    return _INTERNATIONAL.fullmatch(phone) is not None
+    # Il manque souvent deux chiffres à un numéro français mal recopié.
+    pattern = _FRENCH if phone.startswith("+33") else _INTERNATIONAL
+    return pattern.fullmatch(phone) is not None
 
 
 def tidy_phone(text: str, country: str) -> str:
@@ -30,9 +33,12 @@ def tidy_phone(text: str, country: str) -> str:
             tel quel : deviner enverrait le message à quelqu'un d'autre.
 
     Returns:
-        « +33612345678 », ou les seuls chiffres si l'indicatif n'est pas connu.
+        « +33612345678 », ou les seuls chiffres si l'indicatif n'est pas connu. Vide si une lettre
+        s'y trouve : le numéro est mal recopié, et sans elle il serait celui de quelqu'un d'autre.
     """
     written = text.strip()
+    if any(letter.isalpha() for letter in written):
+        return ""
     if written.startswith(("+", "00")):
         # « +33 (0)6 » : ce zéro ne se compose pas depuis l'étranger.
         written = written.replace("(0)", "")

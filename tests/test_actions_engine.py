@@ -220,6 +220,8 @@ def test_a_late_answer_is_ignored(
     let_ai_finish()
     assert bench.shown == (TABLE,) and not bench.actions.is_thinking
     assert bench.actions.problem is None and not bench.actions.is_not_understood
+    # Aucune fiche ne vient d'elle.
+    assert bench.actions.request == ""
 
 
 def test_nothing_leaves_once_the_consent_is_withdrawn(
@@ -305,6 +307,41 @@ def test_a_new_request_forgets_what_the_last_one_dropped(make_bench: MakeBench) 
     bench.ask("note le dentiste")
     bench.actions.take_back()
     assert bench.shown == (EVENT,)
+
+
+def test_a_card_removed_by_a_click_can_come_back(make_bench: MakeBench) -> None:
+    """La dernière, telle qu'elle était, jusqu'à la fiche ou à la demande suivante."""
+    bench = make_bench((EVENT,))
+    opened, draft = bench.confirm(TABLE), bench.actions.add(TASK)
+    bench.actions.drop(opened)
+    assert bench.shown == (TASK,) and bench.actions.dropped == (TABLE,)
+    bench.actions.take_back()
+    assert bench.shown == (TABLE, TASK) and bench.step(opened).status is StepStatus.OPENED
+    bench.actions.drop(opened)
+    bench.actions.drop(draft)
+    assert bench.actions.dropped == (TASK,)
+    # Terminée, elle est dans l'historique : la ranger ne se regrette pas.
+    bench.actions.drop(bench.confirm(COPY))
+    assert bench.actions.dropped == ()
+    for turn_the_page in (lambda: bench.actions.add(MESSAGE), bench.ask):
+        bench.actions.drop(bench.actions.add(CINEMA))
+        assert bench.actions.dropped == (CINEMA,)
+        turn_the_page()
+        assert bench.actions.dropped == ()
+
+
+def test_a_failure_does_not_speak_of_a_card_removed_meanwhile(make_bench: MakeBench) -> None:
+    """« C'est retiré. » répondrait à une demande que l'IA n'a pas lue."""
+    bench, heard = make_bench(AiError(AiProblem.OFFLINE)), list[str]()
+    opened = bench.confirm(TABLE)
+    bench.actions.replied.connect(heard.append)
+    bench.ai.hold()
+    bench.actions.ask("demande")
+    bench.actions.drop(opened)
+    bench.ai.may_answer.set()
+    let_ai_finish()
+    assert bench.actions.problem is AiProblem.OFFLINE and heard == []
+    assert bench.actions.dropped == (TABLE,)
 
 
 def test_a_click_on_a_card_the_ai_just_changed_does_nothing(make_bench: MakeBench) -> None:
@@ -660,7 +697,12 @@ def test_a_text_too_long_for_a_link_is_copied(make_bench: MakeBench, way: Way) -
     """L'appli s'ouvre sans le texte, et la fiche dit de le coller."""
     bench = make_bench()
     text = "é" * 1_000
-    step_id = bench.confirm(replace(MESSAGE, text=text, way=way, email="t@example.com"))
+    message = replace(MESSAGE, text=text, way=way, email="t@example.com")
+    # Dit avant le clic : la personne sait qu'elle aura à coller.
+    assert bench.actions.leaves_text_out(message)
+    assert not bench.actions.leaves_text_out(replace(message, text="Salut"))
+    assert not bench.actions.leaves_text_out(replace(message, way=Way.COPY))
+    step_id = bench.confirm(message)
     assert bench.step(step_id).is_text_copied and bench.desktop.copied == [text]
     assert len(bench.desktop.opened) == 1 and "%C3%A9" not in bench.desktop.opened[0]
     assert not bench.step(bench.confirm(MESSAGE)).is_text_copied
@@ -746,6 +788,37 @@ def test_a_finished_booking_goes_into_the_diary(make_bench: MakeBench) -> None:
     assert bench.actions.history == (PastAction(NOW, "Table : Chez Ada", starts),)
     bench.actions.finish(step_id)
     assert len(bench.diary.events) == 1
+
+
+def test_the_day_and_the_hour_of_an_opened_booking_can_still_change(make_bench: MakeBench) -> None:
+    """Plus de place à 20 h : l'agenda reçoit ce qui a vraiment été réservé."""
+    bench = make_bench()
+    step_id = bench.confirm(TABLE)
+    moved = replace(TABLE, day=date(2027, 1, 2), time=time(21, 30))
+    # Le reste a déjà servi à ouvrir la page.
+    bench.actions.change(step_id, replace(moved, place="Ailleurs", people=9))
+    assert bench.step(step_id).action == moved
+    assert bench.step(step_id).status is StepStatus.OPENED
+    bench.actions.finish(step_id)
+    (event,) = bench.diary.events
+    assert event.starts == datetime(2027, 1, 2, 21, 30)
+    bench.actions.change(step_id, TABLE)
+    assert bench.step(step_id).action == moved
+
+
+@pytest.mark.parametrize(
+    ("action", "other"),
+    [(MESSAGE, replace(MESSAGE, text="Non")), (TASK, NewTask("Autre")), (TABLE, MESSAGE)],
+)
+def test_nothing_else_changes_once_confirmed(
+    make_bench: MakeBench, action: Action, other: Action
+) -> None:
+    """La carte montrerait autre chose que ce qui est parti."""
+    bench = make_bench()
+    step_id = bench.confirm(action)
+    bench.actions.change(step_id, other)
+    bench.actions.change(99, other)
+    assert bench.shown == (action,)
 
 
 def test_a_finished_booking_the_diary_refuses(make_bench: MakeBench) -> None:

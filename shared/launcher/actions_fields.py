@@ -7,7 +7,17 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, time
 
-from PySide6.QtCore import QDate, QLocale, QMimeData, QSignalBlocker, Qt, QTime, Signal
+from PySide6.QtCore import (
+    QDate,
+    QEvent,
+    QLocale,
+    QMimeData,
+    QObject,
+    QSignalBlocker,
+    Qt,
+    QTime,
+    Signal,
+)
 from PySide6.QtGui import QKeyEvent, QResizeEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -24,7 +34,12 @@ from shared.actions import MAX_DAYS_AHEAD
 from shared.i18n import tr, translator
 from shared.launcher.fit_row import FitRow
 from shared.launcher.todo_page import DateButton
-from shared.launcher.widgets import make_button, make_paragraph
+from shared.launcher.widgets import (
+    finish_layout,
+    make_button,
+    make_paragraph,
+    scroll_area_of,
+)
 from shared.phone_number import tidy_phone
 from shared.ui_theme.theme import Theme
 
@@ -42,6 +57,8 @@ _BOX_AROUND_PX = 19
 # Au-delà, le texte défile dans son champ : des centaines de lignes feraient une page sans fin.
 _BOX_MAX_PX = 560
 _MISSING = "isMissing"
+# Texte source en français, à traduire avec `tr()`.
+TOO_LONG = "{n} lettres au plus, la fin n'y est pas"
 
 
 def breakable(text: str) -> str:
@@ -80,14 +97,26 @@ def make_main_button(theme: Theme, text: str) -> QPushButton:
         theme: Thème actif.
         text: Libellé, déjà traduit.
     """
-    return _dim_when_off(theme, make_button(text, bg=theme.teal, fg=theme.white))
+    return _finish_button(theme, make_button(text, bg=theme.teal, fg=theme.white))
 
 
-def _dim_when_off(theme: Theme, button: QPushButton) -> QPushButton:
+class _OneClick(QObject):
+    """Un double-clic compte pour un : le second tomberait sur le bouton qui prend la place."""
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Arrête le second clic."""
+        if event.type() == QEvent.Type.MouseButtonDblClick:
+            return True
+        return super().eventFilter(watched, event)
+
+
+def _finish_button(theme: Theme, button: QPushButton) -> QPushButton:
     """`make_button` garde les mêmes couleurs à un bouton éteint, qui semble alors cassé."""
+    button.installEventFilter(_OneClick(button))
+    # La couleur seulement : un bord de plus rognerait le texte du bouton coloré, qui n'en a pas.
     button.setStyleSheet(
         f"{button.styleSheet()}QPushButton:disabled {{ background-color: {theme.slate_100};"
-        f" color: {theme.slate_400}; border: 1px solid {theme.slate_200}; border-radius: 9px; }}"
+        f" color: {theme.slate_400}; border-color: {theme.slate_200}; }}"
     )
     return button
 
@@ -100,7 +129,7 @@ def make_plain_button(theme: Theme, text: str) -> QPushButton:
         text: Libellé, déjà traduit.
     """
     button = make_button(text, bg=theme.bg_card, fg=theme.slate_700, border=theme.slate_200)
-    return _dim_when_off(theme, button)
+    return _finish_button(theme, button)
 
 
 class TextBox(QPlainTextEdit):
@@ -108,6 +137,8 @@ class TextBox(QPlainTextEdit):
 
     # La personne a changé le texte.
     edited = Signal(str)
+    # Ce qu'elle a collé ou tapé est trop long : la fin n'y est pas.
+    cut_short = Signal()
 
     def __init__(
         self,
@@ -128,7 +159,7 @@ class TextBox(QPlainTextEdit):
             on_enter: Appelé par Entrée ; Maj+Entrée va alors à la ligne.
         """
         super().__init__()
-        self._max_chars, self._keeps_lines, self._on_enter = max_chars, keeps_lines, on_enter
+        self.max_chars, self._keeps_lines, self._on_enter = max_chars, keeps_lines, on_enter
         self._known = ""
         self.setTabChangesFocus(True)
         # Qt en montre une pour l'espace qui finit une ligne pleine, par-dessus la dernière ligne.
@@ -158,12 +189,14 @@ class TextBox(QPlainTextEdit):
         text = self.toPlainText()
         if text == self._known:
             return
-        if len(text) > self._max_chars:
+        if len(text) > self.max_chars:
             self._undo(len(text) - len(self._known))
+            self.cut_short.emit()
             return
         self._known = text
         self._fit()
         self.edited.emit(text)
+        self._show_cursor()
 
     def _undo(self, added: int) -> None:
         """Remet le texte d'avant, et le curseur là où il était."""
@@ -187,6 +220,15 @@ class TextBox(QPlainTextEdit):
         )
         self.setFixedHeight(min(wanted, _BOX_MAX_PX))
 
+    def _show_cursor(self) -> None:
+        """La page suit ce qui s'écrit : en grandissant, le champ peut dépasser de l'écran."""
+        area = scroll_area_of(self)
+        if area is None or (page := area.widget()) is None:
+            return
+        finish_layout(self)
+        place = self.viewport().mapTo(page, self.cursorRect().bottomLeft())
+        area.ensureVisible(place.x(), place.y(), 0, _BOX_AROUND_PX)
+
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Plus étroit, le même texte prend plus de lignes."""
         super().resizeEvent(event)
@@ -207,10 +249,13 @@ class TextBox(QPlainTextEdit):
         """Colle ce qui tient encore, sans mise en forme."""
         text = source.text() if self._keeps_lines else " ".join(source.text().split())
         kept = len(self.toPlainText()) - len(self.textCursor().selectedText())
-        room = max(0, self._max_chars - kept)
-        if len(text) > room:
+        room = max(0, self.max_chars - kept)
+        is_too_long = len(text) > room
+        if is_too_long:
             text = _CUT_SHORT.sub("", text[:room])
         self.insertPlainText(text)
+        if is_too_long:
+            self.cut_short.emit()
 
 
 class Cell(QWidget):
@@ -237,6 +282,8 @@ class Cell(QWidget):
         # Un champ fait de plusieurs morceaux les nomme lui-même.
         if not field.accessibleName():
             field.setAccessibleName(name)
+        if isinstance(field, TextBox):
+            field.cut_short.connect(lambda: self.mark(tr(TOO_LONG).format(n=field.max_chars)))
         # Ce qui a un bord à colorer : le champ, ou ses morceaux.
         self._outlined: Sequence[QWidget] = getattr(field, "outlined", (field,))
         for part in self._outlined:

@@ -54,6 +54,14 @@ def _back_to_french() -> Iterator[None]:
         (Booking(BookingKind.OTHER, what="coupe", day=FRIDAY, time=time(9)), ()),
         (replace(TABLE, way=Way.PHONE), (Field.PHONE,)),
         (replace(TABLE, way=Way.EMAIL), (Field.EMAIL,)),
+        (replace(TABLE, way=Way.EMAIL, email="table@exemple"), (Field.EMAIL,)),
+        (replace(TABLE, people=0), (Field.PEOPLE,)),
+        (replace(TABLE, people=50), ()),
+        (replace(TABLE, people=51), (Field.PEOPLE,)),
+        (
+            Booking(BookingKind.OTHER, what="coupe", day=FRIDAY, time=time(9), people=60),
+            (Field.PEOPLE,),
+        ),
         # Hier, puis ce soir mais déjà passé.
         (replace(TABLE, day=date(2026, 12, 28)), (Field.DAY,)),
         (replace(TABLE, day=NOW.date(), time=time(17)), (Field.TIME,)),
@@ -63,6 +71,10 @@ def _back_to_french() -> Iterator[None]:
         (Message(text="Salut", way=Way.WHATSAPP), ()),
         (Message(text="Salut", way=Way.WHATSAPP, phone="+33612345678"), ()),
         (Message(text="Salut", way=Way.WHATSAPP, phone="0470123456"), (Field.PHONE,)),
+        (Message(text="Salut", way=Way.EMAIL), ()),
+        (Message(text="Salut", way=Way.EMAIL, email="thomas@exemple"), (Field.EMAIL,)),
+        # L'adresse ne sert pas : elle n'empêche rien.
+        (Message(text="Salut", way=Way.WHATSAPP, email="thomas@exemple"), ()),
         (NewEvent(), (Field.WHAT, Field.DAY)),
         (NewEvent("Dentiste", day=FRIDAY), ()),
         (NewTask(), (Field.WHAT,)),
@@ -103,8 +115,12 @@ def test_iris_asks_only_for_what_is_missing() -> None:
         ),
         (
             Message(way=Way.WHATSAPP, phone="0470123456"),
-            "Il manque l'indicatif du pays au numéro, comme +33. Il me manque le texte du message.",
+            "Vérifie le numéro : il commence par l'indicatif du pays, comme +33. Il me manque le "
+            "texte du message.",
         ),
+        (replace(TABLE, people=60), "Le nombre de personnes va de 1 à 50."),
+        (replace(TABLE, way=Way.EMAIL, email="table@"), "Vérifie l'adresse e-mail."),
+        (Message("Thomas", "Salut"), "Il me manque le moyen d'envoi."),
         (replace(TABLE, way=Way.PHONE), "Il me manque le numéro de téléphone."),
         (NewTask("Rendre", due=date(2026, 12, 1)), "Ce jour est passé."),
         (NewTask("  "), "Il me manque le titre."),
@@ -148,6 +164,10 @@ def test_titles_and_summaries() -> None:
     """Le texte d'un message n'est jamais dans son titre."""
     assert title_of(TABLE) == "Table : La Table d'Ada"
     assert summary_of(TABLE) == "vendredi 1er janvier 2027 à 20:00 · 2 personnes"
+    dentist = NewEvent("Dentiste", day=FRIDAY)
+    assert summary_of(dentist) == "vendredi 1er janvier 2027 · toute la journée"
+    assert summary_of(replace(dentist, time=time(9))) == "vendredi 1er janvier 2027 à 09:00"
+    assert summary_of(NewEvent("Dentiste")) == ""
     assert title_of(Message(recipient="Thomas", text="secret")) == "Message à Thomas"
     assert summary_of(Message(text="secret")) == ""
 
@@ -198,6 +218,9 @@ def test_private_words_stay_out_of_repr() -> None:
         ("+1 \u0662\u0663\u0664", "FR", "+1"),
         ("", "FR", ""),
         ("abc", "FR", ""),
+        # Un O pour un zéro : sans lui, il resterait le numéro de quelqu'un d'autre.
+        ("06 12 34 56 7O", "FR", ""),
+        ("+33 6 12 34 56 78 9l", "FR", ""),
     ],
 )
 def test_a_phone_number_is_never_guessed(text: str, country: str, tidy: str) -> None:
@@ -207,7 +230,11 @@ def test_a_phone_number_is_never_guessed(text: str, country: str, tidy: str) -> 
 
 @pytest.mark.parametrize(
     "phone",
-    ["", "+", "0612345678", "+0612345678", "+33 6", "+3361234567812345", "+1" + "\u0662" * 9],
+    [
+        *("", "+", "0612345678", "+0612345678", "+33 6", "+3361234567812345", "+1" + "\u0662" * 9),
+        # Français, avec un chiffre de moins, un de plus, ou le zéro du numéro local.
+        *("+3361234567", "+336123456789", "+33012345678"),
+    ],
 )
 def test_an_incomplete_number_is_not_international(phone: str) -> None:
     """Le lien de WhatsApp ouvrirait une page d'erreur."""

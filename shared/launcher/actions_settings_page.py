@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import re
-
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QHideEvent
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from shared.actions import MAX_CONTACTS, MAX_SHORT_CHARS, Contact
+from shared.email_address import is_email
 from shared.i18n import tr
 from shared.launcher.actions_ask_page import ACTIONS_AI_DESCRIPTION, ACTIONS_AI_TITLE
 from shared.launcher.actions_controls import ActionsControls
@@ -42,12 +41,11 @@ from shared.ui_theme.theme import Theme
 
 _GAP_PX = 16
 _NAME_WIDTH_PX = 240
-_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 # Textes sources en français, à traduire avec `tr()`.
 NO_NAME = "Écris son nom."
 NO_WAY = "Ajoute un numéro ou une adresse e-mail."
-BAD_PHONE = "Commence le numéro par l'indicatif du pays, comme +33 6 12 34 56 78."
+BAD_PHONE = "Vérifie le numéro : il commence par l'indicatif du pays, comme +33 6 12 34 56 78."
 BAD_EMAIL = "Vérifie l'adresse e-mail, comme prenom@exemple.fr."
 KNOWN_NAME = "Ce nom est déjà dans tes contacts. Modifie-le, ou choisis-en un autre."
 FULL = "Iris garde {n} contacts au plus. Retire d'abord une personne à qui tu n'écris plus."
@@ -227,25 +225,30 @@ class _ContactsCard(Card):
         self._refused = make_paragraph(tr(REFUSED), theme.red)
         self._refused.hide()
         self._layout.addWidget(self._refused)
-        self._shown = actions.contacts
+        self._shown = self._state()
         self._rows = self._build_rows()
         self._layout.addWidget(self._rows)
 
     def follow(self) -> None:
         """Remet la liste à jour. Le formulaire ouvert ne bouge pas."""
-        if self._actions.contacts != self._shown:
-            self._shown = self._actions.contacts
+        if self._state() != self._shown:
+            self._shown = self._state()
             self._rows = swap_widget(self._layout, self._rows, self._build_rows())
 
+    def _state(self) -> tuple[tuple[Contact, ...], bool]:
+        return self._actions.contacts, self._actions.is_memory_broken
+
     def _build_rows(self) -> QWidget:
-        theme, rows = self._theme, QWidget()
+        theme, rows, (contacts, is_broken) = self._theme, QWidget(), self._shown
         column = QVBoxLayout(rows)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(12)
-        if not self._shown:
+        if not contacts:
             text = tr("Aucun contact. Ajoute les personnes à qui tu écris souvent.")
+            if is_broken:
+                text = tr("Tes contacts ne s'ouvrent pas pour l'instant.")
             column.addWidget(make_paragraph(text, theme.slate_600))
-        for contact in self._shown:
+        for contact in contacts:
             column.addWidget(make_line(theme))
             row = QHBoxLayout()
             row.setSpacing(8)
@@ -307,13 +310,14 @@ class _ContactForm(QWidget):
         )
         shown = contact or Contact("")
         row = FitRow(12)
-        for name, field, text in (
-            (tr("Nom"), self._name, shown.name),
-            (tr("Numéro de téléphone"), self._phone, shown.phone),
-            (tr("Adresse e-mail"), self._email, shown.email),
+        for name, field, text, example in (
+            (tr("Nom"), self._name, shown.name, ""),
+            (tr("Numéro de téléphone"), self._phone, shown.phone, "+33 6 12 34 56 78"),
+            (tr("Adresse e-mail"), self._email, shown.email, tr("prenom@exemple.fr")),
         ):
             field.setText(text)
             field.setCursorPosition(0)
+            field.setPlaceholderText(example)
             field.returnPressed.connect(self._save)
             row.addWidget(Cell(theme, name, field))
         column.addLayout(row)
@@ -367,4 +371,4 @@ class _ContactForm(QWidget):
             return NO_WAY
         if wanted.phone and not is_international(wanted.phone):
             return BAD_PHONE
-        return BAD_EMAIL if wanted.email and not _EMAIL.fullmatch(wanted.email) else ""
+        return BAD_EMAIL if wanted.email and not is_email(wanted.email) else ""

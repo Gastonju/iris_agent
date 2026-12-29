@@ -33,6 +33,7 @@ from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
 from shared.i18n import tr
 from shared.launcher.actions_controls import ActionsControls
 from shared.launcher.actions_fields import (
+    TOO_LONG,
     TextBox,
     breakable,
     make_main_button,
@@ -46,6 +47,7 @@ from shared.launcher.widgets import (
     Card,
     build_message_card,
     fill_card,
+    finish_layout,
     make_label,
     make_paragraph,
     scroll_area_of,
@@ -64,6 +66,8 @@ ACTIONS_AI_DESCRIPTION = (
     "leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu remplis les fiches "
     "toi-même."
 )
+# Dans le champ, quand une fiche attend déjà.
+CORRECTION = "Plutôt à 21 h, et préviens aussi Julie"
 EXAMPLES = (
     "Réserve une table vendredi à 20 h pour deux, et préviens Thomas",
     "Trouve deux places de cinéma pour samedi soir",
@@ -210,9 +214,9 @@ class AskPage(QWidget):
         return told[0] if told else None
 
     def _show_dropped(self, dropped: Sequence[Action]) -> None:
-        """Dit ce que la demande a retiré : l'IA a pu mal comprendre."""
+        """Dit ce qui vient d'être retiré : l'IA a pu mal comprendre, le doigt glisser."""
         titles = ", ".join(title_of(action) for action in dropped)
-        self._gone.setText(tr("Iris a retiré : {titles}").format(titles=breakable(titles)))
+        self._gone.setText(tr("Retiré : {titles}").format(titles=breakable(titles)))
         if not dropped and _has_keyboard(self._dropped):
             # Voir `_remove`.
             self.setFocus()
@@ -231,7 +235,7 @@ class AskPage(QWidget):
     def _order_tabs(self) -> None:
         """Remet la touche Tab dans l'ordre de la page : Qt met les nouvelles cartes à la fin."""
         cards = [self._cards[one.id] for one in self._actions.steps if one.id in self._cards]
-        parts = (self, self._top, self._blanks, self._dropped, *cards)
+        parts = (self, self._top, self._blanks, self._dropped, *cards, self._ready)
         stops = [stop for part in parts for stop in _tab_stops(part, is_alone=part is self)]
         for before, after in pairwise(stops):
             QWidget.setTabOrder(before, after)
@@ -284,9 +288,20 @@ class AskPage(QWidget):
     def _build_ready(self) -> QWidget:
         theme = self._theme
         card = Card(bg=theme.green_surface, border=theme.green_surface_border, shadow=False)
+        row = QHBoxLayout()
         text = make_paragraph(tr("Tout est prêt"), theme.green_dark, size=15, bold=True)
-        fill_card(card).addWidget(text)
+        row.addWidget(text, 1)
+        hide = make_plain_button(theme, tr("Tout masquer"))
+        hide.clicked.connect(self._hide_all)
+        row.addWidget(hide)
+        fill_card(card).addLayout(row)
         return card
+
+    def _hide_all(self) -> None:
+        """Range les fiches terminées. Ce bouton disparaît avec elles : voir `_remove`."""
+        self.setFocus()
+        for step in self._actions.steps:
+            self._actions.drop(step.id)
 
 
 class _Answer(NamedTuple):
@@ -320,9 +335,14 @@ class _RequestCard(Card):
         self._field = TextBox(
             theme, MAX_REQUEST_CHARS, written, keeps_lines=True, on_enter=self._send
         )
-        self._field.setPlaceholderText(tr("Exemple : {text}").format(text=tr(EXAMPLES[0])))
         self._field.setAccessibleName(tr("Ta demande"))
         self._layout.addWidget(self._field)
+        too_long = tr(TOO_LONG).format(n=MAX_REQUEST_CHARS)
+        self._too_long = make_paragraph(too_long, theme.amber_dark, size=12, bold=True)
+        self._too_long.hide()
+        self._layout.addWidget(self._too_long)
+        self._field.cut_short.connect(self._too_long.show)
+        self._field.edited.connect(self._on_edited)
         self._send_button = make_main_button(theme, tr("Envoyer"))
         self._send_button.clicked.connect(self._send)
         self._voice = None if actions.voice is None else VoiceZone(theme, actions.voice)
@@ -339,6 +359,7 @@ class _RequestCard(Card):
         self._below.hide()
         self._layout.addWidget(self._below)
         self._is_awaited = False
+        self._show_send()
 
     @property
     def written(self) -> str:
@@ -358,6 +379,9 @@ class _RequestCard(Card):
     def follow(self) -> None:
         """Montre où en est la réponse."""
         actions = self._actions
+        is_to_correct = any(step.status is StepStatus.DRAFT for step in actions.steps)
+        example = tr(CORRECTION if is_to_correct else EXAMPLES[0])
+        self._field.setPlaceholderText(tr("Exemple : {text}").format(text=example))
         answer = _Answer(actions.is_thinking, actions.problem, actions.is_not_understood)
         has_examples = not actions.steps
         if answer == self._answer and has_examples is self._has_examples:
@@ -382,9 +406,18 @@ class _RequestCard(Card):
             # Dite à voix haute, ou envoyée avant de quitter la page : elle se corrige d'ici.
             self._field.write(self._actions.request)
         self._field.setReadOnly(answer.is_thinking)
-        self._send_button.setEnabled(not answer.is_thinking)
+        self._show_send()
         if self._voice is not None:
             self._voice.setEnabled(not answer.is_thinking)
+
+    def _on_edited(self) -> None:
+        self._too_long.hide()
+        self._show_send()
+
+    def _show_send(self) -> None:
+        """Allume « Envoyer » s'il y a de quoi : pendant l'écoute, c'est « Terminer » qui envoie."""
+        is_written = bool(self._field.toPlainText().strip())
+        self._send_button.setEnabled(is_written and not self._actions.is_thinking)
 
     def _build_below(self, answer: _Answer) -> QWidget:
         theme, box = self._theme, QWidget()
@@ -416,6 +449,7 @@ class _RequestCard(Card):
     def _try(self, example: str) -> None:
         """Remplit le champ, sans envoyer : la personne change d'abord les noms et les dates."""
         self._field.write(example)
+        self._on_edited()
         self.start_writing()
         self._field.moveCursor(QTextCursor.MoveOperation.End)
 
@@ -454,6 +488,7 @@ def _scroll_to_top_of(card: QWidget) -> None:
     area = scroll_area_of(card)
     if area is None or (page := area.widget()) is None:
         return
+    finish_layout(card)
     top, bar = card.mapTo(page, QPoint()).y(), area.verticalScrollBar()
     if top < bar.value() or top + card.height() > bar.value() + area.viewport().height():
         bar.setValue(top - _GAP_PX)

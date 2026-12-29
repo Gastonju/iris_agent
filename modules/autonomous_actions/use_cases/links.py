@@ -6,11 +6,11 @@ destinataire, ni changer de site.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field, replace
 from urllib.parse import quote
 
 from shared.actions import Booking, BookingKind
+from shared.email_address import is_email
 from shared.i18n import tr
 from shared.phone_number import is_international
 
@@ -29,11 +29,6 @@ _RESTAURANT = "restaurant"
 _SHOWTIMES = "séances"
 # Retour à la ligne d'un e-mail (RFC 6068).
 _MAIL_LINE_END = "\r\n"
-
-_MAX_EMAIL_CHARS = 254
-_WORD = r"[A-Za-z0-9_+'-]+"
-_LABEL = r"[A-Za-z0-9-]+"
-_EMAIL = re.compile(rf"{_WORD}(\.{_WORD})*@{_LABEL}(\.{_LABEL})+")
 
 
 @dataclass(frozen=True)
@@ -77,7 +72,7 @@ def mail_link(email: str, subject: str, body: str) -> Link:
         body: Texte du mail.
     """
     email = email.strip()
-    start = _MAIL + (_encoded_email(email) if _is_email(email) else "")
+    start = _MAIL + (_encoded_email(email) if is_email(email) else "")
     title = " ".join(subject.split())
     if title:
         start = _shortened(f"{start}?subject=", title, MAX_MESSAGE_CHARS)
@@ -106,10 +101,6 @@ def _shortened(start: str, words: str, limit: int) -> str:
 
 def _lines(text: str, end: str = "\n") -> str:
     return end.join(text.splitlines())
-
-
-def _is_email(text: str) -> bool:
-    return len(text) <= _MAX_EMAIL_CHARS and _EMAIL.fullmatch(text) is not None
 
 
 def _encoded_email(email: str) -> str:
