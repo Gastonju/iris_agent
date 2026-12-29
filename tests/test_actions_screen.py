@@ -654,9 +654,10 @@ def test_a_spoken_request_without_an_answer_joins_what_was_typed(
         _come_back(screen)
         assert _request(screen).toPlainText() == text
     # Redite, elle revient encore si elle échoue encore.
+    _write(_request(screen), "Et préviens Thomas")
     actions.ask("Une table vendredi")
     actions.answer(problem=problem)
-    assert _request(screen).toPlainText() == "Une table vendredi"
+    assert _request(screen).toPlainText() == both
 
 
 def test_a_request_pasted_with_an_invisible_sign_is_not_written_twice(show: Show) -> None:

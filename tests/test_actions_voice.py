@@ -235,6 +235,21 @@ def test_a_click_too_late_does_not_send_what_iris_kept(make: Make) -> None:
     assert scene.heard == [_WORDS] and scene.voice.text == "Rien de plus"
 
 
+def test_a_click_while_iris_writes_does_not_send_what_is_to_read(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Elle a arrêté d'écouter toute seule, et finit d'écrire : ce clic-là vient trop tard."""
+    monkeypatch.setattr(voice_request, "_MAX_LISTENING_MS", 1)
+    scene = make(_WORDS)
+    scene.ear.gate = Event()
+    scene.voice.listen()
+    scene.wait(VoiceState.WRITING)
+    scene.voice.finish()
+    scene.ear.gate.set()
+    scene.wait(VoiceState.HEARD)
+    assert scene.heard == [] and scene.voice.text == _WORDS
+
+
 @pytest.mark.parametrize("then", ["listen", "cancel"])
 def test_what_nobody_read_is_forgotten(make: Make, then: str) -> None:
     scene = make(_WORDS)
@@ -348,6 +363,24 @@ def test_an_ear_that_the_tutor_downloaded_meanwhile_is_ready_at_once(
     scene.ear.is_installed = True
     scene.voice.download()
     assert scene.seen == [VoiceState.READY]
+
+
+def test_a_download_that_works_the_second_time_leaves_no_failure(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Après une coupure, « Réessayer » télécharge sans repasser par « Parler »."""
+    scene = make()
+    scene.ear.is_installed = False
+    download = scene.voice._download
+    monkeypatch.setattr(download, "start", lambda: None)
+    scene.voice.download()
+    download.has_failed = True
+    download.changed.emit()
+    assert scene.voice.state is VoiceState.FAILED
+    scene.voice.download()
+    download.has_failed, scene.ear.is_installed = False, True
+    download.changed.emit()
+    assert scene.voice.state is VoiceState.READY
 
 
 def test_iris_speaks_only_when_asked_to(make: Make) -> None:
