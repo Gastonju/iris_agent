@@ -103,8 +103,9 @@ class FakeActions(QObject):
         self.is_memory_broken, self.can_start_over = False, True
         # Le coffre répond, mais rien ne s'écrit.
         self.is_disk_full = False
-        # Fiches qui viennent d'être retirées, et peuvent revenir.
+        # Fiches qui viennent d'être retirées, et peuvent revenir. Puis celles d'avant la demande.
         self._dropped: tuple[Step, ...] = ()
+        self._dropped_before: tuple[Step, ...] = ()
         # Le texte ne tient pas dans un lien.
         self.is_text_too_long = False
         self.contacts: tuple[Contact, ...] = ()
@@ -139,7 +140,11 @@ class FakeActions(QObject):
             replace(one, action=told.get(one.id, one.action), is_corrected=one.id in told)  # type: ignore[arg-type]
             for one in before
         )
-        self._dropped = tuple(one for one in before if told.get(one.id, one) is None)
+        if added or told:
+            # Sans rien de changé, la fiche retirée juste avant peut encore revenir.
+            kept = (one for one in self._dropped if one not in self._dropped_before)
+            gone = (one for one in before if told.get(one.id, one) is None)
+            self._dropped = (*kept, *gone)
         self.steps = (
             *(one for one in drafts if one.action is not None),
             *(Step(next(self._ids), action) for action in added),
@@ -172,7 +177,7 @@ class FakeActions(QObject):
 
     def ask(self, text: str) -> None:
         self.asked.append(text)
-        self._dropped = ()
+        self._dropped_before = self._dropped
         # Nettoyée comme par le vrai module.
         self.request, self.is_thinking = several_lines(text, MAX_REQUEST_CHARS), True
         self.problem, self.is_not_understood, self.is_partly_read = None, False, False
@@ -185,6 +190,7 @@ class FakeActions(QObject):
     def add(self, action: Action) -> int:
         step, self._dropped = Step(next(self._ids), action), ()
         self.steps = (*self.steps, step)
+        self.is_not_understood = self.is_partly_read = False
         self.changed.emit()
         return step.id
 
@@ -225,7 +231,8 @@ class FakeActions(QObject):
     def drop(self, step_id: int) -> None:
         self.calls.append(("drop", step_id))
         old = self.step(step_id)
-        self._dropped = () if old.status is StepStatus.DONE else (old,)
+        # Ranger ce qui est fini n'empêche pas de reprendre la fiche retirée juste avant.
+        self._dropped = self._dropped if old.status is StepStatus.DONE else (old,)
         self.steps = tuple(one for one in self.steps if one.id != step_id)
         self.changed.emit()
 

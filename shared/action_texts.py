@@ -49,8 +49,8 @@ NOT_UNDERSTOOD = (
 )
 # Une fiche attend : la demande était peut-être de la confirmer, ou de noter ce qui est réservé.
 NOTHING_TO_CHANGE = (
-    "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son "
-    "bouton ; une réservation faite va d'elle-même dans ton agenda."
+    "Iris n'a rien trouvé à préparer ni à changer. Une fiche se confirme avec son bouton, et une "
+    "réservation va dans ton agenda quand tu cliques sur « C'est réservé »."
 )
 # « Annule la table », une fois qu'elle est dans l'agenda : Iris n'y touche plus.
 ALREADY_NOTED = "Ce qui est déjà noté se change dans « Calendrier » ou « À faire »."

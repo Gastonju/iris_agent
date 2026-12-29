@@ -675,11 +675,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "or a task."
     ),
     (
-        "Iris n'a rien trouvé à préparer ni à changer. Pour confirmer une fiche, clique sur son "
-        "bouton ; une réservation faite va d'elle-même dans ton agenda."
+        "Iris n'a rien trouvé à préparer ni à changer. Une fiche se confirme avec son bouton, et "
+        "une réservation va dans ton agenda quand tu cliques sur « C'est réservé »."
     ): (
-        "Iris found nothing to prepare or change. To confirm a card, click its button; a booking "
-        "you have made goes into your calendar by itself."
+        "Iris found nothing to prepare or change. A card is confirmed with its button, and a "
+        "booking goes into your calendar when you click “It's booked”."
     ),
     "Ce qui est déjà noté se change dans « Calendrier » ou « À faire ».": (
         "What is already noted can be changed in “Calendar” or “To do”."
@@ -823,11 +823,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The request is ready in your email app. Press Send."
     ),
     (
-        "Quand c'est réservé, complète ou corrige la fiche, puis dis-le ici : Iris le note dans "
-        "ton agenda."
+        "Quand c'est réservé, complète ou corrige la fiche, puis clique sur « C'est réservé » : "
+        "Iris le note dans ton agenda."
     ): (
-        "Once it is booked, complete or correct the card, then say so here: Iris puts it in your "
-        "calendar."
+        "Once it is booked, complete or correct the card, then click “It's booked”: Iris puts it "
+        "in your calendar."
     ),
     "Iris vient de changer cette fiche : relis-la.": (
         "Iris has just changed this card: read it again."
@@ -838,7 +838,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Le message est prêt dans ton appli de mail. Appuie sur Envoyer.": (
         "The message is ready in your email app. Press Send."
     ),
-    "Ensuite, dis-le ici.": "Then say so here.",
+    "Ensuite, clique ici sur « C'est envoyé ».": "Then click “It's sent” here.",
     (
         "Ton texte est trop long pour y être mis d'avance : Iris le copie. Tu le colles, puis tu "
         "appuies sur Envoyer."

@@ -49,8 +49,9 @@ from shared.ui_theme.theme import Theme
 _LONG_WORD = re.compile(r"(\S{24})(?=\S)")
 _ZERO_WIDTH_SPACE = "\u200b"
 # Numéro ou adresse e-mail à la fin d'un texte coupé : leur début passerait pour le tout, et le
-# message irait à quelqu'un d'autre.
-_CUT_SHORT = re.compile(r"(?:\+?[0-9][0-9\s().-]*|\S*@\S*)$")
+# message irait à quelqu'un d'autre. « (?<!\S) » : cherchée depuis chaque lettre d'une longue liste
+# d'adresses, la fin figerait la fenêtre.
+_CUT_SHORT = re.compile(r"(?:\+?[0-9][0-9\s().-]*|(?<!\S)\S*@\S*)$")
 _CELL_MIN_PX = 150
 # Des champs côte à côte ont la même hauteur, quelle que soit leur sorte.
 FIELD_HEIGHT_PX = 37

@@ -366,6 +366,8 @@ class AutonomousActions(QObject):
         """Ajoute une fiche à remplir soi-même, sans IA, et rend son numéro."""
         self._forget_request()
         self._dropped = {}
+        # Elle s'en charge elle-même : ce qu'Iris disait de sa demande ne vaut plus.
+        self._is_not_understood = self._is_partly_read = False
         step = Step(next(self._ids), action)
         self._steps[step.id] = step
         self.changed.emit()
@@ -403,8 +405,9 @@ class AutonomousActions(QObject):
         if step is None or (self._is_thinking and step.status is StepStatus.DRAFT):
             return
         del self._steps[step_id]
-        is_over = step.status in (StepStatus.WORKING, StepStatus.DONE)
-        self._dropped = {} if is_over else {step_id: step}
+        # Ranger ce qui est fini n'empêche pas de reprendre la fiche retirée juste avant.
+        if step.status not in (StepStatus.WORKING, StepStatus.DONE):
+            self._dropped = {step_id: step}
         self.changed.emit()
 
     @property
@@ -498,7 +501,8 @@ class AutonomousActions(QObject):
         for old in done[: 1 - MAX_DONE]:
             del self._steps[old]
         is_last = len(done) == len(others) and not self._is_thinking
-        if self._enabled and is_last:
+        # Ce qu'Iris n'a pas noté n'est pas prêt.
+        if self._enabled and is_last and not self._is_partly_read:
             self.replied.emit(tr(_ALL_DONE))
 
     def _save(self, step: Step, retry: StepStatus) -> None:

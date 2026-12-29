@@ -8,7 +8,7 @@ from itertools import pairwise
 from typing import NamedTuple
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QShowEvent, QTextCursor
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsOpacityEffect,
@@ -126,15 +126,17 @@ class AskPage(QWidget):
         self._top, self._top_shown = QWidget(), ""
         self._blanks = self._build_blanks()
         self._said = make_paragraph("", theme.slate_500, size=12)
-        self._gone = make_paragraph("", theme.slate_600)
-        self._dropped = self._build_dropped()
         self._cards: dict[int, StepCard] = {}
         self._list = QWidget()
         self._column = QVBoxLayout(self._list)
         self._column.setContentsMargins(0, 0, 0, 0)
         self._column.setSpacing(_GAP_PX)
+        # Parmi les cartes, à la place de celle qui vient d'être retirée.
+        self._gone = make_paragraph("", theme.slate_600)
+        self._dropped = self._build_dropped()
+        self._dropped_ids = frozenset(step.id for step in actions.dropped)
         self._ready = self._build_ready()
-        for part in (self._top, self._blanks, self._said, self._dropped, self._list, self._ready):
+        for part in (self._top, self._blanks, self._said, self._list, self._ready):
             self._layout.addWidget(part)
         # À la même place : l'un ou l'autre.
         self._hide_done = make_plain_button(theme, tr("Masquer ce qui est fini"))
@@ -170,20 +172,24 @@ class AskPage(QWidget):
         for part in (self._blanks, self._list):
             _dim(part, is_dimmed=is_thinking)
         self._blanks.setVisible(not is_paused)
-        self._list.setVisible(not is_paused and bool(steps))
+        self._list.setVisible(not is_paused and bool(steps or actions.dropped))
         # Encore dans le champ, ou sans réponse : ces fiches n'en viennent pas.
         is_in_field = isinstance(self._top, _RequestCard) and self._top.holds_request
         is_unanswered = is_in_field or actions.problem or actions.is_not_understood
         said = "" if is_paused or is_unanswered or not steps else on_one_line(actions.request)
         self._said.setText(tr("Ta demande : « {request} »").format(request=breakable(said)))
         self._said.setVisible(bool(said))
-        self._show_dropped(() if is_paused else actions.dropped)
+        is_dropped = self._show_dropped(actions.dropped)
         done = [step for step in steps if step.status is StepStatus.DONE]
         can_put_away = bool(done) and not is_paused and not is_thinking
-        self._ready.setVisible(can_put_away and len(done) == len(steps))
-        self._hide_done.setVisible(can_put_away and len(done) < len(steps))
+        # Ce qu'Iris n'a pas noté n'est pas prêt.
+        is_ready = len(done) == len(steps) and not actions.is_partly_read
+        self._ready.setVisible(can_put_away and is_ready)
+        self._hide_done.setVisible(can_put_away and not is_ready)
         if first_told is not None and self._was_thinking and not is_thinking:
             self._reveal(first_told)
+        elif is_dropped:
+            self._reveal(self._dropped)
         self._was_thinking = is_thinking
 
     def _show_top(self) -> None:
@@ -227,20 +233,35 @@ class AskPage(QWidget):
                 continue
             card = self._cards[step.id] = StepCard(self._theme, self._actions, step, self._now)
             card.rebuilt.connect(self._reorder.start)
+            # `place` ne compte que les cartes. `_show_dropped` remet la ligne à la sienne.
+            self._column.removeWidget(self._dropped)
             self._column.insertWidget(place, card)
             self._reorder.start()
             told.append(card)
         return told[0] if told else None
 
-    def _show_dropped(self, dropped: Sequence[Step]) -> None:
-        """Dit ce qui vient d'être retiré : l'IA a pu mal comprendre, le doigt glisser."""
+    def _show_dropped(self, dropped: Sequence[Step]) -> bool:
+        """Dit ce qui vient d'être retiré : l'IA a pu mal comprendre, le doigt glisser.
+
+        Returns:
+            Vrai si une fiche de plus vient de l'être.
+        """
         titles = ", ".join(title_of(step.action) for step in dropped)
         said = tr("Retiré : {titles}").format(titles=breakable(titles))
         self._gone.setText("\n".join(filter(None, (said, advice_about(dropped)))))
         if not dropped and _has_keyboard(self._dropped):
             # Voir `_remove`.
             self.setFocus()
+        ids = frozenset(step.id for step in dropped)
+        is_new, self._dropped_ids = not ids <= self._dropped_ids, ids
+        if dropped:
+            place = sum(step.id < min(ids) for step in self._actions.steps)
+            if self._column.indexOf(self._dropped) != place:
+                self._column.removeWidget(self._dropped)
+                self._column.insertWidget(place, self._dropped)
+                self._reorder.start()
         self._dropped.setVisible(bool(dropped))
+        return is_new
 
     def _remove(self, step_id: int) -> None:
         card = self._cards.pop(step_id)
@@ -254,20 +275,23 @@ class AskPage(QWidget):
 
     def _order_tabs(self) -> None:
         """Remet la touche Tab dans l'ordre de la page : Qt met les nouvelles cartes à la fin."""
-        cards = [self._cards[one.id] for one in self._actions.steps if one.id in self._cards]
-        parts = (self, self._top, self._blanks, self._dropped, *cards)
+        steps = self._actions.steps
+        shown: list[QWidget] = [self._cards[step.id] for step in steps if step.id in self._cards]
+        if (place := self._column.indexOf(self._dropped)) >= 0:
+            shown.insert(place, self._dropped)
+        parts = (self, self._top, self._blanks, *shown)
         stops = [stop for part in parts for stop in _tab_stops(part, is_alone=part is self)]
         for before, after in pairwise(stops):
             QWidget.setTabOrder(before, after)
 
-    def _reveal(self, card: StepCard, *, is_to_fill: bool = False) -> None:
+    def _reveal(self, part: QWidget, *, is_to_fill: bool = False) -> None:
         def show() -> None:
-            _scroll_to_top_of(card)
-            if is_to_fill:
-                card.start_filling()
+            _scroll_to_top_of(part)
+            if is_to_fill and isinstance(part, StepCard):
+                part.start_filling()
 
-        # Au tour de boucle suivant : la carte n'a pas encore sa hauteur.
-        QTimer.singleShot(0, card, show)
+        # Au tour de boucle suivant : ce morceau de page n'a pas encore sa hauteur.
+        QTimer.singleShot(0, part, show)
 
     # ─── Fiches remplies soi-même ─────────────────────────────────────────────
 
@@ -295,7 +319,9 @@ class AskPage(QWidget):
             self._reveal(self._cards[step_id], is_to_fill=True)
 
     def _build_dropped(self) -> QWidget:
-        box = QWidget()
+        # Sans parent, il s'ouvrirait comme une fenêtre.
+        box = QWidget(self._list)
+        box.hide()
         row = QHBoxLayout(box)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
@@ -528,10 +554,10 @@ class _RequestCard(Card):
 
     def _try(self, example: str) -> None:
         """Remplit le champ, sans envoyer : la personne change d'abord les noms et les dates."""
-        self._field.write(example)
-        self._on_edited()
         self.start_writing()
-        self._field.moveCursor(QTextCursor.MoveOperation.End)
+        # Comme si elle le tapait : Ctrl+Z ramène ce qui y était écrit.
+        self._field.selectAll()
+        self._field.insertPlainText(example)
 
     def _send(self) -> None:
         # La touche Entrée ne fait que ce que ferait le bouton (voir `_show_send`).
@@ -566,14 +592,14 @@ def _has_keyboard(part: QWidget) -> bool:
     return focused is not None and (part is focused or part.isAncestorOf(focused))
 
 
-def _scroll_to_top_of(card: QWidget) -> None:
+def _scroll_to_top_of(part: QWidget) -> None:
     """Montre une carte depuis son titre, si elle dépasse de l'écran."""
-    area = scroll_area_of(card)
+    area = scroll_area_of(part)
     if area is None or (page := area.widget()) is None:
         return
-    finish_layout(card)
-    top, bar = card.mapTo(page, QPoint()).y(), area.verticalScrollBar()
-    if top < bar.value() or top + card.height() > bar.value() + area.viewport().height():
+    finish_layout(part)
+    top, bar = part.mapTo(page, QPoint()).y(), area.verticalScrollBar()
+    if top < bar.value() or top + part.height() > bar.value() + area.viewport().height():
         bar.setValue(top - _GAP_PX)
 
 

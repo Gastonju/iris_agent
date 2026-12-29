@@ -31,6 +31,7 @@ from shared.actions import (
     StepStatus,
     Way,
     is_correctable,
+    is_filled,
     missing_fields,
 )
 from shared.i18n import tr
@@ -116,10 +117,10 @@ _TEXT_TO_COPY = (
     "appuies sur Envoyer."
 )
 _THEN_BOOKED = (
-    "Quand c'est réservé, complète ou corrige la fiche, puis dis-le ici : Iris le note dans ton "
-    "agenda."
+    "Quand c'est réservé, complète ou corrige la fiche, puis clique sur « C'est réservé » : Iris "
+    "le note dans ton agenda."
 )
-_THEN_SENT = "Ensuite, dis-le ici."
+_THEN_SENT = "Ensuite, clique ici sur « C'est envoyé »."
 _NOT_OPENED_DRAFT = (
     "Rien ne s'est ouvert : ce PC n'a pas trouvé d'appli pour ça. Choisis un autre moyen, ou "
     "réessaie."
@@ -320,6 +321,10 @@ class StepCard(QWidget):
             return
         action = self._fields.action
         missing = missing_fields(action, self._now())
+        if self._step.status is StepStatus.OPENED:
+            # Choisis sur la page ouverte. Rien ne les exige, mais l'agenda ne les dirait pas.
+            chosen_there = (Field.WHAT, Field.TIME)
+            missing += tuple(field for field in chosen_there if not is_filled(action, field))
         self._show_head(action)
         self._fields.mark(missing)
         if self._step.status is StepStatus.DRAFT:

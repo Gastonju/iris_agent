@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QHideEvent, QIcon
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -17,6 +17,8 @@ from shared.ui_theme import icons
 from shared.ui_theme.theme import Theme
 
 _ICON_PX = 16
+# Iris écoute, ou finit d'écrire ce qui a été dit : rien ne bouge entre les deux.
+_HEARING = (VoiceState.LISTENING, VoiceState.WRITING)
 # Textes sources en français, à traduire avec `tr()`.
 VOICE_TEXTS = {
     VoiceState.NOT_INSTALLED: (
@@ -54,6 +56,8 @@ class VoiceZone(QWidget):
         self._shown: VoiceState | None = None
         # Un échec pendant le téléchargement se répare en téléchargeant, pas en écoutant.
         self._was_downloading = False
+        # Reçoit le clavier quand le bouton choisi s'éteint : la touche Tab repart d'ici.
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._heard: QLabel | None = None
         self._progress: QWidget | None = None
         self._show()
@@ -92,7 +96,7 @@ class VoiceZone(QWidget):
             is_live = state is VoiceState.LISTENING
             color = self._theme.teal if is_live else self._theme.slate_600
             self._column.addWidget(make_paragraph(text, color, size=12, bold=is_live))
-        if state is VoiceState.LISTENING:
+        if state in _HEARING:
             self._heard = make_paragraph("", self._theme.slate_900)
             self._column.addWidget(self._heard)
         if state is VoiceState.DOWNLOADING:
@@ -107,8 +111,9 @@ class VoiceZone(QWidget):
             row.addStretch(1)
             self._column.addLayout(row)
         self._content = swap_widget(self._layout, self._content, content)
-        if had_focus and buttons:
-            buttons[0].setFocus()
+        if had_focus:
+            is_ready = bool(buttons) and buttons[0].isEnabled()
+            (buttons[0] if is_ready else self).setFocus()
         self.rebuilt.emit()
 
     def _build_progress(self) -> QWidget:
@@ -127,17 +132,18 @@ class VoiceZone(QWidget):
         voice = self._voice
         if state is VoiceState.NOT_INSTALLED:
             return [self._button(tr("Télécharger"), voice.download)]
-        if state in (VoiceState.DOWNLOADING, VoiceState.WRITING):
+        if state is VoiceState.DOWNLOADING:
             return [self._button(tr("Annuler"), voice.cancel)]
         if state in (VoiceState.READY, VoiceState.HEARD):
             speak = self._button(tr("Parler"), voice.listen)
             speak.setIcon(self._microphone())
             return [speak]
-        if state is VoiceState.LISTENING:
-            return [
-                self._button(tr("Terminer et envoyer"), voice.finish),
-                self._button(tr("Annuler"), voice.cancel),
-            ]
+        if state in _HEARING:
+            finish = self._button(tr("Terminer et envoyer"), voice.finish)
+            # Éteint, mais à sa place : au bout de 30 secondes, « Annuler » la prendrait, et un clic
+            # déjà parti effacerait tout ce qui vient d'être dit.
+            finish.setEnabled(state is VoiceState.LISTENING)
+            return [finish, self._button(tr("Annuler"), voice.cancel)]
         again = voice.download if self._was_downloading else voice.listen
         return [self._button(tr("Réessayer"), again)]
 
