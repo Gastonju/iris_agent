@@ -190,8 +190,13 @@ _MAYBE_OF_THE_OTHER = frozenset(
 )
 # Ceux-là sont toujours ceux de la personne. « Til konto », « IBAN / Konto-Nr. » ne le disent pas.
 OWN_ACCOUNT = frozenset(TITLES[ColumnRole.ACCOUNT]) - _MAYBE_OF_THE_OTHER
+# Ce que la personne peut dépenser, une moyenne ou une prévision : pas ce qu'elle a.
 NOT_THE_BALANCE = re.compile(
-    r"\b(?:available|disponible|disponibile|verfugbar\w*|rendelkezesre|dostupn\w*|dostepn\w*)\b"
+    r"\b(?:available|disponible|disponibile|disponivel|disponibel\w*|verfugbar\w*|rendelkezesre"
+    r"|dostupn\w*|dostepn\w*|beschikba\w*|tillganglig\w*|kaytettav\w*|vaba|pieejam\w*|autorisee?"
+    r"|average|mean|moyen\w*|medio|durchschnitt\w*|gemiddeld\w*|genomsnitt\w*"
+    r"|minim\w*|maxim\w*|massimo|mindest\w*"
+    r"|prevu\w*|previ[st]\w*|venir|projected|expected|forecast|voraussichtlich\w*)\b"
 )
 # Le solde d'avant l'opération, ou celui du début du mois répété sur chaque ligne.
 OPENING_TITLE = re.compile(
@@ -204,6 +209,8 @@ _OUT = (
     *("debit", "debits", "d", "dbit", "dr", "db", "debet", "deebet", "debito", "soll", "s", "af"),
     *("cargo", "debe", "dare", "out", "uscita", "sortie", "saida", "belastung", "withdrawal"),
     *("debiteur", "ausgang", "outflow", "outgoing", "terheles", "kiadas"),
+    # « 800.00 OD » : un découvert, chez les banques anglaises.
+    "od",
 )
 _IN = (
     *("credit", "credits", "c", "crdt", "cr", "kredit", "kreedit", "k", "credito", "haben", "h"),

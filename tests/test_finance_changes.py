@@ -440,6 +440,19 @@ def test_a_balance_that_follows_to_the_cent_is_a_proof() -> None:
     assert find_account(_with(twin), part) == ""
 
 
+def test_what_the_balance_does_not_count_yet_changes_nothing_to_the_proof() -> None:
+    lines = (found(date(2026, 12, 29), "A", "-10"), found(date(2026, 12, 29), "B", "-0.40"))
+    # 1 250,40 € moins A font 1 240,40 € : la banque n'a pas encore compté B.
+    part = StatementPart("", "EUR", lines, BalanceCheck.RIGHT, None, _D("1240.40"))
+    assert find_account(_LEDGER, part) == ""
+    part = replace(part, uncounted=_D("-0.40"), closing_day=lines[0].day)
+    assert find_account(_LEDGER, part) == "main"
+    known = replace(part, first_day=lines[0].day, last_day=lines[0].day)
+    (period,) = add_statement(Ledger(), statement(known), [_keep(known)]).accounts[0].known
+    # Son solde d'arrivée n'est pas celui du dernier jour : il ne prouverait rien de la suite.
+    assert (period.opening, period.closing) == (_D("1250.40"), None)
+
+
 def test_a_balance_of_zero_proves_nothing() -> None:
     empty = replace(_LEDGER, accounts=(replace(MAIN, balance=_D(0)), SAVINGS))
     part = StatementPart(

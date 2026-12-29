@@ -41,7 +41,8 @@ class Verdict:
     Attributes:
         check: Le contrôle.
         gap: De combien il est faux, toujours positif, `None` sinon.
-        closing: Solde d'arrivée, `None` si rien ne le dit.
+        closing: Solde d'arrivée, `None` si rien ne le dit : le dernier écrit. Les opérations plus
+            récentes, qui n'en ont pas, n'y sont pas encore comptées.
         is_newest_first: Le relevé commence par la fin. `None` si les soldes ne le disent pas.
     """
 
@@ -173,13 +174,14 @@ def _read(steps: Sequence[Step], is_newest_first: bool) -> _Reading | None:
     """Suit les soldes du plus ancien au plus récent.
 
     Returns:
-        `None` si le dernier manque, ou si trop d'opérations ne sont couvertes par aucun : celles
-        d'avant le premier solde ne se comparent à rien.
+        `None` si trop d'opérations ne sont couvertes par aucun : celles d'avant le premier solde ne
+        se comparent à rien, celles d'après le dernier non plus.
     """
     steps = steps[::-1] if is_newest_first else steps
     known = [at for at, step in enumerate(steps) if step.balance is not None]
-    if not known or known[-1] != len(steps) - 1 or 2 * (known[0] + 1) > len(steps):
+    if not known or 2 * (len(steps) - known[-1] + known[0]) > len(steps):
         return None
+    steps = steps[: known[-1] + 1]
     amounts = [step.amount for step in steps]
     balances = [step.balance or Decimal(0) for step in steps]
     opening = balances[known[0]] - _total(amounts[: known[0] + 1])
@@ -198,7 +200,8 @@ def _closing_of_any_order(steps: Sequence[Step]) -> Decimal | None:
     """
     before: Counter[Decimal] = Counter()
     after: Counter[Decimal] = Counter()
-    for step in steps:
+    known = [at for at, step in enumerate(steps) if step.balance is not None]
+    for step in steps[known[0] : known[-1] + 1]:
         if step.amount is None or step.balance is None:
             return None
         before[step.balance - step.amount] += 1

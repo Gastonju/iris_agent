@@ -132,7 +132,7 @@ class StatementPart:
         operations: Les opérations, de la plus ancienne à la plus récente.
         check: Le contrôle du solde.
         gap: De combien il est faux, `None` sauf si `check` vaut `WRONG`.
-        closing: Solde après la dernière opération, `None` si le relevé ne le dit pas.
+        closing: Solde d'arrivée, `None` si le relevé ne le dit pas.
         closing_day: Jour de ce solde.
         first_day: Premier jour dont ce relevé donne toutes les opérations, `None` s'il ne le dit
             pas.
@@ -140,6 +140,8 @@ class StatementPart:
         skipped: Opérations en attente, refusées ou annulées, laissées de côté.
         bank_ids: Empreintes du compte chez sa banque, si elle l'a donné elle-même (connexion
             directe). Vide pour un fichier.
+        uncounted: Somme des opérations que `closing` ne compte pas encore : les plus récentes n'ont
+            parfois pas de solde, et celles à venir n'en ont jamais.
     """
 
     name: str = field(repr=False)
@@ -153,6 +155,7 @@ class StatementPart:
     last_day: date | None = None
     skipped: int = 0
     bank_ids: tuple[str, ...] = field(default=(), repr=False)
+    uncounted: Decimal = field(default=Decimal(0), repr=False)
 
 
 class Known(StrEnum):

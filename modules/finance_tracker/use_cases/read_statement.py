@@ -264,31 +264,59 @@ def _part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> Stateme
 def _are_both_ends(part: StatementPart, sums: Set[Decimal]) -> bool:
     """Vrai si ces sommes ne sont que le solde de départ ou d'arrivée d'un compte."""
     closing = part.closing or Decimal(0)
-    moved = sum((line.amount or Decimal(0) for line in part.operations), Decimal(0))
+    moved = _total(line.amount for line in part.operations) - part.uncounted
     return sums <= {abs(closing), abs(closing - moved)}
+
+
+def _total(amounts: Iterable[Decimal | None]) -> Decimal:
+    return sum((amount for amount in amounts if amount is not None), Decimal(0))
 
 
 def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> StatementPart:
     """Range les opérations d'un compte de la plus ancienne à la plus récente, et les contrôle."""
-    lines = _with_signs(group.lines)
+    # Le solde d'un jour à venir n'est qu'une prévision.
+    lines = [
+        replace(line, balance=None) if _is_later(line.operation.day, today) else line
+        for line in _with_signs(group.lines)
+    ]
     verdict = _check_lines(lines)
     is_newest_first = verdict.is_newest_first
     if is_newest_first is None:
         is_newest_first = _seems_newest_first(lines)
     lines = lines[::-1] if is_newest_first else lines
-    days = [line.operation.day for line in lines if line.operation.day]
-    opening, closing = _both_ends(group, days, is_newest_first)
+    # Rang des opérations que le solde d'arrivée compte : jamais celles des jours à venir.
+    counted = [at for at, line in enumerate(lines) if not _is_later(line.operation.day, today)]
+    days = [day for at in counted if (day := lines[at].operation.day)]
+    opening, closing = _both_ends(group, days, is_newest_first, today)
     # Sans toutes les pages, le solde de la dernière ligne lue n'est peut-être pas le dernier.
     arrival = verdict.closing if group.is_whole else None
+    with_balance = [at for at in counted if lines[at].balance is not None]
     if arrival is None and closing is not None:
         arrival = closing.amount
-    amounts = [_amount(line) for line in lines]
+        if _is_later(closing.day, today):
+            # « Solde final au 31/12 », lu le 29 : la banque y compte tout ce qu'elle a écrit.
+            counted = list(range(len(lines)))
+    elif with_balance:
+        # Les plus récentes n'y sont pas encore comptées : leur banque n'a pas écrit leur solde.
+        counted = [at for at in counted if at <= with_balance[-1]]
+        if arrival is None and group.is_whole:
+            arrival = lines[with_balance[-1]].balance
+    amounts = [_amount(lines[at]) for at in counted]
     whole = check_both_ends(amounts, opening.amount if opening else None, arrival)
-    if verdict.check is BalanceCheck.IMPOSSIBLE or not group.is_whole:
+    is_sure = closing is not None and closing.amount == arrival
+    # Écrit juste au-dessus de la première opération, le solde de départ suffit.
+    is_sure |= any(found is opening and before is not None for found, before in group.balances)
+    # Seule sa place, en bas du tableau, dit qu'un « Solde » sans jour est celui de départ.
+    is_sure &= opening is not None and (opening.kind is LineKind.OPENING or opening.day is not None)
+    if (
+        verdict.check is BalanceCheck.IMPOSSIBLE
+        or not group.is_whole
+        or (is_sure and whole.check is BalanceCheck.WRONG)
+    ):
         verdict = whole
-    closing_day = max(days, default=None)
+    closing_day = max((day for at in counted if (day := lines[at].operation.day)), default=None)
     if closing is not None and closing.day and closing.amount == verdict.closing:
-        closing_day = closing.day
+        closing_day = min(closing.day, today)
     first_day, last_day = _known_days(days, opening, closing, group.periods, today)
     if not group.is_whole and verdict.check is not BalanceCheck.RIGHT:
         first_day = last_day = None
@@ -300,7 +328,14 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
     return StatementPart(
         name=key[0],
         currency=key[1],
-        operations=tuple(_in_order([_finish(line, proven, are_fees_sure) for line in lines])),
+        operations=tuple(
+            _in_order(
+                [
+                    _finish(line, proven if at in counted else set(), are_fees_sure)
+                    for at, line in enumerate(lines)
+                ]
+            )
+        ),
         check=verdict.check,
         gap=verdict.gap,
         closing=verdict.closing,
@@ -308,7 +343,12 @@ def _read_part(key: _Key, group: _Group, today: date, are_fees_sure: bool) -> St
         first_day=first_day,
         last_day=last_day,
         skipped=group.skipped,
+        uncounted=_total(map(_amount, lines)) - _total(amounts),
     )
+
+
+def _is_later(day: date | None, today: date) -> bool:
+    return day is not None and day > today
 
 
 def _known_days(
@@ -369,9 +409,13 @@ def _in_order(operations: Sequence[FoundOperation]) -> Iterable[FoundOperation]:
 
 
 def _both_ends(
-    group: _Group, days: Sequence[date], is_newest_first: bool
+    group: _Group, days: Sequence[date], is_newest_first: bool, today: date
 ) -> tuple[WrittenBalance | None, WrittenBalance | None]:
-    """Soldes de départ et d'arrivée, parmi ceux que le relevé écrit à part."""
+    """Soldes de départ et d'arrivée, parmi ceux que le relevé écrit à part.
+
+    Celui d'un jour à venir est sans doute une prévision, et un solde dit avec des mots inconnus
+    celui d'un autre compte : les autres passent avant.
+    """
     ends: dict[LineKind, list[WrittenBalance]] = {LineKind.OPENING: [], LineKind.CLOSING: []}
     # Plusieurs mois l'un sous l'autre : sans date, le premier départ et la dernière arrivée.
     for balance, before in reversed(group.balances) if is_newest_first else group.balances:
@@ -380,9 +424,21 @@ def _both_ends(
             kind = _end_of(balance, before, len(group.lines), days, is_newest_first)
         if kind in ends:
             ends[kind].append(balance)
-    opening = min(ends[LineKind.OPENING], key=lambda found: found.day or date.max, default=None)
     ends[LineKind.CLOSING].reverse()
-    closing = max(ends[LineKind.CLOSING], key=lambda found: found.day or date.min, default=None)
+
+    def doubt(found: WrittenBalance) -> tuple[bool, bool]:
+        return _is_later(found.day, today), not found.is_plain
+
+    opening = min(
+        ends[LineKind.OPENING],
+        key=lambda found: (doubt(found), found.day or date.max),
+        default=None,
+    )
+    closing = min(
+        ends[LineKind.CLOSING],
+        key=lambda found: (doubt(found), date.max - (found.day or date.min)),
+        default=None,
+    )
     return opening, closing
 
 

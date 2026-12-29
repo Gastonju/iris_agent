@@ -226,7 +226,7 @@ def _opening(part: StatementPart) -> tuple[Decimal, date] | None:
     is_whole = len(amounts) == len(part.operations) and part.check is not BalanceCheck.WRONG
     if part.closing is None or not days or not is_whole:
         return None
-    opening = part.closing - sum(amounts, Decimal(0))
+    opening = part.closing - sum(amounts, Decimal(0)) + part.uncounted
     return (opening, days[0]) if opening else None
 
 
@@ -261,7 +261,9 @@ def _open_account(
         account = replace(account, balance=part.closing, balance_day=day)
     if part.first_day and part.last_day:
         opening, _day = _opening(part) or (None, None)
-        period = Period(part.first_day, part.last_day, opening, part.closing)
+        # Sans elles, ce n'est pas le solde du dernier jour.
+        closing = None if part.uncounted else part.closing
+        period = Period(part.first_day, part.last_day, opening, closing)
         account = add_known_days(account, period)
     if is_new:
         return replace(ledger, accounts=(*ledger.accounts, account)), account

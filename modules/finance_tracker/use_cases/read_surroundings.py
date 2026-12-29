@@ -33,6 +33,7 @@ class LineKind(Enum):
     BALANCE = auto()
     # Un solde ou un total, ou une opération qui porte ce nom.
     MAYBE_BALANCE = auto()
+    # Un total, ou un solde qui n'est pas celui du compte : rien à en retenir.
     TOTAL = auto()
 
 
@@ -148,7 +149,7 @@ _DATE = re.compile(
 _NOT_IN_A_DAY = re.compile(rf"(?<=\d){_ORDINAL}\b|\bde\b", re.IGNORECASE)
 # Un nombre à la fin d'une phrase n'est une somme qu'avec des décimales ou une devise.
 _SUM_AT_THE_END = re.compile(
-    r"([-−+(]?\s*\d[\d\s.,'’]*[.,]\d{2,3}\)?\s*(?:€|£|\$|[A-Z]{3}|euros?)?"
+    r"([-−+(]?\s*\d[\d\s.,'’]*[.,]\d{2,3}\)?\s*(?:€|£|\$|[A-Z]{3}|euros?|[CD]R|O/?D)?"
     r"|[-−+(]?\s*\d[\d\s.,'’]*\s*(?:€|£|\$|[A-Z]{3}|euros?))\s*-?\s*$"
 )
 
@@ -161,11 +162,14 @@ class WrittenBalance:
         kind: De départ, d'arrivée, ou sans le dire.
         amount: Son montant.
         day: Son jour, `None` s'il n'est pas écrit.
+        is_plain: Faux s'il est dit avec d'autres mots : « Solde livret A » n'est peut-être pas
+            celui de ce compte.
     """
 
     kind: LineKind
     amount: Decimal = field(repr=False)
     day: date | None
+    is_plain: bool = True
 
 
 @dataclass(frozen=True)
@@ -230,6 +234,9 @@ def kind_of_line(text: str, is_dated: bool) -> LineKind | None:
         if not is_dated or words & _MOVEMENTS:
             return LineKind.TOTAL
         return None if is_a_lone_total(text) else LineKind.MAYBE_BALANCE
+    others = set(filter(NOT_THE_BALANCE.search, words))
+    if others and words & _ANY_BALANCE and words - others <= _IN_A_BALANCE:
+        return LineKind.TOTAL
     if is_dated and words & _ANY_BALANCE and words <= _ALSO_AN_OPERATION and without_date == text:
         return LineKind.MAYBE_BALANCE
     return _kind_of_balance(words) if words <= _IN_A_BALANCE else None
@@ -402,5 +409,6 @@ def balance_in(line: Row, habits: Habits, usual_day: date | None) -> WrittenBala
         days = (*_days_in(text, habits), *(read_day(cell, habits) for cell in after))
         day = next((day for day in days if day), usual_day)
         is_owed = words & _OWED or words >= {"notre", "faveur"}
-        return WrittenBalance(kind, -abs(amount) if is_owed else amount, day)
+        is_plain = {word for word in words if not word[0].isdigit()} <= _IN_A_BALANCE
+        return WrittenBalance(kind, -abs(amount) if is_owed else amount, day, is_plain)
     return None

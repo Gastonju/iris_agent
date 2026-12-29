@@ -31,8 +31,8 @@ _LETTERS_AND_DIGITS = re.compile(r"[^\W_]+")
 _MOST_LETTERS_OF_A_TIME = 6
 # Un numéro de compte peut ressembler à une date : « 15361128 ».
 _FIRST_YEAR = 1970
-# « 12.50 DR », « 12,50 S » : le sens est écrit derrière le nombre.
-_SIDE_AFTER = re.compile(r"\d\s*([A-Za-z]{1,6})\W*$")
+# « 12.50 DR », « 12,50 S », « 12.50 O/D » : le sens est écrit derrière le nombre.
+_SIDE_AFTER = re.compile(r"\d\s*([A-Za-z]{1,6}|[Oo]/[Dd])\W*$")
 _SIGNS = {"+": 1, "-": -1, "−": -1}
 # « ="0001234" » ou « '0001234 » : ainsi, Excel garde les zéros du début.
 _FORMULA = re.compile(r'="([^"]*)"|\'(\d\S*)')
@@ -89,10 +89,8 @@ def read_sum(cell: Cell, habits: Habits) -> Decimal | None:
         habits: Comment cette colonne écrit ses nombres.
     """
     amount = habits.exact(cell)
-    if amount and isinstance(cell, str) and (found := _SIDE_AFTER.search(cell)):
-        side = SIDES.get(found[1].lower())
-        return amount if side is None else abs(amount) * side
-    return amount
+    side = _side_after(cell) if amount else None
+    return amount if amount is None or side is None else abs(amount) * side
 
 
 def has_written_sign(cell: Cell) -> bool:
@@ -101,10 +99,12 @@ def has_written_sign(cell: Cell) -> bool:
     Args:
         cell: La cellule.
     """
-    if not isinstance(cell, str):
-        return False
-    found = _SIDE_AFTER.search(cell)
-    return cell.startswith("+") or (found is not None and found[1].lower() in SIDES)
+    return isinstance(cell, str) and (cell.startswith("+") or _side_after(cell) is not None)
+
+
+def _side_after(cell: Cell) -> int | None:
+    found = _SIDE_AFTER.search(cell) if isinstance(cell, str) else None
+    return SIDES.get(found[1].replace("/", "").lower()) if found else None
 
 
 def read_side(cell: Cell) -> int | None:
