@@ -1380,6 +1380,13 @@ class TestAccounts:
         assert "Aucune opération pour l'instant" in said and "Solde" not in said
         assert "Tout effacer" in button_texts(screen)
 
+    def test_what_is_kept_is_true_even_with_a_connected_bank(self) -> None:
+        """Ses réponses passent par un service : « rien ne quitte jamais ce PC » serait faux."""
+        finance = two_months()
+        FakeConnection(finance, connected())
+        said = shown_text(open_screen(finance, "Comptes"))
+        assert "Tes données\nCe qu'Iris garde reste sur ce PC, dans un fichier que lui seul" in said
+
     def test_the_total_says_its_day_or_that_there_are_several(self) -> None:
         saved = replace(SAVINGS, balance=Decimal("3000.00"), balance_day=date(2026, 12, 28))
         said = shown_text(open_screen(two_months(accounts=(MAIN, saved)), "Comptes"))
