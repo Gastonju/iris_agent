@@ -26,7 +26,7 @@ _FEWEST_PRICES = 60
 OLDEST_NEIGHBOUR = timedelta(days=7)
 _BET_WINDOW = timedelta(days=365)
 # Trois jours à la fois : en Europe, une action américaine ne s'échange pas tous les jours.
-_STEP_DAYS = 3
+STEP_DAYS = 3
 _LONGEST_STEP = timedelta(days=12)
 _FEWEST_STEPS = 30
 
@@ -151,11 +151,12 @@ def moves_together(first: SharePrices, second: SharePrices) -> float | None:
         return None
 
 
-def recent_moves(shares: Sequence[SharePrices]) -> list[tuple[float, ...]] | None:
+def recent_moves(shares: Sequence[SharePrices], skipped: int = 0) -> list[tuple[float, ...]] | None:
     """Variations de plusieurs actions sur un an, toujours entre les mêmes jours.
 
     Args:
         shares: Cours bruts et sauts de prix de chacune.
+        skipped: Voir `common_steps`.
 
     Returns:
         Pour chaque pas de trois jours connus de toutes, la variation de chacune. `None` s'il y a
@@ -164,20 +165,25 @@ def recent_moves(shares: Sequence[SharePrices]) -> list[tuple[float, ...]] | Non
     series = [dict(known) for share in shares if (known := _comparable(*share, _BET_WINDOW))]
     if len(series) < len(shares):
         return None
-    steps = common_steps(series)
+    steps = common_steps(series, skipped)
     return steps if len(steps) >= _FEWEST_STEPS else None
 
 
-def common_steps(series: Sequence[Mapping[date, float]]) -> list[tuple[float, ...]]:
+def common_steps(
+    series: Sequence[Mapping[date, float]], skipped: int = 0
+) -> list[tuple[float, ...]]:
     """Variations de plusieurs prix entre les mêmes jours, du plus ancien au plus récent.
 
     Args:
         series: Prix comparables d'un bout à l'autre, par jour.
+        skipped: Derniers jours laissés de côté. Il y a `STEP_DAYS` façons de découper la même
+            période, de 0 à `STEP_DAYS - 1`.
 
     Returns:
         Pour chaque pas de trois jours connus de tous, la variation de chacun.
     """
-    days = sorted(set.intersection(*(set(prices) for prices in series)))[::-1][::_STEP_DAYS][::-1]
+    common = sorted(set.intersection(*(set(prices) for prices in series)), reverse=True)
+    days = common[skipped::STEP_DAYS][::-1]
     return [
         tuple(math.log(prices[after] / prices[before]) for prices in series)
         for before, after in zip(days, days[1:], strict=False)

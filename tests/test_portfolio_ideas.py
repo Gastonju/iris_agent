@@ -557,10 +557,11 @@ class TestBets:
             for back, day in zip(reversed(range(len(days))), days, strict=True)
         }
 
-    def _moves(self, seed: int) -> list[float]:
-        """Variations sur un an, trois jours à la fois en remontant depuis le dernier."""
+    def _moves(self, seed: int, skipped: int) -> list[float]:
+        """Variations sur un an, trois jours à la fois, sans les tout derniers jours."""
         year = [p for day, p in self._closes(seed).items() if day >= LAST_DAY - timedelta(365)]
-        return [math.log(after / before) for before, after in pairwise(year[::-3][::-1])]
+        kept = year[::-1][skipped::3][::-1]
+        return [math.log(after / before) for before, after in pairwise(kept)]
 
     def test_twins_are_one_bet_and_strangers_are_as_many_as_they_are(self) -> None:
         assert count_bets([(self._closes(1), ())] * 8) == 1.0
@@ -569,12 +570,27 @@ class TestBets:
 
     def test_two_shares_follow_the_written_formula(self) -> None:
         """Leurs mouvements chacune de son côté, face à ceux d'un même montant mis sur les deux."""
-        one, other = self._moves(1), self._moves(7)
-        both = [(first + second) / 2 for first, second in zip(one, other, strict=True)]
-        apart = (statistics.pstdev(one) + statistics.pstdev(other)) / 2
-        expected = (apart / statistics.pstdev(both)) ** 2
+        cuts = [(self._moves(1, skipped), self._moves(7, skipped)) for skipped in range(3)]
+
+        def spread(share: float) -> float:
+            """Écart-type d'un mélange, une moyenne des trois façons de découper l'année."""
+            mixes = [
+                [share * a + (1 - share) * b for a, b in zip(*cut, strict=True)] for cut in cuts
+            ]
+            return math.sqrt(statistics.fmean(statistics.pvariance(mix) for mix in mixes))
+
+        expected = ((spread(1) + spread(0)) / 2 / spread(0.5)) ** 2
         assert 1.2 < expected < 1.8
         assert count_bets([(self._closes(seed), ()) for seed in (1, 7)]) == round(expected, 1)
+
+    def test_the_figure_does_not_jump_from_one_day_to_the_next(self) -> None:
+        """Avec une seule façon de découper l'année, il passait de 1,5 à 1,9 le lendemain."""
+        shares = [self._closes(seed) for seed in (1, 7)]
+        found = {
+            count_bets([({d: p for d, p in s.items() if d <= last}, ()) for s in shares])
+            for last in (LAST_DAY - timedelta(back) for back in range(7))
+        }
+        assert found == {1.7}
 
     def test_prices_that_cannot_be_compared_give_no_figure(self) -> None:
         known = (self._closes(1), ())

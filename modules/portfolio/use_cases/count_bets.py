@@ -10,13 +10,16 @@ import math
 import statistics
 from collections.abc import Sequence
 
-from modules.portfolio.use_cases.follow_prices import SharePrices, recent_moves
+from modules.portfolio.use_cases.follow_prices import STEP_DAYS, SharePrices, recent_moves
 
 _Matrix = list[list[float]]
 
 
 def count_bets(shares: Sequence[SharePrices]) -> float | None:
     """Compte les paris différents d'un même montant mis sur chaque action, sur un an.
+
+    L'année se découpe en pas de trois jours de trois façons, qui comptent autant : avec une seule,
+    le chiffre sauterait d'un jour à l'autre sans que rien n'ait changé.
 
     Args:
         shares: Cours bruts et sauts de prix de chacune.
@@ -27,11 +30,15 @@ def count_bets(shares: Sequence[SharePrices]) -> float | None:
     """
     if len(shares) < 2:
         return None
-    moves = recent_moves(shares)
-    if moves is None:
+    cuts = [recent_moves(shares, skipped) for skipped in range(STEP_DAYS)]
+    spreads = [steady_covariance([*zip(*moves, strict=True)]) for moves in cuts if moves]
+    if len(spreads) < len(cuts):
         return None
-    weights = [1 / len(shares)] * len(shares)
-    return split_risk(weights, steady_covariance([*zip(*moves, strict=True)]))[1]
+    spread = [
+        [statistics.fmean(cells) for cells in zip(*rows, strict=True)]
+        for rows in zip(*spreads, strict=True)
+    ]
+    return split_risk([1 / len(shares)] * len(shares), spread)[1]
 
 
 def steady_covariance(returns: Sequence[Sequence[float]]) -> _Matrix:
