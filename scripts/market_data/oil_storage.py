@@ -19,7 +19,7 @@ NOTICE = "Petroleum stocks: U.S. Energy Information Administration."
 _URL = f"https://{HOST}/wpsr/psw01.2.xlsx"
 # Bien plus que le fichier de décembre 2026 : 794 Ko, et une feuille de 2 311 lignes.
 _MAX_BYTES = 5_000_000
-_LIMITS = Limits(sheet_bytes=20_000_000, rows=10_000, cells=200_000, parts_of_a_row=10_000)
+_LIMITS = Limits(opened_bytes=20_000_000, rows=10_000, cells=200_000, parts_of_a_row=10_000)
 _SHEET = "Data 1"
 # Début de la ligne des codes. L'agence déplace ses colonnes : seul leur code les désigne.
 _CODES = "Sourcekey"

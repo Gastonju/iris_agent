@@ -308,7 +308,7 @@ def test_a_workbook_far_too_big_is_refused(monkeypatch: pytest.MonkeyPatch, read
     content = _workbook(_rows(_columns()))
     assert read(content)
     limits = oil_storage._LIMITS
-    for smaller in (replace(limits, sheet_bytes=1_000), replace(limits, rows=10)):
+    for smaller in (replace(limits, opened_bytes=1_000), replace(limits, rows=10)):
         monkeypatch.setattr(oil_storage, "_LIMITS", smaller)
         with pytest.raises(ValueError, match="illisible"):
             read(content)

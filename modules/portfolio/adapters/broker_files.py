@@ -18,7 +18,7 @@ from shared.pdf_text.pdf_file import PdfError, PdfProblem, read_pdf
 
 SUFFIXES = (".csv", ".txt", ".tsv", ".xlsx", ".pdf")
 _LARGEST_FILE = 20_000_000
-_LARGEST_SHEET = 50_000_000
+_LARGEST_WORKBOOK = 50_000_000
 _MOST_ROWS = 50_000
 # Un classeur de 30 Ko peut se déplier en millions de cellules vides.
 _MOST_CELLS = 1_000_000
@@ -92,5 +92,5 @@ def _read_pdf(path: Path) -> list[list[Cell]]:
 
 def _read_workbook(path: Path) -> list[list[Cell]]:
     """Lit toutes les feuilles d'un classeur Excel, l'une après l'autre."""
-    limits = Limits(_LARGEST_SHEET, _MOST_ROWS, _MOST_CELLS, _MOST_PARTS_OF_A_ROW)
+    limits = Limits(_LARGEST_WORKBOOK, _MOST_ROWS, _MOST_CELLS, _MOST_PARTS_OF_A_ROW)
     return read_workbook(path, limits)

@@ -37,6 +37,8 @@ _DATE_FORMATS = frozenset((*range(14, 18), 22))
 _DATE_LETTERS = re.compile(r"[dy]", re.IGNORECASE)
 # Sans crochet à l'intérieur : cherchée jusqu'au bout pour chacun, la fin prendrait des heures.
 _NOT_A_FORMAT = re.compile(r'"[^"]*"|\[[^\[\]]*\]|\\.')
+# Bien plus long qu'un vrai format. Étudier d'un coup un texte de 49 Mo figerait la fenêtre.
+_LONGEST_FORMAT = 1_000
 # Les seules qu'Excel écrit. Rien ne borne ce que les autres déplient d'un coup.
 _COMPRESSIONS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 
@@ -46,13 +48,14 @@ class Limits:
     """Au-delà de l'une de ces limites, le classeur est refusé en entier.
 
     Attributes:
-        sheet_bytes: Taille d'une feuille une fois ouverte.
+        opened_bytes: Taille du classeur une fois ouvert. Le texte de ses cellules ne la dépasse pas
+            non plus : écrit une seule fois, il peut être montré par des milliers d'entre elles.
         rows: Lignes lues, toutes feuilles réunies.
         cells: Cellules lues. Un classeur de 30 Ko peut se déplier en millions de cellules vides.
         parts_of_a_row: Éléments XML d'une seule ligne.
     """
 
-    sheet_bytes: int
+    opened_bytes: int
     rows: int
     cells: int
     parts_of_a_row: int
@@ -71,7 +74,10 @@ def read_workbook(file: Path | IO[bytes], limits: Limits, sheet: str = "") -> li
     """
     try:
         with zipfile.ZipFile(file) as book:
-            names = book.namelist()
+            if sum(part.file_size for part in book.infolist()) > limits.opened_bytes:
+                raise BrokerFileError(FileProblem.TOO_BIG)
+            # Le même nom peut y être dix mille fois.
+            names = {*book.namelist()}
             texts = _shared_texts(book, limits) if "xl/sharedStrings.xml" in names else []
             dates = _date_styles(book, limits) if "xl/styles.xml" in names else frozenset()
             sheets = sorted(name for name in names if name.startswith("xl/worksheets/sheet"))
@@ -127,7 +133,7 @@ def _elements(
     """Éléments de cette sorte, l'un après l'autre : chacun est oublié avant le suivant."""
     parts = 0
     # Sans définitions, il ne reste rien à détourner : ni entité externe, ni bombe d'entités.
-    content = io.StringIO(_safe_xml(book, name, limits))
+    content = io.StringIO(_safe_xml(book, name))
     for _, element in ElementTree.iterparse(content):  # noqa: S314  # nosec B314
         parts += 1
         if parts > limits.parts_of_a_row:
@@ -138,16 +144,13 @@ def _elements(
             parts = 0
 
 
-def _safe_xml(book: zipfile.ZipFile, name: str, limits: Limits) -> str:
+def _safe_xml(book: zipfile.ZipFile, name: str) -> str:
     """Une partie du classeur, sans rien de caché.
 
     Raises:
-        BrokerFileError: Elle est trop grosse.
         ValueError: Elle contient des définitions, ou n'est pas écrite comme Excel l'écrit.
     """
     part = book.getinfo(name)
-    if part.file_size > limits.sheet_bytes:
-        raise BrokerFileError(FileProblem.TOO_BIG)
     with book.open(part) as file:
         if part.compress_type not in _COMPRESSIONS:
             raise ValueError("compression inattendue")
@@ -173,7 +176,9 @@ def _date_styles(book: zipfile.ZipFile, limits: Limits) -> frozenset[int]:
     custom = {
         int(known.get("numFmtId", "0"))
         for known in _elements(book, "xl/styles.xml", "numFmt", limits)
-        if _DATE_LETTERS.search(_NOT_A_FORMAT.sub("", known.get("formatCode", "")))
+        if _DATE_LETTERS.search(
+            _NOT_A_FORMAT.sub("", known.get("formatCode", "")[:_LONGEST_FORMAT])
+        )
     }
     formats = next(_elements(book, "xl/styles.xml", "cellXfs", limits), ())
     return frozenset(
@@ -189,7 +194,7 @@ def _sheet_rows(
     dates: frozenset[int],
     limits: Limits,
 ) -> Iterator[list[Cell]]:
-    count = 0
+    count = letters = 0
     for row in rows:
         cells: list[Cell] = []
         count += len(row)
@@ -202,6 +207,9 @@ def _sheet_rows(
                 break
             cells.extend("" for _ in range(index - len(cells)))
             cells.append(_cell(cell, texts, dates))
+        letters += sum(len(cell) for cell in cells if isinstance(cell, str))
+        if letters > limits.opened_bytes:
+            raise BrokerFileError(FileProblem.TOO_BIG)
         yield cells
 
 
