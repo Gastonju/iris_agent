@@ -22,6 +22,7 @@ from modules.portfolio.entities.idea import (
     Listing,
     Market,
     Obstacle,
+    SalesForecast,
     SearchSteps,
     Theme,
     TradedPrice,
@@ -180,6 +181,7 @@ class TestFacts:
         assert found.fall == pytest.approx(-0.4, abs=0.04)
         assert found.year_change == pytest.approx(found.price / year_ago - 1)
         assert found.year_change is not None and found.year_change > 0.4
+        assert found.arguments[-1] == Argument(Doubt.STILL_HIGH, found.year_change)
 
     def test_the_change_over_a_year_is_exact_or_unknown(self) -> None:
         split = PriceJump(date(2026, 4, 1), date(2026, 4, 2), Verdict.SPLIT, 2.0)
@@ -203,36 +205,96 @@ class TestPrice:
     # Chaque trimestre : 20 M$ encaissés, 5 M$ d'équipements, 12 M$ de bénéfice.
     _RICHER = {"capex": 5 * _M, "net_income": 12 * _M}
 
-    def _paid(self, price: str, **changes: object) -> Idea:
-        history = prepare_history(
-            filed_years(*({"revenue": sales * _M} for sales in (480, 400, 360, 300))),
-            filed_quarters(
-                *(
-                    {
-                        **self._RICHER,
-                        "revenue": sales * _M,
-                        "operating_profit": sales * _M * 0.2,
-                        "operating_cash_flow": 20 * _M,
-                        "diluted_shares": 10 * _M,
-                        "assets": 1_000 * _M,
-                        "goodwill": 50 * _M,
-                    }
-                    for sales in (160, 150, 140, 130, 100, 100, 100, 100, 80)
-                )
-            ),
-            TODAY,
+    def _history(self, cash_of_the_past: float = 0.05, **figures: float | None) -> StatementHistory:
+        """Une marge et un argent libre de 5 % des ventes par le passé, bien plus hauts ce jour."""
+        past = (
+            {
+                "revenue": sales * _M,
+                "operating_profit": sales * _M * 0.05,
+                "operating_cash_flow": sales * _M * cash_of_the_past,
+                "capex": 0.0,
+            }
+            for sales in (400, 360, 300)
         )
-        found = candidate(history=history, quote=quoted(price, one_share=True), **changes)
+        # La dernière année est la somme de ses quatre trimestres, sinon elle est écartée.
+        latest = {
+            "revenue": 430 * _M,
+            "operating_profit": 86 * _M,
+            "operating_cash_flow": 80 * _M,
+            "capex": 20 * _M,
+        }
+        steady = {
+            **self._RICHER,
+            "operating_cash_flow": 20 * _M,
+            "diluted_shares": 10 * _M,
+            "assets": 1_000 * _M,
+            "goodwill": 50 * _M,
+            **figures,
+        }
+        known = {name: value for name, value in steady.items() if value is not None}
+        quarters = (
+            {**known, "revenue": sales * _M, "operating_profit": sales * _M * 0.2}
+            for sales in (160, 150, 140, 130, 100, 100, 100, 100, 80)
+        )
+        return prepare_history(filed_years(latest, *past), filed_quarters(*quarters), TODAY)
+
+    def _paid(self, price: str, history: StatementHistory | None = None, **changes: object) -> Idea:
+        """Idée d'une société dont l'action a ce prix."""
+        base = candidate(history=history or self._history(), quote=quoted(price, one_share=True))
+        found = replace(base, **changes)  # type: ignore[arg-type]
         return find_ideas([found], TODAY, quote_rates=RateBook((), {})).ideas[0]
+
+    def test_an_unusual_year_is_said(self) -> None:
+        # Le dernier exercice entier, 60 M$ sur 430 M$ de ventes, face aux trois d'avant.
+        assert self._paid("120").unusual_cash == pytest.approx(60 / 430 / 0.05)
+        ordinary = self._paid("120", self._history(cash_of_the_past=0.1))
+        assert ordinary.unusual_cash is None and ordinary.needed_growth is not None
+
+    def test_without_its_free_cash_its_earnings_are_used(self) -> None:
+        found = self._paid("120", self._history(capex=None))
+        assert found.is_from_profit and not self._paid("120").is_from_profit
+        assert found.free_cash_flow is None
+        # L'action vaut vingt-cinq fois ses bénéfices d'un an.
+        assert found.needed_growth is not None
+        assert price_of_cash(found.needed_growth, 0.09) == pytest.approx(25)
+
+    def test_what_was_done_is_known_without_a_price(self) -> None:
+        priced, unpriced = self._paid("120"), self._paid("120", quote=None)
+        assert unpriced.needed_growth is None and priced.needed_growth is not None
+        assert unpriced.actual_growth == priced.actual_growth is not None
+        assert unpriced.actual_years == priced.actual_years == 3
 
     def test_the_card_says_the_same_as_the_company_sheet(self) -> None:
         found = self._paid("120")
         assert found.net_margin == pytest.approx(12 / 160)
         assert found.free_cash_flow == 60 * _M
+        assert found.twelve_months_end == found.period_end
         assert found.cash_yield == pytest.approx(60 / 1_200)
         # L'action vaut vingt fois l'argent libre d'un an : la croissance trouvée doit le redonner.
         assert found.needed_growth is not None
         assert price_of_cash(found.needed_growth, 0.09) == pytest.approx(20)
+
+    def test_everything_known_becomes_an_argument(self) -> None:
+        """Le code du métier, l'annonce, les marges et les salaires arrivent jusqu'aux arguments."""
+        found = self._paid(
+            "400",
+            self._history(stock_compensation=8 * _M),
+            sic="3334",
+            announcements=_said(
+                "For the fourth quarter of 2026, the Company expects total revenue to be in the "
+                "range of $150 million to $155 million."
+            ),
+        )
+        assert found.forecast == SalesForecast(150 * _M, 155 * _M, 130 * _M)
+        assert found.least_growth == pytest.approx(150 / 130 - 1)
+        assert [argument.doubt for argument in found.arguments] == [
+            Doubt.DEMANDING_PRICE,
+            Doubt.GUIDED_SLOWDOWN,
+            Doubt.COMMODITY_PRICE,
+            Doubt.PEAK_MARGIN,
+            Doubt.UNKNOWN_CAUSE,
+            Doubt.PAID_IN_SHARES,
+        ]
 
     def test_a_dearer_share_assumes_more(self) -> None:
         cheap, dear = self._paid("120"), self._paid("400")
@@ -243,7 +305,7 @@ class TestPrice:
     def test_without_a_sure_price_nothing_is_guessed(self) -> None:
         found = self._paid("120")
         unknown = _only(candidate())
-        assert (unknown.cash_yield, unknown.needed_growth, unknown.actual_years) == (None,) * 3
+        assert (unknown.cash_yield, unknown.needed_growth) == (None, None)
         assert found.net_margin is not None and unknown.net_margin is None
 
     def test_what_the_middle_share_did_meanwhile(self) -> None:
@@ -255,6 +317,35 @@ class TestPrice:
         (found,) = find_ideas([candidate(), *others], TODAY).ideas
         assert found.market_change == 0.0
         (found,) = find_ideas([candidate(), *others[:-1]], TODAY).ideas
+        assert found.market_change is None
+
+    def test_the_others_are_measured_between_the_same_two_days(self) -> None:
+        since = _only(candidate()).high_day
+        steps = {
+            day: replace(price, close=90.0 if day < since or day == LAST_DAY else 100.0)
+            for day, price in prices().items()
+        }
+        others = [
+            candidate(str(n), listings=(Listing(f"T{n}", APPLE, steps),)) for n in range(2, 52)
+        ]
+        (found,) = find_ideas([candidate(), *others], TODAY).ideas
+        assert found.market_change == pytest.approx(-0.1)
+
+    def test_a_price_that_jumped_for_no_known_reason_is_left_out(self) -> None:
+        """Une action divisée sans qu'on le sache n'a pas perdu la moitié de sa valeur."""
+        whole = {day: replace(price, close=100.0) for day, price in prices().items()}
+        split = {
+            day: replace(price, close=50.0 if day > date(2026, 10, 9) else 100.0)
+            for day, price in prices().items()
+        }
+        others = [
+            candidate(str(n), listings=(Listing(f"T{n}", APPLE, whole if n < 51 else split),))
+            for n in range(2, 52)
+        ]
+        # Avec celle de l'idée, il reste cinquante actions, puis quarante-neuf.
+        (found,) = find_ideas([candidate(), *others], TODAY).ideas
+        assert found.market_change == 0.0
+        (found,) = find_ideas([candidate(), *others[1:]], TODAY).ideas
         assert found.market_change is None
 
 

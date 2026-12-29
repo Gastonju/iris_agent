@@ -32,6 +32,7 @@ from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.i18n.company_texts import COMPANY_TEXTS
 from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import ideas_page
+from shared.launcher.charts import Bar
 from shared.launcher.country_names import country_name
 from shared.launcher.home_window import (
     MARKET_DATA_TITLE,
@@ -137,12 +138,12 @@ class TestIdeaCard:
             DISCLAIMER,
             "Company Inc.",
             "Est-ce que ça vend ?\n+60 %\nde ventes sur un an\nTrimestre d'avant\n+50 %\n"
-            "Dernier trimestre\n+60 %\nPrévu\ninconnu\n"
+            "Dernier trimestre\n+60 %\nSa prévision\ninconnu\n"
             "160 M USD au trimestre fini le 30 septembre 2026",
             "Est-ce que ça rapporte ?\n20,0 %\nde marge opérationnelle\nUn an plus tôt\n18,0 %\n"
             "Dernier trimestre\n20,0 %\nMarge nette : inconnue\nArgent libre : inconnu\n",
             "Combien ça coûte ?\ninconnu\nde croissance supposée pendant dix ans\n"
-            "Supposé par son prix\ninconnu\nRéalisé\ninconnu\nArgent libre : inconnu, face au prix",
+            "Iris n'a pas de quoi faire ce calcul avec certitude.\nQu'a fait l'action ?",
             "Qu'a fait l'action ?\n−40 %\ndepuis le 30 septembre 2026\nCette action\n−40 %\n"
             "Toutes les sociétés\ninconnu\nL'action sur un an : +20 %\n"
             "De 100,00 € à 60,00 €, le 24 décembre 2026",
@@ -179,19 +180,60 @@ class TestIdeaCard:
         page = _page(module)
         said = shown_text(page)
         parts = (
-            "Prévu\n+21 à +26 %\n",
+            "Sa prévision\n+21 à +26 %\n",
             "Marge nette : 8,4 %\nArgent libre : 104 M USD par an\n",
             "Combien ça coûte ?\n21 % par an\nde croissance supposée pendant dix ans\n"
             "Supposé par son prix\n21 %\nRéalisé par an sur cinq ans\n8 %\n",
             "Argent libre : 1,7 % du prix. Prêter dix ans à l'État américain rapporte 5,0 %.",
             "Toutes les sociétés\n−3 %\n",
-            "Des ventes sous 278 M USD (+21 %), le bas de sa propre prévision. Comptes attendus",
+            "Des ventes sous 278 M USD (+21 %) au prochain trimestre, le bas de sa propre "
+            "prévision. Comptes attendus",
         )
         places = [said.find(text) for text in parts]
         assert -1 not in places and places == sorted(places), places
         # Le taux de l'État vient d'une autre source : ses mentions vont avec lui.
         assert all(notice in said for notice in module.economy_notices)
         assert "9 % par an à ce prix" in told_text(page)
+
+    def test_a_threshold_is_not_rounded_away(self, make: Make) -> None:
+        """À 1,43 milliard de ventes, « sous 1,4 » dirait le contraire du bilan."""
+        found = idea(revenue=1_479e6, forecast=SalesForecast(1_450e6, 1_530e6, 1_033e6))
+        said = shown_text(_page(make(ideas=(found,))))
+        assert "Des ventes sous 1,45 Md USD (+40 %)" in said
+        assert "1,48 Md USD au trimestre fini" in said
+
+    def test_a_price_that_assumes_a_fall_is_not_a_bargain(self, make: Make) -> None:
+        cheap = idea(needed_growth=-0.22, actual_growth=0.14, actual_years=5)
+        said = shown_text(_page(make(ideas=(cheap,))))
+        assert "−22 % par an" in said
+        assert "Son prix suppose que ce qu'elle gagne va baisser" in said
+        assert "Argent libre face au prix : inconnu" in said
+        dear = replace(cheap, needed_growth=0.22)
+        assert "va baisser" not in shown_text(_page(make(ideas=(dear,))))
+
+    def test_what_makes_the_assumed_growth_doubtful_is_said(self, make: Make) -> None:
+        """Les mêmes réserves que dans la fiche de la société, sans avoir à l'ouvrir."""
+        found = idea(needed_growth=0.02, unusual_cash=2.81, is_from_profit=True)
+        said = shown_text(_page(make(ideas=(found,))))
+        assert "sa part d'argent libre vaut 2,8 fois son habitude cette année" in said
+        assert "Calculé sur ses bénéfices" in said
+        plain = shown_text(_page(make(ideas=(idea(needed_growth=0.02),))))
+        assert "son habitude cette année" not in plain and "ses bénéfices :" not in plain
+
+    def test_a_forecast_is_drawn_up_to_its_top(self, make: Make) -> None:
+        found = idea(growth=0.5, growth_before=0.2, forecast=SalesForecast(140, 160, 100))
+        page = _page(make(ideas=(found,)))
+        assert [round(bar._share, 2) for bar in page.findChildren(Bar)][:3] == [0.33, 0.83, 1.0]
+
+    def test_a_year_that_is_not_the_latest_says_its_date(self, make: Make) -> None:
+        """S'il manque un trimestre, le calcul part du dernier exercice : neuf mois d'écart."""
+        known = idea(free_cash_flow=8_552e6, cash_yield=0.036, needed_growth=0.1)
+        late = replace(known, twelve_months_end=date(2026, 1, 30))
+        said = shown_text(_page(make(ideas=(late,))))
+        assert "Argent libre : 8,6 Md USD par an, au 30 janvier 2026" in said
+        assert "D'après ses comptes au 30 janvier 2026, les derniers d'une année entière." in said
+        current = replace(known, twelve_months_end=known.period_end)
+        assert "une année entière" not in shown_text(_page(make(ideas=(current,))))
 
     def test_four_arguments_at_most_the_strongest_first(self, make: Make) -> None:
         doubts = (Doubt.REBOUND, Doubt.UNPAID_SALES, Doubt.PILING_STOCKS, Doubt.HEAVY_DEBT)
@@ -219,7 +261,7 @@ class TestIdeaCard:
 
     def test_the_bars_of_the_four_questions_stay_side_by_side(self, make: Make) -> None:
         """Une ligne de plus au-dessus d'un seul dessin le décalerait des autres."""
-        page = _page(make())
+        page = _page(make(ideas=(idea(needed_growth=0.2, actual_growth=0.1, actual_years=5),)))
         for label in page.findChildren(QLabel):
             # Sans police installée, un texte n'a aucune hauteur, et rien ne pourrait se décaler.
             label.setMinimumHeight(20)
@@ -399,7 +441,7 @@ class TestIdeaFromAbroad:
         said = shown_text(_page(make(ideas=(proven_idea(),))))
         for text in (
             "Allemagne",
-            "Semestre d'avant\n+50 %\nDernier semestre\n+60 %\nPrévu\ninconnu\n"
+            "Semestre d'avant\n+50 %\nDernier semestre\n+60 %\nSa prévision\ninconnu\n"
             "160 M EUR au semestre fini le 30 juin 2026",
             "Marge nette : inconnue\nArgent libre : inconnu\nGains exceptionnels compris.",
             "Combien ça coûte ?\ninconnu",
@@ -464,8 +506,8 @@ class TestIdeaFromAbroad:
             "par an sur cinq ans.",
         ),
         (Argument(Doubt.GUIDED_SLOWDOWN, 0.26), "ralentissement : +21 à +26 %, après +60 %."),
-        (Argument(Doubt.PEAK_MARGIN, 1.84), "vaut 1,8 fois son niveau habituel"),
-        (Argument(Doubt.PAID_IN_SHARES, 0.37), "en actions : 37 % de l'argent"),
+        (Argument(Doubt.PEAK_MARGIN, 1.84), "sur douze mois vaut 1,8 fois son niveau habituel"),
+        (Argument(Doubt.PAID_IN_SHARES, 0.37), "l'équivalent de 37 % de l'argent"),
         (Argument(Doubt.STILL_HIGH, 0.23), "qu'il y a un an (+23 %) :"),
     ],
 )
@@ -853,13 +895,13 @@ def test_the_page_in_english_in_every_theme(make: Make, theme_name: str) -> None
         "Share price over a year: +20%\nFrom €100.00 to €60.00, on 24 December 2026",
         "20.0%\noperating margin\nA year earlier\n18.0%",
         "What does it cost?\n50% a year\ngrowth assumed for ten years\nAssumed by its price\n50%\n"
-        "Achieved a year over three years\n12%",
-        "Sales below 1.3bn USD (+30%), the bottom of its own forecast.",
+        "Achieved per year over three years\n12%",
+        "Sales below 1.30bn USD (+30%) next quarter, the bottom of its own forecast.",
         "Accounts expected around 4 February 2027, by about 30 March 2027 at the latest.",
         "What has fallen is the price buyers are willing to pay.",
         "4 companies, but the equivalent of 1.2 bets: they rise and fall together.",
         "Is it selling?\n+60%\nin sales over a year",
-        "Forecast\n+30 to +35%\n1.2bn USD in the quarter ended 30 September 2026",
+        "Its forecast\n+30 to +35%\n1.20bn USD in the quarter ended 30 September 2026",
         "36 / 106\ncompanies did better, a year later, than a fund",
         "Iris is not a financial adviser.",
         "Based on its accounts of 5 November 2026",

@@ -42,9 +42,10 @@ from modules.portfolio.entities.idea import (
 from modules.portfolio.entities.listed_company import ListedCompany
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
+from scripts.market_data import __main__ as night_job
 from scripts.market_data import datasets, ideas
 from scripts.market_data.publish import read_json, write_json
-from scripts.market_data.run_report import SourceReport
+from scripts.market_data.run_report import SourceReport, Status
 from tests._companies import RATES, quote
 from tests._ideas import (
     APPLE,
@@ -280,6 +281,10 @@ class TestTracking:
         assert replace(promised, next_growth=0.39, least_growth=None).held is True
         assert promised.held is None
 
+    def test_sales_right_at_the_bottom_of_the_forecast_hold(self) -> None:
+        """Le même chiffre, calculé de deux façons, n'est pas en dessous de lui-même."""
+        assert tracked(least_growth=0.1 + 0.2, next_growth=0.3).held is True
+
     def test_the_forecast_replaces_half_the_growth(self) -> None:
         assert idea(growth=0.6).least_growth == 0.3
         told = idea(growth=0.6, forecast=SalesForecast(145, 150, 100))
@@ -414,7 +419,7 @@ class TestFile:
             del old["ideas"][0][name]
         del old["tracked"][0]["least_growth"]
         assert read_stop(content, TODAY) is None
-        expected = book(ideas=(idea(**dict.fromkeys(NEW_FIELDS)),), bets=None)
+        expected = book(ideas=(idea(**NEW_FIELDS),), bets=None)
         assert read_books(content, TODAY) == {Currency.EURO: expected}
 
     @pytest.mark.parametrize("stopped_on", ["2027-01-01", "hier", 3, True])
@@ -426,7 +431,7 @@ class TestFile:
     def test_first_version_keeps_every_idea(self) -> None:
         """Les idées publiées avant la recherche hors des États-Unis restent dans le bilan."""
         answered = tracked("2", next_period_end=LAST_DAY, next_growth=0.4)
-        before = idea(**dict.fromkeys(NEW_FIELDS))
+        before = idea(**NEW_FIELDS)
         now = book(tracked=(tracked(), answered), ideas=(before,))
         old = first_version(now)
         assert read_books(old, TODAY) == {Currency.EURO: now}
@@ -467,6 +472,9 @@ class TestFile:
             # Les durées que la page sait dire : un, trois ou cinq ans.
             ("actual_years", None),
             ("actual_years", 4),
+            # La page n'a pas de mots pour une durée sans croissance.
+            ("actual_growth", None),
+            ("twelve_months_end", "2026-12-27"),
             ("forecast", {"low": 130.0, "high": 120.0, "year_ago": 100.0}),
             ("forecast", {"low": 0.0, "high": 120.0, "year_ago": 100.0}),
             ("forecast", {"low": 120.0, "high": 130.0, "year_ago": 0.0}),
@@ -669,6 +677,22 @@ class TestNight:
         found, _ = self._prepare(night)
         # 60 M$ d'argent libre par an, et dix millions d'actions à 75 $.
         assert found.ideas[0].cash_yield == pytest.approx(60 / 750)
+
+    def test_the_sheets_are_ready_before_the_ideas(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """La nuit ne reprend pas le répertoire de la veille : avant lui, aucun prix n'est connu."""
+        steps: list[str] = []
+        for name in [name for name in vars(night_job) if name.startswith("_update_")]:
+            monkeypatch.setattr(night_job, name, lambda *_, _name=name: steps.append(_name))
+        monkeypatch.setattr(night_job, "_read_rates", lambda _: {})
+        monkeypatch.setattr(night_job, "_prepare_release", lambda *_: None)
+        monkeypatch.setattr(night_job, "overall_status", lambda _: Status.SUCCESS)
+        monkeypatch.setattr(night_job._Night, "attempt", lambda *_: None)
+        monkeypatch.setattr("sys.argv", ["market_data", str(tmp_path)])
+        night_job.main()
+        wanted = ["_update_trends", "_update_company_files", "_update_ideas", "_update_news"]
+        assert [step for step in steps if step in wanted] == wanted
 
     def test_a_damaged_directory_stops_the_search(self, night: Path) -> None:
         _json(night, "company-directory.json.gz", {"version": 1})

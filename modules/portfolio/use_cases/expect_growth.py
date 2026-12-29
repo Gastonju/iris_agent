@@ -64,6 +64,18 @@ def price_of_cash(growth: float, wanted: float) -> float:
     return first_years + later
 
 
+def past_growth(metrics: Mapping[str, Metric]) -> tuple[float, int] | None:
+    """Croissance annuelle des ventes, et sa durée en années : la plus longue connue.
+
+    Args:
+        metrics: Indicateurs de la société sur douze mois, par identifiant.
+    """
+    for name, years in _ACTUAL_GROWTH:
+        if (known := metrics.get(name)) is not None and known.value is not None:
+            return float(known.value), years
+    return None
+
+
 def _from_cash(metrics: Mapping[str, Metric], business: BusinessType) -> Expectation:
     if business is BusinessType.REAL_ESTATE:
         return Expectation(Method.CASH, reason=NoExpectation.PROPERTY)
@@ -84,14 +96,7 @@ def _from_cash(metrics: Mapping[str, Metric], business: BusinessType) -> Expecta
     )
     if len(cases) < len(WANTED):
         return Expectation(method, reason=NoExpectation.OUT_OF_RANGE)
-    actual, years = next(
-        (
-            (float(known.value), years)
-            for name, years in _ACTUAL_GROWTH
-            if (known := metrics.get(name)) is not None and known.value is not None
-        ),
-        (None, 1),
-    )
+    actual, years = past_growth(metrics) or (None, 1)
     return Expectation(method, cases, actual, years)
 
 

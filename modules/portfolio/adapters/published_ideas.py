@@ -31,7 +31,7 @@ from modules.portfolio.use_cases.identify_theme import identify_theme
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 2
 # Ce que les éditions précédentes ne disaient pas de chaque idée.
-_NEW_FIELDS = dict.fromkeys(
+_NEW_FIELDS = {"is_from_profit": False} | dict.fromkeys(
     (
         "traded_a_day",
         "year_change",
@@ -39,7 +39,9 @@ _NEW_FIELDS = dict.fromkeys(
         "net_margin",
         "free_cash_flow",
         "cash_yield",
+        "twelve_months_end",
         "needed_growth",
+        "unusual_cash",
         "actual_growth",
         "actual_years",
         "forecast",
@@ -198,6 +200,8 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
         "montant impossible",
     )
     _check_figures(idea)
+    twelve_months = idea.twelve_months_end
+    require(twelve_months is None or twelve_months <= book.searched_on, "dates dans le désordre")
     expected = idea.next_accounts_expected
     require(
         expected is None or book.searched_on < expected <= idea.next_accounts_by,
@@ -214,7 +218,12 @@ def _check_figures(idea: Idea) -> None:
     """Un argument dont la phrase cite un chiffre doit l'avoir."""
     known = {argument.doubt: argument.value for argument in idea.arguments}
     require(not any(known[doubt] is None for doubt in _WITH_FIGURE & known.keys()), "sans chiffre")
-    require(idea.actual_growth is None or idea.actual_years in GROWTH_SPANS, "durée inconnue")
+    require(
+        idea.actual_years in GROWTH_SPANS
+        if idea.actual_growth is not None
+        else idea.actual_years is None,
+        "durée inconnue",
+    )
     if Doubt.DEMANDING_PRICE in known:
         require(idea.needed_growth is not None, "sans chiffre")
         require(idea.actual_growth is not None, "sans chiffre")

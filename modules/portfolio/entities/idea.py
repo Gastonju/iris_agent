@@ -107,6 +107,10 @@ _VAGUE_DOUBTS = frozenset(
 )
 
 
+# Sans cette marge, l'arrondi du calcul ferait échouer des ventes tombées juste sur le seuil.
+_ROUNDING = 1e-9
+
+
 @dataclass(frozen=True)
 class Argument:
     """Un argument contre une idée, et le chiffre qui le porte. `None` s'il n'en a pas."""
@@ -270,8 +274,14 @@ class Idea:
         free_cash_flow: Argent resté sur douze mois une fois payés les équipements, dans la devise
             des ventes.
         cash_yield: Ce même argent, en part de ce que vaut la société en bourse.
+        twelve_months_end: Dernier jour des douze mois d'où viennent ces deux chiffres et
+            `needed_growth`. Bien avant `period_end` s'il manque un trimestre : c'est alors le
+            dernier exercice.
         needed_growth: Croissance annuelle que son prix suppose, dix ans de suite, pour gagner
             9 % par an : la même que dans sa fiche (voir `Expectation.needed`).
+        is_from_profit: Vrai si cette croissance part de ses bénéfices, faute d'argent libre connu.
+        unusual_cash: Part de ses ventes devenue de l'argent libre, comparée à son habitude : 2 si
+            elle est deux fois plus haute. `None` aussi si l'année est ordinaire.
         actual_growth: Croissance annuelle de ses ventes, sur `actual_years` ans.
         actual_years: Nombre d'années de cette croissance.
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
@@ -313,7 +323,10 @@ class Idea:
     net_margin: float | None = None
     free_cash_flow: float | None = None
     cash_yield: float | None = None
+    twelve_months_end: date | None = None
     needed_growth: float | None = None
+    is_from_profit: bool = False
+    unusual_cash: float | None = None
     actual_growth: float | None = None
     actual_years: int | None = None
     forecast: SalesForecast | None = None
@@ -430,7 +443,7 @@ class TrackedIdea:
         if self.next_growth is None:
             return None
         least = self.growth / 2 if self.least_growth is None else self.least_growth
-        return self.next_growth >= least
+        return self.next_growth >= least - _ROUNDING
 
     @property
     def is_too_early(self) -> bool:

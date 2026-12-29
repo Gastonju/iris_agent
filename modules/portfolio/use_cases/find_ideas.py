@@ -27,12 +27,14 @@ from modules.portfolio.entities.idea import (
     SearchSteps,
 )
 from modules.portfolio.entities.metric import Metric
+from modules.portfolio.entities.price_story import Method
 from modules.portfolio.entities.profile import CompanyRecord, FinancialProfile
 from modules.portfolio.entities.rate_book import RateBook
 from modules.portfolio.entities.statement import Statement, StatementHistory
 from modules.portfolio.use_cases.build_financial_profile import build_financial_profile
 from modules.portfolio.use_cases.calculate_metrics import yearly_growth
 from modules.portfolio.use_cases.count_bets import count_bets
+from modules.portfolio.use_cases.expect_growth import past_growth
 from modules.portfolio.use_cases.explain_price import closes_the_year, next_report
 from modules.portfolio.use_cases.find_doubts import find_doubts
 from modules.portfolio.use_cases.find_obstacles import (
@@ -289,11 +291,12 @@ def _falls_by_sector(companies: Iterable[_Priced]) -> dict[str, float]:
 
 
 def _usual_change(companies: Sequence[_Priced], since: date, until: date) -> float | None:
-    """Ce que l'action du milieu a fait entre deux jours, sans celles dont le prix a mal sauté."""
+    """Ce que l'action du milieu a fait entre deux jours.
+
+    Les sociétés dont le prix a sauté sans raison connue ont déjà été écartées par `_read_price`.
+    """
     gains = [
-        gain.value
-        for company in companies
-        if (gain := measure_gain(*company.prices, since, until)) and not gain.is_worst_case
+        gain.value for company in companies if (gain := measure_gain(*company.prices, since, until))
     ]
     return statistics.median(gains) if len(gains) >= _FEWEST_COMPANIES else None
 
@@ -351,7 +354,8 @@ def _describe(
     whole_year = _figures(profile.metrics if profile else ())
     of_period = _figures(profile.quarter_metrics if profile else ())
     price = profile.expectation if profile else None
-    actual = price.actual if price else None
+    # Lue à part : elle reste connue quand le prix ne se lit pas.
+    done = past_growth({m.definition.id: m for m in profile.metrics}) if profile else None
     return Idea(
         company=candidate.company,
         name=candidate.name,
@@ -395,9 +399,12 @@ def _describe(
         net_margin=of_period.get("net_margin"),
         free_cash_flow=whole_year.get("free_cash_flow"),
         cash_yield=whole_year.get("free_cash_flow_yield"),
+        twelve_months_end=profile.statement.end if profile else None,
         needed_growth=price.needed if price else None,
-        actual_growth=actual,
-        actual_years=price.actual_years if price and actual is not None else None,
+        is_from_profit=price is not None and price.method is Method.PROFIT,
+        unusual_cash=price.unusual if price else None,
+        actual_growth=done[0] if done else None,
+        actual_years=done[1] if done else None,
         forecast=forecast,
         market_change=market_change,
     )

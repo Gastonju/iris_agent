@@ -216,8 +216,23 @@ class IdeaItem(Protocol):
         ...
 
     @property
+    def twelve_months_end(self) -> date | None:
+        """Dernier jour des douze mois dont viennent cet argent et la croissance supposée."""
+        ...
+
+    @property
     def needed_growth(self) -> float | None:
         """Croissance annuelle que son prix suppose, dix ans de suite, comme dans sa fiche."""
+        ...
+
+    @property
+    def is_from_profit(self) -> bool:
+        """Elle part de ses bénéfices, faute d'argent libre connu."""
+        ...
+
+    @property
+    def unusual_cash(self) -> float | None:
+        """Son argent libre, en nombre de fois son habitude, si l'année est inhabituelle."""
         ...
 
     @property
