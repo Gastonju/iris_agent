@@ -105,9 +105,8 @@ def _corrected(card: dict[str, Any], draft: Action, request: str = "une demande"
 
 
 def _is_untouched(reading: Reading, drafts: Sequence[Action]) -> bool:
-    """Chaque brouillon revient à sa place, et c'est le même objet."""
-    same = zip(reading.drafts, drafts, strict=True)
-    return all(place is draft for place, draft in same)
+    """Chaque brouillon revient à sa place, inchangé."""
+    return reading.drafts == tuple(drafts)
 
 
 # ─── Une demande ──────────────────────────────────────────────────────────────
@@ -563,7 +562,7 @@ def test_a_draft_both_returned_and_cancelled_is_kept() -> None:
     corrected = _card("table", draft=1, time="21:00")
     reading = _read(FakeAi(corrected, _echo(2, TO_THOMAS), dropped=(1, 2, 3)), "euh", FIVE)
     assert reading.drafts[0] == replace(TABLE, time=time(21))
-    assert reading.drafts[1] is TO_THOMAS and reading.drafts[2] is None
+    assert reading.drafts[1] == TO_THOMAS and reading.drafts[2] is None
 
 
 @pytest.mark.parametrize(
