@@ -20,13 +20,17 @@ from modules.finance_tracker.use_cases.column_contents import (
     contents_of,
 )
 from modules.finance_tracker.use_cases.column_titles import (
+    A_CURRENCY,
+    AN_ACCOUNT,
     CATEGORY,
     DETAILS,
     FOREIGN,
     MAYBE_A_SIDE,
+    NOT_MONEY,
     NOT_THE_BALANCE,
     OPENING_TITLE,
     OTHER_PARTY,
+    RATE_OR_FEE,
     TITLES,
     VALUE_DAY,
 )
@@ -52,6 +56,12 @@ def find_roles(titles: Row, rows: Sequence[Row]) -> Roles:
     plain = [_LAST_NUMBER.sub("", simple_text(str(title))) for title in titles]
     contents = contents_of(len(titles), rows)
     found: dict[int, ColumnRole] = {}
+    # À côté de la somme d'origine, celle qui est dans la devise du compte passe avant toute autre.
+    of_the_account = [title if _in_account_currency(title) else "" for title in plain]
+    for role in (ColumnRole.AMOUNT, ColumnRole.CURRENCY):
+        index = _column_of(role, TITLES[role], of_the_account, contents, found, is_exact=False)
+        if index is not None:
+            found[index] = role
     for is_exact in (True, False):
         for role, words in TITLES.items():
             if role in found.values() or (role in _EXACT_ONLY and not is_exact):
@@ -61,6 +71,7 @@ def find_roles(titles: Row, rows: Sequence[Row]) -> Roles:
                 found[index] = role
     _add_sums_left(found, plain, contents)
     _keep_one_way_to_read_sums(found, plain, contents)
+    _drop_the_currency_of_purchases(found, plain, contents)
     _add_texts_left(found, plain, contents)
     return tuple(found.get(index, ColumnRole.IGNORED) for index in range(len(titles)))
 
@@ -143,11 +154,16 @@ def _may_be(role: ColumnRole, title: str) -> bool:
         NOT_THE_BALANCE.search(title) or OPENING_TITLE.search(title)
     ):
         return False
-    if role in (ColumnRole.DEBIT, ColumnRole.CREDIT) and _names_both_sides(title):
-        return False
+    if role in (ColumnRole.DEBIT, ColumnRole.CREDIT):
+        if _names_both_sides(title) or (title not in _DEBIT | _CREDIT and NOT_MONEY.search(title)):
+            return False
     if role in SUMS or role is ColumnRole.CURRENCY:
-        return not FOREIGN.search(title)
+        return _in_account_currency(title) or not FOREIGN.search(title)
     return role is not ColumnRole.ACCOUNT or not OTHER_PARTY.search(title)
+
+
+def _in_account_currency(title: str) -> bool:
+    return bool(A_CURRENCY.search(title) and AN_ACCOUNT.search(title))
 
 
 def _names_both_sides(title: str) -> bool:
@@ -161,10 +177,13 @@ def _add_sums_left(
     """Ajoute la date de valeur s'il n'y en a pas d'autre, et ce qui dit le montant autrement."""
     free = [index for index, title in enumerate(titles) if title and index not in found]
     if ColumnRole.DAY not in found.values():
-        days = (at for at in free if VALUE_DAY.search(titles[at]))
-        suited = (at for at in days if contents[at].suit(ColumnRole.DAY, titles[at]))
-        if (day := next(suited, None)) is not None:
-            found[day] = ColumnRole.DAY
+        of_value = [at for at in free if VALUE_DAY.search(titles[at])]
+        of_value = [at for at in of_value if contents[at].suit(ColumnRole.DAY, titles[at])]
+        # « Bu-Tag », puis « Wert » : la seule autre colonne de jours est celle de l'opération. S'il
+        # y en a deux, la personne choisit.
+        others = [at for at in free if at not in of_value and contents[at].has_days]
+        if len(others) < 2 and (days := others or of_value):
+            found[days[0]] = ColumnRole.DAY
     if not any(role in found.values() for role in MONEY):
         # « Débit/Crédit » : un seul montant, avec son signe.
         both = (at for at in free if _names_both_sides(titles[at]) and contents[at].has_sums)
@@ -184,7 +203,10 @@ def _add_sums_left(
 def _keep_one_way_to_read_sums(
     found: dict[int, ColumnRole], titles: Sequence[str], contents: Sequence[Contents]
 ) -> None:
-    """Des banques écrivent chaque somme deux fois : signée, puis au débit ou au crédit."""
+    """Des banques écrivent chaque somme deux fois : signée, puis au débit ou au crédit.
+
+    Un débit sans crédit à côté d'un montant n'est pas de l'argent : c'est le montant qui compte.
+    """
     by_role = {role: index for index, role in found.items()}
     signed = by_role.get(ColumnRole.AMOUNT)
     if signed is None:
@@ -196,8 +218,34 @@ def _keep_one_way_to_read_sums(
     if not split:
         return
     has_sign = ColumnRole.SIDE in by_role or contents[signed].has_a_negative_sum
-    for index in split if has_sign else [signed]:
+    for index in split if has_sign or len(split) == 1 else [signed]:
         found[index] = ColumnRole.IGNORED
+
+
+def _drop_the_currency_of_purchases(
+    found: dict[int, ColumnRole], titles: Sequence[str], contents: Sequence[Contents]
+) -> None:
+    """Oublie la devise de chaque achat, écrite à côté de sa somme d'origine.
+
+    « SEK ; 0,00 ; -52,40 », puis « USD ; 5,20 ; -54,10 » : les couronnes ont payé les deux.
+    """
+    at = next((at for at, role in found.items() if role is ColumnRole.CURRENCY), None)
+    if at is None or _in_account_currency(titles[at]):
+        return
+    foreign = [
+        contents[other]
+        for other, title in enumerate(titles)
+        if FOREIGN.search(title)
+        and not (_in_account_currency(title) or RATE_OR_FEE.search(title))
+        and contents[other].cells
+    ]
+    if any(column.has_currencies for column in foreign):
+        # « Devise d'origine » est à côté : celle-ci est donc celle du compte.
+        return
+    codes = contents[at].cells
+    for column in foreign:
+        if column.has_sums and (len(set(codes)) > 1 or len(column.cells) == len(codes)):
+            found[at] = ColumnRole.IGNORED
 
 
 def _worth_as_a_label(title: str, column: Contents) -> tuple[bool, tuple[int, int]]:

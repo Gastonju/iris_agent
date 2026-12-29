@@ -320,8 +320,12 @@ class _Reader:
     def _account(self, row: Row, at: int) -> tuple[str, str | None]:
         """Compte et devise d'une ligne."""
         name = next(map(read_text, self._cells(row, ColumnRole.ACCOUNT)), self._name)
-        written = next(map(currency_in_column, self._cells(row, ColumnRole.CURRENCY)), None)
-        if written is None and not self._columns[ColumnRole.CURRENCY]:
+        codes = [cell for cell in self._cells(row, ColumnRole.CURRENCY) if not is_blank(cell)]
+        if codes:
+            # « $ » est le signe d'une vingtaine de monnaies : la personne dira laquelle.
+            return name, currency_in_column(codes[0])
+        written = None
+        if not self._columns[ColumnRole.CURRENCY]:
             cells = self._cells(row, *MONEY)
             written = next(filter(None, map(currency_in_title, cells)), None)
         return name, written or self._currency or None

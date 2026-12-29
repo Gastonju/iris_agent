@@ -20,7 +20,8 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("date de transaction", "date de la transaction", "date transaction", "transaction date"),
         *("trans date", "started date", "date de debut", "startdatum", "trade date"),
         *("fecha operacion", "fecha de operacion"),
-        *("fecha de la operacion", "f operacion", "data operazione", "data operacao"),
+        *("fecha de la operacion", "f operacion", "fecha operativa", "f operativa", "f oper"),
+        *("data operazione", "data operacao"),
         *("data da operacao", "data operacji", "data transakcji", "transaktionsdatum"),
         *("tranzakcio datuma", "datum provedeni", "islem tarihi"),
         *("transaktionsdag", "transactiedatum", "umsatzdatum", "kuupaev", "date", "datum", "jour"),
@@ -35,6 +36,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
     ColumnRole.SIDE: (
         *("sens", "sens de l operation", "debit ou credit", "debit credit indicator"),
         *("credit debit indicator", "direction", "d c", "c d", "dc", "s h", "cr dr", "dr cr"),
+        "d a",
     ),
     ColumnRole.BALANCE: (
         *("solde", "solde apres operation", "running balance", "running bal", "balance"),
@@ -79,6 +81,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("devise", "devise du compte", "currency", "currency code", "ccy", "wahrung", "waehrung"),
         *("whg", "monnaie", "monn", "devizanem", "devizaneme", "penznem", "para birimi"),
         *("divisa", "moneda", "valuta", "valuuta", "munt", "muntsoort", "moeda", "waluta", "mena"),
+        *("valutacode", "valuta code"),
     ),
     ColumnRole.STATUS: (
         *("statut", "status", "state", "etat", "estado", "stato", "olek", "info"),
@@ -93,6 +96,8 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("account number", "account no", "iban bban", "kontonummer", "konto", "iban"),
         *("szamlaszam", "cislo uctu"),
         *("account name", "account label", "accountlabel", "nom du compte", "kontoname"),
+        *("bank account", "compte bancaire", "nom de compte", "cuenta bancaria", "bankrekening"),
+        *("kontobezeichnung", "nome conto", "nome da conta", "nazwa rachunku"),
         # Une même application range plusieurs comptes dans un fichier.
         *("product", "produit", "producto", "prodotto", "produto", "produkt"),
     ),
@@ -151,19 +156,40 @@ VALUE_DAY = re.compile(r"\b(?:valeur|val|value|valut\w*|wert\w*|valor|vaartus\w*
 FOREIGN = re.compile(
     r"\b(?:orig\w*|foreign|local|instructed|exchange|change|etranger\w*|en devises?|contre valeur"
     r"|ursprung\w*|fremd\w*|oorspr\w*|extranjer\w*|ester[oai]|francs|puvodni|eredeti"
-    r"|oryginaln\w*)\b"
+    r"|oryginaln\w*|utl|utland\w*|valutabel\w*)\b"
+)
+# « Exchange rate », « Frais de change » : écrits partout, ils ne disent rien de la devise.
+RATE_OR_FEE = re.compile(r"\b(?:rate|taux|fees?|frais|commissions?)\b")
+# « Montant en devise du compte », « Kwota w walucie rachunku » : les deux mots ensemble disent la
+# devise du compte, même à côté de la somme d'origine.
+AN_ACCOUNT = re.compile(
+    r"\b(?:compte|account|rachunku|uctu|cuenta|conto|conta|rekening|konto|szamla)\b"
+)
+A_CURRENCY = re.compile(
+    r"\b(?:devise|currency|waluta|walucie|mena|mene|divisa|moneda|valuta|moeda|wahrung|penznem)\b"
+)
+# « Credit Card », « Available Credit » : ces mots-là parlent d'une carte ou d'une limite, pas de
+# l'argent reçu.
+NOT_MONEY = re.compile(
+    r"\b(?:card|carte|cartes|carta|cartao|tarjeta|karte|karta|kort|kaart|kartya"
+    r"|ref|reference|referenz|referentie|referencia|riferimento|no|nr|num\w*|id|code|type|typ|tipo"
+    r"|available|disponib\w*|disponivel|verfugbar\w*|limit\w*|plafond|line|ligne|linea"
+    r"|iban|account|compte|konto|cuenta|conto|conta|rekening)\b"
 )
 # Le compte de l'autre, pas celui de la personne.
 OTHER_PARTY = re.compile(
     r"\b(?:tegenrekening|tegenpartij|contrepartie|counter ?party|partner|payee|payer|beneficiar\w*"
     r"|beneficiaire|saaja|maksja|empfanger|zahlungsbeteiligter|destinat\w*|recipient|sender"
-    r"|gegenkonto|contrapart\w*|contropart\w*|protiuc\w*|kontrahent\w*|ellenoldali)\b"
+    r"|gegenkonto|contrapart\w*|contropart\w*|protiuc\w*|protistran\w*|kontrahent\w*"
+    r"|ellenoldali)\b"
 )
 # « Account number » est celui de la personne chez une banque, celui du bénéficiaire chez l'autre.
-MAYBE_OF_THE_OTHER = frozenset(
+_MAYBE_OF_THE_OTHER = frozenset(
     {"account number", "account no", "iban", "iban bban", "kontonummer", "konto", "szamlaszam"}
     | {"cislo uctu"}
 )
+# Ceux-là sont toujours ceux de la personne. « Til konto », « IBAN / Konto-Nr. » ne le disent pas.
+OWN_ACCOUNT = frozenset(TITLES[ColumnRole.ACCOUNT]) - _MAYBE_OF_THE_OTHER
 NOT_THE_BALANCE = re.compile(
     r"\b(?:available|disponible|disponibile|verfugbar\w*|rendelkezesre|dostupn\w*|dostepn\w*)\b"
 )
@@ -181,7 +207,8 @@ _OUT = (
 )
 _IN = (
     *("credit", "credits", "c", "crdt", "cr", "kredit", "kreedit", "k", "credito", "haben", "h"),
-    *("abono", "haber", "avere", "in", "entrata", "entree", "entrada", "gutschrift", "deposit"),
+    *("abono", "haber", "avere", "a", "in", "entrata", "entree", "entrada", "gutschrift"),
+    "deposit",
     *("bij", "crediteur", "eingang", "inflow", "incoming", "jovairas", "bevetel"),
 )
 # Ce que chaque mot d'une colonne de sens dit du montant : il sort (-1), ou il entre (1).

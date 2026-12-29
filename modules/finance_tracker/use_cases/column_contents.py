@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 
 from modules.finance_tracker.entities.bank_statement import ColumnRole
-from modules.finance_tracker.use_cases.column_titles import MAYBE_OF_THE_OTHER
+from modules.finance_tracker.use_cases.column_titles import OWN_ACCOUNT
 from modules.finance_tracker.use_cases.statement_cells import (
     is_blank,
     read_day,
@@ -85,6 +85,11 @@ class Contents:
         return bool(self.cells) and all(map(_is_a_side, self.cells))
 
     @cached_property
+    def has_currencies(self) -> bool:
+        """Vrai si la moitié au moins nomment une devise. « $ » n'en nomme aucune."""
+        return self.are_mostly(lambda cell: currency_in_column(cell) is not None, _HALF)
+
+    @cached_property
     def may_be_a_label(self) -> bool:
         """Vrai si la moitié au moins contiennent des mots qui ne sont ni un jour ni un sens."""
         has_words = self.are_mostly(
@@ -116,7 +121,8 @@ class Contents:
             has_sums = self.are_mostly(_may_be_a_sum, _HALF)
             return has_sums and (is_filled or role is not ColumnRole.AMOUNT)
         if role is ColumnRole.CURRENCY:
-            return self.are_mostly(lambda cell: currency_in_column(cell) is not None)
+            # Écrite une ligne sur trois, c'est celle d'un achat à l'étranger, pas celle du compte.
+            return self.has_currencies and len(self.cells) >= _MOST * self.rows
         if role is ColumnRole.ACCOUNT:
             return is_filled and self._name_the_account(title)
         if role is ColumnRole.REFERENCE:
@@ -133,7 +139,7 @@ class Contents:
     def _name_the_account(self, title: str) -> bool:
         """Faux pour le compte de l'autre : il change à chaque ligne, ou manque souvent."""
         missing, accounts = self.rows - len(self.cells), len(set(self.cells))
-        if title in MAYBE_OF_THE_OTHER:
+        if title not in OWN_ACCOUNT:
             return not missing and accounts <= 1
         is_everywhere = missing <= _MOST_ROWS_WITHOUT_ACCOUNT
         return is_everywhere and accounts <= _MOST_ACCOUNTS and not self.has_days

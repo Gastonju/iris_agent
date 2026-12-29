@@ -14,9 +14,10 @@ NO_DECIMALS = frozenset(
 _ONLY_A_CODE = re.compile(r"\s*([A-Za-z]{3})\s*")
 _EURO = re.compile(r"\beuros?\b", re.IGNORECASE)
 # « TRY », « ALL », « BOB » sont aussi des mots : dans une phrase, un code ne compte que seul, entre
-# parenthèses, ou contre un nombre.
+# parenthèses, entre deux tirets, ou contre un nombre.
 _CODE_IN_A_SENTENCE = re.compile(
-    r"^\W*([A-Z]{3})\W*$|\(\s*([A-Z]{3})\s*\)|\d\s*([A-Z]{3})\b|\b([A-Z]{3})\s*[-+]?\d"
+    r"^\W*([A-Z]{3})\W*$|\(\s*([A-Z]{3})\s*\)|\s-\s([A-Z]{3})\s-\s|\d\s*([A-Z]{3})\b"
+    r"|\b([A-Z]{3})\s*[-+]?\d"
 )
 _ABOUT_CURRENCY = re.compile(r"\b(?:devise|currency|w(?:a|ae)hrung|divisa|moneda|valuuta|munt)\b")
 

@@ -26,6 +26,12 @@ from shared.table_cells import Habits
 from shared.table_file import read_table_file
 from tests._bank_files import BANK_FILES, ExpectedPart, write_workbook
 from tests._finance import TODAY
+from tests._statement_text import amounts as _amounts
+from tests._statement_text import days as _days
+from tests._statement_text import doubts as _doubts
+from tests._statement_text import labels as _labels
+from tests._statement_text import only_part as _only_part
+from tests._statement_text import read as _read
 
 _DAY, _LABEL, _AMOUNT = ColumnRole.DAY, ColumnRole.LABEL, ColumnRole.AMOUNT
 _BALANCE, _IGNORED = ColumnRole.BALANCE, ColumnRole.IGNORED
@@ -37,33 +43,6 @@ _GREEK = """
 03/12/2026;ΜΙΣΘΟΣ;100,00;200,00
 """
 _GREEK_ROLES = (_DAY, _LABEL, _AMOUNT, _BALANCE)
-
-
-def _read(text: str, today: date = TODAY, **choices: object) -> BankStatement:
-    """Lit un relevé écrit dans le test, une colonne après chaque point-virgule."""
-    rows = [line.split(";") for line in text.strip("\n").splitlines()]
-    return read_statement(rows, today, **choices)  # type: ignore[arg-type]
-
-
-def _only_part(text: str, **choices: object) -> StatementPart:
-    (part,) = _read(text, **choices).parts  # type: ignore[arg-type]
-    return part
-
-
-def _days(part: StatementPart) -> list[str]:
-    return [str(operation.day) for operation in part.operations]
-
-
-def _amounts(part: StatementPart) -> list[str]:
-    return [str(operation.amount) for operation in part.operations]
-
-
-def _labels(part: StatementPart) -> list[str]:
-    return [operation.label for operation in part.operations]
-
-
-def _doubts(part: StatementPart) -> list[tuple[LineDoubt, ...]]:
-    return [operation.doubts for operation in part.operations]
 
 
 # ─── Les banques ──────────────────────────────────────────────────────────────
@@ -550,6 +529,8 @@ def test_both_ends_of_the_balance_leave_no_doubt() -> None:
     [
         ("Montant;Sens", "4,10;Débit", "100,00;Crédit"),
         ("Montant;D/C", "4,10;D", "100,00;C"),
+        # « Dare », « Avere ».
+        ("Importo;D/A", "4,10;D", "100,00;A"),
         ("Bedrag;Af Bij", "4,10;Af", "100,00;Bij"),
         ("Summa;Deebet/Kreedit", "4,10;D", "100,00;K"),
         ("Amount;Credit Debit Indicator", "4,10;DBIT", "100,00;CRDT"),

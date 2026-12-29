@@ -34,8 +34,8 @@ _FIRST_YEAR = 1970
 # « 12.50 DR », « 12,50 S » : le sens est écrit derrière le nombre.
 _SIDE_AFTER = re.compile(r"\d\s*([A-Za-z]{1,6})\W*$")
 _SIGNS = {"+": 1, "-": -1, "−": -1}
-# « ="0001234" » : ainsi, Excel garde les zéros du début.
-_FORMULA = re.compile(r'="([^"]*)"')
+# « ="0001234" » ou « '0001234 » : ainsi, Excel garde les zéros du début.
+_FORMULA = re.compile(r'="([^"]*)"|\'(\d\S*)')
 # « ******** » : un trait dessiné entre deux lignes. Un tiret seul peut vouloir dire « débit ».
 _RULE = re.compile(r"[-–—=*_.#~ ]{2,}")
 # Bien plus que le plus long des libellés, même étalé sur plusieurs lignes.
@@ -54,7 +54,7 @@ def tidy(cell: Cell) -> Cell:
     if _RULE.fullmatch(text):
         return ""
     found = _FORMULA.fullmatch(text)
-    return found[1] if found else text
+    return found[1] or found[2] or "" if found else text
 
 
 def read_day(cell: Cell, habits: Habits) -> date | None:
