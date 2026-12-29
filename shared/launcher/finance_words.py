@@ -80,13 +80,17 @@ PROBLEM_TEXTS = {
         "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait "
         "tout. Exporte une période plus courte."
     ),
+    "unreadable": (
+        "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en "
+        "papier. Sur le site de ta banque, exporte tes opérations en CSV ou en Excel."
+    ),
     NOTHING_FOUND: (
         "Iris n'a trouvé aucune opération dans ce fichier. Sur le site de ta banque, exporte la "
         "liste des opérations de ton compte en CSV ou en Excel, puis réessaie."
     ),
 }
 
-NO_SIGN = "no_sign"
+NO_SIGN, MAYBE_BALANCE = "no_sign", "balance"
 # Ce qu'il faut vérifier sur une ligne, et pourquoi.
 DOUBT_TEXTS = {
     "no_day": "Iris n'arrive pas à lire sa date : cette ligne ne peut pas être enregistrée.",
@@ -97,7 +101,7 @@ DOUBT_TEXTS = {
     ),
     NO_SIGN: "Le relevé ne dit pas si cet argent entre ou sort.",
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
-    "balance": (
+    MAYBE_BALANCE: (
         "C'est peut-être le solde de ton compte, et pas une opération. Compare avec ton relevé."
     ),
 }
@@ -118,8 +122,8 @@ CHECK_TEXTS = {
         "Compare avec ton relevé."
     ),
     IMPOSSIBLE: (
-        "Impossible à vérifier : ce relevé ne donne pas ses soldes. Compare toi-même ces totaux "
-        "avec ceux de ta banque."
+        "Impossible à vérifier : ce relevé ne donne pas à la fois son solde de départ et son solde "
+        "d'arrivée. Compare toi-même ces totaux avec ceux de ta banque."
     ),
 }
 

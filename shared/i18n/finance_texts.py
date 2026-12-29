@@ -444,10 +444,10 @@ FINANCE_TEXTS: dict[str, str] = {
         "This is the gap with the balance your bank wrote: a line is missing, or misread. Compare "
         "with your statement."
     ),
-    "Impossible à vérifier : ce relevé ne donne pas ses soldes. Compare toi-même ces totaux avec "
-    "ceux de ta banque.": (
-        "Impossible to check: this statement doesn't give its balances. Compare these totals with "
-        "your bank's yourself."
+    "Impossible à vérifier : ce relevé ne donne pas à la fois son solde de départ et son solde "
+    "d'arrivée. Compare toi-même ces totaux avec ceux de ta banque.": (
+        "Impossible to check: this statement doesn't give both its opening and its closing "
+        "balance. Compare these totals with your bank's yourself."
     ),
     "{n} ligne n'est pas comptée ici : le relevé ne dit pas si l'argent entre ou sort.": (
         "{n} line isn't counted here: the statement doesn't say whether the money comes in or goes "
@@ -477,6 +477,11 @@ FINANCE_TEXTS: dict[str, str] = {
     "Tout cet argent entre": "All this money comes in",
     "L'argent sort": "Money goes out",
     "L'argent entre": "Money comes in",
+    "Iris n'arrive pas à lire ce fichier : il est abîmé, ou c'est la photo d'un relevé en papier. "
+    "Sur le site de ta banque, exporte tes opérations en CSV ou en Excel.": (
+        "Iris can't read this file: it's damaged, or it's a photo of a paper statement. On your "
+        "bank's website, export your transactions as CSV or Excel."
+    ),
     "Sans libellé": "No description",
     "date illisible": "unreadable date",
     "montant illisible": "unreadable amount",

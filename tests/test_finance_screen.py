@@ -709,6 +709,17 @@ class TestOperations:
         assert finance.asked == [("remove_operation", "2026-12-20-QUINCAILLERIE BONVIS--60.00")]
         assert "8 opérations · Total : +2 192,00 €\n15 décembre 2026" in shown_text(screen)
 
+    def test_an_operation_without_a_label_is_still_named(self, questions: Questions) -> None:
+        nameless = [line(date(2026, 12, day), "", f"-{day}.00") for day in (2, 3)]
+        finance = FakeFinance(nameless)
+        # La carte « À classer », puis la liste et la question avant d'effacer.
+        assert "Sans libellé\n" in shown_text(open_screen(finance))
+        screen = open_screen(finance, "Opérations")
+        assert _labels(screen) == ["Sans libellé", "Sans libellé"]
+        assert "Sans libellé\nCompte courant\n−3,00 €" in shown_text(screen)
+        _press(named(screen, QPushButton, "Effacer Sans libellé"))
+        assert _plain(questions.texts[0]).startswith("Sans libellé, −3,00 €.")
+
     def test_an_ampersand_in_an_account_name_is_shown(self) -> None:
         finance = two_months(accounts=(replace(MAIN, name="Toi & moi"), SAVINGS))
         screen = open_screen(finance, "Opérations")

@@ -22,6 +22,7 @@ from shared.launcher.finance_page import (
     breakable,
     button_name,
     choose_statement,
+    label_text,
     line_up,
     make_column,
     make_entry,
@@ -461,7 +462,7 @@ class _PartCard(Card):
         theme, draft, part = self._theme, self._draft, self._draft.part
         box = QWidget()
         column = make_column(box, 8)
-        ranks = range(len(part.operations))
+        ranks = [index for index in range(len(part.operations)) if draft.is_counted(index)]
         amounts = [draft.amount(index) for index in ranks if not draft.asks_side(index)]
         known = [amount for amount in amounts if amount is not None]
         came = sum((amount for amount in known if amount > 0), Decimal(0))
@@ -588,7 +589,7 @@ class _Line(QWidget):
     def _build(self) -> QWidget:
         theme, draft, index = self._theme, self._draft, self._index
         operation = draft.part.operations[index]
-        label = operation.label or tr("Sans libellé")
+        label = label_text(operation.label)
         body = QWidget()
         around = make_column(body, 10)
         around.addWidget(make_line(theme))

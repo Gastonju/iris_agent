@@ -9,7 +9,7 @@ from shared.bookkeeping import PartChoice
 from shared.i18n import tr
 from shared.launcher.finance_controls import AccountItem, FinanceControls, StatementPartItem
 from shared.launcher.finance_page import UNANSWERED
-from shared.launcher.finance_words import NEW, NO_SIGN, SAVED
+from shared.launcher.finance_words import MAYBE_BALANCE, NEW, NO_SIGN, SAVED
 
 FIRST_ACCOUNT = "Compte courant"
 NO_ACCOUNT = "Choisis le compte où ranger ces opérations."
@@ -122,6 +122,14 @@ class PartDraft:
     def asks_side(self, index: int) -> bool:
         """Vrai si, en plus, la personne ne l'a pas encore dit."""
         return self.has_no_side(index) and index not in self._amounts
+
+    def is_counted(self, index: int) -> bool:
+        """Vrai si les totaux comptent cette ligne.
+
+        Le solde du compte les fausserait : il attend que la personne le dise une opération.
+        """
+        may_be_balance = MAYBE_BALANCE in self.part.operations[index].doubts
+        return not may_be_balance or self.is_kept(index)
 
     def choose_side(self, index: int, *, comes_in: bool) -> None:
         """Dit si l'argent entre ou sort. La ligne est alors gardée, si elle peut l'être.

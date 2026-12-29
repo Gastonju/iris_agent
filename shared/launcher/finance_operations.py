@@ -20,6 +20,7 @@ from shared.launcher.finance_page import (
     breakable,
     build_no_operation_card,
     button_name,
+    label_text,
     line_up,
     make_category_button,
     make_column,
@@ -232,15 +233,16 @@ class OperationsPage(FinancePage):
             day = make_label(long_date(line.day), color=theme.slate_500, size=12, bold=True)
             column.addWidget(day)
         category = make_category_button(
-            theme, line.category, line.label, lambda choice: self._choose(line, choice)
+            theme, line.category, label_text(line.label), lambda choice: self._choose(line, choice)
         )
         remove = quiet_button(theme, "×")
-        remove.setAccessibleName(tr("Effacer {name}").format(name=line.label))
+        remove.setAccessibleName(tr("Effacer {name}").format(name=label_text(line.label)))
         remove.setToolTip(tr("Effacer"))
         remove.clicked.connect(lambda: self._remove(line))
         amount = amount_text(line.amount, line.currency, signed=True)
         account = line.account if shown.has_account else ""
-        column.addWidget(make_entry(theme, line.label, account, amount, [category, remove]))
+        label = label_text(line.label)
+        column.addWidget(make_entry(theme, label, account, amount, [category, remove]))
         if shown.asked:
             column.addWidget(self._question(line, shown.asked))
         return row
@@ -294,7 +296,8 @@ class OperationsPage(FinancePage):
             self,
             tr("Effacer cette opération ?"),
             question.format(
-                label=breakable(line.label), amount=amount_text(line.amount, line.currency)
+                label=breakable(label_text(line.label)),
+                amount=amount_text(line.amount, line.currency),
             ),
             tr("Effacer"),
             is_final=True,

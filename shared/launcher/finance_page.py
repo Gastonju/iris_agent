@@ -409,6 +409,15 @@ def breakable(text: str) -> str:
     return _LONG_WORD.sub("\\1\u200b", text)
 
 
+def label_text(label: str) -> str:
+    """Libellé à montrer : une banque n'en donne pas toujours un.
+
+    Args:
+        label: Celui de l'opération, vide si elle n'en a pas.
+    """
+    return label or tr("Sans libellé")
+
+
 def button_name(name: str) -> str:
     """Nom choisi par la personne, tel qu'il faut l'écrire sur un bouton pour qu'il s'y lise.
 

@@ -31,6 +31,7 @@ from shared.launcher.finance_controls import (
 from shared.launcher.finance_page import (
     FinancePage,
     build_no_operation_card,
+    label_text,
     make_category_button,
     make_entry,
     quiet_button,
@@ -276,16 +277,17 @@ class OverviewPage(FinancePage):
         )
         card, layout = make_chart_card(theme, category_name(TO_SORT), note=note, action=see)
         for merchant in merchants[:_MERCHANTS_SHOWN]:
+            label = label_text(merchant.label)
             choice = make_category_button(
                 theme,
                 TO_SORT,
-                merchant.label,
+                label,
                 partial(self._classify, merchant.key),
             )
             count = counted(merchant.count, "{n} opération", "{n} opérations")
             amount = amount_text(merchant.amount, merchant.currency, signed=True)
             layout.addWidget(make_line(theme))
-            layout.addWidget(make_entry(theme, merchant.label, count, amount, [choice]))
+            layout.addWidget(make_entry(theme, label, count, amount, [choice]))
         if (rest := len(merchants) - _MERCHANTS_SHOWN) > 0:
             text = tr("et {n} de plus").format(n=number(rest, 0))
             layout.addWidget(make_paragraph(text, theme.slate_500, size=12))

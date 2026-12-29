@@ -269,7 +269,7 @@ class TestLines:
         assert finance_import.NOTHING_KEPT in shown_text(screen)
         assert not _save_button(screen).isEnabled()
 
-    @pytest.mark.parametrize("doubt", [LineDoubt.TWO_READINGS, LineDoubt.LATER])
+    @pytest.mark.parametrize("doubt", [LineDoubt.TWO_READINGS, LineDoubt.LATER, LineDoubt.BALANCE])
     def test_a_doubtful_line_waits_for_the_person(self, doubt: LineDoubt) -> None:
         doubtful = found(date(2026, 12, 6), "GARAGE", "-1234.00", doubt)
         screen = _review(statement(part(BAKERY, doubtful)))
@@ -281,6 +281,18 @@ class TestLines:
         _tick(screen, "GARAGE")
         assert "n'est pas cochée" not in shown_text(screen)
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-1234.00")}
+
+    def test_a_balance_does_not_swell_the_totals(self) -> None:
+        balance = found(date(2026, 12, 31), "SOLDE", "1250.40", LineDoubt.BALANCE)
+        screen = _review(statement(part(BAKERY, balance)))
+        said = shown_text(screen)
+        assert "Opérations\n1\n" in said and "Argent entré\n0,00 €" in said
+        assert DOUBT_TEXTS["balance"] in said
+        assert _save_button(screen).text() == "Enregistrer 1 opération"
+        # C'était bien une opération : elle compte comme les autres.
+        _tick(screen, "SOLDE")
+        said = shown_text(screen)
+        assert "Opérations\n2\n" in said and "Argent entré\n+1 250,40 €" in said
 
     def test_a_line_perhaps_already_saved_waits_too(self) -> None:
         finance = two_months()
