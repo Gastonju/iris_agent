@@ -116,6 +116,7 @@ def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
         "le 30\u00b712\u00b72026 19\u00a0H\u00a030",
         "les 30/12/26 02/01/27",
         "du 30/12/2026 - 02/01/2027",
+        "du 30/12/2026-02/01/2027, ou 2027-01-09-2027-01-16",
         "le 30/12/2026 19h30-21h30",
         "de 19h30 - 21h30, ou 20:15 22:45",
         "le 30/12/26 4 personnes",

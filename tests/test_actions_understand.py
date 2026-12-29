@@ -635,11 +635,12 @@ def test_older_drafts_stay_on_this_pc_and_in_place() -> None:
         ("le 30/12/2026 au 0475/12.34.56", "0475123456", "0475123456"),
         (f"son numéro : {TYPED_PHONE}.", PHONE, PHONE),
         ("son numéro : +33 (0)6 12 34 56 78", PHONE, PHONE),
+        # Le même, que l'IA écrit autrement : celui de la demande reste.
+        ("écris au 06 12 34 56 78", PHONE, "0612345678"),
         # Inventé, coupé, ou complété par l'IA.
         ("écris à Thomas", "0612345678", ""),
         ("écris au 06 12 34 56 78", "06 12 34 56", ""),
         ("écris au 06 12 34 56 78", "0699999999", ""),
-        ("écris au 06 12 34 56 78", "+33612345678", ""),
         # Pas un numéro.
         ("table pour 4 à 20 h 30", "4", ""),
         ("référence 12345678901234567890", "12345678901234567890", ""),

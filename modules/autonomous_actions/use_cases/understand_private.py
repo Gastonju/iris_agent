@@ -30,10 +30,8 @@ _FULL_PHONE_DIGITS = 9
 _DAY, _MONTH, _YEAR = r"(?:0?[1-9]|[12][0-9]|3[01])", r"(?:0?[1-9]|1[0-2])", r"(?:19|20)[0-9]{2}"
 _HOUR, _MINUTE = r"(?:[01]?[0-9]|2[0-4])", r"[0-5][0-9]"
 # Avec son année entière, une date n'est jamais un bout de numéro.
-_FULL_DATE = re.compile(
-    rf"(?<![0-9])(?<![0-9][./:-])"
-    rf"(?:{_DAY}([/.-]){_MONTH}\1{_YEAR}|{_YEAR}-{_MONTH}-{_DAY})(?![./:-]?[0-9])"
-)
+_ONE_DATE = rf"(?:{_DAY}(?:/{_MONTH}/|\.{_MONTH}\.|-{_MONTH}-){_YEAR}|{_YEAR}-{_MONTH}-{_DAY})"
+_FULL_DATE = re.compile(rf"(?<![0-9])(?<![0-9][./:-]){_ONE_DATE}(?:-{_ONE_DATE})?(?![./:-]?[0-9])")
 _MOMENT = re.compile(
     rf"{_DAY}([/.-]){_MONTH}\1[0-9]{{2}}"
     rf"|{_HOUR}\.{_MINUTE}|{_HOUR}:{_MINUTE}(?:-{_HOUR}:{_MINUTE})?"

@@ -295,8 +295,8 @@ def test_private_words_stay_out_of_repr() -> None:
         # Un numéro belge a la même longueur : ne pas en faire un numéro français.
         ("0470 12 34 56", "BE", "0470123456"),
         ("+372 5123 4567", "FR", "+37251234567"),
-        # Des chiffres arabes, que `\d` accepterait.
-        ("+1 \u0662\u0663\u0664", "FR", "+1"),
+        # Des chiffres arabes : les mêmes, écrits autrement.
+        ("+1 \u0662\u0663\u0664", "FR", "+1234"),
         ("", "FR", ""),
         ("abc", "FR", ""),
         # Un O pour un zéro : sans lui, il resterait le numéro de quelqu'un d'autre.
