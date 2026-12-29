@@ -33,6 +33,8 @@ _T = TypeVar("_T")
 # qu'un chiffre calculé à partir des siens le dise : c'est la mention d'Iris lui-même.
 _PRICES = ("sparcero_prices", "euronext_prices", "ecb_rates")
 _STATISTICS = ("ecb_yields", "us_treasury", "eurostat", "bls", "world_bank", "cftc", "eia")
+# Une édition d'avant l'arrivée du pétrole ne cite pas cette source, et doit se lire encore.
+_OIL = ("eia_oil",)
 _YOUNG = ("sec_registers", "sec_accounts", "sec_raises", "cordis", *_PRICES)
 
 
@@ -133,8 +135,10 @@ class SharedFeeds:
         folder = directory if directory is not None else portfolio_dir()
         self._manifest = OneManifest(download)
 
-        def file(dataset: str, credited: tuple[str, ...]) -> PublishedFile:
-            return PublishedFile(dataset, credited, folder / dataset, self._manifest)
+        def file(
+            dataset: str, credited: tuple[str, ...], if_cited: tuple[str, ...] = ()
+        ) -> PublishedFile:
+            return PublishedFile(dataset, credited, folder / dataset, self._manifest, if_cited)
 
         self._ideas = IdeasFeed(folder, self._manifest)
         self._trends: SharedFeed[Mapping[Currency, TrendBook]] = SharedFeed(
@@ -144,7 +148,7 @@ class SharedFeeds:
             file("news", ("press", *_PRICES, "news")), read_news
         )
         self._economy: SharedFeed[EconomyBook] = SharedFeed(
-            file("economy", _STATISTICS), read_economy
+            file("economy", _STATISTICS, _OIL), read_economy
         )
         self._young: SharedFeed[YoungBook] = SharedFeed(file("young-companies", _YOUNG), read_young)
 

@@ -16,7 +16,9 @@ from datetime import date, datetime
 
 Cell = str | float | date
 
-_NUMBER = re.compile(r"[-+−(]?\s*\d[\d\s.,'’\u00a0\u202f]*\)?")
+# Des espaces ne sont lus qu'après un signe : acceptés devant tout chiffre, une longue suite serait
+# relue depuis chacun d'eux.
+_NUMBER = re.compile(r"(?:[-+−(]\s*)?\d[\d\s.,'’\u00a0\u202f]*\)?")
 # « 1,5E-05 » : l'écriture des tableurs pour les nombres très petits ou très grands.
 _EXPONENT = re.compile(r"(?<=\d)[eE][-+]?\d+")
 _NOT_DIGITS = re.compile(r"[\s'’\u00a0\u202f]")

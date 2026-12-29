@@ -373,7 +373,7 @@ class NewsPage(QWidget):
                 continue
             value = move.gain or 0.0
             color = theme.chart[3 if value < 0 else 0]
-            bar = Bar(theme, value, largest, color, is_signed=True)
+            bar = Bar(theme, value, largest, color, is_signed=True, has_track=False)
             bar.setFixedWidth(_EFFECT_PX)
             grid.addWidget(bar, row, 2)
             gain = make_label(gain_or_dash(move.gain), color=theme.slate_900, size=13, bold=True)

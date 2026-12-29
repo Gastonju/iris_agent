@@ -22,9 +22,9 @@ from modules.portfolio.entities.economy import (
     Crowd,
     Direction,
     EconomyBook,
-    GasStorage,
     Inflation,
     Level,
+    Storage,
     Zone,
 )
 from modules.portfolio.entities.trend import Topic
@@ -36,6 +36,7 @@ from scripts.market_data import (
     futures_positions,
     gas_storage,
     living_costs,
+    oil_storage,
     sources,
     state_rates,
     web,
@@ -43,7 +44,15 @@ from scripts.market_data import (
 from scripts.market_data.datasets import ECONOMY, InvalidDataset, check_dataset
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport
-from tests._economy import MONTH, economy_book, euro_rates, level, position, rates
+from tests._economy import (
+    MONTH,
+    STORAGE_DAY,
+    economy_book,
+    euro_rates,
+    level,
+    position,
+    rates,
+)
 from tests._statements import TODAY
 
 Answers = Mapping[str, str]
@@ -383,8 +392,39 @@ class TestGas:
         self, monkeypatch: pytest.MonkeyPatch, report: SourceReport
     ) -> None:
         monkeypatch.setattr(gas_storage, "download", _site({"ngs": _gas()}))
-        found = gas_storage.read_gas_storage(report)
-        assert found == GasStorage(date(2026, 12, 18), 0.05)
+        found = gas_storage.read_gas_storage(TODAY, report)
+        assert found == Storage(date(2026, 12, 18), 0.05)
+
+    @pytest.mark.parametrize(
+        ("week", "said"),
+        [
+            (("2026-12-05", 3_150), "gaz : relevé daté du 2026-12-05"),
+            (("2026-12-27", 3_150), "gaz : relevé daté du 2026-12-27"),
+            # 80 % de moins et le double passent encore.
+            (("2026-12-18", 597), "gaz : réserve impossible"),
+            (("2026-12-18", 6_003), "gaz : réserve impossible"),
+        ],
+    )
+    def test_a_reading_out_of_date_or_out_of_scale_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport, week: Any, said: str
+    ) -> None:
+        monkeypatch.setattr(gas_storage, "download", _site({"ngs": _gas(weeks=[week])}))
+        with pytest.raises(ValueError, match=said):
+            gas_storage.read_gas_storage(TODAY, report)
+
+    @pytest.mark.parametrize(
+        ("week", "expected"),
+        [
+            (("2026-12-06", 3_150), Storage(date(2026, 12, 6), 0.05)),
+            (("2026-12-18", 600), Storage(date(2026, 12, 18), -0.8)),
+            (("2026-12-18", 6_000), Storage(date(2026, 12, 18), 1.0)),
+        ],
+    )
+    def test_a_late_or_unusual_reading_still_counts(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport, week: Any, expected: Storage
+    ) -> None:
+        monkeypatch.setattr(gas_storage, "download", _site({"ngs": _gas(weeks=[week])}))
+        assert gas_storage.read_gas_storage(TODAY, report) == expected
 
     @pytest.mark.parametrize(
         "text", ["{}", '{"series": []}', _gas(usual=0), _gas(usual=None), _gas(weeks=())]
@@ -394,7 +434,7 @@ class TestGas:
     ) -> None:
         monkeypatch.setattr(gas_storage, "download", _site({"ngs": text}))
         with pytest.raises(ValueError, match="gaz|empty"):
-            gas_storage.read_gas_storage(report)
+            gas_storage.read_gas_storage(TODAY, report)
 
 
 # ─── Ce que les chiffres veulent dire ─────────────────────────────────────────
@@ -428,9 +468,6 @@ def test_only_unusual_weeks_are_called_crowded(rank: float, expected: Crowd) -> 
     assert position(rank=rank).crowd is expected
 
 
-# ─── D'une nuit à l'autre ─────────────────────────────────────────────────────
-
-
 class TestUpdate:
     def test_a_silent_source_keeps_its_figures(self) -> None:
         fresh = EconomyBook(rates=(rates(ten_years=level(0.06)),))
@@ -445,11 +482,26 @@ class TestUpdate:
 
         assert after(10) == economy_book()
         month = after(40)
-        assert not (month.rates or month.positions or month.gas)
+        assert not (month.rates or month.positions)
+        assert month.gas is month.oil is month.oil_emergency is None
         assert month.inflation and month.countries
         season = after(130)
         assert not season.inflation and season.countries
         assert after(4 * 365).is_empty
+
+    @pytest.mark.parametrize("name", ["gas", "oil", "oil_emergency"])
+    @pytest.mark.parametrize("day", [STORAGE_DAY, TODAY], ids=["corrigé", "suivant"])
+    def test_each_storage_is_replaced_alone(self, name: str, day: date) -> None:
+        newer = Storage(day, 0.2)
+        book = update_economy(economy_book(), EconomyBook(**{name: newer}), TODAY)  # type: ignore[arg-type]
+        assert book == replace(economy_book(), **{name: newer})  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("name", ["gas", "oil", "oil_emergency"])
+    def test_an_older_storage_never_takes_the_place_of_a_newer_one(self, name: str) -> None:
+        """Il suffit d'une case vide dans le fichier de cette nuit."""
+        older = Storage(STORAGE_DAY - timedelta(weeks=1), 0.2)
+        fresh = EconomyBook(**{name: older})  # type: ignore[arg-type]
+        assert update_economy(economy_book(), fresh, TODAY) == economy_book()
 
     def test_a_country_that_leaves_the_list_leaves_the_page(self) -> None:
         only = (Country("US", 2025, 0.0216, 2024, 0.0295),)
@@ -477,8 +529,12 @@ class TestFile:
             replace(economy_book(), positions=(position(), position())),
             replace(economy_book(), positions=(position(net=-14.0),)),
             replace(economy_book(), positions=(position(rank=1.2),)),
-            replace(economy_book(), gas=GasStorage(TODAY, 6.6)),
-            replace(economy_book(), gas=GasStorage(TODAY + timedelta(days=1), 0.1)),
+            replace(economy_book(), gas=Storage(TODAY, 6.6)),
+            replace(economy_book(), gas=Storage(TODAY + timedelta(days=1), 0.1)),
+            replace(economy_book(), oil=Storage(TODAY, -39.2)),
+            replace(economy_book(), oil=Storage(TODAY + timedelta(days=1), 0.1)),
+            replace(economy_book(), oil_emergency=Storage(TODAY, 6.6)),
+            replace(economy_book(), oil_emergency=Storage(TODAY + timedelta(days=1), 0.1)),
         ],
     )
     def test_impossible_figures_are_refused(self, book: EconomyBook) -> None:
@@ -524,7 +580,7 @@ class TestFile:
 
 
 class TestNight:
-    """Sept sources, un seul fichier : celle qui se tait n'efface rien."""
+    """Huit sources, un seul fichier : celle qui se tait n'efface rien."""
 
     @staticmethod
     def _run(monkeypatch: pytest.MonkeyPatch, folder: Path, *down: str) -> night_job._Night:
@@ -546,6 +602,11 @@ class TestNight:
             (living_costs, "read_countries", known.countries),
             (futures_positions, "read_positions", known.positions),
             (gas_storage, "read_gas_storage", known.gas),
+            (
+                oil_storage,
+                "read_oil_storage",
+                EconomyBook(oil=known.oil, oil_emergency=known.oil_emergency),
+            ),
         ):
             monkeypatch.setattr(module, name, answer(name, found))
         night = night_job._Night(TODAY, TODAY, TODAY, folder, licence_max_age=36_500)
@@ -557,11 +618,30 @@ class TestNight:
         written = read_json(tmp_path / ECONOMY.file_name())
         assert read_economy(written, TODAY) == economy_book()
 
+    def test_oil_and_gas_do_not_fall_together(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        for down, lost, kept in (
+            ("read_oil_storage", "eia_oil", "eia"),
+            ("read_gas_storage", "eia", "eia_oil"),
+        ):
+            folder = tmp_path / lost
+            folder.mkdir()
+            night = self._run(monkeypatch, folder, down)
+            assert night.reports[lost].status.value == "failed"
+            assert night.reports[kept].status.value == "success"
+            found = read_economy(read_json(folder / ECONOMY.file_name()), TODAY)
+            assert (found.gas is None) is (lost == "eia")
+            assert (found.oil is found.oil_emergency is None) is (lost == "eia_oil")
+            told = night.reports["economy"].coverage
+            is_oil = int(lost != "eia_oil")
+            assert (told["gas"], told["oil"], told["oil_emergency"]) == (1 - is_oil, is_oil, is_oil)
+
     def test_a_source_down_keeps_the_figures_of_yesterday(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         path = tmp_path / ECONOMY.file_name()
-        yesterday = GasStorage(date(2026, 12, 11), 0.01)
+        yesterday = Storage(date(2026, 12, 11), 0.01)
         write_json(path, write_economy(replace(economy_book(), gas=yesterday)))
         night = self._run(monkeypatch, tmp_path, "read_gas_storage")
         assert read_economy(read_json(path), TODAY) == replace(economy_book(), gas=yesterday)

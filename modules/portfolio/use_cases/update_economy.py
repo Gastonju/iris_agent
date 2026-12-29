@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from typing import TypeVar
 
-from modules.portfolio.entities.economy import EconomyBook
+from modules.portfolio.entities.economy import EconomyBook, Storage
 
 _T = TypeVar("_T")
 _OLDEST_RATES = timedelta(days=20)
@@ -29,7 +29,6 @@ def update_economy(known: EconomyBook, fresh: EconomyBook, today: date) -> Econo
         fresh: Ce qui a été lu cette nuit. Une partie vide n'a pas répondu.
         today: Jour en cours.
     """
-    gas = fresh.gas or known.gas
     return EconomyBook(
         rates=_latest(
             (*known.rates, *fresh.rates),
@@ -51,8 +50,18 @@ def update_economy(known: EconomyBook, fresh: EconomyBook, today: date) -> Econo
             lambda position: position.topic,
             lambda position: today - position.day <= _OLDEST_WEEKLY,
         ),
-        gas=gas if gas and today - gas.day <= _OLDEST_WEEKLY else None,
+        gas=_newest(known.gas, fresh.gas, today),
+        oil=_newest(known.oil, fresh.oil, today),
+        oil_emergency=_newest(known.oil_emergency, fresh.oil_emergency, today),
     )
+
+
+def _newest(known: Storage | None, fresh: Storage | None, today: date) -> Storage | None:
+    """Le dernier relevé, celui de cette nuit à date égale. `None` s'il a trop vieilli."""
+    # Une case vide dans le fichier de cette nuit ferait reculer d'une semaine.
+    found = [storage for storage in (fresh, known) if storage]
+    newest = max(found, key=lambda storage: storage.day, default=None)
+    return newest if newest and today - newest.day <= _OLDEST_WEEKLY else None
 
 
 def _latest(

@@ -17,6 +17,7 @@ import pytest
 from modules.portfolio.entities.daily_price import DailyPrice
 from scripts.market_data import sparcero_prices, web
 from scripts.market_data.run_report import SourceReport, Status
+from tests._market_samples import DAMAGED_GZIP
 
 _KEY = "cle-de-test"
 _APPLE, _OTHER = "US0378331005", "US5949181045"
@@ -58,7 +59,7 @@ class TestPrices:
             if url.endswith("last-prices.json.gz"):
                 return io.BytesIO(gzip.compress(json.dumps(last).encode()))
             question = parse_qs(urlsplit(url).query)
-            assert (question["from"], question["to"]) == (["2026-12-21"], ["2026-12-23"])
+            assert (question["from"], question["to"]) == (["2026-12-21"], ["2026-12-24"])
             self.asked.append(question["pairs"][0].split(","))
             return io.BytesIO(json.dumps({"fields": fields, "series": series}).encode())
 
@@ -91,6 +92,30 @@ class TestPrices:
         assert self.report.status is Status.SUCCESS
         assert self.report.coverage["series_expected"] == 0
         assert self.report.coverage["securities_priced"] == 1
+
+    def test_a_night_that_runs_late_does_not_miss_what_only_traded_today(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Le 28 décembre 2026, GitHub a lancé la nuit à 13 h, bourses ouvertes : 63 titres échangés
+        # pour la première fois ce jour-là ont semblé manquer, et la nuit a fini en rouge.
+        prices = self._run(monkeypatch, _history(["2026-12-24", 320.5, 10]), venues=("XMIL",))
+        assert prices == []
+        assert self.report.status is Status.SUCCESS
+        assert self.report.coverage["series_missing"] == 0
+
+    def test_the_running_session_is_ignored_before_any_check(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Personne n'a vu comment Sparcero date une séance en cours : elle ne doit rien casser."""
+        prices = self._run(
+            monkeypatch,
+            _history(["2026-12-22", 320.5, 10], ["2026-12-24T13:05:17", 330.0, 4]),
+            _history(["2026-12-24", None, 4], ["2026-12-24T09:00:02", -1, 4], venue="TGAT"),
+        )
+        assert [(price.day.day, price.close) for price in prices] == [(22, 320.5)]
+        assert self.report.status is Status.SUCCESS
+        assert self.report.coverage["series_missing"] == 0
+        assert self.report.coverage["observations_rejected"] == 0
 
     def test_only_real_trading_days_are_kept(self, monkeypatch: pytest.MonkeyPatch) -> None:
         candles = (
@@ -225,7 +250,12 @@ class TestPrices:
             self._run(monkeypatch, fields=("t", "o", "v"))
         with pytest.raises(ValueError, match="illisible"):
             self._run(monkeypatch, {"currency": "EUR"})
-        monkeypatch.setattr(sparcero_prices, "download", lambda *_, **__: io.BytesIO(b"<html>"))
+
+    @pytest.mark.parametrize("answer", [b"<html>", DAMAGED_GZIP], ids=["page web", "abîmé"])
+    def test_a_damaged_list_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, answer: bytes
+    ) -> None:
+        monkeypatch.setattr(sparcero_prices, "download", lambda *_, **__: io.BytesIO(answer))
         with pytest.raises(ValueError, match="illisibles"):
             sparcero_prices.download_prices(_KEY, [_APPLE], _SINCE, _TODAY, SourceReport())
 
