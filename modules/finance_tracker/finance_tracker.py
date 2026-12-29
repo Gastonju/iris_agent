@@ -44,7 +44,8 @@ from shared.module_status import ModuleStatus
 from shared.pdf_text.pdf_words import pages_without_words
 from shared.security.sealed_file import LockedFile
 from shared.table_cells import Cell
-from shared.table_file import FileProblem, TableFileError, read_table_file
+from shared.table_file import read_table_file
+from shared.table_problem import FileProblem, TableFileError
 
 logger = logging.getLogger(__name__)
 

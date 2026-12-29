@@ -32,7 +32,7 @@ from modules.portfolio.entities.company_accounts import (
 )
 from modules.portfolio.entities.isin import is_valid_isin
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.web import download
+from scripts.market_data.web import DAMAGED_ARCHIVE, download
 
 NOTICE = "Company fundamentals by Sparcero."
 # Une demande ne peut pas en couvrir davantage.
@@ -107,7 +107,7 @@ def download_profiles(key: str) -> list[Profile]:
     try:
         rows = json.loads(gzip.decompress(file.read()))
         return [_profile(row) for row in rows if is_valid_isin(row["isin"] or "") and row["gics"]]
-    except (OSError, EOFError, LookupError, TypeError, AttributeError) as error:
+    except (*DAMAGED_ARCHIVE, LookupError, TypeError, AttributeError) as error:
         raise ValueError("liste des sociétés de Sparcero illisible") from error
 
 

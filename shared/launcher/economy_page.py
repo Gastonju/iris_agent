@@ -6,7 +6,7 @@ habitude et jamais comme une annonce : ces chiffres sont connus de tous, donc d�
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, timedelta
 
 from PySide6.QtCore import QRectF, Qt
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget
 from shared.i18n import long_date, month_and_year, tr
 from shared.launcher.charts import Column, Columns, Level
 from shared.launcher.dashboard import (
+    GAP_PX,
     Figure,
     RankedBar,
     make_chart_card,
@@ -29,6 +30,7 @@ from shared.launcher.economy_controls import (
     LevelItem,
     PositionItem,
     RatesItem,
+    StorageItem,
 )
 from shared.launcher.ideas_page import number, percent
 from shared.launcher.module_screen import build_paused_card
@@ -54,6 +56,12 @@ _USUAL = "usual"
 _MAIN_PLACES = ("EA", "US")
 # Au-delà, un chiffre qui sort chaque jour, ou deux fois par semaine, n'est plus le dernier.
 _OLD_RATES, _OLD_BETS = timedelta(days=7), timedelta(days=10)
+# Une réserve est relevée chaque semaine et publiée cinq ou six jours après. L'agence peut en sauter
+# une : au-delà, Iris aurait dû recevoir la suivante.
+_OLD_STORAGES = timedelta(days=20)
+# Écart qui remplit une barre : toujours le même, pour comparer d'une semaine à l'autre. La réserve
+# de l'État n'est jamais descendue plus bas que 44 % de moins.
+_FULL_GAP = 0.5
 
 # Textes sources en français, à traduire avec `tr()`.
 ZONE_LABELS = {"euro_area": "Zone euro", "united_states": "États-Unis"}
@@ -109,6 +117,11 @@ GAP_TEXTS = {
         "cadeau : si l'euro baisse, il peut tout reprendre."
     ),
 }
+STORAGE_LABELS = {
+    "gas": "Gaz naturel",
+    "oil": "Pétrole brut, hors réserve de l'État",
+    "oil_emergency": "Pétrole brut, réserve d'urgence de l'État",
+}
 
 
 def why_no_economy(portfolio: PortfolioControls) -> tuple[str, str] | None:
@@ -134,7 +147,7 @@ def points(change: float, *, signed: bool = False) -> str:
 
 
 class EconomyPage(QWidget):
-    """Les taux, la hausse des prix, la croissance, et où sont les fonds qui parient."""
+    """Les taux, les prix, la croissance, les fonds qui parient et l'énergie en réserve."""
 
     def __init__(
         self, theme: Theme, portfolio: PortfolioControls, today: Callable[[], date] = date.today
@@ -179,9 +192,14 @@ class EconomyPage(QWidget):
             cards.append(self._rates(book.rates))
         if book.inflation:
             cards.append(self._inflation(book))
+        storages = _storages(book)
+        beside = [
+            *([self._positions(book.positions)] if book.positions else ()),
+            *([self._energy(storages)] if storages else ()),
+        ]
         halves = [
             *([self._countries(book.countries)] if book.countries else ()),
-            *([self._positions(book)] if book.positions or book.gas else ()),
+            *([_stacked(beside)] if beside else ()),
         ]
         if halves:
             cards.append(make_row(*halves))
@@ -281,10 +299,13 @@ class EconomyPage(QWidget):
     def _dated(self, text: str, day: date, longest: timedelta) -> QWidget:
         """Texte avec sa date, signalé quand Iris aurait dû recevoir plus récent."""
         theme = self._theme
-        if self._today() - day <= longest:
+        if not self._is_old(day, longest):
             return make_paragraph(text, theme.slate_500, size=11)
         late = tr("Iris n'a rien reçu de plus récent.")
         return make_paragraph(f"{text}. {late}", theme.amber_dark, size=11)
+
+    def _is_old(self, day: date, longest: timedelta) -> bool:
+        return self._today() - day > longest
 
     # ─── Prix ─────────────────────────────────────────────────────────────────
 
@@ -324,7 +345,7 @@ class EconomyPage(QWidget):
 
     # ─── Paris des fonds ──────────────────────────────────────────────────────
 
-    def _positions(self, book: EconomyBookItem) -> QWidget:
+    def _positions(self, positions: Sequence[PositionItem]) -> QWidget:
         """Les sujets où ils penchent le plus d'abord, les autres sur demande."""
         theme = self._theme
         card, layout = make_chart_card(
@@ -336,7 +357,7 @@ class EconomyPage(QWidget):
                 "côté, un changement d'avis peut faire bouger le prix très vite dans l'autre sens."
             ),
         )
-        ranked = sorted(book.positions, key=lambda found: abs(found.rank - 0.5), reverse=True)
+        ranked = sorted(positions, key=lambda found: abs(found.rank - 0.5), reverse=True)
         crowded = [found for found in ranked if found.crowd != _USUAL]
         shown = ranked if self._shows_all else crowded
         days = {position.day for position in shown}
@@ -346,7 +367,7 @@ class EconomyPage(QWidget):
         if len(days) == 1:
             layout.addWidget(self._counted_on(days.pop()))
         if not shown:
-            text = tr("Aucun sujet suivi n'est dans ce cas cette semaine.")
+            text = tr("Cette semaine, ils ne penchent nulle part beaucoup plus que d'habitude.")
             layout.addWidget(make_paragraph(text, theme.slate_600))
         if len(shown) < len(ranked):
             button = make_button(
@@ -357,19 +378,7 @@ class EconomyPage(QWidget):
             )
             button.clicked.connect(self._show_all)
             layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-        if book.gas:
-            layout.addWidget(make_line(theme))
-            is_more = book.gas.from_usual >= 0
-            text = tr(
-                "Gaz en réserve aux États-Unis au {day} : {gap} de plus que d'habitude à cette "
-                "date. Une réserve pleine pèse souvent sur le prix."
-                if is_more
-                else "Gaz en réserve aux États-Unis au {day} : {gap} de moins que d'habitude à "
-                "cette date. Une réserve basse soutient souvent le prix."
-            )
-            gap = percent(abs(book.gas.from_usual), decimals=1)
-            text = text.format(day=long_date(book.gas.day), gap=gap)
-            layout.addWidget(make_paragraph(text, theme.slate_900))
+        layout.addStretch(1)
         return card
 
     def _show_all(self) -> None:
@@ -408,6 +417,44 @@ class EconomyPage(QWidget):
             row.addWidget(self._counted_on(position.day), 3, 0, 1, 3)
         layout.addLayout(row)
 
+    # ─── Énergie en réserve ───────────────────────────────────────────────────
+
+    def _energy(self, storages: Mapping[str, StorageItem]) -> QWidget:
+        """Une barre à droite de zéro : plus de réserve que d'habitude. À gauche : moins."""
+        theme = self._theme
+        card, layout = make_chart_card(
+            theme,
+            tr("L'énergie en réserve aux États-Unis"),
+            info=tr(
+                "Quand il y a bien plus de gaz ou de pétrole en réserve que d'habitude, son prix a "
+                "souvent tendance à baisser. Quand il y en a bien moins, à monter. C'est une "
+                "habitude, pas une annonce. La réserve d'urgence est à part : l'État la remplit "
+                "ou la vide quand il le décide, pour le cas où le pétrole viendrait à manquer."
+            ),
+            note=tr("Comparée à la moyenne des cinq années d'avant, à la même date."),
+        )
+        days = {storage.day for storage in storages.values()}
+        bars = []
+        for name, storage in storages.items():
+            is_old = self._is_old(storage.day, _OLD_STORAGES)
+            note = tr("{day}, rien de plus récent") if is_old else "{day}"
+            bars.append(
+                RankedBar(
+                    tr(STORAGE_LABELS[name]),
+                    storage.from_usual,
+                    percent(storage.from_usual, signed=True, decimals=1),
+                    note=note.format(day=long_date(storage.day)) if len(days) > 1 else "",
+                    note_color=theme.amber_dark if is_old else "",
+                )
+            )
+        layout.addWidget(make_ranked_bars(theme, bars, is_signed=True, largest=_FULL_GAP))
+        if len(days) == 1:
+            (day,) = days
+            text = tr("Au {day}").format(day=long_date(day))
+            layout.addWidget(self._dated(text, day, _OLD_STORAGES))
+        layout.addStretch(1)
+        return card
+
     # ─── Pays ─────────────────────────────────────────────────────────────────
 
     def _countries(self, countries: Sequence[CountryItem]) -> QWidget:
@@ -443,12 +490,12 @@ class EconomyPage(QWidget):
         layout.setContentsMargins(0, 6, 0, 0)
         layout.setSpacing(8)
         limits = tr(
-            "Il manque les réserves de pétrole, les prix à terme et les taux des autres pays : "
-            "aucune source gratuite trouvée ne permet de les montrer à tout le monde."
+            "Il manque les prix à terme et les taux des autres pays : aucune source gratuite "
+            "trouvée ne permet de les montrer à tout le monde."
         )
         use = tr(
             "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas "
-            "à deviner la suite. Les évolutions et les écarts de taux sont calculés par Iris."
+            "à deviner la suite. Les évolutions et les écarts sont calculés par Iris."
         )
         layout.addWidget(make_paragraph(f"{use} {limits}", theme.slate_600, size=12))
         notices = "\n".join(self._portfolio.economy_notices)
@@ -484,6 +531,23 @@ class RankTrack(QWidget):
         x = self._rank * (self.width() - _DOT_PX)
         painter.drawEllipse(QRectF(x, middle - _DOT_PX / 2, _DOT_PX, _DOT_PX))
         painter.end()
+
+
+def _storages(book: EconomyBookItem) -> dict[str, StorageItem]:
+    """Réserves connues, dans l'ordre de l'écran."""
+    storages = {"gas": book.gas, "oil": book.oil, "oil_emergency": book.oil_emergency}
+    return {name: storage for name, storage in storages.items() if storage}
+
+
+def _stacked(cards: Sequence[QWidget]) -> QWidget:
+    """Des cartes l'une sous l'autre, à côté d'une plus haute."""
+    block = QWidget()
+    layout = QVBoxLayout(block)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(GAP_PX)
+    for card in cards:
+        layout.addWidget(card)
+    return block
 
 
 def _inflation_text() -> str:

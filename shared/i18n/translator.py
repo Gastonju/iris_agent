@@ -3201,10 +3201,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     # Onglet « Économie » (shared/launcher/economy_page.py)
     (
         "Des chiffres officiels que tout le monde connaît déjà : ils servent à comprendre, pas à "
-        "deviner la suite. Les évolutions et les écarts de taux sont calculés par Iris."
+        "deviner la suite. Les évolutions et les écarts sont calculés par Iris."
     ): (
         "Official figures everyone already knows: they help you understand, not guess what comes "
-        "next. Changes and gaps in rates are calculated by Iris."
+        "next. Changes and gaps are calculated by Iris."
     ),
     "Taux à 10 ans · {zone}": "10-year rate · {zone}",
     (
@@ -3324,6 +3324,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Au {day}": "As of {day}",
     "Relevé du {day}": "Count of {day}",
     "Iris n'a rien reçu de plus récent.": "Iris has received nothing newer.",
+    "{day}, rien de plus récent": "{day}, nothing newer",
     "Jamais aussi acheteurs depuis trois ans.": "Never bought this much in three years.",
     "Jamais aussi peu acheteurs depuis trois ans.": "Never bought this little in three years.",
     "« Un mois » va du {start} au {end}.": '"One month" runs from {start} to {end}.',
@@ -3336,23 +3337,27 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "À gauche : moins acheteurs que d'habitude. À droite : plus.": (
         "Left: buying less than usual. Right: buying more."
     ),
-    "Aucun sujet suivi n'est dans ce cas cette semaine.": (
-        "No topic followed is in this case this week."
+    "Cette semaine, ils ne penchent nulle part beaucoup plus que d'habitude.": (
+        "This week, they are not leaning much further than usual anywhere."
+    ),
+    "L'énergie en réserve aux États-Unis": "Energy in storage in the United States",
+    "Comparée à la moyenne des cinq années d'avant, à la même date.": (
+        "Compared with the average of the five previous years, at the same time of year."
     ),
     (
-        "Gaz en réserve aux États-Unis au {day} : {gap} de plus que d'habitude à cette date. Une "
-        "réserve pleine pèse souvent sur le prix."
+        "Quand il y a bien plus de gaz ou de pétrole en réserve que d'habitude, son prix a souvent "
+        "tendance à baisser. Quand il y en a bien moins, à monter. C'est une habitude, pas une "
+        "annonce. La réserve d'urgence est à part : l'État la remplit ou la vide quand il le "
+        "décide, pour le cas où le pétrole viendrait à manquer."
     ): (
-        "Gas in storage in the United States on {day}: {gap} more than usual at this date. Full "
-        "storage often weighs on the price."
+        "When far more gas or oil than usual is in storage, its price often tends to fall. When "
+        "there is far less, it tends to rise. This is a habit, not a forecast. The emergency "
+        "reserve is different: the government fills or empties it when it decides to, in case "
+        "oil runs short."
     ),
-    (
-        "Gaz en réserve aux États-Unis au {day} : {gap} de moins que d'habitude à cette date. Une "
-        "réserve basse soutient souvent le prix."
-    ): (
-        "Gas in storage in the United States on {day}: {gap} less than usual at this date. Low "
-        "storage often supports the price."
-    ),
+    "Gaz naturel": "Natural gas",
+    "Pétrole brut, hors réserve de l'État": "Crude oil, outside the government reserve",
+    "Pétrole brut, réserve d'urgence de l'État": "Crude oil, government emergency reserve",
     "Les paris des fonds spéculatifs": "Hedge funds' bets",
     "La croissance des pays": "Growth by country",
     "Dernière année complète connue. Ce que tout le monde attend est déjà dans les prix.": (
@@ -3363,11 +3368,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Croissance": "Growth",
     (
-        "Il manque les réserves de pétrole, les prix à terme et les taux des autres pays : aucune "
-        "source gratuite trouvée ne permet de les montrer à tout le monde."
+        "Il manque les prix à terme et les taux des autres pays : aucune source gratuite trouvée "
+        "ne permet de les montrer à tout le monde."
     ): (
-        "Oil stocks, futures prices and other countries' rates are missing: no free source found "
-        "allows showing them to everyone."
+        "Futures prices and other countries' rates are missing: no free source found allows "
+        "showing them to everyone."
     ),
     # Portfolio : ton portefeuille
     "Valeur": "Value",

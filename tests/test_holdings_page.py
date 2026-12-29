@@ -48,7 +48,7 @@ from shared.launcher.risk_cards import LIGHT_TEXTS, SHOCK_TEXTS, build_gauges
 from shared.launcher.securities_page import DAILY_BET
 from shared.launcher.todo_page import DateButton
 from shared.launcher.widgets import ToggleSwitch
-from shared.table_file import FileProblem
+from shared.table_problem import FileProblem
 from shared.ui_theme.theme import THEMES, theme_manager
 from tests._economy import economy_book
 from tests._funds import contents_book, held, index_contents

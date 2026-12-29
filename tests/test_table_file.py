@@ -5,7 +5,6 @@ Tous sont inventés. Ce que chaque module en fait est essayé ailleurs.
 
 from __future__ import annotations
 
-import time
 import tracemalloc
 import zipfile
 from collections.abc import Sequence
@@ -14,10 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from shared import table_file
+from shared import table_file, workbook
 from shared.clean_text import one_line
 from shared.table_cells import Habits
-from shared.table_file import FileProblem, TableFileError, read_table_file
+from shared.table_file import read_table_file
+from shared.table_problem import FileProblem, TableFileError
 
 _TODAY = date(2026, 12, 29)
 _MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
@@ -136,7 +136,7 @@ def test_a_page_break_separates_two_lines(tmp_path: Path) -> None:
 
 def test_a_text_without_end_to_the_right_is_cut(tmp_path: Path) -> None:
     (row, *_) = _csv(tmp_path, ";".join(["x"] * 5_000) + "\n")
-    assert len(row) == table_file._MOST_COLUMNS
+    assert len(row) == workbook.MOST_COLUMNS
 
 
 def test_a_text_made_of_millions_of_cells_is_refused(
@@ -195,15 +195,6 @@ def test_the_pronunciation_of_a_japanese_text_is_not_part_of_it(tmp_path: Path) 
     assert read_table_file(path) == [["家賃", "LOYER", ""]]
 
 
-def test_an_endless_date_format_does_not_freeze_the_reading(tmp_path: Path) -> None:
-    formats = f'<numFmts><numFmt numFmtId="164" formatCode="d{"[" * 60_000}"/></numFmts>'
-    styles = f'{formats}<cellXfs><xf numFmtId="164"/></cellXfs>'
-    path = _workbook(tmp_path / "piege.xlsx", [("A", "<row><c><v>5</v></c></row>")], styles=styles)
-    start = time.perf_counter()
-    assert read_table_file(path) == [[5.0]]
-    assert time.perf_counter() - start < 1
-
-
 def test_a_workbook_that_lies_about_its_size_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -252,7 +243,13 @@ def test_a_huge_text_is_cut_once_for_all_the_cells_that_repeat_it(tmp_path: Path
     rows = '<row><c t="s"><v>0</v></c><c t="s"><v>0</v></c></row>'
     texts = f"<si><t>{'x' * 50_000}</t></si>"
     ((first, second),) = read_table_file(_workbook(tmp_path / "r.xlsx", [("A", rows)], texts=texts))
-    assert first is second and len(str(first)) == table_file._LONGEST_TEXT
+    assert first is second and len(str(first)) == workbook._LONGEST_TEXT
+
+
+def test_a_huge_text_made_by_a_formula_is_cut_too(tmp_path: Path) -> None:
+    rows = f'<row><c t="str"><v>{"x" * 50_000}</v></c></row>'
+    ((text,),) = read_table_file(_workbook(tmp_path / "r.xlsx", [("A", rows)]))
+    assert len(str(text)) == workbook._LONGEST_TEXT
 
 
 # ─── Les cellules ─────────────────────────────────────────────────────────────

@@ -432,6 +432,9 @@ class Bar(_Drawing):
         painter.setPen(Qt.PenStyle.NoPen)
         width, height, radius = float(self.width()), float(_BAR_PX), _BAR_PX / 2
         painter.translate(0, (self.height() - height) / 2)
+        if self._has_track:
+            painter.setBrush(QColor(self._theme.track_bg))
+            painter.drawRoundedRect(QRectF(0, 0, width, height), radius, radius)
         if self._is_signed:
             middle, length = width / 2, (width / 2) * self._share
             painter.setBrush(QColor(self._theme.slate_300))
@@ -439,9 +442,6 @@ class Bar(_Drawing):
             left = middle - length if self._is_left else middle
             shape = QRectF(left, 0, length, height)
         else:
-            if self._has_track:
-                painter.setBrush(QColor(self._theme.track_bg))
-                painter.drawRoundedRect(QRectF(0, 0, width, height), radius, radius)
             shape = QRectF(0, 0, width * self._share, height)
         # Une valeur minuscule reste visible, une valeur nulle ne dessine rien.
         if self._share > 0:

@@ -96,7 +96,7 @@ def download_closing_prices(today: date, report: SourceReport) -> list[DailyPric
         url = _URL.format(kind=kind, market=market)
         try:
             found = read_trades_file(download(url, _HOST, _MAX_DOWNLOAD_BYTES))
-        except (*DAMAGED_ARCHIVE, DownloadError, ValueError) as error:
+        except (*DAMAGED_ARCHIVE, csv.Error, DownloadError, ValueError) as error:
             logger.error("Euronext %s %s ignoré : %s", market, kind, error)
             report.miss(f"{market} {kind} : {error}")
             continue
@@ -121,6 +121,7 @@ def read_trades_file(archive: IO[bytes]) -> list[DailyPrice]:
 
     Raises:
         ValueError: Le contenu n'a pas le format attendu.
+        csv.Error: Un guillemet ou un retour à la ligne est mal placé.
     """
     with zipfile.ZipFile(archive) as files:
         entry = files.infolist()[0] if files.infolist() else None
@@ -140,7 +141,7 @@ def _rows(text: io.TextIOWrapper) -> csv.DictReader[str]:
         ValueError: Une colonne manque.
     """
     text.readline()  # mention légale
-    rows = csv.DictReader(text)
+    rows = csv.DictReader(text, restval="")  # une ligne coupée a des cases vides
     if missing := _COLUMNS - set(rows.fieldnames or ()):
         raise ValueError(f"colonnes absentes : {', '.join(sorted(missing))}")
     return rows

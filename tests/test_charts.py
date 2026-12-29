@@ -219,6 +219,21 @@ def test_nothing_is_drawn_for_nothing(largest: float) -> None:
     assert not _columns_of(_drawn(Bar(_THEME, 0, largest, _FIRST)), _FIRST)
 
 
+@pytest.mark.parametrize("is_signed", [False, True])
+def test_the_track_goes_as_far_as_a_full_bar(is_signed: bool) -> None:
+    """Sans elle, rien ne dit ce que vaudrait une barre pleine."""
+    shown, hidden = (
+        _columns_of(
+            _drawn(Bar(_THEME, 2, 10, _FIRST, is_signed=is_signed, has_track=has_track)),
+            _THEME.track_bg,
+        )
+        for has_track in (True, False)
+    )
+    assert hidden == []
+    # Une barre pleine d'un seul côté couvre le début de la sienne.
+    assert (shown[0] <= 3) is is_signed and shown[-1] >= _WIDE - 4
+
+
 def test_a_loss_goes_left_and_a_gain_goes_right() -> None:
     lost, won = (
         _columns_of(_drawn(Bar(_THEME, value, 10, _FIRST, is_signed=True)), _FIRST)
@@ -388,6 +403,16 @@ def test_the_largest_of_a_list_fills_its_bar_even_when_it_is_only_a_mark() -> No
     shares = [bar._share for bar in make_ranked_bars(_THEME, bars).findChildren(Bar)]
     assert shares == pytest.approx([0.5, 0.25])
     assert make_ranked_bars(_THEME, []).findChildren(Bar) == []
+
+
+@pytest.mark.parametrize("is_signed", [False, True])
+def test_a_list_shows_the_track_only_when_a_full_bar_means_something(is_signed: bool) -> None:
+    bars = [RankedBar("a", 0.2, "20 %")]
+    for largest, has_track in ((0.0, False), (0.5, True)):
+        (drawn,) = make_ranked_bars(
+            _THEME, bars, is_signed=is_signed, largest=largest
+        ).findChildren(Bar)
+        assert drawn._has_track is has_track
 
 
 def test_a_loss_has_its_own_colour_in_a_list_that_goes_both_ways() -> None:

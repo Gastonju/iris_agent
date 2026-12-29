@@ -20,7 +20,7 @@ from modules.portfolio.entities.security import SecurityKind
 from modules.portfolio.holdings import Holdings, HoldingsState
 from shared.security import sealed_file
 from shared.security.sealed_file import LockedFile
-from shared.table_file import FileProblem
+from shared.table_problem import FileProblem
 from shared.web_file import WebFile
 from tests._holdings import (
     APPLE,

@@ -32,7 +32,8 @@ from modules.portfolio.use_cases.read_broker_lines import read_broker_lines
 from modules.portfolio.use_cases.review_holdings import review_holdings
 from shared.clean_text import one_line
 from shared.security.sealed_file import LockedFile
-from shared.table_file import FileProblem, TableFileError, read_table_file
+from shared.table_file import read_table_file
+from shared.table_problem import FileProblem, TableFileError
 from shared.typed_json import LONGEST_TEXT
 
 # Devise voulue, et ce que l'argent sans risque y rapporte.

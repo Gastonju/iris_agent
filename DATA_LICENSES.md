@@ -31,6 +31,7 @@ juridique.** Les questions ouvertes sont listées, et chacune a une solution d'a
 | Banque mondiale, croissance (`world_bank`) | `verified` | 2026-12-26 | Oui | Oui |
 | CFTC, paris des fonds (`cftc`) | `verified` | 2026-12-26 | Oui | Oui |
 | EIA, gaz en réserve (`eia`) | `restricted` | 2026-12-26 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
+| EIA, pétrole en réserve (`eia_oil`) | `restricted` | 2026-12-28 | Oui, avec une question ouverte | **Pas avant d'avoir la réponse** |
 | Chiffres de l'économie réunis par Iris (`economy`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Pas avant d'avoir ces réponses** |
 | Cours de chaque semaine réunis par Iris (`histories`) | `restricted` | 2026-12-26 | Oui, comme leurs sources | **Non, comme leurs sources** |
 | Répertoire des sociétés fait par Iris (`company_directory`) | `restricted` | 2026-12-26 | Oui, comme ses sources | **Non, comme ses sources** |
@@ -507,18 +508,38 @@ Ce choix coûte de la couverture : 2 120 actions américaines avec un cours en e
 - **Statut** : `restricted`, relu le 2026-12-26.
 - **Preuve** : https://www.eia.gov/about/copyrights_reuse.php : domaine public, avec la source et la date.
 - **Données** : le gaz en réserve aux États-Unis chaque semaine, comparé à la moyenne de cinq ans.
-- **Question ouverte** : le site refuse les programmes, sauf cette adresse prévue pour eux
-  (`https://ir.eia.gov/ngs/wngsr.json`). La page de preuve a été lue à travers un moteur de recherche ;
-  **une personne doit la relire sur le site**.
-- **Pas lu** : les réserves de pétrole demandent une clé.
+- **Adresse** : `https://ir.eia.gov/ngs/wngsr.json`, sans clé.
+- **Question ouverte** : la page de preuve est sur `www.eia.gov`, qui refuse les programmes. Elle a été lue à
+  travers un moteur de recherche ; **une personne doit la relire sur le site**.
+- **Pétrole** : dans un autre fichier de `ir.eia.gov`, sans clé lui aussi. Voir `eia_oil`, juste après, qui dit
+  aussi ce que l'agence demande aux robots.
+
+## EIA, pétrole en réserve : `eia_oil`
+
+- **Statut** : `restricted`, relu le 2026-12-28.
+- **Preuve** : https://www.eia.gov/about/copyrights_reuse.php : domaine public, avec la source et la date.
+- **Données** : le pétrole brut en réserve aux États-Unis chaque semaine, chez les sociétés (`WCESTUS1`) et
+  dans la réserve d'urgence de l'État (`WCSSTUS1`). Iris calcule leur écart avec la moyenne des cinq années
+  d'avant à la même date, et ne publie que cet écart et sa date.
+- **Adresse** : `https://ir.eia.gov/wpsr/psw01.2.xlsx`, sans clé, au format en place depuis le 9 décembre 2026.
+- **Mention** : « *Petroleum stocks: U.S. Energy Information Administration.* »
+- **Robots**, pour le gaz aussi : permis sur `ir.eia.gov`, où l'agence donne elle-même la liste des fichiers des
+  deux relevés que lisent des programmes (https://ir.eia.gov/ngs/notice.html, page de 2020, lue le 2026-12-28).
+  Ils ne doivent pas trop charger le site : elle interdit par exemple plusieurs demandes par seconde, et peut
+  bloquer un robot qui ne donne pas d'adresse de contact (https://www.eia.gov/about/privacy_security_policy.php).
+  Le nôtre lit un fichier de chaque sorte par nuit, avec deux secondes entre deux demandes, sous un nom général,
+  sans adresse. S'il est bloqué un jour, la nuit le signale, et les derniers chiffres restent jusqu'aux trente
+  jours de leur relevé.
+- **Question ouverte** : la même que pour le gaz. Les deux pages de `www.eia.gov` ont été lues à travers un moteur
+  de recherche ; **une personne doit les relire sur le site**.
 
 ## Chiffres de l'économie réunis par Iris : `economy`
 
 - **Statut** : `restricted`, comme la plus stricte de ses sources, relues le 2026-12-26.
 - **Preuve** : ce registre, https://github.com/Gastonju/iris_agent/blob/master/DATA_LICENSES.md
-- **Données** : les chiffres des sept sources au-dessus, dans un seul fichier (`economy.json.gz`). Si
+- **Données** : les chiffres des huit sources au-dessus, dans un seul fichier (`economy.json.gz`). Si
   l'une est en panne, ses derniers chiffres restent, avec leur date, puis disparaissent.
-- **Mentions** : celles des sept sources, toutes affichées en bas de l'onglet « Économie ».
+- **Mentions** : celles des huit sources, toutes affichées en bas de l'onglet « Économie ».
 
 ## Cours de chaque semaine réunis par Iris : `histories`
 

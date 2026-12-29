@@ -12,8 +12,8 @@ import hashlib
 import io
 import json
 from collections.abc import Callable
-from dataclasses import replace
-from datetime import timedelta
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,9 +33,10 @@ from modules.portfolio.adapters.published_trends import read_trends, write_trend
 from modules.portfolio.adapters.published_young import read_young, write_young
 from modules.portfolio.adapters.shared_feeds import Received, SharedFeeds
 from modules.portfolio.entities.currency import Currency
+from modules.portfolio.entities.economy import Country, Inflation, Position, Rates
 from modules.portfolio.entities.idea import Argument, Doubt
 from modules.portfolio.entities.trend import Caveat
-from shared.typed_json import NewerVersion
+from shared.typed_json import NewerVersion, typed
 from shared.web_file import WebFile
 from tests._companies import american, group_files
 from tests._economy import economy_book
@@ -190,6 +191,71 @@ class TestAdditions:
         for damaged in ([row[:-2] for row in rows], [wider[0], *rows[1:]]):
             with pytest.raises(ValueError):
                 read_securities("\n".join(map(",".join, damaged)))
+
+
+@dataclass(frozen=True)
+class _InstalledStorage:
+    """Une réserve, telle que la lit l'Iris 0.2.1."""
+
+    day: date
+    from_usual: float
+
+
+@dataclass(frozen=True)
+class _InstalledEconomy:
+    """L'économie, telle que la lit l'Iris 0.2.1 : il ne connaît pas le pétrole."""
+
+    rates: tuple[Rates, ...] = ()
+    inflation: tuple[Inflation, ...] = ()
+    countries: tuple[Country, ...] = ()
+    positions: tuple[Position, ...] = ()
+    gas: _InstalledStorage | None = None
+
+
+class TestOil:
+    """Les réserves de pétrole sont arrivées dans un fichier déjà lu par des Iris installés."""
+
+    def test_the_file_of_yesterday_is_still_read(self) -> None:
+        content, read = _content("economy")
+        for field in ("oil", "oil_emergency"):
+            del content["book"][field]
+        assert read(content, TODAY) == replace(economy_book(), oil=None, oil_emergency=None)
+        # Les champs d'origine, eux, restent obligatoires.
+        del content["book"]["gas"]
+        with pytest.raises(ValueError):
+            read(content, TODAY)
+
+    def test_an_installed_iris_reads_the_new_file(self) -> None:
+        content, _ = _content("economy")
+        assert content["version"] == 1
+        known = economy_book()
+        assert known.gas is not None
+        assert typed(_InstalledEconomy, content["book"]) == _InstalledEconomy(
+            known.rates,
+            known.inflation,
+            known.countries,
+            known.positions,
+            _InstalledStorage(known.gas.day, known.gas.from_usual),
+        )
+
+    def test_an_edition_from_before_its_source_is_still_read(
+        self, tmp_path: Path, site: _Site
+    ) -> None:
+        """Ni le pétrole ni sa mention n'y étaient."""
+
+        def without_oil(content: Any) -> Any:
+            del content["book"]["oil"], content["book"]["oil_emergency"]
+            return content
+
+        site.change("economy", without_oil)
+        manifest = json.loads(site.files["manifest.json"])
+        del manifest["sources"]["eia_oil"]
+        site.files["manifest.json"] = json.dumps(manifest).encode()
+        found = SharedFeeds(tmp_path / "pc", site).refresh(TODAY).economy
+        assert found is not None
+        assert found.content == replace(economy_book(), oil=None, oil_emergency=None)
+        assert not any("Petroleum stocks" in notice for notice in found.notices)
+        assert any("Natural gas storage" in notice for notice in found.notices)
 
 
 class _Site:

@@ -92,6 +92,7 @@ SENSITIVE_PATH_PREFIXES = (
     "shared/table_cells.py",
     "shared/table_file.py",
     "shared/typed_json.py",
+    "shared/workbook.py",
     "shared/launcher/finance_connection.py",
     "scripts/import_bank_key.py",
     "scripts/export_shared_key.py",

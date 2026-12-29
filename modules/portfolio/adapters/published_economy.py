@@ -21,6 +21,8 @@ from shared.typed_json import (
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1
+# Un fichier d'avant leur arrivée ne les a pas. Tout autre champ absent le fait refuser.
+_ADDED_LATER = {"oil": None, "oil_emergency": None}
 _COUNTRY = re.compile(r"[A-Z]{2}")
 # Hors de ces bornes, la source a sans doute changé d'unité.
 _LOWEST_RATE, _HIGHEST_RATE = -0.05, 0.5
@@ -53,7 +55,7 @@ def read_economy(content: Any, today: date) -> EconomyBook:
     """
     try:
         require_version(content, VERSION, {"book"})
-        book: EconomyBook = typed(EconomyBook, content["book"])
+        book: EconomyBook = typed(EconomyBook, {**_ADDED_LATER, **content["book"]})
         _check_book(book, today)
     except (AttributeError, LookupError, TypeError, ValueError) as error:
         raise UnreadableEconomy(f"{type(error).__name__} : {error}") from error
@@ -82,9 +84,9 @@ def _check_book(book: EconomyBook, today: date) -> None:
     for position in book.positions:
         require(position.day <= today, "date impossible")
         require(-1 <= position.net <= 1 and 0 <= position.rank <= 1, "position impossible")
-    if book.gas:
-        require(book.gas.day <= today, "date impossible")
-        require(-1 <= book.gas.from_usual <= 1, "réserve impossible")
+    for storage in filter(None, (book.gas, book.oil, book.oil_emergency)):
+        require(storage.day <= today, "date impossible")
+        require(-1 <= storage.from_usual <= 1, "réserve impossible")
 
 
 def _levels(rates: Rates) -> list[Level]:

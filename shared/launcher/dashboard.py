@@ -81,6 +81,7 @@ class RankedBar:
         first: Début de la barre dans cette couleur, la suite dans une autre (voir `Bar`).
         mark: Autre valeur, montrée par un trait.
         detail: Ce qui se lit en passant la souris sur la barre.
+        note_color: Couleur du détail sous le nom, grise par défaut.
     """
 
     name: str
@@ -91,6 +92,7 @@ class RankedBar:
     first: float | None = None
     mark: float | None = None
     detail: str = ""
+    note_color: str = ""
 
 
 class _Wave(Sparkline):
@@ -390,7 +392,7 @@ def make_ranked_bars(
         names.setSpacing(0)
         names.addWidget(make_paragraph(bar.name, theme.slate_700, size=12))
         if bar.note:
-            names.addWidget(make_paragraph(bar.note, theme.slate_500, size=11))
+            names.addWidget(make_paragraph(bar.note, bar.note_color or theme.slate_500, size=11))
         grid.addLayout(names, index, 0)
         color = bar.color or theme.chart[3 if is_signed and bar.value < 0 else 0]
         drawn = Bar(

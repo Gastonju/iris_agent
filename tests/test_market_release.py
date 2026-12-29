@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import gzip
 import hashlib
 import json
@@ -26,6 +27,7 @@ from modules.portfolio.entities.company_accounts import (
 from modules.portfolio.entities.corporate_action import PriceJump, Verdict
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.daily_price import DailyPrice
+from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.price_history import HistoryBook, PriceHistory
 from modules.portfolio.entities.quote import ShareKind
 from modules.portfolio.entities.security import Income, Security, SecurityKind
@@ -56,6 +58,7 @@ from scripts.market_data import (
     living_costs,
     manifest,
     news,
+    oil_storage,
     press,
     private_raises,
     release,
@@ -781,6 +784,7 @@ class TestLicences:
             "us_treasury",
             "bls",
             "eia",
+            "eia_oil",
             "economy",
             "histories",
             "company_directory",
@@ -1332,6 +1336,7 @@ class TestJob:
             (living_costs, "read_countries", source("world_bank", ())),
             (futures_positions, "read_positions", source("cftc", ())),
             (gas_storage, "read_gas_storage", source("eia", None)),
+            (oil_storage, "read_oil_storage", source("eia_oil", EconomyBook())),
             (economy, "prepare_economy", source("economy", None)),
             (listed_securities, "download_securities", source("securities", (_DAY, [_ETF]))),
             (histories, "prepare_histories", write_prices_of_the_week),
@@ -1412,7 +1417,7 @@ class TestJob:
         # Une source lue quand même planterait ici, au lieu d'être notée comme bloquée.
         everything = (
             "euronext france companies accounts prices sparcero releases rates press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia eia_oil economy histories "
             "funds registers raises startups young".split()
         )
         blocked = {
@@ -1582,11 +1587,20 @@ class TestJob:
     ) -> None:
         everything = (
             "euronext france companies sec rates securities press "
-            "ecb_yields us_treasury eurostat bls world_bank cftc eia economy histories "
+            "ecb_yields us_treasury eurostat bls world_bank cftc eia eia_oil economy histories "
             "funds registers young insiders holders".split()
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
+
+    def test_a_table_that_cannot_be_read_only_loses_its_source(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Un guillemet de trop, ou un retour à la ligne perdu dans un nom de société."""
+        error = csv.Error("field larger than field limit (131072)")
+        assert self._run(monkeypatch, tmp_path, down=("rates",), error=error) == job.INCOMPLETE
+        assert self._states(tmp_path)["ecb_rates"] == "failed"
+        assert (tmp_path / "release" / "manifest.json").exists()
 
     def test_unexpected_crash_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

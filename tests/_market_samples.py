@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 from datetime import date
 from typing import Any
 
@@ -19,6 +20,8 @@ from scripts.market_data.sec import Deposit
 
 TODAY = date(2026, 12, 26)
 CIK, ISIN = "1234", "FR0000120271"
+# Un en-tête juste, puis un contenu qui ne se déplie pas.
+DAMAGED_GZIP = gzip.compress(b"[]")[:10] + b"\xff" * 20
 FRENCH_FILE = f"https://{FILE_HOST}/a/rapport-2025.zip"
 _PUBLISHED = date(2026, 2, 20)
 _SPRING, _SUMMER = date(2026, 4, 1), date(2026, 7, 1)
