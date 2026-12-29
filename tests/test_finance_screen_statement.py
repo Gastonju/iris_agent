@@ -638,6 +638,26 @@ class TestLines:
         _tick(screen, "CINEMA")
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-9.00")}
 
+    def test_a_reason_is_orange_only_while_it_waits_for_an_answer(self) -> None:
+        finance = two_months()
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("new", "refused")
+        later = found(date(2027, 1, 2), "PLUS TARD", "-5.00", LineDoubt.LATER)
+        screen = _review(statement(part(later, CINEMA)), finance)
+
+        def is_orange(words: str) -> bool:
+            (label,) = (
+                label
+                for label in screen.findChildren(QLabel)
+                if words in label.text() and label.isVisibleTo(screen)
+            )
+            return theme_manager.current.amber_dark in label.styleSheet()
+
+        # Écartée la fois d'avant, la seconde a déjà sa réponse.
+        assert is_orange("pas encore arrivée") and not is_orange("déjà écarté cette opération")
+        _tick(screen, "PLUS TARD")
+        assert not is_orange("pas encore arrivée")
+
     def test_an_unreadable_line_is_shown_but_cannot_be_kept(self) -> None:
         no_day = found(None, "PEAGE", "-7.00", LineDoubt.NO_DAY)
         no_amount = found(date(2026, 12, 7), "", None, LineDoubt.NO_AMOUNT)
@@ -675,6 +695,17 @@ class TestLines:
         _press(screen, "L'argent entre")
         assert "Argent entré\n+80,50 €" in shown_text(screen)
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("80.50")}
+
+    @pytest.mark.parametrize(("text", "amount"), [("sort", "-25.00"), ("entre", "25.00")])
+    def test_the_person_decides_when_the_statement_contradicts_itself(
+        self, text: str, amount: str
+    ) -> None:
+        """« -25,00 » et « Crédit » sur la même ligne : son moins ne compte plus."""
+        odd = found(date(2026, 12, 6), "AVOIR", "-25.00", LineDoubt.NO_SIGN)
+        screen = _review(statement(part(odd)))
+        assert "AVOIR\n6 décembre 2026\n25,00 €" in shown_text(screen)
+        _press(screen, f"L'argent {text}")
+        assert _saved(screen)[0].kept == {0: Decimal(amount)}
 
     def test_an_amount_read_in_two_ways_is_chosen_by_the_person(self) -> None:
         screen = _review(statement(part(BAKERY, RENT)))
@@ -729,6 +760,37 @@ class TestLines:
         assert shown_button(screen, f"Tout cet argent {text}").isChecked()
         kept = {0: sign * Decimal("80.50"), 1: sign * Decimal("120.00")}
         assert _saved(screen)[0].kept == kept
+
+    def test_one_answer_for_all_leaves_off_the_lines_turned_off(self) -> None:
+        lines = [
+            found(date(2026, 12, 6), name, "80.50", LineDoubt.NO_SIGN)
+            for name in ("GARAGE", "HOTEL")
+        ]
+        screen = _review(statement(part(*lines)))
+        _press(screen, "Tout cet argent entre")
+        _tick(screen, "HOTEL")
+        # La personne s'était trompée de sens, pas de ligne.
+        _press(screen, "Tout cet argent sort")
+        assert not named(screen, ToggleSwitch, "Garder HOTEL").isChecked()
+        assert _saved(screen)[0].kept == {0: Decimal("-80.50")}
+
+    def test_one_answer_for_all_keeps_only_the_lines_it_settles(self) -> None:
+        """Peut-être une copie, ou un solde : le sens de leur argent n'y répond pas."""
+        finance = two_months()
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("new", "maybe", "new")
+        lines = [
+            found(date(2026, 12, 6), "GARAGE", "80.50", LineDoubt.NO_SIGN),
+            found(date(2026, 12, 7), "HOTEL", "120.00", LineDoubt.NO_SIGN),
+            found(date(2026, 12, 8), "SOLDE", "950.00", LineDoubt.NO_SIGN, LineDoubt.BALANCE),
+        ]
+        screen = _review(statement(part(*lines)), finance)
+        _press(screen, "Tout cet argent sort")
+        said = shown_text(screen)
+        assert DOUBT_TEXTS["no_sign"] not in said
+        advice = "Compare avec ton relevé, et active celles qui sont justes."
+        assert {"2 lignes à vérifier", advice} <= set(said.splitlines())
+        assert _saved(screen)[0].kept == {0: Decimal("-80.50")}
 
     @pytest.mark.parametrize("amount", ["-0.10", "1234567.89", "-19.90", "0.30"])
     def test_amounts_are_kept_exactly_as_read(self, amount: str) -> None:

@@ -570,8 +570,7 @@ class StatementReview(QWidget):
 
     def _choose_every_side(self, draft: PartDraft, ranks: Sequence[int], comes_in: bool) -> None:
         """Donne le même sens à toutes les lignes qui n'en ont pas, comme sur un relevé de carte."""
-        for index in filter(draft.has_no_side, ranks):
-            draft.choose_side(index, comes_in=comes_in)
+        draft.choose_every_side(ranks, comes_in=comes_in)
         self.show_again()
 
 

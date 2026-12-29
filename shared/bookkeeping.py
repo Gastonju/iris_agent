@@ -65,8 +65,8 @@ class PartChoice:
         account: Numéro du compte où l'enregistrer, vide pour en créer un.
         name: Nom du nouveau compte.
         currency: Sa devise.
-        kept: Lignes à garder, désignées par leur rang dans le relevé, et leur montant : celui du
-            relevé, ou son opposé si la personne a corrigé le sens.
+        kept: Lignes à garder, désignées par leur rang dans le relevé, et leur montant : l'un de
+            ceux qui y sont lus, ou son opposé si la personne a corrigé le sens.
     """
 
     account: str
