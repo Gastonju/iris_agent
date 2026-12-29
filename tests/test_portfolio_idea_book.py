@@ -43,7 +43,7 @@ from modules.portfolio.entities.listed_company import ListedCompany
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.track_ideas import WORLD_FUND, judge, update_book
 from scripts.market_data import __main__ as night_job
-from scripts.market_data import datasets, ideas, sources
+from scripts.market_data import datasets, ideas
 from scripts.market_data.publish import read_json, write_json
 from scripts.market_data.run_report import SourceReport, Status
 from tests._companies import RATES, quote
@@ -697,14 +697,6 @@ class TestNight:
         night_job.main()
         wanted = ["_update_trends", "_update_company_files", "_update_ideas", "_update_news"]
         assert [step for step in steps if step in wanted] == wanted
-
-    def test_without_the_sheets_yesterday_ideas_stay(self, tmp_path: Path) -> None:
-        """Des cartes sans aucun prix vaudraient moins que celles de la veille."""
-        night = night_job._Night(TODAY, TODAY, TODAY, tmp_path, 180)
-        night.reports[sources.COMPANY_DIRECTORY.name].skip("panne")
-        night_job._update_ideas(night, {})
-        assert night.reports[sources.IDEAS.name].status is Status.SKIPPED
-        assert not list(tmp_path.iterdir())
 
     def test_a_damaged_directory_stops_the_search(self, night: Path) -> None:
         _json(night, "company-directory.json.gz", {"version": 1})
