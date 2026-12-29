@@ -107,8 +107,9 @@ class NoteTaker(QObject):
     def _run(self) -> None:
         """Hors du fil Qt."""
         try:
-            # Se prépare pendant que les premiers mots arrivent.
-            self._ear.write_down([])
+            if not self._queue.has_failed:
+                # Se prépare pendant que les premiers mots arrivent.
+                self._ear.write_down([])
             while sounds := self._queue.take(self._cancelled):
                 texts = self._ear.write_down(sounds)
                 if self._cancelled.is_set():

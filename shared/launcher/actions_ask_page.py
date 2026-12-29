@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from itertools import pairwise
 from typing import NamedTuple
+from weakref import WeakKeyDictionary
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QTextCursor
+from PySide6.QtGui import QShowEvent, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsOpacityEffect,
@@ -17,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.action_texts import NOT_UNDERSTOOD, title_of
+from shared.action_texts import NOT_UNDERSTOOD, NOTHING_TO_CHANGE, PARTLY_READ, title_of
 from shared.actions import (
     MAX_REQUEST_CHARS,
     Action,
@@ -28,17 +30,18 @@ from shared.actions import (
     NewTask,
     Step,
     StepStatus,
+    is_correctable,
 )
 from shared.ask_ai import PROBLEM_MESSAGES, AiProblem
+from shared.clean_text import one_line
 from shared.i18n import tr
-from shared.launcher.actions_controls import ActionsControls
+from shared.launcher.actions_controls import ActionsControls, VoiceState
 from shared.launcher.actions_fields import (
     TOO_LONG,
     TextBox,
     breakable,
     make_main_button,
     make_plain_button,
-    on_one_line,
 )
 from shared.launcher.actions_step_card import StepCard
 from shared.launcher.actions_voice_zone import VoiceZone
@@ -66,6 +69,8 @@ ACTIONS_AI_DESCRIPTION = (
     "leurs adresses e-mail, ni ta liste de contacts. Sans cet accord, tu remplis les fiches "
     "toi-même."
 )
+# Sous le champ, quand personne n'a cliqué sur « Terminer et envoyer ».
+TO_READ_AGAIN = "Iris a arrêté d'écouter. Relis ta demande, puis envoie-la."
 # Dans le champ, quand une fiche attend déjà.
 CORRECTION = "Plutôt à 21 h, et préviens aussi Julie"
 EXAMPLES = (
@@ -116,9 +121,12 @@ class AskPage(QWidget):
         self._column.setContentsMargins(0, 0, 0, 0)
         self._column.setSpacing(_GAP_PX)
         self._ready = self._build_ready()
-        parts = (self._top, self._blanks, self._said, self._dropped, self._list, self._ready)
-        for part in parts:
+        for part in (self._top, self._blanks, self._said, self._dropped, self._list, self._ready):
             self._layout.addWidget(part)
+        # À la même place : l'un ou l'autre.
+        self._hide_done = make_plain_button(theme, tr("Masquer ce qui est fini"))
+        self._hide_done.clicked.connect(self._put_away)
+        self._layout.addWidget(self._hide_done, 0, Qt.AlignmentFlag.AlignRight)
         self._was_thinking = actions.is_thinking
         # Une seule fois, après tous les changements d'un même clic.
         self._reorder = QTimer(self)
@@ -157,8 +165,10 @@ class AskPage(QWidget):
         self._said.setText(tr("Ta demande : « {request} »").format(request=breakable(said)))
         self._said.setVisible(bool(said))
         self._show_dropped(() if is_paused else actions.dropped)
-        is_over = bool(steps) and all(step.status is StepStatus.DONE for step in steps)
-        self._ready.setVisible(is_over and not is_paused and not is_thinking)
+        done = [step for step in steps if step.status is StepStatus.DONE]
+        can_put_away = bool(done) and not is_paused and not is_thinking
+        self._ready.setVisible(can_put_away and len(done) == len(steps))
+        self._hide_done.setVisible(can_put_away and len(done) < len(steps))
         if first_told is not None and self._was_thinking and not is_thinking:
             self._reveal(first_told)
         self._was_thinking = is_thinking
@@ -288,16 +298,17 @@ class AskPage(QWidget):
         text = make_paragraph(tr("Tout est prêt"), theme.green_dark, size=15, bold=True)
         row.addWidget(text, 1)
         hide = make_plain_button(theme, tr("Tout masquer"))
-        hide.clicked.connect(self._hide_all)
+        hide.clicked.connect(self._put_away)
         row.addWidget(hide)
         fill_card(card).addLayout(row)
         return card
 
-    def _hide_all(self) -> None:
+    def _put_away(self) -> None:
         """Range les fiches terminées. Ce bouton disparaît avec elles : voir `_remove`."""
         self.setFocus()
         for step in self._actions.steps:
-            self._actions.drop(step.id)
+            if step.status is StepStatus.DONE:
+                self._actions.drop(step.id)
 
 
 class _Answer(NamedTuple):
@@ -306,11 +317,26 @@ class _Answer(NamedTuple):
     is_thinking: bool = False
     problem: AiProblem | None = None
     is_not_understood: bool = False
+    is_partly_read: bool = False
 
     @property
     def has_failed(self) -> bool:
         """Rien n'en est sorti : elle est à corriger, ou à renvoyer."""
         return self.problem is not None or self.is_not_understood
+
+
+@dataclass
+class _Memory:
+    """Ce que le champ ne doit pas oublier quand la page est reconstruite."""
+
+    # Demande restée sans fiche, déjà remise dans le champ : elle n'y revient pas deux fois.
+    returned: str = ""
+    # Le champ contient ce qu'Iris a entendu sans qu'un clic l'envoie.
+    is_to_read_again: bool = False
+
+
+# Changer d'onglet, de thème ou de langue détruit la page, et n'en garde que le texte tapé.
+_MEMORIES: WeakKeyDictionary[ActionsControls, _Memory] = WeakKeyDictionary()
 
 
 class _RequestCard(Card):
@@ -322,6 +348,7 @@ class _RequestCard(Card):
     def __init__(self, theme: Theme, actions: ActionsControls, written: str) -> None:
         super().__init__(bg=theme.bg_card, border=theme.border_card, shadow=False)
         self._theme, self._actions = theme, actions
+        self._memory = _MEMORIES.setdefault(actions, _Memory())
         self._layout = fill_card(self, spacing=12)
         self._layout.addWidget(
             make_paragraph(tr("Que veux-tu organiser ?"), theme.slate_900, size=15, bold=True)
@@ -337,20 +364,26 @@ class _RequestCard(Card):
         self._too_long = make_paragraph(too_long, theme.amber_dark, size=12, bold=True)
         self._too_long.hide()
         self._layout.addWidget(self._too_long)
-        self._field.cut_short.connect(self._too_long.show)
+        to_read = tr(TO_READ_AGAIN)
+        self._to_read_again = make_paragraph(to_read, theme.amber_dark, size=12, bold=True)
+        # Rangé d'abord : montré avant, il s'ouvrirait comme une fenêtre.
+        self._layout.addWidget(self._to_read_again)
+        self._to_read_again.setVisible(self._memory.is_to_read_again)
+        self._field.cut_short.connect(lambda: self._say_under(self._too_long))
         self._field.edited.connect(self._on_edited)
         self._send_button = make_main_button(theme, tr("Envoyer"))
         self._send_button.clicked.connect(self._send)
         self._voice = None if actions.voice is None else VoiceZone(theme, actions.voice)
         row = QHBoxLayout()
         row.setSpacing(12)
-        if self._voice is not None:
+        if self._voice is not None and actions.voice is not None:
             self._voice.rebuilt.connect(self.rebuilt)
+            actions.voice.changed.connect(self._follow_voice)
         row.addWidget(self._voice or QWidget(), 1)
         row.addWidget(self._send_button, 0, Qt.AlignmentFlag.AlignTop)
         self._layout.addLayout(row)
         # Sous le champ : où en est la réponse, ou des exemples si la page est vide.
-        self._answer, self._has_examples = _Answer(), False
+        self._answer, self._has_examples, self._can_correct = _Answer(), False, False
         self._below = QWidget()
         self._below.hide()
         self._layout.addWidget(self._below)
@@ -370,16 +403,52 @@ class _RequestCard(Card):
     @property
     def holds_request(self) -> bool:
         """Le champ contient la dernière demande envoyée. Le module la garde sur une ligne."""
-        return on_one_line(self._field.toPlainText()) == on_one_line(self._actions.request)
+        written, sent = self._field.toPlainText(), self._actions.request
+        return one_line(written, MAX_REQUEST_CHARS) == one_line(sent, MAX_REQUEST_CHARS)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Iris a pu finir d'écouter pendant que la page était fermée."""
+        super().showEvent(event)
+        self._follow_voice()
+
+    def _follow_voice(self) -> None:
+        """Prend ce qu'Iris a entendu quand aucun clic ne l'envoie : c'est à relire."""
+        voice = self._actions.voice
+        if voice is None:
+            return
+        if voice.state is VoiceState.LISTENING:
+            self._forget_to_read_again()
+        # Cachée, la page est peut-être en train d'être remplacée : le texte partirait avec elle.
+        if voice.state is VoiceState.HEARD and self.isVisible() and (heard := voice.take()):
+            if _has_keyboard(self):
+                self.start_writing()
+            self._field.add(heard)
+            self._memory.is_to_read_again = True
+            self._say_under(self._to_read_again)
+
+    def _say_under(self, notice: QWidget) -> None:
+        """Montre un avis sous le champ, et l'amène sous les yeux."""
+        notice.show()
+        self._field.scroll_page(self._field, notice)
+
+    def _forget_to_read_again(self) -> None:
+        self._memory.is_to_read_again = False
+        self._to_read_again.hide()
 
     def follow(self) -> None:
         """Montre où en est la réponse."""
         actions = self._actions
-        is_to_correct = any(step.status is StepStatus.DRAFT for step in actions.steps)
-        example = tr(CORRECTION if is_to_correct else EXAMPLES[0])
+        self._can_correct = any(is_correctable(step) for step in actions.steps)
+        example = tr(CORRECTION if self._can_correct else EXAMPLES[0])
         self._field.setPlaceholderText(tr("Exemple : {text}").format(text=example))
-        answer = _Answer(actions.is_thinking, actions.problem, actions.is_not_understood)
         has_examples = not actions.steps
+        answer = _Answer(
+            actions.is_thinking,
+            actions.problem,
+            actions.is_not_understood,
+            # Retirées, il n'y a plus de fiches à relire.
+            actions.is_partly_read and not has_examples,
+        )
         if answer == self._answer and has_examples is self._has_examples:
             return
         if answer != self._answer:
@@ -392,22 +461,32 @@ class _RequestCard(Card):
     def _follow_request(self, answer: _Answer) -> None:
         """Garde la demande dans le champ, tant qu'Iris n'en a pas tiré de fiches."""
         if answer.is_thinking:
-            self._is_awaited = True
+            self._is_awaited, self._memory.returned = True, ""
+            self._forget_to_read_again()
+            if not self._field.toPlainText().strip():
+                # Dite à voix haute, ou envoyée avant de quitter la page : elle se lit d'ici.
+                self._field.write(self._actions.request)
         elif self._is_awaited:
             self._is_awaited = False
             if not answer.has_failed and self.holds_request:
                 self._field.write("")
-        is_kept = answer.is_thinking or answer.has_failed
-        if is_kept and not self._field.toPlainText().strip():
-            # Dite à voix haute, ou envoyée avant de quitter la page : elle se corrige d'ici.
-            self._field.write(self._actions.request)
+        if answer.has_failed:
+            self._put_back()
         self._field.setReadOnly(answer.is_thinking)
         self._show_send()
         if self._voice is not None:
             self._voice.setEnabled(not answer.is_thinking)
 
+    def _put_back(self) -> None:
+        """Ajoute au champ la demande restée sans fiche : dite, elle n'est nulle part ailleurs."""
+        request = self._actions.request
+        if request != self._memory.returned and not self.holds_request:
+            self._field.add(request)
+        self._memory.returned = request
+
     def _on_edited(self) -> None:
         self._too_long.hide()
+        self._forget_to_read_again()
         self._show_send()
 
     def _show_send(self) -> None:
@@ -434,7 +513,11 @@ class _RequestCard(Card):
         elif answer.problem is not None:
             column.addWidget(make_paragraph(tr(PROBLEM_MESSAGES[answer.problem]), theme.red))
         elif answer.is_not_understood:
-            column.addWidget(make_paragraph(tr(NOT_UNDERSTOOD), theme.amber_dark))
+            # Une fiche attend : la demande était peut-être de la confirmer.
+            said = NOTHING_TO_CHANGE if self._can_correct else NOT_UNDERSTOOD
+            column.addWidget(make_paragraph(tr(said), theme.amber_dark))
+        elif answer.is_partly_read:
+            column.addWidget(make_paragraph(tr(PARTLY_READ), theme.amber_dark))
         elif self._has_examples:
             for example in EXAMPLES:
                 button = make_plain_button(theme, tr(example))
@@ -458,6 +541,8 @@ class _RequestCard(Card):
     def _stop(self) -> None:
         self._is_awaited = False
         self.start_writing()
+        # Avant : arrêtée, le module l'oublie.
+        self._put_back()
         self._actions.stop_asking()
 
 

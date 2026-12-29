@@ -30,6 +30,7 @@ from shared.actions import (
     StepProblem,
     StepStatus,
     Way,
+    is_correctable,
     missing_fields,
 )
 from shared.i18n import tr
@@ -66,13 +67,15 @@ _BOOK_BY_EMAIL = (
     "Confirmer et ouvrir l'e-mail",
     "Prépare la demande dans ton appli de mail. Tu appuies sur Envoyer.",
 )
+# Le texte est dans l'adresse de la page : il est chez WhatsApp dès le clic, et pas à l'envoi.
 _IN_WHATSAPP = (
     "Confirmer et ouvrir WhatsApp",
-    "Prépare le message dans WhatsApp. Tu appuies sur Envoyer.",
+    "Ouvre wa.me, le site de WhatsApp, avec ton message déjà écrit. Tu appuies sur Envoyer.",
 )
 _IN_WHATSAPP_TO_SOMEONE = (
     "Confirmer et ouvrir WhatsApp",
-    "Prépare le message dans WhatsApp. Tu choisis à qui l'envoyer, puis tu appuies sur Envoyer.",
+    "Ouvre wa.me, le site de WhatsApp, avec ton message déjà écrit. Tu choisis à qui l'envoyer, "
+    "puis tu appuies sur Envoyer.",
 )
 _IN_EMAIL = (
     "Confirmer et ouvrir l'e-mail",
@@ -89,9 +92,13 @@ _TO_AGENDA = (
     "Ajoute l'évènement à l'agenda d'Iris, et à ton compte en ligne s'il est relié.",
 )
 _TO_TASKS = ("Confirmer et noter la tâche", "Ajoute la tâche à « À faire ».")
+_TO_TASKS_AND_ACCOUNT = (
+    "Confirmer et noter la tâche",
+    "Ajoute la tâche à « À faire », et à ton agenda en ligne s'il est relié.",
+)
 OUTCOMES = (
     *(_IN_MAPS, _IN_SEARCH, _BY_PHONE, _BOOK_BY_EMAIL, _IN_WHATSAPP, _IN_WHATSAPP_TO_SOMEONE),
-    *(_IN_EMAIL, _IN_EMAIL_TO_SOMEONE, _TO_COPY, _TO_AGENDA, _TO_TASKS),
+    *(_IN_EMAIL, _IN_EMAIL_TO_SOMEONE, _TO_COPY, _TO_AGENDA, _TO_TASKS, _TO_TASKS_AND_ACCOUNT),
 )
 OPENED_TEXTS = {
     Way.ONLINE: "La page est ouverte dans ton navigateur.",
@@ -109,8 +116,8 @@ _TEXT_TO_COPY = (
     "appuies sur Envoyer."
 )
 _THEN_BOOKED = (
-    "Quand c'est réservé, corrige le jour ou l'heure s'ils ont changé, puis dis-le ici : Iris le "
-    "note dans ton agenda."
+    "Quand c'est réservé, complète ou corrige la fiche, puis dis-le ici : Iris le note dans ton "
+    "agenda."
 )
 _THEN_SENT = "Ensuite, dis-le ici."
 _NOT_OPENED_DRAFT = (
@@ -124,6 +131,7 @@ _NOT_SAVED = (
     "Iris n'a pas pu l'enregistrer. Vérifie qu'il reste de la place sur ton disque, puis réessaie."
 )
 _REFUSED = "Rien n'a été fait : la fiche venait de changer. Relis-la, puis confirme à nouveau."
+_CHANGED = "Iris vient de changer cette fiche : relis-la."
 _ONLY_HERE = "C'est dans l'agenda d'Iris, mais pas dans ton compte en ligne, qui n'a pas répondu."
 _IN_AGENDA = "C'est dans ton agenda."
 _IN_TASKS = "C'est dans « À faire »."
@@ -131,7 +139,7 @@ _COPIED = "Le message est copié. Colle-le où tu veux."
 _SENT = "C'est envoyé."
 CARD_TEXTS = (
     *(_CONFIRM, _BOOKING_EMAIL_OPENED, _TEXT_TO_COPY, _TEXT_COPIED, _THEN_BOOKED, _THEN_SENT),
-    *(_NOT_OPENED_DRAFT, _NOT_OPENED, _NOT_SAVED, _REFUSED),
+    *(_NOT_OPENED_DRAFT, _NOT_OPENED, _NOT_SAVED, _REFUSED, _CHANGED),
     *(_ONLY_HERE, _IN_AGENDA, _IN_TASKS, _COPIED, _SENT),
 )
 
@@ -145,7 +153,7 @@ def outcome_of(action: Action) -> tuple[str, str]:
     if isinstance(action, NewEvent):
         return _TO_AGENDA
     if isinstance(action, NewTask):
-        return _TO_TASKS
+        return _TO_TASKS if action.due is None else _TO_TASKS_AND_ACCOUNT
     if isinstance(action, Booking):
         if action.way is Way.ONLINE:
             return _IN_MAPS if action.kind is BookingKind.TABLE else _IN_SEARCH
@@ -203,7 +211,8 @@ class StepCard(QWidget):
         is_typed = self._fields is not None and step.action == self._fields.action
         if step.status is StepStatus.OPENED:
             # Rouverte, elle peut avoir autre chose à dire.
-            is_typed = is_typed and step == replace(seen, action=step.action)
+            typed = replace(seen, action=step.action, is_corrected=step.is_corrected)
+            is_typed = is_typed and step == typed
         if is_typed and step.status is seen.status:
             self._show_fields()
             return False
@@ -262,8 +271,10 @@ class StepCard(QWidget):
         texts.setSpacing(2)
         self._title = make_paragraph("", theme.slate_900, size=15, bold=True)
         self._summary = make_paragraph("", theme.slate_600)
-        texts.addWidget(self._title)
-        texts.addWidget(self._summary)
+        self._changed = make_paragraph(tr(_CHANGED), theme.amber_dark, bold=True)
+        self._changed.hide()
+        for label in (self._title, self._summary, self._changed):
+            texts.addWidget(label)
         if step.status is StepStatus.WORKING:
             texts.addWidget(make_paragraph(tr("Iris l'ajoute à ton agenda…"), theme.teal))
         elif is_done:
@@ -284,6 +295,7 @@ class StepCard(QWidget):
         self._title.setText(breakable(title))
         self._summary.setText(summary)
         self._summary.setVisible(bool(summary))
+        self._changed.setVisible(self._step.is_corrected and is_correctable(self._step))
 
     # ─── À confirmer ──────────────────────────────────────────────────────────
 

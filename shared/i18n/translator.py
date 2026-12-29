@@ -572,10 +572,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     (
         "Quand tu envoies une demande : ses mots, et ce que disent les fiches pas encore "
-        "confirmées. Jamais leurs numéros de téléphone, leurs e-mails, ni tes contacts."
+        "terminées. Jamais leurs numéros de téléphone, leurs e-mails, ni ta liste de contacts."
     ): (
-        "When you send a request: its words, and what the cards you have not confirmed yet say. "
-        "Never their phone numbers, their email addresses, nor your contacts."
+        "When you send a request: its words, and what the cards you have not finished yet say. "
+        "Never their phone numbers, their email addresses, nor your contact list."
     ),
     # Autonomous Actions : textes des fiches (shared/action_texts.py)
     "ce que tu réserves": "what you are booking",
@@ -644,6 +644,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     # Autonomous Actions : demander (shared/launcher/actions_ask_page.py)
     "Historique": "History",
+    "Iris a arrêté d'écouter. Relis ta demande, puis envoie-la.": (
+        "Iris has stopped listening. Read your request again, then send it."
+    ),
     "Que veux-tu organiser ?": "What would you like to organise?",
     "Iris prépare, tu confirmes : rien ne part sans toi.": (
         "Iris prepares, you confirm: nothing goes out without you."
@@ -652,6 +655,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Retiré : {titles}": "Removed: {titles}",
     "Remettre": "Put back",
     "Tout masquer": "Hide all",
+    "Masquer ce qui est fini": "Hide what is finished",
     "Ta demande : « {request} »": "Your request: “{request}”",
     "Exemple : {text}": "Example: {text}",
     "Réserve une table vendredi à 20 h pour deux, et préviens Thomas": (
@@ -711,6 +715,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Facultatif": "Optional",
     "Facultatif : sinon, tu choisis dans WhatsApp": "Optional: otherwise, you choose in WhatsApp",
     "Facultatif : sinon, tu choisis dans ton appli": "Optional: otherwise, you choose in your app",
+    "Souhait": "Special request",
+    "Facultatif : en terrasse, une chaise haute…": "Optional: on the terrace, a high chair…",
     "Restaurant": "Restaurant",
     "Ville": "Town",
     "Film": "Film",
@@ -762,11 +768,15 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Prepares the request in your email app. You press Send."
     ),
     "Confirmer et ouvrir WhatsApp": "Confirm and open WhatsApp",
-    "Prépare le message dans WhatsApp. Tu appuies sur Envoyer.": (
-        "Prepares the message in WhatsApp. You press Send."
+    "Ouvre wa.me, le site de WhatsApp, avec ton message déjà écrit. Tu appuies sur Envoyer.": (
+        "Opens wa.me, the WhatsApp website, with your message already written. You press Send."
     ),
-    "Prépare le message dans WhatsApp. Tu choisis à qui l'envoyer, puis tu appuies sur Envoyer.": (
-        "Prepares the message in WhatsApp. You choose who gets it, then press Send."
+    (
+        "Ouvre wa.me, le site de WhatsApp, avec ton message déjà écrit. Tu choisis à qui "
+        "l'envoyer, puis tu appuies sur Envoyer."
+    ): (
+        "Opens wa.me, the WhatsApp website, with your message already written. You choose who "
+        "gets it, then press Send."
     ),
     "Prépare le message dans ton appli de mail. Tu appuies sur Envoyer.": (
         "Prepares the message in your email app. You press Send."
@@ -785,6 +795,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Confirmer et noter la tâche": "Confirm and add the task",
     "Ajoute la tâche à « À faire ».": "Adds the task to “To do”.",
+    "Ajoute la tâche à « À faire », et à ton agenda en ligne s'il est relié.": (
+        "Adds the task to “To do”, and to your online calendar if one is linked."
+    ),
     "Rien n'a été fait : la fiche venait de changer. Relis-la, puis confirme à nouveau.": (
         "Nothing was done: the card had just changed. Read it again, then confirm once more."
     ),
@@ -807,11 +820,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "The request is ready in your email app. Press Send."
     ),
     (
-        "Quand c'est réservé, corrige le jour ou l'heure s'ils ont changé, puis dis-le ici : Iris "
-        "le note dans ton agenda."
+        "Quand c'est réservé, complète ou corrige la fiche, puis dis-le ici : Iris le note dans "
+        "ton agenda."
     ): (
-        "Once it is booked, correct the day or the time if they changed, then say so here: Iris "
-        "puts it in your calendar."
+        "Once it is booked, complete or correct the card, then say so here: Iris puts it in your "
+        "calendar."
+    ),
+    "Iris vient de changer cette fiche : relis-la.": (
+        "Iris has just changed this card: read it again."
     ),
     "Le message est prêt dans WhatsApp. Appuie sur Envoyer.": (
         "The message is ready in WhatsApp. Press Send."

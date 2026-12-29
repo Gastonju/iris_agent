@@ -209,6 +209,35 @@ def test_a_failure_keeps_what_is_written(
     assert notes.text.startswith("Le début.")
 
 
+def test_the_ear_is_not_woken_for_a_source_that_gives_nothing(qt_app: QApplication) -> None:
+    """Sans micro, charger un gigaoctet ne servirait à rien."""
+    del qt_app
+
+    class NoSound(FakeSound):
+        def start(self, queue: SoundQueue) -> None:
+            queue.end(failed=True)
+
+        def stop(self) -> None: ...
+
+    ear = FakeEar()
+    notes = NoteTaker(NoSound(0), ear)  # type: ignore[arg-type]
+    notes.start()
+    _wait(lambda: notes.state is not NotesState.WRITING)
+    assert notes.state is NotesState.FAILED and notes.text == ""
+    assert not ear.is_awake
+
+
+def test_the_ear_gets_ready_while_the_first_words_come(qt_app: QApplication) -> None:
+    del qt_app
+    ear, sound = FakeEar(), FakeSound(0)
+    notes = NoteTaker(sound, ear)  # type: ignore[arg-type]
+    notes.start()
+    _wait(lambda: ear.is_awake)
+    assert ear.asked == []
+    notes.cancel()
+    wait_for_threads("note-taker")
+
+
 def test_cancelled_notes_stop_changing(qt_app: QApplication) -> None:
     del qt_app
     ear = FakeEar("Un.", "Deux.")

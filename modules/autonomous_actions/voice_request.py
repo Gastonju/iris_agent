@@ -1,7 +1,8 @@
 """Parler à Iris au lieu d'écrire, et l'entendre poser ses questions. Tout reste sur ce PC.
 
 Le micro ne s'ouvre qu'au clic, une demi-minute au plus. Rien n'est confirmé à la voix : ce qui est
-entendu devient une demande, comme si elle avait été écrite.
+entendu devient une demande, comme si elle avait été écrite. Et rien ne part sans un clic : quand
+Iris arrête d'écouter toute seule, la personne relit d'abord.
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ class VoiceRequest(QObject):
     """Voir `VoiceControls`."""
 
     changed = Signal()
-    # Ce que la personne a dit, une fois l'écoute finie.
+    # Ce que la personne a dit, une fois l'écoute finie d'un clic.
     heard = Signal(str)
 
     def __init__(
@@ -83,7 +84,10 @@ class VoiceRequest(QObject):
         self._notes: NoteTaker | None = None
         self._speech: Listening | None = None
         self._problem: VoiceState | None = None
-        self._limit = _timer(self, _MAX_LISTENING_MS, self.finish)
+        # Terminé d'un clic : ce qui est dit part. Sinon, `_unsent` attend d'être relu.
+        self._is_sent = False
+        self._unsent = ""
+        self._limit = _timer(self, _MAX_LISTENING_MS, self._stop_listening)
         self._rest_soon = _timer(self, _REST_AFTER_MS, self._rest)
 
     @property
@@ -93,6 +97,8 @@ class VoiceRequest(QObject):
             return VoiceState.WRITING if self._notes.is_finishing else VoiceState.LISTENING
         if self._download.share is not None:
             return VoiceState.DOWNLOADING
+        if self._unsent:
+            return VoiceState.HEARD
         if self._problem is not None:
             return self._problem
         return VoiceState.READY if self._ear.is_installed else VoiceState.NOT_INSTALLED
@@ -100,7 +106,7 @@ class VoiceRequest(QObject):
     @property
     def text(self) -> str:
         """Voir `VoiceControls.text`."""
-        return "" if self._notes is None else " ".join(self._notes.text.split())
+        return self._unsent if self._notes is None else " ".join(self._notes.text.split())
 
     @property
     def download_share(self) -> float:
@@ -114,15 +120,18 @@ class VoiceRequest(QObject):
 
     def download(self) -> None:
         """Voir `VoiceControls.download`."""
-        if not self._ear.is_installed:
-            self._problem = None
+        self._problem = None
+        if self._ear.is_installed:
+            # Le Tutor l'a téléchargée entre-temps : l'écran l'apprend.
+            self.changed.emit()
+        else:
             self._download.start()
 
     def listen(self) -> None:
         """Voir `VoiceControls.listen`. Sans l'oreille, propose de nouveau de la télécharger."""
         if self._notes is not None or self._download.share is not None:
             return
-        self._problem = None
+        self._problem, self._is_sent, self._unsent = None, False, ""
         if self._ear.is_installed:
             self._hush()
             self._rest_soon.stop()
@@ -136,14 +145,16 @@ class VoiceRequest(QObject):
 
     def finish(self) -> None:
         """Voir `VoiceControls.finish`."""
-        self._limit.stop()
         if self._notes is not None and not self._notes.is_finishing:
-            self._notes.finish()
-            self.changed.emit()
+            self._is_sent = True
+            self._stop_listening()
 
     def take(self) -> str:
         """Voir `VoiceControls.take`."""
-        return ""
+        text, self._unsent = self._unsent, ""
+        if text:
+            self.changed.emit()
+        return text
 
     def cancel(self) -> None:
         """Voir `VoiceControls.cancel`. Iris se tait, et un téléchargement reprendra plus tard."""
@@ -189,6 +200,13 @@ class VoiceRequest(QObject):
             self._problem = VoiceState.FAILED
         self.changed.emit()
 
+    def _stop_listening(self) -> None:
+        """N'écoute plus. Ce qui a été dit finit de s'écrire."""
+        self._limit.stop()
+        if self._notes is not None:
+            self._notes.finish()
+            self.changed.emit()
+
     def _on_notes(self) -> None:
         if self._notes is None:
             return
@@ -198,14 +216,17 @@ class VoiceRequest(QObject):
         text = self.text
         # Un micro perdu en route n'efface pas ce qui a déjà été entendu.
         self._end(None if text else VoiceState.FAILED)
-        self.changed.emit()
-        if text:
+        if self._is_sent and text:
+            self.changed.emit()
             self.heard.emit(text)
+        else:
+            self._unsent = text
+            self.changed.emit()
 
     def _end(self, problem: VoiceState | None) -> None:
         """Ferme le micro et oublie ce qui a été dit."""
         self._limit.stop()
-        self._problem = problem
+        self._problem, self._unsent = problem, ""
         notes, self._notes = self._notes, None
         if notes is not None:
             notes.cancel()
