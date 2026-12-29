@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
-from modules.finance_tracker.entities.bank_link import BankLink, BankProblem, ShownLine
+from modules.finance_tracker.entities.bank_link import (
+    BankLink,
+    BankProblem,
+    BankToClose,
+    ShownLine,
+)
 from modules.finance_tracker.entities.bank_statement import (
     BankStatement,
     FoundOperation,
@@ -107,6 +112,9 @@ def _day(moment: int) -> date:
 def add_link(ledger: Ledger, link: BankLink) -> Ledger:
     """Retient une connexion. Celle d'une banque déjà connectée la remplace, et garde sa suite.
 
+    L'ancienne reste à fermer. Les comptes que la personne avait laissés de côté se rangent à
+    nouveau : c'est le moment de les reprendre.
+
     Args:
         ledger: Le livre.
         link: La nouvelle connexion.
@@ -115,8 +123,15 @@ def add_link(ledger: Ledger, link: BankLink) -> Ledger:
     if old is None:
         return replace(ledger, links=(*ledger.links, link))
     # L'ancienne pause aussi : la limite est celle de la banque, pas de la connexion.
-    link = replace(old, session=link.session, until=link.until)
-    return replace(ledger, links=tuple(link if known is old else known for known in ledger.links))
+    link = replace(
+        old,
+        session=link.session,
+        until=link.until,
+        skipped=(),
+        offered_again=tuple(dict.fromkeys((*old.offered_again, *old.skipped))),
+    )
+    links = tuple(link if known is old else known for known in ledger.links)
+    return leave(replace(ledger, links=links), {old.session: old.until})
 
 
 def same_bank(ledger: Ledger, bank: str, country: str) -> BankLink | None:
@@ -126,15 +141,40 @@ def same_bank(ledger: Ledger, bank: str, country: str) -> BankLink | None:
     )
 
 
-def remove_links(ledger: Ledger, sessions: Sequence[str]) -> Ledger:
-    """Oublie des connexions. Les comptes et leurs opérations restent.
+def leave(ledger: Ledger, leaving: Mapping[str, date]) -> Ledger:
+    """Ne suit plus des connexions, et retient qu'il faut les fermer.
+
+    Args:
+        ledger: Le livre.
+        leaving: Leurs numéros, et le jour où finit l'accord de chacune.
+    """
+    to_close = [BankToClose(session, until) for session, until in leaving.items()]
+    ledger = remove_links(ledger, leaving)
+    return replace(ledger, to_close=(*ledger.to_close, *to_close))
+
+
+def remove_links(ledger: Ledger, sessions: Collection[str]) -> Ledger:
+    """Oublie des connexions, suivies ou à fermer. Les comptes et leurs opérations restent.
 
     Args:
         ledger: Le livre.
         sessions: Leurs numéros.
     """
-    links = tuple(link for link in ledger.links if link.session not in sessions)
-    return replace(ledger, links=links)
+    return replace(
+        ledger,
+        links=tuple(link for link in ledger.links if link.session not in sessions),
+        to_close=tuple(known for known in ledger.to_close if known.session not in sessions),
+    )
+
+
+def list_over(ledger: Ledger, now: int) -> list[str]:
+    """Connexions à fermer dont l'accord est fini : il n'y a plus rien à demander.
+
+    Args:
+        ledger: Le livre.
+        now: Heure, en secondes depuis 1970.
+    """
+    return [known.session for known in ledger.to_close if known.until < _day(now)]
 
 
 def count_reading(ledger: Ledger, session: str, now: int) -> Ledger:
@@ -218,7 +258,7 @@ def add_reading(
             part = _since(part, first_day(account, _day(now)))
             ledger, is_settled = _add_sure(ledger, part, account, shown)
         else:
-            is_settled = _is_left_out(link, part)
+            is_settled = _is_among(link.skipped, part)
         if not is_settled:
             waiting.append(part)
     # Un compte que la banque n'a pas donné cette fois-ci : ce qui y attendait attend toujours.
@@ -235,7 +275,9 @@ def add_reading(
 
 
 def add_answer(ledger: Ledger, statement: BankStatement, choices: Sequence[PartChoice]) -> Ledger:
-    """Range ce que la personne a gardé d'une lecture. Ce qu'elle a refusé ne reviendra pas.
+    """Range ce que la personne a gardé d'une lecture.
+
+    Une ligne refusée ne reviendra pas ; un compte refusé, pas avant un nouvel accord.
 
     Args:
         ledger: Le livre.
@@ -285,9 +327,11 @@ def left_to_check(ledger: Ledger, statement: BankStatement) -> BankStatement:
         ledger: Le livre d'aujourd'hui.
         statement: Ce que `add_reading` a laissé.
     """
-    parts = []
+    link, parts = _link(ledger, statement.session), []
     for part, account, lines in _waiting_in(ledger, statement):
-        if account is not None:
+        if account is None:
+            part = replace(part, was_left_out=_is_among(link.offered_again, part))
+        else:
             lighter = replace(part, operations=tuple(line for line, _ in lines))
             # Deux cafés pareils, dont un seul écarté : sans lui, l'autre passerait pour lui.
             if _compared(ledger, lighter, account) == lines:
@@ -313,8 +357,9 @@ def _is_same(one: StatementPart, other: StatementPart) -> bool:
     return one.currency == other.currency and not set(one.bank_ids).isdisjoint(other.bank_ids)
 
 
-def _is_left_out(link: BankLink, part: StatementPart) -> bool:
-    return any((mark, part.currency or "") in link.skipped for mark in part.bank_ids)
+def _is_among(accounts: Collection[tuple[str, str]], part: StatementPart) -> bool:
+    """Vrai si c'est l'un de ces comptes : une empreinte et une devise pour chacun."""
+    return any((mark, part.currency or "") in accounts for mark in part.bank_ids)
 
 
 def _with_older(part: StatementPart, before: Sequence[StatementPart]) -> StatementPart:
@@ -388,7 +433,7 @@ def _waiting_in(
     for part in statement.parts:
         account = linked_account(ledger, part)
         if account is None:
-            if not _is_left_out(link, part):
+            if not _is_among(link.skipped, part):
                 yield part, None, []
             continue
         lines: list[tuple[FoundOperation, Known]] = [

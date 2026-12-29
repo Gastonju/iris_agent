@@ -142,6 +142,7 @@ class StatementPart:
         skipped: Opérations en attente, refusées ou annulées, laissées de côté.
         bank_ids: Empreintes du compte chez sa banque, si elle l'a donné elle-même (connexion
             directe). Vide pour un fichier.
+        was_left_out: Vrai si la personne n'en avait pas voulu : rien n'y est gardé d'avance.
         uncounted: Somme des opérations que `closing` ne compte pas encore : les plus récentes n'ont
             parfois pas de solde, et celles à venir n'en ont jamais.
     """
@@ -157,6 +158,7 @@ class StatementPart:
     last_day: date | None = None
     skipped: int = 0
     bank_ids: tuple[str, ...] = field(default=(), repr=False)
+    was_left_out: bool = False
     uncounted: Decimal = field(default=Decimal(0), repr=False)
 
 

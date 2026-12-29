@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
@@ -13,14 +14,23 @@ import httpx
 import pytest
 from PySide6.QtCore import QCoreApplication
 
+from modules.finance_tracker.adapters.bank_key import BankKey
 from modules.finance_tracker.adapters.enable_banking import EnableBanking
+from modules.finance_tracker.adapters.ledger_file import LedgerFile
 from modules.finance_tracker.bank_connection import BankAccess, BankConnection
 from modules.finance_tracker.entities.bank_link import BankProblem
 from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.finance_tracker import FinanceTracker
+from scripts import grant_consent
 from shared.bookkeeping import PartChoice
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
+from shared.iris_memory.entities.consent import ConsentFeature
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
+from shared.launcher.finance_words import BANK_PROBLEM_TEXTS, BANK_TITLE
+from shared.launcher.home_window import SCREEN_CONSENTS, HomeWindow
+from shared.launcher.widgets import ToggleSwitch
+from shared.module_status import ModuleStatus
+from shared.security.sealed_file import LockedFile
 from tests._fake_bank import (
     NOW,
     RETURN_ADDRESS,
@@ -33,8 +43,10 @@ from tests._fake_bank import (
     booked,
     refusal,
 )
-from tests._finance import operation
+from tests._finance import MAIN, operation
 from tests._finance_desk import Desk, keep_new
+from tests._finance_screen import settle
+from tests._portfolio import shown_text
 
 pytestmark = pytest.mark.usefixtures("qt_app")
 
@@ -68,12 +80,17 @@ class _Site:
         self.bank, self.now, self.opened = FakeBank(), NOW, []  # type: ignore[var-annotated]
         self.bank.answers[_LINES] = {"transactions": _MONTH, "continuation_key": None}
         self.bank.answers[_BALANCES] = {"balances": [balance("CLBD", "2894.80", "2026-12-28")]}
-        self.consents = ConsentManager(SqliteConsentRepository(folder / "accords.db"))
+        self.kept_consents = SqliteConsentRepository(folder / "accords.db")
+        self.consents = ConsentManager(self.kept_consents)
         client = self.bank.client()
         access = BankAccess(
-            bank_key, self.consents, lambda: client, self.opened.append, lambda: self.now
+            self._key, self.consents, lambda: client, self.opened.append, lambda: self.now
         )
-        self.desk = Desk(folder, access)
+        self.desk, self.has_key = Desk(folder, access), True
+
+    def _key(self) -> BankKey | None:
+        """Dans le même trousseau que celle du livre : muet, il ne donne ni l'une ni l'autre."""
+        return bank_key() if self.has_key and self.desk.vault.is_answering else None
 
     def go(self) -> None:
         self.desk.later.go()
@@ -165,6 +182,14 @@ def _raising(error: Exception) -> Callable[[httpx.Request], httpx.Response]:
     return answer
 
 
+# Le service n'a pas dit que c'était fermé : une panne, une erreur imprévue, plus de réseau.
+_NO_CONFIRMATION = [
+    refusal(500),
+    _raising(ArithmeticError("imprévu")),
+    _raising(httpx.ConnectError("pas de réseau")),
+]
+
+
 def _only_recent(request: httpx.Request) -> object:
     """Une banque qui ne remonte pas jusqu'au jour demandé."""
     if "date_from" in request.url.params:
@@ -245,6 +270,21 @@ def test_from_the_list_of_banks_to_the_accounts(site: _Site) -> None:
     assert [known.name for known in again.links] == ["Banque Imaginaire"]
 
 
+def test_a_list_of_banks_that_did_not_come_can_be_asked_again(site: _Site) -> None:
+    _, connection = site.open()
+    connection.set_allowed(True)
+    banks = site.bank.answers["GET /aspsps"]
+    site.bank.answers["GET /aspsps"] = refusal(500)
+    connection.look_up("FR")
+    site.go()
+    assert (connection.problem, connection.country) == ("service_down", "FR")
+    assert (connection.step, connection.banks) == ("idle", ())
+    site.bank.answers["GET /aspsps"] = banks
+    connection.look_up(connection.country)
+    site.go()
+    assert (connection.problem, len(connection.banks)) == (None, 2)
+
+
 def test_a_wrong_address_can_be_pasted_again(site: _Site) -> None:
     finance, connection = site.open()
     site.ask(connection)
@@ -293,6 +333,25 @@ def test_a_connection_nobody_would_know_is_closed(site: _Site) -> None:
     finance.set_enabled(True)
     site.go()
     assert connection.links == ()
+
+
+def test_a_connection_nobody_would_know_is_closed_later_if_need_be(site: _Site) -> None:
+    finance, connection = site.open()
+    accepted = site.bank.answers["POST /sessions"]
+
+    def give_up(_request: httpx.Request) -> object:
+        connection.cancel()
+        return accepted
+
+    site.ask(connection)
+    site.bank.answers["POST /sessions"] = give_up  # type: ignore[assignment]
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    connection.finish(site.back())
+    site.go()
+    assert (connection.links, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    site.bank.asked.clear()
+    _, connection = site.open()
+    assert (site.bank.names(), connection.links) == ([_CLOSE_SESSION], ())
 
 
 def test_a_connection_given_up_in_time_is_never_opened(site: _Site) -> None:
@@ -398,6 +457,46 @@ def test_a_bank_that_asked_to_wait_still_waits_after_a_renewal(site: _Site) -> N
     site.bank.answers[_LINES] = {"transactions": [_COFFEE]}
     site.look(connection, times=2, hours=6)
     assert (_labels(finance)[0], connection.links[0].problem) == ("CARTE CAFE DU COIN", "")
+
+
+def test_a_renewal_offers_again_the_accounts_left_out_or_erased(site: _Site) -> None:
+    site.add_savings()
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    _savings, main = keep_new(finance)
+    assert finance.save_statement([PartChoice("", "", "EUR", {}), main])
+    assert finance.remove_account(finance.accounts[0].key)
+    site.look(connection)
+    assert connection.links[0].new_accounts == 0
+
+    answer = site.bank.answers["POST /sessions"]
+    assert isinstance(answer, dict)
+    site.bank.answers["POST /sessions"] = {**answer, "session_id": _NEW_SESSION}
+    site.bank.answers[f"GET /sessions/{_NEW_SESSION}"] = _session(_SAVINGS, _MAIN)
+    connection.renew(SESSION)
+    site.go()
+    connection.finish(site.back())
+    site.go()
+    # Les deux se rangent à nouveau, tout de suite, et rien n'y est encore gardé.
+    assert connection.links[0].new_accounts == 2
+    assert finance.statement is not None
+    assert [part.was_left_out for part in finance.statement.parts] == [True, True]
+    assert (list(finance.accounts), _labels(finance)) == ([], [])
+
+    # Iris se ferme sans réponse : la question revient, telle quelle.
+    finance, connection = site.open()
+    site.look(connection)
+    connection.check(_NEW_SESSION)
+    assert finance.statement is not None
+    assert [part.was_left_out for part in finance.statement.parts] == [True, True]
+    _savings, main = keep_new(finance)
+    assert finance.save_statement([PartChoice("", "", "EUR", {}), main])
+    assert (len(finance.accounts), len(_labels(finance))) == (1, 3)
+    site.bank.asked.clear()
+    site.look(connection)
+    assert (_OTHER_LINES in site.bank.names(), connection.links[0].new_accounts) == (False, 0)
 
 
 def test_a_connected_bank_is_renewed_in_one_click(site: _Site) -> None:
@@ -1034,6 +1133,248 @@ def test_taking_back_the_agreement_closes_everything(site: _Site) -> None:
     assert len(site.bank.asked) == 1
 
 
+def test_taking_back_the_agreement_closes_the_banks_with_the_module_off(site: _Site) -> None:
+    finance, connection = site.connect()
+    finance.set_enabled(False)
+    connection.set_allowed(False)
+    site.go()
+    assert (site.bank.names(), connection.problem) == ([_CLOSE_SESSION], None)
+    # Le livre s'est ouvert le temps de les fermer, et rien n'en reste en mémoire.
+    assert (finance.status, finance.accounts) == (ModuleStatus.PAUSED, ())
+    finance.set_enabled(True)
+    site.go()
+    assert (connection.links, len(finance.operations())) == ((), 3)
+    assert site.bank.names() == [_CLOSE_SESSION]
+
+
+def test_the_agreement_can_be_taken_back_after_a_start_with_the_module_off(site: _Site) -> None:
+    finance, _ = site.connect()
+    finance.set_enabled(False)
+    finance = site.desk.open()
+    assert finance.agreement is not None and finance.agreement.is_allowed
+    assert (site.bank.asked, finance.accounts) == ([], ())
+    finance.agreement.set_allowed(False)
+    site.go()
+    assert site.bank.names() == [_CLOSE_SESSION]
+    assert (site.desk.file.load().links, finance.accounts) == ((), ())
+    # La ligne ne disparaît pas sous la main de la personne.
+    assert finance.agreement is not None and not finance.agreement.is_allowed
+
+
+@pytest.mark.parametrize("is_on", [True, False], ids=["allumé", "éteint"])
+def test_an_agreement_taken_back_while_the_vault_is_shut_waits_for_it(
+    site: _Site, is_on: bool
+) -> None:
+    finance, _ = site.connect()
+    finance.set_enabled(is_on)
+    site.desk.vault.is_answering = False
+    finance = site.desk.open()
+    agreement = finance.agreement
+    assert agreement is not None
+    agreement.set_allowed(False)
+    site.go()
+    # Le retrait est retenu tout de suite, et la personne sait que la suite attend.
+    assert not site.consents.is_granted(ConsentFeature.BANK_CONNECTION)
+    assert (site.bank.asked, agreement.problem) == ([], BankProblem.NOT_CLOSED)
+    assert finance._retry.isActive()
+    site.desk.vault.is_answering = True
+    finance._retry.timeout.emit()
+    site.go()
+    assert (site.bank.names(), agreement.problem) == ([_CLOSE_SESSION], None)
+    assert (site.desk.file.load().links, len(finance.accounts)) == ((), int(is_on))
+
+
+def test_an_agreement_given_again_too_soon_does_not_keep_the_old_banks(site: _Site) -> None:
+    finance, connection = site.connect()
+    finance.set_enabled(False)
+    connection.set_allowed(False)
+    connection.set_allowed(True)
+    site.go()
+    assert (site.bank.names(), site.desk.file.load().links) == ([_CLOSE_SESSION], ())
+
+
+@pytest.mark.parametrize("is_on", [True, False], ids=["allumé", "éteint"])
+def test_an_agreement_revoked_by_the_script_closes_the_banks_at_the_next_start(
+    site: _Site,
+    is_on: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    finance, _ = site.connect()
+    finance.set_enabled(is_on)
+    monkeypatch.setattr(grant_consent, "SqliteConsentRepository", lambda: site.kept_consents)
+    monkeypatch.setattr(sys, "argv", ["grant_consent.py", "bank_connection", "--revoke"])
+    grant_consent.main()
+    assert "Iris déconnectera tes banques" in capsys.readouterr().out
+    assert site.bank.asked == []
+    finance = site.desk.open()
+    assert site.bank.names() == [_CLOSE_SESSION]
+    assert (site.desk.file.load().links, len(finance.accounts)) == ((), int(is_on))
+
+
+def test_taking_back_the_agreement_closes_the_banks_even_if_the_pc_cannot_save(
+    site: _Site,
+) -> None:
+    finance, connection = site.connect()
+    site.desk.vault.is_answering = False
+    connection.set_allowed(False)
+    site.go()
+    assert (site.bank.names(), connection.problem) == ([_CLOSE_SESSION], BankProblem.NOT_CLOSED)
+    # Fermée chez le service, mais encore dans le livre : Iris recommence jusqu'à l'y effacer.
+    site.desk.vault.is_answering = True
+    site.bank.answers[_CLOSE_SESSION] = refusal(404, "SESSION_DOES_NOT_EXIST")
+    site.look(connection, hours=0.5)
+    assert (connection.links, connection.problem) == ((), None)
+    assert site.desk.file.load() == finance.ledger
+
+
+@pytest.mark.parametrize("answer", _NO_CONFIRMATION, ids=["panne", "surprise", "coupure"])
+def test_a_bank_the_service_did_not_close_is_closed_later(site: _Site, answer: object) -> None:
+    _, connection = site.connect()
+    site.bank.answers[_CLOSE_SESSION] = answer  # type: ignore[assignment]
+    connection.disconnect_from(SESSION)
+    site.go()
+    assert (connection.links, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    # Jamais relue, mais encore à fermer : avec les relectures, puis au lancement suivant.
+    site.look(connection)
+    assert site.bank.names() == [_CLOSE_SESSION] * 2
+    _, connection = site.open()
+    assert site.bank.names() == [_CLOSE_SESSION] * 3
+    assert (connection.links, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    site.bank.answers[_CLOSE_SESSION] = {"message": "OK"}
+    site.look(connection, times=3, hours=0.5)
+    assert (len(site.bank.asked), connection.problem) == (4, None)
+
+
+def test_a_bank_that_stays_open_is_closed_later_with_the_module_off(site: _Site) -> None:
+    finance, connection = site.connect()
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    connection.set_allowed(False)
+    site.go()
+    finance.set_enabled(False)
+    assert (finance.accounts, connection.problem) == ((), BankProblem.NOT_CLOSED)
+    finance._retry.timeout.emit()
+    site.go()
+    assert (len(site.bank.asked), finance.accounts) == (2, ())
+    finance = site.desk.open()
+    assert (len(site.bank.asked), finance.status) == (3, ModuleStatus.PAUSED)
+    site.bank.answers[_CLOSE_SESSION] = {"message": "OK"}
+    finance._retry.timeout.emit()
+    site.go()
+    assert (len(site.bank.asked), site.desk.file.load().to_close) == (4, ())
+    assert not finance._retry.isActive()
+
+
+def test_an_agreement_can_be_taken_back_without_the_key(site: _Site) -> None:
+    site.connect()
+    site.has_key = False
+    finance = site.desk.open()
+    agreement = finance.agreement
+    # Sans clé, rien ne se voit, sauf l'accord déjà donné.
+    assert finance.connection is None and agreement is not None
+    agreement.set_allowed(False)
+    site.go()
+    assert (site.bank.asked, agreement.problem) == ([], BankProblem.NO_KEY)
+    assert finance.agreement is agreement
+    assert site.desk.open().agreement is None
+    # La clé revenue, la banque se ferme, même si l'accord a été redonné entre-temps.
+    site.has_key = True
+    site.consents.set_consent(ConsentFeature.BANK_CONNECTION, granted=True)
+    _, connection = site.open()
+    assert (site.bank.names(), connection.links) == ([_CLOSE_SESSION], ())
+    assert connection.problem is None
+
+
+@pytest.mark.parametrize(
+    ("has_key", "problem"), [(True, "not_closed"), (False, "no_key")], ids=["panne", "sans clé"]
+)
+def test_the_consents_page_follows_the_disconnection_to_its_end(
+    site: _Site, has_key: bool, problem: str
+) -> None:
+    """La vraie page, module éteint : c'est là que la personne retire son accord."""
+    finance, _ = site.connect()
+    finance.set_enabled(False)
+    site.has_key = has_key
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    finance = site.desk.open()
+    window = HomeWindow(finance=finance)
+    window._navigate(SCREEN_CONSENTS)
+    finance.changed.connect(window.schedule_refresh)
+    settle()
+    switches = [found for found in window.findChildren(ToggleSwitch) if found.isVisibleTo(window)]
+    assert BANK_TITLE in shown_text(window) and switches[-1].isChecked()
+    switches[-1].toggled.emit(False)
+    site.go()
+    settle()
+    assert BANK_TITLE in shown_text(window) and BANK_PROBLEM_TEXTS[problem] in shown_text(window)
+    if has_key:
+        assert finance.agreement is not None
+        site.bank.answers[_CLOSE_SESSION] = {"message": "OK"}
+        finance.agreement.refresh_due()
+        site.go()
+        settle()
+        assert BANK_PROBLEM_TEXTS[problem] not in shown_text(window)
+        assert (site.bank.names(), finance.accounts) == ([_CLOSE_SESSION] * 2, ())
+
+
+def test_erasing_everything_without_the_key_still_closes_the_banks_later(site: _Site) -> None:
+    site.connect()
+    site.has_key = False
+    finance = site.desk.open()
+    assert finance.erase_all()
+    assert (finance.accounts, finance.ledger.links) == ((), ())
+    assert finance.agreement is not None and finance.agreement.problem == BankProblem.NO_KEY
+    # La clé revient pendant qu'Iris tourne : il la relit en rallumant le module.
+    site.has_key = True
+    finance.set_enabled(False)
+    finance.set_enabled(True)
+    site.go()
+    assert (site.bank.names(), finance.ledger) == ([_CLOSE_SESSION], Ledger())
+    assert finance.connection is not None and finance.connection.problem is None
+
+
+def test_quitting_right_after_disconnecting_loses_nothing(site: _Site) -> None:
+    _, connection = site.connect()
+    connection.disconnect_from(SESSION)
+    site.desk.later.works.clear()
+    assert site.bank.asked == []
+    _, connection = site.open()
+    assert (site.bank.names(), connection.links) == ([_CLOSE_SESSION], ())
+    site.open()
+    assert len(site.bank.asked) == 1
+
+
+def test_a_bank_is_no_longer_closed_once_its_agreement_is_over(site: _Site) -> None:
+    _, connection = site.connect()
+    site.bank.answers[_CLOSE_SESSION] = refusal(500)
+    connection.disconnect_from(SESSION)
+    site.go()
+    site.look(connection, hours=24 * 181)
+    assert (len(site.bank.asked), connection.problem) == (2, None)
+    site.look(connection, times=3)
+    assert len(site.bank.asked) == 2
+
+
+def test_a_bank_whose_agreement_seems_over_is_closed_all_the_same(site: _Site) -> None:
+    """Sans date donnée par la banque, la fin de l'accord n'est qu'une supposition."""
+    opened = {"session_id": SESSION, "accounts": [account()]}
+    site.bank.answers["POST /sessions"] = opened
+    _, connection = site.connect()
+    site.later(hours=48)
+    connection.disconnect_from(SESSION)
+    site.go()
+    assert site.bank.names() == [_CLOSE_SESSION]
+
+
+def test_switching_off_while_a_bank_is_closing_forgets_nothing(site: _Site) -> None:
+    finance, connection = site.connect()
+    connection.set_allowed(False)
+    finance.set_enabled(False)
+    site.go()
+    assert (site.bank.names(), connection.problem) == ([_CLOSE_SESSION], None)
+    assert (site.desk.file.load().to_close, finance.accounts) == ((), ())
+
+
 @pytest.mark.parametrize(
     ("answer", "problem"),
     [
@@ -1053,6 +1394,14 @@ def test_erasing_everything_closes_the_banks_too(
     site.go()
     assert site.bank.names() == [f"DELETE /sessions/{SESSION}"]
     assert connection.problem == problem
+
+
+def test_quitting_right_after_erasing_everything_still_closes_the_banks(site: _Site) -> None:
+    finance, _ = site.connect()
+    assert finance.erase_all()
+    site.desk.later.works.clear()
+    finance, _ = site.open()
+    assert (site.bank.names(), finance.ledger) == ([_CLOSE_SESSION], Ledger())
 
 
 def test_erasing_everything_during_a_reading_leaves_nothing(site: _Site) -> None:
@@ -1085,6 +1434,62 @@ def test_a_module_that_is_off_asks_nothing(site: _Site) -> None:
     connection.refresh_due()
     site.go()
     assert len(site.bank.asked) == 3
+
+
+# ─── Repartir de zéro ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("cause", ["coffre muet", "fichier abîmé"])
+def test_starting_over_brings_the_connection_back_without_a_restart(
+    site: _Site, cause: str
+) -> None:
+    site.connect()
+    if cause == "coffre muet":
+        site.desk.vault.is_answering = False
+    else:
+        (site.desk.folder / "finance" / "mes-comptes.bin").write_bytes(b"abime")
+    finance = site.desk.open()
+    assert finance.state == "locked"
+    assert finance.start_over()
+    site.go()
+    if cause == "coffre muet":
+        assert (finance.state, finance.connection) == ("empty", None)
+        assert finance._retry.isActive()
+        site.desk.vault.is_answering = True
+        finance._retry.timeout.emit()
+        site.go()
+    connection = finance.connection
+    assert finance.state == "empty" and connection is not None
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    assert finance.save_statement(keep_new(finance))
+    site.bank.asked.clear()
+    # Et elle relit d'elle-même, comme après un démarrage.
+    site.look(connection)
+    assert len(site.bank.asked) == 3
+
+
+@pytest.mark.parametrize("is_back", [True, False], ids=["livre ouvert", "coffre muet"])
+def test_an_answer_that_comes_after_starting_over_changes_nothing(
+    site: _Site, is_back: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site.connect()
+    site.desk.vault.is_answering = False
+    finance = site.desk.open()
+    old = Ledger((MAIN,), (operation(date(2026, 12, 20), "LOYER", "-600"),))
+
+    def load(_file: LedgerFile) -> Ledger:
+        # La personne clique pendant que le coffre répond.
+        assert finance.start_over()
+        if is_back:
+            return old
+        raise LockedFile("clé absente du trousseau")
+
+    monkeypatch.setattr(LedgerFile, "load", load)
+    finance._retry.timeout.emit()
+    site.desk.later.works.pop(0)()
+    assert (finance.state, finance.status, finance.accounts) == ("empty", ModuleStatus.RUNNING, ())
 
 
 # ─── Rien ne fuit ─────────────────────────────────────────────────────────────

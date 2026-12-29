@@ -1,8 +1,8 @@
 """Module Finance Tracker : où part l'argent de tous les jours.
 
-La personne donne les relevés de sa banque, ou, si elle a sa propre clé, la laisse répondre
-elle-même (voir `bank_connection.py`). Tout reste sur son PC, chiffré : rien n'est envoyé, et aucun
-montant ne s'écrit dans un journal ni dans une erreur.
+La personne donne les relevés de sa banque : rien n'en est envoyé. Si elle a sa propre clé, elle
+peut aussi laisser sa banque répondre elle-même (voir `bank_connection.py`). Tout est gardé sur son
+PC, chiffré, et aucun montant ne s'écrit dans un journal ni dans une erreur.
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ class FinanceTracker(QObject):
     """Tout ce que le module montre et change, pour la fenêtre d'Iris. Sur le fil Qt seulement."""
 
     changed = Signal()
-    # Émis par un autre fil : le livre lu et la clé de la banque, le relevé lu.
+    # Émis par un autre fil : le livre et la clé de la banque, puis le relevé lu.
     _opened = Signal(object, object)
     _was_read = Signal(object, object)
 
@@ -153,8 +153,8 @@ class FinanceTracker(QObject):
         self._settings, self._today = settings, today
         self._file, self._run = file or LedgerFile(), run or _in_thread
         self._access = access or BankAccess()
-        # `None` tant que ce PC n'a pas de clé : rien ne s'en voit alors.
-        self.connection: BankConnection | None = None
+        self._bank = BankConnection(self._access, self, self._run)
+        self._bank.changed.connect(self._on_bank_changed)
         self._is_on = self._is_opening = self._is_locked = False
         self._book: _Book | None = None
         self._reading: _Reading | None = None
@@ -173,20 +173,21 @@ class FinanceTracker(QObject):
     # ─── Allumer, éteindre ────────────────────────────────────────────────────
 
     def start(self) -> None:
-        """Ouvre les comptes de la personne, sauf si le module est éteint."""
-        if self._settings.get(_ENABLED_SETTING) is not False:
-            self._is_on = True
-            self._open()
+        """Ouvre les comptes de la personne ; module éteint, le temps de fermer ses banques."""
+        if not self._is_on:
+            # Resté ouvert si une banque se ferme : il se relit, et la connexion repart en entier.
+            self._book = None
+        self._is_on = self._settings.get(_ENABLED_SETTING) is not False
+        self.open_ledger()
 
     def stop(self) -> None:
         """Oublie tout ce qui a été lu : rien ne reste en mémoire."""
         self._is_on = self._is_locked = False
-        self._retry.stop()
-        self._book = self._undo = None
+        self._undo = None
         self._drop_file()
         read_label.cache_clear()
-        if self.connection is not None:
-            self.connection.stop()
+        self._bank.stop()
+        self._forget_book()
 
     def set_enabled(self, enabled: bool) -> None:
         """Allume ou éteint le module, et s'en souvient."""
@@ -207,7 +208,8 @@ class FinanceTracker(QObject):
         return ModuleStatus.STARTING if self._book is None else ModuleStatus.RUNNING
 
     def _open(self) -> None:
-        if self._is_on and self._book is None and not self._is_opening:
+        # Module éteint, le livre s'ouvre le temps de fermer des banques, s'il a pu y en avoir.
+        if not self._is_opening and (self._is_on or self._bank.was_answered):
             self._is_opening = True
             self._run(self._load)
 
@@ -215,8 +217,8 @@ class FinanceTracker(QObject):
         found: Ledger | None = None
         key: BankKey | None = None
         try:
-            found = self._file.load()
             key = self._access.load_key()
+            found = self._file.load()
         except LockedFile:
             pass
         finally:
@@ -224,23 +226,35 @@ class FinanceTracker(QObject):
 
     def _on_opened(self, found: Ledger | None, key: BankKey | None) -> None:
         self._is_opening = False
-        if not self._is_on:
-            return
-        was_locked, self._is_locked = self._is_locked, found is None
-        if found is None:
-            self._retry.start(_RETRY_MS)
+        before = (self.status, self.state, self.connection)
+        self._bank.key = key or self._bank.key
+        if self._book is not None:
+            # La personne est repartie de zéro entre-temps : ce livre-là compte, pas l'ancien.
+            is_silent = self._bank.key is None and self._bank.is_allowed
         else:
-            self._book = _Book(found)
-            self._start_connection(key)
-        if found is not None or not was_locked:
+            is_silent = found is None
+            self._book = _Book(found) if found is not None else None
+        if is_silent:
+            self._retry.start(_RETRY_MS)
+        self._is_locked = self._is_on and self._book is None
+        if self._book is None:
+            self._bank.note_locked()
+        elif self._is_on:
+            self._bank.start()
+        else:
+            self._bank.close_left()
+        self._forget_book()
+        if (self.status, self.state, self.connection) != before:
             self.changed.emit()
 
-    def _start_connection(self, key: BankKey | None) -> None:
-        if self.connection is None and key is not None:
-            self.connection = BankConnection(key, self._access, self, self._run)
-            self.connection.changed.connect(self.changed)
-        if self.connection is not None:
-            self.connection.start()
+    def _forget_book(self) -> None:
+        """Module éteint, ne garde le livre que tant qu'une banque se ferme."""
+        if not self._is_on and not self._bank.is_closing:
+            self._book = None
+
+    def _on_bank_changed(self) -> None:
+        self._forget_book()
+        self.changed.emit()
 
     # ─── Ce qu'il sait ────────────────────────────────────────────────────────
 
@@ -438,25 +452,26 @@ class FinanceTracker(QObject):
         except LockedFile:
             return False
         self._start_empty()
+        # La clé de la banque n'a peut-être pas été lue : le coffre ne répondait pas.
+        self._open()
         return True
 
     def erase_all(self) -> bool:
         """Efface pour de bon les comptes, les opérations, le budget et les échéances.
 
-        Les banques connectées se ferment juste après, même si le service ne répond pas.
+        Les banques connectées se ferment juste après.
         """
         if self._book is None:
             return False
-        links = self.ledger.links
+        before = self.ledger
         try:
             self._file.erase()
         except LockedFile:
             return False
         self._settings.set(_CURRENCY_SETTING, None)
         read_label.cache_clear()
-        if self.connection is not None:
-            self.connection.close_all(links)
         self._start_empty()
+        self._bank.close_all(before)
         return True
 
     # ─── Les échéances ────────────────────────────────────────────────────────
@@ -608,8 +623,7 @@ class FinanceTracker(QObject):
         self._undo = None if statement.session else (before, new - old)
         self._drop_file()
         self._show(after)
-        if self.connection is not None:
-            self.connection.forget_waiting(statement.session)
+        self._bank.forget_waiting(statement.session)
         return True
 
     def forget_file(self) -> None:
@@ -633,7 +647,22 @@ class FinanceTracker(QObject):
         self._undo = undo
         return False
 
-    # ─── Pour la connexion directe ────────────────────────────────────────────
+    # ─── La connexion directe ─────────────────────────────────────────────────
+
+    @property
+    def connection(self) -> BankConnection | None:
+        """Les banques connectées. `None` sans clé sur ce PC : rien ne s'en voit alors."""
+        return self._bank if self._bank.key is not None else None
+
+    @property
+    def agreement(self) -> BankConnection | None:
+        """La même, pour l'accord seulement : tant qu'il est donné, il peut se retirer.
+
+        Même si la clé n'a pas été lue. Une fois retiré, tant qu'il y a quelque chose à en dire.
+        """
+        bank = self._bank
+        is_shown = bank.key is not None or bank.is_allowed or bank.is_leaving or bank.problem
+        return bank if is_shown else None
 
     @property
     def ledger(self) -> Ledger:
@@ -644,6 +673,16 @@ class FinanceTracker(QObject):
     def is_reviewing(self) -> bool:
         """Vrai si un relevé est en train d'être lu ou vérifié."""
         return self.is_reading_file or self.statement is not None
+
+    def open_ledger(self) -> bool:
+        """Ouvre le livre s'il est fermé, même module éteint : pour fermer des banques.
+
+        Returns:
+            Vrai s'il est déjà ouvert.
+        """
+        if self._book is None:
+            self._open()
+        return self._book is not None
 
     def change_ledger(self, edit: Callable[[Ledger], Ledger]) -> bool:
         """Change le livre et l'enregistre.

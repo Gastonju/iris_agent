@@ -316,6 +316,11 @@ class StatementPartItem(Protocol):
         """Le compte chez sa banque, si elle l'a donné elle-même. Vide pour un fichier."""
         ...
 
+    @property
+    def was_left_out(self) -> bool:
+        """Vrai si la personne n'en avait pas voulu : rien n'y est gardé d'avance."""
+        ...
+
 
 class BankStatementItem(Protocol):
     """Un relevé lu, pas encore enregistré."""
@@ -437,6 +442,11 @@ class FinanceControls(ModuleControls, Protocol):
     @property
     def connection(self) -> BankControls | None:
         """La connexion directe, `None` si ce PC n'a pas de clé : rien ne s'en montre alors."""
+        ...
+
+    @property
+    def agreement(self) -> BankControls | None:
+        """La même, pour l'accord seulement : tant qu'il est donné, il se retire, même sans clé."""
         ...
 
     # ─── Ce qu'il sait ────────────────────────────────────────────────────────

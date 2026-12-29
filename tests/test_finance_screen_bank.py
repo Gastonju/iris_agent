@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -19,7 +19,8 @@ from modules.finance_tracker.entities.bank_statement import (
 )
 from modules.finance_tracker.entities.operation import Account
 from shared.bookkeeping import ConnectedBank, PartChoice
-from shared.launcher import finance_accounts, finance_connection
+from shared.i18n import DEFAULT_LANGUAGE, translator
+from shared.launcher import finance_accounts, finance_connection, finance_screen
 from shared.launcher.finance_page import breakable
 from shared.launcher.finance_screen import FinanceScreen
 from shared.launcher.finance_words import (
@@ -33,6 +34,7 @@ from shared.launcher.finance_words import (
     TABS,
 )
 from shared.launcher.home_window import SCREEN_CONSENTS, HomeWindow
+from shared.launcher.module_catalog import FINANCE_TRACKER_KEY, build_catalog
 from shared.launcher.widgets import ToggleSwitch
 from tests._finance import MAIN, SAVINGS, TODAY
 from tests._finance_screen import (
@@ -54,12 +56,15 @@ from tests._portfolio import pick, shown_button, shown_text
 _COUNTRY, _NAME = "Pays de ta banque", "Nom de ta banque"
 _ADDRESS = "Adresse de la dernière page"
 _KEYLESS = "Iris ne te demande jamais l'accès à ta banque."
-_NOTICE = "Ta banque attend une réponse"
+_NOTICE = "Iris a besoin de toi pour ta banque"
+_ANOTHER = "Connecter une autre banque"
 
 
 @pytest.fixture(autouse=True)
-def _application(qt_app: QApplication) -> None:
+def _in_french(qt_app: QApplication) -> Iterator[None]:
     del qt_app
+    yield
+    translator.set_language(DEFAULT_LANGUAGE)
 
 
 def _new_person() -> FakeFinance:
@@ -138,11 +143,29 @@ class TestBeforeConnecting:
         said = shown_text(screen)
         assert _COUNTRY in said and BANK_AGREEMENT not in said
 
+    def test_the_agreement_says_what_leaves_this_pc(self) -> None:
+        given = (
+            "Enable Banking reçoit ton pays, le nom de ta banque et ta langue, et voit passer tes "
+            "opérations. Iris relit tes comptes deux fois par jour."
+        )
+        assert given in BANK_AGREEMENT
+        assert "dans un fichier que seul Iris peut lire" in BANK_AGREEMENT
+
+    def test_the_catalogue_only_promises_that_nothing_is_sent_for_a_statement(self) -> None:
+        (module,) = (
+            module
+            for section in build_catalog(frozenset({FINANCE_TRACKER_KEY}))
+            for module in section.modules
+            if module.key == FINANCE_TRACKER_KEY
+        )
+        assert "Quand tu importes un relevé, rien n'est envoyé" in module.long_description
+        assert "dans un fichier que seul Iris peut lire" in module.long_description
+
     def test_banks_can_still_be_disconnected_without_consent(self) -> None:
         screen, _finance, _connection = _open(connected(), is_allowed=False)
         assert _button(screen, "Déconnecter : Banque des Dunes").isEnabled()
         assert "J'accepte" in button_texts(screen)
-        assert "Connecter une autre banque" not in shown_text(screen)
+        assert _ANOTHER not in shown_text(screen)
 
 
 # ─── Se connecter ─────────────────────────────────────────────────────────────
@@ -224,6 +247,31 @@ class TestConnecting:
         connection.answer(problem=problem)
         assert BANK_PROBLEM_TEXTS[problem] in shown_text(screen)
 
+    @pytest.mark.parametrize("problem", ["unreachable", "service_down"])
+    def test_a_service_that_did_not_answer_is_asked_again(self, problem: str) -> None:
+        screen, finance, connection = _open()
+        assert "Réessayer" not in button_texts(screen)
+        pick(screen, _COUNTRY, "Estonie")
+        connection.answer(step="idle", problem=problem)
+        _press(screen, "Réessayer")
+        # Le pays est encore le bon.
+        assert finance.asked == [("look_up", "EE")] * 2
+
+    def test_only_the_list_of_banks_is_asked_again(self) -> None:
+        screen, _finance, connection = _open(connected())
+        connection.answer(country="EE", problem="not_closed")
+        assert "Réessayer" not in button_texts(screen)
+        # Sa banque est encore là : la personne la choisit à nouveau.
+        connection.answer(problem="unreachable", banks=("Banque des Dunes",))
+        assert "Réessayer" not in button_texts(screen)
+
+    @pytest.mark.parametrize("step", ["asking", "waiting", "reading"])
+    def test_another_bank_waits_until_this_one_is_done(self, step: str) -> None:
+        screen, _finance, connection = _open(connected())
+        assert _ANOTHER in shown_text(screen)
+        connection.answer(step=step)
+        assert _ANOTHER not in shown_text(screen)
+
 
 # ─── Une banque connectée ─────────────────────────────────────────────────────
 
@@ -234,9 +282,9 @@ class TestConnected:
     def test_what_is_known(self) -> None:
         screen, finance, _connection = _open(connected())
         said = shown_text(screen)
-        assert "Banque des Dunes" in said and "Connecter une autre banque" in said
+        assert "Banque des Dunes" in said.splitlines() and _ANOTHER in said
         assert "dernière lecture : 28 décembre 2026 à 21:05" in said
-        assert "accord jusqu'au 26 juin 2027" in said
+        assert "Iris peut lire jusqu'au 26 juin 2027" in said
         assert "Prochaine lecture possible" not in said and "Vérifier" not in button_texts(screen)
         QTest.mouseClick(
             _button(screen, "Mettre à jour : Banque des Dunes"), Qt.MouseButton.LeftButton
@@ -264,9 +312,9 @@ class TestConnected:
     @pytest.mark.parametrize(
         ("accounts", "lines", "text"),
         [
-            (1, 0, "1 compte à ranger dans Iris"),
+            (1, 0, "1 nouveau compte à ajouter"),
             (0, 2, "2 opérations à vérifier"),
-            (2, 1, "2 comptes à ranger dans Iris · 1 opération à vérifier"),
+            (2, 1, "2 nouveaux comptes à ajouter · 1 opération à vérifier"),
         ],
     )
     def test_what_iris_did_not_file(self, accounts: int, lines: int, text: str) -> None:
@@ -274,6 +322,53 @@ class TestConnected:
         assert text in shown_text(screen).splitlines()
         QTest.mouseClick(_button(screen, "Vérifier : Banque des Dunes"), Qt.MouseButton.LeftButton)
         assert finance.asked == [("check", "link")]
+
+    def test_a_first_reading_is_checked_before_iris_is_closed(self) -> None:
+        """La banque ne donne tout l'historique que juste après l'accord."""
+        advice = (
+            "Fais-le avant de fermer Iris : ta banque ne redonnera peut-être pas les opérations "
+            "les plus anciennes."
+        )
+        for bank, is_said in ((connected(new_accounts=1), True), (connected(to_check=3), False)):
+            assert (advice in shown_text(_open(bank)[0])) is is_said
+
+    def test_two_banks_of_the_same_name_are_told_apart(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[str] = []
+        monkeypatch.setattr(
+            finance_connection, "confirm", lambda *texts, **_: asked.append(str(texts[2]))
+        )
+        screen, finance, _connection = _open(connected(), connected(key="other", country="BE"))
+        said = shown_text(screen).splitlines()
+        assert "Banque des Dunes (France)" in said and "Banque des Dunes (Belgique)" in said
+        for action in ("Mettre à jour", "Déconnecter"):
+            button = _button(screen, f"{action} : Banque des Dunes (Belgique)")
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        assert finance.asked == [("refresh", "other")]
+        assert "chez Banque des Dunes (Belgique)." in asked[0]
+
+    @pytest.mark.parametrize(
+        ("bank", "text"),
+        [
+            (connected(until=TODAY), "Iris peut lire jusqu'au 29 décembre 2026"),
+            (
+                connected(until=TODAY - timedelta(days=1)),
+                "Iris pouvait lire jusqu'au 28 décembre 2026",
+            ),
+            (
+                connected(until=TODAY, problem="expired"),
+                "Iris pouvait lire jusqu'au 29 décembre 2026",
+            ),
+            # Retiré chez la banque, des mois avant sa fin.
+            (connected(problem="expired"), "Iris ne peut plus lire"),
+        ],
+    )
+    def test_an_agreement_that_is_over_is_told_in_the_past(
+        self, bank: ConnectedBank, text: str
+    ) -> None:
+        said = shown_text(_open(bank)[0]).splitlines()
+        assert f"dernière lecture : 28 décembre 2026 à 21:05 · {text}" in said
 
     @pytest.mark.parametrize(
         ("bank", "is_asked"),
@@ -331,6 +426,27 @@ class TestConnected:
             _press(screen, "Tout effacer")
         assert ["déconnectées" in text for text in asked] == [False, True]
 
+    def test_starting_over_tells_that_a_bank_may_stay_connected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Le livre qui la connaissait est mis de côté : Iris ne pourra plus la déconnecter."""
+        asked: list[str] = []
+
+        def confirm(*texts: object, **_options: object) -> bool:
+            asked.append(str(texts[2]))
+            return False
+
+        monkeypatch.setattr(finance_screen, "confirm", confirm)
+        keyless, silent, open_vault = (two_months(state="locked") for _ in range(3))
+        # Un coffre muet ne donne pas la clé non plus : seul l'accord dit qu'il y en a une.
+        for finance in (silent, open_vault):
+            FakeConnection(finance)
+        silent.connection = None
+        for finance in (keyless, silent, open_vault):
+            _press(open_screen(finance), "Repartir de zéro")
+        advice = "Si une banque était connectée, retire aussi ton accord sur son site."
+        assert [advice in text for text in asked] == [False, True, True]
+
 
 class TestNotice:
     """La vue d'ensemble prévient : la lecture se fait seule, personne ne regarde les comptes."""
@@ -351,6 +467,20 @@ class TestNotice:
         shown_button(screen, "Voir").click()
         settle()
         assert BANK_TITLE in shown_text(screen)
+
+    def test_two_banks_of_the_same_name_both_say_what_waits(self) -> None:
+        finance = two_months()
+        belgian = connected(key="other", country="BE", to_check=2)
+        FakeConnection(finance, connected(new_accounts=1), belgian)
+        said = shown_text(open_screen(finance))
+        assert "Banque des Dunes (France) : 1 nouveau compte à ajouter" in said
+        assert "Banque des Dunes (Belgique) : 2 opérations à vérifier" in said
+
+    def test_a_name_is_followed_by_an_english_colon_in_english(self) -> None:
+        translator.set_language("en")
+        finance = two_months()
+        FakeConnection(finance, connected(new_accounts=1))
+        assert "Banque des Dunes: 1 new account to add" in shown_text(open_screen(finance))
 
     def test_nothing_to_say(self) -> None:
         finance = two_months()
@@ -483,6 +613,25 @@ class TestReview:
             )
         ]
 
+    @pytest.mark.parametrize("accounts", [(), (MAIN, SAVINGS)], ids=["seul", "avec d'autres"])
+    def test_an_account_left_out_before_is_offered_with_nothing_ticked(
+        self, accounts: Sequence[Account]
+    ) -> None:
+        screen, finance = _review(_from_bank(_COFFEE, _WAGES, was_left_out=True), accounts=accounts)
+        assert _button(screen, "Compte").text().startswith("Ne pas garder ce compte")
+        assert "CAFE DU PORT" not in shown_text(screen)
+        _press(screen, "Terminer")
+        assert finance.asked == [("save_statement", (PartChoice("", "", "EUR", {}),))]
+
+    def test_an_account_left_out_before_can_be_taken_back(self) -> None:
+        screen, finance = _review(_from_bank(_COFFEE, _WAGES, was_left_out=True))
+        _choose(_button(screen, "Compte"), "Nouveau compte")
+        _press(screen, "Enregistrer 2 opérations")
+        kept = {0: Decimal("-2.40"), 1: Decimal("2000.00")}
+        assert finance.asked == [
+            ("save_statement", (PartChoice("", "Compte de dépôt", "EUR", kept),))
+        ]
+
     def test_an_account_where_nothing_moved_is_still_created(self) -> None:
         screen, finance = _review(_from_bank(name="Livret bleu"), accounts=())
         _press(screen, "Terminer")
@@ -529,6 +678,32 @@ class TestConsents:
 
     def test_it_is_only_there_with_a_key(self) -> None:
         assert BANK_TITLE not in shown_text(self._page(two_months()))
+
+    def test_an_agreement_already_given_is_withdrawn_even_without_a_key(self) -> None:
+        finance = two_months()
+        FakeConnection(finance)
+        finance.connection = None
+        window = self._page(finance)
+        assert BANK_TITLE in shown_text(window)
+        _switches(window)[-1].toggled.emit(False)
+        assert finance.asked == [("set_allowed", False)]
+
+    @pytest.mark.parametrize("problem", ["not_closed", "no_key"])
+    def test_a_disconnection_left_to_finish_is_said_where_it_was_asked(self, problem: str) -> None:
+        finance = two_months()
+        connection = FakeConnection(finance)
+        window = self._page(finance)
+        finance.changed.connect(window.schedule_refresh)
+        # Ce qui a empêché de se connecter ne regarde pas l'accord.
+        connection.answer(problem="wrong_address")
+        settle()
+        assert BANK_PROBLEM_TEXTS["wrong_address"] not in shown_text(window)
+        connection.answer(problem=problem, is_allowed=False)
+        settle()
+        assert BANK_PROBLEM_TEXTS[problem] in shown_text(window)
+        connection.answer(problem=None)
+        settle()
+        assert BANK_PROBLEM_TEXTS[problem] not in shown_text(window)
 
     def test_it_is_given_and_withdrawn(self) -> None:
         finance = two_months()

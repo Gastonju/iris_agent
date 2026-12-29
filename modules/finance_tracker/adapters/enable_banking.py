@@ -169,14 +169,14 @@ class EnableBanking:
         self.has_asked = False
 
     def return_address(self) -> str:
-        """Adresse où la banque renvoie la personne, déclarée chez le service."""
+        """Adresse où la banque renvoie la personne, déclarée chez le service, en `https`."""
         answer = self._call("GET", "/application")
         if answer.get("active") is False:
             raise BankError(BankProblem.NOT_ACTIVE)
-        found = [url for url in _list(answer.get("redirect_urls")) if isinstance(url, str)]
-        if not found:
-            raise BankError(BankProblem.RETURN_ADDRESS)
-        return next((url for url in found if url.startswith("https://")), found[0])
+        for url in _list(answer.get("redirect_urls")):
+            if isinstance(url, str) and url.startswith("https://"):
+                return url
+        raise BankError(BankProblem.RETURN_ADDRESS)
 
     def banks(self, country: str) -> tuple[Bank, ...]:
         """Banques de ce pays ouvertes aux particuliers, par ordre alphabétique.
@@ -372,6 +372,8 @@ def read_return(address: str, state: str) -> str:
         BankError: Ce n'est pas la bonne adresse, ou la personne a refusé.
     """
     try:
+        # Un demi-caractère collé avec elle ne s'enverrait pas.
+        address.encode()
         answer = parse_qs(urlsplit(address.strip()).query)
     except ValueError:
         raise BankError(BankProblem.WRONG_ADDRESS) from None

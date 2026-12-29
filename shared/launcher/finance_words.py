@@ -153,8 +153,9 @@ BANK_TITLE = "Connexion à ta banque"
 BANK_AGREEMENT = (
     "Iris peut lire tes comptes sans relevé à importer. Il passe par Enable Banking, un service "
     "européen : tu donnes ton accord sur la page de ta banque, et ton mot de passe ne passe jamais "
-    "par Iris. Il peut lire tes soldes et tes opérations, jamais payer. Ce qu'il lit est gardé "
-    "chiffré sur ce PC."
+    "par Iris. Enable Banking reçoit ton pays, le nom de ta banque et ta langue, et voit passer "
+    "tes opérations. Iris relit tes comptes deux fois par jour. Il peut lire tes soldes et tes "
+    "opérations, jamais payer. Il les garde sur ce PC, dans un fichier que seul Iris peut lire."
 )
 BANK_WITHDRAWAL = "Si tu retires ton accord, tes banques sont déconnectées."
 # Pourquoi une banque n'a pas répondu.
@@ -178,7 +179,8 @@ BANK_PROBLEM_TEXTS = {
         "La clé de ce PC n'est plus acceptée. Enregistre la nouvelle, puis redémarre Iris."
     ),
     "return_address": (
-        "Ton application Enable Banking n'a pas d'adresse de retour. Ajoutes-en une sur leur site."
+        "Ton application Enable Banking n'a pas d'adresse de retour en « https:// ». Ajoutes-en "
+        "une sur leur site."
     ),
     "period": (
         "Ta banque ne donne plus les jours les plus anciens. S'il manque des opérations, importe "
@@ -194,8 +196,12 @@ BANK_PROBLEM_TEXTS = {
     "not_allowed": "Iris n'a pas ton accord pour passer par ce service.",
     "not_saved": "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.",
     "not_closed": (
-        "Iris ne lira plus cette banque, mais le service n'a pas confirmé la déconnexion. Tu peux "
-        "retirer ton accord sur le site de ta banque."
+        "Iris n'a pas pu finir la déconnexion : il réessaiera tout seul. Pour ne pas attendre, "
+        "retire aussi ton accord sur le site de ta banque."
+    ),
+    "no_key": (
+        "Iris n'a plus la clé qu'il faut pour déconnecter tes banques. Retire aussi ton accord sur "
+        "leur site."
     ),
     "unreadable": "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.",
 }

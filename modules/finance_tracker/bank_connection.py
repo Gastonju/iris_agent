@@ -1,7 +1,8 @@
 """La connexion directe à une banque, pour qui a sa propre clé (voir `adapters/bank_key.py`).
 
-Un seul échange à la fois, hors du fil Qt. Rien n'est demandé sans l'accord de la personne, ni quand
-le module est éteint. Iris ne voit jamais le mot de passe : il se donne sur la page de la banque.
+Un seul échange à la fois, hors du fil Qt. Rien n'est lu sans l'accord de la personne, ni quand le
+module est éteint. Fermer une connexion reste toujours permis : c'est ce qui coupe l'accès. Iris ne
+voit jamais le mot de passe : il se donne sur la page de la banque.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from modules.finance_tracker.use_cases.follow_bank import Reading
 from shared.bookkeeping import ConnectedBank
 from shared.i18n import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
-from shared.iris_memory.entities.consent import ConsentFeature
+from shared.iris_memory.entities.consent import ConsentFeature, ConsentStatus
 from shared.iris_memory.use_cases.manage_consent import ConsentManager
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,8 @@ _OF_ONE_ACCOUNT = (
     BankProblem.PERIOD,
     BankProblem.UNREADABLE,
 )
+# Ce qui a empêché une déconnexion : encore vrai une fois le module éteint.
+_OF_CLOSING = (BankProblem.NOT_CLOSED, BankProblem.NO_KEY)
 
 Run = Callable[[Callable[[], None]], None]
 Edit = Callable[[Ledger], Ledger]
@@ -89,6 +92,14 @@ class LedgerDesk(Protocol):
         """Vrai si la personne vérifie déjà un relevé."""
         ...
 
+    def open_ledger(self) -> bool:
+        """Ouvre le livre s'il est fermé, même module éteint. Vrai s'il est déjà ouvert.
+
+        Sinon, `BankConnection.close_left` est rappelé une fois le livre ouvert, ou `note_locked`
+        s'il ne s'ouvre pas.
+        """
+        ...
+
     def change_ledger(self, edit: Edit) -> bool:
         """Change le livre et l'enregistre. Faux si le PC a refusé, et rien n'a changé."""
         ...
@@ -113,22 +124,25 @@ class BankConnection(QObject):
     """Les banques connectées, telles que l'écran les montre. Sur le fil Qt seulement."""
 
     changed = Signal()
-    # Émis par un autre fil : la réponse et ce qu'il faut en faire, puis une fermeture manquée.
+    # Émis par un autre fil : la réponse et ce qu'il faut en faire, puis les connexions qu'il
+    # fallait fermer et celles qui le sont.
     _answered = Signal(object, object)
-    _stayed_open = Signal()
+    _was_closed = Signal(object, object)
 
-    def __init__(self, key: BankKey, access: BankAccess, desk: LedgerDesk, run: Run) -> None:
+    def __init__(self, access: BankAccess, desk: LedgerDesk, run: Run) -> None:
         """Prépare la connexion, sans rien demander (voir `start`).
 
         Args:
-            key: La clé de la personne.
             access: Le réseau, l'horloge, les accords.
             desk: Le module.
             run: Exécute un travail lent.
         """
         super().__init__()
-        self._key, self._access, self._desk, self._run = key, access, desk, run
+        self._access, self._desk, self._run = access, desk, run
         self._consents = access.consents or ConsentManager(SqliteConsentRepository())
+        # Celle de la personne, `None` tant que le trousseau ne l'a pas donnée.
+        self.key: BankKey | None = None
+        self._is_on = False
         self.step = BankStep.IDLE
         # Ce qui a empêché de se connecter ou de se déconnecter.
         self.problem: BankProblem | None = None
@@ -145,24 +159,35 @@ class BankConnection(QObject):
         self._queue: list[str] = []
         # L'échange en cours : une réponse arrivée après « Annuler » est jetée.
         self._current: _Request | None = None
+        # Vrai si l'accord a été retiré avant que le livre s'ouvre : ses banques sont à fermer.
+        self.is_leaving = False
+        # À fermer aussi, mais pas encore écrites dans le livre, avec la fin de leur accord.
+        self._unsaved: dict[str, date] = {}
+        # La demande est partie, et le service n'a pas encore répondu.
+        self._closing: set[str] = set()
         self._answered.connect(self._on_answer)
-        self._stayed_open.connect(self._on_stayed_open)
+        self._was_closed.connect(self._on_closed)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh_due)
 
     def start(self) -> None:
         """Relit les banques connectées de temps en temps, tant que le module est allumé."""
-        self._timer.start(_LOOK_MS)
-        QTimer.singleShot(_FIRST_LOOK_MS, self, self.refresh_due)
+        self._is_on = True
+        self.close_left()
+        if self.key is not None:
+            QTimer.singleShot(_FIRST_LOOK_MS, self, self.refresh_due)
 
     def stop(self) -> None:
-        """Ne demande plus rien, et oublie ce qui a été lu."""
-        self._timer.stop()
+        """Ne lit plus rien, et oublie ce qui a été lu. Ce qui reste à fermer le sera quand même."""
+        self._is_on = False
         self._leave()
-        self._banks, self.problem = (), None
+        self._banks = ()
+        if self.problem not in _OF_CLOSING:
+            self.problem = None
         self._waiting.clear()
         self._problems.clear()
         self._tried.clear()
+        self._set_timer()
 
     # ─── L'accord de la personne ──────────────────────────────────────────────
 
@@ -171,13 +196,19 @@ class BankConnection(QObject):
         """Vrai si la personne accepte qu'Iris passe par ce service. Refusé par défaut."""
         return self._consents.is_granted(ConsentFeature.BANK_CONNECTION)
 
+    @property
+    def was_answered(self) -> bool:
+        """Vrai si la personne a déjà donné ou retiré l'accord. Sinon, aucune banque à fermer."""
+        return self._consents.status(ConsentFeature.BANK_CONNECTION) is not ConsentStatus.UNDECIDED
+
     def set_allowed(self, allowed: bool) -> None:
         """Donne ou retire l'accord. Le retirer déconnecte toutes les banques."""
         self._consents.set_consent(ConsentFeature.BANK_CONNECTION, granted=allowed)
         if not allowed:
             self._leave()
             self._banks, self.problem = (), None
-            self._disconnect([link.session for link in self._desk.ledger.links])
+            self.is_leaving = True
+            self.close_left()
         self.changed.emit()
 
     # ─── Se connecter ─────────────────────────────────────────────────────────
@@ -215,6 +246,8 @@ class BankConnection(QObject):
 
     def renew(self, key: str) -> None:
         """Redemande l'accord d'une banque connectée. Ses comptes reprennent où ils en étaient.
+
+        Ceux que la personne avait laissés de côté, ou effacés, se rangent à nouveau.
 
         La liste des banques est relue d'abord. Si celle-ci n'y a plus le même nom, la personne la
         choisit.
@@ -256,7 +289,7 @@ class BankConnection(QObject):
             lambda service: service.open_session(code),
             partial(self._on_session, bank),
             # Personne ne saurait plus la fermer.
-            lost=lambda session: self._close([session.key]),
+            lost=self._close,
         )
 
     def cancel(self) -> None:
@@ -287,10 +320,10 @@ class BankConnection(QObject):
                 if waiting := self._waiting.get(old.session):
                     self._waiting[session.key] = replace(waiting, session=session.key)
                 self._forget([old.session])
-                self._close([old.session])
+                self.close_left()
             self._read(session.key, session.accounts, is_shown=True)
             return
-        self._close([session.key])
+        self._close(session)
 
     # ─── Relire ───────────────────────────────────────────────────────────────
 
@@ -326,7 +359,13 @@ class BankConnection(QObject):
             self._read(key, None, is_shown=False)
 
     def refresh_due(self) -> None:
-        """Relit l'une après l'autre les banques qui en ont besoin, si rien d'autre n'est ouvert."""
+        """Relit l'une après l'autre les banques qui en ont besoin, si rien d'autre n'est ouvert.
+
+        Retente aussi les fermetures qui restent, même module éteint.
+        """
+        self.close_left()
+        if not self._is_on:
+            return
         now = self._now()
         if self.step is BankStep.WAITING and now - self._opened_at >= _PAGE_LASTS_S:
             self._leave()
@@ -428,50 +467,120 @@ class BankConnection(QObject):
         Args:
             key: Son numéro.
         """
+        link = self._link(key)
+        if link is None:
+            return
         # La lecture d'une autre banque continue.
         if self._current is None or self._current.key in ("", key):
             self._leave()
         self.problem = None
-        self._disconnect([key])
-        self.changed.emit()
-
-    def close_all(self, links: Iterable[BankLink]) -> None:
-        """Ferme des connexions que le livre ne connaît déjà plus : tout vient d'être effacé."""
-        sessions = [link.session for link in links]
-        self._leave()
-        self._forget(sessions)
-        self._close(sessions)
-
-    def _disconnect(self, sessions: list[str]) -> None:
-        if not sessions:
-            return
-        if self._desk.change_ledger(lambda ledger: follow_bank.remove_links(ledger, sessions)):
-            self._forget(sessions)
-            self._close(sessions)
+        if self._desk.change_ledger(partial(follow_bank.leave, leaving={key: link.until})):
+            self._forget([key])
+            self.close_left()
         else:
             self.problem = BankProblem.NOT_SAVED
+        self.changed.emit()
+
+    def close_all(self, before: Ledger) -> None:
+        """Ferme les connexions d'un livre qui vient d'être effacé.
+
+        Args:
+            before: Ce livre.
+        """
+        self._leave()
+        self._unsaved |= {link.session: link.until for link in before.links}
+        self._unsaved |= {known.session: known.until for known in before.to_close}
+        self.close_left()
+
+    @property
+    def is_closing(self) -> bool:
+        """Vrai si le service n'a pas encore répondu à une demande de fermeture."""
+        return bool(self._closing)
+
+    @property
+    def has_left(self) -> bool:
+        """Vrai s'il reste une connexion à fermer."""
+        return self.is_leaving or bool(self._unsaved or self._desk.ledger.to_close)
+
+    def close_left(self) -> None:
+        """Ferme les connexions dont la personne ne veut plus, dès que le livre est ouvert.
+
+        Il les retient d'abord : si Iris se ferme avant la réponse du service, ce sera pour le
+        lancement suivant.
+        """
+        was_asked, is_open = self.is_leaving or bool(self._unsaved), self._desk.open_ledger()
+        if is_open:
+            self._note_leaving()
+        left = {*(known.session for known in self._desk.ledger.to_close), *self._unsaved}
+        if self.key is None:
+            # Dit à qui vient de le demander, pas à chaque lancement.
+            if left and was_asked:
+                self.problem = BankProblem.NO_KEY
+                self.changed.emit()
+            return
+        if sessions := left - self._closing:
+            self._closing |= sessions
+            self._run(lambda: self._close_apart(sessions))
+        elif is_open and not left and self.problem in _OF_CLOSING:
+            self.problem = None
+            self.changed.emit()
+        self._set_timer()
+
+    def note_locked(self) -> None:
+        """Le livre ne s'ouvre pas : ce qui reste à fermer devra attendre."""
+        if self.problem is None and self.has_left:
+            self.problem = BankProblem.NOT_CLOSED
+            self.changed.emit()
+
+    def _note_leaving(self) -> None:
+        """Écrit dans le livre les connexions à fermer, toutes si l'accord manque."""
+        leaving = dict(self._unsaved)
+        if self.is_leaving or not self.is_allowed:
+            leaving |= {link.session: link.until for link in self._desk.ledger.links}
+        self.is_leaving = False
+        self._forget(leaving)
+        if not leaving or self._desk.change_ledger(partial(follow_bank.leave, leaving=leaving)):
+            leaving = {}
+        # Si le PC refuse, la demande de fermeture part quand même.
+        self._unsaved = leaving
 
     def _forget(self, sessions: Iterable[str]) -> None:
         for session in sessions:
             self._waiting.pop(session, None)
             self._problems.pop(session, None)
 
-    def _close(self, sessions: list[str]) -> None:
-        if sessions:
-            self._run(lambda: self._close_apart(sessions))
+    def _close(self, session: BankSession) -> None:
+        """Ferme une connexion que le livre ne connaît pas."""
+        self._unsaved[session.key] = session.until
+        self.close_left()
 
-    def _close_apart(self, sessions: list[str]) -> None:
-        service = self._make_service(lambda: True)
+    def _close_apart(self, sessions: set[str]) -> None:
+        service, closed = self._make_service(lambda: True), set[str]()
         for session in sessions:
             try:
                 service.close_session(session)
             except BankError as error:
                 # Déjà finie, ou retirée chez la banque : c'est ce que la personne voulait.
                 if error.problem is not BankProblem.EXPIRED:
-                    self._stayed_open.emit()
+                    continue
+            except Exception as error:
+                # Le nom de l'erreur seulement : son texte recopie parfois la réponse du service.
+                logger.warning("Déconnexion impossible : %s", type(error).__name__)
+                continue
+            closed.add(session)
+        self._was_closed.emit(sessions, closed)
 
-    def _on_stayed_open(self) -> None:
-        self.problem = BankProblem.NOT_CLOSED
+    def _on_closed(self, asked: set[str], closed: set[str]) -> None:
+        self._closing -= asked
+        # Une fois l'accord fini, il n'y a plus rien à fermer.
+        done = {*closed, *follow_bank.list_over(self._desk.ledger, self._now())}
+        if done and self._desk.change_ledger(partial(follow_bank.remove_links, sessions=done)):
+            self._unsaved = {key: day for key, day in self._unsaved.items() if key not in done}
+        if self.has_left:
+            self.problem = self.problem or BankProblem.NOT_CLOSED
+        elif self.problem in _OF_CLOSING:
+            self.problem = None
+        self._set_timer()
         self.changed.emit()
 
     # ─── Coulisses ────────────────────────────────────────────────────────────
@@ -482,13 +591,22 @@ class BankConnection(QObject):
     def _link(self, key: str) -> BankLink | None:
         return next((link for link in self._desk.ledger.links if link.session == key), None)
 
+    def _set_timer(self) -> None:
+        """Regarde toutes les demi-heures, tant que le module est allumé ou qu'il reste à fermer."""
+        if self.key is None or not (self._is_on or self.has_left):
+            self._timer.stop()
+        elif not self._timer.isActive():
+            self._timer.start(_LOOK_MS)
+
     def _leave(self) -> None:
         """Abandonne l'échange en cours : plus rien n'est demandé, et sa réponse sera jetée."""
         self._current = None
         self.step, self._asked, self._queue = BankStep.IDLE, None, []
 
     def _make_service(self, is_allowed: Callable[[], bool]) -> EnableBanking:
-        return EnableBanking(self._key, is_allowed, self._access.client, self._access.now)
+        if self.key is None:
+            raise BankError(BankProblem.NO_KEY)
+        return EnableBanking(self.key, is_allowed, self._access.client, self._access.now)
 
     def _ask(
         self,

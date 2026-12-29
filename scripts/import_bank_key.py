@@ -7,6 +7,8 @@ installée, ni dans le dépôt.
 Le fichier téléchargé porte le numéro de l'application : ne pas le renommer. Une fois la clé rangée,
 le mettre en lieu sûr ou l'effacer. Relancer Iris ensuite.
 
+Avant `--forget`, déconnecter ses banques dans Iris : sans la clé, il ne peut plus le faire.
+
 Usage :
     python scripts/import_bank_key.py "C:/Users/moi/Downloads/<numéro de l'application>.pem"
     python scripts/import_bank_key.py --forget
@@ -52,11 +54,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     chosen = parser.add_mutually_exclusive_group(required=True)
     chosen.add_argument("file", nargs="?", type=Path, help="Fichier .pem de la clé.")
-    chosen.add_argument("--forget", action="store_true", help="Efface la clé du trousseau.")
+    chosen.add_argument(
+        "--forget",
+        action="store_true",
+        help="Efface la clé du trousseau. Déconnecte d'abord tes banques dans Iris.",
+    )
     asked = parser.parse_args()
     if asked.forget:
-        forget_key()
-        print("Clé effacée du trousseau.")
+        if not forget_key():
+            print(
+                "Le trousseau du système a refusé : la clé y est peut-être encore. Recommence.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        print(
+            "Clé effacée du trousseau. Sans elle, Iris ne peut plus déconnecter tes banques : "
+            "s'il en reste, retire ton accord sur leur site."
+        )
         return
     if problem := import_key(asked.file):
         print(problem, file=sys.stderr)

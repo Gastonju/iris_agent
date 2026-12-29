@@ -29,6 +29,9 @@ FINANCE_TEXTS: dict[str, str] = {
         "The old file will be set aside, not erased. But Iris probably won't be able to read it "
         "any more: you'll have to import your statements again."
     ),
+    "Si une banque était connectée, retire aussi ton accord sur son site.": (
+        "If a bank was connected, withdraw your consent on its website too."
+    ),
     "Vois où part ton argent": "See where your money goes",
     "Iris range tes dépenses par catégorie, suit ton budget, et t'annonce ce qui est à payer "
     "bientôt. Il lui faut seulement le relevé de ton compte.": (
@@ -315,12 +318,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "Connexion à ta banque": "Connection to your bank",
     "Iris peut lire tes comptes sans relevé à importer. Il passe par Enable Banking, un service "
     "européen : tu donnes ton accord sur la page de ta banque, et ton mot de passe ne passe jamais "
-    "par Iris. Il peut lire tes soldes et tes opérations, jamais payer. Ce qu'il lit est gardé "
-    "chiffré sur ce PC.": (
+    "par Iris. Enable Banking reçoit ton pays, le nom de ta banque et ta langue, et voit passer "
+    "tes opérations. Iris relit tes comptes deux fois par jour. Il peut lire tes soldes et tes "
+    "opérations, jamais payer. Il les garde sur ce PC, dans un fichier que seul Iris peut lire.": (
         "Iris can read your accounts without a statement to import. It goes through Enable "
         "Banking, a European service: you give your consent on your bank's page, and your password "
-        "never goes through Iris. It can read your balances and transactions, never pay. What it "
-        "reads is kept encrypted on this PC."
+        "never goes through Iris. Enable Banking receives your country, your bank's name and your "
+        "language, and sees your transactions go through. Iris reads your accounts again twice a "
+        "day. It can read your balances and transactions, never pay. It keeps them on this PC, in "
+        "a file only Iris can read."
     ),
     "Si tu retires ton accord, tes banques sont déconnectées.": (
         "If you withdraw your consent, your banks are disconnected."
@@ -357,7 +363,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "Iris ne lira plus tes comptes chez {name}. Ceux qui sont déjà dans Iris y restent.": (
         "Iris will no longer read your accounts at {name}. Those already in Iris stay there."
     ),
-    "accord jusqu'au {day}": "consent until {day}",
+    "Iris peut lire jusqu'au {day}": "Iris can read until {day}",
+    "Iris pouvait lire jusqu'au {day}": "Iris could read until {day}",
+    "Iris ne peut plus lire": "Iris can no longer read",
     "dernière lecture : {when}": "last read: {when}",
     "jamais lue": "never read",
     "Prochaine lecture possible : {when}": "Next reading possible: {when}",
@@ -365,11 +373,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "Renouvelle ton accord pour qu'Iris continue à lire tes comptes.": (
         "Renew your consent so that Iris can keep reading your accounts."
     ),
-    "{n} compte à ranger dans Iris": "{n} account to add to Iris",
-    "{n} comptes à ranger dans Iris": "{n} accounts to add to Iris",
+    "{n} nouveau compte à ajouter": "{n} new account to add",
+    "{n} nouveaux comptes à ajouter": "{n} new accounts to add",
+    "Fais-le avant de fermer Iris : ta banque ne redonnera peut-être pas les opérations les plus "
+    "anciennes.": (
+        "Do it before you close Iris: your bank may not give the oldest transactions again."
+    ),
     "{n} opération à vérifier": "{n} transaction to check",
     "{n} opérations à vérifier": "{n} transactions to check",
-    "Ta banque attend une réponse": "Your bank is waiting for an answer",
+    "Iris a besoin de toi pour ta banque": "Iris needs you for your bank",
     "Impossible de joindre le service. Vérifie ta connexion à Internet, puis réessaie.": (
         "The service can't be reached. Check your Internet connection, then try again."
     ),
@@ -397,8 +409,10 @@ FINANCE_TEXTS: dict[str, str] = {
     "La clé de ce PC n'est plus acceptée. Enregistre la nouvelle, puis redémarre Iris.": (
         "This PC's key is no longer accepted. Save the new one, then restart Iris."
     ),
-    "Ton application Enable Banking n'a pas d'adresse de retour. Ajoutes-en une sur leur site.": (
-        "Your Enable Banking application has no return address. Add one on their website."
+    "Ton application Enable Banking n'a pas d'adresse de retour en « https:// ». Ajoutes-en une "
+    "sur leur site.": (
+        "Your Enable Banking application has no “https://” return address. Add one on their "
+        "website."
     ),
     "Ta banque ne donne plus les jours les plus anciens. S'il manque des opérations, importe un "
     "relevé de cette période.": (
@@ -420,10 +434,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.": (
         "Your PC couldn't save. Try again in a moment."
     ),
-    "Iris ne lira plus cette banque, mais le service n'a pas confirmé la déconnexion. Tu peux "
-    "retirer ton accord sur le site de ta banque.": (
-        "Iris will no longer read this bank, but the service hasn't confirmed the disconnection. "
-        "You can withdraw your consent on your bank's website."
+    "Iris n'a pas pu finir la déconnexion : il réessaiera tout seul. Pour ne pas attendre, retire "
+    "aussi ton accord sur le site de ta banque.": (
+        "Iris couldn't finish disconnecting: it will try again by itself. If you'd rather not "
+        "wait, withdraw your consent on your bank's website too."
+    ),
+    "Iris n'a plus la clé qu'il faut pour déconnecter tes banques. Retire aussi ton accord sur "
+    "leur site.": (
+        "Iris no longer has the key it needs to disconnect your banks. Withdraw your consent on "
+        "their websites too."
     ),
     "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.": (
         "Iris didn't understand the answer. Try again later, or import a statement."

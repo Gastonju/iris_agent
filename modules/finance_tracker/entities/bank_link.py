@@ -44,8 +44,10 @@ class BankProblem(StrEnum):
     NOT_ALLOWED = "not_allowed"
     # Le PC a refusé d'enregistrer la réponse.
     NOT_SAVED = "not_saved"
-    # Le service n'a pas confirmé la déconnexion : l'accord court encore chez la banque.
+    # La déconnexion n'est pas finie : Iris recommencera.
     NOT_CLOSED = "not_closed"
+    # Elle est impossible : la clé n'est plus sur ce PC.
+    NO_KEY = "no_key"
     UNREADABLE = "unreadable"
 
 
@@ -80,6 +82,19 @@ class ShownLine:
 
 
 @dataclass(frozen=True)
+class BankToClose:
+    """Une connexion dont la personne ne veut plus, pas encore fermée par le service.
+
+    Attributes:
+        session: Son numéro.
+        until: Jour où l'accord finit : après, il n'y a plus rien à fermer.
+    """
+
+    session: str = field(repr=False)
+    until: date
+
+
+@dataclass(frozen=True)
 class BankLink:
     """Une banque connectée. Les heures sont en secondes depuis 1970.
 
@@ -96,6 +111,8 @@ class BankLink:
         accounts: Numéros des comptes d'Iris qu'elle suit : elle ne les donne pas tous chaque fois.
         skipped: Comptes que la personne n'a pas voulu garder dans Iris : l'empreinte et la devise
             de chacun, vide si la banque ne la dit pas.
+        offered_again: Ceux qui l'étaient avant un nouvel accord. Ils se rangent à nouveau, mais
+            rien n'y est gardé d'avance.
         shown: Lignes qui ne peuvent pas être gardées, et que la personne a déjà vues.
     """
 
@@ -109,4 +126,5 @@ class BankLink:
     paused_until: int = 0
     accounts: tuple[str, ...] = ()
     skipped: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    offered_again: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     shown: tuple[ShownLine, ...] = ()

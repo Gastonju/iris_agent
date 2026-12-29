@@ -8,7 +8,12 @@ from decimal import Decimal
 
 import pytest
 
-from modules.finance_tracker.entities.bank_link import BankLink, BankProblem, ShownLine
+from modules.finance_tracker.entities.bank_link import (
+    BankLink,
+    BankProblem,
+    BankToClose,
+    ShownLine,
+)
 from modules.finance_tracker.entities.bank_statement import (
     BankStatement,
     FoundOperation,
@@ -591,12 +596,40 @@ def test_an_account_of_the_bank_goes_to_one_account_only(account: str) -> None:
 
 def test_renewing_an_agreement_continues_where_it_was() -> None:
     before = _followed().links[0]
-    before = replace(before, skipped=(("compte-2", "EUR"),), paused_until=_NOW)
+    before = replace(before, shown=(ShownLine("main", _BREAD),), paused_until=_NOW)
     renewed = replace(_LINK, session="session-2", until=date(2027, 12, 1))
     book = follow_bank.add_link(replace(_followed(), links=(before,)), renewed)
     assert book.links == (replace(before, session="session-2", until=date(2027, 12, 1)),)
+    assert book.to_close == (BankToClose("session-1", _LINK.until),)
     other = replace(_LINK, session="session-3", bank="Épargne du Port")
     assert len(follow_bank.add_link(book, other).links) == 2
+
+
+def test_renewing_an_agreement_offers_again_what_was_left_out() -> None:
+    joint, savings = _part(_RENT, bank="compte-2"), _part(_PAY, bank="compte-3")
+    after, left = _read(ledger(links=(_LINK,)), _part(_BREAD), joint, savings)
+    nothing = PartChoice("", "", "EUR", {})
+    after = follow_bank.add_answer(after, left, [_keep_all(_part(_BREAD)), nothing, nothing])
+    after = edit_ledger.remove_account(after, after.accounts[-1].key)
+    every = (_part(_BREAD), joint, savings, _part(bank="compte-4"))
+    after, left = _read(after, *every, now=_NOW + _HOUR)
+    assert [part.bank_ids for part in left.parts] == [("compte-4",)]
+
+    renewed = replace(_LINK, session="session-2")
+    after = follow_bank.add_link(after, renewed)
+    before, left = follow_bank.add_reading(after, "session-2", Reading(every), _NOW + 2 * _HOUR)
+    assert follow_bank.count_waiting(before, left) == (4, 0)
+    shown = follow_bank.left_to_check(before, left)
+    # Le dernier est vraiment nouveau : la personne n'en a encore rien dit.
+    assert [part.was_left_out for part in shown.parts] == [True, True, True, False]
+    # Laissés de côté une fois de plus, ils ne reviennent pas avant l'accord suivant.
+    after = follow_bank.add_answer(before, shown, [nothing] * 4)
+    after, left = follow_bank.add_reading(after, "session-2", Reading(every), _NOW + 3 * _HOUR)
+    assert (after.accounts, after.operations, left.parts) == (ledger().accounts, (), ())
+    after = follow_bank.add_link(after, replace(_LINK, session="session-3"))
+    after, left = follow_bank.add_reading(after, "session-3", Reading(every), _NOW + 4 * _HOUR)
+    shown = follow_bank.left_to_check(after, left)
+    assert [part.was_left_out for part in shown.parts] == [True] * 4
 
 
 def test_disconnecting_keeps_the_accounts() -> None:
@@ -604,3 +637,17 @@ def test_disconnecting_keeps_the_accounts() -> None:
     book = _followed(operation(date(2026, 12, 21), "GARDEE", "-2"), refused=(refused,))
     left = follow_bank.remove_links(book, ["session-1"])
     assert left == replace(book, links=())
+
+
+def test_a_bank_left_is_kept_aside_until_it_is_closed() -> None:
+    other = replace(_LINK, session="session-2", bank="Épargne du Port")
+    book = replace(_followed(), links=(_LINK, other))
+    left = follow_bank.leave(book, {"session-1": _LINK.until})
+    assert left == replace(book, links=(other,), to_close=(BankToClose("session-1", _LINK.until),))
+    # Demandé deux fois, elle n'y est qu'une.
+    assert follow_bank.leave(left, {"session-1": _LINK.until}) == left
+    # Son accord finit le 27 juin 2027 : jusqu'au soir, elle peut encore être lue.
+    last = _NOW + 180 * 24 * _HOUR
+    assert follow_bank.list_over(left, last) == []
+    assert follow_bank.list_over(left, last + 24 * _HOUR) == ["session-1"]
+    assert follow_bank.remove_links(left, ["session-1"]) == replace(book, links=(other,))

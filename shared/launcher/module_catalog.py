@@ -222,7 +222,8 @@ def build_catalog(supported: Container[str]) -> tuple[PlanSection, ...]:
                 "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie "
                 "le solde au centime quand le relevé le donne, classe tes dépenses, tient ton "
                 "budget, repère tes abonnements et te rappelle les échéances, comme les impôts. "
-                "Tes relevés ne quittent pas ton PC, et ce qu'Iris en garde est chiffré."
+                "Quand tu importes un relevé, rien n'est envoyé : tout reste sur ton PC, dans un "
+                "fichier que seul Iris peut lire."
             ),
             icon="finance",
             state=_state(FINANCE_TRACKER_KEY),

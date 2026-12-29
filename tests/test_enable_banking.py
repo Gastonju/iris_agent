@@ -13,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import httpx
+import keyring
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -34,6 +35,7 @@ from modules.finance_tracker.adapters.enable_banking import (
 from modules.finance_tracker.entities.bank_link import BankError, BankProblem
 from modules.finance_tracker.entities.bank_statement import LineDoubt, StatementPart
 from scripts import import_bank_key
+from shared.security import keyring_manager
 from tests._fake_bank import (
     APPLICATION,
     NOW,
@@ -147,6 +149,42 @@ def test_the_script_keeps_the_key_of_a_file(
     assert load_key() is None
 
 
+@pytest.mark.parametrize(
+    "refused",
+    [("delete_password",), ("get_password", "set_password", "delete_password")],
+    ids=["effacement refusé", "trousseau muet"],
+)
+def test_the_script_never_says_a_key_is_erased_when_it_may_still_be_there(
+    refused: tuple[str, ...], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept: dict[str, str] = {}
+
+    def refuse(*_: str) -> None:
+        raise OSError(1312, "trousseau")
+
+    # Les vraies fonctions du trousseau, sur un trousseau en mémoire.
+    monkeypatch.setattr(keyring, "get_password", lambda _service, name: kept.get(name))
+    monkeypatch.setattr(keyring, "set_password", lambda _service, *pair: kept.update([pair]))
+    monkeypatch.setattr(keyring, "delete_password", lambda _service, name: kept.pop(name))
+    for name in ("get_long_secret", "set_long_secret", "delete_long_secret"):
+        monkeypatch.setattr(bank_key, name, getattr(keyring_manager, name))
+    assert save_key(APPLICATION, pem()) and len(kept) > 1
+
+    monkeypatch.setattr(sys, "argv", ["import_bank_key.py", "--forget"])
+    with monkeypatch.context() as broken, pytest.raises(SystemExit) as stopped:
+        for name in refused:
+            broken.setattr(keyring, name, refuse)
+        import_bank_key.main()
+    told = capsys.readouterr()
+    assert (stopped.value.code, told.out) == (1, "")
+    assert "peut-être encore" in told.err
+
+    import_bank_key.main()
+    told = capsys.readouterr()
+    assert "Clé effacée" in told.out and "déconnecter tes banques" in told.out
+    assert kept == {}
+
+
 # ─── Se connecter ─────────────────────────────────────────────────────────────
 
 
@@ -196,6 +234,9 @@ def test_from_the_bank_to_its_accounts(api: EnableBanking, server: FakeBank) -> 
         (f"{RETURN_ADDRESS}?code=c-1", BankProblem.WRONG_ADDRESS),
         (f"{RETURN_ADDRESS}?state=autre&code=c-1", BankProblem.WRONG_ADDRESS),
         (f"{RETURN_ADDRESS}?state=hasard", BankProblem.WRONG_ADDRESS),
+        # Un demi-caractère, que rien ne sait envoyer.
+        (f"{RETURN_ADDRESS}?state=\ud83d&code=c-1", BankProblem.WRONG_ADDRESS),
+        (f"{RETURN_ADDRESS}?state=hasard&code=\ud83d", BankProblem.WRONG_ADDRESS),
         (f"{RETURN_ADDRESS}?state=hasard&error=access_denied", BankProblem.DECLINED),
         (f"{RETURN_ADDRESS}?state=hasard&error=access_denied&code=c", BankProblem.DECLINED),
     ],
@@ -212,6 +253,7 @@ def test_another_address_is_refused(address: str, problem: BankProblem) -> None:
         ({"active": False, "redirect_urls": [RETURN_ADDRESS]}, BankProblem.NOT_ACTIVE),
         ({"active": True, "redirect_urls": []}, BankProblem.RETURN_ADDRESS),
         ({"active": True, "redirect_urls": "https://exemple.fr"}, BankProblem.RETURN_ADDRESS),
+        ({"redirect_urls": ["http://exemple.fr/retour"]}, BankProblem.RETURN_ADDRESS),
     ],
 )
 def test_an_application_not_ready(
@@ -221,6 +263,12 @@ def test_an_application_not_ready(
     with pytest.raises(BankError) as refused:
         api.return_address()
     assert refused.value.problem is problem
+
+
+def test_the_bank_only_sends_back_to_a_safe_address(api: EnableBanking, server: FakeBank) -> None:
+    addresses = ["http://exemple.fr/retour", 12, RETURN_ADDRESS, "https://exemple.fr/autre"]
+    server.answers["GET /application"] = {"redirect_urls": addresses}
+    assert api.return_address() == RETURN_ADDRESS
 
 
 def test_a_page_that_is_not_safe_is_never_opened(api: EnableBanking, server: FakeBank) -> None:

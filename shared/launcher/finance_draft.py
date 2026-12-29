@@ -29,6 +29,8 @@ class PartDraft:
     def __init__(self, finance: FinanceControls, rank: int, part: StatementPartItem) -> None:
         """Propose un compte seulement si le module le prouve, ou s'il n'y en a aucun.
 
+        Un compte dont la personne n'avait pas voulu reste écarté, sauf si elle le reprend.
+
         Args:
             finance: Le module, qui a un relevé à vérifier.
             rank: Rang de ce compte dans le relevé.
@@ -56,6 +58,8 @@ class PartDraft:
         keys = [account.key for account in self.offered]
         usual = keys[0] if self.is_linked else finance.usual_account(rank)
         self._proposed = usual if usual in keys else UNANSWERED if keys else NEW_ACCOUNT
+        if part.was_left_out:
+            self._proposed = LEFT_OUT
         self.choose_account(self._proposed)
 
     def _first_name(self) -> str:

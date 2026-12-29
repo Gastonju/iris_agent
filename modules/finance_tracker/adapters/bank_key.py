@@ -101,9 +101,17 @@ def load_key() -> BankKey | None:
         return None
 
 
-def forget_key() -> None:
-    """Efface la clé du trousseau, si elle y est."""
+def forget_key() -> bool:
+    """Efface la clé du trousseau, si elle y est.
+
+    Returns:
+        Faux si elle y est peut-être encore. Un trousseau muet se lit comme un trousseau vide : Iris
+        écrit d'abord par-dessus la clé, ce qui prouve qu'il répond.
+    """
+    cover = "-" * max(len(get_long_secret(_KEYRING_ENTRY) or ""), 1)
+    is_covered = set_long_secret(_KEYRING_ENTRY, cover)
     delete_long_secret(_KEYRING_ENTRY)
+    return is_covered and get_long_secret(_KEYRING_ENTRY) is None
 
 
 def _encoded(content: bytes) -> str:
