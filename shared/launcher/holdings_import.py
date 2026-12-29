@@ -35,7 +35,7 @@ PROBLEM_TEXTS = {
     ),
     "protected": "Ce fichier est protégé par un mot de passe. Enregistre-le sans, puis réessaie.",
     "unreadable": "Ce fichier est abîmé, ou son contenu n'est pas celui d'un relevé.",
-    "no_isin": (
+    "nothing_found": (
         "Aucun code ISIN dans ce fichier. Sans lui, Iris ne peut pas savoir de quels titres il "
         "s'agit. Choisis un autre export chez ton courtier, ou ajoute tes achats à la main."
     ),

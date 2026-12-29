@@ -20,8 +20,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
-from modules.portfolio.adapters.typed_json import LARGEST_CONTENT, LARGEST_FILE, NewerVersion
 from shared.app_paths import app_data_dir
+from shared.typed_json import LARGEST_CONTENT, LARGEST_FILE, NewerVersion
 from shared.web_file import WebFile, web_file
 
 logger = logging.getLogger(__name__)

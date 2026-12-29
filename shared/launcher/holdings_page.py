@@ -71,7 +71,7 @@ from shared.ui_theme.theme import Theme
 _LOCKED, _EMPTY, _READY = "locked", "empty", "ready"
 _FUND = "fund"
 # Le fichier des courtiers, et rien d'autre.
-_FILES = "(*.csv *.txt *.tsv *.xlsx *.pdf)"
+_FILES = "(*.csv *.txt *.tsv *.xls *.xlsx *.pdf)"
 # Colonnes de la liste des titres.
 _TRAIL_PX, _FIGURE_PX = 84, 78
 # En dessous, le nom d'un ETF tiendrait sur cinq lignes : les chiffres passent sous lui.

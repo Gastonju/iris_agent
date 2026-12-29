@@ -15,9 +15,9 @@ from itertools import pairwise
 from typing import Any
 
 from modules.portfolio.adapters.published_young import FILING_PAGE
-from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.fund_contents import ContentsBook, HeldCompany, IndexContents
 from modules.portfolio.entities.isin import is_valid_isin
+from shared.typed_json import plain, require, require_version, typed
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

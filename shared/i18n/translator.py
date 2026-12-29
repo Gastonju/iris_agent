@@ -19,6 +19,7 @@ from datetime import date
 from PySide6.QtCore import QDate, QLocale, QObject, Signal
 
 from shared.i18n.company_texts import COMPANY_TEXTS
+from shared.i18n.finance_texts import FINANCE_TEXTS
 
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("fr", "en")
 DEFAULT_LANGUAGE = "fr"
@@ -72,7 +73,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un brief complet avant chaque réunion.": "A full briefing before every meeting.",
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
-    "Suit tes dépenses et tient ton budget.": "Tracks your spending and keeps your budget.",
+    "Montre où part ton argent et tient ton budget.": (
+        "Shows where your money goes and tracks your budget."
+    ),
     "Te trouve des sociétés à étudier, sources comprises.": (
         "Finds companies for you to look into, sources included."
     ),
@@ -133,7 +136,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "162 € sur 250 €": "€162 of €250",
     "38 € sur 90 €": "€38 of €90",
     "118 € sur 100 €": "€118 of €100",
-    "Sorties : tu as dépassé ton budget de 18 €.": "Going out: you're €18 over budget.",
+    "Sorties : 18 € de plus que ton budget.": "Going out: €18 over your budget.",
     "Réserve une table vendredi.": "Book a table on Friday.",
     "À quelle heure, et pour combien ?": "What time, and for how many?",
     "20 h, on est deux.": "8pm, we're two.",
@@ -262,8 +265,14 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "the press is talking about, interest rates and inflation in official figures, and young "
         "companies to watch. Iris is not a financial adviser."
     ),
-    "Classe tes dépenses, suit ton budget et te rappelle les échéances, comme les impôts.": (
-        "Sorts your spending, tracks your budget, and reminds you of deadlines, like taxes."
+    "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie le solde au "
+    "centime quand le relevé le donne, classe tes dépenses, tient ton budget, repère tes "
+    "abonnements et te rappelle les échéances, comme les impôts. Quand tu importes un relevé, rien "
+    "n'est envoyé : tout reste sur ton PC, dans un fichier que seul Iris peut lire.": (
+        "Give it the statement of any bank, as CSV, Excel or PDF. It checks the balance to the "
+        "cent when the statement gives it, sorts your spending, tracks your budget, spots your "
+        "subscriptions and reminds you of due dates, like taxes. When you import a statement, "
+        "nothing is sent: everything stays on your PC, in a file only Iris can read."
     ),
     (
         "Réserve ou envoie pour toi. Il demande ce qui manque et attend ta "
@@ -440,8 +449,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Transcrire tes appels en direct.": "Transcribe your calls live.",
     "Calendrier": "Calendar",
     "Préparer les réunions à venir.": "Prepare upcoming meetings.",
-    "Comptes bancaires": "Bank accounts",
-    "Importer tes transactions.": "Import your transactions.",
     "Tes données": "Your data",
     "Mémoire locale d'Iris": "Iris local memory",
     "Tes réglages, tes accords et ce que retiennent les modules, dans un seul dossier.": (
@@ -4601,7 +4608,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
 }
 
-_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS}
+_CATALOGS: dict[str, dict[str, str]] = {"en": _EN_TRANSLATIONS | COMPANY_TEXTS | FINANCE_TEXTS}
 
 
 class Translator(QObject):

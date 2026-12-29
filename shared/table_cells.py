@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 
 Cell = str | float | date
 
@@ -24,20 +25,58 @@ _EXPONENT = re.compile(r"(?<=\d)[eE][-+]?\d+")
 _NOT_DIGITS = re.compile(r"[\s'’\u00a0\u202f]")
 _NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b")
 _ISO_DATE = re.compile(r"\b(\d{4})[-/]?(\d{2})[-/]?(\d{2})(?!\d)")
-_WRITTEN_DATE = re.compile(r"\b(\d{1,2})\.?\s+([a-z]{3,})\.?,?\s+(\d{4})\b")
+# « 2026.12.28. » en Hongrie, « 2026/1/5 » au Japon.
+_YEAR_FIRST_DATE = re.compile(r"\b(\d{4})([-/.])\s?(\d{1,2})\2\s?(\d{1,2})\b")
+# « 28-Dec-26 » : ce qu'Excel écrit en anglais.
+_WRITTEN_DATE = re.compile(
+    r"\b(\d{1,2})(?:er|st|nd|rd|th|\.)?\s+([a-z]{3,})\.?,?\s+(\d{4}|\d{2})\b"
+)
 _WRITTEN_DATE_US = re.compile(r"\b([a-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})\b")
-# Assez de lettres pour séparer juin de juillet, en français, en anglais et en allemand.
+# « 03 Dec 14:30 » n'est pas en 2014.
+_HOUR = re.compile(r"\b\d{1,2}(?:(?:[:.]\d{2})+|\s?h(?:\s?\d{2})?)\b", re.IGNORECASE)
+# Assez de lettres pour séparer juin de juillet, en français, en anglais et en allemand, puis dans
+# les autres langues où un mois commence autrement.
 _MONTHS = {
     **{"jan": 1, "feb": 2, "fev": 2, "mar": 3, "apr": 4, "avr": 4, "may": 5, "mai": 5},
     **{"juin": 6, "jun": 6, "juil": 7, "jul": 7, "aug": 8, "aou": 8, "sep": 9, "oct": 10},
     **{"okt": 10, "nov": 11, "dec": 12, "dez": 12},
+    **{"ene": 1, "gen": 1, "jaa": 1, "vee": 2, "mrt": 3, "maa": 3, "mae": 3, "abr": 4, "mei": 5},
+    **{"mag": 5, "maj": 5, "giu": 6, "juun": 6, "lug": 7, "juul": 7, "ago": 8, "set": 9},
+    **{"ott": 10, "out": 10, "dic": 12, "des": 12, "det": 12},
+    **{"tammi": 1, "helmi": 2, "huhti": 4, "touko": 5, "kesa": 6, "heina": 7, "elo": 8},
+    **{"syys": 9, "loka": 10, "marras": 11, "joulu": 12},
 }
 _MONTHS_IN_YEAR = 12
+# Lettres latines que la norme Unicode ne ramène pas à une lettre simple : « Beløb », « Opłata ».
+_LATIN_LETTERS = str.maketrans(
+    {"ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ß": "ss", "ı": "i"}
+)
 _LETTER = re.compile(r"[^\W\d_]")
 # « 12,50 EUR » : pas plus de lettres qu'une devise.
 _CURRENCY_LETTERS = 3
 _CODE = re.compile(r"(?<![A-Za-z])([A-Z]{3}|GBp|GBx)(?![A-Za-z])")
 _SYMBOLS = {"€": "EUR", "$": "USD", "£": "GBP"}
+# Codes de la norme ISO 4217. « VIR 3.50 » n'est pas un montant, « EUR 3.50 » en est un.
+CURRENCY_CODES = frozenset(
+    (
+        "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN "
+        "BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD "
+        "FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY "
+        "KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP "
+        "MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR "
+        "RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT "
+        "TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES VND VUV WST XAF XCD XCG XOF XPF YER "
+        "ZAR ZMW ZWG"
+    ).split()
+)
+# Une somme peut commencer par ses décimales : « -.50 ». Le point de « Rs.12 » n'en est pas un.
+_SUM = re.compile(r"(?:(?<![^\W\d_])[.,])?\d[\d\s.,'’]*")
+# Le trait d'union insécable d'un traitement de texte, ou le signe large d'un clavier japonais.
+_MINUS = re.compile(r"[-−–‐‑－﹣]")
+# « 12,50 euros » : une devise écrite en entier, mais pas une phrase.
+_MOST_LETTERS_BY_A_SUM = 5
+_MOST_DECIMALS = 8
+_TOO_LARGE = Decimal(10) ** 15
 
 
 def simple_text(text: str) -> str:
@@ -47,7 +86,8 @@ def simple_text(text: str) -> str:
         text: Le texte. « buyingPrice » devient « buying price ».
     """
     spaced = re.sub(r"(?<=[a-z])(?=[A-Z])|’", " ", text)
-    plain = unicodedata.normalize("NFKD", spaced).encode("ascii", "ignore").decode().lower()
+    letters = unicodedata.normalize("NFKD", spaced).lower().translate(_LATIN_LETTERS)
+    plain = letters.encode("ascii", "ignore").decode()
     return " ".join(re.findall(r"[a-z0-9]+", plain))
 
 
@@ -143,6 +183,41 @@ class Habits:
             return None
         return -value if is_negative else value
 
+    def exact(self, cell: Cell) -> Decimal | None:
+        """Somme d'argent, exacte, avec son signe.
+
+        Args:
+            cell: La cellule. « 12,50 » ne se lit que d'une façon, et ne dépend donc pas du reste
+                du fichier. Le signe peut être loin du nombre : « -€12.50 », « 12,50- », « (12) ».
+
+        Returns:
+            La somme, `None` si la cellule contient autre chose qu'elle et sa devise.
+        """
+        if isinstance(cell, date):
+            return None
+        if isinstance(cell, int | float):
+            # Un tableur écrit « 12.340000000000002 » : quinze chiffres seulement sont sûrs.
+            return _without_noise(Decimal(f"{cell:.15g}")) if math.isfinite(cell) else None
+        found = _SUM.search(cell)
+        if found is None:
+            return None
+        before, after = cell[: found.start()], cell[found.end() :]
+        if len(_LETTER.findall(before + after)) > _MOST_LETTERS_BY_A_SUM or re.search(r"\d", after):
+            return None
+        digits = _NOT_DIGITS.sub("", found[0])
+        # « 12,- » veut dire « sans centimes ».
+        has_minus_after = _MINUS.search(after) and not digits.endswith((".", ","))
+        is_negative = _MINUS.search(before) or has_minus_after or ("(" in before and ")" in after)
+        digits = f"0{digits}".rstrip(".,") if digits[0] in ".," else digits.rstrip(".,")
+        decimal = _sure_decimal(digits) or self.decimal
+        thousands = "." if decimal == "," else ","
+        try:
+            value = Decimal(digits.replace(thousands, "").replace(decimal, "."))
+        except InvalidOperation:
+            return None
+        exact = _without_noise(value)
+        return -exact if exact is not None and is_negative else exact
+
     def day(self, cell: Cell) -> date | None:
         """Date d'une cellule.
 
@@ -174,11 +249,12 @@ def find_habits(cells: Iterable[Cell]) -> Habits:
     for text in cells:
         if not isinstance(text, str):
             continue
-        if numeric_date := _NUMERIC_DATE.search(text):
-            firsts.append(int(numeric_date[1]))
-            seconds.append(int(numeric_date[2]))
+        # Toutes : dans « du 10/01/2026 au 10/31/2026 », seule la deuxième prouve quelque chose.
+        if numeric_dates := list(_NUMERIC_DATE.finditer(text)):
+            firsts += (int(found[1]) for found in numeric_dates)
+            seconds += (int(found[2]) for found in numeric_dates)
             # Personne n'écrit « 03.05.2026 » en commençant par le mois.
-            has_dotted_day = has_dotted_day or "." in numeric_date[0]
+            has_dotted_day = has_dotted_day or any("." in found[0] for found in numeric_dates)
         elif (digits := _digits(text)) and (mark := _sure_decimal(digits)):
             is_alone = len(_LETTER.findall(text)) <= _CURRENCY_LETTERS
             (alone if is_alone else in_words)[mark] += 1
@@ -188,6 +264,16 @@ def find_habits(cells: Iterable[Cell]) -> Habits:
     # Là où la virgule précède les décimales, le jour précède toujours le mois.
     day_first = max(firsts) > _MONTHS_IN_YEAR or has_dotted_day or bool(alone) and decimal == ","
     return Habits(decimal, month_first, bool(alone), month_first or day_first)
+
+
+def _without_noise(value: Decimal) -> Decimal | None:
+    """La même somme sans ses décimales impossibles, `None` si elle est absurde."""
+    if abs(value) >= _TOO_LARGE:
+        return None
+    rounded = round(value, _MOST_DECIMALS)
+    if value != rounded:
+        value = Decimal(f"{rounded.normalize():f}")
+    return value or abs(value)
 
 
 def _digits(text: str) -> str | None:
@@ -214,18 +300,34 @@ def _sure_decimal(digits: str) -> str | None:
 def _day_candidates(text: str, month_first: bool) -> Iterable[tuple[int, int, int]]:
     if found := _ISO_DATE.search(text):
         yield int(found[1]), int(found[2]), int(found[3])
+    if found := _YEAR_FIRST_DATE.search(text):
+        yield int(found[1]), int(found[3]), int(found[4])
     if found := _NUMERIC_DATE.search(text):
-        year = int(found[3]) + (2000 if len(found[3]) == 2 else 0)
+        year = _full_year(found[3])
         first, second = int(found[1]), int(found[2])
         day, month = (second, first) if month_first else (first, second)
         yield year, month, day
         yield year, day, month
-    plain = simple_text(text)
+    plain = simple_text(_HOUR.sub(" ", text))
     for pattern, day_at, month_at in ((_WRITTEN_DATE, 1, 2), (_WRITTEN_DATE_US, 2, 1)):
         if found := pattern.search(plain):
-            known = (month for name, month in _MONTHS.items() if found[month_at].startswith(name))
-            if month_number := next(known, None):
-                yield int(found[3]), month_number, int(found[day_at])
+            if (written := month_number(found[month_at])) is not None:
+                yield _full_year(found[3]), written, int(found[day_at])
+
+
+def _full_year(written: str) -> int:
+    return int(written) + (2000 if len(written) == 2 else 0)
+
+
+def month_number(name: str) -> int | None:
+    """Numéro d'un mois écrit en toutes lettres ou abrégé, dans l'une des langues de `_MONTHS`.
+
+    Args:
+        name: Le mois, en minuscules et sans accent (`simple_text`).
+    """
+    # Le plus long l'emporte : « marraskuu » est novembre en Finlande, et « mars » est mars.
+    starts = [start for start in _MONTHS if name.startswith(start)]
+    return _MONTHS[max(starts, key=len)] if starts else None
 
 
 def find_currency(cell: Cell, known: Iterable[str]) -> tuple[str, float] | None:

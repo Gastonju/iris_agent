@@ -11,10 +11,10 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.entities.trend import Gains, LinkCheck, Trend, TrendBook, TrendKind
+from shared.typed_json import plain, require, require_version, typed
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 1

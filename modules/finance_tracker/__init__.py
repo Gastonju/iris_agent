@@ -1,5 +1,5 @@
-"""Module 9 — Finance Tracker (Plan Premium).
+"""Finance Tracker : où part l'argent de tous les jours, le budget du mois et les échéances.
 
-Architecture entities/use_cases/adapters : connexion brokers, alertes,
-dépenses, fiscalité.
+Tout vient des relevés que la personne télécharge chez sa banque, et tout reste sur son PC, chiffré.
+Les investissements sont dans le module Portfolio.
 """

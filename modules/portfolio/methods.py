@@ -19,7 +19,6 @@ from PySide6.QtCore import QObject, Signal
 from modules.portfolio.adapters.method_writer import apply_method
 from modules.portfolio.adapters.plugin_file import PluginFile
 from modules.portfolio.adapters.published_file import portfolio_dir
-from modules.portfolio.adapters.typed_json import plain
 from modules.portfolio.entities.method import Method, MethodAnswer, MethodProblem
 from modules.portfolio.use_cases.read_method import (
     LONGEST_TEXT,
@@ -28,6 +27,7 @@ from modules.portfolio.use_cases.read_method import (
     read_method,
 )
 from shared.ask_ai import LANGUAGE_NAMES, AiError, AiProblem
+from shared.typed_json import plain
 
 logger = logging.getLogger(__name__)
 

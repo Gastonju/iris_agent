@@ -1,4 +1,4 @@
-"""Passage strict entre les entités du module et un fichier JSON téléchargé.
+"""Passage strict entre les entités d'un module et un fichier JSON.
 
 Rien n'est deviné : un champ absent ou un nombre écrit en texte, et tout est refusé. Ce qu'une
 version plus récente d'Iris a ajouté est laissé de côté : un champ en plus, ou un élément de liste
@@ -12,7 +12,9 @@ from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import is_dataclass
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+from functools import cache
 from types import NoneType, UnionType
 from typing import Any, get_args, get_origin, get_type_hints
 
@@ -22,6 +24,7 @@ LONGEST_TEXT = 200
 # tâche de nuit s'en sert donc aussi. Ici, elle les lit sans installer aucune bibliothèque.
 LARGEST_FILE = 5_000_000
 LARGEST_CONTENT = 50_000_000
+_PLAIN_KINDS = frozenset({str, int, float, bool})
 
 
 class UnknownCode(ValueError):
@@ -36,18 +39,25 @@ class NewerVersion(Exception):
 
 
 def plain(value: Any) -> Any:
-    """Prépare une valeur pour un fichier JSON : dates et codes deviennent du texte.
+    """Prépare une valeur pour un fichier JSON : dates, codes et montants deviennent du texte.
 
     Args:
-        value: Contenu d'une entité, donné par `asdict`.
+        value: Une entité, ou son contenu donné par `asdict`.
     """
-    if isinstance(value, Mapping):
-        return {str(key): plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return [plain(item) for item in value]
+    # Du plus fréquent au plus rare : un relevé de dix ans passe ici plus de cent mille fois.
+    if value is None or type(value) in _PLAIN_KINDS:
+        return value
+    if isinstance(value, StrEnum | Decimal):
+        return str(value)
     if isinstance(value, date):
         return value.isoformat()
-    return str(value) if isinstance(value, StrEnum) else value
+    if isinstance(value, tuple):
+        return [plain(item) for item in value]
+    if isinstance(value, Mapping):
+        return {str(key): plain(item) for key, item in value.items()}
+    if is_dataclass(value) and not isinstance(value, type):
+        return {name: plain(getattr(value, name)) for name in _fields_of(type(value))}
+    return value
 
 
 def typed(kind: Any, value: Any) -> Any:
@@ -63,7 +73,7 @@ def typed(kind: Any, value: Any) -> Any:
             côté.
     """
     if is_dataclass(kind):
-        fields = get_type_hints(kind)
+        fields = _fields_of(kind)  # type: ignore[arg-type]
         require_fields(value, fields)
         return kind(**{name: typed(hint, value[name]) for name, hint in fields.items()})  # type: ignore[operator]
     origin, inside = get_origin(kind), get_args(kind)
@@ -98,10 +108,27 @@ def typed(kind: Any, value: Any) -> Any:
     require(isinstance(value, str), "date ou code attendu")
     if kind is date:
         return date.fromisoformat(value)
+    if kind is Decimal:
+        return _exact_number(value)
     try:
         return kind(value)
     except ValueError as error:
         raise UnknownCode(f"code inconnu : {value[:LONGEST_TEXT]}") from error
+
+
+@cache
+def _fields_of(kind: Any) -> dict[str, Any]:
+    """Champs d'une entité et leur type, gardés : les relire à chaque ligne serait trop lent."""
+    return get_type_hints(kind)
+
+
+def _exact_number(text: str) -> Decimal:
+    try:
+        number = Decimal(text)
+    except InvalidOperation as error:
+        raise ValueError("montant attendu") from error
+    require(number.is_finite(), "montant attendu")
+    return number
 
 
 def require_version(content: Any, version: int, fields: Collection[str]) -> None:

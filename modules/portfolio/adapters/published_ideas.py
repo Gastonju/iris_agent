@@ -13,12 +13,12 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any
 
-from modules.portfolio.adapters.typed_json import plain, require, require_version, typed
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import Idea, IdeaBook, Market, Region, TrackedIdea
 from modules.portfolio.entities.isin import is_valid_isin
 from modules.portfolio.use_cases.find_ideas import MOST_SHOWN
 from modules.portfolio.use_cases.identify_theme import identify_theme
+from shared.typed_json import plain, require, require_version, typed
 
 # À augmenter quand un champ change de sens : une application trop ancienne refusera le fichier.
 VERSION = 2
