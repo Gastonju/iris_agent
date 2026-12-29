@@ -513,9 +513,13 @@ def test_a_strange_paste_never_freezes_the_window(show: Show, piece: str) -> Non
     """Une page de « @ » a bloqué Iris 47 secondes : il cherchait où finit l'adresse coupée."""
     message = _named(show(FakeActions(MESSAGE)), "Message")
     message.selectAll()
+    # La limite tombe après un mot ordinaire : la fin cherchée n'est nulle part avant lui.
+    word = " la suite "
+    strange = (piece * MAX_TEXT_CHARS)[: MAX_TEXT_CHARS - len(word)]
     start = clock.monotonic()
-    message.insertFromMimeData(_pasted(piece * 40_000))
+    message.insertFromMimeData(_pasted(strange + word + piece * 40_000))
     assert clock.monotonic() - start < 5
+    assert message.toPlainText() == strange + word
 
 
 def test_waiting_can_be_stopped(show: Show) -> None:
