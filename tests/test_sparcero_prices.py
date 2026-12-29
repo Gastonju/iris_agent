@@ -17,6 +17,7 @@ import pytest
 from modules.portfolio.entities.daily_price import DailyPrice
 from scripts.market_data import sparcero_prices, web
 from scripts.market_data.run_report import SourceReport, Status
+from tests._market_samples import DAMAGED_GZIP
 
 _KEY = "cle-de-test"
 _APPLE, _OTHER = "US0378331005", "US5949181045"
@@ -249,7 +250,12 @@ class TestPrices:
             self._run(monkeypatch, fields=("t", "o", "v"))
         with pytest.raises(ValueError, match="illisible"):
             self._run(monkeypatch, {"currency": "EUR"})
-        monkeypatch.setattr(sparcero_prices, "download", lambda *_, **__: io.BytesIO(b"<html>"))
+
+    @pytest.mark.parametrize("answer", [b"<html>", DAMAGED_GZIP], ids=["page web", "abîmé"])
+    def test_a_damaged_list_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, answer: bytes
+    ) -> None:
+        monkeypatch.setattr(sparcero_prices, "download", lambda *_, **__: io.BytesIO(answer))
         with pytest.raises(ValueError, match="illisibles"):
             sparcero_prices.download_prices(_KEY, [_APPLE], _SINCE, _TODAY, SourceReport())
 

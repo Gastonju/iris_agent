@@ -275,7 +275,7 @@ def _latest_deposits(contact: str, companies: Collection[int], today: date) -> I
         register = download(url, HOST, MAX_LIST_BYTES, contact)
         try:
             text = gzip.decompress(register.read()).decode("latin-1")
-        except (OSError, EOFError) as error:
+        except DAMAGED_ARCHIVE as error:
             raise ValueError("registre de la SEC illisible") from error
         for deposit in read_register(text, _ANNUAL_FORMS):
             known = latest.get(deposit.cik)

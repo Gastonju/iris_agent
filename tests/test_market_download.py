@@ -130,11 +130,17 @@ class _Site(http.server.BaseHTTPRequestHandler):
 
 
 class _Drops(http.server.BaseHTTPRequestHandler):
-    """Vrai petit site qui met trois secondes à envoyer soixante octets, l'un après l'autre."""
+    """Vrai petit site qui met trois secondes à envoyer soixante octets, l'un après l'autre.
+
+    `/x` envoie les siens en renvoyant vers `/y`, qui répond tout de suite.
+    """
 
     def do_GET(self) -> None:
-        self.send_response(200)
+        self.send_response(302 if self.path == "/x" else 200)
+        self.send_header("Location", "/y")
         self.end_headers()
+        if self.path == "/y":
+            return
         with contextlib.suppress(OSError):
             for _ in range(60):
                 self.wfile.write(b"a")
@@ -223,9 +229,9 @@ class TestRedirections:
         request = urllib.request.Request("https://a.fr/x")
         handler = web._RedirectToItself("a.fr")
         with pytest.raises(web.DownloadError):
-            handler.redirect_request(request, None, 302, "", _headers(), address)
+            handler.redirect_request(request, io.BytesIO(), 302, "", _headers(), address)
         followed = handler.redirect_request(
-            request, None, 302, "", _headers(), "https://a.fr/y?signature=1"
+            request, io.BytesIO(), 302, "", _headers(), "https://a.fr/y?signature=1"
         )
         assert followed is not None and followed.full_url == "https://a.fr/y?signature=1"
 
@@ -270,6 +276,37 @@ class TestLimits:
                 web.download(f"http://127.0.0.1:{site.server_port}/", "127.0.0.1", 1_000)
             assert time.monotonic() - start < 1.5
             site.shutdown()
+
+    def test_what_comes_with_a_redirection_is_never_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rien n'en borne la taille ni la durée."""
+        monkeypatch.setattr(web, "_check_address", lambda *_: None)
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Drops) as site:
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            start = time.monotonic()
+            url = f"http://127.0.0.1:{site.server_port}/x"
+            assert web.download(url, "127.0.0.1", 100, redirects_to_itself=True).read() == b""
+            assert time.monotonic() - start < 1.5
+            site.shutdown()
+
+    def test_a_site_too_slow_twice_is_left_alone_for_the_night(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Euronext donne treize fichiers : à trente minutes chacun, la nuit serait coupée."""
+        asked = _answer(monkeypatch, *(_Answer(b"contenu") for _ in range(3)))
+        with monkeypatch.context() as slow:
+            slow.setattr(web, "_LONGEST_DOWNLOAD_S", -1)
+            for _ in range(2):
+                with pytest.raises(web.DownloadError, match="trop lent"):
+                    web.download(_URL, _HOST, 100)
+        with pytest.raises(web.DownloadError, match="trop lent"):
+            web.download(_URL, _HOST, 100)
+        assert len(asked) == 2
+        # Les autres sites n'y sont pour rien.
+        with pytest.raises(web.DownloadError, match="adresse refusée, b.fr attendu"):
+            web.download("https://b.fr/x", "b.fr", 100)
+        assert len(asked) == 3
 
     def test_truncated_file_is_asked_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cut, whole = _Answer(b"con", Content_Length="7"), _Answer(b"contenu", Content_Length="7")
@@ -353,7 +390,7 @@ class TestPace:
         web._traffic.wait_turn(site)
         web._RedirectToItself(site).redirect_request(
             urllib.request.Request(f"https://{site}/x"),
-            None,
+            io.BytesIO(),
             302,
             "",
             _headers(),

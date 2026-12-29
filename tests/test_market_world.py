@@ -35,7 +35,7 @@ from scripts.market_data.run_report import SourceReport
 from scripts.market_data.sparcero_accounts import Profile
 from scripts.market_data.web import DownloadError
 from tests._ideas import FRENCH_DOCUMENT, book, prices, tracked
-from tests._market_samples import american_years, french_years
+from tests._market_samples import DAMAGED_GZIP, american_years, french_years
 from tests._statements import TODAY
 
 _KEY = "cle-de-test"
@@ -325,8 +325,14 @@ class TestProfiles:
 
     @pytest.mark.parametrize(
         "content",
-        [b"x", gzip.compress(b"[]")[:-9], gzip.compress(b"[{}]"), gzip.compress(b"[3]")],
-        ids=["page web", "coupé", "sans champ", "un nombre"],
+        [
+            b"x",
+            gzip.compress(b"[]")[:-9],
+            DAMAGED_GZIP,
+            gzip.compress(b"[{}]"),
+            gzip.compress(b"[3]"),
+        ],
+        ids=["page web", "coupé", "abîmé", "sans champ", "un nombre"],
     )
     def test_unexpected_answer(self, monkeypatch: pytest.MonkeyPatch, content: bytes) -> None:
         with pytest.raises(ValueError, match="illisible"):

@@ -20,6 +20,7 @@ from scripts.market_data.american_splits import read_split_evidence
 from scripts.market_data.company_report import CompanyReport
 from scripts.market_data.run_report import SourceReport
 from scripts.market_data.web import DownloadError
+from tests._market_samples import DAMAGED_GZIP
 
 _TODAY = date(2026, 12, 25)
 _CIK = 1234
@@ -556,6 +557,21 @@ class TestMissingReports:
 
     def _line(self, number: str = _LATE, form: str = "20-F", filed: str = "2026-06-10") -> str:
         return f"1234|COMPANY INC|{form}|{filed}|edgar/data/1234/{number}.txt"
+
+    @pytest.mark.parametrize("register", [b"<html>", DAMAGED_GZIP], ids=["page web", "abîmé"])
+    def test_a_damaged_register_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, register: bytes
+    ) -> None:
+        def download(url: str, *_: Any) -> io.BytesIO:
+            if url.endswith("master.gz"):
+                return io.BytesIO(register)
+            return _archive({"us-gaap": _tags(NetIncomeLoss={"USD": [_row(10)]})})
+
+        monkeypatch.setattr(american_accounts, "download", download)
+        with pytest.raises(ValueError, match="registre de la SEC illisible"):
+            american_accounts.download_accounts(
+                self._CONTACT, {_CIK: ("CMP",)}, _TODAY, set(), SourceReport()
+            )
 
     def test_missing_report_is_read_on_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
         reports, asked = self._run(monkeypatch, [self._line()])

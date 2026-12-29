@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import gzip
 import hashlib
 import json
@@ -1591,6 +1592,15 @@ class TestJob:
         )
         assert self._run(monkeypatch, tmp_path, down=tuple(everything)) == 1
         assert not (tmp_path / "release" / "manifest.json").exists()
+
+    def test_a_table_that_cannot_be_read_only_loses_its_source(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Un guillemet de trop, ou un retour à la ligne perdu dans un nom de société."""
+        error = csv.Error("field larger than field limit (131072)")
+        assert self._run(monkeypatch, tmp_path, down=("rates",), error=error) == job.INCOMPLETE
+        assert self._states(tmp_path)["ecb_rates"] == "failed"
+        assert (tmp_path / "release" / "manifest.json").exists()
 
     def test_unexpected_crash_publishes_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

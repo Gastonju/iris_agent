@@ -29,7 +29,7 @@ from urllib.parse import urlencode
 
 from modules.portfolio.entities.daily_price import DailyPrice, most_active
 from scripts.market_data.run_report import SourceReport
-from scripts.market_data.web import download
+from scripts.market_data.web import DAMAGED_ARCHIVE, download
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ def stream_prices(
     content = download(_LAST_PRICES_URL, _HOST, _MAX_BYTES, key=key).read()
     try:
         recent = set(_recently_traded(json.loads(gzip.decompress(content)), isins))
-    except (OSError, EOFError, TypeError, AttributeError) as error:
+    except (*DAMAGED_ARCHIVE, TypeError, AttributeError) as error:
         raise ValueError("derniers cours de Sparcero illisibles") from error
     seen = _Observations()
     priced, last_day = 0, ""

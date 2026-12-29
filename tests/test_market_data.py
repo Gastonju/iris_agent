@@ -244,6 +244,33 @@ class TestEuronextPrices:
         assert len(report.problems) == 2 and all("OSL" in problem for problem in report.problems)
         assert len(prices) == len(euronext_prices.FILES) - 2
 
+    def test_a_line_cut_short_does_not_lose_the_file(self) -> None:
+        """La dernière d'un fichier coupé : ici, une annulation sans son heure de publication."""
+        cancelled = _trade("16:35:00", "99", number="2", modification="CANC").rpartition(",")[0]
+        found = euronext_prices.read_trades_file(
+            _archive(
+                _trade("10:00:00", "50", number="1"),
+                _trade("16:35:00", "99", number="2"),
+                cancelled,
+            )
+        )
+        assert [price.close for price in found] == [50]
+
+    def test_a_stray_quote_does_not_stop_the_others(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Rien ne le referme : le lecteur avale toute la suite du fichier, puis renonce."""
+        trades = [_trade("10:00:00", "50")] * 2_000
+        good = _archive(*trades).getvalue()
+        spoiled = _archive(trades[0].replace(",50,", ',"50,'), *trades).getvalue()
+
+        def fake_download(url: str, *_: Any) -> io.BytesIO:
+            return io.BytesIO(spoiled if url.endswith("/OSL") else good)
+
+        monkeypatch.setattr(euronext_prices, "download", fake_download)
+        report = SourceReport()
+        prices = euronext_prices.download_closing_prices(_TODAY, report)
+        assert len(report.problems) == 2 and all("OSL" in problem for problem in report.problems)
+        assert len(prices) == len(euronext_prices.FILES) - 2
+
     def test_session_of_the_day_is_not_a_close(self, monkeypatch: pytest.MonkeyPatch) -> None:
         archive = _archive(_trade("10:00:00", "50")).getvalue()
         monkeypatch.setattr(euronext_prices, "download", lambda *_: io.BytesIO(archive))
