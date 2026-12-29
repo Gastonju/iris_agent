@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from shared.action_texts import title_of
 from shared.actions import (
     MAX_REQUEST_CHARS,
     Action,
@@ -107,13 +108,16 @@ class AskPage(QWidget):
         self._top, self._top_shown = QWidget(), ""
         self._blanks = self._build_blanks()
         self._said = make_paragraph("", theme.slate_500, size=12)
+        self._gone = make_paragraph("", theme.slate_600)
+        self._dropped = self._build_dropped()
         self._cards: dict[int, StepCard] = {}
         self._list = QWidget()
         self._column = QVBoxLayout(self._list)
         self._column.setContentsMargins(0, 0, 0, 0)
         self._column.setSpacing(_GAP_PX)
         self._ready = self._build_ready()
-        for part in (self._top, self._blanks, self._said, self._list, self._ready):
+        parts = (self._top, self._blanks, self._said, self._dropped, self._list, self._ready)
+        for part in parts:
             self._layout.addWidget(part)
         self._was_thinking = actions.is_thinking
         # Une seule fois, après tous les changements d'un même clic.
@@ -152,6 +156,7 @@ class AskPage(QWidget):
         said = "" if is_paused or is_unanswered or not steps else actions.request
         self._said.setText(tr("Ta demande : « {request} »").format(request=breakable(said)))
         self._said.setVisible(bool(said))
+        self._show_dropped(() if is_paused else actions.dropped)
         is_over = bool(steps) and all(step.status is StepStatus.DONE for step in steps)
         self._ready.setVisible(is_over and not is_paused and not is_thinking)
         if first_told is not None and self._was_thinking and not is_thinking:
@@ -204,6 +209,15 @@ class AskPage(QWidget):
             told.append(card)
         return told[0] if told else None
 
+    def _show_dropped(self, dropped: Sequence[Action]) -> None:
+        """Dit ce que la demande a retiré : l'IA a pu mal comprendre."""
+        titles = ", ".join(title_of(action) for action in dropped)
+        self._gone.setText(tr("Iris a retiré : {titles}").format(titles=breakable(titles)))
+        if not dropped and _has_keyboard(self._dropped):
+            # Voir `_remove`.
+            self.setFocus()
+        self._dropped.setVisible(bool(dropped))
+
     def _remove(self, step_id: int) -> None:
         card = self._cards.pop(step_id)
         if _has_keyboard(card):
@@ -217,7 +231,7 @@ class AskPage(QWidget):
     def _order_tabs(self) -> None:
         """Remet la touche Tab dans l'ordre de la page : Qt met les nouvelles cartes à la fin."""
         cards = [self._cards[one.id] for one in self._actions.steps if one.id in self._cards]
-        parts = (self, self._top, self._blanks, *cards)
+        parts = (self, self._top, self._blanks, self._dropped, *cards)
         stops = [stop for part in parts for stop in _tab_stops(part, is_alone=part is self)]
         for before, after in pairwise(stops):
             QWidget.setTabOrder(before, after)
@@ -255,6 +269,17 @@ class AskPage(QWidget):
         self._refresh()
         if step_id in self._cards:
             self._reveal(self._cards[step_id], is_to_fill=True)
+
+    def _build_dropped(self) -> QWidget:
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        back = make_plain_button(self._theme, tr("Remettre"))
+        back.clicked.connect(lambda: self._actions.take_back())
+        row.addWidget(self._gone, 1)
+        row.addWidget(back)
+        return box
 
     def _build_ready(self) -> QWidget:
         theme = self._theme

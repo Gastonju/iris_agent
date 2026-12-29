@@ -642,6 +642,8 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "Iris prepares, you confirm: nothing goes out without you."
     ),
     "Ta demande": "Your request",
+    "Iris a retiré : {titles}": "Iris removed: {titles}",
+    "Remettre": "Put back",
     "Ta demande : « {request} »": "Your request: “{request}”",
     "Exemple : {text}": "Example: {text}",
     "Réserve une table vendredi à 20 h pour deux, et préviens Thomas": (

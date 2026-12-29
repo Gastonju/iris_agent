@@ -75,6 +75,8 @@ class SettingsPage(QWidget):
         self._general_shown = self._general_state()
         self._general = self._build_general()
         self._name = self._build_name_field()
+        self._name_refused = make_paragraph(tr(REFUSED), theme.red)
+        self._name_refused.hide()
         self._contacts = _ContactsCard(theme, actions)
         name_row = build_settings_row(
             theme,
@@ -85,6 +87,7 @@ class SettingsPage(QWidget):
         self._layout.addWidget(self._broken)
         self._layout.addWidget(self._general)
         self._layout.addWidget(build_settings_section(theme, tr("Réservations"), [name_row]))
+        self._layout.addWidget(self._name_refused)
         self._layout.addWidget(self._contacts)
         self._refresh()
         actions.changed.connect(self._refresh)
@@ -192,9 +195,11 @@ class SettingsPage(QWidget):
 
     def _save_name(self) -> None:
         name = on_one_line(self._name.text())
-        self._name.setModified(False)
-        if name != self._actions.booking_name:
-            self._actions.set_booking_name(name)
+        is_kept = name == self._actions.booking_name or self._actions.set_booking_name(name)
+        self._name_refused.setVisible(not is_kept)
+        if is_kept:
+            # Refusé, ce qui est tapé reste dans le champ.
+            self._name.setText(self._actions.booking_name)
 
 
 class _ContactsCard(Card):
@@ -219,6 +224,9 @@ class _ContactsCard(Card):
         self._form = QWidget()
         self._layout.addWidget(self._form)
         self._form.hide()
+        self._refused = make_paragraph(tr(REFUSED), theme.red)
+        self._refused.hide()
+        self._layout.addWidget(self._refused)
         self._shown = actions.contacts
         self._rows = self._build_rows()
         self._layout.addWidget(self._rows)
@@ -280,7 +288,7 @@ class _ContactsCard(Card):
             is_final=True,
         )
         if is_agreed:
-            self._actions.forget_contact(contact.name)
+            self._refused.setVisible(not self._actions.forget_contact(contact.name))
 
 
 class _ContactForm(QWidget):

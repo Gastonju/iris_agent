@@ -76,7 +76,7 @@ class VoiceControls(Protocol):
 
     @property
     def speaks(self) -> bool:
-        """Iris lit ses questions à voix haute. Non par défaut."""
+        """Iris lit ses réponses à voix haute. Non par défaut."""
         ...
 
     def set_speaks(self, speaks: bool) -> None:

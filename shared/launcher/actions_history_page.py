@@ -10,6 +10,7 @@ from shared.i18n import long_date, tr
 from shared.launcher.actions_controls import ActionsControls
 from shared.launcher.actions_fields import breakable, make_plain_button
 from shared.launcher.confirm_dialog import confirm
+from shared.launcher.holdings_form import REFUSED
 from shared.launcher.widgets import (
     Card,
     build_message_card,
@@ -35,6 +36,9 @@ class HistoryPage(QWidget):
         self._theme, self._actions = theme, actions
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
+        self._refused = make_paragraph(tr(REFUSED), theme.red)
+        self._refused.hide()
+        self._layout.addWidget(self._refused)
         self._shown = self._state()
         self._list = self._build_list()
         self._layout.addWidget(self._list)
@@ -88,7 +92,7 @@ class HistoryPage(QWidget):
             "Effacer cette liste ? Ton agenda, tes tâches et tes messages ne changent pas."
         )
         if confirm(self, tr("Effacer l'historique"), question, tr("Tout effacer"), is_final=True):
-            self._actions.clear_history()
+            self._refused.setVisible(not self._actions.clear_history())
 
 
 def _when(past: PastAction) -> str:

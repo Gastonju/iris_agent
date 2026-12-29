@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.autonomous_actions.use_cases.ports import Reading
+from shared.action_texts import title_of
 from shared.actions import (
     MAX_CONTACTS,
     MAX_DAYS_AHEAD,
@@ -982,6 +983,25 @@ def test_cards_cannot_be_touched_while_iris_thinks(show: Show) -> None:
     assert shown_button(screen, "Table").isEnabled() and _named(screen, "Restaurant").isEnabled()
 
 
+def test_a_card_the_ai_dropped_can_be_put_back(show: Show) -> None:
+    """L'IA a pu mal comprendre : ce qui était rempli n'est pas à refaire."""
+    actions = FakeActions(TABLE, MESSAGE, _HOMEWORK)
+    screen = show(actions)
+    assert "Iris a retiré" not in shown_text(screen) and not _has_button(screen, "Remettre")
+    _ask(screen, "Annule la table et le devoir")
+    actions.answer(corrected={1: None, 3: None})
+    _settle()
+    assert "Iris a retiré : Table : La Table d'Ada, Rendre le devoir" in shown_text(screen)
+    assert [card.accessibleName() for card in _cards(screen)] == [title_of(MESSAGE)]
+    shown_button(screen, "Remettre").setFocus()
+    _click(screen, "Remettre")
+    assert ("take_back", 0) in actions.calls and "Iris a retiré" not in shown_text(screen)
+    titles = [title_of(action) for action in (TABLE, MESSAGE, _HOMEWORK)]
+    assert [card.accessibleName() for card in _cards(screen)] == titles
+    # Le bouton a disparu : le clavier ne passe pas à une fiche, qui ferait défiler la page.
+    assert not any(card.isAncestorOf(screen.window().focusWidget()) for card in _cards(screen))
+
+
 class _Openings(QObject):
     """Note les fenêtres qui s'ouvrent, même un instant."""
 
@@ -1381,6 +1401,42 @@ def test_a_contact_the_pc_refuses_is_not_lost(show: Show) -> None:
     _fill_contact(screen, "Tom", "+33611111111")
     assert "Ton PC a refusé d'enregistrer" in shown_text(screen)
     assert _named(screen, "Nom").text() == "Tom" and actions.contacts == (THOMAS,)
+
+
+def test_what_the_pc_refuses_is_said(show: Show, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Le coffre répond, mais le disque est plein : rien d'autre ne le montrerait."""
+    refused = "Ton PC a refusé d'enregistrer"
+    actions = FakeActions()
+    actions.contacts, actions.booking_name = (THOMAS,), "Martin"
+    actions.history = (PastAction(NOW, "Table : Chez Ada"),)
+    actions.is_disk_full = True
+    screen = show(actions, "Historique")
+    _agree(monkeypatch, actions_history_page, True, True)
+    _click(screen, "Tout effacer")
+    assert refused in shown_text(screen) and "Table : Chez Ada" in shown_text(screen)
+
+    _click(screen, "Réglages")
+    assert refused not in shown_text(screen)
+    _agree(monkeypatch, actions_settings_page, True, True)
+    _click(screen, "Retirer")
+    assert refused in shown_text(screen) and actions.contacts == (THOMAS,)
+    actions.is_disk_full = False
+    _click(screen, "Retirer")
+    assert refused not in shown_text(screen) and actions.contacts == ()
+
+    actions.is_disk_full = True
+    name = _named(screen, "Nom pour les réservations")
+    _write(name, "Durand")
+    QTest.keyClick(name, Qt.Key.Key_Return)
+    assert refused in shown_text(screen) and name.text() == "Durand"
+    actions.is_disk_full = False
+    QTest.keyClick(name, Qt.Key.Key_Return)
+    assert refused not in shown_text(screen) and actions.booking_name == "Durand"
+
+    _click(screen, "Historique")
+    _agree(monkeypatch, actions_history_page, True)
+    _click(screen, "Tout effacer")
+    assert refused not in shown_text(screen) and "Rien pour l'instant" in shown_text(screen)
 
 
 def test_a_full_list_of_contacts_says_so(show: Show) -> None:
