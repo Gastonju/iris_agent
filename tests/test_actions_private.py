@@ -95,6 +95,8 @@ def test_a_number_never_leaves_however_it_is_spaced(sign: str) -> None:
         "0033 6 12 10.11.12",
         "+32 470 12.11.10",
         "0470 12.11.10",
+        "06 12h34 56 78",
+        "555 123 2027",
     ],
 )
 def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
@@ -123,6 +125,26 @@ def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
         "du 30/12/2026-02/01/2027, ou 2027-01-09-2027-01-16",
         "le 30/12/2026 19h30-21h30",
         "de 19h30 - 21h30, ou 20:15 22:45",
+        "réunion 9.00-10.30, puis 14.00\u201316.30",
+        # Collé d'une page de billets : la date et son heure sans un mot entre les deux.
+        "samedi 5 décembre 2026 20h30",
+        "sam. 12 janv. 2027 20:30, salle 4",
+        "le 12 janvier 2027 | 20h30",
+        "le 12 janvier 2027 \u2022 20h30 - 22h30",
+        "Samedi 12 janvier 2027\n20h30-22h\n4 personnes",
+        "Sat, Jan 12, 2027 8:30 PM",
+        "Jan 12 2027 8.30 pm",
+        "Jan 12 8:30-10:30pm",
+        "mardi 05 20h30-22h30",
+        "mardi 12 20.30 - 22.30",
+        "le 05/12 20h30 12 personnes",
+        "le 05/12 20h30-22h",
+        "le 05/12 20-22h30, ou 20h30/22h30",
+        "le 12/01 8-10 pm, ou 20\u201322 h",
+        "le 30.12 20h30, ou 2027/01/12 20 h",
+        "du 12-15/01 20h30, ou 12-15/01 20 h",
+        "du 12/01-15/01, ou 12/01/27-15/01/27",
+        "TGV 6123 05/12 8h30",
         "le 30/12/26 4 personnes",
         "le 05/12/2026 12 rue Hoche",
         "le 30.12.2026 19h30".translate(_ARABIC),
@@ -142,6 +164,33 @@ def test_dates_and_hours_stay_readable(text: str) -> None:
         ("Le 30/12/2026 06/12/34/56/78 !", "Le 30/12/2026 ⟦1⟧ !"),
         ("20h30 06 12 34 56 78 30/12", "20h30 ⟦1⟧ 30/12"),
         ("20h30 123 4567 30/12", "20h30 ⟦1⟧ 30/12"),
+        ("9.00-10.30 06 12 34 56 78", "9.00-10.30 ⟦1⟧"),
+        ("06 12 34 56 78 20h30-22h", "⟦1⟧ 20h30-22h"),
+        ("+32 470 12 34 56 12/01 20h30", "⟦1⟧ 12/01 20h30"),
+        ("le 12 janvier 2027 20h30 06 12 34 56 78", "le 12 janvier 2027 20h30 ⟦1⟧"),
+        # Ses quatre derniers chiffres ont l'air d'une année.
+        ("call 555 123 2027 8:30pm", "call ⟦1⟧ 8:30pm"),
+        # Entier sur sa ligne : les nombres d'à côté servent à l'IA.
+        ("Table pour 4\n06 12 34 56 78\n38000 Grenoble", "Table pour 4\n⟦1⟧\n38000 Grenoble"),
+        ("Le 12 janvier 2027\r\n06 12 34 56 78\r\n2", "Le 12 janvier 2027\r\n⟦1⟧\r\n2"),
+        ("Ada\n+32 470 12 34 56\n1000 Bruxelles", "Ada\n⟦1⟧\n1000 Bruxelles"),
+        ("Table for 4\n555-123-4567\n12 Main St", "Table for 4\n⟦1⟧\n12 Main St"),
+        ("1\n06 12 34 56 78\n2\n07 98 76 54 32", "1\n⟦1⟧\n2\n⟦2⟧"),
+        ("1. 06 12 34 56 78\n2. 07 98 76 54 32", "1. ⟦1⟧\n2. ⟦2⟧"),
+        ("Table 4 (06 12 34 56 78)", "Table 4 (⟦1⟧)"),
+        ("le 12 janvier 2027 06 12 34 56 78", "le 12 janvier 2027 ⟦1⟧"),
+        ("le 12 janvier 2027 06.12 34 56 78", "le 12 janvier 2027 ⟦1⟧"),
+        # Coupé par la fin d'une ligne : il est caché en entier.
+        ("Appelle le 06\n12 34 56 78 vite", "Appelle le ⟦1⟧ vite"),
+        ("0033 6 12 34 56\n78 demain", "⟦1⟧ demain"),
+        ("+49 171 123 45\n67 demain", "⟦1⟧ demain"),
+        ("+32\n0470 12 34 56 demain", "⟦1⟧ demain"),
+        # Dans le doute aussi : ses six derniers chiffres ont l'air d'une date.
+        ("38000\n0511 08.11.00\n12 rue Hoche", "38000\n⟦1⟧\n12 rue Hoche"),
+        ("38000\n071 12.11.10 demain", "⟦1⟧ demain"),
+        ("2012 0818 20h30-22h", "⟦1⟧ 20h30-22h"),
+        ("1 (555) 123-4567", "⟦1⟧"),
+        ("8 (912) 345-67-89", "⟦1⟧"),
         ("06 12 34 56 78 20 h ou 21 h", "⟦1⟧ 20 h ou 21 h"),
         ("06 12 34 56 78, 07 98 76 54 32", "⟦1⟧, ⟦2⟧"),
         ("06 12 34 56 78 (07 98 76 54 32)", "⟦1⟧ (⟦2⟧)"),
@@ -204,6 +253,11 @@ def test_an_email_never_leaves_however_it_is_written(email: str) -> None:
         ("écris à ada@example.com. Merci !", "écris à ⟦1⟧. Merci !"),
         ("Mon adresse :\nada@example.com\nMerci !", "Mon adresse :\n⟦1⟧\nMerci !"),
         ("20 h @ la gare, Thomas @ midi.", "20 h @ la gare, Thomas @ midi."),
+        # L'heure et le prix servent à l'IA.
+        ("dîner @ 20.30 chez Ada", "dîner @ 20.30 chez Ada"),
+        ("dinner@7.30pm with Sam", "dinner@7.30pm with Sam"),
+        ("2 places @ 12.50 €", "2 places @ 12.50 €"),
+        ("ada@example.com.20h30", "⟦1⟧.20h30"),
         ("Mon compte : @ada.b", "Mon compte : @ada.b"),
     ],
 )
@@ -265,30 +319,29 @@ _PAIRS_AND_SIGNS = st.one_of(
 )
 
 
-def _digits(text: str) -> str:
-    return re.sub(r"⟦[0-9]+⟧|[^0-9]", "", text)
-
-
 @settings(deadline=None)
 @given(
     st.sampled_from(["0", "+33", "0033", "+33 (0)"]),
     st.integers(1, 9),
     _PAIRS_AND_SIGNS,
-    st.sampled_from(["", "Le 30/12/2026 ", "à 20h30 ", "au ", "Table 4, "]),
-    st.sampled_from(["", " 20 h", "\n4 personnes", " le 30/12", ", 30/12/26", " demain", "."]),
+    st.sampled_from(
+        ["", "Le 30/12/2026 ", "à 20h30 ", "au ", "Table 4, ", "janvier 2027 20h30 ", "12/01 "]
+        + ["Pour 4\n", "janvier 2027 ", "1. "]
+    ),
+    st.sampled_from(
+        ["", " 20 h", "\n4 personnes", " le 30/12", ", 30/12/26", " demain", ".", " 20h30-22h"]
+        + [" 30/12 20h30", " 8-10 pm", " - 20h30", "\n38000 Grenoble"]
+    ),
 )
-def test_no_long_piece_of_a_number_ever_leaves(
+def test_no_piece_of_a_number_ever_leaves(
     start: str, first: int, line: tuple[list[int], list[str]], before: str, after: str
 ) -> None:
-    """Pas même sept chiffres de suite, quels que soient ses séparateurs et ce qui l'entoure."""
+    """Quels que soient ses séparateurs et ce qui l'entoure, il est caché en entier."""
     pairs = [f"{sign}{pair:02d}" for pair, sign in zip(*line, strict=True)]
-    phone = f"{start}{first}{''.join(pairs)}"
-    text = f"{before}{phone}{after}"
-    left, digits = _digits(hide(text, private_words([text]))), _digits(phone)
-    pieces = {digits[place : place + 7] for place in range(len(digits) - 6)}
-    # Une date à côté a le droit de rester, même si le numéro contient les mêmes chiffres.
-    around = _digits(before + after)
-    assert not any(piece in left and piece not in around for piece in pieces)
+    text = f"{before}{start}{first}{''.join(pairs)}{after}"
+    left, mark, right = hide(text, private_words([text])).partition("⟦1⟧")
+    # Dans le doute, un nombre d'à côté peut l'être aussi.
+    assert mark and before.startswith(left) and after.endswith(right)
 
 
 # ─── Le numéro que la personne a dit ──────────────────────────────────────────
@@ -331,6 +384,16 @@ def test_no_long_piece_of_a_number_ever_leaves(
         "06 12 34 56 78 / 07 98 76 54 32",
         "Chez Ada\n06 12 34 56 78\n38000 Grenoble",
         "\u202a06 12 34 56 78\u202c 20 h",
+        # Le nombre d'à côté s'ajoutait au numéro : « 40612345678 ».
+        "Table pour 4\n06 12 34 56 78",
+        "Samedi 12 janvier 2027\n06 12 34 56 78\n38000 Grenoble",
+        "Samedi 12 janvier 2027 06 12 34 56 78",
+        "Pour 4 - 06 12 34 56 78",
+        "Table 4 (06 12 34 56 78)",
+        "1. 06 12 34 56 78\n2. 07 98 76 54 32",
+        "06 12 34 56 78 20h30-22h",
+        "06 12 34 56 78 30/12 20h30",
+        "Appelle le 06\n12 34 56 78",
         "06 12 34 56 78 20 h".translate(_ARABIC),
         # Un mot de la liste qui ne compte rien : les deux derniers chiffres sont à lui.
         "06 12 34 56 78 places de ciné",
@@ -370,10 +433,30 @@ def test_a_small_number_goes_with_the_word_it_counts(words: str) -> None:
         ("+44 07911 123456 8.30 pm", "+447911123456"),
         # Quatre chiffres : la fin du numéro, pas un petit nombre de places.
         ("+1 555 123 4567 places de ciné", "+15551234567"),
+        ("Table for 4\n(555) 123-4567\n12 Main Street", "5551234567"),
+        ("Ada\n+32 470 12 34 56\n1000 Bruxelles", "+32470123456"),
+        ("Pour 4\n+32470123456\n1000 Bruxelles", "+32470123456"),
     ],
 )
 def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: str) -> None:
     assert phone_said(phone, request_text) == phone
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Pour 4\n5123 4567",
+        "5123 4567\n10115 Tallinn",
+        "+372 5123 4567\n10115 Tallinn",
+        "02 123 45 67\n1000 Bruxelles",
+        "+49 171 123 45\n67",
+        "+212\n06 12 34 56 78",
+    ],
+)
+def test_two_lines_that_may_be_two_numbers_are_asked_again(request_text: str) -> None:
+    """Rien ne dit où ce numéro commence ou finit : le message irait à quelqu'un d'autre."""
+    (words,) = private_words([request_text])
+    assert phone_said(words, request_text) == ""
 
 
 @pytest.mark.parametrize(
@@ -476,6 +559,8 @@ def test_a_number_given_by_the_person_stays_however_it_is_spaced(sign: str) -> N
         ("Rendez-vous le 05/12/2026 12 rue Hoche", ""),
         ("Rendez-vous le 05.12.26 20.30, 4 personnes", ""),
         ("Du 30/12/2026 - 02/01/2027, 19h30-21h30", ""),
+        ("Cinéma mardi 12 20h30-22h30, ou le 05/12 20h30 12 personnes", ""),
+        ("See you Jan 12 8:30-10:30pm, or Jan 12 2027 8:30 pm", ""),
         ("Un prix de 1 000 000 €, commande 12345678", ""),
         ("", ""),
     ],

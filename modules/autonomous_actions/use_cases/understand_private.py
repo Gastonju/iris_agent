@@ -14,6 +14,8 @@ from shared.phone_number import is_international, tidy_phone, with_plain_digits
 # Ce qui sépare deux de ses chiffres. Après une virgule et une espace, c'en est un autre.
 _SIGN = r"(?:[ ./:\n-]|,(?!\s))"
 _SIGNS = rf"{_SIGN}{{0,4}}"
+# Les mêmes, sans changer de ligne.
+_ON_LINE = r"(?:[ ./:-]|,(?!\s)){0,4}"
 # « + 33 6 » est un numéro. Devant un autre, « + » et une espace veulent dire « et ».
 _PLUS = r"(?:\+ ?(?=33)|\+)?"
 # Français, chiffres deux par deux : le seul dont on sait où il finit.
@@ -33,16 +35,50 @@ _FULL_PHONE_DIGITS = 9
 
 # ─── Ce qui touche un numéro, ou en a l'air ───────────────────────────────────
 _DAY, _MONTH, _YEAR = r"(?:0?[1-9]|[12][0-9]|3[01])", r"(?:0?[1-9]|1[0-2])", r"(?:19|20)[0-9]{2}"
+_IN_MONTH = rf"(?:/{_MONTH}/|\.{_MONTH}\.|-{_MONTH}-)"
+_FULL_DATE = rf"(?:{_DAY}{_IN_MONTH}{_YEAR}|{_YEAR}{_IN_MONTH}{_DAY})"
+_SHORT_DATE = rf"{_DAY}{_IN_MONTH}[0-9]{{2}}"
+# « 30/12 », « 12-15/01 », « 12/01-15/01 ».
+_DAYS = rf"(?:{_DAY}(?:[/.]{_MONTH})?-)?{_DAY}[/.]{_MONTH}"
 _HOUR, _MINUTE = r"(?:[01]?[0-9]|2[0-4])", r"[0-5][0-9]"
-# Avec son année entière, une date n'est jamais un bout de numéro.
-_ONE_DATE = rf"(?:{_DAY}(?:/{_MONTH}/|\.{_MONTH}\.|-{_MONTH}-){_YEAR}|{_YEAR}-{_MONTH}-{_DAY})"
-_FULL_DATE = re.compile(rf"(?<![0-9])(?<![0-9][./:-]){_ONE_DATE}(?:-{_ONE_DATE})?(?![./:-]?[0-9])")
-_MOMENT = re.compile(
-    rf"{_DAY}([/.-]){_MONTH}\1[0-9]{{2}}"
-    rf"|{_HOUR}\.{_MINUTE}|{_HOUR}:{_MINUTE}(?:-{_HOUR}:{_MINUTE})?"
+_CLOCK = rf"{_HOUR}[.:]{_MINUTE}"
+# Entre une date et son heure : « 2027 20:30 », « 2027 - 20:30 », ou une fin de ligne.
+_THEN = r"[ \n][ .\n-]{0,3}"
+_WHEN = "|".join(
+    (
+        rf"{_FULL_DATE}(?:-{_FULL_DATE})?",
+        # « janvier 2027 20:30 ». Dans « 555 123 2027 20:30 », 2027 finit un numéro ; dans
+        # « 2027 06.12 34 56 78 », 06.12 en commence un.
+        rf"(?<![0-9]\s)(?:{_DAY} )?{_YEAR}{_THEN}(?:{_HOUR}:{_MINUTE}|{_CLOCK}(?!\s?[0-9]))",
+        rf"{_DAYS}{_THEN}{_HOUR}:{_MINUTE}",
+        # « 20:30-22 », « 20:30 - 22:30 », « 20:30/22:30 », « 20-22:30 », « 8-10 pm ».
+        rf"{_CLOCK}(?: ?[-/] ?{_CLOCK}|-{_HOUR})",
+        rf"{_HOUR}-(?:{_CLOCK}|{_HOUR}(?=\s?(?:h|[ap]\.?m)\b))",
+    )
 )
-# « 30/12 » à côté d'un numéro. Seul, « 06/12 » peut en être le début.
-_DAY_AND_MONTH = re.compile(rf"{_DAY}/{_MONTH}")
+# Une date avec son année entière ou son heure, deux heures : jamais un bout de numéro.
+_SURE = re.compile(rf"(?<![0-9])(?<![0-9][./:-])(?:{_WHEN})(?![./:-]?[0-9])", re.IGNORECASE)
+_MOMENT = re.compile(rf"{_SHORT_DATE}(?:-{_SHORT_DATE})?|{_CLOCK}")
+# À côté d'un numéro. Seul, « 06/12 » peut en être le début.
+_DAY_AND_MONTH = re.compile(_DAYS)
+_START = r"(?<![0-9])(?<![0-9][./:-])"
+# Une année, ou un chiffre et deux signes : « janvier 2027 06 12… », « pour 4 (06 12… ».
+_JUST_BEFORE = re.compile(
+    rf"(?:(?<={_START}(?<![0-9] )(?:19|20)[0-9]{{2}})[ .:-]"
+    rf"|(?<={_START}(?<![0-9] )[1-9])[ .:-]{{2}})"
+    rf"(?=[ .:-]{{0,3}}0[1-9](?:{_ON_LINE}[0-9]){{7}})"
+)
+# Entier sur sa ligne : « pour 4 » au-dessus et « 1000 Bruxelles » en dessous n'en sont pas.
+_OWN_LINE = re.compile(
+    r"(\n[ ./:-]{0,3})?("
+    # « +32 470 12 34 56 ». L'indicatif peut être seul sur la ligne d'avant.
+    rf"(?:\+|{_START}00)(?:[0-9]{{1,3}}(?![0-9])\s{{0,2}}(?:{_ON_LINE}[0-9]){{9,}}|[0-9]{{10,}})"
+    # « 0470 12 34 56 », mais pas « 09:30 06 12 34 56 », qui continue sur l'autre ligne.
+    rf"|{_START}(?!(?:{_CLOCK}|{_DAYS}|{_SHORT_DATE}) )0[1-9](?:{_ON_LINE}[0-9]){{8,}}"
+    # « 555-123-4567 ».
+    rf"|{_START}(?:1[ .-]{{1,2}})?[2-9][0-9]{{2}}[ .-]{{0,2}}[0-9]{{3}}[ .-]?[0-9]{{4}}(?![0-9])"
+    r")([ ./:-]{0,3}\n)?"
+)
 _WORD = re.compile(rf"{_PLUS}[0-9](?:[^\s,]*[0-9])?")
 # « 20 h », « 4 personnes », « 1er janvier » : un petit nombre, et le mot qui va avec.
 _SMALL_NUMBER_CHARS = 3
@@ -68,7 +104,8 @@ _MIDDLE_DOTS = "\u00b7\u2022\u2027\u2219\u22c5\u30fb"
 _DASH = "Pd"
 
 # ─── Une adresse, un lien ─────────────────────────────────────────────────────
-_NAME, _HOST = r"[\w.%+-]+", r"[\w-]+(?:\.[\w-]+)+"
+# Sa fin ne commence jamais par un chiffre : « dîner @ 20.30 » donne une heure.
+_NAME, _HOST = r"[\w.%+-]+", r"[\w-]+(?:\.[\w-]+)*\.(?!\d)[\w-]+"
 _EMAIL = re.compile(rf"{_NAME}@{_HOST}")
 _GAP = r"\s{0,4}"
 # La même, écrite autrement. Cherchée dans la copie que donne `_typed_sign`.
@@ -167,7 +204,7 @@ def phone_said(value: object, request: str) -> str:
     for place in _phones(request):
         phone = tidy_phone(request[place], "")
         is_valid = is_international(phone) or _LOCAL_PHONE.fullmatch(phone) is not None
-        if is_valid and _line(phone) == wanted:
+        if is_valid and not _is_split(_seen(request[place])) and _line(phone) == wanted:
             return phone
     return ""
 
@@ -264,12 +301,17 @@ def _phones(text: str) -> Iterator[slice]:
         if words:
             alone = slice(words[0].start(), words[-1].end())
             is_long = sum(map(str.isdecimal, seen[alone])) >= _MIN_DIGITS
-            yield alone if is_long else slice(*found.span())
+            yield alone if is_long and not _is_split(seen[alone]) else slice(*found.span())
 
 
 def _french_in(text: str) -> set[str]:
     """La ligne de chaque numéro français, même contre un autre nombre."""
     return {_line(found) for found in _FRENCH_ALONE.findall(_seen(text))}
+
+
+def _is_split(phone: str) -> bool:
+    """Sur deux lignes, il peut être fait de deux nombres : « pour 4 », puis « 5123 4567 »."""
+    return "\n" in phone and not _FRENCH_PHONE.fullmatch(phone)
 
 
 def _is_beside(word: str) -> bool:
@@ -280,11 +322,20 @@ def _is_beside(word: str) -> bool:
 def _seen(text: str) -> str:
     """Copie signe pour signe où un numéro ne s'écrit plus que d'une façon ou presque.
 
-    Une place y est la même que dans le texte. Les dates entières y sont des lettres.
+    Une place y est la même que dans le texte. Ce qui n'est sûrement pas d'un numéro, une date
+    ou la fin d'une ligne, y est en lettres.
     """
     signs = "".join(map(_plain_sign, with_plain_digits(text)))
     signs = _HOUR_LETTER.sub(":", signs)
-    return _FULL_DATE.sub(lambda date: "x" * len(date[0]), signs)
+    for beside in (_SURE, _JUST_BEFORE):
+        signs = beside.sub(lambda found: "x" * len(found[0]), signs)
+    return _OWN_LINE.sub(_cut_off, signs)
+
+
+def _cut_off(line: re.Match[str]) -> str:
+    """Un numéro entier, et une lettre à la place des fins de ligne qui l'entourent."""
+    before, phone, after = line.groups(default="")
+    return "x" * len(before) + phone + "x" * len(after)
 
 
 def _plain_sign(sign: str) -> str:
