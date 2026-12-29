@@ -277,6 +277,8 @@ class TestRoute:
             "scripts/market_data/release.py",
             "packaging/iris_agent.spec",
             "modules/tutor/ai_desk.py",
+            "modules/autonomous_actions/use_cases/links.py",
+            "shared/phone_number.py",
         ],
     )
     def test_claude_for_a_sensitive_path_even_when_small(self, path: str) -> None:
