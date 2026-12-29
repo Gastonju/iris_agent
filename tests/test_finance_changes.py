@@ -422,6 +422,25 @@ def test_an_opening_balance_is_not_guessed_when_an_answer_changes_what_is_not_co
         assert account.known == (Period(day, day, opening, None),)
 
 
+def test_a_line_still_to_come_does_not_hide_the_opening_balance() -> None:
+    """Le solde ne la compte pas, que la personne la garde ou non."""
+    day = date(2026, 12, 28)
+    rent = found(date(2027, 1, 3), "LOYER", "-650", LineDoubt.LATER)
+    part = StatementPart(
+        "",
+        "EUR",
+        (found(day, "CAFE", "-2.50"), rent),
+        closing=_D("95"),
+        first_day=day,
+        last_day=day,
+        uncounted=_D("-650"),
+    )
+    for kept in ({0: _D("-2.50")}, {0: _D("-2.50"), 1: _D("-650")}):
+        choices = [PartChoice("main", "", "EUR", kept)]
+        (account, _savings) = add_statement(ledger(), statement(part), choices).accounts
+        assert account.known == (Period(day, day, _D("97.50"), None),)
+
+
 def test_a_currency_given_by_the_person_is_remembered() -> None:
     silent = replace(_PART, currency=None)
     after = add_statement(Ledger(), statement(silent), [_keep(silent, currency="CHF")])

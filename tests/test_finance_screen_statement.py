@@ -94,6 +94,15 @@ def _tick(screen: FinanceScreen, label: str) -> None:
     QTest.mouseClick(switch, Qt.MouseButton.LeftButton)
 
 
+def _switches(screen: FinanceScreen) -> list[str]:
+    """Le nom de chaque ligne qui peut être activée ou désactivée."""
+    return [
+        switch.accessibleName().removeprefix("Garder ")
+        for switch in screen.findChildren(ToggleSwitch)
+        if switch.isVisibleTo(screen) and switch.accessibleName().startswith("Garder ")
+    ]
+
+
 def _save_button(screen: FinanceScreen) -> QPushButton:
     return next(
         button
@@ -231,6 +240,11 @@ class TestDestination:
             PartChoice("main", "Compte courant", "EUR", {0: Decimal("-3.20")}),
             PartChoice("dollars", "Compte en dollars", "USD", {0: Decimal("42.10")}),
         )
+
+    def test_two_currencies_without_a_name_make_two_accounts(self) -> None:
+        read = statement(part(BAKERY), part(REFUND, currency="USD"))
+        choices = _saved(_review(read, FakeFinance(accounts=(), state="empty")))
+        assert [choice.name for choice in choices] == ["Compte courant EUR", "Compte courant USD"]
 
     @pytest.mark.parametrize(
         ("count", "text"),
@@ -436,6 +450,15 @@ class TestTotals:
     ) -> None:
         read = part(BAKERY, CINEMA, REFUND, closing=Decimal("90.00"), **changes)
         assert text in shown_text(_review(statement(read))).splitlines()
+
+    @pytest.mark.parametrize(
+        ("day", "title"),
+        [(date(2026, 12, 5), "Solde"), (date(2026, 12, 4), "Solde au 4 décembre 2026")],
+        ids=["dernier jour", "plus ancien"],
+    )
+    def test_the_balance_given_by_a_bank_says_its_day_too(self, day: date, title: str) -> None:
+        given = part(REFUND, bank_ids=("a1",), closing=Decimal("90.00"), closing_day=day)
+        assert f"{title}\n90,00 €" in shown_text(_review(statement(given)))
 
     def test_a_balance_that_misses_lines_and_has_no_day_is_not_called_final(self) -> None:
         read = part(BAKERY, closing=Decimal("90.00"), uncounted=Decimal("-3.20"))
@@ -669,12 +692,7 @@ class TestLines:
         assert (
             f"Sans libellé\n7 décembre 2026\nmontant illisible\n{DOUBT_TEXTS['no_amount']}" in said
         )
-        names = [
-            switch.accessibleName()
-            for switch in screen.findChildren(ToggleSwitch)
-            if switch.isVisibleTo(screen) and switch.accessibleName().startswith("Garder")
-        ]
-        assert names == ["Garder BOULANGERIE"]
+        assert _switches(screen) == ["BOULANGERIE"]
         # Son montant compte pourtant dans le total : c'est ce que dit le relevé.
         assert "Argent sorti\n−10,20 €" in said
         assert "1 montant illisible n'est pas compté dans ces totaux." in said
@@ -684,9 +702,13 @@ class TestLines:
         card = found(date(2026, 12, 6), "GARAGE", "80.50", LineDoubt.NO_SIGN)
         screen = _review(statement(part(BAKERY, card)))
         said = shown_text(screen)
-        assert "1 ligne n'est pas comptée ici" in said and "Argent sorti\n−3,20 €" in said
+        assert "1 ligne n'est pas comptée ici" in said
+        assert "Argent entré\n0,00 €" in said and "Argent sorti\n−3,20 €" in said
         # Sans signe : « 80,50 € » et non « +80,50 € ».
         assert "GARAGE\n6 décembre 2026\n80,50 €" in said
+        # Une seule ligne n'a pas besoin d'une réponse pour toutes, ni d'un interrupteur sans effet.
+        assert "Tout cet argent sort" not in button_texts(screen)
+        assert _switches(screen) == ["BOULANGERIE"]
         _press(screen, "L'argent sort")
         said = shown_text(screen)
         assert "Argent sorti\n−83,70 €" in said and "pas comptée ici" not in said
@@ -815,15 +837,16 @@ class TestLines:
         kept = _saved(screen)[0].kept
         assert set(kept) == set(range(3000)) - {3}
 
-    def test_several_accounts_share_the_first_lines(self) -> None:
-        """Douze listes de cinquante lignes figeraient la fenêtre."""
+    @pytest.mark.parametrize(("count", "shown"), [(5, 10), (12, 5)])
+    def test_several_accounts_share_the_first_lines(self, count: int, shown: int) -> None:
+        """Douze listes de cinquante lignes figeraient la fenêtre : au moins cinq pour chacun."""
         first = date(2026, 1, 1)
         lines = [found(first + timedelta(days=rank), f"L{rank}", "-1.10") for rank in range(50)]
-        parts = [part(*lines, name=f"C{at}") for at in range(5)]
+        parts = [part(*lines, name=f"C{at}") for at in range(count)]
         screen = _review(statement(*parts))
-        assert button_texts(screen).count("Voir plus (40)") == len(parts)
+        assert button_texts(screen).count(f"Voir plus ({50 - shown})") == count
         switches = [s for s in screen.findChildren(ToggleSwitch) if s.accessibleName()[7:8] == "L"]
-        assert len(switches) == ROWS_SHOWN
+        assert len(switches) == count * shown
 
     def test_the_next_lines_come_on_demand(self) -> None:
         first = date(2026, 1, 1)
@@ -1109,6 +1132,19 @@ class TestSaving:
         _tick(screen, "CINEMA")
         assert finance_import.OTHERS_REMEMBERED not in shown_text(screen)
 
+    def test_one_account_already_saved_does_not_close_the_other(self) -> None:
+        """La personne n'y garde rien pour l'instant, mais elle peut changer d'avis."""
+        finance = two_months()
+        finance.usual.update({0: "main", 1: "savings"})
+        finance.known[0, "main"] = ("saved",)
+        read = statement(part(BAKERY, name="Courant"), part(CINEMA, name="Livret"))
+        screen = _review(read, finance)
+        _tick(screen, "CINEMA")
+        said = shown_text(screen)
+        assert finance_import.NOTHING_KEPT in said and finance_import.ALREADY_SAVED not in said
+        _tick(screen, "CINEMA")
+        assert _saved(screen)[1].kept == {0: Decimal("-9.00")}
+
     def test_a_line_left_out_before_can_still_be_added(self) -> None:
         finance = two_months()
         finance.usual[0] = "main"
@@ -1134,6 +1170,26 @@ class TestSaving:
         screen = _review(statement(read), finance)
         assert ("Enregistrer le solde" in button_texts(screen)) is is_newer
         assert (finance_import.ALREADY_SAVED in shown_text(screen)) is not is_newer
+
+    @pytest.mark.parametrize("is_known", [False, True], ids=["nouveau compte", "compte connu"])
+    def test_a_balance_is_not_saved_alone_when_no_line_is_kept(self, is_known: bool) -> None:
+        finance = two_months() if is_known else FakeFinance(accounts=(), state="empty")
+        finance.usual[0] = "main"
+        read = part(BAKERY, closing=Decimal("90.00"), closing_day=date(2026, 12, 31))
+        screen = _review(statement(read), finance)
+        _tick(screen, "BOULANGERIE")
+        assert finance_import.NOTHING_KEPT in shown_text(screen)
+        assert not _save_button(screen).isEnabled()
+
+    def test_the_button_names_the_balance_only_when_it_is_all_that_is_saved(self) -> None:
+        quiet = part(closing=Decimal("812.30"), closing_day=date(2026, 12, 28), name="Livret")
+        read = statement(quiet, part(BAKERY, name="Courant"))
+        screen = _review(read, FakeFinance(accounts=(), state="empty"))
+        assert _save_button(screen).text() == "Enregistrer 1 opération"
+        _tick(screen, "BOULANGERIE")
+        assert _save_button(screen).text() == "Enregistrer le solde"
+        pick(screen, "Compte", "Ne pas garder ce compte")
+        assert finance_import.NOTHING_KEPT in shown_text(screen)
 
     def test_an_empty_account_without_any_balance_saves_nothing(self) -> None:
         screen = _review(statement(part()))
