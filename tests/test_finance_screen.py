@@ -404,6 +404,12 @@ class TestMonth:
         # Une légende sous les courbes, et une sous les barres.
         assert shown_text(screen).count("En pointillés : mois incomplet.") == 2
 
+    def test_a_transfer_between_two_currencies_is_not_promised(self) -> None:
+        told = told_text(open_screen(two_months()))
+        promise = "entre tes propres comptes ne compte pas."
+        doubt = " S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr."
+        assert 0 < told.count(promise) == told.count(promise + doubt)
+
     def test_a_missing_statement_is_said(self) -> None:
         finance = two_months()
         finance.missing[DECEMBER] = ("Livret",)
