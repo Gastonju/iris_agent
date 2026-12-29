@@ -11,7 +11,11 @@ from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.entities.operation import Operation
 from modules.finance_tracker.use_cases.category_rules import recognise
 from modules.finance_tracker.use_cases.find_transfers import find_transfers, read_movement
-from modules.finance_tracker.use_cases.name_merchant import merchant_of, read_label
+from modules.finance_tracker.use_cases.name_merchant import (
+    merchant_of,
+    read_label,
+    readable_name,
+)
 from shared.bookkeeping import UnsortedMerchant
 
 
@@ -89,4 +93,5 @@ def _unsorted(operations: list[Operation], currency: str) -> UnsortedMerchant:
     # L'argent reçu d'abord : « Revenus », choisi pour ce marchand, ne vaudra que pour lui.
     last = max(reversed(operations), key=lambda operation: (operation.amount > 0, operation.day))
     amount = sum((operation.amount for operation in operations), Decimal(0))
-    return UnsortedMerchant(last.key, last.label, len(operations), amount, currency)
+    name = readable_name(last.label) or last.label
+    return UnsortedMerchant(last.key, name, len(operations), amount, currency)

@@ -22,6 +22,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
+    QLabel,
     QLineEdit,
     QPushButton,
     QScrollArea,
@@ -363,11 +364,13 @@ class TestMonth:
             "Décembre 2026",
             "Dépensé\n1 018,00 €\n168 € de plus qu'en novembre 2026",
             "Reçu\n2 000,00 €\ncomme en novembre 2026",
-            "Reste\n982,00 €\n168 € de moins qu'en novembre 2026",
+            "Reste du mois\n982,00 €\n168 € de moins qu'en novembre 2026",
         ):
             assert text in said, text
         assert "Chiffres jusqu'au" not in said
-        assert len(_drawings(screen, Sparkline)) == 3
+        # Des montants : deux fois plus haut veut dire deux fois plus.
+        curves = [curve for curve in _drawings(screen, Sparkline) if isinstance(curve, Sparkline)]
+        assert [curve._from_zero for curve in curves] == [True] * 3
 
     @pytest.mark.parametrize("month", [DECEMBER, NOVEMBER])
     @pytest.mark.parametrize("gap", ["since", "until", "missing"])
@@ -375,7 +378,7 @@ class TestMonth:
         finance = two_months()
         getattr(finance, gap)[month] = ("Livret",) if gap == "missing" else month.replace(day=18)
         said = shown_text(open_screen(finance))
-        assert "Dépensé\n1 018,00 €\nReçu\n2 000,00 €\nReste\n982,00 €" in said
+        assert "Dépensé\n1 018,00 €\nReçu\n2 000,00 €\nReste du mois\n982,00 €" in said
 
     @pytest.mark.parametrize(
         ("since", "until", "text"),
@@ -434,7 +437,7 @@ class TestMonth:
         assert "Un tiret : mois sans relevé." in shown_text(screen)
         _press(named(screen, QPushButton, "Mois précédent"))
         said = shown_text(screen)
-        assert "Novembre 2026" in said and "Dépensé\n–\nReçu\n–\nReste\n–" in said
+        assert "Novembre 2026" in said and "Dépensé\n–\nReçu\n–\nReste du mois\n–" in said
         assert "Aucune dépense connue pour ce mois." in said
 
     def test_an_old_statement_asks_for_the_next_one(self) -> None:
@@ -454,10 +457,21 @@ class TestMonth:
         assert not named(screen, QPushButton, "Mois suivant").isEnabled()
         _press(named(screen, QPushButton, "Mois précédent"))
         assert "Novembre 2026" in shown_text(screen)
-        assert "Dépensé\n850,00 €\nReçu\n2 000,00 €\nReste\n1 150,00 €" in shown_text(screen)
+        assert "Dépensé\n850,00 €\nReçu\n2 000,00 €\nReste du mois\n1 150,00 €" in shown_text(
+            screen
+        )
         assert not named(screen, QPushButton, "Mois précédent").isEnabled()
         _press(named(screen, QPushButton, "Mois suivant"))
         assert "Décembre 2026" in shown_text(screen)
+
+    @pytest.mark.parametrize("theme", sorted(THEMES))
+    def test_an_arrow_that_leads_nowhere_looks_inactive(self, theme: str) -> None:
+        screen = FinanceScreen(THEMES[theme], two_months(), lambda: None)
+        before, after = (
+            named(screen, QPushButton, name) for name in ("Mois précédent", "Mois suivant")
+        )
+        assert before.isEnabled() and not after.isEnabled()
+        assert before.styleSheet() != after.styleSheet()
 
     def test_a_chosen_month_stays_and_the_last_one_is_followed(self) -> None:
         finance = two_months()
@@ -477,7 +491,7 @@ class TestMonth:
         screen = open_screen(full_year())
         (year,) = _drawings(screen, Columns)
         assert len(year.accessibleName().split(", ")) == 12
-        assert "Dépensé chaque mois (EUR)\nChiffres jusqu'au 28 décembre 2026" in shown_text(screen)
+        assert "Dépensé chaque mois, en €\nChiffres jusqu'au 28 décembre 2026" in shown_text(screen)
 
     def test_an_account_without_any_operation(self) -> None:
         said = shown_text(open_screen(FakeFinance(upcoming=[_RENT])))
@@ -492,6 +506,13 @@ def _drawings(screen: QWidget, kind: type[QWidget]) -> list[QWidget]:
 
 def _plain(text: str) -> str:
     return text.replace("\xa0", " ").replace("\u202f", " ")
+
+
+def _light(color: str) -> float:
+    """Clarté d'une couleur, de 0 à 1, telle que l'œil la perçoit."""
+    shades = [int(color[at : at + 2], 16) / 255 for at in (1, 3, 5)]
+    red, green, blue = (shade**2.2 for shade in shades)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
 class TestSpending:
@@ -521,10 +542,21 @@ class TestSpending:
         rest = sum(100 - 10 * rank for rank in range(shown, len(names)))
         assert drawn[-1] == f"Les autres {rest},00 €"
 
-    def test_a_budget_exceeded_is_said_in_words(self) -> None:
+    @pytest.mark.parametrize("theme", sorted(THEMES))
+    def test_what_is_to_sort_is_never_taken_for_the_others(self, theme: str) -> None:
+        parts = finance_overview._parts(THEMES[theme], full_year().report(DECEMBER))
+        assert [part.name for part in parts[-2:]] == ["Les autres", "À classer"]
+        pale, dark = sorted((_light(part.color) for part in parts[-2:]), reverse=True)
+        assert (pale + 0.05) / (dark + 0.05) > 2
+
+    def test_a_budget_exceeded_is_said_in_words_and_in_red(self) -> None:
         screen = open_screen(two_months())
         said = shown_text(screen)
-        assert "1 budget dépassé\nCourses\ndépassé de 18,00 €\n218,00 € sur 200,00 €" in said
+        assert "1 budget dépassé\nCourses\n218,00 € sur 200,00 €\ndépassé de 18,00 €" in said
+        (excess,) = (
+            label for label in screen.findChildren(QLabel) if label.text().startswith("dépassé de")
+        )
+        assert theme_manager.current.red in excess.styleSheet()
         _press(shown_button(screen, "Voir le budget →"))
         assert shown_button(screen, "Budget").isChecked()
 
@@ -546,7 +578,10 @@ class TestSpending:
     def test_a_merchant_is_sorted_on_the_spot(self) -> None:
         finance = two_months()
         screen = open_screen(finance)
-        assert "QUINCAILLERIE BONVIS\n2 opérations\n−150,00 €" in shown_text(screen)
+        said = shown_text(screen)
+        # Le mois est écrit en haut de la page, mais cette liste les compte tous.
+        assert "À classer\nTous mois confondus. Ton choix vaut pour" in said
+        assert "QUINCAILLERIE BONVIS\n2 opérations\n−150,00 €" in said
         pick(screen, "Catégorie de QUINCAILLERIE BONVIS", "Logement")
         key = "2026-12-20-QUINCAILLERIE BONVIS--60.00"
         assert finance.asked == [("choose_category", key, "housing", True)]
@@ -579,14 +614,15 @@ class TestSpending:
 
     def test_the_last_statement_can_be_undone(self, questions: Questions) -> None:
         finance = two_months()
-        assert "Annuler l'import" not in button_texts(open_screen(finance))
+        assert "Retirer" not in button_texts(open_screen(finance))
         finance.last_saved = 3
         screen = open_screen(finance)
-        assert "3 opérations ajoutées" in shown_text(screen)
-        _press(shown_button(screen, "Annuler l'import"))
-        assert questions.titles == ["Annuler l'import ?"] and finance.asked == []
+        said = shown_text(screen)
+        assert "3 opérations ajoutées\nTu peux les retirer tant qu'Iris reste ouvert." in said
+        _press(named(screen, QPushButton, "Retirer : 3 opérations ajoutées"))
+        assert questions.titles == ["Retirer ces opérations ?"] and finance.asked == []
         questions.answer = True
-        _press(shown_button(screen, "Annuler l'import"))
+        _press(shown_button(screen, "Retirer"))
         assert finance.asked == [("undo_statement",)]
         assert "opérations ajoutées" not in shown_text(screen)
 
@@ -955,6 +991,12 @@ class TestBudget:
 )
 def test_no_decimal_is_hidden(amount: str, currency: str, text: str) -> None:
     assert _plain(finance_words.amount_text(Decimal(amount), currency)) == text
+
+
+def test_a_unit_is_written_like_beside_an_amount() -> None:
+    for language in ("fr", "en"):
+        translator.set_language(language)
+        assert [finance_words.currency_unit(code) for code in ("EUR", "CHF")] == ["€", "CHF"]
 
 
 @pytest.mark.parametrize(

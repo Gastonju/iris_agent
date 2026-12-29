@@ -85,6 +85,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "Dépensé": "Spent",
     "Reçu": "Received",
     "Reste": "Left",
+    "Reste du mois": "Left over",
     "Les remboursements sont déduits. L'argent que tu déplaces entre tes propres comptes ne compte "
     "pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr.": (
         "Refunds are deducted. Money you move between your own accounts doesn't count. If it "
@@ -123,7 +124,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "{spent} sur {budget}": "{spent} out of {budget}",
     "dépassé de {amount}": "over by {amount}",
     "Voir le budget": "See the budget",
-    "Dépensé chaque mois ({currency})": "Spent each month ({currency})",
+    "Dépensé chaque mois, en {currency}": "Spent each month, in {currency}",
     "{n} M": "{n}m",
     "À payer bientôt": "Due soon",
     "Aucun paiement attendu dans les 60 jours.": "No payment expected in the next 60 days.",
@@ -133,14 +134,20 @@ FINANCE_TEXTS: dict[str, str] = {
     "Il manque à Iris un relevé récent pour repérer tes prélèvements.": (
         "Iris lacks a recent statement to spot your direct debits."
     ),
-    "Choisis une catégorie : elle vaut pour toutes les opérations du marchand, et pour les "
-    "suivantes.": (
-        "Choose a category: it applies to all the merchant's transactions, and to the next ones."
+    "Tous mois confondus. Ton choix vaut pour toutes les opérations du marchand, et pour les "
+    "suivantes. « Revenus » ne vaut que pour l'argent reçu.": (
+        "All months together. Your choice applies to all the merchant's transactions, and to the "
+        "next ones. “Income” only applies to money received."
     ),
     "{n} opération ajoutée": "{n} transaction added",
     "{n} opérations ajoutées": "{n} transactions added",
-    "Annuler l'import": "Undo the import",
-    "Annuler l'import ?": "Undo the import?",
+    "Tu peux la retirer tant qu'Iris reste ouvert.": (
+        "You can remove it as long as Iris stays open."
+    ),
+    "Tu peux les retirer tant qu'Iris reste ouvert.": (
+        "You can remove them as long as Iris stays open."
+    ),
+    "Retirer ces opérations ?": "Remove these transactions?",
     "Iris retirera tout ce que ton dernier relevé a ajouté. Ce que tu avais avant ne change pas.": (
         "Iris will remove everything your last statement added. What you had before doesn't change."
     ),

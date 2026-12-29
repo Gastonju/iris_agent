@@ -46,6 +46,7 @@ from shared.launcher.finance_words import (
     amount_text,
     category_name,
     counted,
+    currency_unit,
     due_amount,
     missing_text,
     month_title,
@@ -77,7 +78,7 @@ _FIGURES: tuple[tuple[str, str, Callable[[MonthTotalItem], Decimal]], ...] = (
         lambda month: month.income,
     ),
     (
-        "Reste",
+        "Reste du mois",
         "Ce que tu as reçu, moins ce que tu as dépensé.",
         lambda month: month.income - month.spent,
     ),
@@ -155,10 +156,11 @@ class OverviewPage(FinancePage):
         return bar
 
     def _arrow(self, text: str, name: str, rank: int) -> QPushButton:
-        """Flèche vers le mois de ce rang, pâle et sans effet s'il n'y en a pas."""
+        """Flèche vers le mois de ce rang, pâle, sans bord et sans effet s'il n'y en a pas."""
         theme, exists = self._theme, 0 <= rank < len(self._finance.months)
-        ink = theme.slate_700 if exists else theme.slate_300
-        arrow = make_button(text, bg=theme.bg_card, fg=ink, border=theme.slate_200)
+        ink = theme.slate_700 if exists else theme.slate_400
+        border = theme.slate_200 if exists else theme.bg_card
+        arrow = make_button(text, bg=theme.bg_card, fg=ink, border=border)
         arrow.setAccessibleName(name)
         arrow.setToolTip(name)
         arrow.setEnabled(exists)
@@ -244,13 +246,18 @@ class OverviewPage(FinancePage):
                 spent=amount_text(total.spent, currency),
                 budget=amount_text(total.budget or Decimal(0), currency),
             )
-            name, excess = category_name(total.category), over_text(total.excess, currency)
-            layout.addWidget(make_entry(theme, name, excess, text))
+            excess = make_label(
+                over_text(total.excess, currency), color=theme.red, size=13, bold=True
+            )
+            name = category_name(total.category)
+            layout.addWidget(make_entry(theme, name, text, actions=[excess]))
         return card
 
     def _year(self, last: MonthReportItem) -> QWidget:
         """Les douze derniers mois. Le dernier est souvent incomplet : c'est écrit sous le titre."""
-        title = tr("Dépensé chaque mois ({currency})").format(currency=last.currency)
+        title = tr("Dépensé chaque mois, en {currency}").format(
+            currency=currency_unit(last.currency)
+        )
         note = until_text(last.until, last.since)
         card, layout = make_chart_card(self._theme, title, note=note)
         columns = [self._column(month) for month in self._finance.history(last.month)]
@@ -296,8 +303,8 @@ class OverviewPage(FinancePage):
         see = make_more_button(theme, tr(OPERATIONS))
         see.clicked.connect(lambda: self._on_open(OPERATIONS, TO_SORT))
         note = tr(
-            "Choisis une catégorie : elle vaut pour toutes les opérations du marchand, et pour les "
-            "suivantes."
+            "Tous mois confondus. Ton choix vaut pour toutes les opérations du marchand, et pour "
+            "les suivantes. « Revenus » ne vaut que pour l'argent reçu."
         )
         card, layout = make_chart_card(theme, category_name(TO_SORT), note=note, action=see)
         for merchant in merchants[:_MERCHANTS_SHOWN]:
@@ -323,17 +330,23 @@ class OverviewPage(FinancePage):
     # ─── Le dernier relevé ────────────────────────────────────────────────────
 
     def _saved(self) -> QWidget:
-        undo = quiet_button(self._theme, tr("Annuler l'import"))
-        undo.clicked.connect(self._undo)
         count = self._finance.last_saved
         title = counted(count, "{n} opération ajoutée", "{n} opérations ajoutées")
-        card, _layout = make_chart_card(self._theme, title, action=undo)
+        undo = quiet_button(self._theme, tr("Retirer"))
+        undo.setAccessibleName(f"{undo.text()} : {title}")
+        undo.clicked.connect(self._undo)
+        note = counted(
+            count,
+            "Tu peux la retirer tant qu'Iris reste ouvert.",
+            "Tu peux les retirer tant qu'Iris reste ouvert.",
+        )
+        card, _layout = make_chart_card(self._theme, title, note=note, action=undo)
         return card
 
     def _undo(self) -> None:
         is_agreed = confirm(
             self,
-            tr("Annuler l'import ?"),
+            tr("Retirer ces opérations ?"),
             tr(
                 "Iris retirera tout ce que ton dernier relevé a ajouté. Ce que tu avais avant ne "
                 "change pas."
@@ -354,7 +367,10 @@ def _change_text(change: Decimal, before: MonthReportItem) -> str:
 
 
 def _parts(theme: Theme, report: MonthReportItem) -> list[Part]:
-    """Parts de l'anneau : les plus grosses en couleur, le reste et « À classer » en gris."""
+    """Parts de l'anneau : les plus grosses en couleur, les autres en gris.
+
+    « À classer » est d'un gris plus marqué : c'est la seule qui demande un geste.
+    """
     spent = {total.category: total.spent for total in report.totals if total.spent > 0}
     whole = sum(spent.values())
     unsorted = spent.pop(TO_SORT, Decimal(0))
@@ -363,7 +379,7 @@ def _parts(theme: Theme, report: MonthReportItem) -> list[Part]:
     drawn = [
         *zip((category_name(category) for category, _amount in largest), theme.chart, strict=False),
         (tr("Les autres"), theme.slate_400),
-        (category_name(TO_SORT), theme.slate_300),
+        (category_name(TO_SORT), theme.slate_600),
     ]
     amounts = [*(amount for _category, amount in largest), rest, unsorted]
     return [

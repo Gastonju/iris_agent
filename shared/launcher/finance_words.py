@@ -219,6 +219,11 @@ def currency_text(code: str) -> str:
     return tr(_RARER_CURRENCIES[code]) if code in _RARER_CURRENCIES else currency_name(code)
 
 
+def currency_unit(code: str) -> str:
+    """Comment une devise s'écrit à côté d'un montant : « € », ou ses trois lettres."""
+    return money(0, code, 0).replace("0", "").strip()
+
+
 def amount_text(amount: Decimal, currency: str, *, signed: bool = False) -> str:
     """Montant exact, avec sa devise si elle est connue.
 

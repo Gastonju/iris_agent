@@ -110,7 +110,7 @@ class TestDestination:
         assert _saved(screen) == (PartChoice("", "Compte courant", "EUR", KEPT),)
         said = shown_text(screen)
         assert "3 opérations ajoutées" in said and "Vérifie ce qu'Iris a lu" not in said
-        assert "Annuler l'import" in button_texts(screen)
+        assert "Retirer" in button_texts(screen)
 
     def test_the_usual_account_is_proposed(self) -> None:
         screen = _review(statement(THREE))

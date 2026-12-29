@@ -44,7 +44,7 @@ class UnsortedMerchant:
     Attributes:
         key: Numéro de sa dernière entrée d'argent, ou à défaut de sa dernière opération : la
             classer pour toutes classe les autres.
-        label: Libellé de cette opération.
+        label: Nom du marchand, ou libellé de cette opération si elle ne nomme personne.
         count: Nombre d'opérations à classer.
         amount: Leur somme, avec son signe.
         currency: Devise.

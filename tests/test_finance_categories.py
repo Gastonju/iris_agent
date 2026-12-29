@@ -678,8 +678,9 @@ def test_what_is_unsorted_is_listed_by_merchant_the_heaviest_first() -> None:
     categories = classify(book)
     # 30 + 12,50 + 2. Le jour de la dernière a deux opérations : c'est la dernière ajoutée.
     assert list_unsorted(book, categories, "EUR") == (
-        UnsortedMerchant("b", "VIR MARTIN PAUL", 1, Decimal(80), "EUR"),
-        UnsortedMerchant("a3", "CARTE 09/12/26 CHEZ LULU", 3, Decimal("-44.50"), "EUR"),
+        # Son nom, sans la date d'un seul de ses achats.
+        UnsortedMerchant("b", "MARTIN PAUL", 1, Decimal(80), "EUR"),
+        UnsortedMerchant("a3", "CHEZ LULU", 3, Decimal("-44.50"), "EUR"),
         # Deux chèques : rien ne dit qu'ils se ressemblent.
         UnsortedMerchant("c1", "CHEQUE 1234567", 1, Decimal(-20), "EUR"),
         UnsortedMerchant("c2", "CHEQUE 7654321", 1, Decimal(-20), "EUR"),
