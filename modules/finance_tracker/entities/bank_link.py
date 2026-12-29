@@ -111,6 +111,8 @@ class BankLink:
         accounts: Numéros des comptes d'Iris qu'elle suit : elle ne les donne pas tous chaque fois.
         skipped: Comptes que la personne n'a pas voulu garder dans Iris : l'empreinte et la devise
             de chacun, vide si la banque ne la dit pas.
+        offered_again: Ceux qui l'étaient avant un nouvel accord. Ils se rangent à nouveau, mais
+            rien n'y est gardé d'avance.
         shown: Lignes qui ne peuvent pas être gardées, et que la personne a déjà vues.
     """
 
@@ -124,4 +126,5 @@ class BankLink:
     paused_until: int = 0
     accounts: tuple[str, ...] = ()
     skipped: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    offered_again: tuple[tuple[str, str], ...] = field(default=(), repr=False)
     shown: tuple[ShownLine, ...] = ()

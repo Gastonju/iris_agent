@@ -112,7 +112,8 @@ def _day(moment: int) -> date:
 def add_link(ledger: Ledger, link: BankLink) -> Ledger:
     """Retient une connexion. Celle d'une banque déjà connectée la remplace, et garde sa suite.
 
-    L'ancienne reste à fermer.
+    L'ancienne reste à fermer. Les comptes que la personne avait laissés de côté se rangent à
+    nouveau : c'est le moment de les reprendre.
 
     Args:
         ledger: Le livre.
@@ -122,7 +123,13 @@ def add_link(ledger: Ledger, link: BankLink) -> Ledger:
     if old is None:
         return replace(ledger, links=(*ledger.links, link))
     # L'ancienne pause aussi : la limite est celle de la banque, pas de la connexion.
-    link = replace(old, session=link.session, until=link.until)
+    link = replace(
+        old,
+        session=link.session,
+        until=link.until,
+        skipped=(),
+        offered_again=tuple(dict.fromkeys((*old.offered_again, *old.skipped))),
+    )
     links = tuple(link if known is old else known for known in ledger.links)
     return leave(replace(ledger, links=links), {old.session: old.until})
 
@@ -251,7 +258,7 @@ def add_reading(
             part = _since(part, first_day(account, _day(now)))
             ledger, is_settled = _add_sure(ledger, part, account, shown)
         else:
-            is_settled = _is_left_out(link, part)
+            is_settled = _is_among(link.skipped, part)
         if not is_settled:
             waiting.append(part)
     # Un compte que la banque n'a pas donné cette fois-ci : ce qui y attendait attend toujours.
@@ -318,9 +325,11 @@ def left_to_check(ledger: Ledger, statement: BankStatement) -> BankStatement:
         ledger: Le livre d'aujourd'hui.
         statement: Ce que `add_reading` a laissé.
     """
-    parts = []
+    link, parts = _link(ledger, statement.session), []
     for part, account, lines in _waiting_in(ledger, statement):
-        if account is not None:
+        if account is None:
+            part = replace(part, was_left_out=_is_among(link.offered_again, part))
+        else:
             lighter = replace(part, operations=tuple(line for line, _ in lines))
             # Deux cafés pareils, dont un seul écarté : sans lui, l'autre passerait pour lui.
             if _compared(ledger, lighter, account) == lines:
@@ -346,8 +355,9 @@ def _is_same(one: StatementPart, other: StatementPart) -> bool:
     return one.currency == other.currency and not set(one.bank_ids).isdisjoint(other.bank_ids)
 
 
-def _is_left_out(link: BankLink, part: StatementPart) -> bool:
-    return any((mark, part.currency or "") in link.skipped for mark in part.bank_ids)
+def _is_among(accounts: Collection[tuple[str, str]], part: StatementPart) -> bool:
+    """Vrai si c'est l'un de ces comptes : une empreinte et une devise pour chacun."""
+    return any((mark, part.currency or "") in accounts for mark in part.bank_ids)
 
 
 def _with_older(part: StatementPart, before: Sequence[StatementPart]) -> StatementPart:
@@ -421,7 +431,7 @@ def _waiting_in(
     for part in statement.parts:
         account = linked_account(ledger, part)
         if account is None:
-            if not _is_left_out(link, part):
+            if not _is_among(link.skipped, part):
                 yield part, None, []
             continue
         lines: list[tuple[FoundOperation, Known]] = [

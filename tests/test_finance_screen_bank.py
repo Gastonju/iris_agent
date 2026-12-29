@@ -504,6 +504,25 @@ class TestReview:
             )
         ]
 
+    @pytest.mark.parametrize("accounts", [(), (MAIN, SAVINGS)], ids=["seul", "avec d'autres"])
+    def test_an_account_left_out_before_is_offered_with_nothing_ticked(
+        self, accounts: Sequence[Account]
+    ) -> None:
+        screen, finance = _review(_from_bank(_COFFEE, _WAGES, was_left_out=True), accounts=accounts)
+        assert _button(screen, "Compte").text().startswith("Ne pas garder ce compte")
+        assert "CAFE DU PORT" not in shown_text(screen)
+        _press(screen, "Terminer")
+        assert finance.asked == [("save_statement", (PartChoice("", "", "EUR", {}),))]
+
+    def test_an_account_left_out_before_can_be_taken_back(self) -> None:
+        screen, finance = _review(_from_bank(_COFFEE, _WAGES, was_left_out=True))
+        _choose(_button(screen, "Compte"), "Nouveau compte")
+        _press(screen, "Enregistrer 2 opérations")
+        kept = {0: Decimal("-2.40"), 1: Decimal("2000.00")}
+        assert finance.asked == [
+            ("save_statement", (PartChoice("", "Compte de dépôt", "EUR", kept),))
+        ]
+
     def test_an_account_where_nothing_moved_is_still_created(self) -> None:
         screen, finance = _review(_from_bank(name="Livret bleu"), accounts=())
         _press(screen, "Terminer")

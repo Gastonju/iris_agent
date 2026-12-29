@@ -444,6 +444,46 @@ def test_a_bank_that_asked_to_wait_still_waits_after_a_renewal(site: _Site) -> N
     assert (_labels(finance)[0], connection.links[0].problem) == ("CARTE CAFE DU COIN", "")
 
 
+def test_a_renewal_offers_again_the_accounts_left_out_or_erased(site: _Site) -> None:
+    site.add_savings()
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    _savings, main = keep_new(finance)
+    assert finance.save_statement([PartChoice("", "", "EUR", {}), main])
+    assert finance.remove_account(finance.accounts[0].key)
+    site.look(connection)
+    assert connection.links[0].new_accounts == 0
+
+    answer = site.bank.answers["POST /sessions"]
+    assert isinstance(answer, dict)
+    site.bank.answers["POST /sessions"] = {**answer, "session_id": _NEW_SESSION}
+    site.bank.answers[f"GET /sessions/{_NEW_SESSION}"] = _session(_SAVINGS, _MAIN)
+    connection.renew(SESSION)
+    site.go()
+    connection.finish(site.back())
+    site.go()
+    # Les deux se rangent à nouveau, tout de suite, et rien n'y est encore gardé.
+    assert connection.links[0].new_accounts == 2
+    assert finance.statement is not None
+    assert [part.was_left_out for part in finance.statement.parts] == [True, True]
+    assert (list(finance.accounts), _labels(finance)) == ([], [])
+
+    # Iris se ferme sans réponse : la question revient, telle quelle.
+    finance, connection = site.open()
+    site.look(connection)
+    connection.check(_NEW_SESSION)
+    assert finance.statement is not None
+    assert [part.was_left_out for part in finance.statement.parts] == [True, True]
+    _savings, main = keep_new(finance)
+    assert finance.save_statement([PartChoice("", "", "EUR", {}), main])
+    assert (len(finance.accounts), len(_labels(finance))) == (1, 3)
+    site.bank.asked.clear()
+    site.look(connection)
+    assert (_OTHER_LINES in site.bank.names(), connection.links[0].new_accounts) == (False, 0)
+
+
 def test_a_connected_bank_is_renewed_in_one_click(site: _Site) -> None:
     _, connection = site.connect()
     connection.renew("inconnue")
