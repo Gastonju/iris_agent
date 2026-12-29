@@ -275,7 +275,9 @@ def add_reading(
 
 
 def add_answer(ledger: Ledger, statement: BankStatement, choices: Sequence[PartChoice]) -> Ledger:
-    """Range ce que la personne a gardé d'une lecture. Ce qu'elle a refusé ne reviendra pas.
+    """Range ce que la personne a gardé d'une lecture.
+
+    Une ligne refusée ne reviendra pas ; un compte refusé, pas avant un nouvel accord.
 
     Args:
         ledger: Le livre.

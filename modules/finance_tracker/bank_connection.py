@@ -247,6 +247,8 @@ class BankConnection(QObject):
     def renew(self, key: str) -> None:
         """Redemande l'accord d'une banque connectée. Ses comptes reprennent où ils en étaient.
 
+        Ceux que la personne avait laissés de côté, ou effacés, se rangent à nouveau.
+
         La liste des banques est relue d'abord. Si celle-ci n'y a plus le même nom, la personne la
         choisit.
 
