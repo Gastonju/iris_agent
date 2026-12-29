@@ -13,12 +13,13 @@ from shared.bookkeeping import PartChoice
 from shared.i18n import long_date, tr
 from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card, make_row
 from shared.launcher.finance_controls import BankStatementItem, FinanceControls
-from shared.launcher.finance_draft import NEW_ACCOUNT, PartDraft
+from shared.launcher.finance_draft import LEFT_OUT, NEW_ACCOUNT, PartDraft
 from shared.launcher.finance_page import (
     LONGEST_NAME,
     UNANSWERED,
     FinancePage,
     PagedList,
+    breakable,
     button_name,
     choose_statement,
     line_up,
@@ -159,6 +160,7 @@ class StatementReview(QWidget):
         super().__init__()
         self._theme, self._finance, self._statement = theme, finance, statement
         self._drafts, self._on_save = drafts, on_save
+        self._is_from_bank = any(draft.is_from_bank for draft in drafts)
         self._roles = [column.role for column in statement.columns]
         # Si Iris n'a rien compris, la personne les choisit. Sinon, elles sont derrière un bouton.
         self._shows_columns = not drafts
@@ -173,11 +175,20 @@ class StatementReview(QWidget):
         self._column = make_column(body)
         title = tr("Vérifie ce qu'Iris a lu")
         self._column.addWidget(make_label(title, color=theme.slate_900, size=16, bold=True))
-        note = tr("Rien n'est encore enregistré.")
+        note = (
+            tr("Ta banque a donné ces opérations, et Iris ne les range pas sans toi.")
+            if self._is_from_bank
+            else tr("Rien n'est encore enregistré.")
+        )
         self._column.addWidget(make_paragraph(note, theme.slate_600))
         if self._statement.asks_day_order:
             self._column.addWidget(self._day_question())
-        self._cards = [_PartCard(theme, draft, self._update, self._show) for draft in self._drafts]
+        # Un compte peut être laissé de côté, s'il n'est pas le seul que contient le relevé.
+        can_leave_out = self._is_from_bank or len(self._drafts) > 1
+        self._cards = [
+            _PartCard(theme, draft, self._update, self._show, can_leave_out=can_leave_out)
+            for draft in self._drafts
+        ]
         for card in self._cards:
             self._column.addWidget(card)
         if self._shows_columns:
@@ -279,7 +290,14 @@ class StatementReview(QWidget):
         layout = fill_card(card)
         count = sum(len(draft.kept()) for draft in drafts)
         left = sum(not draft.is_kept(index) for draft in drafts for index in draft.to_check)
-        if left:
+        if left and self._is_from_bank:
+            text = counted(
+                left,
+                "{n} ligne à vérifier n'est pas cochée : Iris ne te la montrera plus.",
+                "{n} lignes à vérifier ne sont pas cochées : Iris ne te les montrera plus.",
+            )
+            layout.addWidget(make_paragraph(text, theme.amber_dark))
+        elif left:
             text = counted(
                 left,
                 "{n} ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée.",
@@ -290,14 +308,16 @@ class StatementReview(QWidget):
             layout.addWidget(make_paragraph(problem, theme.slate_900, bold=True))
         # Un bouton sans effet se voit : gris, avec la raison juste au-dessus.
         save = make_button(
-            counted(count, "Enregistrer {n} opération", "Enregistrer {n} opérations"),
+            counted(count, "Enregistrer {n} opération", "Enregistrer {n} opérations")
+            if count or not self._is_from_bank
+            else tr("Terminer"),
             bg=theme.slate_100 if problem else theme.teal,
             fg=theme.slate_500 if problem else theme.white,
         )
         save.setEnabled(not problem)
         save.clicked.connect(lambda: self._on_save([draft.choice() for draft in drafts]))
         buttons = [save, self._cancel()]
-        if not self._shows_columns:
+        if self._statement.columns and not self._shows_columns:
             columns = quiet_button(theme, tr("Les colonnes ne vont pas ?"))
             columns.clicked.connect(self._show_columns)
             buttons.append(columns)
@@ -316,7 +336,8 @@ class StatementReview(QWidget):
         for draft in self._drafts:
             if missing := draft.unanswered():
                 return missing
-        return "" if count else tr(NOTHING_KEPT)
+        # Ne rien garder de ce que donne sa banque est aussi une réponse.
+        return "" if count or self._is_from_bank else tr(NOTHING_KEPT)
 
     def _sure_lines(self, draft: PartDraft) -> QWidget:
         """Les lignes sans aucun doute, gardées d'avance. Les suivantes ne sont pas construites."""
@@ -341,6 +362,8 @@ class _PartCard(Card):
         draft: PartDraft,
         on_change: Callable[[], None],
         on_restart: Callable[[], None],
+        *,
+        can_leave_out: bool,
     ) -> None:
         """Construit la carte.
 
@@ -349,17 +372,28 @@ class _PartCard(Card):
             draft: Ce que la personne décide pour ce compte.
             on_change: Appelé quand ce qui sera enregistré change.
             on_restart: Appelé quand toutes les lignes sont à refaire, comme pour un autre compte.
+            can_leave_out: Propose aussi de ne pas garder ce compte.
         """
         super().__init__(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        self._theme, self._draft = theme, draft
+        self._theme, self._draft, self._can_leave_out = theme, draft, can_leave_out
         self._on_change, self._on_restart = on_change, on_restart
         self._layout = fill_card(self, spacing=12)
-        title = tr("Où enregistrer ces opérations ?")
-        self._layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
-        if draft.part.name:
-            text = tr("Compte écrit dans le relevé : {name}").format(name=draft.part.name)
-            self._layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
-        self._layout.addWidget(self._destination())
+        if draft.is_linked:
+            # Déjà relié à ce compte : la question ne se pose plus.
+            name = breakable(draft.offered[0].name)
+            self._layout.addWidget(make_paragraph(name, theme.slate_900, size=14, bold=True))
+        else:
+            title = tr("Où enregistrer ces opérations ?")
+            self._layout.addWidget(make_label(title, color=theme.slate_900, size=14, bold=True))
+            if draft.part.name:
+                text = (
+                    tr("Compte donné par ta banque : {name}")
+                    if draft.is_from_bank
+                    else tr("Compte écrit dans le relevé : {name}")
+                )
+                text = text.format(name=draft.part.name)
+                self._layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
+            self._layout.addWidget(self._destination())
         self._totals = self._build_totals()
         self._layout.addWidget(self._totals)
         self._add_doubtful(self._layout)
@@ -369,14 +403,17 @@ class _PartCard(Card):
     def _destination(self) -> QWidget:
         """Le compte, puis le nom et la devise d'un nouveau. Rien n'est choisi sans preuve."""
         theme, draft, fields = self._theme, self._draft, []
-        if draft.offered:
-            accounts = {
-                account.key: f"{button_name(account.name)} ({account.currency})"
-                for account in draft.offered
-            }
+        choices = {
+            account.key: f"{button_name(account.name)} ({account.currency})"
+            for account in draft.offered
+        }
+        choices[NEW_ACCOUNT] = tr("Nouveau compte")
+        if self._can_leave_out:
+            choices[LEFT_OUT] = tr("Ne pas garder ce compte")
+        if len(choices) > 1:
             choice = make_question_button(
                 theme,
-                {**accounts, NEW_ACCOUNT: tr("Nouveau compte")},
+                choices,
                 draft.account,
                 tr("Compte"),
                 self._choose_account,
@@ -443,7 +480,7 @@ class _PartCard(Card):
             self._check(currency),
         ]
         column.addWidget(make_row(*(make_figure_card(theme, card) for card in cards)))
-        if part.check != RIGHT:
+        if part.check != RIGHT and not draft.is_from_bank:
             color = theme.amber_dark if part.check == WRONG else theme.slate_600
             column.addWidget(make_paragraph(tr(CHECK_TEXTS[part.check]), color, size=12))
         for note in self._left_out(len(ranks) - len(amounts)):
@@ -484,6 +521,10 @@ class _PartCard(Card):
     def _check(self, currency: str) -> Figure:
         """Contrôle du solde : juste, faux de tant, ou impossible."""
         part, title = self._draft.part, tr("Contrôle du solde")
+        if self._draft.is_from_bank:
+            # Donné par la banque avec ses opérations : il n'y a pas de lecture à contrôler.
+            text = "–" if part.closing is None else amount_text(part.closing, currency)
+            return Figure(tr("Solde"), text)
         note = ""
         if part.closing is not None:
             note = tr("Solde final : {amount}").format(amount=amount_text(part.closing, currency))
@@ -501,7 +542,11 @@ class _PartCard(Card):
             return
         title = counted(len(ranks), "{n} ligne à vérifier", "{n} lignes à vérifier")
         layout.addWidget(make_label(title, color=theme.amber_dark, size=14, bold=True))
-        text = tr("Compare avec ton relevé, et coche celles qui sont justes.")
+        text = (
+            tr("Compare avec le site de ta banque, et coche celles qui sont justes.")
+            if draft.is_from_bank
+            else tr("Compare avec ton relevé, et coche celles qui sont justes.")
+        )
         layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
         if sum(draft.has_no_side(index) for index in ranks) > 1:
             every = []

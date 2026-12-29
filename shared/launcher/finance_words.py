@@ -120,6 +120,49 @@ CHECK_TEXTS = {
     ),
 }
 
+BANK_TITLE = "Connexion à ta banque"
+BANK_AGREEMENT = (
+    "Iris peut lire tes comptes sans relevé à importer. Il passe par Enable Banking, un service "
+    "européen : tu donnes ton accord sur la page de ta banque, et ton mot de passe ne passe jamais "
+    "par Iris. Il peut lire tes soldes et tes opérations, jamais payer. Ce qu'il lit est gardé "
+    "chiffré sur ce PC."
+)
+BANK_WITHDRAWAL = "Si tu retires ton accord, tes banques sont déconnectées."
+# Pourquoi une banque n'a pas répondu.
+BANK_PROBLEM_TEXTS = {
+    "unreachable": (
+        "Impossible de joindre le service. Vérifie ta connexion à Internet, puis réessaie."
+    ),
+    "bank_down": "Ta banque ne répond pas pour l'instant. Réessaie dans quelques heures.",
+    "expired": "L'accord donné à ta banque est terminé.",
+    "too_many": "Ta banque a reçu trop de demandes. Réessaie dans quelques heures.",
+    "not_active": (
+        "Ton application Enable Banking n'est pas activée, ou ce compte n'y est pas relié. Vérifie "
+        "sur leur site."
+    ),
+    "key_refused": (
+        "La clé de ce PC n'est plus acceptée. Enregistre la nouvelle, puis redémarre Iris."
+    ),
+    "return_address": (
+        "Ton application Enable Banking n'a pas d'adresse de retour. Ajoutes-en une sur leur site."
+    ),
+    "period": (
+        "Ta banque ne donne plus les jours les plus anciens. S'il manque des opérations, importe "
+        "un relevé de cette période."
+    ),
+    "declined": "Tu as refusé l'accès, ou ta banque l'a annulé. Rien n'est connecté.",
+    "wrong_address": (
+        "Ce n'est pas la bonne adresse. Copie celle de la page qui ne s'affiche pas, en entier."
+    ),
+    "not_allowed": "Iris n'a pas ton accord pour passer par ce service.",
+    "not_saved": "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.",
+    "not_closed": (
+        "Iris ne lira plus cette banque, mais le service n'a pas confirmé la déconnexion. Tu peux "
+        "retirer ton accord sur le site de ta banque."
+    ),
+    "unreadable": "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.",
+}
+
 ONCE, YEARLY = "once", "yearly"
 REPEAT_LABELS = {
     ONCE: "Une seule fois",

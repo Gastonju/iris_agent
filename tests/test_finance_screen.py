@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.finance_tracker.entities import bank_statement, category
+from modules.finance_tracker.entities.bank_link import BankProblem
 from modules.finance_tracker.entities.ledger import Due, Repeat
 from modules.finance_tracker.entities.operation import Account
 from modules.finance_tracker.entities.report import UpcomingDue
@@ -38,6 +39,7 @@ from shared.i18n.translator import _EN_TRANSLATIONS
 from shared.launcher import (
     finance_accounts,
     finance_budget,
+    finance_connection,
     finance_draft,
     finance_dues,
     finance_import,
@@ -81,6 +83,7 @@ from tests._portfolio import pick, shown_button, shown_text, told_text
 _PAGES = (
     finance_accounts,
     finance_budget,
+    finance_connection,
     finance_dues,
     finance_import,
     finance_operations,
@@ -276,7 +279,7 @@ class TestTabs:
             "Vue d'ensemble": "Où part ton argent",
             "Opérations": "9 opérations · Total",
             "Budget": "Budget de chaque mois",
-            "Échéances": "Les 60 prochains jours",
+            "Échéances": "Les prochains paiements",
             "Comptes": "Tes comptes",
         }
         assert tuple(proofs) == TABS
@@ -894,7 +897,7 @@ class TestDues:
         screen = open_screen(two_months(upcoming=[_RENT, _TAX]), "Échéances")
         said = shown_text(screen)
         for text in (
-            "À payer dans les 60 jours\n690,00 €\n2 paiements, sans compter 1 montant variable",
+            "À payer d'ici un mois\n690,00 €\n2 paiements, sans compter 1 montant variable",
             "LOYER\n1er janvier 2027 · dans 3 jours · vu 14 fois\n690,00 €",
             "Impôt\n15 janvier 2027 · dans 17 jours\nmontant variable",
         ):
@@ -909,7 +912,18 @@ class TestDues:
 
     def test_an_unknown_total_is_not_zero(self) -> None:
         said = shown_text(open_screen(two_months(upcoming=[_TAX]), "Échéances"))
-        assert "À payer dans les 60 jours\n–\n1 paiement, sans compter 1 montant variable" in said
+        assert "À payer d'ici un mois\n–\n1 paiement, sans compter 1 montant variable" in said
+
+    def test_the_total_covers_one_month_where_each_payment_comes_once(self) -> None:
+        cheap = replace(_RENT, amount=Decimal(10))
+        last, too_late = (replace(cheap, key=str(n), day=date(2027, 1, n)) for n in (28, 29))
+        finance = two_months(upcoming=[cheap, last, too_late])
+        assert finance.today == date(2026, 12, 29)
+        said = shown_text(open_screen(finance, "Échéances"))
+        assert "À payer d'ici un mois\n20,00 €\n2 paiements" in said
+        assert "29 janvier 2027" in said
+        said = shown_text(open_screen(two_months(upcoming=[too_late]), "Échéances"))
+        assert "d'ici un mois" not in said and "29 janvier 2027" in said
 
     def test_a_guessed_payment_can_be_silenced(self, questions: Questions) -> None:
         finance = two_months(upcoming=[_RENT])
@@ -922,6 +936,16 @@ class TestDues:
         _press(button)
         assert finance.asked == [("hide_due", "rent")]
         assert "Aucun paiement attendu dans les 60 jours." in shown_text(screen)
+
+    def test_a_silenced_payment_can_come_back(self) -> None:
+        finance = two_months()
+        assert "n'annonce plus" not in shown_text(open_screen(finance, "Échéances"))
+        finance.hidden_dues = ["salle de sport", "loyer"]
+        screen = open_screen(finance, "Échéances")
+        assert "Prélèvements qu'Iris n'annonce plus\nSALLE DE SPORT\nLOYER" in shown_text(screen)
+        _press(named(screen, QPushButton, "L'annoncer à nouveau : salle de sport"))
+        assert finance.asked == [("show_due", "salle de sport")]
+        assert "SALLE DE SPORT" not in shown_text(screen) and "LOYER" in shown_text(screen)
 
     def test_adding_one(self) -> None:
         finance = two_months()
@@ -1199,6 +1223,7 @@ def test_every_code_of_the_module_has_its_words() -> None:
     assert {words.NEW, words.SAVED, words.MAYBE} == set(bank_statement.Known)
     assert words.REPEAT_LABELS.keys() == set(Repeat)
     assert words.PROBLEM_TEXTS.keys() == set(FileProblem)
+    assert words.BANK_PROBLEM_TEXTS.keys() == set(BankProblem)
 
 
 def _written_in(source: ModuleType) -> Iterator[str]:
@@ -1223,6 +1248,7 @@ def _screen_texts() -> set[str]:
         words.CATEGORY_LABELS,
         words.ROLE_LABELS,
         words.PROBLEM_TEXTS,
+        words.BANK_PROBLEM_TEXTS,
         words.DOUBT_TEXTS,
         words.CHECK_TEXTS,
         words.REPEAT_LABELS,

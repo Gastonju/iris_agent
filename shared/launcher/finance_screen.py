@@ -13,6 +13,7 @@ from shared.launcher.confirm_dialog import confirm
 from shared.launcher.dashboard import make_row
 from shared.launcher.finance_accounts import AccountsPage
 from shared.launcher.finance_budget import BudgetPage
+from shared.launcher.finance_connection import build_bank_card
 from shared.launcher.finance_controls import FinanceControls
 from shared.launcher.finance_dues import DuesPage
 from shared.launcher.finance_import import ImportPage
@@ -149,7 +150,7 @@ class FinanceScreen(QWidget):
         if view == _IMPORT:
             return ImportPage(theme, finance, on_saved=lambda: self._open(OVERVIEW))
         if view == EMPTY:
-            return self._welcome()
+            return _WelcomePage(theme, finance)
         if view == OVERVIEW:
             return OverviewPage(theme, finance, on_open=self._open)
         if view == OPERATIONS:
@@ -204,6 +205,20 @@ class FinanceScreen(QWidget):
         title = tr("Finance Tracker est en pause")
         return build_message_card(self._theme, title, text, button)
 
+
+class _WelcomePage(FinancePage):
+    """Aucun compte encore : ce que fait le module, et ce qu'il lui faut."""
+
+    def __init__(self, theme: Theme, finance: FinanceControls) -> None:
+        super().__init__(theme, finance)
+        self.refresh()
+
+    def _content(self) -> list[QWidget]:
+        connection = self._finance.connection
+        if connection is None:
+            return [self._welcome()]
+        return [self._welcome(), build_bank_card(self._theme, connection, self._finance.today)]
+
     def _welcome(self) -> QWidget:
         theme = self._theme
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
@@ -225,7 +240,11 @@ class FinanceScreen(QWidget):
         row.addWidget(import_button(theme, self._finance))
         row.addStretch(1)
         layout.addLayout(row)
-        text = tr("Tout reste sur ton PC, chiffré. Iris ne te demande jamais l'accès à ta banque.")
+        text = (
+            tr("Tout reste sur ton PC, chiffré. Iris ne te demande jamais l'accès à ta banque.")
+            if self._finance.connection is None
+            else tr("Tout reste sur ton PC, chiffré.")
+        )
         layout.addWidget(make_paragraph(text, theme.slate_500, size=12))
         return card
 

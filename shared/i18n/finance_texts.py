@@ -41,6 +41,7 @@ FINANCE_TEXTS: dict[str, str] = {
     "Tout reste sur ton PC, chiffré. Iris ne te demande jamais l'accès à ta banque.": (
         "Everything stays on your PC, encrypted. Iris never asks for access to your bank."
     ),
+    "Tout reste sur ton PC, chiffré.": "Everything stays on your PC, encrypted.",
     "Aucune opération pour l'instant": "No transactions yet",
     "Importe un relevé de ta banque pour voir où part ton argent.": (
         "Import a statement from your bank to see where your money goes."
@@ -170,12 +171,14 @@ FINANCE_TEXTS: dict[str, str] = {
     "Ajouter une échéance": "Add a due date",
     "Modifier une échéance": "Edit a due date",
     "Tes échéances": "Your due dates",
-    "À payer dans les 60 jours": "To pay in the next 60 days",
-    "Les 60 prochains jours": "The next 60 days",
+    "À payer d'ici un mois": "To pay within a month",
+    "Les prochains paiements": "The next payments",
     "Iris repère les prélèvements qui reviennent dans tes opérations, et ajoute les échéances que "
-    "tu entres toi-même. Il ne paie rien à ta place.": (
+    "tu entres toi-même. Il montre la prochaine date de chaque paiement, 60 jours à l'avance au "
+    "plus, et ne paie rien à ta place.": (
         "Iris spots the direct debits that come back in your transactions, and adds the due dates "
-        "you enter yourself. It never pays anything for you."
+        "you enter yourself. It shows the next date of each payment, at most 60 days ahead, and "
+        "never pays anything for you."
     ),
     "{n} paiement": "{n} payment",
     "{n} paiements": "{n} payments",
@@ -211,11 +214,13 @@ FINANCE_TEXTS: dict[str, str] = {
     "Cette date est déjà passée : choisis-en une à venir.": (
         "This date has already passed: choose one to come."
     ),
+    "Prélèvements qu'Iris n'annonce plus": "Direct debits Iris no longer announces",
+    "L'annoncer à nouveau": "Announce it again",
     # Comptes.
     "Tes comptes": "Your accounts",
     "Solde total": "Total balance",
-    "La somme des soldes que tes relevés donnent. Iris n'a pas accès à ta banque.": (
-        "The sum of the balances your statements give. Iris has no access to your bank."
+    "La somme du dernier solde connu de chaque compte.": (
+        "The sum of the latest known balance of each account."
     ),
     "Solde inconnu : {names}": "Unknown balance: {names}",
     "solde inconnu": "unknown balance",
@@ -240,6 +245,129 @@ FINANCE_TEXTS: dict[str, str] = {
         "Iris will erase your accounts, transactions, budget and due dates for good. You won't be "
         "able to undo it. Nothing changes at your bank."
     ),
+    "Tes banques seront aussi déconnectées.": "Your banks will also be disconnected.",
+    # Connexion directe à une banque.
+    "Connexion à ta banque": "Connection to your bank",
+    "Iris peut lire tes comptes sans relevé à importer. Il passe par Enable Banking, un service "
+    "européen : tu donnes ton accord sur la page de ta banque, et ton mot de passe ne passe jamais "
+    "par Iris. Il peut lire tes soldes et tes opérations, jamais payer. Ce qu'il lit est gardé "
+    "chiffré sur ce PC.": (
+        "Iris can read your accounts without a statement to import. It goes through Enable "
+        "Banking, a European service: you give your consent on your bank's page, and your password "
+        "never goes through Iris. It can read your balances and transactions, never pay. What it "
+        "reads is kept encrypted on this PC."
+    ),
+    "Si tu retires ton accord, tes banques sont déconnectées.": (
+        "If you withdraw your consent, your banks are disconnected."
+    ),
+    "J'accepte": "I accept",
+    "Tu peux changer d'avis quand tu veux, dans « Consentements ».": (
+        "You can change your mind whenever you want, in “Consents”."
+    ),
+    "Iris relit tes comptes deux fois par jour, tant qu'il est ouvert.": (
+        "Iris reads your accounts again twice a day, as long as it is open."
+    ),
+    "Connecter une autre banque": "Connect another bank",
+    "Pays de ta banque": "Your bank's country",
+    "Nom de ta banque": "Your bank's name",
+    "Et {n} autre : tape son nom.": "And {n} more: type its name.",
+    "Et {n} autres : tape leur nom.": "And {n} more: type their name.",
+    "Aucune banque de ce nom dans ce pays.": "No bank of that name in this country.",
+    "Un instant…": "One moment…",
+    "Iris lit tes comptes…": "Iris is reading your accounts…",
+    "Donne ton accord sur la page de ta banque, qui vient de s'ouvrir dans ton navigateur. À la "
+    "fin, il arrive sur une page qui ne s'affiche pas : c'est normal. Copie son adresse, tout en "
+    "haut du navigateur, et colle-la ici.": (
+        "Give your consent on your bank's page, which has just opened in your browser. At the end, "
+        "it reaches a page that doesn't load: that's normal. Copy its address, at the very top of "
+        "the browser, and paste it here."
+    ),
+    "Adresse de la dernière page": "Address of the last page",
+    "Continuer": "Continue",
+    "Mettre à jour": "Update",
+    "Vérifier": "Check",
+    "Renouveler": "Renew",
+    "Déconnecter": "Disconnect",
+    "Déconnecter cette banque ?": "Disconnect this bank?",
+    "Iris ne lira plus tes comptes chez {name}. Ceux qui sont déjà dans Iris y restent.": (
+        "Iris will no longer read your accounts at {name}. Those already in Iris stay there."
+    ),
+    "accord jusqu'au {day}": "consent until {day}",
+    "dernière lecture : {when}": "last read: {when}",
+    "jamais lue": "never read",
+    "Prochaine lecture possible : {when}": "Next reading possible: {when}",
+    "{day} à {time}": "{day} at {time}",
+    "Renouvelle ton accord pour qu'Iris continue à lire tes comptes.": (
+        "Renew your consent so that Iris can keep reading your accounts."
+    ),
+    "{n} compte à ranger dans Iris": "{n} account to add to Iris",
+    "{n} comptes à ranger dans Iris": "{n} accounts to add to Iris",
+    "{n} opération à vérifier": "{n} transaction to check",
+    "{n} opérations à vérifier": "{n} transactions to check",
+    "Ta banque attend une réponse": "Your bank is waiting for an answer",
+    "Impossible de joindre le service. Vérifie ta connexion à Internet, puis réessaie.": (
+        "The service can't be reached. Check your Internet connection, then try again."
+    ),
+    "Ta banque ne répond pas pour l'instant. Réessaie dans quelques heures.": (
+        "Your bank isn't answering for now. Try again in a few hours."
+    ),
+    "L'accord donné à ta banque est terminé.": "The consent given to your bank has ended.",
+    "Ta banque a reçu trop de demandes. Réessaie dans quelques heures.": (
+        "Your bank has received too many requests. Try again in a few hours."
+    ),
+    "Ton application Enable Banking n'est pas activée, ou ce compte n'y est pas relié. Vérifie sur "
+    "leur site.": (
+        "Your Enable Banking application isn't activated, or this account isn't linked to it. "
+        "Check on their website."
+    ),
+    "La clé de ce PC n'est plus acceptée. Enregistre la nouvelle, puis redémarre Iris.": (
+        "This PC's key is no longer accepted. Save the new one, then restart Iris."
+    ),
+    "Ton application Enable Banking n'a pas d'adresse de retour. Ajoutes-en une sur leur site.": (
+        "Your Enable Banking application has no return address. Add one on their website."
+    ),
+    "Ta banque ne donne plus les jours les plus anciens. S'il manque des opérations, importe un "
+    "relevé de cette période.": (
+        "Your bank no longer gives the oldest days. If transactions are missing, import a "
+        "statement for that period."
+    ),
+    "Tu as refusé l'accès, ou ta banque l'a annulé. Rien n'est connecté.": (
+        "You refused access, or your bank cancelled it. Nothing is connected."
+    ),
+    "Ce n'est pas la bonne adresse. Copie celle de la page qui ne s'affiche pas, en entier.": (
+        "This isn't the right address. Copy the one of the page that doesn't load, in full."
+    ),
+    "Iris n'a pas ton accord pour passer par ce service.": (
+        "Iris doesn't have your consent to go through this service."
+    ),
+    "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.": (
+        "Your PC couldn't save. Try again in a moment."
+    ),
+    "Iris ne lira plus cette banque, mais le service n'a pas confirmé la déconnexion. Tu peux "
+    "retirer ton accord sur le site de ta banque.": (
+        "Iris will no longer read this bank, but the service hasn't confirmed the disconnection. "
+        "You can withdraw your consent on your bank's website."
+    ),
+    "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.": (
+        "Iris didn't understand the answer. Try again later, or import a statement."
+    ),
+    # Opérations données par la banque, à vérifier.
+    "Solde": "Balance",
+    "Ta banque a donné ces opérations, et Iris ne les range pas sans toi.": (
+        "Your bank gave these transactions, and Iris won't file them without you."
+    ),
+    "Compte donné par ta banque : {name}": "Account given by your bank: {name}",
+    "Compare avec le site de ta banque, et coche celles qui sont justes.": (
+        "Compare with your bank's website, and tick the ones that are right."
+    ),
+    "{n} ligne à vérifier n'est pas cochée : Iris ne te la montrera plus.": (
+        "{n} line to check isn't ticked: Iris won't show it to you again."
+    ),
+    "{n} lignes à vérifier ne sont pas cochées : Iris ne te les montrera plus.": (
+        "{n} lines to check aren't ticked: Iris won't show them to you again."
+    ),
+    "Ne pas garder ce compte": "Don't keep this account",
+    "Terminer": "Finish",
     # Relevé qui ne donne rien.
     "Choisir un autre fichier": "Choose another file",
     "Ce fichier est trop long pour être lu en entier, et une opération oubliée fausserait tout. "

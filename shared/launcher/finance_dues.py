@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QWidget
 
 from shared.i18n import long_date, tr
@@ -53,7 +56,7 @@ PAST_DAY = "Cette date est déjà passée : choisis-en une à venir."
 
 
 class DuesPage(FinancePage):
-    """Les paiements des 60 prochains jours, puis les échéances entrées à la main."""
+    """Les prochains paiements, puis les échéances entrées à la main."""
 
     def __init__(self, theme: Theme, finance: FinanceControls) -> None:
         """Construit la page.
@@ -70,19 +73,24 @@ class DuesPage(FinancePage):
         add = make_button(tr("Ajouter une échéance"), bg=theme.teal, fg=theme.white)
         add.clicked.connect(lambda: self._open_form(DueForm(theme, finance)))
         widgets = [line_up(add)]
-        if finance.upcoming:
-            widgets.append(self._figures())
+        if soon := [due for due in finance.upcoming if due.day < _in_a_month(finance.today)]:
+            widgets.append(self._figures(soon))
         widgets.append(self._upcoming())
         if finance.dues:
             widgets.append(self._dues())
+        if finance.hidden_dues:
+            widgets.append(self._hidden())
         return widgets
 
-    def _figures(self) -> QWidget:
-        """Un total par devise : Iris ne convertit rien."""
-        upcoming = self._finance.upcoming
+    def _figures(self, soon: Sequence[UpcomingDueItem]) -> QWidget:
+        """Un total par devise : Iris ne convertit rien.
+
+        Sur un mois seulement : chaque paiement n'est annoncé qu'à sa prochaine date, et un loyer
+        tombe deux fois en 60 jours.
+        """
         cards: list[QWidget] = []
-        for currency in dict.fromkeys(due.currency for due in upcoming):
-            amounts = [due.amount for due in upcoming if due.currency == currency]
+        for currency in dict.fromkeys(due.currency for due in soon):
+            amounts = [due.amount for due in soon if due.currency == currency]
             known = [amount for amount in amounts if amount is not None]
             note = counted(len(amounts), "{n} paiement", "{n} paiements")
             if unknown := len(amounts) - len(known):
@@ -93,7 +101,7 @@ class DuesPage(FinancePage):
                 )
                 note = f"{note}, {uncounted}"
             text = amount_text(sum(known, Decimal(0)), currency) if known else "–"
-            figure = Figure(tr("À payer dans les 60 jours"), text, note=note)
+            figure = Figure(tr("À payer d'ici un mois"), text, note=note)
             cards.append(make_figure_card(self._theme, figure, is_strong=not cards))
         return make_row(*cards)
 
@@ -101,10 +109,11 @@ class DuesPage(FinancePage):
         theme, finance = self._theme, self._finance
         card, layout = make_chart_card(
             theme,
-            tr("Les 60 prochains jours"),
+            tr("Les prochains paiements"),
             info=tr(
                 "Iris repère les prélèvements qui reviennent dans tes opérations, et ajoute les "
-                "échéances que tu entres toi-même. Il ne paie rien à ta place."
+                "échéances que tu entres toi-même. Il montre la prochaine date de chaque paiement, "
+                "60 jours à l'avance au plus, et ne paie rien à ta place."
             ),
         )
         for due in finance.upcoming:
@@ -140,6 +149,22 @@ class DuesPage(FinancePage):
             layout.addWidget(make_entry(theme, due.name, detail, amount, [change, remove]))
         return card
 
+    def _hidden(self) -> QWidget:
+        """Les prélèvements que la personne a cachés : elle peut changer d'avis."""
+        theme = self._theme
+        card, layout = make_chart_card(theme, tr("Prélèvements qu'Iris n'annonce plus"))
+        for merchant in self._finance.hidden_dues:
+            again = quiet_button(theme, tr("L'annoncer à nouveau"))
+            again.setAccessibleName(f"{again.text()} : {merchant}")
+            again.clicked.connect(
+                lambda _=False, merchant=merchant: self._change(
+                    lambda: self._finance.show_due(merchant)
+                )
+            )
+            layout.addWidget(make_line(theme))
+            layout.addWidget(make_entry(theme, merchant.upper(), "", "", [again]))
+        return card
+
     def _correct(self, due: DueItem) -> None:
         self._open_form(DueForm(self._theme, self._finance, due))
 
@@ -165,10 +190,15 @@ class DuesPage(FinancePage):
             tr("Ne plus annoncer ce prélèvement ?"),
             question.format(name=breakable(due.name)),
             tr("Ne plus l'annoncer"),
-            is_final=True,
         )
         if is_agreed:
             self._change(lambda: self._finance.hide_due(due.key))
+
+
+def _in_a_month(today: date) -> date:
+    """Le même jour du mois suivant : jusque-là, ce qui est mensuel ne tombe qu'une fois."""
+    after = QDate(today.year, today.month, today.day).addMonths(1)
+    return date(after.year(), after.month(), after.day())
 
 
 class DueForm(FinanceForm):

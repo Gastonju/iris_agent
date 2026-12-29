@@ -21,6 +21,7 @@ from shared.launcher.dashboard import (
     make_row,
     make_shares,
 )
+from shared.launcher.finance_connection import build_bank_notice
 from shared.launcher.finance_controls import (
     CategoryTotalItem,
     FinanceControls,
@@ -35,6 +36,7 @@ from shared.launcher.finance_page import (
     quiet_button,
 )
 from shared.launcher.finance_words import (
+    ACCOUNTS,
     BUDGET,
     DUES,
     OPERATIONS,
@@ -102,6 +104,11 @@ class OverviewPage(FinancePage):
     def _content(self) -> list[QWidget]:
         finance = self._finance
         widgets = [self._saved()] if finance.last_saved else []
+        if finance.connection is not None:
+            notice = build_bank_notice(
+                self._theme, finance.connection, finance.today, lambda: self._on_open(ACCOUNTS, "")
+            )
+            widgets += [notice] if notice else []
         if not finance.months:
             return [*widgets, build_no_operation_card(self._theme, finance), self._dues()]
         last = finance.months[-1]

@@ -15,8 +15,8 @@ FIRST_ACCOUNT = "Compte courant"
 NO_ACCOUNT = "Choisis le compte où ranger ces opérations."
 NO_CURRENCY = "Choisis la devise de ce compte."
 NO_NAME = "Donne un nom à ce compte."
-# « Nouveau compte », parmi les comptes où enregistrer.
-NEW_ACCOUNT = ""
+# « Nouveau compte », puis « Ne pas garder ce compte », parmi les comptes où enregistrer.
+NEW_ACCOUNT, LEFT_OUT = "", "-"
 
 
 class PartDraft:
@@ -36,22 +36,31 @@ class PartDraft:
         """
         self._finance, self._rank, self.part = finance, rank, part
         self.currency = part.currency or ""
+        # Vrai si la banque a donné ces lignes elle-même, sans relevé.
+        self.is_from_bank = bool(part.bank_ids)
         # Comptes où ces lignes peuvent aller : ceux de la même devise, tous si elle est inconnue.
-        self.offered: Sequence[AccountItem] = [
+        possible = [
             account
             for account in finance.accounts
             if part.currency is None or account.currency == part.currency
         ]
+        linked = [account for account in possible if account.bank_id in part.bank_ids]
+        self.is_linked = bool(linked)
+        if self.is_from_bank:
+            # Un compte d'Iris suit un seul compte de la banque.
+            possible = linked or [account for account in possible if not account.bank_id]
+        self.offered: Sequence[AccountItem] = possible
         self.name = self._first_name()
         self._choices: dict[int, bool] = {}
         self._amounts: dict[int, Decimal] = {}
-        keys, usual = [account.key for account in self.offered], finance.usual_account(rank)
+        keys = [account.key for account in self.offered]
+        usual = keys[0] if self.is_linked else finance.usual_account(rank)
         self._proposed = usual if usual in keys else UNANSWERED if keys else NEW_ACCOUNT
         self.choose_account(self._proposed)
 
     def _first_name(self) -> str:
         """Nom proposé pour un nouveau compte : celui du relevé, sauf pour le tout premier."""
-        if self._finance.accounts:
+        if self._finance.accounts or self.is_from_bank:
             return self.part.name
         statement = self._finance.statement
         if statement is None or len(statement.parts) == 1:
@@ -62,24 +71,24 @@ class PartDraft:
         """Change le compte où l'enregistrer, et compare ses lignes à celles qui y sont déjà.
 
         Args:
-            account: Son numéro, `NEW_ACCOUNT`, ou `UNANSWERED`.
+            account: Son numéro, `NEW_ACCOUNT`, `LEFT_OUT`, ou `UNANSWERED`.
         """
         self.account = account
         operations = self.part.operations
         known: Sequence[str] = [NEW] * len(operations)
-        if account != UNANSWERED:
+        if account not in (UNANSWERED, LEFT_OUT):
             known = self._finance.compare(self._rank, account)
         self.known = known
         # Rang des lignes à vérifier, puis de celles qui sont sûres.
         self.to_check: list[int] = []
         self.sure: list[int] = []
         for index, (operation, answer) in enumerate(zip(operations, known, strict=True)):
-            if answer == SAVED:
+            if answer == SAVED or account == LEFT_OUT:
                 continue
             is_sure = answer == NEW and operation.is_complete and not operation.doubts
             (self.sure if is_sure else self.to_check).append(index)
         self._sure = frozenset(self.sure)
-        self.saved = len(operations) - len(self.to_check) - len(self.sure)
+        self.saved = sum(answer == SAVED for answer in known)
 
     def answer_like(self, before: PartDraft) -> None:
         """Reprend les réponses données avant une nouvelle lecture du même relevé.
@@ -162,6 +171,9 @@ class PartDraft:
 
     def choice(self) -> PartChoice:
         """Ce qui est demandé au module."""
+        if self.account == LEFT_OUT:
+            # Sans nom ni ligne, le module ne crée rien.
+            return PartChoice(NEW_ACCOUNT, "", self.currency, {})
         account = self._chosen()
         if account is None:
             return PartChoice(NEW_ACCOUNT, self.name.strip(), self.currency, self.kept())

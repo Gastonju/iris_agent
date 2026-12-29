@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Protocol
 
-from shared.bookkeeping import BankLine, PartChoice, UnsortedMerchant
+from shared.bookkeeping import BankLine, ConnectedBank, PartChoice, UnsortedMerchant
 from shared.launcher.module_screen import ModuleControls
 
 
@@ -42,6 +42,11 @@ class AccountItem(Protocol):
     @property
     def balance_day(self) -> date | None:
         """Jour de ce solde."""
+        ...
+
+    @property
+    def bank_id(self) -> str:
+        """Le même compte chez une banque connectée, vide sans elle."""
         ...
 
 
@@ -291,6 +296,11 @@ class StatementPartItem(Protocol):
         """Opérations en attente, refusées ou annulées, laissées de côté."""
         ...
 
+    @property
+    def bank_ids(self) -> Sequence[str]:
+        """Le compte chez sa banque, si elle l'a donné elle-même. Vide pour un fichier."""
+        ...
+
 
 class BankStatementItem(Protocol):
     """Un relevé lu, pas encore enregistré."""
@@ -311,12 +321,87 @@ class BankStatementItem(Protocol):
         ...
 
 
+class BankControls(Protocol):
+    """La connexion directe à une banque, pour qui a sa propre clé."""
+
+    @property
+    def is_allowed(self) -> bool:
+        """La personne accepte qu'Iris passe par ce service."""
+        ...
+
+    def set_allowed(self, allowed: bool) -> None:
+        """Donne ou retire cet accord. Le retirer déconnecte toutes les banques."""
+        ...
+
+    @property
+    def step(self) -> str:
+        """« idle », « asking » (réponse attendue), « waiting » (adresse à coller), « reading »."""
+        ...
+
+    @property
+    def problem(self) -> str | None:
+        """Pourquoi la dernière demande a échoué, parmi `finance_words.BANK_PROBLEM_TEXTS`."""
+        ...
+
+    @property
+    def country(self) -> str:
+        """Pays choisi, en deux lettres. Vide avant."""
+        ...
+
+    @property
+    def banks(self) -> Sequence[str]:
+        """Banques de ce pays, par ordre alphabétique. Vide tant qu'elles ne sont pas connues."""
+        ...
+
+    @property
+    def links(self) -> Sequence[ConnectedBank]:
+        """Les banques connectées."""
+        ...
+
+    def look_up(self, country: str) -> None:
+        """Demande les banques d'un pays (voir `banks`)."""
+        ...
+
+    def connect_to(self, name: str) -> None:
+        """Ouvre la page d'une de ces banques dans le navigateur."""
+        ...
+
+    def finish(self, address: str) -> None:
+        """Termine la connexion, avec l'adresse où la banque a renvoyé la personne."""
+        ...
+
+    def cancel(self) -> None:
+        """Abandonne la connexion en cours."""
+        ...
+
+    def renew(self, key: str) -> None:
+        """Redemande l'accord d'une banque déjà connectée."""
+        ...
+
+    def refresh(self, key: str) -> None:
+        """Relit une banque, si elle l'accepte déjà."""
+        ...
+
+    def check(self, key: str) -> None:
+        """Montre ce qu'une banque a donné et qu'Iris n'a pas rangé seul, comme un relevé."""
+        ...
+
+    def disconnect_from(self, key: str) -> None:
+        """Ferme une connexion. Les comptes restent dans Iris."""
+        ...
+
+
 class FinanceControls(ModuleControls, Protocol):
     """Le module Finance Tracker."""
 
     @property
     def changed(self) -> Any:
         """Signal émis quand quelque chose a changé : l'écran se met à jour."""
+        ...
+
+    @property
+    def connection(self) -> BankControls | None:
+        """La connexion directe, `None` si ce PC n'a pas de clé : rien ne s'en montre alors."""
         ...
 
     # ─── Ce qu'il sait ────────────────────────────────────────────────────────
@@ -474,6 +559,15 @@ class FinanceControls(ModuleControls, Protocol):
 
     def hide_due(self, key: str) -> bool:
         """N'annonce plus un prélèvement repéré par Iris."""
+        ...
+
+    @property
+    def hidden_dues(self) -> Sequence[str]:
+        """Marchands dont le prélèvement n'est plus annoncé."""
+        ...
+
+    def show_due(self, key: str) -> bool:
+        """Annonce à nouveau un prélèvement (voir `hidden_dues`)."""
         ...
 
     # ─── Le relevé ────────────────────────────────────────────────────────────

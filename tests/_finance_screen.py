@@ -10,7 +10,7 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import TypeVar
@@ -38,7 +38,7 @@ from modules.finance_tracker.entities.report import (
     MonthTotal,
     UpcomingDue,
 )
-from shared.bookkeeping import BankLine, PartChoice, UnsortedMerchant
+from shared.bookkeeping import BankLine, ConnectedBank, PartChoice, UnsortedMerchant
 from shared.launcher.finance_controls import FinanceControls
 from shared.launcher.finance_screen import FinanceScreen
 from shared.module_status import ModuleStatus
@@ -101,6 +101,7 @@ class FakeFinance(QObject):
         self.lines, self.accounts = list(lines), list(accounts)
         self.budgets = {name: Decimal(amount) for name, amount in (budgets or {}).items()}
         self.dues, self.upcoming = list(dues), list(upcoming)
+        self.hidden_dues: list[str] = []
         self.state, self.status, self.today = state, status, TODAY
         self.chosen_currency = accounts[0].currency if accounts else ""
         # Mois incomplets : dernier jour connu, et comptes dont le relevé manque.
@@ -112,6 +113,7 @@ class FakeFinance(QObject):
         self.usual: dict[int, str] = {}
         self.known: dict[tuple[int, str], Sequence[str]] = {}
         self.last_saved = 0
+        self.connection: FakeConnection | None = None
         self.refuses = False
         self.asked: list[tuple[object, ...]] = []
 
@@ -302,6 +304,9 @@ class FakeFinance(QObject):
 
         return self._do(hide, "hide_due", key)
 
+    def show_due(self, key: str) -> bool:
+        return self._do(lambda: self.hidden_dues.remove(key), "show_due", key)
+
     def _do(self, action: Callable[[], None], name: str, *arguments: object) -> bool:
         """Note la demande, puis la fait et prévient l'écran, sauf si ce PC refuse tout."""
         self.asked.append((name, *arguments))
@@ -364,6 +369,76 @@ class FakeFinance(QObject):
             self.last_saved = 0
 
         return self._do(undo, "undo_statement")
+
+
+class FakeConnection:
+    """La connexion directe à une banque. Ses demandes s'ajoutent à celles du faux module."""
+
+    def __init__(
+        self, finance: FakeFinance, *links: ConnectedBank, is_allowed: bool = True
+    ) -> None:
+        """Se branche sur le faux module, comme si ce PC avait une clé."""
+        finance.connection, self._finance = self, finance
+        self.links: Sequence[ConnectedBank] = links
+        self.is_allowed = is_allowed
+        self.step, self.country = "idle", ""
+        self.problem: str | None = None
+        self.banks: Sequence[str] = ()
+
+    def answer(self, **changes: object) -> None:
+        """Change ce que l'écran voit, comme une réponse du service."""
+        for name, value in changes.items():
+            setattr(self, name, value)
+        self._finance.changed.emit()
+
+    def set_allowed(self, allowed: bool) -> None:
+        self._note("set_allowed", allowed)
+        self.answer(is_allowed=allowed)
+
+    def look_up(self, country: str) -> None:
+        self._note("look_up", country)
+        self.answer(country=country, step="asking")
+
+    def connect_to(self, name: str) -> None:
+        self._note("connect_to", name)
+
+    def finish(self, address: str) -> None:
+        self._note("finish", address)
+
+    def cancel(self) -> None:
+        self._note("cancel")
+        self.answer(step="idle")
+
+    def renew(self, key: str) -> None:
+        self._note("renew", key)
+
+    def refresh(self, key: str) -> None:
+        self._note("refresh", key)
+
+    def check(self, key: str) -> None:
+        self._note("check", key)
+
+    def disconnect_from(self, key: str) -> None:
+        self._note("disconnect_from", key)
+
+    def _note(self, *asked: object) -> None:
+        self._finance.asked.append(asked)
+
+
+def connected(**changes: object) -> ConnectedBank:
+    """Une banque lue la veille, dont l'accord dure encore six mois."""
+    known = ConnectedBank(
+        key="link",
+        name="Banque des Dunes",
+        country="FR",
+        until=date(2027, 6, 26),
+        read_at=datetime(2026, 12, 28, 21, 5),
+        next_read=None,
+        new_accounts=0,
+        to_check=0,
+        problem="",
+    )
+    return replace(known, **changes)  # type: ignore[arg-type]
 
 
 # ─── L'écran, et ce qu'une personne y fait ───────────────────────────────────

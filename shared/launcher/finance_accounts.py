@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QWidget
 from shared.i18n import long_date, tr
 from shared.launcher.confirm_dialog import confirm
 from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card
+from shared.launcher.finance_connection import build_bank_card
 from shared.launcher.finance_controls import AccountItem, FinanceControls
 from shared.launcher.finance_draft import NO_NAME
 from shared.launcher.finance_page import (
@@ -41,9 +42,15 @@ class AccountsPage(FinancePage):
         self.refresh()
 
     def _content(self) -> list[QWidget]:
-        if not self._finance.accounts:
-            return [build_no_operation_card(self._theme, self._finance), self._erase()]
-        return [self._balance(), self._accounts(), self._erase()]
+        finance, theme = self._finance, self._theme
+        cards = (
+            [self._balance(), self._accounts()]
+            if finance.accounts
+            else [build_no_operation_card(theme, finance)]
+        )
+        if finance.connection is not None:
+            cards.append(build_bank_card(theme, finance.connection, finance.today))
+        return [*cards, self._erase()]
 
     def _balance(self) -> QWidget:
         """Le solde total, seulement si aucun solde ne manque."""
@@ -57,7 +64,7 @@ class AccountsPage(FinancePage):
         else:
             text = amount_text(finance.balance, finance.chosen_currency)
             note = _day_note({account.balance_day for account in accounts})
-        info = tr("La somme des soldes que tes relevés donnent. Iris n'a pas accès à ta banque.")
+        info = tr("La somme du dernier solde connu de chaque compte.")
         figure = Figure(tr("Solde total"), text, note=note, info=info)
         return make_figure_card(self._theme, figure, is_strong=finance.balance is not None)
 
@@ -106,16 +113,13 @@ class AccountsPage(FinancePage):
         return card
 
     def _erase_all(self) -> None:
-        is_agreed = confirm(
-            self,
-            tr("Tout effacer ?"),
-            tr(
-                "Iris effacera pour de bon tes comptes, tes opérations, ton budget et tes "
-                "échéances. Tu ne pourras pas revenir en arrière. Rien ne change dans ta banque."
-            ),
-            tr("Tout effacer"),
-            is_final=True,
+        question = tr(
+            "Iris effacera pour de bon tes comptes, tes opérations, ton budget et tes échéances. "
+            "Tu ne pourras pas revenir en arrière. Rien ne change dans ta banque."
         )
+        if self._finance.connection is not None and self._finance.connection.links:
+            question = f"{question} {tr('Tes banques seront aussi déconnectées.')}"
+        is_agreed = confirm(self, tr("Tout effacer ?"), question, tr("Tout effacer"), is_final=True)
         if is_agreed:
             self._change(self._finance.erase_all)
 
