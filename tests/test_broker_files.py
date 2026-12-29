@@ -5,6 +5,9 @@ Les fichiers sont inventés, à la forme de ceux qu'exportent de vrais courtiers
 
 from __future__ import annotations
 
+import struct
+import time
+import tracemalloc
 import zipfile
 from collections.abc import Sequence
 from datetime import date
@@ -420,6 +423,12 @@ def _workbook(
     return path
 
 
+def _add_sheet(path: Path, name: str, rows: str) -> None:
+    with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as book:
+        sheet = f"<worksheet {_NAMESPACE}><sheetData>{rows}</sheetData></worksheet>"
+        book.writestr(f"xl/worksheets/{name}.xml", sheet)
+
+
 def _cells(*rows: Sequence[str]) -> str:
     return "".join(
         "<row>" + "".join(f'<c t="inlineStr"><is><t>{text}</t></is></c>' for text in row) + "</row>"
@@ -432,9 +441,7 @@ def test_a_sheet_of_closed_positions_is_not_added_to_the_open_ones(tmp_path: Pat
     held = _cells(title, (_APPLE, "2", "180.25", "2026-05-13"))
     sold = _cells((*title, "Close Date"), (_APPLE, "5", "150.25", "2026-01-13", "2026-04-13"))
     path = _workbook(tmp_path / "releve.xlsx", held)
-    with zipfile.ZipFile(path, "a") as book:
-        sheet = f"<worksheet {_NAMESPACE}><sheetData>{sold}</sheetData></worksheet>"
-        book.writestr("xl/worksheets/sheet2.xml", sheet)
+    _add_sheet(path, "sheet2", sold)
     statement = read_broker_lines(read_broker_file(path), _CURRENCIES, _TODAY)
     assert [(line.quantity, line.price) for line in statement.lines] == [(2, 180.25)]
 
@@ -481,7 +488,7 @@ def test_an_encoding_that_could_hide_definitions_is_refused(tmp_path: Path, enco
 def test_a_sheet_that_would_fill_the_memory_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(broker_files, "_LARGEST_SHEET", 1_000)
+    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 1_000)
     path = _workbook(tmp_path / "bombe.xlsx", "<row/>" * 1_000)
     with pytest.raises(BrokerFileError) as caught:
         read_broker_file(path)
@@ -509,6 +516,112 @@ def test_a_small_file_that_unfolds_into_millions_of_cells_is_refused(
     with pytest.raises(BrokerFileError) as caught:
         read_broker_file(path)
     assert caught.value.problem is problem
+
+
+def test_a_size_that_lies_does_not_fill_the_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La taille annoncée vient du fichier : seul compte ce qui se déplie vraiment."""
+    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 1_000)
+    path = _workbook(tmp_path / "bombe.xlsx", "<row/>" * 2_000_000)
+    content = bytearray(path.read_bytes())
+    # La feuille est la dernière du sommaire. Elle fait 12 Mo, et en annonce 100 octets.
+    struct.pack_into("<I", content, content.rindex(b"PK\x01\x02") + 24, 100)
+    path.write_bytes(content)
+    tracemalloc.start()
+    try:
+        with pytest.raises(BrokerFileError) as caught:
+            read_broker_file(path)
+        assert tracemalloc.get_traced_memory()[1] < 1_000_000
+    finally:
+        tracemalloc.stop()
+    assert caught.value.problem is FileProblem.UNREADABLE
+
+
+def test_sheets_that_are_too_big_together_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chacune passerait. Un fichier de 20 Mo peut en contenir des centaines, de 50 Mo chacune."""
+    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 3_000)
+    path = _workbook(tmp_path / "piege.xlsx", "<row/>" * 250)
+    assert len(read_broker_file(path)) == 250
+    _add_sheet(path, "sheet2", "<row/>" * 250)
+    with pytest.raises(BrokerFileError) as caught:
+        read_broker_file(path)
+    assert caught.value.problem is FileProblem.TOO_BIG
+
+
+def test_a_sheet_listed_twice_is_read_once(tmp_path: Path) -> None:
+    """Citée dix mille fois, elle prendrait des heures."""
+    path = _workbook(tmp_path / "piege.xlsx", "<row><c><v>1</v></c></row>")
+    with pytest.warns(UserWarning, match="Duplicate name"):
+        _add_sheet(path, "sheet1", "<row><c><v>2</v></c></row>")
+    assert read_broker_file(path) == [[2.0]]
+
+
+@pytest.mark.parametrize(("cells", "is_read"), [(50, True), (51, False)])
+def test_a_text_counts_for_each_cell_that_shows_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cells: int, is_read: bool
+) -> None:
+    """Écrit une seule fois dans le fichier, il est étudié autant de fois qu'il est montré."""
+    monkeypatch.setattr(broker_files, "_LARGEST_WORKBOOK", 5_000)
+    row = '<c t="s"><v>0</v></c>' * cells
+    path = _workbook(tmp_path / "releve.xlsx", f"<row>{row}</row>", ("a" * 100,))
+    if is_read:
+        assert read_broker_file(path) == [["a" * 100] * cells]
+        return
+    with pytest.raises(BrokerFileError) as caught:
+        read_broker_file(path)
+    assert caught.value.problem is FileProblem.TOO_BIG
+
+
+@pytest.mark.parametrize(("start", "expected"), [(900, date(2025, 12, 25)), (1_000, 46016.0)])
+def test_only_the_start_of_a_number_format_is_read(
+    tmp_path: Path, start: int, expected: date | float
+) -> None:
+    """Un vrai format tient en quelques mots. Un seul de 49 Mo figeait la fenêtre dix secondes."""
+    styles = _STYLES.replace("dd/mm/yyyy", "0" * start + "dd/mm/yyyy")
+    path = _workbook(tmp_path / "a.xlsx", '<row><c s="1"><v>46016</v></c></row>', styles=styles)
+    assert read_broker_file(path) == [[expected]]
+
+
+def test_a_number_format_made_to_take_hours_is_read_at_once(tmp_path: Path) -> None:
+    styles = _STYLES.replace("[Red]0.00", "[" * 100_000)
+    path = _workbook(tmp_path / "piege.xlsx", "<row/>", styles=styles)
+    start = time.perf_counter()
+    assert read_broker_file(path) == [[]]
+    assert time.perf_counter() - start < 3
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["ISIN", "Quantité", "Libellé"], [_LVMH, "3", " " * 20_000]],
+        [["ISIN", "Quantité", "Prix d'achat" + "é" * 100_000], *[[_LVMH, "3", "10"]] * 1_000],
+        [[f"{_LVMH} 3 titres"], ["12,5 " * 600]],
+        [[f"{_LVMH} 3 titres"], ["123 " * 30]],
+    ],
+    ids=["espaces", "colonne", "nombres", "milliers"],
+)
+def test_a_statement_made_to_take_hours_is_read_at_once(rows: list[list[str]]) -> None:
+    """Un fil à part ne suffit pas : tant que dure une même recherche, la fenêtre reste figée."""
+    start = time.perf_counter()
+    lines = read_broker_lines(rows, _CURRENCIES, _TODAY).lines
+    assert time.perf_counter() - start < 3
+    assert {line.isin for line in lines} == {_LVMH}
+
+
+def test_numbers_far_from_the_code_do_not_hide_its_price() -> None:
+    rows = [[_LVMH], ["3 612,30 EUR 1 836,90 EUR"], ["12 ; " * 600]]
+    (line,) = read_broker_lines(rows, _CURRENCIES, _TODAY).lines
+    assert (line.quantity, line.price) == (3, 612.3)
+
+
+@pytest.mark.parametrize("number", ["-1", "-9999", "1", "9999"])
+def test_a_text_that_does_not_exist_is_an_empty_cell(tmp_path: Path, number: str) -> None:
+    rows = f'<row><c t="s"><v>0</v></c><c t="s"><v>{number}</v></c></row>'
+    path = _workbook(tmp_path / "releve.xlsx", rows, ("ISIN",))
+    assert read_broker_file(path) == [["ISIN", ""]]
 
 
 def test_a_cell_placed_absurdly_far_does_not_create_all_the_others(tmp_path: Path) -> None:

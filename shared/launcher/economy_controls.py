@@ -142,8 +142,8 @@ class PositionItem(Protocol):
         ...
 
 
-class GasStorageItem(Protocol):
-    """Gaz en réserve aux États-Unis."""
+class StorageItem(Protocol):
+    """Une réserve américaine, de gaz ou de pétrole."""
 
     @property
     def day(self) -> date:
@@ -180,6 +180,16 @@ class EconomyBookItem(Protocol):
         ...
 
     @property
-    def gas(self) -> GasStorageItem | None:
+    def gas(self) -> StorageItem | None:
         """Réserves de gaz américaines."""
+        ...
+
+    @property
+    def oil(self) -> StorageItem | None:
+        """Pétrole brut des sociétés américaines."""
+        ...
+
+    @property
+    def oil_emergency(self) -> StorageItem | None:
+        """Pétrole brut que l'État américain garde pour les urgences."""
         ...

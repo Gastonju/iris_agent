@@ -21,6 +21,7 @@ from scripts.market_data import (
     gdelt,
     listed_securities,
     living_costs,
+    oil_storage,
     sec,
     sparcero_accounts,
     sparcero_etfs,
@@ -316,7 +317,7 @@ EUROSTAT = Source(
     date(2026, 12, 26),
     living_costs.EUROSTAT_NOTICE,
 )
-# Le BLS et l'EIA disent leurs chiffres dans le domaine public, mais leurs sites refusent les
+# Le BLS et l'EIA disent leurs chiffres dans le domaine public, mais sur des pages qui refusent les
 # programmes : ce texte a été lu par un moteur de recherche, et reste à relire à la source.
 BLS = Source(
     "bls",
@@ -354,7 +355,17 @@ EIA = Source(
     date(2026, 12, 26),
     gas_storage.NOTICE,
 )
-ECONOMY_INPUTS = (ECB_YIELDS, US_TREASURY, EUROSTAT, BLS, WORLD_BANK, CFTC, EIA)
+# À part du gaz : un fichier en panne ne doit pas emporter l'autre.
+EIA_OIL = Source(
+    "eia_oil",
+    EIA.provider,
+    "https://www.eia.gov/petroleum/supply/weekly/",
+    Licence.RESTRICTED,
+    EIA.evidence,
+    date(2026, 12, 28),
+    oil_storage.NOTICE,
+)
+ECONOMY_INPUTS = (ECB_YIELDS, US_TREASURY, EUROSTAT, BLS, WORLD_BANK, CFTC, EIA, EIA_OIL)
 ECONOMY = Source(
     "economy",
     "Iris",

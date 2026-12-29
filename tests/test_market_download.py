@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import http.server
 import io
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.message import Message
@@ -126,6 +129,27 @@ class _Site(http.server.BaseHTTPRequestHandler):
         """N'écrit rien pendant les tests."""
 
 
+class _Drops(http.server.BaseHTTPRequestHandler):
+    """Vrai petit site qui met trois secondes à envoyer soixante octets, l'un après l'autre.
+
+    `/x` envoie les siens en renvoyant vers `/y`, qui répond tout de suite.
+    """
+
+    def do_GET(self) -> None:
+        self.send_response(302 if self.path == "/x" else 200)
+        self.send_header("Location", "/y")
+        self.end_headers()
+        if self.path == "/y":
+            return
+        with contextlib.suppress(OSError):
+            for _ in range(60):
+                self.wfile.write(b"a")
+                threading.Event().wait(0.05)
+
+    def log_message(self, *_: Any) -> None:
+        """N'écrit rien pendant les tests."""
+
+
 class TestRedirections:
     """Aucune redirection n'est suivie, même vers le même site, sauf demande contraire."""
 
@@ -189,6 +213,7 @@ class TestRedirections:
             web.download(url, "127.0.0.1", 100, redirects_to_itself=True)
             site.shutdown()
         assert asked == ["/x", "/y"]
+        assert web.usage()["127.0.0.1"].requests == 2
 
     @pytest.mark.parametrize(
         "address",
@@ -204,9 +229,9 @@ class TestRedirections:
         request = urllib.request.Request("https://a.fr/x")
         handler = web._RedirectToItself("a.fr")
         with pytest.raises(web.DownloadError):
-            handler.redirect_request(request, None, 302, "", _headers(), address)
+            handler.redirect_request(request, io.BytesIO(), 302, "", _headers(), address)
         followed = handler.redirect_request(
-            request, None, 302, "", _headers(), "https://a.fr/y?signature=1"
+            request, io.BytesIO(), 302, "", _headers(), "https://a.fr/y?signature=1"
         )
         assert followed is not None and followed.full_url == "https://a.fr/y?signature=1"
 
@@ -237,6 +262,51 @@ class TestLimits:
             web.download(_URL, _HOST, 100)
         # Le redemander prendrait autant de temps.
         assert len(asked) == 1
+
+    def test_a_real_site_that_sends_drop_by_drop_does_not_hold_the_night(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Attendre un morceau entier avant de regarder l'heure laisserait passer la limite."""
+        monkeypatch.setattr(web, "_check_address", lambda *_: None)
+        monkeypatch.setattr(web, "_LONGEST_DOWNLOAD_S", 0.2)
+        with http.server.HTTPServer(("127.0.0.1", 0), _Drops) as site:
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            start = time.monotonic()
+            with pytest.raises(web.DownloadError, match="trop lent"):
+                web.download(f"http://127.0.0.1:{site.server_port}/", "127.0.0.1", 1_000)
+            assert time.monotonic() - start < 1.5
+            site.shutdown()
+
+    def test_what_comes_with_a_redirection_is_never_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rien n'en borne la taille ni la durée."""
+        monkeypatch.setattr(web, "_check_address", lambda *_: None)
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Drops) as site:
+            threading.Thread(target=site.serve_forever, daemon=True).start()
+            start = time.monotonic()
+            url = f"http://127.0.0.1:{site.server_port}/x"
+            assert web.download(url, "127.0.0.1", 100, redirects_to_itself=True).read() == b""
+            assert time.monotonic() - start < 1.5
+            site.shutdown()
+
+    def test_a_site_too_slow_twice_is_left_alone_for_the_night(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Euronext donne treize fichiers : à trente minutes chacun, la nuit serait coupée."""
+        asked = _answer(monkeypatch, *(_Answer(b"contenu") for _ in range(3)))
+        with monkeypatch.context() as slow:
+            slow.setattr(web, "_LONGEST_DOWNLOAD_S", -1)
+            for _ in range(2):
+                with pytest.raises(web.DownloadError, match="trop lent"):
+                    web.download(_URL, _HOST, 100)
+        with pytest.raises(web.DownloadError, match="trop lent"):
+            web.download(_URL, _HOST, 100)
+        assert len(asked) == 2
+        # Les autres sites n'y sont pour rien.
+        with pytest.raises(web.DownloadError, match="adresse refusée, b.fr attendu"):
+            web.download("https://b.fr/x", "b.fr", 100)
+        assert len(asked) == 3
 
     def test_truncated_file_is_asked_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cut, whole = _Answer(b"con", Content_Length="7"), _Answer(b"contenu", Content_Length="7")
@@ -311,10 +381,57 @@ class TestPace:
         traffic.wait_turn(_HOST)
         assert waits == []
 
+    def test_the_energy_agency_never_gets_two_requests_in_a_second(
+        self, monkeypatch: pytest.MonkeyPatch, waits: list[float]
+    ) -> None:
+        """Ses conditions l'interdisent. Son renvoi vers une adresse signée compte aussi."""
+        monkeypatch.setattr(web.time, "monotonic", lambda: 100.0)
+        site = "ir.eia.gov"
+        web._traffic.wait_turn(site)
+        web._RedirectToItself(site).redirect_request(
+            urllib.request.Request(f"https://{site}/x"),
+            io.BytesIO(),
+            302,
+            "",
+            _headers(),
+            f"https://{site}/x?signature=1",
+        )
+        web._traffic.wait_turn(site)
+        assert waits == [2, 4]
+
     def test_every_request_and_byte_is_counted(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _answer(monkeypatch, _error(503), _Answer(b"contenu"))
         web.download(_URL, _HOST, 100)
         assert web.usage() == {_HOST: web.Usage(requests=2, bytes=7)}
+
+
+@pytest.mark.parametrize(
+    ("compression", "header"),
+    # Au début d'une archive LZMA, la taille d'un dictionnaire : abîmée, elle prendrait des Go.
+    [
+        (zipfile.ZIP_STORED, 0),
+        (zipfile.ZIP_DEFLATED, 0),
+        (zipfile.ZIP_BZIP2, 0),
+        (zipfile.ZIP_LZMA, 9),
+    ],
+)
+def test_every_error_of_a_damaged_archive_is_known(compression: int, header: int) -> None:
+    """Une seule oubliée arrête toute la nuit : chaque octet est abîmé, l'un après l'autre."""
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w", compression) as archive:
+        archive.writestr("a.csv", "jour;cours\n" * 20)
+    whole = file.getvalue()
+    start, end = whole.index(b"a.csv") + len("a.csv") + header, whole.index(b"PK\x01\x02")
+    refused = 0
+    for place in range(start, end):
+        damaged = bytearray(whole)
+        damaged[place] ^= 0b0100_0000
+        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+            try:
+                archive.read("a.csv")
+            except web.DAMAGED_ARCHIVE:
+                refused += 1
+    assert refused > (end - start) / 2
 
 
 def test_key_is_never_in_an_error(monkeypatch: pytest.MonkeyPatch) -> None:

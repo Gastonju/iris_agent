@@ -263,6 +263,12 @@ _FAR_FROM_AMOUNT = 1.5
 # Sans colonnes, trois nombres dont l'un est le produit des deux autres sont le meilleur indice.
 _SAME_PRODUCT = 0.005
 _LINES_AFTER = 4
+# Les nombres autour d'un code sont comparés trois par trois : des centaines prendraient des heures.
+_MOST_NUMBERS = 60
+# « 999 999 999 999 » : trois groupes suivent le premier.
+_MOST_THOUSANDS = 3
+# Bien plus qu'un vrai libellé. L'intitulé d'une colonne, lui, est relu pour chaque ligne.
+_LONGEST_TEXT = 1_000
 _NUMBER = re.compile(r"\d[\d.,'’]*")
 _START_OF_THOUSANDS = re.compile(r"\d{1,3}")
 _REST_OF_THOUSANDS = re.compile(r"\d{3}(?:[.,]\d+)?")
@@ -440,6 +446,9 @@ def read_broker_lines(rows: Sequence[Row], currencies: Iterable[str], today: dat
         currencies: Devises qu'Iris sait convertir.
         today: Date du jour : une date plus tardive est mal lue.
     """
+    rows = [
+        [cell[:_LONGEST_TEXT] if isinstance(cell, str) else cell for cell in row] for row in rows
+    ]
     known, habits = tuple(currencies), find_habits(cell for row in rows for cell in row)
     headers = [(index, columns) for index, row in enumerate(rows) if (columns := _columns_of(row))]
     if not headers:
@@ -640,11 +649,11 @@ def _numbers(lines: Iterable[str], isin: str, habits: Habits) -> list[_Number]:
     text = "\n".join(lines).replace(isin, " " * len(isin))
     words = [found for found in _NUMBER.finditer(text) if habits.day(found[0]) is None]
     numbers = []
-    for index, word in enumerate(words):
+    for index, word in enumerate(words[:_MOST_NUMBERS]):
         end = word.end()
         spans = [(word.start(), end)]
         if _START_OF_THOUSANDS.fullmatch(word[0]):
-            for following in words[index + 1 :]:
+            for following in words[index + 1 : index + 1 + _MOST_THOUSANDS]:
                 is_next = following.start() == end + 1 and text[end] in " \u00a0\u202f"
                 if not is_next or not _REST_OF_THOUSANDS.fullmatch(following[0]):
                     break

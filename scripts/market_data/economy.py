@@ -44,6 +44,8 @@ def prepare_economy(
         countries=len(book.countries),
         positions=len(book.positions),
         gas=int(book.gas is not None),
+        oil=int(book.oil is not None),
+        oil_emergency=int(book.oil_emergency is not None),
     )
 
 

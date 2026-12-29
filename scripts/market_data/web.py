@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import logging
+import lzma
 import threading
 import time
 import urllib.error
@@ -20,12 +21,14 @@ from urllib.parse import urlencode, urlsplit
 
 logger = logging.getLogger(__name__)
 
-# Tout ce que `zipfile` lève en ouvrant ou en lisant une archive abîmée. Une seule de ces erreurs
-# oubliée par une source arrête toute la nuit.
+# Tout ce que `zipfile` et `gzip` lèvent en ouvrant ou en lisant un fichier abîmé. Une seule de ces
+# erreurs oubliée par une source arrête toute la nuit.
 DAMAGED_ARCHIVE = (
     zipfile.BadZipFile,
     zlib.error,
+    lzma.LZMAError,
     EOFError,
+    OSError,
     NotImplementedError,
     RuntimeError,
 )
@@ -34,6 +37,9 @@ _TIMEOUT_S = 60
 # Un site qui envoie au compte-gouttes ne dépasse jamais le délai d'une lecture. Le plus gros
 # fichier, celui de la SEC, arrive en quelques minutes.
 _LONGEST_DOWNLOAD_S = 1_800
+# Après deux fichiers trop lents, un site n'est plus demandé : à treize fichiers, celui d'Euronext
+# prendrait plus que les 350 minutes accordées à la nuit entière.
+_MOST_SLOW_FILES = 2
 _ATTEMPTS = 4
 _FIRST_WAIT_S = 5
 # Un site qui demande d'attendre plus longtemps ne répondra pas cette nuit.
@@ -44,8 +50,9 @@ _MEMORY_BYTES = 200_000_000
 _USER_AGENT = "market-data-job/1.0"
 _HTTPS_PORT = 443
 # Écart entre deux demandes au même site, toutes tâches confondues. La SEC refuse au-delà de dix
-# par seconde, et bloque alors l'adresse : cinq laissent de la marge.
-_SPACING_S = {"www.sec.gov": 0.2}
+# par seconde, et bloque alors l'adresse : cinq laissent de la marge. L'agence de l'énergie n'en
+# veut pas plusieurs dans la même seconde.
+_SPACING_S = {"www.sec.gov": 0.2, "ir.eia.gov": 2.0}
 
 
 class DownloadError(Exception):
@@ -67,6 +74,7 @@ class _Traffic:
         self._lock = threading.Lock()
         self._next: dict[str, float] = {}
         self._usage: dict[str, Usage] = defaultdict(Usage)
+        self._slow_files: dict[str, int] = defaultdict(int)
 
     def wait_turn(self, host: str) -> None:
         """Attend que ce site puisse recevoir une demande de plus."""
@@ -82,6 +90,16 @@ class _Traffic:
         with self._lock:
             known = self._usage[host]
             self._usage[host] = Usage(known.requests + requests, known.bytes + size)
+
+    def note_slow_file(self, host: str) -> None:
+        """Retient qu'un fichier de ce site n'est pas arrivé à temps."""
+        with self._lock:
+            self._slow_files[host] += 1
+
+    def is_too_slow(self, host: str) -> bool:
+        """Vrai si ce site ne vaut plus la peine d'être demandé cette nuit."""
+        with self._lock:
+            return self._slow_files[host] >= _MOST_SLOW_FILES
 
     def usage(self) -> dict[str, Usage]:
         """Total de chaque site depuis le début."""
@@ -120,8 +138,12 @@ class _RedirectToItself(urllib.request.HTTPRedirectHandler):
     def redirect_request(
         self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
     ) -> urllib.request.Request | None:
-        """Refuse toute adresse d'un autre site."""
+        """Refuse toute adresse d'un autre site. C'est une demande de plus, à son tour."""
+        # Ce qui accompagne un renvoi ne sert à rien, et rien n'en borne la taille ni la durée.
+        fp.close()
         _check_address(newurl, self._host)
+        _traffic.wait_turn(self._host)
+        _traffic.count(self._host, requests=1)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -154,9 +176,11 @@ def download(
         Le fichier, effacé tout seul une fois fermé.
 
     Raises:
-        DownloadError: Adresse refusée, fichier trop gros ou source injoignable.
+        DownloadError: Adresse refusée, fichier trop gros, source injoignable ou trop lente.
     """
     _check_address(url, host)
+    if _traffic.is_too_slow(host):
+        raise DownloadError(f"{host} trop lent, laissé de côté cette nuit")
     wait = float(_FIRST_WAIT_S)
     for attempt in range(1, _ATTEMPTS + 1):
         asked_wait = None
@@ -246,12 +270,14 @@ def _download_once(
         expected = _announced_bytes(answer.headers)
         if expected is not None and expected > max_bytes:
             raise DownloadError(f"fichier trop gros sur {host}")
-        while chunk := answer.read(_CHUNK_BYTES):
+        # `read` attendrait le morceau entier : l'heure ne serait plus regardée.
+        while chunk := answer.read1(_CHUNK_BYTES):
             content.write(chunk)
             _traffic.count(host, size=len(chunk))
             if content.tell() > max_bytes:
                 raise DownloadError(f"fichier trop gros sur {host}")
             if time.monotonic() > deadline:
+                _traffic.note_slow_file(host)
                 raise DownloadError(f"{host} trop lent")
     # Une connexion coupée ne lève pas d'erreur toute seule quand on lit par morceaux.
     if expected is not None and content.tell() != expected:

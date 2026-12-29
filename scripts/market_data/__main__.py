@@ -22,6 +22,7 @@ les comptes des sociétés hors des États-Unis et les frais des ETF.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import logging
 import os
@@ -65,6 +66,7 @@ from scripts.market_data import (
     listed_securities,
     living_costs,
     news,
+    oil_storage,
     press,
     private_raises,
     sec,
@@ -167,7 +169,7 @@ class _Night:
         self.reports = {source.name: SourceReport() for source in sources.SOURCES}
 
     def attempt(self, source: Source, update: Callable[[SourceReport], None]) -> None:
-        """Lit une source : en panne, elle n'empêche pas de lire les autres.
+        """Lit une source : en panne ou illisible, elle n'empêche pas de lire les autres.
 
         Une source impossible à publier n'est pas lue. Une erreur imprévue, elle, arrête tout :
         rien n'est alors publié.
@@ -177,7 +179,7 @@ class _Night:
             if refusal := source.refusal(self.today, self.licence_max_age):
                 raise ValueError(refusal)
             update(report)
-        except (DownloadError, ValueError) as error:
+        except (DownloadError, ValueError, csv.Error) as error:
             report.fail(str(error))
         for problem in report.problems:
             logger.error("%s : %s", source.name, problem)
@@ -496,7 +498,8 @@ def _update_economy(night: _Night) -> None:
         sources.CFTC: lambda report: EconomyBook(
             positions=futures_positions.read_positions(today, report)
         ),
-        sources.EIA: lambda report: EconomyBook(gas=gas_storage.read_gas_storage(report)),
+        sources.EIA: lambda report: EconomyBook(gas=gas_storage.read_gas_storage(today, report)),
+        sources.EIA_OIL: lambda report: oil_storage.read_oil_storage(today, report),
     }
     fresh: list[EconomyBook] = []
     for source, read in readers.items():
