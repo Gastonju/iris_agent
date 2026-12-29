@@ -42,14 +42,12 @@ class Layout:
         roles: Rôle de chaque colonne, de gauche à droite.
         month_first: Vrai si le mois est écrit avant le jour, `None` si la question ne s'est pas
             posée.
-        account: Numéro du dernier compte où ce relevé a été enregistré, vide sinon.
         currency: Devise choisie par la personne quand le relevé ne la dit pas, vide sinon.
     """
 
     signature: str
     roles: tuple[ColumnRole, ...]
     month_first: bool | None = None
-    account: str = ""
     currency: str = ""
 
 

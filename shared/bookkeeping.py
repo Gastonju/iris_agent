@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 
@@ -75,3 +75,30 @@ class PartChoice:
     name: str = field(repr=False)
     currency: str
     kept: Mapping[int, Decimal] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ConnectedBank:
+    """Une banque connectée, prête à montrer.
+
+    Attributes:
+        key: Numéro de la connexion.
+        name: Nom de la banque.
+        country: Son pays, en deux lettres.
+        until: Jour où l'accord de la personne finit.
+        read_at: Heure de la dernière lecture réussie, `None` avant.
+        next_read: Heure où la banque acceptera la suivante, `None` si elle l'accepte déjà.
+        new_accounts: Comptes qu'elle a donnés, et qu'il faut encore ranger dans Iris.
+        to_check: Opérations à vérifier dans les autres comptes.
+        problem: Pourquoi la dernière lecture a échoué, ou n'a pas tout donné. Vide sinon.
+    """
+
+    key: str = field(repr=False)
+    name: str
+    country: str
+    until: date
+    read_at: datetime | None
+    next_read: datetime | None
+    new_accounts: int
+    to_check: int
+    problem: str

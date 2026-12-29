@@ -5,6 +5,15 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from modules.finance_tracker.entities.bank_statement import (
+    BankStatement,
+    Column,
+    ColumnRole,
+    FoundOperation,
+    Layout,
+    LineDoubt,
+    StatementPart,
+)
 from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.entities.operation import Account, Operation
 
@@ -25,3 +34,21 @@ def operation(
 def ledger(*operations: Operation, **changes: object) -> Ledger:
     """Un livre avec un compte courant et un livret."""
     return Ledger(**{"accounts": (MAIN, SAVINGS), "operations": operations, **changes})  # type: ignore[arg-type]
+
+
+def found(
+    day: date | None, label: str, amount: str | None, *doubts: LineDoubt, reference: str = ""
+) -> FoundOperation:
+    """Une ligne lue dans un relevé."""
+    exact = None if amount is None else Decimal(amount)
+    return FoundOperation(day, label, exact, doubts, reference)
+
+
+def statement(*parts: StatementPart, **changes: object) -> BankStatement:
+    """Un relevé lu, à deux colonnes."""
+    columns = (
+        Column("Date", ("03/12/2026",), ColumnRole.DAY),
+        Column("Montant", ("-4,10",), ColumnRole.AMOUNT),
+    )
+    layout = Layout("date|montant", (ColumnRole.DAY, ColumnRole.AMOUNT))
+    return BankStatement(**{"layout": layout, "columns": columns, "parts": parts, **changes})  # type: ignore[arg-type]

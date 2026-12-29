@@ -202,6 +202,21 @@ def test_every_account_in_use_must_reach_the_end_of_the_month() -> None:
     assert _report(ledger(main, dollars, accounts=_ACCOUNTS), today=later).until is None
 
 
+def test_a_quiet_account_does_not_hold_the_month_back() -> None:
+    today = date(2026, 12, 29)
+    main = [operation(date(2026, 12, day), "Courses", "-10") for day in (3, 12, 27)]
+    savings = [
+        operation(date(2026, month, 15), "Livret", "5", account="savings") for month in (11, 12)
+    ]
+    assert MAIN.balance_day == date(2026, 12, 28)
+    assert _report(ledger(*main, *savings), today=today).until == MAIN.balance_day
+    # Un deuxième compte de tous les jours, lui, doit donner son relevé.
+    joint = [
+        operation(date(2026, 11, day), "Courses", "-5", account="savings") for day in (3, 9, 20)
+    ]
+    assert _report(ledger(*main, *joint), today=today).until == date(2026, 11, 20)
+
+
 @pytest.mark.parametrize(
     ("before", "during", "after", "missing"),
     [(3, 0, 3, ("Livret",)), (2, 0, 3, ()), (3, 0, 2, ()), (3, 1, 3, ()), (0, 0, 3, ())],

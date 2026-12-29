@@ -1,0 +1,265 @@
+"""Range un relevé vérifié par la personne dans le bon compte, et sait le retirer."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
+
+from modules.finance_tracker.entities.bank_statement import (
+    BalanceCheck,
+    BankStatement,
+    Known,
+    Match,
+    StatementPart,
+)
+from modules.finance_tracker.entities.ledger import Ledger
+from modules.finance_tracker.entities.operation import Account, Operation
+from modules.finance_tracker.use_cases.edit_ledger import (
+    LONGEST_NAME,
+    is_currency,
+    is_possible,
+)
+from modules.finance_tracker.use_cases.match_operations import match_operations
+from shared.bookkeeping import PartChoice
+from shared.clean_text import one_line
+from shared.typed_json import LONGEST_TEXT, require
+
+
+def add_statement(
+    ledger: Ledger, statement: BankStatement, choices: Sequence[PartChoice]
+) -> Ledger:
+    """Le livre avec les lignes gardées, et la disposition de ce relevé retenue.
+
+    Une ligne déjà enregistrée ne l'est jamais deux fois, même si elle est gardée.
+
+    Args:
+        ledger: Le livre.
+        statement: Le relevé.
+        choices: Une par compte du relevé, dans le même ordre.
+
+    Raises:
+        ValueError: Un choix ne va pas avec ce relevé : compte inconnu, autre devise, ligne sans
+            jour, montant différent…
+    """
+    is_answered = len(choices) == len(statement.parts) > 0 and not statement.asks_day_order
+    require(is_answered, "il manque une réponse")
+    chosen = set()
+    for part, choice in zip(statement.parts, choices, strict=True):
+        ledger = add_part(ledger, part, choice)
+        if part.currency is None and choice.currency:
+            chosen.add(choice.currency)
+    if not statement.columns:
+        # La banque a donné elle-même ces opérations : il n'y a pas de colonnes à retenir.
+        return ledger
+    # Retenue seulement si elle est la même partout : sinon, il faudra la redemander.
+    currency = chosen.pop() if len(chosen) == 1 else ""
+    layout = replace(statement.layout, currency=currency)
+    others = tuple(known for known in ledger.layouts if known.signature != layout.signature)
+    return replace(ledger, layouts=(*others, layout))
+
+
+def add_part(ledger: Ledger, part: StatementPart, choice: PartChoice) -> Ledger:
+    """Le livre avec un seul compte du relevé.
+
+    Un compte dont aucune ligne n'est gardée n'est pas créé, sauf s'il n'en a aucune, comme un
+    livret où rien n'a bougé : il a quand même un solde.
+
+    Args:
+        ledger: Le livre.
+        part: Ce compte.
+        choice: Ce que la personne en garde.
+
+    Raises:
+        ValueError: Voir `add_statement`.
+    """
+    is_empty = not part.operations and choice.name
+    if not (choice.account or choice.kept or is_empty):
+        return ledger
+    ledger, account = _open_account(ledger, part, choice)
+    return _add_lines(ledger, part, account, choice.kept)
+
+
+def remove_added(ledger: Ledger, before: Ledger, added: frozenset[str]) -> Ledger:
+    """Retire ce qu'un relevé a ajouté. Ce qui a changé depuis, comme une catégorie, reste.
+
+    Args:
+        ledger: Le livre d'aujourd'hui.
+        before: Le livre d'avant ce relevé.
+        added: Numéros des opérations ajoutées.
+    """
+    lines = tuple(line for line in ledger.operations if line.key not in added)
+    used = {line.account for line in lines}
+    accounts = []
+    for account in ledger.accounts:
+        old = before.account(account.key)
+        if old is not None:
+            accounts.append(_with_balance_of(old, account))
+        elif account.key in used:
+            accounts.append(account)
+    return replace(ledger, accounts=tuple(accounts), operations=lines)
+
+
+def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, ...]:
+    """Dit, ligne par ligne, ce que ce compte contient déjà.
+
+    Args:
+        ledger: Le livre.
+        part: Un compte du relevé.
+        account: Numéro du compte où l'enregistrer, vide pour un nouveau.
+    """
+    saved = [line for line in ledger.operations if line.account == account]
+    return match_operations(saved, part.operations)
+
+
+def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
+    """Compte déjà relié à celui que la banque a donné, `None` sans lui.
+
+    Args:
+        ledger: Le livre.
+        part: Un compte lu chez la banque.
+    """
+    return next(
+        (
+            account
+            for account in ledger.accounts
+            if account.bank_id in part.bank_ids and account.currency == part.currency
+        ),
+        None,
+    )
+
+
+def find_account(ledger: Ledger, part: StatementPart) -> str:
+    """Compte d'où vient ce relevé, vide si rien ne le prouve.
+
+    Deux comptes d'une même banque donnent des fichiers semblables : les confondre mélangerait
+    l'épargne et le compte courant. Il faut donc une preuve : le numéro écrit dans le relevé, des
+    opérations déjà enregistrées, ou un solde de départ qui est exactement le dernier connu.
+
+    Args:
+        ledger: Le livre.
+        part: Un compte du relevé.
+    """
+    if linked := linked_account(ledger, part):
+        return linked.key
+    possible = [account for account in ledger.accounts if part.currency in (None, account.currency)]
+    if part.bank_ids:
+        # Son nom vient de la banque, pas d'un relevé : seuls les comptes déjà reliés s'excluent.
+        possible = [account for account in possible if not account.bank_id]
+    elif part.name:
+        named = [account.key for account in possible if account.statement_name == part.name]
+        if len(named) == 1:
+            return named[0]
+        # Un autre numéro est écrit dans ses relevés : ce n'est pas lui.
+        possible = [account for account in possible if not account.statement_name]
+    known = [account.key for account in possible if _knows_most_of(ledger, part, account.key)]
+    if known:
+        return known[0] if len(known) == 1 else ""
+    opening = _opening(part)
+    following = [
+        account.key
+        for account in possible
+        if opening and opening[0] == account.balance and _is_before(account.balance_day, opening[1])
+    ]
+    return following[0] if len(following) == 1 else ""
+
+
+def _knows_most_of(ledger: Ledger, part: StatementPart, account: str) -> bool:
+    """Vrai si ce compte contient déjà la plupart des lignes des jours qu'ils ont en commun.
+
+    Une seule ressemblance ne suffit pas : un même virement automatique part vers deux livrets.
+    """
+    days = [line.day for line in ledger.operations if line.account == account]
+    if not days:
+        return False
+    first, last = min(days), max(days)
+    matches = compare(ledger, part, account)
+    common = [
+        match.known is Known.SAVED
+        for match, line in zip(matches, part.operations, strict=True)
+        if line.day is not None and first <= line.day <= last
+    ]
+    return sum(common) * 2 > len(common)
+
+
+def _opening(part: StatementPart) -> tuple[Decimal, date] | None:
+    """Solde avant la première opération, et son jour. Un solde nul ne prouverait rien."""
+    amounts = [line.amount for line in part.operations if line.amount is not None]
+    days = [line.day for line in part.operations if line.day is not None]
+    is_whole = len(amounts) == len(part.operations) and part.check is not BalanceCheck.WRONG
+    if part.closing is None or not days or not is_whole:
+        return None
+    opening = part.closing - sum(amounts, Decimal(0))
+    return (opening, days[0]) if opening else None
+
+
+def _is_before(day: date | None, other: date) -> bool:
+    return day is not None and day <= other
+
+
+def _open_account(
+    ledger: Ledger, part: StatementPart, choice: PartChoice
+) -> tuple[Ledger, Account]:
+    """Retrouve ou crée le compte, et met à jour ce que ce relevé en dit."""
+    account = ledger.account(choice.account)
+    is_new = account is None
+    if account is None:
+        name = one_line(choice.name, LONGEST_NAME)
+        currency = part.currency or choice.currency
+        require(not choice.account, "compte absent")
+        require(bool(name) and is_currency(currency), "nom ou devise impossible")
+        account = Account(uuid.uuid4().hex, name, currency)
+    require(part.currency in (None, account.currency), "autre devise")
+    if part.bank_ids:
+        # Un pour un : deux comptes de la banque dans un seul, ou l'inverse, se mélangeraient.
+        linked = linked_account(ledger, part)
+        require(linked is None or linked.key == account.key, "compte déjà relié ailleurs")
+        require(account.bank_id in ("", *part.bank_ids), "compte relié à un autre")
+        account = replace(account, bank_id=part.bank_ids[0])
+    elif part.name:
+        account = replace(account, statement_name=one_line(part.name, LONGEST_TEXT))
+    day = part.closing_day or max((line.day for line in part.operations if line.day), default=None)
+    # Un vieux relevé lu après coup ne remplace pas un solde plus récent.
+    if part.closing is not None and day and _is_before(account.balance_day or day, day):
+        account = replace(account, balance=part.closing, balance_day=day)
+    if is_new:
+        return replace(ledger, accounts=(*ledger.accounts, account)), account
+    accounts = tuple(account if known.key == account.key else known for known in ledger.accounts)
+    return replace(ledger, accounts=accounts), account
+
+
+def _add_lines(
+    ledger: Ledger, part: StatementPart, account: Account, kept: Mapping[int, Decimal]
+) -> Ledger:
+    require(all(0 <= rank < len(part.operations) for rank in kept), "ligne absente")
+    matches = compare(ledger, part, account.key)
+    added = []
+    for rank, amount in sorted(kept.items()):
+        found = part.operations[rank]
+        if found.day is None or found.amount is None:
+            raise ValueError("ligne incomplète")
+        # La personne peut corriger le sens, jamais la somme.
+        is_same = is_possible(amount) and abs(amount) == abs(found.amount)
+        require(is_same, "montant différent")
+        if matches[rank].known is not Known.SAVED:
+            line = Operation(
+                uuid.uuid4().hex,
+                account.key,
+                found.day,
+                found.label,
+                amount,
+                reference=found.reference,
+            )
+            added.append(line)
+    return replace(ledger, operations=(*ledger.operations, *added))
+
+
+def _with_balance_of(old: Account, account: Account) -> Account:
+    return replace(
+        account,
+        balance=old.balance,
+        balance_day=old.balance_day,
+        statement_name=old.statement_name,
+    )

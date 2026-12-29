@@ -32,6 +32,10 @@ class BankProblem(StrEnum):
     WRONG_ADDRESS = "wrong_address"
     # L'accord donné dans Iris a été retiré.
     NOT_ALLOWED = "not_allowed"
+    # Le PC a refusé d'enregistrer la réponse.
+    NOT_SAVED = "not_saved"
+    # Le service n'a pas confirmé la déconnexion : l'accord court encore chez la banque.
+    NOT_CLOSED = "not_closed"
     UNREADABLE = "unreadable"
 
 
@@ -57,7 +61,8 @@ class BankLink:
         bank: Nom de la banque.
         country: Son pays, en deux lettres.
         until: Jour où l'accord finit.
-        reads: Heures des dernières lectures : les banques en acceptent quatre par jour.
+        reads: Heures des dernières demandes : les banques en acceptent quatre par jour.
+        read_at: Heure de la dernière lecture réussie, 0 avant.
         settled: Heure de la dernière lecture dont il ne reste rien à vérifier, 0 avant. La lecture
             suivante repart un peu plus tôt : rien de ce qui attend une réponse n'est perdu.
         paused_until: Aucune lecture avant cette heure, 0 si rien ne l'empêche.
@@ -69,6 +74,7 @@ class BankLink:
     country: str
     until: date
     reads: tuple[int, ...] = ()
+    read_at: int = 0
     settled: int = 0
     paused_until: int = 0
     skipped: tuple[str, ...] = field(default=(), repr=False)

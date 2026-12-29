@@ -23,7 +23,8 @@ _Months = Mapping[int, Sequence[Operation]]
 _MONTHS_IN_YEAR = 12
 _LONGEST_MONTH = 31
 _MONTHS_SHOWN = 12
-# Un compte qui sert moins, juste avant ou juste après, peut n'avoir rien eu ce mois-là.
+# Opérations par mois. Un compte qui sert moins, comme un livret, peut rester muet des semaines :
+# son silence ne dit pas qu'un relevé manque.
 _OFTEN = 3
 
 
@@ -171,18 +172,21 @@ def _known_until(
     """Dernier jour où tout est connu, `None` si le mois est complet.
 
     Seuls comptent les comptes qui ont servi ce mois-ci ou le mois d'avant : un compte fermé depuis
-    un an n'empêche aucun mois d'être complet.
+    un an n'empêche aucun mois d'être complet. Ceux qui servent peu ne comptent que s'ils sont
+    seuls.
     """
     last_days: dict[str, date] = {}
     for operation in (each for operations in months.values() for each in operations):
         last_days[operation.account] = max(
             last_days.get(operation.account, date.min), operation.day
         )
-    used = {each.account for near in (number - 1, number) for each in months.get(near, ())}
+    uses = [Counter(each.account for each in months.get(near, ())) for near in (number - 1, number)]
+    used = {key for count in uses for key in count}
+    often = {key for count in uses for key, times in count.items() if times >= _OFTEN}
     known = [
         max(last_days[account.key], account.balance_day or date.min)
         for account in accounts
-        if account.key in used
+        if account.key in (often or used)
     ]
     end = day_in_month(number, _LONGEST_MONTH)
     if today > end and all(day >= end for day in known):
