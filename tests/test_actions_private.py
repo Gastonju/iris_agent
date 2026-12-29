@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time as clock
 from typing import Any
 
 import pytest
@@ -158,6 +159,10 @@ def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
         "le 30/12/26 4 personnes",
         "le 05/12/2026 12 rue Hoche",
         "le 30.12.2026 19h30".translate(_ARABIC),
+        "samedi 9 janvier 2027 : 20h30",
+        "samedi 9 janvier 2027 / 20h30",
+        "Rdv @ Lyon. Ca va ?",
+        "Dinner @ Mario. It starts at 8",
         "3/4 de 250 000 €, chambre 12, 38000 Grenoble",
         "",
     ],
@@ -229,12 +234,23 @@ def test_dates_and_hours_stay_readable(text: str) -> None:
         # Le plus long d'abord : un numéro peut en contenir un autre.
         ("612345678 ou +33612345678", "⟦2⟧ ou ⟦1⟧"),
         ("ada.1234567@example.com, ou 1234567", "⟦1⟧, ou ⟦2⟧"),
+        # « Plutôt à 21 h » donnerait « 21 h 30 ».
+        ("à 20 h 30 (06 12 34 56 78 sinon)", "à 20 h 30 (⟦1⟧ sinon)"),
+        ("à 20 h 30 06 12 34 56 78", "à 20 h 30 ⟦1⟧"),
+        ("à 20h 30. +33 6 12 34 56 78", "à 20h 30. ⟦1⟧"),
     ],
 )
 def test_only_the_number_is_hidden(text: str, hidden: str) -> None:
     words = private_words([text])
     assert hide(text, words) == hidden
     assert show(hidden, words) == text
+
+
+def test_a_text_made_to_slow_iris_down_does_not() -> None:
+    """Collé dans un message, il figeait la fenêtre plus de vingt secondes."""
+    start = clock.monotonic()
+    private_words(["a" * 660 + " @ b." + "c" * 1330 + "@"])
+    assert clock.monotonic() - start < 3
 
 
 @pytest.mark.parametrize(
@@ -258,6 +274,11 @@ def test_only_the_number_is_hidden(text: str, hidden: str) -> None:
         "ada.b@example. com",
         "ada.b@example. Com",
         "ada.b@example.\ncom",
+        "ada.b @ example . com",
+        "ada.b @ example. com",
+        "ada.b @example. Com",
+        "ada.b@ example .com",
+        "ada.b @ example. be",
     ],
 )
 def test_an_email_never_leaves_however_it_is_written(email: str) -> None:

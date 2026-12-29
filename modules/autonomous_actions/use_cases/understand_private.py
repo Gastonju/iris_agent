@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 from shared.actions import MAX_SHORT_CHARS, Action
 from shared.clean_text import one_line
@@ -42,8 +42,8 @@ _SHORT_DATE = rf"{_DAY}{_IN_MONTH}[0-9]{{2}}"
 _DAYS = rf"(?:{_DAY}(?:[/.]{_MONTH})?-)?{_DAY}[/.]{_MONTH}"
 _HOUR, _MINUTE = r"(?:[01]?[0-9]|2[0-4])", r"[0-5][0-9]"
 _CLOCK = rf"{_HOUR}[.:]{_MINUTE}"
-# Entre une date et son heure : « 2027 20:30 », « 2027 - 20:30 », ou une fin de ligne.
-_THEN = r"[ \n][ .\n-]{0,3}"
+# Entre une date et son heure : « 2027 20:30 », « 2027 - 20:30 », « 2027 : 20:30 ».
+_THEN = r"[ \n:/,][ .:/\n-]{0,3}"
 _WHEN = "|".join(
     (
         rf"{_FULL_DATE}(?:-{_FULL_DATE})?",
@@ -58,6 +58,11 @@ _WHEN = "|".join(
 )
 # Une date avec son année entière ou son heure, deux heures : jamais un bout de numéro.
 _SURE = re.compile(rf"(?<![0-9])(?<![0-9][./:-])(?:{_WHEN})(?![./:-]?[0-9])", re.IGNORECASE)
+_AN_HOUR = re.compile(rf"(?<![0-9:]){_HOUR}:{_MINUTE}(?![0-9:])")
+# « 20 h 30 (06 12… » : ses minutes ne commencent pas le numéro.
+_SPACED_HOUR = re.compile(
+    rf"(?<![0-9]){_HOUR}(?: h ?| ?h ){_MINUTE}(?=[ .:/,\n-]{{1,4}}[+0])", re.IGNORECASE
+)
 _MOMENT = re.compile(rf"{_SHORT_DATE}(?:-{_SHORT_DATE})?|{_CLOCK}")
 # À côté d'un numéro. Seul, « 06/12 » peut en être le début.
 _DAY_AND_MONTH = re.compile(_DAYS)
@@ -105,9 +110,11 @@ _DASH = "Pd"
 
 # ─── Une adresse, un lien ─────────────────────────────────────────────────────
 # Sa fin ne commence jamais par un chiffre : « dîner @ 20.30 » donne une heure.
-_NAME, _HOST = r"[\w.%+-]+", r"[\w-]+(?:\.[\w-]+)*\.(?!\d)[\w-]+"
+# Son début est celui d'un mot : cherchée depuis chaque lettre, elle figerait la fenêtre.
+_NAME, _HOST = r"(?<![\w.%+-])[\w.%+-]+", r"[\w-]+(?:\.[\w-]+)*\.(?!\d)[\w-]+"
 _EMAIL = re.compile(rf"{_NAME}@{_HOST}")
 _GAP = r"\s{0,4}"
+_MAIL_END = r"(?i:fr|com|net|org|eu|uk|ch|io|info)|be|ca|de|es|it|lu"
 # La même, écrite autrement. Cherchée dans la copie que donne `_typed_sign`.
 _LOOSE_EMAIL = re.compile(
     "|".join(
@@ -117,6 +124,10 @@ _LOOSE_EMAIL = re.compile(
             rf"{_NAME}{_GAP}@{_GAP}{_HOST}(?![\w.%+-]*@)",
             # « ada@exemple. Fr » : un clavier de téléphone ajoute l'espace et la majuscule.
             rf"{_NAME}@[\w-]+{_GAP}\.{_GAP}[a-zA-Z]{{2,6}}\b",
+            # « ada @ exemple . fr », « ada @ exemple. fr ». Mais « Rdv @ Lyon. Ca va ? » commence
+            # une phrase.
+            rf"{_NAME}{_GAP}@{_GAP}[\w-]+\s{{1,4}}\.{_GAP}[a-zA-Z]{{2,6}}\b",
+            rf"{_NAME}{_GAP}@{_GAP}[\w-]+\.\s{{1,4}}(?:{_MAIL_END})\b",
         )
     )
 )
@@ -220,19 +231,31 @@ def email_said(value: object, request: str) -> str:
     return ""
 
 
-def is_address_lost(request: str, emails: Iterable[object], cards: Iterable[Action]) -> bool:
+def is_address_lost(
+    request: str, rows: Sequence[Mapping[str, object]], cards: Iterable[Action]
+) -> bool:
     """La personne a donné un numéro ou une adresse, et aucune fiche ne l'a.
 
     Args:
         request: La demande entière.
-        emails: Les adresses e-mail que l'IA a écrites.
+        rows: Les fiches telles que l'IA les a écrites.
         cards: Les fiches d'avant la demande, et celles d'après.
     """
     if not addresses_in([request]) <= addresses_in(texts_of(cards)):
         return True
+    # « 06, 12, 34, 56, 78 » : l'IA y a lu un numéro, pas Iris.
+    for phone in (row.get("phone") for row in rows):
+        end = _digits(phone)[-_FULL_PHONE_DIGITS:] if isinstance(phone, str) else ""
+        is_there = len(end) >= _MIN_DIGITS and end in _digits(request)
+        if is_there and not phone_said(phone, request):
+            return True
     # « thomas@pro », « thomas arobase pro point fr » : l'IA y a vu une adresse, pas Iris.
-    is_unreadable = any(email and not email_said(email, request) for email in emails)
+    is_unreadable = any(row.get("email") and not email_said(row["email"], request) for row in rows)
     return is_unreadable and _AT.search(request) is not None
+
+
+def _digits(text: str) -> str:
+    return "".join(filter(str.isdecimal, with_plain_digits(text)))
 
 
 def addresses_in(texts: Iterable[str]) -> set[str]:
@@ -244,8 +267,12 @@ def addresses_in(texts: Iterable[str]) -> set[str]:
     for text in texts:
         found.update(email.casefold() for email in _EMAIL.findall(text))
         for place in _phones(text):
-            line = _line(text[place])
-            found |= {line} if is_international(line) else _french_in(text[place]) or {line}
+            line, french = _line(text[place]), _french_in(text[place])
+            if french and not is_international(line):
+                found |= french
+            elif line and not _AN_HOUR.search(_seen(text[place])):
+                # « mardi 12 20h30 4 personnes » est caché dans le doute : ce n'en est pas un.
+                found.add(line)
     return found
 
 
@@ -335,7 +362,7 @@ def _seen(text: str) -> str:
     """
     signs = "".join(map(_plain_sign, with_plain_digits(text)))
     signs = _HOUR_LETTER.sub(":", signs)
-    for beside in (_SURE, _JUST_BEFORE):
+    for beside in (_SURE, _SPACED_HOUR, _JUST_BEFORE):
         signs = beside.sub(lambda found: "x" * len(found[0]), signs)
     return _OWN_LINE.sub(_cut_off, signs)
 

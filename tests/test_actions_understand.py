@@ -1296,6 +1296,13 @@ def test_iris_says_nothing_when_everything_was_read(card: dict[str, Any]) -> Non
         ("un mail à thomas @ example.com", {"email": EMAIL}, False),
         # À Rome, le numéro garde son zéro : la fin a l'air d'un numéro français.
         ("écris à Thomas au +39 06 12 34 56 78", {"phone": "+390612345678"}, False),
+        # L'IA y lit un numéro, pas Iris.
+        ("écris à Thomas au 06, 12, 34, 56, 78", {"phone": PHONE}, True),
+        # Des nombres et une heure qui se suivent : aucun numéro n'est perdu.
+        ("table mardi 12 20h30 4 personnes, écris à Thomas", {}, False),
+        ("table mardi 12 20:30 4 personnes, écris à Thomas", {}, False),
+        ("TGV 6123 8h30, préviens Thomas", {}, False),
+        ("samedi 9 janvier 2027 : 20h30, préviens Thomas", {}, False),
         # Inventé par l'IA.
         ("écris à Thomas", {"phone": PHONE, "email": EMAIL}, False),
         ("écris à @Thomas", {}, False),

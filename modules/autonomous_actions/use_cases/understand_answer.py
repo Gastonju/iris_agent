@@ -153,7 +153,7 @@ def read_answer(
     room = MAX_CARDS - sum(kept[place] not in (None, drafts[place]) for place in returned)
     is_partial |= len(added) > room
     cards = [card for card in (*drafts, *kept, *added[:room]) if card is not None]
-    is_lost = is_address_lost(request, (row.get("email") for row in rows), cards)
+    is_lost = is_address_lost(request, rows, cards)
     return Reading(kept, tuple(added[:room]), is_partial or is_lost, is_lost)
 
 

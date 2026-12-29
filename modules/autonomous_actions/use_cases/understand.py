@@ -116,7 +116,8 @@ sans heure : vide. « ce soir à minuit » : 00:00, et `day` est demain.
 si la personne ne le dit pas.
 - `recipient` : à qui écrire, comme la personne le nomme, sans rien autour (« Thomas » pour « mon \
 pote Thomas »).
-- `phone`, `email` : recopiés de la demande, sinon vides.
+- `phone`, `email` : ceux de la personne ou du lieu à joindre, recopiés de la demande, sinon \
+vides. Jamais ceux de la personne qui demande (« mon numéro, c'est le… »).
 - `subject` : l'objet, pour un e-mail seulement.
 - `text` : le message entier, prêt à envoyer, écrit à la place de la personne et dans son ton : \
 familier si elle l'est, poli si le destinataire le demande. Dans la langue de la demande, sauf si \
