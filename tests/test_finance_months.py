@@ -163,10 +163,42 @@ def test_a_refund_from_a_merchant_to_sort_is_deducted(
     assert report.unsorted == 2
 
 
+@pytest.mark.parametrize(
+    ("amounts", "found"),
+    [
+        # Rendu le mois d'après : ce n'est pas un revenu.
+        (("-80", "80", "0"), [("0", "80"), ("0", "-80"), ("0", "0")]),
+        # En deux fois.
+        (("-80", "30", "50"), [("0", "80"), ("0", "-30"), ("0", "-50")]),
+        # Deux mois plus tard.
+        (("-80", "0", "80"), [("0", "80"), ("0", "0"), ("0", "-80")]),
+        # Tout est déjà rendu : la suite est de l'argent reçu.
+        (("-80", "100", "50"), [("0", "80"), ("20", "-80"), ("50", "0")]),
+        # Un client remboursé une fois, qui paie ensuite.
+        (("-50", "2000", "900"), [("0", "50"), ("1950", "-50"), ("900", "0")]),
+        # Reçu avant le premier achat : ce n'est pas un remboursement.
+        (("50", "-80", "80"), [("50", "0"), ("0", "80"), ("0", "-80")]),
+    ],
+)
+def test_a_refund_from_a_merchant_to_sort_may_come_months_later(
+    amounts: tuple[str, ...], found: list[tuple[str, str]]
+) -> None:
+    months = (date(2026, 10, 1), _NOVEMBER, _DECEMBER)
+    book = ledger(
+        *[
+            operation(month.replace(day=20), f"CARTE 19/{month:%m} ZORGLUB SARL", amount)
+            for month, amount in zip(months, amounts, strict=True)
+        ]
+    )
+    expected = [(Decimal(income), Decimal(spent)) for income, spent in found]
+    reports = [_report(book, month=month) for month in months]
+    assert [(report.income, report.spent) for report in reports] == expected
+    history = total_months(book, {}, "EUR", TODAY, TODAY)
+    assert [(month.income, month.spent) for month in history] == expected
+
+
 def test_unknown_money_from_someone_else_is_received() -> None:
     book = ledger(
-        operation(date(2026, 11, 28), "CARTE 28/11 ZORGLUB SARL", "-30"),
-        operation(date(2026, 12, 3), "AVOIR CARTE 03/12 ZORGLUB SARL", "30"),
         operation(date(2026, 12, 4), "CARTE 04/12 QUINCAILLERIE BONVIS", "-80"),
         operation(date(2026, 12, 5), "VIR DURAND ANNE", "80"),
         # Deux libellés qui ne nomment personne ne se ressemblent pas.
@@ -174,9 +206,7 @@ def test_unknown_money_from_someone_else_is_received() -> None:
         operation(date(2026, 12, 7), "VIREMENT", "9"),
     )
     report = _report(book)
-    # 30 du mois d'avant + 80 + 9, puis 80 + 9.
-    assert (report.income, report.spent) == (Decimal(119), Decimal(89))
-    assert _report(book, month=_NOVEMBER).spent == Decimal(30)
+    assert (report.income, report.spent) == (Decimal(89), Decimal(89))
 
 
 def test_a_negative_income_is_not_a_spending() -> None:
@@ -239,10 +269,7 @@ def test_a_month_says_until_when_it_is_known(
     ("first", "since"),
     [
         ("2026-11-01", None),
-        # Rien ne s'est passé le 1er, ni le week-end : le relevé commence quand même au 1er.
-        ("2026-11-02", None),
-        ("2026-11-04", None),
-        ("2026-11-05", date(2026, 11, 5)),
+        ("2026-11-02", date(2026, 11, 2)),
         ("2026-11-18", date(2026, 11, 18)),
     ],
 )
@@ -265,40 +292,58 @@ def test_a_statement_that_says_its_first_day_is_believed() -> None:
 
 
 @pytest.mark.parametrize(
-    ("first", "opening", "missing"),
+    ("first", "opening", "every", "missing_until"),
     [
-        ("2026-11-18", None, ("Livret",)),
-        ("2026-11-18", "350", ("Livret",)),
+        ("2026-11-18", None, 1, _NOVEMBER),
+        ("2026-11-18", "350", 1, _NOVEMBER),
+        ("2026-11-18", "-20", 1, _NOVEMBER),
         # Il vient d'être ouvert : il n'y avait rien avant.
-        ("2026-11-18", "0", ()),
-        ("2026-11-03", None, ()),
+        ("2026-11-18", "0", 1, None),
+        # Son relevé de novembre est sans doute entier, mais pas celui d'octobre.
+        ("2026-11-04", None, 1, date(2026, 10, 1)),
+        ("2026-11-05", None, 1, _NOVEMBER),
+        # Il sert trop peu pour empêcher un mois d'être complet.
+        ("2026-11-18", None, 20, None),
     ],
 )
 def test_an_account_that_starts_after_the_others_is_missing(
-    first: str, opening: str | None, missing: tuple[str, ...]
+    first: str, opening: str | None, every: int, missing_until: date | None
 ) -> None:
     period = Period(date.fromisoformat(first), TODAY, None if opening is None else Decimal(opening))
-    lines = [*_daily("2026-10-01", "2026-12-29"), *_daily(first, "2026-12-29", "savings")]
+    lines = [
+        *_daily("2026-09-01", "2026-12-29"),
+        *_daily(first, "2026-12-29", "savings", every),
+    ]
     book = ledger(*lines, accounts=(MAIN, replace(SAVINGS, known=(period,))))
-    november = _report(book, month=_NOVEMBER)
-    assert (november.since, november.missing) == (None, missing)
-    assert november.is_complete == (not missing)
-    # Le mois suivant, tout est connu.
-    assert _report(book, month=_DECEMBER).missing == ()
+    for month in (date(2026, 9, 1), date(2026, 10, 1), _NOVEMBER, _DECEMBER):
+        is_missing = missing_until is not None and month <= missing_until
+        report = _report(book, month=month)
+        assert (report.since, report.missing) == (None, ("Livret",) if is_missing else ())
 
 
-def test_an_account_whose_statements_stop_is_missing_for_three_months() -> None:
-    main, joint = replace(MAIN, balance_day=None), replace(SAVINGS, name="Compte joint")
-    lines = [*_daily("2026-08-01", "2026-09-15"), *_daily("2026-08-01", "2027-02-28", "savings")]
-    book, today = ledger(*lines, accounts=(main, joint)), date(2027, 3, 9)
+@pytest.mark.parametrize(
+    ("balance", "months"),
+    # Vide, ou sans solde connu, il est tenu pour fermé après trois mois ; sinon, après un an.
+    [(None, 3), ("0", 3), ("1200", 12), ("-35", 12)],
+)
+def test_an_account_whose_statements_stop_is_missing_for_a_while(
+    balance: str | None, months: int
+) -> None:
+    left = None if balance is None else Decimal(balance)
+    main = replace(MAIN, balance=left, balance_day=None)
+    lines = [
+        *_daily("2026-08-01", "2026-09-15"),
+        *_daily("2026-08-01", "2027-11-30", "savings"),
+    ]
+    book, today = ledger(*lines, accounts=(main, SAVINGS)), date(2027, 12, 9)
     found = [
         _report(book, month=day_in_month(month_number(date(2026, 8, 1)) + rank, 1), today=today)
-        for rank in range(7)
+        for rank in range(16)
     ]
-    assert [report.until for report in found] == [None, date(2026, 9, 15), *[None] * 5]
-    # Octobre, novembre et décembre. Ensuite, il est tenu pour fermé.
-    gone = ("Compte courant",)
-    assert [report.missing for report in found] == [(), (), gone, gone, gone, (), ()]
+    assert [report.until for report in found] == [None, date(2026, 9, 15), *[None] * 14]
+    # D'octobre 2026 à novembre 2027.
+    expected = [("Compte courant",)] * months + [()] * (14 - months)
+    assert [report.missing for report in found] == [(), (), *expected]
 
 
 def test_the_last_known_day_is_always_in_the_month() -> None:
@@ -408,7 +453,14 @@ def test_an_operation_still_to_come_opens_no_month_and_makes_nothing_known() -> 
 
 @pytest.mark.parametrize(
     ("before", "during", "after", "missing"),
-    [(3, 0, 3, ("Livret",)), (2, 0, 3, ()), (3, 0, 2, ()), (3, 1, 3, ()), (0, 0, 3, ())],
+    [
+        (3, 0, 3, ("Livret",)),
+        (2, 0, 3, ()),
+        (3, 0, 2, ()),
+        (3, 1, 3, ()),
+        # Connu à partir de janvier seulement.
+        (0, 0, 3, ("Livret",)),
+    ],
 )
 def test_a_missing_statement_is_noticed(
     before: int, during: int, after: int, missing: tuple[str, ...]

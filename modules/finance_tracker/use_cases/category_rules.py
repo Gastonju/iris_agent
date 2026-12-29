@@ -31,6 +31,8 @@ class _When(Enum):
     # Payé par virement ou par prélèvement, ou en tête du nom : « BIKE RENT » est un vélo.
     PAID = auto()
     BY_TRANSFER = auto()
+    # Argent reçu, quand ces mots ouvrent le libellé. Après un nom, c'est un client qui les écrit.
+    CREDITED = auto()
     # La banque se sert elle-même : ni carte, ni virement, ni prélèvement.
     BY_THE_BANK = auto()
     # Argent sorti, ou rendu. Reçu sans plus de détail d'une clinique, c'est plutôt un salaire.
@@ -149,6 +151,68 @@ _OWN_ACCOUNTS_BY_TRANSFER: Mapping[Category, str] = {
         risparmio, risparmi, spaarpot, saastmine, savings, saving, vault, pocket
     """,
 }
+
+# Ce que seul le relevé d'une carte de crédit écrit quand on la rembourse. Ses achats y sont déjà
+# comptés : ce paiement n'est ni un revenu, ni une seconde dépense.
+_CARD_PAID: Mapping[Category, str] = {
+    Category.INTERNAL: """
+        paiement merci, paiement recu merci, paiement enregistre merci, paiement internet merci,
+        paiement par internet merci, votre paiement merci, votre reglement merci, reglement merci,
+        reglement recu merci, reglement enregistre merci, votre versement merci, versement merci,
+        prelevement merci, prelevement recu merci, prelevement enregistre merci,
+        prelevement automatique merci, prelevement automatique enregistre merci,
+        merci de votre paiement, merci pour votre paiement, merci de votre reglement,
+        merci pour votre reglement, paiement du releve, reglement du releve,
+        einzug des rechnungsbetrages, einzug rechnungsbetrag, zahlung besten dank,
+        zahlung vielen dank, zahlung danke, ihre zahlung besten dank, ihre zahlung vielen dank,
+        zahlung erhalten besten dank, zahlung erhalten vielen dank,
+        zahlung uberweisung erhalten besten dank, zahlung ueberweisung erhalten besten dank,
+        zahlungseingang besten dank, zahlungseingang vielen dank, zahlung dankend erhalten,
+        lastschrift dankend erhalten, per lastschrift dankend erhalten,
+        besten dank fur ihre zahlung, besten dank fuer ihre zahlung,
+        vielen dank fur ihre zahlung, vielen dank fuer ihre zahlung,
+        pago gracias, su pago gracias, su pago muchas gracias, pago recibido gracias,
+        su pago recibido gracias, pago recibido muchas gracias, gracias por su pago,
+        muchas gracias por su pago, abono gracias, su abono gracias,
+        pagamento grazie, pagamento ricevuto grazie, grazie per il pagamento,
+        grazie per il suo pagamento, addebito in c c salvo buon fine,
+        geincasseerd vorig saldo, betaling dank u, uw betaling dank u, betaling ontvangen dank u,
+        dank u voor uw betaling, bedankt voor uw betaling, hartelijk dank voor uw betaling,
+        hartelijk bedankt voor uw betaling,
+        payment thank, payment received thank, payment received with thanks, your payment thank,
+        automatic payment thank, automatic payment received thank, auto payment thank,
+        autopay thank, autopay payment thank, autopay payment received thank,
+        online payment thank, online payment received thank, internet payment thank,
+        internet payment received thank, mobile payment thank, mobile payment received thank,
+        web payment thank, phone payment thank, telephone payment thank, branch payment thank,
+        electronic payment thank, electronic payment received thank, direct debit thank,
+        direct debit received thank, direct debit payment thank,
+        direct debit payment received thank, faster payment thank, faster payment received thank,
+        thank you for your payment, thanks for your payment, directpay full balance,
+        capital one autopay pymt, capital one mobile pymt, capital one online pymt
+    """,
+}
+# Le même paiement, écrit par le compte d'où il part. Seul, c'est une vraie dépense : Iris ne
+# connaît pas alors les achats de cette carte.
+_CARD_BILLS = """
+    releve differe, debit differe, debit mensuel carte, debit mensuel cb, releve carte, releve cb,
+    releve visa, depenses carte, decompte visa, decompte mastercard, etat de depenses,
+    carte de credit, carte credit, cartes de credit,
+    kreditkartenabrechnung, kreditkarten abrechnung, kreditkarte abrechnung,
+    abrechnung kreditkarte, kreditkartenausgleich, kreditkarten ausgleich, ausgleich kreditkarte,
+    visa abrechnung, visa abr, mastercard abrechnung, mastercard abr,
+    liquidacion tarjeta, liquidacion tarjetas, liquidacion de tarjeta, liquidacion de tarjetas,
+    liquidacion de las tarjetas, liquidacion visa, recibo tarjeta, recibo tarjetas,
+    recibo de tarjeta, recibo visa, recibo mastercard, pago tarjeta credito,
+    pago tarjeta de credito, pago de tarjeta de credito, pago de tarjetas de credito,
+    carta di credito, carta credito, carte di credito, estratto conto carta, cartasi, nexi,
+    afrekening visa, afrekening mastercard, afrekening kredietkaart, afrekening creditcard,
+    uitgavenstaat, international card services, int card services, creditcard,
+    krediitkaardi makse, krediitkaardi arve,
+    credit card, credit cards, credit crd, crcardpmt, ccpymt, cc pymt, cc payment,
+    cardmember serv, cardmember services, payment to crd, american express, amex, applecard,
+    barclaycard, capital one, citi card, citi autopay, discover e payment, synchrony bank
+"""
 
 # Avant tout nom d'enseigne : un distributeur est souvent celui d'un supermarché.
 _CASH: Mapping[Category, str] = {
@@ -526,7 +590,11 @@ _HIDING: Mapping[Category, str] = {
 _FLOORS: tuple[tuple[tuple[_When, Mapping[Category, str]], ...], ...] = (
     ((_When.RECEIVED, _RECEIVED),),
     ((_When.ALWAYS, _BANK_FEES), (_When.BY_THE_BANK, _TAKEN_BY_THE_BANK)),
-    ((_When.ALWAYS, _OWN_ACCOUNTS), (_When.BY_TRANSFER, _OWN_ACCOUNTS_BY_TRANSFER)),
+    (
+        (_When.ALWAYS, _OWN_ACCOUNTS),
+        (_When.BY_TRANSFER, _OWN_ACCOUNTS_BY_TRANSFER),
+        (_When.CREDITED, _CARD_PAID),
+    ),
     ((_When.SPENT, _CASH), (_When.BY_THE_BANK, _CASH_BY_THE_BANK)),
     ((_When.PAID, _PAID),),
     ((_When.ALWAYS, _BOTH_WAYS), (_When.SPENT, _SERVICES), (_When.SPENT_ON_SITE, _PLACES)),
@@ -545,6 +613,8 @@ _RULES = Phrases(
     for when, table in tables
     for category, words in table.items()
 )
+# Vrai pour l'argent reçu par la carte, faux pour celui qui sort du compte.
+_CARD_PAYMENTS = Phrases(((False, _CARD_BILLS), (True, _CARD_PAID[Category.INTERNAL])))
 
 
 def recognise(label: Label, amount: Decimal) -> Category | None:
@@ -559,7 +629,7 @@ def recognise(label: Label, amount: Decimal) -> Category | None:
     """
     said: defaultdict[int, set[Category]] = defaultdict(set)
     for start, _, meanings in _RULES.find(label.words):
-        is_opening = label.places[:1] == (start,)
+        is_opening = not start or label.places[:1] == (start,)
         for floor, when, category in meanings:
             if _counts(when, label.means, amount, is_opening):
                 said[floor].add(category)
@@ -567,6 +637,18 @@ def recognise(label: Label, amount: Decimal) -> Category | None:
         return None
     first = said[min(said)]
     return first.pop() if len(first) == 1 else Category.TO_SORT
+
+
+def pays_a_card(label: Label, amount: Decimal) -> bool:
+    """Vrai si ces mots disent que l'on paie sa carte de crédit, vus du compte ou de la carte.
+
+    Args:
+        label: Le libellé, lu.
+        amount: Montant de l'opération, négatif quand l'argent sort.
+    """
+    found = _CARD_PAYMENTS.find(label.words)
+    is_told = any((amount > 0) in meanings for _start, _end, meanings in found)
+    return is_told and Means.PURCHASE not in label.means
 
 
 def _counts(when: _When, means: frozenset[Means], amount: Decimal, is_opening: bool) -> bool:
@@ -583,6 +665,8 @@ def _counts(when: _When, means: frozenset[Means], amount: Decimal, is_opening: b
             return is_spent and Means.CARD not in means and is_told
         case _When.BY_TRANSFER:
             return Means.TRANSFER in means
+        case _When.CREDITED:
+            return amount > 0 and is_opening
         case _When.BY_THE_BANK:
             return amount < 0 and not means
         case _When.SPENT:

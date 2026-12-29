@@ -68,7 +68,8 @@ _FIGURES: tuple[tuple[str, str, Callable[[MonthTotalItem], Decimal]], ...] = (
     (
         "Dépensé",
         "Les remboursements sont déduits. L'argent que tu déplaces entre tes propres comptes ne "
-        "compte pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr.",
+        "compte pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr. Pareil "
+        "quand tu paies une carte de crédit qu'Iris suit aussi : ses achats sont déjà comptés.",
         lambda month: month.spent,
     ),
     (

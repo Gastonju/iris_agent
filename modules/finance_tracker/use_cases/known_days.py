@@ -15,13 +15,16 @@ OVERLAP = timedelta(days=10)
 # Une heure après l'accord, beaucoup de banques ne donnent plus que ces jours-là.
 REACH = timedelta(days=90)
 _NEXT_DAY = timedelta(days=1)
+# Un relevé oublié couvre presque toujours un mois. Sur un compte où il rentre ce qui en sort, le
+# solde est alors le même avant et après : il ne prouve plus rien.
+_SHORT_SILENCE = timedelta(days=21)
 
 
 def add_known_days(account: Account, period: Period) -> Account:
     """Le compte, dont ces jours sont connus aussi.
 
-    Deux périodes n'en font qu'une si elles se touchent, ou si la seconde part du solde où la
-    première s'arrête : rien ne s'est alors passé entre les deux.
+    Deux périodes n'en font qu'une si elles se touchent, ou si la seconde part peu après du solde
+    où la première s'arrête : rien ne s'est alors passé entre les deux.
 
     Args:
         account: Le compte.
@@ -70,7 +73,7 @@ def is_surely_missing(before: Period, after: Period) -> bool:
 def _follows(before: Period, after: Period) -> bool:
     # Deux soldes nuls ne prouveraient rien : beaucoup de comptes passent par zéro.
     is_same = bool(before.closing) and before.closing == after.opening
-    return is_same or after.first <= before.last + _NEXT_DAY
+    return after.first - before.last <= (_SHORT_SILENCE if is_same else _NEXT_DAY)
 
 
 def _join(before: Period, after: Period) -> Period:

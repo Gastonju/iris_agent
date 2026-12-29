@@ -32,12 +32,18 @@ _MONTHS_SHOWN = 12
 _OFTEN = 3
 # Un relevé qui commence le 2, ou le 4 après un week-end, est sans doute entier.
 _LATEST_START = 4
-# Après, un compte dont plus rien n'arrive est tenu pour fermé.
+# Après, un compte dont plus rien n'arrive est tenu pour fermé. Il l'est rarement s'il y restait de
+# l'argent.
 _MONTHS_AWAITED = 3
+_MONTHS_AWAITED_WITH_MONEY = 12
 # Entre deux relevés, un silence plus long est suspect s'il aurait dû contenir cinq opérations :
 # ses jours, multipliés par celles du mois voisin le plus actif, atteignent alors cinq fois trente.
 _USUAL_SILENCE = 7
 _TOO_SILENT = 150
+
+# Ce qui est reçu dans un mois, et ce qui est dépensé par catégorie.
+_Share = tuple[Decimal, Mapping[Category, Decimal]]
+_NOTHING: _Share = (Decimal(0), {})
 
 
 @dataclass(frozen=True)
@@ -147,10 +153,11 @@ def report_month(
         currency: Devise des comptes à regarder.
         today: La date du jour.
     """
-    number = month_number(month)
-    operations = _by_month(ledger, currency).get(number, ())
-    income, spent = _share_out(operations, categories)
-    unsorted = [each for each in operations if _category(each, categories) is Category.TO_SORT]
+    number, months = month_number(month), _by_month(ledger, currency)
+    income, spent = _share_out(months, categories).get(number, _NOTHING)
+    unsorted = [
+        each for each in months.get(number, ()) if _category(each, categories) is Category.TO_SORT
+    ]
     since, until, missing = _find_gaps(_list_uses(ledger, currency, today), number, today)
     return MonthReport(
         month=day_in_month(number, 1),
@@ -185,9 +192,10 @@ def total_months(
     if not months:
         return ()
     last, uses = month_number(until), _list_uses(ledger, currency, today)
+    shares = _share_out(months, categories)
     history = []
     for number in range(max(min(months), last - _MONTHS_SHOWN + 1), last + 1):
-        income, spent = _share_out(months.get(number, ()), categories)
+        income, spent = shares.get(number, _NOTHING)
         is_complete = not any(_find_gaps(uses, number, today))
         history.append(
             MonthTotal(day_in_month(number, 1), income, _sum(spent.values()), is_complete)
@@ -205,27 +213,34 @@ def _by_month(ledger: Ledger, currency: str) -> dict[int, list[Operation]]:
 
 
 def _share_out(
-    operations: Iterable[Operation], categories: Mapping[str, Category]
-) -> tuple[Decimal, dict[Category, Decimal]]:
-    """Range chaque opération une seule fois : dans les revenus, ou dans une dépense."""
-    income = Decimal(0)
-    spent: defaultdict[Category, Decimal] = defaultdict(Decimal)
-    # Avant même d'être classé, un marchand qui rembourse ne donne pas un revenu.
-    unsorted: defaultdict[str, Decimal] = defaultdict(Decimal)
-    for operation in operations:
-        category = _category(operation, categories)
-        if category is Category.TO_SORT:
-            unsorted[merchant_of(operation.label) or operation.key] += operation.amount
-        elif category is Category.INCOME:
-            income += operation.amount
-        elif category is not Category.INTERNAL:
-            spent[category] -= operation.amount
-    for amount in unsorted.values():
-        if amount < 0:
-            spent[Category.TO_SORT] -= amount
-        else:
-            income += amount
-    return income, dict(spent)
+    months: Mapping[int, Iterable[Operation]], categories: Mapping[str, Category]
+) -> dict[int, _Share]:
+    """Range chaque opération une seule fois : dans les revenus, ou dans une dépense de son mois."""
+    shares: dict[int, _Share] = {}
+    # Avant même d'être classé, un marchand qui rend de l'argent ne donne pas un revenu, même des
+    # mois plus tard : tant qu'il n'a pas tout rendu, c'est un remboursement.
+    kept_by: defaultdict[str, Decimal] = defaultdict(Decimal)
+    for number in sorted(months):
+        income = Decimal(0)
+        spent: defaultdict[Category, Decimal] = defaultdict(Decimal)
+        unsorted: defaultdict[str, Decimal] = defaultdict(Decimal)
+        for operation in months[number]:
+            category = _category(operation, categories)
+            if category is Category.TO_SORT:
+                unsorted[merchant_of(operation.label) or operation.key] += operation.amount
+            elif category is Category.INCOME:
+                income += operation.amount
+            elif category is not Category.INTERNAL:
+                spent[category] -= operation.amount
+        for merchant, amount in unsorted.items():
+            # Négatif quand c'est lui que l'on paie.
+            given_back = min(amount, kept_by[merchant])
+            kept_by[merchant] -= given_back
+            income += amount - given_back
+            if given_back:
+                spent[Category.TO_SORT] -= given_back
+        shares[number] = income, spent
+    return shares
 
 
 def _totals(
@@ -284,16 +299,17 @@ def _find_gaps(
     """
     begin, end = day_in_month(number, 1), day_in_month(number, _LONGEST_MONTH)
     first = min((use.first for use in uses), default=begin)
+    latest_start = day_in_month(number, _LATEST_START)
     awaited = _list_awaited(uses, number)
     last_days = [use.last for use in awaited if begin <= use.last < end]
     if today <= end:
         last_days.append(today)
     missing = {use.account.key for use in awaited if use.last < begin}
-    # Un compte ouvert ce mois-là part de zéro : il ne lui manque rien.
+    # Un compte qui n'existait pas encore part de zéro : il ne lui manque rien.
     missing |= {
         use.account.key
         for use in awaited
-        if first < use.first and _starts_late(use.first, number) and use.periods[0].opening != 0
+        if use.first > max(first, latest_start) and use.periods[0].opening != 0
     }
     missing |= {
         use.account.key
@@ -302,7 +318,7 @@ def _find_gaps(
         or _is_oddly_empty(use, number)
     }
     return (
-        first if _starts_late(first, number) else None,
+        first if begin < first <= end else None,
         min(last_days, default=None),
         tuple(use.account.name for use in uses if use.account.key in missing),
     )
@@ -312,19 +328,20 @@ def _list_awaited(uses: Iterable[_Use], number: int) -> list[_Use]:
     """Les comptes dont on attend un relevé ce mois-là.
 
     Un compte fermé depuis un an n'empêche aucun mois d'être complet. Ceux qui servent peu ne
-    comptent que s'ils sont seuls.
+    comptent que s'ils sont seuls, et une fois commencés.
     """
-    alive = [use for use in uses if number - month_number(use.last) <= _MONTHS_AWAITED]
-    often = []
-    for use in alive:
-        near = min(number, month_number(use.last))
+    alive, often = [], []
+    for use in uses:
+        begun, ended = month_number(use.first), month_number(use.last)
+        patience = _MONTHS_AWAITED_WITH_MONEY if use.account.balance else _MONTHS_AWAITED
+        if number - ended > patience:
+            continue
+        near = max(begun, min(number, ended))
         if max(use.counts[month] for month in (near - 1, near, near + 1)) >= _OFTEN:
             often.append(use)
+        elif begun <= number:
+            alive.append(use)
     return often or alive
-
-
-def _starts_late(day: date, number: int) -> bool:
-    return month_number(day) == number and day.day > _LATEST_START
 
 
 def _is_oddly_empty(use: _Use, number: int) -> bool:

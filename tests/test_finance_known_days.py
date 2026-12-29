@@ -66,6 +66,15 @@ def test_two_periods_that_follow_each_other_are_one(
     assert _known(second, first) == (joined,)
 
 
+def test_the_same_balance_proves_nothing_after_three_weeks() -> None:
+    before = _period("11-01", "11-20", "10", "20")
+    near, far = _period("12-11", "12-29", "20", "35"), _period("12-12", "12-29", "20", "35")
+    assert _known(before, near) == (_period("11-01", "12-29", "10", "35"),)
+    # Un mois oublié où il est rentré autant qu'il est sorti.
+    assert _known(before, far) == (before, far)
+    assert not is_surely_missing(before, far)
+
+
 @pytest.mark.parametrize(
     ("closing", "opening", "is_sure"),
     [

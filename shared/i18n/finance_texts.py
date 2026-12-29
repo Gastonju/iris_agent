@@ -96,9 +96,11 @@ FINANCE_TEXTS: dict[str, str] = {
     "Reçu": "Received",
     "Reste du mois": "Left over",
     "Les remboursements sont déduits. L'argent que tu déplaces entre tes propres comptes ne compte "
-    "pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr.": (
+    "pas. S'il change de devise, vérifie-le : Iris n'en est pas toujours sûr. Pareil quand tu "
+    "paies une carte de crédit qu'Iris suit aussi : ses achats sont déjà comptés.": (
         "Refunds are deducted. Money you move between your own accounts doesn't count. If it "
-        "changes currency, check it: Iris isn't always sure."
+        "changes currency, check it: Iris isn't always sure. The same goes for paying a credit "
+        "card that Iris also tracks: its purchases are already counted."
     ),
     "L'argent que tu déplaces entre tes propres comptes ne compte pas. S'il change de devise, "
     "vérifie-le : Iris n'en est pas toujours sûr.": (

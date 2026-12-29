@@ -18,7 +18,7 @@ from hypothesis import strategies as st
 from modules.finance_tracker.entities.category import Category
 from modules.finance_tracker.entities.ledger import Correction, Ledger
 from modules.finance_tracker.entities.operation import Account, Operation
-from modules.finance_tracker.use_cases.category_rules import _FLOORS
+from modules.finance_tracker.use_cases.category_rules import _CARD_BILLS, _FLOORS
 from modules.finance_tracker.use_cases.classify import classify, list_unsorted
 from modules.finance_tracker.use_cases.name_merchant import (
     merchant_of,
@@ -413,6 +413,11 @@ def test_every_rule_can_be_reached_and_none_contradicts_another() -> None:
                     assert known.setdefault(" ".join(words), category) is category
 
 
+def test_every_way_to_name_a_card_bill_can_be_found() -> None:
+    for phrase in _CARD_BILLS.split(","):
+        assert read_label(phrase).words == tuple(phrase.split()) != ()
+
+
 def test_a_correction_holds_for_the_merchant_and_only_for_it() -> None:
     book = ledger(
         operation(date(2026, 12, 3), "CARTE 03/12 CHEZ LULU LYON", "-12", key="first"),
@@ -495,7 +500,7 @@ def test_a_transfer_between_ones_accounts_is_internal(out: str, back: str, days:
     ("out", "back", "days", "arrival"),
     [
         # Trop loin, ou pas le même montant.
-        ("VIR MA BANQUE", "VIR DURAND ANNE", 5, "100"),
+        ("VIR MA BANQUE", "VIR DURAND ANNE", 6, "100"),
         ("VIR MA BANQUE", "VIR DURAND ANNE", -5, "100"),
         ("VIR MA BANQUE", "VIR DURAND ANNE", 0, "100.01"),
         # Une dépense sur un compte, un ami qui rembourse sur l'autre.
@@ -514,10 +519,90 @@ def test_a_transfer_between_ones_accounts_is_internal(out: str, back: str, days:
         ("VIR MARTIN PAUL", "REMISE CHEQUE 1234567", 0, "100"),
         # Aucun des deux ne parle de virement.
         ("Durand Anne", "Durand Anne", 0, "100"),
+        # Une carte qu'Iris ne suit pas, et un ami qui rend la même somme sur un autre compte.
+        ("PRLV SEPA AMERICAN EXPRESS", "VIR MARTIN PAUL", 0, "100"),
+        ("AMERICAN EXPRESS", "VIR SALAIRE ACME", 0, "100"),
+        ("AMERICAN EXPRESS", "REMISE CHEQUE 1234567", 0, "100"),
+        ("CHEQUE 1234567", "VIR RECU", 0, "100"),
+        # Un achat fait avec la carte.
+        ("CREDIT CARD PURCHASE ZORGLUB", "VIR RECU", 0, "100"),
+        ("CREDIT CARD CARREFOUR", "VIR RECU", 0, "100"),
     ],
 )
 def test_a_coincidence_is_not_a_transfer(out: str, back: str, days: int, arrival: str) -> None:
     assert Category.INTERNAL not in _pair(out, back, days, arrival)
+
+
+# Le même paiement d'une carte de crédit, écrit par le compte d'où il part, puis par la carte.
+_CARD_PAYMENTS = [
+    ("PRLV SEPA AMERICAN EXPRESS CARTE-FRANCE", "PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI"),
+    ("PRLV SEPA ZORGLUB FINANCE", "VOTRE REGLEMENT, MERCI"),
+    ("CHEQUE 1234567", "PAIEMENT - MERCI"),
+    ("KREDITKARTENABRECHNUNG", "EINZUG DES RECHNUNGSBETRAGES"),
+    ("LASTSCHRIFT ZORGLUB BANK", "ZAHLUNG/ÜBERWEISUNG ERHALTEN BESTEN DANK"),
+    ("LIQUIDACION TARJETAS", "SU PAGO, GRACIAS"),
+    ("ADDEBITO CARTA DI CREDITO", "PAGAMENTO RICEVUTO - GRAZIE"),
+    ("INCASSO INT CARD SERVICES", "GEINCASSEERD VORIG SALDO"),
+    ("DIRECT DEBIT BARCLAYCARD", "PAYMENT, THANK YOU"),
+    # La carte d'un magasin.
+    ("DIRECT DEBIT TESCO BANK CREDIT CARD", "DIRECT DEBIT PAYMENT - THANK YOU"),
+    ("CHASE CREDIT CRD AUTOPAY PPD ID: 4760039224", "AUTOMATIC PAYMENT - THANK YOU"),
+    ("AMERICAN EXPRESS ACH PMT", "ONLINE PAYMENT - THANK YOU"),
+    ("DISCOVER E-PAYMENT 1234", "INTERNET PAYMENT - THANK YOU"),
+    ("CREDIT CARD PAYMENT VISA", "PAYMENT - THANK YOU / PAIEMENT - MERCI"),
+    ("PAYMENT VISA CARD 1234", "PAYMENT RECEIVED THANK YOU"),
+]
+
+
+@pytest.mark.parametrize(
+    ("out", "back"),
+    [
+        *_CARD_PAYMENTS,
+        # La carte ne remercie pas.
+        ("RELEVE DIFFERE CARTE 4978****1234", "PRELEVEMENT"),
+        ("BARCLAYCARD", "PAYMENT RECEIVED"),
+        # Un nom devant, comme dans un virement : l'autre moitié lève le doute.
+        ("DD AMERICAN EXPRESS", "AMERICAN EXPRESS PAYMENT RECEIVED THANK YOU"),
+    ],
+)
+def test_paying_a_card_iris_follows_is_neither_spent_nor_received(out: str, back: str) -> None:
+    for days in (-2, 0, 3):
+        assert _pair(out, back, days) == [Category.INTERNAL, Category.INTERNAL]
+
+
+@pytest.mark.parametrize(("out", "back"), _CARD_PAYMENTS)
+def test_half_of_a_card_payment_says_what_it_can(out: str, back: str) -> None:
+    # Sans la carte, ses achats sont inconnus : ce que l'on paie est bien dépensé.
+    assert _category(out, "-100") is not Category.INTERNAL
+    # Sans le compte, ce que la carte reçoit n'est pas un revenu.
+    assert _category(back, "100") is Category.INTERNAL
+    # Un paiement refusé, que la carte reprend.
+    assert _category(back, "-100") is not Category.INTERNAL
+
+
+def test_thanks_from_a_client_are_not_those_of_a_card() -> None:
+    for label in ("DUPONT SARL PAYMENT THANK YOU", "VIR DUPONT SARL REGLEMENT MERCI"):
+        assert _category(label, "100") is Category.TO_SORT
+
+
+def test_a_purchase_of_the_same_amount_does_not_pay_the_card() -> None:
+    found = [Category.TO_SORT, Category.INTERNAL]
+    assert _pair("CARTE CHEZ LULU", "VOTRE REGLEMENT, MERCI") == found
+    assert _pair("VIR LOYER AGENCE DU PORT", "VOTRE REGLEMENT, MERCI")[0] is Category.HOUSING
+
+
+def test_a_card_bill_never_takes_the_arrival_of_a_transfer() -> None:
+    # Iris suit le livret, mais pas la carte.
+    book = ledger(
+        operation(TODAY, "PRLV SEPA AMERICAN EXPRESS", "-100", key="bill"),
+        operation(TODAY - timedelta(days=1), "VIR MA BANQUE", "-100", key="own"),
+        operation(TODAY, "VIR RECU", "100", account="savings", key="back"),
+    )
+    assert classify(book) == {
+        "bill": Category.TO_SORT,
+        "own": Category.INTERNAL,
+        "back": Category.INTERNAL,
+    }
 
 
 def test_a_salary_does_not_vanish_when_the_same_amount_leaves_elsewhere() -> None:
@@ -622,7 +707,7 @@ def test_a_weekly_transfer_received_four_days_later_is_never_forgotten() -> None
     assert [key for key, kind in found.items() if kind is Category.TO_SORT] == [outs[-1].key]
 
 
-@given(st.lists(st.tuples(st.integers(1, 9), st.integers(0, 4)), min_size=1, max_size=40))
+@given(st.lists(st.tuples(st.integers(1, 9), st.integers(0, 5)), min_size=1, max_size=40))
 def test_the_same_transfer_again_and_again_is_never_forgotten(
     steps: list[tuple[int, int]],
 ) -> None:
