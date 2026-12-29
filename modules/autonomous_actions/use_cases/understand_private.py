@@ -13,13 +13,15 @@ from shared.phone_number import is_international, tidy_phone, with_plain_digits
 # Ce qui sépare deux de ses chiffres. Après une virgule et une espace, c'en est un autre.
 _SIGN = r"(?:[ ./:\n-]|,(?!\s))"
 _SIGNS = rf"{_SIGN}{{0,4}}"
+# « + 33 6 » est un numéro. Devant un autre, « + » et une espace veulent dire « et ».
+_PLUS = r"(?:\+ ?(?=33)|\+)?"
 # Français, chiffres deux par deux : le seul dont on sait où il finit.
-_FRENCH = rf"(?:(?:\+|00)33{_SIGNS}(?:0{_SIGNS})?[1-9]|0[1-9])(?:{_SIGNS}[0-9]{{2}}){{4}}"
+_FRENCH = rf"(?:(?:\+ ?|00)33{_SIGNS}(?:0{_SIGNS})?[1-9]|0[1-9])(?:{_SIGNS}[0-9]{{2}}){{4}}"
 _FRENCH_PHONE = re.compile(_FRENCH)
 _PHONE = re.compile(
     # Autre chose commence après une fin de ligne, après deux signes, ou avec un autre numéro.
-    rf"{_FRENCH}(?=\n|{_SIGN}{{2}}|{_SIGN}{_FRENCH}(?![0-9]))"
-    rf"|\+?[0-9](?:{_SIGNS}[0-9]){{6,}}"
+    rf"{_FRENCH}(?=\n|{_SIGN}{{2}}|{_SIGN}{_FRENCH})"
+    rf"|{_PLUS}[0-9](?:{_SIGNS}[0-9]){{6,}}"
 )
 _MIN_DIGITS = 7
 _LOCAL_PHONE = re.compile(r"[0-9]{7,15}")
@@ -38,7 +40,7 @@ _MOMENT = re.compile(
 )
 # « 30/12 » à côté d'un numéro. Seul, « 06/12 » peut en être le début.
 _DAY_AND_MONTH = re.compile(rf"{_DAY}/{_MONTH}")
-_WORD = re.compile(r"\+?[0-9](?:[^\s,]*[0-9])?")
+_WORD = re.compile(rf"{_PLUS}[0-9](?:[^\s,]*[0-9])?")
 # « 20 h », « 4 personnes », « 1er janvier » : un petit nombre, et le mot qui va avec.
 _SMALL_NUMBER_CHARS = 3
 _COUNTED_WORD = "|".join(
@@ -59,7 +61,6 @@ _COUNTED = re.compile(
 _HOUR_LETTER = re.compile(r"(?<=[0-9])h(?=[0-9])", re.IGNORECASE)
 _KEPT_SIGNS = "+,./:\n"
 _MIDDLE_DOTS = "\u00b7\u2022\u2027\u2219\u22c5\u30fb"
-_MINUS = "\u2212"
 # Catégorie Unicode de tous les tirets.
 _DASH = "Pd"
 
@@ -236,7 +237,7 @@ def _seen(text: str) -> str:
 def _plain_sign(sign: str) -> str:
     if sign.isalnum() or sign in _KEPT_SIGNS:
         return sign
-    if sign == _MINUS or unicodedata.category(sign) == _DASH:
+    if unicodedata.category(sign) == _DASH:
         return "-"
     return "." if sign in _MIDDLE_DOTS else " "
 

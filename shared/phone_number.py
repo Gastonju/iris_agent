@@ -22,6 +22,8 @@ _ZERO_IS_DIALED = re.compile(r"(?:\+|00)[^0-9]*(?:39|378|225|226|229|242)")
 _INTERNATIONAL = re.compile(r"\+[1-9][0-9]{6,14}")
 _FRENCH = re.compile(r"\+33[1-9][0-9]{8}")
 _NOT_A_DIGIT = re.compile(r"[^0-9]")
+# « (+33) 6 » commence par son « + », pas par la parenthèse.
+_BEFORE_NUMBER = re.compile(r"^[^0-9+]+")
 _WIDE_PLUS = "\uff0b"
 # Catégorie Unicode des signes qui ne se voient pas, comme ceux du sens de lecture.
 _INVISIBLE = "Cf"
@@ -60,9 +62,10 @@ def tidy_phone(text: str, country: str) -> str:
     """
     # WhatsApp et les contacts d'un téléphone entourent un numéro de signes invisibles.
     seen = "".join(sign for sign in text if unicodedata.category(sign) != _INVISIBLE)
-    written = with_plain_digits(seen).strip()
+    written = with_plain_digits(seen)
     if any(letter.isalpha() for letter in written):
         return ""
+    written = _BEFORE_NUMBER.sub("", written)
     if written.startswith(("+", "00")) and not _ZERO_IS_DIALED.match(written):
         # « +33 (0)6 » : ce zéro ne se compose pas depuis l'étranger.
         written = written.replace("(0)", "")

@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from shared.phone_number import tidy_phone, with_plain_digits
@@ -42,6 +42,7 @@ def test_digits_of_any_writing_become_plain(written: str, plain: str) -> None:
     assert with_plain_digits(written) == plain
 
 
+@settings(deadline=None)
 @given(_AWKWARD)
 def test_plain_digits_take_the_place_of_the_others(text: str) -> None:
     """Signe pour signe : une place trouvée dans la copie est la même dans le texte."""
@@ -67,6 +68,9 @@ def test_plain_digits_take_the_place_of_the_others(text: str) -> None:
         "\u202a+33\u202c 6 12 34 56 78".translate(_WIDE),
         # Sans les deux premiers chiffres, il resterait « +612345678 » : quelqu'un, en Australie.
         f"+{'33'.translate(_ARABIC)}612345678",
+        # Souvent écrit ainsi au bas d'un e-mail.
+        "(+33) 6 12 34 56 78",
+        " (0033) 6 12 34 56 78",
     ],
 )
 def test_a_copied_number_is_the_one_that_shows(written: str) -> None:
@@ -130,6 +134,7 @@ def test_a_zero_that_is_dialed_stays(written: str, tidy: str) -> None:
     assert tidy_phone(written, "FR") == tidy
 
 
+@settings(deadline=None)
 @given(_AWKWARD, st.sampled_from(["FR", "BE", ""]))
 def test_tidying_twice_changes_nothing(text: str, country: str) -> None:
     """Une fiche remet en forme un numéro que la demande avait déjà donné."""

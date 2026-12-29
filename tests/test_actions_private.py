@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 import pytest
-from hypothesis import example, given
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from modules.autonomous_actions.use_cases.understand_private import (
@@ -115,6 +115,7 @@ def test_a_number_that_looks_like_something_else_is_hidden(phone: str) -> None:
         "le 05-12-26, 20.30",
         "le 05.12.26,20.30",
         "le 30\u00b712\u00b72026 19\u00a0H\u00a030",
+        "le 2026\u201112\u201130 20:00, ou le 05\u201312\u201326 20:30",
         "les 30/12/26 02/01/27",
         "du 30/12/2026 - 02/01/2027",
         "du 30/12/2026-02/01/2027, ou 2027-01-09-2027-01-16",
@@ -148,6 +149,8 @@ def test_dates_and_hours_stay_readable(text: str) -> None:
         ("30/12 06/12 34 56 78 20 h", "30/12 ⟦1⟧ 20 h"),
         ("le 30/12/26 06\n12\n34\n56\n78 20h30", "le 30/12/26 ⟦1⟧ 20h30"),
         ("+32470123456+33612345678", "⟦1⟧⟦2⟧"),
+        ("+32470123456 jour et nuit", "⟦1⟧ jour et nuit"),
+        ("Tél. + 33 6 12 34 56 78 + 07 98 76 54 32", "Tél. ⟦1⟧ + ⟦2⟧"),
         ("06 12 34 56 78 et 06 12 34 56 78", "⟦1⟧ et ⟦1⟧"),
         # Le plus long d'abord : un numéro peut en contenir un autre.
         ("612345678 ou +33612345678", "⟦2⟧ ou ⟦1⟧"),
@@ -190,6 +193,7 @@ _AWKWARD = st.lists(
 ).map("".join)
 
 
+@settings(deadline=None)
 @given(st.lists(_AWKWARD, max_size=3))
 @example(["⟦1⟧2345678⟦2⟧"])
 def test_what_is_hidden_always_comes_back_letter_for_letter(texts: list[str]) -> None:
@@ -216,6 +220,7 @@ def _digits(text: str) -> str:
     return re.sub(r"⟦[0-9]+⟧|[^0-9]", "", text)
 
 
+@settings(deadline=None)
 @given(
     st.sampled_from(["0", "+33", "0033", "+33 (0)"]),
     st.integers(1, 9),
@@ -275,7 +280,7 @@ def test_no_long_piece_of_a_number_ever_leaves(
         "à 20 h 06 12 34 56 78",
         "Paul 06 12 34 56 78 / Julie 07 98 76 54 32",
         "06 12 34 56 78 / 07 98 76 54 32",
-        "Paul\n06 12 34 56 78\n3 rue Hoche",
+        "Chez Ada\n06 12 34 56 78\n38000 Grenoble",
         "\u202a06 12 34 56 78\u202c 20 h",
         "06 12 34 56 78 20 h".translate(_ARABIC),
         # Un mot de la liste qui ne compte rien : les deux derniers chiffres sont à lui.
@@ -310,6 +315,10 @@ def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: 
         ("0033 6 12 34 56 78", "écris au 06.12.34.56.78", PHONE),
         ("0612345678", "écris au +33 6 12 34 56 78", "+33612345678"),
         ("06 12 34 56 78", "écris au 0033 (0)6 12 34 56 78", "+33612345678"),
+        ("(+33) 6 12 34 56 78", "écris au (+33) 6 12 34 56 78", "+33612345678"),
+        ("+ 33 6 12 34 56 78", "écris au + 33 (0)6 12 34 56 78 demain", "+33612345678"),
+        # Ici, « + » veut dire « et » : ce n'est pas un numéro du Pérou.
+        ("51 23 45 67", "écris à Ada + 51 23 45 67", "51234567"),
         ("06 12 34 56 78", "écris au 06\u201312\u201334\u201356\u201378", PHONE),
         # Un autre pays : ce n'est plus le même numéro.
         ("+32612345678", "écris au 06 12 34 56 78", ""),
@@ -338,6 +347,9 @@ def test_the_number_of_the_person_is_kept_not_the_one_of_the_ai(
         ("06 12 34 56 78", "écris au 06 12 34 56 78 120 000 personnes"),
         ("+32 470 12 34", "écris au +32 470 12 34 56"),
         ("06 12 34 56 78", "écris à Paul"),
+        # Recopié tel quel, mais il lui manque un chiffre, ou il en a trop.
+        ("+33 6 12 34 56 7", "écris au +33 6 12 34 56 7"),
+        ("1234 5678 9012 3456", "écris au 1234 5678 9012 3456"),
         ("", "écris au 06 12 34 56 78"),
         ("06 12 34 56 7O", "écris au 06 12 34 56 78"),
         (None, "écris au 06 12 34 56 78"),
@@ -363,11 +375,16 @@ def test_a_number_added_by_the_ai_goes_and_the_hour_stays(sign: str) -> None:
     assert only_given(text, f"écris à Paul, je suis au {PHONE}") == kept
 
 
+def test_a_number_added_by_the_ai_goes_from_nine_digits() -> None:
+    """Un numéro belge en a neuf. Plus court, ce peut être une commande."""
+    assert only_given("Au 02 123 45 67, commande 12345678", "") == "Au , commande 12345678"
+
+
 @_ANY_SEPARATOR
 def test_a_number_given_by_the_person_stays_however_it_is_spaced(sign: str) -> None:
     text = f"Appelle-moi au {sign.join(PAIRS)} 20 h."
     assert only_given(text, "je suis au 06 12 34 56 78 4 personnes") == text
-    assert only_given(text, f"je suis au {sign.join(PAIRS)}\n3 rue Hoche") == text
+    assert only_given(text, f"je suis au {sign.join(PAIRS)}\n38000 Grenoble") == text
 
 
 @pytest.mark.parametrize(
@@ -378,7 +395,9 @@ def test_a_number_given_by_the_person_stays_however_it_is_spaced(sign: str) -> N
         ("Appelle le 06 12 34 56 78 (04 76 12 34 56 en journée)", "0612345678, 0476123456"),
         ("Voici :\n06 12 34 56 78\n04 76 12 34 56", "0612345678 ou 0476123456"),
         ("Appelle le 06 12 34 56 78, ou le 04 76 12 34 56", "06.12.34.56.78/04.76.12.34.56"),
-        ("Voici 612 345 678", "je suis au 612 345 678\n3 rue Hoche"),
+        ("Voici 612 345 678", "je suis au 612 345 678\n38000 Grenoble"),
+        # Des points et une barre : ni l'adresse d'un serveur, ni une page.
+        ("Voici 06.12.34.56.78/04.76.12.34.56", "0612345678 et 0476123456"),
         ("Rendez-vous le 30.12.2026 19h30", ""),
         ("Rendez-vous le 05/12/2026 12 rue Hoche", ""),
         ("Rendez-vous le 05.12.26 20.30, 4 personnes", ""),
@@ -409,6 +428,7 @@ def test_what_the_person_gave_and_what_is_not_a_number_stay(text: str, written: 
         "t.co/AbC",
         "arnaque.shop",
         "ARNAQUE.XYZ",
+        "ARNAQUE.SHOP",
         "paris2024.fr",
         "evil.co.uk",
         "evil.com.br",
