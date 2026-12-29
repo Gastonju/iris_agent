@@ -216,6 +216,49 @@ class TestAnswersLast:
         _press(desk, window, "Enregistrer 1 opération")
         assert [line.amount for line in finance.ledger.operations] == [Decimal(-1650)]
 
+    def test_reading_the_columns_again_keeps_a_line_turned_on(self, desk: Desk) -> None:
+        """Elle ressemble à une opération enregistrée, mais la personne dit que c'est une autre."""
+        saved = operation(date(2026, 11, 14), "REPARATION VOITURE", "-80.50")
+        finance = desk.open(ledger(saved))
+        window = _open(finance)
+        desk.give(finance, ONE_GARAGE)
+        pick(window, "Compte", "Compte courant (EUR)")
+        _tick(window, "GARAGE VULCAIN")
+        _press(desk, window, "Iris a mal lu ?")
+        _press(desk, window, "Lire avec ces colonnes")
+        assert _is_kept(window, "GARAGE VULCAIN")
+        _press(desk, window, "Enregistrer 1 opération")
+        assert len(finance.ledger.operations) == 2
+
+    def test_a_line_turned_off_is_not_asked_again(self, desk: Desk) -> None:
+        """Les colonnes ne disent plus son sens, mais la personne n'en veut pas."""
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, NO_SIGNS)
+        _press(desk, window, "Iris a mal lu ?")
+        pick(window, "Rôle de la colonne : Montant", "Argent sorti (débit)")
+        _press(desk, window, "Lire avec ces colonnes")
+        _tick(window, "HOTEL DES TILLEULS")
+        _press(desk, window, "Iris a mal lu ?")
+        pick(window, "Rôle de la colonne : Montant", "Montant")
+        _press(desk, window, "Lire avec ces colonnes")
+        assert "2 lignes à vérifier" in shown_text(window)
+        _press(desk, window, "Tout cet argent sort")
+        assert _save_text(window) == "Enregistrer 2 opérations"
+
+    def test_columns_checked_by_the_person_settle_the_sides(self, desk: Desk) -> None:
+        """La colonne dit maintenant que l'argent sort : la réponse d'avant ne compte plus."""
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, NO_SIGNS)
+        _press(desk, window, "Tout cet argent entre")
+        _press(desk, window, "Iris a mal lu ?")
+        pick(window, "Rôle de la colonne : Montant", "Argent sorti (débit)")
+        _press(desk, window, "Lire avec ces colonnes")
+        pick(window, "Devise", "Euro")
+        _press(desk, window, "Enregistrer 3 opérations")
+        assert all(line.amount < 0 for line in finance.ledger.operations)
+
     def test_columns_checked_by_the_person_settle_the_fees(self, desk: Desk) -> None:
         finance = desk.open()
         window = _open(finance)
@@ -554,10 +597,39 @@ class TestAnotherAccount:
         assert _save_text(window) == "Enregistrer 0 opérations"
 
     def test_a_line_turned_off_stays_off(self, desk: Desk) -> None:
-        finance = desk.open(ledger())
+        """Même après un détour par le compte où elle est peut-être déjà."""
+        saved = operation(date(2026, 11, 14), "REPARATION VOITURE", "-80.50")
+        finance = desk.open(ledger(saved))
         window = _open(finance)
         desk.give(finance, ONE_GARAGE)
         _tick(window, "GARAGE VULCAIN")
-        for account in ("Livret (EUR)", "Compte courant (EUR)"):
+        for account in ("Livret (EUR)", "Compte courant (EUR)", "Livret (EUR)"):
             pick(window, "Compte", account)
             assert not _is_kept(window, "GARAGE VULCAIN")
+            assert "à vérifier" not in shown_text(window)
+
+    @pytest.mark.parametrize("is_account_first", [True, False], ids=["compte", "sens"])
+    def test_one_answer_for_all_never_adds_a_possible_copy(
+        self, desk: Desk, is_account_first: bool
+    ) -> None:
+        saved = operation(date(2026, 11, 14), "REPARATION VOITURE", "-80.50")
+        finance = desk.open(ledger(saved))
+        window = _open(finance)
+        desk.give(finance, NO_SIGNS)
+        if is_account_first:
+            pick(window, "Compte", "Compte courant (EUR)")
+            _press(desk, window, "Tout cet argent sort")
+        else:
+            _press(desk, window, "Tout cet argent sort")
+            pick(window, "Compte", "Compte courant (EUR)")
+        assert not _is_kept(window, "GARAGE VULCAIN")
+        assert _save_text(window) == "Enregistrer 2 opérations"
+
+    def test_the_account_can_be_chosen_after_the_answers(self, desk: Desk) -> None:
+        finance = desk.open(ledger())
+        window = _open(finance)
+        desk.give(finance, NO_SIGNS)
+        _press(desk, window, "Tout cet argent sort")
+        for account in ("Livret (EUR)", "Compte courant (EUR)"):
+            pick(window, "Compte", account)
+            assert _save_text(window) == "Enregistrer 3 opérations"

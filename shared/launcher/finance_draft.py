@@ -309,6 +309,20 @@ class PartDraft:
         self._sides[index] = comes_in
         self._choices[index] = True
 
+    def choose_every_side(self, ranks: Sequence[int], *, comes_in: bool) -> None:
+        """Donne le même sens à toutes ces lignes, et garde celles dont c'était le seul doute.
+
+        Une ligne désactivée le reste. Une copie ou un solde possibles attendent encore une réponse.
+
+        Args:
+            ranks: Leurs rangs. Seules comptent celles dont le relevé ne dit pas le sens.
+            comes_in: Vrai si l'argent entre.
+        """
+        for index in filter(self.has_no_side, ranks):
+            self._sides[index] = comes_in
+            if self.known[index] == NEW and len(self.part.operations[index].doubts) == 1:
+                self._choices.setdefault(index, True)
+
     def choose_amount(self, index: int, *, is_other: bool) -> None:
         """Choisit l'un de ses deux montants. La ligne est alors gardée, si elle peut l'être.
 
@@ -379,7 +393,7 @@ class PartDraft:
         if any(map(self.is_unknown, lines)):
             return None
         moved = sum((self.amount(index) or Decimal(0) for index in lines), Decimal(0))
-        return abs(part.closing - part.opening - moved)
+        return part.closing - part.opening - moved
 
     def _changes_the_check(self, lines: Sequence[int]) -> bool:
         """Vrai si une réponse à ces lignes, donnée ou attendue, change le contrôle du module."""
@@ -401,7 +415,7 @@ class PartDraft:
         """Vrai si seul son solde est à garder : celui d'un livret où rien n'a bougé, ou un solde
         plus récent que celui d'Iris."""
         day = self.part.closing_day
-        if self.part.closing is None or day is None or self.account == LEFT_OUT:
+        if day is None or self.account == LEFT_OUT:
             return False
         if (account := self._chosen()) is None:
             return not self.part.operations
