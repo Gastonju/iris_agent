@@ -208,6 +208,7 @@ DOUBT_TEXTS = {
 }
 # Durée des croissances que donne le module.
 PAST_PERIODS = {1: "en un an", 3: "par an sur trois ans", 5: "par an sur cinq ans"}
+_SECTOR, _NO_CAUSE = "whole_sector", ("unknown_cause", "unread_news")
 _DEBT_WITHOUT_PROFIT = "Elle a des dettes, et aucun résultat pour les rembourser."
 # Aux États-Unis les comptes sont lus chaque trimestre, dans les documents officiels ; ailleurs,
 # chaque semestre, dans les chiffres relevés par Sparcero.
@@ -335,6 +336,19 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
         period="" if years is None else tr(PAST_PERIODS[years]),
         forecast="" if forecast is None else forecast_text(forecast),
     )
+
+
+def arguments_against(idea: IdeaItem) -> list[str]:
+    """Ses arguments contre, le plus fort en premier : quatre au plus.
+
+    Tout son métier baisse, et Iris n'a pas trouvé la raison : c'est la même question, donc une
+    seule phrase, qui laisse la place à un argument de plus.
+    """
+    said = {str(argument.doubt): doubt_text(idea, argument) for argument in idea.arguments}
+    cause = next((doubt for doubt in _NO_CAUSE if doubt in said), None)
+    if _SECTOR in said and cause is not None:
+        said[_SECTOR] = f"{said[_SECTOR]} {said.pop(cause)}"
+    return list(said.values())[:_MOST_ARGUMENTS]
 
 
 def forecast_text(forecast: ForecastItem) -> str:
@@ -863,13 +877,8 @@ class IdeasPage(QWidget):
         layout.setSpacing(6)
         title = tr("Les arguments contre")
         layout.addWidget(make_label(title, color=theme.amber_dark, size=12, bold=True))
-        for index, argument in enumerate(idea.arguments[:_MOST_ARGUMENTS]):
-            is_strongest = index == 0
-            layout.addWidget(
-                make_paragraph(
-                    doubt_text(idea, argument), theme.slate_900, size=12, bold=is_strongest
-                )
-            )
+        for index, said in enumerate(arguments_against(idea)):
+            layout.addWidget(make_paragraph(said, theme.slate_900, size=12, bold=index == 0))
         layout.addStretch(1)
         return box
 

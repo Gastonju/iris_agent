@@ -46,6 +46,7 @@ from shared.launcher.ideas_page import (
     OBSTACLE_LABELS,
     REGION_LABELS,
     THEME_LABELS,
+    arguments_against,
     bets_text,
     build_new_ideas_card,
     doubt_text,
@@ -193,11 +194,28 @@ class TestIdeaCard:
         assert "9 % par an à ce prix" in told_text(page)
 
     def test_four_arguments_at_most_the_strongest_first(self, make: Make) -> None:
-        doubts = (Doubt.REBOUND, Doubt.UNPAID_SALES, Doubt.PILING_STOCKS, Doubt.WHOLE_SECTOR)
-        arguments = (*(Argument(doubt, -0.3) for doubt in doubts), Argument(Doubt.UNKNOWN_CAUSE))
+        doubts = (Doubt.REBOUND, Doubt.UNPAID_SALES, Doubt.PILING_STOCKS, Doubt.HEAVY_DEBT)
+        arguments = (*(Argument(doubt, 0.3) for doubt in doubts), Argument(Doubt.UNKNOWN_CAUSE))
         said = shown_text(_page(make(ideas=(idea(arguments=arguments),))))
-        assert "Toutes les sociétés du même métier baissent" in said
+        assert "Sa dette est lourde" in said
         assert "Iris n'a pas trouvé pourquoi l'action a baissé" not in said
+
+    @pytest.mark.parametrize("cause", [Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS])
+    def test_a_falling_business_and_no_reason_found_are_one_argument(self, cause: Doubt) -> None:
+        told = idea(
+            arguments=(
+                Argument(Doubt.UNPAID_SALES, 0.8),
+                Argument(Doubt.PILING_STOCKS, 0.6),
+                Argument(Doubt.WHOLE_SECTOR, -0.3),
+                Argument(cause),
+                Argument(Doubt.PAID_IN_SHARES, 0.37),
+                Argument(Doubt.STILL_HIGH, 0.23),
+            )
+        )
+        said = arguments_against(told)
+        assert len(said) == 4
+        assert "du même métier" in said[2] and "Iris n'a" in said[2]
+        assert "37" in said[3]
 
     def test_the_bars_of_the_four_questions_stay_side_by_side(self, make: Make) -> None:
         """Une ligne de plus au-dessus d'un seul dessin le décalerait des autres."""
