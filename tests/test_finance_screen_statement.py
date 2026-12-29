@@ -16,6 +16,7 @@ from modules.finance_tracker.entities.bank_statement import (
     BankStatement,
     Column,
     ColumnRole,
+    FoundOperation,
     LineDoubt,
 )
 from shared.bookkeeping import PartChoice
@@ -578,7 +579,7 @@ class TestSaving:
         assert shown_button(screen, "Vue d'ensemble").isChecked()
         assert "3 opérations ajoutées" in shown_text(screen)
 
-    def test_a_new_reading_starts_a_new_review(self) -> None:
+    def test_a_new_reading_of_the_same_lines_keeps_the_answers(self) -> None:
         finance = two_months()
         finance.usual[0] = "main"
         screen = _review(statement(THREE), finance)
@@ -587,5 +588,28 @@ class TestSaving:
         finance.changed.emit()
         assert "Lecture du relevé…" in shown_text(screen)
         assert "Vérifie ce qu'Iris a lu" not in shown_text(screen)
-        finance.show_statement(statement(THREE))
-        assert _saved(screen)[0].kept == KEPT
+        # Les mêmes montants, dans l'autre sens : la personne a dit que ce sont des achats.
+        turned = ((BAKERY, "3.20"), (CINEMA, "9.00"), (REFUND, "-42.10"))
+        lines = [replace(line, amount=Decimal(amount)) for line, amount in turned]
+        finance.show_statement(statement(part(*lines)))
+        assert _saved(screen)[0].kept == {0: Decimal("3.20"), 2: Decimal("-42.10")}
+
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            (CINEMA, BAKERY, REFUND),
+            (BAKERY, replace(CINEMA, label="THEATRE"), REFUND),
+            (BAKERY, replace(CINEMA, amount=Decimal("-9.50")), REFUND),
+            (BAKERY, CINEMA),
+        ],
+        ids=["ordre", "libellé", "montant", "nombre"],
+    )
+    def test_other_lines_are_checked_again(self, lines: tuple[FoundOperation, ...]) -> None:
+        """Une réponse irait à la mauvaise ligne."""
+        finance = two_months()
+        finance.usual[0] = "main"
+        screen = _review(statement(THREE), finance)
+        for name in ("BOULANGERIE", "CINEMA"):
+            _tick(screen, name)
+        finance.show_statement(statement(part(*lines)))
+        assert len(_saved(screen)[0].kept) == len(lines)

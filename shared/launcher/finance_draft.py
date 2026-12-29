@@ -1,13 +1,18 @@
-"""Ce que la personne décide pour un compte du relevé, avant de l'enregistrer. Sans affichage."""
+"""Ce que la personne décide d'un relevé, avant de l'enregistrer. Sans affichage."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 
 from shared.bookkeeping import PartChoice
 from shared.i18n import tr
-from shared.launcher.finance_controls import AccountItem, FinanceControls, StatementPartItem
+from shared.launcher.finance_controls import (
+    AccountItem,
+    BankStatementItem,
+    FinanceControls,
+    StatementPartItem,
+)
 from shared.launcher.finance_page import UNANSWERED
 from shared.launcher.finance_words import MAYBE_BALANCE, NEW, NO_SIGN, SAVED
 
@@ -19,11 +24,62 @@ NO_NAME = "Donne un nom à ce compte."
 NEW_ACCOUNT, LEFT_OUT = "", "-"
 
 
+class StatementDraft:
+    """Ses réponses sur le relevé à vérifier. Elles durent autant que lui.
+
+    La page qui les montre est refaite à chaque changement de thème, de langue ou d'écran : c'est la
+    fenêtre qui garde cet objet.
+
+    Attributes:
+        statement: Le relevé, `None` s'il n'y en a pas.
+        parts: Ses réponses, une par compte du relevé.
+        roles: Rôle de chaque colonne, choisi ou proposé.
+        shows_columns: Vrai si les colonnes sont montrées.
+    """
+
+    def __init__(self, finance: FinanceControls) -> None:
+        """Suit le module.
+
+        Args:
+            finance: Le module.
+        """
+        self._finance = finance
+        self.statement: BankStatementItem | None = None
+        self.parts: list[PartDraft] = []
+        self.roles: list[str] = []
+        self.shows_columns = False
+        self._follow()
+        finance.changed.connect(self._follow)
+
+    def _follow(self) -> None:
+        """Garde les réponses tant que c'est le même relevé, et les compare au livre d'aujourd'hui.
+
+        Le relire donne un nouvel objet à la place du précédent. En ouvrir un autre, l'enregistrer
+        ou l'oublier passe toujours par `None`.
+        """
+        statement, before = self._finance.statement, self.parts
+        if statement is self.statement:
+            for part in before:
+                part.choose_account(part.account)
+            return
+        self.statement = statement
+        self.parts, self.roles = [], []
+        if statement is not None:
+            self.parts = [
+                PartDraft(self._finance, rank, part) for rank, part in enumerate(statement.parts)
+            ]
+            self.roles = [column.role for column in statement.columns]
+        for part, old in zip(self.parts, before, strict=False):
+            part.answer_like(old)
+        # Si Iris n'a rien compris, la personne les choisit. Sinon, elles sont derrière un bouton.
+        self.shows_columns = not self.parts
+
+
 class PartDraft:
     """Un compte du relevé : où il va, et lesquelles de ses lignes sont gardées.
 
-    Une ligne sûre est gardée, sauf si la personne la décoche. Une ligne à vérifier ne l'est que si
-    elle la coche, ou dit dans quel sens va l'argent. Une ligne déjà enregistrée ne l'est jamais.
+    Une ligne sûre est gardée, sauf si la personne la désactive. Une ligne à vérifier ne l'est que
+    si elle l'active, ou dit dans quel sens va l'argent. Une ligne déjà enregistrée ne l'est jamais.
     """
 
     def __init__(self, finance: FinanceControls, rank: int, part: StatementPartItem) -> None:
@@ -51,12 +107,13 @@ class PartDraft:
             possible = linked or [account for account in possible if not account.bank_id]
         self.offered: Sequence[AccountItem] = possible
         self.name = self._first_name()
+        # Lignes activées ou non par la personne, et celles dont elle a dit que l'argent entre.
         self._choices: dict[int, bool] = {}
-        self._amounts: dict[int, Decimal] = {}
+        self._sides: dict[int, bool] = {}
         keys = [account.key for account in self.offered]
         usual = keys[0] if self.is_linked else finance.usual_account(rank)
         self._proposed = usual if usual in keys else UNANSWERED if keys else NEW_ACCOUNT
-        self.choose_account(self._proposed)
+        self._compare(self._proposed)
 
     def _first_name(self) -> str:
         """Nom proposé pour un nouveau compte : celui du relevé, sauf pour le tout premier."""
@@ -73,12 +130,17 @@ class PartDraft:
         Args:
             account: Son numéro, `NEW_ACCOUNT`, `LEFT_OUT`, ou `UNANSWERED`.
         """
+        before = self.account, self.known
+        self._compare(account)
+        self._keep_choices(self._choices, *before)
+
+    def _compare(self, account: str) -> None:
         self.account = account
         operations = self.part.operations
         known: Sequence[str] = [NEW] * len(operations)
         if account not in (UNANSWERED, LEFT_OUT):
             known = self._finance.compare(self._rank, account)
-        self.known = known
+        self.known = tuple(known)
         # Rang des lignes à vérifier, puis de celles qui sont sûres.
         self.to_check: list[int] = []
         self.sure: list[int] = []
@@ -90,38 +152,52 @@ class PartDraft:
         self._sure = frozenset(self.sure)
         self.saved = sum(answer == SAVED for answer in known)
 
-    def compare_again(self) -> bool:
-        """Compare à nouveau ses lignes au livre, qui a pu changer entre-temps.
+    def _keep_choices(
+        self, choices: Mapping[int, bool], account: str, known: Sequence[str]
+    ) -> None:
+        """Reprend les lignes activées ou non, quand le compte, le livre ou la lecture a changé.
 
-        Une banque connectée a peut-être apporté les mêmes : elles seraient comptées deux fois.
+        Une ligne activée qui est peut-être déjà enregistrée ici serait comptée deux fois : elle se
+        vérifie à nouveau.
 
-        Returns:
-            Vrai si l'une d'elles n'a plus la même réponse. Celle-là se vérifie à nouveau.
+        Args:
+            choices: Les réponses d'avant.
+            account: Le compte d'avant.
+            known: Ce qu'il savait alors de chaque ligne.
         """
-        before = self.known
-        self.choose_account(self.account)
-        changed = [
-            index
-            for index, (old, new) in enumerate(zip(before, self.known, strict=True))
-            if old != new
-        ]
-        for index in changed:
-            self._choices.pop(index, None)
-        return bool(changed)
+        self._choices = {
+            index: is_kept
+            for index, is_kept in choices.items()
+            if not is_kept
+            or self.known[index] == NEW
+            or (account, known[index]) == (self.account, self.known[index])
+        }
 
     def answer_like(self, before: PartDraft) -> None:
         """Reprend les réponses données avant une nouvelle lecture du même relevé.
 
-        Ses lignes ont peut-être changé d'ordre ou de montant : celles-là se vérifient à nouveau.
-
         Args:
-            before: Le même compte, à la lecture d'avant.
+            before: Le compte de même rang, à la lecture d'avant.
         """
-        same = (before.part.name, before.part.currency) == (self.part.name, self.part.currency)
-        if same:
+        if (before.part.name, before.part.currency) == (self.part.name, self.part.currency):
             self.name, self.currency = before.name, before.currency
             if before.account != before._proposed:
-                self.choose_account(before.account)
+                self._compare(before.account)
+        if before._lines() == self._lines():
+            # Sinon, elles ont changé de place ou de montant : elles se vérifient à nouveau.
+            self._sides = {
+                index: comes_in
+                for index, comes_in in before._sides.items()
+                if self.has_no_side(index)
+            }
+            self._keep_choices(before._choices, before.account, before.known)
+
+    def _lines(self) -> list[tuple[str, Decimal | None]]:
+        """De quoi reconnaître ses lignes. Pas le sens d'un montant : il dépend d'une réponse."""
+        return [
+            (operation.label, None if operation.amount is None else abs(operation.amount))
+            for operation in self.part.operations
+        ]
 
     # ─── Une ligne ────────────────────────────────────────────────────────────
 
@@ -131,7 +207,10 @@ class PartDraft:
         Args:
             index: Son rang.
         """
-        return self._amounts.get(index, self.part.operations[index].amount)
+        amount, comes_in = self.part.operations[index].amount, self._sides.get(index)
+        if amount is None or comes_in is None:
+            return amount
+        return amount.copy_abs() if comes_in else amount.copy_abs().copy_negate()
 
     def has_no_side(self, index: int) -> bool:
         """Vrai si le relevé ne dit pas si l'argent de cette ligne entre ou sort."""
@@ -140,7 +219,7 @@ class PartDraft:
 
     def asks_side(self, index: int) -> bool:
         """Vrai si, en plus, la personne ne l'a pas encore dit."""
-        return self.has_no_side(index) and index not in self._amounts
+        return self.has_no_side(index) and index not in self._sides
 
     def is_counted(self, index: int) -> bool:
         """Vrai si les totaux comptent cette ligne.
@@ -157,11 +236,8 @@ class PartDraft:
             index: Son rang.
             comes_in: Vrai s'il entre.
         """
-        amount = self.part.operations[index].amount
-        if amount is not None:
-            size = amount.copy_abs()
-            self._amounts[index] = size if comes_in else size.copy_negate()
-            self._choices[index] = True
+        self._sides[index] = comes_in
+        self._choices[index] = True
 
     def can_keep(self, index: int) -> bool:
         """Faux s'il manque son jour, son montant ou son sens."""
@@ -172,7 +248,7 @@ class PartDraft:
         return self.can_keep(index) and self._choices.get(index, index in self._sure)
 
     def keep(self, index: int, is_kept: bool) -> None:
-        """Coche ou décoche une ligne."""
+        """Active ou désactive une ligne."""
         self._choices[index] = is_kept
 
     # ─── Le résultat ──────────────────────────────────────────────────────────

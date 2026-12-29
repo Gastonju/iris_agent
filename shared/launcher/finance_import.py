@@ -13,7 +13,7 @@ from shared.bookkeeping import PartChoice
 from shared.i18n import long_date, tr
 from shared.launcher.dashboard import Figure, make_chart_card, make_figure_card, make_row
 from shared.launcher.finance_controls import BankStatementItem, FinanceControls
-from shared.launcher.finance_draft import LEFT_OUT, NEW_ACCOUNT, PartDraft
+from shared.launcher.finance_draft import LEFT_OUT, NEW_ACCOUNT, PartDraft, StatementDraft
 from shared.launcher.finance_page import (
     LONGEST_NAME,
     UNANSWERED,
@@ -87,30 +87,31 @@ class ImportPage(FinancePage):
     """Le relevé en cours de lecture, ce qui l'a empêchée, ou ce qu'Iris y a lu."""
 
     def __init__(
-        self, theme: Theme, finance: FinanceControls, on_saved: Callable[[], None]
+        self,
+        theme: Theme,
+        finance: FinanceControls,
+        draft: StatementDraft,
+        on_saved: Callable[[], None],
     ) -> None:
         """Construit la page.
 
         Args:
             theme: Thème actif.
             finance: Le module, qui a un fichier à lire ou à montrer.
+            draft: Les réponses déjà données sur ce relevé.
             on_saved: Appelé une fois le relevé enregistré.
         """
         super().__init__(theme, finance)
-        self._on_saved = on_saved
+        self._draft, self._on_saved = draft, on_saved
         self._statement: BankStatementItem | None = None
-        # Réponses déjà données : lire à nouveau le même relevé ne les fait pas perdre.
-        self._drafts: list[PartDraft] = []
         self._review: StatementReview | None = None
         self.refresh()
 
     def refresh(self) -> None:
         """Garde la vérification en cours tant que c'est le même relevé."""
-        statement = None if self._finance.is_reading_file else self._finance.statement
-        if statement is not None and statement == self._statement:
-            is_changed = [draft.compare_again() for draft in self._drafts]
-            if self._review is not None and any(is_changed):
-                self._review.show_again()
+        statement = None if self._finance.is_reading_file else self._draft.statement
+        if self._review is not None and statement is self._statement:
+            self._review.follow()
             return
         self._statement, self._review = statement, None
         super().refresh()
@@ -124,11 +125,9 @@ class ImportPage(FinancePage):
             return [] if problem is None else [self._problem(problem)]
         if not statement.columns and not statement.parts:
             return [self._problem(NOTHING_FOUND)]
-        drafts = [PartDraft(self._finance, rank, part) for rank, part in enumerate(statement.parts)]
-        for draft, before in zip(drafts, self._drafts, strict=False):
-            draft.answer_like(before)
-        self._drafts = drafts
-        self._review = StatementReview(self._theme, self._finance, statement, drafts, self._save)
+        self._review = StatementReview(
+            self._theme, self._finance, statement, self._draft, self._save
+        )
         return [self._review]
 
     def _problem(self, problem: str) -> QWidget:
@@ -153,7 +152,7 @@ class StatementReview(QWidget):
         theme: Theme,
         finance: FinanceControls,
         statement: BankStatementItem,
-        drafts: Sequence[PartDraft],
+        draft: StatementDraft,
         on_save: Callable[[Sequence[PartChoice]], None],
     ) -> None:
         """Construit la vérification. Rien n'est enregistré avant le clic.
@@ -162,16 +161,13 @@ class StatementReview(QWidget):
             theme: Thème actif.
             finance: Le module.
             statement: Le relevé lu.
-            drafts: Ce que la personne en décide, un par compte.
+            draft: Ce que la personne en décide.
             on_save: Appelé avec ses choix quand elle enregistre.
         """
         super().__init__()
         self._theme, self._finance, self._statement = theme, finance, statement
-        self._drafts, self._on_save = drafts, on_save
-        self._is_from_bank = any(draft.is_from_bank for draft in drafts)
-        self._roles = [column.role for column in statement.columns]
-        # Si Iris n'a rien compris, la personne les choisit. Sinon, elles sont derrière un bouton.
-        self._shows_columns = not drafts
+        self._draft, self._drafts, self._on_save = draft, draft.parts, on_save
+        self._is_from_bank = any(part.is_from_bank for part in draft.parts)
         self._layout = make_column(self)
         self._body = QWidget()
         self._layout.addWidget(self._body)
@@ -180,6 +176,7 @@ class StatementReview(QWidget):
     def show_again(self) -> None:
         """Refait la page, avec les réponses déjà données."""
         theme, body = self._theme, QWidget()
+        self._known = self._compared()
         self._column = make_column(body)
         title = tr("Vérifie ce qu'Iris a lu")
         self._column.addWidget(make_label(title, color=theme.slate_900, size=16, bold=True))
@@ -203,7 +200,7 @@ class StatementReview(QWidget):
         ]
         for card in self._cards:
             self._column.addWidget(card)
-        if self._shows_columns:
+        if self._draft.shows_columns:
             self._column.addWidget(self._columns())
         if self._drafts:
             # Au-dessus des lignes bien lues : il se voit sans dérouler tout le relevé.
@@ -213,6 +210,14 @@ class StatementReview(QWidget):
             if draft.sure:
                 self._column.addWidget(self._sure_lines(draft))
         self._body = swap_widget(self._layout, self._body, body)
+
+    def follow(self) -> None:
+        """Refait la page si le livre a changé : des lignes y sont peut-être déjà."""
+        if self._compared() != self._known:
+            self.show_again()
+
+    def _compared(self) -> list[tuple[str, ...]]:
+        return [draft.known for draft in self._drafts]
 
     def _update(self) -> None:
         """Recompte ce qui sera enregistré, sans refaire les lignes."""
@@ -323,7 +328,7 @@ class StatementReview(QWidget):
         for rank, column in enumerate(self._statement.columns):
             name = column.title or tr("Colonne {n}").format(n=rank + 1)
             choice = make_choice_button(
-                theme, roles, self._roles[rank], partial(self._choose_role, rank)
+                theme, roles, self._draft.roles[rank], partial(self._choose_role, rank)
             )
             choice.setAccessibleName(tr("Rôle de la colonne : {name}").format(name=name))
             layout.addWidget(make_line(theme))
@@ -337,11 +342,11 @@ class StatementReview(QWidget):
         return card
 
     def _choose_role(self, rank: int, role: str) -> None:
-        self._roles[rank] = role
+        self._draft.roles[rank] = role
 
     def _read_again(self) -> None:
         """Relit le relevé avec ces rôles, s'ils suffisent."""
-        roles = self._roles
+        roles = self._draft.roles
         twice = [role for role in roles if roles.count(role) > 1 and role not in _SHARED_ROLES]
         problem = ""
         if DAY not in roles or not {AMOUNT, DEBIT, CREDIT}.intersection(roles):
@@ -354,7 +359,7 @@ class StatementReview(QWidget):
             self._finance.choose_columns(tuple(roles))
 
     def _show_columns(self) -> None:
-        self._shows_columns = True
+        self._draft.shows_columns = True
         self.show_again()
 
     # ─── Enregistrer ──────────────────────────────────────────────────────────
@@ -393,7 +398,7 @@ class StatementReview(QWidget):
         save.setEnabled(not problem)
         save.clicked.connect(lambda: self._on_save([draft.choice() for draft in drafts]))
         buttons = [save, self._cancel()]
-        if self._statement.columns and not self._shows_columns:
+        if self._statement.columns and not self._draft.shows_columns:
             columns = quiet_button(theme, tr("Les colonnes ne vont pas ?"))
             columns.clicked.connect(self._show_columns)
             buttons.append(columns)
