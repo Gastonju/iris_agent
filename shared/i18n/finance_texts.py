@@ -193,6 +193,8 @@ FINANCE_TEXTS: dict[str, str] = {
         "you enter yourself. It shows the next date of each payment, at most 60 days ahead, and "
         "never pays anything for you."
     ),
+    "attendu depuis hier": "expected since yesterday",
+    "attendu depuis {n} jours": "expected {n} days ago",
     "{n} paiement": "{n} payment",
     "{n} paiements": "{n} payments",
     "sans compter {n} montant variable": "not counting {n} variable amount",
@@ -228,6 +230,8 @@ FINANCE_TEXTS: dict[str, str] = {
         "This date has already passed: choose one to come."
     ),
     "Prélèvements qu'Iris n'annonce plus": "Direct debits Iris no longer announces",
+    "vers le 1er du mois": "around the 1st of the month",
+    "vers le {n} du mois": "around day {n} of the month",
     "L'annoncer à nouveau": "Announce it again",
     # Comptes.
     "Tes comptes": "Your accounts",

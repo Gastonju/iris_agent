@@ -80,9 +80,11 @@ class UpcomingDue:
     """Un paiement attendu.
 
     Attributes:
-        key: Numéro de l'échéance entrée par la personne, ou marchand du prélèvement repéré.
+        key: Numéro de l'échéance entrée par la personne, ou « marchand|jour du mois|compte » du
+            prélèvement repéré.
         name: Son nom.
-        day: Jour attendu.
+        day: Jour attendu. Prévu un samedi, un paiement passe le lundi : ce jour peut donc être
+            passé, de quatre jours au plus.
         amount: Montant attendu, positif, `None` s'il n'est pas connu.
         currency: Sa devise.
         is_guessed: Vrai si Iris l'a repéré dans les opérations passées.

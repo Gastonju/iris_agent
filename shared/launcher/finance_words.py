@@ -278,6 +278,8 @@ def due_amount(amount: Decimal | None, currency: str) -> str:
 
 
 def when_text(day: date, today: date) -> str:
-    """Délai avant un jour à venir : « aujourd'hui », « demain », « dans 3 jours »."""
+    """Délai avant un paiement : « demain », « dans 3 jours », ou « attendu depuis 2 jours »."""
     days = (day - today).days
+    if days < 0:
+        return counted(-days, "attendu depuis hier", "attendu depuis {n} jours")
     return tr({0: "aujourd'hui", 1: "demain"}.get(days, "dans {n} jours")).format(n=days)

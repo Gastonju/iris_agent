@@ -191,7 +191,7 @@ class UpcomingDueItem(Protocol):
 
     @property
     def key(self) -> str:
-        """Numéro de l'échéance, ou marchand du prélèvement repéré."""
+        """Numéro de l'échéance, ou « marchand|jour du mois|compte » du prélèvement repéré."""
         ...
 
     @property
@@ -201,7 +201,7 @@ class UpcomingDueItem(Protocol):
 
     @property
     def day(self) -> date:
-        """Jour attendu."""
+        """Jour attendu. Il peut être passé de quelques jours, tant qu'aucune opération ne vient."""
         ...
 
     @property
@@ -598,7 +598,7 @@ class FinanceControls(ModuleControls, Protocol):
 
     @property
     def hidden_dues(self) -> Sequence[str]:
-        """Marchands dont le prélèvement n'est plus annoncé."""
+        """Prélèvements qui ne sont plus annoncés : leur clé, ou un marchand caché en entier."""
         ...
 
     def show_due(self, key: str) -> bool:

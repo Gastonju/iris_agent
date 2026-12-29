@@ -178,18 +178,18 @@ def remove_due(ledger: Ledger, key: str) -> Ledger:
     return replace(ledger, dues=dues)
 
 
-def hide_due(ledger: Ledger, merchant: str) -> Ledger:
+def hide_due(ledger: Ledger, key: str) -> Ledger:
     """N'annonce plus un prélèvement repéré dans les opérations passées."""
-    require(bool(merchant), "marchand vide")
-    if merchant in ledger.hidden_dues:
+    require(bool(key), "prélèvement vide")
+    if key in ledger.hidden_dues:
         return ledger
-    return replace(ledger, hidden_dues=(*ledger.hidden_dues, merchant))
+    return replace(ledger, hidden_dues=(*ledger.hidden_dues, key))
 
 
-def show_due(ledger: Ledger, merchant: str) -> Ledger:
+def show_due(ledger: Ledger, key: str) -> Ledger:
     """Annonce à nouveau un prélèvement caché par `hide_due`."""
-    require(merchant in ledger.hidden_dues, "marchand absent")
-    hidden = tuple(known for known in ledger.hidden_dues if known != merchant)
+    require(key in ledger.hidden_dues, "prélèvement absent")
+    hidden = tuple(known for known in ledger.hidden_dues if known != key)
     return replace(ledger, hidden_dues=hidden)
 
 

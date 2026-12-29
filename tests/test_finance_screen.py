@@ -992,6 +992,14 @@ class TestDues:
         said = shown_text(open_screen(two_months(upcoming=[too_late]), "Échéances"))
         assert "d'ici un mois" not in said and "29 janvier 2027" in said
 
+    def test_a_late_payment_is_still_expected(self) -> None:
+        """Prévu un samedi, il passe le lundi : d'ici là, il reste à payer."""
+        finance = two_months(upcoming=[replace(_RENT, day=date(2026, 12, 26))])
+        said = shown_text(open_screen(finance, "Échéances"))
+        assert "À payer d'ici un mois\n690,00 €\n1 paiement" in said
+        assert "LOYER\n26 décembre 2026 · attendu depuis 3 jours" in said
+        assert "LOYER\nattendu depuis 3 jours · 690,00 €" in shown_text(open_screen(finance))
+
     def test_a_guessed_payment_can_be_silenced(self, questions: Questions) -> None:
         finance = two_months(upcoming=[_RENT])
         screen = open_screen(finance, "Échéances")
@@ -1007,12 +1015,17 @@ class TestDues:
     def test_a_silenced_payment_can_come_back(self) -> None:
         finance = two_months()
         assert "n'annonce plus" not in shown_text(open_screen(finance, "Échéances"))
-        finance.hidden_dues = ["salle de sport", "loyer"]
+        # Deux contrats chez le même assureur, et un marchand caché en entier.
+        finance.hidden_dues = ["maif|1|main", "maif|12|main", "loyer"]
         screen = open_screen(finance, "Échéances")
-        assert "Prélèvements qu'Iris n'annonce plus\nSALLE DE SPORT\nLOYER" in shown_text(screen)
-        _press(named(screen, QPushButton, "L'annoncer à nouveau : salle de sport"))
-        assert finance.asked == [("show_due", "salle de sport")]
-        assert "SALLE DE SPORT" not in shown_text(screen) and "LOYER" in shown_text(screen)
+        assert (
+            "Prélèvements qu'Iris n'annonce plus\nMAIF\nvers le 1er du mois\nMAIF\n"
+            "vers le 12 du mois\nLOYER"
+        ) in shown_text(screen)
+        _press(named(screen, QPushButton, "L'annoncer à nouveau : maif vers le 12 du mois"))
+        assert finance.asked == [("show_due", "maif|12|main")]
+        assert "MAIF\nvers le 1er du mois\nLOYER" in shown_text(screen)
+        assert named(screen, QPushButton, "L'annoncer à nouveau : loyer").isEnabled()
 
     def test_adding_one(self) -> None:
         finance = two_months()
@@ -1274,6 +1287,12 @@ class TestHome:
         assert "690" not in told_text(card)
         _press(shown_button(card, "Voir"))
         assert opened == ["ouvert"]
+
+    def test_a_late_payment_is_still_announced(self) -> None:
+        late = replace(_RENT, day=TODAY - timedelta(days=1))
+        card = build_due_card(theme_manager.current, two_months(upcoming=[late]), print)
+        assert card is not None
+        assert shown_text(card) == "1 paiement à venir\nLOYER · attendu depuis hier"
 
     def test_several_payments_then_how_many_are_left(self) -> None:
         soon = [

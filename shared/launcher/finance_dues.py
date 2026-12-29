@@ -153,16 +153,18 @@ class DuesPage(FinancePage):
         """Les prélèvements que la personne a cachés : elle peut changer d'avis."""
         theme = self._theme
         card, layout = make_chart_card(theme, tr("Prélèvements qu'Iris n'annonce plus"))
-        for merchant in self._finance.hidden_dues:
+        for key in self._finance.hidden_dues:
+            # « marchand|jour|compte », ou un marchand seul.
+            merchant, _, rest = key.partition("|")
+            day = rest.partition("|")[0]
+            when = counted(int(day), "vers le 1er du mois", "vers le {n} du mois") if day else ""
             again = quiet_button(theme, tr("L'annoncer à nouveau"))
-            again.setAccessibleName(f"{again.text()} : {merchant}")
+            again.setAccessibleName(f"{again.text()} : {merchant} {when}".rstrip())
             again.clicked.connect(
-                lambda _=False, merchant=merchant: self._change(
-                    lambda: self._finance.show_due(merchant)
-                )
+                lambda _=False, key=key: self._change(lambda: self._finance.show_due(key))
             )
             layout.addWidget(make_line(theme))
-            layout.addWidget(make_entry(theme, merchant.upper(), "", "", [again]))
+            layout.addWidget(make_entry(theme, merchant.upper(), when, "", [again]))
         return card
 
     def _correct(self, due: DueItem) -> None:

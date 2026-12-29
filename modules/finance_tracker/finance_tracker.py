@@ -504,7 +504,7 @@ class FinanceTracker(QObject):
 
     @property
     def hidden_dues(self) -> tuple[str, ...]:
-        """Marchands dont le prélèvement n'est plus annoncé, à la demande de la personne."""
+        """Prélèvements que la personne a cachés, ou marchands qu'elle a cachés en entier."""
         return self.ledger.hidden_dues
 
     def show_due(self, key: str) -> bool:

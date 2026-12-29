@@ -77,7 +77,8 @@ class Ledger:
         corrections: Les catégories apprises.
         budgets: Une par catégorie et par devise, au plus.
         dues: Les échéances entrées à la main.
-        hidden_dues: Marchands dont Iris ne doit plus annoncer le prélèvement.
+        hidden_dues: Prélèvements qu'Iris ne doit plus annoncer (voir `UpcomingDue.key`), ou
+            marchands dont il ne doit plus en annoncer aucun.
         layouts: Dispositions des relevés déjà lus.
         links: Les banques connectées.
         refused: Opérations que la personne a effacées, ou pas voulu garder. La banque les redonne à

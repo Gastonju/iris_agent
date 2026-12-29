@@ -315,7 +315,7 @@ def build_due_card(
     if finance.status is ModuleStatus.PAUSED:
         return None
     today = finance.today
-    soon = [due for due in finance.upcoming if today <= due.day <= today + _SOON]
+    soon = [due for due in finance.upcoming if due.day <= today + _SOON]
     if not soon:
         return None
     card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)

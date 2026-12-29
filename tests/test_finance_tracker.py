@@ -495,6 +495,8 @@ def test_a_direct_debit_can_be_silenced(desk: Desk) -> None:
     assert finance.hide_due(finance.upcoming[0].key)
     assert finance.upcoming == ()
     (hidden,) = finance.hidden_dues
+    # L'écran y lit le nom du marchand, et le jour.
+    assert hidden == "salle de sport|5|main"
     assert finance.show_due(hidden)
     assert (len(finance.upcoming), finance.hidden_dues) == (1, ())
 
