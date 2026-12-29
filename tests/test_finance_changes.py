@@ -410,9 +410,9 @@ def test_nothing_proves_where_a_first_statement_goes() -> None:
 
 
 def test_the_number_written_by_the_bank_is_a_proof() -> None:
-    known = _with(replace(_TWIN, statement_name="FR-2"))
-    assert find_account(known, replace(_PART, name="FR-2")) == "twin"
-    dollars = replace(_PART, name="FR-2", currency="USD")
+    known = _with(replace(_TWIN, statement_name="N° 00087654321"))
+    assert find_account(known, replace(_PART, name="N° 00087654321")) == "twin"
+    dollars = replace(_PART, name="N° 00087654321", currency="USD")
     assert find_account(known, dollars) == ""
 
 
@@ -425,8 +425,8 @@ def test_known_operations_are_a_proof_unless_the_number_says_otherwise() -> None
     # Une seule ligne connue sur trois jours communs : un même virement vers deux livrets.
     other = tuple(replace(line, label="AUTRE", amount=_D("-77")) for line in lines[1:])
     assert find_account(_LEDGER, StatementPart("", "EUR", (lines[0], *other))) == ""
-    numbered = replace(_LEDGER, accounts=(replace(MAIN, statement_name="FR-1"), SAVINGS))
-    assert find_account(numbered, replace(part, name="FR-9")) == ""
+    numbered = replace(_LEDGER, accounts=(replace(MAIN, statement_name="N° 00012345678"), SAVINGS))
+    assert find_account(numbered, replace(part, name="N° 00087654321")) == ""
 
 
 def test_a_balance_that_follows_to_the_cent_is_a_proof() -> None:

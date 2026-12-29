@@ -24,6 +24,7 @@ from modules.finance_tracker.entities.bank_statement import (
     LineDoubt,
     StatementPart,
 )
+from modules.finance_tracker.use_cases.account_titles import name_accounts, titles_in
 from modules.finance_tracker.use_cases.check_balance import (
     Step,
     Verdict,
@@ -177,16 +178,20 @@ def _cells(table: Table, roles: Roles, *wanted: ColumnRole) -> list[Cell]:
 
 
 def _read_all(
-    tables: Iterable[Table], main: Table, layout: Layout, today: date
+    tables: Sequence[Table], main: Table, layout: Layout, today: date
 ) -> list[tuple[Surroundings, Lines]]:
     """Lit tous les tableaux, avec les colonnes du principal si leurs intitulés sont les mêmes."""
     read, month_first = [], bool(layout.month_first)
     main_titles = [simple_text(str(title)) for title in main.titles]
-    for table in tables:
+    texts = [read_surroundings(table.before, Habits(month_first=month_first)) for table in tables]
+    names = name_accounts(
+        [around.name for around in texts], [titles_in(table.before) for table in tables]
+    )
+    for table, text, name in zip(tables, texts, names, strict=True):
         is_alike = [simple_text(str(title)) for title in table.titles] == main_titles
         roles = layout.roles if is_alike else find_roles(table.titles, table.rows)
         if is_understood(roles):
-            around = read_surroundings(table.before, Habits(month_first=month_first))
+            around = replace(text, name=name)
             lines = read_lines(table, roles, month_first, around, layout.currency, today)
             read.append((around, lines))
     return read

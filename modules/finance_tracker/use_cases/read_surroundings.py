@@ -135,6 +135,9 @@ _IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b")
 _NUMBER_OF_ACCOUNT = re.compile(r"(?:[\dXx*•]{2,}[ .-]?){2,}")
 _PART_OF_A_NUMBER = re.compile(r"[A-Z*•-]*\d[A-Z\d*•-]*|[*•]+")
 _LEAST_DIGITS_OF_ACCOUNT = 4
+_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+# « 5150,00 », « 1 645,90 » : pas des numéros. « 123.456.789 » et « 230-123456.01 » en sont.
+_SUM = re.compile(r"(?<!\d)(?<!\d-)(?:\d{1,3}(?:[\s'’.,]\d{3}){1,4}|\d{1,12})[.,]\d{2}(?![\d.,])")
 # « - 1 234 567,89 euros » tient dedans. Au-delà, un texte absurde prendrait des secondes.
 _LONGEST_SUM = 40
 _A_MONTH = r"([^\W\d_]{3,10})\.?"
@@ -225,7 +228,7 @@ def kind_of_line(text: str, is_dated: bool) -> LineKind | None:
     Returns:
         `None` pour une opération.
     """
-    without_date = _without_dates(text)
+    without_date = without_dates(text)
     named = [word for word in _words_of(without_date) if not word.isdigit()]
     words = set(named)
     if words & _TURNOVERS and words <= _TURNOVERS | _IN_A_TOTAL:
@@ -290,20 +293,32 @@ def name_in(line: Row, habits: Habits) -> str:
             continue
         # « Compte de dépôt n° 12345678901 », ou « Numéro de compte » puis « 1234567X020 ».
         for candidate in (text, *map(read_text, line[at + 1 : at + 2])):
-            if read_day(candidate, habits) is None and _has_a_number(candidate):
+            if read_day(candidate, habits) is None and has_a_number(candidate):
                 return candidate.strip(" :;")
     if balance_by_a_number(line, habits) is None:
         return ""
     return next(filter(_is_a_number_of_account, map(read_text, line)), "")
 
 
-def _has_a_number(text: str) -> bool:
-    number = _IBAN.search(text) or _NUMBER_OF_ACCOUNT.search(_DATE.sub(" ", text))
+def has_a_number(name: str) -> bool:
+    """Vrai si le nom d'un compte a son numéro. « Compte courant 2026 » n'en a pas.
+
+    Ni un jour, ni une année, ni une somme n'en est un.
+
+    Args:
+        name: « Compte n° 00012345678 », un IBAN, « Livret A »…
+    """
+    others = _YEAR.sub(" ", _SUM.sub(" ", _DATE.sub(" ", name)))
+    number = _IBAN.search(name) or _NUMBER_OF_ACCOUNT.search(others)
     return number is not None and sum(map(str.isdigit, number[0])) >= _LEAST_DIGITS_OF_ACCOUNT
 
 
-def _without_dates(text: str) -> str:
-    """Un texte sans ses dates. « 12 factures 2026 » n'en est pas une."""
+def without_dates(text: str) -> str:
+    """Un texte sans ses dates. « 12 factures 2026 » n'en est pas une.
+
+    Args:
+        text: « Solde au 1er décembre 2026 »…
+    """
     return _DATE.sub(lambda found: " " if _is_a_date(found) else found[0], text)
 
 
@@ -382,7 +397,7 @@ def balance_by_a_number(line: Row, habits: Habits) -> WrittenBalance | None:
 
 def _is_a_number_of_account(text: str) -> bool:
     """Vrai pour « 0001234X020 », « ****0123 » ou un IBAN, faux pour « 1 234,56 »."""
-    return all(map(_PART_OF_A_NUMBER.fullmatch, text.split())) and _has_a_number(text)
+    return all(map(_PART_OF_A_NUMBER.fullmatch, text.split())) and has_a_number(text)
 
 
 def balance_in(line: Row, habits: Habits, usual_day: date | None) -> WrittenBalance | None:
@@ -400,7 +415,7 @@ def balance_in(line: Row, habits: Habits, usual_day: date | None) -> WrittenBala
         if kind is None or "francs" in words:
             continue
         after = line[at + 1 :]
-        written = _SUM_AT_THE_END.search(_without_dates(text)[-_LONGEST_SUM:])
+        written = _SUM_AT_THE_END.search(without_dates(text)[-_LONGEST_SUM:])
         amounts = [read_sum(cell, habits) for cell in after if read_day(cell, habits) is None]
         amount = read_sum(written[0], habits) if written else None
         amount = next((found for found in (amount, *amounts) if found is not None), None)

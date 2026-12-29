@@ -25,6 +25,7 @@ from modules.finance_tracker.use_cases.edit_ledger import (
 )
 from modules.finance_tracker.use_cases.known_days import add_known_days
 from modules.finance_tracker.use_cases.match_operations import match_operations
+from modules.finance_tracker.use_cases.read_surroundings import has_a_number
 from shared.bookkeeping import PartChoice
 from shared.clean_text import one_line
 from shared.typed_json import LONGEST_TEXT, require
@@ -185,10 +186,10 @@ def find_account(ledger: Ledger, part: StatementPart) -> str:
         possible = [account for account in possible if not account.bank_id]
     elif part.name:
         named = [account.key for account in possible if account.statement_name == part.name]
-        if len(named) == 1:
+        # Deux banques ont chacune un « Livret A » : sans numéro, un nom ne prouve rien.
+        if len(named) == 1 and has_a_number(part.name):
             return named[0]
-        # Un autre numéro est écrit dans ses relevés : ce n'est pas lui.
-        possible = [account for account in possible if not account.statement_name]
+        possible = [account for account in possible if _may_be(account.statement_name, part.name)]
     known = [account.key for account in possible if _knows_most_of(ledger, part, account.key)]
     if known:
         return known[0] if len(known) == 1 else ""
@@ -199,6 +200,11 @@ def find_account(ledger: Ledger, part: StatementPart) -> str:
         if opening and opening[0] == account.balance and _is_before(account.balance_day, opening[1])
     ]
     return following[0] if len(following) == 1 else ""
+
+
+def _may_be(written: str, name: str) -> bool:
+    """Faux si deux relevés nomment deux comptes. Un numéro et un nom ne se comparent pas."""
+    return written in ("", name) or has_a_number(written) is not has_a_number(name)
 
 
 def _knows_most_of(ledger: Ledger, part: StatementPart, account: str) -> bool:
@@ -253,7 +259,8 @@ def _open_account(
         require(linked is None or linked.key == account.key, "compte déjà relié ailleurs")
         require(account.bank_id in ("", *part.bank_ids), "compte relié à un autre")
         account = replace(account, bank_id=part.bank_ids[0])
-    elif part.name:
+    elif part.name and (has_a_number(part.name) or not has_a_number(account.statement_name)):
+        # Un nom prouve moins qu'un numéro : il ne prend jamais sa place.
         account = replace(account, statement_name=one_line(part.name, LONGEST_TEXT))
     day = part.closing_day or max((line.day for line in part.operations if line.day), default=None)
     # Un vieux relevé lu après coup ne remplace pas un solde plus récent.

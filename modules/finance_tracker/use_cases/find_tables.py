@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from modules.finance_tracker.entities.bank_statement import ColumnRole
+from modules.finance_tracker.use_cases.account_titles import title_in, titles_in
 from modules.finance_tracker.use_cases.column_contents import MONEY, Row
 from modules.finance_tracker.use_cases.column_titles import TITLES, VALUE_DAY
 from modules.finance_tracker.use_cases.find_columns import find_roles, is_understood
@@ -66,8 +67,8 @@ def find_tables(rows: Sequence[Row]) -> list[Table]:
         return _find_unknown_table(rows)
     tables, start = [], 0
     for at, following in zip(heads, [*heads[1:], len(rows)], strict=True):
-        end = _end_of_table(rows, at + 1, following)
         before = rows[max(start, at - _MOST_ROWS_AROUND) : at]
+        end = _end_of_table(rows, at + 1, following, titles_in(before))
         tables.append(Table(rows[at], rows[at + 1 : end], before))
         start = end
     return tables
@@ -87,11 +88,17 @@ def _is_a_head(row: Row) -> bool:
     return is_understood(find_roles(row, ()))
 
 
-def _end_of_table(rows: Sequence[Row], start: int, following: int) -> int:
-    """Où finit un tableau : à un autre tableau, ou au nom du compte du tableau suivant.
+def _end_of_table(rows: Sequence[Row], start: int, following: int, titles: Sequence[str]) -> int:
+    """Où finit un tableau : à un autre tableau, ou au nom d'un autre compte.
 
     Jamais avant la dernière ligne qui a un jour et une somme : une opération perdue ne se verrait
     pas, alors qu'une ligne de trop se voit.
+
+    Args:
+        rows: Toutes les lignes du fichier.
+        start: Rang de sa première ligne.
+        following: Rang des intitulés du suivant, ou nombre de lignes s'il est le dernier.
+        titles: Noms de comptes écrits au-dessus de lui.
     """
     lines = range(following - 1, start - 1, -1)
     last = next((at for at in lines if _day_column_of(rows[at]) is not None), start - 1)
@@ -101,8 +108,14 @@ def _end_of_table(rows: Sequence[Row], start: int, following: int) -> int:
         if not filled:
             is_after_a_gap = True
             continue
-        names_the_next = following < len(rows) and len(filled) <= 2 and name_in(filled, _HABITS)
-        if names_the_next or _are_other_titles(filled, is_after_a_gap):
+        is_last = following == len(rows)
+        names_the_next = not is_last and len(filled) <= 2 and name_in(filled, _HABITS)
+        # Sous une opération, « Livret A » dans la colonne du libellé en est la suite.
+        title = title_in(filled) if is_after_a_gap or rows[at][0] != "" else ""
+        # « Livret A », puis son seul solde : le compte du dessus n'a pas cet argent.
+        is_the_same = is_last and simple_text(title) in map(simple_text, titles)
+        names_another = title and not is_the_same
+        if names_the_next or names_another or _are_other_titles(filled, is_after_a_gap):
             return at
         is_after_a_gap = False
     return following
