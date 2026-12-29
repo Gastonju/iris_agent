@@ -61,6 +61,12 @@ IN_DOLLARS = """Date;Libellé;Montant
 QUIET_SAVINGS = """Date;Libellé;Montant EUR
 28/12/2026;Solde final;812,30
 """
+# Une carte par ligne : Iris ne devine pas que ce sont celles de la personne.
+MANY_CARDS = """Carte;Date;Libellé;Montant EUR
+Carte bleue;13/11/2026;GARAGE VULCAIN;-80,50
+Carte verte;14/11/2026;HOTEL DES TILLEULS;-120,00
+Carte rouge;15/11/2026;LIBRAIRIE DU PORT;-12,90
+"""
 # Les deux dernières n'ont pas encore de solde.
 LATE_BALANCE = """Date;Libellé;Montant;Solde
 05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00;1400,00
@@ -221,6 +227,36 @@ class TestAnswersLast:
         _press(desk, window, "Enregistrer 2 opérations")
         amounts = [line.amount for line in finance.ledger.operations]
         assert amounts == [Decimal("-600.00"), Decimal("-51.50")]
+
+    def test_another_reading_is_compared_with_what_is_saved(self, desk: Desk) -> None:
+        """Lues le 3 avril puis le 4 mars : ce ne sont plus les mêmes opérations."""
+        saved = [
+            operation(day, label, amount)
+            for day, label, amount in (
+                (date(2026, 3, 4), "CARTE GARAGE VULCAIN", "-4"),
+                (date(2026, 5, 6), "CARTE BOULANGERIE DU PORT", "-15"),
+                (date(2026, 7, 8), "PRLV LOYER RESIDENCE DES PINS", "-90"),
+            )
+        ]
+        finance = desk.open(ledger(*saved))
+        window = _open(finance)
+        desk.give(finance, ASKS_DAYS)
+        pick(window, "Compte", "Compte courant (EUR)")
+        _press(desk, window, "Le 3 avril")
+        assert "3 lignes bien lues" in shown_text(window)
+        _press(desk, window, "Le 4 mars")
+        assert "Tu as déjà tout ce relevé : rien à ajouter." in shown_text(window)
+
+    def test_a_new_reading_may_find_other_accounts(self, desk: Desk) -> None:
+        finance = desk.open()
+        window = _open(finance)
+        desk.give(finance, MANY_CARDS)
+        assert "3 lignes bien lues" in shown_text(window)
+        _press(desk, window, "Iris a mal lu ?")
+        pick(window, "Rôle de la colonne : Carte", "Nom ou numéro du compte")
+        _press(desk, window, "Lire avec ces colonnes")
+        for card in ("Carte bleue", "Carte verte", "Carte rouge"):
+            assert f"{card} · 1 ligne bien lue" in shown_text(window)
 
     def test_other_columns_ask_everything_again(self, desk: Desk) -> None:
         """Le libellé n'est plus le même : une réponse irait à la mauvaise ligne."""
