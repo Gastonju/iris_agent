@@ -416,6 +416,7 @@ def test_a_request_moves_an_opened_booking(make_bench: MakeBench) -> None:
     assert heard == ["C'est corrigé."]
     bench.actions.finish(step_id)
     assert [event.starts for event in bench.diary.events] == [datetime(2027, 1, 1, 21)]
+    assert not bench.step(step_id).is_corrected
 
 
 @pytest.mark.parametrize(
@@ -543,6 +544,15 @@ def test_the_request_goes_away_with_its_cards(make_bench: MakeBench) -> None:
     bench.ask()
     bench.actions.drop(bench.actions.steps[0].id)
     assert bench.actions.request == "demande"
+
+
+def test_a_request_that_only_takes_a_card_away_is_shown_too(make_bench: MakeBench) -> None:
+    """Elle explique « Retiré », tant que la fiche peut revenir."""
+    bench = make_bench(Reading((None,)))
+    bench.actions.add(TABLE)
+    bench.ask("laisse tomber la table")
+    assert bench.actions.dropped == (TABLE,)
+    assert bench.actions.request == "laisse tomber la table"
 
 
 def test_a_click_on_a_card_the_ai_just_changed_does_nothing(make_bench: MakeBench) -> None:
