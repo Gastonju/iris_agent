@@ -233,8 +233,7 @@ def main() -> int:
     night.attempt(sources.FRENCH_ACCOUNTS, lambda report: _update_french_accounts(night, report))
     _update_america(night)
     rates = _read_rates(night)
-    _update_ideas(night, rates)
-    _update_news(night, _update_trends(night, rates))
+    measured = _update_trends(night, rates)
     _update_economy(night)
     night.attempt(sources.ESMA_SECURITIES, lambda report: _update_securities(night, report))
     night.attempt(
@@ -243,6 +242,9 @@ def main() -> int:
     )
     # Les actions étrangères se trouvent dans la liste des titres, et leur cours dans l'historique.
     _update_company_files(night, rates)
+    # Le prix d'une idée est celui de sa fiche, et la presse suit les idées du jour.
+    _update_ideas(night, rates)
+    _update_news(night, measured)
     night.attempt(sources.SEC_INSIDERS, lambda report: _update_insiders(night, report))
     night.attempt(sources.SEC_HOLDERS, lambda report: _update_holders(night, report))
     night.attempt(sources.SEC_FUNDS, lambda report: _update_fund_contents(night, report))
