@@ -75,7 +75,7 @@ def _press(screen: FinanceScreen, text: str) -> None:
 
 
 def _tick(screen: FinanceScreen, label: str) -> None:
-    """Coche ou décoche une ligne."""
+    """Active ou désactive une ligne."""
     switch = named(screen, ToggleSwitch, f"Garder {label}")
     QTest.mouseClick(switch, Qt.MouseButton.LeftButton)
 
@@ -305,7 +305,9 @@ class TestLines:
 
     def test_the_lines_read_well_are_kept_unless_the_person_says_no(self) -> None:
         screen = _review(statement(THREE))
-        assert "3 lignes bien lues" in shown_text(screen)
+        said = shown_text(screen)
+        assert "3 lignes bien lues" in said
+        assert "Elles seront enregistrées. Désactive celles dont tu ne veux pas." in said
         _tick(screen, "CINEMA")
         assert _save_button(screen).text() == "Enregistrer 2 opérations"
         _tick(screen, "REMBOURSEMENT")
@@ -314,6 +316,8 @@ class TestLines:
 
     def test_nothing_kept_means_nothing_to_save(self) -> None:
         screen = _review(statement(part(BAKERY)))
+        said = shown_text(screen)
+        assert "Elle sera enregistrée. Désactive-la si tu n'en veux pas." in said
         _tick(screen, "BOULANGERIE")
         assert finance_import.NOTHING_KEPT in shown_text(screen)
         assert not _save_button(screen).isEnabled()
@@ -325,38 +329,136 @@ class TestLines:
         said = shown_text(screen)
         assert said.index("1 ligne à vérifier") < said.index("1 ligne bien lue")
         assert f"GARAGE\n6 décembre 2026\n−1 234,00 €\n{DOUBT_TEXTS[doubt]}" in said
-        assert "1 ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée." in said
+        assert "Compare avec ton relevé, et active-la si elle est juste." in said
+        assert "1 ligne à vérifier est sans réponse : elle ne sera pas enregistrée." in said
         assert _save_button(screen).text() == "Enregistrer 1 opération"
         _tick(screen, "GARAGE")
-        assert "n'est pas cochée" not in shown_text(screen)
+        said = shown_text(screen)
+        # La raison reste : la personne peut encore changer d'avis.
+        assert "1 ligne vérifiée" in said and DOUBT_TEXTS[doubt] in said
+        assert "à vérifier" not in said and "sans réponse" not in said
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-1234.00")}
+
+    def test_only_the_lines_without_an_answer_are_left_to_check(self) -> None:
+        lines = [
+            found(date(2026, 12, 6), name, "80.50", LineDoubt.NO_SIGN)
+            for name in ("GARAGE", "HOTEL", "LIBRAIRIE")
+        ]
+        later = found(date(2027, 1, 2), "PLUS TARD", "-5.00", LineDoubt.LATER)
+        screen = _review(statement(part(*lines, later)))
+        said = shown_text(screen)
+        assert "4 lignes à vérifier" in said.splitlines()
+        assert "4 lignes à vérifier sont sans réponse : elles ne seront pas enregistrées." in said
+        _press(screen, "L'argent sort")
+        said = shown_text(screen)
+        assert "3 lignes à vérifier" in said.splitlines() and "3 lignes à vérifier sont" in said
+        assert said.count(DOUBT_TEXTS["no_sign"]) == 2
+        _press(screen, "Tout cet argent sort")
+        said = shown_text(screen)
+        assert "1 ligne à vérifier" in said.splitlines() and "1 ligne à vérifier est" in said
+        assert DOUBT_TEXTS["no_sign"] not in said
+        # Activée puis désactivée : c'est aussi une réponse.
+        _tick(screen, "PLUS TARD")
+        _tick(screen, "PLUS TARD")
+        said = shown_text(screen)
+        assert "4 lignes vérifiées" in said and "à vérifier" not in said
+        assert "sans réponse" not in said
+        # Les réponses se voient encore, et peuvent changer.
+        assert button_texts(screen).count("L'argent sort") == len(lines)
+        assert _save_button(screen).text() == "Enregistrer 3 opérations"
+
+    @pytest.mark.parametrize(
+        ("doubts", "advice"),
+        [
+            ([LineDoubt.LATER], "Compare avec ton relevé, et active-la si elle est juste."),
+            (
+                [LineDoubt.LATER, LineDoubt.STATUS],
+                "Compare avec ton relevé, et active celles qui sont justes.",
+            ),
+            ([LineDoubt.NO_SIGN], "Dis si cet argent entre ou sort."),
+            (
+                [LineDoubt.NO_SIGN, LineDoubt.LATER, LineDoubt.STATUS],
+                "Dis si cet argent entre ou sort. Compare avec ton relevé, et active celles qui "
+                "sont justes.",
+            ),
+        ],
+        ids=["une à activer", "à activer", "sans sens", "les deux"],
+    )
+    def test_the_advice_says_what_can_really_be_done(
+        self, doubts: list[LineDoubt], advice: str
+    ) -> None:
+        lines = [
+            found(date(2026, 12, 6), f"L{at}", "8.50", doubt) for at, doubt in enumerate(doubts)
+        ]
+        assert advice in shown_text(_review(statement(part(*lines)))).splitlines()
+
+    def test_each_account_has_its_own_lines_to_check(self) -> None:
+        later = found(date(2027, 1, 2), "PLUS TARD", "-5.00", LineDoubt.LATER)
+        read = statement(
+            part(BAKERY, later, name="Courant"), part(REFUND, later, currency="USD", name="")
+        )
+        said = shown_text(_review(read)).splitlines()
+        for title in ("Courant · 1 ligne à vérifier", "USD · 1 ligne à vérifier"):
+            assert title in said
+        assert "Courant · 1 ligne bien lue" in said and "USD · 1 ligne bien lue" in said
 
     def test_a_balance_does_not_swell_the_totals(self) -> None:
         balance = found(date(2026, 12, 31), "SOLDE", "1250.40", LineDoubt.BALANCE)
         screen = _review(statement(part(BAKERY, balance)))
         said = shown_text(screen)
         assert "Opérations\n1\n" in said and "Argent entré\n0,00 €" in said
+        assert "1 ligne n'est pas comptée ici : c'est peut-être un solde." in said
         assert DOUBT_TEXTS["balance"] in said
         assert _save_button(screen).text() == "Enregistrer 1 opération"
         # C'était bien une opération : elle compte comme les autres.
         _tick(screen, "SOLDE")
         said = shown_text(screen)
         assert "Opérations\n2\n" in said and "Argent entré\n+1 250,40 €" in said
+        assert "comptée ici" not in said
+
+    def test_a_balance_saved_as_an_operation_counts_like_the_others(self) -> None:
+        """La personne l'avait activée la fois d'avant."""
+        finance = two_months()
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("new", "saved", "new")
+        lines = [found(date(2026, 12, 31), "SOLDE", "50.00", LineDoubt.BALANCE)] * 2
+        said = shown_text(_review(statement(part(BAKERY, *lines)), finance))
+        assert "Opérations\n2\n" in said and "Argent entré\n+50,00 €" in said
+        assert "1 ligne n'est pas comptée ici" in said
 
     def test_a_line_perhaps_already_saved_waits_too(self) -> None:
         finance = two_months()
         finance.usual[0] = "main"
-        for known in ("maybe", "refused"):
-            finance.known[0, "main"] = ("new", known, "new")
-            screen = _review(statement(THREE), finance)
-            assert finance_words.KNOWN_TEXTS[known] in shown_text(screen)
-            assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 2: Decimal("42.10")}
+        finance.known[0, "main"] = ("new", "maybe", "new")
+        screen = _review(statement(THREE), finance)
+        said = shown_text(screen)
+        assert finance_words.KNOWN_TEXTS["maybe"] in said
+        assert "1 ligne à vérifier est sans réponse" in said
+        assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 2: Decimal("42.10")}
 
-    def test_a_line_left_out_before_can_be_kept_this_time(self) -> None:
+    def test_a_new_word_about_saved_lines_is_enough(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Le module peut apprendre une autre réponse : son texte suffit à l'écran."""
+        monkeypatch.setitem(finance_words.KNOWN_TEXTS, "moved", "Cette opération a changé.")
+        finance = two_months()
+        finance.usual[0] = "main"
+        finance.known[0, "main"] = ("new", "moved", "new")
+        screen = _review(statement(THREE), finance)
+        said = shown_text(screen)
+        assert "CINEMA\n4 décembre 2026\n−9,00 €\nCette opération a changé." in said
+        assert "1 ligne à vérifier est sans réponse" in said
+        assert not named(screen, ToggleSwitch, "Garder CINEMA").isChecked()
+
+    def test_a_line_left_out_before_is_not_to_check_again(self) -> None:
         finance = two_months()
         finance.usual[0] = "main"
         finance.known[0, "main"] = ("new", "refused", "saved")
         screen = _review(statement(THREE), finance)
+        said = shown_text(screen)
+        assert "à vérifier" not in said and "sans réponse" not in said
+        assert said.index("1 ligne bien lue") < said.index("1 ligne déjà écartée")
+        assert finance_words.KNOWN_TEXTS["refused"] in said
+        assert _save_button(screen).text() == "Enregistrer 1 opération"
+        # Mais elle peut être gardée cette fois.
         _tick(screen, "CINEMA")
         assert _saved(screen)[0].kept == {0: Decimal("-3.20"), 1: Decimal("-9.00")}
 
@@ -365,6 +467,8 @@ class TestLines:
         no_amount = found(date(2026, 12, 7), "", None, LineDoubt.NO_AMOUNT)
         screen = _review(statement(part(BAKERY, no_day, no_amount)))
         said = shown_text(screen)
+        assert "2 lignes illisibles" in said.splitlines() and "à vérifier" not in said
+        assert "2 lignes illisibles ne seront pas enregistrées." in said
         assert f"PEAGE\ndate illisible\n−7,00 €\n{DOUBT_TEXTS['no_day']}" in said
         assert (
             f"Sans libellé\n7 décembre 2026\nmontant illisible\n{DOUBT_TEXTS['no_amount']}" in said
@@ -405,7 +509,9 @@ class TestLines:
         ]
         screen = _review(statement(part(*lines)))
         assert not _save_button(screen).isEnabled()
+        assert not shown_button(screen, f"Tout cet argent {text}").isChecked()
         _press(screen, f"Tout cet argent {text}")
+        assert shown_button(screen, f"Tout cet argent {text}").isChecked()
         kept = {0: sign * Decimal("80.50"), 1: sign * Decimal("120.00")}
         assert _saved(screen)[0].kept == kept
 
@@ -428,7 +534,7 @@ class TestLines:
         assert button_texts(screen).count("L'argent sort") == ROWS_SHOWN
         _tick(screen, "L3")
         said = shown_text(screen)
-        assert "3 000 lignes à vérifier ne sont pas cochées" in said
+        assert "3 000 lignes à vérifier sont sans réponse" in said
         kept = _saved(screen)[0].kept
         assert set(kept) == set(range(3000)) - {3}
 
@@ -603,7 +709,7 @@ class TestSaving:
         finance.changed.emit()
         said = shown_text(screen)
         assert finance_words.KNOWN_TEXTS["maybe"] in said and "REMBOURSEMENT" not in said
-        # Décoché avant, le cinéma l'est encore ; la boulangerie, elle, attend une réponse.
+        # Désactivé avant, le cinéma l'est encore ; la boulangerie, elle, attend une réponse.
         assert not named(screen, ToggleSwitch, "Garder CINEMA").isChecked()
         assert not named(screen, ToggleSwitch, "Garder BOULANGERIE").isChecked()
         _tick(screen, "CINEMA")

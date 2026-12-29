@@ -120,7 +120,7 @@ NEW, SAVED, MAYBE, REFUSED = "new", "saved", "maybe", "refused"
 # Pourquoi une ligne lisible n'est quand même pas gardée d'office.
 KNOWN_TEXTS = {
     MAYBE: (
-        "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
+        "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
         "seulement si c'en est une autre."
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
@@ -135,8 +135,8 @@ CHECK_TEXTS = {
         "Compare avec ton relevé."
     ),
     IMPOSSIBLE: (
-        "Impossible à vérifier : ce relevé ne donne pas à la fois son solde de départ et son solde "
-        "d'arrivée. Compare toi-même ces totaux avec ceux de ta banque."
+        "Ce relevé ne donne pas à la fois son solde de départ et son solde d'arrivée. Compare "
+        "toi-même ces totaux avec ceux de ta banque."
     ),
 }
 

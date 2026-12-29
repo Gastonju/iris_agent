@@ -435,7 +435,7 @@ class TestReview:
     def test_keeping_nothing_is_an_answer(self) -> None:
         followed = Account("main", "Compte courant", "EUR", bank_id="a1")
         screen, finance = _review(_from_bank(_LATER), accounts=(followed,))
-        assert "1 ligne à vérifier n'est pas cochée : Iris ne te la montrera plus." in shown_text(
+        assert "1 ligne à vérifier est sans réponse : Iris ne te la montrera plus." in shown_text(
             screen
         )
         _press(screen, "Terminer")

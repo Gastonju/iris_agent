@@ -7,12 +7,12 @@ qu'ici.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QMenu, QPushButton
 
@@ -28,7 +28,7 @@ from shared.launcher import finance_words
 from shared.launcher.holdings_form import REFUSED
 from shared.launcher.home_window import SCREEN_HOME, HomeWindow
 from shared.launcher.module_catalog import FINANCE_TRACKER_KEY
-from shared.launcher.widgets import ToggleSwitch
+from shared.launcher.widgets import ToggleSwitch, scroll_area_of
 from shared.ui_theme.theme import theme_manager
 from tests._finance import TODAY, found, ledger, operation
 from tests._finance_desk import Desk
@@ -281,6 +281,32 @@ class TestDestination:
         _press(desk, window, "Annuler")
         assert finance.statement is None and "GARAGE VULCAIN" not in shown_text(window)
         assert "Vois où part ton argent" in shown_text(window)
+
+
+# ─── Les lignes ───────────────────────────────────────────────────────────────
+
+
+class TestLines:
+    """Répondre pour chaque ligne, puis enregistrer sans chercher le bouton."""
+
+    @pytest.mark.parametrize("size", [(1180, 900), (980, 680)], ids=["ordinaire", "petite"])
+    def test_saving_needs_no_scrolling(self, desk: Desk, size: tuple[int, int]) -> None:
+        """Soixante achats sans signe : le bouton était presque huit écrans plus bas."""
+        days = [date(2026, 10, 1) + timedelta(days=rank) for rank in range(60)]
+        rows = [f"{day:%d/%m/%Y};CARTE GARAGE VULCAIN;80,50;EUR" for day in days]
+        finance = desk.open(ledger())
+        window = _open(finance)
+        window.resize(*size)
+        window.show()
+        desk.give(finance, "\n".join(["Date;Libellé;Montant;Devise", *rows]))
+        pick(window, "Compte", "Livret (EUR)")
+        _press(desk, window, "Tout cet argent sort")
+        QApplication.processEvents()
+        save = shown_button(window, "Enregistrer 60 opérations")
+        page = scroll_area_of(save)
+        assert page is not None and page.verticalScrollBar().value() == 0
+        bottom = save.mapTo(page.viewport(), QPoint(0, save.height())).y()
+        assert bottom <= page.viewport().height()
 
 
 class TestAnotherAccount:

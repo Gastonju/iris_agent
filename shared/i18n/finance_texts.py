@@ -406,14 +406,17 @@ FINANCE_TEXTS: dict[str, str] = {
         "Your bank gave these transactions, and Iris won't file them without you."
     ),
     "Compte donné par ta banque : {name}": "Account given by your bank: {name}",
-    "Compare avec le site de ta banque, et coche celles qui sont justes.": (
-        "Compare with your bank's website, and tick the ones that are right."
+    "Compare avec le site de ta banque, et active-la si elle est juste.": (
+        "Compare with your bank's website, and turn it on if it's right."
     ),
-    "{n} ligne à vérifier n'est pas cochée : Iris ne te la montrera plus.": (
-        "{n} line to check isn't ticked: Iris won't show it to you again."
+    "Compare avec le site de ta banque, et active celles qui sont justes.": (
+        "Compare with your bank's website, and turn on the ones that are right."
     ),
-    "{n} lignes à vérifier ne sont pas cochées : Iris ne te les montrera plus.": (
-        "{n} lines to check aren't ticked: Iris won't show them to you again."
+    "{n} ligne à vérifier est sans réponse : Iris ne te la montrera plus.": (
+        "{n} line to check has no answer: Iris won't show it to you again."
+    ),
+    "{n} lignes à vérifier sont sans réponse : Iris ne te les montrera plus.": (
+        "{n} lines to check have no answer: Iris won't show them to you again."
     ),
     "Ne pas garder ce compte": "Don't keep this account",
     "Terminer": "Finish",
@@ -521,10 +524,16 @@ FINANCE_TEXTS: dict[str, str] = {
         "This is the gap with the balance your bank wrote: a line is missing, or misread. Compare "
         "with your statement."
     ),
-    "Impossible à vérifier : ce relevé ne donne pas à la fois son solde de départ et son solde "
-    "d'arrivée. Compare toi-même ces totaux avec ceux de ta banque.": (
-        "Impossible to check: this statement doesn't give both its opening and its closing "
-        "balance. Compare these totals with your bank's yourself."
+    "Ce relevé ne donne pas à la fois son solde de départ et son solde d'arrivée. Compare toi-même "
+    "ces totaux avec ceux de ta banque.": (
+        "This statement doesn't give both its opening and its closing balance. Compare these "
+        "totals with the ones your bank gives."
+    ),
+    "{n} ligne n'est pas comptée ici : c'est peut-être un solde.": (
+        "{n} line isn't counted here: it may be a balance."
+    ),
+    "{n} lignes ne sont pas comptées ici : ce sont peut-être des soldes.": (
+        "{n} lines aren't counted here: they may be balances."
     ),
     "{n} ligne n'est pas comptée ici : le relevé ne dit pas si l'argent entre ou sort.": (
         "{n} line isn't counted here: the statement doesn't say whether the money comes in or goes "
@@ -553,8 +562,18 @@ FINANCE_TEXTS: dict[str, str] = {
     # Relevé à vérifier : ses lignes.
     "{n} ligne à vérifier": "{n} line to check",
     "{n} lignes à vérifier": "{n} lines to check",
-    "Compare avec ton relevé, et coche celles qui sont justes.": (
-        "Compare with your statement, and tick the ones that are right."
+    "{n} ligne vérifiée": "{n} line checked",
+    "{n} lignes vérifiées": "{n} lines checked",
+    "{n} ligne illisible": "{n} unreadable line",
+    "{n} lignes illisibles": "{n} unreadable lines",
+    "{n} ligne déjà écartée": "{n} line already left out",
+    "{n} lignes déjà écartées": "{n} lines already left out",
+    "Dis si cet argent entre ou sort.": "Say whether this money comes in or goes out.",
+    "Compare avec ton relevé, et active-la si elle est juste.": (
+        "Compare with your statement, and turn it on if it's right."
+    ),
+    "Compare avec ton relevé, et active celles qui sont justes.": (
+        "Compare with your statement, and turn on the ones that are right."
     ),
     "Tout cet argent sort": "All this money goes out",
     "Tout cet argent entre": "All this money comes in",
@@ -595,25 +614,30 @@ FINANCE_TEXTS: dict[str, str] = {
         "The statement doesn't clearly say whether this money comes in or goes out."
     ),
     "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
-    "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
+    "Une opération du même montant, à une date proche, est déjà enregistrée. Active celle-ci "
     "seulement si c'en est une autre.": (
-        "A transaction of the same amount, on a nearby date, is already saved. Tick this one only "
-        "if it is a different one."
+        "A transaction of the same amount, on a nearby date, is already saved. Turn this one on "
+        "only if it is a different one."
     ),
     "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.": (
         "You already left this transaction out. Turn it on if you want to keep it this time."
     ),
     "{n} ligne bien lue": "{n} line read correctly",
     "{n} lignes bien lues": "{n} lines read correctly",
-    "Elles seront enregistrées. Décoche celles dont tu ne veux pas.": (
-        "They will be saved. Untick the ones you don't want."
+    "Elle sera enregistrée. Désactive-la si tu n'en veux pas.": (
+        "It will be saved. Turn it off if you don't want it."
     ),
-    "{n} ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée.": (
-        "{n} line to check isn't ticked: it won't be saved."
+    "Elles seront enregistrées. Désactive celles dont tu ne veux pas.": (
+        "They will be saved. Turn off the ones you don't want."
     ),
-    "{n} lignes à vérifier ne sont pas cochées : elles ne seront pas enregistrées.": (
-        "{n} lines to check aren't ticked: they won't be saved."
+    "{n} ligne à vérifier est sans réponse : elle ne sera pas enregistrée.": (
+        "{n} line to check has no answer: it won't be saved."
     ),
+    "{n} lignes à vérifier sont sans réponse : elles ne seront pas enregistrées.": (
+        "{n} lines to check have no answer: they won't be saved."
+    ),
+    "{n} ligne illisible ne sera pas enregistrée.": "{n} unreadable line won't be saved.",
+    "{n} lignes illisibles ne seront pas enregistrées.": "{n} unreadable lines won't be saved.",
     "Réponds d'abord à la question sur les dates.": "Answer the question about dates first.",
     "Réponds d'abord à la question sur les montants positifs.": (
         "Answer the question about positive amounts first."

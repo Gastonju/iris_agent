@@ -14,7 +14,14 @@ from shared.launcher.finance_controls import (
     StatementPartItem,
 )
 from shared.launcher.finance_page import UNANSWERED
-from shared.launcher.finance_words import CURRENCIES, MAYBE_BALANCE, NEW, NO_SIGN, SAVED
+from shared.launcher.finance_words import (
+    CURRENCIES,
+    MAYBE_BALANCE,
+    NEW,
+    NO_SIGN,
+    REFUSED,
+    SAVED,
+)
 
 FIRST_ACCOUNT = "Compte courant"
 NO_ACCOUNT = "Choisis le compte où ranger ces opérations."
@@ -80,8 +87,9 @@ class StatementDraft:
 class PartDraft:
     """Un compte du relevé : où il va, et lesquelles de ses lignes sont gardées.
 
-    Une ligne sûre est gardée, sauf si la personne la désactive. Une ligne à vérifier ne l'est que
-    si elle l'active, ou dit dans quel sens va l'argent. Une ligne déjà enregistrée ne l'est jamais.
+    Une ligne sûre est gardée, sauf si la personne la désactive. Une ligne à vérifier, ou déjà
+    écartée la fois d'avant, ne l'est que si elle l'active, ou dit dans quel sens va l'argent. Une
+    ligne déjà enregistrée ne l'est jamais.
     """
 
     def __init__(
@@ -149,14 +157,22 @@ class PartDraft:
         if account not in (UNANSWERED, LEFT_OUT):
             known = self._finance.compare(self._rank, account)
         self.known = tuple(known)
-        # Rang des lignes à vérifier, puis de celles qui sont sûres.
+        # Rang des lignes pas encore enregistrées, selon ce qu'il reste à en dire.
         self.to_check: list[int] = []
+        self.unreadable: list[int] = []
         self.sure: list[int] = []
+        self.refused: list[int] = []
         for index, (operation, answer) in enumerate(zip(operations, known, strict=True)):
             if answer == SAVED or account == LEFT_OUT:
                 continue
-            is_sure = answer == NEW and operation.is_complete and not operation.doubts
-            (self.sure if is_sure else self.to_check).append(index)
+            if not operation.is_complete:
+                self.unreadable.append(index)
+            elif answer == REFUSED:
+                self.refused.append(index)
+            elif answer == NEW and not operation.doubts:
+                self.sure.append(index)
+            else:
+                self.to_check.append(index)
         self._sure = frozenset(self.sure)
         self.saved = sum(answer == SAVED for answer in known)
 
@@ -232,10 +248,11 @@ class PartDraft:
     def is_counted(self, index: int) -> bool:
         """Vrai si les totaux comptent cette ligne.
 
-        Le solde du compte les fausserait : il attend que la personne le dise une opération.
+        Le solde du compte les fausserait : il attend que la personne le dise une opération, ou
+        qu'elle l'ait déjà dit la fois d'avant.
         """
         may_be_balance = MAYBE_BALANCE in self.part.operations[index].doubts
-        return not may_be_balance or self.is_kept(index)
+        return not may_be_balance or self.known[index] == SAVED or self.is_kept(index)
 
     def choose_side(self, index: int, *, comes_in: bool) -> None:
         """Dit si l'argent entre ou sort. La ligne est alors gardée, si elle peut l'être.
@@ -259,6 +276,28 @@ class PartDraft:
         """Active ou désactive une ligne."""
         self._choices[index] = is_kept
 
+    @property
+    def waiting(self) -> list[int]:
+        """Rang des lignes à vérifier qui n'ont pas encore de réponse."""
+        return [index for index in self.to_check if self.is_waiting(index)]
+
+    def is_waiting(self, index: int) -> bool:
+        """Vrai si la personne n'a encore rien dit d'une ligne douteuse."""
+        if self.known[index] == REFUSED:
+            # Elle a déjà répondu, la fois d'avant.
+            return False
+        is_wanted = self._choices.get(index)
+        return is_wanted is None or (is_wanted and not self.can_keep(index))
+
+    def shared_side(self, ranks: Sequence[int]) -> bool | None:
+        """Vrai si l'argent de toutes ces lignes entre, faux s'il sort. `None` si rien ne le dit.
+
+        Args:
+            ranks: Leurs rangs. Seules comptent celles dont le relevé ne dit pas le sens.
+        """
+        sides = {self._sides.get(index) for index in ranks if self.has_no_side(index)}
+        return sides.pop() if len(sides) == 1 else None
+
     # ─── Son solde ────────────────────────────────────────────────────────────
 
     @property
@@ -280,7 +319,7 @@ class PartDraft:
     def kept(self) -> dict[int, Decimal]:
         """Rang et montant des lignes gardées, dans l'ordre du relevé."""
         kept = {}
-        for index in sorted((*self.sure, *self.to_check)):
+        for index in sorted((*self.sure, *self.to_check, *self.refused)):
             amount = self.amount(index)
             if amount is not None and self.is_kept(index):
                 kept[index] = amount

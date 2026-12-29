@@ -7,7 +7,7 @@ from decimal import Decimal
 from functools import partial
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.bookkeeping import PartChoice
 from shared.i18n import long_date, tr
@@ -40,6 +40,7 @@ from shared.launcher.finance_words import (
     DOUBT_TEXTS,
     IGNORED,
     KNOWN_TEXTS,
+    NO_SIGN,
     NOTHING_FOUND,
     PROBLEM_TEXTS,
     RIGHT,
@@ -201,15 +202,17 @@ class StatementReview(QWidget):
         ]
         for card in self._cards:
             self._column.addWidget(card)
-        if self._draft.shows_columns:
-            self._column.addWidget(self._columns())
         if self._drafts:
-            # Au-dessus des lignes bien lues : il se voit sans dérouler tout le relevé.
+            # Au-dessus des lignes : il se voit sans dérouler tout le relevé.
             self._foot = self._build_foot()
             self._column.addWidget(self._foot)
-        for draft in self._drafts:
-            if draft.sure:
-                self._column.addWidget(self._sure_lines(draft))
+        if self._draft.shows_columns:
+            self._column.addWidget(self._columns())
+        for draft, ranks, make_head in self._lists():
+            if ranks:
+                self._column.addWidget(
+                    _LinesCard(theme, draft, ranks, partial(make_head, draft), self._update)
+                )
         self._body = swap_widget(self._layout, self._body, body)
 
     def follow(self) -> None:
@@ -254,27 +257,11 @@ class StatementReview(QWidget):
             layout.addWidget(line_up(*answers))
         return card
 
-    def _chips(
-        self, texts: Mapping[str, bool], chosen: bool | None, choose: Callable[[bool], None]
-    ) -> list[QWidget]:
-        """Les réponses à une question. Une fois donnée, elle se voit encore, et peut changer.
-
-        Args:
-            texts: Chaque réponse, et ce qu'elle veut dire.
-            chosen: Celle de la personne, `None` si elle ne l'a pas encore donnée.
-            choose: Appelé avec sa réponse.
-        """
-        chips: list[QWidget] = []
-        for text, answer in texts.items():
-            chip = make_chip(self._theme, text, chosen is answer)
-            chip.clicked.connect(lambda _=False, answer=answer: choose(answer))
-            chips.append(chip)
-        return chips
-
     def _day_question(self) -> QWidget:
         """« 03/04 » : le jour d'abord, ou le mois ?"""
         month_first = self._statement.month_first
-        answers = self._chips(
+        answers = _chips(
+            self._theme,
             {tr("Le 3 avril"): False, tr("Le 4 mars"): True},
             month_first,
             self._finance.choose_day_order,
@@ -295,7 +282,8 @@ class StatementReview(QWidget):
     def _card_question(self) -> QWidget:
         """« 25,00 » : de l'argent reçu, ou un achat payé par carte ?"""
         is_card = self._statement.is_card
-        answers = self._chips(
+        answers = _chips(
+            self._theme,
             {tr("De l'argent reçu"): False, tr("Des achats"): True},
             is_card,
             self._finance.choose_if_card,
@@ -372,21 +360,28 @@ class StatementReview(QWidget):
         card = Card(bg=theme.bg_card, border=theme.border_card, shadow=False)
         layout = fill_card(card)
         count = sum(len(draft.kept()) for draft in drafts)
-        left = sum(not draft.is_kept(index) for draft in drafts for index in draft.to_check)
-        if left and self._is_from_bank:
+        waiting = sum(len(draft.waiting) for draft in drafts)
+        if waiting and self._is_from_bank:
             text = counted(
-                left,
-                "{n} ligne à vérifier n'est pas cochée : Iris ne te la montrera plus.",
-                "{n} lignes à vérifier ne sont pas cochées : Iris ne te les montrera plus.",
+                waiting,
+                "{n} ligne à vérifier est sans réponse : Iris ne te la montrera plus.",
+                "{n} lignes à vérifier sont sans réponse : Iris ne te les montrera plus.",
             )
             layout.addWidget(make_paragraph(text, theme.amber_dark))
-        elif left:
+        elif waiting:
             text = counted(
-                left,
-                "{n} ligne à vérifier n'est pas cochée : elle ne sera pas enregistrée.",
-                "{n} lignes à vérifier ne sont pas cochées : elles ne seront pas enregistrées.",
+                waiting,
+                "{n} ligne à vérifier est sans réponse : elle ne sera pas enregistrée.",
+                "{n} lignes à vérifier sont sans réponse : elles ne seront pas enregistrées.",
             )
             layout.addWidget(make_paragraph(text, theme.amber_dark))
+        if unreadable := sum(len(draft.unreadable) for draft in drafts):
+            text = counted(
+                unreadable,
+                "{n} ligne illisible ne sera pas enregistrée.",
+                "{n} lignes illisibles ne seront pas enregistrées.",
+            )
+            layout.addWidget(make_paragraph(text, theme.slate_600))
         if problem := self._why_not(count):
             layout.addWidget(make_paragraph(problem, theme.slate_900, bold=True))
         text = counted(count, "Enregistrer {n} opération", "Enregistrer {n} opérations")
@@ -443,18 +438,110 @@ class StatementReview(QWidget):
             chosen.update(filter(None, [choice.account]))
         return ""
 
-    def _sure_lines(self, draft: PartDraft) -> QWidget:
-        """Les lignes sans aucun doute, gardées d'avance. Les suivantes ne sont pas construites."""
-        theme = self._theme
-        title = counted(len(draft.sure), "{n} ligne bien lue", "{n} lignes bien lues")
-        if len(self._drafts) > 1 and draft.part.name:
-            title = f"{draft.part.name} · {title}"
-        note = tr("Elles seront enregistrées. Décoche celles dont tu ne veux pas.")
-        card, layout = make_chart_card(theme, title, note=note)
-        layout.addWidget(
-            PagedList(theme, draft.sure, lambda index: _Line(theme, draft, index, self._update))
+    # ─── Les lignes ───────────────────────────────────────────────────────────
+
+    def _lists(self) -> list[tuple[PartDraft, Sequence[int], Callable[[PartDraft], QWidget]]]:
+        """Les lignes de chaque compte et leur titre : ce qui attend une réponse vient d'abord."""
+        drafts = self._drafts
+        return [
+            *((draft, draft.to_check, self._to_check_head) for draft in drafts),
+            *((draft, draft.unreadable, self._unreadable_head) for draft in drafts),
+            *((draft, draft.sure, self._sure_head) for draft in drafts),
+            *((draft, draft.refused, self._refused_head) for draft in drafts),
+        ]
+
+    def _to_check_head(self, draft: PartDraft) -> QWidget:
+        """Combien de lignes attendent une réponse, et laquelle."""
+        ranks, waiting = draft.to_check, draft.waiting
+        if not waiting:
+            title = counted(len(ranks), "{n} ligne vérifiée", "{n} lignes vérifiées")
+            return self._head(draft, ranks, title)
+        title = counted(len(waiting), "{n} ligne à vérifier", "{n} lignes à vérifier")
+        advice = (
+            [tr("Dis si cet argent entre ou sort.")] if any(map(draft.asks_side, waiting)) else []
         )
-        return card
+        if count := sum(map(draft.can_keep, waiting)):
+            advice.append(
+                counted(
+                    count,
+                    "Compare avec le site de ta banque, et active-la si elle est juste.",
+                    "Compare avec le site de ta banque, et active celles qui sont justes.",
+                )
+                if draft.is_from_bank
+                else counted(
+                    count,
+                    "Compare avec ton relevé, et active-la si elle est juste.",
+                    "Compare avec ton relevé, et active celles qui sont justes.",
+                )
+            )
+        return self._head(draft, ranks, title, " ".join(advice), self._theme.amber_dark)
+
+    def _unreadable_head(self, draft: PartDraft) -> QWidget:
+        ranks = draft.unreadable
+        title = counted(len(ranks), "{n} ligne illisible", "{n} lignes illisibles")
+        return self._head(draft, ranks, title)
+
+    def _sure_head(self, draft: PartDraft) -> QWidget:
+        ranks = draft.sure
+        title = counted(len(ranks), "{n} ligne bien lue", "{n} lignes bien lues")
+        note = counted(
+            len(ranks),
+            "Elle sera enregistrée. Désactive-la si tu n'en veux pas.",
+            "Elles seront enregistrées. Désactive celles dont tu ne veux pas.",
+        )
+        return self._head(draft, ranks, title, note)
+
+    def _refused_head(self, draft: PartDraft) -> QWidget:
+        ranks = draft.refused
+        title = counted(len(ranks), "{n} ligne déjà écartée", "{n} lignes déjà écartées")
+        return self._head(draft, ranks, title)
+
+    def _head(
+        self, draft: PartDraft, ranks: Sequence[int], title: str, note: str = "", color: str = ""
+    ) -> QWidget:
+        """Titre d'une liste. Un seul clic y donne le même sens à toutes ses lignes sans signe."""
+        theme, name = self._theme, draft.part.name or draft.part.currency
+        if name and len(self._drafts) > 1:
+            title = f"{name} · {title}"
+        head = QWidget()
+        column = make_column(head, 10)
+        column.addWidget(make_paragraph(title, color or theme.slate_900, size=14, bold=True))
+        if note:
+            column.addWidget(make_paragraph(note, theme.slate_600, size=12))
+        if sum(map(draft.has_no_side, ranks)) > 1:
+            answers = _chips(
+                theme,
+                {tr("Tout cet argent sort"): False, tr("Tout cet argent entre"): True},
+                draft.shared_side(ranks),
+                partial(self._choose_every_side, draft, ranks),
+            )
+            column.addWidget(line_up(*answers))
+        return head
+
+    def _choose_every_side(self, draft: PartDraft, ranks: Sequence[int], comes_in: bool) -> None:
+        """Donne le même sens à toutes les lignes qui n'en ont pas, comme sur un relevé de carte."""
+        for index in filter(draft.has_no_side, ranks):
+            draft.choose_side(index, comes_in=comes_in)
+        self.show_again()
+
+
+def _chips(
+    theme: Theme, texts: Mapping[str, bool], chosen: bool | None, choose: Callable[[bool], None]
+) -> list[QPushButton]:
+    """Les réponses à une question. Une fois donnée, elle se voit encore, et peut changer.
+
+    Args:
+        theme: Thème actif.
+        texts: Chaque réponse, et ce qu'elle veut dire.
+        chosen: Celle de la personne, `None` si elle ne l'a pas encore donnée.
+        choose: Appelé avec sa réponse.
+    """
+    chips = []
+    for text, answer in texts.items():
+        chip = make_chip(theme, text, chosen is answer)
+        chip.clicked.connect(lambda _=False, answer=answer: choose(answer))
+        chips.append(chip)
+    return chips
 
 
 def _cancel(theme: Theme, finance: FinanceControls) -> QWidget:
@@ -465,7 +552,7 @@ def _cancel(theme: Theme, finance: FinanceControls) -> QWidget:
 
 
 class _PartCard(Card):
-    """Un compte du relevé : où l'enregistrer, ses totaux, et ses lignes à vérifier."""
+    """Un compte du relevé : où l'enregistrer, et ses totaux."""
 
     def __init__(
         self,
@@ -507,7 +594,6 @@ class _PartCard(Card):
             self._layout.addWidget(self._destination())
         self._totals = self._build_totals()
         self._layout.addWidget(self._totals)
-        self._add_doubtful(self._layout)
 
     # ─── Où l'enregistrer ─────────────────────────────────────────────────────
 
@@ -572,7 +658,8 @@ class _PartCard(Card):
         theme, draft, part = self._theme, self._draft, self._draft.part
         box = QWidget()
         column = make_column(box, 8)
-        ranks = [index for index in range(len(part.operations)) if draft.is_counted(index)]
+        lines = range(len(part.operations))
+        ranks = [index for index in lines if draft.is_counted(index)]
         amounts = [draft.amount(index) for index in ranks if not draft.asks_side(index)]
         known = [amount for amount in amounts if amount is not None]
         came = sum((amount for amount in known if amount > 0), Decimal(0))
@@ -594,13 +681,22 @@ class _PartCard(Card):
         if part.check != RIGHT and not draft.is_from_bank:
             color = theme.amber_dark if part.check == WRONG else theme.slate_600
             column.addWidget(make_paragraph(tr(CHECK_TEXTS[part.check]), color, size=12))
-        for note in self._left_out(len(ranks) - len(amounts), len(amounts) - len(known)):
+        balances, unknown = len(lines) - len(ranks), len(ranks) - len(amounts)
+        for note in self._left_out(balances, unknown, len(amounts) - len(known)):
             column.addWidget(make_paragraph(note, theme.slate_600, size=12))
         return box
 
-    def _left_out(self, unknown: int, unreadable: int) -> list[str]:
+    def _left_out(self, balances: int, unknown: int, unreadable: int) -> list[str]:
         """Ce que ces totaux ne comptent pas, et pourquoi."""
         saved, skipped, notes = self._draft.saved, self._draft.part.skipped, []
+        if balances:
+            notes.append(
+                counted(
+                    balances,
+                    "{n} ligne n'est pas comptée ici : c'est peut-être un solde.",
+                    "{n} lignes ne sont pas comptées ici : ce sont peut-être des soldes.",
+                )
+            )
         if unreadable:
             notes.append(
                 counted(
@@ -658,42 +754,39 @@ class _PartCard(Card):
             return Figure(tr("Écart de solde"), amount_text(abs(part.gap), currency), note=note)
         return Figure(title, "–", note=note)
 
-    # ─── Les lignes à vérifier ────────────────────────────────────────────────
 
-    def _add_doubtful(self, layout: QVBoxLayout) -> None:
-        theme, draft, ranks = self._theme, self._draft, self._draft.to_check
-        if not ranks:
-            return
-        title = counted(len(ranks), "{n} ligne à vérifier", "{n} lignes à vérifier")
-        layout.addWidget(make_label(title, color=theme.amber_dark, size=14, bold=True))
-        text = (
-            tr("Compare avec le site de ta banque, et coche celles qui sont justes.")
-            if draft.is_from_bank
-            else tr("Compare avec ton relevé, et coche celles qui sont justes.")
-        )
-        layout.addWidget(make_paragraph(text, theme.slate_600, size=12))
-        if sum(draft.has_no_side(index) for index in ranks) > 1:
-            every = []
-            for text, comes_in in (
-                (tr("Tout cet argent sort"), False),
-                (tr("Tout cet argent entre"), True),
-            ):
-                button = quiet_button(theme, text)
-                button.clicked.connect(
-                    lambda _=False, comes_in=comes_in: self._choose_every_side(comes_in)
-                )
-                every.append(button)
-            layout.addWidget(line_up(*every))
-        layout.addWidget(
-            PagedList(theme, ranks, lambda index: _Line(theme, draft, index, self._on_change))
+class _LinesCard(Card):
+    """Des lignes d'un compte. Leur titre suit les réponses."""
+
+    def __init__(
+        self,
+        theme: Theme,
+        draft: PartDraft,
+        ranks: Sequence[int],
+        make_head: Callable[[], QWidget],
+        on_change: Callable[[], None],
+    ) -> None:
+        """Construit les premières lignes : les suivantes attendent d'être demandées.
+
+        Args:
+            theme: Thème actif.
+            draft: Ce que la personne décide pour ce compte.
+            ranks: Rang de ces lignes dans le relevé.
+            make_head: Construit leur titre, refait après chaque réponse.
+            on_change: Appelé quand ce qui sera enregistré change.
+        """
+        super().__init__(bg=theme.bg_card, border=theme.border_card, shadow=False)
+        self._make_head, self._on_change = make_head, on_change
+        self._layout = fill_card(self)
+        self._head = make_head()
+        self._layout.addWidget(self._head)
+        self._layout.addWidget(
+            PagedList(theme, ranks, lambda index: _Line(theme, draft, index, self._update))
         )
 
-    def _choose_every_side(self, comes_in: bool) -> None:
-        """Donne le même sens à toutes les lignes qui n'en ont pas, comme sur un relevé de carte."""
-        for index in self._draft.to_check:
-            if self._draft.has_no_side(index):
-                self._draft.choose_side(index, comes_in=comes_in)
-        self._on_restart()
+    def _update(self) -> None:
+        self._head = swap_widget(self._layout, self._head, self._make_head())
+        self._on_change()
 
 
 class _Line(QWidget):
@@ -711,8 +804,6 @@ class _Line(QWidget):
 
     def _build(self) -> QWidget:
         theme, draft, index = self._theme, self._draft, self._index
-        operation = draft.part.operations[index]
-        label = label_text(operation.label)
         body = QWidget()
         around = make_column(body, 10)
         around.addWidget(make_line(theme))
@@ -721,24 +812,39 @@ class _Line(QWidget):
         around.addLayout(row)
         if draft.can_keep(index):
             switch: QWidget = make_toggle(theme, draft.is_kept(index), self._keep)
-            switch.setAccessibleName(tr("Garder {name}").format(name=label))
+            name = label_text(draft.part.operations[index].label)
+            switch.setAccessibleName(tr("Garder {name}").format(name=name))
         else:
             switch = QWidget()
             switch.setFixedWidth(_SWITCH_PX)
         row.addWidget(switch, 0, Qt.AlignmentFlag.AlignTop)
-        column = QVBoxLayout()
-        column.setSpacing(6)
-        row.addLayout(column, 1)
+        self._column = QVBoxLayout()
+        self._column.setSpacing(6)
+        row.addLayout(self._column, 1)
+        self._text = self._build_text()
+        self._column.addWidget(self._text)
+        if draft.has_no_side(index):
+            texts = {tr("L'argent sort"): False, tr("L'argent entre"): True}
+            sides = _chips(theme, texts, draft.shared_side([index]), self._choose_side)
+            self._column.addWidget(line_up(*sides))
+        return body
+
+    def _build_text(self) -> QWidget:
+        """L'opération, et pourquoi la vérifier : en orange tant qu'elle attend une réponse."""
+        theme, draft, index = self._theme, self._draft, self._index
+        operation = draft.part.operations[index]
+        box = QWidget()
+        column = make_column(box, 6)
         day = tr("date illisible") if operation.day is None else long_date(operation.day)
-        column.addWidget(make_entry(theme, label, day, self._amount()))
-        reasons = [DOUBT_TEXTS[doubt] for doubt in operation.doubts]
+        column.addWidget(make_entry(theme, label_text(operation.label), day, self._amount()))
+        doubts = [doubt for doubt in operation.doubts if doubt != NO_SIGN or draft.asks_side(index)]
+        reasons = [DOUBT_TEXTS[doubt] for doubt in doubts]
         if (known := draft.known[index]) in KNOWN_TEXTS:
             reasons.append(KNOWN_TEXTS[known])
+        color = theme.amber_dark if draft.is_waiting(index) else theme.slate_600
         for reason in reasons:
-            column.addWidget(make_paragraph(tr(reason), theme.amber_dark, size=12))
-        if draft.has_no_side(index):
-            column.addWidget(self._sides())
-        return body
+            column.addWidget(make_paragraph(tr(reason), color, size=12))
+        return box
 
     def _amount(self) -> str:
         amount, currency = self._draft.amount(self._index), self._draft.shown_currency
@@ -748,20 +854,6 @@ class _Line(QWidget):
             return amount_text(abs(amount), currency)
         return amount_text(amount, currency, signed=True)
 
-    def _sides(self) -> QWidget:
-        """Demande si l'argent entre ou sort. La réponse reste affichée, et peut changer."""
-        amount, is_answered = (
-            self._draft.amount(self._index),
-            not self._draft.asks_side(self._index),
-        )
-        chips = []
-        for text, comes_in in ((tr("L'argent sort"), False), (tr("L'argent entre"), True)):
-            is_chosen = is_answered and amount is not None and (amount > 0) == comes_in
-            chip = make_chip(self._theme, text, is_chosen)
-            chip.clicked.connect(lambda _=False, comes_in=comes_in: self._choose_side(comes_in))
-            chips.append(chip)
-        return line_up(*chips)
-
     def _choose_side(self, comes_in: bool) -> None:
         self._draft.choose_side(self._index, comes_in=comes_in)
         self._body = swap_widget(self._layout, self._body, self._build())
@@ -769,4 +861,6 @@ class _Line(QWidget):
 
     def _keep(self, is_kept: bool) -> None:
         self._draft.keep(self._index, is_kept)
+        # Seulement le texte : refait lui aussi, le bouton perdrait le clavier.
+        self._text = swap_widget(self._column, self._text, self._build_text())
         self._on_change()
