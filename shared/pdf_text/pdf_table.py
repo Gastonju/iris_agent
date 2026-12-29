@@ -51,6 +51,7 @@ _SIGNS = frozenset({"-", "+", "−"})
 _SIDES = _SIGNS | {"CR", "DR", "DB", "C", "D", "H", "S"}
 # « 45,00- », « 45,00 S » (Soll), « 45,00 D » : l'argent sort. « H » (Haben) et « C » : il entre.
 _OUT = frozenset({"-", "−", "D", "DR", "DB", "S"})
+_POINT_DECIMALS = re.compile(r"\.\d{2}(?!\d)")
 _NUMBER_START = re.compile(r"[-+−(]?\s?\d{1,3}(?: \d{3})*")
 _THREE_DIGITS = re.compile(r"\d{3}(?!\d)")
 # Traits et puces dessinés avec des lettres.
@@ -212,7 +213,8 @@ def _rows(words: Iterable[Word], height: float, amounts: re.Pattern[str]) -> lis
             lines.append([word])
     rows = [_cells(line, height, amounts) for line in lines]
     sure = [cell for row in rows for cell in row if _is_sure_amount(cell, amounts)]
-    return [_Row(tuple(row), tuple(_kinds(row, sure, amounts))) for row in rows]
+    shapes = _day_shapes(rows, sure)
+    return [_Row(tuple(row), tuple(_kinds(row, sure, shapes, amounts))) for row in rows]
 
 
 def _cells(line: Sequence[Word], height: float, amounts: re.Pattern[str]) -> list[Word]:
@@ -252,8 +254,27 @@ def _is_sure_amount(cell: Word, amounts: re.Pattern[str]) -> bool:
     return amounts.fullmatch(cell.text) is not None and not is_day(cell.text)
 
 
-def _kinds(row: Sequence[Word], sure: Sequence[Word], amounts: re.Pattern[str]) -> Iterable[_Kind]:
-    """Sorte de chaque cellule. « 10.12 » est une date, ou un montant s'il est sous un montant."""
+def _day_shapes(rows: Iterable[Sequence[Word]], sure: Sequence[Word]) -> set[str]:
+    """Façons dont la page écrit ses jours. Vide si « 28.10 » n'y est jamais un montant."""
+    points = sum(_POINT_DECIMALS.search(cell.text) is not None for cell in sure)
+    if points <= len(sure) / 2:
+        return set()
+    return {_shape(row[0].text) for row in rows if is_day(row[0].text)}
+
+
+def _shape(text: str) -> str:
+    """« 28.10 » et « 03.12 » ont la même, « 8.27 » et « 28 Oct » en ont une autre."""
+    return re.sub(r"\d", "0", text)
+
+
+def _kinds(
+    row: Sequence[Word], sure: Sequence[Word], shapes: set[str], amounts: re.Pattern[str]
+) -> Iterable[_Kind]:
+    """Sorte de chaque cellule.
+
+    « 28.10 » est une date, ou un montant s'il est sous un montant, ou si la page n'écrit pas
+    ainsi ses jours (`shapes`).
+    """
     has_amount = any(_is_sure_amount(cell, amounts) for cell in row)
     for index, cell in enumerate(row):
         is_amount = amounts.fullmatch(cell.text) is not None
@@ -262,7 +283,9 @@ def _kinds(row: Sequence[Word], sure: Sequence[Word], amounts: re.Pattern[str]) 
             continue
         is_only_one = 0 < index == len(row) - 1 and not has_amount
         is_below = any(cell.left < other.right and other.left < cell.right for other in sure)
-        yield _Kind.AMOUNT if is_amount and (is_only_one or is_below) else _Kind.DAY
+        is_odd = bool(shapes) and _shape(cell.text) not in shapes
+        is_sum = is_amount and (is_only_one or is_below or is_odd)
+        yield _Kind.AMOUNT if is_sum else _Kind.DAY
 
 
 # ─── Des lignes aux colonnes ──────────────────────────────────────────────────

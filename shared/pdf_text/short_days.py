@@ -76,7 +76,8 @@ def add_years(rows: Sequence[Sequence[str]], others: Sequence[str], today: date)
 
     L'année vient de la période du relevé et de la date de ses soldes. Une date qu'on ne sait pas
     compléter reste comme elle est : mieux vaut une date manquante, que la personne voit, qu'une
-    année inventée.
+    année inventée. « 02/01 » devient « 02/01/2026 » si ses deux sens sont en 2026 : il reste à
+    demander lequel est le bon.
 
     Args:
         rows: Pour chaque opération, dans leur ordre, son jour puis ses autres dates (`is_day` est
@@ -89,11 +90,10 @@ def add_years(rows: Sequence[Sequence[str]], others: Sequence[str], today: date)
     if order is None:
         # « 09/01 » : un seul des deux sens met peut-être toutes les opérations dans la période.
         inside = [reading for reading in readings if reading.is_inside]
-        readings = inside if len(inside) == 1 else [_reading(rows, others, today, None)]
-    return [
-        [_written(*pair, own) for pair in zip(texts, days, strict=True)]
-        for texts, days, own in zip(rows, readings[0].days, readings[0].own, strict=True)
-    ]
+        if len(inside) != 1:
+            return _undecided(rows, readings, _reading(rows, others, today, None))
+        readings = inside
+    return _completed(rows, readings[0])
 
 
 class _Reading(NamedTuple):
@@ -105,6 +105,32 @@ class _Reading(NamedTuple):
     days: list[list[_Day | None]]
     own: list[date | None]
     is_inside: bool
+
+
+def _completed(rows: Sequence[Sequence[str]], reading: _Reading) -> list[list[str]]:
+    return [
+        [_written(*pair, own) for pair in zip(texts, days, strict=True)]
+        for texts, days, own in zip(rows, reading.days, reading.own, strict=True)
+    ]
+
+
+def _undecided(
+    rows: Sequence[Sequence[str]], both: Iterable[_Reading], neither: _Reading
+) -> list[list[str]]:
+    """Donne leur année, sans choisir leur sens, aux dates qui sont dans la même des deux côtés."""
+    tables = [_completed(rows, reading) for reading in (neither, *both)]
+    return [
+        [_with_year(*texts) for texts in zip(*row, strict=True)]
+        for row in zip(*tables, strict=True)
+    ]
+
+
+def _with_year(text: str, day_first: str, month_first: str) -> str:
+    found = _NUMBERS.fullmatch(text)
+    one, other = _ISO.fullmatch(day_first), _ISO.fullmatch(month_first)
+    if not (found and one and other) or found[3] or one[1] != other[1]:
+        return text
+    return f"{text.rstrip('.')}{text[found.end(1)]}{one[1]}"
 
 
 def _reading(

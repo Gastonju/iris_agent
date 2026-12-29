@@ -90,11 +90,26 @@ def test_a_year_of_two_digits_after_a_written_month() -> None:
         (["03/12", "28/12"], ("Contrat du 15/06/2019",)),
         # Rien ne dit si « 03/05 » est le 3 mai ou le 5 mars.
         (["03/05", "04/05"], ("4.50", "12.50")),
-        (["05/03", "06/03"], ("05/03/2026 - 06/03/2026",)),
+        # Le 2 décembre 2025, ou le 12 février 2026 ?
+        (["02/12"], ("12/05/2025 - 03/02/2026",)),
     ],
 )
 def test_a_day_stays_short_rather_than_wrong(days: list[str], others: tuple[str, ...]) -> None:
     assert add_years([[day] for day in days], others, TODAY) == [[day] for day in days]
+
+
+@pytest.mark.parametrize(
+    ("day", "period", "expected"),
+    [
+        ("02/01", "02/01/2026 through 03/03/2026", "02/01/2026"),
+        ("05/03", "05/03/2026 - 06/03/2026", "05/03/2026"),
+        ("2-1", "02/01/2026 - 03/03/2026", "2-1-2026"),
+    ],
+)
+def test_a_sure_year_is_given_even_when_the_order_is_not(
+    day: str, period: str, expected: str
+) -> None:
+    assert add_years([[day]], (period,), TODAY) == [[expected]]
 
 
 def test_never_after_today() -> None:

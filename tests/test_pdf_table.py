@@ -191,6 +191,43 @@ def test_amounts_written_like_dates(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("days", "amounts"),
+    [
+        # Des jours en lettres, ou avec leur année : « 28.10 » n'en est pas un.
+        (("03 Oct", "28 Oct"), ("4.10", "28.10")),
+        (("03.10.26", "28.10.26"), ("4.10", "28.10")),
+        # Des jours courts, mais toujours de deux chiffres.
+        (("03.10", "28.10"), ("4.10", "8.27")),
+    ],
+)
+def test_an_amount_written_like_a_date_and_alone_in_its_column(
+    tmp_path: Path, days: tuple[str, str], amounts: tuple[str, str]
+) -> None:
+    titles = ((40, "Date"), (110, "Details"), (-380, "Out"), (-450, "In"), (-530, "Balance"))
+    page = (
+        table_row(760, (40, "01.10.2026 - 31.10.2026")),
+        table_row(740, *titles),
+        table_row(720, (40, days[0]), (110, "CAFE"), (-380, amounts[0]), (-530, "1,220.34")),
+        table_row(706, (40, days[1]), (110, "REFUND"), (-450, amounts[1]), (-530, "1,248.44")),
+    )
+
+    assert [row[1:] for row in _read(tmp_path, page)[2:]] == [
+        ["CAFE", amounts[0], "", "1,220.34"],
+        ["REFUND", "", amounts[1], "1,248.44"],
+    ]
+
+
+def test_a_value_date_with_one_more_digit_than_its_day(tmp_path: Path) -> None:
+    page = (
+        table_row(760, (40, "Solde au 31/12/2026")),
+        table_row(740, (40, "Date"), (90, "Nature"), (330, "Valeur"), (-450, "Debit")),
+        table_row(720, (40, "9.12"), (90, "PRLV EDF"), (330, "10.12"), (-450, "45,00")),
+    )
+
+    assert _read(tmp_path, page)[2] == ["2026-12-09", "PRLV EDF", "2026-12-10", "45,00"]
+
+
 def test_three_letters_before_a_number_are_not_always_a_currency(tmp_path: Path) -> None:
     page = (
         table_row(740, (40, "Date"), (110, "Libelle"), (-430, "Debit"), (-520, "Credit")),
