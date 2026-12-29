@@ -47,6 +47,10 @@ _MONTHS = {
     **{"syys": 9, "loka": 10, "marras": 11, "joulu": 12},
 }
 _MONTHS_IN_YEAR = 12
+# Lettres latines que la norme Unicode ne ramène pas à une lettre simple : « Beløb », « Opłata ».
+_LATIN_LETTERS = str.maketrans(
+    {"ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ß": "ss", "ı": "i"}
+)
 _LETTER = re.compile(r"[^\W\d_]")
 # « 12,50 EUR » : pas plus de lettres qu'une devise.
 _CURRENCY_LETTERS = 3
@@ -82,7 +86,8 @@ def simple_text(text: str) -> str:
         text: Le texte. « buyingPrice » devient « buying price ».
     """
     spaced = re.sub(r"(?<=[a-z])(?=[A-Z])|’", " ", text)
-    plain = unicodedata.normalize("NFKD", spaced).encode("ascii", "ignore").decode().lower()
+    letters = unicodedata.normalize("NFKD", spaced).lower().translate(_LATIN_LETTERS)
+    plain = letters.encode("ascii", "ignore").decode()
     return " ".join(re.findall(r"[a-z0-9]+", plain))
 
 

@@ -6,10 +6,126 @@ pas de l'argent reçu, et la devise d'un achat à New York n'est pas celle du co
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
-from modules.finance_tracker.entities.bank_statement import ColumnRole, LineDoubt
+from modules.finance_tracker.entities.bank_statement import BalanceCheck, ColumnRole, LineDoubt
 from tests._statement_text import amounts, days, doubts, labels, only_part, read
+
+# ─── Les langues ──────────────────────────────────────────────────────────────
+
+# Le rôle que chaque lettre annonce, et ce que la banque écrit dans cette colonne sur deux lignes.
+_COLUMNS = {
+    "d": (ColumnRole.DAY, "14.12.2026", "24.12.2026"),
+    "l": (ColumnRole.LABEL, "KINO ODEON", "HARBOUR BAKERY"),
+    "a": (ColumnRole.AMOUNT, "-10,00", "-4,10"),
+    "-": (ColumnRole.DEBIT, "10,00", "4,10"),
+    "+": (ColumnRole.CREDIT, "", ""),
+    "f": (ColumnRole.FEE, "0,00", "0,00"),
+    "b": (ColumnRole.BALANCE, "90,00", "85,90"),
+    "c": (ColumnRole.CURRENCY, "EUR", "EUR"),
+    "p": (ColumnRole.ACCOUNT, "MAIN", "MAIN"),
+    "t": (ColumnRole.DETAIL, "KARTA", "KARTA"),
+    # Un autre jour, puis un numéro plus long que le libellé : aucun intitulé connu ne les nomme.
+    "v": (ColumnRole.IGNORED, "15.12.2026", "27.12.2026"),
+    "n": (ColumnRole.IGNORED, "FT2612140000001X", "FT2612240000002Y"),
+}
+
+
+@pytest.mark.parametrize(
+    ("titles", "roles"),
+    [
+        ("Data księgowania;Tytuł;Wypłaty;Wpłaty;Saldo;Waluta", "dl-+bc"),
+        ("Produkt;Data rozpoczęcia;Opis;Kwota;Opłata;Waluta;Saldo", "pdlafcb"),
+        ("Datum;Objem;Měna;Zpráva pro příjemce", "dacl"),
+        ("Dátum;Popis;Suma;Poplatok;Mena;Zostatok", "dlafcb"),
+        ("Típus;Termék;Kezdés dátuma;Leírás;Összeg;Díj;Pénznem;Egyenleg", "tpdlafcb"),
+        ("Kezdés dátuma;Zyxw;Megnevezés;Összeg", "dvla"),
+        ("Dátum;Megnevezés;Terhelés;Jóváírás;Egyenleg", "dl-+b"),
+        ("Datum;Opis plaćanja;Isplata;Uplata;Stanje", "dl-+b"),
+        ("Datum;Opis;Duguje;Potražuje;Stanje", "dl-+b"),
+        ("Tip;Proizvod;Datum;Opis;Iznos;Naknada;Valuta", "tpdlafc"),
+        ("Datum knjiženja;Namen;Breme;Dobro;Valuta;Stanje", "dl-+cb"),
+        ("Datum;Opis;Znesek;Stanje", "dlab"),
+        ("Produs;Data;Detalii;Sumă;Comision;Monedă;Sold", "pdlafcb"),
+        ("Tarih;Açıklama;Borç;Alacak;Bakiye", "dl-+b"),
+        ("İşlem Tarihi;Açıklama;İşlem Tutarı;Bakiye;Para Birimi", "dlabc"),
+        ("Bogføringsdato;Beskrivelse;Beløb;Gebyr;Saldo", "dlafb"),
+        ("Bokføringsdato;Beskrivelse;Beløp;Saldo", "dlab"),
+        ("Kirjauspäivä;Saaja/Maksaja;Määrä;Valuutta;Saldo", "dlacb"),
+        ("Datums;Maksājuma mērķis;Debets;Kredīts;Valūta;Atlikums", "dl-+cb"),
+        ("Produkts;Datums;Maksājuma mērķis;Summa;Valūta", "pdlac"),
+        ("Data;Paskirtis;Debetas;Kreditas;Valiuta;Likutis", "dl-+cb"),
+        ("Tipas;Produktas;Data;Aprašymas;Suma;Mokestis;Valiuta;Likutis", "tpdlafcb"),
+        ("Dagsetning;Vaxtadagur;Skýring;Upphæð;Staða", "dvlab"),
+        ("Tanggal;Zyxw;Keterangan;Debet;Kredit;Saldo", "dvl-+b"),
+    ],
+)
+def test_titles_are_known_in_many_languages(titles: str, roles: str) -> None:
+    titles, columns = f"{titles};Wvut", [_COLUMNS[role] for role in f"{roles}n"]
+    statement = read(
+        "\n".join([titles, *(";".join(row) for row in zip(*(column[1:] for column in columns)))])
+    )
+    assert statement.layout.roles == tuple(column[0] for column in columns)
+    (part,) = statement.parts
+    assert amounts(part) == ["-10.00", "-4.10"]
+    assert ("b" in roles) is (part.check is BalanceCheck.RIGHT)
+
+
+@pytest.mark.parametrize(
+    ("title", "waiting", "done"),
+    [
+        ("Status", "W toku", "Zakończono"),
+        ("Stan", "Cofnięto", "Zaksięgowana"),
+        ("Stav", "Čeká na zpracování", "Dokončeno"),
+        ("Stav", "Čakajúca", "Dokončené"),
+        ("Stav", "Zamítnuto", "Zaúčtováno"),
+        ("Állapot", "Függőben", "Befejezett"),
+        ("Állapot", "Elutasítva", "Könyvelt"),
+        ("Stare", "În așteptare", "Finalizată"),
+        ("Stare", "Respinsă", "Efectuată"),
+        ("Durum", "Bekliyor", "Tamamlandı"),
+        ("Durum", "Geri alındı", "Tamamlandı"),
+        ("Status", "Afventer", "Gennemført"),
+        ("Status", "Afvist", "Bogført"),
+        ("Status", "Kansellert", "Fullført"),
+        ("Status", "Väntande", "Slutförd"),
+        ("Status", "Avbruten", "Bokförd"),
+        ("Tila", "Odottaa", "Suoritettu"),
+        ("Status", "Na čekanju", "Izvršeno"),
+        ("Status", "Odbijeno", "Provedeno"),
+        ("Status", "V obdelavi", "Izvedeno"),
+        ("Būsena", "Laukiama", "Įvykdyta"),
+        ("Statuss", "Gaida", "Izpildīts"),
+        ("Status", "In afwachting", "Voltooid"),
+        ("Olek", "Tagasi lükatud", "Tehtud"),
+    ],
+)
+def test_states_are_known_in_many_languages(title: str, waiting: str, done: str) -> None:
+    part = only_part(f"""
+        Date;Description;Amount;{title}
+        27/12/2026;HOTEL;-120,00;{waiting}
+        24/12/2026;BAKERY;-4,10;{done}
+    """)
+    assert (labels(part), part.skipped, doubts(part)) == (["BAKERY"], 1, [()])
+
+
+@pytest.mark.parametrize(
+    ("out", "into"),
+    [
+        *(("Obciążenie", "Uznanie"), ("Isplata", "Uplata"), ("Breme", "Dobro")),
+        *(("Borç", "Alacak"), ("Debets", "Kredīts"), ("Debetas", "Kreditas")),
+    ],
+)
+def test_sides_are_known_in_many_languages(out: str, into: str) -> None:
+    part = only_part(f"""
+        Date;Description;Amount;Type
+        03/12/2026;SALARY;1850,00;{into}
+        24/12/2026;BAKERY;4,10;{out}
+    """)
+    assert (amounts(part), doubts(part)) == (["1850.00", "-4.10"], [(), ()])
+
 
 # ─── L'argent ─────────────────────────────────────────────────────────────────
 
@@ -134,6 +250,62 @@ def test_the_currency_of_a_purchase_is_not_the_one_of_the_account(text: str) -> 
     assert amounts(part) == ["1850.00", "-4.98", "-4.10"]
     # Rien ne dit celle du compte : elle sera demandée, et retenue.
     assert part.currency is None
+
+
+@pytest.mark.parametrize(
+    ("amount", "currency"), [("Card amount, (UAH)", "UAH"), ("Card amount", None)]
+)
+def test_balances_say_when_the_currency_is_the_one_of_a_purchase(
+    amount: str, currency: str | None
+) -> None:
+    """Aucun de ces mots ne dit que « Operation » parle du prix affiché au loin."""
+    titles = f"Date;Description;{amount};Operation amount;Operation currency;Balance"
+    cinema = "18/12/2026;CINEMA;-90.50;-90.50;UAH;18500.00"
+    rent = "14/12/2026;RENT;-409.50;-409.50;UAH;18590.50"
+    at_home = read("\n".join([titles, cinema, rent]))
+    assert at_home.parts[0].currency == "UAH"
+    travel = "20/12/2026;HARBOUR BAKERY;-1205.00;-25.00;EUR;17295.00"
+    bread = "28/12/2026;BAKERY;-41.25;-41.25;UAH;17253.75"
+    text = "\n".join([titles, bread, travel, cinema, rent])
+    # Une disposition retenue d'un relevé sans voyage ne prouve rien.
+    for layouts in ((), (at_home.layout,)):
+        part = only_part(text, layouts=layouts)
+        assert amounts(part) == ["-409.50", "-90.50", "-1205.00", "-41.25"]
+        assert (part.check, part.closing) == (BalanceCheck.RIGHT, Decimal("17253.75"))
+        assert part.currency == currency
+    # Le voyage est la dernière opération : sans lui, les soldes se suivent déjà.
+    part = only_part("\n".join([titles, travel, cinema, rent]))
+    assert (part.closing, part.currency) == (Decimal("17295.00"), currency)
+    # La personne l'a dit elle-même : c'est bien la devise du compte.
+    assert len(read(text, roles=at_home.layout.roles).parts) == 2
+
+
+def test_each_currency_of_an_app_keeps_its_own_balance() -> None:
+    """Deux porte-monnaie dans un fichier : leurs soldes ne se suivent pas, et le disent."""
+    euros, dollars, pounds = read("""
+        Date;Description;Amount;Currency;Balance
+        03/12/2026;SALARY;100,00;EUR;100,00
+        04/12/2026;TO DOLLARS;-50,00;EUR;50,00
+        04/12/2026;FROM EUROS;54,00;USD;54,00
+        05/12/2026;BAKERY;-4,00;USD;50,00
+        06/12/2026;CAFE;-3,00;EUR;47,00
+        07/12/2026;GIFT;20,00;GBP;20,00
+    """).parts
+    assert [part.currency for part in (euros, dollars, pounds)] == ["EUR", "USD", "GBP"]
+    assert (amounts(dollars), dollars.closing) == (["54.00", "-4.00"], Decimal("50.00"))
+    assert euros.check is dollars.check is BalanceCheck.RIGHT
+
+
+def test_an_empty_wallet_does_not_follow_another_one() -> None:
+    """Tous les euros sont devenus des dollars : les deux soldes passent par zéro."""
+    euros, dollars = read("""
+        Date;Description;Amount;Currency;Balance
+        03/12/2026;TOP-UP;50.00;EUR;50.00
+        04/12/2026;TO DOLLARS;-50.00;EUR;0.00
+        04/12/2026;FROM EUROS;54.00;USD;54.00
+    """).parts
+    assert (euros.currency, amounts(euros)) == ("EUR", ["50.00", "-50.00"])
+    assert (dollars.currency, amounts(dollars)) == ("USD", ["54.00"])
 
 
 def test_the_title_of_the_amount_says_the_currency_of_the_account() -> None:
@@ -279,9 +451,12 @@ def test_the_apostrophe_that_keeps_a_number_as_text_is_not_part_of_it() -> None:
         "F. Operativa;F. Valor",
         "F. Oper.;F. Valor",
         "Fecha operativa;Fecha valor",
+        "Data księgowania;Data waluty",
         # Un intitulé inconnu, mais une seule autre colonne de jours.
         "Bu-Tag;Wert",
         "Zyxw;Date valeur",
+        "Zyxw;Értéknap",
+        "Zyxw;Arvopäivä",
     ],
 )
 @pytest.mark.parametrize("is_value_first", [False, True])

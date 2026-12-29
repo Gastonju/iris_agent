@@ -47,6 +47,8 @@ from shared.table_cells import Cell, Habits, find_habits
 
 _ZERO = Decimal(0)
 _TEXTS = (ColumnRole.LABEL, ColumnRole.DETAIL)
+# Elles disent si un nombre se lit de deux façons, quoi que prouve le reste du relevé.
+_UNSURE = Habits(is_decimal_sure=False)
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,7 @@ class _Reader:
             at: [read_sum(_cell(row, at), habits) for row in self._rows]
             for at, habits in self._habits.items()
         }
+        self._thousandths = self._find_thousandths(self._currency or usual_currency)
         self._day_of = [self._day(row) for row in self._rows]
         self._put_signs_right()
         self._has_signs = self._find_signs()
@@ -311,7 +314,8 @@ class _Reader:
         doubts = [
             LineDoubt.TWO_READINGS
             for column in used
-            if self._habits[column].has_two_readings(_cell(row, column))
+            if (column, at) in self._thousandths
+            or self._habits[column].has_two_readings(_cell(row, column))
         ][:1]
         if not signed:
             entered = [amount for column in used if (amount := self._entered(column, at))]
@@ -419,6 +423,21 @@ class _Reader:
             for at, cells in columns.items()
         }
 
+    def _find_thousandths(self, currency: str) -> set[tuple[int, int]]:
+        """Colonne et rang des « 1.650 » parmi des centimes : peut-être mille six cent cinquante.
+
+        Le dinar a trois décimales. Ailleurs, « 0.000 » ou « 1850.000 » prouve qu'on en écrit.
+        """
+        found = {
+            (column, at)
+            for column, sums in self._sums.items()
+            for at, amount in enumerate(sums)
+            if amount is not None and _has_thousandths(amount)
+        }
+        cells = (_cell(self._rows[at], column) for column, at in found)
+        is_unsure = currency not in THREE_DECIMALS and all(map(_UNSURE.has_two_readings, cells))
+        return found if is_unsure else set()
+
     def _put_signs_right(self) -> None:
         """Retourne les montants d'un relevé où un débit est positif, et un crédit négatif."""
         for column in self._columns[ColumnRole.AMOUNT]:
@@ -477,6 +496,10 @@ class _Reader:
     def _sums_at(self, at: int, role: ColumnRole) -> Iterable[Decimal]:
         found = (self._sums[column][at] for column in self._columns[role])
         return (amount for amount in found if amount is not None)
+
+
+def _has_thousandths(amount: Decimal) -> bool:
+    return amount.as_tuple().exponent == -3
 
 
 def _are_mostly_negative(amounts: Sequence[Decimal]) -> bool:

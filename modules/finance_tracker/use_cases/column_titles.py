@@ -1,7 +1,6 @@
 """Intitulés des colonnes d'un relevé, dans les langues des banques. Aucun ne nomme une banque.
 
-Ils sont écrits comme les rend `simple_text` : sans majuscule, sans accent et sans ponctuation. Une
-lettre comme « ø » ou « ł » y disparaît : « Beløb » devient « belb ».
+Ils sont écrits comme les rend `simple_text` : sans majuscule, sans accent et sans ponctuation.
 """
 
 from __future__ import annotations
@@ -32,6 +31,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("data lancamento", "data de lancamento", "bokforingsdag", "bokforingsdatum"),
         *("bogforingsdato", "bokforingsdato", "kirjauspaiva", "completed date"),
         *("konyveles datuma", "konyvelesi datum", "datum zauctovani", "datum zauctovania"),
+        *("datuma", "dagsetning", "tanggal"),
     ),
     ColumnRole.SIDE: (
         *("sens", "sens de l operation", "debit ou credit", "debit credit indicator"),
@@ -43,11 +43,13 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("account balance", "accountbalance", "closing balance", "saldo", "kontostand"),
         *("saldo na mutatie", "saldo na trn", "saldo nach buchung", "saldo contabile", "jaak"),
         *("atlikums", "likutis", "sold", "zustatek", "egyenleg", "bakiye", "eindsaldo", "endsaldo"),
+        *("zostatok", "stanje", "stada"),
     ),
     ColumnRole.FEE: (
         *("frais", "fee", "fees", "total fees", "commission", "commissions", "teenustasu"),
         *("gebuhr", "gebuhren", "gebuehr", "gebuehren", "comision", "comisiones", "commissioni"),
         *("commissione", "comissao", "costo", "kosten", "avgift", "gebyr", "oplata", "poplatek"),
+        *("poplatok", "dij", "naknada", "mokestis"),
     ),
     ColumnRole.DEBIT: (
         *("debit", "debits", "montant debit", "debit amount", "withdrawal", "withdrawals"),
@@ -57,7 +59,7 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("debitos", "gasto", "gastos", "retiro", "retiros", "uscita", "uscite", "addebito"),
         *("addebiti", "dare", "saida", "saidas", "debet", "af", "uit", "uitgaven", "deebet"),
         *("uttag", "wyplaty", "obciazenia", "ut", "ut fra konto", "ut av konto", "outflow"),
-        *("terheles", "kiadas"),
+        *("terheles", "kiadas", "isplata", "duguje", "breme", "borc", "debets", "debetas"),
     ),
     ColumnRole.CREDIT: (
         *("credit", "credits", "montant credit", "credit amount", "deposit", "deposits"),
@@ -67,25 +69,27 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("credito", "creditos", "ingreso", "ingresos", "deposito", "depositos", "entrata"),
         *("entrate", "accredito", "accrediti", "avere", "entrada", "entradas", "bij"),
         *("inkomsten", "kreedit", "kredit", "insattning", "wplaty", "uznania", "inn"),
-        *("inn pa konto", "inflow", "jovairas", "bevetel"),
+        *("inn pa konto", "inflow", "jovairas", "bevetel", "uplata", "potrazuje", "dobro"),
+        *("alacak", "kredits", "kreditas"),
     ),
     ColumnRole.AMOUNT: (
         *("montant", "montant de l operation", "montant operation", "montant net", "net amount"),
         *("transaction amount", "amount", "net", "betrag", "umsatz", "buchungsbetrag", "importe"),
         *("cantidad", "monto", "importo", "valor", "montante", "bedrag", "transactiebedrag"),
-        *("summa", "suma", "belopp", "belb", "belp", "maara", "kwota", "castka", "osszeg"),
-        *("osszege", "tutar", "islem tutari"),
+        *("summa", "suma", "belopp", "belob", "belop", "maara", "kwota", "castka", "osszeg"),
+        *("osszege", "tutar", "islem tutari", "objem", "iznos", "znesek", "upphaed"),
         *("somme", "gross", "value", "valeur"),
     ),
     ColumnRole.CURRENCY: (
         *("devise", "devise du compte", "currency", "currency code", "ccy", "wahrung", "waehrung"),
         *("whg", "monnaie", "monn", "devizanem", "devizaneme", "penznem", "para birimi"),
         *("divisa", "moneda", "valuta", "valuuta", "munt", "muntsoort", "moeda", "waluta", "mena"),
-        *("valutacode", "valuta code"),
+        *("valutacode", "valuta code", "valuutta", "valiuta"),
     ),
     ColumnRole.STATUS: (
         *("statut", "status", "state", "etat", "estado", "stato", "olek", "info"),
-        *("contabilizzazione", "buchungsstatus", "transaction status"),
+        *("contabilizzazione", "buchungsstatus", "transaction status", "stan", "stav", "stare"),
+        *("allapot", "durum", "tila", "busena", "statuss"),
     ),
     # Le compte de la personne. Son numéro d'abord : deux livrets peuvent porter le même nom.
     ColumnRole.ACCOUNT: (
@@ -99,7 +103,8 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("bank account", "compte bancaire", "nom de compte", "cuenta bancaria", "bankrekening"),
         *("kontobezeichnung", "nome conto", "nome da conta", "nazwa rachunku"),
         # Une même application range plusieurs comptes dans un fichier.
-        *("product", "produit", "producto", "prodotto", "produto", "produkt"),
+        *("product", "produit", "producto", "prodotto", "produto", "produkt", "termek", "produs"),
+        *("proizvod", "produktas", "produkts"),
     ),
     # Ce qui ne sert qu'à une seule opération.
     ColumnRole.REFERENCE: (
@@ -129,6 +134,8 @@ TITLES: Mapping[ColumnRole, tuple[str, ...]] = {
         *("buchungstext", "verwendungszweck", "selgitus", "maksajums", "paskirtis", "opis"),
         *("opis operacji", "tekst", "text", "beskrivning", "forklaring", "rubrik", "selite"),
         *("saaja maksaja", "popis", "title", "zprava pro prijemce", "zprava", "kozlemeny"),
+        *("leiras", "megnevezes", "namen", "detalii", "maksajuma merkis", "aprasymas", "skyring"),
+        "keterangan",
         *("narrative", "narration", "particulars", "memo", "transaction", "operation", "details"),
     ),
 }
@@ -144,6 +151,7 @@ DETAILS = frozenset(
         *("transaction type", "type", "type d operation", "type operation", "type de transaction"),
         *("typ", "typ transakcji", "mutatiesoort", "nature", "nature de l operation"),
         *("transaktionstyp", "typ transakce", "tranzakcio tipusa", "tipo", "rodzaj", "reason"),
+        *("tip", "tipus", "tipas"),
         *("reference de paiement", "zahlungsreferenz", "poznamka", "purpose"),
     )
 )
@@ -151,7 +159,9 @@ DETAILS = frozenset(
 MAYBE_A_SIDE = frozenset(
     {"type", "transaction type", "typ", "type de transaction", "details", "tipo", "rodzaj"}
 )
-VALUE_DAY = re.compile(r"\b(?:valeur|val|value|valut\w*|wert\w*|valor|vaartus\w*|rente\w*)\b")
+VALUE_DAY = re.compile(
+    r"\b(?:valeur|val|value|[vw]alut\w*|wert\w*|valor|vaartus\w*|rente\w*|ertek\w*|arvo\w*)\b"
+)
 # Un achat à l'étranger : son montant et sa devise d'origine ne sont pas ceux du compte.
 FOREIGN = re.compile(
     r"\b(?:orig\w*|foreign|local|instructed|exchange|change|etranger\w*|en devises?|contre valeur"
@@ -208,7 +218,8 @@ CATEGORY = re.compile(r"[ck]ategor")
 _OUT = (
     *("debit", "debits", "d", "dbit", "dr", "db", "debet", "deebet", "debito", "soll", "s", "af"),
     *("cargo", "debe", "dare", "out", "uscita", "sortie", "saida", "belastung", "withdrawal"),
-    *("debiteur", "ausgang", "outflow", "outgoing", "terheles", "kiadas"),
+    *("debiteur", "ausgang", "outflow", "outgoing", "terheles", "kiadas", "obciazenie"),
+    *("isplata", "breme", "borc", "debets", "debetas"),
     # « 800.00 OD » : un découvert, chez les banques anglaises.
     "od",
 )
@@ -216,7 +227,8 @@ _IN = (
     *("credit", "credits", "c", "crdt", "cr", "kredit", "kreedit", "k", "credito", "haben", "h"),
     *("abono", "haber", "avere", "a", "in", "entrata", "entree", "entrada", "gutschrift"),
     "deposit",
-    *("bij", "crediteur", "eingang", "inflow", "incoming", "jovairas", "bevetel"),
+    *("bij", "crediteur", "eingang", "inflow", "incoming", "jovairas", "bevetel", "uznanie"),
+    *("uplata", "dobro", "alacak", "kredits", "kreditas"),
 )
 # Ce que chaque mot d'une colonne de sens dit du montant : il sort (-1), ou il entre (1).
 SIDES: Mapping[str, int] = {**dict.fromkeys(_OUT, -1), **dict.fromkeys(_IN, 1)}

@@ -15,7 +15,7 @@ import pytest
 
 from shared import table_file, workbook
 from shared.clean_text import one_line
-from shared.table_cells import Habits
+from shared.table_cells import Habits, simple_text
 from shared.table_file import read_table_file
 from shared.table_problem import FileProblem, TableFileError
 
@@ -276,6 +276,23 @@ def test_the_months_of_finland() -> None:
     names = "tammi helmi maalis huhti touko kesä heinä elo syys loka marras joulu".split()
     days = [Habits().day(f"3. {name}kuuta 2026") for name in names]
     assert days == [date(2026, month, 3) for month in range(1, 13)]
+
+
+@pytest.mark.parametrize(
+    ("title", "simple"),
+    [
+        *(
+            ("Wypłaty", "wyplaty"),
+            ("BELØB", "belob"),
+            ("Upphæð", "upphaed"),
+            ("Þjónusta", "thjonusta"),
+        ),
+        *(("Açıklama", "aciklama"), ("İŞLEM TARİHİ", "islem tarihi"), ("Đuro", "duro")),
+        *(("Schließdatum", "schliessdatum"), ("Vœux", "voeux"), ("N° de compte", "n de compte")),
+    ],
+)
+def test_no_letter_of_a_latin_alphabet_is_lost(title: str, simple: str) -> None:
+    assert simple_text(title) == simple
 
 
 @pytest.mark.parametrize("minus", "-−–‐‑－﹣")
