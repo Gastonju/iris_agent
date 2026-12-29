@@ -150,6 +150,8 @@ def test_what_is_said_becomes_a_request(make: Make) -> None:
     assert scene.microphone.opened == 0
     controls.listen()
     assert controls.state is VoiceState.LISTENING and scene.microphone.is_open
+    # Une demi-minute au plus.
+    assert 0 < scene.voice._limit.remainingTime() <= 30_000
     controls.listen()
     assert scene.microphone.opened == 1
     controls.finish()
@@ -164,6 +166,7 @@ def test_what_is_cancelled_is_forgotten(make: Make) -> None:
     scene.ear.gate = Event()
     scene.voice.listen()
     scene.voice.finish()
+    notes = scene.voice._notes
     scene.voice.cancel()
     assert scene.voice.state is VoiceState.READY and not scene.microphone.is_open
     scene.ear.gate.set()
@@ -171,6 +174,8 @@ def test_what_is_cancelled_is_forgotten(make: Make) -> None:
     QTimer.singleShot(0, lambda: None)
     scene.wait(VoiceState.READY)
     assert scene.heard == []
+    # Ni même écrit.
+    assert notes is not None and notes.text == ""
     # On peut reparler tout de suite.
     scene.voice.listen()
     assert scene.voice.state is VoiceState.LISTENING
@@ -433,6 +438,17 @@ def test_the_ear_leaves_the_memory_after_a_while(
     loop.exec()
     wait_for_threads("ear-rest")
     assert not scene.ear.is_awake
+
+
+def test_the_ear_does_not_leave_while_iris_listens_again(make: Make) -> None:
+    """Il lui faut quelques secondes pour revenir."""
+    scene = make(_WORDS)
+    scene.voice.listen()
+    scene.voice.finish()
+    scene.wait(VoiceState.READY)
+    assert scene.voice._rest_soon.isActive()
+    scene.voice.listen()
+    assert not scene.voice._rest_soon.isActive()
 
 
 def test_turning_the_module_off_closes_the_microphone_and_the_voice(make: Make) -> None:

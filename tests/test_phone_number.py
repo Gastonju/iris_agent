@@ -127,6 +127,7 @@ def test_where_a_number_never_starts_with_zero(code: str) -> None:
         # Pays que rien ne dit : « (0) » s'en va, un zéro écrit sans parenthèses reste.
         ("+380 (0)44 123 45 67", "+380441234567"),
         ("+380 (0\u200b)44 123 45 67", "+380441234567"),
+        ("00380 (0)44 123 45 67", "+380441234567"),
         ("+380 044 123 45 67", "+3800441234567"),
     ],
 )

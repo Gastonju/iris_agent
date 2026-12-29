@@ -277,6 +277,8 @@ def test_tasks_are_written_as_whole_days_for_google(tmp_path: Path) -> None:
         ("b", "Examen de stats", date(2027, 1, 31), date(2027, 2, 1)),
         ("c", "Racheter de l'encre", date(2027, 1, 5), date(2027, 1, 6)),
     ]
+    # La journée reste libre pour qui veut inviter la personne.
+    assert {event["TRANSP"] for event in events} == {"TRANSPARENT"}
     first_version = events[0].sequence
     write_dates(path, tasks, [], datetime(2026, 12, 25, 13, tzinfo=UTC))
     again = _written(path)
@@ -305,6 +307,7 @@ def test_events_are_written_in_universal_time(tmp_path: Path) -> None:
     assert f"DTSTART:{DINNER.starts.astimezone(UTC):%Y%m%dT%H%M%SZ}" in path.read_text("utf-8")
     assert (holiday.start, holiday.end) == (date(2027, 1, 8), date(2027, 1, 9))
     assert "LOCATION" not in holiday
+    assert "TRANSP" not in dinner and "TRANSP" not in holiday
 
 
 def test_an_event_keeps_its_name_from_one_export_to_the_next(tmp_path: Path) -> None:
@@ -316,7 +319,8 @@ def test_an_event_keeps_its_name_from_one_export_to_the_next(tmp_path: Path) -> 
         # Écrit en toutes lettres : des agendas l'ont déjà importé sous ce nom.
         assert event.uid == "a11ad8bc-33f2-5949-9829-a3885bf5791f@iris-agent"
         versions.append(event.sequence)
-    assert versions[0] < versions[1]
+    # De même : plus petit que celui déjà importé, un export serait ignoré.
+    assert versions == [3_672_720, 3_672_780]
     others = [
         replace(DINNER, title="Table"),
         replace(DINNER, place=""),

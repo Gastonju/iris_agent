@@ -229,6 +229,7 @@ def test_qt_opens_exactly_the_address(opened: list[QUrl]) -> None:
         "",
         "http://www.google.com/search?q=a",
         "https://google.com.evil.example/",
+        "https://evilwa.me/33612345678",
         "https://www.google.com.evil.example/",
         "https://www.google.com@evil.example/",
         "https://evil@www.google.com/",

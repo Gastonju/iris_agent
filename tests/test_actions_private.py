@@ -85,6 +85,8 @@ def test_a_number_never_leaves_however_it_is_spaced(sign: str) -> None:
         "06 10 11 12 08",
         "06/12 10.11.12",
         "01-02-03 04 05",
+        "06.12.11.2026",
+        "01/12/2011/22",
         "06 12 34 20.30",
         "06 12:34 56 78",
         "06:12:34:56:78",
@@ -139,6 +141,7 @@ def test_dates_and_hours_stay_readable(text: str) -> None:
     [
         ("Le 30/12/2026 06/12/34/56/78 !", "Le 30/12/2026 ⟦1⟧ !"),
         ("20h30 06 12 34 56 78 30/12", "20h30 ⟦1⟧ 30/12"),
+        ("20h30 123 4567 30/12", "20h30 ⟦1⟧ 30/12"),
         ("06 12 34 56 78 20 h ou 21 h", "⟦1⟧ 20 h ou 21 h"),
         ("06 12 34 56 78, 07 98 76 54 32", "⟦1⟧, ⟦2⟧"),
         ("06 12 34 56 78 (07 98 76 54 32)", "⟦1⟧ (⟦2⟧)"),
@@ -294,6 +297,24 @@ def test_what_touches_a_number_is_not_part_of_it(request_text: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "words",
+    [
+        "h heure heures min mn minute minutes am pm a.m. p.m. hour hours",
+        "jour jours nuit nuits day days night nights",
+        "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+        "janv fevr fév avr juil sept oct nov déc jan feb",
+        "january february march april may june july august september october november december",
+        "p pers personne personnes adulte adultes enfant enfants person persons people adults",
+        "children kids invité invités guest guests place places couvert couverts seat seats",
+        "billet billets ticket tickets euro euros rue avenue boulevard street",
+    ],
+)
+def test_a_small_number_goes_with_the_word_it_counts(words: str) -> None:
+    for word in words.split():
+        assert phone_said(PHONE, f"06 12 34 56 78 12 {word}, merci") == PHONE, word
+
+
+@pytest.mark.parametrize(
     ("request_text", "phone"),
     [
         ("+32 470 12 34 56 20 h", "+32470123456"),
@@ -301,6 +322,8 @@ def test_what_touches_a_number_is_not_part_of_it(request_text: str) -> None:
         ("02 123 45 67 4 personnes", "021234567"),
         ("5123 4567 30/12 20h30", "51234567"),
         ("+44 07911 123456 8.30 pm", "+447911123456"),
+        # Quatre chiffres : la fin du numéro, pas un petit nombre de places.
+        ("+1 555 123 4567 places de ciné", "+15551234567"),
     ],
 )
 def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: str) -> None:
@@ -317,6 +340,7 @@ def test_a_number_from_elsewhere_is_read_the_same_way(request_text: str, phone: 
         ("06 12 34 56 78", "écris au 0033 (0)6 12 34 56 78", "+33612345678"),
         ("(+33) 6 12 34 56 78", "écris au (+33) 6 12 34 56 78", "+33612345678"),
         ("+ 33 6 12 34 56 78", "écris au + 33 (0)6 12 34 56 78 demain", "+33612345678"),
+        ("06 12 34 56 78", "écris au + 33 6 12 34 56 78\n38000 Grenoble", "+33612345678"),
         # Ici, « + » veut dire « et » : ce n'est pas un numéro du Pérou.
         ("51 23 45 67", "écris à Ada + 51 23 45 67", "51234567"),
         ("06 12 34 56 78", "écris au 06\u201312\u201334\u201356\u201378", PHONE),

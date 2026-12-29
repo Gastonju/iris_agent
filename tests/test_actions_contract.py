@@ -285,11 +285,6 @@ def test_private_words_stay_out_of_repr() -> None:
         ("0049 (0)30 123456", "FR", "+4930123456"),
         # En Italie, ce zéro fait partie du numéro.
         ("+39 06 1234 5678", "FR", "+390612345678"),
-        # La Réunion, la Guadeloupe et Saint-Pierre n'ont pas l'indicatif +33.
-        ("0692 12 34 56", "FR", "0692123456"),
-        ("0590 12 34 56", "FR", "0590123456"),
-        ("0508 12 34 56", "FR", "0508123456"),
-        ("0698 12 34 56", "FR", "+33698123456"),
         ("+262 692 12 34 56", "FR", "+262692123456"),
         ("00", "FR", ""),
         # Un numéro belge a la même longueur : ne pas en faire un numéro français.
@@ -307,6 +302,15 @@ def test_private_words_stay_out_of_repr() -> None:
 def test_a_phone_number_is_never_guessed(text: str, country: str, tidy: str) -> None:
     """L'indicatif n'est ajouté que sur un PC français, à un numéro français."""
     assert tidy_phone(text, country) == tidy
+
+
+def test_a_number_from_overseas_does_not_get_the_code_of_france() -> None:
+    """La Réunion, Mayotte, les Antilles, la Guyane et Saint-Pierre ont chacun le leur."""
+    overseas = "0262 0263 0269 0508 0590 0594 0596 0639 0690 0691 0692 0693 0694 0696 0697"
+    for start in overseas.split():
+        assert tidy_phone(f"{start} 12 34 56", "FR") == f"{start}123456"
+    for start in ("0261", "0509", "0591", "0595", "0638", "0695", "0698"):
+        assert tidy_phone(f"{start} 12 34 56", "FR") == f"+33{start[1:]}123456"
 
 
 @pytest.mark.parametrize(

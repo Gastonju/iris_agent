@@ -615,8 +615,10 @@ def test_a_spoken_request_is_shown_while_iris_thinks(show: Show) -> None:
     screen = show(actions)
     actions.ask("Une table vendredi")
     assert _request(screen).toPlainText() == "Une table vendredi"
+    assert not shown_button(screen, "Parler").isEnabled()
     actions.answer(TABLE)
     assert _request(screen).toPlainText() == ""
+    assert shown_button(screen, "Parler").isEnabled()
 
 
 def test_a_spoken_request_leaves_what_was_typed(show: Show) -> None:
@@ -688,10 +690,11 @@ def test_a_spoken_request_that_fails_behind_another_tab_is_not_lost(show: Show) 
     assert _request(screen).toPlainText() == "Et préviens Thomas Une table vendredi"
 
 
-def test_a_spoken_request_that_is_stopped_is_not_lost(show: Show) -> None:
+@pytest.mark.parametrize("typed", ["Et préviens Thomas", "Et préviens Thomas "])
+def test_a_spoken_request_that_is_stopped_is_not_lost(show: Show, typed: str) -> None:
     actions = FakeActions(voice=FakeVoice())
     screen = show(actions)
-    _write(_request(screen), "Et préviens Thomas")
+    _write(_request(screen), typed)
     actions.ask("Une table vendredi")
     _click(screen, "Arrêter")
     assert _request(screen).toPlainText() == "Et préviens Thomas Une table vendredi"
@@ -1703,6 +1706,8 @@ def test_cards_cannot_be_touched_while_iris_thinks(show: Show) -> None:
     actions = FakeActions(TABLE)
     screen = show(actions)
     _ask(screen, "Plutôt à 21 h")
+    # Encore dans le champ : les fiches affichées ne viennent pas de cette demande.
+    assert "Ta demande : «" not in shown_text(screen)
     for text in ("Table", "Retirer", "Confirmer et ouvrir Google Maps"):
         assert not shown_button(screen, text).isEnabled()
         _click(screen, text)
@@ -1710,6 +1715,7 @@ def test_cards_cannot_be_touched_while_iris_thinks(show: Show) -> None:
     assert actions.calls == [] and actions.confirmed == [] and len(actions.steps) == 1
     actions.answer(corrected={1: replace(TABLE, time=time(21))})
     assert shown_button(screen, "Table").isEnabled() and _named(screen, "Restaurant").isEnabled()
+    assert "Ta demande : « Plutôt à 21 h »" in shown_text(screen)
 
 
 def test_a_card_the_ai_dropped_can_be_put_back(show: Show) -> None:
@@ -1722,6 +1728,10 @@ def test_a_card_the_ai_dropped_can_be_put_back(show: Show) -> None:
     _settle()
     assert "Retiré : Table : La Table d'Ada, Rendre le devoir" in shown_text(screen)
     assert [card.accessibleName() for card in _cards(screen)] == [title_of(MESSAGE)]
+    # En pause, les fiches sont cachées : celles-ci aussi.
+    actions.set_enabled(False)
+    assert "Retiré :" not in shown_text(screen) and not _has_button(screen, "Remettre")
+    actions.set_enabled(True)
     shown_button(screen, "Remettre").setFocus()
     _click(screen, "Remettre")
     assert ("take_back", 0) in actions.calls and "Retiré :" not in shown_text(screen)
