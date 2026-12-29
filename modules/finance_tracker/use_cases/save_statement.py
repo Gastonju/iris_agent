@@ -196,7 +196,10 @@ def find_account(ledger: Ledger, part: StatementPart) -> str:
     following = [
         account.key
         for account in possible
-        if opening and opening[0] == account.balance and _is_before(account.balance_day, opening[1])
+        # Un solde nul ne prouverait rien.
+        if opening
+        and 0 != opening[0] == account.balance
+        and _is_before(account.balance_day, opening[1])
     ]
     return following[0] if len(following) == 1 else ""
 
@@ -220,14 +223,13 @@ def _knows_most_of(ledger: Ledger, part: StatementPart, account: str) -> bool:
 
 
 def _opening(part: StatementPart) -> tuple[Decimal, date] | None:
-    """Solde avant la première opération, et son jour. Un solde nul ne prouverait rien."""
+    """Solde avant la première opération, et son jour."""
     amounts = [line.amount for line in part.operations if line.amount is not None]
     days = [line.day for line in part.operations if line.day is not None]
     is_whole = len(amounts) == len(part.operations) and part.check is not BalanceCheck.WRONG
     if part.closing is None or not days or not is_whole:
         return None
-    opening = part.closing - sum(amounts, Decimal(0))
-    return (opening, days[0]) if opening else None
+    return part.closing - sum(amounts, Decimal(0)), days[0]
 
 
 def _is_before(day: date | None, other: date) -> bool:

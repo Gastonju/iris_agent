@@ -135,6 +135,38 @@ def test_a_small_curve_that_does_not_move_stays_in_the_middle() -> None:
     assert rows and abs(rows[0] - image.height() / 2) < 4
 
 
+@pytest.mark.parametrize(
+    ("values", "from_zero", "level"),
+    [
+        ([50, 100], False, 0.0),
+        # La moitié de l'autre, et cela se voit. Il reste un peu de place tout en haut.
+        ([50, 100], True, 0.4),
+        ([100, 100], True, 0.8),
+        ([-100, 100], True, 0.0),
+        ([0, 0], True, 0.0),
+    ],
+)
+def test_a_small_curve_starts_from_its_lowest_value_or_from_zero(
+    values: list[float], from_zero: bool, level: float
+) -> None:
+    image = _drawn(Sparkline(_THEME, values, "", _FIRST, from_zero=from_zero))
+    rows = _rows_of(image, _FIRST, 3)
+    assert 1 - rows[0] / image.height() == pytest.approx(level, abs=0.12)
+
+
+def test_an_incomplete_value_is_dashed_in_a_small_curve() -> None:
+    whole, cut = (
+        _drawn(Sparkline(_THEME, [5, 5, 5, 5, 5], "", _FIRST, partial=ranks))
+        for ranks in ((), (4,))
+    )
+    middle = _rows_of(whole, _FIRST, 10)[0]
+    line, dashes = (set(_columns_of(image, _FIRST, middle)) for image in (whole, cut))
+    # Jusqu'à l'avant-dernière valeur, rien ne change. Ensuite, la ligne a des trous.
+    last = set(range(_WIDE * 3 // 4 + 2, _WIDE - 2))
+    assert last < line and line - last == dashes - last
+    assert 0 < len(last & dashes) < len(last) * 0.9
+
+
 # ─── Anneau ───────────────────────────────────────────────────────────────────
 
 
@@ -275,6 +307,17 @@ def test_an_unknown_value_draws_no_column_but_keeps_its_name() -> None:
     drawn = Columns(_THEME, columns)
     assert not _tall(_drawn(drawn), 0, 2)
     assert drawn.accessibleName() == "2025 –, 2026 5"
+
+
+def test_an_incomplete_value_is_an_outline() -> None:
+    columns = [Column("a", 10, "10", _FIRST), Column("b", 10, "10", _FIRST, is_partial=True)]
+    image = _drawn(Columns(_THEME, columns))
+    whole, outline = _tall(image, 0, 2), _tall(image, 1, 2)
+    # Aussi haute que l'autre, mais à peine teintée à l'intérieur.
+    assert outline[0] == pytest.approx(whole[0], abs=2)
+    assert len(outline) <= 6 < len(whole)
+    paper, inside = QColor(_THEME.bg_card).rgb(), image.pixel(_WIDE * 3 // 4, whole[0] + 40)
+    assert inside not in (paper, QColor(_FIRST).rgb())
 
 
 def test_a_loss_hangs_below_zero() -> None:

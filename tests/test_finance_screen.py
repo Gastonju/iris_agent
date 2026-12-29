@@ -366,18 +366,49 @@ class TestMonth:
         assert len(_drawings(screen, Sparkline)) == 3
 
     @pytest.mark.parametrize("month", [DECEMBER, NOVEMBER])
-    def test_an_incomplete_month_is_never_compared(self, month: date) -> None:
+    @pytest.mark.parametrize("gap", ["since", "until", "missing"])
+    def test_an_incomplete_month_is_never_compared(self, month: date, gap: str) -> None:
         finance = two_months()
-        finance.until[month] = month.replace(day=28)
+        getattr(finance, gap)[month] = ("Livret",) if gap == "missing" else month.replace(day=18)
         said = shown_text(open_screen(finance))
         assert "Dépensé\n1 018,00 €\nReçu\n2 000,00 €\nReste\n982,00 €" in said
-        assert ("Chiffres jusqu'au 28 décembre 2026" in said) == (month == DECEMBER)
+
+    @pytest.mark.parametrize(
+        ("since", "until", "text"),
+        [
+            (None, 28, "Chiffres jusqu'au 28 décembre 2026"),
+            (18, None, "Chiffres à partir du 18 décembre 2026"),
+            (18, 28, "Chiffres du 18 décembre 2026 au 28 décembre 2026"),
+            (None, None, ""),
+        ],
+    )
+    def test_the_days_known_are_said(self, since: int | None, until: int | None, text: str) -> None:
+        finance = two_months()
+        for days, day in ((finance.since, since), (finance.until, until)):
+            if day:
+                days[DECEMBER] = DECEMBER.replace(day=day)
+        said = shown_text(open_screen(finance))
+        # Au-dessus des chiffres du mois, et au-dessus des barres.
+        assert text in said and said.count("Chiffres ") == bool(text) * 2
+
+    def test_an_incomplete_month_is_drawn_apart(self) -> None:
+        assert "pointillés" not in shown_text(open_screen(two_months()))
+        finance = two_months()
+        finance.since[NOVEMBER] = date(2026, 11, 9)
+        screen = open_screen(finance)
+        (year,) = _drawings(screen, Columns)
+        assert isinstance(year, Columns)
+        assert [column.is_partial for column in year._columns] == [True, False]
+        curves = [curve for curve in _drawings(screen, Sparkline) if isinstance(curve, Sparkline)]
+        assert [list(curve._partial) for curve in curves] == [[0]] * 3
+        # Une légende sous les courbes, et une sous les barres.
+        assert shown_text(screen).count("En pointillés : mois incomplet.") == 2
 
     def test_a_missing_statement_is_said(self) -> None:
         finance = two_months()
         finance.missing[DECEMBER] = ("Livret",)
         said = shown_text(open_screen(finance))
-        assert "Il manque sans doute le relevé de ce mois pour : Livret." in said
+        assert "Il manque sans doute un relevé de ce mois pour : Livret." in said
         assert "Ces chiffres sont donc incomplets." in said and "de plus qu'en" not in said
 
     def test_a_month_without_statement_is_unknown_and_not_zero(self) -> None:
@@ -390,6 +421,7 @@ class TestMonth:
         assert not _drawings(screen, Sparkline)
         (year,) = _drawings(screen, Columns)
         assert _plain(year.accessibleName()) == "oct. 650 2026, nov. – 2026, déc. 1 018 2026"
+        assert "Un tiret : mois sans relevé." in shown_text(screen)
         _press(named(screen, QPushButton, "Mois précédent"))
         said = shown_text(screen)
         assert "Novembre 2026" in said and "Dépensé\n–\nReçu\n–\nReste\n–" in said
@@ -858,7 +890,7 @@ class TestBudget:
         finance.until[DECEMBER], finance.missing[DECEMBER] = date(2026, 12, 28), ("Livret",)
         said = shown_text(open_screen(finance, "Budget"))
         assert "Décembre 2026 · Chiffres jusqu'au 28 décembre 2026" in said
-        assert "Il manque sans doute le relevé de ce mois pour : Livret." in said
+        assert "Il manque sans doute un relevé de ce mois pour : Livret." in said
 
     def test_a_refunded_category_leaves_its_whole_budget(self) -> None:
         finance = two_months(budgets={"health": "50"})

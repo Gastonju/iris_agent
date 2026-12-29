@@ -96,10 +96,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "{amount} de plus qu'en {month}": "{amount} more than in {month}",
     "{amount} de moins qu'en {month}": "{amount} less than in {month}",
     "Chiffres jusqu'au {day}": "Figures up to {day}",
-    "Il manque sans doute le relevé de ce mois pour : {names}. Ces chiffres sont donc "
+    "Chiffres à partir du {day}": "Figures from {day}",
+    "Chiffres du {first} au {last}": "Figures from {first} to {last}",
+    "Il manque sans doute un relevé de ce mois pour : {names}. Ces chiffres sont donc "
     "incomplets.": (
-        "This month's statement is probably missing for: {names}. So these figures are incomplete."
+        "A statement for this month is probably missing for: {names}. So these figures are "
+        "incomplete."
     ),
+    "En pointillés : mois incomplet.": "Dotted: incomplete month.",
+    "Un tiret : mois sans relevé.": "A dash: month without a statement.",
     "Où part ton argent": "Where your money goes",
     "Aucune dépense connue pour ce mois.": "No known spending for this month.",
     "Plus remboursé que payé, donc absent du dessin : {names}.": (

@@ -108,13 +108,23 @@ class MonthReportItem(Protocol):
         ...
 
     @property
+    def since(self) -> date | None:
+        """Premier jour connu, si Iris ne sait rien de ce qui précède."""
+        ...
+
+    @property
     def until(self) -> date | None:
-        """Dernier jour connu quand le mois n'est pas complet, `None` s'il l'est."""
+        """Dernier jour connu, si le mois n'est pas connu jusqu'au bout."""
         ...
 
     @property
     def missing(self) -> Sequence[str]:
-        """Noms des comptes dont il manque sans doute le relevé de ce mois."""
+        """Noms des comptes dont il manque sans doute un relevé ce mois-là."""
+        ...
+
+    @property
+    def is_complete(self) -> bool:
+        """Vrai si rien ne manque : ce mois peut se comparer à un autre."""
         ...
 
 
@@ -134,6 +144,11 @@ class MonthTotalItem(Protocol):
     @property
     def spent(self) -> Decimal:
         """Argent sorti."""
+        ...
+
+    @property
+    def is_complete(self) -> bool:
+        """Vrai si rien ne manque dans ce mois."""
         ...
 
 

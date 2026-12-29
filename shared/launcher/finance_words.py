@@ -243,17 +243,26 @@ def month_title(month: date) -> str:
     return name[:1].upper() + name[1:]
 
 
-def until_text(until: date | None) -> str:
-    """Jusqu'où vont les chiffres d'un mois incomplet. Vide s'il est complet."""
-    return tr("Chiffres jusqu'au {day}").format(day=long_date(until)) if until else ""
+def until_text(until: date | None, since: date | None = None) -> str:
+    """Les jours que couvrent les chiffres d'un mois. Vide s'ils le couvrent en entier.
+
+    Args:
+        until: Dernier jour connu, `None` si c'est le dernier du mois.
+        since: Premier jour connu, `None` si c'est le premier du mois.
+    """
+    if since is None:
+        return tr("Chiffres jusqu'au {day}").format(day=long_date(until)) if until else ""
+    if until is None:
+        return tr("Chiffres à partir du {day}").format(day=long_date(since))
+    return tr("Chiffres du {first} au {last}").format(first=long_date(since), last=long_date(until))
 
 
 def missing_text(names: Sequence[str]) -> str:
-    """Prévient qu'il manque le relevé de certains comptes. Vide s'il n'en manque aucun."""
+    """Prévient qu'il manque un relevé de certains comptes. Vide s'il n'en manque aucun."""
     if not names:
         return ""
     return tr(
-        "Il manque sans doute le relevé de ce mois pour : {names}. Ces chiffres sont donc "
+        "Il manque sans doute un relevé de ce mois pour : {names}. Ces chiffres sont donc "
         "incomplets."
     ).format(names=", ".join(names))
 

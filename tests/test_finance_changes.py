@@ -247,6 +247,14 @@ def test_the_days_covered_by_each_statement_are_remembered() -> None:
     assert add_statement(_LEDGER, statement(_PART), [_keep(_PART, "main")]).accounts[0].known == ()
 
 
+def test_an_account_opened_with_its_first_statement_starts_from_zero() -> None:
+    first, last = date(2026, 12, 1), date(2026, 12, 28)
+    part = replace(_PART, closing=_D("1497.50"), first_day=first, last_day=last)
+    after = add_statement(Ledger(), statement(part), [_keep(part)])
+    # 1497,50 + 2,50 − 1500.
+    assert after.accounts[0].known == (Period(first, last, _D(0), _D("1497.50")),)
+
+
 def test_two_identical_coffees_stay_two() -> None:
     two = StatementPart("", "EUR", (_COFFEE, _COFFEE))
     once = add_statement(Ledger(), statement(two), [_keep(two)])

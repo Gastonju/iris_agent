@@ -104,7 +104,8 @@ class FakeFinance(QObject):
         self.hidden_dues: list[str] = []
         self.state, self.status, self.today = state, status, TODAY
         self.chosen_currency = accounts[0].currency if accounts else ""
-        # Mois incomplets : dernier jour connu, et comptes dont le relevé manque.
+        # Mois incomplets : premier et dernier jour connus, et comptes dont le relevé manque.
+        self.since: dict[date, date] = {}
         self.until: dict[date, date] = {}
         self.missing: dict[date, tuple[str, ...]] = {}
         self.statement: BankStatement | None = None
@@ -162,13 +163,17 @@ class FakeFinance(QObject):
             spent=sum(spent.values(), Decimal(0)),
             totals=tuple(sorted(totals, key=lambda total: -total.spent)),
             unsorted=unsorted,
+            since=self.since.get(month),
             until=self.until.get(month),
             missing=self.missing.get(month, ()),
         )
 
     def history(self, until: date) -> Sequence[MonthTotal]:
         reports = [self.report(month) for month in self.months if month <= until][-12:]
-        return [MonthTotal(report.month, report.income, report.spent) for report in reports]
+        return [
+            MonthTotal(report.month, report.income, report.spent, report.is_complete)
+            for report in reports
+        ]
 
     def operations(
         self, *, month: date | None = None, category: str = "", account: str = "", text: str = ""

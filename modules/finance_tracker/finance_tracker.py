@@ -295,8 +295,10 @@ class FinanceTracker(QObject):
     @property
     def months(self) -> tuple[date, ...]:
         """Premier jour de chaque mois, du premier au dernier qui a une opération, sans trou."""
-        currency, book = self.chosen_currency, self._shown
-        return book.once(lambda: list_months(book.ledger, currency), "months", currency)
+        currency, book, today = self.chosen_currency, self._shown, self._today()
+        return book.once(
+            lambda: list_months(book.ledger, currency, today), "months", currency, today
+        )
 
     def report(self, month: date, currency: str = "") -> MonthReport:
         """Un mois, dans une devise.
@@ -317,10 +319,10 @@ class FinanceTracker(QObject):
         Args:
             until: Premier jour du dernier mois.
         """
-        currency, book = self.chosen_currency, self._shown
+        currency, book, today = self.chosen_currency, self._shown, self._today()
         return book.once(
-            lambda: total_months(book.ledger, book.categories, currency, until),
-            *("history", until, currency),
+            lambda: total_months(book.ledger, book.categories, currency, until, today),
+            *("history", until, currency, today),
         )
 
     def operations(

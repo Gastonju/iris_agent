@@ -118,7 +118,7 @@ class OverviewPage(FinancePage):
         widgets.append(self._month_bar(report))
         if report.missing:
             widgets.append(make_paragraph(missing_text(report.missing), self._theme.amber_dark))
-        widgets.append(self._figures(report))
+        widgets += self._figures(report)
         if over := [total for total in report.totals if total.excess]:
             widgets.append(self._over_budget(over, report.currency))
         widgets.append(make_row(self._spending(report), self._dues(), stretches=(3, 2)))
@@ -131,7 +131,7 @@ class OverviewPage(FinancePage):
     # ─── Le mois ──────────────────────────────────────────────────────────────
 
     def _month_bar(self, report: MonthReportItem) -> QWidget:
-        """Le mois, de quoi en changer, et le dernier jour connu s'il n'est pas complet."""
+        """Le mois, de quoi en changer, et les jours connus s'il n'est pas complet."""
         theme, rank = self._theme, self._finance.months.index(report.month)
         bar = QWidget()
         row = QHBoxLayout(bar)
@@ -143,8 +143,8 @@ class OverviewPage(FinancePage):
         row.addWidget(self._arrow("‹", tr("Mois précédent"), rank - 1))
         row.addWidget(title)
         row.addWidget(self._arrow("›", tr("Mois suivant"), rank + 1))
-        until = until_text(report.until)
-        row.addWidget(make_paragraph(until, theme.amber_dark, size=12, bold=True), 1)
+        days = until_text(report.until, report.since)
+        row.addWidget(make_paragraph(days, theme.amber_dark, size=12, bold=True), 1)
         return bar
 
     def _arrow(self, text: str, name: str, rank: int) -> QPushButton:
@@ -162,11 +162,12 @@ class OverviewPage(FinancePage):
         self._month = self._finance.months[rank]
         self.refresh()
 
-    def _figures(self, report: MonthReportItem) -> QWidget:
+    def _figures(self, report: MonthReportItem) -> list[QWidget]:
         history = self._finance.history(report.month)
         before, is_known = self._month_before(report), self._knows(report)
         # Une courbe a deux points au moins, et aucun mois compté pour zéro faute de relevé.
         has_trail = len(history) > 1 and all(self._knows(month) for month in history)
+        partial = [rank for rank, month in enumerate(history) if not month.is_complete]
         cards: list[QWidget] = []
         for title, info, value in _FIGURES:
             figure = Figure(
@@ -175,10 +176,20 @@ class OverviewPage(FinancePage):
                 note=_change_text(value(report) - value(before), before) if before else "",
                 trail=[float(value(month)) for month in history] if has_trail else (),
                 trail_text=tr("{what}, mois après mois").format(what=tr(title)),
+                is_from_zero=True,
+                partial=partial,
                 info=tr(info),
             )
             cards.append(make_figure_card(self._theme, figure, is_strong=not cards))
-        return make_row(*cards)
+        return [make_row(*cards), *self._legend(has_partial=has_trail and bool(partial))]
+
+    def _legend(self, *, has_partial: bool, has_unknown: bool = False) -> list[QWidget]:
+        """Ce que veulent dire les pointillés et les tirets d'un dessin. Rien s'il n'en a pas."""
+        texts = [
+            *([tr("En pointillés : mois incomplet.")] if has_partial else ()),
+            *([tr("Un tiret : mois sans relevé.")] if has_unknown else ()),
+        ]
+        return [make_paragraph(" ".join(texts), self._theme.slate_600, size=12)] if texts else []
 
     def _knows(self, month: MonthTotalItem) -> bool:
         """Faux si ses zéros viennent d'un relevé qui manque."""
@@ -187,10 +198,10 @@ class OverviewPage(FinancePage):
     def _month_before(self, report: MonthReportItem) -> MonthReportItem | None:
         """Le mois d'avant, `None` si la comparaison tromperait : l'un des deux est incomplet."""
         rank = self._finance.months.index(report.month)
-        if not rank or not _is_complete(report):
+        if not rank or not report.is_complete:
             return None
         before = self._finance.report(self._finance.months[rank - 1])
-        return before if _is_complete(before) else None
+        return before if before.is_complete else None
 
     # ─── Les dépenses ─────────────────────────────────────────────────────────
 
@@ -233,9 +244,14 @@ class OverviewPage(FinancePage):
     def _year(self, last: MonthReportItem) -> QWidget:
         """Les douze derniers mois. Le dernier est souvent incomplet : c'est écrit sous le titre."""
         title = tr("Dépensé chaque mois ({currency})").format(currency=last.currency)
-        card, layout = make_chart_card(self._theme, title, note=until_text(last.until))
-        months = self._finance.history(last.month)
-        layout.addWidget(Columns(self._theme, [self._column(month) for month in months]))
+        note = until_text(last.until, last.since)
+        card, layout = make_chart_card(self._theme, title, note=note)
+        columns = [self._column(month) for month in self._finance.history(last.month)]
+        layout.addWidget(Columns(self._theme, columns))
+        has_partial = any(column.is_partial for column in columns)
+        has_unknown = any(column.value is None for column in columns)
+        for legend in self._legend(has_partial=has_partial, has_unknown=has_unknown):
+            layout.addWidget(legend)
         return card
 
     def _column(self, month: MonthTotalItem) -> Column:
@@ -247,6 +263,7 @@ class OverviewPage(FinancePage):
             text=_bar_text(month.spent) if is_known else "–",
             color=self._theme.chart[0],
             note=str(month.month.year),
+            is_partial=is_known and not month.is_complete,
         )
 
     # ─── À payer, à classer ───────────────────────────────────────────────────
@@ -318,10 +335,6 @@ class OverviewPage(FinancePage):
         )
         if is_agreed:
             self._change(self._finance.undo_statement)
-
-
-def _is_complete(report: MonthReportItem) -> bool:
-    return report.until is None and not report.missing
 
 
 def _change_text(change: Decimal, before: MonthReportItem) -> str:
