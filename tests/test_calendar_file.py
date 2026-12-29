@@ -18,7 +18,7 @@ from modules.planner import calendar_file
 from modules.planner.calendar_file import read_agendas, uid_of, write_dates
 from modules.planner.task_list import Task
 from shared.actions import MAX_DAYS_AHEAD
-from shared.agenda import Event
+from shared.agenda import OWN_AGENDA, Event
 from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.task_kind import TaskKind
 
@@ -187,6 +187,30 @@ def test_an_agenda_without_a_name_takes_the_one_of_its_file(tmp_path: Path, name
     text = "\ufeff" + _calendar(_vevent("DTSTART:20270101T090000"), name=None)
     (agenda,) = read_agendas(_file(tmp_path, text, name), TODAY)
     assert agenda.name == "Cours S1"
+
+
+@pytest.mark.parametrize(
+    ("file_name", "inside", "name"),
+    [
+        ("agenda.ics", OWN_AGENDA, "Ajoutés par Iris (2)"),
+        ("agenda.ics", " AJOUTÉS  par iris\u200b ", "AJOUTÉS par iris (2)"),
+        (f"{OWN_AGENDA}.ics", None, "Ajoutés par Iris (2)"),
+        (f"{OWN_AGENDA} (1).ics", None, "Ajoutés par Iris (2)"),
+        (" ajoutés par iris .ics", None, "ajoutés par iris (2)"),
+        # Seul ce nom est pris : réimporté, un autre doit retrouver le sien.
+        (" Cours .ics", None, " Cours "),
+        (f"{OWN_AGENDA}.ics", "Cours", "Cours"),
+        ("agenda.ics", f"{OWN_AGENDA} et moi", "Ajoutés par Iris et moi"),
+        ("agenda.ics", "Iris", "Iris"),
+    ],
+)
+def test_an_imported_agenda_never_takes_the_place_of_the_one_of_iris(
+    tmp_path: Path, file_name: str, inside: str | None, name: str
+) -> None:
+    """Sous le même nom, il effacerait les évènements ajoutés par Iris, qui ne sont que là."""
+    text = _calendar(_vevent("DTSTART:20270101T090000"), name=inside)
+    (agenda,) = read_agendas(_file(tmp_path, text, file_name), TODAY)
+    assert agenda.name == name
 
 
 def test_the_zip_of_google_holds_several_agendas(tmp_path: Path) -> None:
