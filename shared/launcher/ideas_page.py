@@ -66,6 +66,9 @@ _MOST_NEIGHBOURS_NAMED = 4
 _RECENT_TRACKED = 8
 _REASONS_DRAWN = 5
 _BILLION, _MILLION = 1e9, 1e6
+# Paris vraiment différents : sous le premier nombre l'orange commence, sous le second le rouge.
+BETS = (3.0, 2.0)
+_PLURAL_FROM = 2
 
 # Textes sources en français, à traduire avec `tr()`.
 DISCLAIMER = (
@@ -194,18 +197,12 @@ PERIOD_NAMES = {
     _WORLD: ("Semestre d'avant", "Dernier semestre"),
 }
 MARGIN_TEXTS = {
-    _AMERICAN: "part des ventes qui lui reste",
+    _AMERICAN: "avant intérêts et impôt",
     _WORLD: "avant intérêts et impôt, gains exceptionnels compris",
 }
 PROOF_TEXTS = {
-    _AMERICAN: (
-        "Des ventes qui montent de moins de {growth} au prochain trimestre. Ces comptes-là "
-        "doivent sortir avant le {day} environ."
-    ),
-    _WORLD: (
-        "Des ventes qui montent de moins de {growth} au prochain semestre. Ces comptes-là "
-        "doivent sortir avant le {day} environ."
-    ),
+    _AMERICAN: "Des ventes qui montent de moins de {growth} au prochain trimestre.",
+    _WORLD: "Des ventes qui montent de moins de {growth} au prochain semestre.",
 }
 STEP_LABELS = {
     _AMERICAN: (
@@ -294,6 +291,23 @@ def doubt_text(argument: ArgumentItem) -> str:
     return tr(DOUBT_TEXTS[argument.doubt]).format(
         percent=percent(value, signed=True), fall=percent(abs(value)), years=number(value, 1)
     )
+
+
+def bets_text(count: int, bets: float) -> str:
+    """Dit à combien de paris vraiment différents une liste de sociétés revient.
+
+    Args:
+        count: Nombre de sociétés.
+        bets: Nombre de paris, pour un même montant sur chacune.
+    """
+    written = tr("{n} paris") if bets >= _PLURAL_FROM else tr("{n} pari")
+    same = written.format(n=number(bets, 1))
+    # Des sociétés sans lien ne montent pas ensemble : la phrase ne le dit que si c'est vrai.
+    if bets < min(BETS[0], count / 2):
+        text = tr("{n} sociétés, mais l'équivalent de {bets} : elles montent et baissent ensemble.")
+    else:
+        text = tr("{n} sociétés, l'équivalent de {bets}.")
+    return text.format(n=count, bets=same)
 
 
 def percent(share: float, *, signed: bool = False, decimals: int = 0) -> str:
@@ -452,6 +466,7 @@ class _Fact:
     note: str
     before: tuple[str, float, str]
     now: tuple[str, float, str]
+    context: str = ""
 
 
 class IdeasPage(QWidget):
@@ -517,6 +532,8 @@ class IdeasPage(QWidget):
         if self._ideas.currency != self._ideas.chosen_currency:
             missing = tr("Iris cherche en euros et en dollars. Voici la liste en euros.")
             top.append(make_paragraph(missing, theme.amber_dark, bold=True))
+        if why is None:
+            top.append(self._whole_list(book))
         return [
             *top,
             self._past(),
@@ -526,6 +543,28 @@ class IdeasPage(QWidget):
             self._record(book, record),
             self._notices(),
         ]
+
+    def _whole_list(self, book: BookItem) -> QWidget:
+        """Ce qui est vrai de toutes ces sociétés, et si elles font vraiment plusieurs paris."""
+        theme, ideas = self._theme, self._ideas
+        block = QWidget()
+        layout = QVBoxLayout(block)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        text = tr(
+            "Toutes vendent plus sans marge en nette baisse. Ce qui a chuté, c'est le prix que les "
+            "acheteurs acceptent de payer."
+        )
+        layout.addWidget(make_paragraph(text, theme.slate_700))
+        # Compté pour la liste entière : une liste filtrée n'a plus les mêmes sociétés.
+        if book.bets is not None and not (ideas.chosen_regions or ideas.chosen_themes):
+            few, too_few = BETS
+            color = theme.amber_dark if book.bets < few else theme.green_dark
+            if book.bets < too_few:
+                color = theme.red
+            said = bets_text(len(ideas.ideas), book.bets)
+            layout.addWidget(make_paragraph(said, color, size=14, bold=True))
+        return block
 
     def _past(self) -> QWidget:
         """Ce que ce tri a donné sur le passé : à lire avant la première société."""
@@ -610,6 +649,7 @@ class IdeasPage(QWidget):
         currency = self._ideas.currency
         before, now = (tr(name) for name in PERIOD_NAMES[idea.market])
         amount = big_money(idea.revenue, idea.currency)
+        year = tr("inconnu") if idea.year_change is None else percent(idea.year_change, signed=True)
         row = QHBoxLayout()
         row.setSpacing(28)
         for fact in (
@@ -628,9 +668,10 @@ class IdeasPage(QWidget):
                 ),
                 (tr("Au plus haut"), idea.high, money(idea.high, currency)),
                 (tr("Dernier cours"), idea.price, money(idea.price, currency)),
+                tr("Sur un an : {change}").format(change=year),
             ),
             _Fact(
-                tr("Marge"),
+                tr("Marge opérationnelle"),
                 percent(idea.margin, decimals=1),
                 tr(MARGIN_TEXTS[idea.market]),
                 (tr("Un an plus tôt"), idea.margin_before, percent(idea.margin_before, decimals=1)),
@@ -647,6 +688,8 @@ class IdeasPage(QWidget):
         block.addWidget(make_label(fact.title, color=theme.slate_600, size=12, bold=True))
         block.addWidget(make_label(fact.figure, color=theme.slate_900, size=22, bold=True))
         block.addWidget(make_paragraph(fact.note, theme.slate_500, size=11))
+        if fact.context:
+            block.addWidget(make_label(fact.context, color=theme.slate_900, size=12, bold=True))
         pair = zip((fact.before, fact.now), (theme.slate_300, theme.chart[0]), strict=True)
         bars = [RankedBar(name, value, text, color=color) for (name, value, text), color in pair]
         is_signed = min(fact.before[1], fact.now[1]) < 0
@@ -707,10 +750,15 @@ class IdeasPage(QWidget):
         layout.setSpacing(6)
         title = tr("Ce qui montrerait que sa croissance ne tient pas")
         layout.addWidget(make_paragraph(title, theme.slate_600, size=12, bold=True))
-        text = tr(PROOF_TEXTS[idea.market]).format(
-            growth=percent(idea.least_growth), day=long_date(idea.next_accounts_by)
-        )
-        layout.addWidget(make_paragraph(text, theme.slate_900, size=12))
+        proof = tr(PROOF_TEXTS[idea.market]).format(growth=percent(idea.least_growth))
+        deadline, expected = long_date(idea.next_accounts_by), idea.next_accounts_expected
+        if expected is None:
+            when = tr("Ces comptes-là doivent sortir avant le {day} environ.").format(day=deadline)
+        else:
+            when = tr("Comptes attendus vers le {expected}, au plus tard le {day}.").format(
+                expected=long_date(expected), day=deadline
+            )
+        layout.addWidget(make_paragraph(f"{proof} {when}", theme.slate_900, size=12))
         layout.addStretch(1)
         return box
 

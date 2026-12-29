@@ -25,7 +25,7 @@ from shared.launcher.dashboard import (
 )
 from shared.launcher.fund_cards import currency_name
 from shared.launcher.holdings_controls import RewardItem, RiskItem, ShockItem, ValuationItem
-from shared.launcher.ideas_page import number, percent, short_money
+from shared.launcher.ideas_page import BETS, number, percent, short_money
 from shared.launcher.widgets import Card, make_label, make_paragraph, make_pill
 from shared.ui_theme.theme import Theme
 
@@ -34,7 +34,7 @@ _CURRENCY = "currency"
 _GREEN, _AMBER, _RED = "green", "amber", "red"
 # Où commencent l'orange et le rouge, puis la fin de l'échelle dessinée.
 CROWDED, CROWDED_END = (0.25, 0.4), 0.6
-BETS, BETS_END = (3.0, 2.0), 5.0
+BETS_END = 5.0
 MOVES, MOVES_END = (1.1, 1.5), 2.0
 _SHOWN_LINES = 8
 
