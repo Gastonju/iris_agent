@@ -11,7 +11,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -128,6 +128,30 @@ class Habits:
             return False
         found = _NUMERIC_DATE.search(cell)
         return found is not None and int(found[1]) != int(found[2])
+
+    def for_numbers(self, written: Iterable[str]) -> Habits:
+        """Habitudes avec lesquelles lire les nombres d'un texte sans colonnes.
+
+        `find_habits` ne regarde que le premier nombre de chaque ligne, souvent le code du titre, et
+        colle ceux qui se suivent : un prix pouvait être lu cent fois trop grand.
+
+        Args:
+            written: Tous les nombres du texte, un par un.
+
+        Returns:
+            Le signe des décimales que montrent la plupart d'entre eux, et celui du fichier s'ils
+            se partagent ou n'en montrent aucun.
+        """
+        # Seul un nombre qui contient ses décimales en montre le signe : « 24.12.2026 » ou un
+        # numéro de téléphone ne prouvent pas que la virgule les précède.
+        marks = Counter(
+            mark
+            for number in written
+            if (digits := _digits(number)) and (mark := _sure_decimal(digits)) and mark in digits
+        )
+        if marks[","] == marks["."]:
+            return self
+        return replace(self, decimal="," if marks[","] > marks["."] else ".")
 
     def number(self, cell: Cell) -> float | None:
         """Nombre d'une cellule, avec son signe.

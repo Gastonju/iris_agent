@@ -270,6 +270,8 @@ _MOST_THOUSANDS = 3
 # Bien plus qu'un vrai libellé. L'intitulé d'une colonne, lui, est relu pour chaque ligne.
 _LONGEST_TEXT = 1_000
 _NUMBER = re.compile(r"\d[\d.,'’]*")
+# « 15/06/2026 » n'est pas trois nombres. Avec des points, elle en fait un seul, reconnu plus loin.
+_SPLIT_DATE = re.compile(r"\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b")
 _START_OF_THOUSANDS = re.compile(r"\d{1,3}")
 _REST_OF_THOUSANDS = re.compile(r"\d{3}(?:[.,]\d+)?")
 
@@ -611,6 +613,9 @@ def _read_text(
     lines: Sequence[str], habits: Habits, currencies: tuple[str, ...]
 ) -> Iterable[FoundLine]:
     """Cherche chaque code dans un texte sans colonnes, et les nombres qui le suivent."""
+    habits = habits.for_numbers(
+        word for line in lines for word in _NUMBER.findall(_without_dates(line))
+    )
     codes = [(index, isin) for index, line in enumerate(lines) if (isin := _isin_in(line))]
     found: dict[str, FoundLine] = {}
     for position, (index, isin) in enumerate(codes):
@@ -641,12 +646,17 @@ class _Number:
         return self.end <= other.start or other.end <= self.start
 
 
+def _without_dates(text: str) -> str:
+    """Le texte, des espaces à la place de ses dates : les places des nombres ne bougent pas."""
+    return _SPLIT_DATE.sub(lambda found: " " * len(found[0]), text)
+
+
 def _numbers(lines: Iterable[str], isin: str, habits: Habits) -> list[_Number]:
     """Nombres d'un texte, avec toutes leurs lectures.
 
     « 3 612,30 » peut être 3 titres à 612,30 € ou une somme de 3 612,30 € : les deux sont gardés.
     """
-    text = "\n".join(lines).replace(isin, " " * len(isin))
+    text = _without_dates("\n".join(lines).replace(isin, " " * len(isin)))
     words = [found for found in _NUMBER.finditer(text) if habits.day(found[0]) is None]
     numbers = []
     for index, word in enumerate(words[:_MOST_NUMBERS]):

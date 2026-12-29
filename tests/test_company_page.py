@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtWidgets import QApplication, QFileDialog, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from modules.portfolio.adapters.profile_export import (
     DISCLAIMER,
@@ -488,6 +495,32 @@ def test_the_page_in_english_in_every_theme(bench: CompanyBench, theme_name: str
         assert text in said, text
     leftovers = [french for french in COMPANY_TEXTS if len(french) > 20 and french in said]
     assert not leftovers
+
+
+# Ce qu'il reste à une page dans une fenêtre de 980 px. Les tests n'ont pas de police : les largeurs
+# des textes y sont imposées.
+_ROOM = 664
+
+
+def test_the_two_lists_of_changes_go_one_under_the_other_in_a_small_window(
+    bench: CompanyBench,
+) -> None:
+    page = _page(bench)
+    titles = ("Ce qui s'améliore", "Ce qui se dégrade")
+    cards = [label.parentWidget() for label in _labels(page) if label.text() in titles]
+    assert len(cards) == 2
+    for card in cards:
+        card.setMinimumWidth(374)
+    assert cards[0].parentWidget().minimumSizeHint().width() <= _ROOM
+
+
+def test_five_years_of_accounts_fit_in_a_small_window(bench: CompanyBench) -> None:
+    table = QWidget()
+    grid = _page(bench)._grid(QVBoxLayout(table), ["2022", "2023", "2024", "2025", "2026"])
+    grid.addWidget(QLabel(), 1, 0)
+    for label in table.findChildren(QLabel):
+        label.setMinimumWidth(70)  # un montant courant, comme « −20m USD »
+    assert table.minimumSizeHint().width() <= _ROOM - 40  # moins les marges de la carte
 
 
 # ─── Le rapport à enregistrer ─────────────────────────────────────────────────
