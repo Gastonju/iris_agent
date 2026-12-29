@@ -1,17 +1,17 @@
 """Vérifie, champ par champ, la réponse de l'IA. Rien de ce qu'elle dit n'est cru.
 
-Un champ impossible devient vide : Iris le demande alors à la personne. Un champ que l'IA oublie ne
-fait rien perdre : tant qu'il reste de la même sorte, un brouillon ne change que là où elle a écrit
-autre chose.
+Un champ impossible devient vide : la fiche le demande alors, et quand elle s'en passe,
+`Reading.is_partial` le dit. Un champ que l'IA oublie ne fait rien perdre : un brouillon ne change
+que là où elle a écrit autre chose.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import partial
 from typing import Any
 
@@ -22,12 +22,12 @@ from modules.autonomous_actions.use_cases.understand import (
     MESSAGE_TYPE,
     card_type,
     draft_row,
+    hidden_words,
 )
 from modules.autonomous_actions.use_cases.understand_private import (
     email_said,
     only_given,
     phone_said,
-    private_words,
     show,
     texts_of,
 )
@@ -42,22 +42,43 @@ from shared.actions import (
     Action,
     Booking,
     BookingKind,
+    Field,
     Message,
     NewEvent,
     NewTask,
     Way,
+    missing_fields,
 )
 from shared.ask_ai import AiError, AiProblem
 from shared.clean_text import one_line, several_lines
+from shared.plain_text import plain
 from shared.task_kind import TaskKind
 
 logger = logging.getLogger(__name__)
 
-_LONGEST_EVENT_MIN = 24 * 60
+_DAY_MIN = 24 * 60
 _BOOKINGS = {kind.value: kind for kind in BookingKind}
 _TASKS = {kind.value: kind for kind in TaskKind}
 _KINDS = frozenset({*_BOOKINGS, *_TASKS, MESSAGE_TYPE, EVENT_TYPE})
-_TIME = re.compile(r"([0-9]{1,2})[:h]([0-9]{2})?")
+# Mots que l'IA met parfois à la place de ceux de la consigne, sans accents ni majuscules.
+_OTHER_WORDS = {
+    **dict.fromkeys(("restaurant", "resto"), BookingKind.TABLE.value),
+    **dict.fromkeys(("film", "movie"), BookingKind.CINEMA.value),
+    **dict.fromkeys(("reservation", "booking"), BookingKind.OTHER.value),
+    **dict.fromkeys(("sms", "mail", "email", "e-mail", "whatsapp"), MESSAGE_TYPE),
+    **dict.fromkeys(("rdv", "rendez-vous", "evenement", "appointment"), EVENT_TYPE),
+    "tache": TaskKind.TASK.value,
+    "devoir": TaskKind.HOMEWORK.value,
+    "examen": TaskKind.EXAM.value,
+}
+# Une table n'a pas d'autre nom que son restaurant : ces mots-là ne sont pas un souhait.
+_NOT_A_WISH = frozenset({"table", "une table", "a table", "restaurant", "resto"})
+# « 20:30 », « 20:30:00 », « 20 h 30 », « 20h », « 8:30 pm », « 8 p.m. ». Pas « 20 » tout seul.
+_TIME = re.compile(r"([0-9]{1,2})(?: ?[:h] ?([0-9]{2})(?::[0-9]{2})?| ?h)?(?: ?([ap])\.?m\.?)?")
+_NOON = 12
+# L'heure d'un devoir ou d'un examen, à la fin de son titre.
+_TITLE_HOUR = re.compile(r" \([0-9]{2}:[0-9]{2}\)$")
+_TITLE_HOUR_CHARS = 8
 # Signes que l'IA préfère et qu'un clavier ne tape pas : ils trahiraient le message d'une machine.
 _TYPED_SIGNS = str.maketrans({"\u2011": "-", "\u2019": "'"})
 # Ce que l'IA écrit pour effacer un champ (voir la consigne).
@@ -84,13 +105,14 @@ def read_answer(
     cards, dropped = answer.get("cards"), _places(answer.get("dropped"), drafts)
     if not isinstance(cards, list):
         raise AiError(AiProblem.FAILED)
-    rows = [row for row in cards if isinstance(row, dict) and _word(row.get("type")) in _KINDS]
-    if len(rows) < len(cards):
+    rows = [row for row in cards if isinstance(row, dict) and _type_of(row) in _KINDS]
+    is_partial = len(rows) < len(cards)
+    if is_partial:
         logger.warning("Fiches de l'IA illisibles : %d sur %d.", len(cards) - len(rows), len(cards))
         if not rows and not dropped:
             raise AiError(AiProblem.FAILED)
 
-    words = private_words(texts_of(drafts))
+    words = hidden_words(drafts)
     written = "\n".join((request, *texts_of(drafts)))
     read = partial(
         _card,
@@ -99,23 +121,33 @@ def read_answer(
         written=several_lines(written, len(written)),
         today=today,
     )
-    returned: dict[int, Action] = {}
+    returned: dict[int, Action | None] = {}
     added: list[Action] = []
     for row in rows:
-        place = _place(row.get("draft"), drafts)
+        place, sent = _place(row.get("draft"), drafts), dict[str, object]()
         if place is None or place in returned:
-            added.append(read(row))
+            added.append(card := read(row))
+        elif _type_of(row) == card_type(drafts[place]):
+            sent = draft_row(drafts[place], words)
+            returned[place] = card = _corrected(drafts[place], row, sent, read)
         else:
-            returned[place] = _corrected(drafts[place], row, words, read)
-    changes = sum(card is not drafts[place] for place, card in returned.items())
-    return Reading(
-        # Rendu et annulé à la fois : dans le doute, il reste.
-        tuple(
-            returned.get(place, None if place in dropped else draft)
-            for place, draft in enumerate(drafts)
-        ),
-        tuple(added[: MAX_CARDS - changes]),
+            # « Finalement, un ciné » : le restaurant d'avant n'a plus rien à y faire. Il est
+            # retiré, et non remplacé : si l'IA s'est trompée de numéro, il pourra revenir.
+            returned[place] = None
+            if isinstance(drafts[place], NewTask) and _type_of(row) == EVENT_TYPE:
+                # « Plutôt à 18 h » : la même chose à faire, qui a maintenant une heure.
+                row = {**draft_row(drafts[place], words), **_said(row)}
+            added.append(card := read(row))
+        is_partial |= _loses_something(row, sent, card, today)
+    # Rendu et annulé à la fois : dans le doute, il reste.
+    kept = tuple(
+        returned.get(place, None if place in dropped else draft)
+        for place, draft in enumerate(drafts)
     )
+    bookings = [card for card in (*kept, *added) if isinstance(card, Booking)]
+    added = [card for card in added if not _is_noted_by_itself(card, bookings)]
+    room = MAX_CARDS - sum(kept[place] not in (None, drafts[place]) for place in returned)
+    return Reading(kept, tuple(added[:room]), is_partial or len(added) > room)
 
 
 def _place(number: object, drafts: Sequence[Action]) -> int | None:
@@ -129,36 +161,80 @@ def _places(numbers: object, drafts: Sequence[Action]) -> set[int]:
     return {place for place in found if place is not None}
 
 
+def _is_noted_by_itself(card: Action, bookings: Iterable[Booking]) -> bool:
+    """Cet évènement est une réservation, qu'Iris met déjà dans l'agenda une fois faite."""
+    if not isinstance(card, NewEvent) or card.time is None:
+        return False
+    noted = plain(f"{card.title} {card.place}")
+    return any(
+        (booking.day, booking.time) == (card.day, card.time)
+        and any(name and plain(name) in noted for name in (booking.place, booking.what))
+        for booking in bookings
+    )
+
+
+def _loses_something(
+    row: Mapping[str, Any], sent: Mapping[str, object], card: Action, today: date
+) -> bool:
+    """L'IA a écrit quelque chose qui ne se lit pas, et que la fiche ne redemandera pas.
+
+    Args:
+        row: Ce que l'IA a écrit.
+        sent: Ce qu'elle avait reçu de cette fiche. Le recopier n'est pas une erreur.
+        card: Ce qu'Iris en a fait.
+        today: Le jour de la demande.
+    """
+    said = {name: value for name, value in _said(row).items() if value != sent.get(name)}
+    minutes = said.get("minutes")
+    if isinstance(card, NewEvent) and type(minutes) is int and minutes > _DAY_MIN:
+        # « Du 9 au 16 » : l'évènement n'occupe que le premier jour.
+        return True
+    read: dict[Field, object] = {}
+    if isinstance(card, Message):
+        read[Field.WAY] = _way(said.get("way"), MESSAGE_WAYS)
+    else:
+        read[Field.DAY], read[Field.TIME] = _day(said.get("day"), today), _hour(said.get("time"))
+    if isinstance(card, Booking):
+        read[Field.WAY] = _way(said.get("way"), BOOKING_WAYS)
+        read[Field.PEOPLE] = _people(said.get("people"))
+    lost = {
+        field
+        for field, value in read.items()
+        if value is None and field in said and _word(said[field]) not in _ERASED
+    }
+    return not lost <= set(missing_fields(card, datetime.combine(today, time.min)))
+
+
 def _corrected(
     draft: Action,
     row: Mapping[str, Any],
-    words: tuple[str, ...],
+    sent: Mapping[str, object],
     read: Callable[[Mapping[str, Any]], Action],
 ) -> Action:
     """Le brouillon, changé là où l'IA a écrit autre chose. Le même objet si rien n'a changé.
 
     Args:
         draft: Le brouillon de la personne.
-        row: Ce que l'IA en a fait.
-        words: Numéros et adresses cachés à l'IA.
+        row: Ce que l'IA en a fait, sans changer sa sorte.
+        sent: Ce qu'elle en avait reçu.
         read: Vérifie une fiche écrite dans sa forme.
     """
-    if _word(row.get("type")) != card_type(draft):
-        # « Finalement, un ciné » : le restaurant d'avant n'a plus rien à y faire.
-        return read(row)
-    sent = draft_row(draft, words)
-    said = {name: value for name, value in row.items() if _is_said(value)}
-    left, card = read(sent), read({**sent, **said})
+    left, card = read(sent), read({**sent, **_said(row)})
     changed = {name: value for name, value in vars(card).items() if value != vars(left)[name]}
-    if _reached(card) != _reached(left):
+    if any(old and old != new for old, new in zip(_reached(left), _reached(card), strict=True)):
         # Un autre destinataire, ou un autre lieu, n'a pas le même numéro.
         changed = {"phone": "", "email": "", **changed}
     corrected = replace(draft, **changed)
     return draft if corrected == draft else corrected
 
 
-def _is_said(value: object) -> bool:
-    return bool(one_line(value, MAX_SHORT_CHARS)) or (type(value) is int and value != 0)
+def _said(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Ce que l'IA a écrit. Une case vide, ou zéro, est un oubli."""
+    return {
+        name: value
+        for name, value in row.items()
+        if one_line(value, MAX_SHORT_CHARS) or (type(value) is int and value != 0)
+    }
 
 
 def _reached(card: Action) -> tuple[str, ...]:
@@ -177,14 +253,14 @@ def _card(
     today: date,
 ) -> Action:
     """Une fiche d'une sorte connue. Numéro et adresse : ceux de la demande, sinon rien."""
-    kind = _word(row.get("type"))
+    kind = _type_of(row)
     text = partial(_text, words=words, written=written)
     what, place, city = (
         one_line(text(row.get(name)), MAX_SHORT_CHARS) for name in ("what", "place", "city")
     )
-    day, at = _day(row.get("day"), today), _time(row.get("time"))
+    day, at = _moment(row, today)
     if kind in _TASKS:
-        return NewTask(what, _TASKS[kind], day)
+        return NewTask(_with_hour(what, at), _TASKS[kind], day)
     if kind == EVENT_TYPE:
         return NewEvent(what, place, day, at, _minutes(row.get("minutes")))
     phone, email = phone_said(row.get("phone"), request), email_said(row.get("email"), request)
@@ -198,9 +274,11 @@ def _card(
             email=email,
         )
     booked = _BOOKINGS[kind]
+    if booked is BookingKind.TABLE and plain(what) in (*_NOT_A_WISH, plain(place)):
+        what = ""
     return Booking(
         booked,
-        what="" if booked is BookingKind.TABLE else what,
+        what=what,
         place=place,
         city=city,
         day=day,
@@ -210,6 +288,15 @@ def _card(
         phone=phone,
         email=email,
     )
+
+
+def _type_of(row: Mapping[str, Any]) -> str:
+    """Sorte d'une fiche, dans les mots de la consigne si elle en a une."""
+    word = plain(_word(row.get("type")))
+    kind = _OTHER_WORDS.get(word, word)
+    # Une tâche n'a pas d'heure : ce qu'il faut faire à 18 h est un rendez-vous.
+    is_timed = kind == TaskKind.TASK and _hour(row.get("time")) is not None
+    return EVENT_TYPE if is_timed else kind
 
 
 def _word(value: object) -> str:
@@ -229,6 +316,25 @@ def _text(value: object, *, words: tuple[str, ...], written: str) -> str:
     return several_lines(only_given(text, written), MAX_TEXT_CHARS)
 
 
+def _with_hour(title: str, at: time | None) -> str:
+    """Titre d'un devoir ou d'un examen : « À faire » ne garde que son jour."""
+    if not title or at is None:
+        return title
+    title = _TITLE_HOUR.sub("", title)[: MAX_SHORT_CHARS - _TITLE_HOUR_CHARS].rstrip()
+    return f"{title} ({at:%H:%M})"
+
+
+def _moment(row: Mapping[str, Any], today: date) -> tuple[date | None, time | None]:
+    """Jour et heure. « 24:00 » est le début du lendemain."""
+    day, minutes = _day(row.get("day"), today), _hour(row.get("time"))
+    if minutes is None:
+        return day, None
+    if day is not None and minutes == _DAY_MIN:
+        day = _day((day + timedelta(days=1)).isoformat(), today)
+    hours, minutes = divmod(minutes % _DAY_MIN, 60)
+    return day, time(hours, minutes)
+
+
 def _day(value: object, today: date) -> date | None:
     try:
         day = date.fromisoformat(one_line(value, MAX_SHORT_CHARS))
@@ -237,14 +343,18 @@ def _day(value: object, today: date) -> date | None:
     return day if today <= day <= today + timedelta(MAX_DAYS_AHEAD) else None
 
 
-def _time(value: object) -> time | None:
+def _hour(value: object) -> int | None:
+    """Une heure écrite, en minutes depuis minuit."""
     found = _TIME.fullmatch(_word(value))
-    if found is None:
+    if found is None or found[0].isdecimal():
         return None
-    try:
-        return time(int(found[1]), int(found[2] or 0))
-    except ValueError:
-        return None
+    hours, minutes, half = int(found[1]), int(found[2] or 0), found[3]
+    if half is not None:
+        if not 1 <= hours <= _NOON:
+            return None
+        hours = hours % _NOON + (_NOON if half == "p" else 0)
+    is_hour = minutes < 60 and hours * 60 + minutes <= _DAY_MIN
+    return hours * 60 + minutes if is_hour else None
 
 
 def _people(value: object) -> int | None:
@@ -252,7 +362,7 @@ def _people(value: object) -> int | None:
 
 
 def _minutes(value: object) -> int:
-    return min(value, _LONGEST_EVENT_MIN) if type(value) is int and value > 0 else DEFAULT_EVENT_MIN
+    return min(value, _DAY_MIN) if type(value) is int and value > 0 else DEFAULT_EVENT_MIN
 
 
 def _way(value: object, allowed: Collection[Way]) -> Way | None:

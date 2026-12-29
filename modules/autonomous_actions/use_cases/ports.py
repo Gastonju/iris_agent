@@ -17,9 +17,11 @@ class Reading:
     """Ce qu'une demande change aux fiches. Si rien ne change, elle n'a pas été comprise."""
 
     # Une place par fiche envoyée, dans le même ordre. Une fiche dont la demande ne parle pas y
-    # revient telle quelle ; `None` : la demande l'annule.
+    # revient telle quelle ; `None` : la demande l'annule, ou la remplace par une autre sorte.
     drafts: tuple[Action | None, ...] = field(repr=False)
     added: tuple[Action, ...] = field(default=(), repr=False)
+    # Quelque chose de la réponse ne se lisait pas, et aucune fiche ne le redemandera.
+    is_partial: bool = False
 
 
 class Interpreter(Protocol):
@@ -29,8 +31,9 @@ class Interpreter(Protocol):
         """Transforme une demande en fiches. Bloquant : jamais sur le fil Qt.
 
         Args:
-            request: Ce que la personne a écrit ou dit.
-            drafts: Fiches pas encore confirmées, que la demande peut corriger ou compléter.
+            request: Ce que la personne a écrit ou dit, avec ses retours à la ligne : ils séparent
+                un numéro du nombre qui le suit.
+            drafts: Fiches pas encore terminées, que la demande peut corriger ou compléter.
                 Numéros et adresses n'en partent jamais.
             now: Moment présent, pour « vendredi » ou « ce soir ».
 
