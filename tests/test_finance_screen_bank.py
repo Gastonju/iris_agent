@@ -564,6 +564,13 @@ class TestReview:
             (PartChoice("main", "Compte & courant", "EUR", {0: Decimal("-2.40")}),),
         )
 
+    def test_only_the_surest_account_is_offered(self) -> None:
+        card = Account("card", "Ma carte", "EUR", bank_id="b2")
+        followed = Account("main", "Compte suivi", "EUR", bank_id="a1")
+        screen, _finance = _review(_from_bank(_COFFEE, ids=("a1", "b2")), accounts=(card, followed))
+        assert "Compte suivi" in shown_text(screen) and not _account_buttons(screen)
+        _press(screen, "Enregistrer 1 opération")
+
     def test_what_the_bank_leaves_unclear_is_explained_and_never_ticked_alone(self) -> None:
         followed = Account("main", "Compte courant", "EUR", bank_id="a1")
         finance = two_months(accounts=(followed,))

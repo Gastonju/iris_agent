@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -45,7 +46,7 @@ class Reading:
     """Ce qu'une banque a donné.
 
     Attributes:
-        parts: Les comptes lus, un par devise.
+        parts: Les comptes lus, un par devise. Le même deux fois si la banque le donne ainsi.
         problem: Ce qui a empêché d'en lire un, `None` si tout est là.
     """
 
@@ -250,7 +251,8 @@ def add_reading(
     link = _link(ledger, session)
     old = before.parts if before else ()
     shown, followed, waiting = list(link.shown), list(link.accounts), []
-    for part in reading.parts:
+    given = _one_of_each(reading.parts)
+    for part in given:
         part = _with_older(part, old)
         account = linked_account(ledger, part)
         if account is not None:
@@ -262,7 +264,7 @@ def add_reading(
         if not is_settled:
             waiting.append(part)
     # Un compte que la banque n'a pas donné cette fois-ci : ce qui y attendait attend toujours.
-    absent = [known for known in old if not any(_is_same(known, part) for part in reading.parts)]
+    absent = [known for known in old if not any(_is_same(known, part) for part in given)]
     left = BankStatement(Layout("", ()), (), tuple(absent), session=session, read_at=now)
     waiting += (part for part, _, _ in _waiting_in(ledger, left))
     link = replace(
@@ -352,6 +354,40 @@ def _with(ledger: Ledger, link: BankLink) -> Ledger:
     return replace(ledger, links=links)
 
 
+def _one_of_each(parts: Iterable[StatementPart]) -> list[StatementPart]:
+    """Un seul compte par numéro et par devise, là où la banque en donne deux."""
+    same: defaultdict[tuple[str, str | None], list[StatementPart]] = defaultdict(list)
+    for part in parts:
+        same[part.bank_ids[0], part.currency].append(part)
+    return [_together(each) for each in same.values()]
+
+
+def _together(parts: Sequence[StatementPart]) -> StatementPart:
+    """Le même compte, donné plusieurs fois."""
+    if len(parts) == 1:
+        return parts[0]
+    lines: Counter[FoundOperation] = Counter()
+    for part in parts:
+        # Une ligne que chacun donne n'a eu lieu qu'une fois.
+        lines |= Counter(part.operations)
+    balances = {(part.closing, part.closing_day) for part in parts if part.closing is not None}
+    # Deux soldes différents : rien ne dit lequel est celui du compte.
+    closing, closing_day = balances.pop() if len(balances) == 1 else (None, None)
+    return replace(
+        parts[0],
+        operations=_by_day(lines.elements()),
+        closing=closing,
+        closing_day=closing_day,
+        first_day=min((part.first_day for part in parts if part.first_day), default=None),
+        skipped=max(part.skipped for part in parts),
+    )
+
+
+def _by_day(lines: Iterable[FoundOperation]) -> tuple[FoundOperation, ...]:
+    """De la plus ancienne à la plus récente, sans date à la fin."""
+    return tuple(sorted(lines, key=lambda line: line.day or date.max))
+
+
 def _is_same(one: StatementPart, other: StatementPart) -> bool:
     """Vrai si c'est le même compte de la banque, dans la même devise."""
     return one.currency == other.currency and not set(one.bank_ids).isdisjoint(other.bank_ids)
@@ -374,10 +410,10 @@ def _with_older(part: StatementPart, before: Sequence[StatementPart]) -> Stateme
     older = (
         line for line in old.operations if (line.day < first if line.day else line not in given)
     )
-    lines = sorted((*older, *part.operations), key=lambda line: line.day or date.max)
+    lines = _by_day((*older, *part.operations))
     if old.last_day >= first - _NEXT_DAY:
         first = min(first, old.first_day)
-    return replace(part, operations=tuple(lines), first_day=first)
+    return replace(part, operations=lines, first_day=first)
 
 
 def _since(part: StatementPart, day: date | None) -> StatementPart:

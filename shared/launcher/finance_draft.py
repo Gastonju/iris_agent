@@ -132,7 +132,11 @@ class PartDraft:
             for account in finance.accounts
             if part.currency is None or account.currency == part.currency
         ]
-        linked = [account for account in possible if account.bank_id in part.bank_ids]
+        by_mark = (
+            [account for account in possible if account.bank_id == mark] for mark in part.bank_ids
+        )
+        # La première empreinte est la plus sûre.
+        linked = next(filter(None, by_mark), [])
         self.is_linked = bool(linked)
         if self.is_from_bank:
             # Un compte d'Iris suit un seul compte de la banque.

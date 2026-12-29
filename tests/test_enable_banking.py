@@ -295,6 +295,18 @@ def test_accounts_that_cannot_be_read_are_left_out(api: EnableBanking, server: F
     assert session.until == date(2026, 12, 29)
 
 
+def test_a_mark_two_accounts_share_proves_nothing(api: EnableBanking, server: FakeBank) -> None:
+    """Une carte porte aussi le numéro du compte qu'elle débite : ce n'est pas le même compte."""
+    main = account(mark="courant", identification_hashes=["courant", "ancienne", "commune"])
+    card = account("17cc67f4-carte", "carte", identification_hashes=["carte", "courant"])
+    closed = account(uid=None, mark="fermé", identification_hashes=["commune"])  # type: ignore[arg-type]
+    server.answers["POST /sessions"] = {"session_id": SESSION, "accounts": [card, main, closed]}
+    the_card, the_main = api.open_session("c").accounts
+    # Le compte courant garde son empreinte d'avant, que personne d'autre ne porte.
+    assert (len(the_card.ids), len(the_main.ids)) == (1, 2)
+    assert not {*the_card.ids} & {*the_main.ids}
+
+
 # ─── Lire ─────────────────────────────────────────────────────────────────────
 
 
@@ -532,12 +544,23 @@ def test_a_balance_that_cannot_be_read_is_not_an_account(
 
 def test_an_account_already_known_is_read_even_if_nothing_moved(api: EnableBanking) -> None:
     """Sans cela, Iris ne saurait pas que ces jours sont complets."""
-    euros, dollars = api.read(ACCOUNT, date(2026, 12, 18), ("EUR", "USD"))
-    assert (euros.currency, dollars.currency, euros.operations) == ("EUR", "USD", ())
+    (euros,) = api.read(ACCOUNT, date(2026, 12, 18), ("EUR",))
+    assert (euros.currency, euros.operations) == ("EUR", ())
     assert (euros.first_day, euros.last_day) == (date(2026, 12, 18), date(2026, 12, 29))
     # Tout était demandé, et il n'y a rien : le jour de la lecture.
     (euros,) = api.read(ACCOUNT, None, ("EUR",))
     assert (euros.first_day, euros.last_day) == (date(2026, 12, 29), date(2026, 12, 29))
+
+
+def test_a_currency_the_bank_does_not_name_was_not_read(
+    api: EnableBanking, server: FakeBank
+) -> None:
+    """Elle est peut-être dans un autre compte du même numéro, qui ne répond pas."""
+    day = date(2026, 12, 18)
+    assert api.read(ACCOUNT, day, ("EUR", "USD")) == ()
+    server.answers[BALANCES] = {"balances": [balance("CLBD", "20", "2026-12-28", "USD")]}
+    for followed in (("EUR", "USD"), ("EUR",)):
+        assert _only(api.read(ACCOUNT, day, followed)).currency == "USD"
 
 
 def test_a_first_day_still_to_come_is_never_known(api: EnableBanking, server: FakeBank) -> None:

@@ -11,7 +11,8 @@ import logging
 import secrets
 import time
 import webbrowser
-from collections.abc import Callable, Iterable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -41,6 +42,7 @@ from modules.finance_tracker.entities.ledger import Ledger
 from modules.finance_tracker.entities.operation import Account
 from modules.finance_tracker.use_cases import follow_bank
 from modules.finance_tracker.use_cases.follow_bank import Reading
+from modules.finance_tracker.use_cases.save_statement import linked_accounts
 from shared.bookkeeping import ConnectedBank
 from shared.i18n import translator
 from shared.iris_memory.adapters.sqlite_consent_repository import SqliteConsentRepository
@@ -702,19 +704,19 @@ def _read_accounts(
     Raises:
         BankError: Aucun compte n'a pu être lu.
     """
-    given = {mark for account in accounts for mark in account.ids}
-    followed = [known for known in ledger.accounts if known.key in link.accounts]
-    is_missing = not accounts or any(known.bank_id not in given for known in followed)
+    numbers = Counter(account.ids[0] for account in accounts)
     parts: list[StatementPart] = []
     problem: BankProblem | None = None
     silent: BankProblem | None = None
     has_read = False
     for account in accounts:
-        mine = [known for known in ledger.accounts if known.bank_id in account.ids]
+        mine = linked_accounts(ledger.accounts, account.ids)
         if not mine and any(mark in account.ids for mark, _ in link.skipped):
             continue
+        # Deux comptes du même numéro : le silence de l'un ne dit rien de la devise de l'autre.
+        followed = tuple(mine) if numbers[account.ids[0]] == 1 else ()
         try:
-            found, cut = _read_account(service, account, mine, today)
+            found, cut = _read_account(service, account, mine, followed, today)
         except BankError as error:
             if error.problem in _OF_ONE_ACCOUNT:
                 silent = error.problem
@@ -724,6 +726,11 @@ def _read_accounts(
             return Reading(tuple(parts), error.problem)
         parts += found
         problem, has_read = problem or cut, True
+    read = {(mark, part.currency) for part in parts for mark in part.bank_ids}
+    is_missing = not accounts or any(
+        known.key in link.accounts and (known.bank_id, known.currency) not in read
+        for known in ledger.accounts
+    )
     if not has_read and (silent or is_missing):
         raise BankError(silent or BankProblem.MISSING_ACCOUNT)
     if silent:
@@ -734,14 +741,19 @@ def _read_accounts(
 
 
 def _read_account(
-    service: EnableBanking, account: BankAccount, mine: Sequence[Account], today: date
+    service: EnableBanking,
+    account: BankAccount,
+    mine: Mapping[str, Account],
+    followed: Sequence[str],
+    today: date,
 ) -> tuple[tuple[StatementPart, ...], BankProblem | None]:
     """Lit un compte, depuis les derniers jours connus.
 
     Args:
         service: Le service.
         account: Le compte de la banque.
-        mine: Ceux d'Iris qui le suivent, un par devise. Vide s'il est nouveau.
+        mine: Ceux d'Iris qui le suivent, par devise. Vide s'il est nouveau.
+        followed: Leurs devises, si ce compte est le seul à pouvoir les donner.
         today: Date du jour.
 
     Returns:
@@ -749,13 +761,12 @@ def _read_account(
     """
     if not (account.name or mine):
         account = replace(account, name=service.name_of(account))
-    starts = [day for known in mine if (day := follow_bank.first_day(known, today))]
-    currencies = [known.currency for known in mine]
+    starts = [day for known in mine.values() if (day := follow_bank.first_day(known, today))]
     since = min(starts, default=None)
     try:
-        return service.read(account, since, currencies), None
+        return service.read(account, since, followed), None
     except BankError as error:
         if error.problem is not BankProblem.PERIOD or since is None:
             raise
     # Trop loin pour cette banque : autant qu'elle veut bien, et la personne le saura.
-    return service.read(account, None, currencies), BankProblem.PERIOD
+    return service.read(account, None, followed), BankProblem.PERIOD

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -147,6 +147,21 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
     return match_operations(saved, part.operations, refused)
 
 
+def linked_accounts(accounts: Iterable[Account], bank_ids: Sequence[str]) -> dict[str, Account]:
+    """Comptes reliés à celui-ci chez la banque : un par devise.
+
+    Args:
+        accounts: Ceux du livre.
+        bank_ids: Ses empreintes, la plus sûre en premier : elle passe avant les autres.
+    """
+    known, linked = [*accounts], dict[str, Account]()
+    for mark in bank_ids:
+        for account in known:
+            if account.bank_id == mark:
+                linked.setdefault(account.currency, account)
+    return linked
+
+
 def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
     """Compte déjà relié à celui que la banque a donné, `None` sans lui.
 
@@ -154,14 +169,7 @@ def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
         ledger: Le livre.
         part: Un compte lu chez la banque.
     """
-    return next(
-        (
-            account
-            for account in ledger.accounts
-            if account.bank_id in part.bank_ids and account.currency == part.currency
-        ),
-        None,
-    )
+    return linked_accounts(ledger.accounts, part.bank_ids).get(part.currency or "")
 
 
 def find_account(ledger: Ledger, part: StatementPart) -> str:

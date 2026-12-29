@@ -584,6 +584,12 @@ def test_the_account_of_the_bank_is_recognised_by_its_mark_alone() -> None:
     assert find_account(same, _part(*_MONTH, bank="compte-9")) == ""
 
 
+def test_the_surest_mark_of_an_account_comes_first() -> None:
+    card = replace(SAVINGS, bank_id="carte")
+    both = replace(_part(), bank_ids=("carte", "compte-1"))
+    assert find_account(ledger(accounts=(_LINKED, card)), both) == "savings"
+
+
 @pytest.mark.parametrize("account", ["", "savings"], ids=["nouveau", "autre"])
 def test_an_account_of_the_bank_goes_to_one_account_only(account: str) -> None:
     book, part = ledger(accounts=(_LINKED, SAVINGS)), _part(_BREAD)

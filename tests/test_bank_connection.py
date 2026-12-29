@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode
 
 import httpx
@@ -66,6 +67,10 @@ _MONTH = [
     booked("2026-12-05", "PRLV LOYER RESIDENCE DES PINS", "-600.00"),
 ]
 _COFFEE = booked("2026-12-29", "CARTE CAFE DU COIN", "-2.50")
+_HOTEL = booked(
+    *("2026-12-30", "HOTEL BROADWAY", "-120.00"),
+    transaction_amount={"currency": "USD", "amount": "120.00"},
+)
 _SAME_MONTH = """Date;Libellé;Montant;Solde
 05/12/2026;PRLV LOYER RESIDENCE DES PINS;-600,00;1400,00
 14/12/2026;CARTE 13/12 BOULANGERIE DU PORT;-5,20;1394,80
@@ -135,16 +140,23 @@ class _Site:
 
     def add_savings(self) -> None:
         """Un livret de plus, chez la même banque."""
-        savings = account(_OTHER_UID, "autre empreinte", product="Livret", account_id={})
+        self._add(account(_OTHER_UID, "autre empreinte", product="Livret", account_id={}))
+
+    def add_twin(self, currency: str) -> None:
+        """Un deuxième compte du même numéro, dans cette devise."""
+        self._add(account(_OTHER_UID, product="Compte voyage"), currency)
+
+    def _add(self, other: dict[str, Any], currency: str = "EUR") -> None:
         self.bank.answers["POST /sessions"] = {
             "session_id": SESSION,
-            "accounts": [savings, account()],
+            "accounts": [other, account()],
             "access": {"valid_until": "2027-06-27T09:00:00+00:00"},
         }
-        self.bank.answers[_READ_SESSION] = _session(_MAIN, _SAVINGS)
-        self.bank.answers[f"GET /accounts/{_OTHER_UID}/details"] = savings
+        mark = other["identification_hash"]
+        self.bank.answers[_READ_SESSION] = _session(_MAIN, (_OTHER_UID, mark))
+        self.bank.answers[f"GET /accounts/{_OTHER_UID}/details"] = other
         self.bank.answers[_OTHER_LINES] = {"transactions": []}
-        amount = balance("CLBD", "50.00", "2026-12-28")
+        amount = balance("CLBD", "50.00", "2026-12-28", currency)
         self.bank.answers[_OTHER_BALANCES] = {"balances": [amount]}
 
     def add_bank(self, connection: BankConnection) -> None:
@@ -911,6 +923,49 @@ def test_an_account_missing_for_weeks_is_said_then_caught_up(site: _Site) -> Non
     site.bank.answers[_OTHER_LINES] = {"transactions": [late]}
     site.look(connection)
     assert (_labels(finance)[0], connection.links[0].problem) == ("VIR EPARGNE JANVIER", "")
+
+
+def test_two_currencies_under_one_number_never_hide_each_other(site: _Site) -> None:
+    """La banque en fait deux comptes : le silence de l'un passait pour celui de l'autre."""
+    site.add_twin("USD")
+    finance, connection = site.connect()
+    assert [(known.name, known.currency) for known in finance.accounts] == [
+        ("Compte courant", "USD"),
+        ("Compte courant", "EUR"),
+    ]
+    site.bank.answers[_OTHER_LINES] = {"transactions": [_HOTEL]}
+    # Iris est resté fermé trois semaines.
+    site.look(connection, hours=21 * 24)
+    last = finance.ledger.operations[-1]
+    assert (last.label, connection.links[0].problem) == ("HOTEL BROADWAY", "")
+
+
+def test_a_currency_missing_for_weeks_is_said_then_caught_up(site: _Site) -> None:
+    site.add_twin("USD")
+    finance, connection = site.connect()
+    both, site.bank.answers[_READ_SESSION] = site.bank.answers[_READ_SESSION], _session(_MAIN)
+    site.look(connection, times=42)
+    assert connection.links[0].problem == BankProblem.MISSING_ACCOUNT
+    site.bank.answers |= {_READ_SESSION: both, _OTHER_LINES: {"transactions": [_HOTEL]}}
+    site.look(connection)
+    last = finance.ledger.operations[-1]
+    assert (last.label, connection.links[0].problem) == ("HOTEL BROADWAY", "")
+
+
+def test_an_account_the_bank_gives_twice_counts_once(site: _Site) -> None:
+    site.add_twin("EUR")
+    site.bank.answers[_OTHER_LINES] = {"transactions": [_COFFEE, *_MONTH[1:]]}
+    finance, connection = site.open()
+    site.ask(connection)
+    connection.finish(site.back())
+    site.go()
+    assert finance.statement is not None
+    (part,) = finance.statement.parts
+    # Deux soldes différents : aucun n'est sûr.
+    assert (len(part.operations), part.closing) == (4, None)
+    assert finance.save_statement(keep_new(finance))
+    site.look(connection)
+    assert (len(finance.operations()), len(finance.accounts)) == (4, 1)
 
 
 def test_leaving_out_the_dollars_keeps_the_euros(site: _Site) -> None:

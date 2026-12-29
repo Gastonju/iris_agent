@@ -12,7 +12,7 @@ import json
 import logging
 import re
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -106,7 +106,8 @@ class BankAccount:
 
     Attributes:
         uid: Son numéro pour cette connexion. Il change à la suivante.
-        ids: Ses empreintes, les mêmes d'une connexion à l'autre, la plus récente en premier.
+        ids: Ses empreintes, les mêmes d'une connexion à l'autre, la plus récente en premier. Deux
+            comptes ont la même première s'ils ont le même numéro : un par devise, par exemple.
         name: Ce que la banque en dit, vide si elle ne dit rien.
     """
 
@@ -236,12 +237,8 @@ class EnableBanking:
             code: Celui de l'adresse de retour (`read_return`). Il ne sert qu'une fois.
         """
         answer = self._call("POST", "/sessions", body={"code": code})
-        accounts = (_account(item) for item in _items(answer, "accounts"))
-        return BankSession(
-            _identifier(answer.get("session_id")),
-            tuple(account for account in accounts if account),
-            self._end_of(answer),
-        )
+        key, accounts = _identifier(answer.get("session_id")), _accounts(answer, "accounts")
+        return BankSession(key, accounts, self._end_of(answer))
 
     def session(self, key: str) -> BankSession:
         """Retrouve une connexion et ses comptes, sans leur nom.
@@ -252,10 +249,7 @@ class EnableBanking:
         answer = self._call("GET", f"/sessions/{_identifier(key)}")
         if answer.get("status") != "AUTHORIZED":
             raise BankError(BankProblem.EXPIRED)
-        accounts = (_account(item) for item in _items(answer, "accounts_data"))
-        return BankSession(
-            key, tuple(account for account in accounts if account), self._end_of(answer)
-        )
+        return BankSession(key, _accounts(answer, "accounts_data"), self._end_of(answer))
 
     def close_session(self, key: str) -> None:
         """Ferme une connexion, et retire l'accord chez la banque si elle le permet.
@@ -276,7 +270,9 @@ class EnableBanking:
         Args:
             account: Le compte.
             since: Premier jour voulu, `None` pour tout ce que la banque donne.
-            followed: Devises qu'Iris suit déjà : chacune a sa partie, même si rien n'y a bougé.
+            followed: Devises qu'Iris suit déjà. S'il n'y en a qu'une, elle a sa partie même si
+                rien n'y a bougé. Sinon, rien ne dit laquelle : un autre compte du même numéro
+                a peut-être celle dont la banque ne parle pas ici.
         """
         today = datetime.fromtimestamp(self._now(), UTC).date()
         lines = self._lines(account.uid, since, today)
@@ -439,21 +435,36 @@ def _day(value: object) -> date | None:
     return day if day and day >= _FIRST_DAY else None
 
 
-def _account(item: Mapping[str, Any]) -> BankAccount | None:
-    """Un compte, `None` s'il est fermé, bloqué ou sans empreinte."""
-    uid, first, others = (
-        item.get(name) for name in ("uid", "identification_hash", "identification_hashes")
-    )
-    if not isinstance(uid, str) or not _IDENTIFIER.fullmatch(uid):
-        return None
-    marks = [first, *_list(others)]
+def _accounts(answer: Mapping[str, Any], name: str) -> tuple[BankAccount, ...]:
+    """Les comptes d'une connexion, sauf ceux qui sont fermés, bloqués ou sans empreinte.
+
+    Seule la première empreinte est sûre. Les autres désignent parfois un voisin : une carte porte
+    aussi celle du compte courant qu'elle débite. Celles-là ne servent pas.
+    """
+    given = [(marks, item) for item in _items(answer, name) if (marks := _marks(item))]
+    owners: defaultdict[str, set[str]] = defaultdict(set)
+    for marks, _ in given:
+        for mark in marks:
+            owners[mark].add(marks[0])
+    accounts = []
+    for (first, *others), item in given:
+        uid = item.get("uid")
+        if isinstance(uid, str) and _IDENTIFIER.fullmatch(uid):
+            own = [mark for mark in others if len(owners[mark]) == 1]
+            accounts.append(BankAccount(uid, (first, *own), _name(item)))
+    return tuple(accounts)
+
+
+def _marks(item: Mapping[str, Any]) -> list[str]:
+    """Les empreintes d'un compte, la sienne d'abord."""
+    marks = [item.get("identification_hash"), *_list(item.get("identification_hashes"))]
     # Une empreinte de leur empreinte : courte, et sans rien de lisible.
-    ids = [
+    known = [
         hashlib.sha256(mark.encode()).hexdigest()
         for mark in marks
         if isinstance(mark, str) and mark
     ]
-    return BankAccount(uid, tuple(dict.fromkeys(ids)), _name(item)) if ids else None
+    return list(dict.fromkeys(known))
 
 
 def _name(item: Mapping[str, Any]) -> str:
@@ -501,7 +512,10 @@ def _parts(
     booked = [line.currency for line in lines if line.is_booked]
     # Un solde illisible ne prouve pas qu'il y a là un compte de plus.
     with_balance = [currency for currency, number, _ in known if number is not None]
-    readable = [currency for currency in (*followed, *booked, *with_balance) if currency]
+    named = {currency for currency in (*booked, *with_balance) if currency}
+    if "" in booked or (len(followed) == 1 and not named):
+        named |= {*followed[:1]}
+    readable = [currency for currency in (*followed, *booked, *with_balance) if currency in named]
     # Une opération sans devise lisible va avec les autres. Sans aucune, la personne la choisira.
     currencies = tuple(dict.fromkeys(readable)) or (("",) if booked else ())
     parts = []
