@@ -23,6 +23,9 @@ from shared.actions import (
 )
 from shared.i18n import tr, translator
 
+# Entre un titre et ce que sa fiche n'a pas de champ pour dire : « Maths · salle B12 · 14:00 ».
+DETAIL = " · "
+
 # Textes sources en français, à traduire avec `tr()`.
 FIELD_NAMES = {
     Field.WHAT: "ce que tu réserves",
@@ -60,6 +63,11 @@ _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."
 
 
+def spoken(title: str) -> str:
+    """Un titre et ses détails tels qu'on les dit : « Maths, salle B12, 14:00 »."""
+    return title.replace(DETAIL, ", ")
+
+
 def title_of(action: Action) -> str:
     """Titre court : celui de la fiche, de l'évènement et de l'historique."""
     if isinstance(action, Booking):
@@ -69,14 +77,14 @@ def title_of(action: Action) -> str:
             return tr("Table au restaurant")
         if action.kind is BookingKind.CINEMA:
             return tr("Cinéma : {film}").format(film=action.what) if action.what else tr("Cinéma")
-        return action.what or tr("Réservation")
+        return spoken(action.what) or tr("Réservation")
     if isinstance(action, Message):
         if action.recipient:
             return tr("Message à {name}").format(name=action.recipient)
         return tr("Message")
     if isinstance(action, NewEvent):
-        return action.title or tr("Évènement")
-    return action.title or tr("Tâche")
+        return spoken(action.title) or tr("Évènement")
+    return spoken(action.title) or tr("Tâche")
 
 
 def day_text(day: date, *, has_year: bool = True) -> str:
@@ -206,7 +214,7 @@ def booking_request(booking: Booking, name: str) -> str:
     elif booking.kind is BookingKind.CINEMA:
         wanted = tr("des places pour « {film} »").format(film=booking.what)
     else:
-        wanted = booking.what
+        wanted = spoken(booking.what)
     if booking.people is not None:
         wanted = tr("{thing} pour {people}").format(
             thing=wanted, people=people_text(booking.people)

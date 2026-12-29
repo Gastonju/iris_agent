@@ -59,7 +59,7 @@ def _back_to_french() -> Iterator[None]:
             "Cinéma Lyon séances vendredi 1er janvier",
         ),
         (
-            Booking(BookingKind.OTHER, "coupe de cheveux", city="Lyon"),
+            Booking(BookingKind.OTHER, "coupe de cheveux · 1 h", city="Lyon"),
             SEARCH,
             "coupe de cheveux Lyon",
         ),

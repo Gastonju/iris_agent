@@ -10,18 +10,26 @@ from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
+from modules.autonomous_actions.use_cases.title_details import (
+    hour_apart,
+    length_apart,
+    places_apart,
+)
 from modules.autonomous_actions.use_cases.understand_private import MARK_RULE, hide, private_words
+from shared.action_texts import DETAIL
 from shared.actions import (
     BOOKING_WAYS,
     MAX_REQUEST_CHARS,
     MESSAGE_WAYS,
     Action,
-    Booking,
+    BookingKind,
     Message,
     NewEvent,
+    NewTask,
 )
 from shared.ask_ai import LANGUAGE_NAMES, json_object
 from shared.clean_text import one_line
+from shared.task_kind import TaskKind
 
 MAX_CARDS = 5
 # Cinq fiches (une centaine de jetons chacune), leurs messages et la réflexion cachée, avec une
@@ -102,7 +110,7 @@ le premier jour, et `what` dit le reste : « Vacances, jusqu'au 16 janvier », �
 sans heure : vide. « ce soir à minuit » : 00:00, et `day` est demain.
 - `people` : le nombre de personnes, celle qui demande comprise : 2 pour « avec Thomas », 0 pour \
 « avec des amis ».
-- `minutes` : la durée d'un évènement, si elle est dite : 120 pour « de 14 h à 16 h ».
+- `minutes` : la durée, si elle est dite : 120 pour « de 14 h à 16 h ».
 - `way` : pour une réservation, {", ".join(f"`{way}`" for way in BOOKING_WAYS)} ; pour un message, \
 {", ".join(f"`{way}`" for way in MESSAGE_WAYS)} (à coller soi-même, pour un SMS par exemple). Vide \
 si la personne ne le dit pas.
@@ -182,7 +190,8 @@ def hidden_words(drafts: Iterable[Action]) -> tuple[str, ...]:
     Ceux de la case « numéro » n'en sont pas : elle ne part pas, et l'IA, qui invente parfois un
     signe, mettrait le numéro d'une personne dans le message d'une autre.
     """
-    return private_words(text for draft in drafts for text in _texts(draft).values())
+    values = (value for draft in drafts for value in _fields(draft).values())
+    return private_words(value for value in values if isinstance(value, str))
 
 
 def draft_row(draft: Action, words: tuple[str, ...]) -> dict[str, object]:
@@ -192,36 +201,59 @@ def draft_row(draft: Action, words: tuple[str, ...]) -> dict[str, object]:
         draft: Le brouillon.
         words: Numéros et adresses à y cacher (voir `hidden_words`).
     """
-    texts = {name: hide(text, words) for name, text in _texts(draft).items()}
-    row: dict[str, object] = {**texts, **_facts(draft)}
-    known = {name: _written(value) for name, value in row.items() if value not in ("", None)}
-    return {"type": card_type(draft), **known}
+    known = {name: value for name, value in _fields(draft).items() if value not in ("", None)}
+    return {"type": card_type(draft), **{name: _sent(one, words) for name, one in known.items()}}
 
 
-# Ce qui part est nommé champ par champ : un champ ajouté plus tard à une fiche reste ici.
-
-
-def _texts(draft: Action) -> dict[str, str]:
-    if isinstance(draft, Booking):
-        return {"what": draft.what, "place": draft.place, "city": draft.city}
+def _fields(draft: Action) -> dict[str, object]:
+    """Ce qui part d'une fiche, nommé un par un : un champ ajouté plus tard reste ici."""
     if isinstance(draft, Message):
-        return {"recipient": draft.recipient, "subject": draft.subject, "text": draft.text}
+        return {
+            "recipient": draft.recipient,
+            "subject": draft.subject,
+            "text": draft.text,
+            "way": draft.way,
+        }
     if isinstance(draft, NewEvent):
-        return {"what": draft.title, "place": draft.place}
-    return {"what": draft.title}
+        place, _, city = draft.place.partition(DETAIL)
+        return {
+            "what": draft.title,
+            "place": place,
+            "city": city,
+            "day": draft.day,
+            "time": draft.time,
+            "minutes": draft.minutes,
+        }
+    if isinstance(draft, NewTask):
+        title, minutes = length_apart(draft.title)
+        # Une tâche n'a pas d'heure : elle deviendrait un évènement.
+        title, hour = (title, "") if draft.kind is TaskKind.TASK else hour_apart(title)
+        what, place, city = places_apart(title)
+        return {
+            "what": what,
+            "place": place,
+            "city": city,
+            "day": draft.due,
+            "time": hour,
+            "minutes": minutes,
+        }
+    is_other = draft.kind is BookingKind.OTHER
+    what, minutes = length_apart(draft.what) if is_other else (draft.what, None)
+    return {
+        "what": what,
+        "place": draft.place,
+        "city": draft.city,
+        "day": draft.day,
+        "time": draft.time,
+        "people": draft.people,
+        "minutes": minutes,
+        "way": draft.way,
+    }
 
 
-def _facts(draft: Action) -> dict[str, object]:
-    if isinstance(draft, Booking):
-        return {"day": draft.day, "time": draft.time, "people": draft.people, "way": draft.way}
-    if isinstance(draft, Message):
-        return {"way": draft.way}
-    if isinstance(draft, NewEvent):
-        return {"day": draft.day, "time": draft.time, "minutes": draft.minutes}
-    return {"day": draft.due}
-
-
-def _written(value: object) -> object:
+def _sent(value: object, words: tuple[str, ...]) -> object:
+    if isinstance(value, str):
+        return hide(value, words)
     if isinstance(value, time):
         return _hour(value)
     return value.isoformat() if isinstance(value, date) else value

@@ -12,7 +12,9 @@ import pytest
 
 from modules.autonomous_actions.adapters.ai_interpreter import AiInterpreter
 from modules.autonomous_actions.use_cases.ports import Reading
+from modules.autonomous_actions.use_cases.title_details import length_apart, with_details
 from modules.autonomous_actions.use_cases.understand import MAX_CARDS, SCHEMA
+from shared.action_texts import length_text
 from shared.actions import (
     MAX_PEOPLE,
     MAX_REQUEST_CHARS,
@@ -27,6 +29,7 @@ from shared.actions import (
     Way,
 )
 from shared.ask_ai import AiError, AiProblem
+from shared.i18n import translator
 from shared.task_kind import TaskKind
 
 # Un mardi.
@@ -343,7 +346,7 @@ def test_a_phone_stays_here_however_it_is_written(phone: str) -> None:
     draft = Message("Thomas", text)
     assert _is_untouched(_read(ai, "merci", [draft]), [draft])
     assert '"text": "Le 30/12/2026 ⟦1⟧, le 2027-01-02 ⟦1⟧ ou le 3/1."' in ai.texts[0]
-    assert _corrected(_echo(1, draft), draft, "merci") is draft
+    assert _corrected(_echo(1, draft), draft, "merci") == draft
 
 
 def test_a_hidden_number_comes_back_where_it_was() -> None:
@@ -411,6 +414,13 @@ def test_someone_else_never_gets_that_phone(card: dict[str, Any]) -> None:
     assert (action.phone, action.email) == ("", "")
 
 
+@pytest.mark.parametrize("place", ["chez chloé", "Chez Chloe", "CHEZ  CHLOE"])
+def test_a_place_copied_loosely_keeps_its_number(place: str) -> None:
+    """Sans son accent, c'est le même restaurant : la fiche redemanderait un numéro déjà donné."""
+    table = Booking(BookingKind.TABLE, place="Chez Chloé", way=Way.PHONE, phone=PHONE)
+    assert _corrected(_card("table", place=place, time="21:00"), table).phone == PHONE
+
+
 def test_naming_someone_keeps_the_number_already_there() -> None:
     """« C'est chez Ada » : le numéro, tapé avant le nom, est le sien."""
     table = Booking(BookingKind.TABLE, way=Way.PHONE, phone=PHONE)
@@ -446,7 +456,7 @@ def test_only_the_draft_the_request_speaks_about_changes() -> None:
     """« Plutôt à 21 h » : les quatre autres restent les mêmes objets."""
     reading = _read(FakeAi({**_echo(1, TABLE), "time": "21:00"}), "plutôt à 21 h", FIVE)
     assert reading.drafts[0] == replace(TABLE, time=time(21))
-    assert all(place is draft for place, draft in zip(reading.drafts[1:], FIVE[1:], strict=True))
+    assert reading.drafts[1:] == FIVE[1:]
     assert reading.added == ()
 
 
@@ -467,8 +477,8 @@ def test_a_message_follows_the_hour_it_announces() -> None:
 def test_what_the_ai_forgets_is_not_lost(draft: Action) -> None:
     """Un champ laissé vide est un oubli, pas une correction."""
     kind = _echo(1, draft)["type"]
-    assert _corrected(_card(kind), draft) is draft
-    assert _corrected({"type": kind, "place": " ", "people": None, "text": [1]}, draft) is draft
+    assert _corrected(_card(kind), draft) == draft
+    assert _corrected({"type": kind, "place": " ", "people": None, "text": [1]}, draft) == draft
 
 
 def test_a_lazy_correction_changes_only_what_it_says() -> None:
@@ -517,7 +527,7 @@ def test_an_impossible_correction_is_asked_again() -> None:
 )
 def test_a_draft_returned_as_it_was_sent_is_the_same_object(draft: Action) -> None:
     """Le moteur lit ainsi que la demande n'a rien changé."""
-    assert _corrected(_echo(1, draft), draft) is draft
+    assert _corrected(_echo(1, draft), draft) == draft
 
 
 def test_a_correction_leaves_the_words_of_the_person() -> None:
@@ -968,9 +978,7 @@ def test_a_thing_to_do_at_a_given_hour_is_an_appointment() -> None:
     assert _only(call) == NewEvent("Appeler le plombier", day=date(2026, 12, 30), time=time(18))
     # Un devoir et un examen restent dans « À faire » : leur heure va dans leur titre.
     exam = _card("exam", what="Maths", day="2027-01-04", time="14:00")
-    noted = NewTask("Maths (14:00)", TaskKind.EXAM, date(2027, 1, 4))
-    assert _only(exam) == noted
-    assert _corrected({**_echo(1, noted), "time": "15:30"}, noted).title == "Maths (15:30)"
+    assert _only(exam) == NewTask("Maths · 14:00", TaskKind.EXAM, date(2027, 1, 4))
 
 
 @pytest.mark.parametrize(
@@ -980,39 +988,48 @@ def test_a_thing_to_do_at_a_given_hour_is_an_appointment() -> None:
         (_card("event", what="Dentiste", city="Lyon"), NewEvent("Dentiste", "Lyon")),
         (
             _card("event", what="Concert", place="Zénith", city="Lyon"),
-            NewEvent("Concert", "Zénith, Lyon"),
+            NewEvent("Concert", "Zénith · Lyon"),
         ),
         (
             _card("event", what="Concert", place="Zénith de lyon", city="Lyon"),
             NewEvent("Concert", "Zénith de lyon"),
         ),
+        # Pau n'est pas dans « Paul », ni Nice dans « Venice ».
+        (
+            _card("event", what="Dentiste", place="12 rue Paul-Bert", city="Pau"),
+            NewEvent("Dentiste", "12 rue Paul-Bert · Pau"),
+        ),
+        (
+            _card("event", what="Dîner", place="Café Venice", city="Nice"),
+            NewEvent("Dîner", "Café Venice · Nice"),
+        ),
         # Une tâche n'a qu'un titre.
         (
             _card("exam", what="Maths", place="salle B12", time="14:00"),
-            NewTask("Maths, salle B12 (14:00)", TaskKind.EXAM),
+            NewTask("Maths · salle B12 · 14:00", TaskKind.EXAM),
         ),
         (
             _card("task", what="Acheter du pain chez Paul", place="Paul", city="Lyon"),
-            NewTask("Acheter du pain chez Paul, Lyon"),
+            NewTask("Acheter du pain chez Paul · Lyon"),
         ),
-        (_card("task", what="Réviser", minutes=90), NewTask("Réviser, 1 h 30")),
+        (_card("task", what="Réviser", minutes=90), NewTask("Réviser · 1 h 30")),
         (_card("task", what="Réviser", minutes=3_000), NewTask("Réviser")),
-        (_card("task", what="Appeler Ada", phone=TYPED_PHONE), NewTask(f"Appeler Ada, {PHONE}")),
-        (_card("task", what="Écrire à Ada", email=EMAIL), NewTask(f"Écrire à Ada, {EMAIL}")),
+        (_card("task", what="Appeler Ada", phone=TYPED_PHONE), NewTask(f"Appeler Ada · {PHONE}")),
+        (_card("task", what="Écrire à Ada", email=EMAIL), NewTask(f"Écrire à Ada · {EMAIL}")),
         (
             _card("task", what=f"Appeler le {TYPED_PHONE}", phone=PHONE),
             NewTask(f"Appeler le {TYPED_PHONE}"),
         ),
-        (_card("event", what="Écrire à Ada", email=EMAIL), NewEvent(f"Écrire à Ada, {EMAIL}")),
-        (_card("event", what="Appeler Ada", phone=PHONE), NewEvent(f"Appeler Ada, {PHONE}")),
+        (_card("event", what="Écrire à Ada", email=EMAIL), NewEvent(f"Écrire à Ada · {EMAIL}")),
+        (_card("event", what="Appeler Ada", phone=PHONE), NewEvent(f"Appeler Ada · {PHONE}")),
         # La durée d'une réservation se dit au téléphone, avec le reste.
         (
             _card("other", what="court de tennis", minutes=120),
-            Booking(BookingKind.OTHER, "court de tennis, 2 h"),
+            Booking(BookingKind.OTHER, "court de tennis · 2 h"),
         ),
         (
-            _card("other", what="court de tennis, 2 h", minutes=120),
-            Booking(BookingKind.OTHER, "court de tennis, 2 h"),
+            _card("other", what="court de tennis, 2h", minutes=120),
+            Booking(BookingKind.OTHER, "court de tennis, 2h"),
         ),
         # Celle d'un film ou d'un dîner n'a rien à faire dans leur nom.
         (_card("cinema", what="Dune", minutes=155), Booking(BookingKind.CINEMA, "Dune")),
@@ -1028,19 +1045,130 @@ def test_what_has_no_field_of_its_own_is_still_written(card: dict[str, Any], kep
     assert _only(card, f"une demande, {TYPED_PHONE}, {EMAIL}") == kept
 
 
+@pytest.mark.parametrize(
+    "draft",
+    [
+        NewTask("Maths · salle B12 · Lyon · 1 h 30 · 14:00", TaskKind.EXAM, FRIDAY),
+        NewTask("Maths · 14:00", TaskKind.HOMEWORK),
+        NewTask(f"Appeler Ada · Lyon · {PHONE} · {EMAIL} · 45 min", due=FRIDAY),
+        # Sa sorte a été changée à la main : une tâche n'a pas d'heure.
+        NewTask("Maths · salle B12 · 14:00"),
+        NewEvent(f"Concert · {PHONE}", "Zénith · Lyon", FRIDAY, time(20), 90),
+        Booking(BookingKind.OTHER, "court de tennis · 2 h", "Le Club", "Lyon", FRIDAY, time(18)),
+        # Écrits par la personne, dans son ordre et avec ses mots.
+        NewTask("Maths · 14:00 · 2 h · salle B12 · bâtiment C · Lyon", TaskKind.EXAM),
+        Booking(BookingKind.OTHER, "tennis · terre battue · 2 h"),
+        Booking(BookingKind.CINEMA, "Dune · 2 h"),
+    ],
+)
+def test_what_iris_added_to_a_title_comes_back_the_same(draft: Action) -> None:
+    """L'IA la rend telle quelle : rien n'a changé, pas même l'ordre."""
+    assert _corrected(_echo(1, draft), draft) == draft
+
+
+def test_what_iris_added_to_a_title_leaves_in_its_own_field() -> None:
+    """L'IA voit la salle à la place où elle écrira la nouvelle."""
+    ai = FakeAi()
+    exam = NewTask(f"Maths · salle B12 · Lyon · {PHONE} · 1 h 30 · 14:00", TaskKind.EXAM, FRIDAY)
+    court = Booking(BookingKind.OTHER, "court de tennis · 2 h")
+    _read(ai, drafts=[exam, NewTask("Lire · 14:00"), NewEvent("Concert", "Zénith · Lyon"), court])
+    for sent in (
+        '"type": "exam", "what": "Maths · ⟦1⟧", "place": "salle B12", "city": "Lyon", '
+        '"day": "2027-01-01", "time": "14:00", "minutes": 90}',
+        '"type": "task", "what": "Lire · 14:00"}',
+        '"type": "event", "what": "Concert", "place": "Zénith", "city": "Lyon", "minutes": 60}',
+        '"type": "other", "what": "court de tennis", "minutes": 120, "way": "online"}',
+    ):
+        assert sent in ai.texts[0]
+
+
+@pytest.mark.parametrize(
+    ("draft", "change", "corrected"),
+    [
+        ("Maths · 14:00", {"place": "salle B12"}, "Maths · salle B12 · 14:00"),
+        ("Maths · salle B12 · 14:00", {"place": "salle C3"}, "Maths · salle C3 · 14:00"),
+        ("Maths · salle B12 · 14:00", {"time": "15:30"}, "Maths · salle B12 · 15:30"),
+        ("Maths · salle B12 · 2 h", {"minutes": 90}, "Maths · salle B12 · 1 h 30"),
+        ("Maths · salle B12 · Lyon", {"city": "Paris"}, "Maths · salle B12 · Paris"),
+        # « Peu importe la salle ».
+        ("Maths · salle B12 · 14:00", {"place": "-"}, "Maths · 14:00"),
+        ("Maths · salle B12 · 14:00", {"time": "-"}, "Maths · salle B12"),
+        # L'ancien numéro serait appelé.
+        (f"Appeler Ada · {PHONE}", {"phone": "07 00 00 00 01"}, "Appeler Ada · 0700000001"),
+        (
+            f"Joindre Ada · {PHONE} · {EMAIL}",
+            {"email": "ada@example.com"},
+            f"Joindre Ada · {PHONE} · ada@example.com",
+        ),
+        (f"Appeler Ada · {PHONE}", {"phone": PHONE}, f"Appeler Ada · {PHONE}"),
+        (f"Appeler Ada · {EMAIL}", {"phone": PHONE}, f"Appeler Ada · {EMAIL} · {PHONE}"),
+    ],
+)
+def test_a_correction_takes_the_place_of_what_it_corrects(
+    draft: str, change: dict[str, object], corrected: str
+) -> None:
+    """« C'est en salle C3 » : il ne reste pas deux salles, deux heures ou deux numéros."""
+    exam = NewTask(draft, TaskKind.EXAM, FRIDAY)
+    request = f"plutôt 07 00 00 00 01, ada@example.com ou {TYPED_PHONE}"
+    assert _corrected({**_echo(1, exam), **change}, exam, request).title == corrected
+
+
+def test_a_correction_of_a_booking_or_an_event_takes_its_place_too() -> None:
+    """« Plutôt une heure » se dit au téléphone, et « à Grenoble » va dans l'agenda."""
+    court = Booking(BookingKind.OTHER, "court de tennis · 2 h", day=FRIDAY, time=time(18))
+    shorter = _corrected({**_echo(1, court), "minutes": 60}, court)
+    assert shorter == replace(court, what="court de tennis · 1 h")
+    concert = NewEvent("Concert", "Zénith · Lyon", FRIDAY, time(20))
+    moved = _corrected({**_echo(1, concert), "city": "Grenoble"}, concert)
+    assert moved == replace(concert, place="Zénith · Grenoble")
+
+
+@pytest.mark.parametrize("language", ["fr", "en"])
+def test_every_length_is_read_back(language: str) -> None:
+    """Tapée ou choisie, une durée s'écrit toujours comme Iris sait la relire."""
+    before = translator.language
+    translator.set_language(language)
+    try:
+        for minutes in range(1, 24 * 60 + 1):
+            title = with_details("Réviser", length_text(minutes))
+            assert length_apart(title) == ("Réviser", minutes)
+    finally:
+        translator.set_language(before)
+
+
+def test_a_detail_that_does_not_fit_is_said() -> None:
+    """Il est laissé en entier, et le titre n'est pas coupé."""
+    title = "a" * (MAX_SHORT_CHARS - 12)
+    card = _card("exam", what=title, place="salle B12", time="14:00", minutes=90)
+    assert _read(FakeAi(card)) == Reading(
+        (), (NewTask(f"{title} · salle B12", TaskKind.EXAM),), is_partial=True
+    )
+    place = "a" * (MAX_SHORT_CHARS - 3)
+    concert = _read(FakeAi(_card("event", what="Concert", place=place, city="Lyon")))
+    assert concert == Reading((), (NewEvent("Concert", place),), is_partial=True)
+    exam = NewTask(f"{title} · 14:00", TaskKind.EXAM)
+    moved = _read(FakeAi({**_echo(1, exam), "place": "salle B12"}), drafts=[exam])
+    assert moved == Reading((NewTask(f"{title} · salle B12", TaskKind.EXAM),), is_partial=True)
+
+
 def test_what_is_written_already_is_not_added_again() -> None:
     """L'IA rend la fiche, et range à sa façon ce que le titre ou le lieu disait."""
     exam = NewTask("Maths, salle B12 (14:00)", TaskKind.EXAM, FRIDAY)
-    assert _corrected({**_echo(1, exam), "place": "Salle B12", "time": "14:00"}, exam) is exam
+    assert _corrected({**_echo(1, exam), "place": "Salle B12", "time": "14:00"}, exam) == exam
     concert = NewEvent("Concert", "Zénith, Lyon", FRIDAY)
-    assert _corrected({**_echo(1, concert), "place": "Zénith", "city": "Lyon"}, concert) is concert
+    assert _corrected({**_echo(1, concert), "place": "Zénith", "city": "Lyon"}, concert) == concert
 
 
 def test_a_thing_to_do_that_gets_an_hour_keeps_the_rest() -> None:
     """« Plutôt à 18 h » : l'IA n'écrit parfois que l'heure."""
-    call = NewTask("Appeler le plombier", due=date(2026, 12, 30))
+    call = NewTask(f"Appeler le plombier · {PHONE}", due=date(2026, 12, 30))
     later = _read(FakeAi(_card("event", draft=1, time="18:00")), "plutôt à 18 h", [call])
-    timed = NewEvent("Appeler le plombier", day=date(2026, 12, 30), time=time(18))
+    timed = NewEvent(f"Appeler le plombier · {PHONE}", day=date(2026, 12, 30), time=time(18))
+    assert later == Reading((None,), (timed,))
+    # Ce qui était dans le titre a maintenant son champ.
+    study = NewTask("Réviser · bibliothèque · Lyon · 1 h 30", due=date(2026, 12, 30))
+    later = _read(FakeAi(_card("event", draft=1, time="18:00")), "plutôt à 18 h", [study])
+    timed = NewEvent("Réviser", "bibliothèque · Lyon", date(2026, 12, 30), time(18), 90)
     assert later == Reading((None,), (timed,))
 
 
@@ -1054,6 +1182,9 @@ def test_a_thing_to_do_that_gets_an_hour_keeps_the_rest() -> None:
         ({"what": "Dîner chez Ada", "day": "2027-01-02"}, True),
         ({"what": "Dîner chez Ada", "time": ""}, True),
         ({"what": "Appeler Julie"}, True),
+        # « Ada » n'est pas dans « Canada », ni une fiche sans nom dans toutes les autres.
+        ({"what": "Film sur le Canada, chez moi"}, True),
+        ({"what": ""}, True),
     ],
 )
 def test_a_booking_is_not_noted_twice(event: dict[str, Any], is_kept: bool) -> None:
@@ -1074,6 +1205,15 @@ def test_a_whole_day_is_not_a_booking_that_lacks_its_hour() -> None:
     assert len(_read(FakeAi(table, birthday)).added) == 2
 
 
+def test_a_booking_with_its_length_is_not_noted_twice() -> None:
+    """« Pour deux heures » ne se lit pas dans le titre de l'évènement."""
+    moment = {"day": "2027-01-01", "time": "18:00", "minutes": 120}
+    court = _card("other", what="court de tennis", **moment)
+    noted = _card("event", what="Court de tennis", **moment)
+    (booking,) = _read(FakeAi(court, noted), "un court pour 2 h, et note-le").added
+    assert booking == Booking(BookingKind.OTHER, "court de tennis · 2 h", day=FRIDAY, time=time(18))
+
+
 def test_a_film_is_not_noted_twice() -> None:
     """L'évènement porte le nom du film, pas celui du cinéma."""
     noted = _card("event", what="Ciné : DUNE", day="2027-01-01", time="18:00")
@@ -1092,10 +1232,13 @@ def test_a_film_is_not_noted_twice() -> None:
         _card("table", way="pigeon"),
         _card("cinema", day="2027-01-01", time="soir", people=2),
         _card("event", what="Vacances", day="2027-01-09", minutes=11_520),
+        _card("task", what="Réviser", minutes=3_000),
+        _card("other", what="gîte", minutes=11_520),
         # Le titre manque, et lui seul aurait dit l'heure ou le lieu.
         _card("exam", day="2027-01-04", time="09:00"),
         _card("task", place="Rue Hoche"),
         _card("homework", city="Grenoble"),
+        _card("other", minutes=120),
     ],
 )
 def test_iris_says_when_something_could_not_be_read(card: dict[str, Any]) -> None:

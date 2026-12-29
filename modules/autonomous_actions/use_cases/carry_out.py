@@ -16,7 +16,7 @@ from modules.autonomous_actions.use_cases.links import (
     whatsapp_link,
 )
 from modules.autonomous_actions.use_cases.ports import Desktop, Diary
-from shared.action_texts import booking_request, booking_subject, title_of
+from shared.action_texts import booking_request, booking_subject, spoken, title_of
 from shared.actions import (
     Action,
     Booking,
@@ -47,7 +47,7 @@ def carry_out(step: Step, booking_name: str, desktop: Desktop, diary: Diary) -> 
     """
     action = step.action
     if isinstance(action, NewTask):
-        if diary.add_task(action.title, action.kind, action.due):
+        if diary.add_task(title_of(action), action.kind, action.due):
             return replace(step, status=StepStatus.DONE)
         return replace(step, status=StepStatus.DRAFT, problem=StepProblem.NOT_SAVED)
     shown = show(step, booking_name, desktop)
@@ -102,7 +102,7 @@ def event_of(action: Action) -> Event | None:
     if moment is None or not isinstance(action, Booking | NewEvent):
         return None
     starts, ends, is_all_day = moment
-    place = action.place
+    place = spoken(action.place)
     if isinstance(action, Booking):
         place = ", ".join(part for part in (action.place, action.city) if part)
     return Event(title_of(action), place, starts, ends, is_all_day)

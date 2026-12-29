@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import unicodedata
 from dataclasses import replace
 
+from modules.autonomous_actions.use_cases.same_text import is_same_text
 from shared.actions import Contact, Message, Way
 from shared.phone_number import is_international
-from shared.plain_text import plain
 
 
 def with_contact(message: Message, contacts: tuple[Contact, ...]) -> Message:
@@ -37,16 +36,4 @@ def _is_named(contact: Contact, name: str) -> bool:
     wanted, words = name.split(), contact.name.split()
     if len(wanted) not in (1, len(words)):
         return False
-    return all(_is_same_word(*pair) for pair in zip(wanted, words, strict=False))
-
-
-def _is_same_word(one: str, other: str) -> bool:
-    """Le même mot, majuscules ou accents oubliés compris.
-
-    Deux accents différents font deux noms (« Hà » et « Hạ »), et hors de l'alphabet latin un signe
-    en moins est une autre lettre (« たいき » et « だいき »).
-    """
-    one, other = (unicodedata.normalize("NFC", word.lower()) for word in (one, other))
-    bare = plain(one)
-    is_accent_forgotten = bare.isascii() and bare == plain(other) and bare in (one, other)
-    return one == other or is_accent_forgotten
+    return all(map(is_same_text, wanted, words))

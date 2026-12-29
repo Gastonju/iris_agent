@@ -63,6 +63,7 @@ MESSAGE = Message("Thomas", "On se voit à 20 h ?", way=Way.WHATSAPP, phone="+33
 COPY = Message("Thomas", "On se voit à 20 h ?", way=Way.COPY)
 BY_MAIL = replace(TABLE, way=Way.EMAIL, email="ada@example.com")
 FILM_BY_PHONE = replace(CINEMA, way=Way.PHONE, phone="+33476000000")
+COURT = replace(FILM_BY_PHONE, kind=BookingKind.OTHER, what="court de tennis · 2 h")
 EVENT = NewEvent("Dentiste", "Rue Hoche", FRIDAY, time(9), 45)
 TASK = NewTask("Rendre le devoir", TaskKind.HOMEWORK, FRIDAY)
 THOMAS = Contact("Thomas Durand", "+33612345678", "thomas@example.com")
@@ -207,18 +208,41 @@ def test_an_answer_that_changes_nothing_is_not_understood(make_bench: MakeBench)
     assert not bench.actions.is_not_understood
 
 
-@pytest.mark.parametrize("answer", [(), Reading((), is_partial=True)])
-def test_filling_a_card_by_hand_ends_what_iris_said(make_bench: MakeBench, answer: Answer) -> None:
+@pytest.mark.parametrize(
+    ("answer", "request_left"), [((), ""), (Reading((), (COPY,), is_partial=True), "demande")]
+)
+def test_filling_a_card_by_hand_ends_what_iris_said(
+    make_bench: MakeBench, answer: Answer, request_left: str
+) -> None:
     """« Je n'ai rien trouvé » resterait au-dessus de la fiche que la personne remplit."""
     bench = make_bench(answer)
     bench.ask()
     assert bench.actions.is_not_understood or bench.actions.is_partly_read
     bench.actions.add(TASK)
     assert not bench.actions.is_not_understood and not bench.actions.is_partly_read
-    assert bench.actions.request == ""
+    assert bench.actions.request == request_left
 
 
-@pytest.mark.parametrize("answer", [Reading((TABLE,), (), True), Reading((TABLE,), (TASK,), True)])
+@pytest.mark.parametrize("is_address_lost", [False, True])
+def test_a_request_without_any_card_is_not_read_in_part(
+    make_bench: MakeBench, is_address_lost: bool
+) -> None:
+    """« C'est à qui, le 06… ? » : « relis tes fiches » n'en montrerait aucune."""
+    nothing = Reading((TABLE,), (), is_partial=True, is_address_lost=is_address_lost)
+    bench, heard = make_bench(nothing), list[str]()
+    bench.actions.add(TABLE)
+    bench.actions.replied.connect(heard.append)
+    bench.ask("c'est à qui, le 06 12 34 56 78 ?")
+    assert bench.actions.is_not_understood and not bench.actions.is_partly_read
+    assert heard == [NOTHING_TO_CHANGE]
+    # Dite à voix haute, elle ne serait plus nulle part.
+    assert bench.actions.request == "c'est à qui, le 06 12 34 56 78 ?"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [Reading((replace(TABLE, people=4),), (), True), Reading((TABLE,), (TASK,), True)],
+)
 def test_iris_says_when_something_may_be_missing(make_bench: MakeBench, answer: Reading) -> None:
     """« C'est prêt » cacherait une action, ou une heure, que l'IA a mal écrite."""
     bench, heard = make_bench(answer, (EVENT,)), list[str]()
@@ -416,6 +440,25 @@ def test_a_card_removed_by_a_click_can_come_back(make_bench: MakeBench) -> None:
         assert bench.gone == ()
 
 
+def test_a_card_that_a_request_replaced_outlives_the_next_click(make_bench: MakeBench) -> None:
+    """« On sera quatre », et il n'y a plus de place : la table pour deux est peut-être réservée."""
+    four = replace(TABLE, people=4)
+    bench = make_bench(Reading((TASK, four)), (EVENT,))
+    task = bench.actions.add(TASK)
+    table = bench.confirm(TABLE)
+    bench.ask("finalement on sera quatre")
+    assert bench.shown == (TASK, four) and bench.gone == (TABLE,)
+    bench.actions.drop(bench.actions.steps[-1].id)
+    assert bench.gone == (TABLE, four)
+    # D'un clic, seule la dernière revient.
+    bench.actions.drop(task)
+    assert bench.gone == (TABLE, TASK)
+    bench.actions.take_back()
+    assert bench.shown == (TASK, TABLE) and bench.step(table).status is StepStatus.OPENED
+    bench.actions.drop(bench.actions.add(COPY))
+    assert bench.gone == (COPY,)
+
+
 @pytest.mark.parametrize(
     ("answer", "said", "dropped"),
     [
@@ -478,6 +521,8 @@ def test_a_request_moves_an_opened_booking(make_bench: MakeBench) -> None:
         # Elle montre les séances de l'autre jour. Au téléphone, il n'y a pas de page.
         (CINEMA, replace(CINEMA, day=date(2027, 1, 2)), StepStatus.DRAFT),
         (FILM_BY_PHONE, replace(FILM_BY_PHONE, day=date(2027, 1, 2)), StepStatus.OPENED),
+        (COURT, replace(COURT, what="court de tennis · 1 h"), StepStatus.OPENED),
+        (COURT, replace(COURT, what="terrain de squash · 2 h"), StepStatus.DRAFT),
         # Envoyé tel quel, l'e-mail dirait 20 h, et l'agenda 21 h.
         (BY_MAIL, replace(BY_MAIL, time=time(21)), StepStatus.DRAFT),
         (BY_MAIL, replace(BY_MAIL, what="allergie aux noix"), StepStatus.DRAFT),
@@ -529,6 +574,38 @@ def test_an_opened_message_follows_the_new_hour(make_bench: MakeBench) -> None:
     assert heard == ["C'est prêt. Relis, puis confirme."]
     bench.actions.take_back()
     assert bench.step(message).status is StepStatus.OPENED
+
+
+@pytest.mark.parametrize(
+    "copied",
+    [
+        replace(MESSAGE, recipient="thomas"),
+        replace(MESSAGE, text="On se voit à 20h ?"),
+        replace(MESSAGE, text="on se voit a 20 h  ?"),
+    ],
+)
+def test_an_opened_message_copied_loosely_is_not_sent_twice(
+    make_bench: MakeBench, copied: Message
+) -> None:
+    """L'IA rend toutes les fiches, et oublie une majuscule, un accent ou une espace."""
+    bench = make_bench(Reading((copied,), (EVENT,)), Reading((copied,)))
+    message = bench.confirm(MESSAGE)
+    before = bench.step(message)
+    bench.ask("et note le dentiste vendredi à 9 h")
+    assert bench.actions.steps[0] == before and bench.shown == (MESSAGE, EVENT)
+    assert bench.gone == () and not bench.actions.is_not_understood
+    bench.actions.drop(bench.actions.steps[-1].id)
+    bench.ask("merci")
+    assert bench.shown == (MESSAGE,) and bench.actions.is_not_understood
+
+
+def test_an_opened_booking_copied_loosely_keeps_its_page(make_bench: MakeBench) -> None:
+    """« Plutôt à 21 h » : le nom du restaurant reste comme la personne l'a écrit."""
+    later = replace(TABLE, time=time(21))
+    bench = make_bench(Reading((replace(later, place="chez ada", city="GRENOBLE"),)))
+    table = bench.confirm(TABLE)
+    bench.ask("plutôt à 21 h")
+    assert bench.shown == (later,) and bench.step(table).status is StepStatus.OPENED
 
 
 def test_cancelling_an_opened_booking_does_not_cancel_it_there(make_bench: MakeBench) -> None:
@@ -735,7 +812,8 @@ def test_iris_says_what_it_can_do_when_nothing_waits(make_bench: MakeBench) -> N
 
 def test_iris_speaks_in_the_language_of_the_window(make_bench: MakeBench) -> None:
     """Chaque phrase passe par la traduction."""
-    bench, heard = make_bench((), AiError(AiProblem.OFFLINE), Reading((), (), True)), list[str]()
+    in_part = Reading((), (EVENT,), is_partial=True)
+    bench, heard = make_bench((), AiError(AiProblem.OFFLINE), in_part), list[str]()
     translator.set_language("en")
     bench.actions.replied.connect(heard.append)
     for _ in range(3):
@@ -769,6 +847,30 @@ def test_nothing_is_ready_when_a_part_was_not_noted(make_bench: MakeBench) -> No
     assert bench.actions.confirm(step.id, COPY) and heard == []
     # Elle a rempli elle-même ce qui manquait.
     bench.confirm(TASK)
+    assert heard == ["Tout est prêt"]
+
+
+@pytest.mark.parametrize("last", [(), AiError(AiProblem.OFFLINE), None])
+@pytest.mark.parametrize("first", [(TABLE,), Reading((), (TABLE,), is_partial=True)])
+def test_nothing_is_ready_when_the_last_request_gave_nothing(
+    make_bench: MakeBench, first: Answer, last: Answer | None
+) -> None:
+    """« Et préviens Thomas » a échoué : la table réservée, Thomas ne sait toujours rien."""
+    bench, heard = make_bench(first, last if last is not None else (), (TASK,)), list[str]()
+    bench.ask("une table")
+    bench.actions.ask("et préviens Thomas")
+    if last is None:
+        bench.actions.stop_asking()
+    let_ai_finish()
+    bench.actions.replied.connect(heard.append)
+    (table,) = bench.actions.steps
+    assert bench.actions.confirm(table.id, TABLE)
+    bench.actions.finish(table.id)
+    assert heard == [] and not bench.actions.is_all_noted
+    bench.ask("note le devoir")
+    assert bench.actions.is_all_noted
+    heard.clear()
+    bench.actions.confirm(bench.actions.steps[-1].id, TASK)
     assert heard == ["Tout est prêt"]
 
 
@@ -918,15 +1020,34 @@ def test_the_same_person_named_better_keeps_the_card(
     assert bench.step(step_id).is_corrected
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        *(("Paul", "Pauline"), ("Jean", "Jeanne"), ("Emmanuel", "Emma"), ("Jean", "Jean-Paul")),
+        *(("Marie", "Anne-Marie"), ("Thomas", "la mère de Thomas"), ("Hà", "Hạ")),
+    ],
+)
+def test_someone_else_with_a_name_alike_gets_another_card(
+    make_bench: MakeBench, before: str, after: str
+) -> None:
+    """« Préviens aussi Pauline », mal compris : le message déjà écrit à Paul serait perdu."""
+    first, second = replace(NEW, recipient=before), replace(NEW, recipient=after, text="Coucou")
+    bench = make_bench(Reading((second,)))
+    bench.actions.add(first)
+    bench.ask()
+    assert bench.shown == (second,) and bench.gone == (first,)
+
+
 @pytest.mark.parametrize("left", ["", "+33 6 12 34 5A 78"], ids=["erased", "misspelled"])
+@pytest.mark.parametrize(("name", "copied"), [("Thomas", "thomas"), ("Chloé", "Chloe")])
 def test_a_request_leaves_the_number_as_the_person_left_it(
-    make_bench: MakeBench, left: str
+    make_bench: MakeBench, left: str, name: str, copied: str
 ) -> None:
     """Effacé exprès, il ne revient pas du carnet : c'est peut-être un autre Thomas."""
-    draft = replace(MESSAGE, phone=left)
+    draft = replace(MESSAGE, recipient=name, phone=left)
     # L'IA recopie parfois un nom sans sa majuscule : ce n'est pas quelqu'un d'autre.
-    later = replace(draft, recipient="thomas", text="On se voit à 21 h ?")
-    bench = make_bench(Reading((later,)), contacts=(THOMAS,))
+    later = replace(draft, recipient=copied, text="On se voit à 21 h ?")
+    bench = make_bench(Reading((later,)), contacts=(Contact(name, "+33612345678"),))
     bench.actions.add(draft)
     bench.ask("plutôt à 21 h")
     assert bench.shown == (later,)
@@ -1031,6 +1152,22 @@ def test_what_one_click_does(
     assert bench.diary.tasks == ([(TASK.title, TASK.kind, TASK.due)] if action == TASK else [])
     # Seul ce qui est fini va dans l'historique.
     assert len(bench.actions.history) == (status == "done")
+
+
+def test_what_iris_added_to_a_title_is_said_with_commas_elsewhere(make_bench: MakeBench) -> None:
+    """« · » se lit dans la fiche. L'agenda, la liste et la recherche ont des mots."""
+    bench = make_bench()
+    bench.confirm(NewTask("Maths · salle B12 · 14:00", TaskKind.EXAM, FRIDAY))
+    assert bench.diary.tasks == [("Maths, salle B12, 14:00", TaskKind.EXAM, FRIDAY)]
+    bench.confirm(NewEvent("Appeler Ada · +33612345678", "Zénith · Lyon", FRIDAY, time(9)))
+    (event,) = bench.diary.events
+    assert (event.title, event.place) == ("Appeler Ada, +33612345678", "Zénith, Lyon")
+    court = replace(COURT, way=Way.ONLINE, phone="")
+    bench.actions.finish(bench.confirm(court))
+    assert unquote(bench.desktop.opened[0]).endswith("q=court de tennis Pathé")
+    assert bench.diary.events[-1].title == "court de tennis, 2 h"
+    titles = [past.title for past in bench.actions.history]
+    assert not any("·" in title for title in titles)
 
 
 def test_a_booking_by_mail_says_everything(make_bench: MakeBench) -> None:

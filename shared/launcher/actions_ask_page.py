@@ -182,8 +182,7 @@ class AskPage(QWidget):
         is_dropped = self._show_dropped(actions.dropped)
         done = [step for step in steps if step.status is StepStatus.DONE]
         can_put_away = bool(done) and not is_paused and not is_thinking
-        # Ce qu'Iris n'a pas noté n'est pas prêt.
-        is_ready = len(done) == len(steps) and not actions.is_partly_read
+        is_ready = len(done) == len(steps) and actions.is_all_noted
         self._ready.setVisible(can_put_away and is_ready)
         self._hide_done.setVisible(can_put_away and not is_ready)
         if first_told is not None and self._was_thinking and not is_thinking:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from urllib.parse import quote
 
-from shared.action_texts import day_text
+from shared.action_texts import DETAIL, day_text
 from shared.actions import Booking, BookingKind
 from shared.email_address import is_email
 from shared.i18n import tr
@@ -46,7 +46,9 @@ def booking_link(booking: Booking) -> Link:
     if booking.kind is BookingKind.TABLE:
         return _search_link(_MAPS, booking.place.strip() or _RESTAURANT, booking.city)
     if booking.kind is not BookingKind.CINEMA:
-        return _search_link(_SEARCH, booking.what, booking.place, booking.city)
+        # Sans la durée : on cherche où aller.
+        what = booking.what.partition(DETAIL)[0]
+        return _search_link(_SEARCH, what, booking.place, booking.city)
     wanted = f"{booking.what} {booking.place}".strip() or tr(_CINEMA)
     # Sans le jour, la page montre les séances d'aujourd'hui.
     day = "" if booking.day is None else day_text(booking.day, has_year=False)

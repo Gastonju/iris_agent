@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
+from typing import Any
 
 from PySide6.QtCore import QLocale, QObject, Signal
 
@@ -33,7 +34,8 @@ from modules.autonomous_actions.use_cases.ports import (
 )
 from modules.autonomous_actions.use_cases.recipient import with_contact
 from modules.autonomous_actions.use_cases.reply import reply_about
-from shared.action_texts import PARTLY_READ, not_understood_text
+from modules.autonomous_actions.use_cases.same_text import is_same_text
+from shared.action_texts import DETAIL, PARTLY_READ, not_understood_text
 from shared.actions import (
     MAX_REQUEST_CHARS,
     MAX_SHORT_CHARS,
@@ -61,7 +63,6 @@ from shared.iris_memory.use_cases.manage_consent import ConsentManager
 from shared.launcher.actions_controls import VoiceControls, VoiceState
 from shared.module_status import ModuleStatus
 from shared.phone_number import tidy_phone
-from shared.plain_text import plain
 
 logger = logging.getLogger(__name__)
 
@@ -135,9 +136,11 @@ class AutonomousActions(QObject):
         self._answered_ids: frozenset[int] = frozenset()
         # Fiches retirées, qui peuvent revenir : l'IA se trompe parfois, un doigt aussi.
         self._dropped: dict[int, Step] = {}
-        # Celles d'avant la demande en cours.
+        # Celles d'avant la demande en cours, et celles que la dernière réponse a retirées.
         self._dropped_before: frozenset[int] = frozenset()
+        self._dropped_by_answer: frozenset[int] = frozenset()
         self._is_thinking = self._is_not_understood = self._is_partly_read = False
+        self._is_all_noted = True
         self._problem: AiProblem | None = None
         self._answered.connect(self._on_answered)
 
@@ -199,6 +202,7 @@ class AutonomousActions(QObject):
         self._sent = tuple(step for step in self._steps.values() if is_correctable(step))
         self._request, self._is_thinking = request[:MAX_REQUEST_CHARS], True
         self._problem, self._is_not_understood, self._is_partly_read = None, False, False
+        self._is_all_noted = False
         actions = tuple(step.action for step in self._sent)
         # Fil `daemon` : quitter Iris n'attend pas la réponse.
         threading.Thread(
@@ -246,6 +250,11 @@ class AutonomousActions(QObject):
     def is_partly_read(self) -> bool:
         """Une partie de la réponse de l'IA ne se lisait pas : une fiche ou une heure manque."""
         return self._is_partly_read
+
+    @property
+    def is_all_noted(self) -> bool:
+        """Tout ce que la personne a demandé est dans ses fiches. Sinon, rien n'est « prêt »."""
+        return self._is_all_noted
 
     def _forget_request(self) -> None:
         self._ticket += 1
@@ -296,10 +305,15 @@ class AutonomousActions(QObject):
         Returns:
             Ce qu'Iris en dit, vide si la personne s'en est chargée elle-même entre-temps.
         """
-        pairs = zip(self._sent, reading.drafts, strict=True)
+        pairs = [
+            (sent, _without_retyping(sent, action))
+            for sent, action in zip(self._sent, reading.drafts, strict=True)
+        ]
         asked = [(sent, action) for sent, action in pairs if action != sent.action]
-        self._is_partly_read = reading.is_partial
-        self._is_not_understood = not (asked or reading.added or reading.is_partial)
+        self._is_not_understood = not (asked or reading.added)
+        self._is_all_noted = not (self._is_not_understood or reading.is_partial)
+        # Rien n'en est sorti : la demande reste à renvoyer, il n'y a pas de fiche à relire.
+        self._is_partly_read = reading.is_partial and not self._is_not_understood
         self._steps = {id_: replace(step, is_corrected=False) for id_, step in self._steps.items()}
         # La personne a donné un numéro que l'IA a perdu : celui du carnet serait un autre.
         contacts = () if reading.is_address_lost else self._notebook.contacts
@@ -326,6 +340,7 @@ class AutonomousActions(QObject):
             # « Non, remets-la » ne donne rien, ou l'IA est en panne : la fiche peut encore revenir.
             older, kept = self._dropped_before, self._dropped.items()
             self._dropped = {id_: step for id_, step in kept if id_ not in older} | dropped
+            self._dropped_by_answer = frozenset(dropped)
         self._answered_ids = frozenset((*touched, *dropped))
         if self._is_partly_read:
             return tr(PARTLY_READ)
@@ -352,7 +367,7 @@ class AutonomousActions(QObject):
         known = before if isinstance(before, Message) else Message()
         if action.phone != known.phone:
             action = replace(action, phone=tidy_phone(action.phone, self._country))
-        is_same_person = action.recipient.casefold() == known.recipient.casefold()
+        is_same_person = is_same_text(action.recipient, known.recipient)
         return action if is_same_person else with_contact(action, contacts)
 
     # ─── Les fiches ───────────────────────────────────────────────────────────
@@ -367,7 +382,7 @@ class AutonomousActions(QObject):
         self._forget_request()
         self._dropped = {}
         # Elle s'en charge elle-même : ce qu'Iris disait de sa demande ne vaut plus.
-        self._is_not_understood = self._is_partly_read = False
+        self._is_not_understood, self._is_partly_read, self._is_all_noted = False, False, True
         step = Step(next(self._ids), action)
         self._steps[step.id] = step
         self.changed.emit()
@@ -407,12 +422,14 @@ class AutonomousActions(QObject):
         del self._steps[step_id]
         # Ranger ce qui est fini n'empêche pas de reprendre la fiche retirée juste avant.
         if step.status not in (StepStatus.WORKING, StepStatus.DONE):
-            self._dropped = {step_id: step}
+            # Celle que la demande a remplacée reste : sa table est peut-être déjà réservée.
+            kept, by_answer = self._dropped.items(), self._dropped_by_answer
+            self._dropped = {id_: one for id_, one in kept if id_ in by_answer} | {step_id: step}
         self.changed.emit()
 
     @property
     def dropped(self) -> tuple[Step, ...]:
-        """Fiches qui viennent d'être retirées, d'un clic ou par la dernière demande."""
+        """Fiches que la dernière demande a retirées, et la dernière retirée d'un clic."""
         return tuple(self._dropped.values())
 
     def take_back(self) -> None:
@@ -500,9 +517,7 @@ class AutonomousActions(QObject):
         # La plus ancienne s'en va, jamais celle que la personne vient de finir.
         for old in done[: 1 - MAX_DONE]:
             del self._steps[old]
-        is_last = len(done) == len(others) and not self._is_thinking
-        # Ce qu'Iris n'a pas noté n'est pas prêt.
-        if self._enabled and is_last and not self._is_partly_read:
+        if self._enabled and self._is_all_noted and len(done) == len(others):
             self.replied.emit(tr(_ALL_DONE))
 
     def _save(self, step: Step, retry: StepStatus) -> None:
@@ -600,8 +615,25 @@ def _is_another(before: Step, after: Step) -> bool:
         return after.status is StepStatus.DRAFT
     if not (isinstance(before.action, Message) and isinstance(after.action, Message)):
         return False
-    one, other = plain(before.action.recipient), plain(after.action.recipient)
-    return one not in other and other not in one
+    # « Thomas », puis « Thomas Martin » : la même personne. Pas « Marie » et « Anne-Marie ».
+    one, other = before.action.recipient.split(), after.action.recipient.split()
+    return not all(map(is_same_text, one, other))
+
+
+def _without_retyping(sent: Step, answer: Action | None) -> Action | None:
+    """D'une fiche déjà ouverte, une majuscule, un accent ou une espace en moins ne change rien.
+
+    L'IA la recopie parfois à peu près : il faudrait la confirmer, et l'envoyer, une deuxième fois.
+    """
+    if sent.status is not StepStatus.OPENED or answer is None:
+        return answer
+    copied = vars(answer)
+    same: dict[str, Any] = {
+        name: text
+        for name, text in vars(sent.action).items()
+        if isinstance(text, str) and is_same_text(text, copied[name])
+    }
+    return replace(answer, **same)
 
 
 def _is_page_still_right(opened: Action, corrected: Action, now: datetime) -> bool:
@@ -616,5 +648,7 @@ def _is_page_still_right(opened: Action, corrected: Action, now: datetime) -> bo
         # L'e-mail dit toujours l'ancienne demande, la page les séances de l'autre jour.
         return False
     is_same_demand = as_agreed(opened, corrected) == corrected
-    is_same_goal = opened.what in ("", corrected.what) and opened.place in ("", corrected.place)
+    # Une autre durée se choisit aussi sur la page.
+    one, other = (booking.what.partition(DETAIL)[0] for booking in (opened, corrected))
+    is_same_goal = one in ("", other) and opened.place in ("", corrected.place)
     return is_same_demand and is_same_goal

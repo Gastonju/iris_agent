@@ -1576,6 +1576,23 @@ def test_everything_ready_is_said_once(show: Show) -> None:
     assert "Tout est prêt" not in shown_text(screen)
 
 
+@pytest.mark.parametrize("problem", [None, AiProblem.OFFLINE])
+def test_nothing_is_said_ready_when_the_last_request_gave_nothing(
+    show: Show, problem: AiProblem | None
+) -> None:
+    """« Et préviens Thomas » est encore dans le champ."""
+    actions = FakeActions(TABLE)
+    screen = show(actions)
+    _ask(screen, "Et préviens Thomas")
+    actions.answer(problem=problem)
+    actions.put(1, status=StepStatus.DONE)
+    assert "Tout est prêt" not in shown_text(screen) and _has_button(screen, _HIDE_DONE)
+    _ask(screen, "Et préviens Thomas")
+    actions.answer(MESSAGE)
+    actions.put(2, status=StepStatus.DONE)
+    assert "Tout est prêt" in shown_text(screen)
+
+
 def test_finished_cards_are_put_away_together(show: Show) -> None:
     actions = FakeActions(TABLE, DENTIST, _HOMEWORK)
     for step_id in (1, 2, 3):

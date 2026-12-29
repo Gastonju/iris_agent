@@ -192,6 +192,8 @@ def test_any_other_booking_is_asked_in_the_words_of_the_person() -> None:
     assert f"{asked}, vendredi 1er janvier 2027 à 09:00." in booking_request(haircut, "")
     for_two = replace(haircut, people=2)
     assert f"{asked} pour 2 personnes, vendredi" in booking_request(for_two, "")
+    longer = replace(haircut, what="coupe de cheveux · 1 h")
+    assert f"{asked}, 1 h, vendredi" in booking_request(longer, "")
     assert "au nom de Martin." in booking_request(haircut, "Martin")
 
 
@@ -207,6 +209,10 @@ def test_titles_and_summaries() -> None:
     assert summary_of(dentist) == "vendredi 1er janvier 2027 · toute la journée"
     assert summary_of(replace(dentist, time=time(9))) == "vendredi 1er janvier 2027 à 09:00"
     assert summary_of(NewEvent("Dentiste")) == ""
+    # Le signe d'Iris entre un titre et ses détails ne se dit pas.
+    exam = "Maths · salle B12 · 14:00"
+    for action in (NewEvent(exam), NewTask(exam), Booking(BookingKind.OTHER, exam)):
+        assert title_of(action) == "Maths, salle B12, 14:00"
     assert title_of(Message(recipient="Thomas", text="secret")) == "Message à Thomas"
     assert summary_of(Message(text="secret")) == ""
 

@@ -145,6 +145,11 @@ class ActionsControls(AiModuleControls, Protocol):
         """Une partie de la réponse de l'IA ne se lisait pas : une fiche ou une heure manque."""
         ...
 
+    @property
+    def is_all_noted(self) -> bool:
+        """Tout ce que la personne a demandé est dans ses fiches. Sinon, rien n'est « prêt »."""
+        ...
+
     # Les fiches
 
     @property
@@ -193,7 +198,7 @@ class ActionsControls(AiModuleControls, Protocol):
 
     @property
     def dropped(self) -> tuple[Step, ...]:
-        """Fiches qui viennent d'être retirées, d'un clic ou par la dernière demande.
+        """Fiches que la dernière demande a retirées, et la dernière retirée d'un clic.
 
         Vide dès la demande ou la fiche suivante.
         """

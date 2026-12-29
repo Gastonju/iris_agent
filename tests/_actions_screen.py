@@ -97,15 +97,18 @@ class FakeActions(QObject):
         self.request, self.is_thinking = "", False
         self.problem: AiProblem | None = None
         self.is_not_understood = self.is_partly_read = False
+        self.is_all_noted = True
         self.steps = tuple(Step(next(self._ids), action) for action in actions)
         self.booking_name = ""
         # En panne, rien ne se garde. `can_start_over` faux : le coffre ne répond toujours pas.
         self.is_memory_broken, self.can_start_over = False, True
         # Le coffre répond, mais rien ne s'écrit.
         self.is_disk_full = False
-        # Fiches qui viennent d'être retirées, et peuvent revenir. Puis celles d'avant la demande.
+        # Fiches qui viennent d'être retirées, et peuvent revenir. Puis celles d'avant la demande,
+        # et celles que sa réponse a retirées.
         self._dropped: tuple[Step, ...] = ()
         self._dropped_before: tuple[Step, ...] = ()
+        self._dropped_by_answer: tuple[Step, ...] = ()
         # Le texte ne tient pas dans un lien.
         self.is_text_too_long = False
         self.contacts: tuple[Contact, ...] = ()
@@ -143,8 +146,8 @@ class FakeActions(QObject):
         if added or told:
             # Sans rien de changé, la fiche retirée juste avant peut encore revenir.
             kept = (one for one in self._dropped if one not in self._dropped_before)
-            gone = (one for one in before if told.get(one.id, one) is None)
-            self._dropped = (*kept, *gone)
+            gone = tuple(one for one in before if told.get(one.id, one) is None)
+            self._dropped, self._dropped_by_answer = (*kept, *gone), gone
         self.steps = (
             *(one for one in drafts if one.action is not None),
             *(Step(next(self._ids), action) for action in added),
@@ -152,6 +155,7 @@ class FakeActions(QObject):
         self.is_thinking, self.problem = False, problem
         self.is_not_understood = problem is None and not added and not told
         self.is_partly_read = is_partly_read
+        self.is_all_noted = bool(added or told) and not is_partly_read
         self.changed.emit()
 
     def put(self, step_id: int, **changes: object) -> None:
@@ -181,6 +185,7 @@ class FakeActions(QObject):
         # Nettoyée comme par le vrai module.
         self.request, self.is_thinking = several_lines(text, MAX_REQUEST_CHARS), True
         self.problem, self.is_not_understood, self.is_partly_read = None, False, False
+        self.is_all_noted = False
         self.changed.emit()
 
     def stop_asking(self) -> None:
@@ -190,7 +195,7 @@ class FakeActions(QObject):
     def add(self, action: Action) -> int:
         step, self._dropped = Step(next(self._ids), action), ()
         self.steps = (*self.steps, step)
-        self.is_not_understood = self.is_partly_read = False
+        self.is_not_understood, self.is_partly_read, self.is_all_noted = False, False, True
         self.changed.emit()
         return step.id
 
@@ -232,7 +237,9 @@ class FakeActions(QObject):
         self.calls.append(("drop", step_id))
         old = self.step(step_id)
         # Ranger ce qui est fini n'empêche pas de reprendre la fiche retirée juste avant.
-        self._dropped = self._dropped if old.status is StepStatus.DONE else (old,)
+        if old.status is not StepStatus.DONE:
+            kept = (one for one in self._dropped if one in self._dropped_by_answer)
+            self._dropped = (*kept, old)
         self.steps = tuple(one for one in self.steps if one.id != step_id)
         self.changed.emit()
 
