@@ -570,13 +570,11 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "whole article or PDF with its pictures, or the picture you circle on screen."
     ),
     (
-        "Quand tu lui demandes quelque chose : tes mots, et ce que disent les fiches pas encore "
-        "confirmées (noms, lieux, dates, messages). Jamais leurs numéros de téléphone ni leurs "
-        "adresses e-mail, ni ta liste de contacts."
+        "Quand tu envoies une demande : ses mots, et ce que disent les fiches pas encore "
+        "confirmées. Jamais leurs numéros de téléphone, leurs e-mails, ni tes contacts."
     ): (
-        "When you ask for something: your words, and what the cards you have not confirmed yet "
-        "say (names, places, dates, messages). Never their phone numbers or email addresses, nor "
-        "your contact list."
+        "When you send a request: its words, and what the cards you have not confirmed yet say. "
+        "Never their phone numbers, their email addresses, nor your contacts."
     ),
     # Autonomous Actions : textes des fiches (shared/action_texts.py)
     "ce que tu réserves": "what you are booking",
