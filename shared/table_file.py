@@ -103,7 +103,10 @@ def _read_text(data: bytes) -> list[list[Cell]]:
     tables = []
     for delimiter in _DELIMITERS:
         try:
-            rows = _all_rows(csv.reader(text.splitlines(), delimiter=delimiter))
+            # Un libellé entre guillemets peut tenir sur plusieurs lignes : le fichier est donné
+            # entier, sinon ses mots seraient collés.
+            lines = io.StringIO(text, newline="")
+            rows = _all_rows(csv.reader(lines, delimiter=delimiter))
         except csv.Error:
             continue
         widths = Counter(len(row) for row in rows if len(row) > 1)
