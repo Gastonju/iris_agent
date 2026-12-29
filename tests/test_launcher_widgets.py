@@ -121,6 +121,9 @@ def test_a_page_scrolls_at_once_to_what_was_just_pushed_down(qt_app: QApplicatio
     qt_app.processEvents()
     above.setFixedHeight(900)
     scroll_to(wanted)
+    # Sinon il n'est poussé hors de l'écran qu'après tous les étages.
+    for _ in range(2 * len(floors)):
+        qt_app.processEvents()
     top = wanted.mapTo(area.viewport(), QPoint()).y()
     area.close()
     assert 0 <= top <= area.viewport().height() - wanted.height()

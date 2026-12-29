@@ -907,6 +907,20 @@ def test_the_agreement_of_the_actions_can_be_withdrawn_in_the_consents(
     assert not _actions(window).ai_consent_granted and forgotten
 
 
+def test_the_window_follows_the_actions(launch: _Launch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sans attendre son prochain passage, toutes les quelques secondes."""
+    refreshed = list[bool]()
+
+    def schedule_refresh(_window: HomeWindow) -> None:
+        refreshed.append(True)
+
+    monkeypatch.setattr(HomeWindow, "schedule_refresh", schedule_refresh)
+    _iris, window = launch()
+    refreshed.clear()
+    _actions(window).set_enabled(False)
+    assert refreshed
+
+
 def test_closing_iris_closes_the_microphone(
     launch: _Launch, qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
