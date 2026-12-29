@@ -107,12 +107,17 @@ DOUBT_TEXTS = {
 }
 
 # Une ligne lue est-elle déjà enregistrée ?
-NEW, SAVED, MAYBE, REFUSED = "new", "saved", "maybe", "refused"
+NEW, SAVED, MAYBE, CHANGED, REFUSED = "new", "saved", "maybe", "changed", "refused"
 # Pourquoi une ligne lisible n'est quand même pas gardée d'office.
 KNOWN_TEXTS = {
     MAYBE: (
         "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "
         "seulement si c'en est une autre."
+    ),
+    CHANGED: (
+        "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si ta banque l'a "
+        "corrigée, garde celle-ci, puis efface l'ancienne dans « Opérations ». Si c'en est une "
+        "autre, garde les deux."
     ),
     REFUSED: "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.",
 }

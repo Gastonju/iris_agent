@@ -529,6 +529,13 @@ FINANCE_TEXTS: dict[str, str] = {
         "A transaction of the same amount, on a nearby date, is already saved. Tick this one only "
         "if it is a different one."
     ),
+    "Cette opération est peut-être déjà enregistrée, avec un autre montant. Si ta banque l'a "
+    "corrigée, garde celle-ci, puis efface l'ancienne dans « Opérations ». Si c'en est une autre, "
+    "garde les deux.": (
+        "This transaction may already be saved, with another amount. If your bank corrected it, "
+        "keep this one, then erase the old one in “Transactions”. If it is a different one, keep "
+        "both."
+    ),
     "Tu as déjà écarté cette opération. Active-la si tu veux la garder cette fois.": (
         "You already left this transaction out. Turn it on if you want to keep it this time."
     ),

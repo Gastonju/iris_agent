@@ -197,6 +197,23 @@ def test_only_what_is_surely_new_is_added_alone() -> None:
     assert (again.operations, left.parts) == (done.operations, ())
 
 
+@pytest.mark.parametrize("reference", ["r-7", ""])
+def test_a_correction_of_the_bank_is_asked_once(reference: str) -> None:
+    day = date(2026, 12, 24)
+    old = operation(day, "CB STATION SERVICE", "-150.00", key="old", reference=reference)
+    part = _part(found(day, "CB STATION SERVICE", "-62.30", reference=reference))
+    after, left = _read(_followed(old), part)
+    assert (after.operations, follow_bank.count_waiting(after, left)) == ((old,), (0, 1))
+
+    # Gardée puis l'ancienne effacée, ou refusée : la question ne revient pas.
+    kept = follow_bank.add_answer(after, left, [_keep_all(part, "main")])
+    kept = edit_ledger.remove_operation(kept, "old")
+    refused = follow_bank.add_answer(after, left, [PartChoice("main", "", "EUR", {})])
+    for book, amount in ((kept, _D("-62.30")), (refused, _D("-150.00"))):
+        again, left = _read(book, part, now=_NOW + 12 * _HOUR)
+        assert ([line.amount for line in again.operations], left.parts) == ([amount], ())
+
+
 def test_two_identical_coffees_stay_two() -> None:
     coffee = found(date(2026, 12, 26), "CARTE CAFE DU COIN", "-2.50")
     after, _ = _read(_followed(), _part(coffee, coffee))

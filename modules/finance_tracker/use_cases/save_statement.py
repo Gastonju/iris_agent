@@ -139,14 +139,9 @@ def compare(ledger: Ledger, part: StatementPart, account: str) -> tuple[Match, .
         part: Un compte du relevé.
         account: Numéro du compte où l'enregistrer, vide pour un nouveau.
     """
-    refused = {line.key for line in ledger.refused}
-    lines = [line for line in (*ledger.operations, *ledger.refused) if line.account == account]
-    return tuple(
-        replace(match, known=Known.REFUSED)
-        if match.known is Known.SAVED and match.operation in refused
-        else match
-        for match in match_operations(lines, part.operations)
-    )
+    saved = [line for line in ledger.operations if line.account == account]
+    refused = [line for line in ledger.refused if line.account == account]
+    return match_operations(saved, part.operations, refused)
 
 
 def linked_account(ledger: Ledger, part: StatementPart) -> Account | None:
@@ -302,7 +297,7 @@ def _refuse_others(
         _operation(found, account)
         for rank, (found, match) in enumerate(zip(part.operations, matches, strict=True))
         if rank not in kept
-        and match.known in (Known.NEW, Known.MAYBE)
+        and match.known not in (Known.SAVED, Known.REFUSED)
         and found.is_complete
         and is_possible(found.amount or Decimal(0))
     ]
