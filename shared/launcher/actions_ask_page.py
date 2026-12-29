@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from datetime import datetime
 from itertools import pairwise
 from typing import NamedTuple
-from weakref import WeakKeyDictionary
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QShowEvent, QTextCursor
@@ -19,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from shared.action_texts import NOT_UNDERSTOOD, NOTHING_TO_CHANGE, PARTLY_READ, title_of
+from shared.action_texts import PARTLY_READ, advice_about, not_understood_text, title_of
 from shared.actions import (
     MAX_REQUEST_CHARS,
     Action,
@@ -42,6 +40,7 @@ from shared.launcher.actions_fields import (
     breakable,
     make_main_button,
     make_plain_button,
+    on_one_line,
 )
 from shared.launcher.actions_step_card import StepCard
 from shared.launcher.actions_voice_zone import VoiceZone
@@ -89,11 +88,25 @@ BLANKS: tuple[tuple[str, Action], ...] = (
 )
 
 
+class UnsentRequest(NamedTuple):
+    """Ce que la page garde quand elle est refaite : autre onglet, autre thème, autre langue."""
+
+    text: str = ""
+    # Demande restée sans fiche, déjà remise dans le champ : elle n'y revient pas deux fois.
+    returned: str = ""
+    # Le champ contient ce qu'Iris a entendu sans qu'un clic l'envoie.
+    is_to_read_again: bool = False
+
+
 class AskPage(QWidget):
     """Se met à jour seule, morceau par morceau : rien de ce qui est tapé n'est perdu."""
 
     def __init__(
-        self, theme: Theme, actions: ActionsControls, now: Callable[[], datetime], written: str = ""
+        self,
+        theme: Theme,
+        actions: ActionsControls,
+        now: Callable[[], datetime],
+        unsent: UnsentRequest,
     ) -> None:
         """Construit la page.
 
@@ -101,10 +114,10 @@ class AskPage(QWidget):
             theme: Thème actif.
             actions: Le module.
             now: Moment présent.
-            written: Demande tapée avant de quitter la page.
+            unsent: Demande commencée avant de quitter la page.
         """
         super().__init__()
-        self._theme, self._actions, self._now, self._written = theme, actions, now, written
+        self._theme, self._actions, self._now, self._unsent = theme, actions, now, unsent
         # Reçoit le clavier quand une carte est retirée : la touche Tab repart du haut.
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._layout = QVBoxLayout(self)
@@ -137,9 +150,9 @@ class AskPage(QWidget):
         actions.changed.connect(self._refresh)
 
     @property
-    def written(self) -> str:
-        """Demande tapée et pas encore envoyée."""
-        return self._top.written if isinstance(self._top, _RequestCard) else self._written
+    def unsent(self) -> UnsentRequest:
+        """Demande commencée et pas encore envoyée."""
+        return self._top.unsent if isinstance(self._top, _RequestCard) else self._unsent
 
     # ─── Mise à jour ──────────────────────────────────────────────────────────
 
@@ -161,7 +174,7 @@ class AskPage(QWidget):
         # Encore dans le champ, ou sans réponse : ces fiches n'en viennent pas.
         is_in_field = isinstance(self._top, _RequestCard) and self._top.holds_request
         is_unanswered = is_in_field or actions.problem or actions.is_not_understood
-        said = "" if is_paused or is_unanswered or not steps else actions.request
+        said = "" if is_paused or is_unanswered or not steps else on_one_line(actions.request)
         self._said.setText(tr("Ta demande : « {request} »").format(request=breakable(said)))
         self._said.setVisible(bool(said))
         self._show_dropped(() if is_paused else actions.dropped)
@@ -181,9 +194,9 @@ class AskPage(QWidget):
             wanted = "pause"
         if wanted == self._top_shown:
             return
-        self._written, self._top_shown = self.written, wanted
+        self._unsent, self._top_shown = self.unsent, wanted
         if wanted == "request":
-            request = _RequestCard(theme, actions, self._written)
+            request = _RequestCard(theme, actions, self._unsent)
             request.rebuilt.connect(self._reorder.start)
             top: QWidget = request
         elif wanted == "consent":
@@ -219,10 +232,11 @@ class AskPage(QWidget):
             told.append(card)
         return told[0] if told else None
 
-    def _show_dropped(self, dropped: Sequence[Action]) -> None:
+    def _show_dropped(self, dropped: Sequence[Step]) -> None:
         """Dit ce qui vient d'être retiré : l'IA a pu mal comprendre, le doigt glisser."""
-        titles = ", ".join(title_of(action) for action in dropped)
-        self._gone.setText(tr("Retiré : {titles}").format(titles=breakable(titles)))
+        titles = ", ".join(title_of(step.action) for step in dropped)
+        said = tr("Retiré : {titles}").format(titles=breakable(titles))
+        self._gone.setText("\n".join(filter(None, (said, advice_about(dropped)))))
         if not dropped and _has_keyboard(self._dropped):
             # Voir `_remove`.
             self.setFocus()
@@ -325,30 +339,15 @@ class _Answer(NamedTuple):
         return self.problem is not None or self.is_not_understood
 
 
-@dataclass
-class _Memory:
-    """Ce que le champ ne doit pas oublier quand la page est reconstruite."""
-
-    # Demande restée sans fiche, déjà remise dans le champ : elle n'y revient pas deux fois.
-    returned: str = ""
-    # Le champ contient ce qu'Iris a entendu sans qu'un clic l'envoie.
-    is_to_read_again: bool = False
-
-
-# Changer d'onglet, de thème ou de langue détruit la page, et n'en garde que le texte tapé.
-_MEMORIES: WeakKeyDictionary[ActionsControls, _Memory] = WeakKeyDictionary()
-
-
 class _RequestCard(Card):
     """Le champ, le micro, et où en est la réponse."""
 
     # Des boutons ont changé : l'ordre de la touche Tab est à refaire.
     rebuilt = Signal()
 
-    def __init__(self, theme: Theme, actions: ActionsControls, written: str) -> None:
+    def __init__(self, theme: Theme, actions: ActionsControls, unsent: UnsentRequest) -> None:
         super().__init__(bg=theme.bg_card, border=theme.border_card, shadow=False)
-        self._theme, self._actions = theme, actions
-        self._memory = _MEMORIES.setdefault(actions, _Memory())
+        self._theme, self._actions, self._returned = theme, actions, unsent.returned
         self._layout = fill_card(self, spacing=12)
         self._layout.addWidget(
             make_paragraph(tr("Que veux-tu organiser ?"), theme.slate_900, size=15, bold=True)
@@ -356,7 +355,7 @@ class _RequestCard(Card):
         promise = tr("Iris prépare, tu confirmes : rien ne part sans toi.")
         self._layout.addWidget(make_paragraph(promise, theme.slate_500, size=12))
         self._field = TextBox(
-            theme, MAX_REQUEST_CHARS, written, keeps_lines=True, on_enter=self._send
+            theme, MAX_REQUEST_CHARS, unsent.text, keeps_lines=True, on_enter=self._send
         )
         self._field.setAccessibleName(tr("Ta demande"))
         self._layout.addWidget(self._field)
@@ -368,7 +367,7 @@ class _RequestCard(Card):
         self._to_read_again = make_paragraph(to_read, theme.amber_dark, size=12, bold=True)
         # Rangé d'abord : montré avant, il s'ouvrirait comme une fenêtre.
         self._layout.addWidget(self._to_read_again)
-        self._to_read_again.setVisible(self._memory.is_to_read_again)
+        self._to_read_again.setVisible(unsent.is_to_read_again)
         self._field.cut_short.connect(lambda: self._say_under(self._too_long))
         self._field.edited.connect(self._on_edited)
         self._send_button = make_main_button(theme, tr("Envoyer"))
@@ -391,10 +390,11 @@ class _RequestCard(Card):
         self._show_send()
 
     @property
-    def written(self) -> str:
-        """Demande tapée, sauf si elle est en route : le module la garde."""
+    def unsent(self) -> UnsentRequest:
+        """Ce que le champ contient, sauf une demande en route : le module la garde."""
         is_on_its_way = self._actions.is_thinking and self.holds_request
-        return "" if is_on_its_way else self._field.toPlainText()
+        text = "" if is_on_its_way else self._field.toPlainText()
+        return UnsentRequest(text, self._returned, not self._to_read_again.isHidden())
 
     def start_writing(self) -> None:
         """Met le clavier dans le champ."""
@@ -402,7 +402,7 @@ class _RequestCard(Card):
 
     @property
     def holds_request(self) -> bool:
-        """Le champ contient la dernière demande envoyée. Le module la garde sur une ligne."""
+        """Le champ contient la dernière demande envoyée. Le module la garde nettoyée."""
         written, sent = self._field.toPlainText(), self._actions.request
         return one_line(written, MAX_REQUEST_CHARS) == one_line(sent, MAX_REQUEST_CHARS)
 
@@ -417,23 +417,18 @@ class _RequestCard(Card):
         if voice is None:
             return
         if voice.state is VoiceState.LISTENING:
-            self._forget_to_read_again()
+            self._to_read_again.hide()
         # Cachée, la page est peut-être en train d'être remplacée : le texte partirait avec elle.
         if voice.state is VoiceState.HEARD and self.isVisible() and (heard := voice.take()):
             if _has_keyboard(self):
                 self.start_writing()
             self._field.add(heard)
-            self._memory.is_to_read_again = True
             self._say_under(self._to_read_again)
 
     def _say_under(self, notice: QWidget) -> None:
         """Montre un avis sous le champ, et l'amène sous les yeux."""
         notice.show()
         self._field.scroll_page(self._field, notice)
-
-    def _forget_to_read_again(self) -> None:
-        self._memory.is_to_read_again = False
-        self._to_read_again.hide()
 
     def follow(self) -> None:
         """Montre où en est la réponse."""
@@ -461,8 +456,8 @@ class _RequestCard(Card):
     def _follow_request(self, answer: _Answer) -> None:
         """Garde la demande dans le champ, tant qu'Iris n'en a pas tiré de fiches."""
         if answer.is_thinking:
-            self._is_awaited, self._memory.returned = True, ""
-            self._forget_to_read_again()
+            self._is_awaited, self._returned = True, ""
+            self._to_read_again.hide()
             if not self._field.toPlainText().strip():
                 # Dite à voix haute, ou envoyée avant de quitter la page : elle se lit d'ici.
                 self._field.write(self._actions.request)
@@ -480,13 +475,13 @@ class _RequestCard(Card):
     def _put_back(self) -> None:
         """Ajoute au champ la demande restée sans fiche : dite, elle n'est nulle part ailleurs."""
         request = self._actions.request
-        if request != self._memory.returned and not self.holds_request:
+        if request != self._returned and not self.holds_request:
             self._field.add(request)
-        self._memory.returned = request
+        self._returned = request
 
     def _on_edited(self) -> None:
         self._too_long.hide()
-        self._forget_to_read_again()
+        self._to_read_again.hide()
         self._show_send()
 
     def _show_send(self) -> None:
@@ -513,9 +508,8 @@ class _RequestCard(Card):
         elif answer.problem is not None:
             column.addWidget(make_paragraph(tr(PROBLEM_MESSAGES[answer.problem]), theme.red))
         elif answer.is_not_understood:
-            # Une fiche attend : la demande était peut-être de la confirmer.
-            said = NOTHING_TO_CHANGE if self._can_correct else NOT_UNDERSTOOD
-            column.addWidget(make_paragraph(tr(said), theme.amber_dark))
+            said = not_understood_text(self._actions.steps)
+            column.addWidget(make_paragraph(said, theme.amber_dark))
         elif answer.is_partly_read:
             column.addWidget(make_paragraph(tr(PARTLY_READ), theme.amber_dark))
         elif self._has_examples:

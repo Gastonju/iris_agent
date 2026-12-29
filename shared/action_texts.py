@@ -17,6 +17,7 @@ from shared.actions import (
     NewEvent,
     NewTask,
     Step,
+    StepStatus,
     is_correctable,
     is_filled,
 )
@@ -52,7 +53,6 @@ NOTHING_TO_CHANGE = (
     "bouton ; une réservation faite va d'elle-même dans ton agenda."
 )
 PARTLY_READ = "Iris n'a peut-être pas tout noté. Relis tes fiches, et redemande ce qui manque."
-# Une réservation dont la page était ouverte vient d'être retirée.
 TELL_THE_PLACE = "Si tu avais déjà réservé, préviens le lieu toi-même."
 _ASKED = "Je voudrais réserver {wanted}, {when}."
 _ASKED_IN_ITS_WORDS = "Je voudrais faire une réservation : {wanted}, {when}."
@@ -144,6 +144,23 @@ def not_understood_text(steps: Iterable[Step]) -> str:
     """
     is_waiting = any(is_correctable(step) for step in steps)
     return tr(NOTHING_TO_CHANGE if is_waiting else NOT_UNDERSTOOD)
+
+
+def advice_about(dropped: Iterable[Step]) -> str:
+    """Rappelle de prévenir le lieu quand une réservation déjà ouverte est retirée.
+
+    Iris n'annule rien là-bas, et ne sait pas si c'était déjà réservé.
+
+    Args:
+        dropped: Les fiches retirées.
+
+    Returns:
+        Le rappel, vide si aucune page de réservation n'était ouverte.
+    """
+    was_opened = any(
+        step.status is StepStatus.OPENED and isinstance(step.action, Booking) for step in dropped
+    )
+    return tr(TELL_THE_PLACE) if was_opened else ""
 
 
 def _name_of(action: Action, field: Field) -> str:

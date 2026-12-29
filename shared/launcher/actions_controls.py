@@ -192,7 +192,7 @@ class ActionsControls(AiModuleControls, Protocol):
         ...
 
     @property
-    def dropped(self) -> tuple[Action, ...]:
+    def dropped(self) -> tuple[Step, ...]:
         """Fiches qui viennent d'être retirées, d'un clic ou par la dernière demande.
 
         Vide dès la demande ou la fiche suivante.

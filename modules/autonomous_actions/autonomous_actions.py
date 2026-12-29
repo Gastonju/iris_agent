@@ -385,9 +385,9 @@ class AutonomousActions(QObject):
         self.changed.emit()
 
     @property
-    def dropped(self) -> tuple[Action, ...]:
+    def dropped(self) -> tuple[Step, ...]:
         """Fiches qui viennent d'être retirées, d'un clic ou par la dernière demande."""
-        return tuple(step.action for step in self._dropped.values())
+        return tuple(self._dropped.values())
 
     def take_back(self) -> None:
         """Remet ces fiches à leur place."""

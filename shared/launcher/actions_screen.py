@@ -9,7 +9,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from shared.i18n import tr
-from shared.launcher.actions_ask_page import ACTIONS_AI_DESCRIPTION, ACTIONS_AI_TITLE, AskPage
+from shared.launcher.actions_ask_page import (
+    ACTIONS_AI_DESCRIPTION,
+    ACTIONS_AI_TITLE,
+    AskPage,
+    UnsentRequest,
+)
 from shared.launcher.actions_controls import ActionsControls
 from shared.launcher.actions_history_page import HistoryPage
 from shared.launcher.actions_settings_page import SettingsPage
@@ -25,7 +30,7 @@ from shared.launcher.widgets import (
 )
 from shared.ui_theme.theme import Theme
 
-__all__ = ["ACTIONS_AI_DESCRIPTION", "ACTIONS_AI_TITLE", "TABS", "ActionsScreen"]
+__all__ = ["ACTIONS_AI_DESCRIPTION", "ACTIONS_AI_TITLE", "TABS", "ActionsScreen", "UnsentRequest"]
 
 _NAME, _ICON = "Autonomous Actions", "autonomous"
 _TAB_GAP_PX = 20
@@ -43,7 +48,7 @@ class ActionsScreen(QWidget):
         actions: ActionsControls,
         on_back: Callable[[], None],
         *,
-        written: str = "",
+        unsent: UnsentRequest = UnsentRequest(),
         now: Callable[[], datetime] = datetime.now,
     ) -> None:
         """Construit l'écran, sur son premier onglet.
@@ -52,7 +57,7 @@ class ActionsScreen(QWidget):
             theme: Thème actif.
             actions: Le module.
             on_back: Appelé au clic sur « Modules », dans le fil d'Ariane.
-            written: Demande tapée avant de quitter l'écran.
+            unsent: Demande commencée avant de quitter l'écran.
             now: Moment présent, pour savoir si une date est passée.
         """
         super().__init__()
@@ -68,7 +73,7 @@ class ActionsScreen(QWidget):
         self._tabs = {title: _make_tab(theme, tr(title)) for title in TABS}
         self._layout.addWidget(self._build_tabs())
         self._layout.addSpacing(6)
-        self._chosen, self._written = "", written
+        self._chosen, self._unsent = "", unsent
         self._page = QWidget()
         self._layout.addWidget(self._page)
         self._layout.addStretch(1)
@@ -76,9 +81,9 @@ class ActionsScreen(QWidget):
         actions.changed.connect(self._show_status)
 
     @property
-    def written(self) -> str:
-        """Demande tapée et pas encore envoyée."""
-        return self._page.written if isinstance(self._page, AskPage) else self._written
+    def unsent(self) -> UnsentRequest:
+        """Demande commencée et pas encore envoyée."""
+        return self._page.unsent if isinstance(self._page, AskPage) else self._unsent
 
     def _open(self, chosen: str) -> None:
         """Montre un onglet. Celui d'avant est détruit, mais la demande commencée est gardée."""
@@ -87,7 +92,7 @@ class ActionsScreen(QWidget):
         if chosen == self._chosen:
             return
         self._chosen = chosen
-        self._written = self.written
+        self._unsent = self.unsent
         self._page = swap_widget(self._layout, self._page, self._build_page(chosen))
         if (area := scroll_area_of(self)) is not None:
             area.verticalScrollBar().setValue(0)
@@ -97,7 +102,7 @@ class ActionsScreen(QWidget):
             return HistoryPage(self._theme, self._actions)
         if chosen == _SETTINGS:
             return SettingsPage(self._theme, self._actions)
-        return AskPage(self._theme, self._actions, self._now, self._written)
+        return AskPage(self._theme, self._actions, self._now, self._unsent)
 
     def _show_status(self) -> None:
         if self._actions.status is not self._status:

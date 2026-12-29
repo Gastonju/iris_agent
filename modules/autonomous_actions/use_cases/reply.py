@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from datetime import datetime
 
-from shared.action_texts import TELL_THE_PLACE, question_about, title_of
+from shared.action_texts import advice_about, question_about, title_of
 from shared.actions import Step, StepStatus, missing_fields
 from shared.i18n import tr
 
@@ -32,9 +32,8 @@ def reply_about(
     if not touched and not dropped:
         return ""
     said: list[str] = []
-    if any(step.status is StepStatus.OPENED for step in dropped):
-        # Iris n'annule rien là-bas, et ne sait pas si c'était déjà réservé.
-        said += [tr(_DROPPED), tr(TELL_THE_PLACE)]
+    if advice := advice_about(dropped):
+        said += [tr(_DROPPED), advice]
     elif not touched:
         said.append(tr(_DROPPED))
     drafts = [step for step in steps if step.status is StepStatus.DRAFT]

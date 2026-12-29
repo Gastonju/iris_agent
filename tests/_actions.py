@@ -197,6 +197,11 @@ class ActionsBench:
         )
 
     @property
+    def gone(self) -> tuple[Action, ...]:
+        """Les fiches qui peuvent revenir."""
+        return tuple(step.action for step in self.actions.dropped)
+
+    @property
     def shown(self) -> tuple[Action, ...]:
         """Ce que disent les fiches, dans l'ordre."""
         return tuple(step.action for step in self.actions.steps)

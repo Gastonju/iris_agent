@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 
 from shared.actions import (
     MAX_CONTACTS,
+    MAX_REQUEST_CHARS,
     Action,
     Booking,
     BookingKind,
@@ -25,6 +26,7 @@ from shared.actions import (
     missing_fields,
 )
 from shared.ask_ai import AiProblem
+from shared.clean_text import several_lines
 from shared.launcher.actions_controls import VoiceState
 from shared.module_status import ModuleStatus
 
@@ -171,8 +173,8 @@ class FakeActions(QObject):
     def ask(self, text: str) -> None:
         self.asked.append(text)
         self._dropped = ()
-        # Sur une ligne, comme le vrai module.
-        self.request, self.is_thinking = " ".join(text.split()), True
+        # Nettoyée comme par le vrai module.
+        self.request, self.is_thinking = several_lines(text, MAX_REQUEST_CHARS), True
         self.problem, self.is_not_understood, self.is_partly_read = None, False, False
         self.changed.emit()
 
@@ -228,8 +230,8 @@ class FakeActions(QObject):
         self.changed.emit()
 
     @property
-    def dropped(self) -> tuple[Action, ...]:
-        return tuple(one.action for one in self._dropped)
+    def dropped(self) -> tuple[Step, ...]:
+        return self._dropped
 
     def take_back(self) -> None:
         self.calls.append(("take_back", 0))

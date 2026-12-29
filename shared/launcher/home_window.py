@@ -49,6 +49,7 @@ from shared.launcher.actions_screen import (
     ACTIONS_AI_DESCRIPTION,
     ACTIONS_AI_TITLE,
     ActionsScreen,
+    UnsentRequest,
 )
 from shared.launcher.article_reader_screen import (
     READING_AI_DESCRIPTION,
@@ -796,7 +797,7 @@ class HomeWindow(QMainWindow):
         self._scroll_area: QScrollArea | None = None
         # Demande tapée dans Autonomous Actions, pas encore envoyée : elle attend le retour.
         self._actions_screen: ActionsScreen | None = None
-        self._actions_request = ""
+        self._actions_unsent = UnsentRequest()
         # État du filtre anti-sursaut de `eventFilter` (voir sa docstring) :
         # signe du dernier delta de molette appliqué, et signe d'un delta
         # inversé déjà ignoré une fois (en attente de confirmation).
@@ -1225,7 +1226,7 @@ class HomeWindow(QMainWindow):
         )
         previous_scroll_value = old_scrollbar.value() if old_scrollbar is not None else None
         if self._actions_screen is not None:
-            self._actions_request, self._actions_screen = self._actions_screen.written, None
+            self._actions_unsent, self._actions_screen = self._actions_screen.unsent, None
         self._build_ui()
         new_scrollbar = (
             self._scroll_area.verticalScrollBar() if self._scroll_area is not None else None
@@ -1361,7 +1362,7 @@ class HomeWindow(QMainWindow):
                 theme,
                 self._actions,
                 on_back=lambda: self._navigate(SCREEN_MODULES),
-                written=self._actions_request,
+                unsent=self._actions_unsent,
             )
             return self._actions_screen
         return self._build_home_screen(theme)

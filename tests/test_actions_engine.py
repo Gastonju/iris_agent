@@ -339,13 +339,13 @@ def test_a_card_the_ai_dropped_can_come_back(make_bench: MakeBench) -> None:
     said = list[str]()
     bench.actions.replied.connect(said.append)
     bench.ask("annule la table et le message")
-    assert bench.shown == (TASK,) and bench.actions.dropped == (TABLE, COPY)
+    assert bench.shown == (TASK,) and bench.gone == (TABLE, COPY)
     assert said == ["C'est retiré."] and not bench.actions.is_not_understood
     bench.actions.take_back()
-    assert bench.shown == (TABLE, TASK, COPY) and bench.actions.dropped == ()
+    assert bench.shown == (TABLE, TASK, COPY) and bench.gone == ()
     bench.actions.take_back()
     bench.ask("note le dentiste")
-    assert bench.shown == (TABLE, TASK, COPY, EVENT) and bench.actions.dropped == ()
+    assert bench.shown == (TABLE, TASK, COPY, EVENT) and bench.gone == ()
 
 
 def test_a_new_request_forgets_what_the_last_one_dropped(make_bench: MakeBench) -> None:
@@ -363,20 +363,20 @@ def test_a_card_removed_by_a_click_can_come_back(make_bench: MakeBench) -> None:
     bench = make_bench((EVENT,))
     opened, draft = bench.confirm(TABLE), bench.actions.add(TASK)
     bench.actions.drop(opened)
-    assert bench.shown == (TASK,) and bench.actions.dropped == (TABLE,)
+    assert bench.shown == (TASK,) and bench.gone == (TABLE,)
     bench.actions.take_back()
     assert bench.shown == (TABLE, TASK) and bench.step(opened).status is StepStatus.OPENED
     bench.actions.drop(opened)
     bench.actions.drop(draft)
-    assert bench.actions.dropped == (TASK,)
+    assert bench.gone == (TASK,)
     # Terminée, elle est dans l'historique : la ranger ne se regrette pas.
     bench.actions.drop(bench.confirm(COPY))
-    assert bench.actions.dropped == ()
+    assert bench.gone == ()
     for turn_the_page in (lambda: bench.actions.add(MESSAGE), bench.ask):
         bench.actions.drop(bench.actions.add(CINEMA))
-        assert bench.actions.dropped == (CINEMA,)
+        assert bench.gone == (CINEMA,)
         turn_the_page()
-        assert bench.actions.dropped == ()
+        assert bench.gone == ()
 
 
 @pytest.mark.parametrize(
@@ -401,7 +401,7 @@ def test_a_card_removed_by_a_click_while_the_ai_thinks(
     bench.actions.drop(opened)
     bench.ai.may_answer.set()
     let_ai_finish()
-    assert heard == [said] and bench.actions.dropped == dropped
+    assert heard == [said] and bench.gone == dropped
 
 
 # ─── Corriger une réservation déjà ouverte ────────────────────────────────────
@@ -556,7 +556,7 @@ def test_a_request_that_only_takes_a_card_away_is_shown_too(make_bench: MakeBenc
     bench = make_bench(Reading((None,)))
     bench.actions.add(TABLE)
     bench.ask("laisse tomber la table")
-    assert bench.actions.dropped == (TABLE,)
+    assert bench.gone == (TABLE,)
     assert bench.actions.request == "laisse tomber la table"
 
 
@@ -1053,7 +1053,7 @@ def test_a_card_dropped_before_the_diary_answers(make_bench: MakeBench) -> None:
     bench = make_bench()
     bench.diary.saves = None
     bench.actions.drop(bench.confirm(EVENT))
-    assert bench.actions.dropped == ()
+    assert bench.gone == ()
     bench.diary.waiting[0](Saved.EVERYWHERE)
     assert bench.actions.steps == () == bench.actions.history
 

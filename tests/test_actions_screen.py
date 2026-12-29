@@ -39,7 +39,13 @@ from PySide6.QtWidgets import (
 )
 
 from modules.autonomous_actions.use_cases.ports import Reading
-from shared.action_texts import NOT_UNDERSTOOD, NOTHING_TO_CHANGE, PARTLY_READ, title_of
+from shared.action_texts import (
+    NOT_UNDERSTOOD,
+    NOTHING_TO_CHANGE,
+    PARTLY_READ,
+    TELL_THE_PLACE,
+    title_of,
+)
 from shared.actions import (
     MAX_CONTACTS,
     MAX_DAYS_AHEAD,
@@ -335,6 +341,32 @@ def test_a_request_waits_while_another_page_is_open(
     assert _request(_screen_of(window)).toPlainText() == ""
 
 
+def test_the_window_keeps_all_that_is_said_of_the_request(qt_app: QApplication) -> None:
+    """La page est refaite : l'avis reste, et une demande corrigée n'y revient pas entière."""
+    del qt_app
+    voice = FakeVoice()
+    actions = FakeActions(voice=voice)
+    window = HomeWindow(actions=actions)
+    window.show()
+    try:
+        window.open_module_settings("autonomous_actions")
+        actions.ask("Une table vendredi")
+        actions.answer(problem=AiProblem.OFFLINE)
+        _write(_request(_screen_of(window)), "Une table samedi")
+        window._navigate(SCREEN_MODULES)
+        window.open_module_settings("autonomous_actions")
+        assert _request(_screen_of(window)).toPlainText() == "Une table samedi"
+        voice.go(VoiceState.HEARD, "et préviens Thomas")
+        _settle()
+        window._on_theme_changed(theme_manager.current)
+        screen = _screen_of(window)
+        assert _request(screen).toPlainText() == "Une table samedi et préviens Thomas"
+        assert actions_ask_page.TO_READ_AGAIN in shown_text(screen)
+    finally:
+        window.hide()
+        window.deleteLater()
+
+
 def test_typing_never_reads_the_summaries_again(
     qt_app: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -412,9 +444,9 @@ def test_a_request_can_take_two_lines(show: Show) -> None:
     assert actions.asked == []
     QTest.keyClick(_request(screen), Qt.Key.Key_Return)
     assert actions.asked == ["Une table vendredi,\net un message"]
-    # Le module la garde sur une ligne : c'est la même demande.
     actions.answer(TABLE)
     assert _request(screen).toPlainText() == ""
+    assert "Ta demande : « Une table vendredi, et un message »" in shown_text(screen)
 
 
 @pytest.mark.parametrize("text", ["", "   ", "\n\n"])
@@ -715,6 +747,17 @@ def test_a_paused_module_offers_to_start_again(show: Show) -> None:
     _click(screen, "Activer")
     assert actions.status is ModuleStatus.RUNNING and len(_cards(screen)) == 1
     assert _request(screen).toPlainText() == "Et préviens Thomas"
+
+
+def test_a_pause_while_iris_thinks_gives_the_request_back(show: Show) -> None:
+    actions = FakeActions()
+    screen = show(actions)
+    _ask(screen, "Une table vendredi")
+    # En pause, le vrai module n'attend plus la réponse, et oublie la demande.
+    actions.is_thinking, actions.request = False, ""
+    actions.set_enabled(False)
+    _click(screen, "Activer")
+    assert _request(screen).toPlainText() == "Une table vendredi"
 
 
 # ─── Les fiches ───
@@ -1106,6 +1149,18 @@ def test_a_card_can_be_removed(show: Show) -> None:
     _click(screen, "Remettre")
     assert [step.action for step in actions.steps] == [TABLE, MESSAGE]
     assert "Retiré :" not in shown_text(screen)
+
+
+def test_a_booking_removed_after_its_page_opened_asks_to_tell_the_place(show: Show) -> None:
+    """Iris n'annule rien là-bas : la personne croirait la table rendue."""
+    actions = FakeActions(TABLE, TABLE, MESSAGE)
+    for opened in (2, 3):
+        actions.put(opened, status=StepStatus.OPENED)
+    screen = show(actions)
+    for place, title, is_told in ((2, MESSAGE, False), (0, TABLE, False), (0, TABLE, True)):
+        _click(_cards(screen)[place], "Retirer")
+        assert f"Retiré : {title_of(title)}" in shown_text(screen)
+        assert (TELL_THE_PLACE in shown_text(screen)) is is_told
 
 
 def test_the_second_press_of_a_double_click_is_ignored(show: Show) -> None:
