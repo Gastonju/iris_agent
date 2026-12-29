@@ -494,6 +494,19 @@ def test_an_event_goes_to_the_iris_agenda_of_the_first_account(scene: Scene) -> 
     assert not scene.calendar.agendas()
 
 
+def test_an_event_goes_to_the_iris_agenda_the_person_renamed(scene: Scene) -> None:
+    """Un compte donne ses agendas dans l'ordre qu'il veut : le principal n'est pas le premier."""
+    scene.online.known.insert(0, OnlineCalendar("z", "Famille", "", False, True, False))
+    scene.tasks.add("Fiche", TaskKind.TASK, date(2027, 1, 5))
+    _connect(scene)
+    assert scene.online.created == ["Iris"]
+    scene.online.known[-1] = replace(scene.online.known[-1], name="Soirées", is_iris=False)
+    _add(scene)
+    scene.work()
+    assert scene.online.added == [("iris1", DINNER)]
+    assert scene.online.created == ["Iris"]
+
+
 def test_an_added_event_is_in_iris_before_the_account_answers(scene: Scene) -> None:
     """Iris peut se fermer pendant l'envoi : l'évènement ne serait nulle part."""
     _connect(scene)
