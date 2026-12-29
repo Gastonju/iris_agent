@@ -79,6 +79,8 @@ FILING = "https://www.sec.gov/Archives/edgar/data/1/000000000126000001-index.htm
 APPLE, MICROSOFT, NVIDIA = "US0378331005", "US5949181045", "US67066G1040"
 FRENCH_DOCUMENT = "https://fr.ftp.opendatasoft.com/datadila/INFOFI/rapport-2026.pdf"
 _MILLION = 1e6
+# Ce que les idées des éditions d'avant ne disaient pas.
+NEW_FIELDS = ("traded_a_day", "year_change", "next_accounts_expected")
 # Ventes des neuf derniers trimestres, en millions : +60 % sur un an, contre +50 % juste avant.
 _SALES = (160, 150, 140, 130, 100, 100, 100, 100, 80)
 _STEADY = {
@@ -217,6 +219,8 @@ def idea(company: str = "1", **changes: object) -> Idea:
         arguments=(Argument(Doubt.WHOLE_SECTOR, -0.35), Argument(Doubt.UNKNOWN_CAUSE)),
         next_accounts_by=date(2027, 3, 30),
         traded_a_day=5_000.0,
+        year_change=0.2,
+        next_accounts_expected=date(2027, 2, 4),
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 
@@ -236,6 +240,7 @@ def foreign_idea(company: str = "1", **changes: object) -> Idea:
         announcement_source="",
         currency="EUR",
         arguments=(Argument(Doubt.MAYBE_BOUGHT), Argument(Doubt.UNREAD_NEWS)),
+        next_accounts_expected=None,
     )
     return replace(base, **changes)  # type: ignore[arg-type]
 
@@ -246,6 +251,7 @@ def proven_idea(company: str = "1", **changes: object) -> Idea:
         "accounts_day": date(2026, 9, 15),
         "accounts_source": FRENCH_DOCUMENT,
         "arguments": (Argument(Doubt.WHOLE_SECTOR, -0.35), Argument(Doubt.UNREAD_NEWS)),
+        "next_accounts_expected": date(2027, 3, 15),
     }
     return foreign_idea(company, **(proofs | changes))
 
@@ -286,13 +292,14 @@ def first_version(content: IdeaBook) -> dict[str, Any]:
     """Le même bilan, écrit comme avant la recherche hors des États-Unis."""
     new = write_books({Currency.EURO: content})["books"][Currency.EURO]
     old = new | {"version": 1, "steps": new["steps"]["american"]}
+    del old["bets"]
     for key in ("ideas", "tracked"):
         old[key] = [
             {name.replace("period_end", "quarter_end"): value for name, value in row.items()}
             for row in new[key]
         ]
     for row in old["ideas"]:
-        for name in ("market", "region", "country", "theme", "traded_a_day"):
+        for name in ("market", "region", "country", "theme", *NEW_FIELDS):
             del row[name]
         row["sic"] = "3674"
     return old

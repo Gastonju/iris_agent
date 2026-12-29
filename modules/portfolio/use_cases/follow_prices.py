@@ -30,6 +30,9 @@ _STEP_DAYS = 3
 _LONGEST_STEP = timedelta(days=12)
 _FEWEST_STEPS = 30
 
+# Cours bruts d'une action, par jour, et ses sauts de prix.
+SharePrices = tuple[Mapping[date, float], Collection[PriceJump]]
+
 
 @dataclass(frozen=True)
 class Decline:
@@ -129,10 +132,7 @@ def known_day(prices: Mapping[date, float], day: date) -> date | None:
     return next((known for known in recent if known in prices), None)
 
 
-def moves_together(
-    first: tuple[Mapping[date, float], Collection[PriceJump]],
-    second: tuple[Mapping[date, float], Collection[PriceJump]],
-) -> float | None:
+def moves_together(first: SharePrices, second: SharePrices) -> float | None:
     """Corrélation de deux actions sur un an : 1 si elles bougent toujours ensemble, 0 sans lien.
 
     Args:
@@ -142,16 +142,30 @@ def moves_together(
     Returns:
         La corrélation, `None` s'il y a trop peu de jours communs ou un saut inexpliqué.
     """
-    left, right = (_comparable(*listing, _BET_WINDOW) for listing in (first, second))
-    if left is None or right is None:
-        return None
-    steps = common_steps((dict(left), dict(right)))
-    if len(steps) < _FEWEST_STEPS:
+    steps = recent_moves((first, second))
+    if steps is None:
         return None
     try:
         return statistics.correlation(*zip(*steps, strict=True))
     except statistics.StatisticsError:  # Une action qui ne bouge jamais.
         return None
+
+
+def recent_moves(shares: Sequence[SharePrices]) -> list[tuple[float, ...]] | None:
+    """Variations de plusieurs actions sur un an, toujours entre les mêmes jours.
+
+    Args:
+        shares: Cours bruts et sauts de prix de chacune.
+
+    Returns:
+        Pour chaque pas de trois jours connus de toutes, la variation de chacune. `None` s'il y a
+        trop peu de jours communs ou un saut inexpliqué.
+    """
+    series = [dict(known) for share in shares if (known := _comparable(*share, _BET_WINDOW))]
+    if len(series) < len(shares):
+        return None
+    steps = common_steps(series)
+    return steps if len(steps) >= _FEWEST_STEPS else None
 
 
 def common_steps(series: Sequence[Mapping[date, float]]) -> list[tuple[float, ...]]:

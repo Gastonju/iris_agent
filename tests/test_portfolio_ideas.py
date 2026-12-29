@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
+import statistics
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date, timedelta
+from itertools import pairwise
 
 import pytest
 
@@ -24,6 +27,7 @@ from modules.portfolio.entities.idea import (
     TradedPrice,
 )
 from modules.portfolio.entities.statement import StatementHistory
+from modules.portfolio.use_cases.count_bets import count_bets
 from modules.portfolio.use_cases.find_ideas import choose_ideas, find_ideas, has_fallen
 from modules.portfolio.use_cases.follow_prices import (
     Decline,
@@ -116,6 +120,71 @@ class TestFacts:
         assert _only(candidate(history=middle)).next_accounts_by == date(2027, 2, 13)
         # Sans exercice connu, la date la plus tardive : ne jamais annoncer un retard à tort.
         assert _only(candidate()).next_accounts_by == date(2027, 3, 30)
+
+    @pytest.mark.parametrize(
+        ("published", "expected"),
+        [
+            # Sortis 36 jours après leur trimestre, et le suivant finit 91 jours plus tard.
+            (date(2026, 11, 5), date(2027, 2, 4)),
+            # Le dernier jour que la loi laisse, puis le lendemain : la date serait alors fausse.
+            (date(2026, 11, 14), date(2027, 2, 13)),
+            (date(2026, 11, 15), None),
+        ],
+        ids=["usual", "last legal day", "too late"],
+    )
+    def test_next_accounts_are_expected_after_the_usual_delay(
+        self, published: date, expected: date | None
+    ) -> None:
+        filed = filed_quarters(*({"revenue": 1.0} for _ in range(9)))
+        year = prepare_history(filed_years({"revenue": 1.0}), filed, TODAY).years[0]
+        known = quarters()
+        history = replace(
+            known,
+            quarters=tuple(
+                replace(q, filing=replace(q.filing, published=published)) for q in known.quarters
+            ),
+            years=(replace(year, end=date(2026, 6, 30)),),
+        )
+        found = _only(candidate(history=history))
+        assert (found.next_accounts_expected, found.next_accounts_by) == (
+            expected,
+            date(2027, 2, 13),
+        )
+
+    def test_a_day_already_passed_is_no_longer_expected(self) -> None:
+        due = _only(candidate()).next_accounts_expected
+        assert due is not None
+        for today, expected in ((due - timedelta(1), due), (due, None)):
+            moved = {day + (today - LAST_DAY): price for day, price in prices().items()}
+            found = find_ideas([candidate(listings=(Listing("ABC", APPLE, moved),))], today)
+            assert found.ideas[0].next_accounts_expected == expected
+
+    def test_a_share_that_fell_can_be_higher_than_a_year_ago(self) -> None:
+        high = date(2026, 10, 1)
+        rising = {
+            day: replace(price, close=price.close * 0.4 ** (max(0, (high - day).days) / 281))
+            for day, price in prices().items()
+        }
+        found = _only(candidate(listings=(Listing("ABC", APPLE, rising),)))
+        year_ago = rising[LAST_DAY - timedelta(365)].close
+        assert found.fall == pytest.approx(-0.4, abs=0.04)
+        assert found.year_change == pytest.approx(found.price / year_ago - 1)
+        assert found.year_change is not None and found.year_change > 0.4
+
+    def test_the_change_over_a_year_is_exact_or_unknown(self) -> None:
+        split = PriceJump(date(2026, 4, 1), date(2026, 4, 2), Verdict.SPLIT, 2.0)
+        doubled = {
+            day: replace(price, close=price.close * (1 if day >= split.first_new_day else 2))
+            for day, price in prices().items()
+        }
+        known = _only(candidate()).year_change
+        proven = Listing("ABC", APPLE, doubled, (split,))
+        assert _only(candidate(listings=(proven,))).year_change == pytest.approx(known)
+        # Rien n'explique ce saut : « au pire » n'est pas une réponse, et la chute reste juste.
+        found = _only(candidate(listings=(replace(proven, jumps=()),)))
+        assert (found.year_change, found.fall) == (None, _only(candidate()).fall)
+        young = {day: p for day, p in prices().items() if day > LAST_DAY - timedelta(300)}
+        assert _only(candidate(listings=(Listing("NEW", APPLE, young),))).year_change is None
 
 
 class TestSteps:
@@ -468,6 +537,65 @@ class TestChoice:
     def test_what_is_traded_in_a_day(self) -> None:
         found = _only(candidate())
         assert found.traded_a_day == 5_000.0
+
+
+class TestBets:
+    """Dix sociétés qui montent et baissent ensemble ne font pas dix paris."""
+
+    _HEAVY = quarters({"receivables": 90 * _M}, {"receivables": 40 * _M})
+
+    @staticmethod
+    def _closes(seed: int) -> dict[date, float]:
+        return {day: price.close for day, price in prices(seed).items()}
+
+    @staticmethod
+    def _alone(part: int) -> dict[date, float]:
+        """Cours qui ne bouge que pendant sa partie de l'année, quand les autres sont calmes."""
+        days = list(prices())
+        return {
+            day: 102.0 if back // 90 == part and back // 3 % 2 else 100.0
+            for back, day in zip(reversed(range(len(days))), days, strict=True)
+        }
+
+    def _moves(self, seed: int) -> list[float]:
+        """Variations sur un an, trois jours à la fois en remontant depuis le dernier."""
+        year = [p for day, p in self._closes(seed).items() if day >= LAST_DAY - timedelta(365)]
+        return [math.log(after / before) for before, after in pairwise(year[::-3][::-1])]
+
+    def test_twins_are_one_bet_and_strangers_are_as_many_as_they_are(self) -> None:
+        assert count_bets([(self._closes(1), ())] * 8) == 1.0
+        strangers = [(self._alone(part), ()) for part in range(3)]
+        assert count_bets(strangers) == 3.0
+
+    def test_two_shares_follow_the_written_formula(self) -> None:
+        """Leurs mouvements chacune de son côté, face à ceux d'un même montant mis sur les deux."""
+        one, other = self._moves(1), self._moves(7)
+        both = [(first + second) / 2 for first, second in zip(one, other, strict=True)]
+        apart = (statistics.pstdev(one) + statistics.pstdev(other)) / 2
+        expected = (apart / statistics.pstdev(both)) ** 2
+        assert 1.2 < expected < 1.8
+        assert count_bets([(self._closes(seed), ()) for seed in (1, 7)]) == round(expected, 1)
+
+    def test_prices_that_cannot_be_compared_give_no_figure(self) -> None:
+        known = (self._closes(1), ())
+        crash = {
+            day: price * (0.5 if day > date(2026, 6, 1) else 1)
+            for day, price in self._closes(7).items()
+        }
+        short = dict(list(self._closes(7).items())[-60:])
+        assert count_bets([]) is None and count_bets([known]) is None
+        for unknown in (crash, short, {}):
+            assert count_bets([known, (unknown, ())]) is None
+
+    def test_only_the_companies_shown_are_counted(self) -> None:
+        twins = [candidate(str(n), 1, history=self._HEAVY) for n in range(3)]
+        # La quatrième n'a pas d'argument précis contre elle : elle est suivie, pas montrée.
+        search = find_ideas([*twins, candidate("4", 7)], TODAY)
+        assert (len(search.ideas), len(choose_ideas(search.ideas)), search.bets) == (4, 3, 1.0)
+        shown = find_ideas([*twins, candidate("4", 7, history=self._HEAVY)], TODAY)
+        assert shown.bets is not None and 1 < shown.bets < 2
+        assert find_ideas([candidate("4", 7)], TODAY).bets is None
+        assert find_ideas([], TODAY).bets is None
 
 
 class TestPrices:
