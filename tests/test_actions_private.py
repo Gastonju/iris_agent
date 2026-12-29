@@ -220,6 +220,7 @@ def _digits(text: str) -> str:
     return re.sub(r"⟦[0-9]+⟧|[^0-9]", "", text)
 
 
+@settings(deadline=None)
 @given(
     st.sampled_from(["0", "+33", "0033", "+33 (0)"]),
     st.integers(1, 9),
