@@ -12,6 +12,7 @@ from decimal import Decimal
 from shared.i18n import long_date, month_and_year, tr
 from shared.launcher import holdings_import
 from shared.launcher.fund_cards import currency_name
+from shared.launcher.holdings_form import typed_number
 from shared.launcher.ideas_page import money, number
 
 NAME = "Finance Tracker"
@@ -174,6 +175,13 @@ BANK_PROBLEM_TEXTS = {
     "unreadable": "Iris n'a pas compris la réponse. Réessaie plus tard, ou importe un relevé.",
 }
 
+# Pourquoi un montant tapé est refusé.
+NO_AMOUNT = "Écris un montant au-dessus de zéro, comme 250 ou 49,90."
+TOO_FINE = (
+    "Écris deux chiffres au plus après la virgule : « 1,234 » peut se lire 1 234, ou un peu plus "
+    "de 1."
+)
+
 ONCE, YEARLY = "once", "yearly"
 REPEAT_LABELS = {
     ONCE: "Une seule fois",
@@ -272,9 +280,27 @@ def over_text(excess: Decimal, currency: str) -> str:
     return tr("dépassé de {amount}").format(amount=amount_text(excess, currency))
 
 
-def due_amount(amount: Decimal | None, currency: str) -> str:
-    """Montant d'un paiement attendu, ou « montant variable » s'il n'est pas connu."""
-    return tr("montant variable") if amount is None else amount_text(amount, currency)
+def due_amount(amount: Decimal | None, currency: str, *, is_guessed: bool = False) -> str:
+    """Montant d'un paiement attendu.
+
+    Args:
+        amount: Le montant, `None` s'il n'est pas connu.
+        currency: Ses trois lettres.
+        is_guessed: Vrai si Iris a repéré ce paiement : son montant change alors à chaque fois.
+            Sinon, la personne a laissé la case vide.
+    """
+    if amount is not None:
+        return amount_text(amount, currency)
+    return tr("montant variable" if is_guessed else "montant non précisé")
+
+
+def refused_amount_text(text: str) -> str:
+    """Pourquoi un montant tapé est refusé.
+
+    Args:
+        text: Ce que la personne a tapé.
+    """
+    return tr(TOO_FINE if typed_number(text) else NO_AMOUNT)
 
 
 def when_text(day: date, today: date) -> str:

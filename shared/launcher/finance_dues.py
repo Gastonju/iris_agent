@@ -36,6 +36,7 @@ from shared.launcher.finance_words import (
     counted,
     currency_text,
     due_amount,
+    refused_amount_text,
     when_text,
 )
 from shared.launcher.todo_page import DateButton
@@ -52,7 +53,6 @@ _NAME_PX = 220
 # Un prélèvement mensuel n'est repéré qu'au troisième.
 _MONTHS_NEEDED = 3
 NO_NAME = "Donne-lui un nom, comme « Impôt sur le revenu »."
-NO_AMOUNT = "Écris un montant au-dessus de zéro, comme 250 ou 49,90. Ou laisse la case vide."
 NO_CURRENCY = "Choisis la devise."
 PAST_DAY = "Cette date est déjà passée : choisis-en une à venir."
 
@@ -70,11 +70,26 @@ class DuesPage(FinancePage):
         super().__init__(theme, finance)
         self.refresh()
 
+    def _open_form(self, form: FinanceForm) -> None:
+        super()._open_form(form)
+        self.refresh()
+
+    def _close_form(self) -> None:
+        super()._close_form()
+        self.refresh()
+
+    @property
+    def _is_filling(self) -> bool:
+        """Un formulaire est ouvert : ce qui en ouvrirait un autre l'effacerait sans prévenir."""
+        return isinstance(self._form, FinanceForm)
+
     def _content(self) -> list[QWidget]:
         theme, finance = self._theme, self._finance
-        add = make_button(tr("Ajouter une échéance"), bg=theme.teal, fg=theme.white)
-        add.clicked.connect(lambda: self._open_form(DueForm(theme, finance)))
-        widgets = [line_up(add)]
+        widgets = []
+        if not self._is_filling:
+            add = make_button(tr("Ajouter une échéance"), bg=theme.teal, fg=theme.white)
+            add.clicked.connect(lambda: self._open_form(DueForm(theme, finance)))
+            widgets.append(line_up(add))
         if soon := [due for due in finance.upcoming if due.day < _in_a_month(finance.today)]:
             widgets.append(self._figures(soon))
         widgets.append(self._upcoming())
@@ -94,15 +109,18 @@ class DuesPage(FinancePage):
         for currency in dict.fromkeys(due.currency for due in soon):
             amounts = [due.amount for due in soon if due.currency == currency]
             known = [amount for amount in amounts if amount is not None]
-            note = counted(len(amounts), "{n} paiement", "{n} paiements")
-            if unknown := len(amounts) - len(known):
-                uncounted = counted(
-                    unknown,
-                    "sans compter {n} montant variable",
-                    "sans compter {n} montants variables",
-                )
-                note = f"{note}, {uncounted}"
+            unknown = len(amounts) - len(known)
             text = amount_text(sum(known, Decimal(0)), currency) if known else "–"
+            note = counted(len(known), "{n} paiement", "{n} paiements")
+            if not known:
+                note = counted(
+                    unknown,
+                    "{n} paiement dont le montant n'est pas connu",
+                    "{n} paiements dont le montant n'est pas connu",
+                )
+            elif unknown:
+                more = tr("plus {n} dont le montant n'est pas connu").format(n=unknown)
+                note = f"{note}, {more}"
             figure = Figure(tr("À payer d'ici un mois"), text, note=note)
             cards.append(make_figure_card(self._theme, figure, is_strong=not cards))
         return make_row(*cards)
@@ -123,12 +141,12 @@ class DuesPage(FinancePage):
             details = [long_date(due.day), when_text(due.day, finance.today)]
             actions = []
             if due.is_guessed:
-                details.append(counted(due.seen, "vu {n} fois", "vu {n} fois"))
-                hide = quiet_button(theme, tr("Ne plus l'annoncer"))
+                details.append(tr("déjà payé {n} fois").format(n=due.seen))
+                hide = quiet_button(theme, tr("Ne plus me prévenir"))
                 hide.setAccessibleName(f"{hide.text()} : {due.name}")
                 hide.clicked.connect(lambda _=False, due=due: self._hide(due))
                 actions.append(hide)
-            amount = due_amount(due.amount, due.currency)
+            amount = due_amount(due.amount, due.currency, is_guessed=due.is_guessed)
             layout.addWidget(make_entry(theme, due.name, " · ".join(details), amount, actions))
         if not finance.upcoming:
             layout.addWidget(make_paragraph(nothing_due_text(finance), theme.slate_600))
@@ -138,28 +156,31 @@ class DuesPage(FinancePage):
         theme = self._theme
         card, layout = make_chart_card(theme, tr("Tes échéances"))
         for due in self._finance.dues:
-            change = quiet_button(theme, tr("Modifier"))
-            change.clicked.connect(lambda _=False, due=due: self._correct(due))
-            remove = quiet_button(theme, tr("Retirer"))
-            remove.clicked.connect(lambda _=False, due=due: self._remove(due))
-            for button in (change, remove):
+            actions = []
+            if not self._is_filling:
+                change = quiet_button(theme, tr("Modifier"))
+                change.clicked.connect(lambda _=False, due=due: self._correct(due))
+                remove = quiet_button(theme, tr("Retirer"))
+                remove.clicked.connect(lambda _=False, due=due: self._remove(due))
+                actions = [change, remove]
+            for button in actions:
                 button.setAccessibleName(f"{button.text()} : {due.name}")
             detail = f"{long_date(due.day)} · {tr(REPEAT_LABELS[due.repeat])}"
             amount = due_amount(due.amount, due.currency)
             layout.addWidget(make_line(theme))
-            layout.addWidget(make_entry(theme, due.name, detail, amount, [change, remove]))
+            layout.addWidget(make_entry(theme, due.name, detail, amount, actions))
         return card
 
     def _hidden(self) -> QWidget:
         """Les prélèvements que la personne a cachés : elle peut changer d'avis."""
         theme = self._theme
-        card, layout = make_chart_card(theme, tr("Prélèvements qu'Iris n'annonce plus"))
+        card, layout = make_chart_card(theme, tr("Prélèvements dont Iris ne te prévient plus"))
         for key in self._finance.hidden_dues:
             # « marchand|jour|compte », ou un marchand seul.
             merchant, _, rest = key.partition("|")
             day = rest.partition("|")[0]
             when = counted(int(day), "vers le 1er du mois", "vers le {n} du mois") if day else ""
-            again = quiet_button(theme, tr("L'annoncer à nouveau"))
+            again = quiet_button(theme, tr("Me prévenir à nouveau"))
             again.setAccessibleName(f"{again.text()} : {merchant} {when}".rstrip())
             again.clicked.connect(
                 lambda _=False, key=key: self._change(lambda: self._finance.show_due(key))
@@ -172,7 +193,7 @@ class DuesPage(FinancePage):
         self._open_form(DueForm(self._theme, self._finance, due))
 
     def _remove(self, due: DueItem) -> None:
-        question = tr("Iris n'annoncera plus « {name} ». Rien ne change dans ta banque.")
+        question = tr("« {name} » disparaîtra de tes échéances. Rien ne change dans ta banque.")
         is_agreed = confirm(
             self,
             tr("Retirer cette échéance ?"),
@@ -185,14 +206,14 @@ class DuesPage(FinancePage):
 
     def _hide(self, due: UpcomingDueItem) -> None:
         question = tr(
-            "Iris n'annoncera plus « {name} ». Le prélèvement, lui, continue : pour l'arrêter, il "
-            "faut le demander à ta banque ou au marchand."
+            "« {name} » : Iris ne te préviendra plus de ce prélèvement. Il continue quand même : "
+            "pour l'arrêter, demande-le à ta banque ou au marchand."
         )
         is_agreed = confirm(
             self,
-            tr("Ne plus annoncer ce prélèvement ?"),
+            tr("Ne plus te prévenir ?"),
             question.format(name=breakable(due.name)),
-            tr("Ne plus l'annoncer"),
+            tr("Ne plus me prévenir"),
         )
         if is_agreed:
             self._change(lambda: self._finance.hide_due(due.key))
@@ -264,10 +285,12 @@ class DueForm(FinanceForm):
         self._day.date = corrected.day if corrected else finance.today
         repeats = {code: tr(label) for code, label in REPEAT_LABELS.items()}
         repeat = make_choice_button(theme, repeats, self._repeat, self._choose_repeat)
-        repeat.setAccessibleName(tr("Revient"))
+        repeat.setAccessibleName(tr("Se répète"))
         self._amount = make_amount_field(
             theme, corrected.amount if corrected else None, tr("Montant, si tu le connais")
         )
+        for field in (self._name, self._amount):
+            field.returnPressed.connect(self._save)
         codes = (self._currency, *finance.currencies, *CURRENCIES)
         currency = make_question_button(
             theme,
@@ -283,7 +306,7 @@ class DueForm(FinanceForm):
                     for name, field in (
                         (tr("Nom"), self._name),
                         (tr("Date"), self._day),
-                        (tr("Revient"), repeat),
+                        (tr("Se répète"), repeat),
                         (tr("Montant, si tu le connais"), self._amount),
                         (tr("Devise"), currency),
                     )
@@ -305,7 +328,7 @@ class DueForm(FinanceForm):
         elif self._repeat == ONCE and self._day.date < self._finance.today:
             self._say(tr(PAST_DAY))
         elif text and amount is None:
-            self._say(tr(NO_AMOUNT))
+            self._say(f"{refused_amount_text(text)} {tr('Ou laisse la case vide.')}")
         elif self._currency == UNANSWERED:
             self._say(tr(NO_CURRENCY))
         else:

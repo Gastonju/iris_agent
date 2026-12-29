@@ -206,24 +206,26 @@ FINANCE_TEXTS: dict[str, str] = {
     "attendu depuis {n} jours": "expected {n} days ago",
     "{n} paiement": "{n} payment",
     "{n} paiements": "{n} payments",
-    "sans compter {n} montant variable": "not counting {n} variable amount",
-    "sans compter {n} montants variables": "not counting {n} variable amounts",
+    "{n} paiement dont le montant n'est pas connu": "{n} payment of an unknown amount",
+    "{n} paiements dont le montant n'est pas connu": "{n} payments of an unknown amount",
+    "plus {n} dont le montant n'est pas connu": "plus {n} of an unknown amount",
     "montant variable": "variable amount",
-    "vu {n} fois": "seen {n} times",
-    "Ne plus l'annoncer": "Stop announcing it",
-    "Ne plus annoncer ce prélèvement ?": "Stop announcing this direct debit?",
-    "Iris n'annoncera plus « {name} ». Le prélèvement, lui, continue : pour l'arrêter, il faut le "
-    "demander à ta banque ou au marchand.": (
-        "Iris will no longer announce “{name}”. The direct debit itself goes on: to stop it, ask "
-        "your bank or the merchant."
+    "montant non précisé": "amount not given",
+    "déjà payé {n} fois": "already paid {n} times",
+    "Ne plus me prévenir": "Stop reminding me",
+    "Ne plus te prévenir ?": "Stop reminding you?",
+    "« {name} » : Iris ne te préviendra plus de ce prélèvement. Il continue quand même : pour "
+    "l'arrêter, demande-le à ta banque ou au marchand.": (
+        "“{name}”: Iris will no longer remind you of this direct debit. It still goes on: to stop "
+        "it, ask your bank or the merchant."
     ),
     "Retirer cette échéance ?": "Remove this due date?",
-    "Iris n'annoncera plus « {name} ». Rien ne change dans ta banque.": (
-        "Iris will no longer announce “{name}”. Nothing changes at your bank."
+    "« {name} » disparaîtra de tes échéances. Rien ne change dans ta banque.": (
+        "“{name}” will disappear from your due dates. Nothing changes at your bank."
     ),
     "Nom": "Name",
     "Date": "Date",
-    "Revient": "Repeats",
+    "Se répète": "Repeats",
     "Montant, si tu le connais": "Amount, if you know it",
     "Impôt sur le revenu": "Income tax",
     "Une seule fois": "Only once",
@@ -231,17 +233,23 @@ FINANCE_TEXTS: dict[str, str] = {
     "Tous les 3 mois": "Every 3 months",
     "Chaque année": "Every year",
     "Donne-lui un nom, comme « Impôt sur le revenu ».": "Give it a name, such as “Income tax”.",
-    "Écris un montant au-dessus de zéro, comme 250 ou 49,90. Ou laisse la case vide.": (
-        "Write an amount above zero, such as 250 or 49.90. Or leave the box empty."
+    "Écris un montant au-dessus de zéro, comme 250 ou 49,90.": (
+        "Write an amount above zero, such as 250 or 49.90."
     ),
+    "Écris deux chiffres au plus après la virgule : « 1,234 » peut se lire 1 234, ou un peu plus "
+    "de 1.": (
+        "Write at most two digits after the decimal point: “1,234” can mean over a thousand, or a "
+        "little over 1."
+    ),
+    "Ou laisse la case vide.": "Or leave the box empty.",
     "Choisis la devise.": "Choose the currency.",
     "Cette date est déjà passée : choisis-en une à venir.": (
         "This date has already passed: choose one to come."
     ),
-    "Prélèvements qu'Iris n'annonce plus": "Direct debits Iris no longer announces",
+    "Prélèvements dont Iris ne te prévient plus": "Direct debits Iris no longer reminds you of",
     "vers le 1er du mois": "around the 1st of the month",
     "vers le {n} du mois": "around day {n} of the month",
-    "L'annoncer à nouveau": "Announce it again",
+    "Me prévenir à nouveau": "Remind me again",
     # Comptes.
     "Tes comptes": "Your accounts",
     "Solde total": "Total balance",

@@ -282,7 +282,8 @@ class OverviewPage(FinancePage):
         card, layout = make_chart_card(theme, tr("À payer bientôt"), action=see)
         for due in finance.upcoming[:_DUES_SHOWN]:
             layout.addWidget(make_line(theme))
-            detail = f"{when_text(due.day, finance.today)} · {due_amount(due.amount, due.currency)}"
+            amount = due_amount(due.amount, due.currency, is_guessed=due.is_guessed)
+            detail = f"{when_text(due.day, finance.today)} · {amount}"
             layout.addWidget(make_entry(theme, due.name, detail))
         if not finance.upcoming:
             layout.addWidget(make_paragraph(nothing_due_text(finance), theme.slate_600))

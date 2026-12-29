@@ -965,6 +965,21 @@ def test_a_typed_amount_is_exact(text: str, amount: str | None) -> None:
     assert typed_amount(text) == (None if amount is None else Decimal(amount))
 
 
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("", finance_words.NO_AMOUNT),
+        ("beaucoup", finance_words.NO_AMOUNT),
+        ("0,000", finance_words.NO_AMOUNT),
+        ("1,234", finance_words.TOO_FINE),
+        ("1 234.567", finance_words.TOO_FINE),
+    ],
+)
+def test_a_refused_amount_says_the_real_reason(text: str, reason: str) -> None:
+    assert typed_amount(text) is None
+    assert finance_words.refused_amount_text(text) == reason
+
+
 # ─── Échéances ────────────────────────────────────────────────────────────────
 
 
@@ -977,16 +992,19 @@ class TestDues:
     """Ce qui est à payer bientôt, et ce que l'on y ajoute."""
 
     def test_when_how_much_and_how_iris_knows(self) -> None:
-        screen = open_screen(two_months(upcoming=[_RENT, _TAX]), "Échéances")
+        power = UpcomingDue("power", "EDF", date(2027, 1, 20), None, "EUR", True, 5)
+        screen = open_screen(two_months(upcoming=[_RENT, _TAX, power]), "Échéances")
         said = shown_text(screen)
         for text in (
-            "À payer d'ici un mois\n690,00 €\n2 paiements, sans compter 1 montant variable",
-            "LOYER\n1er janvier 2027 · dans 3 jours · vu 14 fois\n690,00 €",
-            "Impôt\n15 janvier 2027 · dans 17 jours\nmontant variable",
+            "À payer d'ici un mois\n690,00 €\n1 paiement, plus 2 dont le montant n'est pas connu",
+            "LOYER\n1er janvier 2027 · dans 3 jours · déjà payé 14 fois\n690,00 €",
+            # La personne a laissé la case vide, ou le montant change à chaque fois.
+            "Impôt\n15 janvier 2027 · dans 17 jours\nmontant non précisé",
+            "EDF\n20 janvier 2027 · dans 22 jours · déjà payé 5 fois\nmontant variable",
         ):
             assert text in said, text
         # Seul un prélèvement qu'Iris a repéré peut ne plus être annoncé.
-        assert button_texts(screen).count("Ne plus l'annoncer") == 1
+        assert button_texts(screen).count("Ne plus me prévenir") == 2
 
     def test_one_total_for_each_currency(self) -> None:
         trip = UpcomingDue("trip", "Séjour", date(2027, 1, 9), Decimal("80.00"), "USD", False)
@@ -995,7 +1013,7 @@ class TestDues:
 
     def test_an_unknown_total_is_not_zero(self) -> None:
         said = shown_text(open_screen(two_months(upcoming=[_TAX]), "Échéances"))
-        assert "À payer d'ici un mois\n–\n1 paiement, sans compter 1 montant variable" in said
+        assert "À payer d'ici un mois\n–\n1 paiement dont le montant n'est pas connu" in said
 
     def test_the_total_covers_one_month_where_each_payment_comes_once(self) -> None:
         cheap = replace(_RENT, amount=Decimal(10))
@@ -1044,10 +1062,10 @@ class TestDues:
     def test_a_guessed_payment_can_be_silenced(self, questions: Questions) -> None:
         finance = full_year(upcoming=[_RENT])
         screen = open_screen(finance, "Échéances")
-        button = named(screen, QPushButton, "Ne plus l'annoncer : LOYER")
+        button = named(screen, QPushButton, "Ne plus me prévenir : LOYER")
         _press(button)
-        assert questions.titles == ["Ne plus annoncer ce prélèvement ?"] and finance.asked == []
-        assert "Le prélèvement, lui, continue" in questions.texts[0]
+        assert questions.titles == ["Ne plus te prévenir ?"] and finance.asked == []
+        assert "« LOYER »" in questions.texts[0] and "continue quand même" in questions.texts[0]
         questions.answer = True
         _press(button)
         assert finance.asked == [("hide_due", "rent")]
@@ -1055,18 +1073,18 @@ class TestDues:
 
     def test_a_silenced_payment_can_come_back(self) -> None:
         finance = two_months()
-        assert "n'annonce plus" not in shown_text(open_screen(finance, "Échéances"))
+        assert "ne te prévient plus" not in shown_text(open_screen(finance, "Échéances"))
         # Deux contrats chez le même assureur, et un marchand caché en entier.
         finance.hidden_dues = ["maif|1|main", "maif|12|main", "loyer"]
         screen = open_screen(finance, "Échéances")
         assert (
-            "Prélèvements qu'Iris n'annonce plus\nMAIF\nvers le 1er du mois\nMAIF\n"
+            "Prélèvements dont Iris ne te prévient plus\nMAIF\nvers le 1er du mois\nMAIF\n"
             "vers le 12 du mois\nLOYER"
         ) in shown_text(screen)
-        _press(named(screen, QPushButton, "L'annoncer à nouveau : maif vers le 12 du mois"))
+        _press(named(screen, QPushButton, "Me prévenir à nouveau : maif vers le 12 du mois"))
         assert finance.asked == [("show_due", "maif|12|main")]
         assert "MAIF\nvers le 1er du mois\nLOYER" in shown_text(screen)
-        assert named(screen, QPushButton, "L'annoncer à nouveau : loyer").isEnabled()
+        assert named(screen, QPushButton, "Me prévenir à nouveau : loyer").isEnabled()
 
     def test_adding_one(self) -> None:
         finance = two_months()
@@ -1075,7 +1093,7 @@ class TestDues:
         assert named(screen, QLineEdit, "Nom").placeholderText() == "Impôt sur le revenu"
         type_in(named(screen, QLineEdit, "Nom"), "  Cantine ", is_done=False)
         named(screen, DateButton, "Date").date = date(2027, 2, 1)
-        pick(screen, "Revient", "Tous les 3 mois")
+        pick(screen, "Se répète", "Tous les 3 mois")
         type_in(named(screen, QLineEdit, "Montant, si tu le connais"), "212,40", is_done=False)
         _press(shown_button(screen, "Enregistrer"))
         assert finance.asked == [
@@ -1090,8 +1108,9 @@ class TestDues:
         [
             ("", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
             ("   ", "", "Chaque mois", TODAY, finance_dues.NO_NAME),
-            ("Impôt", "beaucoup", "Chaque mois", TODAY, finance_dues.NO_AMOUNT),
-            ("Impôt", "-20", "Chaque mois", TODAY, finance_dues.NO_AMOUNT),
+            ("Impôt", "beaucoup", "Chaque mois", TODAY, finance_words.NO_AMOUNT),
+            ("Impôt", "-20", "Chaque mois", TODAY, finance_words.NO_AMOUNT),
+            ("Impôt", "1,234", "Chaque mois", TODAY, finance_words.TOO_FINE),
             ("Impôt", "", "Une seule fois", date(2026, 12, 28), finance_dues.PAST_DAY),
         ],
     )
@@ -1103,12 +1122,35 @@ class TestDues:
         _press(shown_button(screen, "Ajouter une échéance"))
         type_in(named(screen, QLineEdit, "Nom"), name, is_done=False)
         type_in(named(screen, QLineEdit, "Montant, si tu le connais"), amount, is_done=False)
-        pick(screen, "Revient", repeat)
+        pick(screen, "Se répète", repeat)
         named(screen, DateButton, "Date").date = day
         _press(shown_button(screen, "Enregistrer"))
         assert said in shown_text(screen) and finance.asked == []
         assert named(screen, QLineEdit, "Nom").text() == name
         assert named(screen, QLineEdit, "Montant, si tu le connais").text() == amount
+
+    @pytest.mark.parametrize("field", ["Nom", "Montant, si tu le connais"])
+    def test_the_enter_key_saves(self, field: str) -> None:
+        finance = two_months()
+        screen = open_screen(finance, "Échéances")
+        _press(shown_button(screen, "Ajouter une échéance"))
+        type_in(named(screen, QLineEdit, "Nom"), "Impôt", is_done=False)
+        QTest.keyClick(named(screen, QLineEdit, field), Qt.Key.Key_Return)
+        assert finance.asked == [("save_due", "Impôt", TODAY, "yearly", None, "EUR", "")]
+        assert "Enregistrer" not in button_texts(screen)
+
+    def test_nothing_empties_a_form_being_filled(self) -> None:
+        finance = two_months(dues=[_TAX_DUE])
+        screen = open_screen(finance, "Échéances")
+        others = {"Ajouter une échéance", "Modifier", "Retirer"}
+        for opening in ("Ajouter une échéance", "Modifier"):
+            assert others <= set(button_texts(screen))
+            _press(shown_button(screen, opening))
+            assert others.isdisjoint(button_texts(screen))
+            finance.changed.emit()
+            assert others.isdisjoint(button_texts(screen))
+            _press(shown_button(screen, "Annuler"))
+        assert others <= set(button_texts(screen))
 
     def test_a_past_day_is_fine_when_it_comes_back(self) -> None:
         finance = two_months()
@@ -1444,7 +1486,7 @@ def test_the_whole_screen_in_english(theme: str, monkeypatch: pytest.MonkeyPatch
         "At a glance": "3 transactions added",
         "Transactions": "transactions · Total: ",
         "Budget": "Monthly budget",
-        "Due dates": "1 January 2027 · in 3 days · seen 14 times\n€690.00",
+        "Due dates": "1 January 2027 · in 3 days · already paid 14 times\n€690.00",
         "Accounts": "Euro · balance on 28 December 2026\n€1,250.40",
     }
     for tab, proof in proofs.items():
@@ -1502,7 +1544,7 @@ def test_a_very_long_name_is_never_cut_in_a_question(questions: Questions) -> No
     for tab, button in (
         ("Opérations", "Effacer "),
         ("Comptes", "Effacer : "),
-        ("Échéances", "Ne plus l'annoncer : "),
+        ("Échéances", "Ne plus me prévenir : "),
         ("Échéances", "Retirer : "),
     ):
         _press(named(open_screen(finance, tab), QPushButton, button + name))
