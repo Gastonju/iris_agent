@@ -483,19 +483,21 @@ def test_nothing_is_read_while_a_statement_is_being_checked(site: _Site) -> None
     assert len(site.bank.asked) == 3
 
 
-def test_a_statement_is_not_undone_once_the_bank_has_spoken(site: _Site) -> None:
+@pytest.mark.parametrize("fresh", [[], [booked("2026-12-29", "CARTE CAFE DU COIN", "-2.50")]])
+def test_a_statement_is_not_undone_once_the_bank_has_spoken(
+    site: _Site, fresh: list[dict[str, object]]
+) -> None:
     finance, connection = site.connect()
     older = _SAME_MONTH.replace("/12/2026", "/11/2026")
     site.desk.give(finance, older)
     finance.save_statement(keep_new(finance, finance.accounts[0].key))
     assert finance.last_saved == 3
+    site.bank.answers[_LINES] = {"transactions": [*fresh, *_MONTH]}
     connection.refresh(SESSION)
     site.go()
-    assert (finance.last_saved, finance.undo_statement(), finance.balance) == (
-        0,
-        False,
-        _D("2894.80"),
-    )
+    # Tant qu'elle n'a rien donné de nouveau, l'annulation reste possible.
+    assert (finance.last_saved, finance.undo_statement()) == ((0, False) if fresh else (3, True))
+    assert (len(finance.operations()), finance.balance) == (7 if fresh else 3, _D("2894.80"))
 
 
 # ─── Se déconnecter ───────────────────────────────────────────────────────────

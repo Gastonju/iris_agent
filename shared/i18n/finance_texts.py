@@ -312,6 +312,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "Impossible de joindre le service. Vérifie ta connexion à Internet, puis réessaie.": (
         "The service can't be reached. Check your Internet connection, then try again."
     ),
+    "Le service qui lit tes comptes n'a pas bien répondu. Réessaie un peu plus tard.": (
+        "The service that reads your accounts didn't answer properly. Try again a little later."
+    ),
     "Ta banque ne répond pas pour l'instant. Réessaie dans quelques heures.": (
         "Your bank isn't answering for now. Try again in a few hours."
     ),
@@ -340,6 +343,9 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "Ce n'est pas la bonne adresse. Copie celle de la page qui ne s'affiche pas, en entier.": (
         "This isn't the right address. Copy the one of the page that doesn't load, in full."
+    ),
+    "Ta banque n'a pas confirmé l'accord, ou il a expiré. Recommence la connexion.": (
+        "Your bank didn't confirm your consent, or it has expired. Start the connection again."
     ),
     "Iris n'a pas ton accord pour passer par ce service.": (
         "Iris doesn't have your consent to go through this service."
@@ -522,6 +528,11 @@ FINANCE_TEXTS: dict[str, str] = {
     ),
     "Le relevé ne dit pas clairement si cet argent entre ou sort.": (
         "The statement doesn't clearly say whether this money comes in or goes out."
+    ),
+    "Ta banque ne dit pas dans quelle devise est ce montant. Coche cette ligne seulement s'il est "
+    "dans celle du compte.": (
+        "Your bank doesn't say which currency this amount is in. Tick this line only if it is in "
+        "the account's currency."
     ),
     "Sa date n'est pas encore arrivée : vérifie-la.": "Its date hasn't come yet: check it.",
     "Une opération du même montant, à une date proche, est déjà enregistrée. Coche celle-ci "

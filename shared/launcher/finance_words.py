@@ -100,6 +100,10 @@ DOUBT_TEXTS = {
         "dans un autre. Compare avec ton relevé."
     ),
     NO_SIGN: "Le relevé ne dit pas clairement si cet argent entre ou sort.",
+    "no_currency": (
+        "Ta banque ne dit pas dans quelle devise est ce montant. Coche cette ligne seulement s'il "
+        "est dans celle du compte."
+    ),
     "later": "Sa date n'est pas encore arrivée : vérifie-la.",
     MAYBE_BALANCE: (
         "C'est peut-être le solde de ton compte, et pas une opération. Compare avec ton relevé."
@@ -149,6 +153,9 @@ BANK_PROBLEM_TEXTS = {
     "unreachable": (
         "Impossible de joindre le service. Vérifie ta connexion à Internet, puis réessaie."
     ),
+    "service_down": (
+        "Le service qui lit tes comptes n'a pas bien répondu. Réessaie un peu plus tard."
+    ),
     "bank_down": "Ta banque ne répond pas pour l'instant. Réessaie dans quelques heures.",
     "expired": "L'accord donné à ta banque est terminé.",
     "too_many": "Ta banque a reçu trop de demandes. Réessaie dans quelques heures.",
@@ -169,6 +176,9 @@ BANK_PROBLEM_TEXTS = {
     "declined": "Tu as refusé l'accès, ou ta banque l'a annulé. Rien n'est connecté.",
     "wrong_address": (
         "Ce n'est pas la bonne adresse. Copie celle de la page qui ne s'affiche pas, en entier."
+    ),
+    "not_confirmed": (
+        "Ta banque n'a pas confirmé l'accord, ou il a expiré. Recommence la connexion."
     ),
     "not_allowed": "Iris n'a pas ton accord pour passer par ce service.",
     "not_saved": "Ton PC n'a pas réussi à enregistrer. Réessaie dans un instant.",

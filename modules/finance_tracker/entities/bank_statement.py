@@ -79,6 +79,8 @@ class LineDoubt(StrEnum):
     TWO_READINGS = "two_readings"
     # Rien ne dit si l'argent entre ou sort.
     NO_SIGN = "no_sign"
+    # La banque ne dit pas dans quelle devise.
+    NO_CURRENCY = "no_currency"
     # Date dans le futur.
     LATER = "later"
     # « Solde », « New Balance » : peut-être le solde du compte, et pas une opération.

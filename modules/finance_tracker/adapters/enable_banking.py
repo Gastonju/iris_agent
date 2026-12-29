@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import re
 import time
-from collections import defaultdict
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -23,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 
 from modules.finance_tracker.adapters.bank_key import BankKey
-from modules.finance_tracker.entities.bank_link import BankError, BankProblem
+from modules.finance_tracker.entities.bank_link import NEVER_LEFT, BankError, BankProblem
 from modules.finance_tracker.entities.bank_statement import (
     FoundOperation,
     LineDoubt,
@@ -37,6 +38,11 @@ logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://api.enablebanking.com"
 _TIMEOUT_S = 20
+# Une réponse qui arrive goutte à goutte ne doit pas retenir Iris.
+_DEADLINE_S = 60.0
+_LARGEST_ANSWER = 20_000_000
+# La demande n'est jamais partie : pas d'Internet, ou un portail Wi-Fi qui bloque tout.
+_NOT_CONNECTED = (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError)
 # Bien plus que dix ans d'un compte très actif : au-delà, la suite annoncée tourne en rond.
 _MOST_PAGES = 200
 _MOST_LINES = 50_000
@@ -60,7 +66,7 @@ _CODES = {
         *("CLOSED_SESSION", "EXPIRED_SESSION", "REVOKED_SESSION", "SESSION_DOES_NOT_EXIST"),
         *("WRONG_SESSION_STATUS", "ASPSP_PSU_ACTION_REQUIRED"),
     ),
-    BankProblem.WRONG_ADDRESS: (
+    BankProblem.NOT_CONFIRMED: (
         *("ALREADY_AUTHORIZED", "EXPIRED_AUTHORIZATION_CODE", "WRONG_AUTHORIZATION_CODE"),
     ),
     BankProblem.NOT_ACTIVE: ("ACCESS_DENIED", "NO_ACCOUNTS_ADDED"),
@@ -122,6 +128,15 @@ class BankSession:
     until: date
 
 
+@dataclass(frozen=True)
+class _Line:
+    """Une opération donnée par la banque. `currency` est vide si elle est illisible."""
+
+    currency: str
+    is_booked: bool
+    operation: FoundOperation
+
+
 @cache
 def network() -> httpx.Client:
     """Client réseau, créé à la première demande. Il ne suit aucun renvoi : le jeton partirait."""
@@ -150,6 +165,8 @@ class EnableBanking:
             now: Heure, en secondes depuis 1970.
         """
         self._key, self._is_allowed, self._client, self._now = key, is_allowed, client, now
+        # Vrai dès qu'une demande d'opérations est partie : la banque la compte, même sans réponse.
+        self.has_asked = False
 
     def return_address(self) -> str:
         """Adresse où la banque renvoie la personne, déclarée chez le service."""
@@ -249,36 +266,52 @@ class EnableBanking:
         """Ce que la banque dit d'un compte, vide si elle ne dit rien."""
         return _name(self._call("GET", f"/accounts/{account.uid}/details"))
 
-    def read(self, account: BankAccount, since: date | None) -> tuple[StatementPart, ...]:
+    def read(
+        self, account: BankAccount, since: date | None, followed: Sequence[str] = ()
+    ) -> tuple[StatementPart, ...]:
         """Les opérations comptabilisées d'un compte et son solde : une partie par devise.
 
         Args:
             account: Le compte.
             since: Premier jour voulu, `None` pour tout ce que la banque donne.
+            followed: Devises qu'Iris suit déjà : chacune a sa partie, même si rien n'y a bougé.
         """
-        lines = list(self._lines(account.uid, since))
-        if len(lines) >= _MOST_LINES:
-            raise BankError(BankProblem.UNREADABLE)
-        balances = list(_items(self._call("GET", f"/accounts/{account.uid}/balances"), "balances"))
         today = datetime.fromtimestamp(self._now(), UTC).date()
-        return _parts(account, lines, balances, today)
+        lines = self._lines(account.uid, since, today)
+        balances = self._call("GET", f"/accounts/{account.uid}/balances")
+        return _parts(account, lines, list(_items(balances, "balances")), followed, since, today)
 
-    def _lines(self, uid: str, since: date | None) -> Iterator[dict[str, Any]]:
+    def _lines(self, uid: str, since: date | None, today: date) -> list[_Line]:
         params = {"strategy": "longest"} if since is None else {"date_from": since.isoformat()}
-        count = 0
+        lines: list[_Line] = []
+        given: Counter[_Line] = Counter()
         for _ in range(_MOST_PAGES):
-            page = self._call("GET", f"/accounts/{uid}/transactions", params=params)
-            for line in _items(page, "transactions"):
-                yield line
-                count += 1
-                if count >= _MOST_LINES:
-                    return
+            page = self._page(uid, params)
+            here: Counter[_Line] = Counter()
+            for item in _items(page, "transactions"):
+                line = _read_line(item, today)
+                here[line] += 1
+                # Des banques redonnent en haut d'une page la fin de la précédente.
+                if not line.operation.reference or here[line] > given[line]:
+                    lines.append(line)
+            given |= here
+            if len(lines) >= _MOST_LINES:
+                break
             # Une page vide peut annoncer une suite.
             following = page.get("continuation_key")
             if not isinstance(following, str) or not following:
-                return
+                return lines
             params = {**params, "continuation_key": following}
         raise BankError(BankProblem.UNREADABLE)
+
+    def _page(self, uid: str, params: Mapping[str, str]) -> dict[str, Any]:
+        had_asked, self.has_asked = self.has_asked, True
+        try:
+            return self._call("GET", f"/accounts/{uid}/transactions", params=params)
+        except BankError as error:
+            if error.problem in NEVER_LEFT:
+                self.has_asked = had_asked
+            raise
 
     def _end_of(self, answer: Mapping[str, Any]) -> date:
         access = answer.get("access")
@@ -306,15 +339,23 @@ class EnableBanking:
         body: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
         headers = {"Authorization": f"Bearer {self._key.token(self._now())}"}
-        url = f"{_BASE_URL}{path}"
+        url, data, deadline = f"{_BASE_URL}{path}", bytearray(), time.monotonic() + _DEADLINE_S
         try:
-            answer = self._client().request(
+            with self._client().stream(
                 method, url, params=params, json=body, headers=headers, follow_redirects=False
-            )
+            ) as answer:
+                for chunk in answer.iter_bytes():
+                    data += chunk
+                    if len(data) > _LARGEST_ANSWER:
+                        raise BankError(BankProblem.UNREADABLE)
+                    if time.monotonic() > deadline:
+                        raise BankError(BankProblem.SERVICE_DOWN)
         except httpx.HTTPError as error:
             logger.info("Banque injoignable : %s", type(error).__name__)
-            raise BankError(BankProblem.UNREACHABLE) from None
-        content = _content(answer)
+            is_offline = isinstance(error, _NOT_CONNECTED)
+            problem = BankProblem.UNREACHABLE if is_offline else BankProblem.SERVICE_DOWN
+            raise BankError(problem) from None
+        content = _content(bytes(data))
         if answer.is_success and content is not None:
             return content
         problem = _problem(answer.status_code, content or {})
@@ -349,14 +390,14 @@ def read_return(address: str, state: str) -> str:
 # ─── Lire une réponse ─────────────────────────────────────────────────────────
 
 
-def _content(answer: httpx.Response) -> dict[str, Any] | None:
+def _content(data: bytes) -> dict[str, Any] | None:
     """Contenu d'une réponse, `None` si ce n'est pas un objet JSON (portail Wi-Fi d'un hôtel…)."""
-    if not answer.content:
+    if not data:
         return {}
     try:
         # Aucun montant ne passe par un nombre à virgule flottante.
-        content = answer.json(parse_float=str)
-    except ValueError:
+        content = json.loads(data, parse_float=str)
+    except (ValueError, RecursionError):
         return None
     return content if isinstance(content, dict) else None
 
@@ -368,7 +409,7 @@ def _problem(status: int, content: Mapping[str, Any]) -> BankProblem:
     if status in _PROBLEMS_OF_STATUS:
         return _PROBLEMS_OF_STATUS[status]
     is_broken = 200 <= status < 300 or 400 <= status < 500
-    return BankProblem.UNREADABLE if is_broken else BankProblem.UNREACHABLE
+    return BankProblem.UNREADABLE if is_broken else BankProblem.SERVICE_DOWN
 
 
 def _list(value: object) -> list[Any]:
@@ -429,33 +470,39 @@ def _name(item: Mapping[str, Any]) -> str:
 
 def _parts(
     account: BankAccount,
-    lines: Iterable[Mapping[str, Any]],
-    balances: Sequence[Mapping[str, Any]],
+    lines: Sequence[_Line],
+    balances: Iterable[Mapping[str, Any]],
+    followed: Sequence[str],
+    since: date | None,
     today: date,
 ) -> tuple[StatementPart, ...]:
     """Range les opérations par devise. Un compte sans opération garde celle de son solde."""
-    found: defaultdict[str, list[FoundOperation]] = defaultdict(list)
-    skipped: defaultdict[str, int] = defaultdict(int)
-    for line in lines:
-        currency, number = _money(line.get("transaction_amount"))
-        if line.get("status") == _BOOKED:
-            found[currency].append(_operation(line, number, today))
-        else:
-            skipped[currency] += 1
-    known = [(_money(balance.get("balance_amount")), balance) for balance in balances]
-    currencies = [*found, *(currency for (currency, _), _ in known)]
+    known = [(*_money(balance.get("balance_amount")), balance) for balance in balances]
+    booked = [line.currency for line in lines if line.is_booked]
+    # Un solde illisible ne prouve pas qu'il y a là un compte de plus.
+    with_balance = [currency for currency, number, _ in known if number is not None]
+    readable = [currency for currency in (*followed, *booked, *with_balance) if currency]
+    # Une opération sans devise lisible va avec les autres. Sans aucune, la personne la choisira.
+    currencies = tuple(dict.fromkeys(readable)) or (("",) if booked else ())
     parts = []
-    for currency in dict.fromkeys(currencies):
-        own = [(number, balance) for (code, number), balance in known if code == currency]
-        closing, closing_day = _closing(own, today)
+    for rank, currency in enumerate(currencies):
+        here = (currency, "") if rank == 0 else (currency,)
+        own = [line for line in lines if line.currency in here]
+        operations = _in_order([line.operation for line in own if line.is_booked])
+        closing, closing_day = _closing(
+            [(number, balance) for code, number, balance in known if code and code == currency],
+            today,
+        )
         parts.append(
             StatementPart(
                 name=account.name,
                 currency=currency or None,
-                operations=_in_order(found[currency]),
+                operations=operations,
                 closing=closing,
                 closing_day=closing_day,
-                skipped=skipped[currency],
+                first_day=since or min([today, *(line.day for line in operations if line.day)]),
+                last_day=today,
+                skipped=sum(not line.is_booked for line in own),
                 bank_ids=account.ids,
             )
         )
@@ -472,9 +519,10 @@ def _money(value: object) -> tuple[str, Decimal | None]:
     return (code if isinstance(code, str) and code in CURRENCY_CODES else ""), exact
 
 
-def _operation(line: Mapping[str, Any], number: Decimal | None, today: date) -> FoundOperation:
-    day = next((found for key in _DAYS if (found := _day(line.get(key)))), None)
-    side = line.get("credit_debit_indicator")
+def _read_line(item: Mapping[str, Any], today: date) -> _Line:
+    currency, number = _money(item.get("transaction_amount"))
+    day = next((found for key in _DAYS if (found := _day(item.get(key)))), None)
+    side = item.get("credit_debit_indicator")
     doubts = []
     if day is None:
         doubts.append(LineDoubt.NO_DAY)
@@ -488,14 +536,17 @@ def _operation(line: Mapping[str, Any], number: Decimal | None, today: date) -> 
     elif side != _IN or number < 0:
         # Une entrée négative se contredit : à la personne de dire.
         doubts.append(LineDoubt.NO_SIGN)
-    reference = line.get("entry_reference")
-    return FoundOperation(
+    if number is not None and not currency:
+        doubts.append(LineDoubt.NO_CURRENCY)
+    reference = item.get("entry_reference")
+    operation = FoundOperation(
         day,
-        _label(line, is_out=side == _OUT),
+        _label(item, is_out=side == _OUT),
         number,
         tuple(doubts),
         one_line(reference, LONGEST_TEXT) if isinstance(reference, str) else "",
     )
+    return _Line(currency, item.get("status") == _BOOKED, operation)
 
 
 def _label(line: Mapping[str, Any], *, is_out: bool) -> str:

@@ -10,8 +10,10 @@ from enum import StrEnum
 class BankProblem(StrEnum):
     """Pourquoi la banque n'a pas répondu."""
 
-    # Pas d'Internet, ou service en panne.
+    # Pas d'Internet : aucune demande n'a pu partir.
     UNREACHABLE = "unreachable"
+    # Le service a reçu la demande, mais n'a pas répondu à temps, ou pas comme il faut.
+    SERVICE_DOWN = "service_down"
     # Le service répond, la banque non.
     BANK_DOWN = "bank_down"
     # L'accord est fini, ou retiré chez la banque : il faut se reconnecter.
@@ -30,6 +32,8 @@ class BankProblem(StrEnum):
     DECLINED = "declined"
     # L'adresse collée n'est pas celle du retour de la banque.
     WRONG_ADDRESS = "wrong_address"
+    # C'était la bonne adresse, mais l'accord a déjà servi, ou il est trop vieux.
+    NOT_CONFIRMED = "not_confirmed"
     # L'accord donné dans Iris a été retiré.
     NOT_ALLOWED = "not_allowed"
     # Le PC a refusé d'enregistrer la réponse.
@@ -37,6 +41,10 @@ class BankProblem(StrEnum):
     # Le service n'a pas confirmé la déconnexion : l'accord court encore chez la banque.
     NOT_CLOSED = "not_closed"
     UNREADABLE = "unreadable"
+
+
+# La demande n'est jamais partie : la banque n'a rien compté.
+NEVER_LEFT = (BankProblem.UNREACHABLE, BankProblem.NOT_ALLOWED)
 
 
 class BankError(Exception):
