@@ -75,7 +75,7 @@ class TestRealSentences:
         ids=["AGX", "FIX", "virgule", "ROAD", "MEDP", "FLNC"],
     )
     def test_read(self, text: str, end: date, value: float, days: int) -> None:
-        found = _read("Third quarter results\n" + text, end=end)
+        found = _read("Third quarter 2026 results\n" + text, end=end)
         assert found is not None
         assert (found.value, found.days) == (pytest.approx(value), days)
         assert found.is_yearly is (days > 300)
@@ -94,9 +94,31 @@ class TestNothingWhenUnsure:
             "Backlog and deferred revenue was $2.2 billion, compared to $2.9 billion at September "
             "30, 2025.",
             "In Europe, backlog was $2.2 billion, compared to $2.9 billion at September 30, 2025.",
-            # Trois mois plus tôt : une saison creuse suffit.
+            "Product backlog was $20.9 million, compared with $39.8 million at September 30, 2025.",
+            "Firm backlog was $2.2 billion, compared to $2.9 billion at September 30, 2025.",
+            "Signed backlog was $2.2 billion, compared to $2.9 billion at September 30, 2025.",
+            "Worldwide sales rose. U.S. Backlog was $2.2 billion, compared to $2.9 billion at "
+            "September 30, 2025.",
+            # Un titre de métier, ou une phrase coupée par la fin d'une ligne.
+            "Power Segment\nBacklog was $2.2 billion, compared to $2.9 billion at September 30, "
+            "2025.",
+            "Power segment, 2026\n\nBacklog was $2.2 billion, compared to $2.9 billion at "
+            "September 30, 2025.",
+            "At the end of 2026, the Power segment\nbacklog was $2.2 billion, compared to $2.9 "
+            "billion at September 30, 2025.",
+            # Trois ou six mois plus tôt : une saison creuse suffit.
             "Backlog was $3.0 million at September 30, 2026, as compared to $3.9 million at June "
             "30, 2026.",
+            "Backlog was $3.0 million, as compared to $3.9 million at March 31, 2026.",
+            # Un autre montant dans la phrase : c'est peut-être lui, celui d'il y a un an.
+            "Backlog of $13.4 million as of September 30, 2026, down 4% from $14.0 million as of "
+            "December 31, 2025, and up 180% from $4.8 million as of September 30, 2025",
+            "Backlog was $2.2 billion, compared to $2.9 billion at December 31, 2025 and $1.5 "
+            "billion a year ago.",
+            "Backlog was $2.2 billion, compared to $2.9 billion at December 31, 2025, $2.0 billion "
+            "at June 30, 2026 and $1.5 billion at September 30, 2025.",
+            "Backlog was $2.2 billion, compared to $2.9 billion at September 30, 2025, which "
+            "included $1.2 billion from the divested Marine business.",
             # Trop vieux, ou sans date.
             "Backlog was $2.2 billion, compared to $2.9 billion at September 30, 2024.",
             "Backlog was $2.2 billion, compared to $2.9 billion last year.",
@@ -113,6 +135,31 @@ class TestNothingWhenUnsure:
     )
     def test_not_read(self, text: str) -> None:
         assert _read(text) is None
+
+    @pytest.mark.parametrize(
+        ("other", "is_read"),
+        [
+            ("Total backlog, including options, was a record $9.0 billion, up 40%.", False),
+            ("We ended the quarter with a record total backlog.", False),
+            ("Our year-end backlog increased 10%.", False),
+            ("Growth in Year-end Backlog", False),
+            ("Overall backlog has grown.", False),
+            # La ligne suivante parle d'autre chose.
+            ("Lower backlog\nRecord revenue, up 40%", True),
+            # Phrases des deux sociétés dont le carnet a vraiment baissé.
+            ("Argan ended the quarter with $2.2 billion in backlog, including $118 million", True),
+            (
+                "We anticipate that this reduced backlog, together with increased competition in "
+                "our periscope product line, will negatively impact revenue.",
+                True,
+            ),
+        ],
+    )
+    def test_a_backlog_said_to_rise_elsewhere(self, other: str, is_read: bool) -> None:
+        """Celui qui baisse est alors peut-être celui d'un seul métier."""
+        down = "Backlog was $2.2 billion, compared to $2.9 billion at September 30, 2025."
+        assert (_read(f"{down} {other}") is not None) is is_read
+        assert (_read(down, other) is not None) is is_read
 
     def test_two_sentences_that_disagree(self) -> None:
         up = "Backlog was $3.0 billion, compared to $2.9 billion at September 30, 2025."

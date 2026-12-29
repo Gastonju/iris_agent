@@ -46,7 +46,7 @@ _NEW_FIELDS = {"is_from_profit": False} | dict.fromkeys(
         "actual_years",
         "forecast",
         "market_change",
-        "neighbours_change",
+        "neighbours",
     )
 )
 _NEW_TRACKED_FIELDS = {"least_growth": None}
@@ -55,6 +55,7 @@ _WITH_FIGURE = frozenset(
         Doubt.DEMANDING_PRICE,
         Doubt.GUIDED_SLOWDOWN,
         Doubt.PEAK_MARGIN,
+        Doubt.NEIGHBOURS_FELL,
         Doubt.PAID_IN_SHARES,
         Doubt.STILL_HIGH,
     }
@@ -196,12 +197,12 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
     for change in (
         idea.year_change,
         idea.market_change,
-        idea.neighbours_change,
         idea.needed_growth,
         idea.actual_growth,
     ):
         require(change is None or change > -1, "montant impossible")
-    forecast = idea.forecast
+    neighbours, forecast = idea.neighbours, idea.forecast
+    require(neighbours is None or -1 < neighbours.low <= neighbours.high, "montant impossible")
     require(
         forecast is None or (0 < forecast.low <= forecast.high and forecast.year_ago > 0),
         "montant impossible",

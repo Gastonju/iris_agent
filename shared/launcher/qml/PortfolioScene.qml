@@ -157,7 +157,7 @@ Item {
             AppText {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: Tr.translate("Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être.")
+                text: Tr.translate("Iris n'a pas trouvé la raison de la chute dans ses comptes, ni dans son annonce.")
                 font.pixelSize: 13
                 color: Theme.sub
             }

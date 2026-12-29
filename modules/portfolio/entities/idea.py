@@ -81,12 +81,16 @@ class Doubt(StrEnum):
     REBOUND = "rebound"
     UNPAID_SALES = "unpaid_sales"
     PILING_STOCKS = "piling_stocks"
+    # Les actions qui bougeaient comme la sienne ont chuté aussi.
+    NEIGHBOURS_FELL = "neighbours_fell"
+    # Remplace le précédent, d'après le code du métier, si ses voisines sont inconnues.
     WHOLE_SECTOR = "whole_sector"
     HEAVY_DEBT = "heavy_debt"
     # Les chiffres reçus ne disent pas si elle a racheté d'autres sociétés.
     MAYBE_BOUGHT = "maybe_bought"
     # Toujours vrai : ne pas avoir trouvé la raison ne veut pas dire qu'il n'y en a pas. Celui-ci et
-    # le suivant ont un chiffre, `Idea.own_fall`, si la société a chuté bien plus que ses voisines.
+    # le suivant ont un chiffre si la société a chuté bien plus que ses voisines : ce qu'elle a
+    # perdu de plus qu'elles, au moins.
     UNKNOWN_CAUSE = "unknown_cause"
     # Plus fort que le précédent : Iris n'a même pas pu lire ce que la société a annoncé.
     UNREAD_NEWS = "unread_news"
@@ -110,6 +114,8 @@ _VAGUE_DOUBTS = frozenset(
 
 # Sans cette marge, l'arrondi du calcul ferait échouer des ventes tombées juste sur le seuil.
 _ROUNDING = 1e-9
+# Un quart de moins que ses voisines : leur baisse ne suffit plus à expliquer la sienne.
+OWN_FALL = -0.25
 
 
 @dataclass(frozen=True)
@@ -145,9 +151,16 @@ class SalesForecast:
         return self.high / self.year_ago - 1
 
 
-def compare_changes(change: float, reference: float) -> float:
-    """Écart entre deux évolutions : -0,29 si l'une finit 29 % sous l'autre, parties ensemble."""
-    return (1 + change) / (1 + reference) - 1
+@dataclass(frozen=True)
+class ChangeRange:
+    """Évolution connue à peu près : entre -0,30 et -0,22, selon la façon de la mesurer."""
+
+    low: float
+    high: float
+
+    def compare(self, change: float) -> ChangeRange:
+        """Écart d'une autre évolution avec celle-ci : -0,29 si elle finit 29 % plus bas."""
+        return ChangeRange((1 + change) / (1 + self.high) - 1, (1 + change) / (1 + self.low) - 1)
 
 
 @dataclass(frozen=True)
@@ -294,7 +307,7 @@ class Idea:
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
         market_change: Ce que l'action du milieu, parmi toutes les sociétés lues, a fait depuis
             `high_day`.
-        neighbours_change: Ce qu'a fait depuis `high_day` l'action du milieu, parmi les quinze qui
+        neighbours: Ce qu'a fait depuis `high_day` l'action du milieu, parmi les quinze qui
             bougeaient le plus comme la sienne avant ce jour.
     """
 
@@ -340,7 +353,7 @@ class Idea:
     actual_years: int | None = None
     forecast: SalesForecast | None = None
     market_change: float | None = None
-    neighbours_change: float | None = None
+    neighbours: ChangeRange | None = None
 
     @property
     def can_be_shown(self) -> bool:
@@ -357,11 +370,9 @@ class Idea:
         return self.price / self.high - 1
 
     @property
-    def own_fall(self) -> float | None:
-        """Ce que l'action a perdu de plus que ses voisines, `None` si elles sont inconnues."""
-        if self.neighbours_change is None:
-            return None
-        return compare_changes(self.fall, self.neighbours_change)
+    def fell_like_neighbours(self) -> bool:
+        """La baisse de ses voisines suffit-elle à expliquer la sienne, dans tous les cas ?"""
+        return self.neighbours is not None and self.neighbours.compare(self.fall).low >= OWN_FALL
 
     @property
     def least_growth(self) -> float:

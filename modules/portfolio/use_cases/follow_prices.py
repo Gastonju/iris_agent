@@ -27,6 +27,8 @@ OLDEST_NEIGHBOUR = timedelta(days=7)
 _BET_WINDOW = timedelta(days=365)
 # Trois jours à la fois : en Europe, une action américaine ne s'échange pas tous les jours.
 STEP_DAYS = 3
+# Au-delà de ce lien, deux actions ne font qu'un seul pari.
+SAME_BET = 0.4
 _LONGEST_STEP = timedelta(days=12)
 _FEWEST_STEPS = 30
 
@@ -132,17 +134,18 @@ def known_day(prices: Mapping[date, float], day: date) -> date | None:
     return next((known for known in recent if known in prices), None)
 
 
-def moves_together(first: SharePrices, second: SharePrices) -> float | None:
+def moves_together(first: SharePrices, second: SharePrices, skipped: int = 0) -> float | None:
     """Corrélation de deux actions sur un an : 1 si elles bougent toujours ensemble, 0 sans lien.
 
     Args:
         first: Cours bruts et sauts de prix de la première.
         second: Ceux de la seconde.
+        skipped: Voir `common_steps`.
 
     Returns:
         La corrélation, `None` s'il y a trop peu de jours communs ou un saut inexpliqué.
     """
-    steps = recent_moves((first, second))
+    steps = recent_moves((first, second), skipped)
     if steps is None:
         return None
     try:

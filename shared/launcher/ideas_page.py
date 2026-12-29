@@ -38,6 +38,7 @@ from shared.launcher.ideas_controls import (
     ForecastItem,
     IdeaItem,
     IdeasControls,
+    RangeItem,
     RecordItem,
     StepsItem,
     TrackedItem,
@@ -180,6 +181,10 @@ DOUBT_TEXTS = {
         "Ses stocks montent plus vite que ses ventes : {percent} sur un an. Elle a peut-être trop "
         "produit."
     ),
+    "neighbours_fell": (
+        "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu au moins "
+        "{fall}."
+    ),
     "whole_sector": (
         "Toutes les sociétés du même métier baissent : la moitié ont perdu {fall} ou plus. La "
         "raison ne vient peut-être pas d'elle."
@@ -193,7 +198,7 @@ DOUBT_TEXTS = {
         "Iris n'a lu aucune de ses annonces : la raison de la baisse y est peut-être écrite."
     ),
     "unknown_cause": (
-        "Ses comptes et son annonce de résultats ne disent pas pourquoi l'action a chuté."
+        "Iris n'a pas trouvé la raison de la chute dans ses comptes, ni dans son annonce."
     ),
     "paid_in_shares": (
         "Elle paie une partie des salaires en actions, l'équivalent de {share} de l'argent que "
@@ -210,17 +215,14 @@ DOUBT_TEXTS = {
 }
 # Durée des croissances que donne le module.
 PAST_PERIODS = {1: "en un an", 3: "par an sur trois ans", 5: "par an sur cinq ans"}
-_SECTOR, _UNKNOWN_CAUSE = "whole_sector", "unknown_cause"
+_NEIGHBOURS_FELL, _UNKNOWN_CAUSE = "neighbours_fell", "unknown_cause"
+_OTHERS_FELL = (_NEIGHBOURS_FELL, "whole_sector")
 _NO_CAUSE = (_UNKNOWN_CAUSE, "unread_news")
-_NEIGHBOURS_FELL = (
-    "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu {fall} ou "
-    "plus."
-)
 _NOT_ITS_FAULT = "La raison ne vient peut-être pas d'elle."
 _FELL_ALONE = (
-    "Elle a chuté bien plus que ses voisines : il y a sans doute une raison qu'Iris n'a pas lue."
+    "Elle a chuté bien plus que ses voisines, et finit au moins {share} plus bas : il y a sans "
+    "doute une raison qu'Iris n'a pas lue."
 )
-_NOT_READ = "ses autres déclarations officielles (contrat perdu, changement d'auditeur, retard)"
 _DEBT_WITHOUT_PROFIT = "Elle a des dettes, et aucun résultat pour les rembourser."
 # Aux États-Unis les comptes sont lus chaque trimestre, dans les documents officiels ; ailleurs,
 # chaque semestre, dans les chiffres relevés par Sparcero.
@@ -247,7 +249,9 @@ CARD_INFO = (
     "est ce qui reste des ventes avant les intérêts et l'impôt ; l'argent libre, ce que laisse "
     "l'activité une fois ses équipements payés. « Toutes les sociétés » : l'action du milieu, "
     "parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du milieu, parmi les quinze "
-    "qui bougeaient le plus comme la sienne avant sa chute."
+    "qui bougeaient le plus comme la sienne avant sa chute. Ces quinze changent un peu selon la "
+    "façon de les chercher, d'où deux chiffres. Dans ses autres déclarations officielles, il peut "
+    "y avoir un contrat perdu, un changement d'auditeur ou des comptes en retard."
 )
 STEP_LABELS = {
     _AMERICAN: (
@@ -344,11 +348,7 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
     # « 9 % par an, ses ventes ont fait 9 % » ne dirait plus pourquoi c'est un argument.
     is_same = argument.doubt == "demanding_price" and percent(value) == percent(actual or 0)
     decimals = 1 if is_same or percent(value) == percent(0) else 0
-    if argument.doubt == _SECTOR and idea.neighbours_change is not None:
-        fell = tr(_NEIGHBOURS_FELL).format(fall=percent(abs(value)))
-        fell_alone = any(a.doubt in _NO_CAUSE and a.value is not None for a in idea.arguments)
-        return fell if fell_alone else f"{fell} {tr(_NOT_ITS_FAULT)}"
-    return tr(DOUBT_TEXTS[argument.doubt]).format(
+    said = tr(DOUBT_TEXTS[argument.doubt]).format(
         percent=percent(value, signed=True, decimals=decimals),
         share=percent(value, decimals=decimals),
         fall=percent(abs(value)),
@@ -359,41 +359,56 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
         period="" if years is None else tr(PAST_PERIODS[years]),
         forecast="" if forecast is None else forecast_text(forecast),
     )
+    is_shared = argument.doubt == _NEIGHBOURS_FELL and idea.fell_like_neighbours
+    return f"{said} {tr(_NOT_ITS_FAULT)}" if is_shared else said
 
 
 def _no_cause_text(idea: IdeaItem, argument: ArgumentItem) -> str:
     """Dit qu'Iris n'a pas trouvé la raison de la chute, et ce qu'il n'a pas pu vérifier."""
+    said = []
+    if argument.value is not None:
+        said.append(tr(_FELL_ALONE).format(share=percent(abs(argument.value))))
     if argument.doubt != _UNKNOWN_CAUSE:
-        unread = tr(DOUBT_TEXTS[argument.doubt])
-        return unread if argument.value is None else f"{tr(_FELL_ALONE)} {unread}"
-    missing = [tr(_NOT_READ)]
+        said.append(tr(DOUBT_TEXTS[argument.doubt]))
+        return " ".join(said)
+    # De trop à la suite de la baisse des autres, qui dit déjà d'où la raison peut venir.
+    if not said and not any(known.doubt in _OTHERS_FELL for known in idea.arguments):
+        said.append(tr(DOUBT_TEXTS[_UNKNOWN_CAUSE]))
     if idea.backlog_growth is None:
-        missing.append(tr("ses commandes à livrer"))
-    if idea.neighbours_change is None:
-        missing.append(tr("ses voisines"))
-    said = tr(DOUBT_TEXTS[_UNKNOWN_CAUSE] if argument.value is None else _FELL_ALONE)
-    return f"{said} {tr('Pas vérifié : {what}.').format(what=', '.join(missing))}"
+        said.append(
+            tr(
+                "Iris n'a pas lu ses autres déclarations officielles, ni trouvé l'évolution de ses "
+                "commandes sur un an."
+            )
+        )
+    else:
+        said.append(tr("Iris n'a pas lu ses autres déclarations officielles."))
+    if idea.neighbours is None:
+        said.append(tr("Il n'a pas pu la comparer aux actions qui bougent comme elle."))
+    return " ".join(said)
 
 
 def arguments_against(idea: IdeaItem) -> list[str]:
     """Ses arguments contre, le plus fort en premier : quatre au plus.
 
-    Ses voisines baissent aussi, et Iris n'a pas trouvé la raison : c'est la même question, donc une
-    seule phrase, qui laisse la place à un argument de plus.
+    D'autres actions ont chuté aussi, et Iris n'a pas trouvé la raison : c'est la même question,
+    donc un seul argument, qui laisse la place à un autre.
     """
     said = {str(argument.doubt): doubt_text(idea, argument) for argument in idea.arguments}
+    others = next((doubt for doubt in _OTHERS_FELL if doubt in said), None)
     cause = next((doubt for doubt in _NO_CAUSE if doubt in said), None)
-    if _SECTOR in said and cause is not None:
-        said[_SECTOR] = f"{said[_SECTOR]} {said.pop(cause)}"
+    if others is not None and cause is not None:
+        said[others] = f"{said[others]} {said.pop(cause)}"
     return list(said.values())[:_MOST_ARGUMENTS]
 
 
 def forecast_text(forecast: ForecastItem) -> str:
     """Hausse prévue, comme « +21 à +26 % », ou « +25 % » si ses deux bouts s'arrondissent ainsi."""
-    low, high = (
-        number(growth * 100, 0, signed=True)
-        for growth in (forecast.least_growth, forecast.most_growth)
-    )
+    return _range_text(forecast.least_growth, forecast.most_growth)
+
+
+def _range_text(least: float, most: float) -> str:
+    low, high = (number(share * 100, 0, signed=True) for share in (least, most))
     if low == high:
         return tr("{n}\u202f%").format(n=low)
     return tr("{low} à {high}\u202f%").format(low=low, high=high)
@@ -868,21 +883,17 @@ class IdeasPage(QWidget):
     def _share(self, idea: IdeaItem) -> _Fact:
         theme, year, currency = self._theme, idea.year_change, self._ideas.currency
         change = tr("inconnu") if year is None else percent(year, signed=True)
-        details = [tr("L'action sur un an : {change}").format(change=change)]
-        if idea.own_fall is not None:
-            apart = tr("Face à ses voisines : {change}")
-            details.append(apart.format(change=percent(idea.own_fall, signed=True)))
         return _Fact(
             tr("Qu'a fait l'action ?"),
             percent(idea.fall),
             tr("depuis le {day}").format(day=long_date(idea.high_day)),
             (
                 _bar(tr("Cette action"), idea.fall, theme.chart[3]),
-                _bar(tr("Ses voisines"), idea.neighbours_change, theme.chart[1], signed=True),
+                _range_bar(tr("Ses voisines"), idea.neighbours, theme.chart[1]),
                 _bar(tr("Toutes les sociétés"), idea.market_change, theme.slate_400, signed=True),
             ),
             (
-                *details,
+                tr("L'action sur un an : {change}").format(change=change),
                 tr("De {high} à {price}, le {day}").format(
                     high=money(idea.high, currency),
                     price=money(idea.price, currency),
@@ -1278,6 +1289,14 @@ def _bar(
     if share is None:
         return RankedBar(name, 0.0, tr("inconnu"), color=color)
     return RankedBar(name, share, percent(share, signed=signed, decimals=decimals), color=color)
+
+
+def _range_bar(name: str, known: RangeItem | None, color: str) -> RankedBar:
+    """Une part connue à peu près : ses deux bouts écrits, et une barre jusqu'à leur milieu."""
+    if known is None:
+        return _bar(name, None, color)
+    middle, text = (known.low + known.high) / 2, _range_text(known.low, known.high)
+    return RankedBar(name, middle, text, color=color)
 
 
 def _older_year(idea: IdeaItem) -> str:

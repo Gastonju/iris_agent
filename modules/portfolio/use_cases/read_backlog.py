@@ -3,7 +3,8 @@
 Beaucoup de sociétés en parlent sans les étiqueter dans leurs comptes. Un carnet qui baisse écarte
 la société : il est lu juste, ou pas du tout. Seule est comprise la phrase qui donne le montant
 d'aujourd'hui, puis un ou plusieurs montants plus anciens, chacun avec sa date. Tout mot inconnu
-avant « backlog » fait taire : ce serait peut-être le carnet d'un seul métier.
+avant « backlog » fait taire, comme un titre juste au-dessus : ce serait peut-être le carnet d'un
+seul métier.
 """
 
 from __future__ import annotations
@@ -18,16 +19,14 @@ from modules.portfolio.use_cases.english_amounts import MONTHS, NUMBER, SIGN, UN
 
 _YEAR_DAYS = 365
 _SAME_DAY_MARGIN = 10
-# Plus près, une simple saison creuse passerait pour une baisse ; plus loin, c'est une autre époque.
-_SHORTEST = timedelta(days=150)
+# Neuf mois, depuis la fin du dernier exercice. Plus près, une simple saison creuse passerait pour
+# une baisse ; plus loin, c'est une autre époque.
+_SHORTEST = timedelta(days=260)
 _LONGEST = timedelta(days=_YEAR_DAYS + _SAME_DAY_MARGIN)
 
 _DATE = rf"(?:as of|at|on)\s+(?:{'|'.join(MONTHS)})\s+\d{{1,2}},?\s+20\d\d"
 _AMOUNT = rf"(?:approximately\s+|about\s+)?{SIGN}{NUMBER}\s?(?:{UNIT})"
-_QUALIFIER = (
-    r"(?:our|its|the|company[’']s|consolidated|total|record|ending|signed|project|product|sales"
-    r"|order|firm)"
-)
+_QUALIFIER = r"(?:our|its|the|company[’']s|consolidated|total|record|ending|project|sales|order)"
 _SENTENCE = re.compile(
     rf"\W*(?:(?P<opening>{_DATE}),?\s+)?(?:{_QUALIFIER}\s+)*backlog(?:\s?\(?\d\)?)?\s+"
     rf"(?:(?P<beside>{_DATE}),?\s+)?"
@@ -41,7 +40,17 @@ _SENTENCE = re.compile(
 _BEFORE = re.compile(rf"(?P<amount>{_AMOUNT})\s+(?P<day>{_DATE})", re.I)
 _PARTS = re.compile(rf"(?P<number>{NUMBER})\s?(?P<unit>{UNIT})", re.I)
 _DAY = re.compile(rf"(?P<month>{'|'.join(MONTHS)})\s+(?P<day>\d{{1,2}}),?\s+(?P<year>20\d\d)", re.I)
-_SENTENCE_START = re.compile(r"\n|(?<=\.)\s+(?=\W?[A-Z])")
+# Un point après une majuscule est celui d'une abréviation : « U.S. Backlog ».
+_SENTENCE_START = re.compile(r"(?<=[^A-Z]\.)\s+(?=\W?[A-Z])")
+# Une ligne qui ne finit pas par une phrase est peut-être un titre, ou le début de la suivante.
+_IS_FINISHED = re.compile(r"[.!?]\W*$|^(?!.*\bsegment).*\d", re.I)
+_MONEY = re.compile(rf"{SIGN}{NUMBER}", re.I)
+_RISES = re.compile(
+    r"\bbacklog\s+(?:has\s+|have\s+)?(?:increased|grew|grown|rose|growth|up)\b"
+    r"|\bbacklog\b[^.\n]*\b(?:record|up\s+\d)"
+    r"|\b(?:record|higher|growing|growth|grew|increased?|rise)\s+(?:[\w’'-]+\s+){0,3}backlog\b",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -65,13 +74,14 @@ def read_backlog(announcements: Iterable[Announcement], end: date) -> BacklogCha
         end: Dernier jour du trimestre.
 
     Returns:
-        L'évolution, `None` si aucune phrase n'est sûre, ou si deux phrases se contredisent.
+        L'évolution, `None` si aucune phrase n'est sûre, ou si l'annonce se contredit.
     """
+    texts = [said.text for said in announcements]
     found = {
         change
-        for said in announcements
-        for sentence in _SENTENCE_START.split(said.text)
-        if (known := _SENTENCE.match(sentence))
+        for text in texts
+        for sentence in _sentences(text)
+        if (known := _SENTENCE.match(sentence)) and not _MONEY.search(sentence, known.end())
         for change in _changes(known, end)
     }
     if not found:
@@ -80,7 +90,20 @@ def read_backlog(announcements: Iterable[Announcement], end: date) -> BacklogCha
     nearest = [change for change in found if change.days == days]
     if len({change.value < 0 for change in nearest}) > 1:
         return None
-    return min(nearest, key=lambda change: change.value)
+    change = min(nearest, key=lambda change: change.value)
+    # Un carnet qui monte à un endroit et baisse à un autre : ce n'est pas le même.
+    return None if change.value < 0 and any(map(_RISES.search, texts)) else change
+
+
+def _sentences(text: str) -> Iterable[str]:
+    """Les phrases dont le sens ne dépend pas de la ligne d'avant."""
+    before = "."
+    for line in filter(str.strip, text.split("\n")):
+        first, *others = _SENTENCE_START.split(line)
+        if _IS_FINISHED.search(before):
+            yield first
+        yield from others
+        before = line
 
 
 def _changes(sentence: re.Match[str], end: date) -> Iterable[BacklogChange]:

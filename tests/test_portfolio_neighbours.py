@@ -9,12 +9,23 @@ from datetime import date, timedelta
 
 import pytest
 
-from modules.portfolio.entities.idea import Argument, Candidate, Doubt, Idea, Listing, TradedPrice
+from modules.portfolio.entities.idea import (
+    OWN_FALL,
+    Argument,
+    Candidate,
+    ChangeRange,
+    Doubt,
+    Idea,
+    Listing,
+    TradedPrice,
+)
+from modules.portfolio.use_cases import find_neighbours
 from modules.portfolio.use_cases.find_doubts import find_doubts
 from modules.portfolio.use_cases.find_ideas import find_ideas
 from modules.portfolio.use_cases.find_neighbours import NEIGHBOURS, measure_neighbours
+from modules.portfolio.use_cases.follow_prices import STEP_DAYS, SharePrices
 from modules.portfolio.use_cases.identify_business import identify_business
-from tests._ideas import APPLE, LAST_DAY, candidate, foreign, quarters
+from tests._ideas import APPLE, LAST_DAY, candidate, foreign, idea, quarters
 from tests._statements import TODAY
 
 _HIGH_DAY = date(2026, 9, 30)
@@ -61,6 +72,32 @@ def _search(fall: float, neighbours: float, everyone: float, close: int = NEIGHB
     return ideas[str(_SUBJECT)]
 
 
+def _range(low: float, high: float | None = None) -> ChangeRange:
+    """À un demi-point près : `0.4` pour les trois découpages, `-0.4, 0.1` s'ils s'opposent."""
+    high = low if high is None else high
+    return ChangeRange(pytest.approx(low, abs=0.005), pytest.approx(high, abs=0.005))
+
+
+def _share(seed: int, own: int, change: float) -> SharePrices:
+    return {day: price.close for day, price in _prices(seed, own, change).items()}, ()
+
+
+def _walk(before: int, after: int, own: int, change: float) -> SharePrices:
+    """Des cours qui suivent un hasard jusqu'au plus haut, et un autre ensuite."""
+    calm, falling, alone = _moves(before), _moves(after), _moves(own)
+    prices = {}
+    for rank, single in enumerate(alone):
+        day = _FIRST_DAY + timedelta(rank)
+        since = max((day - _HIGH_DAY).days, 0) / (LAST_DAY - _HIGH_DAY).days
+        # Trois fois plus fort ensuite : lu par erreur, il choisirait à lui seul.
+        noise = (3 * falling[rank] if since else calm[rank]) + single / 10
+        # Aucun hasard aux deux bouts : l'évolution mesurée est exactement celle voulue.
+        prices[day] = 100 * (1 + change) ** since * math.exp(noise if 0 < since < 1 else 0)
+        if day < _HIGH_DAY:
+            prices[day] = 100 * math.exp(noise)
+    return prices, ()
+
+
 def _doubts(idea: Idea) -> dict[Doubt, float | None]:
     return {argument.doubt: argument.value for argument in idea.arguments}
 
@@ -80,14 +117,14 @@ def test_the_table_of_the_plan(fall: float, neighbours: float, everyone: float, 
     """Relevé le 28 décembre 2026 sur les vrais cours, refait ici avec des cours inventés."""
     found = _search(fall, neighbours, everyone)
     assert _HIGH_DAY - timedelta(2) <= found.high_day <= _HIGH_DAY
-    assert (found.fall, found.neighbours_change, found.market_change) == pytest.approx(
-        (fall, neighbours, everyone), abs=0.005
-    )
-    assert found.own_fall == pytest.approx(own, abs=0.03)
+    assert (found.fall, found.market_change) == pytest.approx((fall, everyone), abs=0.005)
+    assert found.neighbours == _range(neighbours)
     doubts = _doubts(found)
-    assert (Doubt.WHOLE_SECTOR in doubts) is (neighbours <= -0.25)
+    assert Doubt.WHOLE_SECTOR not in doubts
+    assert (Doubt.NEIGHBOURS_FELL in doubts) is (neighbours <= -0.25)
     # Bien plus que ses voisines : la cause inconnue porte alors ce chiffre.
-    assert doubts[Doubt.UNKNOWN_CAUSE] == (found.own_fall if own < -0.25 else None)
+    assert doubts[Doubt.UNKNOWN_CAUSE] == (pytest.approx(own, abs=0.03) if own < -0.25 else None)
+    assert found.fell_like_neighbours is (own >= -0.25)
 
 
 class TestChoice:
@@ -98,44 +135,58 @@ class TestChoice:
         steady = [_company(2 + n, _TOGETHER, 0.02) for n in range(NEIGHBOURS)]
         fallen = [_company(100 + n, _APART + n, -0.5) for n in range(30)]
         found = {i.company: i for i in find_ideas([subject, *fallen, *steady], TODAY).ideas}
-        assert found[str(_SUBJECT)].neighbours_change == pytest.approx(0.02, abs=0.005)
+        assert found[str(_SUBJECT)].neighbours == _range(0.02)
 
-    def test_the_days_after_the_high_change_nothing(self) -> None:
-        def shares(change: float) -> list[tuple[dict[date, float], tuple[()]]]:
-            return [
-                ({d: p.close for d, p in _prices(seed, 50 + n, change).items()}, ())
-                for n, seed in enumerate([_TOGETHER] * 15 + [_APART + n for n in range(15)])
-            ]
+    def test_those_that_only_moved_with_it_afterwards_are_not_either(self) -> None:
+        """Le hasard qui les lie commence après le plus haut : il ne doit rien choisir."""
+        own = _walk(1, 2, 10, -0.4)
+        before = [_walk(1, 3 + n, 20 + n, -0.1) for n in range(NEIGHBOURS)]
+        after = [_walk(50 + n, 2, 80 + n, -0.4) for n in range(NEIGHBOURS)]
+        assert measure_neighbours(own, [*after, *before], _HIGH_DAY, LAST_DAY) == _range(-0.1)
 
-        own, *others = shares(-0.4)
-        until = LAST_DAY
-        known = measure_neighbours(own, [*others, own], _HIGH_DAY, until)
-        # Les mêmes cours jusqu'au plus haut, et des suites qui s'opposent.
-        flipped = [
-            (
-                {d: p if d <= _HIGH_DAY else 200 - p for d, p in prices.items()},
-                jumps,
-            )
-            for prices, jumps in [*others, own]
-        ]
-        assert known == pytest.approx(-0.4, abs=0.005)
-        assert measure_neighbours(own, flipped, _HIGH_DAY, until) == pytest.approx(0.4, abs=0.01)
+    def test_the_one_in_the_middle_speaks_for_the_fifteen(self) -> None:
+        """Une voisine rachetée au triple ne doit pas cacher que les autres ont chuté."""
+        own = _share(_TOGETHER, 1, -0.4)
+        changes = [2.0] * 7 + [-0.3] * 8
+        others = [_share(_TOGETHER, 60 + n, change) for n, change in enumerate(changes)]
+        assert measure_neighbours(own, others, _HIGH_DAY, LAST_DAY) == _range(-0.3)
+
+    def test_the_three_ways_to_cut_the_year_all_count(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Avec une seule, le chiffre dépendrait du jour où la nuit tourne."""
+        own = _share(_TOGETHER, 1, -0.4)
+        others = [_share(_TOGETHER, 60 + n, -0.1 * (n % 3 + 1)) for n in range(3 * NEIGHBOURS)]
+        ranks = {id(prices): n for n, (prices, _) in enumerate(others)}
+
+        def link(_own: SharePrices, other: SharePrices, skipped: int) -> float:
+            return 0.9 if ranks[id(other[0])] % STEP_DAYS == skipped else 0.5
+
+        monkeypatch.setattr(find_neighbours, "_until", lambda share, _last: share)
+        monkeypatch.setattr(find_neighbours, "moves_together", link)
+        found = measure_neighbours(own, others, _HIGH_DAY, LAST_DAY)
+        assert found == _range(-0.3, -0.1)
+
+    def test_a_link_by_chance_is_not_a_neighbour(self) -> None:
+        """Parmi des milliers d'actions, quinze bougent toujours un peu comme elle."""
+        own = _walk(1, 1, 10, -0.4)
+        strangers = [_walk(100 + n, 1, 300 + n, -0.4) for n in range(80)]
+        assert measure_neighbours(own, strangers, _HIGH_DAY, LAST_DAY) is None
+        close = [_walk(1, 1, 500 + n, -0.4) for n in range(8)]
+        assert measure_neighbours(own, strangers + close, _HIGH_DAY, LAST_DAY) == _range(-0.4)
 
     def test_too_few_to_compare(self) -> None:
         """Avec quatorze actions, « la moitié » ne dirait plus la même chose : c'est inconnu."""
-        own = ({d: p.close for d, p in _prices(_TOGETHER, 1, -0.4).items()}, ())
+        own = _share(_TOGETHER, 1, -0.4)
         for count in (NEIGHBOURS - 1, NEIGHBOURS):
-            others = [
-                ({d: p.close for d, p in _prices(_TOGETHER, 60 + n, -0.3).items()}, ())
-                for n in range(count)
-            ]
+            others = [_share(_TOGETHER, 60 + n, -0.3) for n in range(count)]
             found = measure_neighbours(own, others, _HIGH_DAY, LAST_DAY)
             assert (found is None) is (count < NEIGHBOURS)
 
     def test_an_action_without_a_past_does_not_count(self) -> None:
         """Entrée en bourse après le plus haut : rien ne dit avec qui elle bougeait."""
-        own = ({d: p.close for d, p in _prices(_TOGETHER, 1, -0.4).items()}, ())
-        young = {d: p.close for d, p in _prices(_TOGETHER, 2, -0.4).items() if d >= _HIGH_DAY}
+        own = _share(_TOGETHER, 1, -0.4)
+        young = {d: price for d, price in _share(_TOGETHER, 2, -0.4)[0].items() if d >= _HIGH_DAY}
         assert measure_neighbours(own, [(young, ())] * 40, _HIGH_DAY, LAST_DAY) is None
 
 
@@ -145,14 +196,20 @@ class TestArguments:
     def test_the_code_of_the_business_is_used_without_neighbours(self) -> None:
         same = [candidate(str(n), n) for n in range(1, 7)]
         (first, *_) = find_ideas(same, TODAY).ideas
-        assert first.neighbours_change is None and first.own_fall is None
+        assert first.neighbours is None and not first.fell_like_neighbours
         sector = _doubts(first)[Doubt.WHOLE_SECTOR]
         assert sector is not None and sector <= -0.25
 
     def test_the_neighbours_win_over_the_code_of_the_business(self) -> None:
         """Le cas de MKSI : son code la range avec des métiers qui n'ont pas bougé."""
         found = _search(-0.54, -0.49, -0.03)
-        assert _doubts(found)[Doubt.WHOLE_SECTOR] == found.neighbours_change
+        assert found.neighbours is not None
+        assert _doubts(found)[Doubt.NEIGHBOURS_FELL] == found.neighbours.high
+        # Et si elles n'ont pas chuté, la baisse du métier ne dit plus rien.
+        history = quarters()
+        business = identify_business(history.quarters[0], "3674")
+        steady = find_doubts(history, business, -0.4, neighbours=ChangeRange(-0.3, -0.24))
+        assert not {Doubt.WHOLE_SECTOR, Doubt.NEIGHBOURS_FELL} & {a.doubt for a in steady}
 
     def test_abroad_the_unread_news_carry_the_figure(self) -> None:
         companies = [
@@ -163,8 +220,7 @@ class TestArguments:
             for n, change in enumerate([-0.5, *[0.0] * NEIGHBOURS], start=1)
         ]
         (found,) = find_ideas(companies, TODAY, {"EUR": 1.0}).ideas
-        assert found.own_fall == pytest.approx(-0.5, abs=0.01)
-        assert _doubts(found)[Doubt.UNREAD_NEWS] == found.own_fall
+        assert _doubts(found)[Doubt.UNREAD_NEWS] == pytest.approx(-0.5, abs=0.01)
         # Ce n'est toujours pas un argument précis : il dit ce qu'Iris ignore.
         assert not found.can_be_shown
 
@@ -178,3 +234,17 @@ class TestArguments:
         cause = Argument(Doubt.UNKNOWN_CAUSE, own if is_first else None)
         assert cause in found
         assert [a.doubt for a in found].count(Doubt.UNKNOWN_CAUSE) == 1
+
+    @pytest.mark.parametrize(
+        ("low", "high", "is_alone", "is_alike"),
+        [(-0.20, -0.10, True, False), (-0.50, -0.10, False, False), (-0.50, -0.40, False, True)],
+    )
+    def test_no_conclusion_when_the_measures_disagree(
+        self, low: float, high: float, is_alone: bool, is_alike: bool
+    ) -> None:
+        """À -50 %, ses voisines à -10 ou à -50 % disent le contraire l'une de l'autre."""
+        found = idea(price=50.0, neighbours=ChangeRange(low, high))
+        assert found.neighbours is not None
+        least = found.neighbours.compare(found.fall).high
+        assert (least < OWN_FALL) is is_alone
+        assert found.fell_like_neighbours is is_alike

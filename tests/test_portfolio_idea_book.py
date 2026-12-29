@@ -27,6 +27,7 @@ from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.idea import (
     Argument,
     Candidate,
+    ChangeRange,
     Doubt,
     Idea,
     IdeaBook,
@@ -92,9 +93,10 @@ def _with_forecast() -> Idea:
         actual_years=5,
         forecast=SalesForecast(120.0, 130.0, 100.0),
         market_change=-0.03,
-        neighbours_change=-0.28,
+        neighbours=ChangeRange(-0.36, -0.28),
         arguments=(
             Argument(Doubt.DEMANDING_PRICE, 0.21),
+            Argument(Doubt.NEIGHBOURS_FELL, -0.28),
             Argument(Doubt.GUIDED_SLOWDOWN, 0.3),
             Argument(Doubt.UNKNOWN_CAUSE),
         ),
@@ -476,7 +478,10 @@ class TestFile:
             ("next_accounts_expected", "bientôt"),
             ("needed_growth", -1.0),
             ("market_change", -1.0),
-            ("neighbours_change", -1.0),
+            ("neighbours", {"low": -1.0, "high": -0.3}),
+            ("neighbours", {"low": -0.3, "high": -0.4}),
+            ("neighbours", {"low": -0.3}),
+            ("neighbours", -0.3),
             # Les durées que la page sait dire : un, trois ou cinq ans.
             ("actual_years", None),
             ("actual_years", 4),
@@ -487,6 +492,7 @@ class TestFile:
             ("forecast", {"low": 120.0, "high": 130.0}),
             # Un argument sans les chiffres que cite sa phrase.
             ("arguments", [{"doubt": "still_high", "value": None}]),
+            ("arguments", [{"doubt": "neighbours_fell", "value": None}]),
             ("forecast", None),
             ("needed_growth", None),
         ],

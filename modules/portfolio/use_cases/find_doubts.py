@@ -12,7 +12,14 @@ from decimal import Decimal
 
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
-from modules.portfolio.entities.idea import Argument, Doubt, Market, SalesForecast
+from modules.portfolio.entities.idea import (
+    OWN_FALL,
+    Argument,
+    ChangeRange,
+    Doubt,
+    Market,
+    SalesForecast,
+)
 from modules.portfolio.entities.profile import FinancialProfile
 from modules.portfolio.entities.statement import (
     Amount,
@@ -38,8 +45,6 @@ _LEAST_WEIGHT = Decimal("0.2")
 _SECTOR_FALL = -0.25
 _HEAVY_DEBT = Decimal(3)
 _HALVES_IN_A_YEAR = 2
-# Un quart de moins que ses voisines : leur baisse ne suffit plus à expliquer la sienne.
-_OWN_FALL = -0.25
 # À moins de deux points d'écart, un simple arrondi passerait pour un ralentissement.
 _SLOWDOWN = 0.02
 # Codes SIC : mines et puits, raffinage, acier et autres métaux, redevances pétrolières.
@@ -57,6 +62,7 @@ def find_doubts(
     market: Market = Market.AMERICAN,
     *,
     sic: str = "",
+    neighbours: ChangeRange | None = None,
     own_fall: float | None = None,
     profile: FinancialProfile | None = None,
     forecast: SalesForecast | None = None,
@@ -67,11 +73,12 @@ def find_doubts(
     Args:
         history: Ses comptes. Elle a au moins un trimestre et celui d'un an plus tôt.
         business: Son métier.
-        sector_fall: Évolution de ses voisines, ou à défaut des actions du même métier. `None` si
-            elles sont trop peu.
+        sector_fall: Chute du milieu des actions du même métier, `None` si elles sont trop peu. Ne
+            sert que si ses voisines sont inconnues.
         market: Où ses comptes sont lus.
         sic: Code de son métier à la SEC, vide s'il est inconnu.
-        own_fall: Ce que l'action a perdu de plus que ses voisines, `None` si c'est inconnu.
+        neighbours: Évolution des actions qui bougeaient comme la sienne.
+        own_fall: Ce que l'action a perdu de plus qu'elles, au moins. `None` si c'est inconnu.
         profile: Sa fiche sur douze mois, avec ce que suppose son prix.
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
         year_change: Variation de l'action sur un an.
@@ -81,7 +88,7 @@ def find_doubts(
     """
     quarters = history.quarters
     cause = Doubt.UNREAD_NEWS if market is Market.WORLD else Doubt.UNKNOWN_CAUSE
-    fell_alone = own_fall is not None and own_fall < _OWN_FALL
+    fell_alone = own_fall is not None and own_fall < OWN_FALL
     found = (
         _demanding_price(profile),
         _guided_slowdown(forecast, quarters),
@@ -90,9 +97,7 @@ def find_doubts(
         _rebound(quarters),
         _outgrowing(Figure.RECEIVABLES, Doubt.UNPAID_SALES, quarters),
         _outgrowing(Figure.INVENTORY, Doubt.PILING_STOCKS, quarters),
-        Argument(Doubt.WHOLE_SECTOR, sector_fall)
-        if sector_fall is not None and sector_fall <= _SECTOR_FALL
-        else None,
+        _shared_fall(sector_fall, neighbours),
         # Une chute à part a sans doute une raison : c'est alors plus grave que ce qui suit.
         Argument(cause, own_fall) if fell_alone else None,
         _heavy_debt(history.trailing_years or history.years, business),
@@ -106,6 +111,14 @@ def find_doubts(
         else None,
     )
     return tuple(argument for argument in found if argument)
+
+
+def _shared_fall(sector_fall: float | None, neighbours: ChangeRange | None) -> Argument | None:
+    """D'autres actions ont-elles chuté aussi : ses voisines, ou à défaut celles de son métier ?"""
+    fall = sector_fall if neighbours is None else neighbours.high
+    if fall is None or fall > _SECTOR_FALL:
+        return None
+    return Argument(Doubt.WHOLE_SECTOR if neighbours is None else Doubt.NEIGHBOURS_FELL, fall)
 
 
 def _demanding_price(profile: FinancialProfile | None) -> Argument | None:

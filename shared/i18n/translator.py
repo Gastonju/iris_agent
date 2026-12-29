@@ -1640,7 +1640,6 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Qu'a fait l'action ?": "What has the share done?",
     "Toutes les sociétés": "All companies",
     "Ses voisines": "Its neighbours",
-    "Face à ses voisines : {change}": "Against its neighbours: {change}",
     (
         "Des ventes sous {amount} ({growth}) au prochain trimestre, le bas de sa propre prévision."
     ): "Sales below {amount} ({growth}) next quarter, the bottom of its own forecast.",
@@ -1652,7 +1651,10 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "opérationnelle est ce qui reste des ventes avant les intérêts et l'impôt ; l'argent "
         "libre, ce que laisse l'activité une fois ses équipements payés. « Toutes les sociétés » : "
         "l'action du milieu, parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du "
-        "milieu, parmi les quinze qui bougeaient le plus comme la sienne avant sa chute."
+        "milieu, parmi les quinze qui bougeaient le plus comme la sienne avant sa chute. Ces "
+        "quinze changent un peu selon la façon de les chercher, d'où deux chiffres. Dans ses "
+        "autres déclarations officielles, il peut y avoir un contrat perdu, un changement "
+        "d'auditeur ou des comptes en retard."
     ): (
         "“What does it cost”: for the share to return 9% a year at this price, the company's free "
         "cash, or failing that its earnings, would have to grow by that much every year, ten years "
@@ -1661,7 +1663,9 @@ _EN_TRANSLATIONS: dict[str, str] = {
         "unusual. The operating margin is what is left of sales before interest and tax; free cash "
         "is what the business leaves once its equipment is paid for. “All companies”: the share in "
         "the middle of all those Iris has read. “Its neighbours”: the share in the middle of the "
-        "fifteen that moved most like it before its fall."
+        "fifteen that moved most like it before its fall. These fifteen change a little with the "
+        "way they are looked for, hence two figures. Its other official filings may hold a lost "
+        "contract, a change of auditor or late accounts."
     ),
     "{amount} au trimestre fini le {day}": "{amount} in the quarter ended {day}",
     "{amount} au semestre fini le {day}": "{amount} in the half-year ended {day}",
@@ -1848,24 +1852,34 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Iris n'a lu aucune de ses annonces : la raison de la baisse y est peut-être écrite.": (
         "Iris has read none of its announcements: the reason for the fall may be written there."
     ),
-    "Ses comptes et son annonce de résultats ne disent pas pourquoi l'action a chuté.": (
-        "Its accounts and its earnings announcement do not say why the share price fell."
+    "Iris n'a pas trouvé la raison de la chute dans ses comptes, ni dans son annonce.": (
+        "Iris has not found the reason for the fall in its accounts or in its announcement."
     ),
     (
-        "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu {fall} "
-        "ou plus."
-    ): "The shares that used to move like it fell too: half of them have lost {fall} or more.",
+        "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu au moins "
+        "{fall}."
+    ): "The shares that used to move like it fell too: half of them have lost at least {fall}.",
     "La raison ne vient peut-être pas d'elle.": "The reason may not be the company itself.",
     (
-        "Elle a chuté bien plus que ses voisines : il y a sans doute une raison qu'Iris n'a pas "
-        "lue."
-    ): "It fell much more than its neighbours: there is probably a reason Iris has not read.",
-    "Pas vérifié : {what}.": "Not checked: {what}.",
-    "ses autres déclarations officielles (contrat perdu, changement d'auditeur, retard)": (
-        "its other official filings (lost contract, change of auditor, late accounts)"
+        "Elle a chuté bien plus que ses voisines, et finit au moins {share} plus bas : il y a sans "
+        "doute une raison qu'Iris n'a pas lue."
+    ): (
+        "It fell much more than its neighbours, and ends at least {share} lower: there is probably "
+        "a reason Iris has not read."
     ),
-    "ses commandes à livrer": "its order backlog",
-    "ses voisines": "its neighbours",
+    (
+        "Iris n'a pas lu ses autres déclarations officielles, ni trouvé l'évolution de ses "
+        "commandes sur un an."
+    ): (
+        "Iris has not read its other official filings, nor found how its orders have changed over "
+        "a year."
+    ),
+    "Iris n'a pas lu ses autres déclarations officielles.": (
+        "Iris has not read its other official filings."
+    ),
+    "Il n'a pas pu la comparer aux actions qui bougent comme elle.": (
+        "It could not compare it with the shares that move like it."
+    ),
     (
         "Il y a un argument de plus contre cette société, que cette version d'Iris ne sait pas "
         "lire. Mets Iris à jour."

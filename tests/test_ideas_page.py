@@ -17,6 +17,7 @@ from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import EconomyBook
 from modules.portfolio.entities.idea import (
     Argument,
+    ChangeRange,
     Doubt,
     Idea,
     IdeaBook,
@@ -150,9 +151,9 @@ class TestIdeaCard:
             "Environ 5 000 € échangés par jour en Europe",
             "Les arguments contre",
             "Toutes les sociétés du même métier baissent",
-            "Ses comptes et son annonce de résultats ne disent pas pourquoi l'action a chuté. Pas "
-            "vérifié : ses autres déclarations officielles (contrat perdu, changement d'auditeur, "
-            "retard), ses commandes à livrer, ses voisines.",
+            "La raison ne vient peut-être pas d'elle. Iris n'a pas lu ses autres déclarations "
+            "officielles, ni trouvé l'évolution de ses commandes sur un an. Il n'a pas pu la "
+            "comparer aux actions qui bougent comme elle.",
             "moins de 30 % au prochain trimestre. Comptes attendus vers le 4 février 2027, au plus "
             "tard le 30 mars 2027 environ.",
             "D'après ses comptes du 5 novembre 2026 et son annonce du 4 novembre 2026.",
@@ -256,7 +257,7 @@ class TestIdeaCard:
         arguments = (*(Argument(doubt, 0.3) for doubt in doubts), Argument(Doubt.UNKNOWN_CAUSE))
         said = shown_text(_page(make(ideas=(idea(arguments=arguments),))))
         assert "Sa dette est lourde" in said
-        assert "ne disent pas pourquoi l'action a chuté" not in said
+        assert "Iris n'a pas trouvé la raison" not in said
 
     @pytest.mark.parametrize("cause", [Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS])
     def test_a_falling_business_and_no_reason_found_are_one_argument(self, cause: Doubt) -> None:
@@ -273,40 +274,71 @@ class TestIdeaCard:
         said = arguments_against(told)
         assert len(said) == 4
         assert "du même métier" in said[2]
-        assert ("ne disent pas pourquoi" in said[2]) is (cause is Doubt.UNKNOWN_CAUSE)
+        assert ("autres déclarations" in said[2]) is (cause is Doubt.UNKNOWN_CAUSE)
         assert ("Iris n'a lu aucune" in said[2]) is (cause is Doubt.UNREAD_NEWS)
         assert "37" in said[3]
 
     def test_a_fall_shared_with_its_neighbours(self, make: Make) -> None:
         shared = idea(
             price=44.0,
-            neighbours_change=-0.51,
+            neighbours=ChangeRange(-0.53, -0.51),
             market_change=-0.03,
-            arguments=(Argument(Doubt.WHOLE_SECTOR, -0.51), Argument(Doubt.UNKNOWN_CAUSE)),
+            arguments=(Argument(Doubt.NEIGHBOURS_FELL, -0.51), Argument(Doubt.UNKNOWN_CAUSE)),
         )
-        said = shown_text(_page(make(ideas=(shared,))))
-        assert "Cette action\n−56 %\nSes voisines\n−51 %\nToutes les sociétés\n−3 %\n" in said
-        assert "Face à ses voisines : −10 %" in said
+        page = _page(make(ideas=(shared,)))
+        said = shown_text(page)
+        assert "Cette action\n−56 %\nSes voisines\n−53 à −51 %\nToutes les sociétés\n−3 %" in said
+        # La barre s'arrête entre les deux bouts : 52 sur 56.
+        drawn = [round(bar._share, 2) for bar in page.findChildren(Bar)]
+        together = [drawn[rank : rank + 3] for rank in range(len(drawn))]
+        assert [1.0, round(52 / 56, 2), round(3 / 56, 2)] in together
         (only,) = arguments_against(shared)
-        assert only.startswith("Les actions qui bougeaient comme la sienne ont chuté aussi")
-        assert "La raison ne vient peut-être pas d'elle." in only
-        assert "bien plus que ses voisines" not in only and "même métier" not in only
-        # Ses voisines sont connues : elles ne sont plus dans ce qui reste à vérifier.
-        assert only.endswith("retard), ses commandes à livrer.")
+        assert only.replace("\u202f", " ") == (
+            "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu au "
+            "moins 51 %. La raison ne vient peut-être pas d'elle. Iris n'a pas lu ses autres "
+            "déclarations officielles, ni trouvé l'évolution de ses commandes sur un an."
+        )
 
     @pytest.mark.parametrize("cause", [Doubt.UNKNOWN_CAUSE, Doubt.UNREAD_NEWS])
-    @pytest.mark.parametrize("neighbours", [-0.28, 0.02])
-    def test_a_fall_of_its_own_probably_has_a_reason(self, cause: Doubt, neighbours: float) -> None:
+    @pytest.mark.parametrize("least", [-0.28, 0.02])
+    def test_a_fall_of_its_own_probably_has_a_reason(self, cause: Doubt, least: float) -> None:
         """« La raison ne vient peut-être pas d'elle » dirait alors le contraire."""
-        alone = idea(price=51.0, neighbours_change=neighbours, backlog_growth=0.9)
-        sector = (Argument(Doubt.WHOLE_SECTOR, neighbours),) if neighbours < 0 else ()
-        alone = replace(alone, arguments=(*sector, Argument(cause, alone.own_fall)))
+        alone = idea(price=51.0, neighbours=ChangeRange(least - 0.02, least), backlog_growth=0.9)
+        others = (Argument(Doubt.NEIGHBOURS_FELL, least),) if least < 0 else ()
+        alone = replace(alone, arguments=(*others, Argument(cause, -0.27)))
         (only,) = arguments_against(alone)
-        assert "Elle a chuté bien plus que ses voisines : il y a sans doute une raison" in only
+        assert (
+            "Elle a chuté bien plus que ses voisines, et finit au moins 27 % plus bas : il y a "
+            "sans doute une raison qu'Iris n'a pas lue."
+        ) in only.replace("\u202f", " ")
         assert "ne vient peut-être pas d'elle" not in only
-        assert "ne disent pas pourquoi" not in only and "ses commandes" not in only
-        assert ("la moitié ont perdu 28" in only) is bool(sector)
-        assert ("Pas vérifié : " in only) is (cause is Doubt.UNKNOWN_CAUSE)
+        assert "Iris n'a pas trouvé" not in only and "ses commandes" not in only
+        assert ("la moitié ont perdu au moins 28" in only) is bool(others)
+        assert ("autres déclarations" in only) is (cause is Doubt.UNKNOWN_CAUSE)
+
+    def test_nothing_is_concluded_when_the_measures_disagree(self) -> None:
+        """À -50 %, ses voisines à -30 ou à -50 % : une chute à part, ou la même ?"""
+        torn = idea(
+            price=50.0,
+            neighbours=ChangeRange(-0.5, -0.3),
+            arguments=(Argument(Doubt.NEIGHBOURS_FELL, -0.3), Argument(Doubt.UNKNOWN_CAUSE)),
+        )
+        (only,) = arguments_against(torn)
+        assert "ne vient peut-être pas d'elle" not in only
+        assert "bien plus que ses voisines" not in only
+
+    def test_what_could_not_be_checked_is_named(self) -> None:
+        alone = (Argument(Doubt.UNKNOWN_CAUSE),)
+        base = "Iris n'a pas trouvé la raison de la chute dans ses comptes, ni dans son annonce. "
+        unread = "Iris n'a pas lu ses autres déclarations officielles"
+        known = ChangeRange(-0.1, -0.1)
+        assert arguments_against(idea(arguments=alone, neighbours=known, backlog_growth=0.2)) == [
+            f"{base}{unread}."
+        ]
+        assert arguments_against(idea(arguments=alone)) == [
+            f"{base}{unread}, ni trouvé l'évolution de ses commandes sur un an. Il n'a pas pu la "
+            "comparer aux actions qui bougent comme elle."
+        ]
 
     def test_the_bars_of_the_four_questions_stay_side_by_side(self, make: Make) -> None:
         """Une ligne de plus au-dessus d'un seul dessin le décalerait des autres."""
@@ -362,7 +394,7 @@ class TestIdeaCard:
         arguments = (Argument(Doubt.UNPAID_SALES, 1.47), Argument(Doubt.UNKNOWN_CAUSE))
         said = shown_text(_page(make(ideas=(idea(arguments=arguments),))))
         assert "monte plus vite que ses ventes : +147 % sur un an" in said
-        assert said.index("Ce que ses clients") < said.index("ne disent pas pourquoi l'action")
+        assert said.index("Ce que ses clients") < said.index("Iris n'a pas trouvé la raison")
 
     def test_orders_and_forecast_are_shown_when_known(self, make: Make) -> None:
         said = shown_text(_page(make(ideas=(idea(backlog_growth=0.572, guidance_raised=True),))))
@@ -545,6 +577,7 @@ class TestIdeaFromAbroad:
         (Argument(Doubt.REBOUND, -0.05), "il y a deux ans : −5 % depuis."),
         (Argument(Doubt.PILING_STOCKS, 3.237), "+324 % sur un an."),
         (Argument(Doubt.WHOLE_SECTOR, -0.31), "la moitié ont perdu 31 % ou plus."),
+        (Argument(Doubt.NEIGHBOURS_FELL, -0.31), "la moitié ont perdu au moins 31 %."),
         (Argument(Doubt.HEAVY_DEBT, 4.25), "il faudrait 4,2 ans de résultats"),
         (Argument(Doubt.HEAVY_DEBT), "aucun résultat pour les rembourser."),
         (

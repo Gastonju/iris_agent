@@ -19,6 +19,7 @@ from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.idea import (
     Announcement,
     Candidate,
+    ChangeRange,
     Idea,
     IdeaSearch,
     Listing,
@@ -26,7 +27,6 @@ from modules.portfolio.entities.idea import (
     Obstacle,
     Region,
     SearchSteps,
-    compare_changes,
 )
 from modules.portfolio.entities.metric import Metric
 from modules.portfolio.entities.price_story import Method
@@ -46,6 +46,7 @@ from modules.portfolio.use_cases.find_obstacles import (
     measure_quarter,
 )
 from modules.portfolio.use_cases.follow_prices import (
+    SAME_BET,
     Decline,
     SharePrices,
     measure_decline,
@@ -74,7 +75,6 @@ _SECTOR_DIGITS = 3
 _FEWEST_NEIGHBOURS = 5
 # En dessous, l'action du milieu ne dit rien de l'ensemble de la bourse.
 _FEWEST_COMPANIES = 50
-_SAME_BET = 0.4
 _YEAR_DAYS = 365
 
 
@@ -175,7 +175,7 @@ def find_ideas(
                         today,
                         falls.get(_sector(case.candidate)),
                         _usual_change(known, decline.high_day, decline.day),
-                        _neighbours_change(case, known),
+                        _neighbours(case, known),
                         _read_company(case.candidate, today, quote_rates),
                     )
                 )
@@ -306,7 +306,7 @@ def _usual_change(companies: Sequence[_Priced], since: date, until: date) -> flo
     return statistics.median(gains) if len(gains) >= _FEWEST_COMPANIES else None
 
 
-def _neighbours_change(case: _Case, companies: Iterable[_Priced]) -> float | None:
+def _neighbours(case: _Case, companies: Iterable[_Priced]) -> ChangeRange | None:
     """Ce qu'ont fait les actions qui bougeaient comme la sienne, depuis son plus haut."""
     company, decline = case.candidate.company, case.decline
     others = (other.prices for other in companies if other.candidate.company != company)
@@ -343,7 +343,7 @@ def _same_bets(cases: Sequence[_Case]) -> dict[str, tuple[str, ...]]:
     for index, one in enumerate(cases):
         for other in cases[:index]:
             link = moves_together(one.prices, other.prices)
-            if link is None or link > _SAME_BET:
+            if link is None or link > SAME_BET:
                 together[one.candidate.company].append(other.candidate.company)
                 together[other.candidate.company].append(one.candidate.company)
     return {company: tuple(sorted(others)) for company, others in together.items()}
@@ -354,7 +354,7 @@ def _describe(
     today: date,
     sector_fall: float | None,
     market_change: float | None,
-    neighbours_change: float | None,
+    neighbours: ChangeRange | None,
     profile: FinancialProfile | None,
 ) -> Idea:
     """Fige tout ce qui sera montré.
@@ -378,10 +378,6 @@ def _describe(
     whole_year = _figures(profile.metrics if profile else ())
     of_period = _figures(profile.quarter_metrics if profile else ())
     price = profile.expectation if profile else None
-    own_fall = None
-    if neighbours_change is not None:
-        sector_fall = neighbours_change
-        own_fall = compare_changes(case.decline.fall, neighbours_change)
     # Lue à part : elle reste connue quand le prix ne se lit pas.
     done = past_growth({m.definition.id: m for m in profile.metrics}) if profile else None
     return Idea(
@@ -416,7 +412,8 @@ def _describe(
             sector_fall,
             candidate.market,
             sic=candidate.sic,
-            own_fall=own_fall,
+            neighbours=neighbours,
+            own_fall=neighbours.compare(case.decline.fall).high if neighbours else None,
             profile=profile,
             forecast=forecast,
             year_change=year_change,
@@ -436,7 +433,7 @@ def _describe(
         actual_years=done[1] if done else None,
         forecast=forecast,
         market_change=market_change,
-        neighbours_change=neighbours_change,
+        neighbours=neighbours,
     )
 
 
