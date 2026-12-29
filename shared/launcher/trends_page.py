@@ -503,7 +503,8 @@ class TrendsPage(QWidget):
         strongest = caveat_text(trend.caveats[0], trend, world, SHORT_CAVEATS)
         texts.addWidget(make_paragraph(strongest, theme.amber_dark, size=12))
         month = trend.gains.month or 0.0
-        bar = Bar(theme, month, largest, theme.chart[3 if month < 0 else 0], is_signed=True)
+        color = theme.chart[3 if month < 0 else 0]
+        bar = Bar(theme, month, largest, color, is_signed=True, has_track=False)
         bar.setFixedWidth(_BAR_PX)
         row.addWidget(bar)
         self._add_figures(row, trend.gains)

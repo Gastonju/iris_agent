@@ -157,9 +157,9 @@ def test_an_empty_cell_leaves_the_week_before(read: Read) -> None:
     assert found.oil_emergency == Storage(_LAST, -0.4)
 
 
-@pytest.mark.parametrize(("days", "is_read"), [(16, True), (17, False)])
+@pytest.mark.parametrize(("days", "is_read"), [(20, True), (21, False)])
 def test_a_workbook_that_no_longer_changes_is_refused(read: Read, days: int, is_read: bool) -> None:
-    """Seize jours après, l'agence aurait dû publier la suite : sa source est en panne."""
+    """Vingt jours après, même en sautant une semaine, l'agence aurait dû publier la suite."""
     content, today = _workbook(_rows(_columns())), _LAST + timedelta(days=days)
     if is_read:
         assert read(content, today).oil == Storage(_LAST, 0.05)

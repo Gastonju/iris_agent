@@ -3317,6 +3317,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Au {day}": "As of {day}",
     "Relevé du {day}": "Count of {day}",
     "Iris n'a rien reçu de plus récent.": "Iris has received nothing newer.",
+    "{day}, rien de plus récent": "{day}, nothing newer",
     "Jamais aussi acheteurs depuis trois ans.": "Never bought this much in three years.",
     "Jamais aussi peu acheteurs depuis trois ans.": "Never bought this little in three years.",
     "« Un mois » va du {start} au {end}.": '"One month" runs from {start} to {end}.',

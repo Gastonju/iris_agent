@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from modules.portfolio.entities.currency import Currency
 from modules.portfolio.entities.economy import (
@@ -297,17 +297,29 @@ class TestEnergy:
         assert f"{STORAGE_LABELS['oil']}\n25 décembre 2026\n" in said
         assert "Au 18 décembre 2026" not in said
 
-    @pytest.mark.parametrize("newer", [STORAGE_DAY, date(2026, 12, 25)])
     @pytest.mark.parametrize(
-        ("today", "is_late"), [(date(2027, 1, 3), False), (date(2027, 1, 4), True)]
+        ("today", "is_late"), [(date(2027, 1, 7), False), (date(2027, 1, 8), True)]
     )
-    def test_an_old_week_is_pointed_out(
-        self, make: Make, newer: date, today: date, is_late: bool
-    ) -> None:
-        book = EconomyBook(gas=Storage(STORAGE_DAY, 0.1), oil=Storage(newer, 0.1))
-        said = shown_text(_page(make(book), today))
+    def test_an_old_week_is_pointed_out(self, make: Make, today: date, is_late: bool) -> None:
+        week = Storage(STORAGE_DAY, 0.1)
+        said = shown_text(_page(make(EconomyBook(gas=week, oil=week)), today))
         late = "Au 18 décembre 2026. Iris n'a rien reçu de plus récent."
         assert (late in said) is is_late
+
+    def test_only_what_is_late_is_pointed_out(self, make: Make) -> None:
+        """Le gaz et le pétrole viennent de deux fichiers : l'un peut s'arrêter sans l'autre."""
+        newer, older = Storage(date(2026, 12, 25), 0.1), Storage(STORAGE_DAY, 0.1)
+        book = EconomyBook(gas=newer, oil=older, oil_emergency=older)
+        page = _page(make(book), date(2027, 1, 8))
+        said = shown_text(page)
+        assert f"{STORAGE_LABELS['gas']}\n25 décembre 2026\n" in said
+        late = "18 décembre 2026, rien de plus récent"
+        for name in ("oil", "oil_emergency"):
+            assert f"{STORAGE_LABELS[name]}\n{late}\n" in said
+        assert "Iris n'a rien reçu de plus récent" not in said
+        styles = [label.styleSheet() for label in page.findChildren(QLabel) if label.text() == late]
+        assert len(styles) == 2
+        assert all(theme_manager.current.amber_dark in style for style in styles)
 
     def test_in_english(self, make: Make) -> None:
         translator.set_language("en")

@@ -18,9 +18,9 @@ HOST = "ir.eia.gov"
 _URL = f"https://{HOST}/ngs/wngsr.json"
 _MAX_BYTES = 1_000_000
 _WHOLE_COUNTRY = "total lower 48 states"
-# Un relevé sort cinq ou six jours après, un peu plus avec une fête. Passé seize jours, le suivant
-# manque : la source est en panne.
-_OLDEST = timedelta(days=16)
+# Un relevé par semaine, publié cinq ou six jours après. Passé vingt jours, il en manque un même si
+# l'agence en a sauté un, comme en juin 2022 : la source est en panne.
+_OLDEST = timedelta(days=20)
 # Hors de ces bornes, la source a sans doute changé d'unité, ou perdu un chiffre. Le plus grand
 # écart du pétrole depuis 1987 : 43,5 % de moins, pour la réserve de l'État.
 _LOWEST_GAP, _HIGHEST_GAP = -0.8, 1.0

@@ -398,10 +398,11 @@ class TestGas:
     @pytest.mark.parametrize(
         ("week", "said"),
         [
-            (("2026-12-09", 3_150), "gaz : relevé daté du 2026-12-09"),
+            (("2026-12-05", 3_150), "gaz : relevé daté du 2026-12-05"),
             (("2026-12-27", 3_150), "gaz : relevé daté du 2026-12-27"),
-            (("2026-12-18", 315), "gaz : réserve impossible"),
-            (("2026-12-18", 31_500), "gaz : réserve impossible"),
+            # 80 % de moins et le double passent encore.
+            (("2026-12-18", 597), "gaz : réserve impossible"),
+            (("2026-12-18", 6_003), "gaz : réserve impossible"),
         ],
     )
     def test_a_reading_out_of_date_or_out_of_scale_is_refused(
@@ -410,6 +411,20 @@ class TestGas:
         monkeypatch.setattr(gas_storage, "download", _site({"ngs": _gas(weeks=[week])}))
         with pytest.raises(ValueError, match=said):
             gas_storage.read_gas_storage(TODAY, report)
+
+    @pytest.mark.parametrize(
+        ("week", "expected"),
+        [
+            (("2026-12-06", 3_150), Storage(date(2026, 12, 6), 0.05)),
+            (("2026-12-18", 600), Storage(date(2026, 12, 18), -0.8)),
+            (("2026-12-18", 6_000), Storage(date(2026, 12, 18), 1.0)),
+        ],
+    )
+    def test_a_late_or_unusual_reading_still_counts(
+        self, monkeypatch: pytest.MonkeyPatch, report: SourceReport, week: Any, expected: Storage
+    ) -> None:
+        monkeypatch.setattr(gas_storage, "download", _site({"ngs": _gas(weeks=[week])}))
+        assert gas_storage.read_gas_storage(TODAY, report) == expected
 
     @pytest.mark.parametrize(
         "text", ["{}", '{"series": []}', _gas(usual=0), _gas(usual=None), _gas(weeks=())]

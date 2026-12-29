@@ -56,8 +56,9 @@ _USUAL = "usual"
 _MAIN_PLACES = ("EA", "US")
 # Au-delà, un chiffre qui sort chaque jour, ou deux fois par semaine, n'est plus le dernier.
 _OLD_RATES, _OLD_BETS = timedelta(days=7), timedelta(days=10)
-# Une réserve est relevée chaque semaine, et publiée cinq ou six jours après, plus avec une fête.
-_OLD_STORAGES = timedelta(days=16)
+# Une réserve est relevée chaque semaine et publiée cinq ou six jours après. L'agence peut en sauter
+# une : au-delà, Iris aurait dû recevoir la suivante.
+_OLD_STORAGES = timedelta(days=20)
 # Écart qui remplit une barre : toujours le même, pour comparer d'une semaine à l'autre. La réserve
 # de l'État n'est jamais descendue plus bas que 44 % de moins.
 _FULL_GAP = 0.5
@@ -433,20 +434,24 @@ class EconomyPage(QWidget):
             note=tr("Comparée à la moyenne des cinq années d'avant, à la même date."),
         )
         days = {storage.day for storage in storages.values()}
-        bars = [
-            RankedBar(
-                tr(STORAGE_LABELS[name]),
-                storage.from_usual,
-                percent(storage.from_usual, signed=True, decimals=1),
-                long_date(storage.day) if len(days) > 1 else "",
+        bars = []
+        for name, storage in storages.items():
+            is_old = self._is_old(storage.day, _OLD_STORAGES)
+            note = tr("{day}, rien de plus récent") if is_old else "{day}"
+            bars.append(
+                RankedBar(
+                    tr(STORAGE_LABELS[name]),
+                    storage.from_usual,
+                    percent(storage.from_usual, signed=True, decimals=1),
+                    note=note.format(day=long_date(storage.day)) if len(days) > 1 else "",
+                    note_color=theme.amber_dark if is_old else "",
+                )
             )
-            for name, storage in storages.items()
-        ]
         layout.addWidget(make_ranked_bars(theme, bars, is_signed=True, largest=_FULL_GAP))
-        oldest = min(days)
-        if len(days) == 1 or self._is_old(oldest, _OLD_STORAGES):
-            text = tr("Au {day}").format(day=long_date(oldest))
-            layout.addWidget(self._dated(text, oldest, _OLD_STORAGES))
+        if len(days) == 1:
+            (day,) = days
+            text = tr("Au {day}").format(day=long_date(day))
+            layout.addWidget(self._dated(text, day, _OLD_STORAGES))
         layout.addStretch(1)
         return card
 
