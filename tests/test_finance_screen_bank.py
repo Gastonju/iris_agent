@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -19,6 +19,7 @@ from modules.finance_tracker.entities.bank_statement import (
 )
 from modules.finance_tracker.entities.operation import Account
 from shared.bookkeeping import ConnectedBank, PartChoice
+from shared.i18n import DEFAULT_LANGUAGE, translator
 from shared.launcher import finance_accounts, finance_connection, finance_screen
 from shared.launcher.finance_page import breakable
 from shared.launcher.finance_screen import FinanceScreen
@@ -55,12 +56,15 @@ from tests._portfolio import pick, shown_button, shown_text
 _COUNTRY, _NAME = "Pays de ta banque", "Nom de ta banque"
 _ADDRESS = "Adresse de la dernière page"
 _KEYLESS = "Iris ne te demande jamais l'accès à ta banque."
-_NOTICE = "Ta banque attend une réponse"
+_NOTICE = "Iris a besoin de toi pour ta banque"
+_ANOTHER = "Connecter une autre banque"
 
 
 @pytest.fixture(autouse=True)
-def _application(qt_app: QApplication) -> None:
+def _in_french(qt_app: QApplication) -> Iterator[None]:
     del qt_app
+    yield
+    translator.set_language(DEFAULT_LANGUAGE)
 
 
 def _new_person() -> FakeFinance:
@@ -161,7 +165,7 @@ class TestBeforeConnecting:
         screen, _finance, _connection = _open(connected(), is_allowed=False)
         assert _button(screen, "Déconnecter : Banque des Dunes").isEnabled()
         assert "J'accepte" in button_texts(screen)
-        assert "Connecter une autre banque" not in shown_text(screen)
+        assert _ANOTHER not in shown_text(screen)
 
 
 # ─── Se connecter ─────────────────────────────────────────────────────────────
@@ -243,6 +247,31 @@ class TestConnecting:
         connection.answer(problem=problem)
         assert BANK_PROBLEM_TEXTS[problem] in shown_text(screen)
 
+    @pytest.mark.parametrize("problem", ["unreachable", "service_down"])
+    def test_a_service_that_did_not_answer_is_asked_again(self, problem: str) -> None:
+        screen, finance, connection = _open()
+        assert "Réessayer" not in button_texts(screen)
+        pick(screen, _COUNTRY, "Estonie")
+        connection.answer(step="idle", problem=problem)
+        _press(screen, "Réessayer")
+        # Le pays est encore le bon.
+        assert finance.asked == [("look_up", "EE")] * 2
+
+    def test_only_the_list_of_banks_is_asked_again(self) -> None:
+        screen, _finance, connection = _open(connected())
+        connection.answer(country="EE", problem="not_closed")
+        assert "Réessayer" not in button_texts(screen)
+        # Sa banque est encore là : la personne la choisit à nouveau.
+        connection.answer(problem="unreachable", banks=("Banque des Dunes",))
+        assert "Réessayer" not in button_texts(screen)
+
+    @pytest.mark.parametrize("step", ["asking", "waiting", "reading"])
+    def test_another_bank_waits_until_this_one_is_done(self, step: str) -> None:
+        screen, _finance, connection = _open(connected())
+        assert _ANOTHER in shown_text(screen)
+        connection.answer(step=step)
+        assert _ANOTHER not in shown_text(screen)
+
 
 # ─── Une banque connectée ─────────────────────────────────────────────────────
 
@@ -253,9 +282,9 @@ class TestConnected:
     def test_what_is_known(self) -> None:
         screen, finance, _connection = _open(connected())
         said = shown_text(screen)
-        assert "Banque des Dunes" in said and "Connecter une autre banque" in said
+        assert "Banque des Dunes" in said.splitlines() and _ANOTHER in said
         assert "dernière lecture : 28 décembre 2026 à 21:05" in said
-        assert "accord jusqu'au 26 juin 2027" in said
+        assert "Iris peut lire jusqu'au 26 juin 2027" in said
         assert "Prochaine lecture possible" not in said and "Vérifier" not in button_texts(screen)
         QTest.mouseClick(
             _button(screen, "Mettre à jour : Banque des Dunes"), Qt.MouseButton.LeftButton
@@ -283,9 +312,9 @@ class TestConnected:
     @pytest.mark.parametrize(
         ("accounts", "lines", "text"),
         [
-            (1, 0, "1 compte à ranger dans Iris"),
+            (1, 0, "1 nouveau compte à ajouter"),
             (0, 2, "2 opérations à vérifier"),
-            (2, 1, "2 comptes à ranger dans Iris · 1 opération à vérifier"),
+            (2, 1, "2 nouveaux comptes à ajouter · 1 opération à vérifier"),
         ],
     )
     def test_what_iris_did_not_file(self, accounts: int, lines: int, text: str) -> None:
@@ -293,6 +322,53 @@ class TestConnected:
         assert text in shown_text(screen).splitlines()
         QTest.mouseClick(_button(screen, "Vérifier : Banque des Dunes"), Qt.MouseButton.LeftButton)
         assert finance.asked == [("check", "link")]
+
+    def test_a_first_reading_is_checked_before_iris_is_closed(self) -> None:
+        """La banque ne donne tout l'historique que juste après l'accord."""
+        advice = (
+            "Fais-le avant de fermer Iris : ta banque ne redonnera peut-être pas les opérations "
+            "les plus anciennes."
+        )
+        for bank, is_said in ((connected(new_accounts=1), True), (connected(to_check=3), False)):
+            assert (advice in shown_text(_open(bank)[0])) is is_said
+
+    def test_two_banks_of_the_same_name_are_told_apart(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[str] = []
+        monkeypatch.setattr(
+            finance_connection, "confirm", lambda *texts, **_: asked.append(str(texts[2]))
+        )
+        screen, finance, _connection = _open(connected(), connected(key="other", country="BE"))
+        said = shown_text(screen).splitlines()
+        assert "Banque des Dunes (France)" in said and "Banque des Dunes (Belgique)" in said
+        for action in ("Mettre à jour", "Déconnecter"):
+            button = _button(screen, f"{action} : Banque des Dunes (Belgique)")
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        assert finance.asked == [("refresh", "other")]
+        assert "chez Banque des Dunes (Belgique)." in asked[0]
+
+    @pytest.mark.parametrize(
+        ("bank", "text"),
+        [
+            (connected(until=TODAY), "Iris peut lire jusqu'au 29 décembre 2026"),
+            (
+                connected(until=TODAY - timedelta(days=1)),
+                "Iris pouvait lire jusqu'au 28 décembre 2026",
+            ),
+            (
+                connected(until=TODAY, problem="expired"),
+                "Iris pouvait lire jusqu'au 29 décembre 2026",
+            ),
+            # Retiré chez la banque, des mois avant sa fin.
+            (connected(problem="expired"), "Iris ne peut plus lire"),
+        ],
+    )
+    def test_an_agreement_that_is_over_is_told_in_the_past(
+        self, bank: ConnectedBank, text: str
+    ) -> None:
+        said = shown_text(_open(bank)[0]).splitlines()
+        assert f"dernière lecture : 28 décembre 2026 à 21:05 · {text}" in said
 
     @pytest.mark.parametrize(
         ("bank", "is_asked"),
@@ -391,6 +467,20 @@ class TestNotice:
         shown_button(screen, "Voir").click()
         settle()
         assert BANK_TITLE in shown_text(screen)
+
+    def test_two_banks_of_the_same_name_both_say_what_waits(self) -> None:
+        finance = two_months()
+        belgian = connected(key="other", country="BE", to_check=2)
+        FakeConnection(finance, connected(new_accounts=1), belgian)
+        said = shown_text(open_screen(finance))
+        assert "Banque des Dunes (France) : 1 nouveau compte à ajouter" in said
+        assert "Banque des Dunes (Belgique) : 2 opérations à vérifier" in said
+
+    def test_a_name_is_followed_by_an_english_colon_in_english(self) -> None:
+        translator.set_language("en")
+        finance = two_months()
+        FakeConnection(finance, connected(new_accounts=1))
+        assert "Banque des Dunes: 1 new account to add" in shown_text(open_screen(finance))
 
     def test_nothing_to_say(self) -> None:
         finance = two_months()

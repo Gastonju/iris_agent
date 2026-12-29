@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 from functools import partial
 
@@ -50,12 +51,19 @@ _COUNTRIES = (
 )
 _IDLE, _ASKING, _WAITING = "idle", "asking", "waiting"
 _EXPIRED = "expired"
+# La liste des banques d'un pays n'est pas venue : la redemander peut suffire.
+_NO_ANSWER = ("unreachable", "service_down")
 # Un pays a parfois plus de cent banques : les premières qui conviennent, puis un nom à taper.
 _BANKS_SHOWN = 8
 _RENEW_BEFORE = timedelta(days=7)
 _NAME_PX, _ADDRESS_PX = 260, 420
 _LONGEST_NAME, _LONGEST_ADDRESS = 60, 2_000
 _RENEW = "Renouvelle ton accord pour qu'Iris continue à lire tes comptes."
+# Elle ne donne tout l'historique que juste après l'accord, et Iris n'enregistre rien sans réponse.
+_BEFORE_CLOSING = (
+    "Fais-le avant de fermer Iris : ta banque ne redonnera peut-être pas les opérations les plus "
+    "anciennes."
+)
 _WHAT_TO_DO = (
     "Donne ton accord sur la page de ta banque, qui vient de s'ouvrir dans ton navigateur. À la "
     "fin, il arrive sur une page qui ne s'affiche pas : c'est normal. Copie son adresse, tout en "
@@ -74,13 +82,16 @@ def build_bank_card(theme: Theme, connection: BankControls, today: date) -> QWid
     is_allowed = connection.is_allowed
     note = tr("Iris relit tes comptes deux fois par jour, tant qu'il est ouvert.")
     card, layout = make_chart_card(theme, tr(BANK_TITLE), note=note if is_allowed else "")
+    names = _names(connection.links)
     for bank in connection.links:
         layout.addWidget(make_line(theme))
-        layout.addWidget(_BankRow(theme, connection, bank, today))
+        layout.addWidget(_BankRow(theme, connection, bank, names[bank.key], today))
     if connection.links and is_allowed:
         layout.addWidget(make_line(theme))
-        text = tr("Connecter une autre banque")
-        layout.addWidget(make_label(text, color=theme.slate_900, size=13, bold=True))
+        # Pas au-dessus d'un accord en cours : c'est peut-être celui d'une banque déjà connectée.
+        if connection.step == _IDLE:
+            text = tr("Connecter une autre banque")
+            layout.addWidget(make_label(text, color=theme.slate_900, size=13, bold=True))
     if connection.problem:
         layout.addWidget(make_paragraph(tr(BANK_PROBLEM_TEXTS[connection.problem]), theme.red))
     if not is_allowed:
@@ -107,23 +118,32 @@ def build_bank_notice(
         today: Date du jour.
         on_open: Montre `build_bank_card`, où elle peut répondre.
     """
-    texts = {
-        bank.name: _waiting_text(bank) or (tr(_RENEW) if _is_ending(bank, today) else "")
-        for bank in connection.links
-    }
-    lines = [f"{name} : {text}" for name, text in texts.items() if text]
+    names, lines = _names(connection.links), []
+    for bank in connection.links:
+        if text := _waiting_text(bank) or (tr(_RENEW) if _is_ending(bank, today) else ""):
+            lines.append(tr("{name} : {state}").format(name=names[bank.key], state=text))
     if not lines:
         return None
     see = quiet_button(theme, tr("Voir"))
     see.clicked.connect(lambda: on_open())
-    return build_message_card(theme, tr("Ta banque attend une réponse"), "\n".join(lines), see)
+    title = tr("Iris a besoin de toi pour ta banque")
+    return build_message_card(theme, title, "\n".join(lines), see)
+
+
+def _names(links: Sequence[ConnectedBank]) -> dict[str, str]:
+    """Le nom de chaque connexion : celui de la banque, et son pays si une autre a le même."""
+    alike = Counter(bank.name for bank in links)
+    return {
+        bank.key: f"{bank.name} ({country_of(bank.country)})" if alike[bank.name] > 1 else bank.name
+        for bank in links
+    }
 
 
 def _waiting_text(bank: ConnectedBank) -> str:
     """Ce que la banque a donné et qu'Iris n'a pas rangé seul. Vide s'il ne reste rien."""
     accounts, lines = bank.new_accounts, bank.to_check
     texts = [
-        counted(accounts, "{n} compte à ranger dans Iris", "{n} comptes à ranger dans Iris")
+        counted(accounts, "{n} nouveau compte à ajouter", "{n} nouveaux comptes à ajouter")
         if accounts
         else "",
         counted(lines, "{n} opération à vérifier", "{n} opérations à vérifier") if lines else "",
@@ -134,6 +154,16 @@ def _waiting_text(bank: ConnectedBank) -> str:
 def _is_ending(bank: ConnectedBank, today: date) -> bool:
     """Vrai si l'accord de la personne est fini, ou finit bientôt."""
     return bank.problem == _EXPIRED or bank.until - today <= _RENEW_BEFORE
+
+
+def _until_text(bank: ConnectedBank, today: date) -> str:
+    """Jusqu'à quand Iris peut lire les comptes de cette banque."""
+    if bank.problem == _EXPIRED and bank.until > today:
+        # Retiré chez la banque, avant son dernier jour.
+        return tr("Iris ne peut plus lire")
+    is_over = bank.problem == _EXPIRED or bank.until < today
+    text = tr("Iris pouvait lire jusqu'au {day}" if is_over else "Iris peut lire jusqu'au {day}")
+    return text.format(day=long_date(bank.until))
 
 
 def _add_agreement(theme: Theme, connection: BankControls, layout: QVBoxLayout) -> None:
@@ -148,6 +178,10 @@ def _add_agreement(theme: Theme, connection: BankControls, layout: QVBoxLayout) 
 
 def _add_choice(theme: Theme, connection: BankControls, layout: QVBoxLayout) -> None:
     """Le pays, puis la banque."""
+    if connection.problem in _NO_ANSWER and connection.country and not connection.banks:
+        again = quiet_button(theme, tr("Réessayer"))
+        again.clicked.connect(lambda: connection.look_up(connection.country))
+        layout.addWidget(line_up(again))
     countries = {code: country_of(code) for code in _COUNTRIES}
     names = dict(sorted(countries.items(), key=lambda item: simple_text(item[1])))
     title = tr("Pays de ta banque")
@@ -222,26 +256,26 @@ class _BankRow(QWidget):
     """Une banque connectée : sa dernière lecture, ce qui reste à vérifier, la fin de l'accord."""
 
     def __init__(
-        self, theme: Theme, connection: BankControls, bank: ConnectedBank, today: date
+        self, theme: Theme, connection: BankControls, bank: ConnectedBank, name: str, today: date
     ) -> None:
         super().__init__()
-        self._theme, self._connection, self._bank = theme, connection, bank
+        self._theme, self._connection, self._bank, self._name = theme, connection, bank, name
         self._layout = make_column(self, 8)
         is_free = connection.step == _IDLE
         refresh = self._button(
             tr("Mettre à jour"), connection.refresh, is_possible=is_free and bank.next_read is None
         )
         leave = self._button(tr("Déconnecter"), self._disconnect)
-        until = tr("accord jusqu'au {day}").format(day=long_date(bank.until))
         read = (
             tr("dernière lecture : {when}").format(when=_moment_text(bank.read_at, today))
             if bank.read_at
             else tr("jamais lue")
         )
-        self._layout.addWidget(
-            make_entry(theme, bank.name, f"{read} · {until}", "", [refresh, leave])
-        )
+        detail = f"{read} · {_until_text(bank, today)}"
+        self._layout.addWidget(make_entry(theme, name, detail, "", [refresh, leave]))
         if waiting := _waiting_text(bank):
+            if bank.new_accounts:
+                waiting = f"{waiting}\n{tr(_BEFORE_CLOSING)}"
             self._say(waiting, self._button(tr("Vérifier"), connection.check))
         if bank.problem and bank.problem != _EXPIRED:
             self._say(tr(BANK_PROBLEM_TEXTS[bank.problem]))
@@ -261,7 +295,7 @@ class _BankRow(QWidget):
         ink = theme.slate_700 if is_possible else theme.slate_300
         button = make_button(text, bg=theme.bg_card, fg=ink, border=theme.slate_200)
         button.setEnabled(is_possible)
-        button.setAccessibleName(f"{text} : {self._bank.name}")
+        button.setAccessibleName(f"{text} : {self._name}")
         button.clicked.connect(lambda: action(key))
         return button
 
@@ -278,7 +312,7 @@ class _BankRow(QWidget):
         is_agreed = confirm(
             self,
             tr("Déconnecter cette banque ?"),
-            question.format(name=self._bank.name),
+            question.format(name=self._name),
             tr("Déconnecter"),
         )
         if is_agreed:

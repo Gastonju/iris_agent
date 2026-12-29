@@ -362,7 +362,9 @@ FINANCE_TEXTS: dict[str, str] = {
     "Iris ne lira plus tes comptes chez {name}. Ceux qui sont déjà dans Iris y restent.": (
         "Iris will no longer read your accounts at {name}. Those already in Iris stay there."
     ),
-    "accord jusqu'au {day}": "consent until {day}",
+    "Iris peut lire jusqu'au {day}": "Iris can read until {day}",
+    "Iris pouvait lire jusqu'au {day}": "Iris could read until {day}",
+    "Iris ne peut plus lire": "Iris can no longer read",
     "dernière lecture : {when}": "last read: {when}",
     "jamais lue": "never read",
     "Prochaine lecture possible : {when}": "Next reading possible: {when}",
@@ -370,11 +372,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "Renouvelle ton accord pour qu'Iris continue à lire tes comptes.": (
         "Renew your consent so that Iris can keep reading your accounts."
     ),
-    "{n} compte à ranger dans Iris": "{n} account to add to Iris",
-    "{n} comptes à ranger dans Iris": "{n} accounts to add to Iris",
+    "{n} nouveau compte à ajouter": "{n} new account to add",
+    "{n} nouveaux comptes à ajouter": "{n} new accounts to add",
+    "Fais-le avant de fermer Iris : ta banque ne redonnera peut-être pas les opérations les plus "
+    "anciennes.": (
+        "Do it before you close Iris: your bank may not give the oldest transactions again."
+    ),
     "{n} opération à vérifier": "{n} transaction to check",
     "{n} opérations à vérifier": "{n} transactions to check",
-    "Ta banque attend une réponse": "Your bank is waiting for an answer",
+    "Iris a besoin de toi pour ta banque": "Iris needs you for your bank",
     "Impossible de joindre le service. Vérifie ta connexion à Internet, puis réessaie.": (
         "The service can't be reached. Check your Internet connection, then try again."
     ),

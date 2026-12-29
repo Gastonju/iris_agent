@@ -270,6 +270,21 @@ def test_from_the_list_of_banks_to_the_accounts(site: _Site) -> None:
     assert [known.name for known in again.links] == ["Banque Imaginaire"]
 
 
+def test_a_list_of_banks_that_did_not_come_can_be_asked_again(site: _Site) -> None:
+    _, connection = site.open()
+    connection.set_allowed(True)
+    banks = site.bank.answers["GET /aspsps"]
+    site.bank.answers["GET /aspsps"] = refusal(500)
+    connection.look_up("FR")
+    site.go()
+    assert (connection.problem, connection.country) == ("service_down", "FR")
+    assert (connection.step, connection.banks) == ("idle", ())
+    site.bank.answers["GET /aspsps"] = banks
+    connection.look_up(connection.country)
+    site.go()
+    assert (connection.problem, len(connection.banks)) == (None, 2)
+
+
 def test_a_wrong_address_can_be_pasted_again(site: _Site) -> None:
     finance, connection = site.open()
     site.ask(connection)
