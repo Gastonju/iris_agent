@@ -153,8 +153,9 @@ BANK_TITLE = "Connexion à ta banque"
 BANK_AGREEMENT = (
     "Iris peut lire tes comptes sans relevé à importer. Il passe par Enable Banking, un service "
     "européen : tu donnes ton accord sur la page de ta banque, et ton mot de passe ne passe jamais "
-    "par Iris. Il peut lire tes soldes et tes opérations, jamais payer. Ce qu'il lit est gardé "
-    "chiffré sur ce PC."
+    "par Iris. Enable Banking reçoit ton pays, le nom de ta banque et ta langue, et voit passer "
+    "tes opérations. Iris relit tes comptes deux fois par jour. Il peut lire tes soldes et tes "
+    "opérations, jamais payer. Il les garde sur ce PC, dans un fichier que seul Iris peut lire."
 )
 BANK_WITHDRAWAL = "Si tu retires ton accord, tes banques sont déconnectées."
 # Pourquoi une banque n'a pas répondu.

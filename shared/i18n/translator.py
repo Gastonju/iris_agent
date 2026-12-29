@@ -74,7 +74,7 @@ _EN_TRANSLATIONS: dict[str, str] = {
     "Un précepteur IA sur n'importe quel sujet.": "An AI tutor on any subject.",
     "Prend des notes intelligentes pendant tes appels.": "Takes smart notes during your calls.",
     "Montre où part ton argent et tient ton budget.": (
-        "Shows where your money goes and keeps your budget."
+        "Shows where your money goes and tracks your budget."
     ),
     "Te trouve des sociétés à étudier, sources comprises.": (
         "Finds companies for you to look into, sources included."
@@ -267,12 +267,12 @@ _EN_TRANSLATIONS: dict[str, str] = {
     ),
     "Donne-lui le relevé de n'importe quelle banque, en CSV, Excel ou PDF. Il vérifie le solde au "
     "centime quand le relevé le donne, classe tes dépenses, tient ton budget, repère tes "
-    "abonnements et te rappelle les échéances, comme les impôts. Tes relevés ne quittent pas ton "
-    "PC, et ce qu'Iris en garde est chiffré.": (
+    "abonnements et te rappelle les échéances, comme les impôts. Quand tu importes un relevé, rien "
+    "n'est envoyé : tout reste sur ton PC, dans un fichier que seul Iris peut lire.": (
         "Give it the statement of any bank, as CSV, Excel or PDF. It checks the balance to the "
-        "cent when the statement gives it, sorts your spending, keeps your budget, spots your "
-        "subscriptions and reminds you of due dates, like taxes. Your statements never leave your "
-        "PC, and what Iris keeps from them is encrypted."
+        "cent when the statement gives it, sorts your spending, tracks your budget, spots your "
+        "subscriptions and reminds you of due dates, like taxes. When you import a statement, "
+        "nothing is sent: everything stays on your PC, in a file only Iris can read."
     ),
     (
         "Réserve ou envoie pour toi. Il demande ce qui manque et attend ta "

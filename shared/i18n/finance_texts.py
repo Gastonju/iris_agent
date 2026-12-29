@@ -317,12 +317,15 @@ FINANCE_TEXTS: dict[str, str] = {
     "Connexion à ta banque": "Connection to your bank",
     "Iris peut lire tes comptes sans relevé à importer. Il passe par Enable Banking, un service "
     "européen : tu donnes ton accord sur la page de ta banque, et ton mot de passe ne passe jamais "
-    "par Iris. Il peut lire tes soldes et tes opérations, jamais payer. Ce qu'il lit est gardé "
-    "chiffré sur ce PC.": (
+    "par Iris. Enable Banking reçoit ton pays, le nom de ta banque et ta langue, et voit passer "
+    "tes opérations. Iris relit tes comptes deux fois par jour. Il peut lire tes soldes et tes "
+    "opérations, jamais payer. Il les garde sur ce PC, dans un fichier que seul Iris peut lire.": (
         "Iris can read your accounts without a statement to import. It goes through Enable "
         "Banking, a European service: you give your consent on your bank's page, and your password "
-        "never goes through Iris. It can read your balances and transactions, never pay. What it "
-        "reads is kept encrypted on this PC."
+        "never goes through Iris. Enable Banking receives your country, your bank's name and your "
+        "language, and sees your transactions go through. Iris reads your accounts again twice a "
+        "day. It can read your balances and transactions, never pay. It keeps them on this PC, in "
+        "a file only Iris can read."
     ),
     "Si tu retires ton accord, tes banques sont déconnectées.": (
         "If you withdraw your consent, your banks are disconnected."

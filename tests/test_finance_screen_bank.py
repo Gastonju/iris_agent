@@ -33,6 +33,7 @@ from shared.launcher.finance_words import (
     TABS,
 )
 from shared.launcher.home_window import SCREEN_CONSENTS, HomeWindow
+from shared.launcher.module_catalog import FINANCE_TRACKER_KEY, build_catalog
 from shared.launcher.widgets import ToggleSwitch
 from tests._finance import MAIN, SAVINGS, TODAY
 from tests._finance_screen import (
@@ -137,6 +138,24 @@ class TestBeforeConnecting:
         assert finance.asked == [("set_allowed", True)]
         said = shown_text(screen)
         assert _COUNTRY in said and BANK_AGREEMENT not in said
+
+    def test_the_agreement_says_what_leaves_this_pc(self) -> None:
+        given = (
+            "Enable Banking reçoit ton pays, le nom de ta banque et ta langue, et voit passer tes "
+            "opérations. Iris relit tes comptes deux fois par jour."
+        )
+        assert given in BANK_AGREEMENT
+        assert "dans un fichier que seul Iris peut lire" in BANK_AGREEMENT
+
+    def test_the_catalogue_only_promises_that_nothing_is_sent_for_a_statement(self) -> None:
+        (module,) = (
+            module
+            for section in build_catalog(frozenset({FINANCE_TRACKER_KEY}))
+            for module in section.modules
+            if module.key == FINANCE_TRACKER_KEY
+        )
+        assert "Quand tu importes un relevé, rien n'est envoyé" in module.long_description
+        assert "dans un fichier que seul Iris peut lire" in module.long_description
 
     def test_banks_can_still_be_disconnected_without_consent(self) -> None:
         screen, _finance, _connection = _open(connected(), is_allowed=False)
