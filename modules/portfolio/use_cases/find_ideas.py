@@ -17,6 +17,7 @@ from decimal import Decimal
 from modules.portfolio.entities.business import BusinessType
 from modules.portfolio.entities.company_accounts import Figure
 from modules.portfolio.entities.idea import (
+    Announcement,
     Candidate,
     Idea,
     IdeaSearch,
@@ -25,6 +26,7 @@ from modules.portfolio.entities.idea import (
     Obstacle,
     Region,
     SearchSteps,
+    compare_changes,
 )
 from modules.portfolio.entities.metric import Metric
 from modules.portfolio.entities.price_story import Method
@@ -37,6 +39,7 @@ from modules.portfolio.use_cases.count_bets import count_bets
 from modules.portfolio.use_cases.expect_growth import past_growth
 from modules.portfolio.use_cases.explain_price import closes_the_year, next_report
 from modules.portfolio.use_cases.find_doubts import find_doubts
+from modules.portfolio.use_cases.find_neighbours import measure_neighbours
 from modules.portfolio.use_cases.find_obstacles import (
     announced_since,
     find_obstacles,
@@ -52,6 +55,7 @@ from modules.portfolio.use_cases.follow_prices import (
 from modules.portfolio.use_cases.identify_business import identify_business
 from modules.portfolio.use_cases.identify_theme import identify_theme
 from modules.portfolio.use_cases.quote_company import with_quote
+from modules.portfolio.use_cases.read_backlog import read_backlog
 from modules.portfolio.use_cases.read_guidance import Guidance, read_guidance
 from modules.portfolio.use_cases.read_sales_forecast import read_sales_forecast
 
@@ -171,6 +175,7 @@ def find_ideas(
                         today,
                         falls.get(_sector(case.candidate)),
                         _usual_change(known, decline.high_day, decline.day),
+                        _neighbours_change(case, known),
                         _read_company(case.candidate, today, quote_rates),
                     )
                 )
@@ -301,6 +306,24 @@ def _usual_change(companies: Sequence[_Priced], since: date, until: date) -> flo
     return statistics.median(gains) if len(gains) >= _FEWEST_COMPANIES else None
 
 
+def _neighbours_change(case: _Case, companies: Iterable[_Priced]) -> float | None:
+    """Ce qu'ont fait les actions qui bougeaient comme la sienne, depuis son plus haut."""
+    company, decline = case.candidate.company, case.decline
+    others = (other.prices for other in companies if other.candidate.company != company)
+    return measure_neighbours(case.prices, others, decline.high_day, decline.day)
+
+
+def _backlog_growth(
+    quarters: Sequence[Statement], since: Iterable[Announcement]
+) -> Decimal | float | None:
+    """Évolution des commandes sur un an : celle des comptes, sinon celle que dit l'annonce."""
+    growth = yearly_growth(Figure.ORDER_BACKLOG, quarters[0], quarters)
+    if growth is not None:
+        return growth
+    said = read_backlog(since, quarters[0].end)
+    return said.value if said and said.is_yearly else None
+
+
 def _read_company(
     candidate: Candidate, today: date, rates: RateBook | None
 ) -> FinancialProfile | None:
@@ -331,6 +354,7 @@ def _describe(
     today: date,
     sector_fall: float | None,
     market_change: float | None,
+    neighbours_change: float | None,
     profile: FinancialProfile | None,
 ) -> Idea:
     """Fige tout ce qui sera montré.
@@ -345,7 +369,7 @@ def _describe(
         measure_quarter(name, quarters, case.business).value or Decimal(0)
         for name in ("operating_margin", "operating_margin_change", "revenue_growth_acceleration")
     )
-    backlog = yearly_growth(Figure.ORDER_BACKLOG, latest, quarters)
+    backlog = _backlog_growth(quarters, since)
     day, deadline = case.decline.day, _next_deadline(candidate.history, _PACE[candidate.market])
     year = measure_gain(*case.prices, day - timedelta(_YEAR_DAYS), day)
     year_change = None if year is None or year.is_worst_case else year.value
@@ -354,6 +378,10 @@ def _describe(
     whole_year = _figures(profile.metrics if profile else ())
     of_period = _figures(profile.quarter_metrics if profile else ())
     price = profile.expectation if profile else None
+    own_fall = None
+    if neighbours_change is not None:
+        sector_fall = neighbours_change
+        own_fall = compare_changes(case.decline.fall, neighbours_change)
     # Lue à part : elle reste connue quand le prix ne se lit pas.
     done = past_growth({m.definition.id: m for m in profile.metrics}) if profile else None
     return Idea(
@@ -388,6 +416,7 @@ def _describe(
             sector_fall,
             candidate.market,
             sic=candidate.sic,
+            own_fall=own_fall,
             profile=profile,
             forecast=forecast,
             year_change=year_change,
@@ -407,6 +436,7 @@ def _describe(
         actual_years=done[1] if done else None,
         forecast=forecast,
         market_change=market_change,
+        neighbours_change=neighbours_change,
     )
 
 

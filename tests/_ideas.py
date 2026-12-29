@@ -95,6 +95,7 @@ NEW_FIELDS: dict[str, Any] = {"is_from_profit": False} | dict.fromkeys(
         "actual_years",
         "forecast",
         "market_change",
+        "neighbours_change",
     )
 )
 # Ventes des neuf derniers trimestres, en millions : +60 % sur un an, contre +50 % juste avant.

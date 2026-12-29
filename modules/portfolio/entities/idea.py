@@ -85,7 +85,8 @@ class Doubt(StrEnum):
     HEAVY_DEBT = "heavy_debt"
     # Les chiffres reçus ne disent pas si elle a racheté d'autres sociétés.
     MAYBE_BOUGHT = "maybe_bought"
-    # Toujours vrai : ne pas avoir trouvé la raison ne veut pas dire qu'il n'y en a pas.
+    # Toujours vrai : ne pas avoir trouvé la raison ne veut pas dire qu'il n'y en a pas. Celui-ci et
+    # le suivant ont un chiffre, `Idea.own_fall`, si la société a chuté bien plus que ses voisines.
     UNKNOWN_CAUSE = "unknown_cause"
     # Plus fort que le précédent : Iris n'a même pas pu lire ce que la société a annoncé.
     UNREAD_NEWS = "unread_news"
@@ -142,6 +143,11 @@ class SalesForecast:
     def most_growth(self) -> float:
         """Hausse sur un an que donnerait le haut."""
         return self.high / self.year_ago - 1
+
+
+def compare_changes(change: float, reference: float) -> float:
+    """Écart entre deux évolutions : -0,29 si l'une finit 29 % sous l'autre, parties ensemble."""
+    return (1 + change) / (1 + reference) - 1
 
 
 @dataclass(frozen=True)
@@ -252,7 +258,8 @@ class Idea:
         margin: Marge opérationnelle de la période : le résultat avant intérêts et impôt. Hors des
             États-Unis, gains exceptionnels compris.
         margin_before: La même, un an plus tôt.
-        backlog_growth: Variation sur un an des commandes à livrer, `None` si elle n'en publie pas.
+        backlog_growth: Variation sur un an des commandes à livrer, d'après ses comptes, sinon
+            d'après son annonce. `None` si elle est inconnue.
         guidance_raised: Vrai si la direction dit relever ses prévisions.
         price_day: Jour du dernier cours.
         price: Ce cours, dans la devise de la liste.
@@ -287,6 +294,8 @@ class Idea:
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
         market_change: Ce que l'action du milieu, parmi toutes les sociétés lues, a fait depuis
             `high_day`.
+        neighbours_change: Ce qu'a fait depuis `high_day` l'action du milieu, parmi les quinze qui
+            bougeaient le plus comme la sienne avant ce jour.
     """
 
     company: str
@@ -331,6 +340,7 @@ class Idea:
     actual_years: int | None = None
     forecast: SalesForecast | None = None
     market_change: float | None = None
+    neighbours_change: float | None = None
 
     @property
     def can_be_shown(self) -> bool:
@@ -345,6 +355,13 @@ class Idea:
     def fall(self) -> float:
         """Écart entre le dernier cours et le plus haut : -0,4 pour une chute de 40 %."""
         return self.price / self.high - 1
+
+    @property
+    def own_fall(self) -> float | None:
+        """Ce que l'action a perdu de plus que ses voisines, `None` si elles sont inconnues."""
+        if self.neighbours_change is None:
+            return None
+        return compare_changes(self.fall, self.neighbours_change)
 
     @property
     def least_growth(self) -> float:

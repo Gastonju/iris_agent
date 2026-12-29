@@ -46,6 +46,7 @@ _NEW_FIELDS = {"is_from_profit": False} | dict.fromkeys(
         "actual_years",
         "forecast",
         "market_change",
+        "neighbours_change",
     )
 )
 _NEW_TRACKED_FIELDS = {"least_growth": None}
@@ -192,7 +193,13 @@ def _check_idea(idea: Idea, book: IdeaBook) -> None:
     require(is_valid_isin(idea.isin), "code de titre impossible")
     require(0 < idea.price <= idea.high and idea.revenue > 0, "montant impossible")
     require(idea.traded_a_day is None or idea.traded_a_day >= 0, "montant impossible")
-    for change in (idea.year_change, idea.market_change, idea.needed_growth, idea.actual_growth):
+    for change in (
+        idea.year_change,
+        idea.market_change,
+        idea.neighbours_change,
+        idea.needed_growth,
+        idea.actual_growth,
+    ):
         require(change is None or change > -1, "montant impossible")
     forecast = idea.forecast
     require(

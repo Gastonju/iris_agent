@@ -256,6 +256,16 @@ class IdeaItem(Protocol):
         ...
 
     @property
+    def neighbours_change(self) -> float | None:
+        """La même, parmi les quinze actions qui bougeaient le plus comme la sienne avant."""
+        ...
+
+    @property
+    def own_fall(self) -> float | None:
+        """Ce qu'elle a perdu de plus que ses voisines."""
+        ...
+
+    @property
     def can_be_shown(self) -> bool:
         """Elle a un document officiel daté, et un argument précis contre elle."""
         ...

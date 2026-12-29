@@ -38,6 +38,8 @@ _LEAST_WEIGHT = Decimal("0.2")
 _SECTOR_FALL = -0.25
 _HEAVY_DEBT = Decimal(3)
 _HALVES_IN_A_YEAR = 2
+# Un quart de moins que ses voisines : leur baisse ne suffit plus à expliquer la sienne.
+_OWN_FALL = -0.25
 # À moins de deux points d'écart, un simple arrondi passerait pour un ralentissement.
 _SLOWDOWN = 0.02
 # Codes SIC : mines et puits, raffinage, acier et autres métaux, redevances pétrolières.
@@ -55,6 +57,7 @@ def find_doubts(
     market: Market = Market.AMERICAN,
     *,
     sic: str = "",
+    own_fall: float | None = None,
     profile: FinancialProfile | None = None,
     forecast: SalesForecast | None = None,
     year_change: float | None = None,
@@ -64,9 +67,11 @@ def find_doubts(
     Args:
         history: Ses comptes. Elle a au moins un trimestre et celui d'un an plus tôt.
         business: Son métier.
-        sector_fall: Chute habituelle des actions du même métier, `None` si elles sont trop peu.
+        sector_fall: Évolution de ses voisines, ou à défaut des actions du même métier. `None` si
+            elles sont trop peu.
         market: Où ses comptes sont lus.
         sic: Code de son métier à la SEC, vide s'il est inconnu.
+        own_fall: Ce que l'action a perdu de plus que ses voisines, `None` si c'est inconnu.
         profile: Sa fiche sur douze mois, avec ce que suppose son prix.
         forecast: Ventes que sa direction prévoit pour le prochain trimestre.
         year_change: Variation de l'action sur un an.
@@ -75,6 +80,8 @@ def find_doubts(
         Au moins un argument : personne ne sait pourquoi l'action a baissé.
     """
     quarters = history.quarters
+    cause = Doubt.UNREAD_NEWS if market is Market.WORLD else Doubt.UNKNOWN_CAUSE
+    fell_alone = own_fall is not None and own_fall < _OWN_FALL
     found = (
         _demanding_price(profile),
         _guided_slowdown(forecast, quarters),
@@ -86,11 +93,13 @@ def find_doubts(
         Argument(Doubt.WHOLE_SECTOR, sector_fall)
         if sector_fall is not None and sector_fall <= _SECTOR_FALL
         else None,
+        # Une chute à part a sans doute une raison : c'est alors plus grave que ce qui suit.
+        Argument(cause, own_fall) if fell_alone else None,
         _heavy_debt(history.trailing_years or history.years, business),
         Argument(Doubt.MAYBE_BOUGHT)
         if market is Market.WORLD and len(purchases(quarters)) < _HALVES_IN_A_YEAR
         else None,
-        Argument(Doubt.UNREAD_NEWS if market is Market.WORLD else Doubt.UNKNOWN_CAUSE),
+        None if fell_alone else Argument(cause),
         _paid_in_shares(profile),
         Argument(Doubt.STILL_HIGH, year_change)
         if year_change is not None and year_change > 0

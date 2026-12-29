@@ -92,6 +92,7 @@ def _with_forecast() -> Idea:
         actual_years=5,
         forecast=SalesForecast(120.0, 130.0, 100.0),
         market_change=-0.03,
+        neighbours_change=-0.28,
         arguments=(
             Argument(Doubt.DEMANDING_PRICE, 0.21),
             Argument(Doubt.GUIDED_SLOWDOWN, 0.3),
@@ -475,6 +476,7 @@ class TestFile:
             ("next_accounts_expected", "bientôt"),
             ("needed_growth", -1.0),
             ("market_change", -1.0),
+            ("neighbours_change", -1.0),
             # Les durées que la page sait dire : un, trois ou cinq ans.
             ("actual_years", None),
             ("actual_years", 4),

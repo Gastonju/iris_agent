@@ -28,6 +28,7 @@ from modules.portfolio.entities.idea import Announcement, SalesForecast
 from modules.portfolio.entities.statement import Statement, StatementHistory, StatementKind
 from modules.portfolio.use_cases.calculate_metrics import year_before
 from modules.portfolio.use_cases.derive_amounts import tags_of
+from modules.portfolio.use_cases.english_amounts import MONTHS, NUMBER, SIGN, UNIT, read_amount
 from modules.portfolio.use_cases.find_obstacles import announced_since
 from modules.portfolio.use_cases.fiscal_years import follows
 from modules.portfolio.use_cases.prepare_statements import is_full_year
@@ -40,27 +41,14 @@ _QUARTERS_A_YEAR = 4
 _SAME_DAY_MARGIN = 10
 
 # « 278 à 288 millions », « 11 100 +/- 500 ».
-_NUMBER = r"\d[\d,]*(?:\.\d+)?"
-_UNIT = r"billion|million|thousand|mm\b|[BMK]\b"
-_SIGN = r"(?:US\s?)?\$\s?"
 _RANGE = re.compile(
-    rf"{_SIGN}(?P<low>{_NUMBER})\s?(?P<low_unit>{_UNIT})?\s?(?P<link>to|and|[-–—])\s?"
-    rf"(?:{_SIGN})?(?P<high>{_NUMBER})(?:\s?(?P<high_unit>{_UNIT}))?"
-    rf"|{_SIGN}(?P<middle>{_NUMBER})\s?(?P<unit>{_UNIT})?,?\s?"
-    rf"(?:plus or minus|\+\s?/\s?[-–—]|±)\s?(?:{_SIGN})?"
-    rf"(?P<margin>{_NUMBER})(?:\s?(?P<margin_unit>{_UNIT}|%|percent))?",
+    rf"{SIGN}(?P<low>{NUMBER})\s?(?P<low_unit>{UNIT})?\s?(?P<link>to|and|[-–—])\s?"
+    rf"(?:{SIGN})?(?P<high>{NUMBER})(?:\s?(?P<high_unit>{UNIT}))?"
+    rf"|{SIGN}(?P<middle>{NUMBER})\s?(?P<unit>{UNIT})?,?\s?"
+    rf"(?:plus or minus|\+\s?/\s?[-–—]|±)\s?(?:{SIGN})?"
+    rf"(?P<margin>{NUMBER})(?:\s?(?P<margin_unit>{UNIT}|%|percent))?",
     re.I,
 )
-_THOUSAND, _MILLION, _BILLION = Decimal(1_000), Decimal(1_000_000), Decimal(1_000_000_000)
-_SCALES = {
-    "thousand": _THOUSAND,
-    "k": _THOUSAND,
-    "million": _MILLION,
-    "mm": _MILLION,
-    "m": _MILLION,
-    "billion": _BILLION,
-    "b": _BILLION,
-}
 # « (en millions, sauf par action) », écrit une fois au-dessus d'un tableau.
 _TABLE_UNIT = re.compile(r"\bin (thousand|million|billion)s\b", re.I)
 
@@ -113,9 +101,6 @@ _AFTER = re.compile(
 _BESIDE = re.compile(r"\s*(?:to\b|[-–—]?\s*(?=(?:US\s?)?\$)|(?=\d[\d,.]*(?!\s?%|[\d,.])))", re.I)
 
 _ORDINALS = ("first", "second", "third", "fourth")
-_MONTHS = tuple(
-    "january february march april may june july august september october november december".split()
-)
 # Un trimestre nommé, « T4 2026 » ou « trimestre clos le 31 décembre » ; une comparaison, qui ne
 # nomme rien ; ou toute autre période.
 _PERIOD = re.compile(
@@ -125,7 +110,7 @@ _PERIOD = re.compile(
     r"(?:(?:[\s,-]{0,3}\b(?:of|in|for|the|our|its|fiscal|calendar|year|FY)\b)*[\s,-]{0,3}"
     r"(?P<year>20\d\d|(?:FY\s?['’]?|['’]|(?<=\dQ))\d\d(?!\d)))?"
     r"|(?P<ending>\b(?:quarter|three[\s-]months?)\s+end(?:ing|ed)\s+)?"
-    rf"\b(?P<month>{'|'.join(_MONTHS)})\s+(?P<day>\d{{1,2}})\b(?:,?\s+(?P<date_year>20\d\d))?"
+    rf"\b(?P<month>{'|'.join(MONTHS)})\s+(?P<day>\d{{1,2}})\b(?:,?\s+(?P<date_year>20\d\d))?"
     r"|(?P<comparison>\byear[\s-]+(?:over|on)[\s-]+year\b|\b(?:prior|last|previous)[\s-]+year\b"
     r"|\byear[\s-]+ago\b)"
     r"|\b(?:20\d\d|FY\s?['’]?\d\d|years?|annual\w*|months|half|H[12]|[12]H)\b",
@@ -337,23 +322,19 @@ def _read_amounts(found: re.Match[str], text: str) -> _Amounts | None:
         unit = found["high_unit"] or (None if found["low_unit"] else of_the_table)
         if unit is None:
             return None
-        low = _amount(found["low"], found["low_unit"] or unit)
-        high = _amount(found["high"], unit)
+        low = read_amount(found["low"], found["low_unit"] or unit)
+        high = read_amount(found["high"], unit)
     else:
         unit = found["unit"] or of_the_table
         if unit is None:
             return None
-        middle, margin_unit = _amount(found["middle"], unit), found["margin_unit"]
+        middle, margin_unit = read_amount(found["middle"], unit), found["margin_unit"]
         if margin_unit in ("%", "percent"):
-            margin = middle * _amount(found["margin"]) / 100
+            margin = middle * read_amount(found["margin"]) / 100
         else:
-            margin = _amount(found["margin"], margin_unit or unit)
+            margin = read_amount(found["margin"], margin_unit or unit)
         low, high = middle - margin, middle + margin
     return (low, high) if 0 < low < high else None
-
-
-def _amount(number: str, unit: str | None = None) -> Decimal:
-    return Decimal(number.replace(",", "")) * (_SCALES[unit.lower()] if unit else 1)
 
 
 def _stands_alone(amounts: _Amounts, text: str, end: int) -> bool:
@@ -447,7 +428,7 @@ def _names(period: re.Match[str], quarter: _Quarter) -> bool | None:
 
 
 def _ends_with(period: re.Match[str], end: date) -> bool:
-    month = _MONTHS.index(period["month"].lower()) + 1
+    month = MONTHS.index(period["month"].lower()) + 1
     try:
         day = date(int(period["date_year"] or end.year), month, int(period["day"]))
     except ValueError:

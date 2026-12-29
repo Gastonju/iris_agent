@@ -193,7 +193,7 @@ DOUBT_TEXTS = {
         "Iris n'a lu aucune de ses annonces : la raison de la baisse y est peut-être écrite."
     ),
     "unknown_cause": (
-        "Iris n'a pas trouvé pourquoi l'action a baissé ; quelqu'un d'autre le sait peut-être."
+        "Ses comptes et son annonce de résultats ne disent pas pourquoi l'action a chuté."
     ),
     "paid_in_shares": (
         "Elle paie une partie des salaires en actions, l'équivalent de {share} de l'argent que "
@@ -210,7 +210,17 @@ DOUBT_TEXTS = {
 }
 # Durée des croissances que donne le module.
 PAST_PERIODS = {1: "en un an", 3: "par an sur trois ans", 5: "par an sur cinq ans"}
-_SECTOR, _NO_CAUSE = "whole_sector", ("unknown_cause", "unread_news")
+_SECTOR, _UNKNOWN_CAUSE = "whole_sector", "unknown_cause"
+_NO_CAUSE = (_UNKNOWN_CAUSE, "unread_news")
+_NEIGHBOURS_FELL = (
+    "Les actions qui bougeaient comme la sienne ont chuté aussi : la moitié ont perdu {fall} ou "
+    "plus."
+)
+_NOT_ITS_FAULT = "La raison ne vient peut-être pas d'elle."
+_FELL_ALONE = (
+    "Elle a chuté bien plus que ses voisines : il y a sans doute une raison qu'Iris n'a pas lue."
+)
+_NOT_READ = "ses autres déclarations officielles (contrat perdu, changement d'auditeur, retard)"
 _DEBT_WITHOUT_PROFIT = "Elle a des dettes, et aucun résultat pour les rembourser."
 # Aux États-Unis les comptes sont lus chaque trimestre, dans les documents officiels ; ailleurs,
 # chaque semestre, dans les chiffres relevés par Sparcero.
@@ -236,7 +246,8 @@ CARD_INFO = (
     "prévision : sa fiche le détaille, et dit si l'année est inhabituelle. La marge opérationnelle "
     "est ce qui reste des ventes avant les intérêts et l'impôt ; l'argent libre, ce que laisse "
     "l'activité une fois ses équipements payés. « Toutes les sociétés » : l'action du milieu, "
-    "parmi toutes celles qu'Iris a lues."
+    "parmi toutes celles qu'Iris a lues. « Ses voisines » : l'action du milieu, parmi les quinze "
+    "qui bougeaient le plus comme la sienne avant sa chute."
 )
 STEP_LABELS = {
     _AMERICAN: (
@@ -324,6 +335,8 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
         argument: L'un de ses arguments.
     """
     value = argument.value
+    if argument.doubt in _NO_CAUSE:
+        return _no_cause_text(idea, argument)
     if value is None:
         is_debt = argument.doubt == "heavy_debt"
         return tr(_DEBT_WITHOUT_PROFIT if is_debt else DOUBT_TEXTS[argument.doubt])
@@ -331,6 +344,10 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
     # « 9 % par an, ses ventes ont fait 9 % » ne dirait plus pourquoi c'est un argument.
     is_same = argument.doubt == "demanding_price" and percent(value) == percent(actual or 0)
     decimals = 1 if is_same or percent(value) == percent(0) else 0
+    if argument.doubt == _SECTOR and idea.neighbours_change is not None:
+        fell = tr(_NEIGHBOURS_FELL).format(fall=percent(abs(value)))
+        fell_alone = any(a.doubt in _NO_CAUSE and a.value is not None for a in idea.arguments)
+        return fell if fell_alone else f"{fell} {tr(_NOT_ITS_FAULT)}"
     return tr(DOUBT_TEXTS[argument.doubt]).format(
         percent=percent(value, signed=True, decimals=decimals),
         share=percent(value, decimals=decimals),
@@ -344,10 +361,24 @@ def doubt_text(idea: IdeaItem, argument: ArgumentItem) -> str:
     )
 
 
+def _no_cause_text(idea: IdeaItem, argument: ArgumentItem) -> str:
+    """Dit qu'Iris n'a pas trouvé la raison de la chute, et ce qu'il n'a pas pu vérifier."""
+    if argument.doubt != _UNKNOWN_CAUSE:
+        unread = tr(DOUBT_TEXTS[argument.doubt])
+        return unread if argument.value is None else f"{tr(_FELL_ALONE)} {unread}"
+    missing = [tr(_NOT_READ)]
+    if idea.backlog_growth is None:
+        missing.append(tr("ses commandes à livrer"))
+    if idea.neighbours_change is None:
+        missing.append(tr("ses voisines"))
+    said = tr(DOUBT_TEXTS[_UNKNOWN_CAUSE] if argument.value is None else _FELL_ALONE)
+    return f"{said} {tr('Pas vérifié : {what}.').format(what=', '.join(missing))}"
+
+
 def arguments_against(idea: IdeaItem) -> list[str]:
     """Ses arguments contre, le plus fort en premier : quatre au plus.
 
-    Tout son métier baisse, et Iris n'a pas trouvé la raison : c'est la même question, donc une
+    Ses voisines baissent aussi, et Iris n'a pas trouvé la raison : c'est la même question, donc une
     seule phrase, qui laisse la place à un argument de plus.
     """
     said = {str(argument.doubt): doubt_text(idea, argument) for argument in idea.arguments}
@@ -837,16 +868,21 @@ class IdeasPage(QWidget):
     def _share(self, idea: IdeaItem) -> _Fact:
         theme, year, currency = self._theme, idea.year_change, self._ideas.currency
         change = tr("inconnu") if year is None else percent(year, signed=True)
+        details = [tr("L'action sur un an : {change}").format(change=change)]
+        if idea.own_fall is not None:
+            apart = tr("Face à ses voisines : {change}")
+            details.append(apart.format(change=percent(idea.own_fall, signed=True)))
         return _Fact(
             tr("Qu'a fait l'action ?"),
             percent(idea.fall),
             tr("depuis le {day}").format(day=long_date(idea.high_day)),
             (
                 _bar(tr("Cette action"), idea.fall, theme.chart[3]),
+                _bar(tr("Ses voisines"), idea.neighbours_change, theme.chart[1], signed=True),
                 _bar(tr("Toutes les sociétés"), idea.market_change, theme.slate_400, signed=True),
             ),
             (
-                tr("L'action sur un an : {change}").format(change=change),
+                *details,
                 tr("De {high} à {price}, le {day}").format(
                     high=money(idea.high, currency),
                     price=money(idea.price, currency),
